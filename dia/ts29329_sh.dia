@@ -1,0 +1,400 @@
+;;
+;; 3GPP TS 29.329, Sh Interface based on the Diameter Protocol
+;;
+
+@id 16777217
+@vendor 10415 3GPP
+
+;@name   'ts29329_sh'
+;@prefix 'ts29329_sh'
+
+@inherits diameter_gen_base_rfc6733
+    Session-Id
+    Origin-Host
+    Origin-Realm	
+    Destination-Host
+    Destination-Realm
+    Vendor-Id 
+    Vendor-Specific-Application-Id
+    Acct-Application-Id
+    Auth-Session-State
+    Auth-Application-Id
+    User-Name
+    Route-Record
+    Proxy-Info
+    Failed-AVP
+    Result-Code
+    Experimental-Result
+
+;; ===========================================================================
+
+@avp_types
+
+    DRMP                            301     Enumerated      MV
+
+    Public-Identity                 601     UTF8String      MV
+    Server-Name                     602     UTF8String      MV
+
+    OC-Supported-Features           621     Grouped         MV
+    OC-Feature-Vector               622     Unsigned64      -
+    OC-OLR                          623     Grouped         MV
+    OC-Sequence-Number              624     Unsigned64      -
+    OC-Validity-Duration            625     Unsigned32      -
+    OC-Report-Type                  626     Enumerated      -
+    OC-Reduction-Percentage         627     Unsigned32      -
+	
+    Supported-Features              628     Grouped         V
+    Feature-List-ID                 629     Unsigned32      V
+    Feature-List                    630     Unsigned32      V
+    Supported-Applications          631     Grouped         V
+    Wildcarded-Public-Identity      634     UTF8String      V
+    Wildcarded-IMPU                 636     UTF8String      V
+    Session-Priority                650     Enumerated      V
+
+    User-Identity                   700     Grouped         MV
+    MSISDN                          701     OctetString     MV
+    User-Data                       702     OctetString     MV
+    Data-Reference                  703     Enumerated      MV
+    Service-Indication              704     OctetString     MV
+    Subs-Req-Type                   705     Enumerated      MV
+    Requested-Domain                706     Enumerated      MV
+    Current-Location                707     Enumerated      MV
+    Identity-Set                    708     Enumerated      V
+    Expiry-Time                     709     Time            V
+    Send-Data-Indication            710     Enumerated      V
+    DSAI-Tag                        711     OctetString     MV
+    One-Time-Notification           712     Enumerated      V
+    Requested-Nodes                 713     Unsigned32      V
+    Serving-Node-Indication         714     Enumerated      V
+    Repository-Data-ID              715     Grouped         V
+    Sequence-Number                 716     Unsigned32      V
+    Pre-paging-Supported            717     Enumerated      V
+    Local-Time-Zone-Indication      718     Enumerated      V
+    UDR-Flags                       719     Unsigned32      V
+    Call-Reference-Info             720     Grouped         V
+    Call-Reference-Number           721     OctetString     V
+    AS-Number                       722     OctetString     V
+
+;    Load                                    Grouped         MV
+
+;; ===========================================================================
+
+@messages
+
+    UDR ::=	< Diameter Header: 306, REQ, PXY >
+        < Session-Id >
+        { Vendor-Specific-Application-Id }
+        { Auth-Session-State }
+        { Origin-Host }
+        { Origin-Realm }
+        { Destination-Realm }
+        { User-Identity }
+      * { Data-Reference }
+        [ DRMP ]
+        [ Destination-Host ]
+      * [ Supported-Features ]
+        [ Wildcarded-Public-Identity ]
+        [ Wildcarded-IMPU ]
+        [ Server-Name ]
+      * [ Service-Indication ]
+      * [ Identity-Set ]
+        [ Requested-Domain ]
+        [ Current-Location ]
+      * [ DSAI-Tag ] 
+        [ Session-Priority ] 
+        [ User-Name ]
+        [ Requested-Nodes ]
+        [ Serving-Node-Indication ]
+        [ Pre-paging-Supported ] 
+        [ Local-Time-Zone-Indication ] 
+        [ UDR-Flags ]
+        [ Call-Reference-Info ] 
+        [ OC-Supported-Features ]
+      * [ AVP ]
+      * [ Proxy-Info ]
+      * [ Route-Record ]
+
+    UDA ::= < Diameter Header: 306, PXY >
+        < Session-Id >
+        { Vendor-Specific-Application-Id }
+        { Auth-Session-State }
+        { Origin-Host }
+        { Origin-Realm }
+        [ DRMP ]
+        [ Result-Code ]
+        [ Experimental-Result ]
+      * [ Supported-Features ]
+        [ Wildcarded-Public-Identity ]
+        [ Wildcarded-IMPU ]
+        [ User-Data ]
+        [ OC-Supported-Features ]
+        [ OC-OLR ]
+;     * [ Load ]
+      * [ AVP ]
+        [ Failed-AVP ]
+      * [ Proxy-Info ]
+      * [ Route-Record ]
+
+    PUR ::= < Diameter Header: 307, REQ, PXY >
+        < Session-Id >
+        { Vendor-Specific-Application-Id }
+        { Auth-Session-State }
+        { Origin-Host }
+        { Origin-Realm }
+        { Destination-Realm }
+        { User-Identity }
+      * { Data-Reference }
+        { User-Data }
+        [ DRMP ]
+        [ Destination-Host ]
+      * [ Supported-Features ]
+        [ Wildcarded-Public-Identity ]
+        [ Wildcarded-IMPU ] 
+        [ User-Name ]
+        [ OC-Supported-Features ]
+      * [ AVP ]
+      * [ Proxy-Info ]
+      * [ Route-Record ] 
+
+    PUA ::= < Diameter Header: 307, PXY >
+        < Session-Id >
+        { Vendor-Specific-Application-Id }
+        { Auth-Session-State }
+        { Origin-Host }
+        { Origin-Realm }
+        [ DRMP ]		
+        [ Result-Code ]
+        [ Experimental-Result ]			
+        [ Wildcarded-Public-Identity ]
+        [ Wildcarded-IMPU ] 
+        [ Repository-Data-ID ] 
+        [ Data-Reference ]
+      * [ Supported-Features ]
+        [ OC-Supported-Features ]
+        [ OC-OLR ]
+;     * [ Load ]
+      * [ AVP ]
+        [ Failed-AVP ]
+      * [ Proxy-Info ]
+      * [ Route-Record ] 
+
+    SNR ::=	< Diameter Header: 308, REQ, PXY >
+        < Session-Id >
+        { Vendor-Specific-Application-Id }
+        { Auth-Session-State }
+        { Origin-Host }
+        { Origin-Realm }
+        { Destination-Realm }
+        { User-Identity }
+        { Subs-Req-Type }
+      * { Data-Reference }
+        [ DRMP ]
+        [ Destination-Host ]
+      * [ Supported-Features ]
+        [ Wildcarded-Public-Identity ]
+        [ Wildcarded-IMPU ]
+      * [ Service-Indication ]
+        [ Send-Data-Indication ]
+        [ Server-Name ]
+      * [ Identity-Set ]
+        [ Expiry-Time ]
+      * [ DSAI-Tag ] 
+        [ One-Time-Notification]
+        [ User-Name ]
+        [ OC-Supported-Features ]
+      * [ AVP ]
+      * [ Proxy-Info ]
+      * [ Route-Record ]
+
+    SNA ::=	< Diameter Header: 308, PXY >
+        < Session-Id >
+        { Vendor-Specific-Application-Id }
+        { Auth-Session-State }
+        { Origin-Host }
+        { Origin-Realm }
+
+        [ DRMP ]
+        [ Result-Code ]
+        [ Experimental-Result ]
+        [ Wildcarded-Public-Identity ]
+        [ Wildcarded-IMPU ]
+      * [ Supported-Features ]
+        [ User-Data ]
+        [ Expiry-Time ] 
+        [ OC-Supported-Features ]
+        [ OC-OLR ]
+;     * [ Load ]
+      * [ AVP ]
+        [ Failed-AVP ]
+      * [ Proxy-Info ]
+      * [ Route-Record ]
+
+    PNR ::=	< Diameter Header:  309, REQ, PXY >
+        < Session-Id >
+        { Vendor-Specific-Application-Id }
+        { Auth-Session-State }
+        { Origin-Host }
+        { Origin-Realm }
+        { Destination-Host }
+        { Destination-Realm }
+        { User-Identity }
+        { User-Data }
+        [ DRMP ]
+      * [ Supported-Features ]
+        [ Wildcarded-Public-Identity ]
+        [ Wildcarded-IMPU ]
+        [ User-Name ]
+      * [ AVP ]
+      * [ Proxy-Info ]
+      * [ Route-Record ]
+
+    PNA ::= < Diameter Header: 309, PXY >
+        < Session-Id >
+        { Vendor-Specific-Application-Id }
+        { Auth-Session-State }
+        { Origin-Host }
+        { Origin-Realm }
+        [ DRMP ]
+        [ Result-Code ]
+        [ Experimental-Result ]
+      * [ Supported-Features ]
+      * [ AVP ]
+        [ Failed-AVP ]
+      * [ Proxy-Info ]
+      * [ Route-Record ]
+
+;; ===========================================================================
+
+@grouped
+
+    OC-Supported-Features ::= < AVP Header: 621 10415 >
+        [ OC-Feature-Vector ]
+      * [ AVP ]
+
+    OC-OLR ::= < AVP Header: 623 10415 >
+        < OC-Sequence-Number >
+        < OC-Report-Type >
+        [ OC-Reduction-Percentage ]
+        [ OC-Validity-Duration ]
+      * [ AVP ]
+
+    Supported-Features ::=  < AVP Header: 628 10415 >
+        { Vendor-Id }
+        { Feature-List-ID }
+        { Feature-List }
+      * [AVP]
+
+    Supported-Applications ::= 	< AVP Header: 631 10415 >
+ 	  * [ Auth-Application-Id ]
+ 	  * [ Acct-Application-Id ]
+ 	  * [ Vendor-Specific-Application-Id ]
+ 	  * [ AVP ]
+    
+    User-Identity ::= < AVP Header : 700 10415 >
+        [ Public-Identity ]
+        [ MSISDN ]
+      * [ AVP]
+
+    Repository-Data-ID ::= < AVP Header : 715 10415 >
+        [ Service-Indication ]
+        [ Sequence-Number ]
+      * [ AVP]
+
+    Call-Reference-Info ::= < AVP Header : 720 10415 >
+        [ Call-Reference-Number ]
+        [ AS-Number ]
+      * [ AVP]
+
+;; ===========================================================================
+
+@enum Data-Reference
+    RepositoryData                                0
+    IMSPublicIdentity                            10
+    IMSUserState                                 11
+    S_CSCFName                                   12
+    InitialFilterCriteria                        13
+    LocationInformation                          14
+    UserState                                    15
+    ChargingInformation                          16
+    MSISDN                                       17
+    PSIActivation                                18
+    DSAI                                         19
+    ServiceLevelTraceInfo                        21
+    IPAddressSecureBindingInformation            22
+    ServicePriorityLevel                         23
+    SMSRegistrationInfo                          24
+    UEReachabilityForIP                          25
+    TADSinformation                              26
+    STN_SR                                       27
+    UE_SRVCC_Capability                          28
+    ExtendedPriority                             29
+    CSRN                                         30
+    ReferenceLocationInformation                 31
+    IMSI                                         32
+    IMSPrivateUserIdentity                       33
+
+@enum Subs-Req-Type                              
+    Subscribe                                     0
+    Unsubscribe                                   1
+
+@enum Requested-Domain                           
+    CS_DOMAIN                                     0
+    PS_DOMAIN                                     1
+
+@enum Current-Location                           
+    DoNotNeedInitiateActiveLocationRetrieval      0
+    InitiateActiveLocationRetrieval               1
+
+@enum Identity-Set                               
+    ALL_IDENTITIES                                0
+    REGISTERED_IDENTITIES                         1
+    IMPLICIT_IDENTITIES                           2
+    ALIAS_IDENTITIES                              3
+
+@enum Send-Data-Indication                       
+    USER_DATA_NOT_REQUESTED                       0
+    USER_DATA_REQUESTED                           1
+
+@enum One-Time-Notification                      
+    ONE_TIME_NOTIFICATION_REQUESTED               0
+
+@enum Serving-Node-Indication                    
+    ONLY_SERVING_NODES_REQUIRED                   0
+
+@enum Pre-paging-Supported                       
+    PREPAGING_NOT_SUPPORTED                       0
+    PREPAGING_SUPPORTED                           1
+
+@enum Local-Time-Zone-Indication                 
+    ONLY_LOCAL_TIME_ZONE_REQUESTED                0
+    LOCAL_TIME_ZONE_WITH_LOCATION_INFO_REQUESTED  1
+
+@enum OC-Report-Type                             
+    HOST_REPORT                                   0
+    REALM_REPORT                                  1
+
+;; ===========================================================================
+
+@define Result-Code
+
+   ;; === Transient Failures =================================================
+   
+   DIAMETER_USER_DATA_NOT_AVAILABLE              4100
+   DIAMETER_PRIOR_UPDATE_IN_PROGRESS             4101
+   
+   ;; === Permanent Failures =================================================
+   
+   DIAMETER_ERROR_IDENTITIES_DONT_MATCH          5002
+   DIAMETER_ERROR_TOO_MUCH_DATA                  5008
+                                                 
+   DIAMETER_ERROR_USER_DATA_NOT_RECOGNIZED       5100
+   DIAMETER_ERROR_OPERATION_NOT_ALLOWED          5101
+   DIAMETER_ERROR_USER_DATA_CANNOT_BE_READ       5102
+   DIAMETER_ERROR_USER_DATA_CANNOT_BE_MODIFIED   5103
+   DIAMETER_ERROR_USER_DATA_CANNOT_BE_NOTIFIED   5104
+   DIAMETER_ERROR_TRANSPARENT_DATA_OUT_OF_SYNC   5105
+   DIAMETER_ERROR_FEATURE_UNSUPPORTED            5011
+   DIAMETER_ERROR_SUBS_DATA_ABSENT               5106
+   DIAMETER_ERROR_NO_SUBSCRIPTION_TO_DATA        5107
+   DIAMETER_ERROR_DSAI_NOT_AVAILABLE             5108
+   

@@ -1,0 +1,743 @@
+;;
+;; 3GPP TS 29.214, Policy and Charging Control over Rx reference point (Rel 16 - g40)
+;;
+
+@id     16777236
+@vendor 10415 3GPP
+
+@name   'ts29214_rx'
+@prefix 'ts29214_rx'
+
+;; ============================================================================
+
+@inherits diameter_gen_base_rfc6733
+;;  Acct-Application-Id
+  Auth-Application-Id
+  Auth-Session-State
+  Class
+  Destination-Host
+  Destination-Realm
+  Error-Message
+  Error-Reporting-Host
+  Failed-AVP
+  Origin-Host
+  Origin-Realm
+  Origin-State-Id
+  Proxy-Info
+  Redirect-Host
+  Redirect-Host-Usage
+  Redirect-Max-Cache-Time
+  Result-Code
+  Route-Record
+  Session-Id
+  Termination-Cause
+;;  User-Name
+  Vendor-Id
+  Vendor-Specific-Application-Id
+
+@inherits rfc4005_nas
+  Framed-IP-Address
+  Framed-IPv6-Prefix
+
+@inherits rfc4006_cc
+  Final-Unit-Action
+  Granted-Service-Unit
+  Subscription-Id
+  Used-Service-Unit
+  User-Equipment-Info
+
+@inherits rfc7683_oc
+  OC-Supported-Features
+  OC-OLR
+
+@inherits rfc7944
+  DRMP
+
+@inherits rfc8583
+  Load
+
+@inherits ts29229_cx
+  ToS-Traffic-Class        
+  IP-CAN-Type              
+  RAT-Type                 
+  Pre-emption-Capability   
+  Pre-emption-Vulnerability
+  AN-GW-Address            
+  UE-Local-IP-Address      
+  UDP-Source-Port          
+  User-Location-Info-Time  
+  RAN-NAS-Release-Cause    
+  NetLoc-Access-Support    
+  TCP-Source-Port          
+  Max-PLR-DL               
+  Max-PLR-UL               
+
+;; @inherits ts29229_cx
+;;   Supported-Features
+
+@inherits etsi
+  Reservation-Priority
+;;  Line-Identifier
+
+;; @inherits rfc4004_mip
+;;  MIP-Home-Agent-Address
+;;  MIP-Home-Agent-Host
+
+;; =============================================================================
+
+@avp_types
+
+  Experimental-Result                                297     Grouped          M
+  Experimental-Result-Code                           298     Unsigned32       M
+
+  5GMM-Cause                                         573     Unsigned32        V
+  5GS-RAN-NAS-Release-Cause                          572     Grouped           V
+  5GSM-Cause                                         574     Unsigned32        V
+
+  Abort-Cause                                        500     Enumerated       MV
+  Access-Network-Charging-Address                    501     Address          MV
+  Access-Network-Charging-Identifier                 502     Grouped          MV
+  Access-Network-Charging-Identifier-Value           503     OctetString      MV
+  Acceptable-Service-Info                            526     Grouped          MV
+  AF-Application-Identifier                          504     OctetString      MV
+  AF-Charging-Identifier                             505     OctetString      MV
+  AF-Requested-Data                                  551     Unsigned32        V
+  AF-Signalling-Protocol                             529     Enumerated        V
+  Application-Service-Provider-Identity              532     UTF8String        V
+  Callee-Information                                 565     Grouped           V
+  Codec-Data                                         524     OctetString      MV
+  Content-Version                                    552     Unsigned64        V
+  Desired-Max-Latency                                567     Float32           V
+  Desired-Max-Loss                                   568     Float32           V
+  Extended-Max-Requested-BW-DL                       554     Unsigned32        V
+  Extended-Max-Requested-BW-UL                       555     Unsigned32        V
+  Extended-Max-Supported-BW-DL                       556     Unsigned32        V
+  Extended-Max-Supported-BW-UL                       557     Unsigned32        V
+  Extended-Min-Desired-BW-DL                         558     Unsigned32        V
+  Extended-Min-Desired-BW-UL                         559     Unsigned32        V
+  Extended-Min-Requested-BW-DL                       560     Unsigned32        V
+  Extended-Min-Requested-BW-UL                       561     Unsigned32        V
+  Flow-Description                                   507     IPFilterRule     MV
+  Flow-Number                                        509     Unsigned32       MV
+  Flows                                              510     Grouped          MV
+  Flow-Status                                        511     Enumerated       MV
+  Flow-Usage                                         512     Enumerated       MV
+  FLUS-Identifier                                    566     OctetString       V
+  GCS-Identifier                                     538     OctetString       V
+  GLI-Identifier                                     580     OctetString       V
+  HFC-Node-Identifier                                579     OctetString       V
+  IMS-Content-Identifier                             563     OctetString       V
+  IMS-Content-Type                                   564     Enumerated        V
+  IP-Domain-Id                                       537     OctetString       V
+  Line-Type                                          581     Unsigned32        V
+  MA-Information                                     570     Grouped           V
+  MA-Information-Action                              571     Unsigned32        V
+  Max-Requested-Bandwidth-DL                         515     Unsigned32       MV
+  Max-Requested-Bandwidth-UL                         516     Unsigned32	      MV
+  Max-Supported-Bandwidth-DL                         543     Unsigned32        V
+  Max-Supported-Bandwidth-UL                         544     Unsigned32        V
+  MCPTT-Identifier                                   547     OctetString       V
+  MCVideo-Identifier                                 562     OctetString       V
+  Media-Component-Description                        517     Grouped          MV
+  Media-Component-Number                             518     Unsigned32       MV
+  Media-Component-Status                             549     Unsigned32        V
+  Media-Sub-Component                                519     Grouped          MV
+  Media-Type                                         520     Enumerated       MV
+  MPS-Identifier                                     528     OctetString       V
+  Min-Desired-Bandwidth-DL                           545     Unsigned32        V
+  Min-Desired-Bandwidth-UL                           546     Unsigned32        V
+  Min-Requested-Bandwidth-DL                         534     Unsigned32        V
+  Min-Requested-Bandwidth-UL                         535     Unsigned32        V
+  NGAP-Cause                                         575     Grouped           V
+  NGAP-Group                                         576     Unsigned32        V
+  NGAP-Value                                         577     Unsigned32        V
+  NID                                                569     OctetString       V
+  Priority-Sharing-Indicator                         550     Enumerated        V
+  Pre-emption-Control-Info                           553     Unsigned32        V
+  Required-Access-Info                               536     Enumerated        V
+  Retry-Interval                                     541     Unsigned32        V
+  Rx-Request-Type                                    533     Enumerated        V
+  RR-Bandwidth                                       521     Unsigned32       MV
+  RS-Bandwidth                                       522     Unsigned32       MV
+  Service-Authorization-Info                         548     Unsigned32        V
+  Service-URN                                        525     OctetString      MV
+  Service-Info-Status                                527     Enumerated       MV
+  Sharing-Key-DL                                     539     Unsigned32        V
+  Sharing-Key-UL                                     540     Unsigned32        V
+  Specific-Action                                    513     Enumerated       MV
+  SIP-Forking-Indication                             523     Enumerated       MV
+  Sponsor-Identity                                   531     UTF8String        V
+  Sponsored-Connectivity-Data                        530     Grouped           V
+  Sponsoring-Action                                  542     Enumerated        V
+  Wireline-User-Location-Info                        578     Grouped           V
+
+;; From 3GPP TS 29.061
+  3GPP-SGSN-MCC-MNC                                   18     UTF8String        V
+  3GPP-User-Location-Info                             22     OctetString       V
+  3GPP-MS-TimeZone                                    23     OctetString      MV
+  TWAN-Identifier                                     29     OctetString       V
+
+;; From 3GPP TS 29.154
+  Reference-Id                                      4202     OctetString      MV
+
+;; From 3GPP TS 29.212
+;;  ToS-Traffic-Class                                 1014     OctetString      MV
+;;  IP-CAN-Type                                       1027     Enumerated       MV
+;;  RAT-Type                                          1032     Enumerated        V
+;;  Pre-emption-Capability                            1047     Enumerated        V
+;;  Pre-emption-Vulnerability                         1048     Enumerated        V
+;;  AN-GW-Address                                     1050     Address           V
+;;  UE-Local-IP-Address                               2805     Address           V
+;;  UDP-Source-Port                                   2806     Unsigned32        V
+;;  User-Location-Info-Time                           2812     Time              V
+;;  RAN-NAS-Release-Cause                             2819     OctetString       V
+;;  NetLoc-Access-Support                             2824     Unsigned32        V
+;;  TCP-Source-Port                                   2843     Unsigned32        V
+;;  Max-PLR-DL                                        2852     Float32           V
+;;  Max-PLR-UL                                        2853     Float32           V
+
+;; From 3GPP TS 29.273
+  AN-Trusted                                        1503     Enumerated       MV
+
+;; From 3GPP TS 32.299
+  Calling-Party-Address                              831     UTF8String       MV
+  Called-Party-Address                               832     UTF8String       MV
+  Called-Asserted-Identity                          1250     UTF8String       MV
+  Requested-Party-Address                           1251     UTF8String       MV
+
+;; From IETF RFC 4005
+  Called-Station-Id                                   30     UTF8String       MV
+
+;; from 3GPP Cx	  
+    Supported-Features                          628     Grouped         V
+    Feature-List-ID                             629     Unsigned32      V
+    Feature-List                                630     Unsigned32      V
+
+;; =============================================================================
+
+@messages
+
+  AAR ::= < Diameter Header: 265, REQ, PXY >
+          < Session-Id >
+          { Auth-Application-Id }
+          { Origin-Host }
+          { Origin-Realm }
+          { Destination-Realm }
+          [ DRMP ]
+          [ Destination-Host ]
+          [ IP-Domain-Id ]
+          [ Auth-Session-State ]
+          [ AF-Application-Identifier ]
+        * [ Media-Component-Description ]
+          [ Service-Info-Status ]
+          [ AF-Charging-Identifier ]
+          [ SIP-Forking-Indication ]
+        * [ Specific-Action ]
+        * [ Subscription-Id ]
+          [ OC-Supported-Features ]
+        * [ Supported-Features ]
+          [ Reservation-Priority ]
+          [ Framed-IP-Address ]
+          [ Framed-IPv6-Prefix ]
+          [ Called-Station-Id ]
+          [ Service-URN ]
+          [ Sponsored-Connectivity-Data ]
+          [ MPS-Identifier ]
+          [ GCS-Identifier ]
+          [ MCPTT-Identifier ]
+          [ MCVideo-Identifier ]
+          [ IMS-Content-Identifier ]
+          [ IMS-Content-Type ]
+        * [ Calling-Party-Address ]
+          [ Callee-Information ]
+          [ Rx-Request-Type ]
+        * [ Required-Access-Info ]
+          [ AF-Requested-Data ]
+          [ Reference-Id ]
+          [ Pre-emption-Control-Info ]
+          [ Origin-State-Id ]
+        * [ Proxy-Info ]
+        * [ Route-Record ]
+        * [ AVP ]
+
+
+  AAA ::= < Diameter Header: 265, PXY >
+          < Session-Id >
+          { Auth-Application-Id }
+          { Origin-Host }
+          { Origin-Realm }
+          [ DRMP ]
+          [ Result-Code ]
+          [ Experimental-Result ]
+          [ Auth-Session-State ]
+        * [ Access-Network-Charging-Identifier ]
+          [ Access-Network-Charging-Address ]
+          [ Acceptable-Service-Info ]
+      0*2 [ AN-GW-Address ]
+          [ AN-Trusted ]
+          [ Service-Authorization-Info ]
+          [ IP-CAN-Type ]
+          [ MA-Information ]
+          [ NetLoc-Access-Support ]
+          [ RAT-Type ]
+        * [ Flows ]
+          [ OC-Supported-Features ]
+          [ OC-OLR ]
+        * [ Supported-Features ]
+        * [ Subscription-Id ]
+          [ User-Equipment-Info ]
+          [ 3GPP-SGSN-MCC-MNC ]
+          [ NID ]
+        * [ Class ]
+          [ Error-Message ]
+          [ Error-Reporting-Host ]
+          [ Failed-AVP ]
+          [ Retry-Interval ]
+          [ Origin-State-Id ]
+        * [ Redirect-Host ]
+          [ Redirect-Host-Usage ]
+          [ Redirect-Max-Cache-Time ]
+        * [ Proxy-Info ]
+        * [ Load ]
+        * [ AVP ]
+
+  RAR ::= < Diameter Header: 258, REQ, PXY >
+          < Session-Id >
+          { Origin-Host }
+          { Origin-Realm }
+          { Destination-Realm }
+          { Destination-Host }
+          { Auth-Application-Id }
+        * { Specific-Action }
+          [ DRMP ]
+          [ OC-Supported-Features ]
+        * [ Access-Network-Charging-Identifier ]
+          [ Access-Network-Charging-Address ]
+      0*2 [ AN-GW-Address ]
+          [ AN-Trusted ]
+        * [ Flows ]
+        * [ Subscription-Id ]
+          [ Abort-Cause ]
+          [ IP-CAN-Type ]
+          [ MA-Information ]
+          [ NetLoc-Access-Support ]
+          [ RAT-Type ]
+          [ Sponsored-Connectivity-Data ]
+          [ 3GPP-User-Location-Info ]
+          [ User-Location-Info-Time ]
+          [ 3GPP-MS-TimeZone ]
+        * [ RAN-NAS-Release-Cause ]
+        * [ 5GS-RAN-NAS-Release-Cause ]
+          [ 3GPP-SGSN-MCC-MNC ]
+          [ NID ]
+          [ TWAN-Identifier ]
+          [ TCP-Source-Port ]
+          [ UDP-Source-Port ]
+          [ UE-Local-IP-Address ]
+          [ Wireline-User-Location-Info ]
+          [ Origin-State-Id ]
+        * [ Class ]
+        * [ Proxy-Info ]
+        * [ Route-Record ]
+        * [ AVP ]
+
+  RAA ::= < Diameter Header: 258, PXY >
+          < Session-Id >
+          { Origin-Host }
+          { Origin-Realm }
+          [ DRMP ]
+          [ Result-Code ]
+          [ Experimental-Result ]
+          [ OC-Supported-Features ]
+          [ OC-OLR ]
+        * [ Media-Component-Description ]
+          [ Service-URN ]
+          [ Origin-State-Id ]
+        * [ Class ]
+          [ Error-Message ]
+          [ Error-Reporting-Host ]
+        * [ Redirect-Host ]
+          [ Redirect-Host-Usage ]
+          [ Redirect-Max-Cache-Time ]
+          [ Failed-AVP ]
+        * [ Proxy-Info ]
+        * [ AVP ]
+
+  STR ::= < Diameter Header: 275, REQ, PXY >
+          < Session-Id >
+          { Origin-Host }
+          { Origin-Realm }
+          { Destination-Realm }
+          { Auth-Application-Id }
+          { Termination-Cause }
+          [ DRMP ]
+          [ Destination-Host ]
+          [ OC-Supported-Features ]
+        * [ Required-Access-Info ]
+        * [ Class ]
+          [ Origin-State-Id ]
+        * [ Proxy-Info ]
+        * [ Route-Record ]
+        * [ AVP ]
+
+  STA ::= < Diameter Header: 275, PXY >
+          < Session-Id >
+          { Origin-Host }
+          { Origin-Realm }
+          [ DRMP ]
+          [ Result-Code ]
+          [ Error-Message ]
+          [ Error-Reporting-Host ]
+          [ OC-Supported-Features ]
+          [ OC-OLR ]
+          [ Failed-AVP ]
+          [ Sponsored-Connectivity-Data ]
+          [ Origin-State-Id ]
+          [ 3GPP-User-Location-Info ]
+          [ User-Location-Info-Time ]
+          [ 3GPP-MS-TimeZone ]
+        * [ RAN-NAS-Release-Cause ]
+        * [ 5GS-RAN-NAS-Release-Cause ]
+          [ 3GPP-SGSN-MCC-MNC ]
+          [ NID ]
+          [ TWAN-Identifier ]
+          [ TCP-Source-Port ]
+          [ UDP-Source-Port ]
+          [ UE-Local-IP-Address ]
+          [ NetLoc-Access-Support ]
+          [ Wireline-User-Location-Info ]
+        * [ Class ]
+        * [ Redirect-Host ]
+          [ Redirect-Host-Usage ]
+          [ Redirect-Max-Cache-Time ]
+        * [ Proxy-Info ]
+        * [ Load ]
+        * [ AVP ]
+
+  ASR ::= < Diameter Header: 274, REQ, PXY >
+          < Session-Id >
+          { Origin-Host }
+          { Origin-Realm }
+          { Destination-Realm }
+          { Destination-Host }
+          { Auth-Application-Id }
+          { Abort-Cause }
+          [ DRMP ]
+          [ OC-Supported-Features ]
+          [ Origin-State-Id ]
+        * [ Proxy-Info ]
+        * [ Route-Record ]
+        * [ AVP ]
+
+  ASA ::= < Diameter Header: 274, PXY >
+          < Session-Id >
+          { Origin-Host }
+          { Origin-Realm }
+          [ DRMP ]
+          [ Result-Code ]
+          [ OC-Supported-Features ]
+          [ OC-OLR ]
+          [ Origin-State-Id ]
+          [ Error-Message ]
+          [ Error-Reporting-Host ]
+          [ Failed-AVP ]
+        * [ Redirect-Host ]
+          [ Redirect-Host-Usage ]
+          [ Redirect-Max-Cache-Time ]
+        * [ Proxy-Info ]
+        * [ AVP ]
+
+;; ============================================================================
+
+@grouped
+
+  Access-Network-Charging-Identifier ::= < AVP Header: 502 >
+          { Access-Network-Charging-Identifier-Value }
+        * [ Flows ]
+
+  Flows ::= < AVP Header: 510 >
+	      { Media-Component-Number }
+        * [ Flow-Number]
+		* [ Content-Version ]
+          [ Final-Unit-Action ] 
+          [ Media-Component-Status ]
+        * [ AVP ]
+
+  Media-Component-Description ::= < AVP Header: 517 >
+          { Media-Component-Number }     ; Ordinal number of the media comp.
+        * [ Media-Sub-Component ]        ; Set of flows for one flow identifier
+          [ AF-Application-Identifier ]
+          [ FLUS-Identifier ]
+          [ Media-Type ]
+          [ Max-Requested-Bandwidth-UL ]
+          [ Max-Requested-Bandwidth-DL ]
+          [ Max-Supported-Bandwidth-UL ]
+          [ Max-Supported-Bandwidth-DL ]
+          [ Min-Desired-Bandwidth-UL ]
+          [ Min-Desired-Bandwidth-DL ]
+          [ Min-Requested-Bandwidth-UL ]
+          [ Min-Requested-Bandwidth-DL ]
+          [ Extended-Max-Requested-BW-UL ]
+          [ Extended-Max-Requested-BW-DL ]
+          [ Extended-Max-Supported-BW-UL ]
+          [ Extended-Max-Supported-BW-DL ]
+          [ Extended-Min-Desired-BW-UL ]
+          [ Extended-Min-Desired-BW-DL ]
+          [ Extended-Min-Requested-BW-UL ]
+          [ Extended-Min-Requested-BW-DL ]
+          [ Flow-Status ]
+          [ Priority-Sharing-Indicator ]
+          [ Pre-emption-Capability ]
+          [ Pre-emption-Vulnerability ]
+          [ Reservation-Priority ]
+          [ RS-Bandwidth ]
+          [ RR-Bandwidth ]
+      0*2 [ Codec-Data ]
+          [ Sharing-Key-DL ]
+          [ Sharing-Key-UL ]
+          [ Content-Version ]
+          [ Max-PLR-DL ]
+          [ Max-PLR-UL ]
+          [ Desired-Max-Latency ]
+          [ Desired-Max-Loss ]
+        * [ AVP ]
+
+  Media-Sub-Component ::= < AVP Header: 519 >
+          { Flow-Number }                ; Ordinal number of the IP flow
+      0*2 [ Flow-Description ]           ; UL and/or DL
+          [ Flow-Status ]
+          [ Flow-Usage ]
+          [ Max-Requested-Bandwidth-UL ]
+          [ Max-Requested-Bandwidth-DL ]
+          [ Extended-Max-Requested-BW-UL ]
+          [ Extended-Max-Requested-BW-DL ]
+          [ AF-Signalling-Protocol ]
+          [ ToS-Traffic-Class ]
+        * [ AVP ]
+
+  Acceptable-Service-Info ::= < AVP Header: 526 >
+        * [ Media-Component-Description ]
+          [ Max-Requested-Bandwidth-DL ]
+          [ Max-Requested-Bandwidth-UL ]
+          [ Extended-Max-Requested-BW-DL ]
+          [ Extended-Max-Requested-BW-UL ]
+        * [ AVP ]
+
+  Sponsored-Connectivity-Data ::= < AVP Header: 530 >
+          [ Sponsor-Identity ]
+          [ Application-Service-Provider-Identity ]
+          [ Granted-Service-Unit ]
+          [ Used-Service-Unit ]
+          [ Sponsoring-Action ]
+        * [ AVP ]
+
+  Callee-Information ::= < AVP Header: 565 >
+          [ Called-Party-Address ]
+        * [ Requested-Party-Address ]
+        * [ Called-Asserted-Identity ]
+        * [ AVP ]
+
+  MA-Information ::= < AVP Header: 570 >
+          [ IP-CAN-Type ]
+          [ RAT-Type ]
+          [ MA-Information-Action ]
+        * [ AVP ]
+
+  5GS-RAN-NAS-Release-Cause ::= < AVP Header: 572 >
+          [ 5GMM-Cause ]
+          [ 5GSM-Cause ]
+          [ NGAP-Cause ]
+        * [ AVP ]
+
+  NGAP-Cause ::= < AVP Header: 575 >
+          { NGAP-Group }
+          { NGAP-Value }
+
+  Wireline-User-Location-Info ::= < AVP Header: 578 >
+          [ HFC-Node-Identifier ]
+          [ GLI-Identifier ]
+          [ Line-Type ]
+        * [ AVP ]
+
+  Experimental-Result ::= < AVP Header: 297 >
+          { Vendor-Id }
+          { Experimental-Result-Code }
+
+;; from 3GPP Cx
+    Supported-Features ::= < AVP Header: 628 >
+        { Vendor-Id }
+        { Feature-List-ID }
+        { Feature-List }
+      * [ AVP ]
+
+;; ===========================================================================
+
+@enum Abort-Cause
+  BEARER_RELEASED                                      0
+  INSUFFICIENT_SERVER_RESOURCES                        1
+  INSUFFICIENT_BEARER_RESOURCES                        2
+  PS_TO_CS_HANDOVER                                    3
+  SPONSORED_DATA_CONNECTIVITY_DISALLOWED               4
+  
+@enum Flow-Status
+  ENABLED-UPLINK                                       0
+  ENABLED-DOWNLINK                                     1
+  ENABLED                                              2
+  DISABLED                                             3
+  REMOVED                                              4
+
+@enum Flow-Usage
+  NO_INFORMATION                                       0
+  RTCP                                                 1
+  AF_SIGNALLING                                        2
+  
+@enum Specific-Action
+  CHARGING_CORRELATION_EXCHANGE                        1
+  INDICATION_OF_LOSS_OF_BEARER                         2
+  INDICATION_OF_RECOVERY_OF_BEARER                     3
+  INDICATION_OF_RELEASE_OF_BEARER                      4
+  Void                                                 5
+  IP-CAN_CHANGE                                        6
+  INDICATION_OF_OUT_OF_CREDIT                          7
+  INDICATION_OF_SUCCESSFUL_RESOURCES_ALLOCATION        8
+  INDICATION_OF_FAILED_RESOURCES_ALLOCATION            9
+  INDICATION_OF_LIMITED_PCC_DEPLOYMENT                10
+  USAGE_REPORT                                        11
+  ACCESS_NETWORK_INFO_REPORT                          12
+  INDICATION_OF_RECOVERY_FROM_LIMITED_PCC_DEPLOYMENT  13
+  INDICATION_OF_ACCESS_NETWORK_INFO_REPORTING_FAILURE 14
+  INDICATION_OF_TRANSFER_POLICY_EXPIRED               15
+  PLMN_CHANGE                                         16
+  EPS_FALLBACK                                        17
+  INDICATION_OF_REALLOCATION_OF_CREDIT                18
+  
+@enum Media-Type
+  AUDIO                                                0
+  VIDEO                                                1
+  DATA                                                 2
+  APPLICATION                                          3
+  CONTROL                                              4
+  TEXT                                                 5
+  MESSAGE                                              6
+;;  OTHER                                       0xFFFFFFFF
+
+@enum SIP-Forking-Indication
+  SINGLE_DIALOGUE                                      0
+  SEVERAL_DIALOGUES                                    1
+
+@enum Service-Info-Status
+  FINAL_SERVICE_INFORMATION                            0
+  PRELIMINARY_SERVICE_INFORMATION                      1
+  
+@enum AF-Signalling-Protocol
+  NO_INFORMATION                                       0
+  SIP                                                  1
+
+@enum Rx-Request-Type
+  INITIAL_REQUEST                                      0
+  UPDATE_REQUEST                                       1
+  PCSCF_RESTORATION                                    2
+  
+@enum Required-Access-Info
+  USER_LOCATION                                        0
+  MS_TIME_ZONE                                         1
+  
+@enum Sponsoring-Action
+  DISABLE_SPONSORING                                   0
+  ENABLE_SPONSORING                                    1
+
+@enum Priority-Sharing-Indicator
+  PRIORITY_SHARING_ENABLED                             0
+  PRIORITY_SHARING_DISABLED                            1
+
+@enum IMS-Content-Type
+  NO_CONTENT_DETAIL                                    0
+  CAT                                                  1
+  CONFERENCE                                           2
+
+;; From 3GPP TS 29.212
+@enum IP-CAN-Type
+  3GPP-GPRS                                            0
+  DOCSIS                                               1
+  xDSL                                                 2
+  WiMAX                                                3
+  3GPP2                                                4
+  3GPP-EPS                                             5
+  Non-3GPP-EPS                                         6
+  FBA                                                  7
+  3GPP-5GS                                             8
+  Non-3GPP-5GS                                         9
+
+;; From 3GPP TS 29.273
+@enum AN-Trusted
+  TRUSTED                                              0
+  UNTRUSTED                                            1
+
+;; From 3GPP TS 183.017
+;; @enum Reservation-Priority
+;;    DEFAULT                                              0
+;;    PRIORITY-ONE                                         1
+;;    PRIORITY-TWO                                         2
+;;    PRIORITY-THREE                                       3
+;;    PRIORITY-FOUR                                        4
+;;    PRIORITY-FIVE                                        5
+;;    PRIORITY-SIX                                         6
+;;    PRIORITY-SEVEN                                       7
+
+;; From 3GPP TS 29.212
+@enum IP-CAN-Type
+  3GPP-GPRS                                           0
+  DOCSIS                                              1
+  xDSL                                                2
+  WiMAX                                               3
+  3GPP2                                               4
+  3GPP-EPS                                            5
+  Non-3GPP-EPS                                        6
+  FBA                                                 7
+  3GPP-5GS                                            8
+  Non-3GPP-5GS                                        9
+
+@enum RAT-Type
+  WLAN                                                0
+  VIRTUAL                                             1
+  TRUSTED-N3GA                                        2
+  WIRELINE                                            3
+  WIRELINE-CABLE                                      4
+  WIRELINE-BBF                                        5
+  UTRAN                                            1000
+  GERAN                                            1001
+  GAN                                              1002
+  HSPA_EVOLUTION                                   1003
+  EUTRAN                                           1004
+  EUTRAN-NB-IoT                                    1005
+  NR                                               1006
+  LTE-M                                            1007
+  NR-U                                             1008
+  CDMA2000_1X                                      2000
+  HRPD                                             2001
+  UMB                                              2002
+  EHRPD                                            2003
+  
+@enum Pre-emption-Capability
+  PRE-EMPTION_CAPABILITY_ENABLED                      0
+  PRE-EMPTION_CAPABILITY_DISABLED                     1
+  
+@enum Pre-emption-Vulnerability
+  PRE-EMPTION_VULNERABILITY_ENABLED                   0
+  PRE-EMPTION_VULNERABILITY_DISABLED                  1
+
+;; ===========================================================================
+
+@define Result-Code
+
+  INVALID_SERVICE_INFORMATION                       5061
+  FILTER_RESTRICTIONS                               5062
+  REQUESTED_SERVICE_NOT_AUTHORIZED                  5063
+  DUPLICATED_AF_SESSION                             5064
+  IP-CAN_SESSION_NOT_AVAILABLE                      5065
+  UNAUTHORIZED_NON_EMERGENCY_SESSION                5066
+  UNAUTHORIZED_SPONSORED_DATA_CONNECTIVITY          5067
+  TEMPORARY_NETWORK_FAILURE                         5068
+  UNAUTHORIZED_NON_RLOS_SESSION                     5069
+  
+  REQUESTED_SERVICE_TEMPORARILY_NOT_AUTHORIZED      4261

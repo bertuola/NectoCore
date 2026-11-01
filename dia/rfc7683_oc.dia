@@ -1,0 +1,44 @@
+;;
+;; IETF RFC 7683, Diameter Overload Indication Conveyance
+;;
+
+@name   'rfc7683_oc'
+@vendor 13019 ETSI
+
+;@prefix 'rfc7683_oc'
+;@inherits diameter_gen_base_rfc6733
+;@inherits rfc4004_mip MIP-Home-Agent-Address MIP-Home-Agent-Host
+
+
+;; ===========================================================================
+
+@avp_types
+
+  OC-Supported-Features   621     Grouped         MV
+  OC-Feature-Vector       622     Unsigned64      -
+  OC-OLR                  623     Grouped         MV
+  OC-Sequence-Number      624     Unsigned64      -
+  OC-Validity-Duration    625     Unsigned32      -
+  OC-Report-Type          626     Enumerated      -
+  OC-Reduction-Percentage 627     Unsigned32      -
+
+;; ===========================================================================
+
+@enum OC-Report-Type
+  HOST_REPORT     0
+  REALM_REPORT    1
+
+;; ===========================================================================
+
+@grouped
+
+  OC-Supported-Features ::= < AVP Header: 621 >
+      [ OC-Feature-Vector ]
+    * [ AVP ]
+
+  OC-OLR ::= < AVP Header: 623 >
+      < OC-Sequence-Number >
+      < OC-Report-Type >
+      [ OC-Reduction-Percentage ]
+      [ OC-Validity-Duration ]
+    * [ AVP ]

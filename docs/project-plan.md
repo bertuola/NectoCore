@@ -1,0 +1,1427 @@
+# OpenDSC — Open Diameter Signaling Controller
+
+Spec Kit project plan for a Diameter DRA/DEA and edge middleware on the BEAM.
+
+## Project name
+
+**OpenDSC** stands for **Open Diameter Signaling Controller**. "Diameter Signaling Controller" is the industry's name for a product combining DRA, DEA and interworking functions, so telecom people would recognise the category straight away. The downside is that it reads like a generic category label, so collisions are likely: check availability on GitHub and hex.pm, and search for existing "OpenDSC" projects in the Diameter space, before publishing.
+
+Scope note: OpenDSC covers the DRA and DEA functions and adds edge middleware for backend applications. Protocol interworking functions (for example Diameter to MAP) are not on the current roadmap.
+
+Names: the Erlang core is the OTP application `opendsc` (its public API module is also `opendsc`), every module uses the `opendsc_` prefix, and the backend behaviour is `opendsc_backend`. These names are used from F1 onward.
+
+## Contents
+
+0. [Project name](#project-name)
+1. [About this document](#1-about-this-document)
+2. [Project summary](#2-project-summary)
+3. [Architecture](#3-architecture)
+4. [Toolchain and setup](#4-toolchain-and-setup)
+5. [Spec Kit workflow per feature](#5-spec-kit-workflow-per-feature)
+6. [Constitution](#6-constitution)
+7. [Roadmap](#7-roadmap)
+8. [Feature commands](#8-feature-commands)
+9. [Design reference](#9-design-reference)
+10. [Diameter interfaces](#10-diameter-interfaces)
+11. [Specifications baseline](#11-specifications-baseline)
+12. [Review checklist](#12-review-checklist)
+13. [Open decisions](#13-open-decisions)
+14. [Design rationale](#14-design-rationale)
+15. [Name candidates considered](#15-name-candidates-considered)
+
+---
+
+## 1. About this document
+
+This file collects every decision taken so far and the Spec Kit commands that implement them. Keep it in the repository (for example `docs/project-plan.md`) so it is versioned with the code, and point Copilot at it when a plan needs context ("see docs/project-plan.md, section 9").
+
+Increment specifications: every feature is refined into its own specification before implementation (section 5) and kept in `docs/increments/Fn.md`. This plan holds the roadmap, the constitution, the shared design reference and the Spec Kit texts, and links to those files.
+
+Companion file: `diameter-agent-specifications.xlsx` tracks each specification (version pinned, reading and implementation status). Its roadmap sheet predates the renumbering in this document; section 7 here is authoritative.
+
+Command syntax: the commands are written as `/speckit-<name>`. Some Spec Kit versions and agent setups use `/speckit.<name>` instead; use whichever form Copilot Chat autocompletes after typing `/speckit`.
+
+## 2. Project summary
+
+| Topic | Decision |
+|---|---|
+| Name | OpenDSC (Open Diameter Signaling Controller) |
+| Purpose | Open-source learning project |
+| Standards | IETF RFC 6733, GSMA IR.88, 3GPP Release 19 (frozen December 2025) |
+| Roles | Relay agent, proxy agent (DRA/DEA), edge middleware for in-node backend applications; selectable per Diameter application and realm |
+| Excluded role | Redirect agent |
+| Build order | DRA first: peer connectivity (F1), then routing and the platform (F2–F11); DEA border functions from F12 |
+| Base protocol | Reused from Erlang/OTP `diameter` (peer FSM, CER/DWR/DPR, codec, transport) |
+| Language | Hybrid: Erlang core (rebar3), Elixir layer for management API, CLI and observability glue |
+| Platform | Erlang/OTP 29, pinned to an exact patch release in CI (29.1.2 as of October 2026); Elixir 1.20.x (1.20.2 as of October 2026), which requires OTP 27+ and is compatible with OTP 29 |
+| Interfaces (build order) | S6a/S6d → S13/S13' → Cx/Dx → Sh/Dh → SLg → SLh → Gy/Ro → Gx/Rx/S9 (with PCRF session binding). Not implemented at this stage (deferred): SWx/S6b/SWm (+ SWd) |
+| DEA border functions | Topology hiding, per-partner screening, dictionary validation, overload control (DOIC) |
+| Transports | TCP, SCTP single-homed and multihomed, TLS over TCP; DTLS over SCTP as stretch goal |
+| High availability | Not now; design kept open (state behind a storage behaviour) |
+| Configuration | Bootstrap in release config; operational data as JSON; runtime changes through a config manager publishing a `persistent_term` snapshot |
+| Management | Runtime REST API and CLI (Elixir layer) |
+| Observability | Structured JSON logs, Prometheus metrics, pcap export, OpenTelemetry tracing |
+| Operations | SASL and `os_mon` in the release; alarm management based on ITU-T X.733 / 3GPP TS 32.111 |
+| Backends | In-node through the `opendsc_backend` behaviour, or external over REST (HTTP/2, JSON) through a REST adapter that is itself a `opendsc_backend` implementation |
+| Testing | Own Erlang/Elixir test peers, Wireshark checks, fuzzing, and mandatory verification against at least one independent Diameter implementation (interoperability lab, F7) |
+| Security | Peer admission and authorization, TLS identity validation, management RBAC with audit log, threat model |
+| Privacy | Sensitive-data classes; authentication material never logged or captured; bounded metric labels |
+| Lifecycle | systemd readiness, graceful shutdown with DPR, backup and restore, upgrade with rollback |
+| Governance | OSI license (Apache-2.0 recommended), CI with Dialyzer, xref, coverage and dependency audits, security policy |
+| Performance | Functional correctness only |
+| Runtime | Bare metal or VMs, OTP releases under systemd |
+| Developer experience | Erlang: comfortable. Elixir: new (learning through the ops layer) |
+
+## 3. Architecture
+
+```
+                        Diameter peers (MME, SGSN, PCRF, IPX partners)
+                                          |
++-----------------------------------------v-----------------------------------------+
+|  Edge layer — applied to every request, in every role                              |
+|  [Peers & transport]  [Screening & topology hiding]  [Validation]  [Overload]     |
+|  Structured logging and alarms throughout                                          |
++-----------------------------------------+-----------------------------------------+
+                                          |
+                                 Routing decision
+                     (realm, host, application, session affinity)
+                         /                                  \
+              Relay / proxy (DRA, DEA)              Local delivery (middleware)
+                        |                                     |
+              Other Diameter nodes                  opendsc_backend behaviour
+                                                      /               \
+                                            In-node module        REST adapter
+                                            (same release)       (HTTP/2, JSON)
+                                                                       |
+                                                              External backends
+                                                         (HSS, PCRF, OCS logic in
+                                                              any language)
+
++------------------------------------------------------------------------------------+
+|  Elixir ops layer: REST API, CLI, metrics, tracing  →  calls the opendsc public API |
++------------------------------------------------------------------------------------+
+```
+
+Dependency rules:
+
+- The Elixir layer depends on `opendsc`; `opendsc` never depends on the Elixir layer.
+- Backends depend on the `opendsc` API and implement `opendsc_backend`; `opendsc` resolves backend modules from configuration at start-up and never depends on them at compile time.
+- Local delivery is a routing outcome next to relay and proxy; nothing bypasses the edge layer.
+- The REST adapter is a separate OTP application that implements `opendsc_backend` like any in-node backend, so the core does not change and deadlines, duplicate detection and error answers apply to REST backends too.
+
+## 4. Toolchain and setup
+
+Prerequisites:
+
+- Erlang/OTP 29, pinned to an exact patch release (29.1.2 as of October 2026), and rebar3. OTP 27 is the technical minimum for the built-in `json` module, but OTP 29 is the project baseline for its documentation and safety checks and its 2026 security fixes (section 14.17).
+- Elixir 1.20.x when the ops layer starts (F15), pinned to an exact patch release (1.20.2 as of October 2026): it requires OTP 27+ and is compatible with OTP 29, while Elixir 1.19 only states support for OTP 28.1+. Pin versions per project with `mise` or `asdf`.
+- Python 3.11+ and `uv` (for Spec Kit), git.
+- SCTP: `sudo modprobe sctp` (make it persistent) and the `lksctp-tools` package.
+- Wireshark / tcpdump for independent protocol checks.
+
+VS Code extensions: GitHub Copilot Chat (Agent mode), Erlang Language Platform (ELP), ElixirLS.
+
+Create the project:
+
+```bash
+uv tool install specify-cli
+specify init opendsc --integration copilot
+cd opendsc
+git init            # only if specify did not create a repository
+code .
+```
+
+### Test coverage
+
+Add to `rebar.config` of the core:
+
+```erlang
+{cover_enabled, true}.
+{cover_opts, [verbose]}.
+%% Generated from .dia dictionaries; their correctness is checked against the TS, not by coverage.
+{cover_excl_mods, [opendsc_s6a]}.   %% extend with each generated dictionary module
+```
+
+Run before every merge:
+
+```bash
+rebar3 eunit --cover
+rebar3 ct --cover
+rebar3 cover --verbose --min_coverage=80   # aggregates EUnit and CT data; fails below 80%
+```
+
+The HTML report is written under `_build/test/cover/`. For the Elixir layer: `mix compile --warnings-as-errors` and `mix test --cover --warnings-as-errors`, so Elixir 1.20 type violations fail the build like OTP 29's warnings do on the Erlang side.
+
+### Documentation
+
+Repository layout:
+
+```
+README.md                      entry point: what OpenDSC is, status, quick start (updated every feature)
+CHANGELOG.md                   one entry per feature (Keep a Changelog format)
+docs/
+  project-plan.md              this document
+  architecture.md              roles, layers, supervision tree, data flows
+  adr/NNNN-<title>.md          architecture decision records
+  increments/Fn.md             increment specifications produced by refinement (section 5)
+  configuration.md             bootstrap settings and operational JSON reference
+  backends.md                  opendsc_backend guide and REST contract
+  security/
+    threat-model.md            FS.19 interconnect threats and the node's own attack surface
+  interop/
+    <feature>.md               interoperability results with captures (from F7)
+  operations/
+    log-events.md              generated from the log event registry
+    lifecycle.md               start-up, shutdown, backup, restore, upgrade, rollback
+    alarms.md                  generated from the alarm definitions, with operator actions
+  api/
+    management.openapi.json    management API (F15)
+    backends.openapi.json      REST backend contract (F16)
+```
+
+README.md structure (kept in this order; sections marked * change with most features):
+
+1. Title, one-line description, CI and coverage badges, learning-project notice
+2. What OpenDSC is: roles (relay, proxy DRA/DEA, edge middleware) and supported interfaces *
+3. Status: feature table mirroring section 7 of this plan *
+4. Capabilities available now, and limitations *
+5. Requirements: OTP and Elixir versions, rebar3, SCTP prerequisites *
+6. Quick start: build, test, run a release *
+7. Configuration: bootstrap versus operational JSON, minimal example *
+8. Documentation: links to `docs/` (architecture, configuration, operations, API, interop results) *
+9. Standards: main specifications with links to section 11 of this plan
+10. Project layout
+11. Contributing, security policy, license
+
+Update rule: every feature updates the starred sections it affects in the same pull request. The status table is updated when the feature branch merges, and the CHANGELOG entry and the README status must agree. A CI check fails if the README status table and the roadmap in this plan disagree.
+
+API documentation with ExDoc. Since OTP 27, `-moduledoc` and `-doc` attributes in Erlang source are rendered by ExDoc. Documentation settings in the core's `rebar.config`:
+
+```erlang
+%% Documentation generation
+{project_plugins, [
+    rebar3_ex_doc
+]}.
+
+{ex_doc, [
+    {main, "README.md"},
+
+    {extras, [
+        {"README.md", #{title => "Overview"}},
+        {"CHANGELOG.md", #{title => "Changelog"}},
+        {"LICENSE", #{title => "License"}},
+        {"docs/architecture.md", #{title => "Architecture"}},
+        {"docs/configuration.md", #{title => "Configuration"}},
+        {"docs/backends.md", #{title => "Backends"}},
+        {"docs/operations/log-events.md",
+            #{title => "Log Events"}},
+        {"docs/operations/alarms.md",
+            #{title => "Alarms"}}
+    ]},
+
+    {source_url,
+        "https://github.com/bertuola/OpenDSC"},
+
+    {homepage_url,
+        "https://github.com/bertuola/OpenDSC"},
+
+    {with_mermaid, true}
+]}.
+```
+
+Notes on this configuration:
+
+- `README.md` is listed in `extras` as well as in `main`, because the main page must be one of the extras for ExDoc to find it.
+- Every extra must exist when `rebar3 ex_doc` runs. Add each entry when the feature that creates the file lands (`CHANGELOG.md` and `LICENSE` in F2, `docs/architecture.md` and the log event catalogue in F2, `docs/operations/alarms.md` in F5, `docs/backends.md` in F13), or commit a short placeholder page for each from F2.
+- `with_mermaid` renders Mermaid diagrams in the documentation, for example in `docs/architecture.md`. Check this option, and the string form of the paths, against the `rebar3_ex_doc` version pinned in the project.
+
+Run before every merge:
+
+```bash
+scripts/gen_catalogues.escript   # regenerate log-events.md and alarms.md from the registries
+rebar3 ex_doc                    # core API docs, must build without warnings
+rebar3 ct --suite test/doctest_SUITE   # ct_doctest: examples in module docs and docs/*.md must run
+mix docs                         # Elixir layer (from F15)
+```
+
+A test compares the committed catalogues with freshly generated ones and fails if they differ, so a new log event or alarm cannot be merged without its documentation.
+
+OTP 29 adds two documentation checks used by CI: `xref` reports calls to functions that lack documentation (`undocumented_function_calls`) or are marked `-doc false` (`private_function_calls`), and `ct_doctest` runs the code examples in module docs and documentation files, so examples cannot go stale. Check the exact `ct_doctest` API and whether rebar3's `xref_checks` accepts the new analyses; otherwise run them from a small escript.
+
+## 5. Spec Kit workflow per feature
+
+Every feature goes through the same process: it is refined into an increment specification first, then built with Spec Kit. Run one command at a time in Copilot Chat and review the result before continuing. Commit after every step.
+
+| Step | Command or activity | Notes |
+|---|---|---|
+| 0 | Refine | One question at a time, each building on the previous answers, until the definition of ready below is met; output: `docs/increments/Fn.md` |
+| 1 | `/speckit-specify <feature text>` | What and why only; the text comes from the increment specification |
+| 2 | `/speckit-clarify` | Mandatory: settle the increment's open items and anything new; correct telecom details directly in `spec.md` |
+| 3 | `/speckit-plan <technical hints>` | Technical choices; the text comes from the increment specification |
+| 4 | `/speckit-tasks` | |
+| 5 | `/speckit-analyze` | Catch gaps between spec, plan, tasks and constitution before coding |
+| 6 | `/speckit-implement` | |
+| 7 | `/speckit-converge` | Repeat implement and converge until it reports converged |
+| 8 | Independent check | Capture with tcpdump and inspect in Wireshark; from F7, run the interoperability lab and record the result (see section 12) |
+| 9 | Documentation | Regenerate catalogues, build ExDoc without warnings, update README.md (status table and affected sections), configuration reference, OpenAPI, ADRs and CHANGELOG |
+| 10 | Close | Merge the feature branch, tag (`v0.N.0`), update the roadmap status, amend the constitution if the feature revealed a missing principle |
+
+Refinement (step 0) shapes the increment before Spec Kit sees it; `/speckit-clarify` (step 2) then resolves ambiguities in the `spec.md` that Spec Kit generated. Refine one increment ahead of implementation, not the whole roadmap at once: what is learned building one increment changes how the next should look.
+
+### Definition of ready
+
+An increment goes to `/speckit-specify` only when its specification in `docs/increments/Fn.md` contains:
+
+- [ ] A scope table: in scope, out of scope, and which later increment covers each excluded item.
+- [ ] Numbered functional requirements (FR-n).
+- [ ] Configuration items with types and defaults.
+- [ ] Log events and alarms with triggers and fields.
+- [ ] Numbered acceptance scenarios, each mapped to the requirements it covers.
+- [ ] Quality, documentation, packaging and naming decisions.
+- [ ] Every conflict with the constitution resolved, by an amendment or a documented exception.
+- [ ] Open items, each marked to decide in `/speckit-clarify` or to verify against the OTP documentation.
+- [ ] The `/speckit-specify` and `/speckit-plan` texts.
+
+If refinement shows an increment is too large to meet the definition of ready in one session, it is split, and the roadmap and README are updated in the same change, as happened with the original F1.
+
+### Refinement prompt
+
+Start every refinement session with the same prompt:
+
+```
+We are refining increment Fn of OpenDSC (see docs/project-plan.md: roadmap, constitution, design reference, and the specs of earlier increments in docs/increments/). Ask me one question at a time, each building on my previous answers, with 2–4 options and the context I need to choose. Cover scope, behaviour, configuration, logging and alarms, acceptance, quality, documentation, packaging, and any conflict with the constitution. Stop when the definition of ready is met, then summarise the decisions and write the increment spec.
+```
+
+## 6. Constitution
+
+Run once now; it replaces the earlier constitution and its amendments. Re-run `/speckit-constitution` whenever a principle changes.
+
+```
+/speckit-constitution Create the constitution for OpenDSC (Open Diameter Signaling Controller), an open-source learning project: a Diameter node built on the BEAM, following IETF RFC 6733 and GSMA IR.88.
+
+Purpose and roles
+- The node operates in three roles, selectable per Diameter application and realm: relay agent, proxy agent (DRA/DEA), and edge middleware that terminates Diameter on behalf of backend applications (for example HSS, PCRF or OCS logic). The redirect agent role, including the redirect DRA of 3GPP TS 29.213, is out of scope.
+
+Principles
+Principles apply from F1 unless they name the feature from which they take effect; features before that point are back-filled or re-verified as the principle states. F1 follows its increment specification (docs/increments/F1.md), which is consistent with these principles.
+1. Correctness and standards traceability first. Every protocol behaviour references the defining clause of RFC 6733, the relevant 3GPP technical specification (Release 19, or the latest earlier release for a specification that has no Release 19 version), GSMA IR.88 or GSMA FS.19. Behaviour that is not yet understood from the specifications is recorded as an open question in the plan, never assumed. Performance is not a goal.
+2. Reuse Erlang/OTP's diameter application for the base protocol (peer state machine, CER/DWR/DPR, codec, transport, failover retransmission). Never reimplement it. Generated dictionaries are verified line by line against the defining specification (AVP codes, flags, Vendor-Id 10415).
+3. Hybrid architecture. The protocol core is an Erlang OTP application built with rebar3 and exposes a documented Erlang API. The management API, CLI, REST adapter and observability glue are written in Elixir. The core never depends on the Elixir layer.
+4. One edge layer and an explicit protocol model. Peer and transport management, admission, screening, topology hiding, validation, overload control, structured logging and alarms apply to every request, each from the feature that introduces it: peer management, admission and lifecycle logging in F1, alarms in F5, screening and validation in F12, topology hiding in F14, overload control in F25. F1 forwards nothing and answers every application request with DIAMETER_UNABLE_TO_DELIVER (3002); routing starts in F3. Request routing follows RFC 6733 section 6.1 with a documented precedence (local identity, Destination-Host of a connected peer, realm and Application-Id routing table, default route), peer eligibility, peer selection and failover. Relay, proxy and middleware behaviour, including exactly which identifiers and AVPs each role may add, change or remove, follow RFC 6733 and are documented in one table. Local delivery to a backend is a routing outcome alongside relay and proxy, never a path that bypasses the edge layer.
+5. Backend integration. Backends integrate in-node, by implementing the opendsc_backend behaviour and calling the core's public request API, or externally over REST, through a REST adapter that itself implements opendsc_backend. Both support answering and originating requests. The core never depends on backend modules or on the REST adapter at compile time. The middleware, not the backend, enforces answer deadlines, construction of error answers, and duplicate handling as defined in the design reference (correlation by Origin-Host and End-to-End Identifier, concurrent duplicates, bounded duplicate window, per-application semantics). In relay and proxy roles the node does not eliminate duplicates; it forwards them and preserves the T flag. The JSON representation of Diameter messages used by the REST interface is a versioned public contract described by an OpenAPI document.
+6. OTP design principles and explicit state. Supervision trees and let-it-crash. Transaction state, application session state, routing affinity, bindings and duplicate caches are distinct concepts with separate owners and lifetimes, documented in one state model. No session state inside per-peer or per-request processes. All session, affinity, binding and mapping state lives behind a single storage behaviour (ETS first, replaceable later for high availability).
+7. Configuration. Node bootstrap settings live in the release configuration. Operational data (peers, routes, policies, backends) is JSON with a schema version, validated against one schema, owned by a single config manager and published to the request path as one immutable persistent_term snapshot. Network-driven state lives in ETS, never in persistent_term. Changes are classified hot (snapshot swap), warm (transport add/remove) or cold (restart required). Applying a change is all-or-nothing: if any step fails, completed steps are compensated and the node returns to the previous configuration. The node keeps the last N versions and a last-known-good copy for start-up recovery, and supports explicit rollback. The configuration manager, the persistent_term snapshot, change classes, all-or-nothing application, version history, last-known-good recovery and the schema version apply from F10. Until then (F1 to F9), operational data is read once at start-up from the JSON file: invalid entries are skipped and logged, a missing file starts the node with no peers and a warning, and the file carries no schema version; F10 reads such a file as schema version 1 and decides, during its refinement, whether the skip-and-log rule is kept. No YAML.
+8. Structured logging. Every log entry is one JSON object with a stable event name and a defined field set; free-text messages alone are not allowed. Every event concerning a Diameter peer carries the full peer context: local identity, peer Origin-Host and Origin-Realm with their source (CER/CEA or configuration), configured peer id, transport, local and remote addresses and ports, and connection role. Both languages log through OTP logger handlers with one shared JSON formatter configuration; Elixir Logger backends (deprecated since Elixir 1.20) are not used. Sensitive data is handled as principle 16 requires.
+9. Alarm management. The release includes SASL and os_mon. All alarms flow through SASL's alarm_handler into a supervised alarm manager using an ITU-T X.733 / 3GPP TS 32.111 model: alarm type plus managed object as identity, perceived severity, event type, probable cause, specific problem, timestamps and acknowledgement. Alarms represent conditions, logs represent events; every alarm transition is also logged. Alarm management applies from F5. Until then, conditions that will become alarms (for example a rejected duplicate connection in F1) are logged as events only, and F5 adds the corresponding alarms.
+10. Feature specification content. Every feature specification lists the log events, alarms (raise condition, clear condition, severity), configuration items and security and privacy considerations it introduces, and their acceptance tests.
+11. Test-first with measured coverage. EUnit for units, Common Test for integration with real Diameter peers over loopback, PropEr for routing, screening and validation properties, and generated malformed input (fuzzing) for every decoding and validation path; fuzzing applies from F2, which adds it for F1's peer-file validation and capabilities-exchange admission. Coverage of the Erlang core is collected with rebar3 cover across both EUnit and Common Test runs (rebar3 eunit --cover, rebar3 ct --cover, then rebar3 cover) and must be at least 80%, enforced with rebar3 cover --min_coverage=80. Generated dictionary modules are excluded with cover_excl_mods, and every exclusion is justified by a comment in rebar.config. The Elixir layer uses mix test --cover with the same threshold. Coverage is a floor, not a goal: error answers, timeouts and failure paths are covered by explicit tests. Tests assert log events and alarms. A feature is done only when its tests pass and the coverage threshold is met. Until CI exists (F2), these checks are run locally before merging, together with compilation with warnings as errors, xref and Dialyzer.
+12. Documentation is produced with the code, in every step. This applies from F2 (governance and CI) onward; F2 back-fills the documentation of F1, which delivers only a README and a configuration reference. Every plan and task list includes documentation tasks, and each feature delivers, alongside its code: module and function documentation for every public module (Erlang -moduledoc and -doc attributes, Elixir @moduledoc and @doc), rendered with ExDoc (rebar3 ex_doc for the core, mix docs for the Elixir layer) without warnings, with every documentation example executed by ct_doctest and no calls to undocumented functions reported by xref; updates to the configuration reference for every new bootstrap or operational setting; the log event catalogue and the alarm catalogue (each alarm with meaning, raise and clear conditions, severity and operator action), both generated from the definitions in code so they cannot drift from the implementation; the OpenAPI document (JSON) for any REST change; an architecture decision record for every significant design decision; updates to the threat model when the attack surface changes; an update of README.md (feature status table, capabilities, requirements, quick start, configuration example and documentation links) so the README always describes the current state of the project; and a CHANGELOG entry. A feature is done only when its documentation is complete and the generated documents are up to date.
+13. Small increments, refined before they are built. Every feature is first refined into an increment specification (docs/increments/Fn.md) that meets the definition of ready in the project plan; only then does it go to /speckit-specify. A feature too large to refine in one session is split, and the roadmap is updated in the same change. Every feature leaves the system buildable and runnable, and is tagged when merged.
+14. Runtime. The system is delivered as OTP releases run under systemd on bare metal or virtual machines; systemd integration applies from F11, and earlier features run with rebar3 shell or as a plain rebar3 release. The platform baseline is Erlang/OTP 29, pinned to an exact patch release in CI and in releases; new OTP patch releases are tracked and adopted promptly, because they carry security fixes for diameter, SCTP and TLS. The Elixir layer uses Elixir 1.20.x, also pinned to an exact patch release. Experimental language features (such as native records in OTP 29) are not used.
+15. Security by default. Each peer is configured with exactly one connection direction. An inbound connection is admitted only if the Origin-Host, Origin-Realm and source IP address in its CER all match one configured inbound peer; otherwise the CER is answered with DIAMETER_UNKNOWN_PEER and the connection closed, including when the source address matches no peer or matches a peer configured as outbound. A second connection from an already-connected inbound peer is rejected and the existing one kept. For outbound peers, the Origin-Host and Origin-Realm in the CEA must match the configuration. With TLS, the peer certificate identity must match the peer's Diameter identity. From F12, each peer is authorized for specific realms, applications and commands, and everything else is denied; before that, F1 answers every application request with an error and F3 and F6 relay only along configured routes. Management access requires authentication and role-based authorization, and every change is recorded in an audit log. Secrets (private keys, pseudonym keys, tokens) never appear in logs, configuration exports, captures or the repository. A threat model covering GSMA FS.19 interconnect threats and the node's own attack surface is maintained in the documentation from F2, which back-fills it for F1.
+16. Privacy. Subscriber and security-sensitive data is classified: authentication material (authentication vectors and keys) is never logged, traced, exported or captured in clear; subscriber identifiers (IMSI, MSISDN, IMEI and IMEISV), UE IP addresses and location information are masked by default in logs, traces and packet captures, and unmasked capture requires an explicit, time-limited and audited administrator action. Metric labels use only bounded value sets taken from configuration (peer id, application, command, result-code class), never values received from the network. Logs and captures have a defined retention: log retention is defined in F4, which adds the rotating log file, and capture retention in F17. F1 decodes no application messages, so its logs cannot contain subscriber data.
+17. Interoperability. Every feature that adds or changes a Diameter application, transport or routing behaviour is verified against at least one independent Diameter implementation in addition to the project's own test peers, and the result is recorded in the documentation. This applies from F7 (interoperability lab) onward; F7 re-verifies every earlier feature, which is verified only against the project's own test peers.
+18. Operational lifecycle. On stop, the node sends DPR with Disconnect-Cause DO_NOT_WANT_TO_TALK_TO_YOU to every connected peer and waits a bounded time for each DPA (from F1). From F11 it also reports readiness to systemd only when configuration and services are up, drains in-flight requests within a bound before disconnecting, has documented and tested backup and restore of configuration and keys, and supports upgrades with a tested rollback path, including configuration schema migration.
+19. Governance. The project has an OSI-approved license, contribution guidelines, a code of conduct and a security policy with private vulnerability reporting. A CI pipeline runs on every pull request and on the main branch: formatting checks, compilation with warnings as errors (including OTP 29's default warnings, its warnings for calls to unsafe functions, and the type violations reported by Elixir 1.20's type checker), xref (including unsafe and undocumented function calls), Dialyzer, all tests with the coverage gate, documentation builds with the catalogue staleness check, and dependency audits. Dependencies are pinned with lock files and monitored for vulnerabilities. The main branch is protected and changes merge only through pull requests with green CI. Governance and CI apply from F2, which follows F1; F1 runs the same checks locally (principle 11).
+```
+
+## 7. Roadmap
+
+The order is DRA first, DEA second: F1–F11 build the routing agent inside the home network and the platform around it; the DEA border functions start with F12 (proxy and screening) and F14 (topology hiding). F1 replaces the original F1, which proved too large for one increment; its message relaying moved to F3. Features are refined one ahead of implementation (section 5); refined ones have a specification listed in section 9.13.
+
+| ID | Feature | Main specs | Depends on | Status |
+|---|---|---|---|---|
+| F1 | Peer connectivity: TCP connections, capabilities exchange as a relay, admission, watchdog, disconnect, lifecycle logging (DRA foundation) | RFC 6733, RFC 3539 | — | In progress |
+| F2 | Project governance and CI; back-fills F1 documentation | — | F1 | Not started |
+| F3 | S6a/S6d relay routing: realm routes, Route-Record, loop detection | RFC 6733 §6.1, TS 29.272 | F2 | Not started |
+| F4 | Structured logging completion (routing events, masking, catalogue) | RFC 3339 | F3 | Not started |
+| F5 | Alarm management (SASL, os_mon), including the duplicate-connection alarm | ITU-T X.733, TS 32.111-2 | F4 | Not started |
+| F6 | Routing model: Destination-Host precedence, priority and weight, failover | RFC 6733 §5.5, §6.1 | F5 | Not started |
+| F7 | Interoperability lab; re-verifies F1–F6 | — | F6 | Not started |
+| F8 | SCTP transport, single-homed and multihomed | RFC 9260 | F7 | Not started |
+| F9 | TLS over TCP with identity validation | RFC 6733 §13, RFC 8446, RFC 9325, RFC 9525 | F7 | Not started |
+| F10 | Runtime configuration manager with rollback and recovery | RFC 8259 | F6 | Not started |
+| F11 | Operational lifecycle (readiness, graceful shutdown, backup, upgrade, rollback) | RFC 6733 §5.4 | F10 | Not started |
+| F12 | S6a proxy mode with screening and validation (DEA) | IR.88, FS.19 | F10 | Not started |
+| F13 | Edge middleware with in-node backends | RFC 6733, TS 29.272 | F12 | Not started |
+| F14 | Topology hiding (DEA) | IR.88 | F12 | Not started |
+| F15 | Elixir management API and CLI (RBAC, audit) | RFC 9110, RFC 9457 | F10, F11 | Not started |
+| F16 | REST backend interface for the middleware | RFC 9110, RFC 9113, RFC 9457 | F13, F15 | Not started |
+| F17 | Observability: metrics, pcap export, tracing (privacy, cardinality) | — | F4 | Not started |
+| F18 | S13/S13' equipment identity check (MME/SGSN to EIR) | TS 29.272 | F12, F13 | Not started |
+| F19 | Cx/Dx (IMS CSCF to HSS and SLF) | TS 29.228, TS 29.229 | F18 | Not started |
+| F20 | Sh/Dh (application server to HSS and SLF) | TS 29.328, TS 29.329 | F19 | Not started |
+| F21 | SLg (GMLC to MME, location services) | TS 29.172 | F20 | Not started |
+| F22 | SLh (GMLC to HSS, location routing) | TS 29.173 | F21 | Not started |
+| F23 | Gy/Ro online charging | RFC 8506, TS 32.299 | F22 | Not started |
+| F24 | Gx/Rx/S9 with PCRF session binding | TS 29.212/213/214/215 | F23 | Not started |
+| F25 | DOIC overload control | RFC 7683, RFC 8581 | F12 | Not started |
+
+Deferred, not implemented at this stage (their earlier specify and plan texts are kept in section 8 under Deferred features):
+
+| ID | Interfaces | Main specs |
+|---|---|---|
+| D1 | SWx/S6b/SWm and SWd | TS 29.273 |
+
+Stretch goals: DTLS over SCTP (RFC 6083, custom `diameter_transport` module), hot code upgrades with SASL `release_handler`, high availability (replicated configuration and session store with Mnesia or Khepri), load information conveyance (RFC 8583), DRMP (RFC 7944).
+
+## 8. Feature commands
+
+Each feature lists the `/speckit-specify` text (what and why) and the `/speckit-plan` text (technical hints). The remaining steps follow section 5. Detailed rules referenced by the specs are in section 9.
+
+### F1 — Peer connectivity (DRA foundation)
+
+Replaces the original F1, which proved too large for one increment; its message relaying moved to F3. F1 delivers the RFC 6733 peer state machine and nothing above it. Refined and ready: the increment specification (scope, functional requirements, settings, peer file, log events, acceptance scenarios, open items) is [docs/increments/F1.md](increments/F1.md), a copy of the Claude Doc [OpenDSC increment 1 — Peer connectivity](https://claude.ai/artifact/8kWs1yTaGnXpEX2S5Mnqmc). The constitution in section 6 is aligned with F1: principles 7, 9, 11, 12, 14, 15, 16, 17, 18 and 19 state what applies to F1 and from which later feature the rest takes effect. Settle F1's open items during `/speckit-clarify`.
+
+```
+/speckit-specify Build the first increment of OpenDSC, a Diameter routing agent for use inside an operator's home network: peer connectivity only, with no message forwarding. Each configured peer is either outbound (the node connects to it) or inbound (it connects to the node), over TCP, using IPv4 or IPv6. The node has one listener (one address, default port 3868). It performs the RFC 6733 capabilities exchange as a pure relay, advertising only the Relay Application-Id, with Origin-Host and Origin-Realm from configuration, Host-IP-Address equal to the local address of each connection, a configurable Vendor-Id defaulting to 10415, Supported-Vendor-Id 10415 and Product-Name "OpenDSC", without Firmware-Revision or Origin-State-Id; the exchange must complete within a configurable timeout (default 5 s) in both directions. An inbound connection is accepted only if the Origin-Host, Origin-Realm and source IP address in its CER all match one configured inbound peer; otherwise the node answers DIAMETER_UNKNOWN_PEER (3010) and closes, including when the source address matches no peer or matches a peer configured as outbound. A second connection from an already-connected inbound peer is rejected and the existing connection kept. The watchdog follows RFC 3539 with one global Tw (default 30 s, minimum 6 s). Outbound peers are reconnected after one global Tc (default 30 s) whenever the connection fails or closes, including after a DPR with any Disconnect-Cause. When stopped, the node sends DPR with DO_NOT_WANT_TO_TALK_TO_YOU to every peer and waits up to a configurable timeout (default 2 s) for each DPA. Any application request is answered with DIAMETER_UNABLE_TO_DELIVER (3002). Bootstrap settings come from the release configuration; peers come from a JSON file with id, Origin-Host, Origin-Realm, direction, one IP address, a port for outbound peers and an optional local bind address; invalid entries are skipped and logged, and a missing file starts the node with no peers and a warning. Every peer lifecycle and configuration event is logged as structured JSON with the full peer context: connection attempts, connect failures, scheduled reconnects, capabilities-exchange timeouts, admission rejections with their reason, peer up and down, watchdog state changes, DPR sent and received, and DPA timeouts. Logs are the only view of peer state in this increment. Acceptance: the scenarios listed in the increment specification (outbound and inbound connection, CER content, each admission rejection, duplicate connection, capabilities timeout, watchdog failure, DPR handling, stop, application request, invalid and missing peer file) pass with the expected log events. Out of scope: routing and forwarding, proxy and DEA functions, SCTP, TLS, election, alarms, runtime configuration changes, management interfaces, metrics, systemd integration.
+```
+
+```
+/speckit-plan Erlang/OTP 29 (pinned 29.1.2) with rebar3; one OTP application opendsc, module prefix opendsc_. Use OTP diameter: one service with Origin-Host, Origin-Realm, Vendor-Id from the bootstrap configuration, Supported-Vendor-Id 10415, Product-Name "OpenDSC", Auth-Application-Id the Relay Application-Id, no Firmware-Revision or Origin-State-Id, and Host-IP-Address left for the transport to fill with each connection's local address. Transports with diameter_tcp: one listening transport on the configured address and port, and one connecting transport per outbound peer with its remote address, port and optional local bind address. Timers: connect_timer = Tc, watchdog_timer = Tw, capx_timeout = capabilities-exchange timeout, dpr_timeout = DPA timeout, all from bootstrap settings. Admission in capabilities_cb: compare Origin-Host, Origin-Realm and the remote address against the inbound peer table and answer 3010 on any mismatch, with the rejection reason passed to the log event; handle duplicate connections with restrict_connections or in capabilities_cb. Shutdown: disconnect_cb returning DO_NOT_WANT_TO_TALK_TO_YOU at application stop. A relay callback module answers every application request with 3002 (protocol error). Configuration: bootstrap settings via application environment (sys.config); peer file parsed with OTP's json module, validated by a hand-written module that returns valid peers plus a list of errors. Logging: OTP logger with map-based reports and a JSON formatter (for example logger_formatter_json), event names as specified; a peer registry in ETS, filled from diameter:subscribe/1 events and the transport configuration, so down events keep the full peer context. Tests: Common Test suites with test peers built on OTP diameter (outbound and inbound, IPv4 and IPv6, shortened timers), plus raw gen_tcp test peers for misbehaving cases (no CER, wrong identity, silent after CER, duplicate connection); a capturing logger handler to assert events. Definition of done, run locally: warnings as errors, xref, Dialyzer, EUnit and Common Test with rebar3 cover --min_coverage=80. Deliver README and docs/configuration.md. Packaging: rebar3 shell and rebar3 release.
+```
+
+### F2 — Project governance and CI
+
+```
+/speckit-specify Establish project governance and continuous integration right after F1, before further features are built. Choose and apply an OSI-approved license and record the decision. Add README (with the structure defined in the project plan, including a feature status table that mirrors the roadmap), CONTRIBUTING (including how to propose changes and sign off contributions), CODE_OF_CONDUCT, SECURITY (private vulnerability reporting, supported versions, response expectations) and CHANGELOG. Add a CI pipeline that runs on every pull request and on the main branch: formatting check, compilation with warnings as errors, cross-reference check, static type analysis, unit and integration tests with the 80% coverage gate, documentation build and catalogue staleness check, and dependency vulnerability audit. Dependencies are pinned with lock files and monitored for vulnerabilities. Release tags produce a software bill of materials. The main branch is protected; changes merge only through pull requests with green CI. Back-fill F1's documentation to the full set required by principle 12: module documentation for every public module, the ExDoc build, the generated log event catalogue covering F1's events, a CHANGELOG entry and ADRs for F1's decisions (for example Vendor-Id 10415 and the DO_NOT_WANT_TO_TALK_TO_YOU disconnect cause). F1's code, already on Erlang/OTP 29 with the final names, must pass every CI check, including OTP 29's default compiler warnings (deprecated catch, variables exported from subexpressions, and/or operators, alias matches such as {a,B} = {X,Y}) and without the obsolete guard tests that OTP 30 removes. Acceptance: a pull request that introduces a compiler warning, a call to an unsafe or undocumented function, a failing documentation example, a Dialyzer error, a coverage drop below the threshold, a stale catalogue or a dependency with a known vulnerability fails CI.
+```
+
+```
+/speckit-plan GitHub Actions with erlef/setup-beam pinned to an exact OTP 29 patch release (29.1.2 at the time of writing; Elixir 1.20.x, pinned to 1.20.2 at the time of writing, added from F15); cache _build, deps and the Dialyzer PLT. A scheduled workflow (or Dependabot for the Docker image and setup-beam versions) opens a pull request when a new OTP patch release appears. Steps: erlfmt check (rebar3 fmt --check), rebar3 compile with warnings_as_errors, rebar3 xref with undefined, deprecated, unsafe and undocumented function call analyses, rebar3 dialyzer, a Common Test suite running ct_doctest over all public modules and docs/*.md, rebar3 eunit --cover, rebar3 ct --cover, rebar3 cover --min_coverage=80, scripts/gen_catalogues.escript followed by git diff --exit-code, a script that checks the README status table against the roadmap in docs/project-plan.md, rebar3 ex_doc. Dependabot for GitHub Actions and Hex dependencies; mix deps.audit and mix hex.audit once the Elixir layer exists. SBOM on release tags with a CycloneDX generator such as rebar3_sbom; record the toolchain's own source SBOMs too (OTP publishes SPDX, and Elixir releases since 1.19 include CycloneDX and SPDX source SBOMs). Enable GitHub private vulnerability reporting and branch protection. Recommended license: Apache-2.0 (the license of Erlang/OTP, with an explicit patent grant); record the choice as ADR-0001. Record the OTP 29, Elixir 1.20 and 3GPP Release 19 baseline as ADR-0002. Introduce nominal types (OTP 28, EEP-69) for identifiers that must not be mixed up — Diameter identity, realm, peer id, session id — so Dialyzer catches confusions. Do not use native records (experimental in OTP 29). Introduce the opendsc_log_events registry holding F1's events, from which scripts/gen_catalogues.escript generates docs/operations/log-events.md. Verify every plugin's name and options against its documentation.
+```
+
+### F3 — S6a/S6d relay routing
+
+Adds message forwarding on top of F1, as the thinnest useful routing step: one peer per realm route. Multiple peers, priorities, Destination-Host precedence and failover follow in F6.
+
+```
+/speckit-specify Extend OpenDSC with S6a/S6d message forwarding inside the home network, on top of the peer connectivity of F1. Each route maps a Destination-Realm to one configured peer. Requests are forwarded according to the RFC 6733 relay rules: Route-Record inserted with the identity of the peer the request came from, Hop-by-Hop Identifier replaced on each hop and restored in the answer, End-to-End Identifier and all other AVPs unchanged. Answers return to the peer the request came from. A request for a realm with no route is answered with DIAMETER_REALM_NOT_SERVED (3003), replacing the catch-all DIAMETER_UNABLE_TO_DELIVER (3002) of F1; a request whose route peer is not connected is answered with 3002; a loop detected through Route-Record is answered with DIAMETER_LOOP_DETECTED (3005). Routes are read at start-up from the JSON operational file, next to the peers, with the same skip-and-log rule for invalid entries. Log events: request forwarded (debug), request rejected by routing (result code with the message's Session-Id, Hop-by-Hop and End-to-End Identifiers, command code, Application-Id, Origin-Host and Destination-Realm). Include test MME and HSS peers that exchange Update-Location and Authentication-Information requests through the node. Acceptance: ULR/ULA and AIR/AIA pass through the node unchanged except for Route-Record and hop-by-hop handling; an unknown realm gets 3003; a disconnected route peer gets 3002; a looped request gets 3005. Out of scope: several peers per route, Destination-Host routing, load sharing and failover (F6), proxy behaviour (F12).
+```
+
+```
+/speckit-plan Extend the OTP diameter relay service of F1: the relay callback forwards requests (handle_request returning the relay instruction, with pick_peer/4 selecting the route's peer by its configured identity); verify the relay return values and how Route-Record and the Hop-by-Hop Identifier are handled against the OTP 29 diameter documentation. Routes array in the JSON file (realm, peer_id), validated by the existing configuration module. Write the S6a/S6d dictionary (.dia, 3GPP TS 29.272 Release 19, Vendor-Id 10415) for the test MME and HSS only; the relay itself does not decode S6a. Common Test: test MME and test HSS on OTP diameter, plus a third test node to provoke a loop; assert forwarded messages field by field and the routing log events. Emit telemetry events for relayed requests. Definition of done as in F1, now enforced by the CI of F2.
+```
+
+### F4 — Structured logging completion
+
+```
+/speckit-specify Complete structured logging on top of the peer lifecycle and configuration events of F1 and the routing events of F3. Add: a realm-unreachable event when the last connected route peer for a realm goes down; connection uptime and reconnect attempt number on peer events; the full message context on routing events; a declared sensitivity class for every logged field, with subscriber identifiers and UE addresses masked and authentication material never logged; supervisor and crash reports in the same JSON stream; an optional rotating file with documented retention. Every new event is added to the event registry introduced in F2, so the generated catalogue stays complete. Acceptance: stopping the test HSS produces exactly one peer-down event identifying it fully, plus a realm-unreachable event; no test log contains an unmasked IMSI or any authentication vector; the catalogue lists every event the tests emit. Out of scope: alarms, metrics, tracing, pcap export.
+```
+
+```
+/speckit-plan Extend the OTP logger setup of F1 (map-based reports, JSON formatter, RFC 3339 UTC timestamps with microseconds). Include the [otp, sasl] log domain so supervisor and crash reports are formatted as JSON. Keep the handler and formatter configuration in one place so the Elixir layer (F15) reuses it unchanged instead of adding Logger backends. Extend the ETS peer registry of F1 with uptime and reconnect counters, and track per-realm route-peer availability for the realm-unreachable event. Add every new event, with the sensitivity class of each field, to the opendsc_log_events registry introduced in F2. Implement masking in one module driven by the sensitivity classes, plus a logger filter as a safety net that drops authentication material. Assert events with the capturing logger handler of F1. Field schema: docs/project-plan.md section 9.2; privacy rules: section 9.10.
+```
+
+### F5 — Alarm management
+
+```
+/speckit-specify Add alarm management. Alarms raised by the node and by OTP's os_mon pass through SASL's alarm_handler into an alarm manager that keeps the active alarms and a bounded history. Each alarm is identified by alarm type and managed object and has perceived severity, event type, probable cause, specific problem, first-raised, last-changed and cleared times, and acknowledgement state. Raising an active alarm updates it rather than duplicating it; severity can escalate in place; acknowledging does not clear it. Raise and clear conditions use hysteresis, and peer and realm alarms are suppressed during a configurable start-up grace period, after which they reflect the real state. Initial alarms: peer down (major), realm unreachable (critical), capabilities exchange failed (major), duplicate peer connection (raised when F1 rejects a second connection from an already-connected inbound peer; severity and clear condition defined in this feature's clarification), memory high and disk almost full (from os_mon). Every alarm transition emits a structured log event (alarm raised, alarm changed, alarm cleared, alarm acknowledged). Active alarms, history and acknowledgement are available through the core's Erlang API. Acceptance: stopping the test HSS for longer than the debounce time raises one peer-down alarm and one realm-unreachable alarm; restarting it clears both; a peer that flaps faster than the debounce time raises no alarm; no peer alarms are raised during the grace period at start-up.
+```
+
+```
+/speckit-plan Include sasl and os_mon in the release and configure os_mon thresholds (system_memory_high_watermark, disk_almost_full_threshold) in the release configuration. Replace SASL's default alarm handler with gen_event:swap_handler(alarm_handler, {alarm_handler, swap}, {opendsc_alarm_handler, Args}); the handler only forwards notifications to the opendsc_alarm gen_server and contains no logic that can crash. opendsc_alarm owns an ETS table of active alarms keyed by {AlarmType, ManagedObject}, a bounded ring buffer of transitions, per-type hysteresis timers and the start-up grace period. Public API: opendsc_alarm:raise/4, opendsc_alarm:clear/2, opendsc_alarm:active/0, opendsc_alarm:history/1, opendsc_alarm:ack/2. Map os_mon alarm ids onto the model (environmental event type). Alarms are derived from current state and are not persisted. Declare every alarm type (event type, severities, probable cause, raise and clear conditions, operator action) in one module, opendsc_alarm_defs, from which docs/operations/alarms.md is generated by the same script, with a staleness test. Common Test suites drive peer up/down with the test HSS and assert on alarms and their log events. Alarm model and catalogue: docs/project-plan.md section 9.3.
+```
+
+### F6 — Routing model
+
+```
+/speckit-specify Complete the routing model of RFC 6733, building on the single-peer realm routes of F3. Routing table: entries keyed by realm and Application-Id, each with an action (relay in this feature; proxy and local are added by F12 and F13) and an ordered list of peers with priority and weight, plus an optional default route. Request routing precedence: (1) Destination-Host equal to a local identity: local processing; (2) Destination-Host identifying a directly connected peer that is eligible: that peer; (3) routing table lookup by Destination-Realm and Application-Id; (4) default route; otherwise DIAMETER_REALM_NOT_SERVED or DIAMETER_UNABLE_TO_DELIVER as RFC 6733 defines. A peer is eligible only if its connection is open and it advertised the application, or the Relay Application-Id, in capabilities exchange. Among eligible peers the highest priority wins; equal priorities share load by weight. When a peer connection fails with requests pending, those requests are retransmitted to an alternate eligible peer with the T flag set, as the RFC 6733 failover procedure requires; if none exists, they are answered with DIAMETER_UNABLE_TO_DELIVER. Peer admission is already provided by F1. Every step of the precedence is documented in the routing reference. Log events: route selected (debug level), failover performed. Alarm: none new. Acceptance: tests cover each precedence step, priority and weight selection, and failover with the T flag.
+```
+
+```
+/speckit-plan Peer selection in the pick_peer/4 callback, filtering the candidates OTP diameter offers by the routing table and by peer state from ETS, then choosing by priority and weight. Failover: OTP diameter retransmits pending requests to an alternate peer selected by pick_peer and calls prepare_retransmit/3 with the T flag already set in the header (confirmed in the diameter release notes); implement only the routing-table and affinity rules on top. Routing table compiled to a map keyed by {Realm, ApplicationId}, ready for the persistent_term snapshot of F10; the routes array of F3 is extended with application_id, priority and weight, keeping existing files valid. PropEr properties: the selected peer is always eligible; a higher-priority eligible peer is never skipped; weights converge to their configured ratio. Routing reference: docs/project-plan.md section 9.5.
+```
+
+### F7 — Interoperability lab
+
+```
+/speckit-specify Set up a repeatable interoperability lab so that every later feature is verified against at least one independent Diameter implementation, not only against the project's own test peers. The lab runs independent peers against the node, starting by re-verifying every earlier feature: the peer connectivity of F1 (capabilities exchange, admission, watchdog, disconnect), the S6a relay flows of F3 and the routing precedence and failover of F6. Each verification run produces a result record (implementation and version, scenario, outcome, packet capture) stored in the documentation. The lab can be started with one command locally, and the subset that fits runs in CI. Acceptance: the F1 acceptance scenarios that involve a peer, S6a Update-Location and Authentication-Information flows, rejection of an unknown peer and failover with the T flag pass against at least one independent implementation, with captures attached to the result record.
+```
+
+```
+/speckit-plan Independent implementations: freeDiameter (with its test applications) as the primary peer, the HSS of an open-source EPC core that uses its own Diameter stack as a second option, and a scriptable client library in another language (for example go-diameter) for negative and failover scenarios. Run them in containers or lab VMs on the development host; orchestrate with a Makefile. Store results in docs/interop/<feature>.md with versions and capture files. Add a CI job for the scenarios that run without root.
+```
+
+### F8 — SCTP transport
+
+```
+/speckit-specify Extend the agent so each configured peer can use SCTP as well as TCP, per RFC 6733 section 2.1, with the transport selected per peer in the configuration, for both inbound and outbound connections. Support single-homed and multihomed associations (several local and remote addresses per peer). When one path of a multihomed association fails, traffic continues on the remaining path without the Diameter connection going down. Log events: association up and down with all local and remote addresses, path down and path up with the affected address. Alarm: SCTP path down (minor), raised while a path of a live association is unavailable and cleared when it returns. The existing relay behaviour and its tests must work unchanged over SCTP, and SCTP is verified in the interoperability lab. Out of scope: TLS and DTLS.
+```
+
+```
+/speckit-plan Use OTP diameter_sctp; configure multiple local addresses and the remote address list per peer, and check every diameter_sctp option against the OTP documentation. Verify whether diameter_sctp exposes SCTP peer address change notifications; if it does not, document the gap in the plan and propose how path state can be observed. Tests: the existing Common Test suites parameterised over tcp and sctp; multihoming on loopback using 127.0.0.1 and 127.0.0.2; path-failure tests in a separate Common Test group that uses two Linux network namespaces joined by two veth pairs and brings one link down mid-test (requires root, run on demand). Set diameter_sctp's unordered option explicitly as RFC 6733 recommends to avoid head-of-line blocking, and document the chosen value. The OTP 29 baseline includes the 2026 fix for a buffer overflow when parsing SCTP ERROR or ABORT chunks (also fixed in OTP 28.5.0.2); never run SCTP on an unpatched release. Prerequisites: sctp kernel module loaded, lksctp-tools installed.
+```
+
+### F9 — TLS over TCP with identity validation
+
+```
+/speckit-specify Allow peers on TCP to be secured with TLS, selected per peer in the configuration, with TLS established at connection start as recommended by RFC 6733 (not the deprecated in-band security negotiation). Both sides authenticate with certificates verified against configured trust anchors. The identity in the peer certificate (subject alternative name) must match the peer's configured Diameter identity, and the Origin-Host the peer then sends in CER must match it too; any mismatch rejects the connection. Protocol versions and cipher suites follow current recommendations for secure use of TLS. Certificates and keys can be replaced without restarting the node. Log events: TLS handshake failed (reason and full peer context), TLS identity mismatch, TLS established (protocol version and cipher suite), certificate reloaded. Alarm: TLS certificate expiring, raised as warning 30 days before expiry, major at 7 days and critical when expired, for the node's own certificates; cleared when the certificate is replaced. Private keys never appear in logs or exports. Acceptance: mutual authentication succeeds; an untrusted certificate, an expired certificate and a certificate whose identity does not match the Origin-Host are each rejected. Out of scope: DTLS over SCTP.
+```
+
+```
+/speckit-plan Use diameter_tcp with OTP ssl options, TLS 1.2 and 1.3 only, following RFC 9325. Identity check per RFC 9525: match the configured DiameterIdentity against the certificate's DNS subject alternative names (ssl server_name_indication and customize_hostname_check, or a verify_fun), and compare the CER Origin-Host with the authenticated identity in capabilities_cb. Certificate and key paths are bootstrap settings; reload re-establishes listeners and outbound transports gracefully (warm change through the config manager once F10 exists). A periodic check reads certificate expiry dates and drives the expiring-certificate alarm. Common Test generates a private test CA and certificates at suite start and covers mutual authentication, an untrusted certificate, an expired certificate and an identity mismatch. OTP 29 makes the post-quantum hybrid group x25519mlkem768 the most preferred TLS key exchange group by default: keep the default, and verify in the interoperability lab that peers without it negotiate a classical group; record the negotiated group in the TLS established log event. OTP 28 also optimised the SSL application and modernised the public_key ASN.1 modules with a compatible API.
+```
+
+### F10 — Runtime configuration manager with rollback and recovery
+
+```
+/speckit-specify Allow operational configuration (peers, routing table, and later policies and backends) to be changed at run time without restarting the node. A single configuration manager handles every change in this order: validate against the same schema as the configuration file; prepare (compile the new snapshot and check required resources such as certificate files and listen addresses); apply (publish the snapshot and perform warm actions); persist atomically. Applying is all-or-nothing: if any apply step fails, the steps already done are compensated (transports just added are removed, removed ones re-added, the previous snapshot republished), the node returns exactly to the previous version, and the failure is reported. If persistence fails after a successful apply, the change stays active, is reported as applied but not persisted, the configuration-persistence alarm is raised and persistence is retried. Requests always see either the complete old configuration or the complete new one. Change classes: hot changes (routes, policies) take effect immediately; warm changes (adding or removing a peer) establish or remove the transport, removing a peer with DPR; cold changes (local identity, listen addresses) are rejected at run time and reported as requiring a restart. Each applied configuration has a version number; the last N versions and a last-known-good copy are kept, and explicit rollback to a previous version is available. The configuration file carries a schema version, and older schema versions are migrated when loaded. At start-up, if the configuration file is unreadable or invalid, the node starts from last-known-good and raises an alarm; if neither is valid, it refuses to start. Log events: configuration applied (version, change summary), configuration rejected (validation errors), configuration apply failed and rolled back, configuration persisted, configuration loaded from last-known-good, configuration migrated. Alarms: configuration persistence failed (major), running from last-known-good configuration (major). Changes are made through the core's Erlang API. Acceptance: a route added at run time is used by the next request; a peer removed at run time is disconnected gracefully with DPR; an invalid change is rejected and leaves the running configuration untouched; a failure injected in the middle of a warm change returns the node to the previous version; a corrupted configuration file at start-up leads to start from last-known-good.
+```
+
+```
+/speckit-plan opendsc_config gen_server owns all writes and serialises changes. Apply step: persistent_term:put({opendsc, config}, Snapshot) with a version field, plus reconciliation of desired and actual peers with diameter:add_transport/2 and diameter:remove_transport/2, recording each completed action so it can be compensated. Persist step: write to a temporary file, fsync, rename over the current file, keep numbered previous versions and a last-known-good copy updated only after a successful start-up with that configuration. Peer status and registries stay in ETS with read_concurrency. Use OTP's json module and a hand-written schema module with schema_version and migration functions. Failure injection in Common Test (a mock transport that fails to start, a read-only directory for persistence). PropEr property: readers never observe a mix of two configuration versions. Design notes: docs/project-plan.md sections 9.1 and 14.9.
+```
+
+### F11 — Operational lifecycle
+
+```
+/speckit-specify Define the node's operational lifecycle. Start-up: readiness is reported to systemd only after configuration is loaded and all Diameter services and listeners are up; liveness and readiness are also available through the core API (and through HTTP from F15). Graceful shutdown on systemd stop: stop accepting new connections and new requests, send DPR with Disconnect-Cause DO_NOT_WANT_TO_TALK_TO_YOU to all peers, as F1 already does,, let in-flight requests complete within a configurable drain time, answer requests still pending at the deadline with DIAMETER_UNABLE_TO_DELIVER, then stop. Backup and restore: documented commands export and import the operational configuration with its version history, the bootstrap configuration, certificates and keys (runtime session state is not backed up); a restore is verified by a test. Upgrade: a documented procedure installs a new release, migrates the configuration schema and starts it; rollback returns to the previous release with its configuration; both are tested in the interoperability lab. Log events: node starting, node ready, shutdown started, peer disconnect sent, drain completed, backup created, restore completed, upgrade started and completed, rollback performed. Alarm: none new. Acceptance: systemd reports the unit active only when the node is ready; stopping the node sends DPR to every peer and loses no answered request; an upgrade followed by a rollback returns to the original version and configuration.
+```
+
+```
+/speckit-plan systemd unit with Type=notify, using an Erlang systemd integration library (for example the systemd package on Hex) for READY=1, STOPPING=1 and the watchdog. Shutdown in the application's prep_stop/1: stop listeners, diameter:remove_transport/2 for each peer (which disconnects with DPR; the disconnect_cb transport option decides whether DPR is sent at application stop, service stop or transport removal and with which Disconnect-Cause, kept at DO_NOT_WANT_TO_TALK_TO_YOU as configured in F1), wait for in-flight requests with a bounded timer. Backup and restore as release commands or an escript; keys and certificates exported with file permissions preserved. Releases built with rebar3 release, installed side by side in versioned directories so rollback is a switch of the active version plus configuration restore. Consider OTP 28 priority messages (EEP 76) so shutdown and drain control messages are not queued behind traffic in busy processes. Hot code upgrade remains a stretch goal. Lifecycle reference: docs/project-plan.md section 9.11.
+```
+
+### F12 — S6a proxy mode with screening and validation
+
+```
+/speckit-specify Add proxy agent behaviour for S6a/S6d, selectable per application and realm instead of relay. In proxy mode the node inspects each request, applies per-roaming-partner screening, and can then forward, modify or reject it. The identifiers and AVPs each role may add, change or remove are exactly those in the protocol behaviour reference: in relay mode only what RFC 6733 requires of relays; in proxy mode additionally the modifications defined by configured policy (topology hiding from F14, screening actions), each of which is logged at debug level; Proxy-Info AVPs are preserved and returned in answers. Screening rules per partner, following the categories of GSMA FS.19 and the DEA role in GSMA IR.88: allowed origin realms, allowed Application-Ids, allowed command codes, and the action for a rejected message (answer with a configured Result-Code, or discard). Anti-spoofing: a request received from a partner's connection whose Origin-Realm is not among the realms configured for that partner is screened out. Messages are validated against the S6a/S6d dictionary; malformed messages are answered with the error required by RFC 6733 (for example DIAMETER_MISSING_AVP or DIAMETER_INVALID_AVP_VALUE). Screening rules are part of the runtime configuration. Log events: request screened out (partner, rule, action), Origin-Realm spoofing detected, request failed validation (error details). Alarm: none new. Acceptance: a ULR from an allowed partner is proxied with only the permitted changes; a ULR from a realm not allowed for that partner is rejected with the configured action; a request with a spoofed Origin-Realm is screened out; a request missing a mandatory AVP is answered with the correct error; fuzzed malformed messages never crash the node or reach a peer.
+```
+
+```
+/speckit-plan The agent now decodes S6a/S6d messages, so it loads the TS 29.272 dictionary from F3. Build an explicit request pipeline: decode, validate, admit, screen, route, act (forward, modify, reject, discard); each stage is a pure function over the request and the configuration snapshot where possible, so it can be unit-tested and property-tested. Use the error information OTP diameter reports on decode to build RFC 6733 error answers. Build proxy behaviour on the proxy and resend options of handle_request/3 (documented in diameter 2.5.2). Harden the service against malicious peers with incoming_maxlen (discard oversized messages) and string_decode set to false (keep OctetString-derived values as binaries, avoiding large copies between processes); diameter_app callbacks must expect binaries. Use OTP 29's is_integer/3 guard for range checks on AVP values and result-code classes. Screening rules are compiled into the persistent_term snapshot by opendsc_config. PropEr properties for rule matching (no allowed message is rejected, no disallowed message passes) and a fuzzing property that generates malformed messages from the dictionary. A modification audit in tests compares forwarded messages with received ones and fails on any change not allowed for the role. Protocol behaviour reference: docs/project-plan.md section 9.6.
+```
+
+### F13 — Edge middleware with in-node backends
+
+```
+/speckit-specify Allow the node to act as edge Diameter middleware for backend applications running in the same release. A backend is bound by configuration to a local Diameter identity and one or more applications; the node advertises those applications in capabilities exchange under that identity and delivers matching requests to the backend after the full edge layer (admission, screening, validation, overload control) has run. Backends answer with a message, a Result-Code or an Experimental-Result, and can originate requests toward the network through the same routing as relayed traffic. If a backend fails or exceeds its configured deadline, the node answers on its behalf with DIAMETER_UNABLE_TO_COMPLY or DIAMETER_TOO_BUSY. Duplicate handling, in this role only: requests are correlated by Origin-Host and End-to-End Identifier whether or not the T flag is set, since the T flag is only a hint of retransmission; a duplicate that arrives while the original is still being processed is not delivered again and receives the original's answer when it is ready; a duplicate of a completed request receives the stored answer within a configurable duplicate window that does not exceed the four-minute End-to-End Identifier uniqueness period of RFC 6733; after the window a request is treated as new. Each backend binding states whether duplicate handling is enabled and whether the backend also performs application-level duplicate detection (for example with CC-Request-Number). The duplicate store is bounded in size, evicts the oldest entries when full, and does not survive restart, which is documented. Log events: request delivered, backend answered, backend failed, backend deadline exceeded, duplicate joined to in-flight request, duplicate answered from store, duplicate store eviction, backend-originated request sent. Alarm: backend failing (major), raised when timeouts or crashes exceed a configured rate, cleared when the rate falls below the clear threshold. Acceptance: the existing test HSS is reimplemented as a backend, serves Update-Location and Authentication-Information through the node, rejects an unknown IMSI with Experimental-Result 5001 (Vendor-Id 10415), and originates a Cancel-Location-Request to the test MME; a retransmitted ULR arriving while the original is in progress reaches the backend once and both receive the same answer.
+```
+
+```
+/speckit-plan Define the opendsc_backend behaviour with handle_request(Command, Message, Context) returning {answer, Message} | {result, ResultCode} | {experimental_result, VendorId, Code}, and the outbound API opendsc:request(LocalIdentity, Application, Command, Message, Opts). Messages are maps (OTP diameter decode_format map); verify the exact message shape and grouped AVP representation against the OTP documentation before fixing the contract. One diameter service per hosted local identity. If request handling is distributed with diameter_dist:route_session/2, the baseline must include diameter 2.7.2 or later (OTP 29.0.4+), which fixes a loop and a crash on zero-length AVPs. The callback runs in a monitored process with a timer derived from the configured deadline. Duplicate handling: an ETS in-flight table keyed by {Origin-Host, End-to-End Identifier} holding waiting callers, and a completed table holding answers with expiry; both behind the storage behaviour, with a size limit. Backends are separate OTP applications in the release; opendsc resolves backend modules from configuration at start-up (existing atoms only), checks they implement opendsc_backend, and refuses to start that service otherwise. References: docs/project-plan.md sections 9.4 and 9.8.
+```
+
+### F14 — Topology hiding
+
+```
+/speckit-specify Add topology hiding for traffic toward roaming partners, per GSMA IR.88. Transformation rules are defined per application and direction and cover every identity-bearing AVP: on egress Origin-Host, Route-Record, Proxy-Host inside Proxy-Info, Error-Reporting-Host, and Session-Id values whose leading part is an internal host; on ingress Destination-Host and transformed Session-Id values; plus application-specific AVPs carrying host names, identified from each technical specification and listed in the rules. Pseudonyms are deterministic, reversible and valid Diameter identities, and carry a key identifier so keys can rotate: old keys remain available for decoding during a configurable retention period that is longer than the time a partner may keep a host name (a partner's HSS can keep an MME host name for days). Key generation, storage, rotation, backup and recovery are documented; losing all copies of a key makes its pseudonyms unresolvable, which the documentation states. Restoring a pseudonym works after a node restart, including for server-initiated requests such as Cancel-Location and Insert-Subscriber-Data addressed to a hidden MME. A pseudonym that cannot be resolved causes the request to be answered with DIAMETER_UNABLE_TO_DELIVER. Loop detection keeps working for the node's own identity. Hiding is enabled per partner in the runtime configuration. Log events: identity hidden (debug), pseudonym resolved (debug), pseudonym unresolvable, key rotated. Logs record both the internal host and its pseudonym for operators; keys never appear in logs. Alarm: pseudonym resolution failing (major), raised when unresolvable pseudonyms exceed a configured rate. Acceptance: a partner never sees an internal host name in any AVP during attach, location update and cancel-location flows; a CLR addressed to a pseudonym reaches the correct internal MME after a node restart and after a key rotation.
+```
+
+```
+/speckit-plan Compare two schemes and justify the choice in an ADR: deterministic authenticated encryption (AES-SIV, RFC 5297; check whether OTP crypto supports it) with the ciphertext encoded as DNS-safe base32 labels of at most 63 characters, or keyed HMAC pseudonyms with a persisted mapping table behind the storage behaviour and included in backups. Pseudonym format: <key-id label>.<encoded labels>.<partner-facing realm>. Key material in files referenced from the bootstrap configuration, with restrictive permissions, never logged or exported in clear. Rules per application kept in configuration, starting with S6a/S6d; derive the application-specific host-bearing AVPs from TS 29.272 and record them. Egress hide and ingress restore are pipeline stages. Wireshark checks and an automated leak test (search every forwarded message for internal host names) on every Common Test flow.
+```
+
+### F15 — Elixir management API and CLI
+
+```
+/speckit-specify Add a management interface for operators: a REST API and a command-line tool covering peers (list with live status, add, remove), the routing table, screening and topology-hiding policies, backend bindings, configuration versions (list, view, roll back), alarms (list active, view history, acknowledge), backup and restore, and liveness and readiness. All changes go through the core's configuration manager, so validation, rollback, persistence and logging behave exactly as in F10. Cold changes are reported as requiring a restart. Access requires authentication with a per-user token over TLS and is authorized by role: viewer (read only), operator (acknowledge alarms, start packet captures, roll back to a previous configuration) and administrator (all changes, unmasked captures, key operations). Every change and every privileged action is written to an audit log (who, what, when, configuration version, result). The API is described by an OpenAPI document and returns errors as problem details. Log events: management request (user, role, operation, result), authorization denied. Alarm: none new. Acceptance: every operation available through the core's Erlang API is available through REST and the CLI with the same results; each role can perform exactly its permitted operations; every change appears in the audit log.
+```
+
+```
+/speckit-plan Create an Elixir 1.20.x Mix application in the same repository that depends on opendsc as a path dependency (rebar3 project). HTTP with Plug and Bandit over TLS; JSON with Elixir's built-in JSON module; OpenAPI 3.1 document (JSON) maintained alongside the router; errors per RFC 9457. Tokens stored hashed; roles in the operational configuration; the audit log is a separate structured log stream with its own retention. The CLI is a thin client over the REST API (Mix release command or escript) using OptionParser, whose errors list the available options since Elixir 1.19. Logging uses the core's OTP logger handler and JSON formatter configuration, no Logger backends. The Elixir layer calls only the documented opendsc API. ExUnit for the HTTP layer with tests per role, asserting on the JSON log events with ExUnit.CaptureLog and its :formatter option (Elixir 1.20); Common Test remains the source of truth for the core. Update the release so the Elixir application is included and started after opendsc, and add the Elixir steps to CI: mix format --check-formatted, mix compile --warnings-as-errors, mix test --cover --warnings-as-errors, Dialyzer through dialyxir (Elixir 1.20 infers and checks types but has no user-written signatures yet, so Dialyzer stays), mix docs, mix deps.audit and mix hex.audit.
+```
+
+### F16 — REST backend interface for the middleware
+
+```
+/speckit-specify Allow backend applications running outside the BEAM, in any language, to be served by the edge middleware through a REST interface. A backend binding can be of type module (in-node, as in F13) or REST. For a REST binding, the node delivers each request, after the full edge layer, as an HTTP POST with a JSON body to the backend's configured URL, and turns the JSON response into the Diameter answer (message, Result-Code or Experimental-Result). Backends originate Diameter requests (for example Cancel-Location-Request) by calling a REST endpoint on the node and receive the Diameter answer in the HTTP response. The JSON representation of Diameter messages is a versioned public contract described by an OpenAPI document and complete for every case: AVPs keyed by dictionary name; grouped AVPs as nested objects; repeated AVPs as arrays in received order; an AVP that the dictionary allows only once but appears more than once is rejected before delivery with DIAMETER_AVP_OCCURS_TOO_MANY_TIMES; AVPs whose position the dictionary fixes are placed correctly by the node when encoding; 64-bit integers as strings; OctetString values as base64; addresses and times as text; unknown AVPs preserved in a separate list with code, vendor, flags and raw data, while an unknown AVP with the M flag is answered with DIAMETER_AVP_UNSUPPORTED before reaching the backend. Idempotency: each delivery carries a stable request identifier derived from Origin-Host and End-to-End Identifier, so a backend can recognise redelivery; the node redelivers to another instance only for applications configured as safe to retry; backend-originated requests accept an idempotency key and the node sends at most one Diameter request per key within a configured window. Versioning: the major version is in the path; within a major version only additive changes are allowed; consumers ignore unknown fields; deprecations are announced at least one minor release ahead; each supported version has contract tests. HTTP errors, timeouts and invalid responses count as backend failures, so deadlines, error answers and the backend-failing alarm behave exactly as for in-node backends. A REST binding can list several backend instances; requests of the same Diameter session always reach the same instance. Connections in both directions use TLS and are authenticated (mutual TLS or bearer token); authentication material in messages travels only over these connections and is never logged. Errors returned by the node's endpoint use problem details. Log events: backend HTTP request sent (instance, status, latency), backend HTTP error, backend-originated REST request received (caller, command, result), idempotent replay detected. Alarm: backend unreachable (major), raised when health checks to all instances of a REST binding fail, cleared when one instance is healthy again. Acceptance: an HTTP test backend implemented as a standalone service serves Update-Location and Authentication-Information through the node, rejects an unknown IMSI with Experimental-Result 5001 (Vendor-Id 10415) and originates a Cancel-Location-Request through the REST endpoint; the same Common Test flows pass as with the in-node test HSS; contract tests cover repeated, unknown and mandatory-unknown AVPs and idempotent replay.
+```
+
+```
+/speckit-plan Implement the REST adapter as a separate OTP application in Elixir that implements the opendsc_backend behaviour, so opendsc is unchanged. Outbound HTTP with Finch (HTTP/2, connection pools per backend instance); inbound endpoint with Plug and Bandit on its own listener and port, separate from the management API of F15. A JSON codec module converts OTP diameter map messages to and from the JSON contract using dictionary type and occurrence information; it reads mandatory AVPs with Map.fetch!/2 so Elixir 1.20's map typing catches missing keys at compile time, and relies on protocol type checking (Elixir 1.19) to flag values the JSON encoding protocol cannot encode; StreamData or PropEr round-trip properties for every Diameter data type and for repeated and unknown AVPs. Instance selection by consistent hashing of Session-Id. The HTTP timeout is derived from the context deadline minus a safety margin, so the core's deadline always fires last. Idempotency keys stored with expiry behind the storage behaviour. Periodic health checks per instance drive the backend-unreachable alarm through opendsc_alarm. Maintain the OpenAPI 3.1 document (JSON) in docs/api/ and add contract tests per supported version. The inbound endpoint calls only the documented opendsc:request API. Contract details: docs/project-plan.md section 9.4.
+```
+
+### F17 — Observability
+
+```
+/speckit-specify Add metrics, packet capture export and tracing, with privacy and cardinality rules. Metrics: requests and answers per configured peer, application, command and result-code class; answer latency; peer state; active alarms per severity; configuration version. Metric labels use only bounded value sets taken from configuration; traffic from unknown sources is aggregated under a single label value; no subscriber identifier, Session-Id or network-supplied host name is ever a label. Metrics are exposed for Prometheus scraping. Packet capture: Diameter messages handled by the node can be written to a pcap file that Wireshark decodes natively, enabled per peer and time-limited; authentication material is always replaced by zero bytes of the same length; subscriber identifiers are masked unless an administrator explicitly enables unmasked capture for a limited time, which is audited; capture files have a retention period and are deleted automatically. Tracing: each request produces a trace covering edge-layer stages, routing decision and relay, proxy or backend handling; trace attributes contain no subscriber identifiers, and Session-Id appears only as a hash; trace identifiers appear in the related log events. Log events: capture started, capture stopped, capture deleted. Alarm: none new. Acceptance: no metric series is created from network-supplied values; a capture of an Authentication-Information exchange contains no authentication vector; traces contain no IMSI.
+```
+
+```
+/speckit-plan Build on the telemetry events emitted since F3. Metrics with telemetry_metrics and a Prometheus exporter (PromEx or telemetry_metrics_prometheus_core) in the Elixir layer, with label values validated against the configuration snapshot. pcap export: capture raw Diameter binaries in the diameter callbacks, re-encode with sensitive AVPs redacted using dictionary information, and write records with synthetic IPv4 and SCTP or TCP headers so Wireshark's Diameter dissector applies; consider pcapng for per-packet comments. Tracing with OpenTelemetry (opentelemetry_api in the Erlang core, SDK and exporter configured in the release); add trace_id and span_id to the logger metadata. Label peer, backend and manager processes (proc_lib:set_label/1 in Erlang, read with Process.get_label/1 in Elixir 1.20) so observability tools identify them. Tests assert the absence of sensitive data in captures, traces and metrics. Privacy rules: docs/project-plan.md section 9.10.
+```
+
+### F18 — S13/S13' equipment identity check
+
+Draft texts: refine this feature (section 5) before running them.
+
+```
+/speckit-specify Add the S13 and S13' interfaces of 3GPP TS 29.272 (MME or SGSN to the Equipment Identity Register, ME Identity Check with ECR/ECA) in relay, proxy and middleware roles, routed inside the home network with the routing model of F6. The IMEI and IMEISV carried in ECR are subscriber-sensitive data and are masked in logs, traces and captures. In the middleware role, an EIR backend answers with an Equipment-Status (whitelisted, blacklisted or greylisted). Log events and alarms follow the existing routing events. Acceptance: an ECR from a test MME reaches a test EIR through the node and the ECA returns to the MME; with the middleware role, a test EIR backend answers; no IMEI appears unmasked in logs or captures.
+```
+
+```
+/speckit-plan Extend the TS 29.272 Release 19 dictionary of F3 with the S13 application (Application-Id 16777252, Vendor-Id 10415), using indirect_inherits where AVPs come through several dictionary levels. Declare Terminal-Information, IMEI and Software-Version with the subscriber-identifier sensitivity class. Test peers: MME, SGSN and EIR on OTP diameter, plus an in-node EIR backend for the middleware role.
+```
+
+### F19 — Cx/Dx (IMS CSCF to HSS and SLF)
+
+Draft texts: refine this feature (section 5) before running them.
+
+```
+/speckit-specify Add the Cx and Dx interfaces of 3GPP TS 29.228 and TS 29.229 in relay, proxy and middleware roles, inside the home network. Cx connects the I-CSCF and S-CSCF to the HSS (UAR/UAA, SAR/SAA, LIR/LIA, MAR/MAA, RTR/RTA, PPR/PPA); HSS-initiated requests (RTR, PPR) are routed to the S-CSCF named in Destination-Host. Dx connects the CSCFs to a Subscription Locator Function (SLF) when several HSSs serve the network: OpenDSC forwards Dx requests to a configured external SLF and returns its answers, including redirect indications naming the HSS, unchanged. Dx uses the same commands and Application-Id as Cx, so SLF-bound and HSS-bound requests are distinguished by routing (Destination-Host or configured route), not by application. Whether OpenDSC could instead provide the SLF function itself (which needs the redirect role, currently out of scope, or HSS selection by user identity) is decided when this feature is refined. Private and public user identities are subscriber identifiers; SIP-Auth-Data-Item in MAA is authentication material and is never logged or captured in clear. Acceptance: registration (UAR, MAR, SAR), terminating-session location query (LIR) and HSS-initiated deregistration (RTR) flows pass between test CSCFs and a test HSS through the node; a Dx query to a test SLF returns the SLF's redirect answer to the CSCF unchanged; no authentication vector appears in logs or captures.
+```
+
+```
+/speckit-plan Dictionary for TS 29.229 Release 19 (Cx/Dx Application-Id 16777216, Vendor-Id 10415), using indirect_inherits for shared 3GPP AVPs. Declare SIP-Auth-Data-Item and its sub-AVPs (SIP-Authenticate, SIP-Authorization, Confidentiality-Key, Integrity-Key) as authentication material, and User-Name (private identity) and Public-Identity as subscriber identifiers. Check how OTP diameter relays an answer carrying DIAMETER_REDIRECT_INDICATION and Redirect-Host so it reaches the CSCF unchanged. Test peers: I-CSCF, S-CSCF, HSS and SLF on OTP diameter, plus an in-node HSS backend for the middleware role. Stage-2 flows from TS 23.228.
+```
+
+### F20 — Sh/Dh (application server to HSS and SLF)
+
+Draft texts: refine this feature (section 5) before running them.
+
+```
+/speckit-specify Add the Sh and Dh interfaces of 3GPP TS 29.328 and TS 29.329 in relay, proxy and middleware roles, inside the home network. Sh connects IMS application servers to the HSS (UDR/UDA, PUR/PUA, SNR/SNA, PNR/PNA); HSS-initiated notifications (PNR) are routed to the application server named in Destination-Host. Dh connects application servers to the SLF and is handled like Dx in F19: requests are forwarded to the configured external SLF and its answers, including redirect indications, are returned unchanged; the SLF decision taken for F19 applies here too. User-Data carries subscriber profile data and is never logged in clear and masked in captures; Public-Identity and MSISDN are subscriber identifiers. Acceptance: data read (UDR), update (PUR), subscription (SNR) and notification (PNR) flows pass between a test application server and a test HSS through the node; a Dh query to a test SLF returns its redirect answer unchanged; no unmasked subscriber data appears in logs or captures.
+```
+
+```
+/speckit-plan Dictionary for TS 29.329 Release 19 (Sh/Dh Application-Id 16777217, Vendor-Id 10415), using indirect_inherits for AVPs shared with Cx. Declare User-Data with the subscriber-profile sensitivity class, and Public-Identity and MSISDN as subscriber identifiers. Test peers: application server, HSS and SLF on OTP diameter, plus an in-node HSS backend for the middleware role.
+```
+
+### F21 — SLg (GMLC to MME, location services)
+
+Draft texts: refine this feature (section 5) before running them.
+
+```
+/speckit-specify Add the SLg interface of 3GPP TS 29.172 between the GMLC and the MME (Provide-Location PLR/PLA, Location-Report LRR/LRA) in relay, proxy and middleware roles. GMLC requests are routed to the MME named in Destination-Host; MME-initiated location reports are routed to the GMLC. Location estimates, velocity estimates and cell identities are location data: masked in logs, traces and captures. IMSI, MSISDN and IMEI are subscriber identifiers. Acceptance: a Provide-Location request from a test GMLC reaches a test MME and the answer with a location estimate returns; a Location-Report from the MME reaches the GMLC; no location estimate appears unmasked in logs or captures.
+```
+
+```
+/speckit-plan Dictionary for TS 29.172 Release 19 (SLg Application-Id 16777255, Vendor-Id 10415), using indirect_inherits for shared 3GPP AVPs. Declare Location-Estimate, Velocity-Estimate, ECGI and other cell or area identities with the location sensitivity class. Test peers: GMLC and MME on OTP diameter, plus an in-node GMLC or MME backend for the middleware role. Stage-2 flows from TS 23.271.
+```
+
+### F22 — SLh (GMLC to HSS, location services routing)
+
+Draft texts: refine this feature (section 5) before running them.
+
+```
+/speckit-specify Add the SLh interface of 3GPP TS 29.173 between the GMLC and the HSS (LCS-Routing-Info RIR/RIA), used by the GMLC to find the node currently serving a subscriber before sending SLg requests, in relay, proxy and middleware roles, inside the home network. IMSI and MSISDN are subscriber identifiers; the serving-node identities returned in RIA are internal topology and are never exposed beyond the home network. Acceptance: an LCS-Routing-Info request from a test GMLC reaches a test HSS and the answer naming the serving MME returns; the GMLC then reaches that MME over SLg (F21) through the node.
+```
+
+```
+/speckit-plan Dictionary for TS 29.173 Release 19 (SLh Application-Id 16777291, Vendor-Id 10415), using indirect_inherits for shared 3GPP AVPs. Test peers: GMLC and HSS on OTP diameter, combined with the SLg test peers of F21 for an end-to-end location flow, plus an in-node HSS backend for the middleware role.
+```
+
+### F23 — Gy/Ro online charging
+
+Draft texts from the earlier plan: refine this feature (section 5) before running them.
+
+```
+/speckit-specify Add online charging interfaces: Gy and Ro (3GPP TS 32.299 on top of the Diameter Credit-Control Application, RFC 8506) in relay, proxy and middleware roles. The node routes each credit-control session with affinity and honours Destination-Host: requests that name the OCS that answered the initial request go to that OCS. The node never moves a credit-control session to another OCS on its own initiative. Failover is the credit-control client's decision under RFC 8506: when the client retransmits to an alternate OCS, which it may do only when the server indicated CC-Session-Failover FAILOVER_SUPPORTED, the node routes the request as addressed and preserves the T flag. When a request carries no Destination-Host and the session's OCS is unavailable, the node selects an alternate OCS only if the session's answers indicated FAILOVER_SUPPORTED; otherwise it answers DIAMETER_UNABLE_TO_DELIVER so the client applies its Credit-Control-Failure-Handling. Whether a session can actually continue on an alternate OCS depends on that OCS having the session context, which is a property of the OCS deployment, not of the node; this is stated in the documentation. In the middleware role, OCS backends perform duplicate and out-of-sequence detection with CC-Request-Number, and the node's duplicate handling complements it. Log events: credit-control session routed, client failover routed, failover refused (FAILOVER_NOT_SUPPORTED). Alarm: none new beyond peer and realm alarms. Acceptance: initial, update and termination requests of a session reach the same OCS; a retransmission with the T flag addressed by the client to an alternate OCS is routed there; with FAILOVER_NOT_SUPPORTED and the OCS unavailable, the node answers DIAMETER_UNABLE_TO_DELIVER and never reroutes.
+```
+
+```
+/speckit-plan Check whether OTP's bundled credit-control dictionary can be inherited and extended for RFC 8506 and TS 32.299 (with indirect_inherits where AVPs come through several levels), otherwise write the dictionary. This is the first stateful interface, so routing affinity is introduced here: affinity entries record the selected OCS and the CC-Session-Failover value learned from the answers, behind the storage behaviour, removed at session termination or timeout. Test peers: a Gy client that implements RFC 8506 failover behaviour, and two OCS instances; verify with an independent implementation in the interoperability lab.
+```
+
+### F24 — Gx/Rx/S9 with PCRF session binding
+
+Draft texts from the earlier plan: refine this feature (section 5) before running them.
+
+```
+/speckit-specify Add policy interfaces and the proxy DRA function of 3GPP TS 29.213. Support Gx (TS 29.212), Rx (TS 29.214) and S9 (TS 29.215) in relay, proxy and middleware roles. Binding procedures are derived from TS 29.213 clause by clause, and the plan cites the clause for each case rather than assuming behaviour. Requirements known up front: the binding key includes the UE IPv4 address or IPv6 prefix together with the PDN (APN) because private IPv4 ranges overlap between PDNs, plus the IMSI when present; an Rx request carrying a full IPv6 address matches the bound IPv6 prefix; a binding is created when the PCRF accepts the Gx session establishment and removed when the Gx session terminates, when a session timeout expires, or when the PCRF aborts the session, with periodic cleanup of orphaned bindings; Rx sessions are routed to the PCRF of the matching binding; S9 bindings for roaming follow TS 29.213 and TS 29.215; the handling of requests for which no binding exists follows the specification. The redirect DRA is out of scope. Application sessions, routing affinity and bindings are kept separate as in the state model. S9 crosses the network border, so DEA screening and topology hiding apply to it. Log events: binding created, binding removed (with reason), binding not found, binding conflict, orphaned binding cleaned up. Alarm: binding store high watermark (warning, then major). Acceptance: a full sequence of Gx session establishment, Rx session for the same UE, Gx modification and termination is routed to the same PCRF, and the binding disappears after termination; two UEs with the same private IPv4 address in different APNs are bound to their own PCRFs.
+```
+
+```
+/speckit-plan Before coding, produce a binding procedure table from TS 29.213 Release 19 (clause, trigger, binding action, routing decision, error handling) and review it as part of /speckit-clarify. Dictionaries for TS 29.212, 29.214 and 29.215, using the indirect_inherits option of diameter_make:codec/2 (diameter 2.6) for AVPs inherited through several dictionary levels. Gx sessions reuse the routing affinity mechanism introduced in F23. The binding store implements the storage behaviour (ETS) with indexes on {UE IPv4, APN}, IPv6 prefix with longest-prefix match, IMSI plus APN, and Gx Session-Id. Test peers: PCEF, AF (P-CSCF) and two PCRFs, so binding decisions are observable; verify with an independent PCRF in the interoperability lab. PropEr properties: every message of a bound session reaches the same PCRF; bindings are removed exactly once; overlapping addresses in different APNs never share a binding. State model: docs/project-plan.md section 9.7.
+```
+
+### F25 — DOIC overload control
+
+```
+/speckit-specify Add Diameter overload control per RFC 7683, including the agent overload extension and peer overload report of RFC 8581. The node advertises and negotiates overload control support, honours overload reports received from peers by reducing traffic toward them, and reports its own overload to peers when local admission thresholds are exceeded. Log events: overload report received, overload report sent, abatement applied, abatement ended. Alarms: peer overloaded (major), local overload (major), each cleared when the condition ends. Acceptance: an overload report from the test HSS reduces traffic toward it by the requested amount for its validity period, then traffic returns to normal.
+```
+
+```
+/speckit-plan Use the DOIC dictionary shipped with OTP (diameter_gen_doic_rfc7683) through the avp_dictionaries service or transport option, which exists precisely so that DOIC AVPs can be piggybacked on any application's messages; no OC-* AVPs need to be written. Consider OTP 28 priority messages so overload control messages bypass traffic queues. Implement the loss abatement algorithm first; rate-based abatement (RFC 8582) and DRMP (RFC 7944) remain optional. Abatement state per peer in ETS; the routing stage consults it before selecting a peer.
+```
+
+### Deferred features
+
+These interfaces are not implemented at this stage. Their texts are kept as a starting point; each needs refinement (section 5) and a feature number before it is scheduled. References to F-numbers inside them point to the current roadmap.
+
+### D1 — SWx/S6b/SWm and SWd (deferred)
+
+```
+/speckit-specify Add the non-3GPP access interfaces of 3GPP TS 29.273: SWx (3GPP AAA server to HSS), S6b (PGW to 3GPP AAA server), SWm (ePDG to 3GPP AAA server) and SWd (3GPP AAA proxy to 3GPP AAA server, the roaming leg). SWd crosses the network border, so DEA screening and topology hiding apply to it. Support relay, proxy and middleware roles. EAP payloads carry authentication material and are handled as sensitive data. Log events and alarms follow the existing peer and routing events. Acceptance: an untrusted Wi-Fi attach flow (SWm Diameter-EAP exchange, SWx authentication vectors, S6b PGW registration) completes through the node, including a roaming variant over SWd, and no EAP payload or authentication vector appears in logs or captures.
+```
+
+```
+/speckit-plan Dictionaries for TS 29.273 using AVPs from RFC 4072 (Diameter EAP), RFC 7155 (NASREQ), RFC 5779 and RFC 5778; check which OTP bundled dictionaries can be inherited. Mark EAP-Payload and authentication vector AVPs with the authentication-material sensitivity class. Test peers: ePDG, PGW, 3GPP AAA server, AAA proxy and HSS.
+```
+
+## 9. Design reference
+
+### 9.1 Configuration
+
+| Data | Changes when | Store | Change class |
+|---|---|---|---|
+| Local identity, listen addresses, transports, certificate paths, API port, os_mon thresholds | Rarely | Release configuration (`sys.config` / `runtime.exs`), environment overrides | Cold (restart) |
+| Peers | Operator action | JSON file → config manager | Warm (`add_transport` / `remove_transport`) |
+| Realm routes, screening, topology hiding, backend bindings, log levels | Operator action | JSON file → `persistent_term` snapshot | Hot (snapshot swap) |
+| Peer status, peer registry, abatement state | Network events | ETS (`read_concurrency`) | — |
+| Session bindings, duplicate cache | Per session or request | ETS behind the storage behaviour | — |
+
+Rules:
+
+- JSON, not YAML: YAML 1.1 implicit typing turns `mnc: 001` into `1`.
+- Change sequence: validate → prepare (compile snapshot, check resources) → apply (publish snapshot, warm actions, each recorded for compensation) → persist (temporary file, fsync, rename) → log `config.applied` with the version. A failed apply step compensates the completed ones and returns to the previous version; a failed persist keeps the change running, reports it as not persisted and raises an alarm.
+- The last N versions and a last-known-good copy are kept; start-up falls back to last-known-good if the current file is invalid. The file carries `schema_version`; older versions are migrated on load.
+- One `persistent_term` key, one immutable snapshot, so a request never sees a half-applied change. `persistent_term` updates trigger a global scan of processes, which is fine for operator-driven changes and wrong for network-driven state.
+
+Example peer entry:
+
+```json
+{
+  "peers": [
+    {
+      "id": "ipx-partner-a",
+      "description": "Roaming partner A via IPX",
+      "origin_host": "dea01.epc.mnc001.mcc222.3gppnetwork.org",
+      "realm": "epc.mnc001.mcc222.3gppnetwork.org",
+      "transport": "sctp",
+      "addresses": ["10.10.1.10", "10.10.2.10"],
+      "port": 3868,
+      "applications": [16777251],
+      "topology_hiding": true
+    }
+  ]
+}
+```
+
+### 9.2 Structured log schema
+
+Common fields: `ts` (RFC 3339 UTC, microseconds), `level`, `event` (stable dotted name), `node`, `service`, `local.origin_host`, `local.origin_realm`, `trace_id` and `span_id` (from F17).
+
+Peer context (all peer events): `peer.id`, `peer.origin_host`, `peer.origin_realm`, `peer.identity_source` (`cea`, `cer` or `configuration`), `peer.vendor_id`, `peer.product_name`, `peer.applications`, `peer.role` (`initiator` or `responder`), `transport.protocol`, `transport.local_addrs`, `transport.local_port`, `transport.remote_addrs`, `transport.remote_port`.
+
+State and reason: `state.from`, `state.to`, `reason.category`, `reason.detail`, `connection.up_since`, `connection.uptime_s`, `connection.reconnect_attempt`, `connection.next_retry_ms`, `impact.realms_without_route`.
+
+Message context (routing and backend events): `msg.session_id`, `msg.hop_by_hop`, `msg.end_to_end`, `msg.command`, `msg.application_id`, `msg.origin_host`, `msg.destination_realm`, `msg.result_code`. IMSI and MSISDN are masked.
+
+Event names: `diameter.peer.connecting`, `diameter.peer.up`, `diameter.peer.down`, `diameter.peer.watchdog`, `diameter.peer.cer_rejected`, `diameter.peer.disconnect_received`, `diameter.peer.connect_failed`, `diameter.peer.reconnect_scheduled`, `diameter.realm.unreachable`, `diameter.routing.rejected`, `alarm.raised`, `alarm.changed`, `alarm.cleared`, `alarm.acknowledged`, `config.applied`, `config.rejected`; later features add their own.
+
+Example:
+
+```json
+{
+  "ts": "2026-10-30T14:02:11.482913Z",
+  "level": "warning",
+  "event": "diameter.peer.down",
+  "node": "opendsc@dea01",
+  "service": "opendsc_relay",
+  "local": {
+    "origin_host": "dea01.epc.mnc001.mcc222.3gppnetwork.org",
+    "origin_realm": "epc.mnc001.mcc222.3gppnetwork.org"
+  },
+  "peer": {
+    "id": "hss-home-1",
+    "origin_host": "hss01.epc.mnc001.mcc222.3gppnetwork.org",
+    "origin_realm": "epc.mnc001.mcc222.3gppnetwork.org",
+    "identity_source": "cea",
+    "vendor_id": 10415,
+    "product_name": "TestHSS",
+    "applications": [16777251],
+    "role": "initiator"
+  },
+  "transport": {
+    "protocol": "sctp",
+    "local_addrs": ["10.0.1.5", "10.0.2.5"],
+    "local_port": 40312,
+    "remote_addrs": ["10.0.1.20", "10.0.2.20"],
+    "remote_port": 3868
+  },
+  "state": { "from": "suspect", "to": "down" },
+  "reason": { "category": "watchdog_timeout", "detail": "no DWA within 2 x Tw" },
+  "connection": { "up_since": "2026-10-30T11:45:00.120044Z", "uptime_s": 8231, "reconnect_attempt": 0, "next_retry_ms": 30000 },
+  "impact": { "realms_without_route": [] }
+}
+```
+
+### 9.3 Alarms
+
+Flow: core code → `opendsc_alarm` API → SASL `alarm_handler` → `opendsc_alarm_handler` (forwards only) → `opendsc_alarm` manager (ETS, history, hysteresis). `os_mon` alarms take the same path.
+
+Model (ITU-T X.733 / 3GPP TS 32.111-2): identity = alarm type + managed object; perceived severity (critical, major, minor, warning, cleared); event type (communicationsAlarm, qualityOfServiceAlarm, processingErrorAlarm, equipmentAlarm, environmentalAlarm); probable cause; specific problem; first raised, last changed, cleared; acknowledgement state and operator.
+
+Rules: alarms are conditions and logs are events; every transition is logged; raise and clear thresholds differ (hysteresis); severity escalates in place; acknowledgement never clears; start-up grace period for peer and realm alarms; alarms are derived from current state and not persisted; history is a bounded ring buffer.
+
+| Alarm | Managed object | Severity | Event type | Raised when | Cleared when | Feature |
+|---|---|---|---|---|---|---|
+| Peer down | Peer | Major | Communications | Down longer than debounce time | Up and stable | F5 |
+| Realm unreachable | Realm | Critical | Communications | No available peer for a configured realm | A peer for the realm is up | F5 |
+| Duplicate peer connection | Peer | To be decided in F5 | Communications | F1 rejects a second connection from an already-connected inbound peer | To be decided in F5 | F5 |
+| Capabilities exchange failed | Peer | Major | Communications | CER rejected or no common application | Successful CER/CEA | F5 |
+| Memory high, disk almost full | Node | Major | Environmental | Raised by `os_mon` | Cleared by `os_mon` | F5 |
+| SCTP path down | Peer and path | Minor | Communications | Path lost, association alive | Path restored | F8 |
+| TLS certificate expiring | Certificate | Warning → major → critical | Processing error | 30 days, 7 days, expired | Certificate replaced | F9 |
+| Configuration persistence failed | Node | Major | Processing error | Snapshot cannot be written | Next successful write | F10 |
+| Running from last-known-good configuration | Node | Major | Processing error | Current configuration file invalid at start-up | A valid configuration is applied and persisted | F10 |
+| Backend failing | Backend | Major | Processing error | Timeout or crash rate above threshold | Rate below clear threshold | F13 |
+| Backend unreachable | REST backend binding | Major | Communications | Health checks to all instances fail | One instance healthy | F16 |
+| Binding store high watermark | Node | Warning → major | Quality of service | Store size above threshold | Below clear threshold | F24 |
+| Pseudonym resolution failing | Partner | Major | Processing error | Unresolvable pseudonyms above a configured rate | Rate below clear threshold | F14 |
+| Peer overloaded | Peer | Major | Quality of service | DOIC overload report received | Report expires or is withdrawn | F25 |
+| Local overload | Node | Major | Quality of service | Admission threshold exceeded | Below clear threshold | F25 |
+
+API sketch:
+
+```erlang
+opendsc_alarm:raise(diameter_peer_down, {peer, <<"hss-home-1">>}, major,
+                #{reason => watchdog_timeout}).
+opendsc_alarm:clear(diameter_peer_down, {peer, <<"hss-home-1">>}).
+opendsc_alarm:active() -> [alarm()].
+opendsc_alarm:history(N) -> [transition()].
+opendsc_alarm:ack(AlarmKey, Operator) -> ok.
+```
+
+### 9.4 Backend integration
+
+#### In-node: `opendsc_backend` behaviour
+
+```erlang
+-module(opendsc_backend).
+
+-type message() :: map().   % decoded with OTP diameter's map format
+-type context() :: #{local_identity := binary(),  % Origin-Host this backend answers as
+                     application    := atom(),    % s6a, gx, gy ...
+                     peer           := map(),     % same peer context as in the logs
+                     session_id     => binary(),
+                     deadline       := integer()}.% monotonic ms
+
+-callback handle_request(Command :: atom(), message(), context()) ->
+      {answer, message()}
+    | {result, ResultCode :: pos_integer()}
+    | {experimental_result, VendorId :: pos_integer(), Code :: pos_integer()}.
+```
+
+Outbound requests from backends (CLR, IDR, RAR):
+
+```erlang
+opendsc:request(LocalIdentity, Application, Command, Message, Opts)
+    -> {ok, Answer :: message()} | {error, Reason}.
+```
+
+The middleware fills Origin-Host, Origin-Realm and Session-Id, builds Result-Code or Experimental-Result answers (3GPP errors such as 5001 go in Experimental-Result with Vendor-Id 10415), enforces the deadline (answers 5012 or 3004 on failure or timeout) and handles duplicate detection. Elixir backends declare `@behaviour :opendsc_backend`.
+
+#### External: REST interface (F16)
+
+The REST adapter is itself a `opendsc_backend` implementation, so everything above applies unchanged to REST backends.
+
+| Direction | Call | Success response | Failure handling |
+|---|---|---|---|
+| Network → backend | `POST {base_url}/v1/{application}/{command}` with `context` and `message` | `200` with `answer`, `result_code` or `experimental_result` | HTTP error, timeout or invalid JSON → backend failure → node answers 5012 or 3004 |
+| Backend → network | `POST /v1/requests` on the node with `local_identity`, `application`, `command`, `message` | `200` with the Diameter `answer` | RFC 9457 problem details (for example 504 when no answer arrives in time) |
+
+JSON mapping rules:
+
+| Diameter type | JSON |
+|---|---|
+| AVP | Key = dictionary name (for example `"Visited-PLMN-Id"`) |
+| Grouped | Nested object |
+| Repeated AVP | Array |
+| Integer32, Unsigned32, Float32, Float64 | Number |
+| Integer64, Unsigned64 | String (JSON numbers lose precision above 2^53) |
+| Enumerated | Number (names as an optional future extension) |
+| OctetString | Base64 string |
+| UTF8String, DiameterIdentity, DiameterURI | String |
+| Address | IP address as text |
+| Time | RFC 3339 string |
+| Unknown AVP | Entry in a separate `unknown_avps` list: `code`, `vendor_id`, `flags`, base64 `data` |
+
+Contract rules:
+
+- Repeated AVPs are arrays in received order. An AVP that the dictionary allows once but that appears more than once is rejected before delivery with DIAMETER_AVP_OCCURS_TOO_MANY_TIMES (5009).
+- JSON objects are unordered; the node places fixed-position AVPs (such as Session-Id) where the dictionary requires when encoding, and keeps the order of repeated AVPs.
+- An unknown AVP with the M flag set is answered with DIAMETER_AVP_UNSUPPORTED (5001) before reaching the backend; unknown AVPs without the M flag are passed in `unknown_avps`.
+- Every delivery carries `context.request_id` (Origin-Host + End-to-End Identifier) so a backend can recognise redelivery; redelivery to another instance happens only for applications configured as safe to retry.
+- Backend-originated requests accept an `Idempotency-Key` header; the node sends at most one Diameter request per key within the configured window and replays the stored answer.
+- Versioning: major version in the path (`/v1`); additive changes only within a major version; consumers ignore unknown fields; deprecations announced at least one minor release ahead; contract tests per supported version.
+- Authentication material (for example in Authentication-Information answers) travels only over the authenticated TLS connections and is never logged.
+
+Example request delivered to a REST HSS backend (IMSI 222010000000001; Visited-PLMN-Id 222/01; RAT-Type 1004 = EUTRAN; ULR-Flags 34 = S6a/S6d-Indicator + Initial-Attach-Indicator):
+
+```json
+{
+  "context": {
+    "request_id": "mme01.epc.mnc001.mcc222.3gppnetwork.org/2735410573",
+    "local_identity": "hss01.epc.mnc001.mcc222.3gppnetwork.org",
+    "application": "s6a",
+    "session_id": "mme01.epc.mnc001.mcc222.3gppnetwork.org;1730370000;42",
+    "peer": { "id": "mme-1", "origin_host": "mme01.epc.mnc001.mcc222.3gppnetwork.org" },
+    "deadline_ms": 1800
+  },
+  "message": {
+    "Session-Id": "mme01.epc.mnc001.mcc222.3gppnetwork.org;1730370000;42",
+    "Auth-Session-State": 1,
+    "Origin-Host": "mme01.epc.mnc001.mcc222.3gppnetwork.org",
+    "Origin-Realm": "epc.mnc001.mcc222.3gppnetwork.org",
+    "Destination-Realm": "epc.mnc001.mcc222.3gppnetwork.org",
+    "User-Name": "222010000000001",
+    "RAT-Type": 1004,
+    "ULR-Flags": 34,
+    "Visited-PLMN-Id": "IvIQ"
+  }
+}
+```
+
+Backend reply rejecting an unknown subscriber:
+
+```json
+{ "experimental_result": { "vendor_id": 10415, "code": 5001 } }
+```
+
+Example REST backend binding in the operational configuration:
+
+```json
+{
+  "backends": [
+    {
+      "id": "hss-rest",
+      "type": "rest",
+      "local_identity": "hss01.epc.mnc001.mcc222.3gppnetwork.org",
+      "applications": ["s6a"],
+      "instances": ["https://hss-a.lab.local:8443", "https://hss-b.lab.local:8443"],
+      "auth": { "type": "mtls" },
+      "deadline_ms": 1800,
+      "health_check": { "path": "/health", "interval_ms": 5000 }
+    }
+  ]
+}
+```
+
+### 9.5 Routing model
+
+Request routing precedence (RFC 6733 section 6.1), evaluated in order; the first match decides:
+
+| Step | Condition | Outcome |
+|---|---|---|
+| 1 | Destination-Host equals a local identity (middleware role) | Local processing by the bound backend |
+| 2 | Destination-Host identifies a directly connected peer that is eligible | Forward to that peer |
+| 3 | Routing table entry for {Destination-Realm, Application-Id} | Apply the entry's action (relay, proxy, local) to an eligible peer chosen by priority and weight |
+| 4 | Default route configured | Apply the default route |
+| 5 | Realm not known | DIAMETER_REALM_NOT_SERVED (3003) |
+| 6 | Realm known, no eligible peer | DIAMETER_UNABLE_TO_DELIVER (3002) |
+
+Loop detection (Route-Record contains the node's own identity) is checked before step 1 and answered with DIAMETER_LOOP_DETECTED (3005).
+
+Peer eligibility: connection in the open state (watchdog okay), the peer advertised the application or the Relay Application-Id in CER/CEA, not excluded by overload abatement (F25), and authorized for the realm and application (F12).
+
+Peer selection: highest priority among eligible peers; equal priorities share load by weight. Stateful applications (Gy in F23, Gx in F24) add routing affinity by Session-Id (section 9.7).
+
+Failover (RFC 6733 section 5.5.4): when a connection fails with requests pending, they are retransmitted to an alternate eligible peer with the T flag set; without an alternate they are answered with 3002. Affinity and Destination-Host rules still apply (see F23 for credit control).
+
+Peer admission: CER Origin-Host and Origin-Realm must match a configured peer and the source address must be allowed for it; otherwise DIAMETER_UNKNOWN_PEER (3010). With TLS the certificate identity must also match (F9).
+
+Example routing table entry:
+
+```json
+{
+  "routes": [
+    {
+      "realm": "epc.mnc010.mcc262.3gppnetwork.org",
+      "application_id": 16777251,
+      "action": "proxy",
+      "peers": [
+        { "peer_id": "ipx-a", "priority": 10, "weight": 50 },
+        { "peer_id": "ipx-b", "priority": 10, "weight": 50 },
+        { "peer_id": "ipx-backup", "priority": 5, "weight": 100 }
+      ]
+    }
+  ],
+  "default_route": { "action": "relay", "peers": [{ "peer_id": "ipx-a", "priority": 1, "weight": 100 }] }
+}
+```
+
+### 9.6 Protocol behaviour by role
+
+| Aspect | Relay | Proxy | Middleware (server for hosted backends) |
+|---|---|---|---|
+| Advertised in CER/CEA | Relay Application-Id (0xFFFFFFFF) | Applications it proxies | Applications of the hosted backends |
+| Decoding | Header and routing AVPs | Full application dictionary | Full application dictionary |
+| Route-Record | Added (identity of the peer the request came from) | Added | Not applicable (request terminates) |
+| Hop-by-Hop Identifier | Replaced on each hop, original restored in the answer | Same as relay | Answer carries the request's identifier |
+| End-to-End Identifier | Preserved | Preserved | Copied into the answer |
+| Non-routing AVPs | Never modified | Modified only by configured policy: topology hiding, screening actions; each change logged | Built by the backend |
+| Proxy-Info | Existing ones preserved | May add its own and removes it from the answer; existing ones preserved | Echoed in the answer as RFC 6733 requires |
+| T flag | Preserved; set on failover retransmission | Same as relay | Input to duplicate handling |
+| Answers the node may originate | 3002, 3003, 3005; 3010 at admission | Relay answers plus screening and validation errors | All answers, including 5012 and 3004 on backend failure |
+| Duplicate elimination | No | No | Yes (section 9.8) |
+
+### 9.7 State model
+
+| State | Example | Owner | Lifetime | Store |
+|---|---|---|---|---|
+| Transaction | Pending request, Hop-by-Hop mapping, timers | OTP `diameter` | Until answer, timeout or failover | OTP internal |
+| Application session | A Gx, Gy or Rx session identified by Session-Id | The Diameter endpoints; the node keeps only what routing needs | Initial to termination request, Session-Timeout or idle cleanup | Not stored by the node as such |
+| Routing affinity | Session-Id → selected peer or backend instance, CC-Session-Failover value | Routing stage | Session lifetime | ETS behind the storage behaviour |
+| Binding | {UE IP or IPv6 prefix, APN, IMSI} → PCRF | DRA (F24) | IP-CAN session | ETS behind the storage behaviour |
+| Duplicate store | {Origin-Host, End-to-End Identifier} → in-flight callers or answer | Middleware (F13) | Duplicate window, at most 4 minutes | ETS behind the storage behaviour |
+| Topology-hiding keys or mappings | Key id → key, or pseudonym → host | Topology hiding (F14) | Key retention period | Key files or storage behaviour; included in backups |
+
+S6a/S6d sessions are stateless (Auth-Session-State NO_STATE_MAINTAINED), so S6a needs no application session, affinity or binding state: only transaction state and, in the middleware role, duplicate handling. The same holds for S13/S13', Cx/Dx, Sh/Dh, SLg and SLh, so F1 to F22 need no session, affinity or binding state; routing affinity first arrives with Gy/Ro (F23) and PCRF binding with Gx/Rx/S9 (F24).
+
+### 9.8 Duplicate handling (middleware role only)
+
+- Correlation key: Origin-Host + End-to-End Identifier, whether or not the T flag is set. The T flag only signals a likely retransmission after failover. RFC 6733 requires End-to-End Identifiers to stay unique per Origin-Host for at least 4 minutes, which bounds the duplicate window.
+- Concurrent duplicate: if the original is still in flight, the duplicate joins it and receives the same answer; the backend is called once.
+- Completed duplicate: within the window, the stored answer is returned; after it, the request is new.
+- Per-application policy in the backend binding: duplicate handling on or off, window length, and whether the backend also detects duplicates itself (credit control uses CC-Request-Number for duplicate and out-of-sequence detection).
+- Bounded store with oldest-first eviction (logged). Not persisted: after a restart a retransmission reaches the backend again, which is documented.
+- Relay and proxy roles never eliminate duplicates: elimination is the job of the final server; the node forwards and preserves the T flag.
+
+### 9.9 Security model
+
+| Area | Rule | Feature |
+|---|---|---|
+| Peer admission | CER identity must match a configured inbound peer and its source address; otherwise 3010 | F1 |
+| TLS identity | Certificate SAN must match the configured Diameter identity and the CER Origin-Host (RFC 9525); TLS per RFC 9325 | F9 |
+| Peer authorization | Per partner: allowed origin realms, Application-Ids and commands; default deny | F12 |
+| Anti-spoofing | Origin-Realm must belong to the partner of the connection | F12 |
+| Malformed input | Validation and fuzzing; nothing malformed is forwarded; the node never crashes on input | F12 |
+| Topology protection | No internal host name leaves the network toward partners | F14 |
+| Management | Token authentication over TLS, roles viewer / operator / administrator, audit log | F15 |
+| Secrets | Private keys, pseudonym keys and tokens never in logs, exports, captures or the repository; restrictive file permissions | All |
+| Supply chain | Locked dependencies, audits, Dependabot, SBOM on releases | F2 |
+
+Threat model (`docs/security/threat-model.md`), updated whenever the attack surface changes. Starting threats: location tracking and subscriber fraud through spoofed or unauthorized S6a requests from interconnect partners (GSMA FS.19 categories); Origin-Host or Origin-Realm spoofing; denial of service by message floods or reconnect storms; malformed messages targeting the codec; topology discovery through leaked host names; tampering with configuration through the management API; leakage of subscriber data or authentication material through logs, traces, captures or backups; theft of TLS or pseudonym keys.
+
+### 9.10 Privacy and cardinality
+
+| Data class | Examples | Logs | Traces | Metrics | Packet captures |
+|---|---|---|---|---|---|
+| Authentication material | Authentication vectors (RAND, XRES, AUTN, KASME), keys, SIP-Auth-Data-Item (Cx), EAP payloads | Never | Never | Never | Replaced by zero bytes |
+| Subscriber identifiers | IMSI, MSISDN, IMEI, IMEISV, IMS private and public identities | Masked | Not included | Never | Masked unless audited unmasked capture |
+| Subscriber profile data | Sh User-Data, subscription data in S6a ULA and IDR | Never | Not included | Never | Masked unless audited unmasked capture |
+| UE network data | UE IPv4 address, IPv6 prefix | Masked | Not included | Never | Masked unless audited unmasked capture |
+| Location | Cell or tracking-area identifiers in application AVPs, SLg location and velocity estimates | Masked | Not included | Never | Masked unless audited unmasked capture |
+| Session identifiers | Session-Id | Logged | Hash only | Never | Kept |
+| Network identities | Host names, realms | Logged | Logged | Configured peer id only | Kept (hidden ones per F14) |
+
+Masking formats: IMSI keeps MCC and MNC (`22201xxxxxxxxxx`); MSISDN keeps the country code; IPv4 keeps the first two octets; IPv6 keeps the /48.
+
+Cardinality: metric labels come only from configuration (peer id, application, command, result-code class `2xxx`/`3xxx`/`4xxx`/`5xxx`); anything else is aggregated as `unknown`. Retention: journald retention for logs (documented), audit log kept longer, packet captures deleted automatically after a configured number of days.
+
+### 9.11 Operational lifecycle
+
+Start-up: load bootstrap configuration → load operational configuration (fall back to last-known-good, migrate schema) → start alarm manager and grace period → start Diameter services and listeners → connect peers → notify systemd `READY=1`.
+
+Shutdown: notify `STOPPING=1` → stop listeners and new requests → DPR (Disconnect-Cause DO_NOT_WANT_TO_TALK_TO_YOU, as in F1) to every peer → drain in-flight requests until the drain deadline → answer remaining ones with 3002 → stop.
+
+Backup set: operational configuration with version history and last-known-good, bootstrap configuration, certificates and private keys, topology-hiding keys or mapping table. Not backed up: runtime session, affinity, binding and duplicate state.
+
+Upgrade and rollback: releases installed side by side in versioned directories; upgrade = stop, switch version, migrate configuration schema, start; rollback = stop, switch back, restore the configuration backup taken before the upgrade, start. Both are tested in the interoperability lab.
+
+### 9.12 Governance and CI
+
+| Item | Decision |
+|---|---|
+| License | OSI-approved; Apache-2.0 recommended (the license of Erlang/OTP, explicit patent grant); recorded as ADR-0001 |
+| Repository files | README, LICENSE, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, CHANGELOG |
+| Contributions | Pull requests only; protected main branch; green CI required; sign-off on commits |
+| Vulnerabilities | GitHub private vulnerability reporting; SECURITY lists supported versions and response expectations |
+| Dependencies | Lock files committed; Dependabot; `mix deps.audit` and `mix hex.audit` for the Elixir layer; SBOM (CycloneDX) on release tags |
+
+CI pipeline (every pull request and main branch):
+
+| Stage | Command |
+|---|---|
+| Format | `rebar3 fmt --check` (erlfmt), `mix format --check-formatted` |
+| Build | `rebar3 compile` with `warnings_as_errors`, `mix compile --warnings-as-errors` |
+| Static analysis | `rebar3 xref`, `rebar3 dialyzer`, `mix dialyzer` (dialyxir); Elixir 1.20 type checking runs as part of compilation |
+| Tests and coverage | `rebar3 eunit --cover`, `rebar3 ct --cover`, `rebar3 cover --min_coverage=80`, `mix test --cover --warnings-as-errors` |
+| Documentation | `scripts/gen_catalogues.escript` + `git diff --exit-code`, README status check against the roadmap, `rebar3 ex_doc`, `mix docs` |
+| Interoperability | Lab scenarios that run without root (F7) |
+| Dependencies | Audits; Dependabot alerts |
+
+### 9.13 Increment specifications
+
+Increment specifications are kept in separate files, one per refined feature, and linked from the feature's entry in section 8.
+
+| Feature | Specification | Status |
+|---|---|---|
+| F1 — Peer connectivity | [docs/increments/F1.md](increments/F1.md) | Ready for `/speckit-specify` |
+
+The next file to write is F2 (governance and CI), refined while F1 is being implemented.
+
+## 10. Diameter interfaces
+
+| Interface | Between | Crosses network border | Agent role | Defining spec | Feature |
+|---|---|---|---|---|---|
+| S6a | MME ↔ HSS | Yes (roaming) | DEA | TS 29.272 | F3 |
+| S6d | SGSN ↔ HSS | Yes (roaming) | DEA | TS 29.272 | F3 |
+| S13 | MME ↔ EIR | No | DRA | TS 29.272 | F18 |
+| S13' | SGSN ↔ EIR | No | DRA | TS 29.272 | F18 |
+| Cx | I-CSCF, S-CSCF ↔ HSS | No | DRA | TS 29.228, TS 29.229 | F19 |
+| Dx | I-CSCF, S-CSCF ↔ SLF | No | DRA | TS 29.228, TS 29.229 | F19 |
+| Sh | Application server ↔ HSS | No | DRA | TS 29.328, TS 29.329 | F20 |
+| Dh | Application server ↔ SLF | No | DRA | TS 29.328, TS 29.329 | F20 |
+| SLg | GMLC ↔ MME | No | DRA | TS 29.172 | F21 |
+| SLh | GMLC ↔ HSS | No | DRA | TS 29.173 | F22 |
+| S9 | V-PCRF ↔ H-PCRF | Yes (roaming) | DEA + DRA | TS 29.215 | F24 |
+| Gx | PCEF (PGW) ↔ PCRF | No | DRA | TS 29.212 | F24 |
+| Rx | AF / P-CSCF ↔ PCRF | No | DRA | TS 29.214 | F24 |
+| Gy | PCEF (PGW) ↔ OCS | No | DRA | TS 32.299, RFC 8506 | F23 |
+| Ro | IMS AS / CSCF ↔ OCS | No | DRA | TS 32.299, RFC 8506 | F23 |
+| SWx | 3GPP AAA server ↔ HSS | No | DRA | TS 29.273 | Deferred (D1) |
+| S6b | PGW ↔ 3GPP AAA server | No (via SWd when roaming) | DRA | TS 29.273 | Deferred (D1) |
+| SWm | ePDG ↔ 3GPP AAA server | No (via SWd when roaming) | DRA | TS 29.273 | Deferred (D1) |
+| SWd | 3GPP AAA proxy ↔ 3GPP AAA server | Yes (roaming) | DEA | TS 29.273 | Deferred (D1) |
+
+## 11. Specifications baseline
+
+3GPP specifications are pinned to Release 19, frozen in December 2025 (end date at TSG SA#110). 3GPP moves a specification to a new release only when a change request for that release is approved, so not every specification below necessarily has a Release 19 version: use the Release 19 version (v19.x.0) where it exists, otherwise the latest earlier release, and record the exact version downloaded for each document. Release 19 is a 5G-Advanced release, so most EPC Diameter specifications will contain only maintenance changes against Release 17; check each one's change history before upgrading a dictionary.
+
+| Spec | Title | What it is used for | Type | Feature |
+|---|---|---|---|---|
+| IETF RFC 6733 | Diameter Base Protocol | Peer state machine, CER/DWR/DPR, relay and proxy agent rules, routing, Route-Record, result codes; mostly provided by OTP diameter | Implement (via OTP) | F1 |
+| IETF RFC 3539 | AAA Transport Profile | Watchdog algorithm referenced by RFC 6733 for DWR/DWA and failover | Implement (via OTP) | F1, F4 |
+| IETF RFC 3588 | Diameter Base Protocol (obsolete) | Compatibility with peers still following RFC 3588-era behaviour | Reference | F1 |
+| 3GPP TS 29.230 | Diameter applications; 3GPP specific codes and identifiers | Application-Ids, Vendor-Id 10415, shared 3GPP AVPs and result codes | Implement | F1 |
+| 3GPP TS 23.003 | Numbering, addressing and identification | Realm and host naming (epc.mncXXX.mccYYY.3gppnetwork.org), IMSI structure for routing | Implement | F1, F3 |
+| 3GPP TS 29.272 | MME and SGSN related interfaces based on Diameter | S6a/S6d commands and AVPs (ULR/ULA, AIR/AIA, CLR, IDR, DSR, PUR, RSR, NOR) and S13/S13\' (ECR/ECA) | Implement | F3, F18 |
+| 3GPP TS 23.401 | GPRS enhancements for E-UTRAN access | Stage-2 procedures (attach, TAU, roaming) that drive the S6a test flows | Reference | F3 |
+| 3GPP TS 23.228 | IP Multimedia Subsystem (IMS); Stage 2 | Stage-2 IMS registration and session flows that drive the Cx and Sh test flows | Reference | F19, F20 |
+| 3GPP TS 29.228 | IMS Cx and Dx interfaces; Signalling flows and message contents | Cx and Dx procedures and information elements | Implement | F19 |
+| 3GPP TS 29.229 | Cx and Dx interfaces based on the Diameter protocol; Protocol details | Cx/Dx commands and AVPs (UAR, SAR, LIR, MAR, RTR, PPR) | Implement | F19 |
+| 3GPP TS 29.328 | IMS Sh interface; Signalling flows and message contents | Sh and Dh procedures and User-Data content | Implement | F20 |
+| 3GPP TS 29.329 | Sh interface based on the Diameter protocol; Protocol details | Sh/Dh commands and AVPs (UDR, PUR, SNR, PNR) | Implement | F20 |
+| 3GPP TS 33.203 | 3G security; Access security for IP-based services | Context for the IMS authentication material carried on Cx | Reference | F19 |
+| 3GPP TS 23.271 | Functional stage 2 description of Location Services (LCS) | Stage-2 location flows that drive the SLg and SLh test flows | Reference | F21, F22 |
+| 3GPP TS 29.172 | Location Services (LCS); EPC LCS Protocol (ELP) between the GMLC and the MME; SLg interface | SLg commands and AVPs (PLR, LRR) | Implement | F21 |
+| 3GPP TS 29.173 | Location Services (LCS); Diameter-based SLh interface for Control Plane LCS | SLh commands and AVPs (RIR) | Implement | F22 |
+| IETF RFC 3339 | Date and Time on the Internet: Timestamps | Timestamp format of structured log events | Implement | F4 |
+| ITU-T X.733 | Alarm reporting function | Alarm model: severity, event type, probable cause, specific problem | Implement | F5 |
+| 3GPP TS 32.111-1 | Fault Management; 3G fault management requirements | Fault management requirements behind the alarm model | Reference | F5 |
+| 3GPP TS 32.111-2 | Fault Management; Alarm Integration Reference Point: Information Service | Alarm attributes, acknowledgement and clearing as used by 3GPP network elements | Implement | F5 |
+| IETF RFC 9260 | Stream Control Transmission Protocol | SCTP behaviour and multihoming (obsoletes RFC 4960) | Implement (via OTP) | F8 |
+| IETF RFC 8446 | TLS 1.3 | TLS over TCP via OTP ssl and diameter_tcp | Implement (via OTP) | F9 |
+| IETF RFC 5246 | TLS 1.2 | TLS over TCP via OTP ssl and diameter_tcp | Implement (via OTP) | F9 |
+| IETF RFC 9325 | Recommendations for Secure Use of TLS and DTLS | Protocol versions and cipher suites | Implement | F9 |
+| IETF RFC 9525 | Service Identity in TLS | Matching the certificate identity to the Diameter identity | Implement | F9 |
+| 3GPP TS 33.210 | Network Domain Security; IP network layer security | How interconnect links are secured in practice (IPsec); informs the DTLS decision | Reference | F9 |
+| IETF RFC 8259 | The JavaScript Object Notation (JSON) Data Interchange Format | Operational configuration file and REST message contract | Implement | F10, F16 |
+| GSMA IR.88 | LTE and EPC Roaming Guidelines | DEA role, topology hiding, routing to and from the IPX, interconnect requirements | Implement | F12, F14 |
+| GSMA IR.34 | Guidelines for IPX Provider Networks | IPX transport and interconnect model the DEA connects to | Reference | F12 |
+| GSMA FS.19 | Diameter Interconnect Security | Message screening categories and filtering rules per interface; basis for screening | Implement | F12 |
+| IETF RFC 9110 | HTTP Semantics | REST backend interface and management API | Implement | F15, F16 |
+| IETF RFC 9113 | HTTP/2 | Multiplexed connections to REST backends | Implement (via Finch / Bandit) | F16 |
+| IETF RFC 9457 | Problem Details for HTTP APIs | Error responses of the node's REST endpoints | Implement | F15, F16 |
+| OpenAPI 3.1 | OpenAPI Specification | Description of the management API and the REST backend contract | Implement | F15, F16 |
+| 3GPP TS 23.203 | Policy and charging control architecture | Stage-2 description of the DRA and PCRF binding | Reference | F24 |
+| 3GPP TS 29.213 | PCC signalling flows and QoS parameter mapping | DRA definition (proxy and redirect DRA, binding rules, session handling); main source for binding | Implement | F24 |
+| 3GPP TS 29.212 | Policy and Charging Control (PCC); Reference points | Gx commands and AVPs (CCR/CCA, RAR/RAA) and binding keys (UE IP, IMSI, APN) | Implement | F24 |
+| 3GPP TS 29.214 | Policy and charging control over Rx reference point | Rx commands and AVPs (AAR/AAA, STR/STA, ASR/ASA) | Implement | F24 |
+| 3GPP TS 29.215 | PCC over S9 reference point | S9 roaming PCC between H-PCRF and V-PCRF; the inter-PLMN leg of policy | Implement | F24 |
+| IETF RFC 8506 | Diameter Credit-Control Application | Base credit-control application (CCR/CCA, session state, failover); obsoletes RFC 4006 | Implement | F23 |
+| 3GPP TS 32.299 | Charging management; Diameter charging applications | 3GPP Gy/Ro AVPs and extensions on top of RFC 8506 | Implement | F23 |
+| 3GPP TS 32.251 | Packet Switched domain charging | How Gy is used for PS/EPC online charging | Reference | F23 |
+| 3GPP TS 29.273 | 3GPP EPS AAA interfaces | SWx, S6b, SWm, STa and SWd (roaming leg between AAA proxy and server) | Implement | Deferred (D1) |
+| 3GPP TS 23.402 | Architecture enhancements for non-3GPP accesses | Stage-2 flows for untrusted and trusted Wi-Fi access | Reference | Deferred (D1) |
+| IETF RFC 4072 | Diameter Extensible Authentication Protocol (EAP) Application | DER/DEA used on SWm and STa | Implement | Deferred (D1) |
+| IETF RFC 7155 | Diameter Network Access Server Application | NASREQ AVPs reused by SWm and S6b | Implement | Deferred (D1) |
+| IETF RFC 5779 | Diameter Proxy Mobile IPv6 | AVPs used on S6b for PMIPv6 | Implement | Deferred (D1) |
+| IETF RFC 5778 | Diameter Mobile IPv6: Home Agent to Diameter Server Interaction | AVPs used on S6b for DSMIPv6 | Implement | Deferred (D1) |
+| GSMA IR.61 | WLAN Roaming Guidelines | Roaming context for Wi-Fi interworking | Reference | Deferred (D1) |
+| IETF RFC 7683 | Diameter Overload Indication Conveyance (DOIC) | Overload reports (OC-* AVPs) and abatement; implemented in-house | Implement | F25 |
+| IETF RFC 8581 | Diameter Agent Overload and the Peer Overload Report | Agent-specific overload handling; the DOIC part most relevant to a DRA/DEA | Implement | F25 |
+| IETF RFC 8582 | Diameter Overload Rate Control | Rate-based abatement algorithm | Optional | F25 |
+| IETF RFC 7944 | Diameter Routing Message Priority (DRMP) | Message prioritisation during overload; supported by 3GPP interfaces | Optional | F25 |
+| IETF RFC 5297 | Synthetic Initialization Vector (SIV) Authenticated Encryption | Candidate deterministic encryption for topology-hiding pseudonyms | Optional | F14 |
+| IETF RFC 6083 | DTLS for SCTP | Secured SCTP; needs a custom diameter_transport module | Stretch | — |
+| IETF RFC 7075 | Realm-Based Redirection in Diameter | Excluded: redirect agent role dropped | Out of scope | — |
+| IETF RFC 6408 | Diameter S-NAPTR Usage | Excluded: peers are statically configured | Out of scope | — |
+| GSMA IR.67 | DNS Guidelines for Service Providers and GRX/IPX Providers | Excluded with dynamic discovery (DNS conventions) | Out of scope | — |
+| IETF RFC 6737 | Diameter Capabilities Update Application | Excluded | Out of scope | — |
+| IETF RFC 8583 | Diameter Load Information Conveyance | Excluded for now; natural extension if load balancing is added | Out of scope | — |
+
+Scoping observation: on the current roadmap, S6a/S6d and S9 cross the network border, so DEA screening and topology hiding mostly matter for them. S13/S13', Cx/Dx, Sh/Dh, SLg, SLh, Gy/Ro, Gx and Rx stay inside the home network and are DRA concerns. SWd, deferred with the rest of the non-3GPP access interfaces, would be the third border interface when it is scheduled.
+
+## 12. Review checklist
+
+Apply to every feature before merging:
+
+- [ ] Every `.dia` dictionary checked against its TS: AVP codes, V and M flags, Vendor-Id 10415, data types, grouped AVP structure.
+- [ ] Every use of the `diameter`, `diameter_tcp`, `diameter_sctp`, `logger` and `alarm_handler` APIs checked against the OTP documentation (Copilot tends to guess option names and return tuples).
+- [ ] Wireshark check of a captured test run: CER/CEA advertised applications, Route-Record, Hop-by-Hop rewritten per hop, End-to-End preserved, result codes, no leaked internal host names when topology hiding is on.
+- [ ] Every log event and alarm listed in the spec is emitted and asserted by a test.
+- [ ] Interoperability verified against at least one independent implementation and recorded in `docs/interop/` (from F7).
+- [ ] Forwarded messages contain only the modifications allowed for the role (section 9.6).
+- [ ] No unmasked subscriber identifier and no authentication material in logs, traces, metrics or captures produced by the tests; no metric label taken from network input.
+- [ ] Threat model updated if the attack surface changed; secrets absent from logs, exports and the repository.
+- [ ] CI green on the pinned OTP 29 and Elixir 1.20 patch releases: format, warnings as errors, xref (including unsafe and undocumented calls), Dialyzer, tests, ct_doctest, coverage, documentation, dependency audit.
+- [ ] `rebar3 cover --min_coverage=80` passes on the combined EUnit and Common Test data; any new `cover_excl_mods` entry is justified; the uncovered lines in the report were reviewed for untested failure paths.
+- [ ] README.md updated: status table, capabilities and limitations, requirements, quick start and configuration example reflect the merged feature.
+- [ ] Documentation complete: `-moduledoc`/`-doc` on every public module, `rebar3 ex_doc` (and `mix docs`) without warnings, catalogues regenerated and the staleness test passing, configuration reference, OpenAPI documents, ADRs and CHANGELOG updated.
+- [ ] Constitution compliance confirmed by `/speckit-analyze`; constitution amended if the feature revealed a missing principle.
+- [ ] The feature was refined into `docs/increments/Fn.md` meeting the definition of ready before `/speckit-specify`; if it was split, the roadmap and README were updated in the same change.
+- [ ] Roadmap status updated and the release tagged.
+
+## 13. Open decisions
+
+- Project name: OpenDSC chosen; application `opendsc` and module prefix `opendsc_` decided and used from F1. Still to do: confirm availability (GitHub, hex.pm, a search for "OpenDSC" Diameter projects).
+- F1 open items ([docs/increments/F1.md](increments/F1.md)): duplicate-connection rejection method, uniqueness of `origin_host`, logging of 3002 answers, OTP behaviour to verify.
+- SLF function for Dx/Dh: forward to an external SLF (current draft) or provide it in OpenDSC, through the redirect role (a constitution change) or HSS selection by user identity (decided when F19 is refined).
+- Topology hiding pseudonym scheme: deterministic encryption (AES-SIV, if OTP crypto supports it) or HMAC pseudonyms with a persisted mapping table; key retention period (decided in the F14 plan).
+- License: Apache-2.0 recommended (decided in F2, ADR-0001).
+- Duplicate window default (at most 4 minutes) and which applications are safe to retry toward REST backends (F13, F16).
+- REST JSON contract: Enumerated values as numbers only, or numbers plus names (decided in the F16 plan).
+- Independent implementations for the interoperability lab: freeDiameter first, then an open-source core's HSS and PCRF, and a scriptable client library for negative tests (F7).
+- Elixir version decided: Elixir 1.20.x, pinned patch release (1.20.2 as of October 2026), recorded in ADR-0002 with the OTP baseline.
+- OTP baseline decided: OTP 29, pinned patch release (ADR-0002 in F2); fallback to the OTP 28.5 patch line only if a blocking incompatibility appears.
+- DTLS over SCTP versus relying on IPsec underneath.
+- High availability approach when revisited: Mnesia or Khepri for configuration and session state.
+
+## 14. Design rationale
+
+This section records why each decision was taken, so later changes can be weighed against the original reasons.
+
+### 14.1 Language: Erlang core, Elixir ops layer
+
+- Erlang and Elixir run on the same VM and share OTP, so the choice is about developer experience, not capability. Both compile to BEAM modules and can live in one release.
+- OTP `diameter` is designed around Erlang: callback modules, `.dia` dictionary files compiled to Erlang modules and records. Using it from Elixir means bridging records and Erlang conventions everywhere. The protocol core is therefore Erlang, which is also the language already known.
+- A REST management API, metrics and tracing glue are smoother in Elixir (Plug and Bandit, PromEx, `telemetry_metrics`). In Erlang the same would be written more by hand with Cowboy. The ops layer is a bounded, low-risk place to learn Elixir.
+- Build: `.dia` dictionaries need a compile step. Keep the core as a rebar3 project and pull it into Mix as a path dependency (or add a custom Mix compiler).
+
+### 14.2 What OTP `diameter` provides, and the gaps
+
+| Provided by OTP | Not provided, built in this project |
+|---|---|
+| RFC 6733 peer state machine, CER/CEA, DWR/DWA, DPR/DPA | 3GPP dictionaries (S6a, Gx, Rx, S9, Gy, SWx...) — check which bundled dictionaries can be inherited |
+| Transports: `diameter_tcp` (with TLS), `diameter_sctp` | DTLS over SCTP (RFC 6083): Erlang `ssl` only does DTLS over UDP, so this needs a custom `diameter_transport` module, or IPsec underneath |
+| Dictionary compiler for `.dia` files, including `indirect_inherits` (diameter 2.6) | DOIC overload behaviour (abatement logic; the OC-* AVPs come from the bundled `diameter_gen_doic_rfc7683` dictionary) |
+| Failover retransmission with the T flag set (`prepare_retransmit/3`) | Routing table, priority and weight selection, affinity |
+| Peer admission hooks (`capabilities_cb`, `accept`), DPR control (`disconnect_cb`), hardening (`incoming_maxlen`, `string_decode`) | Peer table, admission policy, shutdown sequence |
+| Decode error reporting per message (basis for validation answers) | Routing policy, screening, topology hiding, session binding, middleware |
+| Service events (`diameter:subscribe/1`) | Structured logging, alarms, runtime configuration |
+
+### 14.3 Agent roles and state
+
+- Relay is stateless: realm-based routing without changing the message.
+- Proxy and PCRF session binding (F24) make the node stateful: sessions are tracked (Gx, Rx and S9 sessions mapped to UE IP, IMSI and APN). This drives the storage behaviour and, later, the HA design.
+- Topology hiding must be reversible. Answers are easy (hop-by-hop state), but server-initiated requests such as CLR or IDR from a partner's HSS toward a hidden MME must resolve the pseudonym back to the real host, even after a restart, because the HSS can keep the MME host name for days.
+
+### 14.4 Interface build order
+
+S6a/S6d → S13/S13' → Cx/Dx → Sh/Dh → SLg → SLh → Gy/Ro → Gx/Rx/S9.
+
+- S6a/S6d first: pure realm-based relay and proxy routing toward the HSS.
+- S13/S13' reuses the same specification (TS 29.272) and dictionary base with a single command pair, so it is the cheapest second interface.
+- Cx/Dx and Sh/Dh extend the node into the IMS toward the same HSS. They add HSS-initiated requests routed by Destination-Host, and Dx/Dh bring the SLF: OpenDSC forwards to an external SLF and returns its redirect answers, since the redirect role itself is out of scope.
+- SLg and SLh add location services: SLg between GMLC and MME, SLh for the GMLC to find the serving node through the HSS. They introduce location data as a sensitive class.
+- All of these are stateless at the Diameter level (Auth-Session-State NO_STATE_MAINTAINED), so F1 to F22 need no session, affinity or binding state.
+- Gy/Ro then introduces the first stateful sessions and routing affinity, with the RFC 8506 failover rules; Gx/Rx/S9 builds on that affinity and adds PCRF session binding, the most complex state in the project.
+
+SWx/S6b/SWm (+ SWd) is not implemented at this stage (deferred D1); its texts are kept in section 8.
+
+### 14.5 Testing approach
+
+- The project's own Erlang/Elixir test peers are the main test tool. Risk: peers written by the same person share the same reading of the specifications, so mistakes on both sides cancel out.
+- Mitigations: Wireshark's Diameter dissector as an independent check on every feature (see section 12), and mandatory verification against at least one independent implementation in the interoperability lab (principle 17, F7), introduced early so every later feature is covered.
+- Fuzzing of decoding and validation paths, because a DEA faces untrusted input from interconnect partners.
+- Coverage gate: see principle 11 and section 4.
+
+### 14.6 Transports and security
+
+- IPX interconnect conventionally uses SCTP. OTP supports TCP and SCTP, and TLS over TCP; TLS is established at connection start as RFC 6733 recommends.
+- DTLS over SCTP is a stretch goal (see 14.2); interconnect links are commonly secured with IPsec (3GPP TS 33.210).
+- SCTP multihoming works without fuss on plain Linux hosts: load the `sctp` kernel module and give each VM several interfaces. On loopback, multihoming can use 127.0.0.1 and 127.0.0.2, but path failure can only be simulated with two network namespaces joined by two veth pairs (root required, run on demand).
+
+### 14.7 High availability readiness
+
+HA is not built now, but one rule applies from day one: session, binding and mapping state lives behind a single storage interface, never inside per-peer or per-request processes. ETS comes first; Mnesia or a Raft-based store (Khepri, Ra) can replace it later without touching routing logic. The configuration snapshot design carries over too: replicate the configuration between nodes, and each node rebuilds its local `persistent_term` snapshot on change. Erlang distribution between VMs needs no service-discovery layer.
+
+### 14.8 Configuration file format
+
+| Format | Strengths | Weaknesses | Use here |
+|---|---|---|---|
+| JSON | Same format as the REST API; built-in `json` (OTP 27) and `JSON` (Elixir 1.18); strings stay strings | No comments (use `description` fields) | Operational data |
+| Release config (`sys.config`, `runtime.exs`) | Native, comments, no parser, environment overrides | Not shared with the API | Bootstrap settings |
+| YAML | Readable, comments | Implicit typing under YAML 1.1 (used by `yamerl`): `mnc: 001` becomes `1`, `on`/`off`/`no` become booleans; third-party library; comments lost when the API writes the file back | Not used |
+| TOML | Comments, explicit types, arrays of tables suit peer lists | Libraries (`tomerl`, `toml`) with poor write support | Not used |
+| Erlang terms (`file:consult/1`) | Comments, atoms and tuples, no dependency | Awkward for the Elixir layer and external tools | Not used for API-managed data |
+
+The running state is the source of truth after start-up: load the file at boot, change the running state through the API, then write the snapshot back atomically (temporary file, then rename), so a restart never undoes API changes.
+
+### 14.9 Runtime configuration with `persistent_term`
+
+- Reads are as fast as anything on the BEAM: constant time, and the term is not copied into the reading process. That suits the request path, which consults routes and screening rules on every message.
+- Writes are expensive: every `put` or `erase` makes the runtime scan all processes for references to the old value, and processes holding one get a major garbage collection. OTP `diameter` spawns a process per request by default, so updates driven by network events (a flapping peer) would trigger repeated system-wide scans. Operator-driven changes, a few times an hour, are harmless.
+- The main benefit is atomic consistency: one immutable snapshot swapped in one `put`, so a request sees either the old or the new configuration, never a mix (with per-key ETS updates, a request could see a new route to a peer not yet added).
+
+```erlang
+%% Writer: only the config manager process calls this
+publish(Config, Version) ->
+    Snapshot = #{version   => Version,
+                 routes    => compile_routes(Config),     % realm -> [peer_id]
+                 screening => compile_screening(Config)}, % partner -> rules
+    persistent_term:put({opendsc, config}, Snapshot).
+
+%% Reader: any request process, no copy, no message passing
+config() ->
+    persistent_term:get({opendsc, config}).
+```
+
+The routing lookup combines both stores: candidate peers from the snapshot, current availability from the ETS status table.
+
+### 14.10 Structured logging
+
+- Logging is a project-wide rule (constitution), not part of the observability feature, because every feature emits events.
+- By the time a down event arrives, the connection is gone: the socket cannot be queried for addresses and the CEA is no longer available. A peer registry in ETS records the full context at connecting and up time; before a CEA confirms the identity, the configured identity is used with `identity_source: "configuration"`.
+- The `impact` field makes a peer-down event actionable: losing one HSS out of two is a warning, losing the last peer for a realm deserves an error, which is why realm-unreachable is a separate event.
+- Making each spec list its own log events means later features (SCTP path events, topology-hiding mappings) define their logging up front.
+
+### 14.11 Alarms and SASL
+
+- SASL's `alarm_handler` is a `gen_event` manager; OTP's `os_mon` already raises memory and disk alarms through it, so it is the natural common entry point.
+- The default handler only keeps `{Id, Description}` pairs: no severity, timestamps, acknowledgement or history. The SASL documentation expects it to be replaced.
+- The replacement handler only forwards to the `opendsc_alarm` manager. A handler that crashes inside a `gen_event` manager is silently removed, which would lose alarms without trace; a forward-only handler cannot realistically crash, and the logic lives in a supervised process.
+- Alarms are states, logs are events: a watchdog going to suspect is a log event; a peer down for longer than the debounce time is an alarm.
+- SASL also provides supervisor, crash and progress reports through Logger (domain `[otp, sasl]`, included in the JSON stream) and `release_handler` for hot code upgrades. Upgrading without dropping SCTP associations is a stretch goal; `sasl` is in the release from the start so it stays possible.
+
+### 14.12 Edge middleware
+
+- RFC 6733 routing already distinguishes forwarding from local processing, so local delivery is a third routing outcome next to relay and proxy. Backends get every edge function for free and only see validated messages.
+- New responsibilities introduced by the role:
+  - Identity and capabilities: the node advertises real applications in CER/CEA (for example S6a, 16777251), not only the Relay Application-Id; each hosted backend has its own Diameter identity, one OTP `diameter` service per hosted identity.
+  - Both directions: backends originate requests too (HSS: CLR, IDR; PCRF: RAR), through the same routing and edge layer.
+  - Protection from slow backends: the node answers 5012 or 3004 before the peer's own timer fires, and handles duplicates as described in section 9.8 (correlation by Origin-Host and End-to-End Identifier, concurrent duplicates, bounded window).
+  - Session affinity: all messages of a stateful session (Gy/Ro in F23, Gx in F24) reach the same backend instance, reusing the session store.
+  - A stable message model: maps for in-node backends, the JSON contract for REST backends.
+- The F3 test HSS becomes the first backend in F13, which proves the API with known flows; rewriting it in Elixir later is a bounded way to practise the language against a self-defined contract.
+
+### 14.13 Backend integration: in-node and REST
+
+| Aspect | In-node (`opendsc_backend`) | REST adapter |
+|---|---|---|
+| Languages | Erlang, Elixir | Any |
+| Latency | Function call in a monitored process | HTTP/2 round trip |
+| Failure domain | Same release, supervised | Separate service; health checks and backend-unreachable alarm |
+| Contract | Erlang behaviour, map messages | Versioned JSON contract, OpenAPI document |
+| Core changes | — | None: the adapter is itself a `opendsc_backend` implementation |
+
+The 3GPP error convention is handled by the node for both: errors such as DIAMETER_ERROR_USER_UNKNOWN (5001) go in Experimental-Result with Vendor-Id 10415, not in Result-Code, so backend authors do not need to remember it.
+
+### 14.14 Deployment
+
+Bare metal or VMs with `rebar3 release` (or `mix release` once the Elixir layer exists) and a systemd unit. Logs go to standard output and are captured by journald. The release includes `sasl` and `os_mon`.
+
+### 14.15 Documentation with every step
+
+- Documentation written at the end of a project describes what the author remembers, not what the code does. Writing it in the same step as the code keeps it accurate and makes it part of the definition of done.
+- Spec Kit artifacts (`spec.md`, `plan.md`, `tasks.md`) record intent per feature; the documents in `docs/` describe the system as it is now. Both are kept.
+- The log event and alarm catalogues are generated from registry modules in code, with a test that fails when they are stale. They are the documents operators rely on most, and hand-written versions drift first.
+- ExDoc is used for both languages: OTP 27's `-moduledoc` and `-doc` attributes give Erlang modules the same documentation experience as Elixir, in one consistent format.
+- The OpenAPI documents use JSON, in line with the no-YAML rule.
+
+### 14.16 External review findings and corrections
+
+An external review of the plan identified the following gaps; each is now addressed.
+
+| Area | Finding | Addressed in |
+|---|---|---|
+| Diameter routing | Routing rules insufficiently detailed | Principle 4; F6; section 9.5 |
+| Relay vs proxy | Overlapping responsibilities | Principle 4; F12; section 9.6 |
+| Security | Incomplete security model | Principle 15; F6, F9, F12, F15; section 9.9 |
+| Duplicate detection | Approach too simplistic | Principle 5; F13; section 9.8 |
+| Topology hiding | AVP coverage incomplete | F14 (AVP rules, key management, rotation, recovery) |
+| Session management | Binding model unclear | Principle 6; section 9.7 |
+| Gx/Rx/S9 | Binding assumptions | F24 (procedure table derived from TS 29.213) |
+| Gy/Ro | Failover requirements incorrect | F23 |
+| Configuration | Atomicity did not cover all failures | Principle 7; F10; section 9.1 |
+| REST backend | JSON contract incomplete | F16; section 9.4 contract rules |
+| Observability | Privacy and cardinality missing | Principle 16; F4, F17; section 9.10 |
+| Operations | Lifecycle requirements incomplete | Principle 18; F11; section 9.11 |
+| Testing | Too dependent on internal peers | Principle 17; F7 |
+| Governance | Development requirements missing | Principle 19; F2; section 9.12 |
+
+Two corrections in detail:
+
+- Duplicate handling. The T flag only signals a likely retransmission; it is not an instruction to answer from a cache. Duplicates are correlated by Origin-Host and End-to-End Identifier regardless of the T flag, concurrent duplicates join the in-flight request, the window is bounded by the four-minute uniqueness period of RFC 6733, and application semantics decide (credit control relies on CC-Request-Number). Duplicate elimination applies only where the node is the final server (middleware role); relay and proxy roles forward duplicates and preserve the T flag.
+- Gy/Ro failover. The earlier plan let the node move an ongoing credit-control session to an alternate OCS. Under RFC 8506, failover is the client's decision and is allowed only when CC-Session-Failover is FAILOVER_SUPPORTED; continuing on another OCS also requires that OCS to hold the session context and to protect against duplicate and out-of-sequence requests. The node therefore honours Destination-Host, routes client retransmissions as addressed with the T flag preserved, never reroutes a session on its own, and without Destination-Host selects an alternate only for sessions marked FAILOVER_SUPPORTED.
+
+### 14.17 Erlang/OTP 28 and 29 findings
+
+The project baseline moves from OTP 27 to OTP 29 (29.1.2 as of October 2026). Full analysis: [Erlang/OTP 28 and 29 — relevance for OpenDSC](https://claude.ai/artifact/R6peNSmXUWUaabhqwsoNos).
+
+| Release | Finding | Used in |
+|---|---|---|
+| OTP 29 | `-unsafe` attributes; compiler warns on calls to unsafe OTP functions; `xref` finds unsafe and undocumented function calls | Principles 12, 19; F2 |
+| OTP 29 | `ct_doctest` tests examples in module docs and documentation files | Principle 12; F2 |
+| OTP 29 | `xref` applies `ignore_xref` itself instead of the build tool | F2 |
+| OTP 29 | New default warnings (deprecated `catch`, exported subexpression variables, `and`/`or`, alias matches); obsolete guards removed in OTP 30 | F2 cleanup |
+| OTP 29 | x25519mlkem768 is the most preferred TLS key exchange group by default | F9 |
+| OTP 29 | `is_integer/3` guard for range checks | F12 |
+| OTP 29 | Native records, experimental | Not used (principle 14) |
+| OTP 28 | Priority messages (EEP 76) | F11, F25 (optional) |
+| OTP 28 | Nominal types (EEP-69), Dialyzer opaque rework | F2 |
+| OTP 28 | SSL optimised; `public_key` ASN.1 modules modernised, API compatible | F9 |
+| OTP 28 | Source SBOM (SPDX 2.2) for OTP itself | F2 supply chain |
+| diameter | Bundled DOIC dictionary `diameter_gen_doic_rfc7683` via `avp_dictionaries` | F25 |
+| diameter | T flag set in `prepare_retransmit/3` on failover | F6 |
+| diameter | `proxy` and `resend` options of `handle_request/3` (documented in 2.5.2) | F12 |
+| diameter | `indirect_inherits` for `diameter_make:codec/2` (2.6) | F18–F24 dictionaries (and the deferred D1) |
+| diameter | `capabilities_cb`, `accept`, `disconnect_cb`, `incoming_maxlen`, `string_decode`, SCTP `unordered` | F1, F8, F11, F12 |
+| Security | diameter 2.7.2 fixes a loop and a crash in `diameter_dist:route_session/2` on zero-length AVPs | F13 (if `diameter_dist` is used) |
+| Security | SCTP ERROR/ABORT chunk parsing buffer overflow fixed (OTP 28.5.0.2, OTP 29 patch line) | F8 |
+
+Caveats: pin the exact OTP patch release and track new ones. Elixir support for OTP 29 is confirmed from Elixir 1.20 (section 14.18).
+
+Sources: [OTP 29.0 announcement](https://www.erlang.org/news/188), [OTP 29 downloads](https://www.erlang.org/downloads/29), [OTP 28 highlights](https://www.erlang.org/blog/highlights-otp-28/), [OTP 28 downloads](https://www.erlang.org/downloads/28), [diameter release notes](https://www.erlang.org/doc/apps/diameter/notes.md), [OTP 28.5.0.2 patch notes](https://www.erlang.org/patches/OTP-28.5.0.2), [OTP 29.1.2 release](https://github.com/erlang/otp/releases/tag/OTP-29.1.2).
+
+### 14.18 Elixir 1.19 and 1.20 findings
+
+The Elixir layer uses Elixir 1.20.x (1.20.2 as of October 2026): it requires OTP 27+ and is compatible with OTP 29, while Elixir 1.19 states support for OTP 28.1 and later. Full analysis: [Elixir 1.19 and 1.20 — relevance for OpenDSC](https://claude.ai/artifact/JHZ7xjHU63DXp6nngXcK84).
+
+| Release | Finding | Used in |
+|---|---|---|
+| 1.20 | Gradual type checking of every program without annotations; reports verified bugs and dead code with a very low false-positive rate | Principle 19; F2, F15, F16 |
+| 1.20 | Map typing: keys tracked across all key types; `Map.fetch!` propagates required keys; missing keys caught at compile time | F16 JSON codec |
+| 1.20 | Type inference of guards, function bodies and across clauses; occurrence typing for `case`, `cond`, `with`; redundant-clause warnings | F15, F16 |
+| 1.20 | No user-written type signatures yet | Dialyzer kept (principle 19) |
+| 1.20 | Logger backends deprecated in favour of handlers | Principle 8; F4, F15 |
+| 1.20 | `ExUnit.CaptureLog` `:formatter` option | F15, F16 log assertions |
+| 1.20 | `Process.get_label/1`; `mix test --dry-run`; Software Bill of Materials guide | F17, F2 |
+| 1.20 | Raw CR line endings disallowed in source for security | No impact on new code |
+| 1.19 | Type checking of protocol dispatch and implementations | F16 JSON encoding |
+| 1.19 | Type inference and checking of anonymous functions and captures | F15, F16 |
+| 1.19 | OptionParser errors list the available options | F15 CLI |
+| 1.19 | OpenChain compliance; source SBoM in CycloneDX 1.6+ and SPDX 2.3+ | F2 supply chain |
+| 1.19 | Up to 4x faster compilation; `MIX_OS_DEPS_COMPILE_PARTITION_COUNT` | CI build times |
+
+Sources: [Elixir v1.20 announcement](https://elixir-lang.org/blog/2026/06/03/elixir-v1-20-0-released/), [Elixir v1.20.0 release notes](https://elixirforum.com/t/elixir-v1-20-0-released/75566), [Elixir v1.19 announcement](https://elixir-lang.org/blog/2025/10/16/elixir-v1-19-0-released/), [Elixir releases](https://github.com/elixir-lang/elixir/releases).
+
+### 14.19 Refinement before Spec Kit
+
+The original F1 combined peer connectivity, routing and configuration in one feature and proved too large to implement. Refining it one question at a time exposed decisions that a single `/speckit-specify` prompt had left implicit: connection direction, admission rules, timers, CER content, how to answer requests nothing can route yet, and conflicts with the constitution. The result was a smaller F1 and a new F3.
+
+- Refinement and `/speckit-clarify` are complementary: refinement decides what the increment is; clarify checks the spec Spec Kit generated from it.
+- The definition of ready makes "refined" checkable, and principle 13 lets `/speckit-analyze` flag a feature that skipped it.
+- Separate files in `docs/increments/` keep the plan readable as the number of refined increments grows; the plan keeps only the roadmap, the shared reference and the Spec Kit texts.
+- Refining one increment ahead, rather than all 21 at once, keeps specifications grounded in what the previous increment taught.
+
+## 15. Name candidates considered
+
+| Round | Name | Idea |
+|---|---|---|
+| Geometry and borders | Perimeter | The edge agent lives on the network perimeter; circle geometry like Diameter and RADIUS |
+| | Tangent | Touches a circle at one point: the single controlled contact with a partner network |
+| | Isthmus | A narrow strip joining two lands, like the agent joining a home network to the IPX |
+| | Sagitta | Height of an arc in geometry; Latin for arrow, for routing messages |
+| | Valico | Italian for mountain pass or border crossing, where traffic is checked |
+| Names containing "dra" | erldra | Erlang + DRA; follows OTP naming conventions as-is |
+| | dradea | DRA + DEA in one word |
+| | dradiam | DRA + Diameter |
+| | Exedra | Semicircular architectural recess, bounded by a diameter; "Ex" nods to Elixir |
+| | Dragoman | Historical interpreter between parties speaking different languages |
+| Updated scope (edge and hosting) | Limen | Latin for threshold, the line every request crosses |
+| | Portico | Covered entrance where visitors are received and directed |
+| | Dogana | Italian for customs house: inspect, screen, let through or turn back |
+| | Atrium | Roman central hall from which every room opened, like hosted backends |
+| | Diaulos | Greek out-and-back race: request out, answer back |
+| Technical | **OpenDSC** (chosen) | Open Diameter Signaling Controller; recognised industry category, collision risk |
+| | DEMA | Diameter Edge and Middleware Agent; clean module prefix |
+| | diamedge | Diameter + edge; self-explanatory, slightly long as a prefix |
+| | DXG | Diameter eXchange Gateway; shortest prefix, harder to search |
+| | erldsc | Erlang Diameter Signaling Controller; names the platform |

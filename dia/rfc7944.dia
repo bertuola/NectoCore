@@ -1,0 +1,34 @@
+;;
+;; IETF RFC 7944, Diameter Routing Message Priority
+;;
+
+@name   'rfc7944'
+@vendor 13019 ETSI
+
+;; ===========================================================================
+
+@avp_types
+
+  DRMP                                301  Enumerated   -
+
+;; ===========================================================================
+
+@enum DRMP
+
+ PRIORITY_0      0
+ PRIORITY_1      1
+ PRIORITY_2      2
+ PRIORITY_3      3
+ PRIORITY_4      4
+ PRIORITY_5      5
+ PRIORITY_6      6
+ PRIORITY_7      7
+ PRIORITY_8      8
+ PRIORITY_9      9
+ PRIORITY_10     10
+ PRIORITY_11     11
+ PRIORITY_12     12
+ PRIORITY_13     13
+ PRIORITY_14     14
+ PRIORITY_15     15
+
