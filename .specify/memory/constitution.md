@@ -1,50 +1,266 @@
-# [PROJECT_NAME] Constitution
-<!-- Example: Spec Constitution, TaskFlow Constitution, etc. -->
+<!--
+Sync Impact Report
+- Version change: (none) → 1.0.0 (initial adoption)
+- Modified principles: n/a (initial adoption)
+- Added sections:
+  - Purpose and Roles
+  - Core Principles (19 principles: I–XIX)
+  - Governance (constitution meta-governance: amendments, versioning, compliance review)
+- Removed sections:
+  - Template slot [SECTION_3] not used; the project's workflow and quality gates are fully
+    covered by Principles X–XIII and XIX, so a separate section would duplicate them.
+- Follow-up TODOs: none. All placeholders resolved; ratification date is today's initial
+  adoption date.
+-->
+
+# OpenDSC Constitution
+
+## Purpose and Roles
+
+OpenDSC (Open Diameter Signaling Controller) is an open-source learning project: a Diameter
+node built on the BEAM, following IETF RFC 6733 and GSMA IR.88.
+
+The node operates in three roles, selectable per Diameter application and realm: relay agent,
+proxy agent (DRA/DEA), and edge middleware that terminates Diameter on behalf of backend
+applications (for example HSS, PCRF or OCS logic). The redirect agent role, including the
+redirect DRA of 3GPP TS 29.213, is out of scope.
 
 ## Core Principles
 
-### [PRINCIPLE_1_NAME]
-<!-- Example: I. Library-First -->
-[PRINCIPLE_1_DESCRIPTION]
-<!-- Example: Every feature starts as a standalone library; Libraries must be self-contained, independently testable, documented; Clear purpose required - no organizational-only libraries -->
+Principles apply from F1 unless they name the feature from which they take effect; features
+before that point are back-filled or re-verified as the principle states. F1 follows its
+increment specification (docs/increments/F1.md), which is consistent with these principles.
 
-### [PRINCIPLE_2_NAME]
-<!-- Example: II. CLI Interface -->
-[PRINCIPLE_2_DESCRIPTION]
-<!-- Example: Every library exposes functionality via CLI; Text in/out protocol: stdin/args → stdout, errors → stderr; Support JSON + human-readable formats -->
+### I. Correctness and Standards Traceability First
 
-### [PRINCIPLE_3_NAME]
-<!-- Example: III. Test-First (NON-NEGOTIABLE) -->
-[PRINCIPLE_3_DESCRIPTION]
-<!-- Example: TDD mandatory: Tests written → User approved → Tests fail → Then implement; Red-Green-Refactor cycle strictly enforced -->
+Every protocol behaviour references the defining clause of RFC 6733, the relevant 3GPP
+technical specification (Release 19, or the latest earlier release for a specification that
+has no Release 19 version), GSMA IR.88 or GSMA FS.19. Behaviour that is not yet understood
+from the specifications is recorded as an open question in the plan, never assumed.
+Performance is not a goal.
 
-### [PRINCIPLE_4_NAME]
-<!-- Example: IV. Integration Testing -->
-[PRINCIPLE_4_DESCRIPTION]
-<!-- Example: Focus areas requiring integration tests: New library contract tests, Contract changes, Inter-service communication, Shared schemas -->
+### II. Reuse Erlang/OTP's diameter Application
 
-### [PRINCIPLE_5_NAME]
-<!-- Example: V. Observability, VI. Versioning & Breaking Changes, VII. Simplicity -->
-[PRINCIPLE_5_DESCRIPTION]
-<!-- Example: Text I/O ensures debuggability; Structured logging required; Or: MAJOR.MINOR.BUILD format; Or: Start simple, YAGNI principles -->
+Erlang/OTP's diameter application is reused for the base protocol (peer state machine,
+CER/DWR/DPR, codec, transport, failover retransmission). It is never reimplemented.
+Generated dictionaries are verified line by line against the defining specification
+(AVP codes, flags, Vendor-Id 10415).
 
-## [SECTION_2_NAME]
-<!-- Example: Additional Constraints, Security Requirements, Performance Standards, etc. -->
+### III. Hybrid Architecture
 
-[SECTION_2_CONTENT]
-<!-- Example: Technology stack requirements, compliance standards, deployment policies, etc. -->
+The protocol core is an Erlang OTP application built with rebar3 and exposes a documented
+Erlang API. The management API, CLI, REST adapter and observability glue are written in
+Elixir. The core never depends on the Elixir layer.
 
-## [SECTION_3_NAME]
-<!-- Example: Development Workflow, Review Process, Quality Gates, etc. -->
+### IV. One Edge Layer and an Explicit Protocol Model
 
-[SECTION_3_CONTENT]
-<!-- Example: Code review requirements, testing gates, deployment approval process, etc. -->
+Peer and transport management, admission, screening, topology hiding, validation, overload
+control, structured logging and alarms apply to every request, each from the feature that
+introduces it: peer management, admission and lifecycle logging in F1, alarms in F5,
+screening and validation in F12, topology hiding in F14, overload control in F25. F1
+forwards nothing and answers every application request with DIAMETER_UNABLE_TO_DELIVER
+(3002); routing starts in F3. Request routing follows RFC 6733 section 6.1 with a documented
+precedence (local identity, Destination-Host of a connected peer, realm and Application-Id
+routing table, default route), peer eligibility, peer selection and failover. Relay, proxy
+and middleware behaviour, including exactly which identifiers and AVPs each role may add,
+change or remove, follow RFC 6733 and are documented in one table. Local delivery to a
+backend is a routing outcome alongside relay and proxy, never a path that bypasses the edge
+layer.
+
+### V. Backend Integration
+
+Backends integrate in-node, by implementing the opendsc_backend behaviour and calling the
+core's public request API, or externally over REST, through a REST adapter that itself
+implements opendsc_backend. Both support answering and originating requests. The core never
+depends on backend modules or on the REST adapter at compile time. The middleware, not the
+backend, enforces answer deadlines, construction of error answers, and duplicate handling as
+defined in the design reference (correlation by Origin-Host and End-to-End Identifier,
+concurrent duplicates, bounded duplicate window, per-application semantics). In relay and
+proxy roles the node does not eliminate duplicates; it forwards them and preserves the T
+flag. The JSON representation of Diameter messages used by the REST interface is a versioned
+public contract described by an OpenAPI document.
+
+### VI. OTP Design Principles and Explicit State
+
+Supervision trees and let-it-crash. Transaction state, application session state, routing
+affinity, bindings and duplicate caches are distinct concepts with separate owners and
+lifetimes, documented in one state model. No session state inside per-peer or per-request
+processes. All session, affinity, binding and mapping state lives behind a single storage
+behaviour (ETS first, replaceable later for high availability).
+
+### VII. Configuration
+
+Node bootstrap settings live in the release configuration. Operational data (peers, routes,
+policies, backends) is JSON with a schema version, validated against one schema, owned by a
+single config manager and published to the request path as one immutable persistent_term
+snapshot. Network-driven state lives in ETS, never in persistent_term. Changes are
+classified hot (snapshot swap), warm (transport add/remove) or cold (restart required).
+Applying a change is all-or-nothing: if any step fails, completed steps are compensated and
+the node returns to the previous configuration. The node keeps the last N versions and a
+last-known-good copy for start-up recovery, and supports explicit rollback. The
+configuration manager, the persistent_term snapshot, change classes, all-or-nothing
+application, version history, last-known-good recovery and the schema version apply from
+F10. Until then (F1 to F9), operational data is read once at start-up from the JSON file:
+invalid entries are skipped and logged, a missing file starts the node with no peers and a
+warning, and the file carries no schema version; F10 reads such a file as schema version 1
+and decides, during its refinement, whether the skip-and-log rule is kept. No YAML.
+
+### VIII. Structured Logging
+
+Every log entry is one JSON object with a stable event name and a defined field set;
+free-text messages alone are not allowed. Every event concerning a Diameter peer carries the
+full peer context: local identity, peer Origin-Host and Origin-Realm with their source
+(CER/CEA or configuration), configured peer id, transport, local and remote addresses and
+ports, and connection role. Both languages log through OTP logger handlers with one shared
+JSON formatter configuration; Elixir Logger backends (deprecated since Elixir 1.20) are not
+used. Sensitive data is handled as Principle XVI requires.
+
+### IX. Alarm Management
+
+The release includes SASL and os_mon. All alarms flow through SASL's alarm_handler into a
+supervised alarm manager using an ITU-T X.733 / 3GPP TS 32.111 model: alarm type plus
+managed object as identity, perceived severity, event type, probable cause, specific
+problem, timestamps and acknowledgement. Alarms represent conditions, logs represent events;
+every alarm transition is also logged. Alarm management applies from F5. Until then,
+conditions that will become alarms (for example a rejected duplicate connection in F1) are
+logged as events only, and F5 adds the corresponding alarms.
+
+### X. Feature Specification Content
+
+Every feature specification lists the log events, alarms (raise condition, clear condition,
+severity), configuration items and security and privacy considerations it introduces, and
+their acceptance tests.
+
+### XI. Test-First with Measured Coverage
+
+EUnit for units, Common Test for integration with real Diameter peers over loopback, PropEr
+for routing, screening and validation properties, and generated malformed input (fuzzing)
+for every decoding and validation path; fuzzing applies from F2, which adds it for F1's
+peer-file validation and capabilities-exchange admission. Coverage of the Erlang core is
+collected with rebar3 cover across both EUnit and Common Test runs (rebar3 eunit --cover,
+rebar3 ct --cover, then rebar3 cover) and must be at least 80%, enforced with
+rebar3 cover --min_coverage=80. Generated dictionary modules are excluded with
+cover_excl_mods, and every exclusion is justified by a comment in rebar.config. The Elixir
+layer uses mix test --cover with the same threshold. Coverage is a floor, not a goal: error
+answers, timeouts and failure paths are covered by explicit tests. Tests assert log events
+and alarms. A feature is done only when its tests pass and the coverage threshold is met.
+Until CI exists (F2), these checks are run locally before merging, together with compilation
+with warnings as errors, xref and Dialyzer.
+
+### XII. Documentation with the Code
+
+Documentation is produced with the code, in every step. This applies from F2 (governance and
+CI) onward; F2 back-fills the documentation of F1, which delivers only a README and a
+configuration reference. Every plan and task list includes documentation tasks, and each
+feature delivers, alongside its code: module and function documentation for every public
+module (Erlang -moduledoc and -doc attributes, Elixir @moduledoc and @doc), rendered with
+ExDoc (rebar3 ex_doc for the core, mix docs for the Elixir layer) without warnings, with
+every documentation example executed by ct_doctest and no calls to undocumented functions
+reported by xref; updates to the configuration reference for every new bootstrap or
+operational setting; the log event catalogue and the alarm catalogue (each alarm with
+meaning, raise and clear conditions, severity and operator action), both generated from the
+definitions in code so they cannot drift from the implementation; the OpenAPI document
+(JSON) for any REST change; an architecture decision record for every significant design
+decision; updates to the threat model when the attack surface changes; an update of
+README.md (feature status table, capabilities, requirements, quick start, configuration
+example and documentation links) so the README always describes the current state of the
+project; and a CHANGELOG entry. A feature is done only when its documentation is complete
+and the generated documents are up to date.
+
+### XIII. Small Increments, Refined Before They Are Built
+
+Every feature is first refined into an increment specification (docs/increments/Fn.md) that
+meets the definition of ready in the project plan; only then does it go to /speckit-specify.
+A feature too large to refine in one session is split, and the roadmap is updated in the
+same change. Every feature leaves the system buildable and runnable, and is tagged when
+merged.
+
+### XIV. Runtime
+
+The system is delivered as OTP releases run under systemd on bare metal or virtual machines;
+systemd integration applies from F11, and earlier features run with rebar3 shell or as a
+plain rebar3 release. The platform baseline is Erlang/OTP 29, pinned to an exact patch
+release in CI and in releases; new OTP patch releases are tracked and adopted promptly,
+because they carry security fixes for diameter, SCTP and TLS. The Elixir layer uses Elixir
+1.20.x, also pinned to an exact patch release. Experimental language features (such as
+native records in OTP 29) are not used.
+
+### XV. Security by Default
+
+Each peer is configured with exactly one connection direction. An inbound connection is
+admitted only if the Origin-Host, Origin-Realm and source IP address in its CER all match
+one configured inbound peer; otherwise the CER is answered with DIAMETER_UNKNOWN_PEER and
+the connection closed, including when the source address matches no peer or matches a peer
+configured as outbound. A second connection from an already-connected inbound peer is
+rejected and the existing one kept. For outbound peers, the Origin-Host and Origin-Realm in
+the CEA must match the configuration. With TLS, the peer certificate identity must match the
+peer's Diameter identity. From F12, each peer is authorized for specific realms,
+applications and commands, and everything else is denied; before that, F1 answers every
+application request with an error and F3 and F6 relay only along configured routes.
+Management access requires authentication and role-based authorization, and every change is
+recorded in an audit log. Secrets (private keys, pseudonym keys, tokens) never appear in
+logs, configuration exports, captures or the repository. A threat model covering GSMA FS.19
+interconnect threats and the node's own attack surface is maintained in the documentation
+from F2, which back-fills it for F1.
+
+### XVI. Privacy
+
+Subscriber and security-sensitive data is classified: authentication material
+(authentication vectors and keys) is never logged, traced, exported or captured in clear;
+subscriber identifiers (IMSI, MSISDN, IMEI and IMEISV), UE IP addresses and location
+information are masked by default in logs, traces and packet captures, and unmasked capture
+requires an explicit, time-limited and audited administrator action. Metric labels use only
+bounded value sets taken from configuration (peer id, application, command, result-code
+class), never values received from the network. Logs and captures have a defined retention:
+log retention is defined in F4, which adds the rotating log file, and capture retention in
+F17. F1 decodes no application messages, so its logs cannot contain subscriber data.
+
+### XVII. Interoperability
+
+Every feature that adds or changes a Diameter application, transport or routing behaviour is
+verified against at least one independent Diameter implementation in addition to the
+project's own test peers, and the result is recorded in the documentation. This applies from
+F7 (interoperability lab) onward; F7 re-verifies every earlier feature, which is verified
+only against the project's own test peers.
+
+### XVIII. Operational Lifecycle
+
+On stop, the node sends DPR with Disconnect-Cause DO_NOT_WANT_TO_TALK_TO_YOU to every
+connected peer and waits a bounded time for each DPA (from F1). From F11 it also reports
+readiness to systemd only when configuration and services are up, drains in-flight requests
+within a bound before disconnecting, has documented and tested backup and restore of
+configuration and keys, and supports upgrades with a tested rollback path, including
+configuration schema migration.
+
+### XIX. Governance
+
+The project has an OSI-approved license, contribution guidelines, a code of conduct and a
+security policy with private vulnerability reporting. A CI pipeline runs on every pull
+request and on the main branch: formatting checks, compilation with warnings as errors
+(including OTP 29's default warnings, its warnings for calls to unsafe functions, and the
+type violations reported by Elixir 1.20's type checker), xref (including unsafe and
+undocumented function calls), Dialyzer, all tests with the coverage gate, documentation
+builds with the catalogue staleness check, and dependency audits. Dependencies are pinned
+with lock files and monitored for vulnerabilities. The main branch is protected and changes
+merge only through pull requests with green CI. Governance and CI apply from F2, which
+follows F1; F1 runs the same checks locally (Principle XI).
 
 ## Governance
-<!-- Example: Constitution supersedes all other practices; Amendments require documentation, approval, migration plan -->
 
-[GOVERNANCE_RULES]
-<!-- Example: All PRs/reviews must verify compliance; Complexity must be justified; Use [GUIDANCE_FILE] for runtime development guidance -->
+This constitution supersedes all other project practices. Where a feature specification,
+plan, task list or implementation conflicts with a principle, the principle wins, and the
+conflicting artifact is corrected before the feature is considered done.
 
-**Version**: [CONSTITUTION_VERSION] | **Ratified**: [RATIFICATION_DATE] | **Last Amended**: [LAST_AMENDED_DATE]
-<!-- Example: Version: 2.1.1 | Ratified: 2025-06-13 | Last Amended: 2025-07-16 -->
+Amendments are made by pull request that modifies this document, states the rationale, and
+updates the version line according to semantic versioning: MAJOR for backward-incompatible
+removals or redefinitions of principles, MINOR for new principles or materially expanded
+guidance, PATCH for clarifications and wording fixes that do not change meaning. Every
+amendment updates the Last Amended date and reviews dependent artifacts (increment
+specifications, templates, plans) for consistency in the same change.
+
+Compliance is reviewed at every gate: each increment specification (Principle XIII) and each
+/speckit-plan constitution check verifies the feature against these principles before
+implementation starts, and every pull request review verifies that the change respects them.
+Deviations are not merged; if a principle proves wrong or impractical, it is amended first.
+
+**Version**: 1.0.0 | **Ratified**: 2026-11-01 | **Last Amended**: 2026-11-01
