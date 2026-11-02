@@ -1,0 +1,240 @@
+-module(opendsc_service).
+-behaviour(gen_server).
+-include_lib("diameter/include/diameter.hrl").
+%% OTP 29.1.2 incorrectly types the repeated Supported-Vendor-Id capability as scalar.
+-dialyzer({no_return,[init_service/2]}).
+-export([start_link/2,stop/0,shutdown_budget/1]).
+-export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,code_change/3]).
+
+start_link(C,Peers) -> gen_server:start_link({local,?MODULE},?MODULE,{C,Peers},[]).
+%% S=1000ms, J=1000ms, outer teardown allowance=1000ms.
+shutdown_budget(C) -> maps:get(dpa_timeout_ms,C)+3000.
+stop() ->
+    try
+        Deadline = gen_server:call(?MODULE,shutdown_deadline),
+        gen_server:call(?MODULE,stop,remaining(Deadline))
+    catch exit:Reason ->
+        opendsc_log:emit(<<"diameter.integration.error">>,#{reason => shutdown_failed}),
+        {error,Reason}
+    end.
+init({C,Peers}) ->
+    process_flag(trap_exit,true),
+    case stop_diameter() of
+        ok ->
+            ok = opendsc_registry:service_event(stop),
+            init_service(C,Peers);
+        {error,R} -> {stop,R}
+    end.
+init_service(C,Peers) ->
+    ok = opendsc_registry:prepare_listener(),
+    true = diameter:subscribe(opendsc),
+    Options = [{'Origin-Host',maps:get(origin_host,C)},
+               {'Origin-Realm',maps:get(origin_realm,C)},
+               {'Vendor-Id',maps:get(vendor_id,C)},
+               {'Product-Name',<<"OpenDSC">>},{'Supported-Vendor-Id',[10415]},
+               {'Auth-Application-Id',[16#FFFFFFFF]},
+               {restrict_connections,false},{monitor,self()},
+               {application,[{alias,relay},{dictionary,diameter_gen_relay},
+                             {module,opendsc_diameter_cb},{request_errors,callback}]},
+               {application,[{alias,base},{dictionary,diameter_gen_base_rfc6733},
+                             {module,opendsc_diameter_cb},{request_errors,callback}]}],
+    case diameter:start_service(opendsc,Options) of
+        ok ->
+            Listener = [{ip,maps:get(listen_address,C)},{port,maps:get(listen_port,C)},
+                        family(maps:get(listen_address,C))],
+            Transports = [{listen,Listener}|
+              [{connect,peer_options(P)} || #{direction := outbound} = P <- Peers]],
+            case add_transports(Transports,C) of
+                ok -> {ok,#{config => C,stopping => false,stopped => false,waiters => []}};
+                {error,R} ->
+                    _ = stop_diameter(),
+                    {stop,R}
+            end;
+        {error,R} -> {stop,R}
+    end.
+handle_call(stop,_,#{stopped := true,result := Result} = S) -> {reply,Result,S};
+handle_call(shutdown_deadline,_,S) ->
+    Updated = ensure_deadline(S),
+    {reply,maps:get(deadline,Updated)+1000,Updated};
+handle_call(stop,From,#{stopping := true,waiters := Ws} = S) ->
+    {noreply,S#{waiters => [From|Ws]}};
+handle_call(stop,From,S) ->
+    Updated = ensure_deadline(S),
+    Deadline = maps:get(deadline,Updated),
+    ok = opendsc_registry:stopping(),
+    Parent = self(),
+    {Pid,M} = spawn_monitor(fun() ->
+        Result = stop_and_join(Deadline),
+        Parent ! {stop_result,self(),Result}
+    end),
+    Timer = erlang:send_after(remaining(Deadline),self(),stop_budget_exhausted),
+    {noreply,Updated#{stopping => true,worker => {Pid,M},timer => Timer,waiters => [From]}};
+handle_call(Request,_,S) ->
+    {reply,{error,{unsupported_call,Request}},S}.
+handle_cast(_,S) -> {noreply,S}.
+handle_info({stop_result,Pid,Result},#{worker := {Pid,M},timer := T,waiters := Ws} = S) ->
+    _ = erlang:cancel_timer(T),
+    erlang:demonitor(M,[flush]),
+    case Result of
+        ok -> ok;
+        {error,_} -> force_cleanup(maps:get(deadline,S)+900)
+    end,
+    lists:foreach(fun(F) -> gen_server:reply(F,Result) end,Ws),
+    {noreply,maps:remove(worker,S#{stopped => true,result => Result,waiters => []})};
+handle_info({'DOWN',M,process,Pid,R},#{worker := {Pid,M},timer := T,waiters := Ws} = S) ->
+    _ = erlang:cancel_timer(T),
+    opendsc_log:emit(<<"diameter.integration.error">>,#{reason => shutdown_worker_failed}),
+    force_cleanup(maps:get(deadline,S)+900),
+    lists:foreach(fun(F) -> gen_server:reply(F,{error,R}) end,Ws),
+    {noreply,maps:remove(worker,S#{stopped => true,result => {error,R},waiters => []})};
+handle_info(stop_budget_exhausted,#{stopped := false,worker := {Pid,M},waiters := Ws} = S) ->
+    opendsc_log:emit(<<"diameter.integration.error">>,#{reason => shutdown_budget_exhausted}),
+    exit(Pid,kill),
+    erlang:demonitor(M,[flush]),
+    force_cleanup(maps:get(deadline,S)+900),
+    lists:foreach(fun(F) -> gen_server:reply(F,{error,shutdown_budget_exhausted}) end,Ws),
+    {noreply,maps:remove(worker,S#{stopped => true,
+                                 result => {error,shutdown_budget_exhausted},waiters => []})};
+handle_info(#diameter_event{info = Info},S) ->
+    ok = opendsc_registry:service_event(Info),
+    {noreply,S};
+handle_info(_,S) -> {noreply,S}.
+terminate(_,#{stopped := true}) -> diameter:unsubscribe(opendsc), ok;
+terminate(_,S) ->
+    case whereis(opendsc_registry) of
+        undefined ->
+            opendsc_log:emit(<<"diameter.integration.error">>,
+                             #{reason => registry_unavailable_during_teardown});
+        _ -> ok = opendsc_registry:stopping()
+    end,
+    Updated = ensure_deadline(S),
+    Deadline = maps:get(deadline,Updated),
+    {Pid,M} = case maps:find(worker,S) of
+        {ok,Worker} -> Worker;
+        error ->
+            Parent = self(),
+            spawn_monitor(fun() ->
+                Parent ! {stop_result,self(),stop_and_join(Deadline)}
+            end)
+    end,
+    case await_worker(stop_result,Pid,M,Deadline) of
+        {result,Result} ->
+            case Result of
+                ok -> ok;
+                {error,_} ->
+                    opendsc_log:emit(<<"diameter.integration.error">>,
+                                     #{reason => shutdown_failed}),
+                    force_cleanup(Deadline+900)
+            end;
+        {down,_} ->
+            opendsc_log:emit(<<"diameter.integration.error">>,
+                             #{reason => shutdown_worker_failed}),
+            force_cleanup(Deadline+900);
+        timeout ->
+            opendsc_log:emit(<<"diameter.integration.error">>,
+                             #{reason => shutdown_budget_exhausted}),
+            exit(Pid,kill),
+            erlang:demonitor(M,[flush]),
+            force_cleanup(Deadline+900)
+    end,
+    diameter:unsubscribe(opendsc),
+    ok.
+code_change(_,S,_) -> {ok,S}.
+
+ensure_deadline(#{deadline := _} = S) -> S;
+ensure_deadline(#{config := C} = S) ->
+    S#{deadline => erlang:monotonic_time(millisecond)+shutdown_budget(C)-1000}.
+remaining(Deadline) -> max(1,Deadline-erlang:monotonic_time(millisecond)).
+force_cleanup(Deadline) ->
+    Parent = self(),
+    {Pid,M} = spawn_monitor(fun() ->
+        ok = opendsc_registry:close_owned(),
+        Parent ! {cleanup_result,self(),stop_and_join(Deadline)}
+    end),
+    case await_worker(cleanup_result,Pid,M,Deadline) of
+        {result,ok} -> ok;
+        {result,{error,_}} ->
+            opendsc_log:emit(<<"diameter.integration.error">>,
+                             #{reason => shutdown_cleanup_failed});
+        {down,_} ->
+            opendsc_log:emit(<<"diameter.integration.error">>,
+                             #{reason => shutdown_cleanup_failed});
+        timeout ->
+            exit(Pid,kill),
+            erlang:demonitor(M,[flush]),
+            opendsc_log:emit(<<"diameter.integration.error">>,
+                             #{reason => shutdown_cleanup_timeout})
+    end.
+await_worker(Tag,Pid,M,Deadline) ->
+    receive
+        {Tag,Pid,Result} ->
+            erlang:demonitor(M,[flush]),
+            {result,Result};
+        {'DOWN',M,process,Pid,Reason} -> {down,Reason};
+        #diameter_event{info = Info} ->
+            case whereis(opendsc_registry) of
+                undefined ->
+                    opendsc_log:emit(<<"diameter.integration.error">>,
+                                     #{reason => registry_unavailable_during_teardown});
+                _ -> ok = opendsc_registry:service_event(Info)
+            end,
+            await_worker(Tag,Pid,M,Deadline)
+    after remaining(Deadline) -> timeout
+    end.
+stop_and_join(Deadline) ->
+    case stop_diameter() of
+        ok ->
+            case whereis(opendsc_registry) of
+                undefined -> {error,registry_unavailable_during_teardown};
+                _ -> opendsc_registry:await_terminal(Deadline)
+            end;
+        {error,_} = Error -> Error
+    end.
+
+stop_diameter() ->
+    ok = diameter:stop_service(opendsc),
+    remove_owned_transports().
+
+remove_owned_transports() ->
+    case diameter:remove_transport(opendsc,true) of
+        ok -> ok;
+        {error,Reason} ->
+            opendsc_log:emit(<<"diameter.integration.error">>,
+                             #{reason => transport_removal_failed}),
+            {error,Reason}
+    end.
+
+add_transports([],_) -> ok;
+add_transports([{Type,Config}|Rest],C) ->
+    Opts = [{transport_module,opendsc_transport},{transport_config,Config},
+            {connect_timer,maps:get(tc_ms,C)},{watchdog_timer,maps:get(tw_ms,C)},
+            {capx_timeout,maps:get(capx_timeout_ms,C)},
+            {dpa_timeout,maps:get(dpa_timeout_ms,C)},
+            {disconnect_cb,{opendsc_diameter_cb,disconnect,[maps:get(dpa_timeout_ms,C)]}},
+            {capabilities_cb,{opendsc_diameter_cb,capabilities,[]}}],
+    case diameter:add_transport(opendsc,{Type,Opts}) of
+        {ok,_} ->
+            case Type of
+                connect -> add_transports(Rest,C);
+                listen ->
+                    case opendsc_registry:await_listener() of
+                        ok -> add_transports(Rest,C);
+                        {error,R} ->
+                            opendsc_log:emit(<<"diameter.integration.error">>,
+                                             #{reason => listener_start_failed}),
+                            {error,R}
+                    end
+            end;
+        {error,R} ->
+            opendsc_log:emit(<<"diameter.integration.error">>,#{reason => transport_start_failed}),
+            {error,R}
+    end.
+peer_options(P) ->
+    A = maps:get(address,P),
+    Base = [{opendsc_peer,P},{raddr,A},{rport,maps:get(port,P)},family(A)],
+    case maps:find(local_address,P) of
+        {ok,L} -> [{ip,L}|Base];
+        error -> Base
+    end.
+family(A) when tuple_size(A) =:= 4 -> inet;
+family(A) when tuple_size(A) =:= 8 -> inet6.

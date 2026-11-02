@@ -1,0 +1,159 @@
+# ============================================================
+# Erlang / OTP
+# ============================================================
+
+# Compiled Erlang files
+*.beam
+*.app
+
+# Erlang build artifacts
+ebin/
+*.dump
+erl_crash.dump
+
+# Rebar2 legacy
+.eunit/
+.rebar/
+deps/
+.rebar3/
+
+# Rebar3
+_build/
+_checkouts/
+.depsolver_plt
+
+# Rebar3 executable (if downloaded locally)
+rebar3
+rebar3.cmd
+
+# Dialyzer
+*.plt
+*.plt.hash
+dialyzer_warnings
+
+# Erlang development tools
+.edts/
+.elvis_cache/
+.elvis
+
+# ============================================================
+# Elixir / Mix
+# ============================================================
+
+# Compiled artifacts
+_build/
+*.ez
+
+# Dependencies
+deps/
+
+# Test coverage
+/cover/
+
+# Generated documentation
+/doc/
+
+# Mix archives
+*.ez
+
+# ============================================================
+# Erlang / Elixir Runtime
+# ============================================================
+
+# VM crash dumps
+erl_crash.dump
+
+# Runtime logs
+/logs/
+/log/
+*.log
+
+# ============================================================
+# Documentation generators
+# ============================================================
+
+# ExDoc generated documentation
+/doc/
+
+# Generated documentation output
+/docs/_build/
+
+# ============================================================
+# Native extensions / NIFs
+# ============================================================
+
+# Compiled native libraries
+*.so
+*.dll
+*.dylib
+*.o
+*.a
+
+# C / C++ intermediate files
+*.lo
+*.la
+*.obj
+
+# Rust build artifacts (Rustler)
+target/
+
+# ============================================================
+# IDEs / Editors
+# ============================================================
+
+# Visual Studio Code
+.vscode/
+
+# JetBrains
+.idea/
+*.iml
+
+# Vim
+*.swp
+*.swo
+.*.swp
+
+# Emacs
+*~
+\#*\#
+
+# ============================================================
+# Operating System
+# ============================================================
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Windows
+Thumbs.db
+Thumbs.db:encryptable
+Desktop.ini
+$RECYCLE.BIN/
+
+# Linux
+*~
+
+# ============================================================
+# Temporary files
+# ============================================================
+
+*.tmp
+*.temp
+*.bak
+*.orig
+*.old
+
+# ============================================================
+# Environment / Secrets
+# ============================================================
+
+.env
+.env.*
+!.env.example
+
+# Local configuration overrides
+config/local.config
+config/local.secret.exs
