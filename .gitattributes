@@ -1,0 +1,4 @@
+config/validator-build.config -text
+config/validator-win-x64.packages.lock.json -text
+config/validator-linux-x64.packages.lock.json -text
+scripts/ex_doc_strict.escript text eol=lf

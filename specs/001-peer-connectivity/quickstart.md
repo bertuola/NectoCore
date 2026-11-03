@@ -11,6 +11,11 @@ F1 is not tagged/released.
 - Ports/addresses available to the test runner; no live network peers needed.
 - [Configuration and API contracts](contracts/interfaces.md) and [state model](data-model.md).
 
+Development and local validation are performed on Windows. The commands below
+validate the development checkout; they do not establish Linux runtime support.
+Build a separate Linux release on Linux for the server's architecture before
+deployment. Linux production-runtime validation remains pending.
+
 ## Build and Focused Validation
 
 From repository root:
@@ -84,7 +89,7 @@ model/fuzzing; F7 independently verifies earlier features.
 
 ## Local implementation evidence
 
-Executed on Windows with OTP 29.1.2, Diameter 2.7.2, ERTS 17.1.1 and rebar3 3.28.0.
+Executed on the Windows development host with OTP 29.1.2, Diameter 2.7.2, ERTS 17.1.1 and rebar3 3.28.0. These results are not Linux runtime validation.
 PowerShell build setup used:
 
 ```powershell

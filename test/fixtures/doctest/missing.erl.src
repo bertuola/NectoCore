@@ -1,0 +1,12 @@
+-module(doctest_missing).
+-moduledoc """
+Synthetic module with an explicitly untested function.
+
+```erlang
+1> 1 + 2.
+3
+```
+""".
+-export([value/0]).
+-doc "This synthetic function deliberately has no doctest.".
+value() -> ok.

@@ -1,0 +1,9 @@
+-module(doctest_bindings).
+-moduledoc """
+Synthetic prebound module example.
+
+```erlang
+1> Prebound.
+hello
+```
+""".

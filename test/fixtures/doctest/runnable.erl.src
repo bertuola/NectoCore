@@ -1,0 +1,19 @@
+-module(doctest_runnable).
+-moduledoc """
+Synthetic native module execution proof.
+
+```erlang
+1> put(doctest_module_hit, executed), 1 + 2.
+3
+```
+""".
+-export([value/0]).
+-doc """
+Return a synthetic value.
+
+```erlang
+1> put(doctest_function_hit, executed), doctest_runnable:value().
+ok
+```
+""".
+value() -> ok.

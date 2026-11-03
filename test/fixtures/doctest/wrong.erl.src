@@ -1,0 +1,9 @@
+-module(doctest_wrong).
+-moduledoc """
+Intentional wrong output for native failure proof.
+
+```erlang
+1> 1 + 2.
+4
+```
+""".

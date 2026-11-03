@@ -79,7 +79,8 @@ It delivers peer connectivity:
 
 - Erlang/OTP 29, tested with the pinned patch release 29.1.2
 - rebar3
-- Linux, macOS or Windows for development; Linux (bare metal or VM, systemd) as the target runtime
+- Development and local validation currently use a Windows laptop.
+- Linux (bare metal or VM) is the target runtime; build the release on Linux for the server's architecture. Linux production-runtime validation is still pending. systemd integration is planned for F11.
 
 From later features: Elixir 1.20.x, tested with 1.20.2 (F15), the `sctp` kernel module and `lksctp-tools` (F8).
 
@@ -87,7 +88,9 @@ From later features: Elixir 1.20.x, tested with 1.20.2 (F15), the `sctp` kernel 
 
 <!-- Confirm the paths against the repository. -->
 
-```bash
+Run the development and test commands from Windows PowerShell:
+
+```powershell
 git clone https://github.com/bertuola/OpenDSC.git
 cd OpenDSC
 
@@ -103,8 +106,20 @@ rebar3 shell
 
 # Release
 rebar3 release
-_build/default/rel/opendsc/bin/opendsc foreground
 ```
+
+Do not deploy the release produced on Windows. Build the Linux release on the
+Linux server or a Linux build host matching its architecture, then start it in
+the foreground:
+
+```sh
+rebar3 compile
+rebar3 release
+./_build/default/rel/opendsc/bin/opendsc foreground
+```
+
+The foreground command is not a systemd integration; managed service lifecycle
+support is planned for F11.
 
 ### Application lifecycle in Eshell
 

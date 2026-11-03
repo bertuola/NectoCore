@@ -53,7 +53,7 @@ Command syntax: the commands are written as `/speckit-<name>`. Some Spec Kit ver
 | Build order | DRA first: peer connectivity (F1), then routing and the platform (F2–F11); DEA border functions from F12 |
 | Base protocol | Reused from Erlang/OTP `diameter` (peer FSM, CER/DWR/DPR, codec, transport) |
 | Language | Hybrid: Erlang core (rebar3), Elixir layer for management API, CLI and observability glue |
-| Platform | Erlang/OTP 29, pinned to an exact patch release in CI (29.1.2 as of October 2026); Elixir 1.20.x (1.20.2 as of October 2026), which requires OTP 27+ and is compatible with OTP 29 |
+| Platform | Developed and locally validated on a Windows laptop; Linux is the target runtime. Erlang/OTP 29 is pinned to an exact patch release in CI (29.1.2 as of October 2026); Elixir 1.20.x (1.20.2 as of October 2026), which requires OTP 27+ and is compatible with OTP 29 |
 | Interfaces (build order) | S6a/S6d → S13/S13' → Cx/Dx → Sh/Dh → SLg → SLh → Gy/Ro → Gx/Rx/S9 (with PCRF session binding). Not implemented at this stage (deferred): SWx/S6b/SWm (+ SWd) |
 | DEA border functions | Topology hiding, per-partner screening, dictionary validation, overload control (DOIC) |
 | Transports | TCP, SCTP single-homed and multihomed, TLS over TCP; DTLS over SCTP as stretch goal |
@@ -113,6 +113,7 @@ Dependency rules:
 
 Prerequisites:
 
+- Current development and local validation use Windows. Linux is the target runtime; create Linux release artifacts on Linux for the server's architecture, not by copying Windows build output.
 - Erlang/OTP 29, pinned to an exact patch release (29.1.2 as of October 2026), and rebar3. OTP 27 is the technical minimum for the built-in `json` module, but OTP 29 is the project baseline for its documentation and safety checks and its 2026 security fixes (section 14.17).
 - Elixir 1.20.x when the ops layer starts (F15), pinned to an exact patch release (1.20.2 as of October 2026): it requires OTP 27+ and is compatible with OTP 29, while Elixir 1.19 only states support for OTP 28.1+. Pin versions per project with `mise` or `asdf`.
 - Python 3.11+ and `uv` (for Spec Kit), git.
@@ -496,7 +497,7 @@ Replaces the original F1, which proved too large for one increment; its message 
 ```
 
 ```
-/speckit-plan GitHub Actions with erlef/setup-beam pinned to an exact OTP 29 patch release (29.1.2 at the time of writing; Elixir 1.20.x, pinned to 1.20.2 at the time of writing, added from F15); cache _build, deps and the Dialyzer PLT. A scheduled workflow (or Dependabot for the Docker image and setup-beam versions) opens a pull request when a new OTP patch release appears. Steps: erlfmt check (rebar3 fmt --check), rebar3 compile with warnings_as_errors, rebar3 xref with undefined, deprecated, unsafe and undocumented function call analyses, rebar3 dialyzer, a Common Test suite running ct_doctest over all public modules and docs/*.md, rebar3 eunit --cover, rebar3 ct --cover, rebar3 cover --min_coverage=80, scripts/gen_catalogues.escript followed by git diff --exit-code, a script that checks the README status table against the roadmap in docs/project-plan.md, rebar3 ex_doc. A deployment job on pushes to main uploads the ExDoc output with actions/upload-pages-artifact and publishes it with actions/deploy-pages; doc/ is listed in .gitignore. A Common Test case checks that code:get_doc/1 returns documentation for every public module and that each module's Configuration section matches the parameters the opendsc_config schema assigns to it (and that docs/configuration.md lists them all); settle the path convention for -moduledoc {file, Path}. Dependabot for GitHub Actions and Hex dependencies; mix deps.audit and mix hex.audit once the Elixir layer exists. SBOM on release tags with a CycloneDX generator such as rebar3_sbom; record the toolchain's own source SBOMs too (OTP publishes SPDX, and Elixir releases since 1.19 include CycloneDX and SPDX source SBOMs). Enable GitHub private vulnerability reporting and branch protection. Recommended license: Apache-2.0 (the license of Erlang/OTP, with an explicit patent grant); record the choice as ADR-0001. Record the OTP 29, Elixir 1.20 and 3GPP Release 19 baseline as ADR-0002. Introduce nominal types (OTP 28, EEP-69) for identifiers that must not be mixed up — Diameter identity, realm, peer id, session id — so Dialyzer catches confusions. Do not use native records (experimental in OTP 29). Introduce the opendsc_log_events registry holding F1's events, from which scripts/gen_catalogues.escript generates docs/operations/log-events.md. Verify every plugin's name and options against its documentation.
+/speckit-plan Follow specs/002-governance-ci/plan.md, research.md and contracts. Use GitHub Actions with canonical .tool-versions pins OTP 29.1.2/rebar3 3.28.0, separate latest29 advisory mode and read-only fork verification. SHA-pin actions; cache by exact versions/locks/options without restoring stale coverage. Use erlfmt, warnings-as-errors, native xref, Dialyzer, fresh EUnit/CT combined coverage >=80%, native ct_doctest:module/file APIs for module and Markdown examples, exact API/schema/reader completeness, deterministic catalogue --check and README/roadmap consistency. Build strict ExDoc with scripts/ex_doc_strict.escript using the verified locked bundled executable; retain inline docs and existing docs/development paths. Supplement rebar.lock with config/tooling.lock and rebar.config.script exact test/plugin/transitive constraints before resolution, including bundled tools; reconcile rebar3_sbom inventories into complete CycloneDX and audit its canonical identities through the approved native OTP OSV v1 HTTPS provider, proving real affected Hex lookup, unfiltered advisories, exhaustive pagination and fail-closed errors. Dependabot monitors Actions only; updates.yml proposes deduplicated Hex/tool/OTP patch PRs. Propagate distinct nominal host/realm/peer-id/session-id types through production signatures without runtime representation changes. Add bounded PropEr F1 backfill, event registry, full docs and threat model, six agreed MADR ADRs, and early isolated formatting-only PR plus surviving main-history hash. Protect main with PR-only strict freshness, zero reviews while solo, all merge methods and no direct/force/deletion/routine-admin bypass. Publish Pages only after required main success with revision/stale-deploy checks. Reconcile existing 0.1.0 metadata and produce actual immutable v0.1.0 with complete shipped/development inventory and toolchain references; preserve F1's explicit shell waiver and collect post-tag evidence in a follow-up PR.
 ```
 
 ### F3 — S6a/S6d relay routing
@@ -1140,9 +1141,9 @@ CI pipeline (every pull request and main branch):
 | Static analysis | `rebar3 xref`, `rebar3 dialyzer`, `mix dialyzer` (dialyxir); Elixir 1.20 type checking runs as part of compilation |
 | Tests and coverage | `rebar3 eunit --cover`, `rebar3 ct --cover`, `rebar3 cover --min_coverage=80`, `mix test --cover --warnings-as-errors` |
 | Documentation publishing | On merges to main: ExDoc output published to GitHub Pages |
-| Documentation | `scripts/gen_catalogues.escript` + `git diff --exit-code`, README status check against the roadmap, `rebar3 ex_doc`, `mix docs` |
+| Documentation | Deterministic `scripts/gen_catalogues.escript --check` (including missing/untracked output), README status check, native module/Markdown doctests and API/config completeness, strict ExDoc wrapper; `mix docs` from F15 |
 | Interoperability | Lab scenarios that run without root (F7) |
-| Dependencies | Audits; Dependabot alerts |
+| Dependencies | Complete runtime/build/docs/test/transitive inventory from native and supplemental locks; CycloneDX/OSV audit fails on findings or errors; Actions-only Dependabot plus scheduled reviewed Hex/tool/OTP updates |
 
 ### 9.13 Increment specifications
 
@@ -1151,8 +1152,9 @@ Increment specifications are kept in separate files, one per refined feature, an
 | Feature | Specification | Status |
 |---|---|---|
 | F1 — Peer connectivity | [docs/increments/F1.md](increments/F1.md) | Ready for `/speckit-specify` |
+| F2 — Project governance and CI | [docs/increments/F2.md](increments/F2.md) | Specified, clarified and planned; implementation setup in progress |
 
-The next file to write is F2 (governance and CI), refined while F1 is being implemented.
+The next file to write is F3 (S6a/S6d relay routing), refined while F2 is being implemented.
 
 ## 10. Diameter interfaces
 
@@ -1414,7 +1416,7 @@ The 3GPP error convention is handled by the node for both: errors such as DIAMET
 
 ### 14.14 Deployment
 
-Bare metal or VMs with `rebar3 release` (or `mix release` once the Elixir layer exists) and a systemd unit. Logs go to standard output and are captured by journald. The release includes `sasl` and `os_mon`.
+Linux bare metal or VMs with a release built on Linux for the server's architecture, managed by a systemd unit. Logs go to standard output and are captured by journald. The release includes `sasl` and `os_mon`. The Windows development environment is for authoring and local validation, not for producing deployable Linux release artifacts.
 
 ### 14.15 Documentation with every step
 

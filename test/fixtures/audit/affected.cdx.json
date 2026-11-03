@@ -1,0 +1,17 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.4",
+  "version": 1,
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "pkg:hex/hackney@1.20.1",
+      "name": "hackney",
+      "version": "1.20.1",
+      "purl": "pkg:hex/hackney@1.20.1"
+    }
+  ],
+  "dependencies": [
+    {"ref": "pkg:hex/hackney@1.20.1", "dependsOn": []}
+  ]
+}
