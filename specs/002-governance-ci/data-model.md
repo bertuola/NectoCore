@@ -150,11 +150,14 @@ Paired release-directory/source-archive inputs can now join these 57
 inspected components with the 67-component shared resolved graph. Joining
 preserves component identity, shipped/runtime classification, source/file
 properties, edges and native package-context metadata. The joined graph has
-124 components, eight shipped; duplicates/unresolved edges fail rather than being merged or
-dropped. A reviewed generated-file digest is not authenticated relx provenance
-or proof that a fresh native Git checkout generates identical files/modes.
-It remains incomplete for release generation provenance/portability, dynamic
-native loading and full build/source attribution, and cannot claim a clean audit.
+124 components, eight shipped; duplicates/unresolved edges fail rather than
+being merged or dropped. A reviewed generated-file digest is not authenticated
+relx provenance.
+A native release post-hook now normalizes `sys.config`/`vm.args` modes to 0644
+and clears inherited `LD_LIBRARY_PATH`; a fresh pinned build matches its
+reviewed root digest. The inventory remains incomplete for authenticated
+release generation provenance, full build/source attribution and supported
+advisory coverage, and cannot claim a clean audit.
 
 ### ValidatorBuild
 
@@ -231,14 +234,37 @@ SHA-512/URL, not an invented supported purl or extracted-package inventory.
 receipt consistency without promoting it to authenticated provenance.
 These two nodes bring explicit joined membership to 126, eight shipped.
 
+The retained build receipt also records a sorted SHA-256 manifest of every
+regular file in the validator project's top-level generated `bin/` and `obj/`
+directories. The graph re-enumerates those exact roots, rejects links and
+special files, validates safe relative paths and digests, and requires exact
+receipt membership and byte agreement. The source component exposes
+`generated_build_file_count`, `generated_build_manifest` (path/digest records),
+and `generated_build_files_scope=retained-receipt-file-consistency-not-attested-build-provenance`.
+These generated outputs are separate from the Git-tracked source integrity
+manifest; neither manifest authenticates the compiler invocation or
+source-to-binary provenance.
+
+These source, lock, asset, and generated-file records are inventory evidence,
+not signed attestations. F2 requires exact source/artifact identities and
+integrity evidence where available, but signed provenance attestations and
+authentication of the original compiler/template invocation are explicitly
+out of scope; neither is an additional T007 acceptance gate.
+
 ### AuditResult
 
 Fields: source revision, inventory digest, checked package identities, advisory identifiers/affected versions, service/tool status, and outcome (`clean`, `vulnerable`, or `error`). An empty runtime set is valid only after all other groups have been accounted for. Unsupported source identity, missing lock data, or service failure produces `error`, never `clean`.
 
 The implemented Hex/NuGet/Go paths use canonical versioned purls; Ubuntu uses
 the exact installed source package/version with ecosystem `Ubuntu:24.04`,
-preserving the binary package identity in the report. Every checked entry
-retains its exact `advisory_query` and source-context-qualified `inventory_ref`.
+preserving the binary package identity in the report. Bundled source
+components with an exact 40-character Git revision and canonical HTTPS GitHub
+repository use OSV's commit query (`{"commit":"<revision>"}`); the report uses
+`pkg:github/<owner>/<repository>@<revision>` as the checked source identity.
+No package/version fields are added to that commit query. Unsupported hosts,
+malformed revisions, and other source assets still produce an error rather
+than being skipped or treated as clean. Every checked entry retains its exact
+`advisory_query` and source-context-qualified `inventory_ref`.
 Coverage reconciliation uses that reference, not purl alone: repeated purls
 in distinct contexts retain separate role/shipping coverage. The complete input
 set is validated before any request. Unknown identities and failed/missing/

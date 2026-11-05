@@ -1,0 +1,136 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.4",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "application",
+      "name": "opendsc",
+      "version": "0.1.0"
+    },
+    "properties": [
+      {
+        "name": "opendsc:complete-release",
+        "value": "true"
+      },
+      {
+        "name": "opendsc:release-tag",
+        "value": "v0.1.0"
+      },
+      {
+        "name": "opendsc:source-revision",
+        "value": "0123456789abcdef0123456789abcdef01234567"
+      }
+    ]
+  },
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "urn:opendsc:otp:otp-runtime:29.1.2",
+      "name": "otp-runtime",
+      "version": "29.1.2",
+      "properties": [
+        {
+          "name": "opendsc:groups",
+          "value": "runtime"
+        },
+        {
+          "name": "opendsc:shipped",
+          "value": "true"
+        },
+        {
+          "name": "opendsc:source_repository",
+          "value": "https://github.com/erlang/otp.git"
+        },
+        {
+          "name": "opendsc:source_revision",
+          "value": "d199a49a01a2079afb6f2c5c9ae047cd4555e68d"
+        },
+        {
+          "name": "opendsc:source_inventory",
+          "value": "https://github.com/erlang/otp/tree/OTP-29.1.2"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "urn:opendsc:toolchain:rebar3:3.28.0",
+      "name": "rebar3",
+      "version": "3.28.0",
+      "properties": [
+        {
+          "name": "opendsc:groups",
+          "value": "build,documentation,test"
+        },
+        {
+          "name": "opendsc:shipped",
+          "value": "false"
+        },
+        {
+          "name": "opendsc:source_repository",
+          "value": "https://github.com/erlang/rebar3.git"
+        },
+        {
+          "name": "opendsc:source_revision",
+          "value": "183065cc3f7ec5a9d9d4936f7e1df6246178df40"
+        },
+        {
+          "name": "opendsc:source_inventory",
+          "value": "https://github.com/erlang/rebar3/tree/3.28.0"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "urn:opendsc:hex:documentation:1.0.0",
+      "name": "documentation",
+      "version": "1.0.0",
+      "properties": [
+        {
+          "name": "opendsc:groups",
+          "value": "documentation"
+        },
+        {
+          "name": "opendsc:shipped",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "urn:opendsc:hex:test:1.0.0",
+      "name": "test",
+      "version": "1.0.0",
+      "properties": [
+        {
+          "name": "opendsc:groups",
+          "value": "test"
+        },
+        {
+          "name": "opendsc:shipped",
+          "value": "false"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "urn:opendsc:otp:otp-runtime:29.1.2",
+      "dependsOn": []
+    },
+    {
+      "ref": "urn:opendsc:toolchain:rebar3:3.28.0",
+      "dependsOn": [
+        "urn:opendsc:otp:otp-runtime:29.1.2"
+      ]
+    },
+    {
+      "ref": "urn:opendsc:hex:documentation:1.0.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "urn:opendsc:hex:test:1.0.0",
+      "dependsOn": []
+    }
+  ]
+}

@@ -176,7 +176,6 @@ actual_cli(Root) ->
         Config,
         "--output",
         Output,
-        "--quiet",
         "--formatter",
         "html"
     ],
@@ -186,7 +185,10 @@ actual_cli(Root) ->
     ok = file:write_file(Extra, <<"# Guide\n\nSee `strict_doc_fixture:absent/0`.\n">>),
     {Status, Details} = run(Args, []),
     ?assertNotEqual(0, Status),
-    ?assertNotEqual(nomatch, binary:match(Details, <<"absent/0">>)),
+    ?assertEqual(
+        {true, Details},
+        {binary:match(Details, <<"absent/0">>) =/= nomatch, Details}
+    ),
     ?assertNotEqual(nomatch, binary:match(Details, <<"warning">>)),
     {2, _} = run(Args, [{"REBAR_BASE_DIR", filename:join(Root, "absent-base")}]),
     {2, _} = run(Args ++ ["--unsupported"], []).
@@ -248,7 +250,7 @@ run_provider(Project, Base, Wrapper) ->
         use_stdio,
         {args, Prefix ++ ["ex_doc", "--ex_doc", Wrapper, "--formatter", "html"]},
         {cd, Project},
-        {env, [{"ERL_FLAGS", "+S 2:2 +A 1"}, {"REBAR_BASE_DIR", Base}]}
+        {env, [{"ERL_FLAGS", "+S 1:1 +A 0"}, {"REBAR_BASE_DIR", Base}]}
     ]),
     collect(Port, [], erlang:monotonic_time(millisecond) + 60000).
 
@@ -274,7 +276,7 @@ run(Args, Env) ->
         stderr_to_stdout,
         use_stdio,
         {args, [filename:absname("scripts/ex_doc_strict.escript") | Args]},
-        {env, [{"ERL_FLAGS", "+S 2:2 +A 1"} | Env]}
+        {env, [{"ERL_FLAGS", "+S 1:1 +A 0"} | Env]}
     ]),
     collect(Port, [], erlang:monotonic_time(millisecond) + 60000).
 

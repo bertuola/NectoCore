@@ -445,7 +445,11 @@ Queries for gcc-14/ncurses/zlib return no advisories; glibc 2.39-0ubuntu8.9 retu
 UBUNTU-CVE-2016-20013, UBUNTU-CVE-2026-18374, UBUNTU-CVE-2026-8674,
 UBUNTU-CVE-2026-86805, UBUNTU-CVE-2026-89092, UBUNTU-CVE-2026-95818 and
 UBUNTU-CVE-2026-97399. Cached apt metadata exposes only the installed libc6 as
-candidate. Findings remain unfiltered; no OS package/pin or advisory policy changed.
+candidate. A follow-up read-only `apt-cache policy` check on 2026-11-03
+confirmed both installed and candidate are `2.39-0ubuntu8.9`. The user selected
+to keep T010 fail-closed until Ubuntu/OSV publishes authoritative fixes; no
+applicability exception, finding suppression, or package-pin change is
+authorized. Findings remain unfiltered.
 
 Sources:
 

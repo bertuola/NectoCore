@@ -1,0 +1,5 @@
+-module(deprecated_catch).
+-export([run/0]).
+
+run() ->
+    catch erlang:error(expected).

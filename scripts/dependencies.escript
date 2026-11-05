@@ -970,6 +970,8 @@ build_otp_inventory(Otp, Roots, Root, Archive) ->
     ]),
     Common = #{
         source => Source,
+        source_repository => list_to_binary(maps:get(source_repository, Otp)),
+        source_revision => list_to_binary(maps:get(source_revision, Otp)),
         source_version => list_to_binary(Version),
         source_digest => SourceDigest,
         groups => [build, documentation, test],
@@ -2589,12 +2591,18 @@ rebar_lock(#{
     version := Version,
     sha256 := Digest,
     windows_launcher_sha256 := LauncherDigest,
+    source_repository := Repository,
+    source_ref := Reference,
+    source_revision := Revision,
     components := Definitions,
     otp_applications := Otp
 }) ->
     input(
         exact_version(Version) andalso lists:prefix("3.", Version) andalso
-            digest_string(Digest) andalso digest_string(LauncherDigest),
+            digest_string(Digest) andalso digest_string(LauncherDigest) andalso
+            Repository =:= "https://github.com/erlang/rebar3.git" andalso
+            Reference =:= Version andalso is_list(Revision) andalso
+            re:run(Revision, "^[0-9a-f]{40}$", [{capture, none}]) =:= match,
         "rebar3 executable lock"
     ),
     input_list(Definitions, "rebar3 bundled definitions"),
@@ -2687,9 +2695,12 @@ rebar_inventory(Lock, Launcher) ->
             version => list_to_binary(V),
             integrity => <<"sha256:", Digest/binary>>,
             integrity_scope => <<"escript-archive">>,
-            attribution_scope => <<"reviewed-escript-bundle">>,
+            attribution_scope =>
+                <<"reviewed-escript-bundle-and-source-tag-association-not-build-attestation">>,
             groups => [build, documentation, test],
             shipped => false,
+            source_repository => list_to_binary(maps:get(source_repository, Lock)),
+            source_revision => list_to_binary(maps:get(source_revision, Lock)),
             dependencies => [
                 {Source, atom_to_binary(D), list_to_binary(element(2, lists:keyfind(D, 1, Apps)))}
              || D <- Ds, not lists:member(D, Otp)
@@ -2719,6 +2730,9 @@ release_lock(
         version := Version,
         erts := Erts,
         source_root := SourceRoot,
+        source_repository := Repository,
+        source_ref := Reference,
+        source_revision := Revision,
         source_sha256 := Digest,
         applications := Apps,
         erts_files := Files
@@ -2727,6 +2741,9 @@ release_lock(
     input(
         exact_version(Version) andalso lists:prefix("29.", Version) andalso
             exact_version(Erts) andalso digest_string(Digest) andalso
+            Repository =:= "https://github.com/erlang/otp.git" andalso
+            Reference =:= "OTP-" ++ Version andalso is_list(Revision) andalso
+            re:run(Revision, "^[0-9a-f]{40}$", [{capture, none}]) =:= match andalso
             SourceRoot =:= "otp_src_" ++ Version,
         "OTP release source lock"
     ),
@@ -2897,6 +2914,8 @@ release_inventory(Release0, Archive0, Otp, OtpRoot, AppRoot) ->
     },
     OtpEvidence = Common#{
         source => Source,
+        source_repository => list_to_binary(maps:get(source_repository, Otp)),
+        source_revision => list_to_binary(maps:get(source_revision, Otp)),
         source_digest => SourceDigest,
         source_version => list_to_binary(Version)
     },
@@ -3359,6 +3378,14 @@ validator_build_graph(Graph, #{validator_work := Work0, sdk_archive := Archive0}
         "Validator receipt source project digest differs from retained source",
         []
     ),
+    GeneratedManifest = required(<<"generated_output_manifest">>, Receipt),
+    input_list(GeneratedManifest, "validator generated-output manifest"),
+    lists:foreach(fun validate_validator_generated_entry/1, GeneratedManifest),
+    ensure(
+        GeneratedManifest =:= validator_generated_files(filename:dirname(Project)),
+        "Validator generated build files differ from retained receipt",
+        []
+    ),
     Patch = validator_git(Source, ["diff", "--", "src/cyclonedx/cyclonedx.csproj"]),
     ensure(
         Patch =:= required(<<"source_patch">>, Receipt),
@@ -3389,11 +3416,18 @@ validator_build_graph(Graph, #{validator_work := Work0, sdk_archive := Archive0}
              || {P, H, Mode} <- Files
             ])
         ),
+        generated_build_file_count => integer_to_binary(length(GeneratedManifest)),
+        generated_build_manifest => iolist_to_binary(json:encode(GeneratedManifest)),
+        generated_build_files_scope =>
+            <<"retained-receipt-file-consistency-not-attested-build-provenance">>,
         evidence => iolist_to_binary([Source, "\n", ReceiptPath])
     },
     SdkC = Common#{
         name => <<"dotnet-sdk">>,
         version => maps:get(sdk_version, Props),
+        source_repository => maps:get(sdk_source_repository, Props),
+        source_ref => maps:get(sdk_source_ref, Props),
+        source_revision => maps:get(sdk_source_revision, Props),
         integrity => <<"sha256:", Digest/binary>>,
         integrity_scope => <<"verified-sdk-distribution-archive">>,
         sdk_archive_sha512 => Sha512,
@@ -3432,6 +3466,76 @@ validator_build_graph(Graph, #{validator_work := Work0, sdk_archive := Archive0}
     validate_graph(Result, maps:get(profile, Graph)),
     Result.
 
+validate_validator_generated_entry(#{<<"path">> := Path, <<"sha256">> := Digest} = Entry) ->
+    input(is_binary(Path) andalso is_binary(Digest), "validator generated-output manifest entry"),
+    Parts = binary:split(Path, <<"/">>, [global]),
+    input(
+        map_size(Entry) =:= 2 andalso is_binary(Path) andalso
+            binary:match(Path, <<"\\">>) =:= nomatch andalso
+            length(Parts) >= 2 andalso lists:member(hd(Parts), [<<"bin">>, <<"obj">>]) andalso
+            lists:all(
+                fun(Part) ->
+                    Part =/= <<>> andalso Part =/= <<".">> andalso Part =/= <<"..">>
+                end,
+                Parts
+            ) andalso valid_hash(Digest),
+        "validator generated-output manifest entry"
+    );
+validate_validator_generated_entry(_) ->
+    fail(2, "Invalid validator generated-output manifest entry", []).
+
+validator_generated_files(Project) ->
+    lists:sort(
+        lists:append([
+            validator_generated_tree(Project, Directory)
+         || Directory <- ["bin", "obj"]
+        ])
+    ).
+
+validator_generated_tree(Project, Relative) ->
+    Path = filename:join(Project, Relative),
+    case file:read_link_info(Path) of
+        {ok, #file_info{type = directory}} ->
+            validator_generated_children(Project, Relative, Path);
+        {error, enoent} ->
+            [];
+        {ok, _} ->
+            fail(1, "Retained validator output root is not a directory: ~ts", [Path]);
+        {error, Reason} ->
+            fail(1, "Cannot inspect retained validator output ~ts: ~tp", [Path, Reason])
+    end.
+
+validator_generated_entry(Project, Relative) ->
+    Path = filename:join(Project, Relative),
+    case file:read_link_info(Path) of
+        {ok, #file_info{type = directory}} ->
+            validator_generated_children(Project, Relative, Path);
+        {ok, #file_info{type = regular}} ->
+            [
+                #{
+                    <<"path">> => binary:replace(
+                        list_to_binary(Relative), <<"\\">>, <<"/">>, [global]
+                    ),
+                    <<"sha256">> => hash(read(Path))
+                }
+            ];
+        {ok, _} ->
+            fail(1, "Retained validator output contains a non-regular file: ~ts", [Path]);
+        {error, Reason} ->
+            fail(1, "Cannot inspect retained validator output ~ts: ~tp", [Path, Reason])
+    end.
+
+validator_generated_children(Project, Relative, Path) ->
+    case file:list_dir(Path) of
+        {ok, Names} ->
+            lists:append([
+                validator_generated_entry(Project, filename:join(Relative, Name))
+             || Name <- Names
+            ]);
+        {error, Reason} ->
+            fail(1, "Cannot list retained validator output ~ts: ~tp", [Path, Reason])
+    end.
+
 validator_git(Source, Args) ->
     {Status, Output} = capture_tool(executable("git"), [
         "--no-replace-objects", "-C", Source | Args
@@ -3458,11 +3562,20 @@ validator_source_files(Source, Revision, XmlVersion) ->
         []
     ),
     ProjectPath = <<"src/cyclonedx/cyclonedx.csproj">>,
-    Original = validator_git(Source, [
-        "show",
-        binary_to_list(Revision) ++ ":" ++
-            binary_to_list(ProjectPath)
-    ]),
+    Tree = validator_git(Source, ["ls-tree", "-r", "-z", binary_to_list(Revision)]),
+    Rows = [Row || Row <- binary:split(Tree, <<0>>, [global]), Row =/= <<>>],
+    input(Rows =/= [], "validator tracked source files"),
+    ProjectBlobs = [
+        Blob
+     || Row <- Rows,
+        [Meta, TreePath] <- [binary:split(Row, <<"\t">>)],
+        TreePath =:= ProjectPath,
+        [Mode, <<"blob">>, Blob] <- [binary:split(Meta, <<" ">>, [global])],
+        lists:member(Mode, [<<"100644">>, <<"100755">>])
+    ],
+    input(length(ProjectBlobs) =:= 1, "validator tracked project file"),
+    [ProjectBlob] = ProjectBlobs,
+    Original = validator_git(Source, ["cat-file", "blob", binary_to_list(ProjectBlob)]),
     Before =
         <<"<PackageReference Include=\"System.Security.Cryptography.Xml\" Version=\"10.0.10\" />">>,
     input(length(binary:matches(Original, Before)) =:= 1, "reviewed validator XML package patch"),
@@ -3472,9 +3585,6 @@ validator_source_files(Source, Revision, XmlVersion) ->
         "\" />"
     ]),
     Patched = binary:replace(Original, Before, After),
-    Tree = validator_git(Source, ["ls-tree", "-r", "-z", binary_to_list(Revision)]),
-    Rows = [Row || Row <- binary:split(Tree, <<0>>, [global]), Row =/= <<>>],
-    input(Rows =/= [], "validator tracked source files"),
     Files = [
         begin
             [Meta, Path] =
@@ -3527,17 +3637,22 @@ validator_source_files(Source, Revision, XmlVersion) ->
     ],
     Others = validator_git(Source, ["ls-files", "--others", "-z"]),
     ensure(
-        lists:all(
-            fun(Path) ->
-                Parts = binary:split(Path, <<"/">>, [global]),
-                lists:member(<<"obj">>, Parts) orelse lists:member(<<"bin">>, Parts)
-            end,
-            [P || P <- binary:split(Others, <<0>>, [global]), P =/= <<>>]
-        ),
+        lists:all(fun validator_generated_path/1, [
+            P
+         || P <- binary:split(Others, <<0>>, [global]), P =/= <<>>
+        ]),
         "Untracked validator source input outside generated bin/obj directories",
         []
     ),
     lists:sort(Files).
+
+validator_generated_path(Path) ->
+    case binary:split(Path, <<"/">>, [global]) of
+        [<<"src">>, <<"cyclonedx">>, Directory | _] ->
+            lists:member(Directory, [<<"bin">>, <<"obj">>]);
+        _ ->
+            false
+    end.
 
 file_digests(Path) ->
     case file:open(Path, [read, binary, raw]) of
@@ -3591,6 +3706,21 @@ validator_recipe(Tool, Platform, Path) ->
         "Validator recipe source identity differs from tooling lock",
         []
     ),
+    SdkVersion = required(sdk, Config),
+    SdkSourceRepository = required(sdk_source_repository, Config),
+    SdkSourceRef = required(sdk_source_ref, Config),
+    SdkSourceRevision = required(sdk_source_revision, Config),
+    input(
+        nonempty_string(SdkSourceRepository) andalso
+            re:run(
+                SdkSourceRepository,
+                "^https://github\\.com/[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*\\.git$",
+                [{capture, none}]
+            ) =:= match andalso
+            re:run(SdkSourceRevision, "^[0-9a-f]{40}$", [{capture, none}]) =:= match andalso
+            SdkSourceRef =:= "v" ++ SdkVersion,
+        "validator SDK source identity"
+    ),
     RID =
         case Platform of
             windows_amd64 -> "win-x64";
@@ -3632,7 +3762,10 @@ validator_recipe(Tool, Platform, Path) ->
         source_revision => list_to_binary(maps:get(revision, Config)),
         recipe_digest => hash(Bytes),
         package_lock_digest => hash(LockBytes),
-        sdk_version => list_to_binary(required(sdk, Config)),
+        sdk_version => list_to_binary(SdkVersion),
+        sdk_source_repository => list_to_binary(SdkSourceRepository),
+        sdk_source_ref => list_to_binary(SdkSourceRef),
+        sdk_source_revision => list_to_binary(SdkSourceRevision),
         sdk_archive_sha512 => list_to_binary(required(sha512, SDK)),
         sdk_archive_url => list_to_binary(required(url, SDK)),
         runtime_version => list_to_binary(required(runtime_version, Config)),
@@ -4640,7 +4773,11 @@ bom_component(C, Native) ->
                     source_files_scope,
                     source_file_count,
                     source_file_manifest,
+                    generated_build_file_count,
+                    generated_build_manifest,
+                    generated_build_files_scope,
                     source_repository,
+                    source_ref,
                     source_revision,
                     recipe_digest,
                     package_lock_digest,
@@ -4972,6 +5109,33 @@ audit_mapping(
     {Package, #{<<"package">> => #{<<"purl">> => Purl}}};
 audit_mapping(
     #{
+        source := {bundled, _},
+        source_repository := Repository,
+        source_revision := Revision
+    }
+) when is_binary(Repository), is_binary(Revision) ->
+    input(
+        re:run(Revision, "^[0-9a-f]{40}$", [{capture, none}]) =:= match,
+        "Git source audit revision"
+    ),
+    {Owner, Name} = github_source(Repository),
+    Purl = iolist_to_binary([
+        "pkg:github/",
+        string:lowercase(binary_to_list(Owner)),
+        "/",
+        string:lowercase(binary_to_list(Name)),
+        "@",
+        Revision
+    ]),
+    Package = #{
+        <<"name">> => Repository,
+        <<"version">> => Revision,
+        <<"purl">> => Purl,
+        <<"ecosystem">> => <<"GIT">>
+    },
+    {Package, #{<<"commit">> => Revision}};
+audit_mapping(
+    #{
         source := {bundled, <<"system:ubuntu:24.04:amd64">>},
         ecosystem := deb,
         name := Name,
@@ -5001,6 +5165,33 @@ audit_mapping(
     }};
 audit_mapping(C) ->
     fail(2, "Unsupported audit component identity: ~tp", [C]).
+
+github_source(<<"https://github.com/", Path/binary>>) ->
+    case binary:split(Path, <<"/">>, [global]) of
+        [Owner, Name0] ->
+            Name = strip_git_suffix(Name0),
+            ValidSegment =
+                fun(Segment) ->
+                    re:run(Segment, "^[A-Za-z0-9][A-Za-z0-9_.-]*$", [{capture, none}]) =:=
+                        match
+                end,
+            input(ValidSegment(Owner) andalso ValidSegment(Name), "GitHub source repository"),
+            {Owner, Name};
+        _ ->
+            fail(2, "Unsupported Git source repository for audit: ~ts", [Path])
+    end;
+github_source(Repository) ->
+    fail(2, "Unsupported Git source repository for audit: ~ts", [Repository]).
+
+strip_git_suffix(Name) when byte_size(Name) > 4 ->
+    case binary:part(Name, byte_size(Name) - 4, 4) of
+        <<".git">> ->
+            binary:part(Name, 0, byte_size(Name) - 4);
+        _ ->
+            Name
+    end;
+strip_git_suffix(Name) ->
+    Name.
 
 osv_request(URL, Query, Deadline) ->
     Remaining = Deadline - erlang:monotonic_time(millisecond),

@@ -11,8 +11,32 @@ elf_requirements_test_() ->
 native_closure_test_() ->
     {timeout, 120, fun() -> release_subject(fun native_closure_contract/1) end}.
 
+release_configuration_modes_test_() ->
+    case os:type() of
+        {unix, linux} ->
+            {timeout, 120, fun() ->
+                release_subject(fun release_configuration_modes_contract/1)
+            end};
+        _ ->
+            []
+    end.
+
 release_inventory() ->
-    release_subject(fun contracts/1).
+    release_subject(fun(Root) ->
+        contracts(Root),
+        actual_otp_lock_contract()
+    end).
+
+actual_otp_lock_contract() ->
+    {ok, [Lock]} = file:consult("config/tooling.lock"),
+    Otp = maps:get(otp_release, Lock),
+    ?assertEqual(ok, opendsc_release_inventory_subject:release_lock(Otp)),
+    ?assertEqual("https://github.com/erlang/otp.git", maps:get(source_repository, Otp)),
+    ?assertEqual("OTP-29.1.2", maps:get(source_ref, Otp)),
+    ?assertEqual(
+        "d199a49a01a2079afb6f2c5c9ae047cd4555e68d",
+        maps:get(source_revision, Otp)
+    ).
 
 release_subject(Contract) ->
     Root = filename:absname(
@@ -842,7 +866,11 @@ build_runtime_contract(Otp, Archive, Lock) ->
             fun(C) ->
                 maps:get(groups, C) =:= [build, documentation, test] andalso
                     maps:get(shipped, C) =:= false andalso not maps:is_key(purl, C) andalso
-                    maps:get(source, C) =:= {bundled, <<"toolchain:otp:linux-amd64:29.1.2">>}
+                    maps:get(source, C) =:= {bundled, <<"toolchain:otp:linux-amd64:29.1.2">>} andalso
+                    maps:get(source_repository, C) =:=
+                        <<"https://github.com/erlang/otp.git">> andalso
+                    maps:get(source_revision, C) =:=
+                        <<"d199a49a01a2079afb6f2c5c9ae047cd4555e68d">>
             end,
             Components
         )
@@ -928,11 +956,27 @@ contracts(Root) ->
         version => "29.1.2",
         erts => "17.1.1",
         source_root => "otp_src_29.1.2",
+        source_repository => "https://github.com/erlang/otp.git",
+        source_ref => "OTP-29.1.2",
+        source_revision => "d199a49a01a2079afb6f2c5c9ae047cd4555e68d",
         source_sha256 => digest(ArchiveBytes),
         applications => [{kernel, "11.0.4"}, {stdlib, "8.1"}],
         erts_files => ["beam.smp", "erl"]
     },
     ?assertEqual(ok, opendsc_release_inventory_subject:release_lock(Lock)),
+    lists:foreach(
+        fun(Fields) ->
+            ?assertThrow(
+                {dependency_error, 2, _},
+                opendsc_release_inventory_subject:release_lock(maps:merge(Lock, Fields))
+            )
+        end,
+        [
+            #{source_repository => "https://example.invalid/otp.git"},
+            #{source_ref => "OTP-29.1.1"},
+            #{source_revision => "bad"}
+        ]
+    ),
     lists:foreach(
         fun(Relocations) ->
             ?assertThrow(
@@ -1041,10 +1085,38 @@ contracts(Root) ->
     [Kernel] = [C || C <- Cs, maps:get(name, C) =:= <<"kernel">>],
     ?assertEqual(2, length(maps:get(dependencies, Kernel))),
     ?assertEqual(list_to_binary(digest(ArchiveBytes)), maps:get(source_digest, Kernel)),
+    ?assertEqual(
+        <<"https://github.com/erlang/otp.git">>,
+        maps:get(source_repository, Kernel)
+    ),
+    ?assertEqual(
+        <<"d199a49a01a2079afb6f2c5c9ae047cd4555e68d">>,
+        maps:get(source_revision, Kernel)
+    ),
     ?assertEqual(<<"release-files">>, maps:get(integrity_scope, Kernel)),
     ?assertEqual(<<"3">>, maps:get(source_file_count, Kernel)),
     ?assertEqual(<<"source-beam-include-archive-files">>, maps:get(source_files_scope, Kernel)),
     ?assertEqual(3, length(json:decode(maps:get(source_file_manifest, Kernel)))),
+    Bom = opendsc_release_inventory_subject:bom(
+        #{profile => test, components => Cs, native => #{}}, #{resolved => fixture}
+    ),
+    [KernelBom] = [
+        C
+     || C <- maps:get(<<"components">>, Bom),
+        maps:get(<<"name">>, C) =:= <<"kernel">>
+    ],
+    Properties = maps:from_list([
+        {maps:get(<<"name">>, P), maps:get(<<"value">>, P)}
+     || P <- maps:get(<<"properties">>, KernelBom)
+    ]),
+    ?assertEqual(
+        <<"https://github.com/erlang/otp.git">>,
+        maps:get(<<"opendsc:source_repository">>, Properties)
+    ),
+    ?assertEqual(
+        <<"d199a49a01a2079afb6f2c5c9ae047cd4555e68d">>,
+        maps:get(<<"opendsc:source_revision">>, Properties)
+    ),
     build_runtime_contract(Otp, Archive, Lock),
     try
         ok = file:write_file(InstalledSource, <<"same forged installed/shipped source">>),
@@ -1461,6 +1533,124 @@ mutate(Path, Bytes, Status, Message, Run) ->
     after
         ok = file:write_file(Path, Original)
     end.
+
+release_configuration_modes_contract(Root) ->
+    Release = filename:join(Root, "release"),
+    filelib:ensure_dir(filename:join([Release, "bin", "opendsc"])),
+    filelib:ensure_dir(filename:join([Release, "config", "peers.json"])),
+    filelib:ensure_dir(filename:join([Release, "lib", "unused"])),
+    filelib:ensure_dir(filename:join([Release, "releases", "0.1.0", "sys.config"])),
+    write(Release, "bin/opendsc", <<"launcher">>),
+    LauncherBytes = <<
+        "#!/bin/sh\n",
+        "export ROOTDIR=/release\n",
+        "export LD_LIBRARY_PATH=\"$ERTS_DIR/lib:$LD_LIBRARY_PATH\"\n",
+        "exec erl\n"
+    >>,
+    Launcher = filename:join([Release, "bin", "opendsc"]),
+    VersionLauncher = filename:join([Release, "bin", "opendsc-0.1.0"]),
+    ok = file:write_file(Launcher, LauncherBytes),
+    ok = file:write_file(VersionLauncher, LauncherBytes),
+    ok = file:change_mode(Launcher, 8#755),
+    ok = file:change_mode(VersionLauncher, 8#755),
+    write(Release, "config/peers.json", <<"[]\n">>),
+    SysConfig = filename:join([Release, "releases", "0.1.0", "sys.config"]),
+    VmArgs = filename:join([Release, "releases", "0.1.0", "vm.args"]),
+    write(Release, "releases/0.1.0/sys.config", <<"[].\n">>),
+    write(Release, "releases/0.1.0/vm.args", <<"-name opendsc\n">>),
+    ok = file:change_mode(SysConfig, 8#777),
+    ok = file:change_mode(VmArgs, 8#777),
+    Peers = filename:join([Release, "config", "peers.json"]),
+    ok = file:change_mode(Peers, 8#600),
+    Script = filename:absname("scripts/normalize_release_modes.sh"),
+    Bash = os:find_executable("bash"),
+    Port = open_port(
+        {spawn_executable, Bash},
+        [binary, exit_status, use_stdio, stderr_to_stdout, {args, [Script, Release]}]
+    ),
+    {Status, Output} = collect_mode_normalizer(Port, <<>>),
+    ?assertEqual(0, Status),
+    ExpectedOutput =
+        <<"Normalized release configuration modes to 0644 and cleared LD_LIBRARY_PATH">>,
+    ?assertNotEqual(
+        nomatch,
+        binary:match(Output, ExpectedOutput)
+    ),
+    ExpectedLauncher = <<"#!/bin/sh\nexport ROOTDIR=/release\nunset LD_LIBRARY_PATH\nexec erl\n">>,
+    {ok, NormalizedLauncher} = file:read_file(Launcher),
+    {ok, NormalizedVersionLauncher} = file:read_file(VersionLauncher),
+    ?assertEqual(ExpectedLauncher, NormalizedLauncher),
+    ?assertEqual(ExpectedLauncher, NormalizedVersionLauncher),
+    ?assertEqual(8#755, file_mode(Launcher)),
+    ?assertEqual(8#755, file_mode(VersionLauncher)),
+    UnreviewedLauncher = <<
+        "#!/bin/sh\n",
+        "export ROOTDIR=/release\n",
+        "export LD_LIBRARY_PATH=\"$ERTS_DIR/lib:$LD_LIBRARY_PATH\"\n",
+        "LD_LIBRARY_PATH=/unreviewed\n",
+        "exec erl\n"
+    >>,
+    ok = file:write_file(VersionLauncher, UnreviewedLauncher),
+    RejectPort = open_port(
+        {spawn_executable, Bash},
+        [binary, exit_status, use_stdio, stderr_to_stdout, {args, [Script, Release]}]
+    ),
+    {RejectStatus, RejectOutput} = collect_mode_normalizer(RejectPort, <<>>),
+    ?assertNotEqual(0, RejectStatus),
+    ?assertNotEqual(
+        nomatch,
+        binary:match(RejectOutput, <<"Unreviewed loader environment reference remains">>)
+    ),
+    {ok, PreservedLauncher} = file:read_file(VersionLauncher),
+    ?assertEqual(UnreviewedLauncher, PreservedLauncher),
+    {ok, SysBytes} = file:read_file(SysConfig),
+    {ok, VmBytes} = file:read_file(VmArgs),
+    ?assertEqual(<<"[].\n">>, SysBytes),
+    ?assertEqual(<<"-name opendsc\n">>, VmBytes),
+    ?assertEqual(8#644, file_mode(SysConfig)),
+    ?assertEqual(8#644, file_mode(VmArgs)),
+    ?assertEqual(8#600, file_mode(Peers)),
+    Files = lists:sort(
+        lists:append([
+            [
+                setelement(1, F, <<(list_to_binary(Part))/binary, "/", (element(1, F))/binary>>)
+             || F <- opendsc_release_inventory_subject:release_files(
+                    filename:join(Release, Part), false
+                )
+            ]
+         || Part <- ["bin", "config", "releases"]
+        ])
+    ),
+    Pin = #{
+        files => [binary_to_list(P) || {P, _, _} <- Files],
+        sha256 => digest(term_to_binary(Files))
+    },
+    Run = fun() ->
+        opendsc_release_inventory_subject:release_root(Release, "0.1.0", Pin, [])
+    end,
+    Component = Run(),
+    ?assertEqual(<<"release-root-files">>, maps:get(name, Component)),
+    try
+        ok = file:change_mode(SysConfig, 8#744),
+        rejected(1, <<"Release root file digest">>, Run)
+    after
+        ok = file:change_mode(SysConfig, 8#644)
+    end.
+
+collect_mode_normalizer(Port, Acc) ->
+    receive
+        {Port, {data, Data}} ->
+            collect_mode_normalizer(Port, <<Acc/binary, Data/binary>>);
+        {Port, {exit_status, Status}} ->
+            {Status, Acc}
+    after 30000 ->
+        port_close(Port),
+        error(release_mode_normalizer_timeout)
+    end.
+
+file_mode(Path) ->
+    {ok, #file_info{mode = Mode}} = file:read_file_info(Path),
+    Mode band 8#777.
 
 missing(Path, Status, Message, Run) ->
     {ok, Bytes} = file:read_file(Path),

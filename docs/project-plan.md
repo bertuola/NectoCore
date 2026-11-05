@@ -43,34 +43,34 @@ Command syntax: the commands are written as `/speckit-<name>`. Some Spec Kit ver
 
 ## 2. Project summary
 
-| Topic | Decision |
-|---|---|
-| Name | OpenDSC (Open Diameter Signaling Controller) |
-| Purpose | Open-source learning project |
-| Standards | IETF RFC 6733, GSMA IR.88, 3GPP Release 19 (frozen December 2025) |
-| Roles | Relay agent, proxy agent (DRA/DEA), edge middleware for in-node backend applications; selectable per Diameter application and realm |
-| Excluded role | Redirect agent |
-| Build order | DRA first: peer connectivity (F1), then routing and the platform (F2–F11); DEA border functions from F12 |
-| Base protocol | Reused from Erlang/OTP `diameter` (peer FSM, CER/DWR/DPR, codec, transport) |
-| Language | Hybrid: Erlang core (rebar3), Elixir layer for management API, CLI and observability glue |
-| Platform | Developed and locally validated on a Windows laptop; Linux is the target runtime. Erlang/OTP 29 is pinned to an exact patch release in CI (29.1.2 as of October 2026); Elixir 1.20.x (1.20.2 as of October 2026), which requires OTP 27+ and is compatible with OTP 29 |
-| Interfaces (build order) | S6a/S6d → S13/S13' → Cx/Dx → Sh/Dh → SLg → SLh → Gy/Ro → Gx/Rx/S9 (with PCRF session binding). Not implemented at this stage (deferred): SWx/S6b/SWm (+ SWd) |
-| DEA border functions | Topology hiding, per-partner screening, dictionary validation, overload control (DOIC) |
-| Transports | TCP, SCTP single-homed and multihomed, TLS over TCP; DTLS over SCTP as stretch goal |
-| High availability | Not now; design kept open (state behind a storage behaviour) |
-| Configuration | Bootstrap in release config; operational data as JSON; runtime changes through a config manager publishing a `persistent_term` snapshot |
-| Management | Runtime REST API and CLI (Elixir layer) |
-| Observability | Structured JSON logs, Prometheus metrics, pcap export, OpenTelemetry tracing |
-| Operations | SASL and `os_mon` in the release; alarm management based on ITU-T X.733 / 3GPP TS 32.111 |
-| Backends | In-node through the `opendsc_backend` behaviour, or external over REST (HTTP/2, JSON) through a REST adapter that is itself a `opendsc_backend` implementation |
-| Testing | Own Erlang/Elixir test peers, Wireshark checks, fuzzing, and mandatory verification against at least one independent Diameter implementation (interoperability lab, F7) |
-| Security | Peer admission and authorization, TLS identity validation, management RBAC with audit log, threat model |
-| Privacy | Sensitive-data classes; authentication material never logged or captured; bounded metric labels |
-| Lifecycle | systemd readiness, graceful shutdown with DPR, backup and restore, upgrade with rollback |
-| Governance | OSI license (Apache-2.0 recommended), CI with Dialyzer, xref, coverage and dependency audits, security policy |
-| Performance | Functional correctness only |
-| Runtime | Bare metal or VMs, OTP releases under systemd |
-| Developer experience | Erlang: comfortable. Elixir: new (learning through the ops layer) |
+| Topic                    | Decision                                                                                                                                                                                                                                                               |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Name                     | OpenDSC (Open Diameter Signaling Controller)                                                                                                                                                                                                                           |
+| Purpose                  | Open-source learning project                                                                                                                                                                                                                                           |
+| Standards                | IETF RFC 6733, GSMA IR.88, 3GPP Release 19 (frozen December 2025)                                                                                                                                                                                                      |
+| Roles                    | Relay agent, proxy agent (DRA/DEA), edge middleware for in-node backend applications; selectable per Diameter application and realm                                                                                                                                    |
+| Excluded role            | Redirect agent                                                                                                                                                                                                                                                         |
+| Build order              | DRA first: peer connectivity (F1), then routing and the platform (F2–F11); DEA border functions from F12                                                                                                                                                               |
+| Base protocol            | Reused from Erlang/OTP `diameter` (peer FSM, CER/DWR/DPR, codec, transport)                                                                                                                                                                                            |
+| Language                 | Hybrid: Erlang core (rebar3), Elixir layer for management API, CLI and observability glue                                                                                                                                                                              |
+| Platform                 | Developed and locally validated on a Windows laptop; Linux is the target runtime. Erlang/OTP 29 is pinned to an exact patch release in CI (29.1.2 as of October 2026); Elixir 1.20.x (1.20.2 as of October 2026), which requires OTP 27+ and is compatible with OTP 29 |
+| Interfaces (build order) | S6a/S6d → S13/S13' → Cx/Dx → Sh/Dh → SLg → SLh → Gy/Ro → Gx/Rx/S9 (with PCRF session binding). Not implemented at this stage (deferred): SWx/S6b/SWm (+ SWd)                                                                                                           |
+| DEA border functions     | Topology hiding, per-partner screening, dictionary validation, overload control (DOIC)                                                                                                                                                                                 |
+| Transports               | TCP, SCTP single-homed and multihomed, TLS over TCP; DTLS over SCTP as stretch goal                                                                                                                                                                                    |
+| High availability        | Not now; design kept open (state behind a storage behaviour)                                                                                                                                                                                                           |
+| Configuration            | Bootstrap in release config; operational data as JSON; runtime changes through a config manager publishing a `persistent_term` snapshot                                                                                                                                |
+| Management               | Runtime REST API and CLI (Elixir layer)                                                                                                                                                                                                                                |
+| Observability            | Structured JSON logs, Prometheus metrics, pcap export, OpenTelemetry tracing                                                                                                                                                                                           |
+| Operations               | SASL and `os_mon` in the release; alarm management based on ITU-T X.733 / 3GPP TS 32.111                                                                                                                                                                               |
+| Backends                 | In-node through the `opendsc_backend` behaviour, or external over REST (HTTP/2, JSON) through a REST adapter that is itself a `opendsc_backend` implementation                                                                                                         |
+| Testing                  | Own Erlang/Elixir test peers, Wireshark checks, fuzzing, and mandatory verification against at least one independent Diameter implementation (interoperability lab, F7)                                                                                                |
+| Security                 | Peer admission and authorization, TLS identity validation, management RBAC with audit log, threat model                                                                                                                                                                |
+| Privacy                  | Sensitive-data classes; authentication material never logged or captured; bounded metric labels                                                                                                                                                                        |
+| Lifecycle                | systemd readiness, graceful shutdown with DPR, backup and restore, upgrade with rollback                                                                                                                                                                               |
+| Governance               | OSI license (Apache-2.0 recommended), CI with Dialyzer, xref, coverage and dependency audits, security policy                                                                                                                                                          |
+| Performance              | Functional correctness only                                                                                                                                                                                                                                            |
+| Runtime                  | Bare metal or VMs, OTP releases under systemd                                                                                                                                                                                                                          |
+| Developer experience     | Erlang: comfortable. Elixir: new (learning through the ops layer)                                                                                                                                                                                                      |
 
 ## 3. Architecture
 
@@ -204,16 +204,16 @@ doc/                           generated API reference (ExDoc output); not commi
 
 F2 creates every page in this structure: filled for what exists after F1, otherwise a short placeholder that names the feature completing it (for example `deployment.md` in F11, `monitoring.md` in F17). Every later feature updates the pages it affects (principle 12), so the ExDoc build never refers to a missing file. CONTRIBUTING.md links to `docs/development/` instead of repeating it.
 
-README.md structure (kept in this order; sections marked * change with most features):
+README.md structure (kept in this order; sections marked \* change with most features):
 
 1. Title, one-line description, CI and coverage badges, learning-project notice
-2. What OpenDSC is: roles (relay, proxy DRA/DEA, edge middleware) and supported interfaces *
-3. Status: feature table mirroring section 7 of this plan *
-4. Capabilities available now, and limitations *
-5. Requirements: OTP and Elixir versions, rebar3, SCTP prerequisites *
-6. Quick start: build, test, run a release *
-7. Configuration: bootstrap versus operational JSON, minimal example *
-8. Documentation: links to `docs/` (architecture, configuration, operations, API, interop results) *
+2. What OpenDSC is: roles (relay, proxy DRA/DEA, edge middleware) and supported interfaces \*
+3. Status: feature table mirroring section 7 of this plan \*
+4. Capabilities available now, and limitations \*
+5. Requirements: OTP and Elixir versions, rebar3, SCTP prerequisites \*
+6. Quick start: build, test, run a release \*
+7. Configuration: bootstrap versus operational JSON, minimal example \*
+8. Documentation: links to `docs/` (architecture, configuration, operations, API, interop results) \*
 9. Standards: main specifications with links to section 11 of this plan
 10. Project layout
 11. Contributing, security policy, license
@@ -304,17 +304,18 @@ Conventions for documentation attributes (OTP 27 and later):
 - Every public module has a `-moduledoc` with its purpose and responsibilities. Every exported function has a `-doc` with a description, parameters, return values and error conditions; exported types and behaviour callbacks are documented too.
 - **Configuration parameters are documented where they are used.** The `-moduledoc` of every module that reads configuration ends with a `## Configuration` section: one row per parameter the module reads, whether from the release configuration (bootstrap settings) or from the operational JSON file. A module that reads no configuration says so in one line ("This module reads no configuration."), so a missing section is always an error, never an omission by design. Columns:
 
-  | Column | Content |
-  |---|---|
-  | Parameter | Key in the `opendsc` application environment, or JSON path in the operational file (for example `peers[].direction`) |
-  | Source | Bootstrap (release configuration) or operational (JSON file) |
-  | Type | Erlang or JSON type, with unit for durations (`ms`) |
-  | Default | Default value, or "required" |
-  | Valid values | Range, enumeration or format (for example "≥ 6000", `"inbound"` or `"outbound"`, DiameterIdentity) |
-  | Change class | Cold (restart), warm (transport change) or hot (snapshot swap); until F10 every parameter is read at start-up only |
-  | Effect | What the parameter controls, and what happens on an invalid value |
+  | Column       | Content                                                                                                              |
+  | ------------ | -------------------------------------------------------------------------------------------------------------------- |
+  | Parameter    | Key in the `opendsc` application environment, or JSON path in the operational file (for example `peers[].direction`) |
+  | Source       | Bootstrap (release configuration) or operational (JSON file)                                                         |
+  | Type         | Erlang or JSON type, with unit for durations (`ms`)                                                                  |
+  | Default      | Default value, or "required"                                                                                         |
+  | Valid values | Range, enumeration or format (for example "≥ 6000", `"inbound"` or `"outbound"`, DiameterIdentity)                   |
+  | Change class | Cold (restart), warm (transport change) or hot (snapshot swap); until F10 every parameter is read at start-up only   |
+  | Effect       | What the parameter controls, and what happens on an invalid value                                                    |
 
   `docs/configuration.md` remains the user-facing reference and lists the same parameters by topic rather than by module. The configuration schema module (`opendsc_config`) records, for every parameter, the module that reads it. A Common Test case reads each module's documentation with `code:get_doc/1` and fails when a parameter declared in the schema for that module is missing from its Configuration section, when the section lists a parameter the schema does not declare, or when `docs/configuration.md` misses a parameter.
+
 - Long module documentation can live in a Markdown file with `-moduledoc {file, Path}`, which keeps source files short. F2 checks how a relative `Path` is resolved (it may be relative to the source file, in which case a page in `docs/` needs a path such as `"../docs/..."`) and fixes one convention.
 - Public functions carry `since` metadata naming the release that introduced them, and deprecated ones carry `deprecated` metadata.
 - Internal functions that must stay exported are marked `-doc false`, so `xref` reports calls to them from other modules.
@@ -357,19 +358,19 @@ declared in `opendsc_alarm_defs`.
 
 Every feature goes through the same process: it is refined into an increment specification first, then built with Spec Kit. Run one command at a time in Copilot Chat and review the result before continuing. Commit after every step.
 
-| Step | Command or activity | Notes |
-|---|---|---|
-| 0 | Refine | One question at a time, each building on the previous answers, until the definition of ready below is met; output: `docs/increments/Fn.md` |
-| 1 | `/speckit-specify <feature text>` | What and why only; the text comes from the increment specification |
-| 2 | `/speckit-clarify` | Mandatory: settle the increment's open items and anything new; correct telecom details directly in `spec.md` |
-| 3 | `/speckit-plan <technical hints>` | Technical choices; the text comes from the increment specification |
-| 4 | `/speckit-tasks` | |
-| 5 | `/speckit-analyze` | Catch gaps between spec, plan, tasks and constitution before coding |
-| 6 | `/speckit-implement` | |
-| 7 | `/speckit-converge` | Repeat implement and converge until it reports converged |
-| 8 | Independent check | Capture with tcpdump and inspect in Wireshark; from F7, run the interoperability lab and record the result (see section 12) |
-| 9 | Documentation | Regenerate catalogues, build ExDoc without warnings, update README.md (status table and affected sections), configuration reference, OpenAPI, ADRs and CHANGELOG |
-| 10 | Close | Merge the feature branch, tag (`v0.N.0`), update the roadmap status, amend the constitution if the feature revealed a missing principle |
+| Step | Command or activity               | Notes                                                                                                                                                            |
+| ---- | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | Refine                            | One question at a time, each building on the previous answers, until the definition of ready below is met; output: `docs/increments/Fn.md`                       |
+| 1    | `/speckit-specify <feature text>` | What and why only; the text comes from the increment specification                                                                                               |
+| 2    | `/speckit-clarify`                | Mandatory: settle the increment's open items and anything new; correct telecom details directly in `spec.md`                                                     |
+| 3    | `/speckit-plan <technical hints>` | Technical choices; the text comes from the increment specification                                                                                               |
+| 4    | `/speckit-tasks`                  |                                                                                                                                                                  |
+| 5    | `/speckit-analyze`                | Catch gaps between spec, plan, tasks and constitution before coding                                                                                              |
+| 6    | `/speckit-implement`              |                                                                                                                                                                  |
+| 7    | `/speckit-converge`               | Repeat implement and converge until it reports converged                                                                                                         |
+| 8    | Independent check                 | Capture with tcpdump and inspect in Wireshark; from F7, run the interoperability lab and record the result (see section 12)                                      |
+| 9    | Documentation                     | Regenerate catalogues, build ExDoc without warnings, update README.md (status table and affected sections), configuration reference, OpenAPI, ADRs and CHANGELOG |
+| 10   | Close                             | Merge the feature branch, tag (`v0.N.0`), update the roadmap status, amend the constitution if the feature revealed a missing principle                          |
 
 Refinement (step 0) shapes the increment before Spec Kit sees it; `/speckit-clarify` (step 2) then resolves ambiguities in the `spec.md` that Spec Kit generated. Refine one increment ahead of implementation, not the whole roadmap at once: what is learned building one increment changes how the next should look.
 
@@ -434,33 +435,33 @@ Principles apply from F1 unless they name the feature from which they take effec
 
 The order is DRA first, DEA second: F1–F11 build the routing agent inside the home network and the platform around it; the DEA border functions start with F12 (proxy and screening) and F14 (topology hiding). F1 replaces the original F1, which proved too large for one increment; its message relaying moved to F3. Features are refined one ahead of implementation (section 5); refined ones have a specification listed in section 9.13.
 
-| ID | Feature | Main specs | Depends on | Status |
-|---|---|---|---|---|
-| F1 | Peer connectivity: TCP connections, capabilities exchange as a relay, admission, watchdog, disconnect, lifecycle logging (DRA foundation) | RFC 6733, RFC 3539 | — | In progress; not formally closed |
-| F2 | Project governance and CI; back-fills F1 documentation | — | F1 | Not started |
-| F3 | S6a/S6d relay routing: realm routes, Route-Record, loop detection | RFC 6733 §6.1, TS 29.272 | F2 | Not started |
-| F4 | Structured logging completion (routing events, masking, catalogue) | RFC 3339 | F3 | Not started |
-| F5 | Alarm management (SASL, os_mon), including the duplicate-connection alarm | ITU-T X.733, TS 32.111-2 | F4 | Not started |
-| F6 | Routing model: Destination-Host precedence, priority and weight, failover | RFC 6733 §5.5, §6.1 | F5 | Not started |
-| F7 | Interoperability lab; re-verifies F1–F6 | — | F6 | Not started |
-| F8 | SCTP transport, single-homed and multihomed | RFC 9260 | F7 | Not started |
-| F9 | TLS over TCP with identity validation | RFC 6733 §13, RFC 8446, RFC 9325, RFC 9525 | F7 | Not started |
-| F10 | Runtime configuration manager with rollback and recovery | RFC 8259 | F6 | Not started |
-| F11 | Operational lifecycle (readiness, graceful shutdown, backup, upgrade, rollback) | RFC 6733 §5.4 | F10 | Not started |
-| F12 | S6a proxy mode with screening and validation (DEA) | IR.88, FS.19 | F10 | Not started |
-| F13 | Edge middleware with in-node backends | RFC 6733, TS 29.272 | F12 | Not started |
-| F14 | Topology hiding (DEA) | IR.88 | F12 | Not started |
-| F15 | Elixir management API and CLI (RBAC, audit) | RFC 9110, RFC 9457 | F10, F11 | Not started |
-| F16 | REST backend interface for the middleware | RFC 9110, RFC 9113, RFC 9457 | F13, F15 | Not started |
-| F17 | Observability: metrics, pcap export, tracing (privacy, cardinality) | — | F4 | Not started |
-| F18 | S13/S13' equipment identity check (MME/SGSN to EIR) | TS 29.272 | F12, F13 | Not started |
-| F19 | Cx/Dx (IMS CSCF to HSS and SLF) | TS 29.228, TS 29.229 | F18 | Not started |
-| F20 | Sh/Dh (application server to HSS and SLF) | TS 29.328, TS 29.329 | F19 | Not started |
-| F21 | SLg (GMLC to MME, location services) | TS 29.172 | F20 | Not started |
-| F22 | SLh (GMLC to HSS, location routing) | TS 29.173 | F21 | Not started |
-| F23 | Gy/Ro online charging | RFC 8506, TS 32.299 | F22 | Not started |
-| F24 | Gx/Rx/S9 with PCRF session binding | TS 29.212/213/214/215 | F23 | Not started |
-| F25 | DOIC overload control | RFC 7683, RFC 8581 | F12 | Not started |
+| ID  | Feature                                                                                                                                   | Main specs                                 | Depends on | Status                                                         |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ | ---------- | -------------------------------------------------------------- |
+| F1  | Peer connectivity: TCP connections, capabilities exchange as a relay, admission, watchdog, disconnect, lifecycle logging (DRA foundation) | RFC 6733, RFC 3539                         | —          | Implemented locally; not formally closed (T051 waived by user) |
+| F2  | Project governance and CI; back-fills F1 documentation                                                                                    | —                                          | F1         | In progress; acceptance gates open                             |
+| F3  | S6a/S6d relay routing: realm routes, Route-Record, loop detection                                                                         | RFC 6733 §6.1, TS 29.272                   | F2 (F3 refinement/isolated implementation may proceed by explicit user direction; F2 acceptance remains required before main integration) | Not started |
+| F4  | Structured logging completion (routing events, masking, catalogue)                                                                        | RFC 3339                                   | F3         | Not started                                                    |
+| F5  | Alarm management (SASL, os_mon), including the duplicate-connection alarm                                                                 | ITU-T X.733, TS 32.111-2                   | F4         | Not started                                                    |
+| F6  | Routing model: Destination-Host precedence, priority and weight, failover                                                                 | RFC 6733 §5.5, §6.1                        | F5         | Not started                                                    |
+| F7  | Interoperability lab; re-verifies F1–F6                                                                                                   | —                                          | F6         | Not started                                                    |
+| F8  | SCTP transport, single-homed and multihomed                                                                                               | RFC 9260                                   | F7         | Not started                                                    |
+| F9  | TLS over TCP with identity validation                                                                                                     | RFC 6733 §13, RFC 8446, RFC 9325, RFC 9525 | F7         | Not started                                                    |
+| F10 | Runtime configuration manager with rollback and recovery                                                                                  | RFC 8259                                   | F6         | Not started                                                    |
+| F11 | Operational lifecycle (readiness, graceful shutdown, backup, upgrade, rollback)                                                           | RFC 6733 §5.4                              | F10        | Not started                                                    |
+| F12 | S6a proxy mode with screening and validation (DEA)                                                                                        | IR.88, FS.19                               | F10        | Not started                                                    |
+| F13 | Edge middleware with in-node backends                                                                                                     | RFC 6733, TS 29.272                        | F12        | Not started                                                    |
+| F14 | Topology hiding (DEA)                                                                                                                     | IR.88                                      | F12        | Not started                                                    |
+| F15 | Elixir management API and CLI (RBAC, audit)                                                                                               | RFC 9110, RFC 9457                         | F10, F11   | Not started                                                    |
+| F16 | REST backend interface for the middleware                                                                                                 | RFC 9110, RFC 9113, RFC 9457               | F13, F15   | Not started                                                    |
+| F17 | Observability: metrics, pcap export, tracing (privacy, cardinality)                                                                       | —                                          | F4         | Not started                                                    |
+| F18 | S13/S13' equipment identity check (MME/SGSN to EIR)                                                                                       | TS 29.272                                  | F12, F13   | Not started                                                    |
+| F19 | Cx/Dx (IMS CSCF to HSS and SLF)                                                                                                           | TS 29.228, TS 29.229                       | F18        | Not started                                                    |
+| F20 | Sh/Dh (application server to HSS and SLF)                                                                                                 | TS 29.328, TS 29.329                       | F19        | Not started                                                    |
+| F21 | SLg (GMLC to MME, location services)                                                                                                      | TS 29.172                                  | F20        | Not started                                                    |
+| F22 | SLh (GMLC to HSS, location routing)                                                                                                       | TS 29.173                                  | F21        | Not started                                                    |
+| F23 | Gy/Ro online charging                                                                                                                     | RFC 8506, TS 32.299                        | F22        | Not started                                                    |
+| F24 | Gx/Rx/S9 with PCRF session binding                                                                                                        | TS 29.212/213/214/215                      | F23        | Not started                                                    |
+| F25 | DOIC overload control                                                                                                                     | RFC 7683, RFC 8581                         | F12        | Not started                                                    |
 
 F1 implementation and local acceptance are complete, but the feature remains in progress
 and is not formally closed. T051 was skipped at the user's request, not passed; F1 has
@@ -468,9 +469,9 @@ not been tagged or released.
 
 Deferred, not implemented at this stage (their earlier specify and plan texts are kept in section 8 under Deferred features):
 
-| ID | Interfaces | Main specs |
-|---|---|---|
-| D1 | SWx/S6b/SWm and SWd | TS 29.273 |
+| ID  | Interfaces          | Main specs |
+| --- | ------------------- | ---------- |
+| D1  | SWx/S6b/SWm and SWd | TS 29.273  |
 
 Stretch goals: DTLS over SCTP (RFC 6083, custom `diameter_transport` module), hot code upgrades with SASL `release_handler`, high availability (replicated configuration and session store with Mnesia or Khepri), load information conveyance (RFC 8583), DRMP (RFC 7944).
 
@@ -764,13 +765,13 @@ These interfaces are not implemented at this stage. Their texts are kept as a st
 
 ### 9.1 Configuration
 
-| Data | Changes when | Store | Change class |
-|---|---|---|---|
-| Local identity, listen addresses, transports, certificate paths, API port, os_mon thresholds | Rarely | Release configuration (`sys.config` / `runtime.exs`), environment overrides | Cold (restart) |
-| Peers | Operator action | JSON file → config manager | Warm (`add_transport` / `remove_transport`) |
-| Realm routes, screening, topology hiding, backend bindings, log levels | Operator action | JSON file → `persistent_term` snapshot | Hot (snapshot swap) |
-| Peer status, peer registry, abatement state | Network events | ETS (`read_concurrency`) | — |
-| Session bindings, duplicate cache | Per session or request | ETS behind the storage behaviour | — |
+| Data                                                                                         | Changes when           | Store                                                                       | Change class                                |
+| -------------------------------------------------------------------------------------------- | ---------------------- | --------------------------------------------------------------------------- | ------------------------------------------- |
+| Local identity, listen addresses, transports, certificate paths, API port, os_mon thresholds | Rarely                 | Release configuration (`sys.config` / `runtime.exs`), environment overrides | Cold (restart)                              |
+| Peers                                                                                        | Operator action        | JSON file → config manager                                                  | Warm (`add_transport` / `remove_transport`) |
+| Realm routes, screening, topology hiding, backend bindings, log levels                       | Operator action        | JSON file → `persistent_term` snapshot                                      | Hot (snapshot swap)                         |
+| Peer status, peer registry, abatement state                                                  | Network events         | ETS (`read_concurrency`)                                                    | —                                           |
+| Session bindings, duplicate cache                                                            | Per session or request | ETS behind the storage behaviour                                            | —                                           |
 
 Rules:
 
@@ -787,8 +788,8 @@ Example peer entry:
     {
       "id": "ipx-partner-a",
       "description": "Roaming partner A via IPX",
-      "origin_host": "dea01.epc.mnc001.mcc222.3gppnetwork.org",
-      "realm": "epc.mnc001.mcc222.3gppnetwork.org",
+      "origin_host": "dea01.epc.mnc001.mcc001.3gppnetwork.org",
+      "realm": "epc.mnc001.mcc001.3gppnetwork.org",
       "transport": "sctp",
       "addresses": ["10.10.1.10", "10.10.2.10"],
       "port": 3868,
@@ -821,13 +822,13 @@ Example:
   "node": "opendsc@dea01",
   "service": "opendsc_relay",
   "local": {
-    "origin_host": "dea01.epc.mnc001.mcc222.3gppnetwork.org",
-    "origin_realm": "epc.mnc001.mcc222.3gppnetwork.org"
+    "origin_host": "dea01.epc.mnc001.mcc001.3gppnetwork.org",
+    "origin_realm": "epc.mnc001.mcc001.3gppnetwork.org"
   },
   "peer": {
     "id": "hss-home-1",
-    "origin_host": "hss01.epc.mnc001.mcc222.3gppnetwork.org",
-    "origin_realm": "epc.mnc001.mcc222.3gppnetwork.org",
+    "origin_host": "hss01.epc.mnc001.mcc001.3gppnetwork.org",
+    "origin_realm": "epc.mnc001.mcc001.3gppnetwork.org",
     "identity_source": "cea",
     "vendor_id": 10415,
     "product_name": "TestHSS",
@@ -842,8 +843,16 @@ Example:
     "remote_port": 3868
   },
   "state": { "from": "suspect", "to": "down" },
-  "reason": { "category": "watchdog_timeout", "detail": "no DWA within 2 x Tw" },
-  "connection": { "up_since": "2026-10-30T11:45:00.120044Z", "uptime_s": 8231, "reconnect_attempt": 0, "next_retry_ms": 30000 },
+  "reason": {
+    "category": "watchdog_timeout",
+    "detail": "no DWA within 2 x Tw"
+  },
+  "connection": {
+    "up_since": "2026-10-30T11:45:00.120044Z",
+    "uptime_s": 8231,
+    "reconnect_attempt": 0,
+    "next_retry_ms": 30000
+  },
   "impact": { "realms_without_route": [] }
 }
 ```
@@ -856,23 +865,23 @@ Model (ITU-T X.733 / 3GPP TS 32.111-2): identity = alarm type + managed object; 
 
 Rules: alarms are conditions and logs are events; every transition is logged; raise and clear thresholds differ (hysteresis); severity escalates in place; acknowledgement never clears; start-up grace period for peer and realm alarms; alarms are derived from current state and not persisted; history is a bounded ring buffer.
 
-| Alarm | Managed object | Severity | Event type | Raised when | Cleared when | Feature |
-|---|---|---|---|---|---|---|
-| Peer down | Peer | Major | Communications | Down longer than debounce time | Up and stable | F5 |
-| Realm unreachable | Realm | Critical | Communications | No available peer for a configured realm | A peer for the realm is up | F5 |
-| Duplicate peer connection | Peer | To be decided in F5 | Communications | F1 rejects a second connection from an already-connected inbound peer | To be decided in F5 | F5 |
-| Capabilities exchange failed | Peer | Major | Communications | CER rejected or no common application | Successful CER/CEA | F5 |
-| Memory high, disk almost full | Node | Major | Environmental | Raised by `os_mon` | Cleared by `os_mon` | F5 |
-| SCTP path down | Peer and path | Minor | Communications | Path lost, association alive | Path restored | F8 |
-| TLS certificate expiring | Certificate | Warning → major → critical | Processing error | 30 days, 7 days, expired | Certificate replaced | F9 |
-| Configuration persistence failed | Node | Major | Processing error | Snapshot cannot be written | Next successful write | F10 |
-| Running from last-known-good configuration | Node | Major | Processing error | Current configuration file invalid at start-up | A valid configuration is applied and persisted | F10 |
-| Backend failing | Backend | Major | Processing error | Timeout or crash rate above threshold | Rate below clear threshold | F13 |
-| Backend unreachable | REST backend binding | Major | Communications | Health checks to all instances fail | One instance healthy | F16 |
-| Binding store high watermark | Node | Warning → major | Quality of service | Store size above threshold | Below clear threshold | F24 |
-| Pseudonym resolution failing | Partner | Major | Processing error | Unresolvable pseudonyms above a configured rate | Rate below clear threshold | F14 |
-| Peer overloaded | Peer | Major | Quality of service | DOIC overload report received | Report expires or is withdrawn | F25 |
-| Local overload | Node | Major | Quality of service | Admission threshold exceeded | Below clear threshold | F25 |
+| Alarm                                      | Managed object       | Severity                   | Event type         | Raised when                                                           | Cleared when                                   | Feature |
+| ------------------------------------------ | -------------------- | -------------------------- | ------------------ | --------------------------------------------------------------------- | ---------------------------------------------- | ------- |
+| Peer down                                  | Peer                 | Major                      | Communications     | Down longer than debounce time                                        | Up and stable                                  | F5      |
+| Realm unreachable                          | Realm                | Critical                   | Communications     | No available peer for a configured realm                              | A peer for the realm is up                     | F5      |
+| Duplicate peer connection                  | Peer                 | To be decided in F5        | Communications     | F1 rejects a second connection from an already-connected inbound peer | To be decided in F5                            | F5      |
+| Capabilities exchange failed               | Peer                 | Major                      | Communications     | CER rejected or no common application                                 | Successful CER/CEA                             | F5      |
+| Memory high, disk almost full              | Node                 | Major                      | Environmental      | Raised by `os_mon`                                                    | Cleared by `os_mon`                            | F5      |
+| SCTP path down                             | Peer and path        | Minor                      | Communications     | Path lost, association alive                                          | Path restored                                  | F8      |
+| TLS certificate expiring                   | Certificate          | Warning → major → critical | Processing error   | 30 days, 7 days, expired                                              | Certificate replaced                           | F9      |
+| Configuration persistence failed           | Node                 | Major                      | Processing error   | Snapshot cannot be written                                            | Next successful write                          | F10     |
+| Running from last-known-good configuration | Node                 | Major                      | Processing error   | Current configuration file invalid at start-up                        | A valid configuration is applied and persisted | F10     |
+| Backend failing                            | Backend              | Major                      | Processing error   | Timeout or crash rate above threshold                                 | Rate below clear threshold                     | F13     |
+| Backend unreachable                        | REST backend binding | Major                      | Communications     | Health checks to all instances fail                                   | One instance healthy                           | F16     |
+| Binding store high watermark               | Node                 | Warning → major            | Quality of service | Store size above threshold                                            | Below clear threshold                          | F24     |
+| Pseudonym resolution failing               | Partner              | Major                      | Processing error   | Unresolvable pseudonyms above a configured rate                       | Rate below clear threshold                     | F14     |
+| Peer overloaded                            | Peer                 | Major                      | Quality of service | DOIC overload report received                                         | Report expires or is withdrawn                 | F25     |
+| Local overload                             | Node                 | Major                      | Quality of service | Admission threshold exceeded                                          | Below clear threshold                          | F25     |
 
 API sketch:
 
@@ -918,26 +927,26 @@ The middleware fills Origin-Host, Origin-Realm and Session-Id, builds Result-Cod
 
 The REST adapter is itself a `opendsc_backend` implementation, so everything above applies unchanged to REST backends.
 
-| Direction | Call | Success response | Failure handling |
-|---|---|---|---|
-| Network → backend | `POST {base_url}/v1/{application}/{command}` with `context` and `message` | `200` with `answer`, `result_code` or `experimental_result` | HTTP error, timeout or invalid JSON → backend failure → node answers 5012 or 3004 |
-| Backend → network | `POST /v1/requests` on the node with `local_identity`, `application`, `command`, `message` | `200` with the Diameter `answer` | RFC 9457 problem details (for example 504 when no answer arrives in time) |
+| Direction         | Call                                                                                       | Success response                                            | Failure handling                                                                  |
+| ----------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Network → backend | `POST {base_url}/v1/{application}/{command}` with `context` and `message`                  | `200` with `answer`, `result_code` or `experimental_result` | HTTP error, timeout or invalid JSON → backend failure → node answers 5012 or 3004 |
+| Backend → network | `POST /v1/requests` on the node with `local_identity`, `application`, `command`, `message` | `200` with the Diameter `answer`                            | RFC 9457 problem details (for example 504 when no answer arrives in time)         |
 
 JSON mapping rules:
 
-| Diameter type | JSON |
-|---|---|
-| AVP | Key = dictionary name (for example `"Visited-PLMN-Id"`) |
-| Grouped | Nested object |
-| Repeated AVP | Array |
-| Integer32, Unsigned32, Float32, Float64 | Number |
-| Integer64, Unsigned64 | String (JSON numbers lose precision above 2^53) |
-| Enumerated | Number (names as an optional future extension) |
-| OctetString | Base64 string |
-| UTF8String, DiameterIdentity, DiameterURI | String |
-| Address | IP address as text |
-| Time | RFC 3339 string |
-| Unknown AVP | Entry in a separate `unknown_avps` list: `code`, `vendor_id`, `flags`, base64 `data` |
+| Diameter type                             | JSON                                                                                 |
+| ----------------------------------------- | ------------------------------------------------------------------------------------ |
+| AVP                                       | Key = dictionary name (for example `"Visited-PLMN-Id"`)                              |
+| Grouped                                   | Nested object                                                                        |
+| Repeated AVP                              | Array                                                                                |
+| Integer32, Unsigned32, Float32, Float64   | Number                                                                               |
+| Integer64, Unsigned64                     | String (JSON numbers lose precision above 2^53)                                      |
+| Enumerated                                | Number (names as an optional future extension)                                       |
+| OctetString                               | Base64 string                                                                        |
+| UTF8String, DiameterIdentity, DiameterURI | String                                                                               |
+| Address                                   | IP address as text                                                                   |
+| Time                                      | RFC 3339 string                                                                      |
+| Unknown AVP                               | Entry in a separate `unknown_avps` list: `code`, `vendor_id`, `flags`, base64 `data` |
 
 Contract rules:
 
@@ -954,19 +963,22 @@ Example request delivered to a REST HSS backend (IMSI 222010000000001; Visited-P
 ```json
 {
   "context": {
-    "request_id": "mme01.epc.mnc001.mcc222.3gppnetwork.org/2735410573",
-    "local_identity": "hss01.epc.mnc001.mcc222.3gppnetwork.org",
+    "request_id": "mme01.epc.mnc001.mcc001.3gppnetwork.org/2735410573",
+    "local_identity": "hss01.epc.mnc001.mcc001.3gppnetwork.org",
     "application": "s6a",
-    "session_id": "mme01.epc.mnc001.mcc222.3gppnetwork.org;1730370000;42",
-    "peer": { "id": "mme-1", "origin_host": "mme01.epc.mnc001.mcc222.3gppnetwork.org" },
+    "session_id": "mme01.epc.mnc001.mcc001.3gppnetwork.org;1730370000;42",
+    "peer": {
+      "id": "mme-1",
+      "origin_host": "mme01.epc.mnc001.mcc001.3gppnetwork.org"
+    },
     "deadline_ms": 1800
   },
   "message": {
-    "Session-Id": "mme01.epc.mnc001.mcc222.3gppnetwork.org;1730370000;42",
+    "Session-Id": "mme01.epc.mnc001.mcc001.3gppnetwork.org;1730370000;42",
     "Auth-Session-State": 1,
-    "Origin-Host": "mme01.epc.mnc001.mcc222.3gppnetwork.org",
-    "Origin-Realm": "epc.mnc001.mcc222.3gppnetwork.org",
-    "Destination-Realm": "epc.mnc001.mcc222.3gppnetwork.org",
+    "Origin-Host": "mme01.epc.mnc001.mcc001.3gppnetwork.org",
+    "Origin-Realm": "epc.mnc001.mcc001.3gppnetwork.org",
+    "Destination-Realm": "epc.mnc001.mcc001.3gppnetwork.org",
     "User-Name": "222010000000001",
     "RAT-Type": 1004,
     "ULR-Flags": 34,
@@ -989,9 +1001,12 @@ Example REST backend binding in the operational configuration:
     {
       "id": "hss-rest",
       "type": "rest",
-      "local_identity": "hss01.epc.mnc001.mcc222.3gppnetwork.org",
+      "local_identity": "hss01.epc.mnc001.mcc001.3gppnetwork.org",
       "applications": ["s6a"],
-      "instances": ["https://hss-a.lab.local:8443", "https://hss-b.lab.local:8443"],
+      "instances": [
+        "https://hss-a.lab.local:8443",
+        "https://hss-b.lab.local:8443"
+      ],
       "auth": { "type": "mtls" },
       "deadline_ms": 1800,
       "health_check": { "path": "/health", "interval_ms": 5000 }
@@ -1004,14 +1019,14 @@ Example REST backend binding in the operational configuration:
 
 Request routing precedence (RFC 6733 section 6.1), evaluated in order; the first match decides:
 
-| Step | Condition | Outcome |
-|---|---|---|
-| 1 | Destination-Host equals a local identity (middleware role) | Local processing by the bound backend |
-| 2 | Destination-Host identifies a directly connected peer that is eligible | Forward to that peer |
-| 3 | Routing table entry for {Destination-Realm, Application-Id} | Apply the entry's action (relay, proxy, local) to an eligible peer chosen by priority and weight |
-| 4 | Default route configured | Apply the default route |
-| 5 | Realm not known | DIAMETER_REALM_NOT_SERVED (3003) |
-| 6 | Realm known, no eligible peer | DIAMETER_UNABLE_TO_DELIVER (3002) |
+| Step | Condition                                                              | Outcome                                                                                          |
+| ---- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| 1    | Destination-Host equals a local identity (middleware role)             | Local processing by the bound backend                                                            |
+| 2    | Destination-Host identifies a directly connected peer that is eligible | Forward to that peer                                                                             |
+| 3    | Routing table entry for {Destination-Realm, Application-Id}            | Apply the entry's action (relay, proxy, local) to an eligible peer chosen by priority and weight |
+| 4    | Default route configured                                               | Apply the default route                                                                          |
+| 5    | Realm not known                                                        | DIAMETER_REALM_NOT_SERVED (3003)                                                                 |
+| 6    | Realm known, no eligible peer                                          | DIAMETER_UNABLE_TO_DELIVER (3002)                                                                |
 
 Loop detection (Route-Record contains the node's own identity) is checked before step 1 and answered with DIAMETER_LOOP_DETECTED (3005).
 
@@ -1039,35 +1054,38 @@ Example routing table entry:
       ]
     }
   ],
-  "default_route": { "action": "relay", "peers": [{ "peer_id": "ipx-a", "priority": 1, "weight": 100 }] }
+  "default_route": {
+    "action": "relay",
+    "peers": [{ "peer_id": "ipx-a", "priority": 1, "weight": 100 }]
+  }
 }
 ```
 
 ### 9.6 Protocol behaviour by role
 
-| Aspect | Relay | Proxy | Middleware (server for hosted backends) |
-|---|---|---|---|
-| Advertised in CER/CEA | Relay Application-Id (0xFFFFFFFF) | Applications it proxies | Applications of the hosted backends |
-| Decoding | Header and routing AVPs | Full application dictionary | Full application dictionary |
-| Route-Record | Added (identity of the peer the request came from) | Added | Not applicable (request terminates) |
-| Hop-by-Hop Identifier | Replaced on each hop, original restored in the answer | Same as relay | Answer carries the request's identifier |
-| End-to-End Identifier | Preserved | Preserved | Copied into the answer |
-| Non-routing AVPs | Never modified | Modified only by configured policy: topology hiding, screening actions; each change logged | Built by the backend |
-| Proxy-Info | Existing ones preserved | May add its own and removes it from the answer; existing ones preserved | Echoed in the answer as RFC 6733 requires |
-| T flag | Preserved; set on failover retransmission | Same as relay | Input to duplicate handling |
-| Answers the node may originate | 3002, 3003, 3005; 3010 at admission | Relay answers plus screening and validation errors | All answers, including 5012 and 3004 on backend failure |
-| Duplicate elimination | No | No | Yes (section 9.8) |
+| Aspect                         | Relay                                                 | Proxy                                                                                      | Middleware (server for hosted backends)                 |
+| ------------------------------ | ----------------------------------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
+| Advertised in CER/CEA          | Relay Application-Id (0xFFFFFFFF)                     | Applications it proxies                                                                    | Applications of the hosted backends                     |
+| Decoding                       | Header and routing AVPs                               | Full application dictionary                                                                | Full application dictionary                             |
+| Route-Record                   | Added (identity of the peer the request came from)    | Added                                                                                      | Not applicable (request terminates)                     |
+| Hop-by-Hop Identifier          | Replaced on each hop, original restored in the answer | Same as relay                                                                              | Answer carries the request's identifier                 |
+| End-to-End Identifier          | Preserved                                             | Preserved                                                                                  | Copied into the answer                                  |
+| Non-routing AVPs               | Never modified                                        | Modified only by configured policy: topology hiding, screening actions; each change logged | Built by the backend                                    |
+| Proxy-Info                     | Existing ones preserved                               | May add its own and removes it from the answer; existing ones preserved                    | Echoed in the answer as RFC 6733 requires               |
+| T flag                         | Preserved; set on failover retransmission             | Same as relay                                                                              | Input to duplicate handling                             |
+| Answers the node may originate | 3002, 3003, 3005; 3010 at admission                   | Relay answers plus screening and validation errors                                         | All answers, including 5012 and 3004 on backend failure |
+| Duplicate elimination          | No                                                    | No                                                                                         | Yes (section 9.8)                                       |
 
 ### 9.7 State model
 
-| State | Example | Owner | Lifetime | Store |
-|---|---|---|---|---|
-| Transaction | Pending request, Hop-by-Hop mapping, timers | OTP `diameter` | Until answer, timeout or failover | OTP internal |
-| Application session | A Gx, Gy or Rx session identified by Session-Id | The Diameter endpoints; the node keeps only what routing needs | Initial to termination request, Session-Timeout or idle cleanup | Not stored by the node as such |
-| Routing affinity | Session-Id → selected peer or backend instance, CC-Session-Failover value | Routing stage | Session lifetime | ETS behind the storage behaviour |
-| Binding | {UE IP or IPv6 prefix, APN, IMSI} → PCRF | DRA (F24) | IP-CAN session | ETS behind the storage behaviour |
-| Duplicate store | {Origin-Host, End-to-End Identifier} → in-flight callers or answer | Middleware (F13) | Duplicate window, at most 4 minutes | ETS behind the storage behaviour |
-| Topology-hiding keys or mappings | Key id → key, or pseudonym → host | Topology hiding (F14) | Key retention period | Key files or storage behaviour; included in backups |
+| State                            | Example                                                                   | Owner                                                          | Lifetime                                                        | Store                                               |
+| -------------------------------- | ------------------------------------------------------------------------- | -------------------------------------------------------------- | --------------------------------------------------------------- | --------------------------------------------------- |
+| Transaction                      | Pending request, Hop-by-Hop mapping, timers                               | OTP `diameter`                                                 | Until answer, timeout or failover                               | OTP internal                                        |
+| Application session              | A Gx, Gy or Rx session identified by Session-Id                           | The Diameter endpoints; the node keeps only what routing needs | Initial to termination request, Session-Timeout or idle cleanup | Not stored by the node as such                      |
+| Routing affinity                 | Session-Id → selected peer or backend instance, CC-Session-Failover value | Routing stage                                                  | Session lifetime                                                | ETS behind the storage behaviour                    |
+| Binding                          | {UE IP or IPv6 prefix, APN, IMSI} → PCRF                                  | DRA (F24)                                                      | IP-CAN session                                                  | ETS behind the storage behaviour                    |
+| Duplicate store                  | {Origin-Host, End-to-End Identifier} → in-flight callers or answer        | Middleware (F13)                                               | Duplicate window, at most 4 minutes                             | ETS behind the storage behaviour                    |
+| Topology-hiding keys or mappings | Key id → key, or pseudonym → host                                         | Topology hiding (F14)                                          | Key retention period                                            | Key files or storage behaviour; included in backups |
 
 S6a/S6d sessions are stateless (Auth-Session-State NO_STATE_MAINTAINED), so S6a needs no application session, affinity or binding state: only transaction state and, in the middleware role, duplicate handling. The same holds for S13/S13', Cx/Dx, Sh/Dh, SLg and SLh, so F1 to F22 need no session, affinity or binding state; routing affinity first arrives with Gy/Ro (F23) and PCRF binding with Gx/Rx/S9 (F24).
 
@@ -1082,31 +1100,31 @@ S6a/S6d sessions are stateless (Auth-Session-State NO_STATE_MAINTAINED), so S6a 
 
 ### 9.9 Security model
 
-| Area | Rule | Feature |
-|---|---|---|
-| Peer admission | CER identity must match a configured inbound peer and its source address; otherwise 3010 | F1 |
-| TLS identity | Certificate SAN must match the configured Diameter identity and the CER Origin-Host (RFC 9525); TLS per RFC 9325 | F9 |
-| Peer authorization | Per partner: allowed origin realms, Application-Ids and commands; default deny | F12 |
-| Anti-spoofing | Origin-Realm must belong to the partner of the connection | F12 |
-| Malformed input | Validation and fuzzing; nothing malformed is forwarded; the node never crashes on input | F12 |
-| Topology protection | No internal host name leaves the network toward partners | F14 |
-| Management | Token authentication over TLS, roles viewer / operator / administrator, audit log | F15 |
-| Secrets | Private keys, pseudonym keys and tokens never in logs, exports, captures or the repository; restrictive file permissions | All |
-| Supply chain | Locked dependencies, audits, Dependabot, SBOM on releases | F2 |
+| Area                | Rule                                                                                                                     | Feature |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------- |
+| Peer admission      | CER identity must match a configured inbound peer and its source address; otherwise 3010                                 | F1      |
+| TLS identity        | Certificate SAN must match the configured Diameter identity and the CER Origin-Host (RFC 9525); TLS per RFC 9325         | F9      |
+| Peer authorization  | Per partner: allowed origin realms, Application-Ids and commands; default deny                                           | F12     |
+| Anti-spoofing       | Origin-Realm must belong to the partner of the connection                                                                | F12     |
+| Malformed input     | Validation and fuzzing; nothing malformed is forwarded; the node never crashes on input                                  | F12     |
+| Topology protection | No internal host name leaves the network toward partners                                                                 | F14     |
+| Management          | Token authentication over TLS, roles viewer / operator / administrator, audit log                                        | F15     |
+| Secrets             | Private keys, pseudonym keys and tokens never in logs, exports, captures or the repository; restrictive file permissions | All     |
+| Supply chain        | Locked dependencies, audits, Dependabot, SBOM on releases                                                                | F2      |
 
 Threat model (`docs/security/threat-model.md`), updated whenever the attack surface changes. Starting threats: location tracking and subscriber fraud through spoofed or unauthorized S6a requests from interconnect partners (GSMA FS.19 categories); Origin-Host or Origin-Realm spoofing; denial of service by message floods or reconnect storms; malformed messages targeting the codec; topology discovery through leaked host names; tampering with configuration through the management API; leakage of subscriber data or authentication material through logs, traces, captures or backups; theft of TLS or pseudonym keys.
 
 ### 9.10 Privacy and cardinality
 
-| Data class | Examples | Logs | Traces | Metrics | Packet captures |
-|---|---|---|---|---|---|
-| Authentication material | Authentication vectors (RAND, XRES, AUTN, KASME), keys, SIP-Auth-Data-Item (Cx), EAP payloads | Never | Never | Never | Replaced by zero bytes |
-| Subscriber identifiers | IMSI, MSISDN, IMEI, IMEISV, IMS private and public identities | Masked | Not included | Never | Masked unless audited unmasked capture |
-| Subscriber profile data | Sh User-Data, subscription data in S6a ULA and IDR | Never | Not included | Never | Masked unless audited unmasked capture |
-| UE network data | UE IPv4 address, IPv6 prefix | Masked | Not included | Never | Masked unless audited unmasked capture |
-| Location | Cell or tracking-area identifiers in application AVPs, SLg location and velocity estimates | Masked | Not included | Never | Masked unless audited unmasked capture |
-| Session identifiers | Session-Id | Logged | Hash only | Never | Kept |
-| Network identities | Host names, realms | Logged | Logged | Configured peer id only | Kept (hidden ones per F14) |
+| Data class              | Examples                                                                                      | Logs   | Traces       | Metrics                 | Packet captures                        |
+| ----------------------- | --------------------------------------------------------------------------------------------- | ------ | ------------ | ----------------------- | -------------------------------------- |
+| Authentication material | Authentication vectors (RAND, XRES, AUTN, KASME), keys, SIP-Auth-Data-Item (Cx), EAP payloads | Never  | Never        | Never                   | Replaced by zero bytes                 |
+| Subscriber identifiers  | IMSI, MSISDN, IMEI, IMEISV, IMS private and public identities                                 | Masked | Not included | Never                   | Masked unless audited unmasked capture |
+| Subscriber profile data | Sh User-Data, subscription data in S6a ULA and IDR                                            | Never  | Not included | Never                   | Masked unless audited unmasked capture |
+| UE network data         | UE IPv4 address, IPv6 prefix                                                                  | Masked | Not included | Never                   | Masked unless audited unmasked capture |
+| Location                | Cell or tracking-area identifiers in application AVPs, SLg location and velocity estimates    | Masked | Not included | Never                   | Masked unless audited unmasked capture |
+| Session identifiers     | Session-Id                                                                                    | Logged | Hash only    | Never                   | Kept                                   |
+| Network identities      | Host names, realms                                                                            | Logged | Logged       | Configured peer id only | Kept (hidden ones per F14)             |
 
 Masking formats: IMSI keeps MCC and MNC (`22201xxxxxxxxxx`); MSISDN keeps the country code; IPv4 keeps the first two octets; IPv6 keeps the /48.
 
@@ -1124,128 +1142,128 @@ Upgrade and rollback: releases installed side by side in versioned directories; 
 
 ### 9.12 Governance and CI
 
-| Item | Decision |
-|---|---|
-| License | OSI-approved; Apache-2.0 recommended (the license of Erlang/OTP, explicit patent grant); recorded as ADR-0001 |
-| Repository files | README, LICENSE, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, CHANGELOG |
-| Contributions | Pull requests only; protected main branch; green CI required; sign-off on commits |
-| Vulnerabilities | GitHub private vulnerability reporting; SECURITY lists supported versions and response expectations |
-| Dependencies | Lock files committed; Dependabot; `mix deps.audit` and `mix hex.audit` for the Elixir layer; SBOM (CycloneDX) on release tags |
+| Item             | Decision                                                                                                                      |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| License          | OSI-approved; Apache-2.0 recommended (the license of Erlang/OTP, explicit patent grant); recorded as ADR-0001                 |
+| Repository files | README, LICENSE, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, CHANGELOG                                                           |
+| Contributions    | Pull requests only; protected main branch; green CI required; sign-off on commits                                             |
+| Vulnerabilities  | GitHub private vulnerability reporting; SECURITY lists supported versions and response expectations                           |
+| Dependencies     | Lock files committed; Dependabot; `mix deps.audit` and `mix hex.audit` for the Elixir layer; SBOM (CycloneDX) on release tags |
 
 CI pipeline (every pull request and main branch):
 
-| Stage | Command |
-|---|---|
-| Format | `rebar3 fmt --check` (erlfmt), `mix format --check-formatted` |
-| Build | `rebar3 compile` with `warnings_as_errors`, `mix compile --warnings-as-errors` |
-| Static analysis | `rebar3 xref`, `rebar3 dialyzer`, `mix dialyzer` (dialyxir); Elixir 1.20 type checking runs as part of compilation |
-| Tests and coverage | `rebar3 eunit --cover`, `rebar3 ct --cover`, `rebar3 cover --min_coverage=80`, `mix test --cover --warnings-as-errors` |
-| Documentation publishing | On merges to main: ExDoc output published to GitHub Pages |
-| Documentation | Deterministic `scripts/gen_catalogues.escript --check` (including missing/untracked output), README status check, native module/Markdown doctests and API/config completeness, strict ExDoc wrapper; `mix docs` from F15 |
-| Interoperability | Lab scenarios that run without root (F7) |
-| Dependencies | Complete runtime/build/docs/test/transitive inventory from native and supplemental locks; CycloneDX/OSV audit fails on findings or errors; Actions-only Dependabot plus scheduled reviewed Hex/tool/OTP updates |
+| Stage                    | Command                                                                                                                                                                                                                  |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Format                   | `rebar3 fmt --check` (erlfmt), `mix format --check-formatted`                                                                                                                                                            |
+| Build                    | `rebar3 compile` with `warnings_as_errors`, `mix compile --warnings-as-errors`                                                                                                                                           |
+| Static analysis          | `rebar3 xref`, `rebar3 dialyzer`, `mix dialyzer` (dialyxir); Elixir 1.20 type checking runs as part of compilation                                                                                                       |
+| Tests and coverage       | `rebar3 eunit --cover`, `rebar3 ct --cover`, `rebar3 cover --min_coverage=80`, `mix test --cover --warnings-as-errors`                                                                                                   |
+| Documentation publishing | On merges to main: ExDoc output published to GitHub Pages                                                                                                                                                                |
+| Documentation            | Deterministic `scripts/gen_catalogues.escript --check` (including missing/untracked output), README status check, native module/Markdown doctests and API/config completeness, strict ExDoc wrapper; `mix docs` from F15 |
+| Interoperability         | Lab scenarios that run without root (F7)                                                                                                                                                                                 |
+| Dependencies             | Complete runtime/build/docs/test/transitive inventory from native and supplemental locks; CycloneDX/OSV audit fails on findings or errors; Actions-only Dependabot plus scheduled reviewed Hex/tool/OTP updates          |
 
 ### 9.13 Increment specifications
 
 Increment specifications are kept in separate files, one per refined feature, and linked from the feature's entry in section 8.
 
-| Feature | Specification | Status |
-|---|---|---|
-| F1 — Peer connectivity | [docs/increments/F1.md](increments/F1.md) | Ready for `/speckit-specify` |
+| Feature                        | Specification                             | Status                                                             |
+| ------------------------------ | ----------------------------------------- | ------------------------------------------------------------------ |
+| F1 — Peer connectivity         | [docs/increments/F1.md](increments/F1.md) | Ready for `/speckit-specify`                                       |
 | F2 — Project governance and CI | [docs/increments/F2.md](increments/F2.md) | Specified, clarified and planned; implementation setup in progress |
 
 The next file to write is F3 (S6a/S6d relay routing), refined while F2 is being implemented.
 
 ## 10. Diameter interfaces
 
-| Interface | Between | Crosses network border | Agent role | Defining spec | Feature |
-|---|---|---|---|---|---|
-| S6a | MME ↔ HSS | Yes (roaming) | DEA | TS 29.272 | F3 |
-| S6d | SGSN ↔ HSS | Yes (roaming) | DEA | TS 29.272 | F3 |
-| S13 | MME ↔ EIR | No | DRA | TS 29.272 | F18 |
-| S13' | SGSN ↔ EIR | No | DRA | TS 29.272 | F18 |
-| Cx | I-CSCF, S-CSCF ↔ HSS | No | DRA | TS 29.228, TS 29.229 | F19 |
-| Dx | I-CSCF, S-CSCF ↔ SLF | No | DRA | TS 29.228, TS 29.229 | F19 |
-| Sh | Application server ↔ HSS | No | DRA | TS 29.328, TS 29.329 | F20 |
-| Dh | Application server ↔ SLF | No | DRA | TS 29.328, TS 29.329 | F20 |
-| SLg | GMLC ↔ MME | No | DRA | TS 29.172 | F21 |
-| SLh | GMLC ↔ HSS | No | DRA | TS 29.173 | F22 |
-| S9 | V-PCRF ↔ H-PCRF | Yes (roaming) | DEA + DRA | TS 29.215 | F24 |
-| Gx | PCEF (PGW) ↔ PCRF | No | DRA | TS 29.212 | F24 |
-| Rx | AF / P-CSCF ↔ PCRF | No | DRA | TS 29.214 | F24 |
-| Gy | PCEF (PGW) ↔ OCS | No | DRA | TS 32.299, RFC 8506 | F23 |
-| Ro | IMS AS / CSCF ↔ OCS | No | DRA | TS 32.299, RFC 8506 | F23 |
-| SWx | 3GPP AAA server ↔ HSS | No | DRA | TS 29.273 | Deferred (D1) |
-| S6b | PGW ↔ 3GPP AAA server | No (via SWd when roaming) | DRA | TS 29.273 | Deferred (D1) |
-| SWm | ePDG ↔ 3GPP AAA server | No (via SWd when roaming) | DRA | TS 29.273 | Deferred (D1) |
-| SWd | 3GPP AAA proxy ↔ 3GPP AAA server | Yes (roaming) | DEA | TS 29.273 | Deferred (D1) |
+| Interface | Between                          | Crosses network border    | Agent role | Defining spec        | Feature       |
+| --------- | -------------------------------- | ------------------------- | ---------- | -------------------- | ------------- |
+| S6a       | MME ↔ HSS                        | Yes (roaming)             | DEA        | TS 29.272            | F3            |
+| S6d       | SGSN ↔ HSS                       | Yes (roaming)             | DEA        | TS 29.272            | F3            |
+| S13       | MME ↔ EIR                        | No                        | DRA        | TS 29.272            | F18           |
+| S13'      | SGSN ↔ EIR                       | No                        | DRA        | TS 29.272            | F18           |
+| Cx        | I-CSCF, S-CSCF ↔ HSS             | No                        | DRA        | TS 29.228, TS 29.229 | F19           |
+| Dx        | I-CSCF, S-CSCF ↔ SLF             | No                        | DRA        | TS 29.228, TS 29.229 | F19           |
+| Sh        | Application server ↔ HSS         | No                        | DRA        | TS 29.328, TS 29.329 | F20           |
+| Dh        | Application server ↔ SLF         | No                        | DRA        | TS 29.328, TS 29.329 | F20           |
+| SLg       | GMLC ↔ MME                       | No                        | DRA        | TS 29.172            | F21           |
+| SLh       | GMLC ↔ HSS                       | No                        | DRA        | TS 29.173            | F22           |
+| S9        | V-PCRF ↔ H-PCRF                  | Yes (roaming)             | DEA + DRA  | TS 29.215            | F24           |
+| Gx        | PCEF (PGW) ↔ PCRF                | No                        | DRA        | TS 29.212            | F24           |
+| Rx        | AF / P-CSCF ↔ PCRF               | No                        | DRA        | TS 29.214            | F24           |
+| Gy        | PCEF (PGW) ↔ OCS                 | No                        | DRA        | TS 32.299, RFC 8506  | F23           |
+| Ro        | IMS AS / CSCF ↔ OCS              | No                        | DRA        | TS 32.299, RFC 8506  | F23           |
+| SWx       | 3GPP AAA server ↔ HSS            | No                        | DRA        | TS 29.273            | Deferred (D1) |
+| S6b       | PGW ↔ 3GPP AAA server            | No (via SWd when roaming) | DRA        | TS 29.273            | Deferred (D1) |
+| SWm       | ePDG ↔ 3GPP AAA server           | No (via SWd when roaming) | DRA        | TS 29.273            | Deferred (D1) |
+| SWd       | 3GPP AAA proxy ↔ 3GPP AAA server | Yes (roaming)             | DEA        | TS 29.273            | Deferred (D1) |
 
 ## 11. Specifications baseline
 
 3GPP specifications are pinned to Release 19, frozen in December 2025 (end date at TSG SA#110). 3GPP moves a specification to a new release only when a change request for that release is approved, so not every specification below necessarily has a Release 19 version: use the Release 19 version (v19.x.0) where it exists, otherwise the latest earlier release, and record the exact version downloaded for each document. Release 19 is a 5G-Advanced release, so most EPC Diameter specifications will contain only maintenance changes against Release 17; check each one's change history before upgrading a dictionary.
 
-| Spec | Title | What it is used for | Type | Feature |
-|---|---|---|---|---|
-| IETF RFC 6733 | Diameter Base Protocol | Peer state machine, CER/DWR/DPR, relay and proxy agent rules, routing, Route-Record, result codes; mostly provided by OTP diameter | Implement (via OTP) | F1 |
-| IETF RFC 3539 | AAA Transport Profile | Watchdog algorithm referenced by RFC 6733 for DWR/DWA and failover | Implement (via OTP) | F1, F4 |
-| IETF RFC 3588 | Diameter Base Protocol (obsolete) | Compatibility with peers still following RFC 3588-era behaviour | Reference | F1 |
-| 3GPP TS 29.230 | Diameter applications; 3GPP specific codes and identifiers | Application-Ids, Vendor-Id 10415, shared 3GPP AVPs and result codes | Implement | F1 |
-| 3GPP TS 23.003 | Numbering, addressing and identification | Realm and host naming (epc.mncXXX.mccYYY.3gppnetwork.org), IMSI structure for routing | Implement | F1, F3 |
-| 3GPP TS 29.272 | MME and SGSN related interfaces based on Diameter | S6a/S6d commands and AVPs (ULR/ULA, AIR/AIA, CLR, IDR, DSR, PUR, RSR, NOR) and S13/S13\' (ECR/ECA) | Implement | F3, F18 |
-| 3GPP TS 23.401 | GPRS enhancements for E-UTRAN access | Stage-2 procedures (attach, TAU, roaming) that drive the S6a test flows | Reference | F3 |
-| 3GPP TS 23.228 | IP Multimedia Subsystem (IMS); Stage 2 | Stage-2 IMS registration and session flows that drive the Cx and Sh test flows | Reference | F19, F20 |
-| 3GPP TS 29.228 | IMS Cx and Dx interfaces; Signalling flows and message contents | Cx and Dx procedures and information elements | Implement | F19 |
-| 3GPP TS 29.229 | Cx and Dx interfaces based on the Diameter protocol; Protocol details | Cx/Dx commands and AVPs (UAR, SAR, LIR, MAR, RTR, PPR) | Implement | F19 |
-| 3GPP TS 29.328 | IMS Sh interface; Signalling flows and message contents | Sh and Dh procedures and User-Data content | Implement | F20 |
-| 3GPP TS 29.329 | Sh interface based on the Diameter protocol; Protocol details | Sh/Dh commands and AVPs (UDR, PUR, SNR, PNR) | Implement | F20 |
-| 3GPP TS 33.203 | 3G security; Access security for IP-based services | Context for the IMS authentication material carried on Cx | Reference | F19 |
-| 3GPP TS 23.271 | Functional stage 2 description of Location Services (LCS) | Stage-2 location flows that drive the SLg and SLh test flows | Reference | F21, F22 |
-| 3GPP TS 29.172 | Location Services (LCS); EPC LCS Protocol (ELP) between the GMLC and the MME; SLg interface | SLg commands and AVPs (PLR, LRR) | Implement | F21 |
-| 3GPP TS 29.173 | Location Services (LCS); Diameter-based SLh interface for Control Plane LCS | SLh commands and AVPs (RIR) | Implement | F22 |
-| IETF RFC 3339 | Date and Time on the Internet: Timestamps | Timestamp format of structured log events | Implement | F4 |
-| ITU-T X.733 | Alarm reporting function | Alarm model: severity, event type, probable cause, specific problem | Implement | F5 |
-| 3GPP TS 32.111-1 | Fault Management; 3G fault management requirements | Fault management requirements behind the alarm model | Reference | F5 |
-| 3GPP TS 32.111-2 | Fault Management; Alarm Integration Reference Point: Information Service | Alarm attributes, acknowledgement and clearing as used by 3GPP network elements | Implement | F5 |
-| IETF RFC 9260 | Stream Control Transmission Protocol | SCTP behaviour and multihoming (obsoletes RFC 4960) | Implement (via OTP) | F8 |
-| IETF RFC 8446 | TLS 1.3 | TLS over TCP via OTP ssl and diameter_tcp | Implement (via OTP) | F9 |
-| IETF RFC 5246 | TLS 1.2 | TLS over TCP via OTP ssl and diameter_tcp | Implement (via OTP) | F9 |
-| IETF RFC 9325 | Recommendations for Secure Use of TLS and DTLS | Protocol versions and cipher suites | Implement | F9 |
-| IETF RFC 9525 | Service Identity in TLS | Matching the certificate identity to the Diameter identity | Implement | F9 |
-| 3GPP TS 33.210 | Network Domain Security; IP network layer security | How interconnect links are secured in practice (IPsec); informs the DTLS decision | Reference | F9 |
-| IETF RFC 8259 | The JavaScript Object Notation (JSON) Data Interchange Format | Operational configuration file and REST message contract | Implement | F10, F16 |
-| GSMA IR.88 | LTE and EPC Roaming Guidelines | DEA role, topology hiding, routing to and from the IPX, interconnect requirements | Implement | F12, F14 |
-| GSMA IR.34 | Guidelines for IPX Provider Networks | IPX transport and interconnect model the DEA connects to | Reference | F12 |
-| GSMA FS.19 | Diameter Interconnect Security | Message screening categories and filtering rules per interface; basis for screening | Implement | F12 |
-| IETF RFC 9110 | HTTP Semantics | REST backend interface and management API | Implement | F15, F16 |
-| IETF RFC 9113 | HTTP/2 | Multiplexed connections to REST backends | Implement (via Finch / Bandit) | F16 |
-| IETF RFC 9457 | Problem Details for HTTP APIs | Error responses of the node's REST endpoints | Implement | F15, F16 |
-| OpenAPI 3.1 | OpenAPI Specification | Description of the management API and the REST backend contract | Implement | F15, F16 |
-| 3GPP TS 23.203 | Policy and charging control architecture | Stage-2 description of the DRA and PCRF binding | Reference | F24 |
-| 3GPP TS 29.213 | PCC signalling flows and QoS parameter mapping | DRA definition (proxy and redirect DRA, binding rules, session handling); main source for binding | Implement | F24 |
-| 3GPP TS 29.212 | Policy and Charging Control (PCC); Reference points | Gx commands and AVPs (CCR/CCA, RAR/RAA) and binding keys (UE IP, IMSI, APN) | Implement | F24 |
-| 3GPP TS 29.214 | Policy and charging control over Rx reference point | Rx commands and AVPs (AAR/AAA, STR/STA, ASR/ASA) | Implement | F24 |
-| 3GPP TS 29.215 | PCC over S9 reference point | S9 roaming PCC between H-PCRF and V-PCRF; the inter-PLMN leg of policy | Implement | F24 |
-| IETF RFC 8506 | Diameter Credit-Control Application | Base credit-control application (CCR/CCA, session state, failover); obsoletes RFC 4006 | Implement | F23 |
-| 3GPP TS 32.299 | Charging management; Diameter charging applications | 3GPP Gy/Ro AVPs and extensions on top of RFC 8506 | Implement | F23 |
-| 3GPP TS 32.251 | Packet Switched domain charging | How Gy is used for PS/EPC online charging | Reference | F23 |
-| 3GPP TS 29.273 | 3GPP EPS AAA interfaces | SWx, S6b, SWm, STa and SWd (roaming leg between AAA proxy and server) | Implement | Deferred (D1) |
-| 3GPP TS 23.402 | Architecture enhancements for non-3GPP accesses | Stage-2 flows for untrusted and trusted Wi-Fi access | Reference | Deferred (D1) |
-| IETF RFC 4072 | Diameter Extensible Authentication Protocol (EAP) Application | DER/DEA used on SWm and STa | Implement | Deferred (D1) |
-| IETF RFC 7155 | Diameter Network Access Server Application | NASREQ AVPs reused by SWm and S6b | Implement | Deferred (D1) |
-| IETF RFC 5779 | Diameter Proxy Mobile IPv6 | AVPs used on S6b for PMIPv6 | Implement | Deferred (D1) |
-| IETF RFC 5778 | Diameter Mobile IPv6: Home Agent to Diameter Server Interaction | AVPs used on S6b for DSMIPv6 | Implement | Deferred (D1) |
-| GSMA IR.61 | WLAN Roaming Guidelines | Roaming context for Wi-Fi interworking | Reference | Deferred (D1) |
-| IETF RFC 7683 | Diameter Overload Indication Conveyance (DOIC) | Overload reports (OC-* AVPs) and abatement; implemented in-house | Implement | F25 |
-| IETF RFC 8581 | Diameter Agent Overload and the Peer Overload Report | Agent-specific overload handling; the DOIC part most relevant to a DRA/DEA | Implement | F25 |
-| IETF RFC 8582 | Diameter Overload Rate Control | Rate-based abatement algorithm | Optional | F25 |
-| IETF RFC 7944 | Diameter Routing Message Priority (DRMP) | Message prioritisation during overload; supported by 3GPP interfaces | Optional | F25 |
-| IETF RFC 5297 | Synthetic Initialization Vector (SIV) Authenticated Encryption | Candidate deterministic encryption for topology-hiding pseudonyms | Optional | F14 |
-| IETF RFC 6083 | DTLS for SCTP | Secured SCTP; needs a custom diameter_transport module | Stretch | — |
-| IETF RFC 7075 | Realm-Based Redirection in Diameter | Excluded: redirect agent role dropped | Out of scope | — |
-| IETF RFC 6408 | Diameter S-NAPTR Usage | Excluded: peers are statically configured | Out of scope | — |
-| GSMA IR.67 | DNS Guidelines for Service Providers and GRX/IPX Providers | Excluded with dynamic discovery (DNS conventions) | Out of scope | — |
-| IETF RFC 6737 | Diameter Capabilities Update Application | Excluded | Out of scope | — |
-| IETF RFC 8583 | Diameter Load Information Conveyance | Excluded for now; natural extension if load balancing is added | Out of scope | — |
+| Spec             | Title                                                                                       | What it is used for                                                                                                                | Type                           | Feature       |
+| ---------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ | ------------- |
+| IETF RFC 6733    | Diameter Base Protocol                                                                      | Peer state machine, CER/DWR/DPR, relay and proxy agent rules, routing, Route-Record, result codes; mostly provided by OTP diameter | Implement (via OTP)            | F1            |
+| IETF RFC 3539    | AAA Transport Profile                                                                       | Watchdog algorithm referenced by RFC 6733 for DWR/DWA and failover                                                                 | Implement (via OTP)            | F1, F4        |
+| IETF RFC 3588    | Diameter Base Protocol (obsolete)                                                           | Compatibility with peers still following RFC 3588-era behaviour                                                                    | Reference                      | F1            |
+| 3GPP TS 29.230   | Diameter applications; 3GPP specific codes and identifiers                                  | Application-Ids, Vendor-Id 10415, shared 3GPP AVPs and result codes                                                                | Implement                      | F1            |
+| 3GPP TS 23.003   | Numbering, addressing and identification                                                    | Realm and host naming (epc.mncXXX.mccYYY.3gppnetwork.org), IMSI structure for routing                                              | Implement                      | F1, F3        |
+| 3GPP TS 29.272   | MME and SGSN related interfaces based on Diameter                                           | S6a/S6d commands and AVPs (ULR/ULA, AIR/AIA, CLR, IDR, DSR, PUR, RSR, NOR) and S13/S13\' (ECR/ECA)                                 | Implement                      | F3, F18       |
+| 3GPP TS 23.401   | GPRS enhancements for E-UTRAN access                                                        | Stage-2 procedures (attach, TAU, roaming) that drive the S6a test flows                                                            | Reference                      | F3            |
+| 3GPP TS 23.228   | IP Multimedia Subsystem (IMS); Stage 2                                                      | Stage-2 IMS registration and session flows that drive the Cx and Sh test flows                                                     | Reference                      | F19, F20      |
+| 3GPP TS 29.228   | IMS Cx and Dx interfaces; Signalling flows and message contents                             | Cx and Dx procedures and information elements                                                                                      | Implement                      | F19           |
+| 3GPP TS 29.229   | Cx and Dx interfaces based on the Diameter protocol; Protocol details                       | Cx/Dx commands and AVPs (UAR, SAR, LIR, MAR, RTR, PPR)                                                                             | Implement                      | F19           |
+| 3GPP TS 29.328   | IMS Sh interface; Signalling flows and message contents                                     | Sh and Dh procedures and User-Data content                                                                                         | Implement                      | F20           |
+| 3GPP TS 29.329   | Sh interface based on the Diameter protocol; Protocol details                               | Sh/Dh commands and AVPs (UDR, PUR, SNR, PNR)                                                                                       | Implement                      | F20           |
+| 3GPP TS 33.203   | 3G security; Access security for IP-based services                                          | Context for the IMS authentication material carried on Cx                                                                          | Reference                      | F19           |
+| 3GPP TS 23.271   | Functional stage 2 description of Location Services (LCS)                                   | Stage-2 location flows that drive the SLg and SLh test flows                                                                       | Reference                      | F21, F22      |
+| 3GPP TS 29.172   | Location Services (LCS); EPC LCS Protocol (ELP) between the GMLC and the MME; SLg interface | SLg commands and AVPs (PLR, LRR)                                                                                                   | Implement                      | F21           |
+| 3GPP TS 29.173   | Location Services (LCS); Diameter-based SLh interface for Control Plane LCS                 | SLh commands and AVPs (RIR)                                                                                                        | Implement                      | F22           |
+| IETF RFC 3339    | Date and Time on the Internet: Timestamps                                                   | Timestamp format of structured log events                                                                                          | Implement                      | F4            |
+| ITU-T X.733      | Alarm reporting function                                                                    | Alarm model: severity, event type, probable cause, specific problem                                                                | Implement                      | F5            |
+| 3GPP TS 32.111-1 | Fault Management; 3G fault management requirements                                          | Fault management requirements behind the alarm model                                                                               | Reference                      | F5            |
+| 3GPP TS 32.111-2 | Fault Management; Alarm Integration Reference Point: Information Service                    | Alarm attributes, acknowledgement and clearing as used by 3GPP network elements                                                    | Implement                      | F5            |
+| IETF RFC 9260    | Stream Control Transmission Protocol                                                        | SCTP behaviour and multihoming (obsoletes RFC 4960)                                                                                | Implement (via OTP)            | F8            |
+| IETF RFC 8446    | TLS 1.3                                                                                     | TLS over TCP via OTP ssl and diameter_tcp                                                                                          | Implement (via OTP)            | F9            |
+| IETF RFC 5246    | TLS 1.2                                                                                     | TLS over TCP via OTP ssl and diameter_tcp                                                                                          | Implement (via OTP)            | F9            |
+| IETF RFC 9325    | Recommendations for Secure Use of TLS and DTLS                                              | Protocol versions and cipher suites                                                                                                | Implement                      | F9            |
+| IETF RFC 9525    | Service Identity in TLS                                                                     | Matching the certificate identity to the Diameter identity                                                                         | Implement                      | F9            |
+| 3GPP TS 33.210   | Network Domain Security; IP network layer security                                          | How interconnect links are secured in practice (IPsec); informs the DTLS decision                                                  | Reference                      | F9            |
+| IETF RFC 8259    | The JavaScript Object Notation (JSON) Data Interchange Format                               | Operational configuration file and REST message contract                                                                           | Implement                      | F10, F16      |
+| GSMA IR.88       | LTE and EPC Roaming Guidelines                                                              | DEA role, topology hiding, routing to and from the IPX, interconnect requirements                                                  | Implement                      | F12, F14      |
+| GSMA IR.34       | Guidelines for IPX Provider Networks                                                        | IPX transport and interconnect model the DEA connects to                                                                           | Reference                      | F12           |
+| GSMA FS.19       | Diameter Interconnect Security                                                              | Message screening categories and filtering rules per interface; basis for screening                                                | Implement                      | F12           |
+| IETF RFC 9110    | HTTP Semantics                                                                              | REST backend interface and management API                                                                                          | Implement                      | F15, F16      |
+| IETF RFC 9113    | HTTP/2                                                                                      | Multiplexed connections to REST backends                                                                                           | Implement (via Finch / Bandit) | F16           |
+| IETF RFC 9457    | Problem Details for HTTP APIs                                                               | Error responses of the node's REST endpoints                                                                                       | Implement                      | F15, F16      |
+| OpenAPI 3.1      | OpenAPI Specification                                                                       | Description of the management API and the REST backend contract                                                                    | Implement                      | F15, F16      |
+| 3GPP TS 23.203   | Policy and charging control architecture                                                    | Stage-2 description of the DRA and PCRF binding                                                                                    | Reference                      | F24           |
+| 3GPP TS 29.213   | PCC signalling flows and QoS parameter mapping                                              | DRA definition (proxy and redirect DRA, binding rules, session handling); main source for binding                                  | Implement                      | F24           |
+| 3GPP TS 29.212   | Policy and Charging Control (PCC); Reference points                                         | Gx commands and AVPs (CCR/CCA, RAR/RAA) and binding keys (UE IP, IMSI, APN)                                                        | Implement                      | F24           |
+| 3GPP TS 29.214   | Policy and charging control over Rx reference point                                         | Rx commands and AVPs (AAR/AAA, STR/STA, ASR/ASA)                                                                                   | Implement                      | F24           |
+| 3GPP TS 29.215   | PCC over S9 reference point                                                                 | S9 roaming PCC between H-PCRF and V-PCRF; the inter-PLMN leg of policy                                                             | Implement                      | F24           |
+| IETF RFC 8506    | Diameter Credit-Control Application                                                         | Base credit-control application (CCR/CCA, session state, failover); obsoletes RFC 4006                                             | Implement                      | F23           |
+| 3GPP TS 32.299   | Charging management; Diameter charging applications                                         | 3GPP Gy/Ro AVPs and extensions on top of RFC 8506                                                                                  | Implement                      | F23           |
+| 3GPP TS 32.251   | Packet Switched domain charging                                                             | How Gy is used for PS/EPC online charging                                                                                          | Reference                      | F23           |
+| 3GPP TS 29.273   | 3GPP EPS AAA interfaces                                                                     | SWx, S6b, SWm, STa and SWd (roaming leg between AAA proxy and server)                                                              | Implement                      | Deferred (D1) |
+| 3GPP TS 23.402   | Architecture enhancements for non-3GPP accesses                                             | Stage-2 flows for untrusted and trusted Wi-Fi access                                                                               | Reference                      | Deferred (D1) |
+| IETF RFC 4072    | Diameter Extensible Authentication Protocol (EAP) Application                               | DER/DEA used on SWm and STa                                                                                                        | Implement                      | Deferred (D1) |
+| IETF RFC 7155    | Diameter Network Access Server Application                                                  | NASREQ AVPs reused by SWm and S6b                                                                                                  | Implement                      | Deferred (D1) |
+| IETF RFC 5779    | Diameter Proxy Mobile IPv6                                                                  | AVPs used on S6b for PMIPv6                                                                                                        | Implement                      | Deferred (D1) |
+| IETF RFC 5778    | Diameter Mobile IPv6: Home Agent to Diameter Server Interaction                             | AVPs used on S6b for DSMIPv6                                                                                                       | Implement                      | Deferred (D1) |
+| GSMA IR.61       | WLAN Roaming Guidelines                                                                     | Roaming context for Wi-Fi interworking                                                                                             | Reference                      | Deferred (D1) |
+| IETF RFC 7683    | Diameter Overload Indication Conveyance (DOIC)                                              | Overload reports (OC-\* AVPs) and abatement; implemented in-house                                                                  | Implement                      | F25           |
+| IETF RFC 8581    | Diameter Agent Overload and the Peer Overload Report                                        | Agent-specific overload handling; the DOIC part most relevant to a DRA/DEA                                                         | Implement                      | F25           |
+| IETF RFC 8582    | Diameter Overload Rate Control                                                              | Rate-based abatement algorithm                                                                                                     | Optional                       | F25           |
+| IETF RFC 7944    | Diameter Routing Message Priority (DRMP)                                                    | Message prioritisation during overload; supported by 3GPP interfaces                                                               | Optional                       | F25           |
+| IETF RFC 5297    | Synthetic Initialization Vector (SIV) Authenticated Encryption                              | Candidate deterministic encryption for topology-hiding pseudonyms                                                                  | Optional                       | F14           |
+| IETF RFC 6083    | DTLS for SCTP                                                                               | Secured SCTP; needs a custom diameter_transport module                                                                             | Stretch                        | —             |
+| IETF RFC 7075    | Realm-Based Redirection in Diameter                                                         | Excluded: redirect agent role dropped                                                                                              | Out of scope                   | —             |
+| IETF RFC 6408    | Diameter S-NAPTR Usage                                                                      | Excluded: peers are statically configured                                                                                          | Out of scope                   | —             |
+| GSMA IR.67       | DNS Guidelines for Service Providers and GRX/IPX Providers                                  | Excluded with dynamic discovery (DNS conventions)                                                                                  | Out of scope                   | —             |
+| IETF RFC 6737    | Diameter Capabilities Update Application                                                    | Excluded                                                                                                                           | Out of scope                   | —             |
+| IETF RFC 8583    | Diameter Load Information Conveyance                                                        | Excluded for now; natural extension if load balancing is added                                                                     | Out of scope                   | —             |
 
 Scoping observation: on the current roadmap, S6a/S6d and S9 cross the network border, so DEA screening and topology hiding mostly matter for them. S13/S13', Cx/Dx, Sh/Dh, SLg, SLh, Gy/Ro, Gx and Rx stay inside the home network and are DRA concerns. SWd, deferred with the rest of the non-3GPP access interfaces, would be the third border interface when it is scheduled.
 
@@ -1297,15 +1315,15 @@ This section records why each decision was taken, so later changes can be weighe
 
 ### 14.2 What OTP `diameter` provides, and the gaps
 
-| Provided by OTP | Not provided, built in this project |
-|---|---|
-| RFC 6733 peer state machine, CER/CEA, DWR/DWA, DPR/DPA | 3GPP dictionaries (S6a, Gx, Rx, S9, Gy, SWx...) — check which bundled dictionaries can be inherited |
-| Transports: `diameter_tcp` (with TLS), `diameter_sctp` | DTLS over SCTP (RFC 6083): Erlang `ssl` only does DTLS over UDP, so this needs a custom `diameter_transport` module, or IPsec underneath |
-| Dictionary compiler for `.dia` files, including `indirect_inherits` (diameter 2.6) | DOIC overload behaviour (abatement logic; the OC-* AVPs come from the bundled `diameter_gen_doic_rfc7683` dictionary) |
-| Failover retransmission with the T flag set (`prepare_retransmit/3`) | Routing table, priority and weight selection, affinity |
-| Peer admission hooks (`capabilities_cb`, `accept`), DPR control (`disconnect_cb`), hardening (`incoming_maxlen`, `string_decode`) | Peer table, admission policy, shutdown sequence |
-| Decode error reporting per message (basis for validation answers) | Routing policy, screening, topology hiding, session binding, middleware |
-| Service events (`diameter:subscribe/1`) | Structured logging, alarms, runtime configuration |
+| Provided by OTP                                                                                                                   | Not provided, built in this project                                                                                                      |
+| --------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| RFC 6733 peer state machine, CER/CEA, DWR/DWA, DPR/DPA                                                                            | 3GPP dictionaries (S6a, Gx, Rx, S9, Gy, SWx...) — check which bundled dictionaries can be inherited                                      |
+| Transports: `diameter_tcp` (with TLS), `diameter_sctp`                                                                            | DTLS over SCTP (RFC 6083): Erlang `ssl` only does DTLS over UDP, so this needs a custom `diameter_transport` module, or IPsec underneath |
+| Dictionary compiler for `.dia` files, including `indirect_inherits` (diameter 2.6)                                                | DOIC overload behaviour (abatement logic; the OC-\* AVPs come from the bundled `diameter_gen_doic_rfc7683` dictionary)                   |
+| Failover retransmission with the T flag set (`prepare_retransmit/3`)                                                              | Routing table, priority and weight selection, affinity                                                                                   |
+| Peer admission hooks (`capabilities_cb`, `accept`), DPR control (`disconnect_cb`), hardening (`incoming_maxlen`, `string_decode`) | Peer table, admission policy, shutdown sequence                                                                                          |
+| Decode error reporting per message (basis for validation answers)                                                                 | Routing policy, screening, topology hiding, session binding, middleware                                                                  |
+| Service events (`diameter:subscribe/1`)                                                                                           | Structured logging, alarms, runtime configuration                                                                                        |
 
 ### 14.3 Agent roles and state
 
@@ -1345,13 +1363,13 @@ HA is not built now, but one rule applies from day one: session, binding and map
 
 ### 14.8 Configuration file format
 
-| Format | Strengths | Weaknesses | Use here |
-|---|---|---|---|
-| JSON | Same format as the REST API; built-in `json` (OTP 27) and `JSON` (Elixir 1.18); strings stay strings | No comments (use `description` fields) | Operational data |
-| Release config (`sys.config`, `runtime.exs`) | Native, comments, no parser, environment overrides | Not shared with the API | Bootstrap settings |
-| YAML | Readable, comments | Implicit typing under YAML 1.1 (used by `yamerl`): `mnc: 001` becomes `1`, `on`/`off`/`no` become booleans; third-party library; comments lost when the API writes the file back | Not used |
-| TOML | Comments, explicit types, arrays of tables suit peer lists | Libraries (`tomerl`, `toml`) with poor write support | Not used |
-| Erlang terms (`file:consult/1`) | Comments, atoms and tuples, no dependency | Awkward for the Elixir layer and external tools | Not used for API-managed data |
+| Format                                       | Strengths                                                                                            | Weaknesses                                                                                                                                                                       | Use here                      |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| JSON                                         | Same format as the REST API; built-in `json` (OTP 27) and `JSON` (Elixir 1.18); strings stay strings | No comments (use `description` fields)                                                                                                                                           | Operational data              |
+| Release config (`sys.config`, `runtime.exs`) | Native, comments, no parser, environment overrides                                                   | Not shared with the API                                                                                                                                                          | Bootstrap settings            |
+| YAML                                         | Readable, comments                                                                                   | Implicit typing under YAML 1.1 (used by `yamerl`): `mnc: 001` becomes `1`, `on`/`off`/`no` become booleans; third-party library; comments lost when the API writes the file back | Not used                      |
+| TOML                                         | Comments, explicit types, arrays of tables suit peer lists                                           | Libraries (`tomerl`, `toml`) with poor write support                                                                                                                             | Not used                      |
+| Erlang terms (`file:consult/1`)              | Comments, atoms and tuples, no dependency                                                            | Awkward for the Elixir layer and external tools                                                                                                                                  | Not used for API-managed data |
 
 The running state is the source of truth after start-up: load the file at boot, change the running state through the API, then write the snapshot back atomically (temporary file, then rename), so a restart never undoes API changes.
 
@@ -1404,13 +1422,13 @@ The routing lookup combines both stores: candidate peers from the snapshot, curr
 
 ### 14.13 Backend integration: in-node and REST
 
-| Aspect | In-node (`opendsc_backend`) | REST adapter |
-|---|---|---|
-| Languages | Erlang, Elixir | Any |
-| Latency | Function call in a monitored process | HTTP/2 round trip |
-| Failure domain | Same release, supervised | Separate service; health checks and backend-unreachable alarm |
-| Contract | Erlang behaviour, map messages | Versioned JSON contract, OpenAPI document |
-| Core changes | — | None: the adapter is itself a `opendsc_backend` implementation |
+| Aspect         | In-node (`opendsc_backend`)          | REST adapter                                                   |
+| -------------- | ------------------------------------ | -------------------------------------------------------------- |
+| Languages      | Erlang, Elixir                       | Any                                                            |
+| Latency        | Function call in a monitored process | HTTP/2 round trip                                              |
+| Failure domain | Same release, supervised             | Separate service; health checks and backend-unreachable alarm  |
+| Contract       | Erlang behaviour, map messages       | Versioned JSON contract, OpenAPI document                      |
+| Core changes   | —                                    | None: the adapter is itself a `opendsc_backend` implementation |
 
 The 3GPP error convention is handled by the node for both: errors such as DIAMETER_ERROR_USER_UNKNOWN (5001) go in Experimental-Result with Vendor-Id 10415, not in Result-Code, so backend authors do not need to remember it.
 
@@ -1434,22 +1452,22 @@ Linux bare metal or VMs with a release built on Linux for the server's architect
 
 An external review of the plan identified the following gaps; each is now addressed.
 
-| Area | Finding | Addressed in |
-|---|---|---|
-| Diameter routing | Routing rules insufficiently detailed | Principle 4; F6; section 9.5 |
-| Relay vs proxy | Overlapping responsibilities | Principle 4; F12; section 9.6 |
-| Security | Incomplete security model | Principle 15; F6, F9, F12, F15; section 9.9 |
-| Duplicate detection | Approach too simplistic | Principle 5; F13; section 9.8 |
-| Topology hiding | AVP coverage incomplete | F14 (AVP rules, key management, rotation, recovery) |
-| Session management | Binding model unclear | Principle 6; section 9.7 |
-| Gx/Rx/S9 | Binding assumptions | F24 (procedure table derived from TS 29.213) |
-| Gy/Ro | Failover requirements incorrect | F23 |
-| Configuration | Atomicity did not cover all failures | Principle 7; F10; section 9.1 |
-| REST backend | JSON contract incomplete | F16; section 9.4 contract rules |
-| Observability | Privacy and cardinality missing | Principle 16; F4, F17; section 9.10 |
-| Operations | Lifecycle requirements incomplete | Principle 18; F11; section 9.11 |
-| Testing | Too dependent on internal peers | Principle 17; F7 |
-| Governance | Development requirements missing | Principle 19; F2; section 9.12 |
+| Area                | Finding                               | Addressed in                                        |
+| ------------------- | ------------------------------------- | --------------------------------------------------- |
+| Diameter routing    | Routing rules insufficiently detailed | Principle 4; F6; section 9.5                        |
+| Relay vs proxy      | Overlapping responsibilities          | Principle 4; F12; section 9.6                       |
+| Security            | Incomplete security model             | Principle 15; F6, F9, F12, F15; section 9.9         |
+| Duplicate detection | Approach too simplistic               | Principle 5; F13; section 9.8                       |
+| Topology hiding     | AVP coverage incomplete               | F14 (AVP rules, key management, rotation, recovery) |
+| Session management  | Binding model unclear                 | Principle 6; section 9.7                            |
+| Gx/Rx/S9            | Binding assumptions                   | F24 (procedure table derived from TS 29.213)        |
+| Gy/Ro               | Failover requirements incorrect       | F23                                                 |
+| Configuration       | Atomicity did not cover all failures  | Principle 7; F10; section 9.1                       |
+| REST backend        | JSON contract incomplete              | F16; section 9.4 contract rules                     |
+| Observability       | Privacy and cardinality missing       | Principle 16; F4, F17; section 9.10                 |
+| Operations          | Lifecycle requirements incomplete     | Principle 18; F11; section 9.11                     |
+| Testing             | Too dependent on internal peers       | Principle 17; F7                                    |
+| Governance          | Development requirements missing      | Principle 19; F2; section 9.12                      |
 
 Two corrections in detail:
 
@@ -1460,26 +1478,26 @@ Two corrections in detail:
 
 The project baseline moves from OTP 27 to OTP 29 (29.1.2 as of October 2026). Full analysis: [Erlang/OTP 28 and 29 — relevance for OpenDSC](https://claude.ai/artifact/R6peNSmXUWUaabhqwsoNos).
 
-| Release | Finding | Used in |
-|---|---|---|
-| OTP 29 | `-unsafe` attributes; compiler warns on calls to unsafe OTP functions; `xref` finds unsafe and undocumented function calls | Principles 12, 19; F2 |
-| OTP 29 | `ct_doctest` tests examples in module docs and documentation files | Principle 12; F2 |
-| OTP 29 | `xref` applies `ignore_xref` itself instead of the build tool | F2 |
-| OTP 29 | New default warnings (deprecated `catch`, exported subexpression variables, `and`/`or`, alias matches); obsolete guards removed in OTP 30 | F2 cleanup |
-| OTP 29 | x25519mlkem768 is the most preferred TLS key exchange group by default | F9 |
-| OTP 29 | `is_integer/3` guard for range checks | F12 |
-| OTP 29 | Native records, experimental | Not used (principle 14) |
-| OTP 28 | Priority messages (EEP 76) | F11, F25 (optional) |
-| OTP 28 | Nominal types (EEP-69), Dialyzer opaque rework | F2 |
-| OTP 28 | SSL optimised; `public_key` ASN.1 modules modernised, API compatible | F9 |
-| OTP 28 | Source SBOM (SPDX 2.2) for OTP itself | F2 supply chain |
-| diameter | Bundled DOIC dictionary `diameter_gen_doic_rfc7683` via `avp_dictionaries` | F25 |
-| diameter | T flag set in `prepare_retransmit/3` on failover | F6 |
-| diameter | `proxy` and `resend` options of `handle_request/3` (documented in 2.5.2) | F12 |
-| diameter | `indirect_inherits` for `diameter_make:codec/2` (2.6) | F18–F24 dictionaries (and the deferred D1) |
-| diameter | `capabilities_cb`, `accept`, `disconnect_cb`, `incoming_maxlen`, `string_decode`, SCTP `unordered` | F1, F8, F11, F12 |
-| Security | diameter 2.7.2 fixes a loop and a crash in `diameter_dist:route_session/2` on zero-length AVPs | F13 (if `diameter_dist` is used) |
-| Security | SCTP ERROR/ABORT chunk parsing buffer overflow fixed (OTP 28.5.0.2, OTP 29 patch line) | F8 |
+| Release  | Finding                                                                                                                                   | Used in                                    |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| OTP 29   | `-unsafe` attributes; compiler warns on calls to unsafe OTP functions; `xref` finds unsafe and undocumented function calls                | Principles 12, 19; F2                      |
+| OTP 29   | `ct_doctest` tests examples in module docs and documentation files                                                                        | Principle 12; F2                           |
+| OTP 29   | `xref` applies `ignore_xref` itself instead of the build tool                                                                             | F2                                         |
+| OTP 29   | New default warnings (deprecated `catch`, exported subexpression variables, `and`/`or`, alias matches); obsolete guards removed in OTP 30 | F2 cleanup                                 |
+| OTP 29   | x25519mlkem768 is the most preferred TLS key exchange group by default                                                                    | F9                                         |
+| OTP 29   | `is_integer/3` guard for range checks                                                                                                     | F12                                        |
+| OTP 29   | Native records, experimental                                                                                                              | Not used (principle 14)                    |
+| OTP 28   | Priority messages (EEP 76)                                                                                                                | F11, F25 (optional)                        |
+| OTP 28   | Nominal types (EEP-69), Dialyzer opaque rework                                                                                            | F2                                         |
+| OTP 28   | SSL optimised; `public_key` ASN.1 modules modernised, API compatible                                                                      | F9                                         |
+| OTP 28   | Source SBOM (SPDX 2.2) for OTP itself                                                                                                     | F2 supply chain                            |
+| diameter | Bundled DOIC dictionary `diameter_gen_doic_rfc7683` via `avp_dictionaries`                                                                | F25                                        |
+| diameter | T flag set in `prepare_retransmit/3` on failover                                                                                          | F6                                         |
+| diameter | `proxy` and `resend` options of `handle_request/3` (documented in 2.5.2)                                                                  | F12                                        |
+| diameter | `indirect_inherits` for `diameter_make:codec/2` (2.6)                                                                                     | F18–F24 dictionaries (and the deferred D1) |
+| diameter | `capabilities_cb`, `accept`, `disconnect_cb`, `incoming_maxlen`, `string_decode`, SCTP `unordered`                                        | F1, F8, F11, F12                           |
+| Security | diameter 2.7.2 fixes a loop and a crash in `diameter_dist:route_session/2` on zero-length AVPs                                            | F13 (if `diameter_dist` is used)           |
+| Security | SCTP ERROR/ABORT chunk parsing buffer overflow fixed (OTP 28.5.0.2, OTP 29 patch line)                                                    | F8                                         |
 
 Caveats: pin the exact OTP patch release and track new ones. Elixir support for OTP 29 is confirmed from Elixir 1.20 (section 14.18).
 
@@ -1489,21 +1507,21 @@ Sources: [OTP 29.0 announcement](https://www.erlang.org/news/188), [OTP 29 downl
 
 The Elixir layer uses Elixir 1.20.x (1.20.2 as of October 2026): it requires OTP 27+ and is compatible with OTP 29, while Elixir 1.19 states support for OTP 28.1 and later. Full analysis: [Elixir 1.19 and 1.20 — relevance for OpenDSC](https://claude.ai/artifact/JHZ7xjHU63DXp6nngXcK84).
 
-| Release | Finding | Used in |
-|---|---|---|
-| 1.20 | Gradual type checking of every program without annotations; reports verified bugs and dead code with a very low false-positive rate | Principle 19; F2, F15, F16 |
-| 1.20 | Map typing: keys tracked across all key types; `Map.fetch!` propagates required keys; missing keys caught at compile time | F16 JSON codec |
-| 1.20 | Type inference of guards, function bodies and across clauses; occurrence typing for `case`, `cond`, `with`; redundant-clause warnings | F15, F16 |
-| 1.20 | No user-written type signatures yet | Dialyzer kept (principle 19) |
-| 1.20 | Logger backends deprecated in favour of handlers | Principle 8; F4, F15 |
-| 1.20 | `ExUnit.CaptureLog` `:formatter` option | F15, F16 log assertions |
-| 1.20 | `Process.get_label/1`; `mix test --dry-run`; Software Bill of Materials guide | F17, F2 |
-| 1.20 | Raw CR line endings disallowed in source for security | No impact on new code |
-| 1.19 | Type checking of protocol dispatch and implementations | F16 JSON encoding |
-| 1.19 | Type inference and checking of anonymous functions and captures | F15, F16 |
-| 1.19 | OptionParser errors list the available options | F15 CLI |
-| 1.19 | OpenChain compliance; source SBoM in CycloneDX 1.6+ and SPDX 2.3+ | F2 supply chain |
-| 1.19 | Up to 4x faster compilation; `MIX_OS_DEPS_COMPILE_PARTITION_COUNT` | CI build times |
+| Release | Finding                                                                                                                               | Used in                      |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| 1.20    | Gradual type checking of every program without annotations; reports verified bugs and dead code with a very low false-positive rate   | Principle 19; F2, F15, F16   |
+| 1.20    | Map typing: keys tracked across all key types; `Map.fetch!` propagates required keys; missing keys caught at compile time             | F16 JSON codec               |
+| 1.20    | Type inference of guards, function bodies and across clauses; occurrence typing for `case`, `cond`, `with`; redundant-clause warnings | F15, F16                     |
+| 1.20    | No user-written type signatures yet                                                                                                   | Dialyzer kept (principle 19) |
+| 1.20    | Logger backends deprecated in favour of handlers                                                                                      | Principle 8; F4, F15         |
+| 1.20    | `ExUnit.CaptureLog` `:formatter` option                                                                                               | F15, F16 log assertions      |
+| 1.20    | `Process.get_label/1`; `mix test --dry-run`; Software Bill of Materials guide                                                         | F17, F2                      |
+| 1.20    | Raw CR line endings disallowed in source for security                                                                                 | No impact on new code        |
+| 1.19    | Type checking of protocol dispatch and implementations                                                                                | F16 JSON encoding            |
+| 1.19    | Type inference and checking of anonymous functions and captures                                                                       | F15, F16                     |
+| 1.19    | OptionParser errors list the available options                                                                                        | F15 CLI                      |
+| 1.19    | OpenChain compliance; source SBoM in CycloneDX 1.6+ and SPDX 2.3+                                                                     | F2 supply chain              |
+| 1.19    | Up to 4x faster compilation; `MIX_OS_DEPS_COMPILE_PARTITION_COUNT`                                                                    | CI build times               |
 
 Sources: [Elixir v1.20 announcement](https://elixir-lang.org/blog/2026/06/03/elixir-v1-20-0-released/), [Elixir v1.20.0 release notes](https://elixirforum.com/t/elixir-v1-20-0-released/75566), [Elixir v1.19 announcement](https://elixir-lang.org/blog/2025/10/16/elixir-v1-19-0-released/), [Elixir releases](https://github.com/elixir-lang/elixir/releases).
 
@@ -1518,25 +1536,25 @@ The original F1 combined peer connectivity, routing and configuration in one fea
 
 ## 15. Name candidates considered
 
-| Round | Name | Idea |
-|---|---|---|
-| Geometry and borders | Perimeter | The edge agent lives on the network perimeter; circle geometry like Diameter and RADIUS |
-| | Tangent | Touches a circle at one point: the single controlled contact with a partner network |
-| | Isthmus | A narrow strip joining two lands, like the agent joining a home network to the IPX |
-| | Sagitta | Height of an arc in geometry; Latin for arrow, for routing messages |
-| | Valico | Italian for mountain pass or border crossing, where traffic is checked |
-| Names containing "dra" | erldra | Erlang + DRA; follows OTP naming conventions as-is |
-| | dradea | DRA + DEA in one word |
-| | dradiam | DRA + Diameter |
-| | Exedra | Semicircular architectural recess, bounded by a diameter; "Ex" nods to Elixir |
-| | Dragoman | Historical interpreter between parties speaking different languages |
-| Updated scope (edge and hosting) | Limen | Latin for threshold, the line every request crosses |
-| | Portico | Covered entrance where visitors are received and directed |
-| | Dogana | Italian for customs house: inspect, screen, let through or turn back |
-| | Atrium | Roman central hall from which every room opened, like hosted backends |
-| | Diaulos | Greek out-and-back race: request out, answer back |
-| Technical | **OpenDSC** (chosen) | Open Diameter Signaling Controller; recognised industry category, collision risk |
-| | DEMA | Diameter Edge and Middleware Agent; clean module prefix |
-| | diamedge | Diameter + edge; self-explanatory, slightly long as a prefix |
-| | DXG | Diameter eXchange Gateway; shortest prefix, harder to search |
-| | erldsc | Erlang Diameter Signaling Controller; names the platform |
+| Round                            | Name                 | Idea                                                                                    |
+| -------------------------------- | -------------------- | --------------------------------------------------------------------------------------- |
+| Geometry and borders             | Perimeter            | The edge agent lives on the network perimeter; circle geometry like Diameter and RADIUS |
+|                                  | Tangent              | Touches a circle at one point: the single controlled contact with a partner network     |
+|                                  | Isthmus              | A narrow strip joining two lands, like the agent joining a home network to the IPX      |
+|                                  | Sagitta              | Height of an arc in geometry; Latin for arrow, for routing messages                     |
+|                                  | Valico               | Italian for mountain pass or border crossing, where traffic is checked                  |
+| Names containing "dra"           | erldra               | Erlang + DRA; follows OTP naming conventions as-is                                      |
+|                                  | dradea               | DRA + DEA in one word                                                                   |
+|                                  | dradiam              | DRA + Diameter                                                                          |
+|                                  | Exedra               | Semicircular architectural recess, bounded by a diameter; "Ex" nods to Elixir           |
+|                                  | Dragoman             | Historical interpreter between parties speaking different languages                     |
+| Updated scope (edge and hosting) | Limen                | Latin for threshold, the line every request crosses                                     |
+|                                  | Portico              | Covered entrance where visitors are received and directed                               |
+|                                  | Dogana               | Italian for customs house: inspect, screen, let through or turn back                    |
+|                                  | Atrium               | Roman central hall from which every room opened, like hosted backends                   |
+|                                  | Diaulos              | Greek out-and-back race: request out, answer back                                       |
+| Technical                        | **OpenDSC** (chosen) | Open Diameter Signaling Controller; recognised industry category, collision risk        |
+|                                  | DEMA                 | Diameter Edge and Middleware Agent; clean module prefix                                 |
+|                                  | diamedge             | Diameter + edge; self-explanatory, slightly long as a prefix                            |
+|                                  | DXG                  | Diameter eXchange Gateway; shortest prefix, harder to search                            |
+|                                  | erldsc               | Erlang Diameter Signaling Controller; names the platform                                |

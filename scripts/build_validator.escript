@@ -1,5 +1,6 @@
 #!/usr/bin/env escript
 -mode(compile).
+-include_lib("kernel/include/file.hrl").
 
 main(Args) ->
     try
@@ -151,6 +152,7 @@ build(Options) ->
     _ = run(SDK, restore_args(Project, Runtime, LockPath, Config), Source, Env),
     Output = filename:join(Root, "publish"),
     _ = run(SDK, publish_args(Project, Runtime, Output, Config), Source, Env),
+    GeneratedFiles = generated_output_manifest(filename:dirname(Project)),
     Name =
         case Runtime of
             "win-x64" -> "cyclonedx.exe";
@@ -178,7 +180,8 @@ build(Options) ->
         <<"runtime_version">> => list_to_binary(maps:get(runtime_version, Config)),
         <<"target">> => list_to_binary(Runtime),
         <<"asset_digest">> => digest(read(Binary)),
-        <<"asset_path">> => list_to_binary(Binary)
+        <<"asset_path">> => list_to_binary(Binary),
+        <<"generated_output_manifest">> => GeneratedFiles
     },
     file_ok(
         file:write_file(
@@ -232,6 +235,57 @@ publish_args(Project, Runtime, Output, Config) ->
         "--output",
         Output
     ].
+
+generated_output_manifest(ProjectDir) ->
+    Project = filename:absname(ProjectDir),
+    Files = lists:append([generated_output_tree(Project, Directory) || Directory <- ["bin", "obj"]]),
+    Sorted = lists:sort(Files),
+    check(Sorted =/= [], "No generated validator build files found"),
+    Sorted.
+
+generated_output_tree(Project, Relative) ->
+    Path = filename:join(Project, Relative),
+    case file:read_link_info(Path) of
+        {ok, #file_info{type = directory}} ->
+            generated_output_children(Project, Relative, Path);
+        {error, enoent} ->
+            [];
+        {ok, _} ->
+            fail("Generated validator output root is not a directory: ~ts", [Path]);
+        {error, Reason} ->
+            fail("Cannot inspect generated validator output ~ts: ~tp", [Path, Reason])
+    end.
+
+generated_output_entry(Project, Relative) ->
+    Path = filename:join(Project, Relative),
+    case file:read_link_info(Path) of
+        {ok, #file_info{type = directory}} ->
+            generated_output_children(Project, Relative, Path);
+        {ok, #file_info{type = regular}} ->
+            [
+                #{
+                    <<"path">> => binary:replace(list_to_binary(Relative), <<"\\">>, <<"/">>, [
+                        global
+                    ]),
+                    <<"sha256">> => digest(read(Path))
+                }
+            ];
+        {ok, _} ->
+            fail("Generated validator output contains a non-regular file: ~ts", [Path]);
+        {error, Reason} ->
+            fail("Cannot inspect generated validator output ~ts: ~tp", [Path, Reason])
+    end.
+
+generated_output_children(Project, Relative, Path) ->
+    case file:list_dir(Path) of
+        {ok, Names} ->
+            lists:append([
+                generated_output_entry(Project, filename:join(Relative, Name))
+             || Name <- Names
+            ]);
+        {error, Reason} ->
+            fail("Cannot list generated validator output ~ts: ~tp", [Path, Reason])
+    end.
 
 run(Path, Args, Directory, Env) ->
     io:format("Building validator: ~ts ~ts~n", [filename:basename(Path), hd(Args)]),

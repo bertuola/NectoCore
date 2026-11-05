@@ -20,6 +20,7 @@ F2 includes examples in module documentation and Markdown guides; the old increm
 
 - Erlang shell transcripts use numbered prompts and expected results, with deterministic setup and cleanup.
 - A Markdown block representing literal configuration, JSON, command output, or future-feature design is explicitly illustrative and carries a reason; illustrative does not mean "executed successfully."
+- Markdown fences that are not native `erlang` examples carry an adjacent HTML marker: `<!-- example: shell; reason: ... -->` for bounded shell-smoke input, `<!-- example: illustrative; reason: ... -->` for explanatory content, or `<!-- example: manual; reason: ... -->` for interactive/manual instructions. Shell commands without a bounded inventory and setup/cleanup contract fail classification; unsupported languages fail rather than being silently ignored.
 - Runnable shell instructions identify a bounded smoke scenario that can execute in an isolated working directory. Interactive shell/service sessions state their manual nature and link to an actual automated equivalent or recorded manual evidence; do not report an interactive transcript as automatically executed.
 - Every operative guide/example is inventoried. Historical increment/specification prose is identified as design material rather than being executed as current production instructions.
 - Unsupported or unclassified runnable examples fail validation rather than being silently skipped.

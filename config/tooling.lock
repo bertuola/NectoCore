@@ -3,6 +3,9 @@
     version => "3.28.0",
     sha256 => "5a28b1cca082d3b023ec0f5df9d9f9d52557036c6f2a21c1ffa11b93a984dd42",
     windows_launcher_sha256 => "6d0a42579c80d04e92d336b6cfd840e2257239d401084223b52f9ac185abfc1e",
+    source_repository => "https://github.com/erlang/rebar3.git",
+    source_ref => "3.28.0",
+    source_revision => "183065cc3f7ec5a9d9d4936f7e1df6246178df40",
     otp_applications => [
       kernel, stdlib, sasl, compiler, crypto, syntax_tools, parsetools, tools,
       eunit, common_test, dialyzer, public_key, ssh, edoc, snmp, inets, ssl
@@ -30,6 +33,9 @@
     version => "29.1.2",
     erts => "17.1.1",
     source_root => "otp_src_29.1.2",
+    source_repository => "https://github.com/erlang/otp.git",
+    source_ref => "OTP-29.1.2",
+    source_revision => "d199a49a01a2079afb6f2c5c9ae047cd4555e68d",
     source_sha256 => "c79966661e35fe4aff8ec003db63682e3b33b10b672220d51bf93c0a9244b049",
     source_relocations => [
       {os_mon, "src/cpu_sup.c", "c_src/cpu_sup.c"},
@@ -347,7 +353,7 @@
       ]
     },
     root_manifest => #{
-      sha256 => "caeb19aaec85555d12990916fa56ced16e49e669ba0a9b8946c42b3491b6c6db",
+      sha256 => "de1191ae560522df7b864e6c09c230c51bd8b5b0eb8b9095996ffc595eb3956d",
       files => [
         "bin/install_upgrade.escript", "bin/no_dot_erlang.boot", "bin/nodetool",
         "bin/opendsc", "bin/opendsc-0.1.0", "config/peers.json",
@@ -427,7 +433,7 @@
     version => "0.33.1",
     acquisition => source_build,
     recipe => "config/validator-build.config",
-    recipe_sha256 => "804080b47ce91ae008476ede478cf8ca4f2d417057dff8677510bb7537f992b5",
+    recipe_sha256 => "09d9bc04c6829cc74c91e43a3c3b05ed25c786199a79b1a0a165625bce7b4389",
     source_revision => "b3cfa4b0edc356dad07e0b6e7ab6da0a94af0246",
     nonembedded_packages => ["System.IO.FileSystem.AccessControl"],
     assets => [

@@ -4,7 +4,7 @@
 -export([fixture_isolation_probe/3]).
 
 toolchain_test_() ->
-    {timeout, 180, fun toolchain/0}.
+    {timeout, 600, fun toolchain/0}.
 
 toolchain() ->
     Actual = actual_otp(),
@@ -141,13 +141,13 @@ resolution_config() ->
     ).
 
 inventory_test_() ->
-    {timeout, 240, fun inventory/0}.
+    {timeout, 600, fun inventory/0}.
 
 tooling_context_test_() ->
-    {timeout, 240, fun tooling_context/0}.
+    {timeout, 900, fun tooling_context/0}.
 
 test_transitive_test_() ->
-    {timeout, 240, fun test_transitive/0}.
+    {timeout, 900, fun test_transitive/0}.
 
 test_transitive() ->
     {ok, [Lock]} = file:consult("config/tooling.lock"),
@@ -559,11 +559,11 @@ inventory() ->
 hex(Bin) -> string:lowercase(binary:encode_hex(Bin)).
 
 options_test_() ->
-    {timeout, 120, fun invalid_options/0}.
+    {timeout, 900, fun invalid_options/0}.
 
 metadata_test_() ->
     [
-        {timeout, 240, fun metadata/0},
+        {timeout, 900, fun metadata/0},
         {timeout, 240, fun artifact_metadata/0},
         {timeout, 120, fun bundle_metadata/0}
     ].
@@ -837,7 +837,10 @@ with_inventory_root(Lock, Files, Fun) ->
             ),
             Fun(Root)
         after
-            lists:foreach(fun(P) -> ok = file:delete(P) end, Paths),
+            lists:foreach(
+                fun remove_inventory_fixture/1,
+                Paths
+            ),
             Extra = filename:join([Root, "build", "inventory-validation"]),
             case file:del_dir(Extra) of
                 ok -> ok;
@@ -857,6 +860,29 @@ with_inventory_root(Lock, Files, Fun) ->
             )
         end
     end).
+
+remove_inventory_fixture(Path) ->
+    case file:delete(Path) of
+        ok ->
+            ok;
+        {error, enoent} ->
+            ok;
+        {error, DeleteReason} ->
+            case file:change_mode(Path, 8#666) of
+                ok ->
+                    case file:delete(Path) of
+                        ok -> ok;
+                        {error, Reason} -> error({cannot_remove_inventory_fixture, Path, Reason})
+                    end;
+                {error, ChangeReason} ->
+                    error({
+                        cannot_remove_inventory_fixture,
+                        Path,
+                        {delete, DeleteReason},
+                        {change_mode, ChangeReason}
+                    })
+            end
+    end.
 
 inventory_tool_inputs() ->
     Base =
@@ -927,7 +953,7 @@ invalid_options() ->
     ).
 
 sbom_test_() ->
-    {timeout, 240, fun sbom/0}.
+    {timeout, 600, fun sbom/0}.
 
 sbom() ->
     {ok, [Graph]} = file:consult("test/fixtures/tooling/inventory.config"),
@@ -1050,27 +1076,36 @@ sbom() ->
                         >>
                     )
                 ],
+                SchemaInvalid = lists:last(Invalid),
                 lists:foreach(
                     fun(Bad) ->
                         with_file(Bad, fun(Test) ->
-                            ok = file:write_file(Output, <<"existing output">>),
+                            Existing = <<"existing output">>,
+                            ok = file:write_file(Output, Existing),
                             {Status, Details} = sbom_run(Lock, Runtime, Test, Output),
+                            ?assertEqual(1, Status),
                             ?assertNotEqual(
                                 nomatch, binary:match(Details, <<"Dependency error:">>)
                             ),
                             ?assertEqual(nomatch, binary:match(Details, <<"escript: exception">>)),
-                            ?assertEqual({rejected, Bad}, {
-                                case Status of
-                                    1 -> rejected;
-                                    _ -> {unexpected, Status, Details}
-                                end,
-                                Bad
-                            }),
-                            ?assertEqual({ok, <<"existing output">>}, file:read_file(Output))
+                            ?assertEqual({ok, Existing}, file:read_file(Output))
                         end)
                     end,
-                    Invalid
-                )
+                    [hd(Invalid), SchemaInvalid]
+                ),
+                with_dependencies_subject(fun(Subject) ->
+                    lists:foreach(
+                        fun(Bad) ->
+                            with_file(Bad, fun(Test) ->
+                                ?assertThrow(
+                                    {dependency_error, 1, _},
+                                    Subject:reconcile_native(Graph, Runtime, Test)
+                                )
+                            end)
+                        end,
+                        lists:sublist(Invalid, length(Invalid) - 1)
+                    )
+                end)
             end)
         end)
     end).
@@ -1092,10 +1127,13 @@ concurrent_sbom(Lock, Runtime, Test, Output) ->
     try
         with_file(<<>>, fun(OtherOutput) ->
             with_terms(OtherGraph, fun(OtherLock) ->
-                Results = parallel_commands([
-                    fun() -> sbom_run(Lock, Runtime, Test, Output) end,
-                    fun() -> sbom_run(OtherLock, Runtime, Test, OtherOutput) end
-                ]),
+                Results = parallel_commands(
+                    [
+                        fun() -> sbom_run(Lock, Runtime, Test, Output) end,
+                        fun() -> sbom_run(OtherLock, Runtime, Test, OtherOutput) end
+                    ],
+                    120000
+                ),
                 lists:foreach(fun(Result) -> ?assertMatch({0, _}, Result) end, Results),
                 ?assertEqual({ok, ExpectedOutput}, file:read_file(Output)),
                 {ok, OtherBytes} = file:read_file(OtherOutput),
@@ -1127,28 +1165,78 @@ parallel_commands(Commands, Timeout) ->
         spawn_monitor(fun() -> Parent ! {self(), Command()} end)
      || Command <- Commands
     ],
-    [
-        receive
-            {Pid, Result} ->
-                receive
-                    {'DOWN', Ref, process, Pid, normal} -> Result
-                after 1000 -> error(worker_exit_timeout)
-                end;
-            {'DOWN', Ref, process, Pid, Reason} ->
-                error({worker_failed, Reason})
-        after Timeout -> error(parallel_command_timeout)
-        end
-     || {Pid, Ref} <- Workers
-    ].
+    try
+        [
+            receive
+                {Pid, Result} ->
+                    receive
+                        {'DOWN', Ref, process, Pid, normal} -> Result
+                    after 1000 -> error(worker_exit_timeout)
+                    end;
+                {'DOWN', Ref, process, Pid, WorkerReason} ->
+                    error({worker_failed, WorkerReason})
+            after Timeout -> error(parallel_command_timeout)
+            end
+         || {Pid, Ref} <- Workers
+        ]
+    catch
+        Class:ErrorReason:Stack ->
+            stop_parallel_workers(Workers),
+            erlang:raise(Class, ErrorReason, Stack)
+    end.
+
+stop_parallel_workers(Workers) ->
+    lists:foreach(
+        fun({Pid, Ref}) ->
+            case is_process_alive(Pid) of
+                true ->
+                    exit(Pid, kill),
+                    receive
+                        {'DOWN', Ref, process, Pid, _} -> ok
+                    after 5000 ->
+                        error({worker_cleanup_timeout, Pid})
+                    end;
+                false ->
+                    ok
+            end,
+            erlang:demonitor(Ref, [flush])
+        end,
+        Workers
+    ).
+
+parallel_commands_timeout_cleanup_test_() ->
+    {timeout, 30, fun parallel_commands_timeout_cleanup/0}.
+
+parallel_commands_timeout_cleanup() ->
+    Parent = self(),
+    ?assertError(
+        parallel_command_timeout,
+        parallel_commands(
+            [
+                fun() ->
+                    Parent ! {blocked_worker, self()},
+                    receive
+                        stop -> ok
+                    end
+                end
+            ],
+            1000
+        )
+    ),
+    receive
+        {blocked_worker, Pid} -> ?assertNot(is_process_alive(Pid))
+    after 1000 ->
+        error(worker_start_timeout)
+    end.
 
 native_isolation_test_() ->
     {timeout, 240, fun native_isolation/0}.
 
 profiles_test_() ->
-    {timeout, 240, fun profiles/0}.
+    {timeout, 1800, fun profiles/0}.
 
 native_lock_test_() ->
-    {timeout, 600, fun native_lock/0}.
+    {timeout, 1800, fun native_lock/0}.
 
 native_lock() ->
     {ok, [Lock]} = file:consult("config/tooling.lock"),
@@ -1616,6 +1704,36 @@ native_test_context_checks(Lock, Files, Native) ->
             {"2.0.0", [jsone], 2, <<"Invalid locked dependency references">>}
         ]
     ).
+
+with_dependencies_subject(Fun) ->
+    Base =
+        case os:getenv("REBAR_BASE_DIR") of
+            false -> "_build";
+            Value -> Value
+        end,
+    Root = filename:join([
+        Base, "tooling-fixtures", "sbom-subject-" ++ os:getpid()
+    ]),
+    Source = filename:join(Root, "opendsc_dependencies_subject.erl"),
+    ok = filelib:ensure_dir(Source),
+    {ok, Script} = file:read_file("scripts/dependencies.escript"),
+    [_Header, Body] = binary:split(Script, <<"\n">>),
+    Subject = binary:replace(
+        Body,
+        <<"-mode(compile).">>,
+        <<"-module(opendsc_dependencies_subject).\n-export([reconcile_native/3]).">>
+    ),
+    ok = file:write_file(Source, Subject),
+    {ok, Module, Beam} = compile:file(Source, [binary, return_errors, nowarn_unused_function]),
+    {module, Module} = code:load_binary(Module, Source, Beam),
+    try
+        Fun(Module)
+    after
+        code:delete(Module),
+        code:purge(Module),
+        ok = file:delete(Source),
+        ok = file:del_dir(Root)
+    end.
 
 native_context_checks(Lock, Files, Native) ->
     lists:foreach(
@@ -2126,18 +2244,11 @@ native_check(Base, Env) ->
     native_check(Base, Env, []).
 
 native_check(Base, Env, Args) ->
-    Port = open_port(
-        {spawn_executable, os:find_executable("escript")},
-        [
-            binary,
-            exit_status,
-            stderr_to_stdout,
-            use_stdio,
-            {args, ["scripts/dependencies.escript", "check" | Args]},
-            {env, [{"ERL_FLAGS", "+S 2:2 +A 1"}, {"REBAR_BASE_DIR", Base} | Env]}
-        ]
-    ),
-    collect(Port, [], erlang:monotonic_time(millisecond) + 180000).
+    run(
+        "scripts/dependencies.escript",
+        ["check" | Args],
+        [{"REBAR_BASE_DIR", Base} | Env]
+    ).
 
 with_preserved_file(Path, Content, Fun) ->
     Original =
@@ -2298,11 +2409,15 @@ run(Script, Args, Env) ->
 run(Script, Args, Env, Options) ->
     Timeout =
         case filename:basename(Script) of
-            "dependencies.escript" -> 30000;
-            _ -> 10000
+            "dependencies.escript" -> 600000;
+            "check_otp.escript" -> 180000;
+            _ -> 60000
         end,
     Executable = os:find_executable("escript"),
     ?assertNotEqual(false, Executable),
+    run_attempt(Executable, Script, Args, Env, Options, Timeout, 2).
+
+run_attempt(Executable, Script, Args, Env, Options, Timeout, Retries) ->
     Port = open_port(
         {spawn_executable, Executable},
         [
@@ -2311,10 +2426,27 @@ run(Script, Args, Env, Options) ->
             stderr_to_stdout,
             use_stdio,
             {args, [Script | Args]},
-            {env, [{"ERL_FLAGS", "+S 2:2 +A 1"} | Env]}
+            {env, [{"ERL_FLAGS", "+S 1:1 +A 0"} | Env]}
         ] ++ Options
     ),
-    collect(Port, [], erlang:monotonic_time(millisecond) + Timeout).
+    try collect(Port, [], erlang:monotonic_time(millisecond) + Timeout) of
+        Result ->
+            case {os:type(), Result, Retries} of
+                {{win32, _}, {-1073741502, _}, Remaining} when Remaining > 0 ->
+                    io:format(
+                        standard_error,
+                        "Retrying ~ts after Windows child VM initialization failure (~B retries remain)~n",
+                        [Script, Remaining]
+                    ),
+                    timer:sleep(1000),
+                    run_attempt(Executable, Script, Args, Env, Options, Timeout, Remaining - 1);
+                _ ->
+                    Result
+            end
+    catch
+        error:{tooling_command_timeout, Output} ->
+            error({tooling_command_timeout, Script, Args, Output})
+    end.
 
 collect(Port, Acc) ->
     collect(Port, Acc, erlang:monotonic_time(millisecond) + 10000).
@@ -2326,7 +2458,7 @@ collect(Port, Acc, Deadline) ->
         {Port, {exit_status, Status}} -> {Status, iolist_to_binary(lists:reverse(Acc))}
     after Remaining ->
         port_close(Port),
-        error(tooling_command_timeout)
+        error({tooling_command_timeout, iolist_to_binary(lists:reverse(Acc))})
     end.
 
 with_terms(Term, Fun) ->

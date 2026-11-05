@@ -82,16 +82,117 @@ audit() ->
             Cases
         ),
         Args = args(GraphPath, RuntimePath, TestPath, ReportPath),
+        GitSource = #{
+            source => {bundled, <<"otp:29.1.2">>},
+            name => <<"otp-source">>,
+            version => <<"29.1.2">>,
+            source_version => <<"29.1.2">>,
+            source_digest => binary:copy(<<"1">>, 64),
+            source_repository => <<"https://github.com/erlang/otp.git">>,
+            source_revision => <<"d199a49a01a2079afb6f2c5c9ae047cd4555e68d">>,
+            integrity => <<"sha256:", (binary:copy(<<"1">>, 64))/binary>>,
+            groups => [build],
+            shipped => false,
+            dependencies => [],
+            evidence => <<"pinned OTP source commit">>
+        },
+        write_graph(GraphPath, GitSource),
+        ok = file:write_file(RuntimePath, xml([])),
+        ok = file:write_file(TestPath, xml([])),
+        {GitStatus, _} = run(Args),
+        ?assert(lists:member(GitStatus, [0, 1])),
+        {ok, GitReportBytes} = file:read_file(ReportPath),
+        GitReport = json:decode(GitReportBytes),
+        [GitChecked] = maps:get(<<"checked_packages">>, GitReport),
+        GitRevision = maps:get(source_revision, GitSource),
+        ?assertEqual(
+            <<"pkg:github/erlang/otp@", GitRevision/binary>>,
+            maps:get(<<"purl">>, maps:get(<<"package">>, GitChecked))
+        ),
+        ?assertEqual(
+            #{<<"commit">> => GitRevision},
+            maps:get(<<"advisory_query">>, GitChecked)
+        ),
+        ?assertEqual(<<"success">>, maps:get(<<"scanner_status">>, GitReport)),
+        DotnetRevision = <<"5a2162bea6845eabc1fc721624a43568c65db3b1">>,
+        DotnetSdk = (component("dotnet-sdk", "10.0.403", [build]))#{
+            source => {bundled, <<"validator-build:linux_amd64">>},
+            source_repository => <<"https://github.com/dotnet/dotnet.git">>,
+            source_revision => DotnetRevision,
+            source_ref => <<"v10.0.403">>,
+            sdk_archive_url =>
+                <<"https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.403/">>,
+            sdk_archive_sha512 => binary:copy(<<"a">>, 128)
+        },
+        write_graph(GraphPath, DotnetSdk),
+        {DotnetStatus, _} = run(Args),
+        ?assert(lists:member(DotnetStatus, [0, 1])),
+        {ok, DotnetReportBytes} = file:read_file(ReportPath),
+        DotnetReport = json:decode(DotnetReportBytes),
+        [DotnetChecked] = maps:get(<<"checked_packages">>, DotnetReport),
+        ?assertEqual(
+            <<"pkg:github/dotnet/dotnet@", DotnetRevision/binary>>,
+            maps:get(<<"purl">>, maps:get(<<"package">>, DotnetChecked))
+        ),
+        ?assertEqual(
+            #{<<"commit">> => DotnetRevision},
+            maps:get(<<"advisory_query">>, DotnetChecked)
+        ),
+        ?assertEqual(<<"success">>, maps:get(<<"scanner_status">>, DotnetReport)),
+        write_graph(
+            GraphPath,
+            GitSource#{source_repository => <<"https://example.com/erlang/otp.git">>}
+        ),
+        {2, _} = run(Args),
+        assert_error(ReportPath),
+        write_graph(
+            GraphPath,
+            GitSource#{source_revision => <<"not-a-commit">>}
+        ),
+        {2, _} = run(Args),
+        assert_error(ReportPath),
         {ok, PreviousReport} = file:read_file(ReportPath),
         {2, LegacyOutput} = run(Args ++ ["--scanner", GraphPath]),
         ?assertNotEqual(nomatch, binary:match(LegacyOutput, <<"Unknown option --scanner">>)),
         ?assertEqual({ok, PreviousReport}, file:read_file(ReportPath)),
+        Proper = component("proper", "1.5.0", [build, documentation, test]),
+        write_graph(GraphPath, Proper),
+        ok = file:write_file(TestPath, xml([Proper])),
         ok = file:write_file(RuntimePath, xml([component("proper", "1.5.0", [runtime])])),
         {1, _} = run(Args),
         assert_error(ReportPath),
         write_graph(GraphPath, (component("unsupported", "1.0.0", [build]))#{source => toolchain}),
         {2, _} = run(Args),
         assert_error(ReportPath),
+        lists:foreach(
+            fun({Name, C}) ->
+                write_graph(GraphPath, C),
+                {2, _} = run(Args),
+                assert_error(ReportPath),
+                {ok, UnsupportedBytes} = file:read_file(ReportPath),
+                UnsupportedReport = json:decode(UnsupportedBytes),
+                ?assertNotEqual(
+                    nomatch,
+                    binary:match(maps:get(<<"error">>, UnsupportedReport), Name)
+                )
+            end,
+            [
+                {
+                    <<"opendsc">>,
+                    (component("opendsc", "0.1.0", [runtime]))#{
+                        source => {bundled, <<"release:opendsc">>},
+                        shipped => true
+                    }
+                },
+                {
+                    <<"release-root-files">>,
+                    (component("release-root-files", "0.1.0", [runtime]))#{
+                        source => {bundled, <<"release:opendsc">>},
+                        shipped => true
+                    }
+                }
+            ]
+        ),
         {2, _} = run(["audit", "--output", ReportPath, "--lock", "missing", "--resolved", "missing"]),
         assert_error(ReportPath),
         {2, ReadinessOutput} = run(["audit", "--output", ReportPath]),
@@ -113,7 +214,8 @@ audit() ->
             end,
             Paths
         ),
-        ok = file:del_dir(Root)
+        ok = file:del_dir(Root),
+        ?assertNot(filelib:is_dir(Root))
     end.
 
 assert_error(Path) ->
@@ -142,7 +244,8 @@ ambient_config(Root, Args, ReportPath) ->
         ?assertNotEqual(nomatch, binary:match(Bytes, <<"GHSA-vq52-99r9-h5pw">>))
     after
         lists:foreach(fun(P) -> ok = file:delete(P) end, [LockPath, IgnorePath]),
-        ok = file:del_dir(ConfigDir)
+        ok = file:del_dir(ConfigDir),
+        ?assertNot(filelib:is_dir(ConfigDir))
     end.
 
 component(Name, Version, Groups) ->
@@ -217,7 +320,7 @@ run(Args, Options) ->
         stderr_to_stdout,
         use_stdio,
         {args, [filename:absname("scripts/dependencies.escript") | Args]},
-        {env, [{"ERL_FLAGS", "+S 2:2 +A 1"} | Env]}
+        {env, [{"ERL_FLAGS", "+S 1:1 +A 0"} | Env]}
         | proplists:delete(env, Options)
     ]),
     collect(Port, <<>>, erlang:monotonic_time(millisecond) + 150000).

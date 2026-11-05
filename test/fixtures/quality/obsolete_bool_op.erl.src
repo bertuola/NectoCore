@@ -1,0 +1,5 @@
+-module(obsolete_bool_op).
+-export([run/2]).
+
+run(A, B) ->
+    A and B.

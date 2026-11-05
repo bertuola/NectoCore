@@ -579,9 +579,11 @@ Inventory integration (T007, still in progress):
   configuration script and inventory validator. Test-transitive artifacts
   and directory accounting use `<base>/test/lib`, and their exact declarations
   and native XML edges receive the same checks as test roots.
-  General source contexts, broader resolver proof and release attribution remain unfinished.
-  Context fixture success does not remove the readiness barrier or constitute
-  independent clean-resolution evidence.
+  The current graph includes reviewed release attribution and exact source
+  contexts for the pinned Linux candidate. Completeness and independent
+  production resolution remain acceptance gates; fixture success does not
+  remove the readiness barrier or constitute independent clean-resolution
+  evidence.
 - The configuration script pins plugin/test roots without generating global
   tooling dependency overrides or replacing caller-supplied runtime overrides.
   The selected immutable tooling packages already declare their exact
@@ -645,15 +647,21 @@ Inventory integration (T007, still in progress):
   candidate on success/failure; simultaneous invocations must preserve
   one another's input and any pre-existing files. Tooling fixture files use
   the same isolation guarantees in `tooling-fixtures`.
-- Current actual-resolution commands intentionally exit2 after package/native
-  reconciliation (and schema validation for `sbom`), without claiming complete
-  verification or writing release output: shipped OTP/rebar attribution,
-  source revision, validator source/bundle attribution and full native-provider
-  OTP/source inventory integration remain
-  unfinished. Nonempty native application locks are currently rejected as
-  unsupported, not treated as an empty runtime graph. Remove these explicit
-  readiness failures only after the remaining T007 obligations are implemented
-  and independently tested.
+- Current actual-resolution commands still fail closed after reconciliation:
+  the latest quickstart records a 126-component/eight-shipped joined Linux
+  graph that passes CycloneDX schema validation, followed by exit 2 at the
+  explicit completeness barrier. The reviewed optional OpenSSL/NSS loading,
+  launcher commands, OTP source-file manifests, build OTP closure, rebar3
+  imports, validator inputs, and release subgraph are already represented;
+  older notes claiming these are wholly absent are superseded. The production
+  graph has not yet been proven complete against every T007/data-model field
+  and every FR-012/FR-026 dependency group, so the guard remains mandatory.
+  Supported native lock formats are reconciled; unsupported formats still
+  fail explicitly rather than becoming an empty runtime graph. F2 requires
+  source, lock, resolved-artifact, integrity, group, edge, and shipped
+  evidence, but signed attestations and authentication of the original
+  compiler/template invocation are out of scope. Replace the readiness failure
+  only after complete production reconciliation and independent validation.
 - Focused SBOM fixture tests use `OPENDSC_CYCLONEDX` to locate a pre-provisioned
   validator when the normal root build location is unsuitable; it is passed
   through `--validator` and must still match the approved digest. This is a

@@ -1,0 +1,7 @@
+{
+  "placeholder_type": "not-openapi",
+  "status": "not-implemented",
+  "completing_increment": "F15",
+  "title": "Reserved management API document path",
+  "note": "This JSON file is not an OpenAPI contract and defines no endpoints."
+}

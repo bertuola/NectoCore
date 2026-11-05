@@ -122,8 +122,11 @@ per-file origin/hash manifests survive CycloneDX output. An isolated kerl
 29.1.2 build now retains configuration/log evidence, but differs from the original
 ERTS executable in text/data as well as debug paths; it is not substituted or
 claimed as original-build provenance.
-Output remains explicitly incomplete; release generation provenance/portability,
-native-library/tool-source/build attribution and
+The Linux release hook now normalizes generated configuration modes to the
+reviewed Git mode and clears the launcher's inherited `LD_LIBRARY_PATH`; a
+fresh pinned release and partial inventory validate the resulting root digest.
+Output remains explicitly incomplete; authenticated relx generation
+provenance, remaining native-library/tool-source/build attribution and
 supported advisory coverage are still required before T007/T010 acceptance.
 
 The `tools` diagnostic also binds its verified validator asset to the
@@ -148,7 +151,9 @@ Optional provider/NSS loading and 17 launcher host commands cover 28 external
 packages/42 required files. Explicit retained validator-work/SDK-archive inputs
 add two build-only nodes (126 joined), independently verifying 202 patched
 Git-tracked source files and the pinned SDK archive on each host. Local receipt
-consistency and a distribution archive do not authenticate compilation or
+consistency now also includes a Windows diagnostic manifest of 248 generated
+validator `bin/obj` files, with exact path/SHA-256 reconciliation in the
+retained source component. This does not authenticate compilation or establish
 complete SDK/vendored-package closure. Launcher loading policy, release
 generation provenance/portability, remaining build/source attribution and
 supported advisory coverage still require closure.

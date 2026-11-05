@@ -7,6 +7,9 @@ embedded_inventory_test_() ->
 validator_source_test_() ->
     {timeout, 120, fun() -> inventory_subject(fun validator_source_contract/1) end}.
 
+validator_recipe_test_() ->
+    {timeout, 120, fun() -> inventory_subject(fun validator_recipe_contract/1) end}.
+
 recipe_cli_test_() ->
     [
         {
@@ -64,12 +67,13 @@ rebar_cli_contract(Root, Case) ->
     Output = filename:join(Root, "existing.json"),
     Audit = filename:join(Root, "audit.json"),
     Git = filename:join(Root, ".git"),
+    GitMetadata = filename:join(Root, "git-metadata"),
     {ok, [Lock]} = file:consult("config/tooling.lock"),
     Rebar = maps:get(rebar, Lock),
     Save = fun(L) -> file:write_file(LockFile, io_lib:format("~tp.~n", [L])) end,
     try
         {ok, _} = file:copy(".tool-versions", PinsFile),
-        ok = file:write_file(Git, ["gitdir: ", filename:absname(".git"), "\n"]),
+        git_fixture(Root, GitMetadata),
         ok = file:write_file(Output, <<"preserve existing output">>),
         case Case of
             executable_drift ->
@@ -91,14 +95,15 @@ rebar_cli_contract(Root, Case) ->
                 shared_cli_failure(Root, Output, Audit, [], 2, <<"Cannot read">>)
         end
     after
-        lists:foreach(fun delete_optional/1, [LockFile, PinsFile, Output, Audit, Git]),
+        lists:foreach(fun delete_optional/1, [LockFile, PinsFile, Output, Audit]),
+        delete_optional(Git),
+        remove_tree(GitMetadata),
         ok = file:del_dir(Config)
     end.
 
 embedded_inventory() ->
     inventory_subject(fun(Root) ->
         dotnet_contract(),
-        validator_recipe_contract(Root),
         actual_tools(Root)
     end).
 
@@ -195,6 +200,14 @@ validator_source_contract(Root) ->
         ?assertThrow({dependency_error, 1, _}, Run()),
         ok = file:delete(Extra),
         ?assertEqual(Files, Run()),
+        NestedExtra = filename:join([
+            Source, "src", "cyclonedx", "nested", "obj", "injected.cs"
+        ]),
+        ok = filelib:ensure_dir(NestedExtra),
+        ok = file:write_file(NestedExtra, <<"class Injected {}\n">>),
+        ?assertThrow({dependency_error, 1, _}, Run()),
+        ok = file:delete(NestedExtra),
+        ?assertEqual(Files, Run()),
         Bytes = binary:copy(<<"SDK archive streaming digest fixture">>, 50000),
         ok = file:write_file(Archive, Bytes),
         ?assertEqual(
@@ -277,6 +290,9 @@ validator_retained_contract(Root, Source, Revision, Archive, ProjectBytes) ->
         revision => binary_to_list(Revision),
         version => "0.33.1",
         sdk => "10.0.403",
+        sdk_source_repository => "https://github.com/example/sdk.git",
+        sdk_source_revision => "5a2162bea6845eabc1fc721624a43568c65db3b1",
+        sdk_source_ref => "v10.0.403",
         runtime_version => "10.0.14",
         cryptography_xml => "10.0.14",
         package_source => "https://example.invalid/nuget",
@@ -292,6 +308,34 @@ validator_retained_contract(Root, Source, Revision, Archive, ProjectBytes) ->
     ok = filelib:ensure_dir(Binary),
     AssetBytes = <<"synthetic validator asset">>,
     ok = file:write_file(Binary, AssetBytes),
+    GeneratedObject = filename:join([Source, "src", "cyclonedx", "obj", "project.assets.json"]),
+    GeneratedBinary = filename:join([
+        Source, "src", "cyclonedx", "bin", "Release", Target, "cyclonedx.dll"
+    ]),
+    GeneratedObjectBytes = <<"{\"version\":3}\n">>,
+    GeneratedBinaryBytes = <<"synthetic generated output">>,
+    ok = filelib:ensure_dir(GeneratedObject),
+    ok = filelib:ensure_dir(GeneratedBinary),
+    ok = file:write_file(GeneratedObject, GeneratedObjectBytes),
+    ok = file:write_file(GeneratedBinary, GeneratedBinaryBytes),
+    GeneratedManifest = lists:sort([
+        #{
+            <<"path">> => list_to_binary(
+                string:join(
+                    ["obj", "project.assets.json"], "/"
+                )
+            ),
+            <<"sha256">> => Hash(GeneratedObjectBytes)
+        },
+        #{
+            <<"path">> => list_to_binary(
+                string:join(
+                    ["bin", "Release", Target, "cyclonedx.dll"], "/"
+                )
+            ),
+            <<"sha256">> => Hash(GeneratedBinaryBytes)
+        }
+    ]),
     Tool = #{
         version => "0.33.1",
         source_revision => binary_to_list(Revision),
@@ -319,6 +363,7 @@ validator_retained_contract(Root, Source, Revision, Archive, ProjectBytes) ->
         <<"runtime_version">> => <<"10.0.14">>,
         <<"asset_digest">> => Hash(AssetBytes),
         <<"asset_path">> => list_to_binary(Binary),
+        <<"generated_output_manifest">> => GeneratedManifest,
         <<"source_project_digest">> => Hash(ProjectBytes),
         <<"source_patch">> => Patch
     },
@@ -347,6 +392,19 @@ validator_retained_contract(Root, Source, Revision, Archive, ProjectBytes) ->
     ?assertEqual(3, length(maps:get(components, Result))),
     [RootResult] = [C || C <- maps:get(components, Result), maps:get(name, C) =:= <<"cyclonedx">>],
     ?assertEqual(2, length(maps:get(dependencies, RootResult))),
+    [SdkResult] = [
+        C
+     || C <- maps:get(components, Result), maps:get(name, C) =:= <<"dotnet-sdk">>
+    ],
+    ?assertEqual(
+        <<"https://github.com/example/sdk.git">>,
+        maps:get(source_repository, SdkResult)
+    ),
+    ?assertEqual(
+        <<"5a2162bea6845eabc1fc721624a43568c65db3b1">>,
+        maps:get(source_revision, SdkResult)
+    ),
+    ?assertEqual(<<"v10.0.403">>, maps:get(source_ref, SdkResult)),
     ?assert(
         lists:all(
             fun(C) ->
@@ -360,6 +418,19 @@ validator_retained_contract(Root, Source, Revision, Archive, ProjectBytes) ->
             maps:get(components, Result)
         )
     ),
+    [SourceResult] = [
+        C
+     || C <- maps:get(components, Result), maps:get(name, C) =:= <<"cyclonedx-cli-source">>
+    ],
+    ?assertEqual(<<"2">>, maps:get(generated_build_file_count, SourceResult)),
+    ?assertEqual(
+        <<"retained-receipt-file-consistency-not-attested-build-provenance">>,
+        maps:get(generated_build_files_scope, SourceResult)
+    ),
+    ?assertEqual(
+        iolist_to_binary(json:encode(GeneratedManifest)),
+        maps:get(generated_build_manifest, SourceResult)
+    ),
     ?assert(
         lists:all(
             fun(C) -> maps:get(shipped, C) =:= false end,
@@ -368,6 +439,60 @@ validator_retained_contract(Root, Source, Revision, Archive, ProjectBytes) ->
     ),
     Bom = opendsc_inventory_subject:bom(Result, #{}),
     ?assertEqual(3, length(maps:get(<<"components">>, Bom))),
+    [BomSdk] = [
+        C
+     || C <- maps:get(<<"components">>, Bom),
+        maps:get(<<"name">>, C) =:= <<"dotnet-sdk">>
+    ],
+    SdkProperties = maps:get(<<"properties">>, BomSdk),
+    lists:foreach(
+        fun({PropertyName, Value}) ->
+            ?assert(
+                lists:member(
+                    #{<<"name">> => PropertyName, <<"value">> => Value}, SdkProperties
+                )
+            )
+        end,
+        [
+            {<<"opendsc:source_repository">>, <<"https://github.com/example/sdk.git">>},
+            {<<"opendsc:source_ref">>, <<"v10.0.403">>},
+            {<<"opendsc:source_revision">>, <<"5a2162bea6845eabc1fc721624a43568c65db3b1">>}
+        ]
+    ),
+    [BomSource] = [
+        C
+     || C <- maps:get(<<"components">>, Bom),
+        maps:get(<<"name">>, C) =:= <<"cyclonedx-cli-source">>
+    ],
+    BomProperties = maps:get(<<"properties">>, BomSource),
+    ?assert(
+        lists:member(
+            #{
+                <<"name">> => <<"opendsc:generated_build_file_count">>,
+                <<"value">> => <<"2">>
+            },
+            BomProperties
+        )
+    ),
+    ?assert(
+        lists:member(
+            #{
+                <<"name">> => <<"opendsc:generated_build_manifest">>,
+                <<"value">> => iolist_to_binary(json:encode(GeneratedManifest))
+            },
+            BomProperties
+        )
+    ),
+    ?assert(
+        lists:member(
+            #{
+                <<"name">> => <<"opendsc:generated_build_files_scope">>,
+                <<"value">> =>
+                    <<"retained-receipt-file-consistency-not-attested-build-provenance">>
+            },
+            BomProperties
+        )
+    ),
     lists:foreach(
         fun(Key) ->
             Drift =
@@ -398,10 +523,19 @@ validator_retained_contract(Root, Source, Revision, Archive, ProjectBytes) ->
             Receipt#{<<"builder_digest">> => <<"invalid">>},
             Receipt#{<<"source_patch">> => []},
             Receipt#{<<"asset_digest">> => false},
-            Receipt#{<<"asset_path">> => <<"relative-asset">>}
+            Receipt#{<<"asset_path">> => <<"relative-asset">>},
+            maps:remove(<<"generated_output_manifest">>, Receipt),
+            Receipt#{<<"generated_output_manifest">> => [#{<<"path">> => <<"../escape">>}]}
         ]
     ),
     ok = Save(Receipt),
+    ok = file:write_file(GeneratedObject, <<"changed generated object">>),
+    ?assertThrow({dependency_error, 1, _}, Run()),
+    ok = file:write_file(GeneratedObject, GeneratedObjectBytes),
+    AddedOutput = filename:join([Source, "src", "cyclonedx", "obj", "extra.cache"]),
+    ok = file:write_file(AddedOutput, <<"unreceipted generated output">>),
+    ?assertThrow({dependency_error, 1, _}, Run()),
+    ok = file:delete(AddedOutput),
     {ok, OriginalArchive} = file:read_file(Archive),
     ok = file:write_file(Archive, <<"archive drift">>),
     ?assertThrow({dependency_error, 1, _}, Run()),
@@ -444,6 +578,9 @@ rebar_contract(Root) ->
         version => "3.28.0",
         sha256 => digest_bytes(Bytes),
         windows_launcher_sha256 => digest_bytes(Wrapper),
+        source_repository => "https://github.com/erlang/rebar3.git",
+        source_ref => "3.28.0",
+        source_revision => "183065cc3f7ec5a9d9d4936f7e1df6246178df40",
         otp_applications => [kernel, stdlib, crypto],
         components => [
             #{name => N, version => V, dependencies => Ds}
@@ -488,6 +625,7 @@ rebar_contract(Root) ->
             opendsc_inventory_subject:rebar_inventory(
                 Lock#{
                     version => "3.27.0",
+                    source_ref => "3.27.0",
                     components =>
                         [First#{version => "3.27.0"}, Last]
                 },
@@ -513,6 +651,9 @@ rebar_contract(Root) ->
                 Lock#{components => [First, First]},
                 Lock#{components => [First#{dependencies => [unresolved]}, Last]},
                 Lock#{sha256 => "bad"},
+                Lock#{source_repository => "https://example.invalid/rebar3.git"},
+                Lock#{source_ref => "3.27.0"},
+                Lock#{source_revision => "bad"},
                 Lock#{components => [First#{version => "latest"}, Last]}
             ]
         ),
@@ -537,7 +678,12 @@ actual_rebar_contract() ->
             fun(C) ->
                 maps:get(source, C) =:= {bundled, <<"toolchain:rebar3">>} andalso
                     maps:get(shipped, C) =:= false andalso
-                    maps:get(attribution_scope, C) =:= <<"reviewed-escript-bundle">>
+                    maps:get(source_repository, C) =:=
+                        <<"https://github.com/erlang/rebar3.git">> andalso
+                    maps:get(source_revision, C) =:=
+                        <<"183065cc3f7ec5a9d9d4936f7e1df6246178df40">> andalso
+                    maps:get(attribution_scope, C) =:=
+                        <<"reviewed-escript-bundle-and-source-tag-association-not-build-attestation">>
             end,
             Cs
         )
@@ -567,6 +713,18 @@ actual_rebar_contract() ->
      || P <- maps:get(<<"properties">>, Rebar)
     ]),
     ?assertEqual(<<"escript-archive">>, maps:get(<<"opendsc:integrity_scope">>, Properties)),
+    ?assertEqual(
+        <<"https://github.com/erlang/rebar3.git">>,
+        maps:get(<<"opendsc:source_repository">>, Properties)
+    ),
+    ?assertEqual(
+        <<"183065cc3f7ec5a9d9d4936f7e1df6246178df40">>,
+        maps:get(<<"opendsc:source_revision">>, Properties)
+    ),
+    ?assertEqual(
+        <<"reviewed-escript-bundle-and-source-tag-association-not-build-attestation">>,
+        maps:get(<<"opendsc:attribution_scope">>, Properties)
+    ),
     ?assertEqual(
         <<
             "common_test,compiler,crypto,dialyzer,edoc,eunit,inets,kernel,parsetools,"
@@ -669,7 +827,17 @@ validator_recipe_contract(Root) ->
                 Tool, Platform, maps:get(recipe, Tool)
             ),
             ?assertEqual(18, map_size(maps:get(packages, Recipe))),
-            ?assertEqual(<<"10.0.403">>, maps:get(sdk_version, maps:get(properties, Recipe)))
+            Properties = maps:get(properties, Recipe),
+            ?assertEqual(<<"10.0.403">>, maps:get(sdk_version, Properties)),
+            ?assertEqual(
+                <<"https://github.com/dotnet/dotnet.git">>,
+                maps:get(sdk_source_repository, Properties)
+            ),
+            ?assertEqual(
+                <<"5a2162bea6845eabc1fc721624a43568c65db3b1">>,
+                maps:get(sdk_source_revision, Properties)
+            ),
+            ?assertEqual(<<"v10.0.403">>, maps:get(sdk_source_ref, Properties))
         end,
         [windows_amd64, linux_amd64]
     ),
@@ -712,6 +880,22 @@ validator_recipe_contract(Root) ->
             end,
             [Fixture#{revision => lists:duplicate(40, $a)}, Fixture#{version => "0.33.2"}]
         ),
+        lists:foreach(
+            fun(Changed) ->
+                Save(Changed, Native),
+                ?assertThrow(
+                    {dependency_error, 2, _},
+                    opendsc_inventory_subject:validator_recipe(
+                        FixtureTool(), linux_amd64, RecipePath
+                    )
+                )
+            end,
+            [
+                Fixture#{sdk_source_repository => "https://example.invalid/dotnet/dotnet.git"},
+                Fixture#{sdk_source_ref => "v10.0.404"},
+                Fixture#{sdk_source_revision => "not-a-commit"}
+            ]
+        ),
         Save(Fixture, <<"tampered">>),
         ?assertThrow(
             {dependency_error, 1, _},
@@ -732,44 +916,6 @@ validator_recipe_contract(Root) ->
                 )
             end,
             [<<"{\"version\":1,\"version\":1,\"dependencies\":{}}">>, <<"{} trailing">>]
-        ),
-        Host =
-            case os:type() of
-                {win32, _} -> windows_amd64;
-                {unix, linux} -> linux_amd64
-            end,
-        Cs = opendsc_inventory_subject:tool_inventories(Lock, base_dir()),
-        HostRecipe = opendsc_inventory_subject:validator_recipe(Tool, Host, maps:get(recipe, Tool)),
-        ?assertEqual(Cs, opendsc_inventory_subject:reconcile_validator(Cs, HostRecipe)),
-        [Package | _] = [
-            C
-         || C <- Cs, maps:get(name, C) =:= <<"System.Security.Cryptography.Xml">>
-        ],
-        Replace = fun(C) -> [C | lists:delete(Package, Cs)] end,
-        lists:foreach(
-            fun(BadCs) ->
-                ?assertThrow(
-                    {dependency_error, 1, _},
-                    opendsc_inventory_subject:reconcile_validator(BadCs, HostRecipe)
-                )
-            end,
-            [
-                lists:delete(Package, Cs),
-                Replace(Package#{version => <<"10.0.10">>}),
-                Replace(Package#{dependencies => []}),
-                Replace(Package#{name => <<"Unknown.Package">>}),
-                [
-                    case maps:get(name, C) =:= maps:get(runtime_name, HostRecipe) of
-                        true -> C#{version => <<"10.0.13">>};
-                        false -> C
-                    end
-                 || C <- Cs
-                ]
-            ]
-        ),
-        ?assertThrow(
-            {dependency_error, 1, _},
-            opendsc_inventory_subject:reconcile_validator(Cs, HostRecipe#{nonembedded => []})
         ),
         ?assertEqual(18, map_size(maps:get(packages, Recipe)))
     after
@@ -799,6 +945,45 @@ actual_tools(Root) ->
         ]
     ),
     Cs = opendsc_inventory_subject:tool_inventories(Lock, base_dir()),
+    Host =
+        case os:type() of
+            {win32, _} -> windows_amd64;
+            {unix, linux} -> linux_amd64
+        end,
+    HostRecipe = opendsc_inventory_subject:validator_recipe(
+        Validator, Host, maps:get(recipe, Validator)
+    ),
+    ?assertEqual(Cs, opendsc_inventory_subject:reconcile_validator(Cs, HostRecipe)),
+    [Package | _] = [
+        C
+     || C <- Cs, maps:get(name, C) =:= <<"System.Security.Cryptography.Xml">>
+    ],
+    Replace = fun(C) -> [C | lists:delete(Package, Cs)] end,
+    lists:foreach(
+        fun(BadCs) ->
+            ?assertThrow(
+                {dependency_error, 1, _},
+                opendsc_inventory_subject:reconcile_validator(BadCs, HostRecipe)
+            )
+        end,
+        [
+            lists:delete(Package, Cs),
+            Replace(Package#{version => <<"10.0.10">>}),
+            Replace(Package#{dependencies => []}),
+            Replace(Package#{name => <<"Unknown.Package">>}),
+            [
+                case maps:get(name, C) =:= maps:get(runtime_name, HostRecipe) of
+                    true -> C#{version => <<"10.0.13">>};
+                    false -> C
+                end
+             || C <- Cs
+            ]
+        ]
+    ),
+    ?assertThrow(
+        {dependency_error, 1, _},
+        opendsc_inventory_subject:reconcile_validator(Cs, HostRecipe#{nonembedded => []})
+    ),
     ?assertEqual(19, length(Cs)),
     [Project] = [C || C <- Cs, maps:get(name, C) =:= <<"cyclonedx">>],
     ?assertEqual(
@@ -962,7 +1147,8 @@ cli_recipe_contract(Root, Output, Encoded, Case) ->
     [_, Recipe, WindowsLock, LinuxLock] = Files,
     NativeAppLock = filename:join(Root, "rebar.lock"),
     AuditOutput = filename:join(Root, "audit.json"),
-    GitFile = filename:join(Root, ".git"),
+    Git = filename:join(Root, ".git"),
+    GitMetadata = filename:join(Root, "git-metadata"),
     PinFile = filename:join(Root, ".tool-versions"),
     NativeLock =
         case os:type() of
@@ -971,10 +1157,7 @@ cli_recipe_contract(Root, Output, Encoded, Case) ->
         end,
     Env = [{"REBAR_BASE_DIR", filename:absname(base_dir())}],
     try
-        %% Native build fixtures may live outside the checkout; revision lookup stays real.
-        GitDir = filename:absname(".git"),
-        ?assert(filelib:is_dir(GitDir)),
-        ok = file:write_file(GitFile, ["gitdir: ", GitDir, "\n"]),
+        git_fixture(Root, GitMetadata),
         {ok, _} = file:copy(".tool-versions", PinFile),
         {ok, _} = file:copy("rebar.lock", NativeAppLock),
         lists:foreach(
@@ -1003,10 +1186,59 @@ cli_recipe_contract(Root, Output, Encoded, Case) ->
         end
     after
         lists:foreach(
-            fun delete_optional/1, Files ++ [NativeAppLock, AuditOutput, GitFile, PinFile]
+            fun delete_optional/1, Files ++ [NativeAppLock, AuditOutput, PinFile]
         ),
+        delete_optional(Git),
+        remove_tree(GitMetadata),
         ok = file:del_dir(ConfigDir)
     end.
+
+git_fixture(Root, GitMetadata) ->
+    Git = os:find_executable("git"),
+    ?assertNotEqual(false, Git),
+    {0, _} = git_command(Git, Root, [
+        "init", "--object-format=sha1", "--separate-git-dir", GitMetadata
+    ]),
+    {0, _} = git_command(Git, Root, [
+        "-c",
+        "user.name=OpenDSC test",
+        "-c",
+        "user.email=test@example.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "--allow-empty",
+        "-m",
+        "dependency inventory fixture"
+    ]).
+
+git_command(Git, Root, Args) ->
+    Port = open_port({spawn_executable, Git}, [
+        binary,
+        exit_status,
+        stderr_to_stdout,
+        use_stdio,
+        {cd, Root},
+        {args, ["-C", Root | Args]}
+    ]),
+    collect(Port, <<>>, erlang:monotonic_time(millisecond) + 60000).
+
+remove_tree(Path) ->
+    {ok, Names} = file:list_dir(Path),
+    lists:foreach(
+        fun(Name) ->
+            Child = filename:join(Path, Name),
+            case filelib:is_dir(Child) of
+                true ->
+                    remove_tree(Child);
+                false ->
+                    ok = file:change_mode(Child, 8#666),
+                    ok = file:delete(Child)
+            end
+        end,
+        Names
+    ),
+    ok = file:del_dir(Path).
 
 shared_cli_failure(Root, Output, AuditOutput, Env, ExpectedStatus, Diagnostic) ->
     {ok, Before} = file:read_file(Output),
@@ -1035,16 +1267,33 @@ run(Args, Env) ->
     run(Args, Env, filename:absname(".")).
 
 run(Args, Env, Cwd) ->
-    Port = open_port({spawn_executable, os:find_executable("escript")}, [
+    Executable = os:find_executable("escript"),
+    ?assertNotEqual(false, Executable),
+    run_attempt(Executable, Args, Env, Cwd, 2).
+
+run_attempt(Executable, Args, Env, Cwd, Retries) ->
+    Port = open_port({spawn_executable, Executable}, [
         binary,
         exit_status,
         stderr_to_stdout,
         use_stdio,
         {cd, Cwd},
         {args, [filename:absname("scripts/dependencies.escript") | Args]},
-        {env, [{"ERL_FLAGS", "+S 2:2 +A 1"} | Env]}
+        {env, [{"ERL_FLAGS", "+S 1:1 +A 0"} | Env]}
     ]),
-    collect(Port, <<>>, erlang:monotonic_time(millisecond) + 60000).
+    Result = collect(Port, <<>>, erlang:monotonic_time(millisecond) + 60000),
+    case {os:type(), Result, Retries} of
+        {{win32, _}, {-1073741502, _}, Remaining} when Remaining > 0 ->
+            io:format(
+                standard_error,
+                "Retrying dependencies.escript after Windows child VM initialization failure (~B retries remain)~n",
+                [Remaining]
+            ),
+            timer:sleep(1000),
+            run_attempt(Executable, Args, Env, Cwd, Remaining - 1);
+        _ ->
+            Result
+    end.
 
 base_dir() ->
     case os:getenv("REBAR_BASE_DIR") of

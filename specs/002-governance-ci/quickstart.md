@@ -519,6 +519,126 @@ $env:ERL_FLAGS = "+S 2:2 +A 1"
 rebar3 eunit --module opendsc_doctest_tests,opendsc_ex_doc_tests
 ```
 
+### T013 isolated compiler and xref regressions
+
+- Added isolated fixtures for a compiler warning promoted to failure and for
+  OTP 29 diagnostics covering deprecated `catch`, exported subexpression
+  variables, obsolete `and`/`or`, alias-pattern matches, and the obsolete
+  `list/1` guard test. The test asserts each exact `erl_lint` diagnostic so a
+  syntax error or unrelated warning cannot satisfy the regression.
+- The boolean-operator fixture enables OTP 29's `warn_obsolete_bool_op`
+  option explicitly; deprecated-catch, subexpression, alias-pattern, and
+  obsolete-guard fixtures are rejected with `warnings_as_errors`.
+- Two separately compiled fixture applications prove the configured native
+  xref analyses detect undefined, deprecated, unsafe, and undocumented calls.
+  The fixture source uses OTP's accepted `-unsafe`/`-deprecated` metadata
+  shapes and keeps the cross-application calls explicit.
+- On Windows with the pinned Erlang/OTP 29.1.2 toolchain:
+  `rebar3 eunit --module=opendsc_quality_tests` passed (one generator, zero
+  failures); `rebar3 fmt --check test/opendsc_quality_tests.erl` passed and
+  `git diff --check` reported no whitespace errors.
+- This completes T013's isolated regression-test task, not T018's native
+  project-wide quality configuration, CI integration, the complete N1/N2
+  acceptance evidence, or F2 acceptance. T014/T015 and T007/T010 remain open.
+
+### N10 controlled formatter defect (2026-11-05)
+
+At source revision `329f1b594a724627856d58c4a77ceda527ae81c1` on the dirty
+F2 worktree, added `formatter_bad.erl.src` and an EUnit control that verifies
+the pinned erlfmt API produces different bytes for the intentionally
+misformatted source. `rebar3 eunit --module opendsc_quality_tests` passed both
+quality generators (2 tests, 0 failures) with pinned OTP 29.1.2.
+
+The actual required CLI was also exercised against an invocation-owned copy
+at `_build\quality-regressions\formatter-cli-probe-1a82bdddec8c44e5befb921e2c0105ec\formatter_bad.erl`:
+`rebar3 fmt --check <file>` rejected it with exit 1 and the code-style
+diagnostic; `rebar3 fmt --write <file>` restored the copy, and a second
+`--check` passed with exit 0. The scoped temporary file and directory were
+removed. This supplies the local N10 negative-control evidence; it does not
+complete the separate formatting-history PR/hash tasks T016-T017 or the full
+N1-N12 reconciliation T068.
+
+The full repository `rebar3 fmt --check` was also run without writing files.
+It still fails on `test/opendsc_validator_build_tests.erl`,
+`test/opendsc_test_peer.erl`, `test/opendsc_log_tests.erl`,
+`test/opendsc_peer_SUITE.erl`, `test/opendsc_doctest_tests.erl`,
+`test/opendsc_config_tests.erl`, `test/opendsc_capture_handler.erl`, and
+`test/opendsc_compat_SUITE.erl`; the changed quality test itself passes its
+focused formatter check. These files were not reformatted in this worktree:
+T016 requires an isolated formatting-only history unit, and no commit or PR is
+authorized. T016 remains open.
+
+### T014 coverage threshold and freshness contracts
+
+- Added synthetic coverage snapshots for exactly four of five executable
+  lines, three of five lines, missing EUnit/CT exports, and a module absent
+  from instrumentation despite the remaining fixture measuring 100%.
+- The coverage checker accepts 80% exactly, rejects 60%, and fails closed on
+  either missing suite export or required handwritten-module instrumentation.
+  `begin` removes only the two known suite-export files before recording the
+  run marker, so freshness does not depend on one-second file timestamp
+  resolution. Production-mode checks prove missing EUnit/CT exports are
+  rejected, including when old export files existed before `begin`.
+- `rebar3 eunit --module=opendsc_coverage_tests` passed (one generator, zero
+  failures) on Windows with OTP 29.1.2. The checker uses only the fresh
+  `eunit.coverdata` and `ct.coverdata` files after `begin`, imports both into
+  one Cover database, checks every source module except configured generated
+  dictionaries, and compares integer line counts without rounded thresholds.
+- A bounded full `rebar3 eunit --cover` attempt ran for 600 seconds and was
+  stopped before its final report; the partial output contained an EUnit
+  failure marker but no completed failure detail. `rebar3 ct --cover` and the
+  aggregate were not run in that attempt. No complete-suite or aggregate
+  result is claimed, and the partial export is not acceptance evidence.
+- This completes T014's isolated coverage contracts only. Actual combined
+  suite coverage, T020's complete coverage-gate integration and T007/T010 remain
+  open; no result from the interrupted run was accepted as current coverage.
+
+### T015 production-path nominal identifier confusion
+
+- Added distinct opaque host, realm, and peer-id types while preserving their
+  runtime binary representation. Validated bootstrap and peer maps carry the
+  types; service/supervisor startup and registry admission signatures consume
+  them. The Diameter callback's host/realm adapters preserve observed bytes,
+  and typed case-folding helpers retain the existing case-insensitive match.
+- `test/opendsc_identifier_tests.erl` compiles a mutation fixture against the
+  real `opendsc_registry:admit/3` and `opendsc_config:identity_host/1`
+  signatures. It requires Dialyzer contract diagnostics for realm-as-host and
+  peer-id-as-host; no session identifier exists in the current F1 source.
+- On Windows with OTP 29.1.2, `rebar3 compile`, `rebar3 dialyzer`,
+  `rebar3 eunit --module=opendsc_config_tests`,
+  `rebar3 eunit --module=opendsc_registry_tests`, and
+  `rebar3 eunit --module=opendsc_identifier_tests` passed. The focused
+  identifier suite requires the matching default Dialyzer PLT and passed with
+  two expected negative contract diagnostics. Formatting checks passed for
+  the changed Erlang sources and `git diff --check` reported no whitespace
+  errors.
+- This closes T015's regression contract only; T019 propagation and evidence
+  are recorded below. No static-analysis CI or overall F2 acceptance is claimed.
+
+### T019 nominal types through production consumers
+
+- Exported opaque `host()`, `realm()`, and `peer_id()` types alongside explicit
+  bootstrap configuration, decoded peer, and registry identifier-context map
+  types. `opendsc_service`, `opendsc_sup`, `opendsc_registry`,
+  `opendsc_app`, and `opendsc_diameter_cb` now carry those types through the
+  actual startup and admission APIs. The source contains no session identifier,
+  so no session-id type or runtime identifier was introduced.
+- The Diameter adapters retain observed bytes; case-folding is typed
+  separately for hosts and realms. Existing validation/admission order and
+  runtime representations remain unchanged.
+- On Windows with OTP 29.1.2, `rebar3 compile` and `rebar3 dialyzer` passed.
+  Focused configuration and registry EUnit suites passed 11 and 23 tests;
+  the identifier mutation suite passed and observed both expected negative
+  Dialyzer contract warnings. The docs/EEP-48 Common Test suite passed all
+  eight cases after documenting the new exports and refreshing the existing
+  README example line inventory.
+- The T019 implementation and local type-propagation evidence are ready, but
+  its checkbox remains open to honor the task graph: T019 follows T018, which
+  follows the isolated formatting/history prerequisite T017. No formatting PR
+  or merge was authorized. T018's native analysis configuration, CI
+  integration, full F1 regression/coverage, and T007/T010 remain separate open
+  acceptance gates.
+
 Native Linux reproduction uses the existing kerl installation and previously
 resolved native build/cache, not Windows-generated validation artifacts:
 
@@ -1684,6 +1804,16 @@ fully attributed OTP components. Native default/test package-context sets
 remain unchanged. Current totals are 67 without release inputs / 75 with them,
 including the same eight shipped components.
 
+Source-identity follow-up (2026-11-03): the lock now records
+`https://github.com/erlang/rebar3.git`, release ref `3.28.0`, and peeled commit
+`183065cc3f7ec5a9d9d4936f7e1df6246178df40`, resolved from the upstream tag.
+Every rebar bundle component emits that repository/revision alongside its
+independently verified escript digest. The explicit scope is
+`reviewed-escript-bundle-and-source-tag-association-not-build-attestation`;
+this associates the release with its upstream source tag but does not prove
+the binary was built from that commit. Contract cases reject missing/malformed
+source revisions, a mismatched tag, or another repository.
+
 Test-first evidence: the new contract failed on missing `rebar_inventory/2`
 and `rebar_lock/1` before implementation. Synthetic fixtures check executable/
 launcher drift, missing input, pin inconsistency, malformed/duplicate metadata,
@@ -1895,6 +2025,16 @@ In the joined graph, rebar3 imports acquire real build OTP dependency edges.
 The installed ERTS digest remains an integrity association, not proof of the
 original native compiler invocation or preloaded-file archive provenance.
 
+Source-identity follow-up (2026-11-03): `otp_release` now records the upstream
+`https://github.com/erlang/otp.git` tag `OTP-29.1.2` and peeled commit
+`d199a49a01a2079afb6f2c5c9ae047cd4555e68d`, resolved from the upstream tag.
+Release and build OTP component properties carry that source repository and
+revision in addition to the verified source-archive SHA-256. Lock validation
+requires the repository, version-matched tag and full commit identity; negative
+contracts reject an alternate repository, mismatched tag and malformed
+revision. This is a source-tag/archive identity association, not proof that the
+installed binaries or ERTS were compiled from that commit.
+
 The build native extension verifies libcrypto.so.3 SHA-256
 `6866ed711dab8927e1bf82bf1cd30e828bdfc34f3cc1e83b1c9eb01ce6c37d9a`
 and libssl3t64/source openssl 3.0.13-0ubuntu3.16, including installed state,
@@ -1963,6 +2103,22 @@ only evidence paths differ. The diagnostic is
 This is an independent assembly from the same resolved inputs, not a second
 clean application/compiler build or authenticated relx template provenance.
 
+### OTP source-identity release-graph verification (2026-11-03)
+
+The cached `OTP-29.1.2.tar.gz` archive was rehashed to
+`c79966661e35fe4aff8ec003db63682e3b33b10b672220d51bf93c0a9244b049`, matching
+the existing tooling lock. After regenerating the Linux release with the
+current pinned build hook, the actual `dependencies.escript release` diagnostic
+passed CycloneDX schema validation and wrote a 57-component partial inventory
+to `/tmp/opendsc-f2-release-source-association.cdx.json` (SHA-256
+`0cdf29a16f13c96509ccb3a9fcb3c0e29637c446c407336a2b169d25d9616825`).
+Post-validation inspection confirmed the locked OTP source repository and
+revision on the emitted ERTS and OTP application components. The diagnostic
+explicitly reports `complete-release=false`; this verifies property
+propagation through the actual release graph only, not a complete inventory or
+build attestation. The focused Linux
+`rebar3 eunit --module opendsc_release_inventory_tests` run passed four tests.
+
 A separate controlled assembly used byte-identical **owned copies** of only
 sys.config/vm.args with mode 0644, matching their committed Git modes.
 The repository inputs and original release were not modified. Of all 673
@@ -1972,12 +2128,51 @@ output files, exactly `releases/0.1.0/sys.config` and
 with exit 1, `Release root file digest differs from lock`, without publishing
 its proposed diagnostic. Actual repository configuration modes remain 0777.
 
-Consequently, repeat assembly with the approved current modes is proven, but
-native Git-style configuration-mode portability is not. The existing instruction
-to preserve configuration modes/root pin remains authoritative: no normalization,
-automatic re-pin or portability waiver was made. A changed input/output mode
-policy requires an explicit maintainer decision before that acceptance gap can
-close; other source/native-loading obligations remain separate.
+At that point in the investigation, native Git-style configuration-mode
+portability was unproven and the then-current instruction to preserve modes
+prevented a normalization or re-pin. The later explicit policy approvals below
+supersede that historical state; other source/native-loading obligations remain
+separate.
+
+The maintainer subsequently approved normalizing generated release
+`sys.config` and `vm.args` files to mode `0644`, matching their tracked Git
+modes, and updating the reviewed root manifest only after validation. A Linux
+post-release hook now invokes `scripts/normalize_release_modes.sh` against the
+generated release directory. It rejects missing or symlinked version/config
+paths, verifies the resulting mode and unchanged SHA-256 for each file, and
+does not modify repository inputs or other release files. The focused Linux
+contract test checks byte preservation, untouched peer-file mode, acceptance
+by the release-root inventory, and rejection of subsequent mode drift. The
+maintainer also chose to remove the launcher's loader-path override and require
+the locked system loader paths and absolute RUNPATHs. A fresh release contained
+`export LD_LIBRARY_PATH="$ERTS_DIR/lib:$LD_LIBRARY_PATH"` although
+`$ERTS_DIR/lib` is absent; an empty inherited value leaves a trailing empty
+component, which the dynamic loader treats as the current directory. The same
+post-release hook replaces the exact relx-generated assignment in both
+`bin/opendsc` and `bin/opendsc-<version>` with `unset LD_LIBRARY_PATH`. It
+preserves launcher modes and fails closed if either expected launcher or the
+reviewed template line is missing or changed. After replacement it rejects
+any other `LD_LIBRARY_PATH` reference; the focused contract verifies an
+additional unreviewed assignment is rejected without modifying the launcher.
+
+That validation is now complete for the recovered Ubuntu 24.04/OTP 29.1.2
+release inputs. A native-filesystem Linux build with pinned rebar3 3.28.0 ran
+the configured `release` post-hook, which set both generated files to 0644
+without changing their SHA-256 values, and cleared inherited `LD_LIBRARY_PATH`
+in both launchers. The focused Linux release-inventory EUnit selection passes
+(4 tests, 0 failures); it proves byte preservation, untouched peer-file mode,
+launcher-mode preservation, inventory acceptance, and rejection of later
+executable-bit drift. The normalized root retains the same 15 reviewed files
+and hashes to
+`de1191ae560522df7b864e6c09c230c51bd8b5b0eb8b9095996ffc595eb3956d`.
+After updating only that root digest in `config/tooling.lock`, the actual
+native release diagnostic passes pinned source/release reconciliation and
+CycloneDX schema validation (57 components). This remains a partial release
+diagnostic, not full T007/T010 acceptance or a clean audit.
+The subsequent production `check` still reconciles 124 components (8 shipped),
+writes the native runtime/test SBOM intermediates, then exits 2 at the existing
+completeness barrier. The mode and launcher-policy changes did not weaken or
+bypass readiness.
 
 ### Current implementation: optional loading, launcher tools and advisory mappings
 
@@ -2038,6 +2233,17 @@ Both explicitly set `complete_inventory=false` and
 not complete CLI audit acceptance. No advisory was suppressed and no existing
 OS-package/runtime/asset pin was updated. Public OTP-provider TLS remains
 verified; expected local self-signed `unknown_ca` controls are not service failures.
+
+The maintainer selected the fail-closed resolution for the seven glibc findings:
+keep T010 unresolved until Ubuntu/OSV publishes authoritative fixes. For
+`Ubuntu:24.04:LTS` source package `glibc` version `2.39-0ubuntu8.9` (binary
+`libc6`), all seven OSV records list the pinned version as affected, with
+`introduced=0` and no fixed-version event. A read-only `apt-cache policy`
+check on 2026-11-03 reports the installed and candidate `libc6` versions both
+as `2.39-0ubuntu8.9`; no package update is justified by available metadata.
+Do not change the pin, suppress the findings, or claim a clean audit on this
+basis. The other observed findings remain visible as well. This resolution
+does not close the complete-inventory or all-group audit gates.
 
 ### Retained native validator source/SDK graph
 
@@ -2114,15 +2320,92 @@ byte-pinned recipe inputs as trailing whitespace; those files were not normalize
 or re-pinned. No extension hook file is present. The invocation-owned probe
 script was removed; its scoped evidence reports and native build work remain.
 
-T007/T010 remain unchecked. Acceptance blockers still include the preserved
-0777-versus-Git-0644 configuration-mode policy, original compiler/template
-provenance, remaining vendored/SDK/build-source identities, supported advisory
-mapping for every identity and the now-expanded vulnerable Ubuntu baseline.
-The pinned launcher's absent ERTS lib directory and potentially empty
-LD_LIBRARY_PATH segment also need an explicit runtime search-policy resolution;
-inspection-host PATH/cache verification is not deployment enforcement.
-No existing root/configuration mode/pin was changed, no waiver was introduced,
+T007/T010 remain unchecked. The approved generated-configuration mode policy
+and loader search policy are implemented and validated against a fresh native
+pinned release; the reviewed root digest now reflects those generated bytes
+and executable bits. Other acceptance blockers include original
+compiler/template provenance, remaining vendored/SDK/build-source identities,
+supported advisory mapping for every identity and the now-expanded vulnerable
+Ubuntu baseline. T007/T010 remain incomplete; no advisories were suppressed,
 and Phase 3 was not started.
+
+## Recovery checkout validation (2026-11-03)
+
+The recovered F2 tree was checked on the Windows host with pinned OTP
+29.1.2/rebar3 3.28.0. `scripts/check_otp.escript` and `rebar3 compile`
+passed. The focused strict ExDoc wrapper, native doctest API, native OSV
+protocol, and validator source-attribution EUnit generators each passed
+individually (one generator, zero failures); the validator recipe/lock
+generator is independently runnable and also passed. These checks do not
+establish the full F2 suite or audit acceptance.
+
+The locked Windows .NET SDK 10.0.403 archive was downloaded from the recipe URL
+to the ignored SDK cache and matched its declared SHA-512
+`7a114c318fa7f1d9822991b534b2814d0e78386ceda816b371f5141acefe741d87ccb606ede06cadac8f9ac5070e32b708a67bbd1619ff5e5a7858a27874ef48`.
+The documented `scripts/build_validator.escript` built the pinned source
+revision with the locked Windows NuGet dependencies in a fresh work directory.
+Its candidate matched the unchanged Windows asset SHA-256
+`e6383163f991169ca95aac0401c019849aee59d0d5bb0b90aaa8268e143762f3` before
+being copied to the ignored `_build/tools` cache. The actual
+`dependencies.escript tools --validator-work ... --sdk-archive ...` diagnostic
+then passed schema validation with 21 components, including source and SDK
+inputs; it explicitly remains `complete-release=false`.
+
+With that asset present, actual embedded-tool inventory, audit-contract,
+native rebar SBOM inventory, rebar CLI boundary, and validator-recipe CLI
+generators each passed (one generator, zero failures). Release inventory, ELF
+declaration, native closure/NSS, and resolved-graph generators also passed
+individually. The production `dependencies.escript check` was rerun both with
+and without the retained validator work/SDK arguments; both invocations
+generated the native default/test SBOM XML intermediates, then correctly failed
+closed with exit 2 at the complete release/tool-inventory and source-provenance
+barrier. This is not a complete SBOM or successful audit. T007/T010 remain
+open for the full release/native/toolchain/source inventory and all-group
+supported advisory coverage described above; known Ubuntu findings and
+unsupported source identities remain unfiltered.
+
+Recovery exposed a byte-level inconsistency in the Linux validator NuGet lock:
+the file contained CRLF bytes while `config/validator-build.config` pins its
+SHA-256 over LF bytes. The line endings were restored without changing the
+declared digest; the Linux lock now hashes to
+`b6dfb02ac2ad9a247417981f4239cbc081c89788455ca00e143aa358ba84a825`. The
+Windows lock bytes were preserved. The rebar CLI contract fixture was also
+made independent of the checkout's worktree `.git` pointer, explicit about
+GitHub-compatible SHA-1 revisions, and safe to clean on Windows with read-only
+Git object files.
+
+`rebar3 fmt --check` remains failing on unformatted handwritten F1/F2 sources
+and tests. Formatter adoption and its isolated history step remain open under
+T016/T017; no formatting rewrite or PR was performed. T007/T010 and subsequent
+F2 phases remain open.
+
+### Validator generated build-output attribution (2026-11-03)
+
+The formatted pinned Windows validator builder was rerun from the locked SDK
+archive, source revision, recipe and NuGet lock. Its candidate still matches
+the existing asset SHA-256
+`e6383163f991169ca95aac0401c019849aee59d0d5bb0b90aaa8268e143762f3`, and
+the receipt's builder digest matches the checked-in builder. The receipt now
+records a sorted path/SHA-256 manifest for all regular files under the
+validator project's top-level `bin` and `obj` output directories: 248 files,
+97,900,748 bytes total (largest file 16,033,616 bytes).
+
+The actual `tools --validator-work ... --sdk-archive ...` diagnostic validated
+a 21-component CycloneDX output. Its source component carries the full
+generated-file manifest, count, and explicit
+`retained-receipt-file-consistency-not-attested-build-provenance` scope.
+Focused EUnit coverage verifies these properties are serialized and rejects
+malformed manifests, changed or additional generated files, and untracked
+source paths outside the top-level generated directories. An actual generated
+file mutation made the diagnostic exit 1 with a receipt-drift error; the file
+was restored and its original SHA-256 rechecked.
+
+This closes local generated-file receipt consistency only; it does not
+authenticate compilation or establish complete release/toolchain provenance.
+The production `check` generated both native SBOM XML intermediates and still
+exited 2 at the complete release/native/shipping/toolchain/source evidence
+barrier. No complete inventory or clean audit is claimed; T007 and T010 remain
+open.
 
 ## 1. Validate local quality gates
 
@@ -2150,13 +2433,20 @@ rebar3 eunit --module opendsc_tooling_tests
 Then run the required combined validation once from a fresh coverage directory:
 
 ```powershell
+escript scripts\check_coverage.escript begin
 rebar3 eunit --cover
 rebar3 ct --cover
+escript scripts\check_coverage.escript check
 rebar3 cover
 rebar3 cover --min_coverage=80
 ```
 
-Do not delete broad `_build` trees to obtain freshness. Use a new resolved build directory via `REBAR_BASE_DIR` for a clean evidence run, or remove only the explicitly inspected coverage-export files before running both suites. Verify all handwritten application modules were instrumented and both new exports are present before accepting the percentage.
+Do not delete broad `_build` trees to obtain freshness. Use a new resolved
+build directory via `REBAR_BASE_DIR` for a clean evidence run, or let the
+`begin` command remove only the explicitly named EUnit and Common Test
+coverage exports before running both suites. Verify all handwritten
+application modules were instrumented and both new exports are present before
+accepting the percentage.
 
 Expected: all original F1 cases plus documentation and bounded generated-input suites pass; combined coverage is at least 80%. A separate controlled coverage fixture with four covered and one uncovered executable lines must pass exactly 80%; a fixture below it must fail. Report executable counts as well as display percentage.
 
@@ -2220,12 +2510,43 @@ Record applied settings and observed behavior, including the first actual hosted
 
 ## 6. Verify Pages
 
-After accepted main validation:
+Local validation is `rebar3 ex_doc --ex_doc
+scripts/ex_doc_strict.escript`, followed by checking `doc/index.html` and the
+generated API/guide navigation. The main-branch quality job captures the exact
+fresh coverage-check output and embeds it with `GITHUB_SHA` in
+`doc/build-metadata.txt`; the artifact jobs reject a missing/malformed summary,
+revision mismatch, or site without `index.html`. Do not construct accepted
+metadata from stale local coverage or a dirty/unaccepted revision.
 
-- Confirm the gated deployment job succeeds and the public site serves API and guides.
-- Compare its embedded revision with the accepted main commit.
-- Check all required extras and internal links, and verify a delayed older run cannot overwrite the newer site.
-- Confirm failed/cancelled validation or deployment does not claim successful publication.
+The workflow implementation now restricts Pages packaging/deployment to a
+`push` on `main` after successful `F2 / quality-pinned` and `F2 / dependencies`
+jobs. PR runs remain read-only; only `pages-deploy` has `pages: write` and
+`id-token: write`, and it is bound to the `github-pages` environment. The
+10-minute deployment job is serialized and compares the artifact SHA to the
+current remote `main` immediately before invoking the deploy action. Artifact
+creation, metadata checks, stale-revision rejection, and deployment have no
+success fallbacks.
+
+**Hosted setup and acceptance remain outstanding:** an administrator must
+select GitHub Actions as the Pages source, configure the `github-pages`
+environment to allow `main` and apply its protections, then inspect an actual
+successful run and live site. Verify API/guides, exact published revision and
+coverage summary, stale-run rejection, and visible failures. No hosted
+configuration, run, artifact, or live-site inspection has been performed here;
+record their URLs and observations in this section only after they exist.
+These hosted observations are T074 evidence, not inferred from local workflow
+files or an ExDoc build.
+
+Local implementation validation (2026-11-04): the workflow parses with unique
+YAML keys; static assertions confirmed main-push guards, successful required-job
+dependencies, read-only packaging permissions, deploy-only Pages/OIDC
+permissions, the `github-pages` environment, 10-minute timeouts, serialized
+deployment, metadata/stale-revision checks, and full-SHA action references.
+All embedded Bash steps passed `bash -n`. This is workflow-structure evidence,
+not an executed Actions run or a generated site artifact. No rebar/ExDoc or
+coverage command was run in this pass because it would alter shared build
+state; therefore local site/artifact revision verification remains open under
+T052, and no hosted settings or T074 evidence is claimed.
 
 ## 7. Release v0.1.0
 
@@ -2258,3 +2579,1498 @@ At implementation time, append measured results here, not unchecked success clai
 | F1 waiver | T051 remains explicitly waived, never relabeled passed |
 
 Post-tag evidence is committed through a follow-up PR; do not move/rewrite the release tag to include it.
+
+## Governance policy document slice (2026-11-03)
+
+The local US2 policy artifacts now include the complete Apache-2.0 root license
+and Erlang application license metadata, contribution/DCO guidance, Contributor
+Covenant v2.1 with the agreed private enforcement contact, security reporting
+and support expectations, and a truthful F1/F2 Unreleased changelog. README
+links expose each policy. Developer testing and coding guidance are also
+available under `docs/development/`.
+
+The test-first `rebar3 eunit --module opendsc_governance_tests` run passed one
+generator with zero failures on pinned OTP 29.1.2/rebar3 3.28.0. It checks all
+nine Apache license sections, application metadata, policy/link contents, the
+nonblocking manual DCO rule, and the planned (not published) v0.1.0 changelog.
+A local Markdown-link scan found no broken relative links.
+
+This is local document evidence only. GitHub private vulnerability reporting
+has not been enabled or inspected, and no hosted setting was changed. T031
+remains open until a maintainer verifies the setting and working private route.
+
+## Initial architecture decision records (2026-11-03)
+
+Added the six accepted MADR records under `docs/adr/`: Apache-2.0 licensing;
+the OTP 29/rebar3, future Elixir 1.20/F15, and 3GPP Release 19 baseline;
+Vendor-Id 10415; local-stop `DO_NOT_WANT_TO_TALK_TO_YOU`; startup-only
+unversioned peer JSON until F10; and the agreed PR/DCO/review governance.
+Each record includes status, context, decision, and consequences. A structural
+check verified the six required filenames, all MADR sections, accepted status,
+and every relative link.
+
+## Future documentation placeholders (2026-11-03)
+
+Added the ten T042 future-content pages and metadata placeholders, identifying
+the completing increment while keeping delivered behavior distinct from future
+work. The two JSON metadata files explicitly identify themselves as
+non-OpenAPI and not implemented; they do not present incomplete contracts as
+working APIs. The backend-development page explicitly says the feature is not
+implemented.
+
+A structural check verified each page's assigned increment and non-implemented
+status, parsed both JSON files and checked their placeholder type, status,
+increment, and explanatory note. The local future-page link check and
+`git diff --check` passed. This closes T042's placeholder requirement only;
+it does not claim that the future features themselves are implemented or that
+the full documentation site passes ExDoc validation.
+
+## Documentation contract tests (2026-11-03)
+
+Added `test/opendsc_docs_SUITE.erl` for source/application module reconciliation,
+EEP-48 module/function/type documentation, and exact schema-derived
+Configuration tables. The configuration contract checks all ten bootstrap
+keys and seven peer fields, unique identities, known nonempty reader lists,
+the exact seven table columns, and exact property/row equality.
+
+The test-first `rebar3 ct --suite=test/opendsc_docs_SUITE.erl` run compiled the
+suite; source/application module reconciliation passed for all eleven
+handwritten modules. The other two cases failed as intended before T035/T036:
+public documentation is missing across the listed F1 modules, and
+`opendsc_config:schema/0` does not yet exist. This is red implementation
+evidence, not a passing documentation gate. `rebar3 fmt --check
+test/opendsc_docs_SUITE.erl` and `git diff --check` passed.
+
+## Configuration schema metadata (2026-11-03)
+
+Added `opendsc_config:schema/0` as documentation metadata only. It describes
+the ten existing bootstrap settings and seven peer JSON paths with their
+current types/units/defaults/constraints, cold change class, invalid-value
+effect, and concrete readers. The peer-field descriptions retain outbound-only
+port/local-address rules, address-family matching, duplicate-id and
+case-insensitive duplicate-host handling, and unknown-field rejection.
+The existing validators and their F1 behavior were not changed.
+
+The documentation suite reconciled the eleven source/application modules and
+validated the schema's exact parameter sets, unique identities, counts,
+required keys, nonempty known reader lists, and cold classifications before
+reaching the expected missing-documentation assertion. The `opendsc_config`
+Configuration table also matches every schema row exactly; the next failure
+is the still-missing no-configuration statement for `opendsc`. The existing
+`rebar3 eunit --module=opendsc_config_tests` regression run passed all 11
+tests. The documentation contract suite remains red for the incomplete
+module/API and Configuration documentation; this is not full US3 acceptance.
+
+## F1 inline documentation backfill (2026-11-03)
+
+Backfilled all eleven handwritten production modules with substantive EEP-48
+module/API documentation, including runtime callbacks and the existing public
+helpers. All exported functions identify their 0.1.0 introduction. Every
+module now has either an exact schema-derived Configuration table or the
+explicit no-reader statement. Reader membership records the modules that
+inspect a parameter, not modules that only receive an otherwise opaque map.
+
+`rebar3 ct --suite=test/opendsc_docs_SUITE.erl` now passes all three checks:
+source/application inventory, exported function/type documentation and release
+markers, and exact Configuration table/schema reconciliation. The combined
+configuration/governance EUnit selector passed 12 tests with zero failures.
+Formatting verification and whitespace checks are recorded alongside this
+change; this local F1 documentation backfill does not imply the remaining
+documentation examples, guide inventory, ExDoc site, or hosted gates pass.
+
+## Getting started, installation, and configuration content (2026-11-03)
+
+Added the missing getting-started and installation guides and completed the
+existing configuration reference. They state the exact OTP/rebar pins, target
+Linux build environment, startup-only peer policy, loopback-safe local use,
+and future F11/F13/F15 boundaries; no Elixir or service-manager prerequisite
+is moved earlier. The configuration guide now mirrors all 17 schema
+properties in the seven-column format, while preserving the existing detailed
+F1 admission, timer, logging, and shutdown behavior.
+
+A local check passed for all three pages' relative links, pin/feature-boundary
+statements, and the complete 17-row configuration table. This is implementation
+progress, not T039 completion: T024 and the T044/T045 example-inventory and
+execution gates remain open. T038 is now complete. Runnable shell examples
+have not yet passed those gates, and the full ExDoc site is not claimed
+warning-free.
+
+## Example classification contract (2026-11-03)
+
+Added `test/opendsc_examples_tests.erl` and isolated module/Markdown fixtures
+for matching and intentionally incorrect doctest output, runnable versus
+illustrative blocks, comment-only/empty execution, and unsupported or
+unclassified fences. The inventory contract recognizes native Erlang
+Markdown examples and requires adjacent reason-bearing markers for shell,
+illustrative, and manual fences; `ct_doctest:file/2` alone silently ignores a
+`bash` fence and is therefore not an inventory checker. Existing
+`opendsc_doctest_tests` separately exercise all native API arities, stale skip
+counts, timeout termination, and fixture cleanup.
+
+`rebar3 eunit --module=opendsc_examples_tests,opendsc_doctest_tests` passed
+both tests with zero failures. This establishes the contract-test foundation;
+inventorying every operative documentation page, validating per-example
+setup/cleanup/timeouts, and running all inventoried examples remain T044/T045
+work. No shell example was executed by these tests.
+
+## F1 event registry and catalogue (2026-11-04)
+
+Added `opendsc_log_events` as the single source for the existing 20 F1 event
+names, descriptions, default/conditional levels, common context meanings,
+event-specific fields, and null semantics. `opendsc_log` now consumes its
+shared allowlist and level policy; watchdog levels and unknown-event info
+fallback remain unchanged. The deterministic catalogue generator compiles
+the current registry source, emits stable LF bytes with sorted fields and no
+timestamps, and `--check` rejects missing, stale, or Git-untracked output.
+Generated `docs/operations/log-events.md` from that registry.
+
+`rebar3 eunit --module=opendsc_events_tests,opendsc_log_tests` passed 9 tests;
+the generated-catalogue and roadmap contract suites passed 5 tests. Tests
+reconcile all emitted source event names against the registry, capture every
+registered event through the existing allowlisted logger, preserve synthetic
+secret non-disclosure, cover watchdog/unknown levels, and exercise deterministic
+bytes plus tracked/stale/missing/untracked output in an isolated temporary Git
+repository. The repository-local `--check` correctly reports the new catalogue
+as untracked until it is committed; no commit is authorized here. T034 remains
+open for the T047-owned README/status command group; T049 must join both groups.
+
+## README and roadmap consistency (2026-11-04)
+
+Reworked `README.md` to the project plan's eleven-section order, removed the
+extra policies section by consolidating those links into the final section,
+and replaced future-role claims with the currently delivered F1 relay behavior
+and explicit limits. The README now links to existing user, operations, API,
+and interoperability documentation; identifies CI and combined core coverage
+as not yet accepted rather than presenting fabricated badges; and preserves
+the explicit F1 T051 waiver as waived, not passed. Feature rows F1-F25 now use
+the roadmap's exact statuses. F1/F2 reflect local work without claiming formal
+acceptance, and the unreleased v0.1.0 claim remains aligned with CHANGELOG.md.
+
+Added `scripts/check_readme.escript --check`, which validates the exact section
+order, required documentation links, all 25 unique feature IDs in both tables,
+exact status agreement, explicit F1 waiver wording, and changelog/release
+claims. Its contract tests inject missing, duplicate, malformed and
+status-mismatched rows, an unexpected section, and a release-claim mismatch.
+`escript scripts/check_readme.escript --check` passed, and
+`rebar3 eunit --module opendsc_catalogue_tests` passed 7 tests, and
+`rebar3 eunit --module opendsc_events_tests,opendsc_examples_tests,opendsc_doctest_tests`
+passed 4 tests. The changed catalogue test file passes
+`rebar3 fmt --check test/opendsc_catalogue_tests.erl`. T034 and T047 are
+complete. T040 content is now implemented and validated, but remains unchecked
+until its explicit T024 prerequisite is satisfied. T049/T050 and remaining
+docs/example work remain open. These focused results are not full F2 acceptance
+and do not clear T007/T010.
+
+## F1 architecture and lifecycle guides (2026-11-04)
+
+Added `docs/architecture.md`, `docs/operations/lifecycle.md`, and
+`docs/operations/troubleshooting.md`. They describe the actual
+`rest_for_one`/registry/service ownership, observed TCP endpoints, current
+admission and request-rejection boundary, startup behavior, cause-2 concurrent
+DPR/DPA shutdown and bounded failure paths, and log-based troubleshooting.
+Future systemd/readiness, alarms, management, and observability capabilities
+are explicitly assigned to their roadmap increments rather than presented as
+delivered. README links now target the new substantive pages and the checker
+requires those linked files to exist.
+
+`rebar3 ct --suite=test/opendsc_docs_SUITE.erl` passed all 3 tests;
+`rebar3 eunit --generator opendsc_catalogue_tests:readme_check_contract_test_`
+passed 1 test with missing, duplicate, malformed and status-mismatched
+roadmap rows, structure and release-claim defects. The README checker and
+`git diff --check` passed. T040's content is present, but its checkbox remains
+open pending T024 as required by the task dependency text. T007/T010 remain
+open and fail-closed.
+
+The same slice expanded `docs/development/testing.md` with the exact pinned
+local command sequence, fresh combined-coverage rules, advisory-versus-required
+runtime distinction, the F1 T051 waiver, and remaining audit/hosted blockers.
+T024's requested documentation content is now present, but T024 and therefore
+T040 remain unchecked until the core workflow prerequisite in T021/T022 is
+satisfied. No full coverage, complete audit, or F2 acceptance is claimed.
+
+## F1 developer guides (2026-11-04)
+
+Added `docs/development/architecture.md`, `docs/development/module-design.md`,
+and `docs/development/event-processing.md`. The pages describe the implemented
+supervision/process and ETS ownership, supported versus internal API
+boundaries, actual Diameter request/admission and event flows, and explicit
+future-feature limits. README links and the README checker inventory include
+the new guide paths. The event page distinguishes valid requests with and
+without the Proxyable bit from mandatory protocol-error responses.
+
+Validation after these additions: `escript scripts/check_readme.escript
+--check` passed; `rebar3 eunit --module opendsc_catalogue_tests` passed 7
+tests; `rebar3 ct --suite=test/opendsc_docs_SUITE.erl` passed all 3 tests;
+`rebar3 fmt --check test/opendsc_catalogue_tests.erl` passed; and
+`git diff --check` passed. These checks cover current README consistency and
+source/configuration documentation contracts, not execution/inventory of all
+Markdown examples or ExDoc acceptance. T041 remains unchecked because its
+task explicitly schedules these pages after the T024 dependency; T024's
+workflow prerequisite remains unsatisfied. T007/T010 and hosted F2 acceptance
+remain open.
+
+The operative documentation inventory now lives in
+`test/fixtures/documentation-inventory.config`. It records the current
+operator/developer/governance pages with title, purpose, delivered/placeholder
+state, completing increment, public/internal classification, and introduction
+release; it records every Markdown fence's location/language/classification
+and complete bounded-run metadata where executable. Illustrative entries
+carry reasons without success-shaped outputs. Historical increment/spec
+material is explicitly listed outside the operative-page set.
+`opendsc_examples_tests` now checks inventory fields, required page coverage,
+design-material classification, and exact Markdown fence line/language/
+classification agreement. Unsupported unmarked `powershell`/`mermaid` content
+was resolved by explicit manual/illustrative classification; no tool or
+executable behavior was added for those snippets.
+
+Test-first evidence: the inventory contract initially failed because the
+fixture did not exist, then failed on an unclassified PowerShell fence. After
+adding the inventory, adjacent markers, and narrow classifier support,
+`rebar3 eunit --module opendsc_examples_tests` passed both tests. Focused
+`rebar3 fmt --check` passed for the changed EUnit and parser modules, the
+README checker passed, and `git diff --check` passed (Git emitted its existing
+LF-to-CRLF working-copy warnings for unrelated dirty files). T044 is complete.
+This only classifies/inventories Markdown examples; T045 still must execute
+native doctests and bounded shell examples and check execution results.
+T039-T041 documentation content remains locally present but their tasks stay
+open pending dependency/integration acceptance; T007/T010 remain fail-closed.
+
+## Documentation example execution (T045)
+
+`test/opendsc_docs_SUITE.erl` now uses native `ct_doctest:module/2` on every
+application module and `ct_doctest:file/2` on each inventoried Markdown page.
+The inventory pins exact expected missing-function doctest identities for
+module docs, zero skipped module blocks, and Markdown skipped-block counts;
+errors/exceptions, stale/missing declarations, changed fence identities, and
+empty pages fail the suite. This records intentionally absent function
+examples explicitly rather than calling their absence a pass. Manual and
+illustrative snippets are never represented as successfully executed.
+
+The bounded shell example runs only the read-only pinned-toolchain guard with
+a 30-second monotonic deadline and safe executable arguments. Its exact
+reproduction command is `escript scripts/check_otp.escript`; observed output
+contained `OpenDSC OTP 29.1.2 (strict; pin 29.1.2)`, matching the inventory's
+expected output. Unsupported shell commands fail closed. No test starts the
+production Diameter service or accesses external peers; synthetic peer
+coverage remains owned by the existing loopback regression suites. The suite captures
+and restores the application's loaded/running state and logger formatter/
+primary level, with 120-second per-case timetraps.
+
+Validation: `rebar3 eunit --module
+opendsc_examples_tests,opendsc_doctest_tests` passed 3 tests; the expanded
+`rebar3 ct --suite=test/opendsc_docs_SUITE.erl` passed all 6 cases; formatting
+checks passed for the suite, inventory test and parser; `git diff --check`
+passed with only existing worktree line-ending warnings. T045 is complete.
+This is focused example/inventory evidence, not the combined docs completeness,
+ExDoc, CI or hosted acceptance in T046-T076.
+
+## Documentation completeness checks (T046)
+
+The documentation Common Test suite reconciles parsed handwritten source with
+the compiled application module list and EEP-48 docs. It checks every exported
+function/type documentation entry and release marker, every module's exact
+schema-derived Configuration rows (including explicit no-reader sections), and
+the exact ten bootstrap plus seven peer-file parameter identities. Reader
+membership is derived from literal field reads in parsed Erlang ASTs; passing a
+whole map is not counted as reading each field. The inventory records the
+narrow `dpa_timeout_ms` callback argument and the bootstrap/peer-file
+`origin_host`/`origin_realm` key collisions with module-specific evidence.
+
+The same suite verifies every inventoried Markdown page and its declared
+example fences, then resolves local Markdown link targets against the working
+tree. The operative-page inventory contract supplies the required page set;
+T047 separately owns README/roadmap status consistency. No documentation
+generation or production application startup is required for these checks.
+
+Validation on pinned OTP 29.1.2/rebar3 3.28.0:
+
+- `rebar3 ct --suite=test/opendsc_docs_SUITE.erl`: all 8 cases passed,
+  including API docs, exact schema/property rows, source-derived readers,
+  examples, shell smoke and guide links.
+- `rebar3 eunit --module=opendsc_examples_tests,opendsc_events_tests,opendsc_catalogue_tests`:
+  all 11 tests passed, including the applicable event/catalogue and status
+  contracts.
+- `rebar3 fmt --check test/opendsc_docs_SUITE.erl` and `git diff --check`
+  passed; Git reported only existing LF-to-CRLF working-copy warnings.
+
+T046 is complete. Controlled N3/N4/N7/N8 mutations and strict ExDoc-warning
+failure remain T049 acceptance, not inferred from these positive completeness
+checks; the full documentation/CI/hosted gates remain open.
+
+## Documentation task reconciliation (2026-11-03)
+
+The earlier T039 note preceded completion of T024 and the T044/T045 inventory
+and execution prerequisites. The getting-started, installation, and
+configuration content now satisfies T039; its 17 schema properties and local
+links were checked, and the documentation Common Test suite passed all 8
+cases. `rebar3 eunit --module opendsc_examples_tests` also passed all 3 tests
+on the latest focused rerun. T024's testing and coding guidance already
+documents pinned local verification, required/advisory separation, clean
+coverage expectations, remaining gates, and the F1 T051 waiver. T024 and T039
+are therefore complete. T049's controlled documentation regressions and
+strict ExDoc failure, full CI integration, and hosted publication remain open;
+no full documentation acceptance is inferred.
+
+The existing F1 architecture, lifecycle, troubleshooting, and developer
+guides were reconciled against their task criteria. `docs/development/testing.md`
+and `coding-guidelines.md` now explicitly retain OTP/registry ownership,
+private-ETS boundaries, non-routing request behavior, protocol-error results,
+and payload-free event rules. After these updates,
+`rebar3 ct --suite=test\opendsc_docs_SUITE.erl` passed all 8 cases and
+`git diff --check` passed with only existing worktree line-ending warnings.
+T040 and T041 are complete; T049's controlled failure injections and strict
+ExDoc warning test, full workflow/coverage integration, and hosted acceptance
+remain open.
+
+## F1 threat model (T065)
+
+Added [docs/security/threat-model.md](../../docs/security/threat-model.md) and
+linked it from the README's user documentation list. The model inventories
+assets and trust boundaries; describes the trusted-network assumption and
+unauthenticated TCP listener; distinguishes configured identities from
+untrusted CER/CEA claims and observed source addresses; and covers whole-file
+peer parsing, log data, connection churn, and resource exhaustion. It maps
+these risks to FS.19-informed screening themes without claiming conformance.
+Current controls cite the actual configuration, registry, event and request
+handling code plus peer/inventory test evidence. Residual risks remain explicit:
+no channel authentication/encryption, no application-level connection rate or
+concurrency cap, no explicit parser size/peer-count ceiling, and no F1 log
+retention controls. TLS, screening, runtime config, logging/privacy and
+management boundaries are assigned only to their relevant later features;
+unassigned rate/resource control work is not attributed to future protections.
+
+The security page is now in the T044 operative-document inventory, declared
+with no runnable examples, included in required-page coverage, doctested with
+the other Markdown guides, and checked for local links.
+
+Validation on pinned OTP 29.1.2/rebar3 3.28.0:
+
+- `rebar3 ct --suite=test/opendsc_docs_SUITE.erl`: all 8 cases passed,
+  including the new page's Markdown doctest and local-link traversal.
+- `rebar3 eunit --module=opendsc_examples_tests`: 2 tests passed.
+- `rebar3 fmt --check test/opendsc_examples_tests.erl`,
+  `escript scripts/check_readme.escript --check`, and `git diff --check`
+  passed; Git reported only existing LF-to-CRLF working-copy warnings.
+
+T065 is complete as the scoped documentation task. Measured generated-input
+coverage and any counterexamples are intentionally deferred to T066; no
+additional mitigations or FS.19 compliance are claimed.
+
+### ExDoc integration progress (T048)
+
+The ExDoc extras now include every inventoried Markdown page, the three
+standalone policy pages, all six ADRs, and the changelog/license. Pages with
+duplicate source basenames have explicit unique filenames, including the
+overview landing page. References to design/specification material that is
+deliberately not published as operative guidance point to the repository
+instead; in-site guide links remain local and are validated by the docs suite.
+`doc/` remains ignored.
+
+Added an EUnit contract that parses `rebar.config` and requires exact equality
+between inventoried Markdown paths and ExDoc extras, unique output filenames,
+and a landing-page mapping. It passed with all 3
+`opendsc_examples_tests`; `rebar3 ex_doc --ex_doc
+scripts/ex_doc_strict.escript` then generated the complete site with zero
+warnings, including the API status, interoperability, threat-model, and six
+ADR pages. The strict ExDoc wrapper turns any remaining warning into failure.
+
+T048 remains open for its accepted-revision and pinned-run coverage metadata.
+The current worktree has uncommitted changes and no complete required pinned
+coverage run; embedding the recovered commit or an unrelated/stale coverage
+report as accepted evidence would be false. The metadata must be supplied by
+the future pinned CI job after it has a real coverage result and the accepted
+revision. This is dependency-blocked on T020/T050 and maintainer acceptance,
+not waived.
+
+### Documentation negative-control evidence (T049)
+
+Added controlled N4 mutations for missing module, exported-function, exported-
+type, callback, and supported-helper documentation, plus missing/extra
+configuration rows and incorrect default/unit values. The test exposes exported
+types from compiled abstract code, since `module_info(attributes)` omits
+`export_type`; the production scan now uses the original BEAM object code so it
+also works under Common Test coverage instrumentation. This revealed missing
+documentation on the exported `opendsc_config` types, which now describe the
+validated host/realm/peer identifiers, normalized configuration, and peer
+configuration.
+
+`rebar3 ct --suite=test/opendsc_docs_SUITE.erl` passed all 9 cases on OTP
+29.1.2, including the N4 negative controls and public API completeness check.
+`rebar3 eunit --module=opendsc_examples_tests,opendsc_events_tests,opendsc_catalogue_tests,opendsc_doctest_tests,opendsc_ex_doc_tests`
+passed all 14 tests. These cover N3 with separate failing module/Markdown
+examples; N7 with missing, untracked, and stale catalogue output in a temporary
+repository; N8 with README/roadmap status and structure mutations in temporary
+copies; and strict ExDoc rejection of an invalid API reference followed by a
+restored clean guide. `rebar3 ex_doc --ex_doc scripts/ex_doc_strict.escript`
+also built the production site successfully under warning-fatal mode. The
+negative controls isolate mutations in fixtures or temporary trees and do not
+leave tracked files changed. Per-file formatter checks and `git diff --check`
+passed (Git emitted only its existing LF-to-CRLF working-copy warnings).
+
+T049 is complete. T048 remains open for accepted-revision and pinned-run
+coverage metadata; no full F2 acceptance is inferred.
+
+### CI validator bootstrap and coverage resumption (2026-11-04)
+
+Added `scripts/prepare_validator.sh` so each clean Linux CI job reads the
+locked SDK URL from `config/validator-build.config`, downloads the archive with
+normal TLS verification, and delegates SHA-512/source-revision/native-lock
+checks to `scripts/build_validator.escript`. It stages the candidate under the
+selected `REBAR_BASE_DIR` and runs `dependencies.escript tools` to check the
+locked asset and produce a schema-validated tool inventory. The quality,
+dependency, and compatibility jobs invoke this setup; the dependency job now
+resolves both default and test artifacts before checking inventories. Cache
+keys include the validator recipe, native locks, build/setup scripts, and
+dependency/coverage inputs.
+
+Local checks passed for the setup script's Bash syntax, extraction of exactly
+one Linux SDK URL from the locked recipe, workflow YAML parsing, and
+`rebar3 fmt --check test/opendsc_coverage_tests.erl`. Focused coverage-contract
+and governance tests passed (2 tests, 0 failures) after bounding the coverage
+contract's child VM to one scheduler and correcting the README changelog-link
+capitalization asserted by the governance test. A fresh combined EUnit/CT
+coverage attempt in `_build/coverage-t020` ended with exit 1 during EUnit:
+87 tests, 10 failures, and 3 cancelled. Three child escript invocations exited
+with Windows status `-1073741502` (`0xC0000142`); three tooling subprocesses
+hit their 30-second deadline; three inventory fixtures failed cleanup with
+`eacces` after copying locked files; and the strict ExDoc negative control did
+not capture its expected unresolved-reference diagnostic. A tooling SBOM case
+was listed pending after a child timeout. Common Test, fresh-export checking,
+and aggregate coverage did not run, so no coverage percentage or T020
+acceptance is claimed.
+
+The test harness is being repaired narrowly: affected child Erlang processes
+now use one scheduler, the tooling CLI deadline is 60 seconds, and copied
+inventory files are made writable before cleanup. Formatting checks for those
+test modules and `git diff --check` pass. Targeted EUnit validation of the
+affected child-process contracts is in progress; the full fresh coverage run
+will be retried only after that result. The helper/workflow have not been
+executed on GitHub or a Linux runner. T021/T022 remain open; T007/T010 and the
+fail-closed readiness barrier are unchanged.
+
+### Expanded native xref analysis implementation (T018, 2026-11-04)
+
+Enabled OTP xref's deprecated, unsafe, and undocumented function-call
+analyses alongside the retained undefined-call/function and local-use checks
+in `rebar.config`; warnings-as-errors and OTP 29 defaults are unchanged.
+`rebar3 xref` passed on the pinned OTP 29.1.2/rebar3 3.28.0 toolchain, and
+`rebar3 eunit --module=opendsc_quality_tests` passed (1 test, 0 failures),
+including independently injected undefined, deprecated, unsafe, and
+undocumented cross-application calls. No application behavior changes or
+blanket xref suppressions were needed. The implementation and local evidence
+are ready, but T018 remains open in the dependency-ordered checklist until the
+T016/T017 isolated formatting-history prerequisite is completed; no commit or
+hosted action was taken.
+
+### Release documentation and validation (2026-11-04)
+
+Added `docs/development/releasing.md` with repository-token update approvals,
+full lock regeneration expectations, the current fail-closed OSV/glibc policy,
+development versus shipped dependency groups, 0.x minor-per-increment SemVer,
+the v0.1.0 first-release gate, and immutable same-tag retry behavior. Linked
+the guide from `CONTRIBUTING.md` and the warning-fatal ExDoc extras, and added
+it to the documentation inventory. Updated the contributor example's recorded
+line after the added link shifted its location.
+
+Validation: `rebar3 eunit --module=opendsc_ex_doc_tests,opendsc_doctest_tests`
+passed (2 tests, 0 failures). The first `rebar3 ct
+--suite=test\opendsc_docs_SUITE.erl` run found the stale contributor example
+line (expected 45, actual 47); after correcting the inventory fixture, the
+same suite passed all 9 tests. T059 is complete. This documentation does not
+close T055's incomplete update-lock regeneration, T007/T010 inventory/audit
+gates, or hosted release acceptance.
+
+The tooling harness remains incomplete: the isolated
+`opendsc_tooling_tests:inventory_test_` generator passed (1 test, 0 failures,
+313.773 seconds) after increasing its bounded EUnit generator timeout to 600
+seconds. The full tooling-module run then completed 15 tests with one failure
+and three cancellations: `metadata/0` failed while cleanup tried to change a
+copied fixture's mode (`eacces`), and `native_lock/0` was cancelled while a
+child command was still in `collect/3`. Fixture cleanup now tries deletion
+first and changes mode only when deletion fails, preserving explicit errors
+if both operations fail. The targeted
+`rebar3 eunit --generator opendsc_tooling_tests:metadata_test_` rerun passed
+all 3 tests in 397.500 seconds, and `rebar3 fmt --check
+test/opendsc_tooling_tests.erl` passed. A prepared-default-cache run of
+`rebar3 eunit --generator opendsc_tooling_tests:native_lock_test_` first failed
+after 543.312 seconds when one expected-error child exited with Windows status
+`-1073741502` (`0xC0000142`) instead of producing its native-edge diagnostic.
+A fresh retry passed the same generator (1 test, 0 failures, 1,352.685 seconds),
+so the failure was not reproducible as a native-lock assertion defect. A full
+tooling-module rerun after fixture-cleanup repair is in progress; no result is
+claimed yet. CT, fresh-export checking, and aggregate coverage have not passed,
+so no combined coverage percentage or T020 acceptance is claimed.
+
+### Fuzz suite runtime evidence (2026-11-04)
+
+The first `rebar3 ct --suite=test\opendsc_fuzz_SUITE.erl` run found mismatches
+between the new suite's oracle and existing F1 behavior, without production
+changes. The suite now expects duplicate top-level `peers` keys to fail as
+`invalid_structure`, compares JSON log paths as binaries, and treats Windows
+`enotconn` as a terminal closed socket after a rejected connection. The rerun
+passed all 5 CT cases. Its generated-trial logs record 1,000 peer-file trials,
+100 IPv4 admission trials, and 100 IPv6 admission trials. This closes runtime
+execution of the bounded properties; T064's separate N11 mutation/replay
+evidence is recorded below. Combined coverage and original full F1 regression/
+coverage acceptance remain separate open gates.
+
+The subsequent full `rebar3 ct --cover` run passed all 113 tests across
+`opendsc_compat_SUITE`, `opendsc_docs_SUITE`, `opendsc_fuzz_SUITE`, and
+`opendsc_peer_SUITE`. `rebar3 cover --verbose` displayed 88% total coverage;
+`escript scripts/check_coverage.escript check` reported 88.63% (655/739
+handwritten executable lines) and verified the available EUnit/CT export
+artifacts and module instrumentation. This is measured local evidence, not
+full coverage acceptance: the EUnit tooling module still fails on a child
+`check_otp.escript` process exit of `-1073741502` (`0xC0000142`), so the
+combined result does not represent a passing complete EUnit run. T020 and T066 remain open;
+T064 is complete based on the isolated mutation/replay evidence below.
+
+### Required CI documentation integration (T050)
+
+The `quality-pinned` job in `.github/workflows/ci.yml` runs the full
+`rebar3 ct --cover` suite without suite/case filters, so required CI discovers
+the docs completeness/example checks and generated peer fuzz suite together
+with the existing F1 Common Test suites. The job then requires the event
+catalogue `--check`, README/roadmap `--check`, and strict ExDoc build as
+ordinary failure-propagating steps. The freshness checker discovers every
+handwritten `src/*.erl` module dynamically; the only coverage exclusion is
+the generated `opendsc_s6a` dictionary, justified beside `cover_excl_mods` in
+`rebar.config`. No command is hidden behind `continue-on-error` or a success
+fallback.
+
+Local validation parsed the workflow YAML and asserted PR plus `main` push
+triggers, all seven required quality commands, and full 40-character action
+pins. The focused documentation CT suite passed 9/9 cases, and the full local
+CT-with-coverage run passed 113/113 cases across docs, fuzz, compatibility,
+and peer suites. This verifies the configured local checks, not a hosted CI run or accepted
+branch protection. T021/T022/T023 hosted acceptance and T074 live-site
+verification remain distinct.
+
+### N11 production-boundary mutation and replay (T064)
+
+The peer-file and admission regressions were tested independently in two
+detached worktrees containing the current local tracked/untracked snapshot.
+In the peer-file worktree, `opendsc_config:decode/1` was temporarily changed
+to accept a JSON parse error as an empty peer list. The `peer_file` CT case
+failed as intended (0.940 seconds), minimizing to `[{malformed,0}]` and
+identifying `replay_peer_file`. A temporary CT wrapper then called
+`replay_peer_file([{malformed,0}], PrivDir)`; its `proper:check/3` replay
+detected the mutation and the wrapper passed (0.601 seconds).
+
+In the admission worktree, `opendsc_registry:matches/4` temporarily bypassed
+the configured source-address comparison. `admission_ipv4` failed as intended
+(2.395 seconds), minimizing to `[{source,0,false,false}]` and identifying
+`{replay_admission,inet}`. A temporary CT wrapper called
+`replay_admission(inet,[{source,0,false,false}],PrivDir)`; the `proper:check/3`
+replay detected the mutation and the wrapper passed (1.609 seconds).
+
+The peer-file testcase uses the suite's 120-second timetrap; admission uses
+its explicit 600-second timetrap. After removing both mutations and wrappers
+with their isolated worktrees, a clean pinned-OTP run
+`rebar3 ct --suite=test/opendsc_fuzz_SUITE` passed all 5 testcases in 113.322
+seconds. Its Common Test logs confirm 1,000 peer-file, 100 IPv4, and 100 IPv6
+trials. Both scratch worktrees and their generated builds were removed, and
+the clean run left no mutation in the active worktree. No commit or hosted
+operation was made. This closes T064 only; it does not close T020/T066 or
+combined coverage/overall F2 acceptance.
+
+### Supplemental package update discovery (2026-11-04)
+
+Closed a silent update-discovery gap in `scripts/check_updates.escript`: Hex
+metadata candidates now include the exact package identities from
+`config/tooling.lock` as well as `rebar.lock`. The pure planner validates
+supplemental package versions and SHA-256 checksums, deduplicates matching
+identities across the locks, and rejects conflicting package versions rather
+than choosing one implicitly. `rebar3 eunit --module=opendsc_update_tests`
+passed all 7 tests, including malformed checksum, duplicate, and conflicting
+lock controls.
+
+This does not complete T055: proposal execution still lacks authoritative
+regeneration of the OTP source/application lock and every supplemental package
+lock from normal resolver output. No live metadata query, branch, PR, commit,
+or hosted workflow was run. Existing pin values were not changed.
+
+### Latest local documentation and coverage verification (2026-11-04)
+
+A fresh combined coverage attempt began with `escript
+scripts/check_coverage.escript begin` and stopped in `rebar3 eunit --cover`
+after reporting 84 tests, 2 failures, and 3 cancellations. It did not reach
+Common Test, the fresh-export checker, or the 80% threshold, so T020/T066
+remain open. One failure exposed an undocumented manual runnable block in
+`docs/development/testing.md`; the example is now explicitly classified and
+declared in the documentation inventory. After that correction,
+`rebar3 eunit --module opendsc_examples_tests` passed 3/3 tests. The other
+failure was an OSV protocol timeout during the full run;
+`rebar3 eunit --module opendsc_osv_tests` subsequently passed 1/1 test.
+`opendsc_tooling_tests:invalid_options/0` also timed out while awaiting a
+child `dependencies.escript` process: its generator had a 120-second limit
+while each child command runner permits up to 600 seconds. The generator limit
+is now 900 seconds, matching the other integration-level tooling checks.
+Rerunning `rebar3 eunit --generator opendsc_tooling_tests:options_test_`
+passed (1 test, 0 failures, 125.809 seconds). A fresh complete combined
+coverage sequence is running; until it finishes, the complete EUnit result
+and downstream coverage gates remain unverified.
+
+`escript scripts/check_readme.escript --check` passed, and
+`rebar3 ex_doc --ex_doc scripts/ex_doc_strict.escript` completed with
+`doc/index.html` generated. The catalogue `--check` was attempted but
+correctly refused the untracked generated `docs/operations/log-events.md`;
+the clean tracked-tree check remains unverified in this uncommitted
+worktree. The local site build does not carry accepted-main revision/coverage
+metadata: that artifact is created only after the main-branch fresh coverage
+gate. T052 and hosted T074 therefore remain open.
+
+The update automation was separately checked against T056: Dependabot is
+limited to GitHub Actions, the scheduled/manual workflow is guarded to
+`main`, both actions use full 40-character commit pins, and write permissions
+are scoped to its proposal job. The releasing guide documents repository-token
+approval and the absence of a PAT. This is local configuration evidence only;
+T056's local configuration/policy criteria are complete. The hosted workflow
+and a real proposal were not run; T060 remains open for that proof. No hosted
+workflow or proposal was run.
+
+### Coverage rerun follow-up (2026-11-05)
+
+The next fresh combined run reached the end of EUnit but failed with 85 tests,
+1 failure, and 3 cancellations; it did not reach Common Test, fresh-export
+checking, or the coverage threshold. `opendsc_catalogue_tests` encountered a
+Windows child-VM initialization exit (`-1073741502` / `0xC0000142`), and
+`opendsc_tooling_tests:metadata/0` exceeded its 240-second generator limit
+while running child inventory checks.
+
+The catalogue test now starts child Erlang processes with bounded scheduler
+settings, matching the existing tooling-test helper. Its isolated generator
+passed (1 test, 0 failures, 107.029 seconds). The tooling metadata generator
+limit is now 900 seconds; its isolated three-test generator passed with 0
+failures in 459.832 seconds. `rebar3 eunit --module opendsc_release_tests`
+passed 2 tests, including the release workflow token-header contract.
+Focused `rebar3 fmt --check` passed for all three changed test modules.
+
+After the Markdown link corrections, strict ExDoc completed successfully and
+a scan of all 50 generated HTML pages found zero missing local links. This is
+local documentation evidence only; accepted-revision and pinned-run coverage
+metadata are still unavailable. A new fresh combined coverage sequence has
+started; its EUnit, Common Test, export-checker, and threshold outcomes are
+pending. At that point T020/T066 remained open pending the task-specific
+evidence reconciliation below; T020 remains open because the combined sequence
+did not complete.
+
+### T066 local integration reconciliation (2026-11-05)
+
+The local T066 criteria are satisfied independently of the fresh combined
+coverage gate. The full `quality-pinned` workflow contains an unfiltered
+`rebar3 ct --cover` step, so the generated-input suite runs with the existing
+F1 Common Test suites. The recorded CT-with-coverage run passed 113/113 cases
+across documentation, fuzz, compatibility, and peer suites; its measured
+coverage was 88.63% (655/739 handwritten executable lines). The fuzz suite
+also has a later clean 5/5 run with the required 1,000 peer-file, 100 IPv4,
+and 100 IPv6 trials. `docs/development/testing.md` documents the bounds,
+replay, diagnostics/privacy assertions, cleanup, and threat-model evidence
+maintenance; `test/fixtures/documentation-inventory.config` includes
+`docs/security/threat-model.md`.
+
+This closes T066's documentation, normal-CT integration, measured-coverage,
+and threat-model inventory criteria only. It is not a successful fresh
+EUnit-plus-CT coverage sequence: the last completed combined attempt failed
+during EUnit before CT, freshness checking, or threshold enforcement; the
+subsequent attempt was stopped before a final result and is not acceptance
+evidence. T020 and T069 remain open, and the 80% acceptance gate is not
+claimed complete.
+
+### T018/T019 local completion reconciliation (2026-11-05)
+
+The local dependency chain no longer makes F2 implementation wait on the
+maintainer-controlled formatting merge. Existing focused evidence therefore
+closes T018 and T019: pinned OTP 29.1.2/rebar3 3.28.0 xref and independent
+undefined/deprecated/unsafe/undocumented-call controls passed; compile and
+Dialyzer passed with opaque host/realm/peer-id types propagated through the
+production startup/admission path; the identifier mutation suite produced
+both expected contract diagnostics; and focused configuration, registry,
+identifier, and documentation suites passed. Runtime binaries and validation/
+admission order were preserved. F1 defines no session identifier, so none was
+added.
+
+This closes local implementation and focused evidence only. T016/T017 still
+require the separately authorized formatting-only history unit and surviving
+merge hash; full F1 regression/coverage, CI acceptance, and the T007/T010
+readiness gates remain open.
+
+### T021/T022 local workflow implementation reconciliation (2026-11-05)
+
+The local CI workflow implementation is complete. A bounded static contract
+check confirmed pull-request and `main` push triggers, read-only default
+permissions, the three exact job identities, the quality and dependency
+command wiring (including default/test inventory and audit), 45/15-minute
+timeouts, rebar-only cache scope, and 15 full-SHA action references. The
+separate OTP 29 compatibility job uses `29.x` in compatibility mode with a
+45-minute limit; the workflow has no `continue-on-error` shortcut. Publication
+permissions remain confined to the Pages deploy job.
+
+This closes T021/T022's local workflow-wiring criteria, not successful
+execution, check registration, or proof that the compatibility job is
+non-required under hosted protection. T023 and T071-T073 still require actual
+runtime/fork and hosted evidence. T020/T069 and T007/T010 remain open; the
+workflow continues to expose those gates rather than converting their failures
+to success.
+
+### Serialized full EUnit diagnostic (2026-11-05)
+
+Ran one complete `rebar3 eunit` invocation with
+`ERL_FLAGS="+S 1:1 +A 0"` and no concurrent build/test command. It ended with
+`37 tests, 0 failures, 6 cancelled`; the pending test was
+`opendsc_registry_tests:send_failure_and_timeout_test/0`, blocked in
+`application:ensure_all_started(diameter)`. A subsequent single-module
+diagnostic ended with `23 tests, 0 failures, 3 cancelled`, at a different
+`logger:set_primary_config/2` call in
+`opendsc_registry_tests:late_disconnect_observation_test/0`. Running that
+individual test alone passed in 0.278 seconds. The originally pending
+`send_failure_and_timeout_test/0` also passed alone in 0.699 seconds. These
+results do not establish a functional assertion defect; the differing OTP
+service-call stalls are consistent with aggregate runtime/resource contention,
+but do not by themselves prove its cause. The observed pending tests were
+in-process OTP/logger calls, not child-process assertions, so subprocess-heavy
+tests are not established as the cause. The full EUnit suite remains
+unaccepted; no CT or fresh coverage export ran, and T020/T069 remain open.
+
+A subsequent isolated registry-module diagnostic with two schedulers also
+cancelled three tests (24 tests completed, 0 assertion failures); this time
+`suspect_disconnect_cleanup_test/0` stalled in `sys:replace_state/2` from the
+test-only `records/1` helper. Running that test alone also timed out in the
+same helper after its watchdog/cleanup assertions. This is now a reproducible
+registry-test diagnostic, not enough evidence to classify as a production
+registry defect: the timeout is at the test's private-state inspection call,
+and no stable reproducer or failing protocol assertion is established. Do not
+count the registry suite or full EUnit as passing.
+
+A noninteractive Erlang harness then replayed both suspect/watchdog cleanup
+orders with the same registry callbacks, private-table inspection pattern, and
+capture logger handler. It observed the admitted entry during the grace period
+and an empty table after watchdog-down eviction in both orders; neither
+`sys:replace_state/2` call stalled. This narrows the symptom to the EUnit
+execution context or timing, but does not explain or negate the actual EUnit
+cancellation. No registry source change was made for this diagnostic; do not
+mark the suite passed without a successful EUnit run.
+
+### Full EUnit rerun after targeted fixes (2026-11-05)
+
+After the targeted OSV, tool-inventory, SBOM, catalogue, and profiles fixes,
+one serialized `rebar3 eunit` invocation completed on pinned OTP 29.1.2 with
+`ERL_FLAGS="+S 1:1 +A 0"`: **105 tests, 0 failures**, in 5125.179 seconds
+(about 85 minutes). No other build or test suite overlapped this run. The
+machine reached approximately 100% CPU during the run, consistent with the
+observed delay from subprocess-heavy tests; no owned EUnit process remains.
+This closes the earlier EUnit-only diagnostic, but it does not establish
+Common Test, fresh combined coverage, the complete quickstart baseline, or
+T069 acceptance. The F1 T051 waiver and T007/T010 audit barriers are unchanged.
+
+### Serialized Common Test run after full EUnit (2026-11-05)
+
+After the full EUnit process had exited, ran one `rebar3 ct` invocation on
+the same pinned OTP 29.1.2 host with `ERL_FLAGS="+S 1:1 +A 0"`. All **113
+Common Test cases passed**, covering `opendsc_compat_SUITE`,
+`opendsc_docs_SUITE`, `opendsc_fuzz_SUITE`, and `opendsc_peer_SUITE`. This
+was serialized after EUnit, with no overlapping build/test suite. These
+ordinary EUnit and Common Test runs did not produce fresh coverage exports;
+the complete coverage baseline and T069 remain open. No hosted check,
+publication, audit-clean claim, or change to the T051 waiver is implied.
+
+### Local documentation publication validation (2026-11-05)
+
+`rebar3 ex_doc --ex_doc scripts/ex_doc_strict.escript` succeeded on the
+pinned OTP 29.1.2 toolchain. The generated `doc/index.html` redirects to
+`overview.html`, and the site contains the configured guide, API, ADR,
+threat-model, and release-guide pages. This verifies the local warning-fatal
+site build only. `doc/build-metadata.txt` was not generated: this checkout has
+no fresh combined EUnit/Common Test coverage summary and is not an accepted
+main revision. Therefore no artifact revision/coverage claim is made; T052's
+local artifact metadata verification, T020/T069's fresh coverage, and T074's
+hosted Pages proof remain open.
+
+The three workflow metadata checks now share
+`scripts/verify_pages_metadata.sh`: site creation checks the exact fresh
+coverage summary and workflow SHA; packaging and pre-deploy checks require the
+same two-line metadata shape, a full SHA matching `GITHUB_SHA`, and a
+well-formed coverage record. `bash -n` passed. Scoped synthetic-file controls
+accepted well-formed matching data and rejected a stale SHA, malformed
+coverage, and extra fields. `rebar3 eunit --module
+opendsc_pages_metadata_tests` passed (2 tests, 0 failures) with pinned OTP
+29.1.2; its fixture covers matching and stale revisions, both metadata
+validation modes, malformed and mismatched coverage, invalid SHA, extra
+fields, missing files, and the publication-revision checkout required by the
+`pages-artifact` job before it invokes the shared validator. These controls do
+not fabricate `doc/build-metadata.txt` or satisfy T052's actual fresh
+artifact/revision verification; that remains blocked on a fresh accepted
+coverage summary.
+
+### T053 update-planner test evidence (2026-11-05)
+
+`rebar3 eunit --module=opendsc_update_tests` passed all 12 tests in 19.592
+seconds with `ERL_FLAGS="+S 1:1 +A 0"`. Fixture cases cover a stable OTP 29
+patch and Hex update, unsupported majors/prereleases, deduplication, surfaced
+metadata/permission errors, exact-lock/readiness preconditions, and the
+no-direct-main/no-auto-merge proposal boundary. This was a focused offline
+contract run, not the full EUnit suite or a real hosted update proposal;
+T060 remains open.
+
+### T057/T058 local release implementation reconciliation (2026-11-05)
+
+Read-only inspection confirms the tagged `verify` job checks out complete tag
+history, verifies the exact tag SHA and reachability from `main`, uses the
+strict pinned BEAM toolchain, runs the configured pinned quality/dependency
+gates, builds the release CycloneDX inventory and verified draft assets, and
+has read-only contents permission. The separate `publish` job requires
+verification, revalidates the exact source/inventory, and is the only job with
+`contents: write`. The verifier enforces full `vMAJOR.MINOR.PATCH`, matching
+application/relx metadata, exact tag/revision identity, main reachability,
+complete inventory, and immutable expected asset digests. The retry workflow
+accepts only same-tag/revision state, uploads only missing expected assets,
+re-reads and revalidates the release before publication, and fails visibly on
+upload or verification errors without moving the tag.
+
+`rebar3 eunit --module=opendsc_release_tests --verbose` passed both the
+verifier/retry contract and publication-token contract tests (2 tests, 0
+failures). No tag, release, or hosted workflow was invoked. T057/T058 local
+implementation criteria are reconciled. T060/T075 still require authorized
+hosted acceptance. This local work does not close T007/T010 or establish
+release readiness.
+
+### T020 coverage-gate implementation reconciliation (2026-11-05)
+
+The implementation criteria for T020 are met: `check_coverage.escript`
+invalidates old suite exports at `begin`, requires fresh nonempty EUnit and
+Common Test exports, imports both into one Cover database, requires every
+non-generated handwritten source module to be instrumented, and computes the
+80% gate from integer executable-line counts. `rebar.config` enables coverage
+and excludes only the generated `opendsc_s6a` dictionary with an adjacent
+justification; the CI and release commands invoke `rebar3 cover
+--min_coverage=80`. T014's exact-boundary, missing-export, stale-export,
+empty-export, and missing-module tests passed. A prior local `rebar3 ct
+--cover` plus `check_coverage.escript check` reported 88.63% (655/739 lines)
+with both suite export artifacts and required instrumentation.
+
+This closes T020's implementation and focused-contract task, not the
+successful complete EUnit/CT baseline: recent full EUnit attempts still fail
+or cancel before CT and therefore do not yield an accepted combined run.
+T069 remains open for that full baseline; T007/T010 remain fail-closed.
+
+### T070 workflow contract audit (2026-11-05)
+
+Reviewed `.github/workflows/ci.yml`, `release.yml`, and `updates.yml` against
+the automation contract. The pinned quality/dependency lanes use the strict
+`.tool-versions` runtime and exact OTP check, run the required commands without
+`continue-on-error`, and preserve failures from missing exports or cancelled
+tests. The compatibility lane is isolated as a separately named advisory job,
+uses latest stable OTP 29 in explicit compatibility mode, and does not gate or
+mask the pinned lane. The dependency job checks both default and test profiles.
+Validation caches contain only rebar package downloads and key on runner,
+resolved toolchain, locks, and relevant scripts; validation permissions are
+read-only, and Pages packaging/deployment is main-push-only after successful
+required jobs.
+
+The tag workflow verifies exact tag/revision identity, pinned runtime, main
+reachability, and complete assets before a separate write-enabled publish job.
+Its retry path re-fetches and revalidates assets after uploads; errors propagate
+and conflicting/incomplete states remain unpublished. The update workflow is
+main-only, grants write permissions only to its proposal job, and delegates to
+the updater, which creates a reviewable PR and explicitly does not merge or
+write to protected `main`. Existing YAML/Bash structural checks and focused
+release/update contract tests passed; the read-only audit found no coupled
+workflow gap requiring changes. This closes T070's local audit; required-check
+source registration, branch protection, and hosted behavior remain T071-T074.
+
+### T054 release verification contract completion (2026-11-05)
+
+Expanded `test/opendsc_release_tests.erl` with a valid-graph mutation that
+removes the OTP component's locked source-repository reference and requires
+release inventory validation to reject it. Added an upload-failure workflow
+contract that verifies the publication step enables `set -euo pipefail`, runs
+both expected `gh release upload` branches directly in the retry loop, and
+does not convert a failed upload into success with `|| true`. Existing tests
+cover invalid SemVer, tag/application/relx mismatches, non-main reachability,
+compatibility mode, incomplete graph/group/shipped attribution, missing or
+changed source references, and conflicting retry assets.
+
+`rebar3 fmt --check test/opendsc_release_tests.erl` passed and the serialized,
+one-scheduler `rebar3 eunit --module=opendsc_release_tests` run passed all 3
+tests with 0 failures. This verifies local release contracts only; no hosted
+workflow, tag, or release was run. T054 is complete; hosted release readiness
+remains T060/T075 and overall baseline acceptance remains T069.
+
+### T023 focused local runtime evidence (2026-11-05)
+
+At revision `329f1b594a724627856d58c4a77ceda527ae81c1`, pinned OTP 29.1.2
+and rebar3 3.28.0, ran
+`rebar3 ct --suite opendsc_compat_SUITE --case inbound_ipv4,inbound_ipv6`
+with `ERL_FLAGS="+S 1:1 +A 0"` and the scoped
+`REBAR_BASE_DIR="_build/coverage-focused"`; both local loopback cases passed.
+`rebar3 eunit --module opendsc_quality_tests` passed 2 tests with 0 failures
+under the same serialized settings. These are focused local controls, not
+fork-runner evidence, actual newer-OTP 29 compatibility, or the complete
+controlled red/green workflow matrix. Only OTP 29.1.2 is installed on this
+host; T023 remains open until the newer-runtime and fork IPv4/IPv6 criteria
+are observed.
+
+### Pages artifact validator checkout regression (2026-11-05)
+
+The `pages-artifact` job now checks out `${{ github.sha }}` with the pinned
+checkout action and `persist-credentials: false` before downloading the site
+and invoking `scripts/verify_pages_metadata.sh`. A focused workflow contract
+test verifies the checkout is scoped to the artifact job, uses the pinned
+action and exact workflow revision, disables persisted credentials, and
+precedes both artifact download and validation. The focused contract also
+checks that metadata creation follows fresh combined coverage, is main-push
+only, uses the coverage step output and exact checked-out `GITHUB_SHA`, and
+verifies the result before upload. A deployment contract checks main-only
+execution, serialized deployment, scoped Pages/OIDC permissions, artifact
+metadata validation, and rejection of a stale `main` SHA before deploy.
+`rebar3 fmt --check test/opendsc_pages_metadata_tests.erl` passed and the
+focused EUnit module passed 4 tests with 0 failures. `ci.yml` parsed as YAML,
+and the serialized
+warning-fatal `rebar3 ex_doc --ex_doc scripts/ex_doc_strict.escript` build
+passed after updating `docs/development/testing.md` to document the checkout.
+This is local workflow/documentation validation only: no metadata artifact was
+fabricated, and T052/T074 remain open pending fresh accepted-revision coverage
+and hosted publication evidence.
+
+### F2 closeout reassessment (2026-11-05)
+
+At the start of this reassessment, the canonical checklist had 57 of 76 tasks
+checked and 19 open. This index reconciles the then-open IDs against the
+requirements and measured evidence; the later T067 traceability section records
+the additional locally completed task:
+
+| Open task(s) | Verified local state | Required closure evidence / blocker |
+|---|---|---|
+| T007 | Partial production graph, native/source/tool inventories, schema validation, and drift controls are implemented and have focused evidence above. | Complete authentic shipped/toolchain/source/generated-build attribution, including unresolved original compiler/template provenance and remaining vendored/SDK identities. |
+| T010 | Native OSV v1 provider has live supported-package queries and negative service/input tests; real findings remain visible. | Complete supported advisory mapping and successful truthful all-group audit. Seven Ubuntu glibc advisories remain unresolved; do not filter or call the scan clean. |
+| T016 | Formatter is configured; N10 CLI negative control is recorded. Full `rebar3 fmt --check` reports eight existing test files out of format. | Reformat all handwritten inputs in the required behavior-preserving formatting-only history unit and run the F1 validation. The current dirty F2 worktree cannot supply the isolated commit; no commit/PR is authorized. |
+| T017 | No formatting-only merge hash exists in this branch history. | Maintainer-controlled merge and surviving main-history hash; never invent or substitute the current F2 base. |
+| T023 | At `329f1b594a724627856d58c4a77ceda527ae81c1`, local OTP 29.1.2 IPv4/IPv6 compatibility and focused quality selectors passed (see above). | Actual newer stable OTP 29 runtime and fork-runner IPv4/IPv6 results; neither is available from this Windows checkout. |
+| T031 | Policy, README link, and governance tests are present; quickstart records a maintainer report that private reporting is enabled. | Independently inspect the live private-reporting setting and verified route; no hosted setting was changed here. |
+| T048 | Inventory/extras, warning-fatal site build, and links have focused passing evidence. CI creates metadata only from its fresh coverage step on the exact main-push SHA. | Accepted-revision and pinned-run coverage metadata cannot exist until accepted main and a fresh successful required coverage run. |
+| T052 | Publication instructions, shared metadata validator, and its malformed/stale controls are documented and locally tested. | No real artifact was generated: this checkout has no fresh accepted combined coverage summary or accepted-main revision. T074 live-site evidence is separate. |
+| T055 | Planner/update code reads both exact lock sources, deduplicates proposals, and exposes network/permission failures; the focused planner contract passed 12 tests in the recorded run. | Safe authoritative regeneration is still unavailable for OTP source/application metadata and supplemental package/native closures. Do not edit pins or create proposals without those exact resolver inputs. |
+| T060 | Local update/release contracts and real supported Hex advisory controls are recorded. | A real reviewed, deduplicated hosted proposal, complete N9/N12 audit against supported inventory, and proposal/run URLs; requires maintainer authorization and T007/T010 closure. |
+| T068 | The supplemental 2026-11-05 matrix records focused N1-N12 controls; 21 EUnit tests and 9 documentation CT cases passed on the prior fingerprinted snapshot. The affected cleanup/audit selectors were rerun after adding explicit fixture-root assertions (13 EUnit/0 failures; 9 CT/0 failures) and raw output is retained locally. Both independent N11 mutation/replay worktrees and N10's actual formatter CLI rejection/restoration are recorded separately. CI now uploads EUnit/CT raw logs on success or failure, but the workflow has not yet run on GitHub. | Complete exact per-subcase child exit/restoration evidence, refresh the full matrix on a stable snapshot, observe retained workflow artifacts, and run the real blocked smoke PR separately under T072. |
+| T069 | Individual EUnit/CT and coverage-contract evidence is recorded, but ordinary EUnit/CT runs did not create fresh combined exports. A full EUnit run took 5,125 seconds (about 85 minutes). | One fresh, complete, serial baseline with all exports, all modules, at least 80% coverage, and the specified advisory compatibility. Do not infer this from separate historical runs or partial exports. |
+| T071-T072 | Workflow source and exact check names are implemented and reviewed locally. | Register live check identities, apply/inspect protection and Pages/private-reporting settings, safely demonstrate rejection, and observe a defective PR blocked then closed unmerged. Hosted maintainer operations are not authorized here. |
+| T073-T076 | Release, update, and Pages workflows are locally implemented; no accepted F2 PR/main, live site, tag, or release was created. | Protected acceptance merge, live exact-revision Pages, authorized immutable v0.1.0 release with complete downloadable BOM, and post-tag evidence PR. These are sequential maintainer/hosted gates. |
+
+No evidence in this reassessment changes the explicit T051 shell-check waiver,
+the T007/T010 readiness barrier, any accepted pin, or hosted repository state.
+
+### Requirement and success-criteria traceability (T067)
+
+This is an implementation/evidence reconciliation, not a declaration that F2
+has passed. "Locally evidenced" describes repository artifacts and focused
+checks; it does not substitute for the fresh accepted-revision baseline or
+hosted observations. The owning task and remaining acceptance are identified
+for every requirement.
+
+| Requirement | Local implementation/evidence | Remaining acceptance |
+|---|---|---|
+| FR-001 | Apache-2.0 `LICENSE`, application metadata, README link, and ADR-0001 are present (T026, T043). | None locally identified. |
+| FR-002 | Contribution and DCO policy is documented and locally checked (T027, T025). | Hosted review/merge enforcement is FR-006/T071. |
+| FR-003 | Contributor Covenant v2.1 and the agreed enforcement contact are present (T028). | None locally identified. |
+| FR-004 | Security policy names private reporting and response expectations (T029). | Verify private reporting is enabled and inspect its route (T031). |
+| FR-005 | Keep a Changelog, F1/F2 Unreleased entries, and planned v0.1.0 policy are present (T030). | Actual release/version evidence is FR-026/FR-027 and T075. |
+| FR-006 | Governance policy and workflow checks are implemented (T003, T027, T070). | Live protected-main settings, required checks, and safe rejection proof (T071-T072). |
+| FR-007 | Pinned and advisory compatibility workflows are configured (T021-T022). | Fresh full accepted-revision results and actual newer-OTP/fork execution (T023, T069, T071-T073). |
+| FR-008 | Workflow actions use full-SHA pins, dependencies use locks, and publication permissions are scoped (T006, T021, T070). | Verify on the accepted hosted runs and settings (T069, T071-T073). |
+| FR-009 | Warning-as-error, xref and Dialyzer configuration plus focused negative fixtures exist (T013, T018, T070). | Full required baseline and consolidated N1/N2 evidence (T068-T069). |
+| FR-010 | Combined coverage collection, fresh-export/module accounting, threshold enforcement, and contract tests exist (T014, T020). | One fresh complete combined EUnit/CT run meeting 80% (T069); none is claimed by the focused closeout checks. |
+| FR-011 | Documentation, catalogue, README, example, and warning-fatal checks are wired and have focused negative-control evidence (T032-T050). | Fresh complete required run and consolidated N3/N4/N7/N8 evidence (T068-T069). |
+| FR-012 | Shared inventory/audit implementation and fail-closed controls exist (T007-T010 progress above). | T007 completeness and T010 truthful all-group audit remain open; seven Ubuntu glibc advisories remain visible and unresolved. |
+| FR-013 | Actions monitoring and reviewed-proposal workflow are configured (T053, T056). | T055 safe exact-lock regeneration and a real deduplicated proposal (T060); no proposal is claimed. |
+| FR-014 | Formatter is configured and the N10 CLI negative control passed (T016 progress above). | Dedicated behavior-preserving formatting-only history change and resulting main hash (T016-T017). |
+| FR-015 | Opaque nominal identities flow through production consumers; the controlled mutation and focused identifier test passed (T015, T019; bounded checks above). | None locally identified; complete integrated baseline remains T069. |
+| FR-016 | Both bounded generated-input paths, replay support, and normal CT integration are implemented (T061-T066). | Fresh complete run and consolidated scenario evidence (T068-T069). |
+| FR-017 | README structure/status checker and roadmap alignment are implemented and locally checked (T047, T049); the current README, roadmap, and changelog still report F2 in progress. | Reconfirm status on accepted main before merge (T073); no accepted F2 status is advertised. |
+| FR-018 | Public module/function/type/callback documentation checks and missing-doc controls are implemented (T032, T036, T046, T049). | Fresh complete required baseline (T069). |
+| FR-019 | Shared schema and exact configuration-property/reader checks and user reference are implemented (T035, T046, T049). | Fresh complete required baseline (T069). |
+| FR-020 | Module and Markdown executable-example execution and negative controls are implemented (T033, T045, T049). | Fresh complete required baseline (T069). |
+| FR-021 | Event definitions and deterministic generated catalogue/check are implemented with drift controls (T034, T037-T038, T049); the current generated bytes match the source registry. | The ordinary check correctly rejects the candidate's untracked catalogue until it is in repository history; fresh required-run evidence remains T069. |
+| FR-022 | Required documentation structure and future-feature placeholders are inventoried; the threat model/release guide are present (T042, T044, T059, T065). | Fresh complete site/inventory validation and publication acceptance (T048, T069, T074). |
+| FR-023 | ExDoc extras, warning-fatal build, and main-only Pages workflow are implemented (T048, T051). | Accepted-main metadata, actual publication, live-site and stale-run evidence (T052, T074). |
+| FR-024 | Six initial MADR decision records are present (T043). | None locally identified. |
+| FR-025 | Substantive F1 threat model documents current controls and residual risks (T065). | None locally identified; do not infer protections outside F1 scope. |
+| FR-026 | Release verifier/workflow, retry controls, and inventory generation are implemented (T054, T057-T058). | Complete T007 inventory plus accepted tag's attached/reconciled BOM and source-inventory references (T075). |
+| FR-027 | Release, Pages, and governance mechanisms are implemented locally. | Actual v0.1.0 release/BOM, live docs site, and inspected hosted protections/private reporting (T031, T071, T074-T075). |
+| FR-028 | Local negative-control fixtures/tests cover multiple N1-N12 classes; T064 records isolated N11 replay evidence (T049, T064). | T068's complete scenario/revision/cleanup record and a real defective smoke PR observed blocked and closed unmerged (T068, T072). |
+| FR-029 | F1 behavior is preserved in the implementation scope; the T051 shell-validation waiver remains explicitly waived (T001, T024, T029). | Fresh full F1 regression evidence in the complete baseline (T069); the waiver remains waived, not passed. |
+
+| Success criterion | Local implementation/evidence | Remaining acceptance |
+|---|---|---|
+| SC-001 | Required checks and most local negative-control mechanisms are implemented. | All required checks on accepted main, complete N1-N12 evidence, and hosted red smoke PR (T068-T073). |
+| SC-002 | Coverage collection and strict 80% threshold are implemented and contract-tested. | Fresh complete combined coverage result at or above 80% (T069). |
+| SC-003 | Governance documents and six ADRs are present. | Live private-reporting and protected-main settings verified (T031, T071). |
+| SC-004 | Documentation structure, API/schema/example/catalogue/status checks are implemented and focused checks pass. | Complete fresh acceptance baseline and published-site check (T048, T069, T074). |
+| SC-005 | Pages workflow and metadata/stale-deploy controls are implemented. | Live accepted-revision site and hosted failure/stale-run observations (T074). |
+| SC-006 | Release workflow and shared inventory machinery are implemented. | Complete accepted-release graph, attached downloadable BOM, transitive accounting and source inventory reconciliation (T007, T075). |
+| SC-007 | Both fuzz paths, production-boundary mutations, replay helpers and restoration evidence are implemented (T062-T066). | Fresh full required run and consolidated evidence record (T068-T069). |
+| SC-008 | F1 behavior-preservation and explicit waiver policy are retained. | Fresh full F1 regression results; T051 remains waived (T069). |
+
+The README, roadmap, and changelog consistently describe F2 as in progress with
+acceptance gates open. On 2026-11-05, `escript scripts/check_readme.escript
+--check` passed, the documentation suite passed all 9 cases, and catalogue
+bytes were compared through `gen_catalogues.escript --check` using a temporary
+shadow Git index; the repository index and worktree were not staged or changed.
+The ordinary catalogue command correctly refuses the present untracked
+`docs/operations/log-events.md`, so this comparison proves byte freshness only,
+not tracked-output acceptance. Existing T049/T070 records provide the focused
+inventory and workflow/action-pin checks. No accepted revision, complete
+advisory audit, combined-coverage result, hosted setting, smoke-PR result, live
+site, or release is inferred here. T067 reconciliation is complete as a
+truthful status map; the canonical checklist is now 58/76 checked, with 18
+open tasks. All incomplete outcomes remain open under their owning tasks.
+
+### Bounded serialized closeout checks (2026-11-05)
+
+At base revision `329f1b594a724627856d58c4a77ceda527ae81c1` with the F2
+worktree changes present, OTP 29.1.2, and `ERL_FLAGS="+S 1:1 +A 0"`, these
+focused checks were run sequentially using the default `_build` directory:
+
+| Command | Result |
+|---|---|
+| `rebar3 eunit --module opendsc_identifier_tests` | 1 test, 0 failures; the expected default Dialyzer PLT was present and the mutation fixture reported both forbidden identifier substitutions. |
+| `rebar3 eunit --module opendsc_coverage_tests,opendsc_quality_tests` | 3 tests, 0 failures. |
+| `rebar3 ct --suite opendsc_docs_SUITE` | 9 tests, 0 failures. |
+
+These are focused contract results only. They do not create fresh EUnit/CT
+coverage exports or satisfy the complete combined-coverage baseline, T068's
+full N1-N12 evidence record, or any T007/T010 or hosted acceptance gate.
+
+### Supplemental negative-control execution (T068 partial, 2026-11-05)
+
+The following checks ran sequentially at revision
+`329f1b594a724627856d58c4a77ceda527ae81c1` with the dirty F2 source snapshot
+SHA-256 `03288f2ed23f7bbd52d2fabe568e139d7e140a7ba47f793704c89d9c6f2069fb`
+(224 tracked and non-ignored untracked files, computed from sorted path and
+per-file SHA-256 entries), rebar3 3.28.0 / OTP 29 / ERTS 17.1.1, and
+`ERL_FLAGS="+S 1:1 +A 0"`. Each harness command exited 0;
+for negative controls, this means the test assertions observed the expected
+rejection, not that the intentionally defective input was accepted.
+
+| Requirement/scenario | Controlled condition exercised | Actual result |
+|---|---|---|
+| N1 | Compiler warning under the warning-as-error contract (`test/opendsc_quality_tests.erl`; T013 evidence above) | Focused quality assertions passed; expected rejection observed. |
+| N2a-d | Undefined, deprecated, unsafe, and undocumented calls (`test/opendsc_quality_tests.erl`; T013 evidence above) | Focused xref assertions passed for all four categories; expected rejections observed. |
+| N3a | Incorrect module doctest (`test/opendsc_examples_tests.erl`, `test/fixtures/examples/example_contract_wrong.erl.src`) | The negative assertion observed `ct_doctest:module/3` raise `{1, errors}`; the fixture module is unloaded and its owned temporary tree removed in `after`. |
+| N3b | Incorrect Markdown guide example (`test/opendsc_examples_tests.erl`, `test/fixtures/examples/wrong.md`) | The negative assertion observed `ct_doctest:file/2` raise `{1, errors}`; the committed fixture is not modified. |
+| N4a | Missing public module/function/type/callback documentation (`test/opendsc_docs_SUITE.erl`, `test/fixtures/documentation-contracts/missing_api_docs.erl.src`) | Documentation negative-control assertions passed and detected each missing public entry. |
+| N4b-c | Configuration reference missing and extra parameter rows (`test/opendsc_docs_SUITE.erl`) | The CT negative-control assertions passed; both row-set mismatches were rejected. |
+| N5 | Controlled peer-id/realm-to-host type confusion (`test/fixtures/quality/identifier_confusion.erl.src`, exercised by `test/opendsc_identifier_tests.erl`) | On revision `329f1b594a724627856d58c4a77ceda527ae81c1`, OTP 29.1.2 / ERTS 17.1.1 / rebar3 3.28.0, `rebar3 eunit --module opendsc_identifier_tests` passed (1 test, 0 failures). Its direct `dialyzer:run` assertion observed `warn_contract_types` / `invalid_contract` for both `peer_id_as_host/1` and `realm_as_host/3`; the test's `after` cleanup removed its temporary fixture tree. Focused-input fingerprint: `52dd9f24511f76242ea90508dc1c37e6bee4d06e5761e454fb0e55cddde48e0f`. |
+| N6 | Below-80% coverage and exact-80% boundary (`test/opendsc_coverage_tests.erl`) | Coverage contracts passed: below-threshold rejected and the exact boundary accepted. |
+| N7 | Event definition changed without a matching catalogue (`test/opendsc_catalogue_tests.erl`) | Catalogue controls passed; expected drift rejection asserted. |
+| N8 | README feature status inconsistent with roadmap (`test/opendsc_catalogue_tests.erl`, `scripts/check_readme.escript`) | Catalogue/status EUnit controls passed; standalone `escript scripts/check_readme.escript --check` also passed on the current consistent files. |
+| N9 | Known-vulnerable `hackney@1.20.1` inventory (`test/opendsc_dependency_tests.erl`) | The audit assertion observed exit 1 and reported `GHSA-vq52-99r9-h5pw`; the separate `proper@1.5.0` fixture remains clean. This does not establish a clean T010 audit. |
+| N10 | Misformatted source (`test/opendsc_quality_tests.erl` and actual CLI control) | Actual CLI rejected the isolated malformed copy with exit 1; formatting restored it and the second check exited 0, as detailed above. |
+| N11a-b | Invalid peer-file and admission-boundary regressions | Both detached-worktree mutations were independently detected and replayed; restoration and subsequent clean fuzz results (5/5, with required trial counts) are recorded under T064 above. |
+| N12a | Advisory service unavailable (`test/opendsc_osv_tests.erl`) | The provider negative control observed exit 2 with outcome `error` and the service-unavailable diagnostic. |
+| N12b | Unsupported inventory source (`test/opendsc_dependency_tests.erl`) | The audit negative control observed exit 2 and wrote an `error` report rather than `clean`. |
+
+The five focused invocations comprised 21 EUnit tests and 9 documentation CT
+cases, all passing with zero failures:
+
+| Focused command | Observed result |
+|---|---|
+| `rebar3 eunit --module opendsc_quality_tests,opendsc_identifier_tests,opendsc_coverage_tests,opendsc_governance_tests` | 5 tests, 0 failures |
+| `rebar3 ct --suite opendsc_docs_SUITE` | 9 cases, 0 failures |
+| `rebar3 eunit --module opendsc_osv_tests` | 1 test, 0 failures |
+| `rebar3 eunit --module opendsc_dependency_tests` | 1 test, 0 failures |
+| `rebar3 eunit --module opendsc_examples_tests,opendsc_events_tests,opendsc_catalogue_tests,opendsc_doctest_tests,opendsc_ex_doc_tests` | 14 tests, 0 failures |
+
+The separate N10 CLI and N11 replay evidence is linked above and was not
+rerun as part of this batch. In N4, the documentation test's `after` cleanup
+unloads the temporary fixture module and removes its owned fixture tree. The
+test summary above is preserved in the session's execution history, but raw
+logs were not captured as workflow artifacts; this matrix records test
+assertions and expected outcomes, not independent per-case child-process
+statuses or cleanup confirmation for every fixture. Therefore this is
+additional local evidence, not completion of T068, the fresh combined-coverage
+baseline T069, or any T007/T010 or hosted acceptance gate.
+
+N5's focused assertion was revalidated separately on the same worktree
+revision and toolchain after the matrix run; this confirms the required
+static-analysis failure for both confused identifier contracts, not merely
+runtime identifier behavior. It does not replace the required full-run
+negative-evidence artifact or the other T068 per-subcase records.
+
+### Focused native-lock regression follow-up (2026-11-05)
+
+After prior broader tooling runs cancelled this generator while it waited for
+an expected-error child command, the isolated native-lock generator was rerun
+sequentially on the Windows host with pinned OTP 29.1.2 / rebar3 3.28.0 and
+`ERL_FLAGS="+S 1:1 +A 0"`:
+
+```text
+rebar3 eunit --generator opendsc_tooling_tests:native_lock_test_
+Result: 1 test, 0 failures; 882.787 seconds.
+```
+
+No source or test change was needed for this rerun. It establishes a passing
+focused native-lock generator, not a passing full tooling module or fresh
+combined coverage run; the long runtime and prior intermittent child-process
+failures remain relevant when scheduling future validation. T007/T010 and the
+complete T069 baseline remain open.
+
+### Authoritative Ubuntu glibc advisory recheck (2026-11-05)
+
+Read-only GETs to the official OSV vulnerability API on 2026-11-05 returned
+all seven records for the locked Ubuntu 24.04 LTS source package `glibc` /
+binary `libc6` version `2.39-0ubuntu8.9`. Each Noble affected range has
+`introduced=0` and no `fixed` event. Canonical's CVE tracker was also queried
+directly; its status is recorded separately below because `Ignored` and
+`Needs evaluation` are not fixed-package evidence. Tracker requests that
+timed out are explicitly not represented as a Canonical disposition.
+
+| Advisory | OSV record (last modified) | Canonical Ubuntu 24.04 disposition observed 2026-11-05 |
+|---|---|---|
+| `UBUNTU-CVE-2016-20013` | [OSV](https://api.osv.dev/v1/vulns/UBUNTU-CVE-2016-20013), 2026-09-10 | [Ubuntu CVE tracker](https://ubuntu.com/security/CVE-2016-20013): Ignored for Noble; no fixed version stated. OSV still matches the pinned source version. |
+| `UBUNTU-CVE-2026-18374` | [OSV](https://api.osv.dev/v1/vulns/UBUNTU-CVE-2026-18374), 2026-09-10 | [Ubuntu CVE tracker](https://ubuntu.com/security/CVE-2026-18374): Vulnerable for Noble; no fixed version stated. |
+| `UBUNTU-CVE-2026-8674` | [OSV](https://api.osv.dev/v1/vulns/UBUNTU-CVE-2026-8674), 2026-09-24 | Canonical tracker request timed out; OSV still matches the pinned source version and has no fixed event. |
+| `UBUNTU-CVE-2026-86805` | [OSV](https://api.osv.dev/v1/vulns/UBUNTU-CVE-2026-86805), 2026-09-25 | [Ubuntu CVE tracker](https://ubuntu.com/security/CVE-2026-86805): Needs evaluation for Noble; an upstream patch is listed, but no fixed Noble package version is stated. |
+| `UBUNTU-CVE-2026-89092` | [OSV](https://api.osv.dev/v1/vulns/UBUNTU-CVE-2026-89092), 2026-09-25 | [Ubuntu CVE tracker](https://ubuntu.com/security/CVE-2026-89092): Vulnerable for Noble; no fixed version stated. |
+| `UBUNTU-CVE-2026-95818` | [OSV](https://api.osv.dev/v1/vulns/UBUNTU-CVE-2026-95818), 2026-09-25 | [Ubuntu CVE tracker](https://ubuntu.com/security/CVE-2026-95818): Needs evaluation for Noble; an upstream patch is listed, but no fixed Noble package version is stated. |
+| `UBUNTU-CVE-2026-97399` | [OSV](https://api.osv.dev/v1/vulns/UBUNTU-CVE-2026-97399), 2026-10-01 | [Ubuntu CVE tracker](https://ubuntu.com/security/CVE-2026-97399): Needs evaluation for Noble; the tracker note describes a Power8-specific issue and no fixed Noble package version is stated. |
+
+This evidence establishes that no authoritative fixed Noble package version
+for the pinned source version was found in the queried OSV records or tracker
+pages. It does **not** assert that Canonical classifies all seven as
+`Vulnerable`: one is `Ignored`, several are `Needs evaluation`, and one
+tracker lookup timed out. Per the selected fail-closed policy, these
+distinctions do not authorize suppressing an OSV result, changing the pin, or
+claiming a clean audit. The 2026-11-03 local `apt-cache policy` observation
+also had installed and candidate `libc6` both at `2.39-0ubuntu8.9`; it is
+historical repository-metadata evidence, not a fresh apt-index check on this
+Windows host. A fix for another Ubuntu series (including 26.04) is not a fix
+for the locked Ubuntu 24.04 base.
+
+### F3 sequencing disposition (2026-11-05)
+
+By explicit user direction, every currently open F2 task is nonblocking for
+F3 refinement and isolated implementation. The exact open IDs and scope
+boundaries are recorded in `tasks.md` and `closeout-plan.md`. This does not
+change F2 acceptance or permit integration to `main` before the roadmap's F2
+dependency is met. T007/T010 remain fail-closed for F2 inventory, audit, and
+release readiness; the glibc records above remain unresolved under the
+no-suppression/no-waiver policy. No F3 work was started in this F2 worktree.
+
+### Serialized timeout and coverage baseline (2026-11-05)
+
+On the Windows development host at worktree revision
+`329f1b594a724627856d58c4a77ceda527ae81c1`, with OTP `29.1.2`, rebar3
+`3.28.0`, and serialized Erlang workers (`ERL_FLAGS="+S 1:1 +A 0"`), the
+fresh scoped sequence produced:
+
+| Check | Result |
+|---|---|
+| Strict OTP check | Passed |
+| Repository-wide `rebar3 fmt --check` | Failed on eight existing files: `opendsc_validator_build_tests.erl`, `opendsc_test_peer.erl`, `opendsc_log_tests.erl`, `opendsc_peer_SUITE.erl`, `opendsc_doctest_tests.erl`, `opendsc_config_tests.erl`, `opendsc_capture_handler.erl`, and `opendsc_compat_SUITE.erl` |
+| Compile, xref, Dialyzer | Passed |
+| Dependency check and audit | Both returned 2 because native/shipping attribution, build-toolchain/source provenance, and full inventory integration/proof remain incomplete; no clean audit is claimed |
+| Full EUnit with coverage | 110 tests, 0 failures; 3383.120 seconds (56m23s) |
+| Common Test with coverage | 113 tests passed |
+| Fresh combined handwritten-core coverage | 91.47% (676/739 executable lines); the 80% threshold passed |
+
+This was one serialized coverage run, not complete T069 evidence: the
+repository-wide formatter check failed, T007/T010 remain incomplete, and the
+T069 matrix also requires other core, documentation, fuzz, and F1 regression
+evidence. The timeout cleanup regression below was added after this EUnit run
+started, so it was validated separately rather than counted in the 110 tests.
+
+The relevant subprocess limits remain finite: `profiles_test_` and
+`native_lock_test_` each have an EUnit limit of 1800 seconds; the tooling
+helper allows 600 seconds for `dependencies.escript`, 180 seconds for
+`check_otp.escript`, and 60 seconds for other commands. `parallel_commands/1`
+defaults to 30 seconds; the native-isolation and concurrent-SBOM cases use
+180 and 120 seconds respectively. The inventory helper's child-port deadline
+is 60 seconds, with up to two retries for the specific Windows child-VM
+initialization exit code. The full EUnit run passed without hitting its
+profile/native-lock generator limits.
+
+The timeout review found that `parallel_commands/2` raised on its group
+deadline but did not cancel its still-running worker processes. Those workers
+could retain child ports with a 600-second deadline and overlap later tests.
+It now terminates outstanding workers and waits up to five seconds for each
+worker exit before re-raising the original failure. The focused
+`parallel_commands_timeout_cleanup_test_` passed (1 test, 0 failures,
+1.087 seconds), and `rebar3 fmt --check test/opendsc_tooling_tests.erl` passed.
+No existing test timeout or acceptance threshold was raised or disabled.
+
+The `quality-pinned` CI job has a 45-minute overall limit on `ubuntu-24.04`;
+this Windows run's EUnit alone exceeded that limit. The different CI runner
+means this local measurement does not prove a CI timeout failure, and no
+hosted runtime evidence justifies changing that job limit. Do not attribute
+the long local run to CPU saturation alone: sampled Erlang parent CPU time
+was modest, while subprocess work continued serially.
+
+### Focused closeout verification after formatting preparation
+
+The current worktree remains at commit
+`329f1b594a724627856d58c4a77ceda527ae81c1`; OTP is 29.1.2, rebar3 is 3.28.0,
+and Erlang workers were serialized with `ERL_FLAGS="+S 1:1 +A 0"`. The
+implementation-source fingerprint is
+`cf9f1fd7850f6aef03297688aa36dd8314bc53c6f71af6051a44999ccb7889fa`,
+computed as SHA-256 over sorted `path + per-file SHA-256` entries for all
+tracked and non-ignored untracked files under `src/`, `test/`, `scripts/`, and
+`config/`, plus `.tool-versions`, `rebar.config`, and `rebar.lock`.
+
+The repository-wide formatter command now passes. A standalone
+`format-only-f1.patch` was prepared against the accepted F1 base `5548432`;
+it changes only the six F1 files that were unformatted in that base:
+`opendsc_test_peer.erl`, `opendsc_log_tests.erl`, `opendsc_peer_SUITE.erl`,
+`opendsc_config_tests.erl`, `opendsc_capture_handler.erl`, and
+`opendsc_compat_SUITE.erl`. The other two files among the eight failures in
+the current dirty F2 worktree are already formatted in the F1 base and their
+formatting differences belong to later F2 edits, not the standalone F1 patch.
+The patch applies cleanly to the F1 file set, the resulting eight-file
+candidate passes `rebar3 fmt --check`, and Erlang lexical token streams are
+identical before/after formatting for all eight files. Patch SHA-256:
+`8856aa47ca0af4d8be22498bfffbfe89b60d76b70fce32c5a75794359cdefc85`.
+This validates formatting isolation only; F1 compile/xref/Dialyzer/EUnit/CT/
+coverage validation and a real format-only history/merge are still required
+for T016/T017.
+
+Focused N-control commands were rerun serially and their raw local console
+outputs are retained in the ignored workspace files
+`specs/002-governance-ci/evidence/t068-local-negative-controls.log` and
+`specs/002-governance-ci/evidence/post-format-focused-verification.log`.
+Results:
+
+| Command group | Result |
+|---|---|
+| `opendsc_quality_tests`, `opendsc_identifier_tests`, `opendsc_coverage_tests`, `opendsc_governance_tests` | 5 EUnit tests, 0 failures |
+| `opendsc_docs_SUITE` | 9 Common Test cases passed |
+| `opendsc_examples_tests`, `opendsc_events_tests`, `opendsc_catalogue_tests`, `opendsc_doctest_tests`, `opendsc_ex_doc_tests` | 14 EUnit tests, 0 failures |
+| `opendsc_dependency_tests` | 1 EUnit test, 0 failures; vulnerable fixture was detected, not accepted as clean |
+| `opendsc_osv_tests` | 1 EUnit test, 0 failures; unavailable/invalid-CA service response remained an error |
+| `opendsc_pages_metadata_tests` | 4 EUnit tests, 0 failures |
+| `opendsc_update_tests` | 12 EUnit tests, 0 failures |
+| `parallel_commands_timeout_cleanup_test_` | 1 EUnit test, 0 failures |
+| Isolated N10 malformed-source formatter CLI control | Expected exit 1; temporary fixture removed; subsequent repository-wide formatter check exited 0 |
+| `rebar3 fmt --check`; `git diff --check` | Both exit 0; Git emitted only existing LF-to-CRLF working-copy warnings |
+
+These are focused local runs, not uploaded workflow artifacts. N11's detached
+mutation/replay controls were not repeated or captured in this run, and the
+local logs do not prove every subcase's independent cleanup/child exit status.
+T068 remains open for its complete per-subcase evidence and retained CI
+artifacts; T069 was not rerun. No full-suite or audit acceptance is claimed.
+
+### Exact Git-source OSV audit identity (2026-11-05)
+
+The OSV v1 query API supports a commit-only query (`{"commit":"<full commit>"}`)
+without a package/version request. `scripts/dependencies.escript` now maps
+bundled components only when they carry an exact 40-character lowercase Git
+revision and an HTTPS GitHub repository. The audit report records a canonical
+`pkg:github/<owner>/<repository>@<revision>` identity and sends the exact
+commit-only query; unsupported hosts and malformed revisions remain exit-2
+errors. No `pkg:hex` identity is assigned to an OTP or source component.
+
+The pinned OTP commit
+`d199a49a01a2079afb6f2c5c9ae047cd4555e68d`, rebar3 commit
+`183065cc3f7ec5a9d9d4936f7e1df6246178df40`, and validator-source commit
+`b3cfa4b0edc356dad07e0b6e7ab6da0a94af0246` were each queried at
+`https://api.osv.dev/v1/query`; none returned advisory IDs. The focused
+`rebar3 eunit --module opendsc_dependency_tests` run passed (1 test, 0
+failures, 139.090 seconds), including a live OTP commit query and negative
+controls for an unsupported repository and malformed revision.
+
+This adds supported source-commit coverage without changing pins, the
+completeness guard, advisory policy, or the inventory. At the time of this
+reconciliation, static comparison of the recorded 126-component Linux graph
+against the implemented OSV mappings left three exact unsupported query
+identities:
+
+* `dotnet-sdk` 10.0.403: verified distribution URL and SHA-512, but no
+  OSV-supported package ecosystem/PURL or exact source commit.
+* The shipped `opendsc` release component: its source is recorded as
+  `bundled:release:opendsc`, but the dirty working tree has no immutable source
+  revision that identifies the built bytes.
+* Shipped `release-root-files`: its reviewed manifest digest identifies the
+  generated files, but no exact source revision ties them to a repository
+  tree.
+
+The remaining recorded components map through Hex, NuGet, Go, Ubuntu 24.04
+source-package/version, or exact GitHub-commit queries. This is static
+reconciliation, not a production audit result: `check`, `sbom`, and `audit`
+still stop at `require_complete_inventory/1` before these mappings are
+exercised on the full graph. Do not omit these components, invent source
+commits, or treat artifact hashes as advisory identities. The dotnet-sdk gap
+listed here is superseded by the exact official source-tag mapping documented
+below. The two first-party shipped gaps remain unresolved. The seven Ubuntu
+glibc findings remain unfiltered. F2 does not require signed release
+attestations or original compiler/template authentication; this does not relax
+exact source, lock, artifact, integrity, group, dependency-edge, or shipped
+evidence. T007/T010 remain open.
+
+### Quality-fixture cleanup assertions (2026-11-05)
+
+`test/opendsc_quality_tests.erl` now asserts that the temporary roots used by
+the compiler-warning and xref negative controls are absent after their cleanup
+blocks run. `rebar3 fmt --check test\opendsc_quality_tests.erl` passed, and
+`ERL_FLAGS="+S 1:1 +A 0" rebar3 eunit --module opendsc_quality_tests` passed
+both tests (0 failures, 0.398 seconds); raw output is retained in
+`specs/002-governance-ci/evidence/t068-quality-cleanup.log`. The earlier
+38-test/9-case matrix and
+raw logs used source fingerprint `cf9f1fd...`, before this test-only change;
+this focused rerun does not replace a refreshed all-subcase T068 evidence
+matrix or its missing N11/CI artifacts.
+
+### T010 explicit unsupported-identity controls (2026-11-05)
+
+`test/opendsc_dependency_tests.erl` now includes the three statically
+reconciled full-graph identities that lack a supported OSV query:
+`dotnet-sdk` 10.0.403, shipped `opendsc`, and shipped `release-root-files`.
+Each must return exit 2 with an error naming the component; none may produce a
+clean report. `rebar3 fmt --check test\opendsc_dependency_tests.erl` passed,
+and the serialized `ERL_FLAGS="+S 1:1 +A 0" rebar3 eunit --module
+opendsc_dependency_tests` run passed (1 test, 0 failures, 152.257 seconds).
+The positive OTP commit query and malformed/unsupported Git-source controls
+remain in the same selector. This test preserves the fail-closed barrier; it
+does not make the unsupported components auditable or satisfy T007/T010.
+
+### Focused T068 rerun after local closeout (2026-11-05)
+
+After the cleanup assertions and unsupported-identity controls were present,
+the affected selectors were rerun serially on the current Windows worktree
+with OTP 29.1.2, rebar3 3.28.0, and `ERL_FLAGS="+S 1:1 +A 0"`:
+
+| Command | Result |
+|---|---|
+| `rebar3 fmt --check` | Passed; all matched files use erlfmt style. |
+| `rebar3 eunit --module opendsc_quality_tests` | 2 tests, 0 failures; 0.542 seconds. |
+| `rebar3 eunit --module opendsc_dependency_tests` | 1 test, 0 failures; 143.681 seconds. |
+
+Raw command output is retained in the ignored local artifact
+`specs/002-governance-ci/evidence/t068-closeout-current.log`. For these focused
+runs, the source snapshot fingerprint is
+`db55491536470865b5da632f3090722a750b0f7aad1bda6d96ab834e6eefa72e`,
+computed as SHA-256 over sorted `path<TAB>file-SHA256<LF>` entries for the 116
+tracked and non-ignored untracked paths under `src/`, `test/`, `scripts/`, and
+`config/`, plus `.tool-versions`, `rebar.config`, and `rebar.lock`. This is a
+fingerprint for the focused source snapshot, not evidence that every N1-N12
+subcase was rerun on it. It does not replace the per-subcase cleanup/status
+matrix or CI artifact retention required by T068, nor the fresh combined
+coverage run required by T069.
+
+### T068 fixture-cleanup assertions and CI log retention (2026-11-05)
+
+The N3-N9 negative-control helpers now assert that their uniquely owned
+temporary roots are absent after cleanup in `opendsc_examples_tests`,
+`opendsc_docs_SUITE`, `opendsc_coverage_tests`, `opendsc_catalogue_tests`,
+`opendsc_identifier_tests`, and `opendsc_dependency_tests`. The focused
+selectors passed serially:
+
+| Command | Result |
+|---|---|
+| `rebar3 eunit --module opendsc_identifier_tests,opendsc_coverage_tests,opendsc_catalogue_tests,opendsc_dependency_tests,opendsc_examples_tests` | 13 tests, 0 failures; 513.932 seconds. |
+| `rebar3 ct --suite opendsc_docs_SUITE` | 9 cases passed. |
+| `rebar3 fmt --check` | Passed. |
+
+Raw output is retained locally in the ignored files
+`specs/002-governance-ci/evidence/t068-cleanup-assertions-eunit.log` and
+`specs/002-governance-ci/evidence/t068-cleanup-assertions-ct.log`. These runs
+used source fingerprint
+`8936e3edb5a404a6e1f49d542d5fb7136c0d5f2b4c8ca0ab9fe457de6f75dd8a`
+(116 sorted source/lock paths; the hashing procedure is specified in the
+preceding T068 rerun entry).
+
+`.github/workflows/ci.yml` now tees the required EUnit and Common Test output
+to `f2-evidence/eunit.log` and `f2-evidence/common-test.log`, then uploads
+those logs on success or failure as a run- and attempt-specific artifact with
+14-day retention. The workflow YAML and artifact-step contract passed local
+validation; no hosted workflow was run, so no uploaded artifact or retention
+is claimed. T068 remains open for its complete per-subcase evidence and
+observed CI artifact, including the separate N11 mutation/replay evidence.
+
+### T016 isolated F1 formatting-candidate validation (2026-11-05)
+
+The standalone formatting patch
+`specs/002-governance-ci/format-only-f1.patch` was applied in a temporary
+detached worktree at the accepted F1 revision
+`5548432582630b86177b36a83ab06299e559a632`. The candidate contained exactly
+the six formatter-only test-file changes; `git diff --check` passed.
+With OTP 29.1.2 / ERTS 17.1.1 / rebar3 3.28.0 and serialized schedulers
+(`ERL_FLAGS="+S 1:1 +A 0"`), the required local F1 checks passed:
+
+| Check | Result |
+|---|---|
+| `rebar3 compile` | Passed. |
+| `rebar3 xref` | Passed. |
+| `rebar3 dialyzer` | Passed; analyzed 11 project files. |
+| `rebar3 eunit --cover` | 41 tests, 0 failures (11.115 seconds). |
+| `rebar3 ct --cover` | 99 cases passed. |
+| `rebar3 cover --min_coverage=80` | 90% total combined EUnit/Common Test coverage; threshold passed. |
+| `git diff --check` | Passed; candidate contains only the six formatter patch files. |
+
+`rebar3 fmt --check` was also attempted inside the clean F1 worktree, where
+the formatter prerequisite is not configured (`Command fmt not found`).
+The six-file patch had already passed the locked formatter check in a clean
+copy and token-equivalence comparison recorded above; the full current F2
+worktree formatter check also passes. No formatter dependency or manifest
+change was added to the isolated F1 candidate because T016 requires those
+prerequisites to be delivered separately. The explicit F1 T051 shell waiver
+remains waived, not passed. The temporary worktree was removed after
+validation. These local results do not perform or claim the dedicated
+format-only commit/PR/merge required to close T016/T017.
+
+### T007/T010 .NET SDK source attribution (2026-11-05)
+
+The official [.NET source-build notice for SDK 10.0.403](https://github.com/dotnet/source-build/discussions/5676)
+specifies the `dotnet/dotnet` tag `v10.0.403` as the source-build tag. The
+[GitHub tag-ref API](https://api.github.com/repos/dotnet/dotnet/git/ref/tags/v10.0.403)
+resolves it to exact commit
+`5a2162bea6845eabc1fc721624a43568c65db3b1`. A direct OSV v1 commit query for
+that repository/commit returned an empty vulnerability list; the actual
+dependency-test path now also checks that the graph maps to
+`pkg:github/dotnet/dotnet@5a2162bea6845eabc1fc721624a43568c65db3b1` and sends
+the exact commit query.
+
+`config/validator-build.config` now pins the SDK source repository, tag, and
+commit alongside the unchanged platform archive URLs and SHA-512 digests.
+`config/tooling.lock` pins the updated recipe SHA-256
+`09d9bc04c6829cc74c91e43a3c3b05ed25c786199a79b1a0a165625bce7b4389`.
+`scripts/dependencies.escript` validates the GitHub source identity, full
+commit, and tag/version relationship, then carries those attributes into the
+SDK graph component; it does not infer a NuGet package identity or treat the
+archive checksum as an advisory identity.
+
+Focused validation passed serially with OTP 29.1.2 / ERTS 17.1.1 / rebar3
+3.28.0 and `ERL_FLAGS="+S 1:1 +A 0"`:
+
+| Command | Result |
+|---|---|
+| `rebar3 eunit --generator opendsc_tool_inventory_tests:validator_recipe_test_` | 1 test, 0 failures; exact source/tag/revision and malformed-source controls passed. |
+| `rebar3 eunit --generator opendsc_tool_inventory_tests:validator_source_test_` | 1 test, 0 failures; graph/recipe attribution propagated to the SDK component. |
+| `rebar3 eunit --module opendsc_dependency_tests` | 1 test, 0 failures; live commit mapping/query succeeded, while the two unsupported first-party source identities remained exit-2 errors. |
+
+This removes `dotnet-sdk` 10.0.403 from the known unsupported audit identities
+for this graph. It does not prove complete production graph reconciliation:
+actual production commands still stop at the fail-closed completeness guard.
+The shipped OpenDSC and release-root source revisions remain unavailable
+without an accepted immutable source revision; all seven Ubuntu Noble glibc
+findings remain visible and unresolved. No package pin, advisory, or release
+policy was changed.
+
+### SDK source-attribution focused recheck (2026-11-05)
+
+After correcting a test-variable shadowing error in the CycloneDX property
+assertion, the following serialized checks passed on OTP 29.1.2 / ERTS 17.1.1 /
+rebar3 3.28.0 with `ERL_FLAGS="+S 1:1 +A 0"`:
+
+| Command | Result |
+|---|---|
+| `rebar3 eunit --generator opendsc_tool_inventory_tests:validator_source_test_` | 1 test, 0 failures in 39.861 seconds; the generated SDK component retained the exact source-repository/tag/commit properties. |
+| `rebar3 eunit --generator opendsc_tool_inventory_tests:validator_recipe_test_` | 1 test, 0 failures in 1.748 seconds; the source-build recipe and malformed-source controls passed. |
+| `rebar3 eunit --module opendsc_dependency_tests` | 1 test, 0 failures in 181.124 seconds; the live SDK commit mapping/query passed and unsupported first-party identities remained errors. |
+| `rebar3 fmt --check` | Passed; all matched Erlang files use the configured formatter. |
+| `git diff --check` and recipe-lock digest comparison | Passed; `config/validator-build.config` SHA-256 matched `config/tooling.lock` (`09d9bc04c6829cc74c91e43a3c3b05ed25c786199a79b1a0a165625bce7b4389`). |
+| `rebar3 ex_doc --ex_doc scripts/ex_doc_strict.escript` | Completed successfully with the warning-fatal wrapper. |
+| `escript scripts/check_readme.escript --check` | Passed; README structure, feature statuses, and release claims are consistent. |
+| `escript scripts/gen_catalogues.escript --check` | Correctly rejected the still-untracked `docs/operations/log-events.md`; a non-mutating `--print` byte comparison matched the generated catalogue exactly. Do not stage or claim the tracked-output gate passed until the accepted change is in Git history. |
+
+These focused checks validate only the SDK attribution change; they are not a
+fresh full EUnit/CT/coverage run and do not close T007, T010, or T069. The
+production inventory completeness barrier and all seven unfiltered Ubuntu
+Noble glibc findings remain unchanged.

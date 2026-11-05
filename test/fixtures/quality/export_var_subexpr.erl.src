@@ -1,0 +1,8 @@
+-module(export_var_subexpr).
+-export([run/1]).
+
+run(File) ->
+    case file:open(File, AllOpts = [write, {encoding, utf8}]) of
+        {ok, Fd} ->
+            {Fd, AllOpts}
+    end.

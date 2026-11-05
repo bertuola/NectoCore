@@ -1,0 +1,11 @@
+-module(identifier_confusion).
+-export([realm_as_host/3, peer_id_as_host/1]).
+
+-spec realm_as_host(pid(), opendsc_config:realm(), opendsc_config:host()) ->
+    ok | discard | 3010.
+realm_as_host(Owner, Realm, Host) ->
+    opendsc_registry:admit(Owner, Realm, Host).
+
+-spec peer_id_as_host(opendsc_config:peer_id()) -> opendsc_config:host().
+peer_id_as_host(PeerId) ->
+    opendsc_config:identity_host(PeerId).

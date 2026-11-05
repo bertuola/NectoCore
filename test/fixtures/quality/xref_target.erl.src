@@ -1,0 +1,16 @@
+-module(xref_target).
+-moduledoc "Targets used to exercise OTP xref analyses.".
+-export([undocumented/0, unsafe/0, deprecated/0]).
+-unsafe([{unsafe, 0, possibly}]).
+-deprecated([{deprecated, 0, "Use documented/0 instead"}]).
+
+undocumented() ->
+    ok.
+
+-doc "An explicitly unsafe function.".
+unsafe() ->
+    ok.
+
+-doc "A deprecated function.".
+deprecated() ->
+    ok.

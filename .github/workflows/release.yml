@@ -1,0 +1,285 @@
+name: Verified release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify tagged revision
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      OPENDSC_OTP_MODE: strict
+    steps:
+      - name: Check out the complete tagged history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fetch protected main for reachability verification
+        run: git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+
+      - name: Set up the exact BEAM toolchain
+        id: beam
+        uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124
+        with:
+          version-file: .tool-versions
+          version-type: strict
+
+      - name: Verify the tag, release metadata, and main reachability
+        run: |
+          escript scripts/verify_release.escript preflight \
+            --tag "$GITHUB_REF_NAME" \
+            --revision "$GITHUB_SHA"
+
+      - name: Build and verify the locked validator
+        run: bash scripts/prepare_validator.sh
+
+      - name: Verify the exact strict runtime pin
+        run: escript scripts/check_otp.escript
+
+      - name: Check formatting
+        run: rebar3 fmt --check
+
+      - name: Compile with warnings as errors
+        run: rebar3 compile
+
+      - name: Check cross-application calls
+        run: rebar3 xref
+
+      - name: Check types
+        run: rebar3 dialyzer
+
+      - name: Start fresh coverage accounting
+        run: escript scripts/check_coverage.escript begin
+
+      - name: Run EUnit with coverage
+        run: rebar3 eunit --cover
+
+      - name: Run Common Test with coverage
+        run: rebar3 ct --cover
+
+      - name: Verify fresh combined coverage exports
+        run: escript scripts/check_coverage.escript check
+
+      - name: Enforce combined coverage threshold
+        run: rebar3 cover --min_coverage=80
+
+      - name: Check generated event catalogue
+        run: escript scripts/gen_catalogues.escript --check
+
+      - name: Check README and roadmap agreement
+        run: escript scripts/check_readme.escript --check
+
+      - name: Build warning-fatal documentation site
+        run: rebar3 ex_doc --ex_doc scripts/ex_doc_strict.escript
+
+      - name: Resolve release dependencies
+        run: rebar3 compile
+
+      - name: Resolve release test dependencies
+        run: rebar3 as test compile
+
+      - name: Check default dependency inventory
+        run: escript scripts/dependencies.escript check --profile default
+
+      - name: Check test dependency inventory
+        run: escript scripts/dependencies.escript check --profile test
+
+      - name: Audit default dependency inventory
+        run: |
+          report="$RUNNER_TEMP/release-audit-default.json"
+          if escript scripts/dependencies.escript audit --profile default --output "$report"; then
+            cat "$report"
+          else
+            status=$?
+            if [[ -f "$report" ]]; then cat "$report"; fi
+            exit "$status"
+          fi
+
+      - name: Audit test dependency inventory
+        run: |
+          report="$RUNNER_TEMP/release-audit-test.json"
+          if escript scripts/dependencies.escript audit --profile test --output "$report"; then
+            cat "$report"
+          else
+            status=$?
+            if [[ -f "$report" ]]; then cat "$report"; fi
+            exit "$status"
+          fi
+
+      - name: Build the release on the pinned Linux toolchain
+        run: rebar3 release
+
+      - name: Generate the complete release CycloneDX inventory
+        run: |
+          mkdir -p "$RUNNER_TEMP/release-bundle"
+          escript scripts/dependencies.escript sbom \
+            --profile default \
+            --release-dir "${REBAR_BASE_DIR:-_build}/default/rel/opendsc" \
+            --otp-source "$HOME/.kerl/archives/OTP-29.1.2.tar.gz" \
+            --output "$RUNNER_TEMP/release-bundle/opendsc-${GITHUB_REF_NAME}.cdx.json"
+
+      - name: Verify metadata, main reachability, and complete assets
+        run: |
+          escript scripts/verify_release.escript prepare \
+            --tag "$GITHUB_REF_NAME" \
+            --revision "$GITHUB_SHA" \
+            --bom "$RUNNER_TEMP/release-bundle/opendsc-${GITHUB_REF_NAME}.cdx.json" \
+            --output-dir "$RUNNER_TEMP/release-bundle"
+
+      - name: Preserve verified release assets
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: release-${{ github.ref_name }}
+          path: ${{ runner.temp }}/release-bundle/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish verified draft
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      OPENDSC_OTP_MODE: strict
+    steps:
+      - name: Check out the verified tagged revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fetch protected main for reachability verification
+        run: git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+
+      - name: Set up the exact BEAM toolchain
+        uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124
+        with:
+          version-file: .tool-versions
+          version-type: strict
+
+      - name: Download verified release assets
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: release-${{ github.ref_name }}
+          path: release-bundle
+
+      - name: Re-verify the exact source and inventory before publication
+        run: |
+          escript scripts/verify_release.escript verify \
+            --tag "$GITHUB_REF_NAME" \
+            --revision "$GITHUB_SHA" \
+            --bom "release-bundle/opendsc-${GITHUB_REF_NAME}.cdx.json" \
+            --source-refs "release-bundle/opendsc-${GITHUB_REF_NAME}-source-inventories.txt"
+
+      - name: Create or validate the immutable draft and assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          bundle="release-bundle"
+          bom="$bundle/opendsc-${tag}.cdx.json"
+          refs="$bundle/opendsc-${tag}-source-inventories.txt"
+          notes="$bundle/release-notes.md"
+          api="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/$tag"
+          release_json="$RUNNER_TEMP/release-state.json"
+          http_status="$(printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN" | \
+            curl --config - --silent --show-error --output "$release_json" --write-out '%{http_code}' \
+            -H 'Accept: application/vnd.github+json' \
+            -H 'X-GitHub-Api-Version: 2022-11-28' \
+            "$api")"
+          case "$http_status" in
+            200) ;;
+            404)
+              gh release create "$tag" --draft --verify-tag --title "$tag" --notes-file "$notes"
+              http_status="$(printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN" | \
+                curl --config - --silent --show-error --output "$release_json" --write-out '%{http_code}' \
+                -H 'Accept: application/vnd.github+json' \
+                -H 'X-GitHub-Api-Version: 2022-11-28' \
+                "$api")"
+              [[ "$http_status" == 200 ]] || { cat "$release_json"; exit 1; }
+              ;;
+            *) cat "$release_json"; echo "Cannot inspect release (HTTP $http_status)" >&2; exit 1 ;;
+          esac
+
+          existing="$RUNNER_TEMP/release-assets-existing"
+          mkdir -p "$existing"
+          if jq -e '.assets | length > 0' "$release_json" >/dev/null; then
+            gh release download "$tag" --dir "$existing"
+          fi
+          plan="$(escript scripts/verify_release.escript retry-plan \
+            --tag "$tag" \
+            --revision "$GITHUB_SHA" \
+            --release-json "$release_json" \
+            --existing-dir "$existing" \
+            --notes "$notes" \
+            --asset "$bom" \
+            --asset "$refs")"
+          while IFS= read -r instruction; do
+            case "$instruction" in
+              UPLOAD\ *)
+                asset="${instruction#UPLOAD }"
+                case "$asset" in
+                  "$(basename "$bom")") gh release upload "$tag" "$bom" ;;
+                  "$(basename "$refs")") gh release upload "$tag" "$refs" ;;
+                  *) echo "Verifier requested an unexpected asset: $asset" >&2; exit 1 ;;
+                esac
+                ;;
+              CREATE_DRAFT) echo "Unexpected draft creation plan after release lookup" >&2; exit 1 ;;
+              PUBLISH|ALREADY_PUBLISHED) ;;
+              *) echo "Invalid release retry plan: $instruction" >&2; exit 1 ;;
+            esac
+          done <<< "$plan"
+
+          existing_after="$RUNNER_TEMP/release-assets-after-upload"
+          mkdir -p "$existing_after"
+          http_status="$(printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN" | \
+            curl --config - --silent --show-error --output "$release_json" --write-out '%{http_code}' \
+            -H 'Accept: application/vnd.github+json' \
+            -H 'X-GitHub-Api-Version: 2022-11-28' \
+            "$api")"
+          [[ "$http_status" == 200 ]] || { cat "$release_json"; echo "Cannot re-inspect release" >&2; exit 1; }
+          if jq -e '.assets | length > 0' "$release_json" >/dev/null; then
+            gh release download "$tag" --dir "$existing_after"
+          fi
+          final_plan="$(escript scripts/verify_release.escript retry-plan \
+            --tag "$tag" \
+            --revision "$GITHUB_SHA" \
+            --release-json "$release_json" \
+            --existing-dir "$existing_after" \
+            --notes "$notes" \
+            --asset "$bom" \
+            --asset "$refs")"
+          case "$final_plan" in
+            ALREADY_PUBLISHED)
+              echo "The same immutable tag, revision, and assets are already published."
+              ;;
+            PUBLISH)
+              escript scripts/verify_release.escript verify \
+                --tag "$tag" \
+                --revision "$GITHUB_SHA" \
+                --bom "$bom" \
+                --source-refs "$refs"
+              release_id="$(jq -er '.id' "$release_json")"
+              gh api "repos/$GITHUB_REPOSITORY/releases/$release_id" \
+                --method PATCH \
+                --field draft=false >/dev/null
+              ;;
+            *)
+              echo "Release assets are incomplete or conflicting; leaving the release unpublished." >&2
+              printf '%s\n' "$final_plan" >&2
+              exit 1
+              ;;
+          esac

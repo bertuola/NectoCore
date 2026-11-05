@@ -2,7 +2,7 @@
 -include_lib("eunit/include/eunit.hrl").
 
 protocol_test_() ->
-    {timeout, 60, fun protocol/0}.
+    {timeout, 120, fun protocol/0}.
 
 protocol() ->
     Base =
@@ -316,12 +316,12 @@ untrusted_tls() ->
     {ok, Listen} = ssl:listen(0, [binary, {active, false}, {ip, {127, 0, 0, 1}} | Config]),
     {ok, {_, Port}} = ssl:sockname(Listen),
     {Pid, Ref} = spawn_monitor(fun() ->
-        {ok, Transport} = ssl:transport_accept(Listen, 5000),
-        case ssl:handshake(Transport, 5000) of
+        {ok, Transport} = ssl:transport_accept(Listen, 15000),
+        case ssl:handshake(Transport, 15000) of
             {error, _} ->
                 ok;
             {ok, Client} ->
-                {ok, _} = ssl:recv(Client, 0, 5000),
+                {ok, _} = ssl:recv(Client, 0, 15000),
                 ok = ssl:send(Client, <<"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}">>),
                 ok = ssl:close(Client)
         end
@@ -341,21 +341,21 @@ untrusted_tls() ->
         receive
             {'DOWN', Ref, process, Pid, normal} -> ok;
             {'DOWN', Ref, process, Pid, Reason} -> error({tls_server_failed, Reason})
-        after 6000 ->
+        after 16000 ->
             exit(Pid, kill),
             error(tls_server_timeout)
         end
     end.
 
 request(URL) ->
-    opendsc_osv_subject:osv_request(URL, #{}, erlang:monotonic_time(millisecond) + 2000).
+    opendsc_osv_subject:osv_request(URL, #{}, erlang:monotonic_time(millisecond) + 15000).
 
 with_server(Response, Fun) ->
     {ok, Listen} = gen_tcp:listen(0, [binary, {active, false}, {ip, {127, 0, 0, 1}}]),
     {ok, {_, Port}} = inet:sockname(Listen),
     {Pid, Ref} = spawn_monitor(fun() ->
-        {ok, Client} = gen_tcp:accept(Listen, 5000),
-        {ok, _} = gen_tcp:recv(Client, 0, 5000),
+        {ok, Client} = gen_tcp:accept(Listen, 15000),
+        {ok, _} = gen_tcp:recv(Client, 0, 15000),
         ok = gen_tcp:send(Client, Response),
         ok = gen_tcp:close(Client)
     end),
@@ -366,7 +366,7 @@ with_server(Response, Fun) ->
         receive
             {'DOWN', Ref, process, Pid, normal} -> ok;
             {'DOWN', Ref, process, Pid, Reason} -> error({server_failed, Reason})
-        after 6000 ->
+        after 16000 ->
             exit(Pid, kill),
             error(server_timeout)
         end

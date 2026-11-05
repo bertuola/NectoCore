@@ -1,0 +1,7 @@
+-module(obsolete_guard).
+-export([run/1]).
+
+run(Value) when list(Value) ->
+    ok;
+run(_) ->
+    error.
