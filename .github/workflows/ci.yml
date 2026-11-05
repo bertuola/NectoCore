@@ -1,0 +1,332 @@
+name: F2 checks
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  quality-pinned:
+    name: F2 / quality-pinned
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      OPENDSC_OTP_MODE: strict
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Set up pinned BEAM toolchain
+        id: beam
+        uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124
+        with:
+          version-file: .tool-versions
+          version-type: strict
+
+      - name: Cache locked rebar package downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cache/rebar3
+          key: ${{ runner.os }}-otp-${{ steps.beam.outputs.otp-version }}-rebar-${{ steps.beam.outputs.rebar3-version }}-${{ hashFiles('.tool-versions', 'rebar.lock', 'config/tooling.lock', 'config/validator-build.config', 'config/validator-linux-x64.packages.lock.json', 'config/validator-win-x64.packages.lock.json', 'rebar.config', 'rebar.config.script', 'scripts/build_validator.escript', 'scripts/prepare_validator.sh', 'scripts/check_coverage.escript') }}-strict-quality-v1
+
+      - name: Build and verify the locked validator
+        run: bash scripts/prepare_validator.sh
+
+      - name: Verify the exact runtime pin
+        run: escript scripts/check_otp.escript
+
+      - name: Check formatting
+        run: rebar3 fmt --check
+
+      - name: Compile with warnings as errors
+        run: rebar3 compile
+
+      - name: Check cross-application calls
+        run: rebar3 xref
+
+      - name: Check types
+        run: rebar3 dialyzer
+
+      - name: Start fresh coverage accounting
+        run: escript scripts/check_coverage.escript begin
+
+      - name: Prepare raw test log capture
+        run: mkdir -p f2-evidence
+
+      - name: Run EUnit with coverage
+        shell: bash
+        run: rebar3 eunit --cover 2>&1 | tee f2-evidence/eunit.log
+
+      - name: Run Common Test with coverage
+        shell: bash
+        run: rebar3 ct --cover 2>&1 | tee f2-evidence/common-test.log
+
+      - name: Preserve raw test logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: f2-test-logs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: f2-evidence/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Verify fresh combined coverage exports
+        id: coverage
+        shell: bash
+        run: |
+          summary="$(escript scripts/check_coverage.escript check)"
+          printf '%s\n' "$summary"
+          test "$(printf '%s\n' "$summary" | grep -Ec '^Combined handwritten core coverage: [0-9]+\.[0-9]{2}% \([0-9]+/[0-9]+ executable lines\)$')" -eq 1
+          test "$(printf '%s\n' "$summary" | wc -l)" -eq 1
+          printf 'summary=%s\n' "$summary" >> "$GITHUB_OUTPUT"
+
+      - name: Enforce combined coverage threshold
+        run: rebar3 cover --min_coverage=80
+
+      - name: Check generated event catalogue
+        run: escript scripts/gen_catalogues.escript --check
+
+      - name: Check README and roadmap agreement
+        run: escript scripts/check_readme.escript --check
+
+      - name: Build warning-fatal documentation site
+        run: rebar3 ex_doc --ex_doc scripts/ex_doc_strict.escript
+
+      - name: Add and verify Pages revision and coverage metadata
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        env:
+          COVERAGE_SUMMARY: ${{ steps.coverage.outputs.summary }}
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -s doc/index.html
+          printf 'revision=%s\ncoverage=%s\n' "$GITHUB_SHA" "$COVERAGE_SUMMARY" > doc/build-metadata.txt
+          bash scripts/verify_pages_metadata.sh doc/build-metadata.txt "$GITHUB_SHA" "$COVERAGE_SUMMARY"
+
+      - name: Upload built Pages site for required-check-gated packaging
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: pages-site
+          path: doc/
+          if-no-files-found: error
+          retention-days: 1
+
+  dependencies:
+    name: F2 / dependencies
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      OPENDSC_OTP_MODE: strict
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Set up pinned BEAM toolchain
+        id: beam
+        uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124
+        with:
+          version-file: .tool-versions
+          version-type: strict
+
+      - name: Cache locked rebar package downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cache/rebar3
+          key: ${{ runner.os }}-otp-${{ steps.beam.outputs.otp-version }}-rebar-${{ steps.beam.outputs.rebar3-version }}-${{ hashFiles('.tool-versions', 'rebar.lock', 'config/tooling.lock', 'config/validator-build.config', 'config/validator-linux-x64.packages.lock.json', 'config/validator-win-x64.packages.lock.json', 'rebar.config', 'rebar.config.script', 'scripts/build_validator.escript', 'scripts/prepare_validator.sh', 'scripts/dependencies.escript') }}-strict-dependencies-v1
+
+      - name: Verify the exact runtime pin
+        run: escript scripts/check_otp.escript
+
+      - name: Build and verify the locked validator
+        run: bash scripts/prepare_validator.sh
+
+      - name: Resolve default dependencies
+        run: rebar3 compile
+
+      - name: Resolve test dependencies
+        run: rebar3 as test compile
+
+      - name: Check default dependency inventory
+        run: escript scripts/dependencies.escript check --profile default
+
+      - name: Check test dependency inventory
+        if: ${{ always() && steps.beam.outcome == 'success' }}
+        run: escript scripts/dependencies.escript check --profile test
+
+      - name: Audit default dependency inventory
+        if: ${{ always() && steps.beam.outcome == 'success' }}
+        run: |
+          report="$RUNNER_TEMP/dependency-audit-default.json"
+          if escript scripts/dependencies.escript audit --profile default --output "$report"; then
+            cat "$report"
+          else
+            status=$?
+            if [[ -f "$report" ]]; then cat "$report"; fi
+            exit "$status"
+          fi
+
+      - name: Audit test dependency inventory
+        if: ${{ always() && steps.beam.outcome == 'success' }}
+        run: |
+          report="$RUNNER_TEMP/dependency-audit-test.json"
+          if escript scripts/dependencies.escript audit --profile test --output "$report"; then
+            cat "$report"
+          else
+            status=$?
+            if [[ -f "$report" ]]; then cat "$report"; fi
+            exit "$status"
+          fi
+
+  pages-artifact:
+    name: F2 / pages-artifact
+    needs:
+      - quality-pinned
+      - dependencies
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out publication revision for metadata validation
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Download validated site build
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: pages-site
+          path: doc/
+
+      - name: Validate site contents and embedded build metadata
+        shell: bash
+        run: |
+          test -s doc/index.html
+          bash scripts/verify_pages_metadata.sh \
+            doc/build-metadata.txt "$GITHUB_SHA"
+
+      - name: Package GitHub Pages artifact
+        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
+        with:
+          path: doc/
+
+  pages-deploy:
+    name: F2 / pages-deploy
+    needs:
+      - quality-pinned
+      - dependencies
+      - pages-artifact
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+    steps:
+      - name: Check out publication revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Download Pages artifact for pre-deploy validation
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: github-pages
+          path: artifact/
+
+      - name: Validate artifact revision and coverage metadata
+        shell: bash
+        run: |
+          test -s artifact/index.html
+          bash scripts/verify_pages_metadata.sh \
+            artifact/build-metadata.txt "$GITHUB_SHA"
+
+      - name: Reject stale main revision immediately before deployment
+        shell: bash
+        run: |
+          latest_revision="$(git ls-remote origin refs/heads/main | awk '{ print $1 }')"
+          if [[ -z "$latest_revision" || "$latest_revision" != "$GITHUB_SHA" ]]; then
+            echo "::error::Refusing stale Pages revision $GITHUB_SHA; current main is ${latest_revision:-unavailable}."
+            exit 1
+          fi
+
+      - name: Deploy validated Pages artifact
+        id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5
+
+  compatibility-29:
+    name: F2 / compatibility-29
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      OPENDSC_OTP_MODE: compatibility
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Set up latest stable OTP 29
+        id: beam
+        uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124
+        with:
+          otp-version: 29.x
+          rebar3-version: 3.28.0
+          version-type: loose
+
+      - name: Cache locked rebar package downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cache/rebar3
+          key: ${{ runner.os }}-otp-${{ steps.beam.outputs.otp-version }}-rebar-${{ steps.beam.outputs.rebar3-version }}-${{ hashFiles('.tool-versions', 'rebar.lock', 'config/tooling.lock', 'config/validator-build.config', 'config/validator-linux-x64.packages.lock.json', 'config/validator-win-x64.packages.lock.json', 'rebar.config', 'rebar.config.script', 'scripts/build_validator.escript', 'scripts/prepare_validator.sh', 'scripts/check_coverage.escript') }}-compatibility-quality-v1
+
+      - name: Build and verify the locked validator
+        run: bash scripts/prepare_validator.sh
+
+      - name: Verify compatibility runtime mode
+        run: escript scripts/check_otp.escript
+
+      - name: Check formatting
+        run: rebar3 fmt --check
+
+      - name: Compile with warnings as errors
+        run: rebar3 compile
+
+      - name: Check cross-application calls
+        run: rebar3 xref
+
+      - name: Check types
+        run: rebar3 dialyzer
+
+      - name: Start fresh coverage accounting
+        run: escript scripts/check_coverage.escript begin
+
+      - name: Run EUnit with coverage
+        run: rebar3 eunit --cover
+
+      - name: Run Common Test with coverage
+        run: rebar3 ct --cover
+
+      - name: Verify fresh combined coverage exports
+        run: escript scripts/check_coverage.escript check
+
+      - name: Enforce combined coverage threshold
+        run: rebar3 cover --min_coverage=80
+
+      - name: Check generated event catalogue
+        run: escript scripts/gen_catalogues.escript --check
+
+      - name: Check README and roadmap agreement
+        run: escript scripts/check_readme.escript --check
+
+      - name: Build warning-fatal documentation site
+        run: rebar3 ex_doc --ex_doc scripts/ex_doc_strict.escript

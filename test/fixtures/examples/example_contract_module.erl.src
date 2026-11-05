@@ -1,0 +1,20 @@
+-module(example_contract_module).
+-moduledoc """
+Executable module example.
+
+```erlang
+1> example_contract_module:value().
+ok
+```
+""".
+-export([value/0]).
+-doc """
+Return the documented fixture value.
+
+```erlang
+1> example_contract_module:value().
+ok
+```
+""".
+value() ->
+    ok.

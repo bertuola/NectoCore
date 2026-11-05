@@ -1,0 +1,6 @@
+-module(quality_warning_as_error).
+-export([run/0]).
+
+run() ->
+    Unused = value,
+    ok.

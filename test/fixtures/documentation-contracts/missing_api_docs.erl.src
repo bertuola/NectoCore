@@ -1,0 +1,16 @@
+-module(docs_missing_api_fixture).
+-behaviour(gen_server).
+-moduledoc(false).
+-export([documented/0, hidden_helper/0, init/1]).
+-export_type([peer_id/0]).
+-type peer_id() :: binary().
+-doc("Return the fixture result. Introduced in 0.1.0.").
+documented() ->
+    ok.
+-doc(false).
+hidden_helper() ->
+    ok.
+
+-doc(false).
+init(_Args) ->
+    {ok, []}.

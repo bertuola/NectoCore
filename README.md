@@ -1,63 +1,63 @@
 # OpenDSC — Open Diameter Signaling Controller
 
-An open-source Diameter Routing Agent (DRA), Diameter Edge Agent (DEA) and edge Diameter middleware built on the BEAM (Erlang/OTP and Elixir), following IETF RFC 6733 and GSMA IR.88.
+An Erlang/OTP learning project for Diameter routing and governance, following IETF RFC 6733 and GSMA IR.88.
 
-<!-- Badges are added in F2, when CI exists:
-[![CI](https://github.com/bertuola/OpenDSC/actions/workflows/ci.yml/badge.svg)](https://github.com/bertuola/OpenDSC/actions)
--->
+**CI:** No accepted F2 CI run is recorded.
+
+**Combined core coverage:** No accepted F2 coverage run is recorded.
 
 > **Learning project.** OpenDSC is developed to study Diameter signalling and OTP in depth. It is not intended for production networks.
 
 ## What OpenDSC is
 
-OpenDSC sits between Diameter nodes and operates in three roles, selectable per Diameter application and realm:
+The current implementation is an F1 relay foundation. The roadmap plans three roles, selectable per Diameter application and realm:
 
-- **Relay agent**: routes requests by realm and application without changing them.
-- **Proxy agent (DRA / DEA)**: inspects, screens, modifies or rejects requests; provides the GSMA IR.88 border functions (screening, topology hiding) and the PCRF session binding of 3GPP TS 29.213.
-- **Edge middleware**: terminates Diameter on behalf of backend applications (HSS, PCRF or OCS logic) that run in the same release or behind a REST interface, so they do not need their own Diameter stack.
+- **Relay agent**: the delivered F1 behavior exchanges capabilities and maintains peers; application requests are not routed yet.
+- **Proxy agent (DRA / DEA)**: planned screening, modification and rejection; GSMA IR.88 border functions and PCRF session binding are not implemented.
+- **Edge middleware**: planned Diameter termination for backend applications; no HSS, PCRF or OCS backend is implemented.
 
-Planned interfaces, in implementation order: S6a/S6d, S13/S13', Cx/Dx, Sh/Dh, SLg, SLh, Gy/Ro and Gx/Rx/S9. SWx/S6b/SWm and SWd are not implemented at this stage.
+Planned interfaces, in implementation order: S6a/S6d, S13/S13', Cx/Dx, Sh/Dh, SLg, SLh, Gy/Ro and Gx/Rx/S9. SWx/S6b/SWm and SWd are not implemented.
 
 ## Status
 
 The roadmap builds the routing agent (DRA) first and adds the edge (DEA) functions from F12.
 
-| ID | Feature | Status |
-|---|---|---|
-| F1 | Peer connectivity (DRA foundation) | Implemented locally; not formally closed (T051 skipped by user) |
-| F2 | Project governance and CI | Planned |
-| F3 | S6a/S6d relay routing | Planned |
-| F4 | Structured logging completion | Planned |
-| F5 | Alarm management (SASL, os_mon) | Planned |
-| F6 | Routing model (precedence, selection, failover) | Planned |
-| F7 | Interoperability lab | Planned |
-| F8 | SCTP transport | Planned |
-| F9 | TLS over TCP with identity validation | Planned |
-| F10 | Runtime configuration with rollback and recovery | Planned |
-| F11 | Operational lifecycle | Planned |
-| F12 | S6a proxy mode with screening and validation | Planned |
-| F13 | Edge middleware with in-node backends | Planned |
-| F14 | Topology hiding | Planned |
-| F15 | Management API and CLI | Planned |
-| F16 | REST backend interface | Planned |
-| F17 | Observability: metrics, pcap export, tracing | Planned |
-| F18 | S13/S13' equipment identity check | Planned |
-| F19 | Cx/Dx (IMS CSCF to HSS and SLF) | Planned |
-| F20 | Sh/Dh (application server to HSS and SLF) | Planned |
-| F21 | SLg (location services, GMLC to MME) | Planned |
-| F22 | SLh (location services, GMLC to HSS) | Planned |
-| F23 | Gy/Ro online charging | Planned |
-| F24 | Gx/Rx/S9 with PCRF session binding | Planned |
-| F25 | DOIC overload control | Planned |
+| ID  | Feature                                          | Status                                                         |
+| --- | ------------------------------------------------ | -------------------------------------------------------------- |
+| F1  | Peer connectivity (DRA foundation)               | Implemented locally; not formally closed (T051 waived by user) |
+| F2  | Project governance and CI                        | In progress; acceptance gates open                             |
+| F3  | S6a/S6d relay routing                            | Not started                                                    |
+| F4  | Structured logging completion                    | Not started                                                    |
+| F5  | Alarm management (SASL, os_mon)                  | Not started                                                    |
+| F6  | Routing model (precedence, selection, failover)  | Not started                                                    |
+| F7  | Interoperability lab                             | Not started                                                    |
+| F8  | SCTP transport                                   | Not started                                                    |
+| F9  | TLS over TCP with identity validation            | Not started                                                    |
+| F10 | Runtime configuration with rollback and recovery | Not started                                                    |
+| F11 | Operational lifecycle                            | Not started                                                    |
+| F12 | S6a proxy mode with screening and validation     | Not started                                                    |
+| F13 | Edge middleware with in-node backends            | Not started                                                    |
+| F14 | Topology hiding                                  | Not started                                                    |
+| F15 | Management API and CLI                           | Not started                                                    |
+| F16 | REST backend interface                           | Not started                                                    |
+| F17 | Observability: metrics, pcap export, tracing     | Not started                                                    |
+| F18 | S13/S13' equipment identity check                | Not started                                                    |
+| F19 | Cx/Dx (IMS CSCF to HSS and SLF)                  | Not started                                                    |
+| F20 | Sh/Dh (application server to HSS and SLF)        | Not started                                                    |
+| F21 | SLg (location services, GMLC to MME)             | Not started                                                    |
+| F22 | SLh (location services, GMLC to HSS)             | Not started                                                    |
+| F23 | Gy/Ro online charging                            | Not started                                                    |
+| F24 | Gx/Rx/S9 with PCRF session binding               | Not started                                                    |
+| F25 | DOIC overload control                            | Not started                                                    |
 
-The full roadmap, with dependencies and the Spec Kit commands for each feature, is in [docs/project-plan.md](docs/project-plan.md).
+The full roadmap, with dependencies and the Spec Kit commands for each feature, is in [docs/project-plan.md](https://github.com/bertuola/OpenDSC/blob/main/docs/project-plan.md).
 
 ## Capabilities
 
 Nothing is released yet. F1 is implemented and locally validated but is not formally
-closed; actual interactive shell startup is verified; remaining T051 checks were
-explicitly skipped by the user, not reported as passed. See
-[measured results and waiver](specs/001-peer-connectivity/quickstart.md#local-implementation-evidence).
+closed; actual interactive shell startup is verified; the remaining T051 checks were
+explicitly waived by the user and are not reported as passed. See
+[measured results and waiver](https://github.com/bertuola/OpenDSC/blob/main/specs/001-peer-connectivity/quickstart.md#local-implementation-evidence).
 It delivers peer connectivity:
 
 - Diameter peer connections over TCP, IPv4 or IPv6, each peer configured as inbound or outbound, with one listener (default port 3868).
@@ -79,7 +79,8 @@ It delivers peer connectivity:
 
 - Erlang/OTP 29, tested with the pinned patch release 29.1.2
 - rebar3
-- Linux, macOS or Windows for development; Linux (bare metal or VM, systemd) as the target runtime
+- Development and local validation currently use a Windows laptop.
+- Linux (bare metal or VM) is the target runtime; build the release on Linux for the server's architecture. Linux production-runtime validation is still pending. systemd integration is planned for F11.
 
 From later features: Elixir 1.20.x, tested with 1.20.2 (F15), the `sctp` kernel module and `lksctp-tools` (F8).
 
@@ -87,7 +88,11 @@ From later features: Elixir 1.20.x, tested with 1.20.2 (F15), the `sctp` kernel 
 
 <!-- Confirm the paths against the repository. -->
 
-```bash
+Run the development and test commands from Windows PowerShell:
+
+<!-- example: manual; reason: full checkout and validation steps are contributor-operated instructions -->
+
+```powershell
 git clone https://github.com/bertuola/OpenDSC.git
 cd OpenDSC
 
@@ -103,10 +108,26 @@ rebar3 shell
 
 # Release
 rebar3 release
-_build/default/rel/opendsc/bin/opendsc foreground
 ```
 
+Do not deploy the release produced on Windows. Build the Linux release on the
+Linux server or a Linux build host matching its architecture, then start it in
+the foreground:
+
+<!-- example: manual; reason: foreground Linux release startup is an operator procedure, not an isolated smoke test -->
+
+```sh
+rebar3 compile
+rebar3 release
+./_build/default/rel/opendsc/bin/opendsc foreground
+```
+
+The foreground command is not a systemd integration; managed service lifecycle
+support is planned for F11.
+
 ### Application lifecycle in Eshell
+
+<!-- example: manual; reason: this transcript starts the configured application and is operator guidance -->
 
 ```erlang
 opendsc:start().
@@ -133,21 +154,23 @@ OpenDSC separates two kinds of configuration:
 
 Example peer file (see `docs/configuration.md` for the full reference):
 
+<!-- example: illustrative; reason: shows the peer-file shape and uses documentation-only identities and addresses -->
+
 ```json
 {
   "peers": [
     {
       "id": "hss-1",
-      "origin_host": "hss01.epc.mnc001.mcc222.3gppnetwork.org",
-      "origin_realm": "epc.mnc001.mcc222.3gppnetwork.org",
+      "origin_host": "hss01.epc.mnc001.mcc001.3gppnetwork.org",
+      "origin_realm": "epc.mnc001.mcc001.3gppnetwork.org",
       "direction": "outbound",
       "address": "10.0.1.20",
       "port": 3868
     },
     {
       "id": "mme-1",
-      "origin_host": "mme01.epc.mnc001.mcc222.3gppnetwork.org",
-      "origin_realm": "epc.mnc001.mcc222.3gppnetwork.org",
+      "origin_host": "mme01.epc.mnc001.mcc001.3gppnetwork.org",
+      "origin_realm": "epc.mnc001.mcc001.3gppnetwork.org",
       "direction": "inbound",
       "address": "2001:db8:10::31"
     }
@@ -159,25 +182,29 @@ YAML is deliberately not supported: its implicit typing turns values such as `mn
 
 ## Documentation
 
-Published documentation (from F2): https://bertuola.github.io/OpenDSC/, generated by ExDoc from this repository on every merge to main.
+The public documentation site is planned after F2 acceptance and will be generated
+by ExDoc from an accepted main revision. It is not yet a published or validated site.
 
-- **For users** (operators, administrators, integrators): `docs/` — getting started, installation, configuration, deployment, architecture, backends, security, and operations (log event and alarm catalogues generated from code, lifecycle, troubleshooting, monitoring).
-- **For developers** extending OpenDSC: `docs/development/` — internal architecture, coding guidelines, module design, behaviours, backend development, event processing, testing.
-- **API reference**: generated from the `-moduledoc` and `-doc` attributes in the source (`rebar3 ex_doc`, output in `doc/`, not committed).
-- **Project plan**: [docs/project-plan.md](docs/project-plan.md) — constitution, roadmap, design reference, specifications baseline; increment specifications in `docs/increments/`.
-- **Interoperability results**: `docs/interop/` (from F7).
+- **For users** (operators, administrators, integrators): [getting started](docs/getting-started.md), [installation](docs/installation.md), [configuration](docs/configuration.md), [architecture](docs/architecture.md), [F1 threat model](docs/security/threat-model.md), [deployment](docs/deployment.md), [backends](docs/backends.md), and operations: [lifecycle](docs/operations/lifecycle.md), [troubleshooting](docs/operations/troubleshooting.md), [log events](docs/operations/log-events.md), [alarms](docs/operations/alarms.md), and [monitoring](docs/operations/monitoring.md).
+- **For developers** extending OpenDSC: [internal architecture](docs/development/architecture.md), [coding guidelines](docs/development/coding-guidelines.md), [module design](docs/development/module-design.md), [behaviours](docs/development/behaviours.md), [backend development](docs/development/backend-development.md), [event processing](docs/development/event-processing.md), and [testing](docs/development/testing.md).
+- **API reference**: [API documentation status](docs/api/README.md); generated from the `-moduledoc` and `-doc` attributes in the source (`rebar3 ex_doc`, output in `doc/`, not committed).
+- **Project plan**: [docs/project-plan.md](https://github.com/bertuola/OpenDSC/blob/main/docs/project-plan.md) — constitution, roadmap, design reference, specifications baseline; increment specifications in `docs/increments/`.
+- **Interoperability results**: [docs/interop/](docs/interop/README.md) (evidence is added in F7).
 
-F1 delivers this README and `docs/configuration.md`; F2 creates the rest of the structure.
+F2 has added documentation structure and governance files locally; future-feature
+pages remain explicitly identified placeholders, and the increment is not accepted.
 
 ## Standards
 
-OpenDSC follows IETF RFC 6733 (Diameter base protocol), GSMA IR.88 (LTE and EPC roaming guidelines) and GSMA FS.19 (Diameter interconnect security), with 3GPP specifications pinned to Release 19 (or the latest earlier release where a specification has no Release 19 version): TS 29.272 (S6a/S6d, S13), TS 29.228 and 29.229 (Cx/Dx), TS 29.328 and 29.329 (Sh/Dh), TS 29.172 (SLg), TS 29.173 (SLh), TS 32.299 with RFC 8506 (online charging) and TS 29.212, 29.213, 29.214 and 29.215 (policy and DRA). The complete list is in section 11 of the [project plan](docs/project-plan.md#11-specifications-baseline).
+OpenDSC follows IETF RFC 6733 (Diameter base protocol), GSMA IR.88 (LTE and EPC roaming guidelines) and GSMA FS.19 (Diameter interconnect security), with 3GPP specifications pinned to Release 19 (or the latest earlier release where a specification has no Release 19 version): TS 29.272 (S6a/S6d, S13), TS 29.228 and 29.229 (Cx/Dx), TS 29.328 and 29.329 (Sh/Dh), TS 29.172 (SLg), TS 29.173 (SLh), TS 32.299 with RFC 8506 (online charging) and TS 29.212, 29.213, 29.214 and 29.215 (policy and DRA). The complete list is in section 11 of the [project plan](https://github.com/bertuola/OpenDSC/blob/main/docs/project-plan.md#11-specifications-baseline).
 
 ## Project layout
 
 <!-- Adjust to the actual repository structure. -->
 
-```
+<!-- example: illustrative; reason: this is a shortened repository layout, not executable input -->
+
+```text
 src/          Erlang core application
 test/         EUnit and Common Test suites, test MME and HSS peers
 dia/          Diameter dictionaries (.dia)
@@ -188,4 +215,6 @@ docs/         project plan and documentation
 
 ## Contributing, security and license
 
-Contribution guidelines, the code of conduct, the security policy for private vulnerability reporting and the license are added in F2 (Apache-2.0 is the recommended license). Until then, please open an issue before proposing changes.
+The project is licensed under [Apache-2.0](LICENSE). See [contribution and DCO
+guidelines](CONTRIBUTING.md), the [Code of Conduct](CODE_OF_CONDUCT.md),
+[security policy](SECURITY.md), and [Changelog](CHANGELOG.md).

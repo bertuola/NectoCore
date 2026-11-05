@@ -1,43 +1,72 @@
 -module(opendsc_app).
+-moduledoc <<
+    "OTP application callbacks that install the payload-free logger and start configured services.\n\n",
+    "## Configuration\n\n",
+    "| Parameter | Source | Type | Default | Valid values | Change class | Effect |\n",
+    "| --- | --- | --- | --- | --- | --- | --- |\n",
+    "| origin_host | bootstrap | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | startup failure |\n",
+    "| origin_realm | bootstrap | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | startup failure |\n",
+    "| peers_file | bootstrap | Nonempty filesystem path | required | Nonempty path without NUL; a missing file warns and starts with no peers | cold | startup failure |\n"
+>>.
 -behaviour(application).
--export([start/2,prep_stop/1,stop/1]).
+-export([start/2, prep_stop/1, stop/1]).
 
-start(_,_) ->
-    {ok,OldHandler} = logger:get_handler_config(default),
+-doc "OTP application start/2 callback: start OpenDSC from application environment and return the supervisor pid plus prior logger state; configuration failures are returned as startup errors. Introduced in 0.1.0.".
+start(_, _) ->
+    {ok, OldHandler} = logger:get_handler_config(default),
     OldPrimary = logger:get_primary_config(),
-    ok = logger:set_handler_config(default,formatter,{opendsc_json_formatter,#{}}),
-    ok = logger:set_primary_config(level,info),
-    State = #{logger => maps:get(formatter,OldHandler),
-              level => maps:get(level,OldPrimary)},
+    ok = logger:set_handler_config(default, formatter, {opendsc_json_formatter, #{}}),
+    ok = logger:set_primary_config(level, info),
+    State = #{
+        logger => maps:get(formatter, OldHandler),
+        level => maps:get(level, OldPrimary)
+    },
     case start_configured() of
-        {ok,Pid} -> {ok,Pid,State};
-        {error,R} -> stop(State), {error,R}
+        {ok, Pid} ->
+            {ok, Pid, State};
+        {error, R} ->
+            stop(State),
+            {error, R}
     end.
 
+-spec start_configured() -> {ok, pid()} | {error, term()}.
 start_configured() ->
     case opendsc_config:bootstrap(maps:from_list(application:get_all_env(opendsc))) of
-        {ok,C} ->
-            case opendsc_config:read_peers(maps:get(peers_file,C)) of
-                {ok,Peers,Diagnostics} ->
-                    lists:foreach(fun(D) -> publish(maps:merge(
-                         maps:with([origin_host,origin_realm],C),D)) end,Diagnostics),
-                    opendsc_sup:start_link(C,Peers);
-                {error,D} ->
-                    publish(maps:merge(maps:with([origin_host,origin_realm],C),D)),
-                    {error,D}
+        {ok, C} ->
+            case opendsc_config:read_peers(maps:get(peers_file, C)) of
+                {ok, Peers, Diagnostics} ->
+                    lists:foreach(
+                        fun(D) ->
+                            publish(
+                                maps:merge(
+                                    maps:with([origin_host, origin_realm], C), D
+                                )
+                            )
+                        end,
+                        Diagnostics
+                    ),
+                    opendsc_sup:start_link(C, Peers);
+                {error, D} ->
+                    publish(maps:merge(maps:with([origin_host, origin_realm], C), D)),
+                    {error, D}
             end;
-        {error,D} -> publish(D), {error,D}
+        {error, D} ->
+            publish(D),
+            {error, D}
     end.
+-doc "OTP application prep_stop/1 callback: stop the peer service before shutdown and preserve logger state for stop/1. Returns the state, adding shutdown_error when graceful shutdown fails. Introduced in 0.1.0.".
 prep_stop(State) ->
     case whereis(opendsc_service) of
-        undefined -> State;
+        undefined ->
+            State;
         _ ->
             case opendsc_service:stop() of
                 ok -> State;
-                {error,R} -> State#{shutdown_error => R}
+                {error, R} -> State#{shutdown_error => R}
             end
     end.
-stop(#{logger := Formatter,level := Level}) ->
-    ok = logger:set_handler_config(default,formatter,Formatter),
-    ok = logger:set_primary_config(level,Level).
-publish(#{event := Name} = D) -> opendsc_log:emit(Name,D).
+-doc "OTP application stop/1 callback: restore the default logger formatter and primary level captured by start/2. Returns ok on success. Introduced in 0.1.0.".
+stop(#{logger := Formatter, level := Level}) ->
+    ok = logger:set_handler_config(default, formatter, Formatter),
+    ok = logger:set_primary_config(level, Level).
+publish(#{event := Name} = D) -> opendsc_log:emit(Name, D).

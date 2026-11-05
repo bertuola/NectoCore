@@ -6,160 +6,310 @@ bootstrap_test() ->
     ?assertEqual(3868, maps:get(listen_port, C)),
     ?assertEqual(30000, maps:get(tc_ms, C)),
     ?assertEqual(10415, maps:get(vendor_id, C)),
-    ?assertEqual({127,0,0,1}, maps:get(listen_address, C)),
+    ?assertEqual({127, 0, 0, 1}, maps:get(listen_address, C)),
     lists:foreach(
-      fun({K,V}) ->
-          ?assertMatch({error, #{event := <<"config.bootstrap_invalid">>}},
-                       opendsc_config:bootstrap((base())#{K => V}))
-      end, [{listen_port,0}, {vendor_id,-1}, {tc_ms,0}, {tw_ms,5999},
-            {capx_timeout_ms,false}, {dpa_timeout_ms,0},
-            {listen_address,<<"localhost">>}, {origin_host,<<>>},
-            {origin_realm,123}, {origin_host,<<"node.example.net\n">>}, {peers_file,<<>>}]).
+        fun({K, V}) ->
+            ?assertMatch(
+                {error, #{event := <<"config.bootstrap_invalid">>}},
+                opendsc_config:bootstrap((base())#{K => V})
+            )
+        end,
+        [
+            {listen_port, 0},
+            {vendor_id, -1},
+            {tc_ms, 0},
+            {tw_ms, 5999},
+            {capx_timeout_ms, false},
+            {dpa_timeout_ms, 0},
+            {listen_address, <<"localhost">>},
+            {origin_host, <<>>},
+            {origin_realm, 123},
+            {origin_host, <<"node.example.net\n">>},
+            {peers_file, <<>>}
+        ]
+    ).
 
 peer_validation_test() ->
     Good = peer(),
-    Invalid = [maps:remove(<<"id">>, Good),
-               Good#{<<"extra">> => true}, Good#{<<"direction">> => <<"both">>},
-               Good#{<<"port">> => 3868}, Good#{<<"local_address">> => <<"127.0.0.1">>},
-               Good#{<<"address">> => <<"hostname">>}, Good#{<<"id">> => 1}],
+    Invalid = [
+        maps:remove(<<"id">>, Good),
+        Good#{<<"extra">> => true},
+        Good#{<<"direction">> => <<"both">>},
+        Good#{<<"port">> => 3868},
+        Good#{<<"local_address">> => <<"127.0.0.1">>},
+        Good#{<<"address">> => <<"hostname">>},
+        Good#{<<"id">> => 1}
+    ],
     {ok, [P], Ds} = opendsc_config:decode(json:encode(#{<<"peers">> => Invalid ++ [Good]})),
-    ?assertEqual(<<"in">>, maps:get(id,P)),
+    ?assertEqual(<<"in">>, maps:get(id, P)),
     ?assertEqual(length(Invalid), length(Ds)),
     ?assert(lists:any(fun(#{reason := R}) -> R =:= unknown_field end, Ds)).
 
 duplicates_test() ->
     P = peer(),
-    Entries = [P#{<<"direction">> => <<"bad">>}, P,
-               P#{<<"origin_host">> => <<"other.example.net">>},
-               P#{<<"id">> => <<"other">>, <<"origin_host">> => <<"IN.EXAMPLE.NET">>},
-               P#{<<"id">> => <<"shared">>, <<"origin_host">> => <<"shared.example.net">>}],
+    Entries = [
+        P#{<<"direction">> => <<"bad">>},
+        P,
+        P#{<<"origin_host">> => <<"other.example.net">>},
+        P#{<<"id">> => <<"other">>, <<"origin_host">> => <<"IN.EXAMPLE.NET">>},
+        P#{<<"id">> => <<"shared">>, <<"origin_host">> => <<"shared.example.net">>}
+    ],
     {ok, Ps, Ds} = opendsc_config:decode(json:encode(#{<<"peers">> => Entries})),
-    ?assertEqual([<<"in">>,<<"shared">>], [maps:get(id,X) || X <- Ps]),
-    ?assertEqual([invalid_direction,duplicate_id,duplicate_origin_host],
-                 [maps:get(reason,X) || X <- Ds]).
+    ?assertEqual([<<"in">>, <<"shared">>], [maps:get(id, X) || X <- Ps]),
+    ?assertEqual(
+        [invalid_direction, duplicate_id, duplicate_origin_host],
+        [maps:get(reason, X) || X <- Ds]
+    ).
 
 outbound_test() ->
-    P = (peer())#{<<"direction">> => <<"outbound">>, <<"port">> => 3869,
-                 <<"address">> => <<"::1">>, <<"local_address">> => <<"0:0:0:0:0:0:0:1">>},
-    {ok,[C],[]} = opendsc_config:decode(json:encode(#{<<"peers">> => [P]})),
-    ?assertEqual(maps:get(address,C), maps:get(local_address,C)),
-    lists:foreach(fun(Bad) ->
-        {ok,[],[_]} = opendsc_config:decode(json:encode(#{<<"peers">> => [Bad]}))
-    end, [maps:remove(<<"port">>,P), P#{<<"port">> => 65536},
-          P#{<<"local_address">> => <<"127.0.0.1">>}]).
+    P = (peer())#{
+        <<"direction">> => <<"outbound">>,
+        <<"port">> => 3869,
+        <<"address">> => <<"::1">>,
+        <<"local_address">> => <<"0:0:0:0:0:0:0:1">>
+    },
+    {ok, [C], []} = opendsc_config:decode(json:encode(#{<<"peers">> => [P]})),
+    ?assertEqual(maps:get(address, C), maps:get(local_address, C)),
+    lists:foreach(
+        fun(Bad) ->
+            {ok, [], [_]} = opendsc_config:decode(json:encode(#{<<"peers">> => [Bad]}))
+        end,
+        [
+            maps:remove(<<"port">>, P),
+            P#{<<"port">> => 65536},
+            P#{<<"local_address">> => <<"127.0.0.1">>}
+        ]
+    ).
 
 file_policy_test() ->
-    lists:foreach(fun(Bin) ->
-        ?assertMatch({error, #{event := <<"config.peers_file_invalid">>}},
-                     opendsc_config:decode(Bin))
-    end, [<<"{">>, <<"[]">>, <<"{}">>, <<"{\"peers\":false}">>]),
-    ?assertEqual({ok,[],[]}, opendsc_config:decode(<<"{\"peers\":[],\"extra\":true}">>)),
+    lists:foreach(
+        fun(Bin) ->
+            ?assertMatch(
+                {error, #{event := <<"config.peers_file_invalid">>}},
+                opendsc_config:decode(Bin)
+            )
+        end,
+        [<<"{">>, <<"[]">>, <<"{}">>, <<"{\"peers\":false}">>]
+    ),
+    ?assertEqual({ok, [], []}, opendsc_config:decode(<<"{\"peers\":[],\"extra\":true}">>)),
     Missing = filename:join([test_dir(), "missing.json"]),
-    ?assertMatch({ok,[],[#{event := <<"config.peers_file_missing">>}]},
-                 opendsc_config:read_peers(Missing)),
-    ?assertMatch({error,#{event := <<"config.peers_file_read_failed">>}},
-                 opendsc_config:read_peers(test_dir())).
+    ?assertMatch(
+        {ok, [], [#{event := <<"config.peers_file_missing">>}]},
+        opendsc_config:read_peers(Missing)
+    ),
+    ?assertMatch(
+        {error, #{event := <<"config.peers_file_read_failed">>}},
+        opendsc_config:read_peers(test_dir())
+    ).
 
 identity_test() ->
-    ?assertEqual(opendsc_config:identity(<<"IN.Example.Net">>),
-                 opendsc_config:identity(<<"in.example.net">>)).
+    ?assertEqual(
+        opendsc_config:identity(<<"IN.Example.Net">>),
+        opendsc_config:identity(<<"in.example.net">>)
+    ).
 
 invalid_context_test() ->
     P = (peer())#{<<"extra">> => <<"synthetic-config-secret">>},
-    {ok,[],[D]} = opendsc_config:decode(json:encode(#{<<"peers">> => [P]})),
-    ?assertEqual(<<"in">>,maps:get(peer_id,D)),
-    ?assertEqual(<<"in.example.net">>,maps:get(configured_origin_host,D)),
-    ?assertEqual({127,0,0,1},maps:get(remote_address,D)),
-    ?assertEqual(configuration,maps:get(identity_source,D)),
-    ?assertEqual(inbound,maps:get(direction,D)),
-    ?assertEqual(nomatch,binary:match(iolist_to_binary(opendsc_json_formatter:format(
-                   #{level => warning,msg => {report,D},meta => #{}},#{})),
-                   <<"synthetic-config-secret">>)).
+    {ok, [], [D]} = opendsc_config:decode(json:encode(#{<<"peers">> => [P]})),
+    ?assertEqual(<<"in">>, maps:get(peer_id, D)),
+    ?assertEqual(<<"in.example.net">>, maps:get(configured_origin_host, D)),
+    ?assertEqual({127, 0, 0, 1}, maps:get(remote_address, D)),
+    ?assertEqual(configuration, maps:get(identity_source, D)),
+    ?assertEqual(inbound, maps:get(direction, D)),
+    ?assertEqual(
+        nomatch,
+        binary:match(
+            iolist_to_binary(
+                opendsc_json_formatter:format(
+                    #{level => warning, msg => {report, D}, meta => #{}}, #{}
+                )
+            ),
+            <<"synthetic-config-secret">>
+        )
+    ).
 
 bootstrap_contract_test() ->
-    {ok,C} = opendsc_config:bootstrap(base()),
-    ?assertEqual(#{listen_port => 3868,vendor_id => 10415,tc_ms => 30000,
-                   tw_ms => 30000,capx_timeout_ms => 5000,dpa_timeout_ms => 2000},
-                 maps:with([listen_port,vendor_id,tc_ms,tw_ms,capx_timeout_ms,
-                            dpa_timeout_ms],C)),
-    lists:foreach(fun(K) ->
-        ?assertMatch({error,#{setting := K,reason := missing_field}},
-                     opendsc_config:bootstrap(maps:remove(K,base())))
-    end,[origin_host,origin_realm,listen_address,peers_file]),
-    lists:foreach(fun(K) ->
-        lists:foreach(fun(V) ->
-            ?assertMatch({error,#{setting := K}},
-                         opendsc_config:bootstrap((base())#{K => V}))
-        end,[null,false,<<"1">>,1.5,-1])
-    end,[listen_port,vendor_id,tc_ms,tw_ms,capx_timeout_ms,dpa_timeout_ms]),
-    lists:foreach(fun({K,V}) ->
-        ?assertMatch({error,#{setting := K}},
-                     opendsc_config:bootstrap((base())#{K => V}))
-    end,[{listen_port,65536},{vendor_id,16#100000000},
-         {peers_file,[invalid_atom]},{peers_file,<<0>>}]),
-    {ok,Max} = opendsc_config:bootstrap((base())#{listen_address => <<"::1">>,
-                            listen_port => 65535,vendor_id => 16#FFFFFFFF,
-                            tw_ms => 6000,peers_file => "peers.json"}),
-    ?assertEqual({0,0,0,0,0,0,0,1},maps:get(listen_address,Max)).
+    {ok, C} = opendsc_config:bootstrap(base()),
+    ?assertEqual(
+        #{
+            listen_port => 3868,
+            vendor_id => 10415,
+            tc_ms => 30000,
+            tw_ms => 30000,
+            capx_timeout_ms => 5000,
+            dpa_timeout_ms => 2000
+        },
+        maps:with(
+            [
+                listen_port,
+                vendor_id,
+                tc_ms,
+                tw_ms,
+                capx_timeout_ms,
+                dpa_timeout_ms
+            ],
+            C
+        )
+    ),
+    lists:foreach(
+        fun(K) ->
+            ?assertMatch(
+                {error, #{setting := K, reason := missing_field}},
+                opendsc_config:bootstrap(maps:remove(K, base()))
+            )
+        end,
+        [origin_host, origin_realm, listen_address, peers_file]
+    ),
+    lists:foreach(
+        fun(K) ->
+            lists:foreach(
+                fun(V) ->
+                    ?assertMatch(
+                        {error, #{setting := K}},
+                        opendsc_config:bootstrap((base())#{K => V})
+                    )
+                end,
+                [null, false, <<"1">>, 1.5, -1]
+            )
+        end,
+        [listen_port, vendor_id, tc_ms, tw_ms, capx_timeout_ms, dpa_timeout_ms]
+    ),
+    lists:foreach(
+        fun({K, V}) ->
+            ?assertMatch(
+                {error, #{setting := K}},
+                opendsc_config:bootstrap((base())#{K => V})
+            )
+        end,
+        [
+            {listen_port, 65536},
+            {vendor_id, 16#100000000},
+            {peers_file, [invalid_atom]},
+            {peers_file, <<0>>}
+        ]
+    ),
+    {ok, Max} = opendsc_config:bootstrap((base())#{
+        listen_address => <<"::1">>,
+        listen_port => 65535,
+        vendor_id => 16#FFFFFFFF,
+        tw_ms => 6000,
+        peers_file => "peers.json"
+    }),
+    ?assertEqual({0, 0, 0, 0, 0, 0, 0, 1}, maps:get(listen_address, Max)).
 
 peer_field_contract_test() ->
     P = peer(),
-    Required = [<<"id">>,<<"origin_host">>,<<"origin_realm">>,<<"direction">>,<<"address">>],
-    Missing = [maps:remove(K,P) || K <- Required],
-    BadTypes = [P#{K => V} || K <- Required,V <- [null,false,1,[],#{}]],
+    Required = [<<"id">>, <<"origin_host">>, <<"origin_realm">>, <<"direction">>, <<"address">>],
+    Missing = [maps:remove(K, P) || K <- Required],
+    BadTypes = [P#{K => V} || K <- Required, V <- [null, false, 1, [], #{}]],
     Empty = [P#{K => <<>>} || K <- Required],
-    Invalid = Missing ++ BadTypes ++ Empty ++ [null,[],false,1],
-    {ok,[Retained],Ds} = opendsc_config:decode(json:encode(
-                                         #{<<"peers">> => Invalid ++ [P]})),
-    ?assertEqual(<<"in">>,maps:get(id,Retained)),
-    ?assertEqual(lists:seq(1,length(Invalid)),[maps:get(index,D) || D <- Ds]),
-    ?assertEqual(length(Invalid),length(Ds)),
-    Out = P#{<<"direction">> => <<"outbound">>,<<"port">> => 1},
-    InvalidOut = [Out#{<<"port">> => V} || V <- [0,65536,1.5,<<"3868">>,null]] ++
-                 [Out#{<<"local_address">> => V} || V <- [false,<<"localhost">>,<<"::1">>]],
-    {ok,[],OutDs} = opendsc_config:decode(json:encode(#{<<"peers">> => InvalidOut})),
-    ?assertEqual(length(InvalidOut),length(OutDs)),
-    {ok,[Last],[]} = opendsc_config:decode(json:encode(
-                                     #{<<"peers">> => [Out#{<<"port">> => 65535}]})),
-    ?assertEqual(65535,maps:get(port,Last)).
+    Invalid = Missing ++ BadTypes ++ Empty ++ [null, [], false, 1],
+    {ok, [Retained], Ds} = opendsc_config:decode(
+        json:encode(
+            #{<<"peers">> => Invalid ++ [P]}
+        )
+    ),
+    ?assertEqual(<<"in">>, maps:get(id, Retained)),
+    ?assertEqual(lists:seq(1, length(Invalid)), [maps:get(index, D) || D <- Ds]),
+    ?assertEqual(length(Invalid), length(Ds)),
+    Out = P#{<<"direction">> => <<"outbound">>, <<"port">> => 1},
+    InvalidOut =
+        [Out#{<<"port">> => V} || V <- [0, 65536, 1.5, <<"3868">>, null]] ++
+            [Out#{<<"local_address">> => V} || V <- [false, <<"localhost">>, <<"::1">>]],
+    {ok, [], OutDs} = opendsc_config:decode(json:encode(#{<<"peers">> => InvalidOut})),
+    ?assertEqual(length(InvalidOut), length(OutDs)),
+    {ok, [Last], []} = opendsc_config:decode(
+        json:encode(
+            #{<<"peers">> => [Out#{<<"port">> => 65535}]}
+        )
+    ),
+    ?assertEqual(65535, maps:get(port, Last)).
 
 identity_boundaries_test() ->
-    Valid = [<<"a">>,<<"Ab-C.example.">>,binary:copy(<<"a">>,63)],
-    Invalid = [<<"-a.net">>,<<"a-.net">>,<<"a..net">>,<<"a_b.net">>,
-               <<"a.net\n">>,binary:copy(<<"a">>,64),binary:copy(<<"a.">>,128)],
-    lists:foreach(fun(H) ->
-        ?assertMatch({ok,[_],[]},opendsc_config:decode(json:encode(
-                              #{<<"peers">> => [(peer())#{<<"origin_host">> => H}]})))
-    end,Valid),
-    lists:foreach(fun(H) ->
-        ?assertMatch({ok,[],[#{reason := invalid_identity}]},
-                     opendsc_config:decode(json:encode(
-                              #{<<"peers">> => [(peer())#{<<"origin_host">> => H}]})))
-    end,Invalid),
+    Valid = [<<"a">>, <<"Ab-C.example.">>, binary:copy(<<"a">>, 63)],
+    Invalid = [
+        <<"-a.net">>,
+        <<"a-.net">>,
+        <<"a..net">>,
+        <<"a_b.net">>,
+        <<"a.net\n">>,
+        binary:copy(<<"a">>, 64),
+        binary:copy(<<"a.">>, 128)
+    ],
+    lists:foreach(
+        fun(H) ->
+            ?assertMatch(
+                {ok, [_], []},
+                opendsc_config:decode(
+                    json:encode(
+                        #{<<"peers">> => [(peer())#{<<"origin_host">> => H}]}
+                    )
+                )
+            )
+        end,
+        Valid
+    ),
+    lists:foreach(
+        fun(H) ->
+            ?assertMatch(
+                {ok, [], [#{reason := invalid_identity}]},
+                opendsc_config:decode(
+                    json:encode(
+                        #{<<"peers">> => [(peer())#{<<"origin_host">> => H}]}
+                    )
+                )
+            )
+        end,
+        Invalid
+    ),
     P = peer(),
-    Out = P#{<<"id">> => <<"out">>,<<"direction">> => <<"outbound">>,
-             <<"origin_host">> => <<"IN.EXAMPLE.NET">>,<<"port">> => 3868},
-    {ok,[First],[#{index := 2,reason := duplicate_origin_host}]} =
-        opendsc_config:decode(json:encode(#{<<"peers">> => [P,Out]})),
-    ?assertEqual(<<"in.example.net">>,maps:get(origin_host,First)).
+    Out = P#{
+        <<"id">> => <<"out">>,
+        <<"direction">> => <<"outbound">>,
+        <<"origin_host">> => <<"IN.EXAMPLE.NET">>,
+        <<"port">> => 3868
+    },
+    {ok, [First], [#{index := 2, reason := duplicate_origin_host}]} =
+        opendsc_config:decode(json:encode(#{<<"peers">> => [P, Out]})),
+    ?assertEqual(<<"in.example.net">>, maps:get(origin_host, First)).
 
 read_counts_test() ->
-    File = filename:join(test_dir(),"config-unit-" ++
-                          integer_to_list(erlang:unique_integer([positive])) ++ ".json"),
+    File = filename:join(
+        test_dir(),
+        "config-unit-" ++
+            integer_to_list(erlang:unique_integer([positive])) ++ ".json"
+    ),
     try
-        ok = file:write_file(File,json:encode(#{<<"peers">> => [null,peer(),peer()]})),
-        {ok,[_],[#{index := 1},#{index := 3},Loaded]} = opendsc_config:read_peers(File),
-        ?assertEqual(#{event => <<"config.peers_loaded">>,path => File,loaded => 1,skipped => 2},
-                     Loaded),
-        lists:foreach(fun(B) ->
-            ok = file:write_file(File,B),
-            ?assertMatch({error,#{path := File}},opendsc_config:read_peers(File))
-        end,[<<"{\"peers\":null}">>,<<"{\"peers\":{}}">>,<<"{} trailing">>,<<255>>])
-    after ok = file:delete(File) end.
+        ok = file:write_file(File, json:encode(#{<<"peers">> => [null, peer(), peer()]})),
+        {ok, [_], [#{index := 1}, #{index := 3}, Loaded]} = opendsc_config:read_peers(File),
+        ?assertEqual(
+            #{event => <<"config.peers_loaded">>, path => File, loaded => 1, skipped => 2},
+            Loaded
+        ),
+        lists:foreach(
+            fun(B) ->
+                ok = file:write_file(File, B),
+                ?assertMatch({error, #{path := File}}, opendsc_config:read_peers(File))
+            end,
+            [<<"{\"peers\":null}">>, <<"{\"peers\":{}}">>, <<"{} trailing">>, <<255>>]
+        )
+    after
+        ok = file:delete(File)
+    end.
 
-base() -> #{origin_host => <<"opendsc.example.net">>, origin_realm => <<"example.net">>,
-            listen_address => <<"127.0.0.1">>, peers_file => <<"peers.json">>}.
-peer() -> #{<<"id">> => <<"in">>, <<"origin_host">> => <<"in.example.net">>,
-            <<"origin_realm">> => <<"example.net">>, <<"direction">> => <<"inbound">>,
-            <<"address">> => <<"127.0.0.1">>}.
+base() ->
+    #{
+        origin_host => <<"opendsc.example.net">>,
+        origin_realm => <<"example.net">>,
+        listen_address => <<"127.0.0.1">>,
+        peers_file => <<"peers.json">>
+    }.
+peer() ->
+    #{
+        <<"id">> => <<"in">>,
+        <<"origin_host">> => <<"in.example.net">>,
+        <<"origin_realm">> => <<"example.net">>,
+        <<"direction">> => <<"inbound">>,
+        <<"address">> => <<"127.0.0.1">>
+    }.
 test_dir() -> filename:dirname(code:which(?MODULE)).

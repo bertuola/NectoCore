@@ -1,41 +1,53 @@
 -module(opendsc_socket).
--moduledoc "Pinned OTP 29.1.2 socket delegation; never replaces TCP ownership or framing.".
--export([listen/2,accept/1,connect/3,send/2,close/1,setopts/2,sockname/1,peername/1,getstat/1]).
+-moduledoc <<
+    "Pinned OTP 29.1.2 socket delegation; never replaces TCP ownership or framing.\n\n",
+    "## Configuration\n\n",
+    "This module reads no configuration.\n"
+>>.
+-export([
+    listen/2, accept/1, connect/3, send/2, close/1, setopts/2, sockname/1, peername/1, getstat/1
+]).
 
--doc "Delegate listening and synchronously report the bind result.".
-listen(Port,Opts) ->
-    Result = gen_tcp:listen(Port,Opts),
-    Ready = case Result of {ok,_} -> ok; {error,_} = Error -> Error end,
+-doc "Call gen_tcp:listen/2 and synchronously report its bind result to the registry; return the original socket or error. Introduced in 0.1.0.".
+listen(Port, Opts) ->
+    Result = gen_tcp:listen(Port, Opts),
+    Ready =
+        case Result of
+            {ok, _} -> ok;
+            {error, _} = Error -> Error
+        end,
     ok = opendsc_registry:listener_result(Ready),
     Result.
--doc "Accept and record actual endpoints before returning the original socket.".
+-doc "Accept a TCP connection and record observed local/remote endpoints before returning the socket; propagate accept errors. Introduced in 0.1.0.".
 accept(Socket) -> observed(gen_tcp:accept(Socket)).
--doc "Connect and record actual endpoints before returning the original socket.".
-connect(Address,Port,Opts) -> observed(gen_tcp:connect(Address,Port,Opts)).
--doc "Delegate send unchanged; Diameter acknowledges successful transmission.".
-send(Socket,Data) -> gen_tcp:send(Socket,Data).
--doc "Close the original socket through gen_tcp.".
+-doc "Connect to the configured endpoint and record observed local/remote endpoints before returning the socket; propagate connect errors. Introduced in 0.1.0.".
+connect(Address, Port, Opts) -> observed(gen_tcp:connect(Address, Port, Opts)).
+-doc "Delegate the supplied bytes to gen_tcp:send/2 and return its result unchanged. Introduced in 0.1.0.".
+send(Socket, Data) -> gen_tcp:send(Socket, Data).
+-doc "Close the supplied TCP socket through gen_tcp:close/1 and return its result. Introduced in 0.1.0.".
 close(Socket) -> gen_tcp:close(Socket).
--doc "Apply inet socket options unchanged.".
-setopts(Socket,Opts) -> inet:setopts(Socket,Opts).
--doc "Return inet's actual local endpoint.".
+-doc "Apply the supplied socket options through inet:setopts/2 and return its result. Introduced in 0.1.0.".
+setopts(Socket, Opts) -> inet:setopts(Socket, Opts).
+-doc "Return the socket's actual local address and port using inet:sockname/1. Introduced in 0.1.0.".
 sockname(Socket) -> inet:sockname(Socket).
--doc "Return inet's actual remote endpoint.".
+-doc "Return the socket's actual remote address and port using inet:peername/1. Introduced in 0.1.0.".
 peername(Socket) -> inet:peername(Socket).
--doc "Return inet socket statistics unchanged.".
+-doc "Return the socket statistics from inet:getstat/1 unchanged. Introduced in 0.1.0.".
 getstat(Socket) -> inet:getstat(Socket).
 
-observed({ok,Socket}) ->
-    case {inet:sockname(Socket),inet:peername(Socket)} of
-        {{ok,{Local,LPort}},{ok,{Remote,RPort}}} ->
-            ok = opendsc_registry:endpoints(self(),Socket,Local,LPort,Remote,RPort),
-            {ok,Socket};
+observed({ok, Socket}) ->
+    case {inet:sockname(Socket), inet:peername(Socket)} of
+        {{ok, {Local, LPort}}, {ok, {Remote, RPort}}} ->
+            ok = opendsc_registry:endpoints(self(), Socket, Local, LPort, Remote, RPort),
+            {ok, Socket};
         _ ->
             ok = gen_tcp:close(Socket),
-            opendsc_log:emit(<<"diameter.integration.error">>,
-                             #{reason => endpoint_observation_failed}),
-            {error,endpoint_observation_failed}
+            opendsc_log:emit(
+                <<"diameter.integration.error">>,
+                #{reason => endpoint_observation_failed}
+            ),
+            {error, endpoint_observation_failed}
     end;
-observed({error,Reason} = Error) ->
-    ok = opendsc_registry:socket_failed(self(),Reason),
+observed({error, Reason} = Error) ->
+    ok = opendsc_registry:socket_failed(self(), Reason),
     Error.

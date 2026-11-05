@@ -1,166 +1,507 @@
 -module(opendsc_config).
--moduledoc "Startup-only configuration validation; diagnostics contain no raw entries.".
--export([bootstrap/1, decode/1, read_peers/1, identity/1]).
+-moduledoc <<
+    "Startup-only configuration validation; diagnostics contain no raw entries.\n\n",
+    "## Configuration\n\n",
+    "| Parameter | Source | Type | Default | Valid values | Change class | Effect |\n",
+    "| --- | --- | --- | --- | --- | --- | --- |\n",
+    "| origin_host | bootstrap | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | startup failure |\n",
+    "| origin_realm | bootstrap | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | startup failure |\n",
+    "| listen_address | bootstrap | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1 | cold | startup failure |\n",
+    "| peers_file | bootstrap | Nonempty filesystem path | required | Nonempty path without NUL; a missing file warns and starts with no peers | cold | startup failure |\n",
+    "| listen_port | bootstrap | Integer | 3868 | 1 through 65535 | cold | startup failure |\n",
+    "| vendor_id | bootstrap | Integer | 10415 | 0 through 4294967295 | cold | startup failure |\n",
+    "| tc_ms | bootstrap | Positive integer (ms) | 30000 | Greater than zero | cold | startup failure |\n",
+    "| tw_ms | bootstrap | Integer (ms) | 30000 | 6000 or greater | cold | startup failure |\n",
+    "| capx_timeout_ms | bootstrap | Positive integer (ms) | 5000 | Greater than zero | cold | startup failure |\n",
+    "| dpa_timeout_ms | bootstrap | Positive integer (ms) | 2000 | Greater than zero | cold | startup failure |\n",
+    "| peers[].id | peer_file | Nonempty string | required | Unique within the file; duplicate ids and unknown fields reject only that entry | cold | skip log entry |\n",
+    "| peers[].origin_host | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot; duplicate hosts are case-insensitive | cold | skip log entry |\n",
+    "| peers[].origin_realm | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | skip log entry |\n",
+    "| peers[].direction | peer_file | Enum | required | inbound or outbound; unknown JSON fields reject the entry | cold | skip log entry |\n",
+    "| peers[].address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1 | cold | skip log entry |\n",
+    "| peers[].port | peer_file | Integer | required | Outbound only, 1 through 65535; forbidden for inbound peers | cold | skip log entry |\n",
+    "| peers[].local_address | peer_file | Literal IP address | optional | Optional for outbound peers; forbidden inbound; family must match address | cold | skip log entry |\n"
+>>.
+-doc "Validated Diameter Origin-Host identifier; callers should preserve its nominal identity.".
+-opaque host() :: binary().
+-doc "Validated Diameter Origin-Realm identifier; callers should preserve its nominal identity.".
+-opaque realm() :: binary().
+-doc "Validated peer identifier from the startup peer file.".
+-opaque peer_id() :: binary().
+-doc "Normalized bootstrap settings returned by bootstrap/1 and used by the application supervision tree.".
+-type config() :: #{
+    origin_host := host(),
+    origin_realm := realm(),
+    listen_address := inet:ip_address(),
+    peers_file := file:filename_all(),
+    listen_port := 1..65535,
+    vendor_id := 0..16#FFFFFFFF,
+    tc_ms := pos_integer(),
+    tw_ms := pos_integer(),
+    capx_timeout_ms := pos_integer(),
+    dpa_timeout_ms := pos_integer()
+}.
+-doc "Validated startup peer configuration decoded from the peer file.".
+-type peer() :: #{
+    id := peer_id(),
+    origin_host := host(),
+    origin_realm := realm(),
+    direction := inbound | outbound,
+    address := inet:ip_address(),
+    port => 1..65535,
+    local_address => inet:ip_address()
+}.
+-export_type([config/0, host/0, peer/0, peer_id/0, realm/0]).
+-export([
+    bootstrap/1,
+    decode/1,
+    read_peers/1,
+    identity/1,
+    diameter_host/1,
+    diameter_realm/1,
+    identity_host/1,
+    identity_realm/1,
+    schema/0
+]).
 
--spec bootstrap(map()) -> {ok,map()} | {error,map()}.
+-doc "Return the authoritative F1 bootstrap and peer-file metadata. Introduced in 0.1.0.".
+-spec schema() -> [map()].
+schema() ->
+    [
+        bootstrap_schema(
+            origin_host,
+            <<"Diameter identity">>,
+            none,
+            required,
+            <<"Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot">>,
+            [opendsc_app, opendsc_config, opendsc_registry, opendsc_service]
+        ),
+        bootstrap_schema(
+            origin_realm,
+            <<"Diameter identity">>,
+            none,
+            required,
+            <<"Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot">>,
+            [opendsc_app, opendsc_config, opendsc_registry, opendsc_service]
+        ),
+        bootstrap_schema(
+            listen_address,
+            <<"Literal IP address">>,
+            none,
+            required,
+            <<"IPv4 or IPv6 accepted by inet:parse_address/1">>,
+            [opendsc_config, opendsc_service]
+        ),
+        bootstrap_schema(
+            peers_file,
+            <<"Nonempty filesystem path">>,
+            none,
+            required,
+            <<"Nonempty path without NUL; a missing file warns and starts with no peers">>,
+            [opendsc_app, opendsc_config]
+        ),
+        bootstrap_schema(
+            listen_port,
+            <<"Integer">>,
+            none,
+            3868,
+            <<"1 through 65535">>,
+            [opendsc_config, opendsc_service]
+        ),
+        bootstrap_schema(
+            vendor_id,
+            <<"Integer">>,
+            none,
+            10415,
+            <<"0 through 4294967295">>,
+            [opendsc_config, opendsc_service]
+        ),
+        bootstrap_schema(
+            tc_ms,
+            <<"Positive integer">>,
+            <<"ms">>,
+            30000,
+            <<"Greater than zero">>,
+            [opendsc_config, opendsc_registry, opendsc_service]
+        ),
+        bootstrap_schema(
+            tw_ms,
+            <<"Integer">>,
+            <<"ms">>,
+            30000,
+            <<"6000 or greater">>,
+            [opendsc_config, opendsc_registry, opendsc_service]
+        ),
+        bootstrap_schema(
+            capx_timeout_ms,
+            <<"Positive integer">>,
+            <<"ms">>,
+            5000,
+            <<"Greater than zero">>,
+            [opendsc_config, opendsc_registry, opendsc_service]
+        ),
+        bootstrap_schema(
+            dpa_timeout_ms,
+            <<"Positive integer">>,
+            <<"ms">>,
+            2000,
+            <<"Greater than zero">>,
+            [opendsc_config, opendsc_diameter_cb, opendsc_registry, opendsc_service]
+        ),
+        peer_schema(
+            <<"peers[].id">>,
+            <<"Nonempty string">>,
+            none,
+            required,
+            <<"Unique within the file; duplicate ids and unknown fields reject only that entry">>,
+            [opendsc_config, opendsc_registry]
+        ),
+        peer_schema(
+            <<"peers[].origin_host">>,
+            <<"Diameter identity">>,
+            none,
+            required,
+            <<"Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot; duplicate hosts are case-insensitive">>,
+            [opendsc_config, opendsc_registry]
+        ),
+        peer_schema(
+            <<"peers[].origin_realm">>,
+            <<"Diameter identity">>,
+            none,
+            required,
+            <<"Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot">>,
+            [opendsc_config, opendsc_registry]
+        ),
+        peer_schema(
+            <<"peers[].direction">>,
+            <<"Enum">>,
+            none,
+            required,
+            <<"inbound or outbound; unknown JSON fields reject the entry">>,
+            [opendsc_config, opendsc_registry, opendsc_service]
+        ),
+        peer_schema(
+            <<"peers[].address">>,
+            <<"Literal IP address">>,
+            none,
+            required,
+            <<"IPv4 or IPv6 accepted by inet:parse_address/1">>,
+            [opendsc_config, opendsc_registry, opendsc_service]
+        ),
+        peer_schema(
+            <<"peers[].port">>,
+            <<"Integer">>,
+            none,
+            required,
+            <<"Outbound only, 1 through 65535; forbidden for inbound peers">>,
+            [opendsc_config, opendsc_registry, opendsc_service]
+        ),
+        peer_schema(
+            <<"peers[].local_address">>,
+            <<"Literal IP address">>,
+            none,
+            optional,
+            <<"Optional for outbound peers; forbidden inbound; family must match address">>,
+            [opendsc_config, opendsc_registry, opendsc_service]
+        )
+    ].
+
+bootstrap_schema(Parameter, Type, Unit, Default, ValidValues, Readers) ->
+    schema_entry(
+        Parameter,
+        bootstrap,
+        Type,
+        Unit,
+        Default,
+        ValidValues,
+        startup_failure,
+        Readers
+    ).
+
+peer_schema(Parameter, Type, Unit, Default, ValidValues, Readers) ->
+    schema_entry(
+        Parameter,
+        peer_file,
+        Type,
+        Unit,
+        Default,
+        ValidValues,
+        skip_log_entry,
+        Readers
+    ).
+
+schema_entry(Parameter, Source, Type, Unit, Default, ValidValues, InvalidEffect, Readers) ->
+    #{
+        parameter => Parameter,
+        source => Source,
+        type => Type,
+        unit => Unit,
+        default => Default,
+        valid_values => ValidValues,
+        change_class => cold,
+        invalid_effect => InvalidEffect,
+        readers => Readers
+    }.
+
+-doc "Validate bootstrap values and return normalized settings; invalid settings return a structured startup error. Introduced in 0.1.0.".
+-spec bootstrap(map()) -> {ok, config()} | {error, map()}.
 bootstrap(Input) ->
-    Defaults = #{listen_port => 3868, vendor_id => 10415, tc_ms => 30000,
-                 tw_ms => 30000, capx_timeout_ms => 5000, dpa_timeout_ms => 2000},
+    Defaults = #{
+        listen_port => 3868,
+        vendor_id => 10415,
+        tc_ms => 30000,
+        tw_ms => 30000,
+        capx_timeout_ms => 5000,
+        dpa_timeout_ms => 2000
+    },
     try
-        C = maps:merge(Defaults,Input),
-        {ok, #{origin_host => diameter_identity(required(origin_host,C),origin_host),
-               origin_realm => diameter_identity(required(origin_realm,C),origin_realm),
-               listen_address => ip(required(listen_address,C),listen_address),
-               peers_file => path(required(peers_file,C)),
-               listen_port => integer(required(listen_port,C),listen_port,1,65535),
-               vendor_id => integer(required(vendor_id,C),vendor_id,0,16#FFFFFFFF),
-               tc_ms => positive(required(tc_ms,C),tc_ms),
-               tw_ms => integer(required(tw_ms,C),tw_ms,6000,infinity),
-               capx_timeout_ms => positive(required(capx_timeout_ms,C),capx_timeout_ms),
-               dpa_timeout_ms => positive(required(dpa_timeout_ms,C),dpa_timeout_ms)}}
+        C = maps:merge(Defaults, Input),
+        {ok, #{
+            origin_host => host_identity(required(origin_host, C), origin_host),
+            origin_realm => realm_identity(required(origin_realm, C), origin_realm),
+            listen_address => ip(required(listen_address, C), listen_address),
+            peers_file => path(required(peers_file, C)),
+            listen_port => integer(required(listen_port, C), listen_port, 1, 65535),
+            vendor_id => integer(required(vendor_id, C), vendor_id, 0, 16#FFFFFFFF),
+            tc_ms => positive(required(tc_ms, C), tc_ms),
+            tw_ms => integer(required(tw_ms, C), tw_ms, 6000, infinity),
+            capx_timeout_ms => positive(required(capx_timeout_ms, C), capx_timeout_ms),
+            dpa_timeout_ms => positive(required(dpa_timeout_ms, C), dpa_timeout_ms)
+        }}
     catch
-        throw:{invalid,K,R} ->
-            {error,#{event => <<"config.bootstrap_invalid">>,setting => K,reason => R}}
+        throw:{invalid, K, R} ->
+            {error, #{event => <<"config.bootstrap_invalid">>, setting => K, reason => R}}
     end.
 
--spec decode(binary() | iolist()) -> {ok,[map()],[map()]} | {error,map()}.
+-doc "Decode peer JSON, retaining valid entries and diagnostics for rejected entries; malformed top-level data returns an error. Introduced in 0.1.0.".
+-spec decode(binary() | iolist()) -> {ok, [peer()], [map()]} | {error, map()}.
 decode(Data) ->
-    Parsed = try {ok,json:decode(iolist_to_binary(Data))}
-             catch error:_ -> {error,invalid_json} end,
+    Parsed =
+        try
+            {ok, json:decode(iolist_to_binary(Data))}
+        catch
+            error:_ -> {error, invalid_json}
+        end,
     case Parsed of
-        {ok,#{<<"peers">> := Peers}} when is_list(Peers) ->
-            entries(Peers,1,#{},#{},[],[]);
-        {ok,_} -> file_error(invalid_structure);
-        {error,R} -> file_error(R)
+        {ok, #{<<"peers">> := Peers}} when is_list(Peers) ->
+            entries(Peers, 1, #{}, #{}, [], []);
+        {ok, _} ->
+            file_error(invalid_structure);
+        {error, R} ->
+            file_error(R)
     end.
 
--spec read_peers(file:filename_all()) -> {ok,[map()],[map()]} | {error,map()}.
+-doc "Read and decode the peer file; a missing file produces an empty peer list and warning diagnostic. Introduced in 0.1.0.".
+-spec read_peers(file:filename_all()) -> {ok, [peer()], [map()]} | {error, map()}.
 read_peers(Path) ->
     case file:read_file(Path) of
-        {ok,Data} ->
+        {ok, Data} ->
             case decode(Data) of
-                {ok,Ps,Ds} ->
-                    {ok,Ps,Ds ++ [#{event => <<"config.peers_loaded">>,path => Path,
-                                    loaded => length(Ps),skipped => length(Ds)}]};
-                {error,D} -> {error,D#{path => Path}}
+                {ok, Ps, Ds} ->
+                    {ok, Ps,
+                        Ds ++
+                            [
+                                #{
+                                    event => <<"config.peers_loaded">>,
+                                    path => Path,
+                                    loaded => length(Ps),
+                                    skipped => length(Ds)
+                                }
+                            ]};
+                {error, D} ->
+                    {error, D#{path => Path}}
             end;
-        {error,enoent} ->
-            {ok,[],[#{event => <<"config.peers_file_missing">>,path => Path}]};
-        {error,R} ->
-            {error,#{event => <<"config.peers_file_read_failed">>,path => Path,reason => R}}
+        {error, enoent} ->
+            {ok, [], [#{event => <<"config.peers_file_missing">>, path => Path}]};
+        {error, R} ->
+            {error, #{event => <<"config.peers_file_read_failed">>, path => Path, reason => R}}
     end.
 
+-doc "Lowercase an already validated Diameter identity for case-insensitive comparison. Introduced in 0.1.0.".
 -spec identity(binary()) -> binary().
 identity(Bin) -> string:lowercase(Bin).
 
-entries([],_,_,_,Ps,Ds) -> {ok,lists:reverse(Ps),lists:reverse(Ds)};
-entries([Entry|Rest],N,Ids,Hosts,Ps,Ds) ->
+-doc "Carry an observed Diameter Origin-Host as a host identifier without changing its bytes; admission still validates it against configured peers. Introduced in 0.1.0.".
+-spec diameter_host(binary()) -> host().
+diameter_host(Bin) -> Bin.
+
+-doc "Carry an observed Diameter Origin-Realm as a realm identifier without changing its bytes; admission still validates it against configured peers. Introduced in 0.1.0.".
+-spec diameter_realm(binary()) -> realm().
+diameter_realm(Bin) -> Bin.
+
+-doc "Lowercase an already validated Diameter host for case-insensitive comparison without changing its identifier type. Introduced in 0.1.0.".
+-spec identity_host(host()) -> host().
+identity_host(Bin) -> string:lowercase(Bin).
+
+-doc "Lowercase an already validated Diameter realm for case-insensitive comparison without changing its identifier type. Introduced in 0.1.0.".
+-spec identity_realm(realm()) -> realm().
+identity_realm(Bin) -> string:lowercase(Bin).
+
+-spec host_identity(binary(), atom()) -> host().
+host_identity(Bin, Key) -> diameter_identity(Bin, Key).
+
+-spec realm_identity(binary(), atom()) -> realm().
+realm_identity(Bin, Key) -> diameter_identity(Bin, Key).
+
+-spec peer_identifier(binary(), atom()) -> peer_id().
+peer_identifier(Bin, Key) -> nonempty(Bin, Key).
+
+-spec entries(list(), pos_integer(), map(), map(), [peer()], [map()]) ->
+    {ok, [peer()], [map()]}.
+entries([], _, _, _, Ps, Ds) ->
+    {ok, lists:reverse(Ps), lists:reverse(Ds)};
+entries([Entry | Rest], N, Ids, Hosts, Ps, Ds) ->
     try
         P = peer(Entry),
-        Id = maps:get(id,P),
-        Host = identity(maps:get(origin_host,P)),
-        ensure(not maps:is_key(Id,Ids),id,duplicate_id),
-        ensure(not maps:is_key(Host,Hosts),origin_host,duplicate_origin_host),
-        entries(Rest,N+1,Ids#{Id => true},Hosts#{Host => true},[P|Ps],Ds)
+        Id = maps:get(id, P),
+        Host = identity(maps:get(origin_host, P)),
+        ensure(not maps:is_key(Id, Ids), id, duplicate_id),
+        ensure(not maps:is_key(Host, Hosts), origin_host, duplicate_origin_host),
+        entries(Rest, N + 1, Ids#{Id => true}, Hosts#{Host => true}, [P | Ps], Ds)
     catch
-        throw:{invalid,K,R} ->
-            D = (diagnostic_context(Entry))#{event => <<"config.peer_invalid">>,
-                                             index => N,field => K,reason => R},
-            entries(Rest,N+1,Ids,Hosts,Ps,[D|Ds])
+        throw:{invalid, K, R} ->
+            D = (diagnostic_context(Entry))#{
+                event => <<"config.peer_invalid">>,
+                index => N,
+                field => K,
+                reason => R
+            },
+            entries(Rest, N + 1, Ids, Hosts, Ps, [D | Ds])
     end.
 
 peer(E) when is_map(E) ->
-    Allowed = [<<"id">>,<<"origin_host">>,<<"origin_realm">>,<<"direction">>,
-               <<"address">>,<<"port">>,<<"local_address">>],
+    Allowed = [
+        <<"id">>,
+        <<"origin_host">>,
+        <<"origin_realm">>,
+        <<"direction">>,
+        <<"address">>,
+        <<"port">>,
+        <<"local_address">>
+    ],
     case lists:sort(maps:keys(E) -- Allowed) of
         [] -> ok;
-        [K|_] -> invalid(K,unknown_field)
+        [K | _] -> invalid(K, unknown_field)
     end,
-    Direction = case required(<<"direction">>,E) of
-                    <<"inbound">> -> inbound;
-                    <<"outbound">> -> outbound;
-                    _ -> invalid(direction,invalid_direction)
-                end,
-    P = #{id => nonempty(required(<<"id">>,E),id),
-          origin_host => diameter_identity(required(<<"origin_host">>,E),origin_host),
-          origin_realm => diameter_identity(required(<<"origin_realm">>,E),origin_realm),
-          direction => Direction,address => ip(required(<<"address">>,E),address)},
+    Direction =
+        case required(<<"direction">>, E) of
+            <<"inbound">> -> inbound;
+            <<"outbound">> -> outbound;
+            _ -> invalid(direction, invalid_direction)
+        end,
+    P = #{
+        id => peer_identifier(required(<<"id">>, E), id),
+        origin_host => host_identity(required(<<"origin_host">>, E), origin_host),
+        origin_realm => realm_identity(required(<<"origin_realm">>, E), origin_realm),
+        direction => Direction,
+        address => ip(required(<<"address">>, E), address)
+    },
     case Direction of
         inbound ->
-            ensure(not maps:is_key(<<"port">>,E),port,forbidden_field),
-            ensure(not maps:is_key(<<"local_address">>,E),local_address,forbidden_field),
+            ensure(not maps:is_key(<<"port">>, E), port, forbidden_field),
+            ensure(not maps:is_key(<<"local_address">>, E), local_address, forbidden_field),
             P;
         outbound ->
-            P1 = P#{port => integer(required(<<"port">>,E),port,1,65535)},
-            case maps:find(<<"local_address">>,E) of
-                error -> P1;
-                {ok,A} ->
-                    Local = ip(A,local_address),
-                    ensure(tuple_size(Local) =:= tuple_size(maps:get(address,P)),
-                           local_address,address_family_mismatch),
+            P1 = P#{port => integer(required(<<"port">>, E), port, 1, 65535)},
+            case maps:find(<<"local_address">>, E) of
+                error ->
+                    P1;
+                {ok, A} ->
+                    Local = ip(A, local_address),
+                    ensure(
+                        tuple_size(Local) =:= tuple_size(maps:get(address, P)),
+                        local_address,
+                        address_family_mismatch
+                    ),
                     P1#{local_address => Local}
             end
     end;
-peer(_) -> invalid(entry,invalid_type).
+peer(_) ->
+    invalid(entry, invalid_type).
 
 diagnostic_context(E) when is_map(E) ->
-    Fields = [{<<"id">>,peer_id,fun(V) -> nonempty(V,id) end},
-              {<<"origin_host">>,configured_origin_host,
-               fun(V) -> diameter_identity(V,origin_host) end},
-              {<<"origin_realm">>,configured_origin_realm,
-               fun(V) -> diameter_identity(V,origin_realm) end},
-              {<<"address">>,remote_address,fun(V) -> ip(V,address) end},
-              {<<"port">>,remote_port,fun(V) -> integer(V,port,1,65535) end},
-              {<<"local_address">>,local_address,fun(V) -> ip(V,local_address) end}],
-    Known = lists:foldl(fun({Key,Target,Validate},Acc) ->
-        case maps:find(Key,E) of
-            {ok,Value} ->
-                try Acc#{Target => Validate(Value)}
-                catch throw:{invalid,_,_} -> Acc end;
-            error -> Acc
-        end
-    end,#{identity_source => configuration},Fields),
-    case maps:get(<<"direction">>,E,undefined) of
-        <<"outbound">> -> Known#{role => initiator,direction => outbound};
-        <<"inbound">> -> Known#{role => responder,direction => inbound};
+    Fields = [
+        {<<"id">>, peer_id, fun(V) -> nonempty(V, id) end},
+        {<<"origin_host">>, configured_origin_host, fun(V) -> diameter_identity(V, origin_host) end},
+        {<<"origin_realm">>, configured_origin_realm, fun(V) ->
+            diameter_identity(V, origin_realm)
+        end},
+        {<<"address">>, remote_address, fun(V) -> ip(V, address) end},
+        {<<"port">>, remote_port, fun(V) -> integer(V, port, 1, 65535) end},
+        {<<"local_address">>, local_address, fun(V) -> ip(V, local_address) end}
+    ],
+    Known = lists:foldl(
+        fun({Key, Target, Validate}, Acc) ->
+            case maps:find(Key, E) of
+                {ok, Value} ->
+                    try
+                        Acc#{Target => Validate(Value)}
+                    catch
+                        throw:{invalid, _, _} -> Acc
+                    end;
+                error ->
+                    Acc
+            end
+        end,
+        #{identity_source => configuration},
+        Fields
+    ),
+    case maps:get(<<"direction">>, E, undefined) of
+        <<"outbound">> -> Known#{role => initiator, direction => outbound};
+        <<"inbound">> -> Known#{role => responder, direction => inbound};
         _ -> Known
     end;
-diagnostic_context(_) -> #{}.
+diagnostic_context(_) ->
+    #{}.
 
-required(K,C) ->
-    case maps:find(K,C) of {ok,V} -> V; error -> invalid(K,missing_field) end.
-nonempty(B,_K) when is_binary(B), byte_size(B) > 0 -> B;
-nonempty(_,K) -> invalid(K,invalid_string).
-diameter_identity(B,K) ->
-    _ = nonempty(B,K),
-    ensure(byte_size(B) =< 255,K,invalid_identity),
-    case re:run(B, <<"\\A(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\\.?\\z">>,
-                [{capture,none}]) of
-        match -> B;
-        nomatch -> invalid(K,invalid_identity)
+required(K, C) ->
+    case maps:find(K, C) of
+        {ok, V} -> V;
+        error -> invalid(K, missing_field)
     end.
-ip(B,K) when is_binary(B) ->
+nonempty(B, _K) when is_binary(B), byte_size(B) > 0 -> B;
+nonempty(_, K) -> invalid(K, invalid_string).
+diameter_identity(B, K) ->
+    _ = nonempty(B, K),
+    ensure(byte_size(B) =< 255, K, invalid_identity),
+    case
+        re:run(
+            B,
+            <<"\\A(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\\.?\\z">>,
+            [{capture, none}]
+        )
+    of
+        match -> B;
+        nomatch -> invalid(K, invalid_identity)
+    end.
+ip(B, K) when is_binary(B) ->
     case inet:parse_address(binary_to_list(B)) of
-        {ok,A} -> A;
-        {error,_} -> invalid(K,invalid_ip)
+        {ok, A} -> A;
+        {error, _} -> invalid(K, invalid_ip)
     end;
-ip(_,K) -> invalid(K,invalid_ip).
+ip(_, K) ->
+    invalid(K, invalid_ip).
 path(B) when is_binary(B), byte_size(B) > 0 ->
-    ensure(binary:match(B,<<0>>) =:= nomatch,peers_file,invalid_path),
+    ensure(binary:match(B, <<0>>) =:= nomatch, peers_file, invalid_path),
     B;
 path(L) when is_list(L), L =/= [] ->
-    Converted = try unicode:characters_to_binary(L)
-                catch error:badarg -> invalid(peers_file,invalid_path) end,
+    Converted =
+        try
+            unicode:characters_to_binary(L)
+        catch
+            error:badarg -> invalid(peers_file, invalid_path)
+        end,
     case Converted of
         B when is_binary(B) -> path(B);
-        _ -> invalid(peers_file,invalid_path)
+        _ -> invalid(peers_file, invalid_path)
     end;
-path(_) -> invalid(peers_file,invalid_path).
-positive(V,K) -> integer(V,K,1,infinity).
-integer(V,_K,Min,Max) when is_integer(V), V >= Min, (Max =:= infinity orelse V =< Max) -> V;
-integer(_,K,_,_) -> invalid(K,invalid_integer).
-ensure(true,_,_) -> ok;
-ensure(false,K,R) -> invalid(K,R).
--spec invalid(term(),term()) -> no_return().
-invalid(K,R) -> throw({invalid,K,R}).
-file_error(R) -> {error,#{event => <<"config.peers_file_invalid">>,reason => R}}.
+path(_) ->
+    invalid(peers_file, invalid_path).
+positive(V, K) -> integer(V, K, 1, infinity).
+integer(V, _K, Min, Max) when is_integer(V), V >= Min, (Max =:= infinity orelse V =< Max) -> V;
+integer(_, K, _, _) -> invalid(K, invalid_integer).
+ensure(true, _, _) -> ok;
+ensure(false, K, R) -> invalid(K, R).
+-spec invalid(term(), term()) -> no_return().
+invalid(K, R) -> throw({invalid, K, R}).
+file_error(R) -> {error, #{event => <<"config.peers_file_invalid">>, reason => R}}.

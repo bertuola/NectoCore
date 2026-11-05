@@ -1,0 +1,7 @@
+{coverage_snapshot, [
+    {threshold, 80},
+    {modules, [{opendsc_coverage_fixture, [1, 1, 1, 1, 0]}]},
+    {required_modules, [opendsc_coverage_fixture]},
+    {instrumented_modules, [opendsc_coverage_fixture]},
+    {suite_exports, [common_test]}
+]}.

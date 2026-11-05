@@ -2,1097 +2,1738 @@
 -include_lib("common_test/include/ct.hrl").
 -include_lib("stdlib/include/assert.hrl").
 -include_lib("diameter/include/diameter.hrl").
--export([all/0,init_per_suite/1,end_per_suite/1,start_missing/1,invalid_bootstrap/1,
-         configured_inbound/1,silent_stop/1,long_silent_stop/1,application_request/1,
-         init_per_testcase/2,end_per_testcase/2,capabilities_timeout/1,watchdog_failure/1,
-         registry_restart/1,direct_teardown/1,configuration_files/1,unreachable_outbound/1,
-         occupied_listener/1,production_capabilities/1,admission_matrix/1,
-         outbound_mismatch/1,outbound_capx_timeout/1,remote_disconnect/1,
-         responding_stop/1,healthy_watchdog/1,configuration_snapshot/1,
-         outbound_dpr_retries/1,outbound_tw_recovery/1,pending_stop/1,concurrent_duplicates/1,
-         concurrent_stop/1,default_stop/1,mixed_stop/1,suspect_stop/1,escaped_identity/1,
-         delayed_retry_observation/1,recovery_attempt_failure/1,rapid_restart_guard/1,
-         pending_outbound_stop/1,pending_retry_stop/1,shutdown_budget_failure/1,
-         shutdown_worker_failure/1,forged_host_ip/1,outbound_reopen/1,
-         direct_budget_failure/1,direct_default_teardown/1,outbound_watchdog_failure/1]).
--export([groups/0,init_per_group/2,end_per_group/2]).
+-export([
+    all/0,
+    init_per_suite/1,
+    end_per_suite/1,
+    start_missing/1,
+    invalid_bootstrap/1,
+    configured_inbound/1,
+    silent_stop/1,
+    long_silent_stop/1,
+    application_request/1,
+    init_per_testcase/2,
+    end_per_testcase/2,
+    capabilities_timeout/1,
+    watchdog_failure/1,
+    registry_restart/1,
+    direct_teardown/1,
+    configuration_files/1,
+    unreachable_outbound/1,
+    occupied_listener/1,
+    production_capabilities/1,
+    admission_matrix/1,
+    outbound_mismatch/1,
+    outbound_capx_timeout/1,
+    remote_disconnect/1,
+    responding_stop/1,
+    healthy_watchdog/1,
+    configuration_snapshot/1,
+    outbound_dpr_retries/1,
+    outbound_tw_recovery/1,
+    pending_stop/1,
+    concurrent_duplicates/1,
+    concurrent_stop/1,
+    default_stop/1,
+    mixed_stop/1,
+    suspect_stop/1,
+    escaped_identity/1,
+    delayed_retry_observation/1,
+    recovery_attempt_failure/1,
+    rapid_restart_guard/1,
+    pending_outbound_stop/1,
+    pending_retry_stop/1,
+    shutdown_budget_failure/1,
+    shutdown_worker_failure/1,
+    forged_host_ip/1,
+    outbound_reopen/1,
+    direct_budget_failure/1,
+    direct_default_teardown/1,
+    outbound_watchdog_failure/1
+]).
+-export([groups/0, init_per_group/2, end_per_group/2]).
 
-all() -> [start_missing,invalid_bootstrap,configured_inbound,silent_stop,long_silent_stop,
-          application_request,capabilities_timeout,watchdog_failure,registry_restart,
-          direct_teardown,configuration_files,unreachable_outbound,occupied_listener,
-          production_capabilities,admission_matrix,outbound_mismatch,
-          outbound_capx_timeout,remote_disconnect,responding_stop,healthy_watchdog,
-          configuration_snapshot,outbound_dpr_retries,outbound_tw_recovery,pending_stop,
-          concurrent_duplicates,concurrent_stop,default_stop,mixed_stop,suspect_stop,
-          escaped_identity,delayed_retry_observation,recovery_attempt_failure,
-          rapid_restart_guard,pending_outbound_stop,pending_retry_stop,
-          shutdown_budget_failure,shutdown_worker_failure,forged_host_ip,outbound_reopen,
-          direct_budget_failure,direct_default_teardown,outbound_watchdog_failure,
-          {group,ipv6_lifecycle}].
+all() ->
+    [
+        start_missing,
+        invalid_bootstrap,
+        configured_inbound,
+        silent_stop,
+        long_silent_stop,
+        application_request,
+        capabilities_timeout,
+        watchdog_failure,
+        registry_restart,
+        direct_teardown,
+        configuration_files,
+        unreachable_outbound,
+        occupied_listener,
+        production_capabilities,
+        admission_matrix,
+        outbound_mismatch,
+        outbound_capx_timeout,
+        remote_disconnect,
+        responding_stop,
+        healthy_watchdog,
+        configuration_snapshot,
+        outbound_dpr_retries,
+        outbound_tw_recovery,
+        pending_stop,
+        concurrent_duplicates,
+        concurrent_stop,
+        default_stop,
+        mixed_stop,
+        suspect_stop,
+        escaped_identity,
+        delayed_retry_observation,
+        recovery_attempt_failure,
+        rapid_restart_guard,
+        pending_outbound_stop,
+        pending_retry_stop,
+        shutdown_budget_failure,
+        shutdown_worker_failure,
+        forged_host_ip,
+        outbound_reopen,
+        direct_budget_failure,
+        direct_default_teardown,
+        outbound_watchdog_failure,
+        {group, ipv6_lifecycle}
+    ].
 groups() ->
-    [{ipv6_lifecycle,[],[configured_inbound,unreachable_outbound,occupied_listener,
-       capabilities_timeout,outbound_capx_timeout,outbound_mismatch,watchdog_failure,
-       healthy_watchdog,outbound_dpr_retries,outbound_tw_recovery,remote_disconnect,
-       default_stop,long_silent_stop,direct_teardown,responding_stop,mixed_stop,
-       suspect_stop,pending_stop,concurrent_stop,application_request,escaped_identity,
-       start_missing,configuration_snapshot,delayed_retry_observation,recovery_attempt_failure,
-       rapid_restart_guard,pending_outbound_stop,pending_retry_stop,
-       shutdown_budget_failure,shutdown_worker_failure,forged_host_ip,outbound_reopen,
-       direct_budget_failure,direct_default_teardown,outbound_watchdog_failure]}].
-init_per_group(ipv6_lifecycle,C) -> [{ip_family,inet6}|C].
-end_per_group(_,_) -> ok.
+    [
+        {ipv6_lifecycle, [], [
+            configured_inbound,
+            unreachable_outbound,
+            occupied_listener,
+            capabilities_timeout,
+            outbound_capx_timeout,
+            outbound_mismatch,
+            watchdog_failure,
+            healthy_watchdog,
+            outbound_dpr_retries,
+            outbound_tw_recovery,
+            remote_disconnect,
+            default_stop,
+            long_silent_stop,
+            direct_teardown,
+            responding_stop,
+            mixed_stop,
+            suspect_stop,
+            pending_stop,
+            concurrent_stop,
+            application_request,
+            escaped_identity,
+            start_missing,
+            configuration_snapshot,
+            delayed_retry_observation,
+            recovery_attempt_failure,
+            rapid_restart_guard,
+            pending_outbound_stop,
+            pending_retry_stop,
+            shutdown_budget_failure,
+            shutdown_worker_failure,
+            forged_host_ip,
+            outbound_reopen,
+            direct_budget_failure,
+            direct_default_teardown,
+            outbound_watchdog_failure
+        ]}
+    ].
+init_per_group(ipv6_lifecycle, C) -> [{ip_family, inet6} | C].
+end_per_group(_, _) -> ok.
 init_per_suite(C) -> C.
 end_per_suite(_) -> ok.
-init_per_testcase(_,C) ->
-    ok = logger:add_handler(opendsc_ct_capture,opendsc_capture_handler,
-                             #{level => all,config => #{owner => self()}}),
+init_per_testcase(_, C) ->
+    ok = logger:add_handler(
+        opendsc_ct_capture,
+        opendsc_capture_handler,
+        #{level => all, config => #{owner => self()}}
+    ),
     C.
-end_per_testcase(_,_) ->
+end_per_testcase(_, _) ->
     opendsc:stop(),
     ok = logger:remove_handler(opendsc_ct_capture).
 start_missing(Config) ->
-    setup(Config,[]),
-    ok = application:set_env(opendsc,peers_file,
-                             filename:join(?config(priv_dir,Config),"missing.json")),
-    ?assertEqual(ok,opendsc:start()),
-    ?assertEqual(ok,opendsc:start()),
-    {ok,Port} = application:get_env(opendsc,listen_port),
-    {Address,_} = endpoint(Config),
-    {ok,S} = client_socket(Port),
+    setup(Config, []),
+    ok = application:set_env(
+        opendsc,
+        peers_file,
+        filename:join(?config(priv_dir, Config), "missing.json")
+    ),
+    ?assertEqual(ok, opendsc:start()),
+    ?assertEqual(ok, opendsc:start()),
+    {ok, Port} = application:get_env(opendsc, listen_port),
+    {Address, _} = endpoint(Config),
+    {ok, S} = client_socket(Port),
     try
-        ok = gen_tcp:send(S,opendsc_test_peer:cer(
-                              <<"unknown.example.net">>,<<"example.net">>,Address)),
-        {ok,#diameter_packet{msg = CEA}} = opendsc_test_peer:recv(S,1000),
-        ?assertEqual(3010,diameter_gen_base_rfc6733:'#get-'('Result-Code',CEA)),
-        ?assertEqual({error,closed},gen_tcp:recv(S,0,1000)),
+        ok = gen_tcp:send(
+            S,
+            opendsc_test_peer:cer(
+                <<"unknown.example.net">>, <<"example.net">>, Address
+            )
+        ),
+        {ok, #diameter_packet{msg = CEA}} = opendsc_test_peer:recv(S, 1000),
+        ?assertEqual(3010, diameter_gen_base_rfc6733:'#get-'('Result-Code', CEA)),
+        ?assertEqual({error, closed}, gen_tcp:recv(S, 0, 1000)),
         Logs = collect_logs([]),
-        ?assertEqual(1,length([L || #{<<"event">> := <<"config.peers_file_missing">>} = L <- Logs])),
+        ?assertEqual(
+            1, length([L || #{<<"event">> := <<"config.peers_file_missing">>} = L <- Logs])
+        ),
         ?assertEqual([], [L || #{<<"event">> := <<"diameter.peer.up">>} = L <- Logs])
-    after gen_tcp:close(S) end,
-    ?assertEqual(ok,opendsc:stop()),
-    ?assertEqual(ok,opendsc:stop()).
+    after
+        gen_tcp:close(S)
+    end,
+    ?assertEqual(ok, opendsc:stop()),
+    ?assertEqual(ok, opendsc:stop()).
 invalid_bootstrap(Config) ->
-    setup(Config,[]),
-    ok = application:set_env(opendsc,tw_ms,1),
-    ?assertMatch({error,_},opendsc:start()).
-silent_stop(Config) -> stop_case(Config,200).
-long_silent_stop(Config) -> stop_case(Config,6000).
-default_stop(Config) -> stop_case(Config,2000).
+    setup(Config, []),
+    ok = application:set_env(opendsc, tw_ms, 1),
+    ?assertMatch({error, _}, opendsc:start()).
+silent_stop(Config) -> stop_case(Config, 200).
+long_silent_stop(Config) -> stop_case(Config, 6000).
+default_stop(Config) -> stop_case(Config, 2000).
 direct_teardown(Config) ->
-    direct_stop_case(Config,6000).
+    direct_stop_case(Config, 6000).
 direct_default_teardown(Config) ->
-    direct_stop_case(Config,2000).
-direct_stop_case(Config,D) ->
-    shutdown_matrix(Config,D,direct).
+    direct_stop_case(Config, 2000).
+direct_stop_case(Config, D) ->
+    shutdown_matrix(Config, D, direct).
 registry_restart(Config) ->
-    setup(Config,[]),
+    setup(Config, []),
     ok = opendsc:start(),
     OldService = whereis(opendsc_service),
     OldRegistry = whereis(opendsc_registry),
-    exit(OldRegistry,kill),
-    wait_restart(OldService,100),
-    ?assertNotEqual(OldRegistry,whereis(opendsc_registry)).
-wait_restart(_,0) -> ct:fail(service_not_restarted);
-wait_restart(Old,N) ->
+    exit(OldRegistry, kill),
+    wait_restart(OldService, 100),
+    ?assertNotEqual(OldRegistry, whereis(opendsc_registry)).
+wait_restart(_, 0) ->
+    ct:fail(service_not_restarted);
+wait_restart(Old, N) ->
     case whereis(opendsc_service) of
         P when is_pid(P), P =/= Old -> ok;
-        _ -> timer:sleep(20),wait_restart(Old,N-1)
+        _ ->
+            timer:sleep(20),
+            wait_restart(Old, N - 1)
     end.
 configuration_files(Config) ->
-    setup(Config,[]),
-    {ok,File} = application:get_env(opendsc,peers_file),
-    lists:foreach(fun(Bin) ->
-        ok = file:write_file(File,Bin),
-        ?assertMatch({error,_},opendsc:start())
-    end,[<<"{">>,<<"[]">>,<<"{}">>,<<"{\"peers\":true}">>]),
-    ok = application:set_env(opendsc,peers_file,?config(priv_dir,Config)),
-    ?assertMatch({error,_},opendsc:start()).
+    setup(Config, []),
+    {ok, File} = application:get_env(opendsc, peers_file),
+    lists:foreach(
+        fun(Bin) ->
+            ok = file:write_file(File, Bin),
+            ?assertMatch({error, _}, opendsc:start())
+        end,
+        [<<"{">>, <<"[]">>, <<"{}">>, <<"{\"peers\":true}">>]
+    ),
+    ok = application:set_env(opendsc, peers_file, ?config(priv_dir, Config)),
+    ?assertMatch({error, _}, opendsc:start()).
 unreachable_outbound(Config) ->
-    {Address,Family} = endpoint(Config),
-    {ok,L} = gen_tcp:listen(0,[Family,{ip,Address},{active,false}]),
-    {ok,{_,UnavailablePort}} = inet:sockname(L),
+    {Address, Family} = endpoint(Config),
+    {ok, L} = gen_tcp:listen(0, [Family, {ip, Address}, {active, false}]),
+    {ok, {_, UnavailablePort}} = inet:sockname(L),
     ok = gen_tcp:close(L),
-    P = (peer(<<"out.example.net">>,Config))#{<<"direction">> => <<"outbound">>,
-                                     <<"port">> => UnavailablePort},
-    setup(Config,[P]),
+    P = (peer(<<"out.example.net">>, Config))#{
+        <<"direction">> => <<"outbound">>,
+        <<"port">> => UnavailablePort
+    },
+    setup(Config, [P]),
     ok = opendsc:start(),
-    _ = wait_event(<<"diameter.peer.connect_failed">>,erlang:monotonic_time(millisecond)+10000),
-    Retry = wait_event(<<"diameter.peer.reconnect_scheduled">>,
-                       erlang:monotonic_time(millisecond)+2000),
-    ?assertEqual(1,maps:get(<<"attempt">>,Retry)),
-    Next = wait_event(<<"diameter.peer.connecting">>,erlang:monotonic_time(millisecond)+2500),
-    ?assertEqual(2,maps:get(<<"attempt">>,Next)),
-    ?assertEqual(<<"tc">>,maps:get(<<"timer_kind">>,Retry)),
-    ?assertEqual(proplists:get_value(tc_ms,Config,1000),maps:get(<<"delay_min_ms">>,Retry)),
-    ?assert(maps:get(<<"timestamp">>,Next)-maps:get(<<"timestamp">>,Retry) >= 800000),
+    _ = wait_event(<<"diameter.peer.connect_failed">>, erlang:monotonic_time(millisecond) + 10000),
+    Retry = wait_event(
+        <<"diameter.peer.reconnect_scheduled">>,
+        erlang:monotonic_time(millisecond) + 2000
+    ),
+    ?assertEqual(1, maps:get(<<"attempt">>, Retry)),
+    Next = wait_event(<<"diameter.peer.connecting">>, erlang:monotonic_time(millisecond) + 2500),
+    ?assertEqual(2, maps:get(<<"attempt">>, Next)),
+    ?assertEqual(<<"tc">>, maps:get(<<"timer_kind">>, Retry)),
+    ?assertEqual(proplists:get_value(tc_ms, Config, 1000), maps:get(<<"delay_min_ms">>, Retry)),
+    ?assert(maps:get(<<"timestamp">>, Next) - maps:get(<<"timestamp">>, Retry) >= 800000),
     ok.
 rapid_restart_guard(Config) ->
-    {Address,Family} = endpoint(Config),
-    {ok,L} = gen_tcp:listen(0,[Family,binary,{ip,Address},{active,false}]),
-    {ok,{_,Port}} = inet:sockname(L),
-    setup([{tc_ms,100}|Config],[outbound_peer(Address,Port)]),
-    ok = application:set_env(opendsc,capx_timeout_ms,100),
+    {Address, Family} = endpoint(Config),
+    {ok, L} = gen_tcp:listen(0, [Family, binary, {ip, Address}, {active, false}]),
+    {ok, {_, Port}} = inet:sockname(L),
+    setup([{tc_ms, 100} | Config], [outbound_peer(Address, Port)]),
+    ok = application:set_env(opendsc, capx_timeout_ms, 100),
     try
         ok = opendsc:start(),
-        {ok,S} = gen_tcp:accept(L,1000),
+        {ok, S} = gen_tcp:accept(L, 1000),
         try
-            {ok,_} = opendsc_test_peer:recv(S,1000),
-            ?assertEqual({error,closed},gen_tcp:recv(S,0,1000)),
-            Retry = wait_event(<<"diameter.peer.reconnect_scheduled">>,
-                               erlang:monotonic_time(millisecond)+1000),
-            ?assertEqual(100,maps:get(<<"delay_min_ms">>,Retry)),
-            ?assertEqual(1000,maps:get(<<"delay_max_ms">>,Retry)),
-            Next = wait_event(<<"diameter.peer.connecting">>,
-                              erlang:monotonic_time(millisecond)+2000),
-            ?assert(maps:get(<<"timestamp">>,Next)-maps:get(<<"timestamp">>,Retry) >= 800000),
-            {ok,Again} = gen_tcp:accept(L,1000),
+            {ok, _} = opendsc_test_peer:recv(S, 1000),
+            ?assertEqual({error, closed}, gen_tcp:recv(S, 0, 1000)),
+            Retry = wait_event(
+                <<"diameter.peer.reconnect_scheduled">>,
+                erlang:monotonic_time(millisecond) + 1000
+            ),
+            ?assertEqual(100, maps:get(<<"delay_min_ms">>, Retry)),
+            ?assertEqual(1000, maps:get(<<"delay_max_ms">>, Retry)),
+            Next = wait_event(
+                <<"diameter.peer.connecting">>,
+                erlang:monotonic_time(millisecond) + 2000
+            ),
+            ?assert(maps:get(<<"timestamp">>, Next) - maps:get(<<"timestamp">>, Retry) >= 800000),
+            {ok, Again} = gen_tcp:accept(L, 1000),
             gen_tcp:close(Again)
-        after gen_tcp:close(S) end
-    after gen_tcp:close(L),opendsc:stop() end.
+        after
+            gen_tcp:close(S)
+        end
+    after
+        gen_tcp:close(L),
+        opendsc:stop()
+    end.
 pending_outbound_stop(Config) ->
-    {Address,Family} = endpoint(Config),
-    {ok,L} = gen_tcp:listen(0,[Family,binary,{ip,Address},{active,false}]),
-    {ok,{_,Port}} = inet:sockname(L),
-    setup(Config,[outbound_peer(Address,Port)]),
+    {Address, Family} = endpoint(Config),
+    {ok, L} = gen_tcp:listen(0, [Family, binary, {ip, Address}, {active, false}]),
+    {ok, {_, Port}} = inet:sockname(L),
+    setup(Config, [outbound_peer(Address, Port)]),
     try
         ok = opendsc:start(),
-        {ok,S} = gen_tcp:accept(L,1000),
+        {ok, S} = gen_tcp:accept(L, 1000),
         try
-            {ok,_} = opendsc_test_peer:recv(S,1000),
+            {ok, _} = opendsc_test_peer:recv(S, 1000),
             ok = opendsc:stop(),
-            ?assertEqual({error,closed},gen_tcp:recv(S,0,1000)),
-            ?assertEqual({error,timeout},gen_tcp:accept(L,1200)),
+            ?assertEqual({error, closed}, gen_tcp:recv(S, 0, 1000)),
+            ?assertEqual({error, timeout}, gen_tcp:accept(L, 1200)),
             Logs = collect_logs([]),
-            ?assertEqual([], [Log || #{<<"event">> := E} = Log <- Logs,
-                 E =:= <<"diameter.peer.dpr_sent">> orelse
-                 E =:= <<"diameter.peer.reconnect_scheduled">>])
-        after gen_tcp:close(S) end
-    after gen_tcp:close(L),opendsc:stop() end.
+            ?assertEqual([], [
+                Log
+             || #{<<"event">> := E} = Log <- Logs,
+                E =:= <<"diameter.peer.dpr_sent">> orelse
+                    E =:= <<"diameter.peer.reconnect_scheduled">>
+            ])
+        after
+            gen_tcp:close(S)
+        end
+    after
+        gen_tcp:close(L),
+        opendsc:stop()
+    end.
 pending_retry_stop(Config) ->
-    {Address,Family} = endpoint(Config),
-    {ok,L} = gen_tcp:listen(0,[Family,{ip,Address},{active,false}]),
-    {ok,{_,Port}} = inet:sockname(L),
+    {Address, Family} = endpoint(Config),
+    {ok, L} = gen_tcp:listen(0, [Family, {ip, Address}, {active, false}]),
+    {ok, {_, Port}} = inet:sockname(L),
     ok = gen_tcp:close(L),
-    setup(Config,[outbound_peer(Address,Port)]),
+    setup(Config, [outbound_peer(Address, Port)]),
     ok = opendsc:start(),
-    _ = wait_event(<<"diameter.peer.reconnect_scheduled">>,
-                   erlang:monotonic_time(millisecond)+3000),
+    _ = wait_event(
+        <<"diameter.peer.reconnect_scheduled">>,
+        erlang:monotonic_time(millisecond) + 3000
+    ),
     ok = opendsc:stop(),
     timer:sleep(1200),
     Logs = collect_logs([]),
-    ?assertEqual([], [Log || #{<<"event">> := E} = Log <- Logs,
-              E =:= <<"diameter.peer.connecting">> orelse
-              E =:= <<"diameter.peer.reconnect_scheduled">>]).
+    ?assertEqual([], [
+        Log
+     || #{<<"event">> := E} = Log <- Logs,
+        E =:= <<"diameter.peer.connecting">> orelse
+            E =:= <<"diameter.peer.reconnect_scheduled">>
+    ]).
 shutdown_budget_failure(Config) ->
-    shutdown_failure(Config,budget).
+    shutdown_failure(Config, budget).
 shutdown_worker_failure(Config) ->
-    shutdown_failure(Config,worker).
+    shutdown_failure(Config, worker).
 direct_budget_failure(Config) ->
-    setup(Config,[peer(<<"in.example.net">>,Config)]),
-    ok = application:set_env(opendsc,dpa_timeout_ms,6000),
+    setup(Config, [peer(<<"in.example.net">>, Config)]),
+    ok = application:set_env(opendsc, dpa_timeout_ms, 6000),
     ok = opendsc:start(),
-    {ok,Port} = application:get_env(opendsc,listen_port),
-    S = connect(Port,<<"in.example.net">>),
+    {ok, Port} = application:get_env(opendsc, listen_port),
+    S = connect(Port, <<"in.example.net">>),
     Parent = self(),
     Sup = whereis(opendsc_sup),
     try
-        _ = sys:replace_state(opendsc_service,fun(State) ->
-            State#{deadline => erlang:monotonic_time(millisecond)+100}
+        _ = sys:replace_state(opendsc_service, fun(State) ->
+            State#{deadline => erlang:monotonic_time(millisecond) + 100}
         end),
         Start = erlang:monotonic_time(millisecond),
-        spawn(fun() -> Parent ! {direct_failed_stop,gen_server:stop(Sup,normal,2000)} end),
-        {ok,_} = opendsc_test_peer:recv(S,1000),
-        receive {direct_failed_stop,Result} -> ?assertEqual(ok,Result)
-        after 2000 -> ct:fail(direct_failure_timeout) end,
-        ?assert(erlang:monotonic_time(millisecond)-Start < 1500),
-        ?assertEqual({error,closed},gen_tcp:recv(S,0,1000)),
+        spawn(fun() -> Parent ! {direct_failed_stop, gen_server:stop(Sup, normal, 2000)} end),
+        {ok, _} = opendsc_test_peer:recv(S, 1000),
+        receive
+            {direct_failed_stop, Result} -> ?assertEqual(ok, Result)
+        after 2000 -> ct:fail(direct_failure_timeout)
+        end,
+        ?assert(erlang:monotonic_time(millisecond) - Start < 1500),
+        ?assertEqual({error, closed}, gen_tcp:recv(S, 0, 1000)),
         Logs = collect_logs([]),
-        ?assert(lists:any(fun(L) ->
-            maps:get(<<"reason">>,L,null) =:= <<"shutdown_budget_exhausted">>
-        end,Logs)),
+        ?assert(
+            lists:any(
+                fun(L) ->
+                    maps:get(<<"reason">>, L, null) =:= <<"shutdown_budget_exhausted">>
+                end,
+                Logs
+            )
+        ),
         ?assertEqual([], [L || #{<<"event">> := <<"diameter.peer.dpa_timeout">>} = L <- Logs]),
         ok = application:stop(opendsc),
         ok = opendsc:start(),
-        Transports = diameter:service_info(opendsc,transport),
-        ?assertEqual(1,length([T || T <- Transports,proplists:get_value(type,T) =:= listen]))
-    after gen_tcp:close(S),opendsc:stop() end.
-shutdown_failure(Config,Mode) ->
-    setup(Config,[peer(<<"in.example.net">>,Config)]),
-    ok = application:set_env(opendsc,dpa_timeout_ms,6000),
+        Transports = diameter:service_info(opendsc, transport),
+        ?assertEqual(1, length([T || T <- Transports, proplists:get_value(type, T) =:= listen]))
+    after
+        gen_tcp:close(S),
+        opendsc:stop()
+    end.
+shutdown_failure(Config, Mode) ->
+    setup(Config, [peer(<<"in.example.net">>, Config)]),
+    ok = application:set_env(opendsc, dpa_timeout_ms, 6000),
     ok = opendsc:start(),
-    {ok,Port} = application:get_env(opendsc,listen_port),
-    S = connect(Port,<<"in.example.net">>),
+    {ok, Port} = application:get_env(opendsc, listen_port),
+    S = connect(Port, <<"in.example.net">>),
     Parent = self(),
     try
         case Mode of
             budget ->
-                _ = sys:replace_state(opendsc_service,fun(State) ->
-                    State#{deadline => erlang:monotonic_time(millisecond)+100}
+                _ = sys:replace_state(opendsc_service, fun(State) ->
+                    State#{deadline => erlang:monotonic_time(millisecond) + 100}
                 end);
-            worker -> ok
+            worker ->
+                ok
         end,
-        spawn(fun() -> Parent ! {failed_stop,opendsc_service:stop()} end),
-        {ok,_} = opendsc_test_peer:recv(S,1000),
+        spawn(fun() -> Parent ! {failed_stop, opendsc_service:stop()} end),
+        {ok, _} = opendsc_test_peer:recv(S, 1000),
         case Mode of
             worker ->
-                #{worker := {Pid,_}} = sys:get_state(opendsc_service),
-                exit(Pid,kill);
-            budget -> ok
+                #{worker := {Pid, _}} = sys:get_state(opendsc_service),
+                exit(Pid, kill);
+            budget ->
+                ok
         end,
-        Result = receive {failed_stop,R} -> R after 2000 -> ct:fail(failure_stop_timeout) end,
-        ?assertMatch({error,_},Result),
-        ?assertEqual(Result,opendsc_service:stop()),
-        ?assertEqual({error,closed},gen_tcp:recv(S,0,1000)),
+        Result =
+            receive
+                {failed_stop, R} -> R
+            after 2000 -> ct:fail(failure_stop_timeout)
+            end,
+        ?assertMatch({error, _}, Result),
+        ?assertEqual(Result, opendsc_service:stop()),
+        ?assertEqual({error, closed}, gen_tcp:recv(S, 0, 1000)),
         ok = application:stop(opendsc),
-        ?assertEqual(undefined,diameter:service_info(opendsc,transport)),
+        ?assertEqual(undefined, diameter:service_info(opendsc, transport)),
         Logs = collect_logs([]),
         ?assertEqual([], [L || #{<<"event">> := <<"diameter.peer.dpa_timeout">>} = L <- Logs]),
-        ?assert(lists:any(fun(#{<<"event">> := E}) ->
-                                 E =:= <<"diameter.integration.error">>
-                         end,Logs)),
+        ?assert(
+            lists:any(
+                fun(#{<<"event">> := E}) ->
+                    E =:= <<"diameter.integration.error">>
+                end,
+                Logs
+            )
+        ),
         ok = opendsc:start(),
-        Transports = diameter:service_info(opendsc,transport),
-        ?assertEqual(1,length([T || T <- Transports,proplists:get_value(type,T) =:= listen])),
+        Transports = diameter:service_info(opendsc, transport),
+        ?assertEqual(1, length([T || T <- Transports, proplists:get_value(type, T) =:= listen])),
         ok = opendsc:stop()
     after
         gen_tcp:close(S),
         diameter:stop_service(opendsc),
-        diameter:remove_transport(opendsc,true),
+        diameter:remove_transport(opendsc, true),
         application:stop(opendsc)
     end.
 occupied_listener(Config) ->
-    setup(Config,[]),
-    {Address,Family} = endpoint(Config),
-    {ok,L} = gen_tcp:listen(0,[Family,{ip,Address},{active,false}]),
-    {ok,{_,Port}} = inet:sockname(L),
-    ok = application:set_env(opendsc,listen_port,Port),
+    setup(Config, []),
+    {Address, Family} = endpoint(Config),
+    {ok, L} = gen_tcp:listen(0, [Family, {ip, Address}, {active, false}]),
+    {ok, {_, Port}} = inet:sockname(L),
+    ok = application:set_env(opendsc, listen_port, Port),
     try
-        ?assertMatch({error,_},opendsc:start()),
-        ?assertEqual(undefined,whereis(opendsc_service))
-    after gen_tcp:close(L) end,
-    ?assertEqual(ok,opendsc:start()).
-wait_event(Name,Deadline) ->
-    Remaining = max(0,Deadline-erlang:monotonic_time(millisecond)),
+        ?assertMatch({error, _}, opendsc:start()),
+        ?assertEqual(undefined, whereis(opendsc_service))
+    after
+        gen_tcp:close(L)
+    end,
+    ?assertEqual(ok, opendsc:start()).
+wait_event(Name, Deadline) ->
+    Remaining = max(0, Deadline - erlang:monotonic_time(millisecond)),
     receive
-        {json_log,Bin} ->
+        {json_log, Bin} ->
             Log = json:decode(Bin),
-            case maps:get(<<"event">>,Log) of
+            case maps:get(<<"event">>, Log) of
                 Name -> Log;
-                _ -> wait_event(Name,Deadline)
+                _ -> wait_event(Name, Deadline)
             end
-    after Remaining -> ct:fail({missing_event,Name}) end.
-stop_case(Config,D) ->
-    shutdown_matrix(Config,D,public).
-shutdown_matrix(Config,D,Mode) ->
-    {Address,Family} = endpoint(Config),
-    {ok,L} = gen_tcp:listen(0,[Family,binary,{ip,Address},{active,false}]),
-    {ok,{_,OutPort}} = inet:sockname(L),
+    after Remaining -> ct:fail({missing_event, Name})
+    end.
+stop_case(Config, D) ->
+    shutdown_matrix(Config, D, public).
+shutdown_matrix(Config, D, Mode) ->
+    {Address, Family} = endpoint(Config),
+    {ok, L} = gen_tcp:listen(0, [Family, binary, {ip, Address}, {active, false}]),
+    {ok, {_, OutPort}} = inet:sockname(L),
     try
-        setup(Config,[outbound_peer(Address,OutPort),peer(<<"in.example.net">>,Config),
-                      peer(<<"reply.example.net">>,Config)]),
-        ok = application:set_env(opendsc,dpa_timeout_ms,D),
+        setup(Config, [
+            outbound_peer(Address, OutPort),
+            peer(<<"in.example.net">>, Config),
+            peer(<<"reply.example.net">>, Config)
+        ]),
+        ok = application:set_env(opendsc, dpa_timeout_ms, D),
         ok = opendsc:start(),
-        {ok,Out} = gen_tcp:accept(L,2000),
+        {ok, Out} = gen_tcp:accept(L, 2000),
         try
-            {ok,#diameter_packet{header = CerH}} = opendsc_test_peer:recv(Out,1000),
-            ok = send_cea(Out,CerH,<<"out.example.net">>,<<"example.net">>,Address),
-            _ = wait_event(<<"diameter.peer.up">>,erlang:monotonic_time(millisecond)+1000),
-            {ok,Port} = application:get_env(opendsc,listen_port),
-            In = connect(Port,<<"in.example.net">>),
+            {ok, #diameter_packet{header = CerH}} = opendsc_test_peer:recv(Out, 1000),
+            ok = send_cea(Out, CerH, <<"out.example.net">>, <<"example.net">>, Address),
+            _ = wait_event(<<"diameter.peer.up">>, erlang:monotonic_time(millisecond) + 1000),
+            {ok, Port} = application:get_env(opendsc, listen_port),
+            In = connect(Port, <<"in.example.net">>),
             try
-                _ = wait_event(<<"diameter.peer.up">>,erlang:monotonic_time(millisecond)+1000),
-                Reply = connect(Port,<<"reply.example.net">>),
+                _ = wait_event(<<"diameter.peer.up">>, erlang:monotonic_time(millisecond) + 1000),
+                Reply = connect(Port, <<"reply.example.net">>),
                 try
-                    _ = wait_event(<<"diameter.peer.up">>,erlang:monotonic_time(millisecond)+1000),
+                    _ = wait_event(
+                        <<"diameter.peer.up">>, erlang:monotonic_time(millisecond) + 1000
+                    ),
                     _ = collect_logs([]),
                     Parent = self(),
                     Sup = whereis(opendsc_sup),
                     Start = erlang:monotonic_time(millisecond),
                     spawn(fun() ->
-                        Result = case Mode of
-                            public -> opendsc:stop();
-                            direct -> gen_server:stop(Sup,normal,D+4000)
-                        end,
-                        Parent ! {matrix_stopped,Result}
+                        Result =
+                            case Mode of
+                                public -> opendsc:stop();
+                                direct -> gen_server:stop(Sup, normal, D + 4000)
+                            end,
+                        Parent ! {matrix_stopped, Result}
                     end),
-                    lists:foreach(fun(S) ->
-                        {ok,#diameter_packet{msg = DPR}} = opendsc_test_peer:recv(S,1000),
-                        ?assertEqual(2,diameter_gen_base_rfc6733:'#get-'('Disconnect-Cause',DPR))
-                    end,[In,Out]),
-                    {ok,#diameter_packet{header = H,msg = ReplyDPR}} =
-                        opendsc_test_peer:recv(Reply,1000),
-                    ?assertEqual(2,diameter_gen_base_rfc6733:'#get-'('Disconnect-Cause',ReplyDPR)),
-                    ok = gen_tcp:send(Reply,opendsc_test_peer:answer(H,'DPA',[
-                        {'Result-Code',2001},{'Origin-Host',<<"reply.example.net">>},
-                        {'Origin-Realm',<<"example.net">>}])),
-                    ?assertEqual({error,closed},gen_tcp:recv(Reply,0,1000)),
-                    receive {matrix_stopped,R} -> ?assertEqual(ok,R)
-                    after D+3000 -> ct:fail(shutdown_matrix_timeout) end,
-                    Elapsed = erlang:monotonic_time(millisecond)-Start,
-                    ?assert(Elapsed >= D andalso Elapsed < D+2000),
-                    lists:foreach(fun(S) ->
-                        ?assertEqual({error,closed},gen_tcp:recv(S,0,1000))
-                    end,[In,Out]),
-                    ?assertEqual(undefined,whereis(opendsc_registry)),
-                    ?assertEqual(undefined,diameter:service_info(opendsc,transport)),
-                    ?assertEqual({error,timeout},gen_tcp:accept(L,100)),
+                    lists:foreach(
+                        fun(S) ->
+                            {ok, #diameter_packet{msg = DPR}} = opendsc_test_peer:recv(S, 1000),
+                            ?assertEqual(
+                                2, diameter_gen_base_rfc6733:'#get-'('Disconnect-Cause', DPR)
+                            )
+                        end,
+                        [In, Out]
+                    ),
+                    {ok, #diameter_packet{header = H, msg = ReplyDPR}} =
+                        opendsc_test_peer:recv(Reply, 1000),
+                    ?assertEqual(
+                        2, diameter_gen_base_rfc6733:'#get-'('Disconnect-Cause', ReplyDPR)
+                    ),
+                    ok = gen_tcp:send(
+                        Reply,
+                        opendsc_test_peer:answer(H, 'DPA', [
+                            {'Result-Code', 2001},
+                            {'Origin-Host', <<"reply.example.net">>},
+                            {'Origin-Realm', <<"example.net">>}
+                        ])
+                    ),
+                    ?assertEqual({error, closed}, gen_tcp:recv(Reply, 0, 1000)),
+                    receive
+                        {matrix_stopped, R} -> ?assertEqual(ok, R)
+                    after D + 3000 -> ct:fail(shutdown_matrix_timeout)
+                    end,
+                    Elapsed = erlang:monotonic_time(millisecond) - Start,
+                    ?assert(Elapsed >= D andalso Elapsed < D + 2000),
+                    lists:foreach(
+                        fun(S) ->
+                            ?assertEqual({error, closed}, gen_tcp:recv(S, 0, 1000))
+                        end,
+                        [In, Out]
+                    ),
+                    ?assertEqual(undefined, whereis(opendsc_registry)),
+                    ?assertEqual(undefined, diameter:service_info(opendsc, transport)),
+                    ?assertEqual({error, timeout}, gen_tcp:accept(L, 100)),
                     Logs = collect_logs([]),
-                    assert_disconnect_deadlines(Logs,D,3,2),
-                    ?assertEqual(3,length([E || #{<<"event">> := <<"diameter.peer.down">>} = E <- Logs])),
-                    ?assertEqual([], [E || #{<<"event">> := Event} = E <- Logs,
-                        Event =:= <<"diameter.peer.up">> orelse Event =:= <<"diameter.peer.connecting">>]),
+                    assert_disconnect_deadlines(Logs, D, 3, 2),
+                    ?assertEqual(
+                        3, length([E || #{<<"event">> := <<"diameter.peer.down">>} = E <- Logs])
+                    ),
+                    ?assertEqual([], [
+                        E
+                     || #{<<"event">> := Event} = E <- Logs,
+                        Event =:= <<"diameter.peer.up">> orelse
+                            Event =:= <<"diameter.peer.connecting">>
+                    ]),
                     assert_shared_dependencies()
-                after gen_tcp:close(Reply) end
-            after gen_tcp:close(In) end
-        after gen_tcp:close(Out) end
-    after gen_tcp:close(L),opendsc:stop(),application:stop(opendsc) end.
-assert_disconnect_deadlines(Logs,D,SentCount,TimeoutCount) ->
+                after
+                    gen_tcp:close(Reply)
+                end
+            after
+                gen_tcp:close(In)
+            end
+        after
+            gen_tcp:close(Out)
+        end
+    after
+        gen_tcp:close(L),
+        opendsc:stop(),
+        application:stop(opendsc)
+    end.
+assert_disconnect_deadlines(Logs, D, SentCount, TimeoutCount) ->
     Sent = [L || #{<<"event">> := <<"diameter.peer.dpr_sent">>} = L <- Logs],
     Timeouts = [L || #{<<"event">> := <<"diameter.peer.dpa_timeout">>} = L <- Logs],
-    ?assertEqual(SentCount,length(Sent)),
-    ?assertEqual(TimeoutCount,length(Timeouts)),
-    lists:foreach(fun(T) ->
-        Id = maps:get(<<"peer_id">>,T),
-        [Send] = [L || #{<<"peer_id">> := P} = L <- Sent,P =:= Id],
-        Elapsed = (maps:get(<<"timestamp">>,T)-maps:get(<<"timestamp">>,Send)) div 1000,
-        ?assert(Elapsed >= D-20 andalso Elapsed < D+1500)
-    end,Timeouts),
-    Times = [maps:get(<<"timestamp">>,L) || L <- Sent],
-    ?assert(lists:max(Times)-lists:min(Times) < 1000000),
+    ?assertEqual(SentCount, length(Sent)),
+    ?assertEqual(TimeoutCount, length(Timeouts)),
+    lists:foreach(
+        fun(T) ->
+            Id = maps:get(<<"peer_id">>, T),
+            [Send] = [L || #{<<"peer_id">> := P} = L <- Sent, P =:= Id],
+            Elapsed = (maps:get(<<"timestamp">>, T) - maps:get(<<"timestamp">>, Send)) div 1000,
+            ?assert(Elapsed >= D - 20 andalso Elapsed < D + 1500)
+        end,
+        Timeouts
+    ),
+    Times = [maps:get(<<"timestamp">>, L) || L <- Sent],
+    ?assert(lists:max(Times) - lists:min(Times) < 1000000),
     ?assertEqual([], [L || #{<<"event">> := <<"diameter.peer.reconnect_scheduled">>} = L <- Logs]).
 assert_shared_dependencies() ->
     Apps = application:which_applications(),
-    lists:foreach(fun(App) -> ?assert(lists:keymember(App,1,Apps)) end,[diameter,sasl,os_mon]).
+    lists:foreach(fun(App) -> ?assert(lists:keymember(App, 1, Apps)) end, [diameter, sasl, os_mon]).
 application_request(Config) ->
-    setup(Config,[peer(<<"in.example.net">>,Config)]),
+    setup(Config, [peer(<<"in.example.net">>, Config)]),
     ok = opendsc:start(),
-    {ok,Port} = application:get_env(opendsc,listen_port),
-    S = connect(Port,<<"in.example.net">>),
+    {ok, Port} = application:get_env(opendsc, listen_port),
+    S = connect(Port, <<"in.example.net">>),
     try
         Payload = <<"synthetic-sensitive-session">>,
-        Padding = ((4-((8+byte_size(Payload)) rem 4)) rem 4)*8,
-        Avp = <<263:32,16#40:8,(8+byte_size(Payload)):24,Payload/binary,0:Padding>>,
+        Padding = ((4 - ((8 + byte_size(Payload)) rem 4)) rem 4) * 8,
+        Avp = <<263:32, 16#40:8, (8 + byte_size(Payload)):24, Payload/binary, 0:Padding>>,
         ProxyHost = <<"proxy.example.net">>,
-        ProxyHostPad = ((4-((8+byte_size(ProxyHost)) rem 4)) rem 4)*8,
-        Group = <<280:32,16#40:8,(8+byte_size(ProxyHost)):24,ProxyHost/binary,0:ProxyHostPad,
-                  33:32,16#40:8,(8+byte_size(Payload)):24,Payload/binary,0:Padding>>,
-        Proxy = <<284:32,16#40:8,(8+byte_size(Group)):24,Group/binary>>,
-        lists:foreach(fun(ProxyBytes) ->
-            lists:foreach(fun({Version,Flags,Result}) ->
-                Request = <<Version:8,(20+byte_size(Avp)+byte_size(ProxyBytes)):24,
-                            Flags:8,316:24,16777251:32,123:32,456:32,
-                            Avp/binary,ProxyBytes/binary>>,
-                ok = gen_tcp:send(S,Request),
-                {ok,#diameter_packet{header = H,msg = Answer}} = opendsc_test_peer:recv(S,2000),
-                ?assertEqual(true,H#diameter_header.is_error),
-                ?assertEqual(false,H#diameter_header.is_request),
-                ?assertEqual(123,H#diameter_header.hop_by_hop_id),
-                ?assertEqual(456,H#diameter_header.end_to_end_id),
-                ?assertEqual(Result,diameter_gen_base_rfc6733:'#get-'('Result-Code',Answer)),
-                ?assertEqual([binary_to_list(Payload)],
-                             diameter_gen_base_rfc6733:'#get-'('Session-Id',Answer)),
-                case ProxyBytes of
-                    <<>> -> ?assertEqual([],diameter_gen_base_rfc6733:'#get-'('Proxy-Info',Answer));
-                    _ ->
-                        [ProxyInfo] = diameter_gen_base_rfc6733:'#get-'('Proxy-Info',Answer),
-                        ?assertEqual(binary_to_list(ProxyHost),
-                                     diameter_gen_base_rfc6733:'#get-'('Proxy-Host',ProxyInfo)),
-                        ?assertEqual(binary_to_list(Payload),
-                                     diameter_gen_base_rfc6733:'#get-'('Proxy-State',ProxyInfo))
-                end
-            end,[{1,16#C0,3002},{1,16#80,3002},{1,16#D0,3002},
-                 {1,16#E0,3008},{1,16#A0,3008},{2,16#C0,5011}])
-        end,[<<>>,Proxy]),
+        ProxyHostPad = ((4 - ((8 + byte_size(ProxyHost)) rem 4)) rem 4) * 8,
+        Group =
+            <<280:32, 16#40:8, (8 + byte_size(ProxyHost)):24, ProxyHost/binary, 0:ProxyHostPad,
+                33:32, 16#40:8, (8 + byte_size(Payload)):24, Payload/binary, 0:Padding>>,
+        Proxy = <<284:32, 16#40:8, (8 + byte_size(Group)):24, Group/binary>>,
+        lists:foreach(
+            fun(ProxyBytes) ->
+                lists:foreach(
+                    fun({Version, Flags, Result}) ->
+                        Request =
+                            <<Version:8, (20 + byte_size(Avp) + byte_size(ProxyBytes)):24, Flags:8,
+                                316:24, 16777251:32, 123:32, 456:32, Avp/binary,
+                                ProxyBytes/binary>>,
+                        ok = gen_tcp:send(S, Request),
+                        {ok, #diameter_packet{header = H, msg = Answer}} = opendsc_test_peer:recv(
+                            S, 2000
+                        ),
+                        ?assertEqual(true, H#diameter_header.is_error),
+                        ?assertEqual(false, H#diameter_header.is_request),
+                        ?assertEqual(123, H#diameter_header.hop_by_hop_id),
+                        ?assertEqual(456, H#diameter_header.end_to_end_id),
+                        ?assertEqual(
+                            Result, diameter_gen_base_rfc6733:'#get-'('Result-Code', Answer)
+                        ),
+                        ?assertEqual(
+                            [binary_to_list(Payload)],
+                            diameter_gen_base_rfc6733:'#get-'('Session-Id', Answer)
+                        ),
+                        case ProxyBytes of
+                            <<>> ->
+                                ?assertEqual(
+                                    [], diameter_gen_base_rfc6733:'#get-'('Proxy-Info', Answer)
+                                );
+                            _ ->
+                                [ProxyInfo] = diameter_gen_base_rfc6733:'#get-'(
+                                    'Proxy-Info', Answer
+                                ),
+                                ?assertEqual(
+                                    binary_to_list(ProxyHost),
+                                    diameter_gen_base_rfc6733:'#get-'('Proxy-Host', ProxyInfo)
+                                ),
+                                ?assertEqual(
+                                    binary_to_list(Payload),
+                                    diameter_gen_base_rfc6733:'#get-'('Proxy-State', ProxyInfo)
+                                )
+                        end
+                    end,
+                    [
+                        {1, 16#C0, 3002},
+                        {1, 16#80, 3002},
+                        {1, 16#D0, 3002},
+                        {1, 16#E0, 3008},
+                        {1, 16#A0, 3008},
+                        {2, 16#C0, 5011}
+                    ]
+                )
+            end,
+            [<<>>, Proxy]
+        ),
         Logs = collect_logs([]),
         Rejected = [L || #{<<"event">> := <<"diameter.request.rejected">>} = L <- Logs],
         Invalid = [L || #{<<"event">> := <<"diameter.request.invalid">>} = L <- Logs],
-        ?assertEqual(6,length(Rejected)),
-        ?assertEqual([3008,3008,5011,3008,3008,5011],
-                     [maps:get(<<"result_code">>,L) || L <- Invalid]),
-        lists:foreach(fun(L) ->
-            ?assertEqual(<<"in.example.net">>,maps:get(<<"peer_id">>,L)),
-            ?assertEqual(316,maps:get(<<"command_code">>,L)),
-            ?assertEqual(16777251,maps:get(<<"application_id">>,L)),
-            ?assertEqual(<<"warning">>,maps:get(<<"level">>,L))
-        end,Rejected ++ Invalid),
-        ?assertEqual(nomatch,binary:match(iolist_to_binary(json:encode(Logs)),Payload))
-    after gen_tcp:close(S),opendsc:stop() end.
+        ?assertEqual(6, length(Rejected)),
+        ?assertEqual(
+            [3008, 3008, 5011, 3008, 3008, 5011],
+            [maps:get(<<"result_code">>, L) || L <- Invalid]
+        ),
+        lists:foreach(
+            fun(L) ->
+                ?assertEqual(<<"in.example.net">>, maps:get(<<"peer_id">>, L)),
+                ?assertEqual(316, maps:get(<<"command_code">>, L)),
+                ?assertEqual(16777251, maps:get(<<"application_id">>, L)),
+                ?assertEqual(<<"warning">>, maps:get(<<"level">>, L))
+            end,
+            Rejected ++ Invalid
+        ),
+        ?assertEqual(nomatch, binary:match(iolist_to_binary(json:encode(Logs)), Payload))
+    after
+        gen_tcp:close(S),
+        opendsc:stop()
+    end.
 
 production_capabilities(Config) ->
-    lists:foreach(fun({Address,Family,Bind,Vendor}) ->
-        {ok,L} = gen_tcp:listen(0,[Family,binary,{ip,Address},{active,false}]),
-        {ok,{_,Port}} = inet:sockname(L),
-        P0 = outbound_peer(Address,Port),
-        P = case Bind of true -> P0#{<<"local_address">> => list_to_binary(inet:ntoa(Address))};
-                         false -> P0 end,
-        setup(Config,[P]),
-        ok = application:set_env(opendsc,vendor_id,Vendor),
-        try
-            ok = opendsc:start(),
-            {ok,S} = gen_tcp:accept(L,2000),
+    lists:foreach(
+        fun({Address, Family, Bind, Vendor}) ->
+            {ok, L} = gen_tcp:listen(0, [Family, binary, {ip, Address}, {active, false}]),
+            {ok, {_, Port}} = inet:sockname(L),
+            P0 = outbound_peer(Address, Port),
+            P =
+                case Bind of
+                    true -> P0#{<<"local_address">> => list_to_binary(inet:ntoa(Address))};
+                    false -> P0
+                end,
+            setup(Config, [P]),
+            ok = application:set_env(opendsc, vendor_id, Vendor),
             try
-                {ok,#diameter_packet{header = H,msg = CER}} = opendsc_test_peer:recv(S,2000),
-                check_capabilities(CER,Address,Vendor),
-                ok = send_cea(S,H,<<"out.example.net">>,<<"example.net">>,Address),
-                Up = wait_event(<<"diameter.peer.up">>,erlang:monotonic_time(millisecond)+2000),
-                ?assertEqual(list_to_binary(inet:ntoa(Address)),maps:get(<<"local_address">>,Up)),
-                ?assertEqual(<<"out.example.net">>,maps:get(<<"peer_id">>,Up)),
-                ?assertEqual(<<"cea">>,maps:get(<<"identity_source">>,Up))
-            after gen_tcp:close(S) end
-        after opendsc:stop(),gen_tcp:close(L) end
-    end,[{{127,0,0,1},inet,false,10415},{{127,0,0,1},inet,true,70000},
-         {{0,0,0,0,0,0,0,1},inet6,false,10415},{{0,0,0,0,0,0,0,1},inet6,true,70000}]).
+                ok = opendsc:start(),
+                {ok, S} = gen_tcp:accept(L, 2000),
+                try
+                    {ok, #diameter_packet{header = H, msg = CER}} = opendsc_test_peer:recv(S, 2000),
+                    check_capabilities(CER, Address, Vendor),
+                    ok = send_cea(S, H, <<"out.example.net">>, <<"example.net">>, Address),
+                    Up = wait_event(
+                        <<"diameter.peer.up">>, erlang:monotonic_time(millisecond) + 2000
+                    ),
+                    ?assertEqual(
+                        list_to_binary(inet:ntoa(Address)), maps:get(<<"local_address">>, Up)
+                    ),
+                    ?assertEqual(<<"out.example.net">>, maps:get(<<"peer_id">>, Up)),
+                    ?assertEqual(<<"cea">>, maps:get(<<"identity_source">>, Up))
+                after
+                    gen_tcp:close(S)
+                end
+            after
+                opendsc:stop(),
+                gen_tcp:close(L)
+            end
+        end,
+        [
+            {{127, 0, 0, 1}, inet, false, 10415},
+            {{127, 0, 0, 1}, inet, true, 70000},
+            {{0, 0, 0, 0, 0, 0, 0, 1}, inet6, false, 10415},
+            {{0, 0, 0, 0, 0, 0, 0, 1}, inet6, true, 70000}
+        ]
+    ).
 
 outbound_dpr_retries(Config) ->
-    lists:foreach(fun(Cause) ->
-        outbound_established(Config,fun(S,L) ->
-            ok = gen_tcp:send(S,opendsc_test_peer:packet(
-              ['DPR',{'Origin-Host',<<"out.example.net">>},
-               {'Origin-Realm',<<"example.net">>},{'Disconnect-Cause',Cause}])),
-            {ok,#diameter_packet{msg = DPA}} = opendsc_test_peer:recv(S,2000),
-            ?assertEqual(2001,diameter_gen_base_rfc6733:'#get-'('Result-Code',DPA)),
-            gen_tcp:close(S),
-            Retry = wait_event(<<"diameter.peer.reconnect_scheduled">>,
-                               erlang:monotonic_time(millisecond)+2000),
-            ?assertEqual(<<"tc">>,maps:get(<<"timer_kind">>,Retry)),
-            Start = erlang:monotonic_time(millisecond),
-            {ok,Again} = gen_tcp:accept(L,2500),
-            Elapsed = erlang:monotonic_time(millisecond)-Start,
-            ?assert(Elapsed >= 800 andalso Elapsed < 2000),
-            gen_tcp:close(Again)
-        end)
-    end,[0,1,2]).
+    lists:foreach(
+        fun(Cause) ->
+            outbound_established(Config, fun(S, L) ->
+                ok = gen_tcp:send(
+                    S,
+                    opendsc_test_peer:packet(
+                        [
+                            'DPR',
+                            {'Origin-Host', <<"out.example.net">>},
+                            {'Origin-Realm', <<"example.net">>},
+                            {'Disconnect-Cause', Cause}
+                        ]
+                    )
+                ),
+                {ok, #diameter_packet{msg = DPA}} = opendsc_test_peer:recv(S, 2000),
+                ?assertEqual(2001, diameter_gen_base_rfc6733:'#get-'('Result-Code', DPA)),
+                gen_tcp:close(S),
+                Retry = wait_event(
+                    <<"diameter.peer.reconnect_scheduled">>,
+                    erlang:monotonic_time(millisecond) + 2000
+                ),
+                ?assertEqual(<<"tc">>, maps:get(<<"timer_kind">>, Retry)),
+                Start = erlang:monotonic_time(millisecond),
+                {ok, Again} = gen_tcp:accept(L, 2500),
+                Elapsed = erlang:monotonic_time(millisecond) - Start,
+                ?assert(Elapsed >= 800 andalso Elapsed < 2000),
+                gen_tcp:close(Again)
+            end)
+        end,
+        [0, 1, 2]
+    ).
 outbound_tw_recovery(Config) ->
-    outbound_established(Config,fun(S,L) ->
+    outbound_established(Config, fun(S, L) ->
         gen_tcp:close(S),
-        Retry = wait_event(<<"diameter.peer.reconnect_scheduled">>,
-                           erlang:monotonic_time(millisecond)+2000),
-        ?assertEqual(<<"tw">>,maps:get(<<"timer_kind">>,Retry)),
-        ?assertEqual(4000,maps:get(<<"delay_min_ms">>,Retry)),
-        ?assertEqual(8000,maps:get(<<"delay_max_ms">>,Retry)),
-        ?assertEqual(null,maps:get(<<"scheduling_anchor">>,Retry)),
-        Start = maps:get(<<"observed_at_ms">>,Retry),
-        {ok,Again} = gen_tcp:accept(L,10000),
-        Elapsed = erlang:monotonic_time(millisecond)-Start,
+        Retry = wait_event(
+            <<"diameter.peer.reconnect_scheduled">>,
+            erlang:monotonic_time(millisecond) + 2000
+        ),
+        ?assertEqual(<<"tw">>, maps:get(<<"timer_kind">>, Retry)),
+        ?assertEqual(4000, maps:get(<<"delay_min_ms">>, Retry)),
+        ?assertEqual(8000, maps:get(<<"delay_max_ms">>, Retry)),
+        ?assertEqual(null, maps:get(<<"scheduling_anchor">>, Retry)),
+        Start = maps:get(<<"observed_at_ms">>, Retry),
+        {ok, Again} = gen_tcp:accept(L, 10000),
+        Elapsed = erlang:monotonic_time(millisecond) - Start,
         ?assert(Elapsed >= 3800 andalso Elapsed < 9000),
         gen_tcp:close(Again)
     end).
 delayed_retry_observation(Config) ->
-    outbound_established(Config,fun(S,L) ->
+    outbound_established(Config, fun(S, L) ->
         Registry = whereis(opendsc_registry),
         ok = sys:suspend(Registry),
         Start = erlang:monotonic_time(millisecond),
         try
             gen_tcp:close(S),
             timer:sleep(2200)
-        after ok = sys:resume(Registry) end,
-        Retry = wait_event(<<"diameter.peer.reconnect_scheduled">>,
-                           erlang:monotonic_time(millisecond)+1000),
-        ?assertEqual(<<"tw">>,maps:get(<<"timer_kind">>,Retry)),
-        ?assertEqual(null,maps:get(<<"scheduling_anchor">>,Retry)),
-        ?assert(maps:get(<<"observed_at_ms">>,Retry)-Start >= 2200),
-        {ok,Again} = gen_tcp:accept(L,9000),
-        Elapsed = erlang:monotonic_time(millisecond)-Start,
+        after
+            ok = sys:resume(Registry)
+        end,
+        Retry = wait_event(
+            <<"diameter.peer.reconnect_scheduled">>,
+            erlang:monotonic_time(millisecond) + 1000
+        ),
+        ?assertEqual(<<"tw">>, maps:get(<<"timer_kind">>, Retry)),
+        ?assertEqual(null, maps:get(<<"scheduling_anchor">>, Retry)),
+        ?assert(maps:get(<<"observed_at_ms">>, Retry) - Start >= 2200),
+        {ok, Again} = gen_tcp:accept(L, 9000),
+        Elapsed = erlang:monotonic_time(millisecond) - Start,
         ?assert(Elapsed >= 3800 andalso Elapsed < 9000),
         gen_tcp:close(Again)
     end).
 recovery_attempt_failure(Config) ->
-    outbound_established(Config,fun(S,L) ->
+    outbound_established(Config, fun(S, L) ->
         gen_tcp:close(S),
-        _ = wait_event(<<"diameter.peer.reconnect_scheduled">>,
-                       erlang:monotonic_time(millisecond)+1000),
-        {ok,Failed} = gen_tcp:accept(L,10000),
+        _ = wait_event(
+            <<"diameter.peer.reconnect_scheduled">>,
+            erlang:monotonic_time(millisecond) + 1000
+        ),
+        {ok, Failed} = gen_tcp:accept(L, 10000),
         try
-            {ok,_} = opendsc_test_peer:recv(Failed,1000),
-            ?assertEqual({error,closed},gen_tcp:recv(Failed,0,2000)),
-            Retry = wait_event(<<"diameter.peer.reconnect_scheduled">>,
-                               erlang:monotonic_time(millisecond)+1000),
-            ?assertEqual(<<"tw">>,maps:get(<<"timer_kind">>,Retry)),
-            ?assertEqual(2,maps:get(<<"attempt">>,Retry)),
-            {ok,Again} = gen_tcp:accept(L,10000),
+            {ok, _} = opendsc_test_peer:recv(Failed, 1000),
+            ?assertEqual({error, closed}, gen_tcp:recv(Failed, 0, 2000)),
+            Retry = wait_event(
+                <<"diameter.peer.reconnect_scheduled">>,
+                erlang:monotonic_time(millisecond) + 1000
+            ),
+            ?assertEqual(<<"tw">>, maps:get(<<"timer_kind">>, Retry)),
+            ?assertEqual(2, maps:get(<<"attempt">>, Retry)),
+            {ok, Again} = gen_tcp:accept(L, 10000),
             gen_tcp:close(Again)
-        after gen_tcp:close(Failed) end
+        after
+            gen_tcp:close(Failed)
+        end
     end).
 outbound_reopen(Config) ->
-    outbound_established(Config,fun(S,L) ->
+    outbound_established(Config, fun(S, L) ->
         gen_tcp:close(S),
-        _ = wait_event(<<"diameter.peer.reconnect_scheduled">>,
-                       erlang:monotonic_time(millisecond)+1000),
-        {ok,Again} = gen_tcp:accept(L,10000),
-        {Address,_} = endpoint(Config),
+        _ = wait_event(
+            <<"diameter.peer.reconnect_scheduled">>,
+            erlang:monotonic_time(millisecond) + 1000
+        ),
+        {ok, Again} = gen_tcp:accept(L, 10000),
+        {Address, _} = endpoint(Config),
         try
-            {ok,#diameter_packet{header = H}} = opendsc_test_peer:recv(Again,1000),
-            ok = send_cea(Again,H,<<"out.example.net">>,<<"example.net">>,Address),
-            lists:foreach(fun(_) ->
-                answer_watchdog(Again),
-                Logs = collect_logs([]),
-                ?assertEqual([], [Log || #{<<"event">> := <<"diameter.peer.up">>,
-                                          <<"attempt">> := 2} = Log <- Logs]),
-                ?assertEqual([], [Log || #{<<"new_state">> := <<"okay">>,
-                                          <<"attempt">> := 2} = Log <- Logs])
-            end,lists:seq(1,2)),
+            {ok, #diameter_packet{header = H}} = opendsc_test_peer:recv(Again, 1000),
+            ok = send_cea(Again, H, <<"out.example.net">>, <<"example.net">>, Address),
+            lists:foreach(
+                fun(_) ->
+                    answer_watchdog(Again),
+                    Logs = collect_logs([]),
+                    ?assertEqual([], [
+                        Log
+                     || #{
+                            <<"event">> := <<"diameter.peer.up">>,
+                            <<"attempt">> := 2
+                        } = Log <- Logs
+                    ]),
+                    ?assertEqual([], [
+                        Log
+                     || #{
+                            <<"new_state">> := <<"okay">>,
+                            <<"attempt">> := 2
+                        } = Log <- Logs
+                    ])
+                end,
+                lists:seq(1, 2)
+            ),
             answer_watchdog(Again),
-            Up = wait_event(<<"diameter.peer.up">>,erlang:monotonic_time(millisecond)+1000),
-            ?assertEqual(2,maps:get(<<"attempt">>,Up)),
-            ?assertEqual(<<"reopen">>,maps:get(<<"previous_state">>,Up)),
-            ?assertEqual(<<"okay">>,maps:get(<<"new_state">>,Up)),
-            ?assertEqual(<<"out.example.net">>,maps:get(<<"peer_id">>,Up)),
-            ok = gen_tcp:send(Again,opendsc_test_peer:packet(
-                 ['DWR',{'Origin-Host',<<"out.example.net">>},{'Origin-Realm',<<"example.net">>}])),
-            {ok,#diameter_packet{msg = DWA}} = opendsc_test_peer:recv(Again,1000),
-            ?assertEqual(2001,diameter_gen_base_rfc6733:'#get-'('Result-Code',DWA))
-        after gen_tcp:close(Again) end
+            Up = wait_event(<<"diameter.peer.up">>, erlang:monotonic_time(millisecond) + 1000),
+            ?assertEqual(2, maps:get(<<"attempt">>, Up)),
+            ?assertEqual(<<"reopen">>, maps:get(<<"previous_state">>, Up)),
+            ?assertEqual(<<"okay">>, maps:get(<<"new_state">>, Up)),
+            ?assertEqual(<<"out.example.net">>, maps:get(<<"peer_id">>, Up)),
+            ok = gen_tcp:send(
+                Again,
+                opendsc_test_peer:packet(
+                    [
+                        'DWR',
+                        {'Origin-Host', <<"out.example.net">>},
+                        {'Origin-Realm', <<"example.net">>}
+                    ]
+                )
+            ),
+            {ok, #diameter_packet{msg = DWA}} = opendsc_test_peer:recv(Again, 1000),
+            ?assertEqual(2001, diameter_gen_base_rfc6733:'#get-'('Result-Code', DWA))
+        after
+            gen_tcp:close(Again)
+        end
     end).
 answer_watchdog(S) ->
-    {ok,#diameter_packet{header = H}} = opendsc_test_peer:recv(S,10000),
-    ?assertEqual(280,H#diameter_header.cmd_code),
-    ?assertEqual(true,H#diameter_header.is_request),
-    ok = gen_tcp:send(S,opendsc_test_peer:answer(H,'DWA',
-            [{'Result-Code',2001},{'Origin-Host',<<"out.example.net">>},
-             {'Origin-Realm',<<"example.net">>}])).
-outbound_established(Config,Fun) ->
-    {Address,Family} = endpoint(Config),
-    {ok,L} = gen_tcp:listen(0,[Family,binary,{ip,Address},{active,false}]),
-    {ok,{_,Port}} = inet:sockname(L),
-    setup(Config,[outbound_peer(Address,Port)]),
+    {ok, #diameter_packet{header = H}} = opendsc_test_peer:recv(S, 10000),
+    ?assertEqual(280, H#diameter_header.cmd_code),
+    ?assertEqual(true, H#diameter_header.is_request),
+    ok = gen_tcp:send(
+        S,
+        opendsc_test_peer:answer(
+            H,
+            'DWA',
+            [
+                {'Result-Code', 2001},
+                {'Origin-Host', <<"out.example.net">>},
+                {'Origin-Realm', <<"example.net">>}
+            ]
+        )
+    ).
+outbound_established(Config, Fun) ->
+    {Address, Family} = endpoint(Config),
+    {ok, L} = gen_tcp:listen(0, [Family, binary, {ip, Address}, {active, false}]),
+    {ok, {_, Port}} = inet:sockname(L),
+    setup(Config, [outbound_peer(Address, Port)]),
     try
         ok = opendsc:start(),
-        {ok,S} = gen_tcp:accept(L,2000),
+        {ok, S} = gen_tcp:accept(L, 2000),
         try
-            {ok,#diameter_packet{header = H}} = opendsc_test_peer:recv(S,2000),
-            ok = send_cea(S,H,<<"out.example.net">>,<<"example.net">>,Address),
-            _ = wait_event(<<"diameter.peer.up">>,erlang:monotonic_time(millisecond)+2000),
-            Fun(S,L)
-        after gen_tcp:close(S) end
-    after opendsc:stop(),gen_tcp:close(L) end.
+            {ok, #diameter_packet{header = H}} = opendsc_test_peer:recv(S, 2000),
+            ok = send_cea(S, H, <<"out.example.net">>, <<"example.net">>, Address),
+            _ = wait_event(<<"diameter.peer.up">>, erlang:monotonic_time(millisecond) + 2000),
+            Fun(S, L)
+        after
+            gen_tcp:close(S)
+        end
+    after
+        opendsc:stop(),
+        gen_tcp:close(L)
+    end.
 pending_stop(Config) ->
-    setup(Config,[]),
+    setup(Config, []),
     ok = opendsc:start(),
-    {ok,Port} = application:get_env(opendsc,listen_port),
-    {ok,S} = client_socket(Port),
+    {ok, Port} = application:get_env(opendsc, listen_port),
+    {ok, S} = client_socket(Port),
     try
         ok = opendsc:stop(),
-        ?assertEqual({error,closed},gen_tcp:recv(S,0,1000))
-    after gen_tcp:close(S) end.
+        ?assertEqual({error, closed}, gen_tcp:recv(S, 0, 1000))
+    after
+        gen_tcp:close(S)
+    end.
 
 concurrent_duplicates(Config) ->
-    lists:foreach(fun({Address,Family}) ->
-        P = (peer(<<"in.example.net">>))#{<<"address">> => list_to_binary(inet:ntoa(Address))},
-        setup(Config,[P]),
-        ok = application:set_env(opendsc,listen_address,list_to_binary(inet:ntoa(Address))),
-        ok = opendsc:start(),
-        {ok,Port} = application:get_env(opendsc,listen_port),
-        Sockets = [begin
-            {ok,S} = gen_tcp:connect(Address,Port,[binary,Family,{active,false}],1000),
-            S
-        end || _ <- lists:seq(1,8)],
-        try
-            CER = opendsc_test_peer:cer(<<"in.example.net">>,<<"example.net">>,Address),
-            lists:foreach(fun(S) -> ok = gen_tcp:send(S,CER) end,Sockets),
-            Outcomes = [{S,opendsc_test_peer:recv(S,2000)} || S <- Sockets],
-            Winners = [S || {S,{ok,#diameter_packet{msg = CEA}}} <- Outcomes,
-                           diameter_gen_base_rfc6733:'#get-'('Result-Code',CEA) =:= 2001],
-            ?assertEqual(1,length(Winners)),
-            ?assertEqual(7,length([S || {S,{error,closed}} <- Outcomes])),
-            [Winner] = Winners,
-            ok = gen_tcp:send(Winner,opendsc_test_peer:packet(
-                     ['DWR',{'Origin-Host',<<"in.example.net">>},
-                      {'Origin-Realm',<<"example.net">>}])),
-            {ok,#diameter_packet{msg = DWA}} = opendsc_test_peer:recv(Winner,1000),
-            ?assertEqual(2001,diameter_gen_base_rfc6733:'#get-'('Result-Code',DWA)),
-            Logs = collect_logs([]),
-            ?assertEqual(7,length([L || #{<<"reason">> := <<"duplicate_connection">>} = L <- Logs])),
-            ?assertEqual([], [L || #{<<"event">> := <<"diameter.peer.down">>,
-                                    <<"local_port">> := CurrentPort} = L <- Logs,
-                                  CurrentPort =:= Port])
-        after
-            lists:foreach(fun gen_tcp:close/1,Sockets),
-            opendsc:stop()
-        end
-    end,[{{127,0,0,1},inet},{{0,0,0,0,0,0,0,1},inet6}]).
+    lists:foreach(
+        fun({Address, Family}) ->
+            P = (peer(<<"in.example.net">>))#{<<"address">> => list_to_binary(inet:ntoa(Address))},
+            setup(Config, [P]),
+            ok = application:set_env(opendsc, listen_address, list_to_binary(inet:ntoa(Address))),
+            ok = opendsc:start(),
+            {ok, Port} = application:get_env(opendsc, listen_port),
+            Sockets = [
+                begin
+                    {ok, S} = gen_tcp:connect(
+                        Address, Port, [binary, Family, {active, false}], 1000
+                    ),
+                    S
+                end
+             || _ <- lists:seq(1, 8)
+            ],
+            try
+                CER = opendsc_test_peer:cer(<<"in.example.net">>, <<"example.net">>, Address),
+                lists:foreach(fun(S) -> ok = gen_tcp:send(S, CER) end, Sockets),
+                Outcomes = [{S, opendsc_test_peer:recv(S, 2000)} || S <- Sockets],
+                Winners = [
+                    S
+                 || {S, {ok, #diameter_packet{msg = CEA}}} <- Outcomes,
+                    diameter_gen_base_rfc6733:'#get-'('Result-Code', CEA) =:= 2001
+                ],
+                ?assertEqual(1, length(Winners)),
+                ?assertEqual(7, length([S || {S, {error, closed}} <- Outcomes])),
+                [Winner] = Winners,
+                ok = gen_tcp:send(
+                    Winner,
+                    opendsc_test_peer:packet(
+                        [
+                            'DWR',
+                            {'Origin-Host', <<"in.example.net">>},
+                            {'Origin-Realm', <<"example.net">>}
+                        ]
+                    )
+                ),
+                {ok, #diameter_packet{msg = DWA}} = opendsc_test_peer:recv(Winner, 1000),
+                ?assertEqual(2001, diameter_gen_base_rfc6733:'#get-'('Result-Code', DWA)),
+                Logs = collect_logs([]),
+                ?assertEqual(
+                    7, length([L || #{<<"reason">> := <<"duplicate_connection">>} = L <- Logs])
+                ),
+                ?assertEqual([], [
+                    L
+                 || #{
+                        <<"event">> := <<"diameter.peer.down">>,
+                        <<"local_port">> := CurrentPort
+                    } = L <- Logs,
+                    CurrentPort =:= Port
+                ])
+            after
+                lists:foreach(fun gen_tcp:close/1, Sockets),
+                opendsc:stop()
+            end
+        end,
+        [{{127, 0, 0, 1}, inet}, {{0, 0, 0, 0, 0, 0, 0, 1}, inet6}]
+    ).
 
 concurrent_stop(Config) ->
-    setup(Config,[peer(<<"in.example.net">>,Config)]),
+    setup(Config, [peer(<<"in.example.net">>, Config)]),
     ok = opendsc:start(),
-    {ok,Port} = application:get_env(opendsc,listen_port),
-    S = connect(Port,<<"in.example.net">>),
+    {ok, Port} = application:get_env(opendsc, listen_port),
+    S = connect(Port, <<"in.example.net">>),
     Parent = self(),
     try
-        [spawn(fun() -> Parent ! {stop_return,opendsc:stop()} end) || _ <- lists:seq(1,5)],
-        {ok,#diameter_packet{msg = DPR}} = opendsc_test_peer:recv(S,1000),
-        ?assertEqual(2,diameter_gen_base_rfc6733:'#get-'('Disconnect-Cause',DPR)),
-        lists:foreach(fun(_) ->
-            receive {stop_return,Result} -> ?assertEqual(ok,Result)
-            after 3000 -> ct:fail(concurrent_stop_timeout) end
-        end,lists:seq(1,5)),
-        ?assertEqual(ok,opendsc:stop()),
+        [spawn(fun() -> Parent ! {stop_return, opendsc:stop()} end) || _ <- lists:seq(1, 5)],
+        {ok, #diameter_packet{msg = DPR}} = opendsc_test_peer:recv(S, 1000),
+        ?assertEqual(2, diameter_gen_base_rfc6733:'#get-'('Disconnect-Cause', DPR)),
+        lists:foreach(
+            fun(_) ->
+                receive
+                    {stop_return, Result} -> ?assertEqual(ok, Result)
+                after 3000 -> ct:fail(concurrent_stop_timeout)
+                end
+            end,
+            lists:seq(1, 5)
+        ),
+        ?assertEqual(ok, opendsc:stop()),
         Logs = collect_logs([]),
-        ?assertEqual(1,length([L || #{<<"event">> := <<"diameter.peer.dpr_sent">>} = L <- Logs])),
-        ?assertEqual(1,length([L || #{<<"event">> := <<"diameter.peer.dpa_timeout">>} = L <- Logs]))
-    after gen_tcp:close(S) end.
+        ?assertEqual(1, length([L || #{<<"event">> := <<"diameter.peer.dpr_sent">>} = L <- Logs])),
+        ?assertEqual(
+            1, length([L || #{<<"event">> := <<"diameter.peer.dpa_timeout">>} = L <- Logs])
+        )
+    after
+        gen_tcp:close(S)
+    end.
 
 mixed_stop(Config) ->
-    setup(Config,[peer(<<"in.example.net">>,Config),peer(<<"other.example.net">>,Config)]),
-    ok = application:set_env(opendsc,dpa_timeout_ms,6000),
+    setup(Config, [peer(<<"in.example.net">>, Config), peer(<<"other.example.net">>, Config)]),
+    ok = application:set_env(opendsc, dpa_timeout_ms, 6000),
     ok = opendsc:start(),
-    {ok,Port} = application:get_env(opendsc,listen_port),
-    S1 = connect(Port,<<"in.example.net">>),
-    S2 = connect(Port,<<"other.example.net">>),
+    {ok, Port} = application:get_env(opendsc, listen_port),
+    S1 = connect(Port, <<"in.example.net">>),
+    S2 = connect(Port, <<"other.example.net">>),
     Parent = self(),
     Start = erlang:monotonic_time(millisecond),
-    spawn(fun() -> Parent ! {mixed_stopped,opendsc:stop()} end),
+    spawn(fun() -> Parent ! {mixed_stopped, opendsc:stop()} end),
     try
-        {ok,#diameter_packet{header = H}} = opendsc_test_peer:recv(S1,1000),
-        {ok,_} = opendsc_test_peer:recv(S2,1000),
-        ok = gen_tcp:send(S1,opendsc_test_peer:answer(H,'DPA',
-             [{'Result-Code',2001},{'Origin-Host',<<"in.example.net">>},
-              {'Origin-Realm',<<"example.net">>}])),
-        ?assertEqual({error,closed},gen_tcp:recv(S1,0,1000)),
-        receive {mixed_stopped,R} -> ?assertEqual(ok,R)
-        after 8000 -> ct:fail(mixed_stop_timeout) end,
-        ?assert(erlang:monotonic_time(millisecond)-Start < 8000),
+        {ok, #diameter_packet{header = H}} = opendsc_test_peer:recv(S1, 1000),
+        {ok, _} = opendsc_test_peer:recv(S2, 1000),
+        ok = gen_tcp:send(
+            S1,
+            opendsc_test_peer:answer(
+                H,
+                'DPA',
+                [
+                    {'Result-Code', 2001},
+                    {'Origin-Host', <<"in.example.net">>},
+                    {'Origin-Realm', <<"example.net">>}
+                ]
+            )
+        ),
+        ?assertEqual({error, closed}, gen_tcp:recv(S1, 0, 1000)),
+        receive
+            {mixed_stopped, R} -> ?assertEqual(ok, R)
+        after 8000 -> ct:fail(mixed_stop_timeout)
+        end,
+        ?assert(erlang:monotonic_time(millisecond) - Start < 8000),
         Logs = collect_logs([]),
-        ?assertEqual(1,length([L || #{<<"event">> := <<"diameter.peer.dpa_timeout">>} = L <- Logs]))
-    after gen_tcp:close(S1),gen_tcp:close(S2) end.
+        ?assertEqual(
+            1, length([L || #{<<"event">> := <<"diameter.peer.dpa_timeout">>} = L <- Logs])
+        )
+    after
+        gen_tcp:close(S1),
+        gen_tcp:close(S2)
+    end.
 suspect_stop(Config) ->
-    setup(Config,[peer(<<"in.example.net">>,Config)]),
+    setup(Config, [peer(<<"in.example.net">>, Config)]),
     ok = opendsc:start(),
-    {ok,Port} = application:get_env(opendsc,listen_port),
-    S = connect(Port,<<"in.example.net">>),
+    {ok, Port} = application:get_env(opendsc, listen_port),
+    S = connect(Port, <<"in.example.net">>),
     Parent = self(),
     try
-        {ok,_} = opendsc_test_peer:recv(S,9000),
-        wait_suspect(erlang:monotonic_time(millisecond)+10000),
-        spawn(fun() -> Parent ! {suspect_stopped,opendsc:stop()} end),
-        {ok,#diameter_packet{msg = DPR}} = opendsc_test_peer:recv(S,1000),
-        ?assertEqual(2,diameter_gen_base_rfc6733:'#get-'('Disconnect-Cause',DPR)),
-        receive {suspect_stopped,R} -> ?assertEqual(ok,R)
-        after 2000 -> ct:fail(suspect_stop_timeout) end
-    after gen_tcp:close(S) end.
+        {ok, _} = opendsc_test_peer:recv(S, 9000),
+        wait_suspect(erlang:monotonic_time(millisecond) + 10000),
+        spawn(fun() -> Parent ! {suspect_stopped, opendsc:stop()} end),
+        {ok, #diameter_packet{msg = DPR}} = opendsc_test_peer:recv(S, 1000),
+        ?assertEqual(2, diameter_gen_base_rfc6733:'#get-'('Disconnect-Cause', DPR)),
+        receive
+            {suspect_stopped, R} -> ?assertEqual(ok, R)
+        after 2000 -> ct:fail(suspect_stop_timeout)
+        end
+    after
+        gen_tcp:close(S)
+    end.
 wait_suspect(Deadline) ->
-    Log = wait_event(<<"diameter.peer.watchdog">>,Deadline),
-    case maps:get(<<"new_state">>,Log) of
+    Log = wait_event(<<"diameter.peer.watchdog">>, Deadline),
+    case maps:get(<<"new_state">>, Log) of
         <<"suspect">> -> ok;
         _ -> wait_suspect(Deadline)
     end.
 escaped_identity(Config) ->
-    setup(Config,[]),
+    setup(Config, []),
     ok = opendsc:start(),
-    {ok,Port} = application:get_env(opendsc,listen_port),
-    {Address,_} = endpoint(Config),
-    {ok,S} = client_socket(Port),
+    {ok, Port} = application:get_env(opendsc, listen_port),
+    {Address, _} = endpoint(Config),
+    {ok, S} = client_socket(Port),
     Host = <<"a\"b\\c\n">>,
     try
-        ok = gen_tcp:send(S,opendsc_test_peer:cer(Host,<<"example.net">>,Address)),
-        {ok,#diameter_packet{msg = CEA}} = opendsc_test_peer:recv(S,1000),
-        ?assertEqual(3010,diameter_gen_base_rfc6733:'#get-'('Result-Code',CEA)),
-        Log = wait_event(<<"diameter.peer.admission_rejected">>,
-                         erlang:monotonic_time(millisecond)+1000),
-        ?assertEqual(Host,maps:get(<<"peer_origin_host">>,Log)),
-        ?assertEqual(null,maps:get(<<"peer_id">>,Log)),
-        ?assertEqual(list_to_binary(inet:ntoa(Address)),maps:get(<<"remote_address">>,Log))
-    after gen_tcp:close(S) end.
+        ok = gen_tcp:send(S, opendsc_test_peer:cer(Host, <<"example.net">>, Address)),
+        {ok, #diameter_packet{msg = CEA}} = opendsc_test_peer:recv(S, 1000),
+        ?assertEqual(3010, diameter_gen_base_rfc6733:'#get-'('Result-Code', CEA)),
+        Log = wait_event(
+            <<"diameter.peer.admission_rejected">>,
+            erlang:monotonic_time(millisecond) + 1000
+        ),
+        ?assertEqual(Host, maps:get(<<"peer_origin_host">>, Log)),
+        ?assertEqual(null, maps:get(<<"peer_id">>, Log)),
+        ?assertEqual(list_to_binary(inet:ntoa(Address)), maps:get(<<"remote_address">>, Log))
+    after
+        gen_tcp:close(S)
+    end.
 forged_host_ip(Config) ->
-    {Actual,_} = endpoint(Config),
-    Claimed = case tuple_size(Actual) of
-        4 -> {127,0,0,2};
-        8 -> {0,0,0,0,0,0,0,2}
-    end,
-    P = (peer(<<"in.example.net">>,Config))#{
-             <<"address">> => list_to_binary(inet:ntoa(Claimed))},
-    setup(Config,[P]),
+    {Actual, _} = endpoint(Config),
+    Claimed =
+        case tuple_size(Actual) of
+            4 -> {127, 0, 0, 2};
+            8 -> {0, 0, 0, 0, 0, 0, 0, 2}
+        end,
+    P = (peer(<<"in.example.net">>, Config))#{
+        <<"address">> => list_to_binary(inet:ntoa(Claimed))
+    },
+    setup(Config, [P]),
     ok = opendsc:start(),
-    {ok,Port} = application:get_env(opendsc,listen_port),
-    {ok,S} = client_socket(Port),
+    {ok, Port} = application:get_env(opendsc, listen_port),
+    {ok, S} = client_socket(Port),
     try
-        ok = gen_tcp:send(S,opendsc_test_peer:cer(
-                              <<"in.example.net">>,<<"example.net">>,Claimed)),
-        {ok,#diameter_packet{msg = CEA}} = opendsc_test_peer:recv(S,1000),
-        ?assertEqual(3010,diameter_gen_base_rfc6733:'#get-'('Result-Code',CEA)),
-        ?assertEqual({error,closed},gen_tcp:recv(S,0,1000)),
-        Log = wait_event(<<"diameter.peer.admission_rejected">>,
-                         erlang:monotonic_time(millisecond)+1000),
-        ?assertEqual(<<"unknown_address">>,maps:get(<<"reason">>,Log)),
-        ?assertEqual(list_to_binary(inet:ntoa(Actual)),maps:get(<<"remote_address">>,Log)),
-        ?assertEqual(null,maps:get(<<"peer_id">>,Log)),
-        ?assertEqual(<<"in.example.net">>,maps:get(<<"peer_origin_host">>,Log))
-    after gen_tcp:close(S) end.
+        ok = gen_tcp:send(
+            S,
+            opendsc_test_peer:cer(
+                <<"in.example.net">>, <<"example.net">>, Claimed
+            )
+        ),
+        {ok, #diameter_packet{msg = CEA}} = opendsc_test_peer:recv(S, 1000),
+        ?assertEqual(3010, diameter_gen_base_rfc6733:'#get-'('Result-Code', CEA)),
+        ?assertEqual({error, closed}, gen_tcp:recv(S, 0, 1000)),
+        Log = wait_event(
+            <<"diameter.peer.admission_rejected">>,
+            erlang:monotonic_time(millisecond) + 1000
+        ),
+        ?assertEqual(<<"unknown_address">>, maps:get(<<"reason">>, Log)),
+        ?assertEqual(list_to_binary(inet:ntoa(Actual)), maps:get(<<"remote_address">>, Log)),
+        ?assertEqual(null, maps:get(<<"peer_id">>, Log)),
+        ?assertEqual(<<"in.example.net">>, maps:get(<<"peer_origin_host">>, Log))
+    after
+        gen_tcp:close(S)
+    end.
 
-check_capabilities(Msg,Address,Vendor) ->
-    Get = fun(Key) -> diameter_gen_base_rfc6733:'#get-'(Key,Msg) end,
-    ?assertEqual("opendsc.example.net",Get('Origin-Host')),
-    ?assertEqual("example.net",Get('Origin-Realm')),
-    ?assertEqual([Address],Get('Host-IP-Address')),
-    ?assertEqual(Vendor,Get('Vendor-Id')),
-    ?assertEqual([10415],Get('Supported-Vendor-Id')),
-    ?assertEqual("OpenDSC",Get('Product-Name')),
-    ?assertEqual([16#FFFFFFFF],Get('Auth-Application-Id')),
-    lists:foreach(fun(Key) -> ?assertEqual([],Get(Key)) end,
-                  ['Acct-Application-Id','Vendor-Specific-Application-Id',
-                   'Firmware-Revision','Origin-State-Id']).
+check_capabilities(Msg, Address, Vendor) ->
+    Get = fun(Key) -> diameter_gen_base_rfc6733:'#get-'(Key, Msg) end,
+    ?assertEqual("opendsc.example.net", Get('Origin-Host')),
+    ?assertEqual("example.net", Get('Origin-Realm')),
+    ?assertEqual([Address], Get('Host-IP-Address')),
+    ?assertEqual(Vendor, Get('Vendor-Id')),
+    ?assertEqual([10415], Get('Supported-Vendor-Id')),
+    ?assertEqual("OpenDSC", Get('Product-Name')),
+    ?assertEqual([16#FFFFFFFF], Get('Auth-Application-Id')),
+    lists:foreach(
+        fun(Key) -> ?assertEqual([], Get(Key)) end,
+        [
+            'Acct-Application-Id',
+            'Vendor-Specific-Application-Id',
+            'Firmware-Revision',
+            'Origin-State-Id'
+        ]
+    ).
 
-outbound_peer(Address,Port) ->
-    (peer(<<"out.example.net">>))#{<<"direction">> => <<"outbound">>,<<"port">> => Port,
-                                 <<"address">> => list_to_binary(inet:ntoa(Address))}.
-send_cea(S,H,Host,Realm,Address) ->
-    gen_tcp:send(S,opendsc_test_peer:answer(H,'CEA',
-      [{'Result-Code',2001},{'Origin-Host',Host},{'Origin-Realm',Realm},
-       {'Host-IP-Address',[Address]},{'Vendor-Id',10415},{'Product-Name',<<"test">>},
-       {'Auth-Application-Id',[16#FFFFFFFF]}])).
+outbound_peer(Address, Port) ->
+    (peer(<<"out.example.net">>))#{
+        <<"direction">> => <<"outbound">>,
+        <<"port">> => Port,
+        <<"address">> => list_to_binary(inet:ntoa(Address))
+    }.
+send_cea(S, H, Host, Realm, Address) ->
+    gen_tcp:send(
+        S,
+        opendsc_test_peer:answer(
+            H,
+            'CEA',
+            [
+                {'Result-Code', 2001},
+                {'Origin-Host', Host},
+                {'Origin-Realm', Realm},
+                {'Host-IP-Address', [Address]},
+                {'Vendor-Id', 10415},
+                {'Product-Name', <<"test">>},
+                {'Auth-Application-Id', [16#FFFFFFFF]}
+            ]
+        )
+    ).
 
 admission_matrix(Config) ->
-    lists:foreach(fun({Address,Family}) ->
-        In = (peer(<<"in.example.net">>))#{<<"address">> => list_to_binary(inet:ntoa(Address))},
-        Out = outbound_peer(Address,1),
-        lists:foreach(fun(Peers) ->
-            setup(Config,Peers),
-            ok = application:set_env(opendsc,listen_address,list_to_binary(inet:ntoa(Address))),
-            ok = opendsc:start(),
-            {ok,Port} = application:get_env(opendsc,listen_port),
-            try
-                lists:foreach(fun({Host,Realm,Reason}) ->
-                    {ok,S} = gen_tcp:connect(Address,Port,[Family,binary,{active,false}],1000),
+    lists:foreach(
+        fun({Address, Family}) ->
+            In = (peer(<<"in.example.net">>))#{<<"address">> => list_to_binary(inet:ntoa(Address))},
+            Out = outbound_peer(Address, 1),
+            lists:foreach(
+                fun(Peers) ->
+                    setup(Config, Peers),
+                    ok = application:set_env(
+                        opendsc, listen_address, list_to_binary(inet:ntoa(Address))
+                    ),
+                    ok = opendsc:start(),
+                    {ok, Port} = application:get_env(opendsc, listen_port),
                     try
-                        ok = gen_tcp:send(S,opendsc_test_peer:cer(Host,Realm,Address)),
-                        {ok,#diameter_packet{msg = CEA}} = opendsc_test_peer:recv(S,2000),
-                        ?assertEqual(3010,diameter_gen_base_rfc6733:'#get-'('Result-Code',CEA)),
-                        ?assertEqual({error,closed},gen_tcp:recv(S,0,2000)),
-                        Rejected = wait_event(<<"diameter.peer.admission_rejected">>,
-                                              erlang:monotonic_time(millisecond)+1000),
-                        ?assertEqual(Reason,maps:get(<<"reason">>,Rejected)),
-                        ?assertEqual(list_to_binary(inet:ntoa(Address)),
-                                     maps:get(<<"remote_address">>,Rejected))
-                    after gen_tcp:close(S) end
-                end,[{<<"wrong.example.net">>,<<"example.net">>,<<"identity_mismatch">>},
-                     {<<"in.example.net">>,<<"wrong.net">>,<<"identity_mismatch">>},
-                     {<<"out.example.net">>,<<"example.net">>,<<"wrong_direction">>}]),
-                {ok,S1} = gen_tcp:connect(Address,Port,[Family,binary,{active,false}],1000),
-                try
-                    ok = gen_tcp:send(S1,opendsc_test_peer:cer(<<"IN.EXAMPLE.NET">>,<<"EXAMPLE.NET">>,Address)),
-                    {ok,#diameter_packet{msg = CEA1}} = opendsc_test_peer:recv(S1,2000),
-                    check_capabilities(CEA1,Address,10415),
-                    _ = wait_event(<<"diameter.peer.up">>,erlang:monotonic_time(millisecond)+1000),
-                    {ok,S2} = gen_tcp:connect(Address,Port,[Family,binary,{active,false}],1000),
-                    try
-                        ok = gen_tcp:send(S2,opendsc_test_peer:cer(<<"in.example.net">>,<<"example.net">>,Address)),
-                        ?assertEqual({error,closed},gen_tcp:recv(S2,0,2000)),
-                        Duplicate = wait_event(<<"diameter.peer.admission_rejected">>,
-                                               erlang:monotonic_time(millisecond)+1000),
-                        ?assertEqual(<<"duplicate_connection">>,maps:get(<<"reason">>,Duplicate)),
-                        ok = gen_tcp:send(S1,opendsc_test_peer:packet(
-                            ['DWR',{'Origin-Host',<<"in.example.net">>},{'Origin-Realm',<<"example.net">>}])),
-                        {ok,#diameter_packet{msg = DWA}} = opendsc_test_peer:recv(S1,2000),
-                        ?assertEqual(2001,diameter_gen_base_rfc6733:'#get-'('Result-Code',DWA))
-                    after gen_tcp:close(S2) end
-                after gen_tcp:close(S1) end
-            after opendsc:stop() end
-        end,[[In,Out],[Out,In]])
-    end,[{{127,0,0,1},inet},{{0,0,0,0,0,0,0,1},inet6}]).
+                        lists:foreach(
+                            fun({Host, Realm, Reason}) ->
+                                {ok, S} = gen_tcp:connect(
+                                    Address, Port, [Family, binary, {active, false}], 1000
+                                ),
+                                try
+                                    ok = gen_tcp:send(
+                                        S, opendsc_test_peer:cer(Host, Realm, Address)
+                                    ),
+                                    {ok, #diameter_packet{msg = CEA}} = opendsc_test_peer:recv(
+                                        S, 2000
+                                    ),
+                                    ?assertEqual(
+                                        3010, diameter_gen_base_rfc6733:'#get-'('Result-Code', CEA)
+                                    ),
+                                    ?assertEqual({error, closed}, gen_tcp:recv(S, 0, 2000)),
+                                    Rejected = wait_event(
+                                        <<"diameter.peer.admission_rejected">>,
+                                        erlang:monotonic_time(millisecond) + 1000
+                                    ),
+                                    ?assertEqual(Reason, maps:get(<<"reason">>, Rejected)),
+                                    ?assertEqual(
+                                        list_to_binary(inet:ntoa(Address)),
+                                        maps:get(<<"remote_address">>, Rejected)
+                                    )
+                                after
+                                    gen_tcp:close(S)
+                                end
+                            end,
+                            [
+                                {<<"wrong.example.net">>, <<"example.net">>,
+                                    <<"identity_mismatch">>},
+                                {<<"in.example.net">>, <<"wrong.net">>, <<"identity_mismatch">>},
+                                {<<"out.example.net">>, <<"example.net">>, <<"wrong_direction">>}
+                            ]
+                        ),
+                        {ok, S1} = gen_tcp:connect(
+                            Address, Port, [Family, binary, {active, false}], 1000
+                        ),
+                        try
+                            ok = gen_tcp:send(
+                                S1,
+                                opendsc_test_peer:cer(
+                                    <<"IN.EXAMPLE.NET">>, <<"EXAMPLE.NET">>, Address
+                                )
+                            ),
+                            {ok, #diameter_packet{msg = CEA1}} = opendsc_test_peer:recv(S1, 2000),
+                            check_capabilities(CEA1, Address, 10415),
+                            _ = wait_event(
+                                <<"diameter.peer.up">>, erlang:monotonic_time(millisecond) + 1000
+                            ),
+                            {ok, S2} = gen_tcp:connect(
+                                Address, Port, [Family, binary, {active, false}], 1000
+                            ),
+                            try
+                                ok = gen_tcp:send(
+                                    S2,
+                                    opendsc_test_peer:cer(
+                                        <<"in.example.net">>, <<"example.net">>, Address
+                                    )
+                                ),
+                                ?assertEqual({error, closed}, gen_tcp:recv(S2, 0, 2000)),
+                                Duplicate = wait_event(
+                                    <<"diameter.peer.admission_rejected">>,
+                                    erlang:monotonic_time(millisecond) + 1000
+                                ),
+                                ?assertEqual(
+                                    <<"duplicate_connection">>, maps:get(<<"reason">>, Duplicate)
+                                ),
+                                ok = gen_tcp:send(
+                                    S1,
+                                    opendsc_test_peer:packet(
+                                        [
+                                            'DWR',
+                                            {'Origin-Host', <<"in.example.net">>},
+                                            {'Origin-Realm', <<"example.net">>}
+                                        ]
+                                    )
+                                ),
+                                {ok, #diameter_packet{msg = DWA}} = opendsc_test_peer:recv(
+                                    S1, 2000
+                                ),
+                                ?assertEqual(
+                                    2001, diameter_gen_base_rfc6733:'#get-'('Result-Code', DWA)
+                                )
+                            after
+                                gen_tcp:close(S2)
+                            end
+                        after
+                            gen_tcp:close(S1)
+                        end
+                    after
+                        opendsc:stop()
+                    end
+                end,
+                [[In, Out], [Out, In]]
+            )
+        end,
+        [{{127, 0, 0, 1}, inet}, {{0, 0, 0, 0, 0, 0, 0, 1}, inet6}]
+    ).
 
 outbound_mismatch(Config) ->
-    {Address,Family} = endpoint(Config),
-    lists:foreach(fun({Host,Realm}) ->
-        {ok,L} = gen_tcp:listen(0,[Family,binary,{ip,Address},{active,false}]),
-        {ok,{_,Port}} = inet:sockname(L),
-        setup(Config,[outbound_peer(Address,Port)]),
-        try
-            ok = opendsc:start(),
-            {ok,S} = gen_tcp:accept(L,2000),
+    {Address, Family} = endpoint(Config),
+    lists:foreach(
+        fun({Host, Realm}) ->
+            {ok, L} = gen_tcp:listen(0, [Family, binary, {ip, Address}, {active, false}]),
+            {ok, {_, Port}} = inet:sockname(L),
+            setup(Config, [outbound_peer(Address, Port)]),
             try
-                {ok,#diameter_packet{header = H}} = opendsc_test_peer:recv(S,2000),
-                ok = send_cea(S,H,Host,Realm,Address),
-                ?assertEqual({error,closed},gen_tcp:recv(S,0,2000)),
-                Rejected = wait_event(<<"diameter.peer.admission_rejected">>,
-                                      erlang:monotonic_time(millisecond)+1000),
-                ?assertEqual(<<"identity_mismatch">>,maps:get(<<"reason">>,Rejected)),
-                Retry = wait_event(<<"diameter.peer.reconnect_scheduled">>,
-                                   erlang:monotonic_time(millisecond)+1000),
-                ?assertEqual(<<"tc">>,maps:get(<<"timer_kind">>,Retry)),
-                {ok,Again} = gen_tcp:accept(L,2500),
-                gen_tcp:close(Again)
-            after gen_tcp:close(S) end
-        after opendsc:stop(),gen_tcp:close(L) end
-    end,[{<<"wrong.example.net">>,<<"example.net">>},
-         {<<"out.example.net">>,<<"wrong.net">>}]).
+                ok = opendsc:start(),
+                {ok, S} = gen_tcp:accept(L, 2000),
+                try
+                    {ok, #diameter_packet{header = H}} = opendsc_test_peer:recv(S, 2000),
+                    ok = send_cea(S, H, Host, Realm, Address),
+                    ?assertEqual({error, closed}, gen_tcp:recv(S, 0, 2000)),
+                    Rejected = wait_event(
+                        <<"diameter.peer.admission_rejected">>,
+                        erlang:monotonic_time(millisecond) + 1000
+                    ),
+                    ?assertEqual(<<"identity_mismatch">>, maps:get(<<"reason">>, Rejected)),
+                    Retry = wait_event(
+                        <<"diameter.peer.reconnect_scheduled">>,
+                        erlang:monotonic_time(millisecond) + 1000
+                    ),
+                    ?assertEqual(<<"tc">>, maps:get(<<"timer_kind">>, Retry)),
+                    {ok, Again} = gen_tcp:accept(L, 2500),
+                    gen_tcp:close(Again)
+                after
+                    gen_tcp:close(S)
+                end
+            after
+                opendsc:stop(),
+                gen_tcp:close(L)
+            end
+        end,
+        [
+            {<<"wrong.example.net">>, <<"example.net">>},
+            {<<"out.example.net">>, <<"wrong.net">>}
+        ]
+    ).
 
 outbound_capx_timeout(Config) ->
-    {Address,Family} = endpoint(Config),
-    {ok,L} = gen_tcp:listen(0,[Family,binary,{ip,Address},{active,false}]),
-    {ok,{_,Port}} = inet:sockname(L),
-    setup(Config,[outbound_peer(Address,Port)]),
+    {Address, Family} = endpoint(Config),
+    {ok, L} = gen_tcp:listen(0, [Family, binary, {ip, Address}, {active, false}]),
+    {ok, {_, Port}} = inet:sockname(L),
+    setup(Config, [outbound_peer(Address, Port)]),
     try
         ok = opendsc:start(),
-        {ok,S} = gen_tcp:accept(L,2000),
+        {ok, S} = gen_tcp:accept(L, 2000),
         try
             Start = erlang:monotonic_time(millisecond),
-            {ok,_} = opendsc_test_peer:recv(S,2000),
-            ?assertEqual({error,closed},gen_tcp:recv(S,0,2500)),
-            ?assert(erlang:monotonic_time(millisecond)-Start >= 900),
-            Timeout = wait_event(<<"diameter.peer.capx_timeout">>,
-                                erlang:monotonic_time(millisecond)+1000),
-            assert_capx_context(Timeout,<<"outbound">>,Address),
-            ?assertEqual(<<"out.example.net">>,maps:get(<<"peer_id">>,Timeout)),
-            ?assertEqual(<<"configuration">>,maps:get(<<"identity_source">>,Timeout))
-        after gen_tcp:close(S) end
-    after opendsc:stop(),gen_tcp:close(L) end.
+            {ok, _} = opendsc_test_peer:recv(S, 2000),
+            ?assertEqual({error, closed}, gen_tcp:recv(S, 0, 2500)),
+            ?assert(erlang:monotonic_time(millisecond) - Start >= 900),
+            Timeout = wait_event(
+                <<"diameter.peer.capx_timeout">>,
+                erlang:monotonic_time(millisecond) + 1000
+            ),
+            assert_capx_context(Timeout, <<"outbound">>, Address),
+            ?assertEqual(<<"out.example.net">>, maps:get(<<"peer_id">>, Timeout)),
+            ?assertEqual(<<"configuration">>, maps:get(<<"identity_source">>, Timeout))
+        after
+            gen_tcp:close(S)
+        end
+    after
+        opendsc:stop(),
+        gen_tcp:close(L)
+    end.
 
 remote_disconnect(Config) ->
-    lists:foreach(fun(Cause) ->
-        setup(Config,[peer(<<"in.example.net">>,Config)]),
-        ok = opendsc:start(),
-        {ok,Port} = application:get_env(opendsc,listen_port),
-        S = connect(Port,<<"in.example.net">>),
-        try
-            ok = gen_tcp:send(S,opendsc_test_peer:packet(
-                 ['DPR',{'Origin-Host',<<"in.example.net">>},
-                  {'Origin-Realm',<<"example.net">>},{'Disconnect-Cause',Cause}])),
-            {ok,#diameter_packet{msg = DPA}} = opendsc_test_peer:recv(S,2000),
-            ?assertEqual(2001,diameter_gen_base_rfc6733:'#get-'('Result-Code',DPA)),
-            ?assertEqual({error,closed},gen_tcp:recv(S,0,6000)),
-            Received = wait_event(<<"diameter.peer.dpr_received">>,
-                                 erlang:monotonic_time(millisecond)+1000),
-            ?assertEqual(Cause,maps:get(<<"disconnect_cause">>,Received)),
-            Logs = collect_logs([]),
-            ?assertEqual([], [L || #{<<"event">> := <<"diameter.peer.dpa_timeout">>} = L <- Logs])
-        after gen_tcp:close(S),opendsc:stop() end
-    end,[0,1,2]).
+    lists:foreach(
+        fun(Cause) ->
+            setup(Config, [peer(<<"in.example.net">>, Config)]),
+            ok = opendsc:start(),
+            {ok, Port} = application:get_env(opendsc, listen_port),
+            S = connect(Port, <<"in.example.net">>),
+            try
+                ok = gen_tcp:send(
+                    S,
+                    opendsc_test_peer:packet(
+                        [
+                            'DPR',
+                            {'Origin-Host', <<"in.example.net">>},
+                            {'Origin-Realm', <<"example.net">>},
+                            {'Disconnect-Cause', Cause}
+                        ]
+                    )
+                ),
+                {ok, #diameter_packet{msg = DPA}} = opendsc_test_peer:recv(S, 2000),
+                ?assertEqual(2001, diameter_gen_base_rfc6733:'#get-'('Result-Code', DPA)),
+                ?assertEqual({error, closed}, gen_tcp:recv(S, 0, 6000)),
+                Received = wait_event(
+                    <<"diameter.peer.dpr_received">>,
+                    erlang:monotonic_time(millisecond) + 1000
+                ),
+                ?assertEqual(Cause, maps:get(<<"disconnect_cause">>, Received)),
+                Logs = collect_logs([]),
+                ?assertEqual([], [
+                    L
+                 || #{<<"event">> := <<"diameter.peer.dpa_timeout">>} = L <- Logs
+                ])
+            after
+                gen_tcp:close(S),
+                opendsc:stop()
+            end
+        end,
+        [0, 1, 2]
+    ).
 
 responding_stop(Config) ->
-    setup(Config,[peer(<<"in.example.net">>,Config)]),
-    ok = application:set_env(opendsc,dpa_timeout_ms,6000),
+    setup(Config, [peer(<<"in.example.net">>, Config)]),
+    ok = application:set_env(opendsc, dpa_timeout_ms, 6000),
     ok = opendsc:start(),
-    {ok,Port} = application:get_env(opendsc,listen_port),
-    S = connect(Port,<<"in.example.net">>),
+    {ok, Port} = application:get_env(opendsc, listen_port),
+    S = connect(Port, <<"in.example.net">>),
     Parent = self(),
     Start = erlang:monotonic_time(millisecond),
-    spawn(fun() -> Parent ! {stopped,opendsc:stop()} end),
+    spawn(fun() -> Parent ! {stopped, opendsc:stop()} end),
     try
-        {ok,#diameter_packet{header = H}} = opendsc_test_peer:recv(S,2000),
-        ok = gen_tcp:send(S,opendsc_test_peer:answer(H,'DPA',
-             [{'Result-Code',2001},{'Origin-Host',<<"in.example.net">>},
-              {'Origin-Realm',<<"example.net">>}])),
-        receive {stopped,R} -> ?assertEqual(ok,R)
-        after 2000 -> ct:fail(responding_stop_timeout) end,
-        ?assert(erlang:monotonic_time(millisecond)-Start < 2000),
+        {ok, #diameter_packet{header = H}} = opendsc_test_peer:recv(S, 2000),
+        ok = gen_tcp:send(
+            S,
+            opendsc_test_peer:answer(
+                H,
+                'DPA',
+                [
+                    {'Result-Code', 2001},
+                    {'Origin-Host', <<"in.example.net">>},
+                    {'Origin-Realm', <<"example.net">>}
+                ]
+            )
+        ),
+        receive
+            {stopped, R} -> ?assertEqual(ok, R)
+        after 2000 -> ct:fail(responding_stop_timeout)
+        end,
+        ?assert(erlang:monotonic_time(millisecond) - Start < 2000),
         Logs = collect_logs([]),
         ?assertEqual([], [L || #{<<"event">> := <<"diameter.peer.dpa_timeout">>} = L <- Logs])
-    after gen_tcp:close(S),opendsc:stop() end.
+    after
+        gen_tcp:close(S),
+        opendsc:stop()
+    end.
 
 healthy_watchdog(Config) ->
-    setup(Config,[peer(<<"in.example.net">>,Config)]),
+    setup(Config, [peer(<<"in.example.net">>, Config)]),
     ok = opendsc:start(),
-    {ok,Port} = application:get_env(opendsc,listen_port),
-    S = connect(Port,<<"in.example.net">>),
+    {ok, Port} = application:get_env(opendsc, listen_port),
+    S = connect(Port, <<"in.example.net">>),
     try
-        lists:foreach(fun(_) ->
-            {ok,#diameter_packet{header = H}} = opendsc_test_peer:recv(S,9000),
-            ?assertEqual(280,H#diameter_header.cmd_code),
-            ok = gen_tcp:send(S,opendsc_test_peer:answer(H,'DWA',
-              [{'Result-Code',2001},{'Origin-Host',<<"in.example.net">>},
-               {'Origin-Realm',<<"example.net">>}]))
-        end,[1,2]),
+        lists:foreach(
+            fun(_) ->
+                {ok, #diameter_packet{header = H}} = opendsc_test_peer:recv(S, 9000),
+                ?assertEqual(280, H#diameter_header.cmd_code),
+                ok = gen_tcp:send(
+                    S,
+                    opendsc_test_peer:answer(
+                        H,
+                        'DWA',
+                        [
+                            {'Result-Code', 2001},
+                            {'Origin-Host', <<"in.example.net">>},
+                            {'Origin-Realm', <<"example.net">>}
+                        ]
+                    )
+                )
+            end,
+            [1, 2]
+        ),
         Logs = collect_logs([]),
-        ?assertEqual([], [L || #{<<"event">> := Event} = L <- Logs,
-                              Event =:= <<"diameter.peer.down">> orelse
-                              Event =:= <<"diameter.peer.reconnect_scheduled">>])
-    after gen_tcp:close(S),opendsc:stop() end.
+        ?assertEqual([], [
+            L
+         || #{<<"event">> := Event} = L <- Logs,
+            Event =:= <<"diameter.peer.down">> orelse
+                Event =:= <<"diameter.peer.reconnect_scheduled">>
+        ])
+    after
+        gen_tcp:close(S),
+        opendsc:stop()
+    end.
 
 configuration_snapshot(Config) ->
-    Invalid = (peer(<<"invalid.example.net">>,Config))#{
-                 <<"secret">> => <<"synthetic-invalid-secret">>},
-    setup(Config,[Invalid,peer(<<"in.example.net">>,Config)]),
+    Invalid = (peer(<<"invalid.example.net">>, Config))#{
+        <<"secret">> => <<"synthetic-invalid-secret">>
+    },
+    setup(Config, [Invalid, peer(<<"in.example.net">>, Config)]),
     ok = opendsc:start(),
-    {ok,Port} = application:get_env(opendsc,listen_port),
-    {ok,File} = application:get_env(opendsc,peers_file),
+    {ok, Port} = application:get_env(opendsc, listen_port),
+    {ok, File} = application:get_env(opendsc, peers_file),
     try
-        InvalidLog = wait_event(<<"config.peer_invalid">>,
-                               erlang:monotonic_time(millisecond)+1000),
-        ?assertEqual(<<"invalid.example.net">>,maps:get(<<"peer_id">>,InvalidLog)),
-        ?assertEqual(1,maps:get(<<"index">>,InvalidLog)),
-        ?assertEqual(<<"unknown_field">>,maps:get(<<"reason">>,InvalidLog)),
-        ?assertEqual(<<"secret">>,maps:get(<<"field">>,InvalidLog)),
-        ?assertEqual(nomatch,binary:match(iolist_to_binary(json:encode(InvalidLog)),
-                                          <<"synthetic-invalid-secret">>)),
-        Loaded = wait_event(<<"config.peers_loaded">>,erlang:monotonic_time(millisecond)+1000),
-        ?assertEqual(1,maps:get(<<"loaded">>,Loaded)),
-        ?assertEqual(1,maps:get(<<"skipped">>,Loaded)),
-        ok = file:write_file(File,<<"{\"peers\":[]}">>),
-        S = connect(Port,<<"in.example.net">>),
+        InvalidLog = wait_event(
+            <<"config.peer_invalid">>,
+            erlang:monotonic_time(millisecond) + 1000
+        ),
+        ?assertEqual(<<"invalid.example.net">>, maps:get(<<"peer_id">>, InvalidLog)),
+        ?assertEqual(1, maps:get(<<"index">>, InvalidLog)),
+        ?assertEqual(<<"unknown_field">>, maps:get(<<"reason">>, InvalidLog)),
+        ?assertEqual(<<"secret">>, maps:get(<<"field">>, InvalidLog)),
+        ?assertEqual(
+            nomatch,
+            binary:match(
+                iolist_to_binary(json:encode(InvalidLog)),
+                <<"synthetic-invalid-secret">>
+            )
+        ),
+        Loaded = wait_event(<<"config.peers_loaded">>, erlang:monotonic_time(millisecond) + 1000),
+        ?assertEqual(1, maps:get(<<"loaded">>, Loaded)),
+        ?assertEqual(1, maps:get(<<"skipped">>, Loaded)),
+        ok = file:write_file(File, <<"{\"peers\":[]}">>),
+        S = connect(Port, <<"in.example.net">>),
         gen_tcp:close(S),
         Later = collect_logs([]),
-        ?assertEqual([], [L || #{<<"event">> := E} = L <- Later,
-                              E =:= <<"config.peers_loaded">> orelse
-                              E =:= <<"config.peer_invalid">>])
-    after opendsc:stop() end.
+        ?assertEqual([], [
+            L
+         || #{<<"event">> := E} = L <- Later,
+            E =:= <<"config.peers_loaded">> orelse
+                E =:= <<"config.peer_invalid">>
+        ])
+    after
+        opendsc:stop()
+    end.
 
 peer(Host) ->
-    #{<<"id">> => Host,<<"origin_host">> => Host,<<"origin_realm">> => <<"example.net">>,
-      <<"direction">> => <<"inbound">>,<<"address">> => <<"127.0.0.1">>}.
-peer(Host,Config) ->
-    {Address,_} = endpoint(Config),
+    #{
+        <<"id">> => Host,
+        <<"origin_host">> => Host,
+        <<"origin_realm">> => <<"example.net">>,
+        <<"direction">> => <<"inbound">>,
+        <<"address">> => <<"127.0.0.1">>
+    }.
+peer(Host, Config) ->
+    {Address, _} = endpoint(Config),
     (peer(Host))#{<<"address">> => list_to_binary(inet:ntoa(Address))}.
 endpoint(Config) ->
-    case proplists:get_value(ip_family,Config,inet) of
-        inet -> {{127,0,0,1},inet};
-        inet6 -> {{0,0,0,0,0,0,0,1},inet6}
+    case proplists:get_value(ip_family, Config, inet) of
+        inet -> {{127, 0, 0, 1}, inet};
+        inet6 -> {{0, 0, 0, 0, 0, 0, 0, 1}, inet6}
     end.
 client_socket(Port) ->
-    {ok,Text} = application:get_env(opendsc,listen_address),
-    {ok,Address} = inet:parse_address(binary_to_list(Text)),
-    Family = case tuple_size(Address) of 4 -> inet; 8 -> inet6 end,
-    gen_tcp:connect(Address,Port,[Family,binary,{active,false}],1000).
-connect(Port,Host) ->
-    {ok,S} = client_socket(Port),
-    {ok,{Address,_}} = inet:sockname(S),
-    ok = gen_tcp:send(S,opendsc_test_peer:packet(
-          ['CER',{'Origin-Host',Host},{'Origin-Realm',<<"example.net">>},
-           {'Host-IP-Address',[Address]},{'Vendor-Id',10415},
-           {'Product-Name',<<"test">>},{'Auth-Application-Id',[16#FFFFFFFF]}])),
-    {ok,#diameter_packet{msg = CEA}} = opendsc_test_peer:recv(S,2000),
-    ?assertEqual(2001,diameter_gen_base_rfc6733:'#get-'('Result-Code',CEA)),
+    {ok, Text} = application:get_env(opendsc, listen_address),
+    {ok, Address} = inet:parse_address(binary_to_list(Text)),
+    Family =
+        case tuple_size(Address) of
+            4 -> inet;
+            8 -> inet6
+        end,
+    gen_tcp:connect(Address, Port, [Family, binary, {active, false}], 1000).
+connect(Port, Host) ->
+    {ok, S} = client_socket(Port),
+    {ok, {Address, _}} = inet:sockname(S),
+    ok = gen_tcp:send(
+        S,
+        opendsc_test_peer:packet(
+            [
+                'CER',
+                {'Origin-Host', Host},
+                {'Origin-Realm', <<"example.net">>},
+                {'Host-IP-Address', [Address]},
+                {'Vendor-Id', 10415},
+                {'Product-Name', <<"test">>},
+                {'Auth-Application-Id', [16#FFFFFFFF]}
+            ]
+        )
+    ),
+    {ok, #diameter_packet{msg = CEA}} = opendsc_test_peer:recv(S, 2000),
+    ?assertEqual(2001, diameter_gen_base_rfc6733:'#get-'('Result-Code', CEA)),
     S.
 capabilities_timeout(Config) ->
-    setup(Config,[]),
+    setup(Config, []),
     ok = opendsc:start(),
-    {ok,Port} = application:get_env(opendsc,listen_port),
-    {ok,S} = client_socket(Port),
+    {ok, Port} = application:get_env(opendsc, listen_port),
+    {ok, S} = client_socket(Port),
     Start = erlang:monotonic_time(millisecond),
     try
-        ?assertEqual({error,closed},gen_tcp:recv(S,0,2500)),
-        Elapsed = erlang:monotonic_time(millisecond)-Start,
+        ?assertEqual({error, closed}, gen_tcp:recv(S, 0, 2500)),
+        Elapsed = erlang:monotonic_time(millisecond) - Start,
         ?assert(Elapsed >= 900 andalso Elapsed < 2000),
         Logs = collect_logs([]),
         [Timeout] = [L || #{<<"event">> := <<"diameter.peer.capx_timeout">>} = L <- Logs],
-        {Address,_} = endpoint(Config),
-        assert_capx_context(Timeout,<<"inbound">>,Address),
-        ?assertEqual(null,maps:get(<<"peer_id">>,Timeout)),
-        ?assertEqual(null,maps:get(<<"peer_origin_host">>,Timeout))
-    after gen_tcp:close(S),opendsc:stop() end.
-assert_capx_context(Timeout,Direction,Address) ->
-    ?assertEqual(Direction,maps:get(<<"direction">>,Timeout)),
-    ?assertEqual(1000,maps:get(<<"deadline_ms">>,Timeout)),
-    ?assertEqual(<<"warning">>,maps:get(<<"level">>,Timeout)),
-    ?assertEqual(<<"opendsc.example.net">>,maps:get(<<"origin_host">>,Timeout)),
-    ?assertEqual(<<"example.net">>,maps:get(<<"origin_realm">>,Timeout)),
-    ?assertEqual(list_to_binary(inet:ntoa(Address)),maps:get(<<"local_address">>,Timeout)),
-    ?assertEqual(list_to_binary(inet:ntoa(Address)),maps:get(<<"remote_address">>,Timeout)),
-    ?assert(is_integer(maps:get(<<"local_port">>,Timeout))),
-    ?assert(is_integer(maps:get(<<"remote_port">>,Timeout))).
+        {Address, _} = endpoint(Config),
+        assert_capx_context(Timeout, <<"inbound">>, Address),
+        ?assertEqual(null, maps:get(<<"peer_id">>, Timeout)),
+        ?assertEqual(null, maps:get(<<"peer_origin_host">>, Timeout))
+    after
+        gen_tcp:close(S),
+        opendsc:stop()
+    end.
+assert_capx_context(Timeout, Direction, Address) ->
+    ?assertEqual(Direction, maps:get(<<"direction">>, Timeout)),
+    ?assertEqual(1000, maps:get(<<"deadline_ms">>, Timeout)),
+    ?assertEqual(<<"warning">>, maps:get(<<"level">>, Timeout)),
+    ?assertEqual(<<"opendsc.example.net">>, maps:get(<<"origin_host">>, Timeout)),
+    ?assertEqual(<<"example.net">>, maps:get(<<"origin_realm">>, Timeout)),
+    ?assertEqual(list_to_binary(inet:ntoa(Address)), maps:get(<<"local_address">>, Timeout)),
+    ?assertEqual(list_to_binary(inet:ntoa(Address)), maps:get(<<"remote_address">>, Timeout)),
+    ?assert(is_integer(maps:get(<<"local_port">>, Timeout))),
+    ?assert(is_integer(maps:get(<<"remote_port">>, Timeout))).
 watchdog_failure(Config) ->
-    setup(Config,[peer(<<"in.example.net">>,Config)]),
+    setup(Config, [peer(<<"in.example.net">>, Config)]),
     ok = opendsc:start(),
-    {ok,Port} = application:get_env(opendsc,listen_port),
-    S = connect(Port,<<"in.example.net">>),
+    {ok, Port} = application:get_env(opendsc, listen_port),
+    S = connect(Port, <<"in.example.net">>),
     try
-        Up = wait_event(<<"diameter.peer.up">>,erlang:monotonic_time(millisecond)+1000),
-        silent_watchdog(S,maps:get(<<"timestamp">>,Up) div 1000,<<"in.example.net">>),
+        Up = wait_event(<<"diameter.peer.up">>, erlang:monotonic_time(millisecond) + 1000),
+        silent_watchdog(S, maps:get(<<"timestamp">>, Up) div 1000, <<"in.example.net">>),
         Logs = collect_logs([]),
-        assert_silent_down(Logs,<<"in.example.net">>),
-        ?assertEqual([], [L || #{<<"event">> := <<"diameter.peer.reconnect_scheduled">>} = L <- Logs])
-    after gen_tcp:close(S),opendsc:stop() end.
+        assert_silent_down(Logs, <<"in.example.net">>),
+        ?assertEqual([], [
+            L
+         || #{<<"event">> := <<"diameter.peer.reconnect_scheduled">>} = L <- Logs
+        ])
+    after
+        gen_tcp:close(S),
+        opendsc:stop()
+    end.
 outbound_watchdog_failure(Config) ->
-    outbound_established(Config,fun(S,L) ->
-        silent_watchdog(S,erlang:system_time(millisecond),<<"out.example.net">>),
+    outbound_established(Config, fun(S, L) ->
+        silent_watchdog(S, erlang:system_time(millisecond), <<"out.example.net">>),
         ClosedAt = erlang:monotonic_time(millisecond),
-        Retry = wait_event(<<"diameter.peer.reconnect_scheduled">>,
-                           erlang:monotonic_time(millisecond)+1000),
-        ?assertEqual(<<"tw">>,maps:get(<<"timer_kind">>,Retry)),
-        ?assertEqual(4000,maps:get(<<"delay_min_ms">>,Retry)),
-        ?assertEqual(8000,maps:get(<<"delay_max_ms">>,Retry)),
-        assert_silent_down(collect_logs([]),<<"out.example.net">>),
-        {ok,Again} = gen_tcp:accept(L,10000),
-        ?assert(erlang:monotonic_time(millisecond)-ClosedAt >= 3800),
-        ?assert(erlang:monotonic_time(millisecond)-ClosedAt < 9000),
+        Retry = wait_event(
+            <<"diameter.peer.reconnect_scheduled">>,
+            erlang:monotonic_time(millisecond) + 1000
+        ),
+        ?assertEqual(<<"tw">>, maps:get(<<"timer_kind">>, Retry)),
+        ?assertEqual(4000, maps:get(<<"delay_min_ms">>, Retry)),
+        ?assertEqual(8000, maps:get(<<"delay_max_ms">>, Retry)),
+        assert_silent_down(collect_logs([]), <<"out.example.net">>),
+        {ok, Again} = gen_tcp:accept(L, 10000),
+        ?assert(erlang:monotonic_time(millisecond) - ClosedAt >= 3800),
+        ?assert(erlang:monotonic_time(millisecond) - ClosedAt < 9000),
         try
-            {Address,_} = endpoint(Config),
-            {ok,#diameter_packet{header = H}} = opendsc_test_peer:recv(Again,1000),
-            ok = send_cea(Again,H,<<"out.example.net">>,<<"example.net">>,Address),
+            {Address, _} = endpoint(Config),
+            {ok, #diameter_packet{header = H}} = opendsc_test_peer:recv(Again, 1000),
+            ok = send_cea(Again, H, <<"out.example.net">>, <<"example.net">>, Address),
             Reopen = watchdog_log(<<"reopen">>),
-            ?assertEqual(<<"down">>,maps:get(<<"previous_state">>,Reopen)),
-            ?assertEqual(2,maps:get(<<"attempt">>,Reopen)),
-            lists:foreach(fun(_) ->
-                answer_watchdog(Again),
-                Logs = collect_logs([]),
-                ?assertEqual([], [E || #{<<"event">> := <<"diameter.peer.up">>} = E <- Logs])
-            end,[1,2]),
+            ?assertEqual(<<"down">>, maps:get(<<"previous_state">>, Reopen)),
+            ?assertEqual(2, maps:get(<<"attempt">>, Reopen)),
+            lists:foreach(
+                fun(_) ->
+                    answer_watchdog(Again),
+                    Logs = collect_logs([]),
+                    ?assertEqual([], [E || #{<<"event">> := <<"diameter.peer.up">>} = E <- Logs])
+                end,
+                [1, 2]
+            ),
             answer_watchdog(Again),
-            Up = wait_event(<<"diameter.peer.up">>,erlang:monotonic_time(millisecond)+1000),
-            ?assertEqual(<<"reopen">>,maps:get(<<"previous_state">>,Up))
-        after gen_tcp:close(Again) end
+            Up = wait_event(<<"diameter.peer.up">>, erlang:monotonic_time(millisecond) + 1000),
+            ?assertEqual(<<"reopen">>, maps:get(<<"previous_state">>, Up))
+        after
+            gen_tcp:close(Again)
+        end
     end).
-silent_watchdog(S,Start,PeerId) ->
-    {ok,#diameter_packet{header = H}} = opendsc_test_peer:recv(S,10000),
-    ?assertEqual(280,H#diameter_header.cmd_code),
-    ?assertEqual(true,H#diameter_header.is_request),
+silent_watchdog(S, Start, PeerId) ->
+    {ok, #diameter_packet{header = H}} = opendsc_test_peer:recv(S, 10000),
+    ?assertEqual(280, H#diameter_header.cmd_code),
+    ?assertEqual(true, H#diameter_header.is_request),
     DwrAt = erlang:system_time(millisecond),
-    watchdog_interval(DwrAt-Start),
+    watchdog_interval(DwrAt - Start),
     Suspect = watchdog_log(<<"suspect">>),
-    ?assertEqual(<<"okay">>,maps:get(<<"previous_state">>,Suspect)),
-    SuspectAt = maps:get(<<"timestamp">>,Suspect) div 1000,
-    watchdog_interval(SuspectAt-DwrAt),
+    ?assertEqual(<<"okay">>, maps:get(<<"previous_state">>, Suspect)),
+    SuspectAt = maps:get(<<"timestamp">>, Suspect) div 1000,
+    watchdog_interval(SuspectAt - DwrAt),
     Down = watchdog_log(<<"down">>),
-    ?assertEqual(<<"suspect">>,maps:get(<<"previous_state">>,Down)),
-    DownAt = maps:get(<<"timestamp">>,Down) div 1000,
-    watchdog_interval(DownAt-SuspectAt),
-    ?assertEqual({error,closed},gen_tcp:recv(S,0,1000)),
+    ?assertEqual(<<"suspect">>, maps:get(<<"previous_state">>, Down)),
+    DownAt = maps:get(<<"timestamp">>, Down) div 1000,
+    watchdog_interval(DownAt - SuspectAt),
+    ?assertEqual({error, closed}, gen_tcp:recv(S, 0, 1000)),
     ClosedAt = erlang:system_time(millisecond),
-    ?assert(ClosedAt-DownAt >= -200 andalso ClosedAt-DownAt < 1000),
-    lists:foreach(fun(E) ->
-        ?assertEqual(PeerId,maps:get(<<"peer_id">>,E)),
-        ?assertNotEqual(null,maps:get(<<"local_address">>,E)),
-        ?assertNotEqual(null,maps:get(<<"remote_address">>,E))
-    end,[Suspect,Down]).
+    ?assert(ClosedAt - DownAt >= -200 andalso ClosedAt - DownAt < 1000),
+    lists:foreach(
+        fun(E) ->
+            ?assertEqual(PeerId, maps:get(<<"peer_id">>, E)),
+            ?assertNotEqual(null, maps:get(<<"local_address">>, E)),
+            ?assertNotEqual(null, maps:get(<<"remote_address">>, E))
+        end,
+        [Suspect, Down]
+    ).
 watchdog_log(State) ->
-    watchdog_log(State,erlang:monotonic_time(millisecond)+10000).
-watchdog_log(State,Deadline) ->
-    Log = wait_event(<<"diameter.peer.watchdog">>,Deadline),
-    case maps:get(<<"new_state">>,Log) of
+    watchdog_log(State, erlang:monotonic_time(millisecond) + 10000).
+watchdog_log(State, Deadline) ->
+    Log = wait_event(<<"diameter.peer.watchdog">>, Deadline),
+    case maps:get(<<"new_state">>, Log) of
         State -> Log;
-        _ -> watchdog_log(State,Deadline)
+        _ -> watchdog_log(State, Deadline)
     end.
 watchdog_interval(Elapsed) -> ?assert(Elapsed >= 3800 andalso Elapsed < 9000).
-assert_silent_down(Logs,PeerId) ->
+assert_silent_down(Logs, PeerId) ->
     [Down] = [E || #{<<"event">> := <<"diameter.peer.down">>} = E <- Logs],
-    ?assertEqual(PeerId,maps:get(<<"peer_id">>,Down)),
-    ?assertEqual(<<"suspect">>,maps:get(<<"previous_state">>,Down)),
-    ?assertEqual(<<"down">>,maps:get(<<"new_state">>,Down)),
-    ?assert(maps:get(<<"uptime_ms">>,Down) >= 11400).
+    ?assertEqual(PeerId, maps:get(<<"peer_id">>, Down)),
+    ?assertEqual(<<"suspect">>, maps:get(<<"previous_state">>, Down)),
+    ?assertEqual(<<"down">>, maps:get(<<"new_state">>, Down)),
+    ?assert(maps:get(<<"uptime_ms">>, Down) >= 11400).
 collect_logs(Acc) ->
-    receive {json_log,Bin} -> collect_logs([json:decode(Bin)|Acc])
-    after 100 -> lists:reverse(Acc) end.
+    receive
+        {json_log, Bin} -> collect_logs([json:decode(Bin) | Acc])
+    after 100 -> lists:reverse(Acc)
+    end.
 configured_inbound(Config) ->
-    Peer = #{<<"id">> => <<"in">>,<<"origin_host">> => <<"in.example.net">>,
-             <<"origin_realm">> => <<"example.net">>,<<"direction">> => <<"inbound">>,
-             <<"address">> => maps:get(<<"address">>,peer(<<"in.example.net">>,Config))},
-    setup(Config,[Peer]),
-    ?assertEqual(ok,opendsc:start()),
-    {ok,Port} = application:get_env(opendsc,listen_port),
+    Peer = #{
+        <<"id">> => <<"in">>,
+        <<"origin_host">> => <<"in.example.net">>,
+        <<"origin_realm">> => <<"example.net">>,
+        <<"direction">> => <<"inbound">>,
+        <<"address">> => maps:get(<<"address">>, peer(<<"in.example.net">>, Config))
+    },
+    setup(Config, [Peer]),
+    ?assertEqual(ok, opendsc:start()),
+    {ok, Port} = application:get_env(opendsc, listen_port),
     try
-        {Address,_} = endpoint(Config),
-        {ok,S} = client_socket(Port),
+        {Address, _} = endpoint(Config),
+        {ok, S} = client_socket(Port),
         try
-            ok = gen_tcp:send(S,opendsc_test_peer:packet(
-                  ['CER',{'Origin-Host',<<"in.example.net">>},
-                   {'Origin-Realm',<<"example.net">>},{'Host-IP-Address',[Address]},
-                   {'Vendor-Id',10415},{'Product-Name',<<"test">>},
-                   {'Auth-Application-Id',[16#FFFFFFFF]}])),
-            {ok,#diameter_packet{msg = CEA}} = opendsc_test_peer:recv(S,2000),
-            ?assertEqual(2001,diameter_gen_base_rfc6733:'#get-'('Result-Code',CEA)),
-            ?assertEqual([],diameter_gen_base_rfc6733:'#get-'('Firmware-Revision',CEA)),
-            ?assertEqual([],diameter_gen_base_rfc6733:'#get-'('Origin-State-Id',CEA))
-        after gen_tcp:close(S) end
-    after opendsc:stop() end.
+            ok = gen_tcp:send(
+                S,
+                opendsc_test_peer:packet(
+                    [
+                        'CER',
+                        {'Origin-Host', <<"in.example.net">>},
+                        {'Origin-Realm', <<"example.net">>},
+                        {'Host-IP-Address', [Address]},
+                        {'Vendor-Id', 10415},
+                        {'Product-Name', <<"test">>},
+                        {'Auth-Application-Id', [16#FFFFFFFF]}
+                    ]
+                )
+            ),
+            {ok, #diameter_packet{msg = CEA}} = opendsc_test_peer:recv(S, 2000),
+            ?assertEqual(2001, diameter_gen_base_rfc6733:'#get-'('Result-Code', CEA)),
+            ?assertEqual([], diameter_gen_base_rfc6733:'#get-'('Firmware-Revision', CEA)),
+            ?assertEqual([], diameter_gen_base_rfc6733:'#get-'('Origin-State-Id', CEA))
+        after
+            gen_tcp:close(S)
+        end
+    after
+        opendsc:stop()
+    end.
 
-setup(Config,Peers) ->
+setup(Config, Peers) ->
     _ = application:load(opendsc),
-    File = filename:join(?config(priv_dir,Config),"peers.json"),
-    ok = file:write_file(File,json:encode(#{<<"peers">> => Peers})),
-    {Address,Family} = endpoint(Config),
-    {ok,L} = gen_tcp:listen(0,[Family,{ip,Address},{active,false}]),
-    {ok,{_,Port}} = inet:sockname(L),
+    File = filename:join(?config(priv_dir, Config), "peers.json"),
+    ok = file:write_file(File, json:encode(#{<<"peers">> => Peers})),
+    {Address, Family} = endpoint(Config),
+    {ok, L} = gen_tcp:listen(0, [Family, {ip, Address}, {active, false}]),
+    {ok, {_, Port}} = inet:sockname(L),
     ok = gen_tcp:close(L),
-    lists:foreach(fun({K,V}) -> ok = application:set_env(opendsc,K,V) end,
-      [{origin_host,<<"opendsc.example.net">>},{origin_realm,<<"example.net">>},
-       {listen_address,list_to_binary(inet:ntoa(Address))},{listen_port,Port},{peers_file,File},
-       {vendor_id,10415},{tw_ms,6000},{tc_ms,proplists:get_value(tc_ms,Config,1000)},
-       {capx_timeout_ms,1000},{dpa_timeout_ms,200}]).
+    lists:foreach(
+        fun({K, V}) -> ok = application:set_env(opendsc, K, V) end,
+        [
+            {origin_host, <<"opendsc.example.net">>},
+            {origin_realm, <<"example.net">>},
+            {listen_address, list_to_binary(inet:ntoa(Address))},
+            {listen_port, Port},
+            {peers_file, File},
+            {vendor_id, 10415},
+            {tw_ms, 6000},
+            {tc_ms, proplists:get_value(tc_ms, Config, 1000)},
+            {capx_timeout_ms, 1000},
+            {dpa_timeout_ms, 200}
+        ]
+    ).

@@ -12,18 +12,18 @@ Erlang binaries; `peers_file` is a nonempty binary or Unicode filename string.
 NUL bytes and malformed Unicode filename lists fail bootstrap validation explicitly.
 Paths are relative to the process working directory, not the configuration file.
 
-| Setting | Type | Default |
-|---|---|---|
-| `origin_host` | DiameterIdentity, at most 255 bytes | Required |
-| `origin_realm` | DiameterIdentity, at most 255 bytes | Required |
-| `listen_address` | One IPv4/IPv6 literal binary | Required |
-| `listen_port` | Integer 1-65535 | 3868 |
-| `vendor_id` | Integer 0-4294967295 | 10415 |
-| `peers_file` | Nonempty filename | Required |
-| `tc_ms` | Positive integer milliseconds | 30000 |
-| `tw_ms` | Integer milliseconds, at least 6000 | 30000 |
-| `capx_timeout_ms` | Positive integer milliseconds | 5000 |
-| `dpa_timeout_ms` | Positive integer milliseconds | 2000 |
+| Parameter | Source | Type | Default | Valid values | Change class | Effect |
+|---|---|---|---|---|---|---|
+| origin_host | bootstrap | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | startup failure |
+| origin_realm | bootstrap | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | startup failure |
+| listen_address | bootstrap | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1 | cold | startup failure |
+| peers_file | bootstrap | Nonempty filesystem path | required | Nonempty path without NUL; a missing file warns and starts with no peers | cold | startup failure |
+| listen_port | bootstrap | Integer | 3868 | 1 through 65535 | cold | startup failure |
+| vendor_id | bootstrap | Integer | 10415 | 0 through 4294967295 | cold | startup failure |
+| tc_ms | bootstrap | Positive integer (ms) | 30000 | Greater than zero | cold | startup failure |
+| tw_ms | bootstrap | Integer (ms) | 30000 | 6000 or greater | cold | startup failure |
+| capx_timeout_ms | bootstrap | Positive integer (ms) | 5000 | Greater than zero | cold | startup failure |
+| dpa_timeout_ms | bootstrap | Positive integer (ms) | 2000 | Greater than zero | cold | startup failure |
 
 All timers are global. The listener's family is independent of outbound peers.
 Use literal addresses, not DNS names. DiameterIdentity comparisons are
@@ -35,15 +35,15 @@ The root is a JSON object containing a `peers` array, without a schema version.
 Extra root fields have no effect. Unknown fields inside a peer invalidate that entry.
 See [the peer example](../config/peers.json).
 
-| Field | Type / rule |
-|---|---|
-| `id` | Required nonempty string; unique among retained peers |
-| `origin_host` | Required DiameterIdentity; unique across both directions |
-| `origin_realm` | Required DiameterIdentity |
-| `direction` | Required `"inbound"` or `"outbound"` |
-| `address` | Required single IPv4/IPv6 literal string |
-| `port` | Required for outbound, integer 1-65535; forbidden for inbound |
-| `local_address` | Optional outbound literal, same family as `address`; forbidden for inbound |
+| Parameter | Source | Type | Default | Valid values | Change class | Effect |
+|---|---|---|---|---|---|---|
+| peers[].id | peer_file | Nonempty string | required | Unique within the file; duplicate ids and unknown fields reject only that entry | cold | skip log entry |
+| peers[].origin_host | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot; duplicate hosts are case-insensitive | cold | skip log entry |
+| peers[].origin_realm | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | skip log entry |
+| peers[].direction | peer_file | Enum | required | inbound or outbound; unknown JSON fields reject the entry | cold | skip log entry |
+| peers[].address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1 | cold | skip log entry |
+| peers[].port | peer_file | Integer | required | Outbound only, 1 through 65535; forbidden for inbound peers | cold | skip log entry |
+| peers[].local_address | peer_file | Literal IP address | optional | Optional for outbound peers; forbidden inbound; family must match address | cold | skip log entry |
 
 Entries are processed in order. The first **valid** id/Origin-Host occurrence wins;
 an invalid entry does not reserve either value. Shared IP addresses are allowed.
@@ -136,7 +136,7 @@ replacing live/new ownership or retaining raw packets.
 
 ## Logging and runtime compatibility
 
-See [F1's event catalogue](increments/F1.md#log-events). Events include known
+See the [F1 event catalogue](operations/log-events.md). Events include known
 configured/claimed identities, provenance, observed endpoints and explicit nulls
 for unavailable context. Arbitrary application AVPs, subscriber identifiers,
 packet bytes, socket handles and raw runtime reports are not logged.
@@ -155,4 +155,4 @@ the source-visible, non-public FIRST `{module, opendsc_socket}` diameter_tcp opt
 All socket operations delegate to gen_tcp/inet with original ownership and framing.
 Do not upgrade the OTP patch without rerunning compatibility and acceptance tests.
 The remaining release gates and measured evidence are in
-[the validation guide](../specs/001-peer-connectivity/quickstart.md).
+[the validation guide](https://github.com/bertuola/OpenDSC/blob/main/specs/001-peer-connectivity/quickstart.md).

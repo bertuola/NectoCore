@@ -1,0 +1,1007 @@
+-module(opendsc_docs_SUITE).
+-include_lib("common_test/include/ct.hrl").
+-include_lib("stdlib/include/assert.hrl").
+
+-export([
+    all/0,
+    init_per_suite/1,
+    end_per_suite/1,
+    init_per_testcase/2,
+    source_inventory/1,
+    public_api_docs/1,
+    configuration_docs/1,
+    documentation_negative_controls/1,
+    configuration_readers/1,
+    module_examples/1,
+    markdown_examples/1,
+    shell_examples/1,
+    guide_links/1
+]).
+
+all() ->
+    [
+        source_inventory,
+        public_api_docs,
+        configuration_docs,
+        documentation_negative_controls,
+        configuration_readers,
+        module_examples,
+        markdown_examples,
+        shell_examples,
+        guide_links
+    ].
+
+init_per_testcase(_TestCase, Config) ->
+    ct:timetrap({seconds, 120}),
+    Config.
+
+init_per_suite(Config) ->
+    {ok, Handler} = logger:get_handler_config(default),
+    Primary = logger:get_primary_config(),
+    [
+        {original_opendsc_loaded, loaded(opendsc)},
+        {original_opendsc_started, started(opendsc)},
+        {original_default_formatter, maps:get(formatter, Handler)},
+        {original_primary_level, maps:get(level, Primary)}
+        | Config
+    ].
+
+end_per_suite(Config) ->
+    OriginallyStarted = proplists:get_value(original_opendsc_started, Config),
+    CurrentlyStarted = started(opendsc),
+    case {OriginallyStarted, CurrentlyStarted} of
+        {false, true} ->
+            ok = application:stop(opendsc);
+        {true, false} ->
+            ct:fail(application_state_not_restored);
+        _ ->
+            ok
+    end,
+    OriginallyLoaded = proplists:get_value(original_opendsc_loaded, Config),
+    case {OriginallyLoaded, loaded(opendsc)} of
+        {false, true} ->
+            ok = application:unload(opendsc);
+        {true, false} ->
+            ct:fail(application_load_state_not_restored);
+        _ ->
+            ok
+    end,
+    ok = logger:set_handler_config(
+        default,
+        formatter,
+        proplists:get_value(original_default_formatter, Config)
+    ),
+    ok = logger:set_primary_config(level, proplists:get_value(original_primary_level, Config)),
+    ok.
+
+source_inventory(_Config) ->
+    load_application(),
+    {ok, ApplicationModules} = application:get_key(opendsc, modules),
+    SourceModules = lists:sort([
+        list_to_atom(filename:basename(Path, ".erl"))
+     || Path <- filelib:wildcard(filename:join([source_root(), "src", "*.erl"]))
+    ]),
+    ?assertEqual(SourceModules, lists:sort(ApplicationModules)),
+    lists:foreach(
+        fun(Module) ->
+            ?assertNotEqual(non_existing, code:which(Module))
+        end,
+        SourceModules
+    ).
+
+public_api_docs(_Config) ->
+    load_application(),
+    {ok, Modules} = application:get_key(opendsc, modules),
+    Missing = lists:append([missing_api_docs(Module) || Module <- Modules]),
+    case Missing of
+        [] ->
+            ok;
+        _ ->
+            ct:fail({missing_public_api_documentation, Missing})
+    end.
+
+configuration_docs(_Config) ->
+    load_application(),
+    Schema = configuration_schema(),
+    {ok, Modules} = application:get_key(opendsc, modules),
+    validate_schema(Schema, Modules),
+    lists:foreach(
+        fun(Module) ->
+            ModuleRows = [Entry || Entry <- Schema, lists:member(Module, maps:get(readers, Entry))],
+            compare_configuration_doc(Module, ModuleRows)
+        end,
+        [opendsc_config | lists:delete(opendsc_config, Modules)]
+    ).
+
+documentation_negative_controls(_Config) ->
+    Root = filename:absname(
+        filename:join([
+            base_dir(),
+            "documentation-contract-controls",
+            os:getpid() ++ "-" ++ integer_to_list(erlang:unique_integer([positive]))
+        ])
+    ),
+    ok = filelib:ensure_dir(filename:join(Root, "owner")),
+    FixtureSource = filename:join(Root, "docs_missing_api_fixture.erl"),
+    try
+        MissingApi = load_documentation_fixture(
+            FixtureSource,
+            "missing_api_docs.erl.src"
+        ),
+        ModuleAndExports = missing_api_docs(
+            MissingApi,
+            fixture_documentation(),
+            [{peer_id, 0}]
+        ),
+        ?assert(
+            lists:member({docs_missing_api_fixture, moduledoc}, ModuleAndExports)
+        ),
+        ?assert(
+            lists:member(
+                {docs_missing_api_fixture, {function, hidden_helper, 0}},
+                ModuleAndExports
+            )
+        ),
+        ?assert(
+            lists:member(
+                {docs_missing_api_fixture, {type, peer_id, 0}},
+                ModuleAndExports
+            )
+        ),
+        ?assert(
+            lists:member(
+                {docs_missing_api_fixture, {callback, init, 1}},
+                ModuleAndExports
+            )
+        ),
+        SchemaRows = [schema_row(Entry) || Entry <- configuration_schema()],
+        ValidDoc = render_configuration_doc(SchemaRows),
+        ?assertEqual(ok, configuration_doc_result(ValidDoc, SchemaRows)),
+        [FirstRow | OtherRows] = SchemaRows,
+        ?assertMatch(
+            {error, {configuration_rows_mismatch, _, _}},
+            configuration_doc_result(
+                render_configuration_doc(OtherRows),
+                SchemaRows
+            )
+        ),
+        ?assertMatch(
+            {error, {configuration_rows_mismatch, _, _}},
+            configuration_doc_result(
+                render_configuration_doc(
+                    SchemaRows ++
+                        [
+                            [
+                                <<"unexpected">>,
+                                <<"peer_file">>,
+                                <<"string">>,
+                                <<"required">>,
+                                <<"any">>,
+                                <<"cold">>,
+                                <<"skip">>
+                            ]
+                        ]
+                ),
+                SchemaRows
+            )
+        ),
+        ?assertMatch(
+            {error, {configuration_rows_mismatch, _, _}},
+            configuration_doc_result(
+                render_configuration_doc([
+                    mutate_schema_cell(FirstRow, 4, <<"wrong-default">>)
+                    | OtherRows
+                ]),
+                SchemaRows
+            )
+        ),
+        ?assertMatch(
+            {error, {configuration_rows_mismatch, _, _}},
+            configuration_doc_result(
+                render_configuration_doc([
+                    mutate_schema_cell(FirstRow, 3, <<"wrong-unit">>)
+                    | OtherRows
+                ]),
+                SchemaRows
+            )
+        )
+    after
+        unload_fixture(docs_missing_api_fixture),
+        _ = file:delete(FixtureSource),
+        ok = file:del_dir(Root),
+        ?assertNot(filelib:is_dir(Root))
+    end.
+
+configuration_readers(_Config) ->
+    Schema = configuration_schema(),
+    Inventory = documentation_inventory(),
+    Classifications = maps:get(reader_classifications, Inventory),
+    {ok, Modules} = application:get_key(opendsc, modules),
+    ModuleReads = maps:from_list([{Module, module_field_reads(Module)} || Module <- Modules]),
+    lists:foreach(
+        fun(Entry) ->
+            Parameter = maps:get(parameter, Entry),
+            DirectReaders = [
+                Module
+             || Module <- Modules,
+                lists:any(
+                    fun(Key) -> lists:member(Key, maps:get(Module, ModuleReads)) end,
+                    parameter_literals(Parameter)
+                )
+            ],
+            OtherSourceReaders = [
+                maps:get(module, Classification)
+             || Classification <- Classifications,
+                maps:get(parameter, Classification) =:= Parameter,
+                maps:get(classification, Classification) =:= bootstrap_key_collision
+            ],
+            ClassifiedReaders = [
+                maps:get(module, Classification)
+             || Classification <- Classifications,
+                maps:get(parameter, Classification) =:= Parameter,
+                maps:get(classification, Classification) =:= callback_argument
+            ],
+            Expected = lists:sort(maps:get(readers, Entry)),
+            Actual = lists:sort(
+                lists:usort(
+                    (DirectReaders -- OtherSourceReaders) ++ ClassifiedReaders
+                )
+            ),
+            case Expected =:= Actual of
+                true -> ok;
+                false -> ct:fail({configuration_reader_mismatch, Parameter, Expected, Actual})
+            end
+        end,
+        Schema
+    ),
+    ?assertEqual(
+        [
+            #{
+                parameter => dpa_timeout_ms,
+                module => opendsc_diameter_cb,
+                classification => callback_argument,
+                evidence =>
+                    <<"opendsc_service reads dpa_timeout_ms and passes the scalar to the Diameter disconnect callback.">>
+            },
+            #{
+                parameter => <<"peers[].origin_host">>,
+                module => opendsc_app,
+                classification => bootstrap_key_collision,
+                evidence =>
+                    <<"opendsc_app reads bootstrap origin_host from the normalized configuration map; it does not read peer-file entries.">>
+            },
+            #{
+                parameter => <<"peers[].origin_host">>,
+                module => opendsc_service,
+                classification => bootstrap_key_collision,
+                evidence =>
+                    <<"opendsc_service reads bootstrap origin_host for Diameter capabilities; it does not read peer-file entries.">>
+            },
+            #{
+                parameter => <<"peers[].origin_realm">>,
+                module => opendsc_app,
+                classification => bootstrap_key_collision,
+                evidence =>
+                    <<"opendsc_app reads bootstrap origin_realm from the normalized configuration map; it does not read peer-file entries.">>
+            },
+            #{
+                parameter => <<"peers[].origin_realm">>,
+                module => opendsc_service,
+                classification => bootstrap_key_collision,
+                evidence =>
+                    <<"opendsc_service reads bootstrap origin_realm for Diameter capabilities; it does not read peer-file entries.">>
+            }
+        ],
+        Classifications
+    ).
+
+module_examples(_Config) ->
+    load_application(),
+    {ok, Modules} = application:get_key(opendsc, modules),
+    Inventory = documentation_inventory(),
+    Entries = maps:get(module_doctests, Inventory),
+    ?assertEqual(
+        lists:sort(Modules),
+        lists:sort([maps:get(module, Entry) || Entry <- Entries])
+    ),
+    lists:foreach(
+        fun(Entry) ->
+            Module = maps:get(module, Entry),
+            Result = ct_doctest:module(
+                Module,
+                [
+                    {missing_tests, maps:get(missing_tests, Entry)},
+                    {skipped_blocks, maps:get(skipped_blocks, Entry)}
+                ]
+            ),
+            case Result of
+                ok ->
+                    ct:pal(
+                        "module doctest ~p: expected missing functions=~p, skipped blocks=~p; reproduction: ct_doctest:module(~p, ...)",
+                        [
+                            Module,
+                            length(maps:get(missing_tests, Entry)),
+                            maps:get(skipped_blocks, Entry),
+                            Module
+                        ]
+                    );
+                Other ->
+                    ct:fail({module_doctest_failed, Module, Other})
+            end
+        end,
+        Entries
+    ).
+
+markdown_examples(_Config) ->
+    Inventory = documentation_inventory(),
+    Root = source_root(),
+    lists:foreach(
+        fun(Document) ->
+            RelativePath = binary_to_list(maps:get(path, Document)),
+            Path = filename:join(Root, RelativePath),
+            {ok, Contents} = file:read_file(Path),
+            ?assert(byte_size(Contents) > 0),
+            {ok, Examples} = opendsc_example_inventory:markdown(Path),
+            ?assertEqual(
+                [
+                    {
+                        maps:get(line, Example),
+                        maps:get(language, Example),
+                        maps:get(classification, Example)
+                    }
+                 || Example <- maps:get(examples, Document)
+                ],
+                [
+                    {maps:get(line, Example), maps:get(language, Example), inventory_class(Example)}
+                 || Example <- Examples
+                ]
+            ),
+            ExpectedSkipped = length([
+                Example
+             || Example <- Examples,
+                maps:get(language, Example) =:= <<"erlang">>,
+                lists:member(maps:get(classification, Example), [illustrative, manual])
+            ]),
+            Result = ct_doctest:file(Path, [{skipped_blocks, ExpectedSkipped}]),
+            case Result of
+                ok ->
+                    ct:pal(
+                        "Markdown doctest ~s: expected skipped blocks=~p; reproduction: ct_doctest:file(~s, [{skipped_blocks, ~p}])",
+                        [RelativePath, ExpectedSkipped, RelativePath, ExpectedSkipped]
+                    );
+                Other ->
+                    ct:fail({markdown_doctest_failed, RelativePath, Other})
+            end
+        end,
+        [
+            Document
+         || Document <- maps:get(documents, Inventory),
+            filename:extension(binary_to_list(maps:get(path, Document))) =:= ".md"
+        ]
+    ).
+
+inventory_class(#{classification := markdown}) ->
+    runnable;
+inventory_class(#{classification := Class}) ->
+    Class.
+
+shell_examples(_Config) ->
+    Inventory = documentation_inventory(),
+    Root = source_root(),
+    ShellExamples = [
+        {Document, Example}
+     || Document <- maps:get(documents, Inventory),
+        Example <- maps:get(examples, Document),
+        maps:get(classification, Example) =:= shell
+    ],
+    ?assert(ShellExamples =/= []),
+    lists:foreach(
+        fun({Document, Example}) ->
+            ?assert(maps:get(timeout_seconds, Example) =< 30),
+            ?assert(byte_size(maps:get(setup, Example)) > 0),
+            ?assert(byte_size(maps:get(cleanup, Example)) > 0),
+            Input = maps:get(input, Example),
+            case Input of
+                <<"escript scripts/check_otp.escript">> ->
+                    Output = run_toolchain_guard(Root, maps:get(timeout_seconds, Example)),
+                    Expected = maps:get(expected_result, Example),
+                    case binary:match(Output, Expected) of
+                        nomatch ->
+                            ct:fail({
+                                shell_example_output_mismatch,
+                                maps:get(path, Document),
+                                maps:get(line, Example),
+                                Input,
+                                Expected,
+                                Output
+                            });
+                        _ ->
+                            ct:pal(
+                                "Shell example ~s:~p; command=~s; expected=~s; observed=~s",
+                                [
+                                    maps:get(path, Document),
+                                    maps:get(line, Example),
+                                    Input,
+                                    Expected,
+                                    Output
+                                ]
+                            )
+                    end;
+                _ ->
+                    ct:fail({
+                        unsupported_shell_example,
+                        maps:get(path, Document),
+                        maps:get(line, Example),
+                        Input
+                    })
+            end
+        end,
+        ShellExamples
+    ).
+
+guide_links(_Config) ->
+    Inventory = documentation_inventory(),
+    Root = source_root(),
+    lists:foreach(
+        fun(Document) ->
+            RelativePath = binary_to_list(maps:get(path, Document)),
+            Source = filename:join(Root, RelativePath),
+            {ok, Contents} = file:read_file(Source),
+            lists:foreach(
+                fun(Target) ->
+                    verify_local_link(Root, RelativePath, Target)
+                end,
+                markdown_link_targets(Contents)
+            )
+        end,
+        [
+            Document
+         || Document <- maps:get(documents, Inventory),
+            filename:extension(binary_to_list(maps:get(path, Document))) =:= ".md"
+        ]
+    ).
+
+markdown_link_targets(Contents) ->
+    case
+        re:run(
+            Contents,
+            <<"\\[[^\\]]+\\]\\(([^)]+)\\)">>,
+            [global, {capture, [1], binary}]
+        )
+    of
+        {match, Matches} -> [hd(Match) || Match <- Matches];
+        nomatch -> []
+    end.
+
+verify_local_link(_Root, _Source, <<"#", _/binary>>) ->
+    ok;
+verify_local_link(_Root, _Source, <<"http://", _/binary>>) ->
+    ok;
+verify_local_link(_Root, _Source, <<"https://", _/binary>>) ->
+    ok;
+verify_local_link(_Root, _Source, <<"mailto:", _/binary>>) ->
+    ok;
+verify_local_link(Root, Source, TargetWithTitle) ->
+    Target = hd(binary:split(TargetWithTitle, <<" ">>)),
+    TargetPath = hd(binary:split(Target, <<"#">>)),
+    case TargetPath of
+        <<>> ->
+            ok;
+        _ ->
+            Resolved = filename:absname(
+                filename:join([
+                    Root,
+                    filename:dirname(Source),
+                    binary_to_list(TargetPath)
+                ])
+            ),
+            case filelib:is_regular(Resolved) of
+                true ->
+                    ok;
+                false ->
+                    ct:fail({broken_guide_link, Source, Target, Resolved})
+            end
+    end.
+
+run_toolchain_guard(Root, TimeoutSeconds) ->
+    case os:find_executable("escript") of
+        false ->
+            ct:fail(escript_not_found);
+        Executable ->
+            Port = open_port(
+                {spawn_executable, Executable},
+                [
+                    binary,
+                    exit_status,
+                    use_stdio,
+                    stderr_to_stdout,
+                    {args, ["scripts/check_otp.escript"]},
+                    {cd, Root}
+                ]
+            ),
+            collect_port(
+                Port,
+                erlang:monotonic_time(millisecond) + TimeoutSeconds * 1000,
+                []
+            )
+    end.
+
+collect_port(Port, Deadline, Acc) ->
+    Remaining = max(0, Deadline - erlang:monotonic_time(millisecond)),
+    receive
+        {Port, {data, Data}} ->
+            collect_port(Port, Deadline, [Data | Acc]);
+        {Port, {exit_status, 0}} ->
+            iolist_to_binary(lists:reverse(Acc));
+        {Port, {exit_status, Status}} ->
+            ct:fail({shell_example_exit_status, Status, iolist_to_binary(lists:reverse(Acc))})
+    after Remaining ->
+        true = port_close(Port),
+        ct:fail({shell_example_timeout, Deadline, iolist_to_binary(lists:reverse(Acc))})
+    end.
+
+documentation_inventory() ->
+    Path = filename:join([source_root(), "test", "fixtures", "documentation-inventory.config"]),
+    case file:consult(Path) of
+        {ok, [{documentation_inventory, Inventory}]} when is_map(Inventory) ->
+            Inventory;
+        Other ->
+            ct:fail({invalid_documentation_inventory, Path, Other})
+    end.
+
+module_field_reads(Module) ->
+    Path = filename:join([source_root(), "src", atom_to_list(Module) ++ ".erl"]),
+    case epp:parse_file(Path, [], []) of
+        {ok, Forms} ->
+            lists:usort(lists:append([field_read(Node) || Node <- syntax_nodes(Forms)]));
+        Other ->
+            ct:fail({source_parse_failed, Module, Other})
+    end.
+
+field_read({call, _, {remote, _, {atom, _, maps}, {atom, _, Function}}, [Keys, _Map | _]}) when
+    Function =:= get; Function =:= find; Function =:= is_key
+->
+    literal_keys(Keys);
+field_read({call, _, {remote, _, {atom, _, maps}, {atom, _, with}}, [Keys, _Map]}) ->
+    literal_list(Keys);
+field_read({call, _, {atom, _, required}, [Key, _Map | _]}) ->
+    literal_keys(Key);
+field_read({map_field_exact, _, Key, _Value}) ->
+    literal_keys(Key);
+field_read(_) ->
+    [].
+
+parameter_literals(Parameter) when is_atom(Parameter) ->
+    [Parameter];
+parameter_literals(<<"peers[].", Property/binary>>) ->
+    [Property, binary_to_existing_atom(Property, utf8)].
+
+literal_keys({atom, _, Value}) ->
+    [Value];
+literal_keys({bin, _, Elements}) ->
+    case literal_binary(Elements, []) of
+        {ok, Value} -> [Value];
+        error -> []
+    end;
+literal_keys(_) ->
+    [].
+
+literal_binary([], Acc) ->
+    {ok, iolist_to_binary(lists:reverse(Acc))};
+literal_binary(
+    [{bin_element, _, {string, _, Value}, default, default} | Rest],
+    Acc
+) ->
+    literal_binary(Rest, [unicode:characters_to_binary(Value) | Acc]);
+literal_binary(
+    [{bin_element, _, {integer, _, Value}, default, default} | Rest],
+    Acc
+) ->
+    literal_binary(Rest, [<<Value>> | Acc]);
+literal_binary(_, _) ->
+    error.
+
+literal_list({nil, _}) ->
+    [];
+literal_list({cons, _, Head, Tail}) ->
+    literal_keys(Head) ++ literal_list(Tail);
+literal_list(_) ->
+    [].
+
+syntax_nodes(Term) when is_tuple(Term) ->
+    [Term | lists:append([syntax_nodes(Element) || Element <- tuple_to_list(Term)])];
+syntax_nodes([Head | Tail]) ->
+    syntax_nodes(Head) ++ syntax_nodes(Tail);
+syntax_nodes([]) ->
+    [];
+syntax_nodes(_) ->
+    [].
+
+loaded(Application) ->
+    lists:keymember(Application, 1, application:loaded_applications()).
+
+started(Application) ->
+    lists:keymember(Application, 1, application:which_applications()).
+
+load_application() ->
+    case application:load(opendsc) of
+        ok -> ok;
+        {error, {already_loaded, opendsc}} -> ok;
+        {error, Reason} -> ct:fail({application_load_failed, Reason})
+    end.
+
+missing_api_docs(Module) ->
+    case code:get_doc(Module) of
+        {ok, Documentation} ->
+            missing_api_docs(Module, Documentation);
+        Other ->
+            [{Module, {documentation_chunk_unavailable, Other}}]
+    end.
+
+missing_api_docs(Module, Documentation) ->
+    missing_api_docs(Module, Documentation, exported_types(Module)).
+
+missing_api_docs(Module, {docs_v1, _, _, _, ModuleDoc, _, Entries}, ExportedTypes) ->
+    MissingModule =
+        case has_documentation(ModuleDoc) of
+            true -> [];
+            false -> [{Module, moduledoc}]
+        end,
+    MissingFunctions = [
+        {Module, {function, Name, Arity}}
+     || {Name, Arity} <- documented_exports(Module),
+        not has_documented_entry({function, Name, Arity}, Entries) orelse
+            not has_release_marker({function, Name, Arity}, Entries)
+    ],
+    MissingTypes = [
+        {Module, {type, Name, Arity}}
+     || {Name, Arity} <- ExportedTypes,
+        not has_documented_entry({type, Name, Arity}, Entries)
+    ],
+    MissingCallbacks = [
+        {Module, {callback, Name, Arity}}
+     || {{callback, Name, Arity}, _, _, Documentation, _} <- Entries,
+        not has_documentation(Documentation)
+    ],
+    MissingModule ++ MissingFunctions ++ MissingTypes ++ MissingCallbacks.
+
+fixture_documentation() ->
+    {docs_v1, 1, erlang, <<"text/markdown">>, false, #{}, [
+        {{function, documented, 0}, [], [], #{en => <<"Introduced in 0.1.0.">>}, #{}},
+        {{callback, init, 1}, [], [], false, #{}}
+    ]}.
+
+documented_exports(Module) ->
+    %% module_info/0,1 and behaviour_info/1 are compiler-generated, not application API.
+    [
+        {Name, Arity}
+     || {Name, Arity} <- Module:module_info(exports),
+        Name =/= module_info,
+        Name =/= behaviour_info
+    ].
+
+exported_types(Module) ->
+    case code:get_object_code(Module) of
+        {Module, Beam, _Filename} ->
+            exported_types_from_beam(Module, Beam);
+        error ->
+            ct:fail({object_code_unavailable, Module})
+    end.
+
+exported_types_from_beam(Module, Beam) ->
+    case beam_lib:chunks(Beam, [abstract_code]) of
+        {ok, {Module, [{abstract_code, {raw_abstract_v1, Forms}}]}} ->
+            lists:append([
+                Types
+             || {attribute, _, export_type, Types} <- Forms
+            ]);
+        Other ->
+            ct:fail({abstract_code_unavailable, Module, Other})
+    end.
+
+has_documented_entry(Key, Entries) ->
+    case lists:keyfind(Key, 1, Entries) of
+        {Key, _, _, Documentation, _} -> has_documentation(Documentation);
+        false -> false
+    end.
+
+has_release_marker(Key, Entries) ->
+    case lists:keyfind(Key, 1, Entries) of
+        {Key, _, _, Documentation, _} when is_map(Documentation) ->
+            lists:any(
+                fun(Value) ->
+                    is_binary(Value) andalso
+                        binary:match(Value, <<"Introduced in 0.1.0.">>) =/= nomatch
+                end,
+                maps:values(Documentation)
+            );
+        _ ->
+            false
+    end.
+
+has_documentation(Documentation) when is_map(Documentation) ->
+    lists:any(
+        fun(Value) -> is_binary(Value) andalso byte_size(Value) > 0 end,
+        maps:values(Documentation)
+    );
+has_documentation(_) ->
+    false.
+
+configuration_schema() ->
+    {module, opendsc_config} = code:ensure_loaded(opendsc_config),
+    case erlang:function_exported(opendsc_config, schema, 0) of
+        true -> opendsc_config:schema();
+        false -> ct:fail(configuration_schema_missing)
+    end.
+
+validate_schema(Schema, Modules) when is_list(Schema) ->
+    RequiredKeys = [
+        parameter,
+        source,
+        type,
+        unit,
+        default,
+        valid_values,
+        change_class,
+        invalid_effect,
+        readers
+    ],
+    lists:foreach(
+        fun(Entry) ->
+            ?assert(is_map(Entry)),
+            ?assertEqual(lists:sort(RequiredKeys), lists:sort(maps:keys(Entry))),
+            ?assert(lists:member(maps:get(source, Entry), [bootstrap, peer_file])),
+            ?assertEqual(cold, maps:get(change_class, Entry)),
+            ?assert(is_list(maps:get(readers, Entry))),
+            ?assert(maps:get(readers, Entry) =/= []),
+            ?assertEqual(
+                length(maps:get(readers, Entry)),
+                length(lists:usort(maps:get(readers, Entry)))
+            ),
+            ?assert(
+                lists:all(
+                    fun(Reader) -> lists:member(Reader, Modules) end, maps:get(readers, Entry)
+                )
+            )
+        end,
+        Schema
+    ),
+    Parameters = [maps:get(parameter, Entry) || Entry <- Schema],
+    ?assertEqual(length(Parameters), length(lists:usort(Parameters))),
+    ?assertEqual(
+        lists:sort([
+            capx_timeout_ms,
+            dpa_timeout_ms,
+            listen_address,
+            listen_port,
+            origin_host,
+            origin_realm,
+            peers_file,
+            tc_ms,
+            tw_ms,
+            vendor_id
+        ]),
+        lists:sort([Parameter || #{source := bootstrap, parameter := Parameter} <- Schema])
+    ),
+    ?assertEqual(
+        lists:sort([
+            <<"peers[].address">>,
+            <<"peers[].direction">>,
+            <<"peers[].id">>,
+            <<"peers[].local_address">>,
+            <<"peers[].origin_host">>,
+            <<"peers[].origin_realm">>,
+            <<"peers[].port">>
+        ]),
+        lists:sort([Parameter || #{source := peer_file, parameter := Parameter} <- Schema])
+    );
+validate_schema(Other, _Modules) ->
+    ct:fail({invalid_configuration_schema, Other}).
+
+compare_configuration_doc(Module, SchemaRows) ->
+    ModuleDoc = module_documentation(Module),
+    ExpectedRows = [schema_row(Entry) || Entry <- SchemaRows],
+    case configuration_doc_result(ModuleDoc, ExpectedRows) of
+        ok ->
+            ok;
+        {error, Reason} ->
+            ct:fail({configuration_documentation_mismatch, Module, Reason})
+    end.
+
+configuration_doc_result(ModuleDoc, SchemaRows) ->
+    case configuration_section(ModuleDoc) of
+        {no_configuration, Section} when SchemaRows =:= [] ->
+            case binary:match(Section, <<"This module reads no configuration.">>) of
+                nomatch -> {error, missing_no_configuration_statement};
+                _ -> ok
+            end;
+        {no_configuration, _Section} ->
+            {error, missing_configuration_table};
+        {table, Headers, Rows} when SchemaRows =:= [] ->
+            {error, {unexpected_configuration_rows, Headers, Rows}};
+        {table, Headers, Rows} ->
+            ExpectedHeaders = [
+                <<"Parameter">>,
+                <<"Source">>,
+                <<"Type">>,
+                <<"Default">>,
+                <<"Valid values">>,
+                <<"Change class">>,
+                <<"Effect">>
+            ],
+            ExpectedRows = lists:sort(SchemaRows),
+            case Headers =:= ExpectedHeaders andalso ExpectedRows =:= lists:sort(Rows) of
+                true ->
+                    ok;
+                false ->
+                    {error, {configuration_rows_mismatch, ExpectedHeaders, ExpectedRows}}
+            end
+    end.
+
+render_configuration_doc(Rows) ->
+    Headers = [
+        <<"Parameter">>,
+        <<"Source">>,
+        <<"Type">>,
+        <<"Default">>,
+        <<"Valid values">>,
+        <<"Change class">>,
+        <<"Effect">>
+    ],
+    Separator = [<<"---">> || _ <- Headers],
+    Lines = [
+        render_table_row(Headers),
+        render_table_row(Separator)
+        | [render_table_row(Row) || Row <- Rows]
+    ],
+    iolist_to_binary([<<"## Configuration\n">>, lists:join(<<"\n">>, Lines), <<"\n">>]).
+
+render_table_row(Cells) ->
+    iolist_to_binary([<<"| ">>, lists:join(<<" | ">>, Cells), <<" |">>]).
+
+mutate_schema_cell(Row, Index, Replacement) ->
+    lists:sublist(Row, Index - 1) ++ [Replacement] ++ lists:nthtail(Index, Row).
+
+load_documentation_fixture(Destination, FixtureName) ->
+    FixturePath = filename:absname(
+        filename:join([
+            source_root(),
+            "test",
+            "fixtures",
+            "documentation-contracts",
+            FixtureName
+        ])
+    ),
+    {ok, Contents} = file:read_file(FixturePath),
+    ok = file:write_file(Destination, Contents),
+    {ok, docs_missing_api_fixture, Beam} = compile:file(
+        Destination,
+        [binary, debug_info, return_errors]
+    ),
+    {module, docs_missing_api_fixture} = code:load_binary(
+        docs_missing_api_fixture,
+        Destination,
+        Beam
+    ),
+    docs_missing_api_fixture.
+
+unload_fixture(Module) ->
+    code:delete(Module),
+    code:purge(Module).
+
+base_dir() ->
+    case os:getenv("REBAR_BASE_DIR") of
+        false -> "_build";
+        Base -> Base
+    end.
+
+module_documentation(Module) ->
+    case code:get_doc(Module) of
+        {ok, {docs_v1, _, _, _, Documentation, _, _}} when is_map(Documentation) ->
+            case maps:find(<<"en">>, Documentation) of
+                {ok, Text} -> Text;
+                error -> ct:fail({missing_english_moduledoc, Module})
+            end;
+        Other ->
+            ct:fail({missing_moduledoc, Module, Other})
+    end.
+
+configuration_section(Documentation) ->
+    case binary:split(Documentation, <<"## Configuration">>) of
+        [_, Rest] ->
+            Section = hd(binary:split(Rest, <<"\n## ">>)),
+            case markdown_table(Section) of
+                {ok, Headers, Rows} -> {table, Headers, Rows};
+                error -> {no_configuration, Section}
+            end;
+        [_] ->
+            {no_configuration, <<>>}
+    end.
+
+markdown_table(Section) ->
+    TableLines = [
+        trim(Line)
+     || Line <- binary:split(Section, <<"\n">>, [global]),
+        is_table_line(trim(Line))
+    ],
+    case TableLines of
+        [HeaderLine, Separator | DataLines] ->
+            ?assert(separator_line(Separator)),
+            Headers = table_cells(HeaderLine),
+            Rows = [table_cells(Line) || Line <- DataLines],
+            {ok, Headers, Rows};
+        _ ->
+            error
+    end.
+
+is_table_line(<<"|", _/binary>>) -> true;
+is_table_line(_) -> false.
+
+separator_line(Line) ->
+    lists:all(
+        fun(Character) ->
+            Character =:= $| orelse Character =:= $- orelse
+                Character =:= $: orelse Character =:= $\s orelse Character =:= $\t
+        end,
+        binary_to_list(Line)
+    ).
+
+table_cells(Line) ->
+    Cells = [trim(Cell) || Cell <- binary:split(Line, <<"|">>, [global])],
+    case Cells of
+        [<<>> | Rest] -> lists:sublist(Rest, length(Rest) - 1);
+        _ -> Cells
+    end.
+
+schema_row(Entry) ->
+    [
+        schema_parameter(maps:get(parameter, Entry)),
+        schema_parameter(maps:get(source, Entry)),
+        schema_type(Entry),
+        schema_text(maps:get(default, Entry)),
+        schema_text(maps:get(valid_values, Entry)),
+        schema_text(maps:get(change_class, Entry)),
+        schema_text(maps:get(invalid_effect, Entry))
+    ].
+
+schema_parameter(Value) when is_atom(Value) ->
+    atom_to_binary(Value);
+schema_parameter(Value) ->
+    schema_text(Value).
+
+schema_type(Entry) ->
+    Type = schema_text(maps:get(type, Entry)),
+    case maps:get(unit, Entry) of
+        none -> Type;
+        <<>> -> Type;
+        Unit -> <<Type/binary, " (", (schema_text(Unit))/binary, ")">>
+    end.
+
+schema_text(Value) when is_binary(Value) ->
+    Value;
+schema_text(Value) when is_atom(Value) ->
+    binary:replace(atom_to_binary(Value), <<"_">>, <<" ">>, [global]);
+schema_text(Value) when is_integer(Value) ->
+    integer_to_binary(Value);
+schema_text(Value) when is_list(Value) ->
+    unicode:characters_to_binary(Value).
+
+trim(Value) ->
+    string:trim(Value).
+
+source_root() ->
+    find_source_root(filename:absname("."), 8).
+
+find_source_root(_Directory, 0) ->
+    ct:fail(source_tree_not_found);
+find_source_root(Directory, Attempts) ->
+    case filelib:is_regular(filename:join([Directory, "src", "opendsc.erl"])) of
+        true ->
+            Directory;
+        false ->
+            Parent = filename:dirname(Directory),
+            case Parent =:= Directory of
+                true -> ct:fail(source_tree_not_found);
+                false -> find_source_root(Parent, Attempts - 1)
+            end
+    end.

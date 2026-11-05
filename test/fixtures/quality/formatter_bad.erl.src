@@ -1,0 +1,3 @@
+-module(formatter_bad).
+-export([run/0]).
+run( )->ok.

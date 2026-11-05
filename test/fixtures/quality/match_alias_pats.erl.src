@@ -1,0 +1,5 @@
+-module(match_alias_pats).
+-export([run/1]).
+
+run({a, B} = {Y, Z}) ->
+    {B, Y, Z}.

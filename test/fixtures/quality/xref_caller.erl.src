@@ -1,0 +1,10 @@
+-module(xref_caller).
+-moduledoc "Callers used to exercise OTP xref analyses.".
+-export([run/0]).
+
+-doc "Call the isolated target functions for xref regressions.".
+run() ->
+    xref_target:undocumented(),
+    xref_target:unsafe(),
+    xref_target:deprecated(),
+    xref_missing:absent().

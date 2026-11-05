@@ -1,0 +1,12 @@
+{
+  "tag_name": "v0.1.0",
+  "body": "OpenDSC-Release-Revision: 0123456789abcdef0123456789abcdef01234567",
+  "draft": true,
+  "published_at": null,
+  "assets": [
+    {
+      "name": "opendsc-v0.1.0.cdx.json",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  ]
+}

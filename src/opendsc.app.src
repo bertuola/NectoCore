@@ -1,8 +1,10 @@
-{application, opendsc,
- [{description, "OpenDSC Diameter peer connectivity"},
-  {vsn, "0.1.0"},
-  {registered, [opendsc_sup, opendsc_registry, opendsc_service]},
-  {mod, {opendsc_app, []}},
-  {applications, [kernel, stdlib, diameter, sasl, os_mon]},
-  {env, []},
-  {modules, []}]}.
+{application, opendsc, [
+    {description, "OpenDSC Diameter peer connectivity"},
+    {vsn, "0.1.0"},
+    {licenses, ["Apache-2.0"]},
+    {registered, [opendsc_sup, opendsc_registry, opendsc_service]},
+    {mod, {opendsc_app, []}},
+    {applications, [kernel, stdlib, diameter, sasl, os_mon]},
+    {env, []},
+    {modules, []}
+]}.

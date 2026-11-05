@@ -1,0 +1,37 @@
+name: Dependency update proposals
+
+on:
+  schedule:
+    - cron: "23 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  propose:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      OPENDSC_OTP_MODE: compatibility
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Check out protected main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+          persist-credentials: true
+
+      - name: Set up OTP 29 update runtime
+        uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124
+        with:
+          otp-version: latest-29
+          rebar3-version: 3.28.0
+
+      - name: Check for and propose one stable exact update
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: escript scripts/check_updates.escript run
