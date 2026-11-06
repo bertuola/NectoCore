@@ -1,4 +1,8 @@
 #{format => 1,
+  runtime_packages => [
+    #{name => telemetry, version => "1.4.2",
+      checksum => "928f6495066506077862c0d1646609eed891a4326bee3126ba54b60af61febb1"}
+  ],
   rebar => #{
     version => "3.28.0",
     sha256 => "5a28b1cca082d3b023ec0f5df9d9f9d52557036c6f2a21c1ffa11b93a984dd42",

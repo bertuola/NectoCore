@@ -32,6 +32,18 @@ readme_structure_test() ->
     ?assertMatch({_, _}, binary:match(Readme, <<"T051">>)),
     ?assertMatch({_, _}, binary:match(Readme, <<"Nothing is released yet.">>)).
 
+current_increment_status_test() ->
+    {ok, Readme} = file:read_file("README.md"),
+    Rows = parse_feature_table(Readme, <<"## Status">>, 3),
+    ?assertEqual(
+        <<"Implemented locally; not formally closed (T051 waived by user)">>,
+        proplists:get_value(<<"F1">>, Rows)
+    ),
+    ?assertEqual(<<"In progress; acceptance gates open">>, proplists:get_value(<<"F2">>, Rows)),
+    ?assertEqual(<<"In progress; acceptance gates open">>, proplists:get_value(<<"F3">>, Rows)),
+    ?assertMatch({_, _}, binary:match(Readme, <<"waived by the user">>)),
+    ?assertMatch({_, _}, binary:match(Readme, <<"not reported as passed">>)).
+
 readme_check_contract_test_() ->
     {timeout, 180, fun readme_check_contract/0}.
 
@@ -112,9 +124,13 @@ readme_check_contract() ->
         ?assertMatch({_, _}, binary:match(MalformedOutput, <<"malformed">>)),
         ok = copy_file(filename:join(["docs", "project-plan.md"]), PlanPath),
         ok = copy_file("README.md", ReadmePath),
-        mutate_file(ReadmePath, <<"In progress; acceptance gates open">>, <<"Planned">>),
+        mutate_feature_row(ReadmePath, <<"F3">>, <<"| F3 | Realm relay routing | Planned |">>),
         {1, StatusOutput} = run(Escripter, [Script, "--check", "--root", Root]),
         ?assertMatch({_, _}, binary:match(StatusOutput, <<"status">>)),
+        ok = copy_file("README.md", ReadmePath),
+        mutate_file(ReadmePath, <<"not reported as passed">>, <<"reported as passed">>),
+        {1, WaiverOutput} = run(Escripter, [Script, "--check", "--root", Root]),
+        ?assertMatch({_, _}, binary:match(WaiverOutput, <<"waiver">>)),
         ok = copy_file("README.md", ReadmePath),
         mutate_file(ReadmePath, <<"## Standards">>, <<"## Unexpected section\n\n## Standards">>),
         {1, StructureOutput} = run(Escripter, [Script, "--check", "--root", Root]),

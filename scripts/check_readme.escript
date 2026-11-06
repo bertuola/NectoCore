@@ -163,8 +163,11 @@ parse_row(Line, ColumnCount) ->
 
 check_release_claims(Readme, Changelog) ->
     require(contains(Changelog, <<"## [Unreleased]">>), "CHANGELOG.md is missing its Unreleased section"),
-    require(contains(Changelog, <<"- F1 ">>) andalso contains(Changelog, <<"- F2 ">>),
-        "CHANGELOG.md must retain F1 and F2 entries"),
+    require(
+        lists:all(fun(Increment) -> contains(Changelog, <<"- ", Increment/binary, " ">>) end,
+            [<<"F1">>, <<"F2">>, <<"F3">>]),
+        "CHANGELOG.md must retain F1, F2 and F3 entries"
+    ),
     ReleaseVersions = [
         Version
      || Line <- lines(Changelog),

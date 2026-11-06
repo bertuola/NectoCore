@@ -1,15 +1,16 @@
 # Architecture
 
-**Status:** F1 is a locally implemented TCP peer-connectivity foundation. It is
-not a production-ready routing agent, and no F2 acceptance or release is claimed.
+**Status:** F1 is a locally implemented TCP peer-connectivity foundation; F3
+realm relay routing is in progress with acceptance gates open. This is not a
+production-ready routing agent; no F1/F2 formal closure or release is claimed.
 
 ## Current process and ownership model
 
 `opendsc:start/0` starts the OTP application. The application callback preserves
 the current default logger configuration, installs the payload-free JSON
-formatter, validates bootstrap settings, reads the startup peer file, and starts
+formatter, validates bootstrap settings, reads peers and routes once, and starts
 the supervisor. Invalid bootstrap configuration or an unreadable/malformed peer
-file fails startup; an absent peer file warns and starts with an empty peer set.
+file fails startup; an absent file warns and starts with empty peers and routes.
 
 The supervisor uses `rest_for_one` ordering:
 
@@ -38,6 +39,9 @@ flowchart TD
     TCP --> REG
     SVC --> CB["Capabilities, disconnect, and request callbacks"]
     CB --> REG
+    CB --> ROUTE["Pure immutable realm-route and envelope helper"]
+    CB --> CALL["Public diameter:call transaction adapter"]
+    CALL --> SVC
     REG --> LOG["Allowlisted structured JSON events"]
 ```
 
@@ -49,15 +53,37 @@ identity is checked against its configured peer. Rejected inbound peers receive
 CEA 3010; duplicate inbound connections close without displacing the existing
 connection.
 
-F1 does not route application requests. Valid requests receive a correlated
-DIAMETER_UNABLE_TO_DELIVER (3002) response; mandatory protocol validation
-errors retain their protocol result. Rejection events contain command,
-application, result, and safe connection context, not AVP values or application
-payload. The supported runtime transport is TCP over IPv4 or IPv6.
+The F1 base path retains its non-routing 3002 boundary. F3's relay path validates
+only the minimum base routing envelope and matches Destination-Realm to one
+configured peer. Application commands and payload remain opaque; the test-only
+S6a/S6d ULR/AIR dictionary is not a production payload decoder.
+
+The immutable route map contains configuration, never live connectivity.
+The registry remains the admission/association owner. Each send rechecks the
+exact target against admitted ownership, the public Diameter connections view's
+`watchdog=okay` state, exchanged application capabilities, and ingress/visited
+exclusions. Explicit `{peer, Owner}` candidates alone do not ensure eligibility.
+There is no alternate target, failover, session affinity or duplicate cache.
+
+The approved public `diameter:call/4` adapter uses the existing base alias with
+tagged per-request callback context; OTP's public call refuses the relay alias.
+OTP owns encoding, outgoing hop generation, transaction matching and the 5000ms
+answer timeout. The adapter appends the immediate exchanged sender's Origin-Host
+as Route-Record and restores the incoming answer hop in the raw header/AVP
+response. It does not own a codec, hop table or new process.
+Local errors preserve ordered Proxy-Info, which the pinned OTP relay wrapper
+otherwise drops on late generated errors. See [ADR 0007](adr/0007-realm-relay-routing.md).
+
+Own loops yield 3005 before unknown realm (3003). Local destination, unusable/
+ineligible/source/visited target and delivery/timeout failures yield 3002.
+Mandatory protocol errors retain precedence. Error answers from the target
+are passed through. Safe routing events hash Session-Id, never payload;
+bounded telemetry is send intent, not successful delivery.
+The supported runtime transport remains TCP over IPv4 or IPv6.
 
 ## Explicitly future architecture
 
-- F3 adds request routing; F1's request-rejection behavior remains until then.
+- F6 adds full routing precedence, selection and failover; F3 is realm-only.
 - F5 adds an alarm manager; current conditions are structured log events only.
 - F8 and F9 add SCTP and TLS respectively.
 - F10 adds runtime configuration; F1 configuration is read at startup.

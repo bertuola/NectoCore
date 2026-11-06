@@ -84,10 +84,22 @@ resolution_config_test_() ->
 resolution_config() ->
     Script = filename:absname("rebar.config.script"),
     RuntimeOverride = {override, runtime_fixture, [{deps, [{jsone, "1.8.0"}]}]},
-    Config = [{deps, [{jsone, "1.8.0"}]}, {overrides, [RuntimeOverride]}],
+    {ok, [Lock]} = file:consult("config/tooling.lock"),
+    RuntimeDeps = [
+        {maps:get(name, P), maps:get(version, P)}
+     || P <- maps:get(runtime_packages, Lock, [])
+    ],
+    Config = [{deps, RuntimeDeps}, {overrides, [RuntimeOverride]}],
     {ok, Result} = file:script(Script, [{'CONFIG', Config}, {'SCRIPT', Script}]),
     ?assertEqual([RuntimeOverride], proplists:get_value(overrides, Result)),
-    ?assertEqual([{jsone, "1.8.0"}], proplists:get_value(deps, Result)),
+    ?assertEqual(RuntimeDeps, proplists:get_value(deps, Result)),
+    ?assertMatch(
+        {error, _},
+        file:script(Script, [
+            {'CONFIG', lists:keystore(deps, 1, Config, {deps, [{telemetry, "0.0.0"}]})},
+            {'SCRIPT', Script}
+        ])
+    ),
     ?assertEqual(
         "0.8.0",
         proplists:get_value(
@@ -102,7 +114,6 @@ resolution_config() ->
             proplists:get_value(test, proplists:get_value(profiles, Result))
         )
     ),
-    {ok, [Lock]} = file:consult("config/tooling.lock"),
     Packages = maps:get(packages, Lock),
     lists:foreach(
         fun(#{name := Name, kind := Kind, dependencies := Dependencies}) ->
@@ -218,7 +229,9 @@ tooling_context(Transitive) ->
                 end
              || P <- Packages
             ],
-            ContextLock = Lock#{packages => [Plugin, Test | ContextPackages]},
+            ContextLock = Lock#{
+                runtime_packages => [], packages => [Plugin, Test | ContextPackages]
+            },
             {_, OriginalXML} = lists:keyfind("test.xml", 1, Snapshot),
             XML0 = add_native_fixture(OriginalXML, list_to_binary(maps:get(checksum, Test))),
             XML1 = binary:replace(
@@ -637,7 +650,8 @@ metadata() ->
     ).
 
 artifact_metadata() ->
-    {ok, [Lock]} = file:consult("config/tooling.lock"),
+    {ok, [OriginalLock]} = file:consult("config/tooling.lock"),
+    Lock = OriginalLock#{runtime_packages => []},
     [Package | _] = maps:get(packages, Lock),
     Metadata = [
         {<<"name">>, atom_to_binary(maps:get(name, Package))},
@@ -695,7 +709,8 @@ artifact_metadata() ->
     ).
 
 bundle_metadata() ->
-    {ok, [Lock]} = file:consult("config/tooling.lock"),
+    {ok, [OriginalLock]} = file:consult("config/tooling.lock"),
+    Lock = OriginalLock#{runtime_packages => []},
     Validator = maps:get(validator, Lock),
     lists:foreach(
         fun({AppBytes, Diagnostic}) ->
@@ -1398,9 +1413,18 @@ native_lock() ->
                         Path =/= "runtime.xml",
                         Path =/= "test.xml"
                     ],
-            native_test_context_checks(Lock, Files, Native),
-            native_context_checks(Lock, Files, Native),
-            native_snapshot_checks(Lock, Files, Native)
+            NativeLock = Lock#{
+                runtime_packages => [
+                    #{
+                        name => runtime_fixture,
+                        version => "1.0.0",
+                        checksum => binary_to_list(Digest)
+                    }
+                ]
+            },
+            native_test_context_checks(NativeLock, Files, Native),
+            native_context_checks(NativeLock, Files, Native),
+            native_snapshot_checks(NativeLock, Files, Native)
         end)
     end).
 
@@ -1478,9 +1502,15 @@ native_snapshot_checks(Lock, Files, Native) ->
                 end,
                 [
                     {pkg_hash, <<"Package inner checksum differs">>},
-                    {pkg_hash_ext, <<"Package archive checksum mismatch">>}
+                    {pkg_hash_ext, <<"Runtime dependency pins differ from native rebar lock">>}
                 ]
             ),
+            ArchivePath = filename:join([
+                Root, "cache", "hex", "hexpm", "packages", "runtime_fixture-1.0.0.tar"
+            ]),
+            with_preserved_file(ArchivePath, <<"corrupted archive">>, fun() ->
+                Check(1, <<"Package archive checksum mismatch">>)
+            end),
             MetadataPath = filename:join(
                 [Root, "build", "default", "lib", "runtime_fixture", "hex_metadata.config"]
             ),
@@ -1941,7 +1971,8 @@ profiles() ->
             Details, unicode:characters_to_binary(filename:join([Base, "default", "inventory"]))
         )
     ),
-    {ok, [Lock]} = file:consult("config/tooling.lock"),
+    {ok, [OriginalLock]} = file:consult("config/tooling.lock"),
+    Lock = OriginalLock#{runtime_packages => []},
     [TestPackage] = [P || #{kind := test} = P <- maps:get(packages, Lock)],
     Name = maps:get(name, TestPackage),
     Metadata = terms_bytes([

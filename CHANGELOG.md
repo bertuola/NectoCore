@@ -13,6 +13,15 @@ increment is planned to increase the minor version.
 
 - F1 peer connectivity implementation and its local validation evidence.
 - F2 governance, inventory, audit, CI, and documentation work in progress.
+- F3 realm-relay implementation in progress: startup-only single-peer realm
+  routes, minimum relay-envelope validation and own/visited-loop exclusions.
+  The approved public Diameter call adapter preserves opaque AVPs and ordered
+  Proxy-Info while OTP owns encoding, transactions and the 5000ms answer timeout.
+- Safe F3 routing/configuration events, SHA-256 Session-Id correlation and
+  bounded telemetry 1.4.2 send-intent metadata; no exporter or packet capture.
+- Test-only S6a/S6d ULR/AIR dictionary and routing verification fixtures.
+  F3 acceptance remains open; Windows evidence does not establish Linux runtime
+  acceptance. F1 T051 remains waived, and F2 integration/release gates remain open.
 
 ### Planned
 

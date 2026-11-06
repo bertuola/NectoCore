@@ -17,7 +17,8 @@
     "| peers[].direction | peer_file | Enum | required | inbound or outbound; unknown JSON fields reject the entry | cold | skip log entry |\n",
     "| peers[].address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1 | cold | skip log entry |\n",
     "| peers[].port | peer_file | Integer | required | Outbound only, 1 through 65535; forbidden for inbound peers | cold | skip log entry |\n",
-    "| peers[].local_address | peer_file | Literal IP address | optional | Optional for outbound peers; forbidden inbound; family must match address | cold | skip log entry |\n"
+    "| peers[].local_address | peer_file | Literal IP address | optional | Optional for outbound peers; forbidden inbound; family must match address | cold | skip log entry |\n",
+    "| routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | cold | startup failure |\n"
 >>.
 -include_lib("diameter/include/diameter.hrl").
 %% OTP 29.1.2 incorrectly types the repeated Supported-Vendor-Id capability as scalar.
@@ -70,13 +71,19 @@ init_service(C, Peers) ->
         {application, [
             {alias, relay},
             {dictionary, diameter_gen_relay},
-            {module, opendsc_diameter_cb},
+            {module, [
+                opendsc_diameter_cb,
+                opendsc_routing:compile(
+                    maps:get(routes, C, []), Peers
+                )
+            ]},
             {request_errors, callback}
         ]},
         {application, [
             {alias, base},
             {dictionary, diameter_gen_base_rfc6733},
             {module, opendsc_diameter_cb},
+            {answer_errors, callback},
             {request_errors, callback}
         ]}
     ],

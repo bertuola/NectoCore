@@ -162,7 +162,8 @@ documentation_inventory_contract() ->
         <<"docs/adr/0003-vendor-id.md">>,
         <<"docs/adr/0004-stop-disconnect-cause.md">>,
         <<"docs/adr/0005-startup-peer-configuration.md">>,
-        <<"docs/adr/0006-governance.md">>
+        <<"docs/adr/0006-governance.md">>,
+        <<"docs/adr/0007-realm-relay-routing.md">>
     ],
     ?assertEqual([], Required -- Paths),
     lists:foreach(fun validate_document_entry/1, Documents),
@@ -171,6 +172,7 @@ documentation_inventory_contract() ->
         [
             <<"docs/increments/F1.md">>,
             <<"docs/increments/F2.md">>,
+            <<"docs/increments/F3.md">>,
             <<"docs/project-plan.md">>,
             <<"specs/001-peer-connectivity/checklists/requirements.md">>,
             <<"specs/001-peer-connectivity/contracts/interfaces.md">>,
@@ -188,7 +190,16 @@ documentation_inventory_contract() ->
             <<"specs/002-governance-ci/quickstart.md">>,
             <<"specs/002-governance-ci/research.md">>,
             <<"specs/002-governance-ci/spec.md">>,
-            <<"specs/002-governance-ci/tasks.md">>
+            <<"specs/002-governance-ci/tasks.md">>,
+            <<"specs/003-s6a-relay-routing/checklists/requirements.md">>,
+            <<"specs/003-s6a-relay-routing/contracts/configuration.md">>,
+            <<"specs/003-s6a-relay-routing/contracts/relay.md">>,
+            <<"specs/003-s6a-relay-routing/data-model.md">>,
+            <<"specs/003-s6a-relay-routing/plan.md">>,
+            <<"specs/003-s6a-relay-routing/quickstart.md">>,
+            <<"specs/003-s6a-relay-routing/research.md">>,
+            <<"specs/003-s6a-relay-routing/spec.md">>,
+            <<"specs/003-s6a-relay-routing/tasks.md">>
         ],
         lists:sort(DesignMaterial)
     ),

@@ -233,13 +233,15 @@ configuration_readers(_Config) ->
                 maps:get(module, Classification)
              || Classification <- Classifications,
                 maps:get(parameter, Classification) =:= Parameter,
-                maps:get(classification, Classification) =:= bootstrap_key_collision
+                lists:member(maps:get(classification, Classification),
+                    [bootstrap_key_collision, context_key_collision])
             ],
             ClassifiedReaders = [
                 maps:get(module, Classification)
              || Classification <- Classifications,
                 maps:get(parameter, Classification) =:= Parameter,
-                maps:get(classification, Classification) =:= callback_argument
+                lists:member(maps:get(classification, Classification),
+                    [callback_argument, helper_argument])
             ],
             Expected = lists:sort(maps:get(readers, Entry)),
             Actual = lists:sort(
@@ -290,6 +292,34 @@ configuration_readers(_Config) ->
                 classification => bootstrap_key_collision,
                 evidence =>
                     <<"opendsc_service reads bootstrap origin_realm for Diameter capabilities; it does not read peer-file entries.">>
+            },
+            #{
+                    parameter => origin_host,
+                    module => opendsc_routing,
+                    classification => bootstrap_key_collision,
+                    evidence =>
+                        <<"opendsc_routing reads peer origin_host when compiling route targets, not bootstrap origin_host.">>
+            },
+            #{
+                    parameter => <<"routes[].realm">>,
+                    module => opendsc_config,
+                    classification => helper_argument,
+                    evidence =>
+                        <<"route_required receives the literal realm key and validates it through realm_identity; no direct maps read exists in the caller.">>
+            },
+            #{
+                    parameter => <<"routes[].peer_id">>,
+                    module => opendsc_config,
+                    classification => helper_argument,
+                    evidence =>
+                        <<"route_required receives the literal peer_id key and peer_identifier validates the exact retained-peer reference.">>
+            },
+            #{
+                    parameter => <<"routes[].peer_id">>,
+                    module => opendsc_registry,
+                    classification => context_key_collision,
+                    evidence =>
+                        <<"opendsc_registry reads peer_id from admitted connection context, not startup route entries.">>
             }
         ],
         Classifications
@@ -574,6 +604,8 @@ field_read(_) ->
 parameter_literals(Parameter) when is_atom(Parameter) ->
     [Parameter];
 parameter_literals(<<"peers[].", Property/binary>>) ->
+    [Property, binary_to_existing_atom(Property, utf8)];
+parameter_literals(<<"routes[].", Property/binary>>) ->
     [Property, binary_to_existing_atom(Property, utf8)].
 
 literal_keys({atom, _, Value}) ->
@@ -768,6 +800,14 @@ validate_schema(Schema, Modules) when is_list(Schema) ->
     ),
     Parameters = [maps:get(parameter, Entry) || Entry <- Schema],
     ?assertEqual(length(Parameters), length(lists:usort(Parameters))),
+    [Routes] = [Entry || #{parameter := routes} = Entry <- Schema],
+    ?assertEqual([], maps:get(default, Routes)),
+    ?assertEqual(startup_failure, maps:get(invalid_effect, Routes)),
+    lists:foreach(fun(Parameter) ->
+        [Entry] = [Row || #{parameter := Key} = Row <- Schema, Key =:= Parameter],
+        ?assertEqual(required, maps:get(default, Entry)),
+        ?assertEqual(skip_log_entry, maps:get(invalid_effect, Entry))
+    end, [<<"routes[].realm">>, <<"routes[].peer_id">>]),
     ?assertEqual(
         lists:sort([
             capx_timeout_ms,
@@ -791,7 +831,10 @@ validate_schema(Schema, Modules) when is_list(Schema) ->
             <<"peers[].local_address">>,
             <<"peers[].origin_host">>,
             <<"peers[].origin_realm">>,
-            <<"peers[].port">>
+            <<"peers[].port">>,
+            routes,
+            <<"routes[].realm">>,
+            <<"routes[].peer_id">>
         ]),
         lists:sort([Parameter || #{source := peer_file, parameter := Parameter} <- Schema])
     );
@@ -983,6 +1026,8 @@ schema_text(Value) when is_atom(Value) ->
     binary:replace(atom_to_binary(Value), <<"_">>, <<" ">>, [global]);
 schema_text(Value) when is_integer(Value) ->
     integer_to_binary(Value);
+schema_text([]) ->
+    <<"[]">>;
 schema_text(Value) when is_list(Value) ->
     unicode:characters_to_binary(Value).
 

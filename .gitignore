@@ -157,3 +157,4 @@ $RECYCLE.BIN/
 # Local configuration overrides
 config/local.config
 config/local.secret.exs
+test/fixtures/s6a/generated/

@@ -20,7 +20,10 @@
     "| peers[].direction | peer_file | Enum | required | inbound or outbound; unknown JSON fields reject the entry | cold | skip log entry |\n",
     "| peers[].address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1 | cold | skip log entry |\n",
     "| peers[].port | peer_file | Integer | required | Outbound only, 1 through 65535; forbidden for inbound peers | cold | skip log entry |\n",
-    "| peers[].local_address | peer_file | Literal IP address | optional | Optional for outbound peers; forbidden inbound; family must match address | cold | skip log entry |\n"
+    "| peers[].local_address | peer_file | Literal IP address | optional | Optional for outbound peers; forbidden inbound; family must match address | cold | skip log entry |\n",
+    "| routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | cold | startup failure |\n",
+    "| routes[].realm | peer_file | Diameter identity | required | Same identity policy as peer realms; first valid case-insensitive duplicate wins | cold | skip log entry |\n",
+    "| routes[].peer_id | peer_file | Nonempty string | required | Exact id of a retained valid peer; unknown fields reject only that route | cold | skip log entry |\n"
 >>.
 -doc "Validated Diameter Origin-Host identifier; callers should preserve its nominal identity.".
 -opaque host() :: binary().
@@ -39,7 +42,8 @@
     tc_ms := pos_integer(),
     tw_ms := pos_integer(),
     capx_timeout_ms := pos_integer(),
-    dpa_timeout_ms := pos_integer()
+    dpa_timeout_ms := pos_integer(),
+    routes => [route()]
 }.
 -doc "Validated startup peer configuration decoded from the peer file.".
 -type peer() :: #{
@@ -51,11 +55,18 @@
     port => 1..65535,
     local_address => inet:ip_address()
 }.
--export_type([config/0, host/0, peer/0, peer_id/0, realm/0]).
+-doc "Startup realm route referencing one retained configured peer.".
+-type route() :: #{realm := realm(), peer_id := peer_id()}.
+-doc "Coherently decoded startup peers and routes.".
+-type operational() :: #{peers := [peer()], routes := [route()]}.
+-export_type([config/0, host/0, peer/0, peer_id/0, realm/0, route/0, operational/0]).
 -export([
     bootstrap/1,
     decode/1,
     read_peers/1,
+    decode_operational/1,
+    read_operational/1,
+    valid_identity/1,
     identity/1,
     diameter_host/1,
     diameter_realm/1,
@@ -64,7 +75,7 @@
     schema/0
 ]).
 
--doc "Return the authoritative F1 bootstrap and peer-file metadata. Introduced in 0.1.0.".
+-doc "Return authoritative bootstrap and operational peer/route metadata. Introduced in 0.1.0. Routes added by unreleased F3 work.".
 -spec schema() -> [map()].
 schema() ->
     [
@@ -154,7 +165,7 @@ schema() ->
             none,
             required,
             <<"Unique within the file; duplicate ids and unknown fields reject only that entry">>,
-            [opendsc_config, opendsc_registry]
+            [opendsc_config, opendsc_registry, opendsc_routing]
         ),
         peer_schema(
             <<"peers[].origin_host">>,
@@ -162,7 +173,7 @@ schema() ->
             none,
             required,
             <<"Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot; duplicate hosts are case-insensitive">>,
-            [opendsc_config, opendsc_registry]
+            [opendsc_config, opendsc_registry, opendsc_routing]
         ),
         peer_schema(
             <<"peers[].origin_realm">>,
@@ -203,6 +214,32 @@ schema() ->
             optional,
             <<"Optional for outbound peers; forbidden inbound; family must match address">>,
             [opendsc_config, opendsc_registry, opendsc_service]
+        ),
+        schema_entry(
+            routes,
+            peer_file,
+            <<"Array">>,
+            none,
+            [],
+            <<"Optional array; non-array fails whole-file validation">>,
+            startup_failure,
+            [opendsc_app, opendsc_config, opendsc_service]
+        ),
+        peer_schema(
+            <<"routes[].realm">>,
+            <<"Diameter identity">>,
+            none,
+            required,
+            <<"Same identity policy as peer realms; first valid case-insensitive duplicate wins">>,
+            [opendsc_config, opendsc_routing]
+        ),
+        peer_schema(
+            <<"routes[].peer_id">>,
+            <<"Nonempty string">>,
+            none,
+            required,
+            <<"Exact id of a retained valid peer; unknown fields reject only that route">>,
+            [opendsc_config, opendsc_diameter_cb, opendsc_routing]
         )
     ].
 
@@ -276,6 +313,16 @@ bootstrap(Input) ->
 -doc "Decode peer JSON, retaining valid entries and diagnostics for rejected entries; malformed top-level data returns an error. Introduced in 0.1.0.".
 -spec decode(binary() | iolist()) -> {ok, [peer()], [map()]} | {error, map()}.
 decode(Data) ->
+    case decode_operational(Data) of
+        {ok, #{peers := Peers}, Ds} ->
+            {ok, Peers, [D || #{event := E} = D <- Ds, E =:= <<"config.peer_invalid">>]};
+        Error ->
+            Error
+    end.
+
+-doc "Decode peers and optional routes once; reject whole-file structure and skip invalid individual entries. Introduced in 0.1.0. Unreleased F3 addition.".
+-spec decode_operational(binary() | iolist()) -> {ok, operational(), [map()]} | {error, map()}.
+decode_operational(Data) ->
     Parsed =
         try
             {ok, json:decode(iolist_to_binary(Data))}
@@ -283,12 +330,99 @@ decode(Data) ->
             error:_ -> {error, invalid_json}
         end,
     case Parsed of
-        {ok, #{<<"peers">> := Peers}} when is_list(Peers) ->
-            entries(Peers, 1, #{}, #{}, [], []);
+        {ok, #{<<"peers">> := Peers} = Root} when is_list(Peers) ->
+            case maps:get(<<"routes">>, Root, []) of
+                Routes when is_list(Routes) ->
+                    {ok, Ps, Ds} = entries(Peers, 1, #{}, #{}, [], []),
+                    {Rs, RDs} = route_entries(Routes, Ps, 1, #{}, [], []),
+                    {ok, #{peers => Ps, routes => Rs}, Ds ++ RDs};
+                _ ->
+                    file_error(invalid_structure)
+            end;
         {ok, _} ->
             file_error(invalid_structure);
         {error, R} ->
             file_error(R)
+    end.
+
+-doc "Read one operational file; missing files retain F1's empty startup warning. Introduced in 0.1.0. Unreleased F3 addition.".
+-spec read_operational(file:filename_all()) -> {ok, operational(), [map()]} | {error, map()}.
+read_operational(Path) ->
+    case file:read_file(Path) of
+        {ok, Data} ->
+            case decode_operational(Data) of
+                {ok, #{peers := Ps, routes := Rs} = Operational, Ds} ->
+                    PeerSkipped = length([D || #{event := <<"config.peer_invalid">>} = D <- Ds]),
+                    RouteSkipped = length(Ds) - PeerSkipped,
+                    {ok, Operational,
+                        [D#{path => Path} || D <- Ds] ++
+                            [
+                                #{
+                                    event => <<"config.peers_loaded">>,
+                                    path => Path,
+                                    loaded => length(Ps),
+                                    skipped => PeerSkipped
+                                },
+                                #{
+                                    event => <<"config.routes_loaded">>,
+                                    path => Path,
+                                    loaded => length(Rs),
+                                    skipped => RouteSkipped
+                                }
+                            ]};
+                {error, D} ->
+                    {error, D#{path => Path}}
+            end;
+        {error, enoent} ->
+            {ok, #{peers => [], routes => []}, [
+                #{event => <<"config.peers_file_missing">>, path => Path}
+            ]};
+        {error, R} ->
+            {error, #{event => <<"config.peers_file_read_failed">>, path => Path, reason => R}}
+    end.
+
+-doc "Check a routing identity using the same syntax/size policy as configured identities. Introduced in 0.1.0. Unreleased F3 addition.".
+-spec valid_identity(term()) -> boolean().
+valid_identity(Value) ->
+    try
+        _ = diameter_identity(Value, identity),
+        true
+    catch
+        throw:{invalid, _, _} -> false
+    end.
+
+route_entries([], _, _, _, Rs, Ds) ->
+    {lists:reverse(Rs), lists:reverse(Ds)};
+route_entries([Entry | Rest], Peers, N, Seen, Rs, Ds) ->
+    try
+        ensure(is_map(Entry), entry, invalid_entry),
+        ensure(maps:keys(Entry) -- [<<"realm">>, <<"peer_id">>] =:= [], entry, unknown_field),
+        Realm = realm_identity(route_required(<<"realm">>, realm, Entry), realm),
+        Id = route_required(<<"peer_id">>, peer_id, Entry),
+        ensure(is_binary(Id) andalso byte_size(Id) > 0, peer_id, invalid_peer_id),
+        ensure(lists:any(fun(#{id := P}) -> P =:= Id end, Peers), peer_id, unknown_peer),
+        Key = identity_realm(Realm),
+        ensure(not maps:is_key(Key, Seen), realm, duplicate_realm),
+        route_entries(
+            Rest,
+            Peers,
+            N + 1,
+            Seen#{Key => true},
+            [#{realm => Realm, peer_id => Id} | Rs],
+            Ds
+        )
+    catch
+        throw:{invalid, Field, Reason} ->
+            D = #{
+                event => <<"config.route_invalid">>, index => N, field => Field, reason => Reason
+            },
+            route_entries(Rest, Peers, N + 1, Seen, Rs, [D | Ds])
+    end.
+
+route_required(Key, Field, Entry) ->
+    case maps:find(Key, Entry) of
+        {ok, Value} -> Value;
+        error -> invalid(Field, missing_field)
     end.
 
 -doc "Read and decode the peer file; a missing file produces an empty peer list and warning diagnostic. Introduced in 0.1.0.".

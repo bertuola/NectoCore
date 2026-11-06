@@ -39,9 +39,9 @@ a passing test result. Preserve the F1 protocol and privacy assertions.
 
 For peer-lifecycle changes, keep OTP Diameter state-machine ownership and
 exercise admission with the actual TCP source endpoint as well as exchanged
-identities. Request tests must distinguish valid-request 3002 rejection from
-mandatory protocol-error results, and assert that rejected requests are never
-forwarded. Shutdown tests should retain the concurrent cause-2/DPA deadline,
+identities. Request tests must distinguish F1 base-path 3002 rejection from F3
+relay decisions and mandatory protocol errors, and assert that rejected
+requests never reach a forbidden target. Shutdown tests retain the concurrent cause-2/DPA deadline,
 terminal-event join, and bounded failure contracts; use synthetic loopback
 peers and verify unrelated live peers remain usable.
 
@@ -149,3 +149,59 @@ separate isolated worktrees, demonstrate detection and minimized replay for
 each, restore the production code, and record the clean trial counts, runtime,
 coverage, and threat-model evidence in the F2 quickstart. The F1 T051 shell
 validation remains explicitly waived.
+
+## F3 realm-relay verification
+
+F3 local acceptance is verified. Run resource-heavy suites serially, never alongside
+another suite in the shared checkout. The focused sequence below does not
+replace F3's compile/xref/Dialyzer, passing full EUnit/full CT, fresh serial
+combined core coverage >=80%, dependency reconciliation or documentation
+requirements. Under the user's 2026-11-06 scoped decoupling, unfinished complete
+F2 inventory/provenance/audit work is an external inherited limitation, not a
+F3 feature-acceptance prerequisite. All F2 fail-closed tooling and CI security
+checks remain unchanged; release, Linux runtime and hosted acceptance remain
+separate. F3's native-lock fixture now independently verifies pin drift and
+archive corruption; neither protection was waived by this boundary.
+
+<!-- example: manual; reason: focused routing verification runs network fixtures and is serialized by the contributor -->
+```sh
+rebar3 eunit --module=opendsc_config_tests,opendsc_routing_tests,opendsc_events_tests,opendsc_catalogue_tests
+rebar3 ct --suite=test/opendsc_routing_SUITE
+rebar3 ct --suite=test/opendsc_docs_SUITE
+escript scripts/gen_catalogues.escript --check
+escript scripts/check_readme.escript --check
+```
+
+The test profile generates only the reviewed minimal S6a/S6d dictionary from
+`test/fixtures/s6a/opendsc_s6a.dia`; production retains `diameter_gen_relay`
+and never decodes subscriber payload. TS 29.272 V19.6.0 source/provenance
+and implemented messages belong to the fixture's reviewed matrix, not an
+assumption that every draft dictionary under `dia` is correct.
+
+Required evidence includes S6a/S6d ULR/AIR and opaque other application/command
+forwarding, unknown/grouped AVPs and ordered Proxy-Info, End-to-End/flags, new
+outgoing and restored incoming hop ids, colliding hops, concurrent/duplicate
+transactions and target error answers. Negative cases cover P-cleared/local
+destination, own-loop precedence, missing route, source/visited targets,
+admission/watchdog/application eligibility, disconnect and 5000ms answer timeout,
+plus 5005/5009/5004 minimum-envelope errors and ordered Proxy-Info on late errors.
+No forbidden peer may receive traffic and no alternate target may be tried.
+
+Configuration checks cover one-read decoding, missing versus malformed files,
+optional `routes=[]`, required realm/peer_id, first-valid canonical duplicate
+and exact retained-peer reference policy, wrappers and restart behavior.
+Keep at least 1,000 bounded generated configuration/envelope/routing trials as
+required by the approved plan; deterministic cases alone are not this evidence.
+
+Privacy checks use synthetic private markers in Session-Id, subscriber,
+authentication, profile, location and unknown AVPs. Neither raw values nor
+packet bytes may reach logs/telemetry. Verify lowercase SHA-256 correlation,
+exact-once local rejection, debug send intent (not success), and telemetry's
+exact bounded three-key metadata. Tests enabling debug must restore logger,
+application and transport state, remove fixtures and leave unrelated peers usable.
+
+Keep the exact command, runtime, exits and remaining gaps in the
+[F3 evidence log](https://github.com/bertuola/OpenDSC/blob/main/specs/003-s6a-relay-routing/quickstart.md).
+Windows loopback results are not Linux acceptance. F1 has 57 completed tasks
+and one waived T051, not formal closure. F2 remains 58/76 with integration and
+release blocked; isolated approved F3 work does not close those gates.

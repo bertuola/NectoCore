@@ -6,7 +6,8 @@
     "| --- | --- | --- | --- | --- | --- | --- |\n",
     "| origin_host | bootstrap | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | startup failure |\n",
     "| origin_realm | bootstrap | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | startup failure |\n",
-    "| peers_file | bootstrap | Nonempty filesystem path | required | Nonempty path without NUL; a missing file warns and starts with no peers | cold | startup failure |\n"
+    "| peers_file | bootstrap | Nonempty filesystem path | required | Nonempty path without NUL; a missing file warns and starts with no peers | cold | startup failure |\n",
+    "| routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | cold | startup failure |\n"
 >>.
 -behaviour(application).
 -export([start/2, prep_stop/1, stop/1]).
@@ -33,8 +34,8 @@ start(_, _) ->
 start_configured() ->
     case opendsc_config:bootstrap(maps:from_list(application:get_all_env(opendsc))) of
         {ok, C} ->
-            case opendsc_config:read_peers(maps:get(peers_file, C)) of
-                {ok, Peers, Diagnostics} ->
+            case opendsc_config:read_operational(maps:get(peers_file, C)) of
+                {ok, #{peers := Peers, routes := Routes}, Diagnostics} ->
                     lists:foreach(
                         fun(D) ->
                             publish(
@@ -45,7 +46,7 @@ start_configured() ->
                         end,
                         Diagnostics
                     ),
-                    opendsc_sup:start_link(C, Peers);
+                    opendsc_sup:start_link(C#{routes => Routes}, Peers);
                 {error, D} ->
                     publish(maps:merge(maps:with([origin_host, origin_realm], C), D)),
                     {error, D}

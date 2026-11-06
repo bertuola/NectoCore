@@ -29,6 +29,7 @@
 -export([start_link/1, begin_owner/3, begin_owner/4, attach/2, endpoints/6, admit/3, disconnect/6]).
 -export([stopping/0, service_event/1, peer_up/1, request_rejected/3, request_rejected/4]).
 -export([metadata/2, socket_failed/2, close_owned/0, await_terminal/1]).
+-export([routing_peer/2, routing_owners/1, routing_context/1, routing_event/3]).
 -export([prepare_listener/0, listener_result/1, await_listener/0]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2, code_change/3]).
 
@@ -68,6 +69,20 @@ request_rejected(Owner, Command, App, Result) ->
     gen_server:call(?MODULE, {request_rejected, Owner, Command, App, Result}).
 -doc "Attach allowlisted capability metadata to an associated owner; returns ok even if the association is missing, after emitting an integration diagnostic. Introduced in 0.1.0.".
 metadata(Owner, Fields) -> gen_server:call(?MODULE, {metadata, Owner, Fields}).
+-doc "Check that an OTP candidate belongs to the exact admitted configured peer. The caller must additionally check public Diameter connection watchdog state and exchanged application capabilities. Introduced in 0.1.0. Unreleased F3 addition.".
+-spec routing_peer(diameter:peer_ref(), opendsc_config:peer_id()) -> boolean().
+routing_peer(Owner, PeerId) ->
+    gen_server:call(?MODULE, {routing_peer, Owner, PeerId}).
+-doc "Return admitted owners for a configured route; explicit candidates still require caller checks of public Diameter connection watchdog state and exchanged application capabilities. Introduced in 0.1.0. Unreleased F3 addition.".
+-spec routing_owners(opendsc_config:peer_id()) -> [diameter:peer_ref()].
+routing_owners(Id) -> gen_server:call(?MODULE, {routing_owners, Id}).
+-doc "Snapshot only allowlisted ingress diagnostics for request-local late-failure observations; never return connectivity or payload state. Introduced in 0.1.0. Unreleased F3 addition.".
+-spec routing_context(diameter:peer_ref()) -> map().
+routing_context(Owner) -> gen_server:call(?MODULE, {routing_context, Owner}).
+-doc "Emit a routing observation with the actual ingress connection context and safe message fields. Introduced in 0.1.0. Unreleased F3 addition.".
+-spec routing_event(diameter:peer_ref(), binary(), map()) -> ok.
+routing_event(Owner, Event, Fields) ->
+    gen_server:call(?MODULE, {routing_event, Owner, Event, Fields}).
 -doc "Record a socket startup failure and return ok. Introduced in 0.1.0.".
 socket_failed(Tcp, Reason) -> gen_server:call(?MODULE, {socket_failed, Tcp, Reason}).
 -doc "Close owned sockets and owner processes during bounded forced teardown. Returns ok. Introduced in 0.1.0.".
@@ -110,6 +125,28 @@ init(Peers) ->
 -doc "Handle registry requests, serialize connection/admission state, and return the corresponding reply or deferred waiter state. This is the gen_server callback. Introduced in 0.1.0.".
 handle_call(stopping, _, S) ->
     {reply, ok, S#{stopping => true}};
+handle_call({routing_peer, Owner, PeerId}, _, S) ->
+    C = lookup(maps:get(table, S), {owner, Owner}),
+    Eligible =
+        not maps:get(stopping, S) andalso
+            maps:get(admission_accepted, C, false) andalso
+            maps:get(peer_id, C, undefined) =:= PeerId,
+    {reply, Eligible, S};
+handle_call({routing_owners, Id}, _, S) ->
+    Owners = [
+        Owner
+     || {{owner, Owner}, C} <- ets:tab2list(maps:get(table, S)),
+        maps:get(peer_id, C, undefined) =:= Id,
+        maps:get(admission_accepted, C, false)
+    ],
+    {reply, Owners, S};
+handle_call({routing_event, Owner, Event, Fields}, _, S) ->
+    C = lookup(maps:get(table, S), {owner, Owner}),
+    opendsc_log:emit(Event, maps:merge(C, Fields)),
+    {reply, ok, S};
+handle_call({routing_context, Owner}, _, S) ->
+    C = lookup(maps:get(table, S), {owner, Owner}),
+    {reply, maps:with(opendsc_log_events:common_fields(), C), S};
 handle_call({await_terminal, _}, _, #{monitors := Ms, service_active := false} = S) when
     map_size(Ms) =:= 0
 ->

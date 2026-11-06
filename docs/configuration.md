@@ -1,8 +1,9 @@
-# F1 configuration
+# Configuration
 
 OpenDSC reads configuration once at application startup. Changes require a restart.
 There is no peer-status API, runtime reload, alarm manager or metrics endpoint.
-Peer state is available through structured JSON logs.
+Peer state is available through structured JSON logs. F3 adds startup-only
+realm routes; its acceptance gates remain open.
 
 ## Bootstrap
 
@@ -32,7 +33,8 @@ case-insensitive; logs retain configured and received spelling separately.
 ## Peer file
 
 The root is a JSON object containing a `peers` array, without a schema version.
-Extra root fields have no effect. Unknown fields inside a peer invalidate that entry.
+The optional sibling `routes` array defaults to `[]`; other root extensions
+retain their existing behavior. Unknown fields inside a peer invalidate that entry.
 See [the peer example](../config/peers.json).
 
 | Parameter | Source | Type | Default | Valid values | Change class | Effect |
@@ -51,10 +53,48 @@ Invalid entries are skipped with indexed `config.peer_invalid` events, a field a
 reason, and individually validated known context (never a raw entry dump).
 `config.peers_loaded` reports retained/skipped counts.
 
-A missing file emits `config.peers_file_missing` and starts an empty-peer listener.
+A missing file emits `config.peers_file_missing` and starts an empty-peer,
+empty-route listener.
 Invalid bootstrap, malformed JSON, absent/non-array `peers`, and other read errors
 fail startup with structured errors. An occupied listener also fails startup;
 asynchronous transport registration alone is not treated as listener readiness.
+
+## Realm routes (F3)
+
+| Parameter | Source | Type | Default | Valid values | Change class | Effect |
+|---|---|---|---|---|---|---|
+| routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | cold | startup failure |
+| routes[].realm | peer_file | Diameter identity | required | Same identity policy as peer realms; first valid case-insensitive duplicate wins | cold | skip log entry |
+| routes[].peer_id | peer_file | Nonempty string | required | Exact id of a retained valid peer; unknown fields reject only that route | cold | skip log entry |
+
+Peers are validated before routes, regardless of textual key order. An invalid
+route object, missing/unknown field, invalid realm/id, reference to a skipped
+or absent peer, or duplicate canonical realm skips only that route.
+The first **valid** case-insensitive realm wins. Multiple realms may reference
+one retained peer, inbound or outbound. No route is inferred from a peer's realm.
+`routes` with any non-array value fails whole-file validation, including through
+the compatibility peer-only decoder/reader.
+
+<!-- example: illustrative; reason: synthetic startup route shape; does not replace the inbound-only shipped peer file -->
+```json
+{
+  "peers": [
+    {"id": "test-hss", "origin_host": "hss.example.net",
+     "origin_realm": "example.net", "direction": "outbound",
+     "address": "127.0.0.1", "port": 13869}
+  ],
+  "routes": [{"realm": "home.example.net", "peer_id": "test-hss"}]
+}
+```
+
+`config.route_invalid` gives the one-based index and bounded field/reason
+without raw entries or unknown field names. `config.routes_loaded` counts
+retained/skipped routes after successful processing; a missing file produces
+only the existing missing-file warning, not a loaded event.
+The application reads and decodes the operational file once into a coherent
+peer/route object. Restart rereads it. No hot reload, default route, balancing,
+failover, Destination-Host precedence table, or application-specific route
+is provided; F6 owns the complete routing model.
 
 ## Admission and capabilities
 
@@ -68,13 +108,24 @@ After checking complete inbound matches, rejection precedence is:
 
 These failures receive CEA 3010 and closure. A duplicate live inbound connection
 closes without CEA and leaves the original usable. Outbound CEA identities must
-match the configured peer. Otherwise valid application requests receive correlated E-bit 3002;
-they are never forwarded.
-P-cleared requests also receive 3002. Mandatory protocol validation errors retain
+match the configured peer. The F1 base callbacks still reject application
+requests; the F3 relay path forwards proxyable requests through an exact realm
+route only when the target is admitted, watchdog-usable, application-eligible,
+and neither ingress nor visited.
+P-cleared requests receive 3002. Mandatory protocol validation errors retain
 their RFC result (for example invalid R+E flags: 3008; unsupported version: 5011),
 as explicitly confirmed during T057 implementation. These emit `diameter.request.invalid`
 with header/context, actual result and `protocol_validation_failed`; ordinary 3002
-rejections emit `diameter.request.rejected`. Neither event includes AVP values.
+base-path rejections emit `diameter.request.rejected`.
+
+The minimum relay envelope requires Origin-Host, Origin-Realm and
+Destination-Realm; missing mandatory identities give 5005, duplicate singleton
+routing AVPs 5009 and invalid identities 5004. An own Route-Record loop gives
+3005 before unknown realm lookup (3003). Local Destination-Host, unusable/
+ineligible/source/visited target, delivery failure or the fixed 5000ms answer
+timeout gives 3002. No alternate peer is tried. Target error answers remain
+unchanged. Generated errors preserve Session-Id, ordered Proxy-Info and required
+Failed-AVP, with the original incoming identifiers.
 
 CER/CEA advertise only Relay Auth-Application-Id 4294967295, configured local
 identity/Vendor-Id, Supported-Vendor-Id 10415, Product-Name OpenDSC and the
@@ -136,13 +187,22 @@ replacing live/new ownership or retaining raw packets.
 
 ## Logging and runtime compatibility
 
-See the [F1 event catalogue](operations/log-events.md). Events include known
+See the [event catalogue](operations/log-events.md). Events include known
 configured/claimed identities, provenance, observed endpoints and explicit nulls
 for unavailable context. Arbitrary application AVPs, subscriber identifiers,
 packet bytes, socket handles and raw runtime reports are not logged.
 Once a socket is acquired, its actual local/remote addresses and ports override
 configured defaults and wildcard binds in log context, regardless of registration
 order. Configured and exchanged identities retain their separate provenance.
+
+F3 routing context adds the configured target id, incoming hop/End-to-End ids,
+numeric command/application, validated message Origin-Host/Destination-Realm
+and lowercase SHA-256 Session-Id hash. Missing/malformed identities are null.
+`diameter.routing.forwarded` is debug send intent (filtered by default info
+logging); it may precede a late warning rejection and never guarantees delivery.
+Telemetry 1.4.2 exposes only count, configured peer id and bounded
+`s6a|other` / `ulr|air|other` categories. No exporter, raw Session-Id, packet
+or application payload is emitted; see [monitoring](operations/monitoring.md).
 
 The shipped release config installs the JSON formatter through OTP kernel logger
 configuration, before dependency startup, and retains it after OpenDSC shutdown.

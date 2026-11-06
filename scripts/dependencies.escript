@@ -1874,6 +1874,19 @@ resolved_inventory(Profile) ->
     Base = build_base(),
     Packages = maps:get(packages, Lock),
     Runtime = runtime_packages(Base),
+    RuntimePins = maps:get(runtime_packages, Lock, []),
+    ensure(
+        lists:sort([
+            {maps:get(name, P), maps:get(version, P), maps:get(checksum, P)}
+         || P <- Runtime
+        ]) =:=
+            lists:sort([
+                {maps:get(name, P), maps:get(version, P), maps:get(checksum, P)}
+             || P <- RuntimePins
+            ]),
+        "Runtime dependency pins differ from native rebar lock",
+        []
+    ),
     Plugins = [P || P <- Packages, tooling_context(P) =:= plugin],
     Tests = [P || P <- Packages, tooling_context(P) =:= test],
     TestNames = [maps:get(name, P) || P <- Tests],

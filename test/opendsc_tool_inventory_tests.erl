@@ -1079,6 +1079,11 @@ actual_tools(Root) ->
 
 resolved_graph_contract(Tools) ->
     ToolIds = lists:sort([component_id(C) || C <- Tools]),
+    {ok, [Lock]} = file:consult("config/tooling.lock"),
+    Runtime = [
+        {hex, atom_to_binary(maps:get(name, P)), list_to_binary(maps:get(version, P))}
+     || P <- maps:get(runtime_packages, Lock, [])
+    ],
     lists:foreach(
         fun(Profile) ->
             Graph = opendsc_inventory_subject:resolved_inventory(Profile),
@@ -1091,11 +1096,14 @@ resolved_graph_contract(Tools) ->
                 maps:get(source, C) =:= {bundled, <<"toolchain:rebar3">>}
             ],
             ?assertEqual(10, length(Rebar)),
-            ?assertEqual(67, length(Components)),
+            ?assertEqual(67 + length(Runtime), length(Components)),
             ?assertEqual(ok, opendsc_inventory_subject:validate_graph(Graph, Profile)),
             Native = maps:get(native_profiles, Graph),
-            ?assertEqual([], maps:get(default, Native)),
-            ?assertEqual([{hex, <<"proper">>, <<"1.5.0">>}], maps:get(test, Native)),
+            ?assertEqual(lists:sort(Runtime), lists:sort(maps:get(default, Native))),
+            ?assertEqual(
+                lists:sort([{hex, <<"proper">>, <<"1.5.0">>} | Runtime]),
+                lists:sort(maps:get(test, Native))
+            ),
             ?assert(
                 lists:all(
                     fun(Id) ->

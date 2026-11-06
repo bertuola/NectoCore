@@ -1,6 +1,6 @@
 -module(opendsc_log_events).
 -moduledoc <<
-    "Authoritative descriptions, levels, and field meanings for existing F1 events.\n\n",
+    "Authoritative descriptions, levels, and field meanings for connectivity and routing events.\n\n",
     "## Configuration\n\n",
     "This module reads no configuration.\n"
 >>.
@@ -16,11 +16,11 @@
 -type event() :: #{
     name := binary(),
     description := binary(),
-    level := error | warning | info | conditional,
+    level := error | warning | info | debug | conditional,
     fields := [{atom(), binary()}]
 }.
 
--doc "Return the sorted F1 event catalogue with descriptions, default/conditional levels, and event-specific field meanings. Introduced in 0.1.0.".
+-doc "Return the sorted event catalogue with descriptions, default/conditional levels, and event-specific field meanings. Introduced in 0.1.0.".
 -spec events() -> [event()].
 events() ->
     [
@@ -70,6 +70,27 @@ events() ->
                 {path, <<"Configured peer-file path.">>},
                 {loaded, <<"Number of retained peer entries.">>},
                 {skipped, <<"Number of skipped peer entries.">>}
+            ]
+        ),
+        definition(
+            <<"config.route_invalid">>,
+            <<"A route entry was skipped after validation failed.">>,
+            warning,
+            [
+                {path, <<"Operational file path.">>},
+                {index, <<"One-based route index.">>},
+                {field, <<"Invalid field name.">>},
+                {reason, <<"Validation category.">>}
+            ]
+        ),
+        definition(
+            <<"config.routes_loaded">>,
+            <<"Operational routes loaded at startup.">>,
+            info,
+            [
+                {path, <<"Operational file path.">>},
+                {loaded, <<"Retained route count.">>},
+                {skipped, <<"Skipped route count.">>}
             ]
         ),
         definition(
@@ -189,6 +210,22 @@ events() ->
                 {application_id, <<"Diameter application identifier.">>},
                 {result_code, <<"Returned Diameter result code.">>}
             ]
+        ),
+        definition(
+            <<"diameter.routing.forwarded">>,
+            <<"A routed request reached the encoded send-intent point; not a delivery guarantee.">>,
+            debug,
+            routing_fields()
+        ),
+        definition(
+            <<"diameter.routing.rejected">>,
+            <<"A request failed local routing, including a late call failure or answer timeout.">>,
+            warning,
+            routing_fields() ++
+                [
+                    {result_code, <<"Returned result code.">>},
+                    {reason, <<"Bounded routing failure category.">>}
+                ]
         )
     ].
 
@@ -262,12 +299,21 @@ allowed_fields() ->
                 skipped,
                 index,
                 field,
-                setting
+                setting,
+                route_peer_id,
+                session_id_hash,
+                hop_by_hop_id,
+                end_to_end_id,
+                message_origin_host,
+                destination_realm
             ]
     ).
 
 -doc "Return the existing event-specific logger level; watchdog okay is info, other watchdog states warn, and unknown events default to info. Introduced in 0.1.0.".
--spec level(binary(), map()) -> error | warning | info.
+-spec level(binary(), map()) -> error | warning | info | debug.
+level(<<"diameter.routing.forwarded">>, _) -> debug;
+level(<<"diameter.routing.rejected">>, _) -> warning;
+level(<<"config.route_invalid">>, _) -> warning;
 level(<<"config.bootstrap_invalid">>, _) -> error;
 level(<<"config.peers_file_invalid">>, _) -> error;
 level(<<"config.peers_file_read_failed">>, _) -> error;
@@ -287,3 +333,15 @@ level(_, _) -> info.
 
 definition(Name, Description, Level, Fields) ->
     #{name => Name, description => Description, level => Level, fields => Fields}.
+
+routing_fields() ->
+    [
+        {route_peer_id, <<"Configured target peer id, when resolved.">>},
+        {session_id_hash, <<"Lowercase SHA-256 of Session-Id bytes, or null.">>},
+        {hop_by_hop_id, <<"Incoming Hop-by-Hop Identifier.">>},
+        {end_to_end_id, <<"Incoming End-to-End Identifier.">>},
+        {command_code, <<"Diameter command code.">>},
+        {application_id, <<"Diameter application identifier.">>},
+        {message_origin_host, <<"Validated bounded message Origin-Host, or null.">>},
+        {destination_realm, <<"Validated bounded Destination-Realm, or null.">>}
+    ].

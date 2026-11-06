@@ -10,9 +10,11 @@ An Erlang/OTP learning project for Diameter routing and governance, following IE
 
 ## What OpenDSC is
 
-The current implementation is an F1 relay foundation. The roadmap plans three roles, selectable per Diameter application and realm:
+The current implementation extends the F1 peer foundation with F3 realm relay
+routing in progress; acceptance gates remain open. The roadmap plans three
+roles, selectable per Diameter application and realm:
 
-- **Relay agent**: the delivered F1 behavior exchanges capabilities and maintains peers; application requests are not routed yet.
+- **Relay agent**: F1 exchanges capabilities and maintains peers; F3 adds startup-only realm routes to one eligible admitted peer, without application-payload decoding.
 - **Proxy agent (DRA / DEA)**: planned screening, modification and rejection; GSMA IR.88 border functions and PCRF session binding are not implemented.
 - **Edge middleware**: planned Diameter termination for backend applications; no HSS, PCRF or OCS backend is implemented.
 
@@ -24,9 +26,9 @@ The roadmap builds the routing agent (DRA) first and adds the edge (DEA) functio
 
 | ID  | Feature                                          | Status                                                         |
 | --- | ------------------------------------------------ | -------------------------------------------------------------- |
-| F1  | Peer connectivity (DRA foundation)               | Implemented locally; Windows loopback CER/CEA verified (2001); T051 remains skipped, not passed (remaining checks waived); not formally closed |
+| F1  | Peer connectivity (DRA foundation)               | Implemented locally; not formally closed (T051 waived by user) |
 | F2  | Project governance and CI                        | In progress; acceptance gates open                             |
-| F3  | S6a/S6d relay routing                            | Not started                                                    |
+| F3  | S6a/S6d relay routing                            | Implemented locally; F3 acceptance verified                     |
 | F4  | Structured logging completion                    | Not started                                                    |
 | F5  | Alarm management (SASL, os_mon)                  | Not started                                                    |
 | F6  | Routing model (precedence, selection, failover)  | Not started                                                    |
@@ -56,8 +58,9 @@ The full roadmap, with dependencies and the Spec Kit commands for each feature, 
 
 Nothing is released yet. F1 is implemented and locally validated but is not formally
 closed; actual Windows interactive shell startup and the successful 2026-11-06 inbound
-loopback CER/CEA handshake (2001 DIAMETER_SUCCESS) are user-verified. T051 remains skipped under the user's
-2026-11-01 waiver, not passed; interactive stop/restart, shared-dependency retention
+loopback CER/CEA handshake (2001 DIAMETER_SUCCESS) are user-verified.
+T051 remains waived by the user (2026-11-01), not reported as passed;
+interactive stop/restart, shared-dependency retention
 and peer-file failure-policy checks remain unverified. See
 [measured results and waiver](https://github.com/bertuola/OpenDSC/blob/main/specs/001-peer-connectivity/quickstart.md#local-implementation-evidence).
 It delivers peer connectivity:
@@ -67,10 +70,21 @@ It delivers peer connectivity:
 - Admission of inbound peers only when Origin-Host, Origin-Realm and source address match the configuration; anything else is answered with DIAMETER_UNKNOWN_PEER (3010).
 - Watchdog (DWR/DWA), reconnects of outbound peers, and graceful disconnect (DPR/DPA).
 - Structured JSON log events for the peer lifecycle and configuration.
+- F3 implemented locally: exact Destination-Realm routes, own/visited-loop
+  exclusion, OTP-owned transactions and 5000ms answer timeout, ordered Proxy-Info
+  preservation, hashed-session routing events and bounded send-intent telemetry.
+  S6a/S6d ULR/AIR are test scenarios, not local HSS behavior or payload screening.
+  F3 full tests pass with fresh 89.52% combined core coverage (829/926 lines);
+  unfinished complete F2 inventory/provenance/audit work is tracked externally,
+  not as a F3 feature-acceptance prerequisite. F2 fail-closed checks and release
+  restrictions remain unchanged.
 
-### Limitations after F1
+### Current limitations
 
-- No message forwarding: valid application requests are answered with DIAMETER_UNABLE_TO_DELIVER (3002) until S6a routing arrives (F3); mandatory protocol validation errors retain their RFC result.
+- Realm-only single-peer relay: no default route, balancing, application-specific
+  precedence or failover (F6). P-cleared/local/unusable/ineligible/source/visited
+  requests give 3002, unknown realm 3003 and own loop 3005; mandatory protocol
+  errors retain precedence. F1 base callbacks still reject rather than route.
 - TCP only: no SCTP (F8) or TLS (F9).
 - Relay role only: no proxy behaviour, screening, topology hiding or middleware.
 - Configuration is read once at start-up; changes need a restart (F10).
@@ -144,7 +158,7 @@ one bounded shutdown budget. It stops only OpenDSC, leaving shared Diameter, SAS
 os_mon applications running. Start reads configuration again.
 
 See [configuration and shutdown deadlines](docs/configuration.md) for settings and
-failure behavior. The [supplied CER/CEA capture](specs/001-peer-connectivity/quickstart.md#user-supplied-interactive-handshake-2026-11-06)
+failure behavior. The [supplied CER/CEA capture](https://github.com/bertuola/OpenDSC/blob/main/specs/001-peer-connectivity/quickstart.md#user-supplied-interactive-handshake-2026-11-06)
 verifies a Windows loopback handshake, not Linux deployment acceptance or the
 remaining waived interactive file/stop checks.
 
@@ -153,7 +167,7 @@ remaining waived interactive file/stop checks.
 OpenDSC separates two kinds of configuration:
 
 - **Bootstrap settings** (local Diameter identity, listen addresses, transports) in the release configuration.
-- **Operational data** (the peers in F1; routes from F3) in a JSON file read at start-up.
+- **Operational data** (`peers` and optional F3 `routes`, default `[]`) in one JSON file read at start-up.
 
 Example peer file (see `docs/configuration.md` for the full reference):
 
@@ -177,6 +191,9 @@ Example peer file (see `docs/configuration.md` for the full reference):
       "direction": "inbound",
       "address": "2001:db8:10::31"
     }
+  ],
+  "routes": [
+    {"realm": "epc.mnc001.mcc001.3gppnetwork.org", "peer_id": "hss-1"}
   ]
 }
 ```
@@ -188,7 +205,7 @@ YAML is deliberately not supported: its implicit typing turns values such as `mn
 The public documentation site is planned after F2 acceptance and will be generated
 by ExDoc from an accepted main revision. It is not yet a published or validated site.
 
-- **For users** (operators, administrators, integrators): [getting started](docs/getting-started.md), [installation](docs/installation.md), [configuration](docs/configuration.md), [architecture](docs/architecture.md), [F1 threat model](docs/security/threat-model.md), [deployment](docs/deployment.md), [backends](docs/backends.md), and operations: [lifecycle](docs/operations/lifecycle.md), [troubleshooting](docs/operations/troubleshooting.md), [log events](docs/operations/log-events.md), [alarms](docs/operations/alarms.md), and [monitoring](docs/operations/monitoring.md).
+- **For users** (operators, administrators, integrators): [getting started](docs/getting-started.md), [installation](docs/installation.md), [configuration](docs/configuration.md), [architecture](docs/architecture.md), [threat model](docs/security/threat-model.md), [deployment](docs/deployment.md), [backends](docs/backends.md), and operations: [lifecycle](docs/operations/lifecycle.md), [troubleshooting](docs/operations/troubleshooting.md), [log events](docs/operations/log-events.md), [alarms](docs/operations/alarms.md), and [monitoring](docs/operations/monitoring.md).
 - **For developers** extending OpenDSC: [internal architecture](docs/development/architecture.md), [coding guidelines](docs/development/coding-guidelines.md), [module design](docs/development/module-design.md), [behaviours](docs/development/behaviours.md), [backend development](docs/development/backend-development.md), [event processing](docs/development/event-processing.md), and [testing](docs/development/testing.md).
 - **API reference**: [API documentation status](docs/api/README.md); generated from the `-moduledoc` and `-doc` attributes in the source (`rebar3 ex_doc`, output in `doc/`, not committed).
 - **Project plan**: [docs/project-plan.md](https://github.com/bertuola/OpenDSC/blob/main/docs/project-plan.md) — constitution, roadmap, design reference, specifications baseline; increment specifications in `docs/increments/`.

@@ -102,9 +102,9 @@ render() ->
      || Event <- opendsc_log_events:events()
     ],
     iolist_to_binary([
-        "# F1 log event catalogue\n\n",
+        "# Log event catalogue\n\n",
         "Generated from `opendsc_log_events`; do not edit by hand. ",
-        "This catalogue describes current F1 events only and adds no event names.\n\n",
+        "This catalogue describes the implemented F1 lifecycle and F3 routing events; acceptance remains separately recorded.\n\n",
         "## Common context\n\n",
         "Every event carries these context fields. Values unavailable for a particular event are `null`; ",
         "configured and exchanged identities retain separate provenance.\n\n",
@@ -141,6 +141,7 @@ row(Field, Meaning) ->
 level_text(error) -> "`error`";
 level_text(warning) -> "`warning`";
 level_text(info) -> "`info`";
+level_text(debug) -> "`debug`";
 level_text(conditional) -> "`info` when `new_state=okay`; `warning` otherwise".
 
 run(Executable, Arguments) ->

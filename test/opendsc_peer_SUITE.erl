@@ -604,6 +604,7 @@ application_request(Config) ->
                         ),
                         ?assertEqual(true, H#diameter_header.is_error),
                         ?assertEqual(false, H#diameter_header.is_request),
+                        ?assertEqual(false, H#diameter_header.is_retransmitted),
                         ?assertEqual(123, H#diameter_header.hop_by_hop_id),
                         ?assertEqual(456, H#diameter_header.end_to_end_id),
                         ?assertEqual(
@@ -633,9 +634,9 @@ application_request(Config) ->
                         end
                     end,
                     [
-                        {1, 16#C0, 3002},
+                        {1, 16#C0, 5005},
                         {1, 16#80, 3002},
-                        {1, 16#D0, 3002},
+                        {1, 16#D0, 5005},
                         {1, 16#E0, 3008},
                         {1, 16#A0, 3008},
                         {2, 16#C0, 5011}
@@ -645,11 +646,11 @@ application_request(Config) ->
             [<<>>, Proxy]
         ),
         Logs = collect_logs([]),
-        Rejected = [L || #{<<"event">> := <<"diameter.request.rejected">>} = L <- Logs],
+        Rejected = [L || #{<<"event">> := <<"diameter.routing.rejected">>} = L <- Logs],
         Invalid = [L || #{<<"event">> := <<"diameter.request.invalid">>} = L <- Logs],
-        ?assertEqual(6, length(Rejected)),
+        ?assertEqual(2, length(Rejected)),
         ?assertEqual(
-            [3008, 3008, 5011, 3008, 3008, 5011],
+            [5005, 5005, 3008, 3008, 5011, 5005, 5005, 3008, 3008, 5011],
             [maps:get(<<"result_code">>, L) || L <- Invalid]
         ),
         lists:foreach(

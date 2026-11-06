@@ -14,7 +14,7 @@ event_registry_contract() ->
         fun(Definition) ->
             ?assert(is_binary(maps:get(name, Definition))),
             ?assert(byte_size(maps:get(description, Definition)) > 0),
-            ?assert(lists:member(maps:get(level, Definition), [error, warning, info, conditional])),
+            ?assert(lists:member(maps:get(level, Definition), [error, warning, info, debug, conditional])),
             ?assert(is_list(maps:get(fields, Definition))),
             ?assert(
                 lists:all(
@@ -108,6 +108,8 @@ expected_events() ->
         <<"config.peers_file_missing">>,
         <<"config.peers_file_read_failed">>,
         <<"config.peers_loaded">>,
+        <<"config.route_invalid">>,
+        <<"config.routes_loaded">>,
         <<"diameter.integration.error">>,
         <<"diameter.peer.admission_rejected">>,
         <<"diameter.peer.capx_timeout">>,
@@ -121,7 +123,9 @@ expected_events() ->
         <<"diameter.peer.up">>,
         <<"diameter.peer.watchdog">>,
         <<"diameter.request.invalid">>,
-        <<"diameter.request.rejected">>
+        <<"diameter.request.rejected">>,
+        <<"diameter.routing.forwarded">>,
+        <<"diameter.routing.rejected">>
     ].
 
 source_event_names() ->

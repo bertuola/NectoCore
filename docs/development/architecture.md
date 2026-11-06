@@ -1,7 +1,7 @@
 # Internal architecture
 
-This page describes the F1 implementation, not a future multi-node or
-production deployment architecture.
+This page describes F1 ownership and the F3 realm-relay implementation in
+progress, not an accepted multi-node or production deployment architecture.
 
 ## Supervision tree
 
@@ -16,7 +16,7 @@ opendsc_app
 
 `opendsc_app` saves the current default logger formatter and primary level,
 installs the OpenDSC formatter, validates bootstrap configuration, decodes the
-startup peer file, and starts the supervisor. The registry starts first so
+startup peer/route file once, and starts the supervisor. The registry starts first so
 transport startup and callbacks can synchronously record state. A registry
 failure restarts the following service child under `rest_for_one`; a service
 failure does not restart the registry.
@@ -37,6 +37,13 @@ failure does not restart the registry.
   ownership or framing.
 - `opendsc_app` owns logger formatter/level restoration around application
   start and stop. The registry does not own logger configuration.
+- `opendsc_routing` is a pure envelope/route helper. It compiles retained peer
+  ids and Origin-Hosts into immutable realm routes and holds no live peer state.
+- `opendsc_diameter_cb` owns request-local relay context and the narrow public
+  `diameter:call/4` adapter. Explicit candidate owners are constrained by the
+  registry admission view, public Diameter connection watchdog state and
+  exchanged AppIds at selection time. OTP still owns encoding, peer FSMs,
+  transaction correlation and the fixed 5000ms timeout.
 
 The registry's connection records distinguish configured peer identity from
 CER/CEA-observed identity and actual socket endpoints. Missing values remain
@@ -46,8 +53,9 @@ null in event context; the ETS state is not a supported management API.
 
 Bootstrap validation, whole-file peer JSON failures, listener bind failures,
 and integration failures are returned or logged explicitly. Invalid individual
-peer entries are skipped with a reason-bearing, payload-free event. Application
-requests are not routed in F1; see [event processing](event-processing.md).
+peer/route entries are skipped with a reason-bearing, payload-free event.
+F1 base callbacks retain rejection behavior; the F3 relay path selects exactly
+one realm target with no alternate. See [event processing](event-processing.md).
 
 Shutdown is coordinated by `opendsc_service` and the registry rather than by
 sequential peer waits. The outer application callback restores the previous
@@ -56,7 +64,9 @@ deadlines and failure behavior.
 
 ## Deferred design
 
-F3 introduces routing state; F5 adds an alarm process; F10 adds a runtime
+F3 introduces only immutable configuration and per-request context, not a new
+process, ETS table, custom codec or transaction store. F6 adds the complete
+routing model; F5 adds an alarm process; F10 adds a runtime
 configuration manager; F11 adds readiness and operational lifecycle support;
 F13 adds backend processes; F15 adds management APIs. No such process, table,
-or API is present in the F1 architecture.
+or API is implied by current relay support.

@@ -1,6 +1,23 @@
 -module(opendsc_dependency_tests).
 -include_lib("eunit/include/eunit.hrl").
 
+runtime_pin_test() ->
+    {ok, [Tooling]} = file:consult("config/tooling.lock"),
+    {ok, Config} = file:consult("rebar.config"),
+    Pins = maps:get(runtime_packages, Tooling),
+    ?assertEqual([{telemetry, "1.4.2"}], proplists:get_value(deps, Config)),
+    {ok, [{"1.2.0", Entries}, Attributes]} = file:consult("rebar.lock"),
+    ?assertEqual([{<<"telemetry">>, {pkg, <<"telemetry">>, <<"1.4.2">>}, 0}], Entries),
+    Hashes = maps:from_list(proplists:get_value(pkg_hash_ext, Attributes)),
+    ?assertEqual(
+        [{maps:get(name, P), maps:get(version, P), maps:get(checksum, P)} || P <- Pins],
+        [{telemetry, "1.4.2", binary_to_list(string:lowercase(maps:get(<<"telemetry">>, Hashes)))}]
+    ),
+    {ok, [{application, opendsc, App}]} = file:consult("src/opendsc.app.src"),
+    Apps = proplists:get_value(applications, App),
+    ?assert(lists:member(crypto, Apps)),
+    ?assert(lists:member(telemetry, Apps)).
+
 audit_test_() ->
     {timeout, 360, fun audit/0}.
 

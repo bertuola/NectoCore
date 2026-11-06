@@ -1,48 +1,103 @@
 LockPath = filename:join(filename:dirname(SCRIPT), "config/tooling.lock"),
-Lock = case file:consult(LockPath) of
-    {ok, [#{format := 1, packages := Packages0} = Value]} when is_list(Packages0) ->
-        Value;
-    Other ->
-        error({invalid_tooling_lock, LockPath, Other})
-end,
+Lock =
+    case file:consult(LockPath) of
+        {ok, [#{format := 1, packages := Packages0} = Value]} when is_list(Packages0) ->
+            Value;
+        Other ->
+            error({invalid_tooling_lock, LockPath, Other})
+    end,
 Packages = maps:get(packages, Lock),
-Context = fun(test) -> test; (test_transitive) -> test; (_) -> plugin end,
+Runtime = maps:get(runtime_packages, Lock, []),
+RuntimeDeps = [{maps:get(name, P), maps:get(version, P)} || P <- Runtime],
+true = proplists:get_value(deps, CONFIG, []) =:= RuntimeDeps,
+lists:foreach(
+    fun(#{name := Name, version := Version, checksum := Checksum}) ->
+        true = is_atom(Name),
+        match = re:run(Version, "^[0-9]+\\.[0-9]+\\.[0-9]+$", [{capture, none}]),
+        match = re:run(Checksum, "^[0-9a-f]{64}$", [{capture, none}])
+    end,
+    Runtime
+),
+Context = fun
+    (test) -> test;
+    (test_transitive) -> test;
+    (_) -> plugin
+end,
 Keys = [{Context(maps:get(kind, P)), maps:get(name, P)} || P <- Packages],
 true = length(Keys) =:= length(lists:usort(Keys)),
-lists:foreach(fun(#{name := Name, version := Version, checksum := Checksum,
-                    kind := Kind, dependencies := Dependencies}) ->
-    true = is_atom(Name),
-    match = re:run(Version, "^[0-9]+\\.[0-9]+\\.[0-9]+$", [{capture, none}]),
-    match = re:run(Checksum, "^[0-9a-f]{64}$", [{capture, none}]),
-    true = lists:member(Kind, [plugin, test, transitive, test_transitive]),
-    Names = [maps:get(name, P) || P <- Packages,
-             Context(maps:get(kind, P)) =:= Context(Kind)],
-    true = lists:all(fun(Dependency) -> lists:member(Dependency, Names) end,
-                     Dependencies)
-end, Packages),
-Reachable = fun Reach([], Seen) -> Seen;
+lists:foreach(
+    fun(
+        #{
+            name := Name,
+            version := Version,
+            checksum := Checksum,
+            kind := Kind,
+            dependencies := Dependencies
+        }
+    ) ->
+        true = is_atom(Name),
+        match = re:run(Version, "^[0-9]+\\.[0-9]+\\.[0-9]+$", [{capture, none}]),
+        match = re:run(Checksum, "^[0-9a-f]{64}$", [{capture, none}]),
+        true = lists:member(Kind, [plugin, test, transitive, test_transitive]),
+        Names = [
+            maps:get(name, P)
+         || P <- Packages,
+            Context(maps:get(kind, P)) =:= Context(Kind)
+        ],
+        true = lists:all(
+            fun(Dependency) -> lists:member(Dependency, Names) end,
+            Dependencies
+        )
+    end,
+    Packages
+),
+Reachable = fun
+    Reach([], Seen) ->
+        Seen;
     Reach([Name | Rest], Seen) ->
         case lists:member(Name, Seen) of
-            true -> Reach(Rest, Seen);
+            true ->
+                Reach(Rest, Seen);
             false ->
-                Dependencies = lists:append([maps:get(dependencies, P) ||
-                    P <- Packages, Context(maps:get(kind, P)) =:= test,
-                    maps:get(name, P) =:= Name]),
+                Dependencies = lists:append([
+                    maps:get(dependencies, P)
+                 || P <- Packages,
+                    Context(maps:get(kind, P)) =:= test,
+                    maps:get(name, P) =:= Name
+                ]),
                 Reach(Dependencies ++ Rest, [Name | Seen])
         end
 end,
-TestReachable = Reachable([maps:get(name, P) || P <- Packages,
-                          maps:get(kind, P) =:= test], []),
-true = lists:all(fun(P) -> maps:get(kind, P) =/= test_transitive orelse
-                          lists:member(maps:get(name, P), TestReachable) end, Packages),
-Plugins = [{maps:get(name, P), maps:get(version, P)} ||
-    P <- Packages, maps:get(kind, P) =:= plugin],
-Tests = [{maps:get(name, P), maps:get(version, P)} ||
-    P <- Packages, maps:get(kind, P) =:= test],
+TestReachable = Reachable(
+    [
+        maps:get(name, P)
+     || P <- Packages,
+        maps:get(kind, P) =:= test
+    ],
+    []
+),
+true = lists:all(
+    fun(P) ->
+        maps:get(kind, P) =/= test_transitive orelse
+            lists:member(maps:get(name, P), TestReachable)
+    end,
+    Packages
+),
+Plugins = [
+    {maps:get(name, P), maps:get(version, P)}
+ || P <- Packages, maps:get(kind, P) =:= plugin
+],
+Tests = [
+    {maps:get(name, P), maps:get(version, P)}
+ || P <- Packages, maps:get(kind, P) =:= test
+],
 Profiles = proplists:get_value(profiles, CONFIG, []),
 TestConfig = proplists:get_value(test, Profiles, []),
 UpdatedTest = lists:keystore(deps, 1, TestConfig, {deps, Tests}),
 UpdatedProfiles = lists:keystore(test, 1, Profiles, {test, UpdatedTest}),
-lists:keystore(profiles, 1,
+lists:keystore(
+    profiles,
+    1,
     lists:keystore(project_plugins, 1, CONFIG, {project_plugins, Plugins}),
-    {profiles, UpdatedProfiles}).
+    {profiles, UpdatedProfiles}
+).

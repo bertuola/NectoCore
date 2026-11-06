@@ -4,7 +4,7 @@
     {licenses, ["Apache-2.0"]},
     {registered, [opendsc_sup, opendsc_registry, opendsc_service]},
     {mod, {opendsc_app, []}},
-    {applications, [kernel, stdlib, diameter, sasl, os_mon]},
+    {applications, [kernel, stdlib, crypto, diameter, sasl, os_mon, telemetry]},
     {env, []},
     {modules, []}
 ]}.

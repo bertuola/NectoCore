@@ -1,6 +1,6 @@
-# F1 log event catalogue
+# Log event catalogue
 
-Generated from `opendsc_log_events`; do not edit by hand. This catalogue describes current F1 events only and adds no event names.
+Generated from `opendsc_log_events`; do not edit by hand. This catalogue describes the implemented F1 lifecycle and F3 routing events; acceptance remains separately recorded.
 
 ## Common context
 
@@ -96,6 +96,31 @@ Peer-file processing completed with retained and skipped entry counts.
 | `loaded` | Number of retained peer entries. |
 | `path` | Configured peer-file path. |
 | `skipped` | Number of skipped peer entries. |
+
+### `config.route_invalid`
+
+A route entry was skipped after validation failed.
+
+**Level:** `warning`
+
+| Field | Meaning |
+| --- | --- |
+| `field` | Invalid field name. |
+| `index` | One-based route index. |
+| `path` | Operational file path. |
+| `reason` | Validation category. |
+
+### `config.routes_loaded`
+
+Operational routes loaded at startup.
+
+**Level:** `info`
+
+| Field | Meaning |
+| --- | --- |
+| `loaded` | Retained route count. |
+| `path` | Operational file path. |
+| `skipped` | Skipped route count. |
 
 ### `diameter.integration.error`
 
@@ -252,4 +277,40 @@ A valid application request was rejected because F1 does not route application t
 | `application_id` | Diameter application identifier. |
 | `command_code` | Diameter command code. |
 | `result_code` | Returned Diameter result code. |
+
+### `diameter.routing.forwarded`
+
+A routed request reached the encoded send-intent point; not a delivery guarantee.
+
+**Level:** `debug`
+
+| Field | Meaning |
+| --- | --- |
+| `application_id` | Diameter application identifier. |
+| `command_code` | Diameter command code. |
+| `destination_realm` | Validated bounded Destination-Realm, or null. |
+| `end_to_end_id` | Incoming End-to-End Identifier. |
+| `hop_by_hop_id` | Incoming Hop-by-Hop Identifier. |
+| `message_origin_host` | Validated bounded message Origin-Host, or null. |
+| `route_peer_id` | Configured target peer id, when resolved. |
+| `session_id_hash` | Lowercase SHA-256 of Session-Id bytes, or null. |
+
+### `diameter.routing.rejected`
+
+A request failed local routing, including a late call failure or answer timeout.
+
+**Level:** `warning`
+
+| Field | Meaning |
+| --- | --- |
+| `application_id` | Diameter application identifier. |
+| `command_code` | Diameter command code. |
+| `destination_realm` | Validated bounded Destination-Realm, or null. |
+| `end_to_end_id` | Incoming End-to-End Identifier. |
+| `hop_by_hop_id` | Incoming Hop-by-Hop Identifier. |
+| `message_origin_host` | Validated bounded message Origin-Host, or null. |
+| `reason` | Bounded routing failure category. |
+| `result_code` | Returned result code. |
+| `route_peer_id` | Configured target peer id, when resolved. |
+| `session_id_hash` | Lowercase SHA-256 of Session-Id bytes, or null. |
 

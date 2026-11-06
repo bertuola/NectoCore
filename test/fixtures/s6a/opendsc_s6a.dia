@@ -1,0 +1,92 @@
+;; Minimal synthetic endpoint grammar, not a production application dictionary.
+;; Source/provenance and deliberate subset: README.md in this directory.
+@id 16777251
+@vendor 10415 3GPP
+@name opendsc_s6a
+@prefix opendsc_s6a
+
+@inherits diameter_gen_base_rfc6733
+    Session-Id
+    Auth-Session-State
+    Origin-Host
+    Origin-Realm
+    Destination-Host
+    Destination-Realm
+    User-Name
+    Result-Code
+    Proxy-Info
+    Route-Record
+    Failed-AVP
+
+@avp_types
+    RAT-Type           1032 Enumerated V
+    ULR-Flags          1405 Unsigned32 MV
+    Visited-PLMN-Id    1407 OctetString MV
+    Authentication-Info 1413 Grouped MV
+    E-UTRAN-Vector     1414 Grouped MV
+    RAND               1447 OctetString MV
+    XRES               1448 OctetString MV
+    AUTN               1449 OctetString MV
+    KASME              1450 OctetString MV
+
+@enum RAT-Type
+    EUTRAN 1004
+    UTRAN 1000
+
+@grouped
+    Authentication-Info ::= < AVP Header: 1413 10415 >
+        *[ E-UTRAN-Vector ]
+        *[ AVP ]
+    E-UTRAN-Vector ::= < AVP Header: 1414 10415 >
+        { RAND }
+        { XRES }
+        { AUTN }
+        { KASME }
+        *[ AVP ]
+
+@messages
+    ULR ::= < Diameter Header: 316, REQ, PXY >
+        < Session-Id >
+        { Auth-Session-State }
+        { Origin-Host }
+        { Origin-Realm }
+        { Destination-Realm }
+        { User-Name }
+        { RAT-Type }
+        { ULR-Flags }
+        { Visited-PLMN-Id }
+        [ Destination-Host ]
+      * [ Proxy-Info ]
+      * [ Route-Record ]
+      * [ AVP ]
+    ULA ::= < Diameter Header: 316, PXY >
+        < Session-Id >
+        { Auth-Session-State }
+        { Origin-Host }
+        { Origin-Realm }
+        [ Result-Code ]
+        [ Failed-AVP ]
+      * [ Proxy-Info ]
+      * [ AVP ]
+    AIR ::= < Diameter Header: 318, REQ, PXY >
+        < Session-Id >
+        { Auth-Session-State }
+        { Origin-Host }
+        { Origin-Realm }
+        { Destination-Realm }
+        { User-Name }
+        { Visited-PLMN-Id }
+        [ Destination-Host ]
+      * [ Proxy-Info ]
+      * [ Route-Record ]
+      * [ AVP ]
+    AIA ::= < Diameter Header: 318, PXY >
+        < Session-Id >
+        { Auth-Session-State }
+        { Origin-Host }
+        { Origin-Realm }
+        [ Result-Code ]
+        [ Authentication-Info ]
+        [ Failed-AVP ]
+      * [ Proxy-Info ]
+      * [ AVP ]

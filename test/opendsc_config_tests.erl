@@ -102,6 +102,41 @@ file_policy_test() ->
         opendsc_config:read_peers(test_dir())
     ).
 
+operational_route_contract_test() ->
+    Peer = peer(),
+    PeerOnly = #{<<"peers">> => [Peer]},
+    {ok, #{peers := [_], routes := []}, []} =
+        opendsc_config:decode_operational(json:encode(PeerOnly)),
+    {ok, #{peers := [_], routes := []}, []} =
+        opendsc_config:decode_operational(json:encode(PeerOnly#{<<"routes">> => []})),
+    Routes = [
+        #{<<"realm">> => <<"home.example.net">>, <<"peer_id">> => <<"in">>},
+        #{<<"realm">> => <<"HOME.EXAMPLE.NET">>, <<"peer_id">> => <<"in">>},
+        #{<<"realm">> => <<"other.example.net">>, <<"peer_id">> => <<"missing">>},
+        #{<<"realm">> => <<"invalid realm">>, <<"peer_id">> => <<"in">>},
+        #{<<"realm">> => <<"empty.example.net">>, <<"peer_id">> => <<>>},
+        #{<<"realm">> => <<"missing-peer.example.net">>},
+        #{<<"realm">> => <<"extra.example.net">>, <<"peer_id">> => <<"in">>,
+            <<"secret-route-field">> => <<"synthetic-route-secret">>}
+    ],
+    {ok, #{peers := [_], routes := [#{realm := <<"home.example.net">>,
+            peer_id := <<"in">>}]}, Diagnostics} =
+        opendsc_config:decode_operational(json:encode(PeerOnly#{<<"routes">> => Routes})),
+    ?assertEqual([duplicate_realm, unknown_peer, invalid_identity,
+            invalid_peer_id, missing_field, unknown_field],
+        [maps:get(reason, D) || D <- Diagnostics]),
+    ?assertEqual([2, 3, 4, 5, 6, 7], [maps:get(index, D) || D <- Diagnostics]),
+    Formatted = iolist_to_binary(opendsc_json_formatter:format(
+        #{level => warning, msg => {report, lists:last(Diagnostics)}, meta => #{}}, #{})),
+    ?assertEqual(nomatch, binary:match(Formatted, <<"synthetic-route-secret">>)),
+    ?assertMatch({error, #{event := <<"config.peers_file_invalid">>}},
+        opendsc_config:decode_operational(json:encode(PeerOnly#{<<"routes">> => null}))),
+    Missing = filename:join(test_dir(), "missing-operational-" ++
+        integer_to_list(erlang:unique_integer([positive])) ++ ".json"),
+    ?assertMatch({ok, #{peers := [], routes := []},
+            [#{event := <<"config.peers_file_missing">>}]},
+        opendsc_config:read_operational(Missing)).
+
 identity_test() ->
     ?assertEqual(
         opendsc_config:identity(<<"IN.Example.Net">>),
