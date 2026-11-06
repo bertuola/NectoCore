@@ -1,18 +1,3 @@
-<!--
-Sync Impact Report
-- Version change: (none) → 1.0.0 (initial adoption)
-- Modified principles: n/a (initial adoption)
-- Added sections:
-  - Purpose and Roles
-  - Core Principles (19 principles: I–XIX)
-  - Governance (constitution meta-governance: amendments, versioning, compliance review)
-- Removed sections:
-  - Template slot [SECTION_3] not used; the project's workflow and quality gates are fully
-    covered by Principles X–XIII and XIX, so a separate section would duplicate them.
-- Follow-up TODOs: none. All placeholders resolved; ratification date is today's initial
-  adoption date.
--->
-
 # OpenDSC Constitution
 
 ## Purpose and Roles
@@ -211,9 +196,12 @@ subscriber identifiers (IMSI, MSISDN, IMEI and IMEISV), UE IP addresses and loca
 information are masked by default in logs, traces and packet captures, and unmasked capture
 requires an explicit, time-limited and audited administrator action. Metric labels use only
 bounded value sets taken from configuration (peer id, application, command, result-code
-class), never values received from the network. Logs and captures have a defined retention:
-log retention is defined in F4, which adds the rotating log file, and capture retention in
-F17. F1 decodes no application messages, so its logs cannot contain subscriber data.
+class), never values received from the network. Logs and captures have a defined retention.
+Journald is the sole log destination. F4 documents the applicable host-managed journald
+retention policy and MUST NOT add an application-managed rotating-file sink. Host-managed
+retention keeps log storage policy consistent with the deployment environment. Capture
+retention is defined in F17. F1 decodes no application messages, so its logs cannot contain
+subscriber data.
 
 ### XVII. Interoperability
 
@@ -263,4 +251,4 @@ Compliance is reviewed at every gate: each increment specification (Principle XI
 implementation starts, and every pull request review verifies that the change respects them.
 Deviations are not merged; if a principle proves wrong or impractical, it is amended first.
 
-**Version**: 1.0.0 | **Ratified**: 2026-11-01 | **Last Amended**: 2026-11-01
+**Version**: 2.0.0 | **Ratified**: 2026-11-01 | **Last Amended**: 2026-11-06
