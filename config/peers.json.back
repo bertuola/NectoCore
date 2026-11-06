@@ -1,0 +1,19 @@
+{
+  "peers": [
+    {
+      "id": "loopback-out",
+      "origin_host": "out.example.net",
+      "origin_realm": "example.net",
+      "direction": "outbound",
+      "address": "127.0.0.1",
+      "port": 3868
+    },
+    {
+      "id": "loopback-in",
+      "origin_host": "in.example.net",
+      "origin_realm": "example.net",
+      "direction": "inbound",
+      "address": "127.0.0.1"
+    }
+  ]
+}

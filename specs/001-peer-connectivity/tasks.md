@@ -5,7 +5,7 @@
 [quickstart](quickstart.md), [refined F1](../../docs/increments/F1.md) and
 [constitution](../../.specify/memory/constitution.md).
 
-**Status**: Implementation/local acceptance complete on `master`; T051 skipped at
+**Status**: Implementation/local acceptance complete; T051 skipped at
 the user's explicit request on 2026-11-01, not reported as passed.
 Current progress: **57 completed, 1 skipped, 0 pending tasks**. Latest validation: **41 EUnit,
 99 Common Test, 91% combined coverage**, static checks and rebuilt packaged wire/file
@@ -15,8 +15,13 @@ T051 shell validation is blocked in this non-console Windows runner: the actual
 rebar3 shell provider exits with OTP `ReadConsoleInputW` invalid-handle errors,
 including controlled noshell modes. The user's real-terminal transcript now verifies
 compilation, Eshell startup and all required applications booting, with structured
-startup/retry logs. CER/CEA, stop/restart and file-policy results in that shell remain
-unverified. Bundled noninteractive release validation passes.
+startup/retry logs and the strict OTP 29.1.2 check. The
+[2026-11-06 supplied capture](quickstart.md#user-supplied-interactive-handshake-2026-11-06)
+now verifies the Windows interactive inbound loopback CER/CEA handshake with
+DIAMETER_SUCCESS (2001). Graceful stop/DPR, socket cleanup/restart, retained shared
+dependencies and missing/mixed-invalid/malformed peer-file checks in that shell
+remain unverified. This is not Linux deployment acceptance.
+Bundled noninteractive release validation passes independently.
 See [measured validation and remaining gates](quickstart.md#local-implementation-evidence).
 All locally executable A1-A21/G1-G3 scopes pass. T051 remains unchecked to distinguish
 the user-authorized skip from successful validation; it no longer blocks this workflow.
@@ -190,7 +195,7 @@ reload, and escaped single-object JSON with truthful incomplete context.
 - [X] T048 [P] Update `README.md` with delivered F1 status/capabilities/exclusions, exact OTP requirement, start/stop API, shell/release quickstart, credential-free configuration example and documentation links; add public module/function Erlang documentation where exposed in `src\opendsc.erl`, `src\opendsc_transport.erl`, `src\opendsc_socket.erl` and `src\opendsc_diameter_cb.erl` without requiring F2 full rendered docs now.
 - [X] T049 [P] Deliver `docs\configuration.md` with every bootstrap/peer type/default/unit, startup failure/skip/missing policy, identity/source admission, shutdown/timer anchors/jitter/guard, stable log context and the pinned non-public module-option compatibility limitation; explain no runtime reload, alarms or management state view.
 - [X] T050 Run compilation with warnings-as-errors, xref, Dialyzer, EUnit/CT combined cover and `rebar3 cover --min_coverage=80` using `rebar.config`; verify all A1-A21 and G1-G3 across IPv4/IPv6, JSON/privacy assertions and error/timeout branches, fix uncovered relevant behaviour without weakening checks, and record measured commands/results in `specs\001-peer-connectivity\quickstart.md`.
-- [ ] T051 **SKIPPED by user request on 2026-11-01 ("Skip T051"); not passed.** Build and exercise shell and plain OTP release from `rebar.config`, `config\sys.config` and `config\vm.args`; verify OTP 29.1.2 pin, SASL/os_mon, valid/missing/invalid peer files, process-owned socket cleanup and graceful stop, and update release commands in `README.md` and `specs\001-peer-connectivity\quickstart.md` from actual runs. Packaged release and interactive startup passed; remaining shell wire/file/stop checks were waived.
+- [ ] T051 **SKIPPED by user request on 2026-11-01 ("Skip T051"); not passed.** Build and exercise shell and plain OTP release from `rebar.config`, `config\sys.config` and `config\vm.args`; verify OTP 29.1.2 pin, SASL/os_mon, valid/missing/invalid peer files, process-owned socket cleanup and graceful stop, and update release commands in `README.md` and `specs\001-peer-connectivity\quickstart.md` from actual runs. Packaged release, interactive startup and the supplied 2026-11-06 Windows inbound loopback CER/CEA succeeded; interactive graceful stop/DPR, socket cleanup/restart, retained shared dependencies and missing/mixed-invalid/malformed peer-file checks remain waived and unverified.
 - [X] T052 Reconcile delivered acceptance/log/config status in `docs\increments\F1.md`, `specs\001-peer-connectivity\spec.md`, `specs\001-peer-connectivity\plan.md` and `specs\001-peer-connectivity\tasks.md`; verify documentation file links/whitespace and exact tested outcomes, preserve future-feature exclusions and leave tasks unchecked unless their implementation and validation actually passed.
 
 ## Dependencies & Execution Order

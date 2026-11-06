@@ -8,7 +8,7 @@ and user-approved socket delegation and bounded retry-log timing.
 **Status**: Implementation and local acceptance complete; T051 explicitly skipped by
 the user on 2026-11-01, not passed. Measured evidence and the waiver are tracked in
 [quickstart](quickstart.md#local-implementation-evidence) and [tasks](tasks.md).
-Actual Git branch is `master`; the setup resolver's feature identifier is
+The original planning branch was `master`; the setup resolver's feature identifier is
 `001-peer-connectivity`. No branch was created or switched.
 Source inspection verifies design feasibility, not implemented behaviour. Compatibility
 and acceptance tests below must pass before implementation is considered done.
@@ -23,9 +23,14 @@ Accepted/recovering records retain context through required terminal subscriptio
 joins, then bounded eviction; reordered observations are deduplicated per generation.
 TCP termination fences late disconnect observations before outgoing timeout classification.
 Diameter monitors its owning OpenDSC service process through the documented option.
-Shell startup is verified by the user's real-terminal transcript; wire/file/stop shell
-checks remain unverified and were waived by the user. The non-console Windows runner limitation persists,
-and the rebuilt bundled-runtime matrix passes independently.
+Shell startup is verified by the user's real-terminal transcript; the
+[2026-11-06 supplied capture](quickstart.md#user-supplied-interactive-handshake-2026-11-06)
+also verifies Windows interactive inbound loopback CER/CEA with result 2001.
+Interactive graceful stop/DPR, socket cleanup/restart, shared dependency retention
+and missing/mixed-invalid/malformed peer-file checks remain unverified and waived.
+T051 remains skipped, not passed; Linux deployment acceptance is still pending.
+The non-console Windows runner limitation persists, and the rebuilt bundled-runtime
+matrix passes independently.
 
 ## Summary
 

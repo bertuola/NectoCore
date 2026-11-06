@@ -7,8 +7,11 @@
 **Status**: Implementation/local acceptance complete; T051 explicitly skipped by the
 user on 2026-11-01, not passed. See [validation evidence](quickstart.md#local-implementation-evidence).
 Latest full evidence: 41 EUnit tests, 99 Common Test cases and 91% combined coverage;
-all locally executable A1-A21/G1-G3 gates pass. T051's real-terminal startup is
-user-verified; remaining shell wire/file/stop checks were waived and remain unverified.
+all locally executable A1-A21/G1-G3 gates pass. T051's real-terminal startup and
+[2026-11-06 Windows inbound loopback CER/CEA](quickstart.md#user-supplied-interactive-handshake-2026-11-06)
+are user-verified. Interactive graceful stop/DPR, socket cleanup/restart, shared
+dependency retention and missing/mixed-invalid/malformed peer-file checks remain
+waived and unverified. This evidence does not establish Linux deployment acceptance.
 
 **Input**: User description: "Build the first increment of OpenDSC: peer connectivity
 only inside an operator's home network, with no message forwarding."

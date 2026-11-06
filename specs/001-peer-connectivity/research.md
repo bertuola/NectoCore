@@ -340,6 +340,10 @@ appear in [quickstart](quickstart.md#local-implementation-evidence).
 - The user subsequently supplied real-terminal shell startup output: compilation,
   Eshell V17.1.1 and booted Diameter/SASL/os_mon/OpenDSC with structured startup/retry
   events. Startup is verified independently of the runner's console limitation.
-  Supplied transcripts lack results for shell wire/file/stop checks. The user explicitly
-  instructed "Skip T051" on 2026-11-01; it stays unchecked and marked skipped rather
-  than treating startup alone as full shell acceptance.
+  The [2026-11-06 supplied capture](quickstart.md#user-supplied-interactive-handshake-2026-11-06)
+  subsequently verifies Windows interactive inbound loopback CER/CEA with result 2001.
+  Interactive graceful stop/DPR, socket cleanup/restart, shared dependency retention
+  and missing/mixed-invalid/malformed peer-file checks still lack evidence.
+  The user explicitly instructed "Skip T051" on 2026-11-01; it stays unchecked and
+  marked skipped rather than treating startup and one handshake as full shell
+  acceptance or Linux deployment validation.

@@ -24,7 +24,7 @@ The roadmap builds the routing agent (DRA) first and adds the edge (DEA) functio
 
 | ID  | Feature                                          | Status                                                         |
 | --- | ------------------------------------------------ | -------------------------------------------------------------- |
-| F1  | Peer connectivity (DRA foundation)               | Implemented locally; not formally closed (T051 waived by user) |
+| F1  | Peer connectivity (DRA foundation)               | Implemented locally; Windows loopback CER/CEA verified (2001); T051 remains skipped, not passed (remaining checks waived); not formally closed |
 | F2  | Project governance and CI                        | In progress; acceptance gates open                             |
 | F3  | S6a/S6d relay routing                            | Not started                                                    |
 | F4  | Structured logging completion                    | Not started                                                    |
@@ -55,8 +55,10 @@ The full roadmap, with dependencies and the Spec Kit commands for each feature, 
 ## Capabilities
 
 Nothing is released yet. F1 is implemented and locally validated but is not formally
-closed; actual interactive shell startup is verified; the remaining T051 checks were
-explicitly waived by the user and are not reported as passed. See
+closed; actual Windows interactive shell startup and the successful 2026-11-06 inbound
+loopback CER/CEA handshake (2001 DIAMETER_SUCCESS) are user-verified. T051 remains skipped under the user's
+2026-11-01 waiver, not passed; interactive stop/restart, shared-dependency retention
+and peer-file failure-policy checks remain unverified. See
 [measured results and waiver](https://github.com/bertuola/OpenDSC/blob/main/specs/001-peer-connectivity/quickstart.md#local-implementation-evidence).
 It delivers peer connectivity:
 
@@ -142,8 +144,9 @@ one bounded shutdown budget. It stops only OpenDSC, leaving shared Diameter, SAS
 os_mon applications running. Start reads configuration again.
 
 See [configuration and shutdown deadlines](docs/configuration.md) for settings and
-failure behavior. T051's remaining interactive wire/file/stop checks were explicitly
-waived; these instructions do not claim that skipped validation passed.
+failure behavior. The [supplied CER/CEA capture](specs/001-peer-connectivity/quickstart.md#user-supplied-interactive-handshake-2026-11-06)
+verifies a Windows loopback handshake, not Linux deployment acceptance or the
+remaining waived interactive file/stop checks.
 
 ## Configuration
 

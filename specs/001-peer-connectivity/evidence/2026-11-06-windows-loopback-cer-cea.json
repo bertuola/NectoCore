@@ -1,0 +1,549 @@
+[
+  {
+    "_index": "packets-2026-11-06",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame": {
+          "frame.section_number": "1",
+          "frame.interface_id": "0",
+          "frame.interface_id_tree": {
+            "frame.interface_name": "\\Device\\NPF_Loopback",
+            "frame.interface_description": "Adapter for loopback traffic capture"
+          },
+          "frame.encap_type": "15",
+          "frame.time": "2026-11-06T06:08:33.997786900Z",
+          "frame.time_utc": "2026-11-06T06:08:33.997786900Z",
+          "frame.time_epoch": "2026-11-06T06:08:33.997786900Z",
+          "frame.offset_shift": "0.000000000",
+          "frame.time_delta": "0.002088800",
+          "frame.time_relative": "6.652638600",
+          "frame.number": "98",
+          "frame.len": "160",
+          "frame.cap_len": "160",
+          "frame.marked": "0",
+          "frame.ignored": "0",
+          "frame.protocols": "null:ip:tcp:diameter",
+          "frame.encoding": "0",
+          "frame.coloring_rule.name": "Diameter",
+          "frame.coloring_rule.string": "diameter"
+        },
+        "null": {
+          "null.family": "2"
+        },
+        "ip": {
+          "ip.version": "4",
+          "ip.hdr_len": "20",
+          "ip.dsfield": "0x00",
+          "ip.dsfield_tree": {
+            "ip.dsfield.dscp": "0",
+            "ip.dsfield.ecn": "0"
+          },
+          "ip.len": "156",
+          "ip.id": "0xee58",
+          "ip.flags": "0x02",
+          "ip.flags_tree": {
+            "ip.flags.rb": "0",
+            "ip.flags.df": "1",
+            "ip.flags.mf": "0"
+          },
+          "ip.frag_offset": "0",
+          "ip.ttl": "128",
+          "ip.proto": "6",
+          "ip.checksum": "0x0e01",
+          "ip.checksum.status": "2",
+          "ip.src": "127.0.0.1",
+          "ip.addr": "127.0.0.1",
+          "ip.src_host": "localhost",
+          "ip.host": "localhost",
+          "ip.dst": "127.0.0.1",
+          "ip.addr": "127.0.0.1",
+          "ip.dst_host": "localhost",
+          "ip.host": "localhost",
+          "ip.stream": "0"
+        },
+        "tcp": {
+          "tcp.srcport": "8569",
+          "tcp.dstport": "3868",
+          "tcp.port": "8569",
+          "tcp.port": "3868",
+          "tcp.stream": "7",
+          "tcp.stream.pnum": "4",
+          "tcp.completeness": "15",
+          "tcp.completeness_tree": {
+            "tcp.completeness.rst": "0",
+            "tcp.completeness.fin": "0",
+            "tcp.completeness.data": "1",
+            "tcp.completeness.ack": "1",
+            "tcp.completeness.syn-ack": "1",
+            "tcp.completeness.syn": "1",
+            "tcp.completeness.str": "··DASS"
+          },
+          "tcp.len": "116",
+          "tcp.seq": "1",
+          "tcp.seq_raw": "4224101866",
+          "tcp.nxtseq": "117",
+          "tcp.ack": "1",
+          "tcp.ack_raw": "203579814",
+          "tcp.hdr_len": "20",
+          "tcp.flags": "0x0018",
+          "tcp.flags_tree": {
+            "tcp.flags.res": "0",
+            "tcp.flags.ae": "0",
+            "tcp.flags.cwr": "0",
+            "tcp.flags.ece": "0",
+            "tcp.flags.urg": "0",
+            "tcp.flags.ack": "1",
+            "tcp.flags.push": "1",
+            "tcp.flags.reset": "0",
+            "tcp.flags.syn": "0",
+            "tcp.flags.fin": "0",
+            "tcp.flags.str": "·······AP···"
+          },
+          "tcp.window_size_value": "255",
+          "tcp.window_size": "65280",
+          "tcp.window_size_scalefactor": "256",
+          "tcp.checksum": "0x45ff",
+          "tcp.checksum.status": "2",
+          "tcp.urgent_pointer": "0",
+          "Timestamps": {
+            "tcp.time_relative": "0.002356800",
+            "tcp.time_delta": "0.002088800"
+          },
+          "tcp.analysis": {
+            "tcp.analysis.initial_rtt": "0.000268000",
+            "tcp.analysis.bytes_in_flight": "116",
+            "tcp.analysis.push_bytes_sent": "116"
+          },
+          "tcp.stream.client.contiguity_count": "1",
+          "tcp.stream.server.contiguity_count": "1",
+          "tcp.payload": "01:00:00:74:80:00:01:01:00:00:00:00:d4:64:12:02:d4:64:12:02:00:00:01:08:40:00:00:16:69:6e:2e:65:78:61:6d:70:6c:65:2e:6e:65:74:00:00:00:00:01:28:40:00:00:13:65:78:61:6d:70:6c:65:2e:6e:65:74:00:00:00:01:01:40:00:00:0e:00:01:7f:00:00:01:00:00:00:00:01:0a:40:00:00:0c:00:00:28:af:00:00:01:0d:00:00:00:0c:74:65:73:74:00:00:01:02:40:00:00:0c:ff:ff:ff:ff",
+          "tcp.pdu.size": "116"
+        },
+        "diameter": {
+          "diameter.version": "0x01",
+          "diameter.length": "116",
+          "diameter.flags": "0x80",
+          "diameter.flags_tree": {
+            "diameter.flags.request": "1",
+            "diameter.flags.proxyable": "0",
+            "diameter.flags.error": "0",
+            "diameter.flags.T": "0",
+            "diameter.flags.reserved4": "0",
+            "diameter.flags.reserved5": "0",
+            "diameter.flags.reserved6": "0",
+            "diameter.flags.reserved7": "0"
+          },
+          "diameter.cmd.code": "257",
+          "diameter.applicationId": "0",
+          "diameter.hopbyhopid": "0xd4641202",
+          "diameter.endtoendid": "0xd4641202",
+          "diameter.answer_in": "100",
+          "diameter.avp": "00:00:01:08:40:00:00:16:69:6e:2e:65:78:61:6d:70:6c:65:2e:6e:65:74:00:00",
+          "diameter.avp_tree": {
+            "diameter.avp.code": "264",
+            "diameter.avp.flags": "0x40",
+            "diameter.avp.flags_tree": {
+              "diameter.flags.vendorspecific": "0",
+              "diameter.flags.mandatory": "1",
+              "diameter.avp.flags.protected": "0",
+              "diameter.avp.flags.reserved3": "0",
+              "diameter.avp.flags.reserved4": "0",
+              "diameter.avp.flags.reserved5": "0",
+              "diameter.avp.flags.reserved6": "0",
+              "diameter.avp.flags.reserved7": "0"
+            },
+            "diameter.avp.len": "22",
+            "diameter.Origin-Host": "in.example.net",
+            "diameter.avp.pad": "00:00"
+          },
+          "diameter.avp": "00:00:01:28:40:00:00:13:65:78:61:6d:70:6c:65:2e:6e:65:74:00",
+          "diameter.avp_tree": {
+            "diameter.avp.code": "296",
+            "diameter.avp.flags": "0x40",
+            "diameter.avp.flags_tree": {
+              "diameter.flags.vendorspecific": "0",
+              "diameter.flags.mandatory": "1",
+              "diameter.avp.flags.protected": "0",
+              "diameter.avp.flags.reserved3": "0",
+              "diameter.avp.flags.reserved4": "0",
+              "diameter.avp.flags.reserved5": "0",
+              "diameter.avp.flags.reserved6": "0",
+              "diameter.avp.flags.reserved7": "0"
+            },
+            "diameter.avp.len": "19",
+            "diameter.Origin-Realm": "example.net",
+            "diameter.avp.pad": "00"
+          },
+          "diameter.avp": "00:00:01:01:40:00:00:0e:00:01:7f:00:00:01:00:00",
+          "diameter.avp_tree": {
+            "diameter.avp.code": "257",
+            "diameter.avp.flags": "0x40",
+            "diameter.avp.flags_tree": {
+              "diameter.flags.vendorspecific": "0",
+              "diameter.flags.mandatory": "1",
+              "diameter.avp.flags.protected": "0",
+              "diameter.avp.flags.reserved3": "0",
+              "diameter.avp.flags.reserved4": "0",
+              "diameter.avp.flags.reserved5": "0",
+              "diameter.avp.flags.reserved6": "0",
+              "diameter.avp.flags.reserved7": "0"
+            },
+            "diameter.avp.len": "14",
+            "diameter.Host-IP-Address": "00:01:7f:00:00:01",
+            "diameter.Host-IP-Address_tree": {
+              "diameter.Host-IP-Address.addr_family": "1",
+              "diameter.Host-IP-Address.IPv4": "127.0.0.1"
+            },
+            "diameter.avp.pad": "00:00"
+          },
+          "diameter.avp": "00:00:01:0a:40:00:00:0c:00:00:28:af",
+          "diameter.avp_tree": {
+            "diameter.avp.code": "266",
+            "diameter.avp.flags": "0x40",
+            "diameter.avp.flags_tree": {
+              "diameter.flags.vendorspecific": "0",
+              "diameter.flags.mandatory": "1",
+              "diameter.avp.flags.protected": "0",
+              "diameter.avp.flags.reserved3": "0",
+              "diameter.avp.flags.reserved4": "0",
+              "diameter.avp.flags.reserved5": "0",
+              "diameter.avp.flags.reserved6": "0",
+              "diameter.avp.flags.reserved7": "0"
+            },
+            "diameter.avp.len": "12",
+            "diameter.Vendor-Id": "10415",
+            "diameter.vendorId": "10415"
+          },
+          "diameter.avp": "00:00:01:0d:00:00:00:0c:74:65:73:74",
+          "diameter.avp_tree": {
+            "diameter.avp.code": "269",
+            "diameter.avp.flags": "0x00",
+            "diameter.avp.flags_tree": {
+              "diameter.flags.vendorspecific": "0",
+              "diameter.flags.mandatory": "0",
+              "diameter.avp.flags.protected": "0",
+              "diameter.avp.flags.reserved3": "0",
+              "diameter.avp.flags.reserved4": "0",
+              "diameter.avp.flags.reserved5": "0",
+              "diameter.avp.flags.reserved6": "0",
+              "diameter.avp.flags.reserved7": "0"
+            },
+            "diameter.avp.len": "12",
+            "diameter.Product-Name": "test"
+          },
+          "diameter.avp": "00:00:01:02:40:00:00:0c:ff:ff:ff:ff",
+          "diameter.avp_tree": {
+            "diameter.avp.code": "258",
+            "diameter.avp.flags": "0x40",
+            "diameter.avp.flags_tree": {
+              "diameter.flags.vendorspecific": "0",
+              "diameter.flags.mandatory": "1",
+              "diameter.avp.flags.protected": "0",
+              "diameter.avp.flags.reserved3": "0",
+              "diameter.avp.flags.reserved4": "0",
+              "diameter.avp.flags.reserved5": "0",
+              "diameter.avp.flags.reserved6": "0",
+              "diameter.avp.flags.reserved7": "0"
+            },
+            "diameter.avp.len": "12",
+            "diameter.Auth-Application-Id": "4294967295"
+          }
+        }
+      }
+    }
+  },
+  {
+    "_index": "packets-2026-11-06",
+    "_score": null,
+    "_source": {
+      "layers": {
+        "frame": {
+          "frame.section_number": "1",
+          "frame.interface_id": "0",
+          "frame.interface_id_tree": {
+            "frame.interface_name": "\\Device\\NPF_Loopback",
+            "frame.interface_description": "Adapter for loopback traffic capture"
+          },
+          "frame.encap_type": "15",
+          "frame.time": "2026-11-06T06:08:34.002682500Z",
+          "frame.time_utc": "2026-11-06T06:08:34.002682500Z",
+          "frame.time_epoch": "2026-11-06T06:08:34.002682500Z",
+          "frame.offset_shift": "0.000000000",
+          "frame.time_delta": "0.004708200",
+          "frame.time_delta_displayed": "0.004895600",
+          "frame.time_relative": "6.657534200",
+          "frame.number": "100",
+          "frame.len": "192",
+          "frame.cap_len": "192",
+          "frame.marked": "0",
+          "frame.ignored": "0",
+          "frame.protocols": "null:ip:tcp:diameter",
+          "frame.encoding": "0",
+          "frame.coloring_rule.name": "Diameter",
+          "frame.coloring_rule.string": "diameter"
+        },
+        "null": {
+          "null.family": "2"
+        },
+        "ip": {
+          "ip.version": "4",
+          "ip.hdr_len": "20",
+          "ip.dsfield": "0x00",
+          "ip.dsfield_tree": {
+            "ip.dsfield.dscp": "0",
+            "ip.dsfield.ecn": "0"
+          },
+          "ip.len": "188",
+          "ip.id": "0xee5a",
+          "ip.flags": "0x02",
+          "ip.flags_tree": {
+            "ip.flags.rb": "0",
+            "ip.flags.df": "1",
+            "ip.flags.mf": "0"
+          },
+          "ip.frag_offset": "0",
+          "ip.ttl": "128",
+          "ip.proto": "6",
+          "ip.checksum": "0x0ddf",
+          "ip.checksum.status": "2",
+          "ip.src": "127.0.0.1",
+          "ip.addr": "127.0.0.1",
+          "ip.src_host": "localhost",
+          "ip.host": "localhost",
+          "ip.dst": "127.0.0.1",
+          "ip.addr": "127.0.0.1",
+          "ip.dst_host": "localhost",
+          "ip.host": "localhost",
+          "ip.stream": "0"
+        },
+        "tcp": {
+          "tcp.srcport": "3868",
+          "tcp.dstport": "8569",
+          "tcp.port": "3868",
+          "tcp.port": "8569",
+          "tcp.stream": "7",
+          "tcp.stream.pnum": "6",
+          "tcp.completeness": "15",
+          "tcp.completeness_tree": {
+            "tcp.completeness.rst": "0",
+            "tcp.completeness.fin": "0",
+            "tcp.completeness.data": "1",
+            "tcp.completeness.ack": "1",
+            "tcp.completeness.syn-ack": "1",
+            "tcp.completeness.syn": "1",
+            "tcp.completeness.str": "··DASS"
+          },
+          "tcp.len": "148",
+          "tcp.seq": "1",
+          "tcp.seq_raw": "203579814",
+          "tcp.nxtseq": "149",
+          "tcp.ack": "117",
+          "tcp.ack_raw": "4224101982",
+          "tcp.hdr_len": "20",
+          "tcp.flags": "0x0018",
+          "tcp.flags_tree": {
+            "tcp.flags.res": "0",
+            "tcp.flags.ae": "0",
+            "tcp.flags.cwr": "0",
+            "tcp.flags.ece": "0",
+            "tcp.flags.urg": "0",
+            "tcp.flags.ack": "1",
+            "tcp.flags.push": "1",
+            "tcp.flags.reset": "0",
+            "tcp.flags.syn": "0",
+            "tcp.flags.fin": "0",
+            "tcp.flags.str": "·······AP···"
+          },
+          "tcp.window_size_value": "255",
+          "tcp.window_size": "65280",
+          "tcp.window_size_scalefactor": "256",
+          "tcp.checksum": "0x20c4",
+          "tcp.checksum.status": "2",
+          "tcp.urgent_pointer": "0",
+          "Timestamps": {
+            "tcp.time_relative": "0.007252400",
+            "tcp.time_delta": "0.004708200"
+          },
+          "tcp.analysis": {
+            "tcp.analysis.initial_rtt": "0.000268000",
+            "tcp.analysis.bytes_in_flight": "148",
+            "tcp.analysis.push_bytes_sent": "148"
+          },
+          "tcp.stream.client.contiguity_count": "1",
+          "tcp.stream.server.contiguity_count": "1",
+          "tcp.payload": "01:00:00:94:00:00:01:01:00:00:00:00:d4:64:12:02:d4:64:12:02:00:00:01:0c:40:00:00:0c:00:00:07:d1:00:00:01:08:40:00:00:1b:6f:70:65:6e:64:73:63:2e:65:78:61:6d:70:6c:65:2e:6e:65:74:00:00:00:01:28:40:00:00:13:65:78:61:6d:70:6c:65:2e:6e:65:74:00:00:00:01:01:40:00:00:0e:00:01:7f:00:00:01:00:00:00:00:01:0a:40:00:00:0c:00:00:28:af:00:00:01:0d:00:00:00:0f:4f:70:65:6e:44:53:43:00:00:00:01:09:40:00:00:0c:00:00:28:af:00:00:01:02:40:00:00:0c:ff:ff:ff:ff",
+          "tcp.pdu.size": "148"
+        },
+        "diameter": {
+          "diameter.version": "0x01",
+          "diameter.length": "148",
+          "diameter.flags": "0x00",
+          "diameter.flags_tree": {
+            "diameter.flags.request": "0",
+            "diameter.flags.proxyable": "0",
+            "diameter.flags.error": "0",
+            "diameter.flags.T": "0",
+            "diameter.flags.reserved4": "0",
+            "diameter.flags.reserved5": "0",
+            "diameter.flags.reserved6": "0",
+            "diameter.flags.reserved7": "0"
+          },
+          "diameter.cmd.code": "257",
+          "diameter.applicationId": "0",
+          "diameter.hopbyhopid": "0xd4641202",
+          "diameter.endtoendid": "0xd4641202",
+          "diameter.answer_to": "98",
+          "diameter.resp_time": "0.004895600",
+          "diameter.avp": "00:00:01:0c:40:00:00:0c:00:00:07:d1",
+          "diameter.avp_tree": {
+            "diameter.avp.code": "268",
+            "diameter.avp.flags": "0x40",
+            "diameter.avp.flags_tree": {
+              "diameter.flags.vendorspecific": "0",
+              "diameter.flags.mandatory": "1",
+              "diameter.avp.flags.protected": "0",
+              "diameter.avp.flags.reserved3": "0",
+              "diameter.avp.flags.reserved4": "0",
+              "diameter.avp.flags.reserved5": "0",
+              "diameter.avp.flags.reserved6": "0",
+              "diameter.avp.flags.reserved7": "0"
+            },
+            "diameter.avp.len": "12",
+            "diameter.Result-Code": "2001",
+            "diameter.Result-Code.Command-Level": "2001"
+          },
+          "diameter.avp": "00:00:01:08:40:00:00:1b:6f:70:65:6e:64:73:63:2e:65:78:61:6d:70:6c:65:2e:6e:65:74:00",
+          "diameter.avp_tree": {
+            "diameter.avp.code": "264",
+            "diameter.avp.flags": "0x40",
+            "diameter.avp.flags_tree": {
+              "diameter.flags.vendorspecific": "0",
+              "diameter.flags.mandatory": "1",
+              "diameter.avp.flags.protected": "0",
+              "diameter.avp.flags.reserved3": "0",
+              "diameter.avp.flags.reserved4": "0",
+              "diameter.avp.flags.reserved5": "0",
+              "diameter.avp.flags.reserved6": "0",
+              "diameter.avp.flags.reserved7": "0"
+            },
+            "diameter.avp.len": "27",
+            "diameter.Origin-Host": "opendsc.example.net",
+            "diameter.avp.pad": "00"
+          },
+          "diameter.avp": "00:00:01:28:40:00:00:13:65:78:61:6d:70:6c:65:2e:6e:65:74:00",
+          "diameter.avp_tree": {
+            "diameter.avp.code": "296",
+            "diameter.avp.flags": "0x40",
+            "diameter.avp.flags_tree": {
+              "diameter.flags.vendorspecific": "0",
+              "diameter.flags.mandatory": "1",
+              "diameter.avp.flags.protected": "0",
+              "diameter.avp.flags.reserved3": "0",
+              "diameter.avp.flags.reserved4": "0",
+              "diameter.avp.flags.reserved5": "0",
+              "diameter.avp.flags.reserved6": "0",
+              "diameter.avp.flags.reserved7": "0"
+            },
+            "diameter.avp.len": "19",
+            "diameter.Origin-Realm": "example.net",
+            "diameter.avp.pad": "00"
+          },
+          "diameter.avp": "00:00:01:01:40:00:00:0e:00:01:7f:00:00:01:00:00",
+          "diameter.avp_tree": {
+            "diameter.avp.code": "257",
+            "diameter.avp.flags": "0x40",
+            "diameter.avp.flags_tree": {
+              "diameter.flags.vendorspecific": "0",
+              "diameter.flags.mandatory": "1",
+              "diameter.avp.flags.protected": "0",
+              "diameter.avp.flags.reserved3": "0",
+              "diameter.avp.flags.reserved4": "0",
+              "diameter.avp.flags.reserved5": "0",
+              "diameter.avp.flags.reserved6": "0",
+              "diameter.avp.flags.reserved7": "0"
+            },
+            "diameter.avp.len": "14",
+            "diameter.Host-IP-Address": "00:01:7f:00:00:01",
+            "diameter.Host-IP-Address_tree": {
+              "diameter.Host-IP-Address.addr_family": "1",
+              "diameter.Host-IP-Address.IPv4": "127.0.0.1"
+            },
+            "diameter.avp.pad": "00:00"
+          },
+          "diameter.avp": "00:00:01:0a:40:00:00:0c:00:00:28:af",
+          "diameter.avp_tree": {
+            "diameter.avp.code": "266",
+            "diameter.avp.flags": "0x40",
+            "diameter.avp.flags_tree": {
+              "diameter.flags.vendorspecific": "0",
+              "diameter.flags.mandatory": "1",
+              "diameter.avp.flags.protected": "0",
+              "diameter.avp.flags.reserved3": "0",
+              "diameter.avp.flags.reserved4": "0",
+              "diameter.avp.flags.reserved5": "0",
+              "diameter.avp.flags.reserved6": "0",
+              "diameter.avp.flags.reserved7": "0"
+            },
+            "diameter.avp.len": "12",
+            "diameter.Vendor-Id": "10415",
+            "diameter.vendorId": "10415"
+          },
+          "diameter.avp": "00:00:01:0d:00:00:00:0f:4f:70:65:6e:44:53:43:00",
+          "diameter.avp_tree": {
+            "diameter.avp.code": "269",
+            "diameter.avp.flags": "0x00",
+            "diameter.avp.flags_tree": {
+              "diameter.flags.vendorspecific": "0",
+              "diameter.flags.mandatory": "0",
+              "diameter.avp.flags.protected": "0",
+              "diameter.avp.flags.reserved3": "0",
+              "diameter.avp.flags.reserved4": "0",
+              "diameter.avp.flags.reserved5": "0",
+              "diameter.avp.flags.reserved6": "0",
+              "diameter.avp.flags.reserved7": "0"
+            },
+            "diameter.avp.len": "15",
+            "diameter.Product-Name": "OpenDSC",
+            "diameter.avp.pad": "00"
+          },
+          "diameter.avp": "00:00:01:09:40:00:00:0c:00:00:28:af",
+          "diameter.avp_tree": {
+            "diameter.avp.code": "265",
+            "diameter.avp.flags": "0x40",
+            "diameter.avp.flags_tree": {
+              "diameter.flags.vendorspecific": "0",
+              "diameter.flags.mandatory": "1",
+              "diameter.avp.flags.protected": "0",
+              "diameter.avp.flags.reserved3": "0",
+              "diameter.avp.flags.reserved4": "0",
+              "diameter.avp.flags.reserved5": "0",
+              "diameter.avp.flags.reserved6": "0",
+              "diameter.avp.flags.reserved7": "0"
+            },
+            "diameter.avp.len": "12",
+            "diameter.Supported-Vendor-Id": "10415",
+            "diameter.vendorId": "10415"
+          },
+          "diameter.avp": "00:00:01:02:40:00:00:0c:ff:ff:ff:ff",
+          "diameter.avp_tree": {
+            "diameter.avp.code": "258",
+            "diameter.avp.flags": "0x40",
+            "diameter.avp.flags_tree": {
+              "diameter.flags.vendorspecific": "0",
+              "diameter.flags.mandatory": "1",
+              "diameter.avp.flags.protected": "0",
+              "diameter.avp.flags.reserved3": "0",
+              "diameter.avp.flags.reserved4": "0",
+              "diameter.avp.flags.reserved5": "0",
+              "diameter.avp.flags.reserved6": "0",
+              "diameter.avp.flags.reserved7": "0"
+            },
+            "diameter.avp.len": "12",
+            "diameter.Auth-Application-Id": "4294967295"
+          }
+        }
+      }
+    }
+  }
+]

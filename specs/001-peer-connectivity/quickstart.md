@@ -1,8 +1,10 @@
 # F1 Quickstart and Validation Guide
 
-Implementation and local acceptance are complete. Interactive shell startup is
-user-verified; T051's remaining shell acceptance checks were skipped at the user's
-explicit request on 2026-11-01, not reported as passed.
+Implementation and local acceptance are complete. Windows interactive shell startup
+and the supplied 2026-11-06 inbound loopback CER/CEA handshake are user-verified.
+T051 remains skipped under the user's explicit 2026-11-01 waiver, not passed;
+interactive graceful stop/DPR, socket cleanup/restart, shared dependency retention
+and missing/mixed-invalid/malformed peer-file checks remain unverified.
 F1 is not tagged/released.
 
 ## Prerequisites
@@ -246,24 +248,65 @@ this non-console runner. Environment noinput/noshell and the documented provider
 noshell mode do not resolve it.
 On 2026-11-01 the user supplied real-terminal `rebar3 shell` output showing compilation,
 Eshell V17.1.1, booted Diameter/SASL/os_mon/OpenDSC, structured startup logs and
-outbound connect-failure/retry events. This verifies actual interactive shell startup,
-not the complete T051 matrix. The supplied transcripts contain no CER/CEA peer-up,
-DPR/stop/restart, changed peer-file results or `F1_INTERACTIVE_SHELL_MATRIX_OK` marker
-from the supplied in-memory verification expression. Those results remain unverified;
-the non-console runner limitation is not an application startup failure.
+outbound connect-failure/retry events. Earlier supplied terminal evidence also verifies
+the strict OTP 29.1.2 check. These records verify actual interactive shell startup,
+not the complete T051 matrix. The later capture below supplies successful CER/CEA
+wire evidence, but no interactive graceful stop/DPR, socket cleanup/restart,
+retained shared dependencies, changed peer-file results or
+`F1_INTERACTIVE_SHELL_MATRIX_OK` marker. Those results remain unverified; the
+non-console runner limitation is not an application startup failure.
 Windows os_mon's native port prints a final shutdown line directly to stderr;
 this is outside OTP logger and is not JSON.
 
+### User-supplied interactive handshake: 2026-11-06
+
+The [original packet export](evidence/2026-11-06-windows-loopback-cer-cea.json)
+is preserved byte-for-byte from the user's `OpenDSC_CER_CEA.json` attachment.
+It contains two Diameter frames captured on the Windows loopback adapter
+(`\Device\NPF_Loopback`), TCP stream 7. Together with the supplied terminal
+context, this verifies a successful Windows interactive inbound IPv4 loopback
+handshake, not a Linux deployment, an IPv6 check or the complete T051 matrix.
+
+| Observation | CER (frame 98) | CEA (frame 100) |
+| --- | --- | --- |
+| UTC timestamp | 2026-11-06T06:08:33.997786900Z | 2026-11-06T06:08:34.002682500Z |
+| Source -> destination | 127.0.0.1:8569 -> 127.0.0.1:3868 | 127.0.0.1:3868 -> 127.0.0.1:8569 |
+| Origin-Host | in.example.net | opendsc.example.net |
+| Origin-Realm | example.net | example.net |
+| Command / application | 257 / 0 | 257 / 0 |
+| Hop-by-Hop / End-to-End | 0xd4641202 / 0xd4641202 | 0xd4641202 / 0xd4641202 |
+| Request / error flags | 1 / 0 | 0 / 0 |
+| Vendor-Id / relay Auth-Application-Id | 10415 / 4294967295 | 10415 / 4294967295 |
+| Result-Code | Not applicable | 2001 (DIAMETER_SUCCESS) |
+
+CEA `answer_to=98` and CER `answer_in=100` correlate the exchange; the reported
+response time is 0.004895600 seconds (4.8956 ms). CEA also advertises Product-Name
+`OpenDSC`, Supported-Vendor-Id 10415 and Host-IP-Address 127.0.0.1.
+This matches the current local bootstrap identity `opendsc.example.net`, realm
+`example.net`, listener 127.0.0.1:3868 and the inbound peer `in.example.net` in
+realm `example.net` at 127.0.0.1. The capture records that local configuration;
+it does not require changing the peer file or adding an outbound self-connection.
+The earlier self-loop result 3010 was expected identity/direction-mismatch
+rejection, not an implementation defect.
+
+The export preserves Wireshark's repeated JSON member names (including AVP
+trees); consumers must retain duplicate members or decode `tcp.payload` to inspect
+all AVPs. Ordinary map-based JSON parsing may retain only the last AVP tree.
+This capture contains no DPR/DPA, socket-close/restart or peer-file failure-policy
+evidence. Shared dependencies booting does not prove they remain running after stop.
+Progress remains **57 completed, 1 skipped, 0 pending tasks**; T051 stays unchecked.
+
 ### Skipped validation: T051
 
-On 2026-11-01 the user instructed "Skip T051". The remaining interactive wire/file/stop
-checks are waived for this workflow, not passed. Packaged runtime validation and
-real-terminal shell startup remain verified. No further terminal results are required
+On 2026-11-01 the user instructed "Skip T051". The remaining interactive file/stop
+checks are waived for this workflow, not passed. Packaged runtime validation,
+real-terminal shell startup and the supplied 2026-11-06 Windows inbound loopback
+CER/CEA remain verified. No further terminal results are required
 to close the implementation workflow. The following checks are retained for optional
 future validation.
 
-T051's real-terminal shell startup is verified. In that running shell, verify a
-CER/CEA exchange against the configured inbound peer, then execute:
+T051's real-terminal shell startup and inbound loopback CER/CEA are verified.
+Optional remaining checks in that running shell begin with:
 
 ```erlang
 opendsc:stop().
@@ -272,10 +315,14 @@ opendsc:start().
 ```
 
 Stop must return `ok`, keep Diameter/SASL/os_mon running, close the peer socket and
-restart with one listener. Repeat startup with valid, missing and invalid peer files,
-checking the documented logs and admission policy. Record actual results if these
-optional checks are performed later; do not convert the skip into a passing result
-without evidence. No additional implementation invocation is needed.
+restart with one listener; record the cause-2 DPR/DPA or bounded timeout as well as
+physical socket cleanup. Repeat startup with a missing file, mixed valid/invalid
+entries and malformed JSON, checking the documented logs and admission policy:
+warn/start empty, skip invalid entries while retaining valid ones, and fail startup,
+respectively. These interactive results and post-stop dependency retention are
+still unverified. Record actual results if these optional checks are performed later;
+do not convert the skip into a passing result without complete evidence.
+No additional implementation invocation is needed.
 
 Because coverage is globally enabled, a focused CT run replaces `ct.coverdata` even
 without `--cover`. Run full CT before final aggregate coverage; never infer a regression
