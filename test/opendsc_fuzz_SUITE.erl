@@ -193,7 +193,7 @@ peer_trial({Tag, N}, #{file := File}) ->
             exact(maps:get(event, Diagnostic), maps:get(<<"event">>, Formatted)),
             case maps:find(reason, Diagnostic) of
                 {ok, Reason} ->
-                    exact(atom_to_binary(Reason), maps:get(<<"reason">>, Formatted));
+                    exact(atom_to_binary(Reason), opendsc_log_test_helpers:field(Formatted, <<"reason">>));
                 error ->
                     ok
             end
@@ -381,7 +381,7 @@ context(P) ->
         Base,
         Fields
     ),
-    case maps:get(<<"direction">>, P) of
+    case maps:get(<<"direction">>, P, undefined) of
         <<"inbound">> -> WithFields#{role => responder, direction => inbound};
         <<"outbound">> -> WithFields#{role => initiator, direction => outbound};
         _ -> WithFields
@@ -424,8 +424,10 @@ startup_policy(Config) ->
                 ?assertEqual(undefined, whereis(opendsc_sup)),
                 ?assertEqual(undefined, whereis(opendsc_registry)),
                 Diagnostic = event(<<"config.peers_file_invalid">>),
-                exact(atom_to_binary(Reason), maps:get(<<"reason">>, Diagnostic)),
-                exact(unicode:characters_to_binary(File), maps:get(<<"path">>, Diagnostic))
+                exact(atom_to_binary(Reason), opendsc_log_test_helpers:field(Diagnostic, <<"reason">>)),
+                exact(
+                    unicode:characters_to_binary(File), opendsc_log_test_helpers:field(Diagnostic, <<"path">>)
+                )
             end,
             [{<<"{">>, invalid_json}, {<<"{\"peers\":false}">>, invalid_structure}]
         ),
@@ -449,7 +451,7 @@ startup_policy(Config) ->
         ok = application:set_env(opendsc, peers_file, Directory),
         ?assertMatch({error, _}, opendsc:start()),
         ReadDiagnostic = event(<<"config.peers_file_read_failed">>),
-        exact(atom_to_binary(ReadReason), maps:get(<<"reason">>, ReadDiagnostic)),
+        exact(atom_to_binary(ReadReason), opendsc_log_test_helpers:field(ReadDiagnostic, <<"reason">>)),
         true
     end).
 
@@ -530,12 +532,12 @@ attempt(Family, Port, Tag, Upper, Forged) ->
             _ ->
                 assert_socket_closed(Socket),
                 Rejected = event(<<"diameter.peer.admission_rejected">>),
-                exact(Reason, maps:get(<<"reason">>, Rejected)),
-                exact(Host, maps:get(<<"peer_origin_host">>, Rejected)),
-                exact(Realm, maps:get(<<"peer_origin_realm">>, Rejected)),
-                exact(<<"cer">>, maps:get(<<"identity_source">>, Rejected)),
-                exact(<<"responder">>, maps:get(<<"role">>, Rejected)),
-                exact(text(address(Family)), maps:get(<<"remote_address">>, Rejected)),
+                exact(Reason, opendsc_log_test_helpers:field(Rejected, <<"reason">>)),
+                exact(Host, opendsc_log_test_helpers:field(Rejected, <<"peer_origin_host">>)),
+                exact(Realm, opendsc_log_test_helpers:field(Rejected, <<"peer_origin_realm">>)),
+                exact(<<"cer">>, opendsc_log_test_helpers:field(Rejected, <<"identity_source">>)),
+                exact(<<"responder">>, opendsc_log_test_helpers:field(Rejected, <<"role">>)),
+                exact(text(address(Family)), opendsc_log_test_helpers:field(Rejected, <<"remote_address">>)),
                 Logs = drain(),
                 ?assertEqual([], [L || #{<<"event">> := <<"diameter.peer.up">>} = L <- Logs])
         end

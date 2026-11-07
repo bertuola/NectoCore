@@ -187,10 +187,12 @@ replacing live/new ownership or retaining raw packets.
 
 ## Logging and runtime compatibility
 
-See the [event catalogue](operations/log-events.md). Events include known
+See the [event catalogue](operations/log-events.md) for the nested JSON schema,
+field paths, sensitivity classes, triggers and levels. Events include known
 configured/claimed identities, provenance, observed endpoints and explicit nulls
-for unavailable context. Arbitrary application AVPs, subscriber identifiers,
-packet bytes, socket handles and raw runtime reports are not logged.
+for unavailable context. `ts` is UTC RFC 3339 with six fractional digits.
+Arbitrary application AVPs, raw runtime reports, packet bytes and socket handles
+are not serialized.
 Once a socket is acquired, its actual local/remote addresses and ports override
 configured defaults and wildcard binds in log context, regardless of registration
 order. Configured and exchanged identities retain their separate provenance.
@@ -204,11 +206,16 @@ Telemetry 1.4.2 exposes only count, configured peer id and bounded
 `s6a|other` / `ulr|air|other` categories. No exporter, raw Session-Id, packet
 or application payload is emitted; see [monitoring](operations/monitoring.md).
 
-The shipped release config installs the JSON formatter through OTP kernel logger
-configuration, before dependency startup, and retains it after OpenDSC shutdown.
-When embedding OpenDSC in another release, configure that release's logger too:
-the application callback alone cannot format reports produced before it starts.
-Runtime reports are safely classified rather than dumped verbatim.
+IMSI, MSISDN, IPv4 and IPv6 values are partially masked; missing or invalid
+private prefix metadata omits the value. Authentication and subscriber-profile
+data are never logged. F3 Session-Id correlation remains SHA-256 only; raw
+Session-Id and application payloads are never emitted. There is no unmasked
+logging mode. OpenDSC sends one JSON object per line to stdout for host journald
+collection. Retention is controlled by the host's journald policy; the
+application adds no rotating-file handler, archive, deletion timer, or
+retention-duration setting. OTP runtime report content is classified safely,
+not dumped verbatim. The application installs and restores its logger formatter
+and safety filter during its lifecycle callbacks.
 
 **Exact OTP 29.1.2 is required**, including Diameter 2.7.2. The adapter relies on
 the source-visible, non-public FIRST `{module, opendsc_socket}` diameter_tcp option.

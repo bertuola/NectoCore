@@ -243,12 +243,12 @@ unreachable_outbound(Config) ->
         <<"diameter.peer.reconnect_scheduled">>,
         erlang:monotonic_time(millisecond) + 2000
     ),
-    ?assertEqual(1, maps:get(<<"attempt">>, Retry)),
+    ?assertEqual(1, opendsc_log_test_helpers:field(Retry, <<"attempt">>)),
     Next = wait_event(<<"diameter.peer.connecting">>, erlang:monotonic_time(millisecond) + 2500),
-    ?assertEqual(2, maps:get(<<"attempt">>, Next)),
-    ?assertEqual(<<"tc">>, maps:get(<<"timer_kind">>, Retry)),
-    ?assertEqual(proplists:get_value(tc_ms, Config, 1000), maps:get(<<"delay_min_ms">>, Retry)),
-    ?assert(maps:get(<<"timestamp">>, Next) - maps:get(<<"timestamp">>, Retry) >= 800000),
+    ?assertEqual(2, opendsc_log_test_helpers:field(Next, <<"attempt">>)),
+    ?assertEqual(<<"tc">>, opendsc_log_test_helpers:field(Retry, <<"timer_kind">>)),
+    ?assertEqual(proplists:get_value(tc_ms, Config, 1000), opendsc_log_test_helpers:field(Retry, <<"delay_min_ms">>)),
+    ?assert(opendsc_log_test_helpers:timestamp_us(Next) - opendsc_log_test_helpers:timestamp_us(Retry) >= 800000),
     ok.
 rapid_restart_guard(Config) ->
     {Address, Family} = endpoint(Config),
@@ -266,13 +266,13 @@ rapid_restart_guard(Config) ->
                 <<"diameter.peer.reconnect_scheduled">>,
                 erlang:monotonic_time(millisecond) + 1000
             ),
-            ?assertEqual(100, maps:get(<<"delay_min_ms">>, Retry)),
-            ?assertEqual(1000, maps:get(<<"delay_max_ms">>, Retry)),
+            ?assertEqual(100, opendsc_log_test_helpers:field(Retry, <<"delay_min_ms">>)),
+            ?assertEqual(1000, opendsc_log_test_helpers:field(Retry, <<"delay_max_ms">>)),
             Next = wait_event(
                 <<"diameter.peer.connecting">>,
                 erlang:monotonic_time(millisecond) + 2000
             ),
-            ?assert(maps:get(<<"timestamp">>, Next) - maps:get(<<"timestamp">>, Retry) >= 800000),
+            ?assert(opendsc_log_test_helpers:timestamp_us(Next) - opendsc_log_test_helpers:timestamp_us(Retry) >= 800000),
             {ok, Again} = gen_tcp:accept(L, 1000),
             gen_tcp:close(Again)
         after
@@ -358,7 +358,7 @@ direct_budget_failure(Config) ->
         ?assert(
             lists:any(
                 fun(L) ->
-                    maps:get(<<"reason">>, L, null) =:= <<"shutdown_budget_exhausted">>
+                    opendsc_log_test_helpers:field(L, <<"reason">>, null) =:= <<"shutdown_budget_exhausted">>
                 end,
                 Logs
             )
@@ -562,14 +562,18 @@ assert_disconnect_deadlines(Logs, D, SentCount, TimeoutCount) ->
     ?assertEqual(TimeoutCount, length(Timeouts)),
     lists:foreach(
         fun(T) ->
-            Id = maps:get(<<"peer_id">>, T),
-            [Send] = [L || #{<<"peer_id">> := P} = L <- Sent, P =:= Id],
-            Elapsed = (maps:get(<<"timestamp">>, T) - maps:get(<<"timestamp">>, Send)) div 1000,
+            Id = opendsc_log_test_helpers:field(T, <<"peer_id">>),
+            [Send] = [
+                L
+             || #{<<"peer">> := #{<<"id">> := P}} = L <- Sent,
+                P =:= Id
+            ],
+            Elapsed = (opendsc_log_test_helpers:timestamp_us(T) - opendsc_log_test_helpers:timestamp_us(Send)) div 1000,
             ?assert(Elapsed >= D - 20 andalso Elapsed < D + 1500)
         end,
         Timeouts
     ),
-    Times = [maps:get(<<"timestamp">>, L) || L <- Sent],
+    Times = [opendsc_log_test_helpers:timestamp_us(L) || L <- Sent],
     ?assert(lists:max(Times) - lists:min(Times) < 1000000),
     ?assertEqual([], [L || #{<<"event">> := <<"diameter.peer.reconnect_scheduled">>} = L <- Logs]).
 assert_shared_dependencies() ->
@@ -651,13 +655,13 @@ application_request(Config) ->
         ?assertEqual(2, length(Rejected)),
         ?assertEqual(
             [5005, 5005, 3008, 3008, 5011, 5005, 5005, 3008, 3008, 5011],
-            [maps:get(<<"result_code">>, L) || L <- Invalid]
+            [opendsc_log_test_helpers:field(L, <<"result_code">>) || L <- Invalid]
         ),
         lists:foreach(
             fun(L) ->
-                ?assertEqual(<<"in.example.net">>, maps:get(<<"peer_id">>, L)),
-                ?assertEqual(316, maps:get(<<"command_code">>, L)),
-                ?assertEqual(16777251, maps:get(<<"application_id">>, L)),
+                ?assertEqual(<<"in.example.net">>, opendsc_log_test_helpers:field(L, <<"peer_id">>)),
+                ?assertEqual(316, opendsc_log_test_helpers:field(L, <<"command_code">>)),
+                ?assertEqual(16777251, opendsc_log_test_helpers:field(L, <<"application_id">>)),
                 ?assertEqual(<<"warning">>, maps:get(<<"level">>, L))
             end,
             Rejected ++ Invalid
@@ -692,10 +696,10 @@ production_capabilities(Config) ->
                         <<"diameter.peer.up">>, erlang:monotonic_time(millisecond) + 2000
                     ),
                     ?assertEqual(
-                        list_to_binary(inet:ntoa(Address)), maps:get(<<"local_address">>, Up)
+                        list_to_binary(inet:ntoa(Address)), opendsc_log_test_helpers:field(Up, <<"local_address">>)
                     ),
-                    ?assertEqual(<<"out.example.net">>, maps:get(<<"peer_id">>, Up)),
-                    ?assertEqual(<<"cea">>, maps:get(<<"identity_source">>, Up))
+                    ?assertEqual(<<"out.example.net">>, opendsc_log_test_helpers:field(Up, <<"peer_id">>)),
+                    ?assertEqual(<<"cea">>, opendsc_log_test_helpers:field(Up, <<"identity_source">>))
                 after
                     gen_tcp:close(S)
                 end
@@ -734,7 +738,7 @@ outbound_dpr_retries(Config) ->
                     <<"diameter.peer.reconnect_scheduled">>,
                     erlang:monotonic_time(millisecond) + 2000
                 ),
-                ?assertEqual(<<"tc">>, maps:get(<<"timer_kind">>, Retry)),
+                ?assertEqual(<<"tc">>, opendsc_log_test_helpers:field(Retry, <<"timer_kind">>)),
                 Start = erlang:monotonic_time(millisecond),
                 {ok, Again} = gen_tcp:accept(L, 2500),
                 Elapsed = erlang:monotonic_time(millisecond) - Start,
@@ -751,11 +755,11 @@ outbound_tw_recovery(Config) ->
             <<"diameter.peer.reconnect_scheduled">>,
             erlang:monotonic_time(millisecond) + 2000
         ),
-        ?assertEqual(<<"tw">>, maps:get(<<"timer_kind">>, Retry)),
-        ?assertEqual(4000, maps:get(<<"delay_min_ms">>, Retry)),
-        ?assertEqual(8000, maps:get(<<"delay_max_ms">>, Retry)),
-        ?assertEqual(null, maps:get(<<"scheduling_anchor">>, Retry)),
-        Start = maps:get(<<"observed_at_ms">>, Retry),
+        ?assertEqual(<<"tw">>, opendsc_log_test_helpers:field(Retry, <<"timer_kind">>)),
+        ?assertEqual(4000, opendsc_log_test_helpers:field(Retry, <<"delay_min_ms">>)),
+        ?assertEqual(8000, opendsc_log_test_helpers:field(Retry, <<"delay_max_ms">>)),
+        ?assertEqual(null, opendsc_log_test_helpers:field(Retry, <<"scheduling_anchor">>)),
+        Start = opendsc_log_test_helpers:field(Retry, <<"observed_at_ms">>),
         {ok, Again} = gen_tcp:accept(L, 10000),
         Elapsed = erlang:monotonic_time(millisecond) - Start,
         ?assert(Elapsed >= 3800 andalso Elapsed < 9000),
@@ -776,9 +780,9 @@ delayed_retry_observation(Config) ->
             <<"diameter.peer.reconnect_scheduled">>,
             erlang:monotonic_time(millisecond) + 1000
         ),
-        ?assertEqual(<<"tw">>, maps:get(<<"timer_kind">>, Retry)),
-        ?assertEqual(null, maps:get(<<"scheduling_anchor">>, Retry)),
-        ?assert(maps:get(<<"observed_at_ms">>, Retry) - Start >= 2200),
+        ?assertEqual(<<"tw">>, opendsc_log_test_helpers:field(Retry, <<"timer_kind">>)),
+        ?assertEqual(null, opendsc_log_test_helpers:field(Retry, <<"scheduling_anchor">>)),
+        ?assert(opendsc_log_test_helpers:field(Retry, <<"observed_at_ms">>) - Start >= 2200),
         {ok, Again} = gen_tcp:accept(L, 9000),
         Elapsed = erlang:monotonic_time(millisecond) - Start,
         ?assert(Elapsed >= 3800 andalso Elapsed < 9000),
@@ -799,8 +803,8 @@ recovery_attempt_failure(Config) ->
                 <<"diameter.peer.reconnect_scheduled">>,
                 erlang:monotonic_time(millisecond) + 1000
             ),
-            ?assertEqual(<<"tw">>, maps:get(<<"timer_kind">>, Retry)),
-            ?assertEqual(2, maps:get(<<"attempt">>, Retry)),
+            ?assertEqual(<<"tw">>, opendsc_log_test_helpers:field(Retry, <<"timer_kind">>)),
+            ?assertEqual(2, opendsc_log_test_helpers:field(Retry, <<"attempt">>)),
             {ok, Again} = gen_tcp:accept(L, 10000),
             gen_tcp:close(Again)
         after
@@ -842,10 +846,10 @@ outbound_reopen(Config) ->
             ),
             answer_watchdog(Again),
             Up = wait_event(<<"diameter.peer.up">>, erlang:monotonic_time(millisecond) + 1000),
-            ?assertEqual(2, maps:get(<<"attempt">>, Up)),
-            ?assertEqual(<<"reopen">>, maps:get(<<"previous_state">>, Up)),
-            ?assertEqual(<<"okay">>, maps:get(<<"new_state">>, Up)),
-            ?assertEqual(<<"out.example.net">>, maps:get(<<"peer_id">>, Up)),
+            ?assertEqual(2, opendsc_log_test_helpers:field(Up, <<"attempt">>)),
+            ?assertEqual(<<"reopen">>, opendsc_log_test_helpers:field(Up, <<"previous_state">>)),
+            ?assertEqual(<<"okay">>, opendsc_log_test_helpers:field(Up, <<"new_state">>)),
+            ?assertEqual(<<"out.example.net">>, opendsc_log_test_helpers:field(Up, <<"peer_id">>)),
             ok = gen_tcp:send(
                 Again,
                 opendsc_test_peer:packet(
@@ -953,7 +957,13 @@ concurrent_duplicates(Config) ->
                 ?assertEqual(2001, diameter_gen_base_rfc6733:'#get-'('Result-Code', DWA)),
                 Logs = collect_logs([]),
                 ?assertEqual(
-                    7, length([L || #{<<"reason">> := <<"duplicate_connection">>} = L <- Logs])
+                    7,
+                    length([
+                        L
+                     || L <- Logs,
+                        opendsc_log_test_helpers:field(L, <<"reason">>) =:=
+                            <<"duplicate_connection">>
+                    ])
                 ),
                 ?assertEqual([], [
                     L
@@ -1060,7 +1070,7 @@ suspect_stop(Config) ->
     end.
 wait_suspect(Deadline) ->
     Log = wait_event(<<"diameter.peer.watchdog">>, Deadline),
-    case maps:get(<<"new_state">>, Log) of
+    case opendsc_log_test_helpers:field(Log, <<"new_state">>) of
         <<"suspect">> -> ok;
         _ -> wait_suspect(Deadline)
     end.
@@ -1079,9 +1089,9 @@ escaped_identity(Config) ->
             <<"diameter.peer.admission_rejected">>,
             erlang:monotonic_time(millisecond) + 1000
         ),
-        ?assertEqual(Host, maps:get(<<"peer_origin_host">>, Log)),
-        ?assertEqual(null, maps:get(<<"peer_id">>, Log)),
-        ?assertEqual(list_to_binary(inet:ntoa(Address)), maps:get(<<"remote_address">>, Log))
+        ?assertEqual(Host, opendsc_log_test_helpers:field(Log, <<"peer_origin_host">>)),
+        ?assertEqual(null, opendsc_log_test_helpers:field(Log, <<"peer_id">>)),
+        ?assertEqual(list_to_binary(inet:ntoa(Address)), opendsc_log_test_helpers:field(Log, <<"remote_address">>))
     after
         gen_tcp:close(S)
     end.
@@ -1113,10 +1123,10 @@ forged_host_ip(Config) ->
             <<"diameter.peer.admission_rejected">>,
             erlang:monotonic_time(millisecond) + 1000
         ),
-        ?assertEqual(<<"unknown_address">>, maps:get(<<"reason">>, Log)),
-        ?assertEqual(list_to_binary(inet:ntoa(Actual)), maps:get(<<"remote_address">>, Log)),
-        ?assertEqual(null, maps:get(<<"peer_id">>, Log)),
-        ?assertEqual(<<"in.example.net">>, maps:get(<<"peer_origin_host">>, Log))
+        ?assertEqual(<<"unknown_address">>, opendsc_log_test_helpers:field(Log, <<"reason">>)),
+        ?assertEqual(list_to_binary(inet:ntoa(Actual)), opendsc_log_test_helpers:field(Log, <<"remote_address">>)),
+        ?assertEqual(null, opendsc_log_test_helpers:field(Log, <<"peer_id">>)),
+        ?assertEqual(<<"in.example.net">>, opendsc_log_test_helpers:field(Log, <<"peer_origin_host">>))
     after
         gen_tcp:close(S)
     end.
@@ -1198,10 +1208,10 @@ admission_matrix(Config) ->
                                         <<"diameter.peer.admission_rejected">>,
                                         erlang:monotonic_time(millisecond) + 1000
                                     ),
-                                    ?assertEqual(Reason, maps:get(<<"reason">>, Rejected)),
+                                    ?assertEqual(Reason, opendsc_log_test_helpers:field(Rejected, <<"reason">>)),
                                     ?assertEqual(
                                         list_to_binary(inet:ntoa(Address)),
-                                        maps:get(<<"remote_address">>, Rejected)
+                                        opendsc_log_test_helpers:field(Rejected, <<"remote_address">>)
                                     )
                                 after
                                     gen_tcp:close(S)
@@ -1245,7 +1255,7 @@ admission_matrix(Config) ->
                                     erlang:monotonic_time(millisecond) + 1000
                                 ),
                                 ?assertEqual(
-                                    <<"duplicate_connection">>, maps:get(<<"reason">>, Duplicate)
+                                    <<"duplicate_connection">>, opendsc_log_test_helpers:field(Duplicate, <<"reason">>)
                                 ),
                                 ok = gen_tcp:send(
                                     S1,
@@ -1297,12 +1307,12 @@ outbound_mismatch(Config) ->
                         <<"diameter.peer.admission_rejected">>,
                         erlang:monotonic_time(millisecond) + 1000
                     ),
-                    ?assertEqual(<<"identity_mismatch">>, maps:get(<<"reason">>, Rejected)),
+                    ?assertEqual(<<"identity_mismatch">>, opendsc_log_test_helpers:field(Rejected, <<"reason">>)),
                     Retry = wait_event(
                         <<"diameter.peer.reconnect_scheduled">>,
                         erlang:monotonic_time(millisecond) + 1000
                     ),
-                    ?assertEqual(<<"tc">>, maps:get(<<"timer_kind">>, Retry)),
+                    ?assertEqual(<<"tc">>, opendsc_log_test_helpers:field(Retry, <<"timer_kind">>)),
                     {ok, Again} = gen_tcp:accept(L, 2500),
                     gen_tcp:close(Again)
                 after
@@ -1337,8 +1347,8 @@ outbound_capx_timeout(Config) ->
                 erlang:monotonic_time(millisecond) + 1000
             ),
             assert_capx_context(Timeout, <<"outbound">>, Address),
-            ?assertEqual(<<"out.example.net">>, maps:get(<<"peer_id">>, Timeout)),
-            ?assertEqual(<<"configuration">>, maps:get(<<"identity_source">>, Timeout))
+            ?assertEqual(<<"out.example.net">>, opendsc_log_test_helpers:field(Timeout, <<"peer_id">>)),
+            ?assertEqual(<<"configuration">>, opendsc_log_test_helpers:field(Timeout, <<"identity_source">>))
         after
             gen_tcp:close(S)
         end
@@ -1373,7 +1383,7 @@ remote_disconnect(Config) ->
                     <<"diameter.peer.dpr_received">>,
                     erlang:monotonic_time(millisecond) + 1000
                 ),
-                ?assertEqual(Cause, maps:get(<<"disconnect_cause">>, Received)),
+                ?assertEqual(Cause, opendsc_log_test_helpers:field(Received, <<"disconnect_cause">>)),
                 Logs = collect_logs([]),
                 ?assertEqual([], [
                     L
@@ -1472,10 +1482,12 @@ configuration_snapshot(Config) ->
             <<"config.peer_invalid">>,
             erlang:monotonic_time(millisecond) + 1000
         ),
-        ?assertEqual(<<"invalid.example.net">>, maps:get(<<"peer_id">>, InvalidLog)),
-        ?assertEqual(1, maps:get(<<"index">>, InvalidLog)),
-        ?assertEqual(<<"unknown_field">>, maps:get(<<"reason">>, InvalidLog)),
-        ?assertEqual(<<"secret">>, maps:get(<<"field">>, InvalidLog)),
+        ?assertEqual(
+            <<"invalid.example.net">>, opendsc_log_test_helpers:field(InvalidLog, <<"peer_id">>)
+        ),
+        ?assertEqual(1, opendsc_log_test_helpers:field(InvalidLog, <<"index">>)),
+        ?assertEqual(<<"unknown_field">>, opendsc_log_test_helpers:field(InvalidLog, <<"reason">>)),
+        ?assertEqual(<<"secret">>, opendsc_log_test_helpers:field(InvalidLog, <<"field">>)),
         ?assertEqual(
             nomatch,
             binary:match(
@@ -1484,8 +1496,8 @@ configuration_snapshot(Config) ->
             )
         ),
         Loaded = wait_event(<<"config.peers_loaded">>, erlang:monotonic_time(millisecond) + 1000),
-        ?assertEqual(1, maps:get(<<"loaded">>, Loaded)),
-        ?assertEqual(1, maps:get(<<"skipped">>, Loaded)),
+        ?assertEqual(1, opendsc_log_test_helpers:field(Loaded, <<"loaded">>)),
+        ?assertEqual(1, opendsc_log_test_helpers:field(Loaded, <<"skipped">>)),
         ok = file:write_file(File, <<"{\"peers\":[]}">>),
         S = connect(Port, <<"in.example.net">>),
         gen_tcp:close(S),
@@ -1559,22 +1571,22 @@ capabilities_timeout(Config) ->
         [Timeout] = [L || #{<<"event">> := <<"diameter.peer.capx_timeout">>} = L <- Logs],
         {Address, _} = endpoint(Config),
         assert_capx_context(Timeout, <<"inbound">>, Address),
-        ?assertEqual(null, maps:get(<<"peer_id">>, Timeout)),
-        ?assertEqual(null, maps:get(<<"peer_origin_host">>, Timeout))
+        ?assertEqual(null, opendsc_log_test_helpers:field(Timeout, <<"peer_id">>)),
+        ?assertEqual(null, opendsc_log_test_helpers:field(Timeout, <<"peer_origin_host">>))
     after
         gen_tcp:close(S),
         opendsc:stop()
     end.
 assert_capx_context(Timeout, Direction, Address) ->
-    ?assertEqual(Direction, maps:get(<<"direction">>, Timeout)),
-    ?assertEqual(1000, maps:get(<<"deadline_ms">>, Timeout)),
+    ?assertEqual(Direction, opendsc_log_test_helpers:field(Timeout, <<"direction">>)),
+    ?assertEqual(1000, opendsc_log_test_helpers:field(Timeout, <<"deadline_ms">>)),
     ?assertEqual(<<"warning">>, maps:get(<<"level">>, Timeout)),
-    ?assertEqual(<<"opendsc.example.net">>, maps:get(<<"origin_host">>, Timeout)),
-    ?assertEqual(<<"example.net">>, maps:get(<<"origin_realm">>, Timeout)),
-    ?assertEqual(list_to_binary(inet:ntoa(Address)), maps:get(<<"local_address">>, Timeout)),
-    ?assertEqual(list_to_binary(inet:ntoa(Address)), maps:get(<<"remote_address">>, Timeout)),
-    ?assert(is_integer(maps:get(<<"local_port">>, Timeout))),
-    ?assert(is_integer(maps:get(<<"remote_port">>, Timeout))).
+    ?assertEqual(<<"opendsc.example.net">>, opendsc_log_test_helpers:field(Timeout, <<"origin_host">>)),
+    ?assertEqual(<<"example.net">>, opendsc_log_test_helpers:field(Timeout, <<"origin_realm">>)),
+    ?assertEqual(list_to_binary(inet:ntoa(Address)), opendsc_log_test_helpers:field(Timeout, <<"local_address">>)),
+    ?assertEqual(list_to_binary(inet:ntoa(Address)), opendsc_log_test_helpers:field(Timeout, <<"remote_address">>)),
+    ?assert(is_integer(opendsc_log_test_helpers:field(Timeout, <<"local_port">>))),
+    ?assert(is_integer(opendsc_log_test_helpers:field(Timeout, <<"remote_port">>))).
 watchdog_failure(Config) ->
     setup(Config, [peer(<<"in.example.net">>, Config)]),
     ok = opendsc:start(),
@@ -1582,7 +1594,7 @@ watchdog_failure(Config) ->
     S = connect(Port, <<"in.example.net">>),
     try
         Up = wait_event(<<"diameter.peer.up">>, erlang:monotonic_time(millisecond) + 1000),
-        silent_watchdog(S, maps:get(<<"timestamp">>, Up) div 1000, <<"in.example.net">>),
+        silent_watchdog(S, opendsc_log_test_helpers:timestamp_us(Up) div 1000, <<"in.example.net">>),
         Logs = collect_logs([]),
         assert_silent_down(Logs, <<"in.example.net">>),
         ?assertEqual([], [
@@ -1601,9 +1613,9 @@ outbound_watchdog_failure(Config) ->
             <<"diameter.peer.reconnect_scheduled">>,
             erlang:monotonic_time(millisecond) + 1000
         ),
-        ?assertEqual(<<"tw">>, maps:get(<<"timer_kind">>, Retry)),
-        ?assertEqual(4000, maps:get(<<"delay_min_ms">>, Retry)),
-        ?assertEqual(8000, maps:get(<<"delay_max_ms">>, Retry)),
+        ?assertEqual(<<"tw">>, opendsc_log_test_helpers:field(Retry, <<"timer_kind">>)),
+        ?assertEqual(4000, opendsc_log_test_helpers:field(Retry, <<"delay_min_ms">>)),
+        ?assertEqual(8000, opendsc_log_test_helpers:field(Retry, <<"delay_max_ms">>)),
         assert_silent_down(collect_logs([]), <<"out.example.net">>),
         {ok, Again} = gen_tcp:accept(L, 10000),
         ?assert(erlang:monotonic_time(millisecond) - ClosedAt >= 3800),
@@ -1613,8 +1625,8 @@ outbound_watchdog_failure(Config) ->
             {ok, #diameter_packet{header = H}} = opendsc_test_peer:recv(Again, 1000),
             ok = send_cea(Again, H, <<"out.example.net">>, <<"example.net">>, Address),
             Reopen = watchdog_log(<<"reopen">>),
-            ?assertEqual(<<"down">>, maps:get(<<"previous_state">>, Reopen)),
-            ?assertEqual(2, maps:get(<<"attempt">>, Reopen)),
+            ?assertEqual(<<"down">>, opendsc_log_test_helpers:field(Reopen, <<"previous_state">>)),
+            ?assertEqual(2, opendsc_log_test_helpers:field(Reopen, <<"attempt">>)),
             lists:foreach(
                 fun(_) ->
                     answer_watchdog(Again),
@@ -1625,7 +1637,7 @@ outbound_watchdog_failure(Config) ->
             ),
             answer_watchdog(Again),
             Up = wait_event(<<"diameter.peer.up">>, erlang:monotonic_time(millisecond) + 1000),
-            ?assertEqual(<<"reopen">>, maps:get(<<"previous_state">>, Up))
+            ?assertEqual(<<"reopen">>, opendsc_log_test_helpers:field(Up, <<"previous_state">>))
         after
             gen_tcp:close(Again)
         end
@@ -1637,21 +1649,21 @@ silent_watchdog(S, Start, PeerId) ->
     DwrAt = erlang:system_time(millisecond),
     watchdog_interval(DwrAt - Start),
     Suspect = watchdog_log(<<"suspect">>),
-    ?assertEqual(<<"okay">>, maps:get(<<"previous_state">>, Suspect)),
-    SuspectAt = maps:get(<<"timestamp">>, Suspect) div 1000,
+    ?assertEqual(<<"okay">>, opendsc_log_test_helpers:field(Suspect, <<"previous_state">>)),
+    SuspectAt = opendsc_log_test_helpers:timestamp_us(Suspect) div 1000,
     watchdog_interval(SuspectAt - DwrAt),
     Down = watchdog_log(<<"down">>),
-    ?assertEqual(<<"suspect">>, maps:get(<<"previous_state">>, Down)),
-    DownAt = maps:get(<<"timestamp">>, Down) div 1000,
+    ?assertEqual(<<"suspect">>, opendsc_log_test_helpers:field(Down, <<"previous_state">>)),
+    DownAt = opendsc_log_test_helpers:timestamp_us(Down) div 1000,
     watchdog_interval(DownAt - SuspectAt),
     ?assertEqual({error, closed}, gen_tcp:recv(S, 0, 1000)),
     ClosedAt = erlang:system_time(millisecond),
     ?assert(ClosedAt - DownAt >= -200 andalso ClosedAt - DownAt < 1000),
     lists:foreach(
         fun(E) ->
-            ?assertEqual(PeerId, maps:get(<<"peer_id">>, E)),
-            ?assertNotEqual(null, maps:get(<<"local_address">>, E)),
-            ?assertNotEqual(null, maps:get(<<"remote_address">>, E))
+            ?assertEqual(PeerId, opendsc_log_test_helpers:field(E, <<"peer_id">>)),
+            ?assertNotEqual(null, opendsc_log_test_helpers:field(E, <<"local_address">>)),
+            ?assertNotEqual(null, opendsc_log_test_helpers:field(E, <<"remote_address">>))
         end,
         [Suspect, Down]
     ).
@@ -1659,17 +1671,17 @@ watchdog_log(State) ->
     watchdog_log(State, erlang:monotonic_time(millisecond) + 10000).
 watchdog_log(State, Deadline) ->
     Log = wait_event(<<"diameter.peer.watchdog">>, Deadline),
-    case maps:get(<<"new_state">>, Log) of
+    case opendsc_log_test_helpers:field(Log, <<"new_state">>) of
         State -> Log;
         _ -> watchdog_log(State, Deadline)
     end.
 watchdog_interval(Elapsed) -> ?assert(Elapsed >= 3800 andalso Elapsed < 9000).
 assert_silent_down(Logs, PeerId) ->
     [Down] = [E || #{<<"event">> := <<"diameter.peer.down">>} = E <- Logs],
-    ?assertEqual(PeerId, maps:get(<<"peer_id">>, Down)),
-    ?assertEqual(<<"suspect">>, maps:get(<<"previous_state">>, Down)),
-    ?assertEqual(<<"down">>, maps:get(<<"new_state">>, Down)),
-    ?assert(maps:get(<<"uptime_ms">>, Down) >= 11400).
+    ?assertEqual(PeerId, opendsc_log_test_helpers:field(Down, <<"peer_id">>)),
+    ?assertEqual(<<"suspect">>, opendsc_log_test_helpers:field(Down, <<"previous_state">>)),
+    ?assertEqual(<<"down">>, opendsc_log_test_helpers:field(Down, <<"new_state">>)),
+    ?assert(opendsc_log_test_helpers:field(Down, <<"uptime_ms">>) >= 11400).
 collect_logs(Acc) ->
     receive
         {json_log, Bin} -> collect_logs([json:decode(Bin) | Acc])

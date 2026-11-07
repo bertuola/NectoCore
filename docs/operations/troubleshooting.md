@@ -1,6 +1,8 @@
 # Troubleshooting
 
-F1/F3 expose peer, configuration and routing diagnostics as structured JSON log events.
+F1/F3/F4 expose peer, configuration, routing and route-availability diagnostics
+as structured JSON log events. The F4 implementation is local work and does not
+close F1/F2, Linux deployment or release acceptance.
 It has no peer-status API, alarm manager, health endpoint, metrics interface,
 or packet-capture facility. Do not infer a healthy peer from a running OTP
 application alone.
@@ -18,6 +20,7 @@ application alone.
 | `diameter.peer.capx_timeout` | Use `direction` to distinguish inbound CER wait from outbound CEA wait. Check TCP reachability and the remote Diameter identity; the event includes the configured deadline. |
 | `diameter.peer.connect_failed` or `diameter.peer.reconnect_scheduled` | Check the configured outbound literal address/port and network reachability. Retry timing fields describe OTP's timer duration and observed publication time, not an exact timer-rearm timestamp. |
 | `diameter.peer.down` or a watchdog transition | Review `reason`, previous/new state, peer identity provenance, and endpoint fields. Check the remote peer and path before changing configured watchdog/connect timers. |
+| `diameter.realm.unreachable` | The previously usable configured realm route became unavailable. Check the named `msg.destination_realm`, `impact.realms_without_route`, peer id and connection/retry context; reconnecting the route peer allows a later outage to emit a new transition. |
 | `diameter.peer.dpa_timeout` | The peer did not return the matching DPA before the configured per-peer deadline. Check the peer's shutdown handling and correlate Hop-by-Hop/End-to-End behavior using the peer's own diagnostics; do not treat timeout cleanup as graceful acknowledgement. |
 | `diameter.integration.error` during stop | Treat a returned `{error, Reason}` as a failed or forced shutdown, not success. Use its bounded-lifecycle `reason` and related peer events to diagnose the failure. |
 | `diameter.routing.rejected`, 3003 `unknown_realm` | Add or correct the exact Destination-Realm route; there is no default or fallback. Realm matching is case-insensitive. |
@@ -26,11 +29,14 @@ application alone.
 | Minimum-envelope 5005/5009/5004 | Correct missing required identities, duplicate singleton routing AVPs or malformed identities at the sender. These are protocol-validation errors, not missing routes or S6a payload validation. |
 | `diameter.routing.forwarded` | Debug send intent only; filtered by default info logging. It does not prove delivery or success and may precede a late warning after the 5000ms answer timeout. |
 
-Use the [event catalogue](log-events.md) to interpret fields and nulls. Log
-context includes only validated routing identities, safe headers and a
-SHA-256 Session-Id hash, never raw Session-Id or application payloads. Do not
-enable ad-hoc payload logging or publish captured traffic containing subscriber
-data as a troubleshooting shortcut.
+Use the [event catalogue](log-events.md) to interpret nested paths, sensitivity
+classes and explicit nulls. Timestamps are UTC RFC 3339 `ts` values with six
+fractional digits. Log context includes safe headers and a SHA-256 Session-Id
+hash, never raw Session-Id or application payloads. IMSI, MSISDN, IPv4 and IPv6
+are partially masked; missing prefix metadata omits the value. Authentication
+and subscriber-profile data are never logged. Retention is the host's journald
+policy; OpenDSC adds no file sink, rotation or unmasked mode. Do not enable
+ad-hoc payload logging or publish captured traffic containing subscriber data.
 
 ## Deferred diagnostics
 

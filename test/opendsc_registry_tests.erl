@@ -151,20 +151,20 @@ observed_outbound_endpoints_test() ->
                                 ],
                                 ?assertEqual(
                                     list_to_binary(inet:ntoa(Local)),
-                                    maps:get(<<"local_address">>, Up)
+                                    opendsc_log_test_helpers:field(Up, <<"local_address">>)
                                 ),
-                                ?assertEqual(45000, maps:get(<<"local_port">>, Up)),
+                                ?assertEqual(45000, opendsc_log_test_helpers:field(Up, <<"local_port">>)),
                                 ?assertEqual(
                                     list_to_binary(inet:ntoa(Remote)),
-                                    maps:get(<<"remote_address">>, Up)
+                                    opendsc_log_test_helpers:field(Up, <<"remote_address">>)
                                 ),
-                                ?assertEqual(3869, maps:get(<<"remote_port">>, Up)),
-                                ?assertEqual(<<"cea">>, maps:get(<<"identity_source">>, Up)),
+                                ?assertEqual(3869, opendsc_log_test_helpers:field(Up, <<"remote_port">>)),
+                                ?assertEqual(<<"cea">>, opendsc_log_test_helpers:field(Up, <<"identity_source">>)),
                                 ?assertEqual(
-                                    <<"IN.EXAMPLE.NET">>, maps:get(<<"peer_origin_host">>, Up)
+                                    <<"IN.EXAMPLE.NET">>, opendsc_log_test_helpers:field(Up, <<"peer_origin_host">>)
                                 ),
                                 ?assertEqual(
-                                    <<"in.example.net">>, maps:get(<<"configured_origin_host">>, Up)
+                                    <<"in.example.net">>, opendsc_log_test_helpers:field(Up, <<"configured_origin_host">>)
                                 )
                             end)
                         end,
@@ -213,13 +213,13 @@ capabilities_timeout_context_test() ->
                     L
                  || #{<<"event">> := <<"diameter.peer.capx_timeout">>} = L <- logs([])
                 ],
-                ?assertEqual(Direction, maps:get(<<"direction">>, Timeout)),
-                ?assertEqual(5000, maps:get(<<"deadline_ms">>, Timeout)),
+                ?assertEqual(Direction, opendsc_log_test_helpers:field(Timeout, <<"direction">>)),
+                ?assertEqual(5000, opendsc_log_test_helpers:field(Timeout, <<"deadline_ms">>)),
                 ?assertEqual(<<"warning">>, maps:get(<<"level">>, Timeout)),
-                ?assertEqual(<<"127.0.0.1">>, maps:get(<<"local_address">>, Timeout)),
-                ?assertEqual(3868, maps:get(<<"local_port">>, Timeout)),
-                ?assertEqual(<<"127.0.0.1">>, maps:get(<<"remote_address">>, Timeout)),
-                ?assertEqual(3869, maps:get(<<"remote_port">>, Timeout))
+                ?assertEqual(<<"127.0.0.1">>, opendsc_log_test_helpers:field(Timeout, <<"local_address">>)),
+                ?assertEqual(3868, opendsc_log_test_helpers:field(Timeout, <<"local_port">>)),
+                ?assertEqual(<<"127.0.0.1">>, opendsc_log_test_helpers:field(Timeout, <<"remote_address">>)),
+                ?assertEqual(3869, opendsc_log_test_helpers:field(Timeout, <<"remote_port">>))
             end)
         end,
         [{accept, <<"inbound">>, 'CER'}, {connect, <<"outbound">>, 'CEA'}]
@@ -234,11 +234,11 @@ retry_context_test() ->
         await_dead(Owner),
         Logs = logs([]),
         [Failure] = [L || #{<<"event">> := <<"diameter.peer.connect_failed">>} = L <- Logs],
-        ?assertEqual(3869, maps:get(<<"remote_port">>, Failure)),
+        ?assertEqual(3869, opendsc_log_test_helpers:field(Failure, <<"remote_port">>)),
         [Retry] = [L || #{<<"event">> := <<"diameter.peer.reconnect_scheduled">>} = L <- Logs],
-        ?assertEqual(<<"tc">>, maps:get(<<"timer_kind">>, Retry)),
-        ?assertEqual(1000, maps:get(<<"delay_min_ms">>, Retry)),
-        ?assertEqual(1000, maps:get(<<"delay_max_ms">>, Retry))
+        ?assertEqual(<<"tc">>, opendsc_log_test_helpers:field(Retry, <<"timer_kind">>)),
+        ?assertEqual(1000, opendsc_log_test_helpers:field(Retry, <<"delay_min_ms">>)),
+        ?assertEqual(1000, opendsc_log_test_helpers:field(Retry, <<"delay_max_ms">>))
     end).
 
 provisional_failure_test() ->
@@ -374,7 +374,13 @@ stale_monitor_test() ->
         #{monitors := Ms, reservations := Rs} = sys:get_state(opendsc_registry),
         ?assert(maps:is_key(Owner, Ms)),
         ?assertMatch(#{<<"in">> := #{owner := Owner}}, Rs),
-        ?assertEqual([], logs([]))
+        ?assertEqual(
+            [],
+            [
+                E || E <- logs([]),
+                maps:get(<<"event">>, E, null) =:= <<"diameter.realm.unreachable">>
+            ]
+        )
     end).
 
 delayed_terminal_context_test_() ->
@@ -399,8 +405,8 @@ delayed_terminal_context() ->
         ?assertEqual(2, length(Watchdogs)),
         lists:foreach(
             fun(L) ->
-                ?assertEqual(<<"in">>, maps:get(<<"peer_id">>, L)),
-                ?assertEqual(<<"127.0.0.1">>, maps:get(<<"remote_address">>, L))
+                ?assertEqual(<<"in">>, opendsc_log_test_helpers:field(L, <<"peer_id">>)),
+                ?assertEqual(<<"127.0.0.1">>, opendsc_log_test_helpers:field(L, <<"remote_address">>))
             end,
             Watchdogs
         ),
@@ -454,9 +460,9 @@ reordered_lifecycle_test() ->
                     L
                  || #{<<"event">> := <<"diameter.peer.reconnect_scheduled">>} = L <- Logs
                 ],
-                ?assertEqual(<<"in">>, maps:get(<<"peer_id">>, Up)),
-                ?assertEqual(<<"in">>, maps:get(<<"peer_id">>, Down)),
-                ?assertEqual(<<"tw">>, maps:get(<<"timer_kind">>, Retry)),
+                ?assertEqual(<<"in">>, opendsc_log_test_helpers:field(Up, <<"peer_id">>)),
+                ?assertEqual(<<"in">>, opendsc_log_test_helpers:field(Down, <<"peer_id">>)),
+                ?assertEqual(<<"tw">>, opendsc_log_test_helpers:field(Retry, <<"timer_kind">>)),
                 ?assertEqual(
                     1, length([L || #{<<"event">> := <<"diameter.peer.watchdog">>} = L <- Logs])
                 )
@@ -541,7 +547,7 @@ suspect_disconnect_cleanup() ->
                 ok = opendsc_registry:service_event({watchdog, Ref, Owner, {suspect, down}, []}),
                 Logs = logs([]),
                 [Down] = [L || #{<<"event">> := <<"diameter.peer.down">>} = L <- Logs],
-                ?assertEqual(<<"suspect">>, maps:get(<<"previous_state">>, Down)),
+                ?assertEqual(<<"suspect">>, opendsc_log_test_helpers:field(Down, <<"previous_state">>)),
                 ?assertEqual([], [
                     L
                  || #{<<"event">> := <<"diameter.peer.dpa_timeout">>} = L <- Logs
@@ -615,6 +621,72 @@ associate(Owner, Tcp, Type, Peer, Address) ->
     ok = opendsc_registry:endpoints(Tcp, socket, Address, 3868, Address, 3869),
     ok = opendsc_registry:attach(Owner, Tcp).
 with_registry(Peers, Fun) ->
+    with_registry_config(#{tc_ms => 1000, tw_ms => 6000}, Peers, Fun).
+
+route_outage_transition_test() ->
+    Out = (peer())#{id => <<"out">>, direction => outbound, port => 3869},
+    Config = #{
+        origin_host => <<"relay.example.net">>,
+        origin_realm => <<"example.net">>,
+        tc_ms => 1000,
+        tw_ms => 6000,
+        routes => [#{realm => <<"home.example.net">>, peer_id => <<"out">>}]
+    },
+    with_registry_config(Config, [Out], fun(Owner, Tcp, Other) ->
+        associate(Owner, Tcp, connect, Out, {127, 0, 0, 1}),
+        ?assertEqual(ok, opendsc_registry:admit(Owner, <<"in.example.net">>, <<"example.net">>)),
+        ok = opendsc_registry:peer_up(Owner),
+        Ref = make_ref(),
+        ok = opendsc_registry:service_event({watchdog, Ref, Owner, {okay, down}, []}),
+        ok = opendsc_registry:service_event({watchdog, Ref, Owner, {down, down}, []}),
+        Unavailable = await_log_event(<<"diameter.realm.unreachable">>, 2000),
+        ?assertEqual(
+            <<"home.example.net">>,
+            maps:get(<<"destination_realm">>, maps:get(<<"msg">>, Unavailable))
+        ),
+        ?assertEqual(
+            [<<"home.example.net">>],
+            maps:get(<<"realms_without_route">>, maps:get(<<"impact">>, Unavailable))
+        ),
+        associate(Other, Other, connect, Out, {127, 0, 0, 1}),
+        ?assertEqual(ok, opendsc_registry:admit(Other, <<"in.example.net">>, <<"example.net">>)),
+        ok = opendsc_registry:peer_up(Other),
+        Ref2 = make_ref(),
+        ok = opendsc_registry:service_event({watchdog, Ref2, Other, {okay, down}, []}),
+        ok = opendsc_registry:service_event({watchdog, Ref2, Other, {down, down}, []}),
+        _ = await_log_event(<<"diameter.realm.unreachable">>, 2000),
+        ?assertEqual(
+            [],
+            [
+                E || E <- logs([]),
+                maps:get(<<"event">>, E, null) =:= <<"diameter.realm.unreachable">>
+            ]
+        )
+    end).
+
+route_never_usable_test() ->
+    Out = (peer())#{id => <<"out">>, direction => outbound, port => 3869},
+    Config = #{
+        tc_ms => 1000,
+        tw_ms => 6000,
+        routes => [#{realm => <<"home.example.net">>, peer_id => <<"out">>}]
+    },
+    with_registry_config(Config, [Out], fun(Owner, Tcp, _) ->
+        associate(Owner, Tcp, connect, Out, {127, 0, 0, 1}),
+        ?assertEqual(ok, opendsc_registry:admit(Owner, <<"in.example.net">>, <<"example.net">>)),
+        ok = opendsc_registry:service_event(
+            {watchdog, make_ref(), Owner, {initial, down}, []}
+        ),
+        ?assertEqual(
+            [],
+            [
+                E || E <- logs([]),
+                maps:get(<<"event">>, E, null) =:= <<"diameter.realm.unreachable">>
+            ]
+        )
+    end).
+
+with_registry_config(Config, Peers, Fun) ->
     Old = logger:get_primary_config(),
     ok = logger:set_primary_config(level, all),
     ok = logger:add_handler(
@@ -622,7 +694,7 @@ with_registry(Peers, Fun) ->
         opendsc_capture_handler,
         #{level => all, config => #{owner => self()}}
     ),
-    {ok, R} = opendsc_registry:start_link({#{tc_ms => 1000, tw_ms => 6000}, Peers}),
+    {ok, R} = opendsc_registry:start_link({Config, Peers}),
     Pids = [
         spawn(fun() ->
             receive
@@ -651,5 +723,17 @@ await_dead(Pid) ->
 logs(Acc) ->
     receive
         {json_log, Bin} -> logs([json:decode(Bin) | Acc])
-    after 20 -> lists:reverse(Acc)
+    after 100 -> lists:reverse(Acc)
+    end.
+
+await_log_event(Name, Timeout) ->
+    receive
+        {json_log, Bin} ->
+            Event = json:decode(Bin),
+            case maps:get(<<"event">>, Event, null) of
+                Name -> Event;
+                _ -> await_log_event(Name, Timeout)
+            end
+    after Timeout ->
+        ?assert(false)
     end.

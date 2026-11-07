@@ -17,9 +17,15 @@ start(_, _) ->
     {ok, OldHandler} = logger:get_handler_config(default),
     OldPrimary = logger:get_primary_config(),
     ok = logger:set_handler_config(default, formatter, {opendsc_json_formatter, #{}}),
+    ok = logger:add_handler_filter(
+        default,
+        opendsc_safety,
+        {fun opendsc_log:safety_filter/2, undefined}
+    ),
     ok = logger:set_primary_config(level, info),
     State = #{
         logger => maps:get(formatter, OldHandler),
+        filters => maps:get(filters, OldHandler, []),
         level => maps:get(level, OldPrimary)
     },
     case start_configured() of
@@ -67,7 +73,31 @@ prep_stop(State) ->
             end
     end.
 -doc "OTP application stop/1 callback: restore the default logger formatter and primary level captured by start/2. Returns ok on success. Introduced in 0.1.0.".
-stop(#{logger := Formatter, level := Level}) ->
+stop(#{logger := Formatter, filters := Filters, level := Level}) ->
+    ok = logger:remove_handler_filter(default, opendsc_safety),
+    restore_filters(Filters),
     ok = logger:set_handler_config(default, formatter, Formatter),
     ok = logger:set_primary_config(level, Level).
+
+restore_filters(Filters) ->
+    {ok, Handler} = logger:get_handler_config(default),
+    Current = maps:get(filters, Handler, []),
+    lists:foreach(
+        fun({Id, _}) ->
+            case lists:keymember(Id, 1, Filters) of
+                true -> ok;
+                false -> ok = logger:remove_handler_filter(default, Id)
+            end
+        end,
+        Current
+    ),
+    lists:foreach(
+        fun({Id, Filter}) ->
+            case lists:keymember(Id, 1, Current) of
+                true -> ok;
+                false -> ok = logger:add_handler_filter(default, Id, Filter)
+            end
+        end,
+        Filters
+    ).
 publish(#{event := Name} = D) -> opendsc_log:emit(Name, D).

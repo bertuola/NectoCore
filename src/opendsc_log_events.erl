@@ -9,6 +9,9 @@
     lookup/1,
     common_fields/0,
     common_field_definitions/0,
+    field_definitions/0,
+    field_path/1,
+    sensitivity/1,
     allowed_fields/0,
     level/2
 ]).
@@ -16,6 +19,7 @@
 -type event() :: #{
     name := binary(),
     description := binary(),
+    trigger := binary(),
     level := error | warning | info | debug | conditional,
     fields := [{atom(), binary()}]
 }.
@@ -192,6 +196,17 @@ events() ->
             ]
         ),
         definition(
+            <<"diameter.realm.unreachable">>,
+            <<"A previously usable configured realm route became unavailable.">>,
+            warning,
+            [
+                {destination_realm, <<"Configured realm whose route is unavailable.">>},
+                {realms_without_route, <<"Configured realms with no usable route peer.">>},
+                {uptime_ms, <<"Connection uptime in milliseconds, when known.">>},
+                {attempt, <<"Observed reconnect attempt number, when known.">>}
+            ]
+        ),
+        definition(
             <<"diameter.request.invalid">>,
             <<"A malformed application request was rejected with its protocol validation result.">>,
             warning,
@@ -272,6 +287,153 @@ common_field_definitions() ->
         {remote_port, <<"Actual remote socket port, when available.">>}
     ].
 
+-doc "Return the complete scalar field inventory with nested JSON path, meaning, and sensitivity class. Introduced in 0.1.0.".
+-spec field_definitions() -> [{atom(), binary(), binary(), atom()}].
+field_definitions() ->
+    Names = lists:usort(
+        [ts, level, event, node, service, local, peer, transport, state, reason,
+            connection, msg, impact, details] ++ allowed_fields()
+    ),
+    [
+        {Name, field_path(Name), field_meaning(Name), sensitivity(Name)}
+     || Name <- Names
+    ].
+
+-doc "Return the nested JSON path for a registered input field or schema property. Introduced in 0.1.0.".
+-spec field_path(atom()) -> binary().
+field_path(ts) -> <<"ts">>;
+field_path(level) -> <<"level">>;
+field_path(event) -> <<"event">>;
+field_path(node) -> <<"node">>;
+field_path(service) -> <<"service">>;
+field_path(local) -> <<"local">>;
+field_path(peer) -> <<"peer">>;
+field_path(transport) -> <<"transport">>;
+field_path(state) -> <<"state">>;
+field_path(reason) -> <<"reason">>;
+field_path(connection) -> <<"connection">>;
+field_path(msg) -> <<"msg">>;
+field_path(impact) -> <<"impact">>;
+field_path(details) -> <<"details">>;
+field_path(origin_host) -> <<"local.origin_host">>;
+field_path(origin_realm) -> <<"local.origin_realm">>;
+field_path(peer_id) -> <<"peer.id">>;
+field_path(peer_origin_host) -> <<"peer.origin_host">>;
+field_path(peer_origin_realm) -> <<"peer.origin_realm">>;
+field_path(identity_source) -> <<"peer.identity_source">>;
+field_path(configured_origin_host) -> <<"peer.configured_origin_host">>;
+field_path(configured_origin_realm) -> <<"peer.configured_origin_realm">>;
+field_path(vendor_id) -> <<"peer.vendor_id">>;
+field_path(product_name) -> <<"peer.product_name">>;
+field_path(applications) -> <<"peer.applications">>;
+field_path(role) -> <<"peer.role">>;
+field_path(direction) -> <<"peer.direction">>;
+field_path(transport_protocol) -> <<"transport.protocol">>;
+field_path(local_address) -> <<"transport.local_address">>;
+field_path(local_port) -> <<"transport.local_port">>;
+field_path(remote_address) -> <<"transport.remote_address">>;
+field_path(remote_port) -> <<"transport.remote_port">>;
+field_path(previous_state) -> <<"state.from">>;
+field_path(new_state) -> <<"state.to">>;
+field_path(reason_detail) -> <<"reason.detail">>;
+field_path(deadline_ms) -> <<"reason.deadline_ms">>;
+field_path(disconnect_cause) -> <<"reason.disconnect_cause">>;
+field_path(uptime_ms) -> <<"connection.uptime_ms">>;
+field_path(attempt) -> <<"connection.reconnect_attempt">>;
+field_path(timer_kind) -> <<"connection.timer_kind">>;
+field_path(timing_kind) -> <<"connection.timing_kind">>;
+field_path(delay_min_ms) -> <<"connection.delay_min_ms">>;
+field_path(delay_max_ms) -> <<"connection.delay_max_ms">>;
+field_path(scheduling_anchor) -> <<"connection.scheduling_anchor">>;
+field_path(observed_at_ms) -> <<"connection.observed_at_ms">>;
+field_path(route_peer_id) -> <<"msg.route_peer_id">>;
+field_path(session_id_hash) -> <<"msg.session_id_hash">>;
+field_path(hop_by_hop_id) -> <<"msg.hop_by_hop_id">>;
+field_path(end_to_end_id) -> <<"msg.end_to_end_id">>;
+field_path(command_code) -> <<"msg.command_code">>;
+field_path(application_id) -> <<"msg.application_id">>;
+field_path(message_origin_host) -> <<"msg.message_origin_host">>;
+field_path(destination_realm) -> <<"msg.destination_realm">>;
+field_path(result_code) -> <<"msg.result_code">>;
+field_path(realms_without_route) -> <<"impact.realms_without_route">>;
+field_path(Field) -> <<"details.", (atom_to_binary(Field, utf8))/binary>>.
+
+-doc "Return the sensitivity class that controls whether a registered event field is emitted, masked, or suppressed. Introduced in 0.1.0.".
+-spec sensitivity(atom()) -> atom().
+sensitivity(imsi) -> imsi;
+sensitivity(msisdn) -> msisdn;
+sensitivity(ue_ipv4) -> ue_ipv4;
+sensitivity(ue_ipv6) -> ue_ipv6;
+sensitivity(authentication_material) -> never_log;
+sensitivity(subscriber_profile) -> never_log;
+sensitivity(payload) -> never_log;
+sensitivity(packet) -> never_log;
+sensitivity(session_id) -> never_log;
+sensitivity(imsi_mnc_digits) -> never_log;
+sensitivity(msisdn_country_code_length) -> never_log;
+sensitivity(peer_id) -> configured_identifier;
+sensitivity(route_peer_id) -> configured_identifier;
+sensitivity(session_id_hash) -> derived_correlation;
+sensitivity(origin_host) -> network_identity;
+sensitivity(origin_realm) -> network_identity;
+sensitivity(peer_origin_host) -> network_identity;
+sensitivity(peer_origin_realm) -> network_identity;
+sensitivity(configured_origin_host) -> network_identity;
+sensitivity(configured_origin_realm) -> network_identity;
+sensitivity(message_origin_host) -> network_identity;
+sensitivity(destination_realm) -> network_identity;
+sensitivity(realms_without_route) -> network_identity;
+sensitivity(command_code) -> protocol_metadata;
+sensitivity(application_id) -> protocol_metadata;
+sensitivity(hop_by_hop_id) -> protocol_metadata;
+sensitivity(end_to_end_id) -> protocol_metadata;
+sensitivity(result_code) -> protocol_metadata;
+sensitivity(_) -> operational.
+
+field_meaning(ts) -> <<"RFC 3339 UTC event timestamp with six fractional digits.">>;
+field_meaning(level) -> <<"Structured event severity.">>;
+field_meaning(event) -> <<"Stable structured event name.">>;
+field_meaning(local) -> <<"Local identity context object.">>;
+field_meaning(peer) -> <<"Peer identity and capability context object.">>;
+field_meaning(transport) -> <<"Observed transport endpoint context object.">>;
+field_meaning(state) -> <<"State transition context object.">>;
+field_meaning(reason) -> <<"Bounded reason context object.">>;
+field_meaning(connection) -> <<"Connection lifecycle and retry context object.">>;
+field_meaning(msg) -> <<"Safe Diameter message context object.">>;
+field_meaning(impact) -> <<"Operational impact context object.">>;
+field_meaning(details) -> <<"Allowlisted event-specific fields.">>;
+field_meaning(node) -> <<"OTP node identity.">>;
+field_meaning(service) -> <<"OpenDSC service identity.">>;
+field_meaning(transport_protocol) -> <<"Transport protocol.">>;
+field_meaning(reason_detail) -> <<"Safe bounded reason detail, when known.">>;
+field_meaning(imsi) -> <<"Partially masked IMSI; MCC and MNC are retained.">>;
+field_meaning(msisdn) -> <<"Partially masked MSISDN; country code is retained.">>;
+field_meaning(ue_ipv4) -> <<"Partially masked UE IPv4 address.">>;
+field_meaning(ue_ipv6) -> <<"Partially masked UE IPv6 address.">>;
+field_meaning(authentication_material) -> <<"Never emitted; authentication material is prohibited.">>;
+field_meaning(subscriber_profile) -> <<"Never emitted; subscriber-profile data is prohibited.">>;
+field_meaning(payload) -> <<"Never emitted; message payload is prohibited.">>;
+field_meaning(packet) -> <<"Never emitted; packet data is prohibited.">>;
+field_meaning(session_id) -> <<"Never emitted; raw Session-Id is prohibited.">>;
+field_meaning(imsi_mnc_digits) -> <<"Private masking metadata; never emitted.">>;
+field_meaning(msisdn_country_code_length) -> <<"Private masking metadata; never emitted.">>;
+field_meaning(Field) ->
+    case lists:keyfind(Field, 1, common_field_definitions()) of
+        {Field, Meaning} ->
+            Meaning;
+        false ->
+            case
+                lists:keyfind(
+                    Field,
+                    1,
+                    lists:append([maps:get(fields, E) || E <- events()])
+                )
+            of
+                {Field, EventMeaning} -> EventMeaning;
+                false -> <<"Allowlisted event-specific field.">>
+            end
+    end.
+
 -doc "Return the complete allowlist of common and event-specific context fields. Unknown fields are discarded. Introduced in 0.1.0.".
 -spec allowed_fields() -> [atom()].
 allowed_fields() ->
@@ -305,7 +467,21 @@ allowed_fields() ->
                 hop_by_hop_id,
                 end_to_end_id,
                 message_origin_host,
-                destination_realm
+                destination_realm,
+                transport_protocol,
+                reason_detail,
+                realms_without_route,
+                imsi,
+                imsi_mnc_digits,
+                msisdn,
+                msisdn_country_code_length,
+                ue_ipv4,
+                ue_ipv6,
+                authentication_material,
+                subscriber_profile,
+                payload,
+                packet,
+                session_id
             ]
     ).
 
@@ -324,6 +500,7 @@ level(<<"diameter.peer.connect_failed">>, _) -> warning;
 level(<<"diameter.peer.capx_timeout">>, _) -> warning;
 level(<<"diameter.peer.admission_rejected">>, _) -> warning;
 level(<<"diameter.peer.down">>, _) -> warning;
+level(<<"diameter.realm.unreachable">>, _) -> warning;
 level(<<"diameter.peer.dpa_timeout">>, _) -> warning;
 level(<<"diameter.request.rejected">>, _) -> warning;
 level(<<"diameter.request.invalid">>, _) -> warning;
@@ -332,7 +509,7 @@ level(<<"config.peers_file_missing">>, _) -> warning;
 level(_, _) -> info.
 
 definition(Name, Description, Level, Fields) ->
-    #{name => Name, description => Description, level => Level, fields => Fields}.
+    #{name => Name, description => Description, trigger => Description, level => Level, fields => Fields}.
 
 routing_fields() ->
     [

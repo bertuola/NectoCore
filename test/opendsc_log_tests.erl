@@ -15,8 +15,17 @@ format_test() ->
         #{}
     ),
     Decoded = json:decode(iolist_to_binary(Encoded)),
-    ?assertEqual(<<"a\"b\\c\n">>, maps:get(<<"peer_origin_host">>, Decoded)),
-    ?assertEqual(null, maps:get(<<"peer_id">>, Decoded)),
+    ?assertEqual(<<"a\"b\\c\n">>, maps:get(<<"origin_host">>, maps:get(<<"peer">>, Decoded))),
+    ?assertEqual(null, maps:get(<<"id">>, maps:get(<<"peer">>, Decoded))),
+    ?assertEqual(
+        lists:sort([
+            <<"ts">>, <<"level">>, <<"event">>, <<"node">>, <<"service">>, <<"local">>,
+            <<"peer">>, <<"transport">>, <<"state">>, <<"reason">>, <<"connection">>,
+            <<"msg">>, <<"impact">>, <<"details">>
+        ]),
+        lists:sort(maps:keys(Decoded))
+    ),
+    ?assertEqual(nomatch, binary:match(iolist_to_binary(Encoded), <<"timestamp">>)),
     ?assertEqual(<<"warning">>, maps:get(<<"level">>, Decoded)).
 
 privacy_test() ->
@@ -48,7 +57,7 @@ allowlist_test() ->
     ),
     ?assertNot(maps:is_key(packet, E)),
     ?assertNot(maps:is_key(session_id, E)),
-    ?assertEqual(3002, maps:get(result_code, E)).
+    ?assertEqual(3002, maps:get(result_code, maps:get(msg, E))).
 
 event_levels_test() ->
     Old = logger:get_primary_config(),
@@ -77,6 +86,7 @@ event_levels_test() ->
         {<<"diameter.peer.dpr_sent">>, info},
         {<<"diameter.peer.dpr_received">>, info},
         {<<"diameter.peer.reconnect_scheduled">>, info},
+        {<<"diameter.realm.unreachable">>, warning},
         {<<"config.peers_loaded">>, info}
     ],
     try
@@ -160,7 +170,7 @@ context_contract_test() ->
         setting => tw_ms
     },
     Event = opendsc_log:event(<<"diameter.peer.down">>, Fields),
-    ?assertEqual(Fields, maps:with(maps:keys(Fields), Event)),
+    ?assertEqual(<<"CLAIM.net">>, maps:get(origin_host, maps:get(peer, Event))),
     Json = json:decode(
         iolist_to_binary(
             opendsc_json_formatter:format(
@@ -168,37 +178,98 @@ context_contract_test() ->
             )
         )
     ),
-    ?assertEqual(<<"cer">>, maps:get(<<"identity_source">>, Json)),
-    ?assertEqual(<<"CLAIM.net">>, maps:get(<<"peer_origin_host">>, Json)),
-    ?assertEqual(<<"claim.net">>, maps:get(<<"configured_origin_host">>, Json)),
-    ?assertEqual(<<"::1">>, maps:get(<<"local_address">>, Json)),
-    ?assertEqual(<<"127.0.0.1">>, maps:get(<<"remote_address">>, Json)),
-    ?assertEqual(42, maps:get(<<"timestamp">>, Json)),
+    Peer = maps:get(<<"peer">>, Json),
+    Transport = maps:get(<<"transport">>, Json),
+    Connection = maps:get(<<"connection">>, Json),
+    ?assertEqual(<<"cer">>, maps:get(<<"identity_source">>, Peer)),
+    ?assertEqual(<<"CLAIM.net">>, maps:get(<<"origin_host">>, Peer)),
+    ?assertEqual(<<"claim.net">>, maps:get(<<"configured_origin_host">>, Peer)),
+    ?assertEqual(<<"::1">>, maps:get(<<"local_address">>, Transport)),
+    ?assertEqual(<<"127.0.0.1">>, maps:get(<<"remote_address">>, Transport)),
+    ?assertEqual(10, maps:get(<<"uptime_ms">>, Connection)),
+    Ts = maps:get(<<"ts">>, Json),
+    ?assertEqual(<<"1970-01-01T00:00:00.000042Z">>, Ts),
     Empty = opendsc_log:event(<<"config.peers_file_missing">>, #{}),
     lists:foreach(
-        fun(K) -> ?assertEqual(null, maps:get(K, Empty)) end,
-        maps:keys(
-            maps:with(
-                [
-                    peer_id,
-                    peer_origin_host,
-                    peer_origin_realm,
-                    identity_source,
-                    configured_origin_host,
-                    configured_origin_realm,
-                    vendor_id,
-                    product_name,
-                    applications,
-                    role,
-                    local_address,
-                    local_port,
-                    remote_address,
-                    remote_port
-                ],
-                Empty
-            )
-        )
+        fun(K) -> ?assertEqual(null, maps:get(K, maps:get(peer, Empty))) end,
+        maps:keys(maps:get(peer, Empty))
+    ),
+    lists:foreach(
+        fun(K) -> ?assertEqual(null, maps:get(K, maps:get(transport, Empty))) end,
+        maps:keys(maps:get(transport, Empty))
     ).
+
+privacy_masking_test() ->
+    Fields = #{
+        imsi => <<"310260123456789">>,
+        imsi_mnc_digits => 3,
+        msisdn => <<"+12025550123">>,
+        msisdn_country_code_length => 1,
+        ue_ipv4 => {192, 0, 2, 45},
+        ue_ipv6 => {16#2001, 16#db8, 16#abcd, 16#1234, 16#5678, 16#9abc, 16#def0, 16#1234},
+        authentication_material => <<"SYNTHETIC-AUTH-VECTOR">>,
+        subscriber_profile => <<"SYNTHETIC-SUBSCRIPTION">>
+    },
+    Event = opendsc_log:event(<<"diameter.routing.rejected">>, Fields),
+    Bytes = iolist_to_binary(
+            opendsc_json_formatter:format(
+                #{level => warning, msg => {report, Event}, meta => #{time => 0}}, #{}
+            )
+    ),
+    Decoded = json:decode(Bytes),
+    Details = maps:get(<<"details">>, Decoded),
+    ?assertEqual(<<"310260xxxxxxxxx">>, maps:get(<<"imsi">>, Details)),
+    ?assertEqual(<<"+1xxxxxxxxxx">>, maps:get(<<"msisdn">>, Details)),
+    ?assertEqual(<<"192.0.x.x">>, maps:get(<<"ue_ipv4">>, Details)),
+    ?assertEqual(<<"2001:db8:abcd::">>, maps:get(<<"ue_ipv6">>, Details)),
+    ?assertEqual(nomatch, binary:match(Bytes, <<"SYNTHETIC-AUTH-VECTOR">>)),
+    ?assertEqual(nomatch, binary:match(Bytes, <<"SYNTHETIC-SUBSCRIPTION">>)),
+    ?assertEqual(nomatch, binary:match(Bytes, <<"imsi_mnc_digits">>)),
+    ?assertEqual(nomatch, binary:match(Bytes, <<"authentication_material">>)).
+
+two_digit_mnc_masking_test() ->
+    Event = opendsc_log:event(
+        <<"diameter.routing.rejected">>,
+        #{imsi => <<"310261234567890">>, imsi_mnc_digits => 2}
+    ),
+    Details = maps:get(
+        <<"details">>,
+        json:decode(iolist_to_binary(opendsc_json_formatter:format(
+            #{level => warning, msg => {report, Event}, meta => #{time => 0}}, #{}
+        )))
+    ),
+    ?assertEqual(<<"31026xxxxxxxxxx">>, maps:get(<<"imsi">>, Details)).
+
+missing_prefix_metadata_fails_closed_test() ->
+    Event = opendsc_log:event(
+        <<"diameter.routing.rejected">>,
+        #{imsi => <<"310260123456789">>, msisdn => <<"+12025550123">>}
+    ),
+    Bytes = iolist_to_binary(
+        opendsc_json_formatter:format(
+            #{level => warning, msg => {report, Event}, meta => #{time => 0}}, #{}
+        )
+    ),
+    Details = maps:get(<<"details">>, json:decode(Bytes)),
+    ?assertEqual(null, maps:get(<<"imsi">>, Details)),
+    ?assertEqual(null, maps:get(<<"msisdn">>, Details)).
+
+safety_filter_test() ->
+    ?assertEqual(
+        stop,
+        opendsc_log:safety_filter(
+            #{msg => {report, #{auth_vector => <<"SYNTHETIC-AUTH">>}}},
+            #{}
+        )
+    ),
+    ?assertMatch(
+        #{},
+        opendsc_log:safety_filter(
+            #{msg => {report, #{event => <<"runtime.sasl">>, reason => supervisor_shutdown}}},
+            #{}
+        )
+    ),
+    ?assertEqual(stop, opendsc_log:safety_filter(#{msg => {string, "unstructured"}}, #{})).
 
 watchdog_levels_test() ->
     Old = logger:get_primary_config(),

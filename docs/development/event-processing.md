@@ -1,7 +1,8 @@
 # Event and request processing
 
-This page describes F1 peer handling and F3 realm relaying in progress.
-Acceptance remains open; no alarm manager is implemented.
+This page describes F1 peer handling, F3 realm relaying and the isolated F4
+logging implementation. F1/F2 and Linux/release acceptance remain separate;
+no alarm manager is implemented.
 
 ## Connection and capabilities path
 
@@ -56,12 +57,15 @@ filters it. No unrelated runtime log-level setting is introduced.
 
 ## Event ownership and privacy
 
-`opendsc_log_events` defines the current event names, descriptions, field
-meanings, allowlist, and level policy. `opendsc_log` normalizes context and
-filters event-specific fields before sending the report to OTP Logger;
-`opendsc_json_formatter` serializes the approved report. A field unavailable
-at an event boundary is represented as null rather than populated from a
-different provenance source.
+`opendsc_log_events` defines event names/triggers/levels and every nested
+field's JSON path, meaning and sensitivity. `opendsc_log` allowlists and
+normalizes context, partially masks IMSI/MSISDN/IP values, and suppresses
+never-log fields before OTP Logger receives the event. The application adds a
+fail-closed Logger filter and restores the previous formatter/filter state on
+stop or startup failure. `opendsc_json_formatter` emits one nested JSON object
+with a six-digit UTC RFC 3339 `ts`; a missing or invalid logger time falls back
+to current UTC. Unavailable fields are explicit `null`, not populated from a
+different provenance source. The generated catalogue is authoritative.
 
 F3 context includes the ingress peer separately from `route_peer_id`, incoming
 hop/End-to-End ids, numeric command/application, validated message Origin-Host/
@@ -70,6 +74,22 @@ identities are null; valid identities are bounded to 255 bytes. Hashing provides
 correlation, not anonymity or authorization. No raw Session-Id, subscriber,
 authentication, profile, location, unknown AVP or packet bytes enter event maps.
 
+The registry owns configured route availability in its existing private ETS
+table. An admitted route peer becoming usable arms each configured realm;
+watchdog-down or terminal loss emits one `diameter.realm.unreachable` event
+per usable-to-unavailable transition. Duplicate terminal observations do not
+repeat it; peer recovery rearms the next outage. The event includes the
+unavailable realm and peer lifecycle context. F4 does not add F6 failover or
+F5 alarms.
+
+Only safe OTP report maps are retained as generic `runtime.sasl`,
+`runtime.os_mon` or `runtime.report` events; arbitrary report content,
+authentication/profile keys and non-report strings are not serialized.
+Retention is host-managed journald policy only: the application has no
+rotating-file handler, retention duration, deletion timer or unmasked mode.
+Every event consumer uses the nested schema and `ts`; there is no legacy flat
+field/numeric timestamp compatibility mode.
+
 At send intent, telemetry 1.4.2 emits `[opendsc, routing, forwarded]` with
 `#{count => 1}` and exactly configured `peer_id`, `application` (`s6a|other`)
 and `command` (`ulr|air|other`). S6a covers AppId 16777251 (including S6d);
@@ -77,12 +97,12 @@ ULR/AIR mean commands 316/318 only in that application. No raw ids, hashes,
 hosts, realms, session labels or payload enter telemetry metadata.
 
 See the [generated event catalogue](../operations/log-events.md) for
-operator meanings and the [logging/privacy contract](https://github.com/bertuola/OpenDSC/blob/main/docs/increments/F1.md) for
-the preserved F1 event boundaries.
+operator meanings and sensitivities and the [F4 increment](../increments/F4.md)
+for the approved privacy and retention decisions.
 
 ## Deferred request processing
 
 F6 owns full routing precedence, selection and failover; F3 has no
-application-specific route or default. F4 generalizes structured logging and
-sensitivity policy, F5 adds alarms and F17 adds exporters/tracing. The F3
+application-specific route or default. F5 adds alarms and F17 adds
+exporters/tracing. The F3
 telemetry hook does not implement these later interfaces.

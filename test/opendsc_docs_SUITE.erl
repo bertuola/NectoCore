@@ -301,6 +301,62 @@ configuration_readers(_Config) ->
                         <<"opendsc_routing reads peer origin_host when compiling route targets, not bootstrap origin_host.">>
             },
             #{
+                    parameter => origin_host,
+                    module => opendsc_log,
+                    classification => context_key_collision,
+                    evidence =>
+                        <<"opendsc_log reads origin_host from an event context map; it does not read bootstrap configuration.">>
+            },
+            #{
+                    parameter => origin_realm,
+                    module => opendsc_log,
+                    classification => context_key_collision,
+                    evidence =>
+                        <<"opendsc_log reads origin_realm from an event context map; it does not read bootstrap configuration.">>
+            },
+            #{
+                    parameter => vendor_id,
+                    module => opendsc_log,
+                    classification => context_key_collision,
+                    evidence =>
+                        <<"opendsc_log reads vendor_id from event context; it does not read bootstrap configuration.">>
+            },
+            #{
+                    parameter => <<"peers[].origin_host">>,
+                    module => opendsc_log,
+                    classification => context_key_collision,
+                    evidence =>
+                        <<"opendsc_log reads exchanged/configured identity fields from event context, not peer-file configuration.">>
+            },
+            #{
+                    parameter => <<"peers[].origin_realm">>,
+                    module => opendsc_log,
+                    classification => context_key_collision,
+                    evidence =>
+                        <<"opendsc_log reads exchanged/configured identity fields from event context, not peer-file configuration.">>
+            },
+            #{
+                    parameter => <<"routes[].peer_id">>,
+                    module => opendsc_log,
+                    classification => context_key_collision,
+                    evidence =>
+                        <<"opendsc_log reads peer_id from event context; it does not read startup route configuration.">>
+            },
+            #{
+                    parameter => <<"peers[].direction">>,
+                    module => opendsc_log,
+                    classification => context_key_collision,
+                    evidence =>
+                        <<"opendsc_log reads direction from event context; it does not read peer-file configuration.">>
+            },
+            #{
+                    parameter => <<"peers[].local_address">>,
+                    module => opendsc_log,
+                    classification => context_key_collision,
+                    evidence =>
+                        <<"opendsc_log reads local_address from event context; it does not read peer-file configuration.">>
+            },
+            #{
                     parameter => <<"routes[].realm">>,
                     module => opendsc_config,
                     classification => helper_argument,
@@ -313,13 +369,6 @@ configuration_readers(_Config) ->
                     classification => helper_argument,
                     evidence =>
                         <<"route_required receives the literal peer_id key and peer_identifier validates the exact retained-peer reference.">>
-            },
-            #{
-                    parameter => <<"routes[].peer_id">>,
-                    module => opendsc_registry,
-                    classification => context_key_collision,
-                    evidence =>
-                        <<"opendsc_registry reads peer_id from admitted connection context, not startup route entries.">>
             }
         ],
         Classifications

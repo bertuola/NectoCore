@@ -15,6 +15,7 @@ event_registry_contract() ->
             ?assert(is_binary(maps:get(name, Definition))),
             ?assert(byte_size(maps:get(description, Definition)) > 0),
             ?assert(lists:member(maps:get(level, Definition), [error, warning, info, debug, conditional])),
+            ?assert(is_binary(maps:get(trigger, Definition))),
             ?assert(is_list(maps:get(fields, Definition))),
             ?assert(
                 lists:all(
@@ -44,8 +45,17 @@ event_registry_contract() ->
     ),
     ?assert(
         lists:all(
-            fun({_Field, Meaning}) -> is_binary(Meaning) andalso byte_size(Meaning) > 0 end,
+            fun({_Field, Meaning}) -> is_binary(Meaning) andalso byte_size(Meaning) > 0
+            end,
             opendsc_log_events:common_field_definitions()
+        )
+    ),
+    ?assert(
+        lists:all(
+            fun({Field, _Path, _Meaning, Sensitivity}) ->
+                opendsc_log_events:sensitivity(Field) =:= Sensitivity
+            end,
+            opendsc_log_events:field_definitions()
         )
     ),
     ?assertEqual(
@@ -122,6 +132,7 @@ expected_events() ->
         <<"diameter.peer.reconnect_scheduled">>,
         <<"diameter.peer.up">>,
         <<"diameter.peer.watchdog">>,
+        <<"diameter.realm.unreachable">>,
         <<"diameter.request.invalid">>,
         <<"diameter.request.rejected">>,
         <<"diameter.routing.forwarded">>,

@@ -1,49 +1,75 @@
 -module(opendsc_json_formatter).
 -moduledoc <<
-    "Payload-free JSON formatter for OpenDSC and OTP runtime reports.\n\n",
+    "Privacy-aware nested JSON formatter for OpenDSC and OTP runtime reports.\n\n",
     "## Configuration\n\n",
     "This module reads no configuration.\n"
 >>.
 -export([format/2]).
 
--doc "Format an OTP log event as one JSON line, retaining only normalized allowlisted event fields and safe scalar values. Returns an iolist. Introduced in 0.1.0.".
--spec format(logger:log_event(), map()) -> iolist().
+-doc "Format an OTP log event as one nested JSON line with an RFC 3339 UTC microsecond timestamp and only registered, sensitivity-processed fields. Returns an iolist. Introduced in 0.1.0.".
+-spec format(#{level := atom(), msg := term(), meta := map()}, map()) -> iolist().
 format(#{level := Level, msg := Msg, meta := Meta}, _) ->
-    Event =
-        case Msg of
-            {report, #{event := Name} = Fields} when is_binary(Name) ->
-                opendsc_log:event(Name, Fields);
-            _ ->
-                Domain = maps:get(domain, Meta, []),
-                Name =
-                    case lists:member(sasl, Domain) of
-                        true ->
-                            <<"runtime.sasl">>;
-                        false ->
-                            case lists:member(os_mon, Domain) of
-                                true -> <<"runtime.os_mon">>;
-                                false -> <<"runtime.report">>
-                            end
-                    end,
-                opendsc_log:event(Name, #{})
-        end,
-    [json:encode(safe(Event#{level => Level, timestamp => maps:get(time, Meta, 0)})), $\n].
+    Event = normalized_event(Msg, Meta),
+    Timestamp = timestamp(maps:get(time, Meta, undefined)),
+    Output = Event#{ts => Timestamp, level => Level},
+    [json:encode(safe(Output)), $\n].
 
-safe(M) when is_map(M) -> maps:map(fun(_, V) -> safe(V) end, M);
+normalized_event({report, #{'$opendsc_normalized' := _} = Event}, Meta) when
+    is_map(Event)
+->
+    case opendsc_log:is_normalized(Event) of
+        true -> maps:remove('$opendsc_normalized', Event);
+        false -> runtime_event(Meta)
+    end;
+normalized_event({report, #{event := Name} = Fields}, _) when is_binary(Name) ->
+    opendsc_log:event(Name, Fields);
+normalized_event(_, Meta) ->
+    runtime_event(Meta).
+
+runtime_event(Meta) ->
+    Domain = maps:get(domain, Meta, []),
+    Name =
+        case lists:member(sasl, Domain) of
+            true ->
+                <<"runtime.sasl">>;
+            false ->
+                case lists:member(os_mon, Domain) of
+                    true -> <<"runtime.os_mon">>;
+                    false -> <<"runtime.report">>
+                end
+        end,
+    opendsc_log:event(Name, #{}).
+
+timestamp(Time) when is_integer(Time), Time >= 0, Time =< 253402300799999999 ->
+    rfc3339(Time);
+timestamp(_) ->
+    rfc3339(erlang:system_time(microsecond)).
+
+rfc3339(Time) ->
+    list_to_binary(calendar:system_time_to_rfc3339(
+        Time,
+        [{unit, microsecond}, {offset, "Z"}]
+    )).
+
+safe(Map) when is_map(Map) ->
+    maps:from_list([{key_binary(Key), safe(Value)} || {Key, Value} <- maps:to_list(Map)]);
 safe(null) ->
     null;
 safe(true) ->
     true;
 safe(false) ->
     false;
-safe(A) when is_atom(A) -> atom_to_binary(A);
-safe(B) when is_binary(B) -> B;
-safe(N) when is_number(N) -> N;
-safe(L) when is_list(L) -> [safe(V) || V <- L];
-safe(T) when is_tuple(T), (tuple_size(T) =:= 4 orelse tuple_size(T) =:= 8) ->
-    case inet:ntoa(T) of
-        {error, _} -> null;
-        Address -> list_to_binary(Address)
-    end;
+safe(Atom) when is_atom(Atom) ->
+    atom_to_binary(Atom, utf8);
+safe(Binary) when is_binary(Binary) ->
+    Binary;
+safe(Number) when is_number(Number) ->
+    Number;
+safe(List) when is_list(List) ->
+    [safe(Value) || Value <- List];
 safe(_) ->
     null.
+
+key_binary(Key) when is_atom(Key) -> atom_to_binary(Key, utf8);
+key_binary(Key) when is_binary(Key) -> Key;
+key_binary(_) -> <<"unknown">>.

@@ -17,7 +17,10 @@
     "| peers[].direction | peer_file | Enum | required | inbound or outbound; unknown JSON fields reject the entry | cold | skip log entry |\n",
     "| peers[].address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1 | cold | skip log entry |\n",
     "| peers[].port | peer_file | Integer | required | Outbound only, 1 through 65535; forbidden for inbound peers | cold | skip log entry |\n",
-    "| peers[].local_address | peer_file | Literal IP address | optional | Optional for outbound peers; forbidden inbound; family must match address | cold | skip log entry |\n"
+    "| peers[].local_address | peer_file | Literal IP address | optional | Optional for outbound peers; forbidden inbound; family must match address | cold | skip log entry |\n",
+    "| routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | cold | startup failure |\n",
+    "| routes[].realm | peer_file | Diameter identity | required | Same identity policy as peer realms; first valid case-insensitive duplicate wins | cold | skip log entry |\n",
+    "| routes[].peer_id | peer_file | Nonempty string | required | Exact id of a retained valid peer; unknown fields reject only that route | cold | skip log entry |\n"
 >>.
 -type identifier_context() :: #{
     peer_id := opendsc_config:peer_id(),
@@ -108,6 +111,13 @@ await_listener() -> gen_server:call(?MODULE, await_listener, 6000).
 ) -> {ok, map()}.
 init({C, Peers}) ->
     {ok, S} = init(Peers),
+    T = maps:get(table, S),
+    lists:foreach(
+        fun(#{realm := Realm, peer_id := PeerId}) ->
+            true = ets:insert(T, {{route, Realm}, #{realm => Realm, peer_id => PeerId, usable => false}})
+        end,
+        maps:get(routes, C, [])
+    ),
     {ok, S#{config => C}};
 init(Peers) ->
     {ok, #{
@@ -371,22 +381,28 @@ handle_call({disconnect, Tcp, Direction, Request, Hop, End, Cause}, _, S) ->
 handle_call({peer_up, Owner}, _, S) ->
     T = maps:get(table, S),
     C = lookup(T, {owner, Owner}),
+    UpAt = maps:get(up_at, C, erlang:monotonic_time(millisecond)),
     case maps:get(up_reported, C, false) of
         true ->
             ok;
         false ->
             opendsc_log:emit(
                 <<"diameter.peer.up">>,
-                C#{previous_state => maps:get(watchdog_state, C, initial), new_state => okay}
+                C#{
+                    previous_state => maps:get(watchdog_state, C, initial),
+                    new_state => okay,
+                    uptime_ms => max(0, UpAt - maps:get(started, C, UpAt))
+                }
             )
     end,
+    set_route_usability(T, maps:get(peer_id, C, undefined), true),
     save(
         T,
         complete_terminal(
             C#{
                 admitted => true,
                 up_reported => true,
-                up_at => maps:get(up_at, C, erlang:monotonic_time(millisecond))
+                up_at => UpAt
             },
             S
         )
@@ -425,6 +441,16 @@ handle_call({service_event, {watchdog, _, Owner, {From, To}, _}}, _, S) ->
                     )
             end,
             Updated = C#{watchdog_state => To},
+            case To of
+                down ->
+                    emit_unreachable_routes(
+                        Updated,
+                        S,
+                        erlang:monotonic_time(millisecond)
+                    );
+                _ ->
+                    ok
+            end,
             save(
                 T,
                 complete_terminal(
@@ -637,7 +663,8 @@ complete_terminal(#{terminal_at := At} = C, S) ->
                             new_state => down,
                             uptime_ms => max(0, At - maps:get(up_at, C, maps:get(started, C)))
                         }
-                    );
+                    ),
+                    emit_unreachable_routes(C, S, At);
                 false ->
                     ok
             end,
@@ -733,6 +760,46 @@ reserve(P, Owner, Tcp, C, #{reservations := Rs} = S) ->
             }),
             {reply, ok, S#{reservations => Rs#{Id => #{owner => Owner, tcp => Tcp}}}}
     end.
+
+set_route_usability(T, PeerId, Usable) ->
+    lists:foreach(
+        fun
+            ({{route, Realm}, #{peer_id := RoutePeerId} = Route}) ->
+                case RoutePeerId =:= PeerId of
+                    true -> true = ets:insert(T, {{route, Realm}, Route#{usable => Usable}});
+                    false -> ok
+                end;
+            (_) ->
+                ok
+        end,
+        ets:tab2list(T)
+    ).
+
+emit_unreachable_routes(C, S, At) ->
+    T = maps:get(table, S),
+    lists:foreach(
+        fun
+            ({{route, Realm}, #{peer_id := PeerId, usable := true} = Route}) ->
+                case PeerId =:= maps:get(peer_id, C, undefined) of
+                    true ->
+                        true = ets:insert(T, {{route, Realm}, Route#{usable => false}}),
+                        opendsc_log:emit(
+                            <<"diameter.realm.unreachable">>,
+                            C#{
+                                destination_realm => Realm,
+                                realms_without_route => [Realm],
+                                uptime_ms => max(0, At - maps:get(up_at, C, maps:get(started, C, At)))
+                            }
+                        );
+                    false ->
+                        ok
+                end;
+            (_) ->
+                ok
+        end,
+        ets:tab2list(T)
+    ).
+
 reject(Result, Reason, H, R, C, S) ->
     {Role, Source} =
         case maps:get(type, C, accept) of

@@ -11,7 +11,8 @@ An Erlang/OTP learning project for Diameter routing and governance, following IE
 ## What OpenDSC is
 
 The current implementation extends the F1 peer foundation with F3 realm relay
-routing in progress; acceptance gates remain open. The roadmap plans three
+routing; F3 local acceptance is verified. F2 and Linux/release acceptance gates
+remain open. The roadmap plans three
 roles, selectable per Diameter application and realm:
 
 - **Relay agent**: F1 exchanges capabilities and maintains peers; F3 adds startup-only realm routes to one eligible admitted peer, without application-payload decoding.
@@ -29,7 +30,7 @@ The roadmap builds the routing agent (DRA) first and adds the edge (DEA) functio
 | F1  | Peer connectivity (DRA foundation)               | Implemented locally; not formally closed (T051 waived by user) |
 | F2  | Project governance and CI                        | In progress; acceptance gates open                             |
 | F3  | S6a/S6d relay routing                            | Implemented locally; F3 acceptance verified                     |
-| F4  | Structured logging completion                    | Not started                                                    |
+| F4  | Structured logging completion                    | Implemented locally; F4 local acceptance verified                |
 | F5  | Alarm management (SASL, os_mon)                  | Not started                                                    |
 | F6  | Routing model (precedence, selection, failover)  | Not started                                                    |
 | F7  | Interoperability lab                             | Not started                                                    |

@@ -223,7 +223,7 @@ schema() ->
             [],
             <<"Optional array; non-array fails whole-file validation">>,
             startup_failure,
-            [opendsc_app, opendsc_config, opendsc_service]
+            [opendsc_app, opendsc_config, opendsc_registry, opendsc_service]
         ),
         peer_schema(
             <<"routes[].realm">>,
@@ -231,7 +231,7 @@ schema() ->
             none,
             required,
             <<"Same identity policy as peer realms; first valid case-insensitive duplicate wins">>,
-            [opendsc_config, opendsc_routing]
+            [opendsc_config, opendsc_registry, opendsc_routing]
         ),
         peer_schema(
             <<"routes[].peer_id">>,
@@ -239,7 +239,7 @@ schema() ->
             none,
             required,
             <<"Exact id of a retained valid peer; unknown fields reject only that route">>,
-            [opendsc_config, opendsc_diameter_cb, opendsc_routing]
+            [opendsc_config, opendsc_diameter_cb, opendsc_registry, opendsc_routing]
         )
     ].
 

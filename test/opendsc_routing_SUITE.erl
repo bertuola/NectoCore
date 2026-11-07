@@ -3,16 +3,17 @@
 -include_lib("stdlib/include/assert.hrl").
 -include_lib("diameter/include/diameter.hrl").
 -export([suite/0, all/0, init_per_testcase/2, end_per_testcase/2,
-    forwarding/1, s6a_forwarding/1, failures/1, concurrent/1,
+    forwarding/1, s6a_forwarding/1, failures/1, concurrent/1, realm_unreachable/1,
     restart_routes/1, watchdog_suspect/1]).
 
 suite() -> [{timetrap, {seconds, 90}}].
 all() -> [forwarding, s6a_forwarding, failures, concurrent, restart_routes,
-    watchdog_suspect].
+    watchdog_suspect, realm_unreachable].
 
 init_per_testcase(TestCase, C) ->
     _ = application:load(opendsc),
     Logger = logger:get_primary_config(),
+    {ok, OriginalHandler} = logger:get_handler_config(default),
     Environment = snapshot_env(),
     TelemetryWasRunning = lists:keymember(telemetry, 1, application:which_applications()),
     ok = logger:set_primary_config(level, all),
@@ -35,6 +36,8 @@ init_per_testcase(TestCase, C) ->
             {capx_timeout_ms, 1000}, {dpa_timeout_ms, 100},
             {tw_ms, case TestCase of watchdog_suspect -> 6000; _ -> 60000 end}]),
     ok = opendsc:start(),
+    {ok, StartedHandler} = logger:get_handler_config(default),
+    true = lists:keymember(opendsc_safety, 1, maps:get(filters, StartedHandler, [])),
     ok = logger:set_primary_config(level, all),
     TelemetryId = {?MODULE, self()},
     ok = telemetry:attach(TelemetryId, [opendsc, routing, forwarded],
@@ -45,7 +48,9 @@ init_per_testcase(TestCase, C) ->
     Sockets = [connect(Port,H,Apps) || H <- [<<"mme.example.net">>,
         <<"sgsn.example.net">>]] ++ [connect(Port, <<"hss.example.net">>, Apps)],
     [{sockets, Sockets}, {routing_file, File}, {routing_port, Port},
-        {routing_logger, Logger}, {routing_env, Environment},
+        {routing_logger, Logger},
+        {routing_handler_filters, maps:get(filters, OriginalHandler, [])},
+        {routing_env, Environment},
         {routing_telemetry_was_running, TelemetryWasRunning},
         {routing_telemetry_id, TelemetryId} | C].
 
@@ -56,6 +61,11 @@ end_per_testcase(_, C) ->
     end,
     lists:foreach(fun gen_tcp:close/1, Sockets),
     ok = opendsc:stop(),
+    {ok, StoppedHandler} = logger:get_handler_config(default),
+    ?assertEqual(
+        ?config(routing_handler_filters, C),
+        maps:get(filters, StoppedHandler, [])
+    ),
     ok = telemetry:detach(?config(routing_telemetry_id,C)),
     ok = logger:remove_handler(opendsc_routing_capture),
     ok = logger:set_primary_config(level, maps:get(level, ?config(routing_logger,C))),
@@ -262,6 +272,70 @@ watchdog_suspect(C) ->
     assert_no_forwarded_request(HSS, 100),
     assert_private_logs(1, 0, 0, C).
 
+realm_unreachable(C) ->
+    [MME, SGSN, HSS] = ?config(sockets,C),
+    ok = gen_tcp:close(HSS),
+    [Event] = await_realm_events(1, []),
+    ?assertEqual(<<"hss.example.net">>, opendsc_log_test_helpers:field(Event, <<"peer_id">>)),
+    ?assertEqual(
+        <<"home.example.net">>,
+        opendsc_log_test_helpers:field(Event, <<"destination_realm">>)
+    ),
+    ?assertEqual(
+        [<<"home.example.net">>],
+        opendsc_log_test_helpers:field(Event, <<"realms_without_route">>)
+    ),
+    timer:sleep(100),
+    ?assertEqual([], await_realm_events(0, [])),
+    Reconnected = connect(?config(routing_port,C), <<"hss.example.net">>, [16777251, 999]),
+    put(routing_sockets, [MME, SGSN, Reconnected]),
+    await_peer_up(<<"hss.example.net">>),
+    ok = gen_tcp:close(Reconnected),
+    [RecoveredOutage] = await_realm_events(1, []),
+    ?assertEqual(<<"diameter.realm.unreachable">>, maps:get(<<"event">>, RecoveredOutage)).
+
+await_peer_up(PeerId) ->
+    receive
+        {json_log, Bin} ->
+            Event = json:decode(Bin),
+            case {maps:get(<<"event">>, Event, null),
+                    opendsc_log_test_helpers:field(Event, <<"peer_id">>)} of
+                {<<"diameter.peer.up">>, PeerId} ->
+                    ok;
+                _ ->
+                    await_peer_up(PeerId)
+            end
+    after 5000 ->
+        ct:fail({missing_peer_up, PeerId})
+    end.
+
+await_realm_events(0, Acc) ->
+    receive
+        {json_log, Bin} ->
+            Event = json:decode(Bin),
+            case maps:get(<<"event">>, Event, null) of
+                <<"diameter.realm.unreachable">> ->
+                    await_realm_events(0, [Event | Acc]);
+                _ ->
+                    await_realm_events(0, Acc)
+            end
+    after 100 ->
+        lists:reverse(Acc)
+    end;
+await_realm_events(Count, Acc) ->
+    receive
+        {json_log, Bin} ->
+            Event = json:decode(Bin),
+            case maps:get(<<"event">>, Event, null) of
+                <<"diameter.realm.unreachable">> ->
+                    await_realm_events(Count - 1, [Event | Acc]);
+                _ ->
+                    await_realm_events(Count, Acc)
+            end
+    after 5000 ->
+        ct:fail({missing_realm_unreachable, Count})
+    end.
+
 connect(Port,Host,Apps) ->
     {ok,S} = gen_tcp:connect({127,0,0,1},Port,[binary,{active,false}],1000),
     CER = ['CER', {'Origin-Host',Host}, {'Origin-Realm',<<"example.net">>},
@@ -324,15 +398,15 @@ assert_routing_observations(ExpectedCount, ExpectedLabels, ExpectedTargets, _Con
     ?assertEqual(ExpectedCount, length(Forwarded)),
     ?assertEqual(ExpectedCount, length(ExpectedTargets)),
     lists:foreach(fun({E, Target}) ->
-        ?assertEqual(Target, maps:get(<<"route_peer_id">>, E)),
-        ?assert(lists:member(maps:get(<<"peer_id">>, E),
+        ?assertEqual(Target, opendsc_log_test_helpers:field(E, <<"route_peer_id">>)),
+        ?assert(lists:member(opendsc_log_test_helpers:field(E, <<"peer_id">>),
             [<<"mme.example.net">>, <<"sgsn.example.net">>])),
-        ?assertEqual(<<"127.0.0.1">>, maps:get(<<"remote_address">>, E)),
-        ?assertEqual(<<"127.0.0.1">>, maps:get(<<"local_address">>, E)),
-        ?assert(is_integer(maps:get(<<"remote_port">>, E))),
-        ?assert(is_integer(maps:get(<<"local_port">>, E))),
-        ?assertEqual(<<"home.example.net">>, maps:get(<<"destination_realm">>, E)),
-        Hash = maps:get(<<"session_id_hash">>, E),
+        ?assertEqual(<<"127.0.0.1">>, opendsc_log_test_helpers:field(E, <<"remote_address">>)),
+        ?assertEqual(<<"127.0.0.1">>, opendsc_log_test_helpers:field(E, <<"local_address">>)),
+        ?assert(is_integer(opendsc_log_test_helpers:field(E, <<"remote_port">>))),
+        ?assert(is_integer(opendsc_log_test_helpers:field(E, <<"local_port">>))),
+        ?assertEqual(<<"home.example.net">>, opendsc_log_test_helpers:field(E, <<"destination_realm">>)),
+        Hash = opendsc_log_test_helpers:field(E, <<"session_id_hash">>),
         ?assertMatch({match, _}, re:run(Hash, <<"^[0-9a-f]{64}$">>)),
         ?assert(lists:member(Hash, expected_session_hashes()))
     end, lists:zip(Forwarded, ExpectedTargets)),
@@ -381,22 +455,22 @@ assert_private_logs(ExpectedRejections, ExpectedInvalid, ExpectedSends, _Config)
         maps:get(<<"event">>, E, undefined) =:= <<"diameter.routing.rejected">>],
     ?assertEqual(ExpectedRejections, length(Rejections)),
     lists:foreach(fun(E) ->
-        ?assert(lists:member(maps:get(<<"peer_id">>, E),
+        ?assert(lists:member(opendsc_log_test_helpers:field(E, <<"peer_id">>),
             [<<"mme.example.net">>, <<"hss.example.net">>])),
-        ?assertEqual(<<"127.0.0.1">>, maps:get(<<"remote_address">>, E)),
-        ?assert(is_integer(maps:get(<<"result_code">>, E))),
-        ?assert(lists:member(maps:get(<<"session_id_hash">>, E), expected_session_hashes()))
+        ?assertEqual(<<"127.0.0.1">>, opendsc_log_test_helpers:field(E, <<"remote_address">>)),
+        ?assert(is_integer(opendsc_log_test_helpers:field(E, <<"result_code">>))),
+        ?assert(lists:member(opendsc_log_test_helpers:field(E, <<"session_id_hash">>), expected_session_hashes()))
     end, Rejections),
     case ExpectedSends of
         2 ->
             lists:foreach(fun(Reason) ->
-                Matching = [E || E <- Rejections, maps:get(<<"reason">>, E) =:= Reason],
+                Matching = [E || E <- Rejections, opendsc_log_test_helpers:field(E, <<"reason">>) =:= Reason],
                 ?assertEqual(1, length(Matching)),
                 [Late] = Matching,
-                ?assertEqual(<<"mme.example.net">>, maps:get(<<"peer_id">>, Late)),
-                ?assertEqual(<<"hss.example.net">>, maps:get(<<"route_peer_id">>, Late)),
-                ?assertEqual(<<"127.0.0.1">>, maps:get(<<"local_address">>, Late)),
-                ?assert(is_integer(maps:get(<<"remote_port">>, Late)))
+                ?assertEqual(<<"mme.example.net">>, opendsc_log_test_helpers:field(Late, <<"peer_id">>)),
+                ?assertEqual(<<"hss.example.net">>, opendsc_log_test_helpers:field(Late, <<"route_peer_id">>)),
+                ?assertEqual(<<"127.0.0.1">>, opendsc_log_test_helpers:field(Late, <<"local_address">>)),
+                ?assert(is_integer(opendsc_log_test_helpers:field(Late, <<"remote_port">>)))
             end, [<<"answer_timeout">>, <<"delivery_failed">>]);
         _ -> ok
     end,
@@ -404,7 +478,7 @@ assert_private_logs(ExpectedRejections, ExpectedInvalid, ExpectedSends, _Config)
         maps:get(<<"event">>, E, undefined) =:= <<"diameter.request.invalid">>],
     ?assertEqual(ExpectedInvalid, length(Invalid)),
     lists:foreach(fun(E) ->
-        ?assertEqual(null, maps:get(<<"destination_realm">>, E))
+        ?assertEqual(null, opendsc_log_test_helpers:field(E, <<"destination_realm">>))
     end, Invalid),
     ok.
 
@@ -456,8 +530,8 @@ observe_suspect() ->
             Saved = case get(watchdog_logs) of undefined -> []; Logs -> Logs end,
             put(watchdog_logs, [Bin | Saved]),
             Event = json:decode(Bin),
-            case {maps:get(<<"event">>, Event, null), maps:get(<<"peer_id">>, Event, null),
-                    maps:get(<<"new_state">>, Event, null)} of
+            case {maps:get(<<"event">>, Event, null), opendsc_log_test_helpers:field(Event, <<"peer_id">>, null),
+                    opendsc_log_test_helpers:field(Event, <<"new_state">>, null)} of
                 {<<"diameter.peer.watchdog">>, <<"hss.example.net">>, <<"suspect">>} -> true;
                 _ -> observe_suspect()
             end

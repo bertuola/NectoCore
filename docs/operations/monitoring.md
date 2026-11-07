@@ -1,12 +1,15 @@
 # Monitoring
 
-**Status:** Metrics, tracing, and packet-capture export are not implemented.
-F3 provides the bounded hook below; F17 owns exporters and broader monitoring.
+**Status:** F4 structured logging is implemented locally. Metrics, tracing, and
+packet-capture export are not implemented; F17 owns exporters and broader
+monitoring. This does not close F1/F2 or Linux/release acceptance.
 
 ## Current behavior
 
 F1 provides structured lifecycle and configuration logs; F3 adds safe routing
-events and a telemetry 1.4.2 send-intent hook. OpenDSC does not expose a
+events and a telemetry 1.4.2 send-intent hook; F4 adds nested privacy-safe logs,
+route-unreachable transition events and a complete sensitivity catalogue.
+OpenDSC does not expose a
 metrics endpoint, distributed tracing, or packet-capture export. Logs are not
 a peer-state query or a substitute for those deferred observability features.
 
@@ -27,8 +30,11 @@ numeric application/command, payload or arbitrary label is exported.
 There is no installed exporter, metrics endpoint or per-session tracing.
 
 Logs include lowercase SHA-256 Session-Id hashes for correlation, never the
-raw Session-Id. Treat hashes and validated identities as sensitive operational
-metadata: restrict log access and retention; hashing is not anonymity.
+raw Session-Id. IMSI/MSISDN/IP values are partially masked; authentication and
+subscriber-profile data are never logged. Treat hashes and validated identities
+as sensitive operational metadata: restrict access and configure host journald
+retention. The application adds no rotating-file sink or unmasked mode; hashing
+is not anonymity.
 
 ## Deferred to F17
 

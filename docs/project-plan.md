@@ -440,7 +440,7 @@ The order is DRA first, DEA second: F1–F11 build the routing agent inside the 
 | F1  | Peer connectivity: TCP connections, capabilities exchange as a relay, admission, watchdog, disconnect, lifecycle logging (DRA foundation) | RFC 6733, RFC 3539                         | —          | Implemented locally; not formally closed (T051 waived by user) |
 | F2  | Project governance and CI; back-fills F1 documentation                                                                                    | —                                          | F1         | In progress; acceptance gates open                             |
 | F3  | S6a/S6d relay routing: realm routes, Route-Record, loop detection                                                                         | RFC 6733 §6.1, TS 29.272                   | F2 sequencing retained; user-approved F3 feature acceptance is independent of unfinished complete F2 inventory/provenance/audit work; main-integration/release gates unchanged | Implemented locally; F3 acceptance verified |
-| F4  | Structured logging completion (routing events, masking, catalogue)                                                                        | RFC 3339                                   | F3         | Not started                                                    |
+| F4  | Structured logging completion (routing events, masking, catalogue)                                                                        | RFC 3339                                   | F3         | Implemented locally; F4 local acceptance verified               |
 | F5  | Alarm management (SASL, os_mon), including the duplicate-connection alarm                                                                 | ITU-T X.733, TS 32.111-2                   | F4         | Not started                                                    |
 | F6  | Routing model: Destination-Host precedence, priority and weight, failover                                                                 | RFC 6733 §5.5, §6.1                        | F5         | Not started                                                    |
 | F7  | Interoperability lab; re-verifies F1–F6                                                                                                   | —                                          | F6         | Not started                                                    |
@@ -516,11 +516,11 @@ Adds message forwarding on top of F1, as the thinnest useful routing step: one p
 ### F4 — Structured logging completion
 
 ```
-/speckit-specify Complete structured logging on top of the peer lifecycle and configuration events of F1 and the routing events of F3. Add: a realm-unreachable event when the last connected route peer for a realm goes down; connection uptime and reconnect attempt number on peer events; the full message context on routing events; a declared sensitivity class for every logged field, with subscriber identifiers and UE addresses masked and authentication material never logged; supervisor and crash reports in the same JSON stream; journald as the sole log destination, with documented host-managed retention and no application-managed rotating-file sink. Every new event is added to the event registry introduced in F2, so the generated catalogue stays complete. Acceptance: stopping the test HSS produces exactly one peer-down event identifying it fully, plus a realm-unreachable event; no test log contains an unmasked IMSI or any authentication vector; the catalogue lists every event the tests emit. Out of scope: alarms, metrics, tracing, pcap export.
+/speckit-specify Complete structured logging on top of F1 peer lifecycle and configuration events and F3 routing events. Emit one realm-unreachable event when a previously usable configured realm route becomes unavailable; include connection uptime and reconnect attempt on peer lifecycle events and full safe message context on routing events. Declare sensitivity for every logged field; partially mask IMSI (retain MCC/MNC), MSISDN (retain country code), IPv4 (retain two octets) and IPv6 (retain /48), while never logging authentication or subscriber-profile data. Format safe supervisor/crash reports in the same JSON stream. Retention is host-managed journald policy only; do not add an application file sink, rotation or unmasked mode. Migrate atomically to nested event fields and UTC RFC 3339 `ts` with six fractional digits, updating all consumers. Preserve F3's SHA-256 Session-Id hash and never log raw Session-Id or application payload. Acceptance: route loss emits exactly one event per outage, recovery enables a later outage event, no sensitive marker appears in logs, and the complete generated catalogue documents every event/field sensitivity. Out of scope: alarms, metrics, tracing, pcap export and rotating files.
 ```
 
 ```
-/speckit-plan Extend the OTP logger setup of F1 (map-based reports, JSON formatter, RFC 3339 UTC timestamps with microseconds). Include the [otp, sasl] log domain so supervisor and crash reports are formatted as JSON. Keep the handler and formatter configuration in one place so the Elixir layer (F15) reuses it unchanged instead of adding Logger backends. Extend the ETS peer registry of F1 with uptime and reconnect counters, and track per-realm route-peer availability for the realm-unreachable event. Add every new event, with the sensitivity class of each field, to the opendsc_log_events registry introduced in F2. Implement masking in one module driven by the sensitivity classes, plus a logger filter as a safety net that drops authentication material. Assert events with the capturing logger handler of F1. Field schema: docs/project-plan.md section 9.2; privacy rules: section 9.10.
+/speckit-plan Extend the existing OTP Logger pipeline with one authoritative nested field/sensitivity registry, field-directed masking, a safety filter, UTC RFC 3339 timestamps with microseconds, and safe OTP reports. Keep route usability/deduplication in the existing private ETS registry. Attach and restore the logger filter/formatter through application lifecycle callbacks. Generate the field path/sensitivity/event trigger catalogue; test with the existing capturing handler and loopback peer suites. Use journald only for retention; add no file handler, dependency, runtime setting or unmasked mode. Schema: section 9.2; privacy: section 9.10.
 ```
 
 ### F5 — Alarm management
@@ -802,15 +802,19 @@ Example peer entry:
 
 ### 9.2 Structured log schema
 
-Common fields: `ts` (RFC 3339 UTC, microseconds), `level`, `event` (stable dotted name), `node`, `service`, `local.origin_host`, `local.origin_realm`, `trace_id` and `span_id` (from F17).
+The implemented F4 envelope is one JSON object with `ts` (UTC RFC 3339 with
+six fractional digits), `level`, `event`, `node`, `service`, and fixed nested
+objects: `local`, `peer`, `transport`, `state`, `reason`, `connection`, `msg`,
+`impact`, and `details`. Fields unavailable at the event boundary are explicit
+`null`; unknown fields and arbitrary OTP report content are omitted. The
+[generated catalogue](operations/log-events.md) is authoritative for every
+field's nested JSON path, meaning and sensitivity class, plus each event's
+trigger and level. The schema contains no trace/span identifiers before F17.
 
-Peer context (all peer events): `peer.id`, `peer.origin_host`, `peer.origin_realm`, `peer.identity_source` (`cea`, `cer` or `configuration`), `peer.vendor_id`, `peer.product_name`, `peer.applications`, `peer.role` (`initiator` or `responder`), `transport.protocol`, `transport.local_addrs`, `transport.local_port`, `transport.remote_addrs`, `transport.remote_port`.
-
-State and reason: `state.from`, `state.to`, `reason.category`, `reason.detail`, `connection.up_since`, `connection.uptime_s`, `connection.reconnect_attempt`, `connection.next_retry_ms`, `impact.realms_without_route`.
-
-Message context (routing and backend events): `msg.session_id`, `msg.hop_by_hop`, `msg.end_to_end`, `msg.command`, `msg.application_id`, `msg.origin_host`, `msg.destination_realm`, `msg.result_code`. IMSI and MSISDN are masked.
-
-Event names: `diameter.peer.connecting`, `diameter.peer.up`, `diameter.peer.down`, `diameter.peer.watchdog`, `diameter.peer.cer_rejected`, `diameter.peer.disconnect_received`, `diameter.peer.connect_failed`, `diameter.peer.reconnect_scheduled`, `diameter.realm.unreachable`, `diameter.routing.rejected`, `alarm.raised`, `alarm.changed`, `alarm.cleared`, `alarm.acknowledged`, `config.applied`, `config.rejected`; later features add their own.
+The F3 `msg.session_id_hash` remains lowercase SHA-256 of Session-Id bytes;
+raw Session-Id and application payload are never logged. IMSI/MSISDN/IP values
+follow the mandatory masking classes in section 9.10. Log output is atomically
+migrated; no legacy flat-field or numeric-timestamp compatibility mode exists.
 
 Example:
 
@@ -820,7 +824,7 @@ Example:
   "level": "warning",
   "event": "diameter.peer.down",
   "node": "opendsc@dea01",
-  "service": "opendsc_relay",
+  "service": "opendsc",
   "local": {
     "origin_host": "dea01.epc.mnc001.mcc001.3gppnetwork.org",
     "origin_realm": "epc.mnc001.mcc001.3gppnetwork.org"
@@ -836,24 +840,18 @@ Example:
     "role": "initiator"
   },
   "transport": {
-    "protocol": "sctp",
-    "local_addrs": ["10.0.1.5", "10.0.2.5"],
+    "protocol": "tcp",
+    "local_address": "10.0.1.5",
     "local_port": 40312,
-    "remote_addrs": ["10.0.1.20", "10.0.2.20"],
+    "remote_address": "10.0.1.20",
     "remote_port": 3868
   },
   "state": { "from": "suspect", "to": "down" },
-  "reason": {
-    "category": "watchdog_timeout",
-    "detail": "no DWA within 2 x Tw"
-  },
-  "connection": {
-    "up_since": "2026-10-30T11:45:00.120044Z",
-    "uptime_s": 8231,
-    "reconnect_attempt": 0,
-    "next_retry_ms": 30000
-  },
-  "impact": { "realms_without_route": [] }
+  "reason": {"category": "connection_closed", "detail": null},
+  "connection": {"uptime_ms": 8231000, "reconnect_attempt": 0},
+  "msg": {"route_peer_id": null, "session_id_hash": null},
+  "impact": {"realms_without_route": ["home.example.net"]},
+  "details": {}
 }
 ```
 
@@ -1123,12 +1121,21 @@ Threat model (`docs/security/threat-model.md`), updated whenever the attack surf
 | Subscriber profile data | Sh User-Data, subscription data in S6a ULA and IDR                                            | Never  | Not included | Never                   | Masked unless audited unmasked capture |
 | UE network data         | UE IPv4 address, IPv6 prefix                                                                  | Masked | Not included | Never                   | Masked unless audited unmasked capture |
 | Location                | Cell or tracking-area identifiers in application AVPs, SLg location and velocity estimates    | Masked | Not included | Never                   | Masked unless audited unmasked capture |
-| Session identifiers     | Session-Id                                                                                    | Logged | Hash only    | Never                   | Kept                                   |
+| Session identifiers       | Session-Id                                                                                    | Hash only (SHA-256) | Hash only | Never | Kept |
 | Network identities      | Host names, realms                                                                            | Logged | Logged       | Configured peer id only | Kept (hidden ones per F14)             |
 
-Masking formats: IMSI keeps MCC and MNC (`22201xxxxxxxxxx`); MSISDN keeps the country code; IPv4 keeps the first two octets; IPv6 keeps the /48.
+Masking formats: IMSI keeps MCC and MNC (with the configured/private MNC
+length); MSISDN keeps the country code (with its private length); IPv4 keeps
+the first two octets; IPv6 keeps the /48. Missing or invalid prefix metadata
+omits the subscriber/address value. Authentication material and subscriber
+profile data are never logged; F4 has no unmasked logging mode.
 
-Cardinality: metric labels come only from configuration (peer id, application, command, result-code class `2xxx`/`3xxx`/`4xxx`/`5xxx`); anything else is aggregated as `unknown`. Retention: journald retention for logs (documented), audit log kept longer, packet captures deleted automatically after a configured number of days.
+Cardinality: metric labels come only from configuration (peer id, application,
+command, result-code class `2xxx`/`3xxx`/`4xxx`/`5xxx`); anything else is
+aggregated as `unknown`. F4 writes JSON to the existing stdout/journald stream.
+Retention is controlled by host journald configuration; the application adds
+no rotating-file sink, archive, timer, deletion policy or duration. Audit-log
+retention is separate, and packet captures are handled by F17.
 
 ### 9.11 Operational lifecycle
 

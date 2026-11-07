@@ -4,24 +4,329 @@
     "## Configuration\n\n",
     "This module reads no configuration.\n"
 >>.
--export([event/2, emit/2]).
+-export([event/2, emit/2, safety_filter/2, is_normalized/1]).
 
--doc "Build an event map with stable common context and only allowlisted fields; unknown fields are discarded. Returns the normalized event. Introduced in 0.1.0.".
+-doc "Build the normalized nested event envelope from internal flat context, applying only registered fields and their sensitivity policy. Returns an internal normalized map. Introduced in 0.1.0.".
 -spec event(binary(), map()) -> map().
 event(Name, Fields) ->
-    Context = opendsc_log_events:common_fields(),
-    Base = maps:from_list([{K, null} || K <- Context]),
-    maps:merge(
-        Base#{
-            event => Name,
-            transport => tcp,
-            node => node(),
-            service => opendsc
+    Allowed = maps:with(opendsc_log_events:allowed_fields(), Fields),
+    #{
+        '$opendsc_normalized' => normalization_token(),
+        event => Name,
+        node => node(),
+        service => opendsc,
+        local => #{
+            origin_host => safe_value(maps:get(origin_host, Allowed, null)),
+            origin_realm => safe_value(maps:get(origin_realm, Allowed, null))
         },
-        maps:with(opendsc_log_events:allowed_fields(), Fields)
-    ).
+        peer => #{
+            id => safe_value(maps:get(peer_id, Allowed, null)),
+            origin_host => safe_value(maps:get(peer_origin_host, Allowed, null)),
+            origin_realm => safe_value(maps:get(peer_origin_realm, Allowed, null)),
+            identity_source => safe_value(maps:get(identity_source, Allowed, null)),
+            configured_origin_host => safe_value(maps:get(configured_origin_host, Allowed, null)),
+            configured_origin_realm => safe_value(maps:get(configured_origin_realm, Allowed, null)),
+            vendor_id => safe_value(maps:get(vendor_id, Allowed, null)),
+            product_name => safe_value(maps:get(product_name, Allowed, null)),
+            applications => safe_value(maps:get(applications, Allowed, null)),
+            role => safe_value(maps:get(role, Allowed, null)),
+            direction => safe_value(maps:get(direction, Allowed, null))
+        },
+        transport => #{
+            protocol => safe_value(maps:get(transport_protocol, Allowed, null)),
+            local_address => safe_value(maps:get(local_address, Allowed, null)),
+            local_port => safe_value(maps:get(local_port, Allowed, null)),
+            remote_address => safe_value(maps:get(remote_address, Allowed, null)),
+            remote_port => safe_value(maps:get(remote_port, Allowed, null))
+        },
+        state => #{
+            from => safe_value(maps:get(previous_state, Allowed, null)),
+            to => safe_value(maps:get(new_state, Allowed, null))
+        },
+        reason => #{
+            category => safe_value(maps:get(reason, Allowed, null)),
+            detail => safe_value(maps:get(reason_detail, Allowed, null)),
+            deadline_ms => safe_value(maps:get(deadline_ms, Allowed, null)),
+            disconnect_cause => safe_value(maps:get(disconnect_cause, Allowed, null))
+        },
+        connection => #{
+            uptime_ms => safe_value(maps:get(uptime_ms, Allowed, null)),
+            reconnect_attempt => safe_value(maps:get(attempt, Allowed, null)),
+            timer_kind => safe_value(maps:get(timer_kind, Allowed, null)),
+            timing_kind => safe_value(maps:get(timing_kind, Allowed, null)),
+            delay_min_ms => safe_value(maps:get(delay_min_ms, Allowed, null)),
+            delay_max_ms => safe_value(maps:get(delay_max_ms, Allowed, null)),
+            scheduling_anchor => safe_value(maps:get(scheduling_anchor, Allowed, null)),
+            observed_at_ms => safe_value(maps:get(observed_at_ms, Allowed, null))
+        },
+        msg => #{
+            route_peer_id => safe_value(maps:get(route_peer_id, Allowed, null)),
+            session_id_hash => safe_value(maps:get(session_id_hash, Allowed, null)),
+            hop_by_hop_id => safe_value(maps:get(hop_by_hop_id, Allowed, null)),
+            end_to_end_id => safe_value(maps:get(end_to_end_id, Allowed, null)),
+            command_code => safe_value(maps:get(command_code, Allowed, null)),
+            application_id => safe_value(maps:get(application_id, Allowed, null)),
+            message_origin_host => safe_value(maps:get(message_origin_host, Allowed, null)),
+            destination_realm => safe_value(maps:get(destination_realm, Allowed, null)),
+            result_code => safe_value(maps:get(result_code, Allowed, null))
+        },
+        impact => #{
+            realms_without_route => safe_value(maps:get(realms_without_route, Allowed, null))
+        },
+        details => details(Allowed)
+    }.
 
--doc "Emit the normalized event at its event-specific level and return ok. Unknown event names use info level. Introduced in 0.1.0.".
+-doc "Check that an internal event carries this module's private normalization marker. Introduced in 0.1.0.".
+-spec is_normalized(map()) -> boolean().
+is_normalized(#{'$opendsc_normalized' := Token}) ->
+    Token =:= normalization_token();
+is_normalized(_) ->
+    false.
+
+-doc "Emit the normalized event at its event-specific level and return ok. Unknown fields are discarded before Logger receives the report. Introduced in 0.1.0.".
 -spec emit(binary(), map()) -> ok.
 emit(Name, Fields) ->
     logger:log(opendsc_log_events:level(Name, Fields), event(Name, Fields)).
+
+-doc "Suppress logger reports whose map keys identify authentication material, subscriber profile, raw Session-Id, or payload data. Returns `stop` or the unchanged logger event. Introduced in 0.1.0.".
+-spec safety_filter(logger:log_event(), term()) -> logger:log_event() | stop.
+safety_filter(#{msg := Msg} = LogEvent, _) ->
+    case Msg of
+        {report, Report} ->
+            case forbidden_report({report, Report}) of
+                true -> stop;
+                false -> LogEvent
+            end;
+        _ ->
+            stop
+    end;
+safety_filter(LogEvent, _) ->
+    _ = LogEvent,
+    stop.
+
+details(Allowed) ->
+    Fixed = [
+        origin_host,
+        origin_realm,
+        peer_id,
+        peer_origin_host,
+        peer_origin_realm,
+        identity_source,
+        configured_origin_host,
+        configured_origin_realm,
+        vendor_id,
+        product_name,
+        applications,
+        role,
+        direction,
+        transport_protocol,
+        local_address,
+        local_port,
+        remote_address,
+        remote_port,
+        previous_state,
+        new_state,
+        reason,
+        reason_detail,
+        deadline_ms,
+        disconnect_cause,
+        uptime_ms,
+        attempt,
+        timer_kind,
+        timing_kind,
+        delay_min_ms,
+        delay_max_ms,
+        scheduling_anchor,
+        observed_at_ms,
+        route_peer_id,
+        session_id_hash,
+        hop_by_hop_id,
+        end_to_end_id,
+        command_code,
+        application_id,
+        message_origin_host,
+        destination_realm,
+        result_code,
+        realms_without_route
+    ],
+    maps:from_list([
+        {Field, sanitize_detail(Field, Value, Allowed)}
+     || {Field, Value} <- maps:to_list(Allowed),
+        not lists:member(Field, Fixed),
+        not lists:member(opendsc_log_events:sensitivity(Field), [never_log])
+    ]).
+
+sanitize_detail(imsi, Value, Allowed) ->
+    mask_imsi(Value, maps:get(imsi_mnc_digits, Allowed, undefined));
+sanitize_detail(msisdn, Value, Allowed) ->
+    mask_msisdn(Value, maps:get(msisdn_country_code_length, Allowed, undefined));
+sanitize_detail(ue_ipv4, Value, _) ->
+    mask_ipv4(Value);
+sanitize_detail(ue_ipv6, Value, _) ->
+    mask_ipv6(Value);
+sanitize_detail(Field, Value, _) ->
+    safe_value(Value, opendsc_log_events:sensitivity(Field)).
+
+mask_imsi(Value, MncDigits) when is_binary(Value), (MncDigits =:= 2 orelse MncDigits =:= 3) ->
+    PrefixLength = 3 + MncDigits,
+    case all_digits(Value) andalso byte_size(Value) > PrefixLength of
+        true ->
+            <<Prefix:PrefixLength/binary, Rest/binary>> = Value,
+            <<Prefix/binary, (binary:copy(<<"x">>, byte_size(Rest)))/binary>>;
+        false ->
+            null
+    end;
+mask_imsi(_, _) ->
+    null.
+
+mask_msisdn(Value, CountryCodeLength) when
+    is_binary(Value), is_integer(CountryCodeLength),
+    CountryCodeLength >= 1, CountryCodeLength =< 3
+->
+    {Prefix, Digits} =
+        case Value of
+            <<"+", Rest/binary>> -> {<<"+">>, Rest};
+            _ -> {<<>>, Value}
+        end,
+    case all_digits(Digits) andalso byte_size(Digits) > CountryCodeLength of
+        true ->
+            <<Country:CountryCodeLength/binary, NumberTail/binary>> = Digits,
+            <<
+                Prefix/binary,
+                Country/binary,
+                (binary:copy(<<"x">>, byte_size(NumberTail)))/binary
+            >>;
+        false ->
+            null
+    end;
+mask_msisdn(_, _) ->
+    null.
+
+mask_ipv4({A, B, _, _}) when
+    is_integer(A), A >= 0, A =< 255, is_integer(B), B >= 0, B =< 255
+->
+    iolist_to_binary(io_lib:format("~B.~B.x.x", [A, B]));
+mask_ipv4(Value) when is_binary(Value) ->
+    case inet:parse_address(binary_to_list(Value)) of
+        {ok, {A, B, _, _}} -> iolist_to_binary(io_lib:format("~B.~B.x.x", [A, B]));
+        _ -> null
+    end;
+mask_ipv4(_) ->
+    null.
+
+mask_ipv6({A, B, C, _, _, _, _, _}) when
+    is_integer(A), A >= 0, A =< 16#ffff,
+    is_integer(B), B >= 0, B =< 16#ffff,
+    is_integer(C), C >= 0, C =< 16#ffff
+->
+    address_binary(inet:ntoa({A, B, C, 0, 0, 0, 0, 0}));
+mask_ipv6(Value) when is_binary(Value) ->
+    case inet:parse_address(binary_to_list(Value)) of
+        {ok, {A, B, C, _, _, _, _, _}} ->
+            address_binary(inet:ntoa({A, B, C, 0, 0, 0, 0, 0}));
+        _ ->
+            null
+    end;
+mask_ipv6(_) ->
+    null.
+
+address_binary({error, _}) -> null;
+address_binary(Address) -> list_to_binary(Address).
+
+all_digits(<<>>) -> false;
+all_digits(Value) ->
+    lists:all(fun(C) -> C >= $0 andalso C =< $9 end, binary_to_list(Value)).
+
+safe_value(Value) ->
+    safe_value(Value, operational).
+
+safe_value(null, _) -> null;
+safe_value(Value, never_log) -> _ = Value, null;
+safe_value(Value, ue_ipv4) -> mask_ipv4(Value);
+safe_value(Value, ue_ipv6) -> mask_ipv6(Value);
+safe_value(Value, imsi) -> _ = Value, null;
+safe_value(Value, msisdn) -> _ = Value, null;
+safe_value(Value, _) when is_atom(Value); is_binary(Value); is_integer(Value); is_float(Value) ->
+    Value;
+safe_value(Value, _) when is_boolean(Value) ->
+    Value;
+safe_value(Values, _) when is_list(Values) ->
+    [safe_value(Value) || Value <- Values];
+safe_value({A, B, C, D} = Address, _) when
+    is_integer(A), is_integer(B), is_integer(C), is_integer(D)
+->
+    address_binary(inet:ntoa(Address));
+safe_value({A, B, C, D, E, F, G, H} = Address, _) when
+    is_integer(A), is_integer(B), is_integer(C), is_integer(D),
+    is_integer(E), is_integer(F), is_integer(G), is_integer(H)
+->
+    address_binary(inet:ntoa(Address));
+safe_value(_, _) ->
+    null.
+
+forbidden_report({report, Report}) ->
+    contains_forbidden(Report).
+
+contains_forbidden(Map) when is_map(Map) ->
+    lists:any(
+        fun({Key, Value}) -> forbidden_key(Key) orelse contains_forbidden(Value) end,
+        maps:to_list(Map)
+    );
+contains_forbidden(List) when is_list(List) ->
+    lists:any(fun contains_forbidden/1, List);
+contains_forbidden(Tuple) when is_tuple(Tuple) ->
+    contains_forbidden(tuple_to_list(Tuple));
+contains_forbidden(_) ->
+    false.
+
+forbidden_key(Key) when is_atom(Key) ->
+    forbidden_key(atom_to_binary(Key, utf8));
+forbidden_key(Key) when is_binary(Key) ->
+    Normalized = [
+        Character
+     || Character <- string:lowercase(binary_to_list(Key)),
+        (Character >= $a andalso Character =< $z) orelse
+            (Character >= $0 andalso Character =< $9)
+    ],
+    lists:any(
+        fun(Bad) -> string:find(Normalized, Bad) =/= nomatch end,
+        [
+            "auth",
+            "credential",
+            "rand",
+            "xres",
+            "autn",
+            "kasme",
+            "eap",
+            "subscriber",
+            "profile",
+            "userdata",
+            "subscriptiondata",
+            "sessionid",
+            "payload",
+            "packet"
+        ]
+    );
+forbidden_key(_) ->
+    false.
+
+normalization_token() ->
+    Key = {?MODULE, normalized_event_token},
+    case persistent_term:get(Key, undefined) of
+        undefined ->
+            global:trans(
+                {Key, self()},
+                fun() ->
+                    case persistent_term:get(Key, undefined) of
+                        undefined ->
+                            Token = make_ref(),
+                            persistent_term:put(Key, Token),
+                            Token;
+                        Token ->
+                            Token
+                    end
+                end
+            );
+        Token ->
+            Token
+    end.

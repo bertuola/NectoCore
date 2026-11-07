@@ -1,32 +1,83 @@
 # Log event catalogue
 
-Generated from `opendsc_log_events`; do not edit by hand. This catalogue describes the implemented F1 lifecycle and F3 routing events; acceptance remains separately recorded.
+Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for an event are `null`. Configured and exchanged identities retain separate provenance.
 
-## Common context
+## Field schema
 
-Every event carries these context fields. Values unavailable for a particular event are `null`; configured and exchanged identities retain separate provenance.
-
-| Field | Meaning |
-| --- | --- |
-| `node` | OTP node name. |
-| `service` | OpenDSC service identity. |
-| `origin_host` | Configured local Diameter Origin-Host. |
-| `origin_realm` | Configured local Diameter Origin-Realm. |
-| `peer_id` | Configured peer identifier, when associated. |
-| `peer_origin_host` | Peer identity observed from CER/CEA or configuration, with provenance. |
-| `peer_origin_realm` | Peer realm observed from CER/CEA or configuration, with provenance. |
-| `identity_source` | Origin of the peer identity values, such as CER, CEA, or configuration. |
-| `configured_origin_host` | Configured peer Origin-Host, retained separately from the exchanged identity. |
-| `configured_origin_realm` | Configured peer Origin-Realm, retained separately from the exchanged identity. |
-| `vendor_id` | Configured local Vendor-Id. |
-| `product_name` | Configured local Product-Name. |
-| `applications` | Diameter application identifiers associated with the connection. |
-| `role` | Connection role, when known. |
-| `direction` | Inbound or outbound connection direction, when known. |
-| `local_address` | Actual local socket address, when available. |
-| `local_port` | Actual local socket port, when available. |
-| `remote_address` | Actual remote socket address, when available. |
-| `remote_port` | Actual remote socket port, when available. |
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `application_id` | `msg.application_id` | Diameter application identifier. | `protocol_metadata` |
+| `applications` | `peer.applications` | Diameter application identifiers associated with the connection. | `operational` |
+| `attempt` | `connection.reconnect_attempt` | Observed retry attempt number, when known. | `operational` |
+| `authentication_material` | `details.authentication_material` | Never emitted; authentication material is prohibited. | `never_log` |
+| `command_code` | `msg.command_code` | Diameter command code. | `protocol_metadata` |
+| `configured_origin_host` | `peer.configured_origin_host` | Configured peer Origin-Host, retained separately from the exchanged identity. | `network_identity` |
+| `configured_origin_realm` | `peer.configured_origin_realm` | Configured peer Origin-Realm, retained separately from the exchanged identity. | `network_identity` |
+| `connection` | `connection` | Connection lifecycle and retry context object. | `operational` |
+| `deadline_ms` | `reason.deadline_ms` | Capabilities deadline in milliseconds. | `operational` |
+| `delay_max_ms` | `connection.delay_max_ms` | Upper bound of the OTP timer duration. | `operational` |
+| `delay_min_ms` | `connection.delay_min_ms` | Lower bound of the OTP timer duration. | `operational` |
+| `destination_realm` | `msg.destination_realm` | Configured realm whose route is unavailable. | `network_identity` |
+| `details` | `details` | Allowlisted event-specific fields. | `operational` |
+| `direction` | `peer.direction` | Inbound or outbound connection direction, when known. | `operational` |
+| `disconnect_cause` | `reason.disconnect_cause` | DPR Disconnect-Cause value. | `operational` |
+| `end_to_end_id` | `msg.end_to_end_id` | Incoming End-to-End Identifier. | `protocol_metadata` |
+| `event` | `event` | Stable structured event name. | `operational` |
+| `field` | `details.field` | Invalid field name, when known. | `operational` |
+| `hop_by_hop_id` | `msg.hop_by_hop_id` | Incoming Hop-by-Hop Identifier. | `protocol_metadata` |
+| `identity_source` | `peer.identity_source` | Origin of the peer identity values, such as CER, CEA, or configuration. | `operational` |
+| `impact` | `impact` | Operational impact context object. | `operational` |
+| `imsi` | `details.imsi` | Partially masked IMSI; MCC and MNC are retained. | `imsi` |
+| `imsi_mnc_digits` | `details.imsi_mnc_digits` | Private masking metadata; never emitted. | `never_log` |
+| `index` | `details.index` | One-based peer entry index. | `operational` |
+| `level` | `level` | Structured event severity. | `operational` |
+| `loaded` | `details.loaded` | Number of retained peer entries. | `operational` |
+| `local` | `local` | Local identity context object. | `operational` |
+| `local_address` | `transport.local_address` | Actual local socket address, when available. | `operational` |
+| `local_port` | `transport.local_port` | Actual local socket port, when available. | `operational` |
+| `message_origin_host` | `msg.message_origin_host` | Validated bounded message Origin-Host, or null. | `network_identity` |
+| `msg` | `msg` | Safe Diameter message context object. | `operational` |
+| `msisdn` | `details.msisdn` | Partially masked MSISDN; country code is retained. | `msisdn` |
+| `msisdn_country_code_length` | `details.msisdn_country_code_length` | Private masking metadata; never emitted. | `never_log` |
+| `new_state` | `state.to` | Terminal peer state. | `operational` |
+| `node` | `node` | OTP node identity. | `operational` |
+| `observed_at_ms` | `connection.observed_at_ms` | Registry monotonic observation time in milliseconds. | `operational` |
+| `origin_host` | `local.origin_host` | Configured local Diameter Origin-Host. | `network_identity` |
+| `origin_realm` | `local.origin_realm` | Configured local Diameter Origin-Realm. | `network_identity` |
+| `packet` | `details.packet` | Never emitted; packet data is prohibited. | `never_log` |
+| `path` | `details.path` | Configured peer-file path. | `operational` |
+| `payload` | `details.payload` | Never emitted; message payload is prohibited. | `never_log` |
+| `peer` | `peer` | Peer identity and capability context object. | `operational` |
+| `peer_id` | `peer.id` | Configured peer identifier, when associated. | `configured_identifier` |
+| `peer_origin_host` | `peer.origin_host` | Peer identity observed from CER/CEA or configuration, with provenance. | `network_identity` |
+| `peer_origin_realm` | `peer.origin_realm` | Peer realm observed from CER/CEA or configuration, with provenance. | `network_identity` |
+| `previous_state` | `state.from` | Peer state before termination. | `operational` |
+| `product_name` | `peer.product_name` | Configured local Product-Name. | `operational` |
+| `realms_without_route` | `impact.realms_without_route` | Configured realms with no usable route peer. | `network_identity` |
+| `reason` | `reason` | Bounded reason context object. | `operational` |
+| `reason_detail` | `reason.detail` | Safe bounded reason detail, when known. | `operational` |
+| `remote_address` | `transport.remote_address` | Actual remote socket address, when available. | `operational` |
+| `remote_port` | `transport.remote_port` | Actual remote socket port, when available. | `operational` |
+| `result_code` | `msg.result_code` | Protocol validation result code. | `protocol_metadata` |
+| `role` | `peer.role` | Connection role, when known. | `operational` |
+| `route_peer_id` | `msg.route_peer_id` | Configured target peer id, when resolved. | `configured_identifier` |
+| `scheduling_anchor` | `connection.scheduling_anchor` | Null when OTP's timer-rearm anchor is unavailable. | `operational` |
+| `service` | `service` | OpenDSC service identity. | `operational` |
+| `session_id` | `details.session_id` | Never emitted; raw Session-Id is prohibited. | `never_log` |
+| `session_id_hash` | `msg.session_id_hash` | Lowercase SHA-256 of Session-Id bytes, or null. | `derived_correlation` |
+| `setting` | `details.setting` | Bootstrap setting that failed validation. | `operational` |
+| `skipped` | `details.skipped` | Number of skipped peer entries. | `operational` |
+| `state` | `state` | State transition context object. | `operational` |
+| `subscriber_profile` | `details.subscriber_profile` | Never emitted; subscriber-profile data is prohibited. | `never_log` |
+| `timer_kind` | `connection.timer_kind` | OTP timer responsible for the retry. | `operational` |
+| `timing_kind` | `connection.timing_kind` | Exact or bounded timing classification. | `operational` |
+| `transport` | `transport` | Observed transport endpoint context object. | `operational` |
+| `transport_protocol` | `transport.protocol` | Transport protocol. | `operational` |
+| `ts` | `ts` | RFC 3339 UTC event timestamp with six fractional digits. | `operational` |
+| `ue_ipv4` | `details.ue_ipv4` | Partially masked UE IPv4 address. | `ue_ipv4` |
+| `ue_ipv6` | `details.ue_ipv6` | Partially masked UE IPv6 address. | `ue_ipv6` |
+| `uptime_ms` | `connection.uptime_ms` | Connection uptime in milliseconds, when known. | `operational` |
+| `vendor_id` | `peer.vendor_id` | Configured local Vendor-Id. | `operational` |
 
 ## Events
 
@@ -34,138 +85,164 @@ Every event carries these context fields. Values unavailable for a particular ev
 
 Invalid bootstrap configuration prevents startup.
 
+**Trigger:** Invalid bootstrap configuration prevents startup.
+
 **Level:** `error`
 
-| Field | Meaning |
-| --- | --- |
-| `reason` | Validation failure category. |
-| `setting` | Bootstrap setting that failed validation. |
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `reason` | `reason` | Validation failure category. | `operational` |
+| `setting` | `details.setting` | Bootstrap setting that failed validation. | `operational` |
 
 ### `config.peer_invalid`
 
 A peer-file entry was skipped after validation failed.
 
+**Trigger:** A peer-file entry was skipped after validation failed.
+
 **Level:** `warning`
 
-| Field | Meaning |
-| --- | --- |
-| `field` | Invalid field name, when known. |
-| `index` | One-based peer entry index. |
-| `path` | Configured peer-file path. |
-| `reason` | Validation failure category. |
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `field` | `details.field` | Invalid field name, when known. | `operational` |
+| `index` | `details.index` | One-based peer entry index. | `operational` |
+| `path` | `details.path` | Configured peer-file path. | `operational` |
+| `reason` | `reason` | Validation failure category. | `operational` |
 
 ### `config.peers_file_invalid`
 
 The peer file could not be decoded or has an invalid root structure.
 
+**Trigger:** The peer file could not be decoded or has an invalid root structure.
+
 **Level:** `error`
 
-| Field | Meaning |
-| --- | --- |
-| `reason` | File parsing or structure failure category. |
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `reason` | `reason` | File parsing or structure failure category. | `operational` |
 
 ### `config.peers_file_missing`
 
 The configured peer file is missing; startup continues with no peers.
 
+**Trigger:** The configured peer file is missing; startup continues with no peers.
+
 **Level:** `warning`
 
-| Field | Meaning |
-| --- | --- |
-| `path` | Configured peer-file path. |
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `path` | `details.path` | Configured peer-file path. | `operational` |
 
 ### `config.peers_file_read_failed`
 
 The configured peer file could not be read and startup fails.
 
+**Trigger:** The configured peer file could not be read and startup fails.
+
 **Level:** `error`
 
-| Field | Meaning |
-| --- | --- |
-| `path` | Configured peer-file path. |
-| `reason` | Read failure category. |
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `path` | `details.path` | Configured peer-file path. | `operational` |
+| `reason` | `reason` | Read failure category. | `operational` |
 
 ### `config.peers_loaded`
 
 Peer-file processing completed with retained and skipped entry counts.
 
+**Trigger:** Peer-file processing completed with retained and skipped entry counts.
+
 **Level:** `info`
 
-| Field | Meaning |
-| --- | --- |
-| `loaded` | Number of retained peer entries. |
-| `path` | Configured peer-file path. |
-| `skipped` | Number of skipped peer entries. |
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `loaded` | `details.loaded` | Number of retained peer entries. | `operational` |
+| `path` | `details.path` | Configured peer-file path. | `operational` |
+| `skipped` | `details.skipped` | Number of skipped peer entries. | `operational` |
 
 ### `config.route_invalid`
 
 A route entry was skipped after validation failed.
 
+**Trigger:** A route entry was skipped after validation failed.
+
 **Level:** `warning`
 
-| Field | Meaning |
-| --- | --- |
-| `field` | Invalid field name. |
-| `index` | One-based route index. |
-| `path` | Operational file path. |
-| `reason` | Validation category. |
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `field` | `details.field` | Invalid field name. | `operational` |
+| `index` | `details.index` | One-based route index. | `operational` |
+| `path` | `details.path` | Operational file path. | `operational` |
+| `reason` | `reason` | Validation category. | `operational` |
 
 ### `config.routes_loaded`
 
 Operational routes loaded at startup.
 
+**Trigger:** Operational routes loaded at startup.
+
 **Level:** `info`
 
-| Field | Meaning |
-| --- | --- |
-| `loaded` | Retained route count. |
-| `path` | Operational file path. |
-| `skipped` | Skipped route count. |
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `loaded` | `details.loaded` | Retained route count. | `operational` |
+| `path` | `details.path` | Operational file path. | `operational` |
+| `skipped` | `details.skipped` | Skipped route count. | `operational` |
 
 ### `diameter.integration.error`
 
 An OpenDSC/OTP integration or bounded-lifecycle operation failed.
 
+**Trigger:** An OpenDSC/OTP integration or bounded-lifecycle operation failed.
+
 **Level:** `error`
 
-| Field | Meaning |
-| --- | --- |
-| `reason` | Integration failure category. |
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `reason` | `reason` | Integration failure category. | `operational` |
 
 ### `diameter.peer.admission_rejected`
 
 An inbound connection failed configured identity, direction, or duplicate admission.
 
+**Trigger:** An inbound connection failed configured identity, direction, or duplicate admission.
+
 **Level:** `warning`
 
-| Field | Meaning |
-| --- | --- |
-| `reason` | Admission rejection category. |
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `reason` | `reason` | Admission rejection category. | `operational` |
 
 ### `diameter.peer.capx_timeout`
 
 A peer did not complete the capabilities exchange before its deadline.
 
+**Trigger:** A peer did not complete the capabilities exchange before its deadline.
+
 **Level:** `warning`
 
-| Field | Meaning |
-| --- | --- |
-| `deadline_ms` | Capabilities deadline in milliseconds. |
-| `direction` | Inbound CER wait or outbound CEA wait. |
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `deadline_ms` | `reason.deadline_ms` | Capabilities deadline in milliseconds. | `operational` |
+| `direction` | `peer.direction` | Inbound CER wait or outbound CEA wait. | `operational` |
 
 ### `diameter.peer.connect_failed`
 
 A connection attempt failed.
 
+**Trigger:** A connection attempt failed.
+
 **Level:** `warning`
 
-| Field | Meaning |
-| --- | --- |
-| `reason` | Connection failure category. |
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `reason` | `reason` | Connection failure category. | `operational` |
 
 ### `diameter.peer.connecting`
 
 An outbound peer connection attempt began.
+
+**Trigger:** An outbound peer connection attempt began.
 
 **Level:** `info`
 
@@ -175,142 +252,179 @@ No event-specific fields.
 
 A peer connection reached its terminal down state.
 
+**Trigger:** A peer connection reached its terminal down state.
+
 **Level:** `warning`
 
-| Field | Meaning |
-| --- | --- |
-| `new_state` | Terminal peer state. |
-| `previous_state` | Peer state before termination. |
-| `reason` | Termination category, when known. |
-| `uptime_ms` | Connection uptime in milliseconds, when known. |
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `new_state` | `state.to` | Terminal peer state. | `operational` |
+| `previous_state` | `state.from` | Peer state before termination. | `operational` |
+| `reason` | `reason` | Termination category, when known. | `operational` |
+| `uptime_ms` | `connection.uptime_ms` | Connection uptime in milliseconds, when known. | `operational` |
 
 ### `diameter.peer.dpa_timeout`
 
 A sent DPR did not receive its matching DPA before the configured deadline.
 
+**Trigger:** A sent DPR did not receive its matching DPA before the configured deadline.
+
 **Level:** `warning`
 
-| Field | Meaning |
-| --- | --- |
-| `deadline_ms` | DPA deadline in milliseconds. |
-| `disconnect_cause` | DPR Disconnect-Cause value. |
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `deadline_ms` | `reason.deadline_ms` | DPA deadline in milliseconds. | `operational` |
+| `disconnect_cause` | `reason.disconnect_cause` | DPR Disconnect-Cause value. | `operational` |
 
 ### `diameter.peer.dpr_received`
 
 A peer sent a Disconnect-Peer-Request.
 
+**Trigger:** A peer sent a Disconnect-Peer-Request.
+
 **Level:** `info`
 
-| Field | Meaning |
-| --- | --- |
-| `disconnect_cause` | Received DPR Disconnect-Cause value. |
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `disconnect_cause` | `reason.disconnect_cause` | Received DPR Disconnect-Cause value. | `operational` |
 
 ### `diameter.peer.dpr_sent`
 
 OpenDSC sent a Disconnect-Peer-Request during shutdown.
 
+**Trigger:** OpenDSC sent a Disconnect-Peer-Request during shutdown.
+
 **Level:** `info`
 
-| Field | Meaning |
-| --- | --- |
-| `disconnect_cause` | Sent DPR Disconnect-Cause value. |
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `disconnect_cause` | `reason.disconnect_cause` | Sent DPR Disconnect-Cause value. | `operational` |
 
 ### `diameter.peer.reconnect_scheduled`
 
 OTP scheduled a peer retry after a connection or watchdog failure.
 
+**Trigger:** OTP scheduled a peer retry after a connection or watchdog failure.
+
 **Level:** `info`
 
-| Field | Meaning |
-| --- | --- |
-| `attempt` | Observed retry attempt number, when known. |
-| `delay_max_ms` | Upper bound of the OTP timer duration. |
-| `delay_min_ms` | Lower bound of the OTP timer duration. |
-| `observed_at_ms` | Registry monotonic observation time in milliseconds. |
-| `scheduling_anchor` | Null when OTP's timer-rearm anchor is unavailable. |
-| `timer_kind` | OTP timer responsible for the retry. |
-| `timing_kind` | Exact or bounded timing classification. |
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `attempt` | `connection.reconnect_attempt` | Observed retry attempt number, when known. | `operational` |
+| `delay_max_ms` | `connection.delay_max_ms` | Upper bound of the OTP timer duration. | `operational` |
+| `delay_min_ms` | `connection.delay_min_ms` | Lower bound of the OTP timer duration. | `operational` |
+| `observed_at_ms` | `connection.observed_at_ms` | Registry monotonic observation time in milliseconds. | `operational` |
+| `scheduling_anchor` | `connection.scheduling_anchor` | Null when OTP's timer-rearm anchor is unavailable. | `operational` |
+| `timer_kind` | `connection.timer_kind` | OTP timer responsible for the retry. | `operational` |
+| `timing_kind` | `connection.timing_kind` | Exact or bounded timing classification. | `operational` |
 
 ### `diameter.peer.up`
 
 A peer completed capabilities exchange and became usable.
 
+**Trigger:** A peer completed capabilities exchange and became usable.
+
 **Level:** `info`
 
-| Field | Meaning |
-| --- | --- |
-| `new_state` | Admitted peer state. |
-| `previous_state` | Peer state before admission. |
-| `uptime_ms` | Connection uptime in milliseconds, when known. |
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `new_state` | `state.to` | Admitted peer state. | `operational` |
+| `previous_state` | `state.from` | Peer state before admission. | `operational` |
+| `uptime_ms` | `connection.uptime_ms` | Connection uptime in milliseconds, when known. | `operational` |
 
 ### `diameter.peer.watchdog`
 
 OTP changed watchdog state for a peer; okay is informational and other transitions warn.
 
+**Trigger:** OTP changed watchdog state for a peer; okay is informational and other transitions warn.
+
 **Level:** `info` when `new_state=okay`; `warning` otherwise
 
-| Field | Meaning |
-| --- | --- |
-| `new_state` | Observed watchdog state. |
-| `previous_state` | Prior watchdog state, when known. |
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `new_state` | `state.to` | Observed watchdog state. | `operational` |
+| `previous_state` | `state.from` | Prior watchdog state, when known. | `operational` |
+
+### `diameter.realm.unreachable`
+
+A previously usable configured realm route became unavailable.
+
+**Trigger:** A previously usable configured realm route became unavailable.
+
+**Level:** `warning`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `attempt` | `connection.reconnect_attempt` | Observed reconnect attempt number, when known. | `operational` |
+| `destination_realm` | `msg.destination_realm` | Configured realm whose route is unavailable. | `network_identity` |
+| `realms_without_route` | `impact.realms_without_route` | Configured realms with no usable route peer. | `network_identity` |
+| `uptime_ms` | `connection.uptime_ms` | Connection uptime in milliseconds, when known. | `operational` |
 
 ### `diameter.request.invalid`
 
 A malformed application request was rejected with its protocol validation result.
 
+**Trigger:** A malformed application request was rejected with its protocol validation result.
+
 **Level:** `warning`
 
-| Field | Meaning |
-| --- | --- |
-| `application_id` | Diameter application identifier. |
-| `command_code` | Diameter command code. |
-| `result_code` | Protocol validation result code. |
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `application_id` | `msg.application_id` | Diameter application identifier. | `protocol_metadata` |
+| `command_code` | `msg.command_code` | Diameter command code. | `protocol_metadata` |
+| `result_code` | `msg.result_code` | Protocol validation result code. | `protocol_metadata` |
 
 ### `diameter.request.rejected`
 
 A valid application request was rejected because F1 does not route application traffic.
 
+**Trigger:** A valid application request was rejected because F1 does not route application traffic.
+
 **Level:** `warning`
 
-| Field | Meaning |
-| --- | --- |
-| `application_id` | Diameter application identifier. |
-| `command_code` | Diameter command code. |
-| `result_code` | Returned Diameter result code. |
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `application_id` | `msg.application_id` | Diameter application identifier. | `protocol_metadata` |
+| `command_code` | `msg.command_code` | Diameter command code. | `protocol_metadata` |
+| `result_code` | `msg.result_code` | Returned Diameter result code. | `protocol_metadata` |
 
 ### `diameter.routing.forwarded`
 
 A routed request reached the encoded send-intent point; not a delivery guarantee.
 
+**Trigger:** A routed request reached the encoded send-intent point; not a delivery guarantee.
+
 **Level:** `debug`
 
-| Field | Meaning |
-| --- | --- |
-| `application_id` | Diameter application identifier. |
-| `command_code` | Diameter command code. |
-| `destination_realm` | Validated bounded Destination-Realm, or null. |
-| `end_to_end_id` | Incoming End-to-End Identifier. |
-| `hop_by_hop_id` | Incoming Hop-by-Hop Identifier. |
-| `message_origin_host` | Validated bounded message Origin-Host, or null. |
-| `route_peer_id` | Configured target peer id, when resolved. |
-| `session_id_hash` | Lowercase SHA-256 of Session-Id bytes, or null. |
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `application_id` | `msg.application_id` | Diameter application identifier. | `protocol_metadata` |
+| `command_code` | `msg.command_code` | Diameter command code. | `protocol_metadata` |
+| `destination_realm` | `msg.destination_realm` | Validated bounded Destination-Realm, or null. | `network_identity` |
+| `end_to_end_id` | `msg.end_to_end_id` | Incoming End-to-End Identifier. | `protocol_metadata` |
+| `hop_by_hop_id` | `msg.hop_by_hop_id` | Incoming Hop-by-Hop Identifier. | `protocol_metadata` |
+| `message_origin_host` | `msg.message_origin_host` | Validated bounded message Origin-Host, or null. | `network_identity` |
+| `route_peer_id` | `msg.route_peer_id` | Configured target peer id, when resolved. | `configured_identifier` |
+| `session_id_hash` | `msg.session_id_hash` | Lowercase SHA-256 of Session-Id bytes, or null. | `derived_correlation` |
 
 ### `diameter.routing.rejected`
 
 A request failed local routing, including a late call failure or answer timeout.
 
+**Trigger:** A request failed local routing, including a late call failure or answer timeout.
+
 **Level:** `warning`
 
-| Field | Meaning |
-| --- | --- |
-| `application_id` | Diameter application identifier. |
-| `command_code` | Diameter command code. |
-| `destination_realm` | Validated bounded Destination-Realm, or null. |
-| `end_to_end_id` | Incoming End-to-End Identifier. |
-| `hop_by_hop_id` | Incoming Hop-by-Hop Identifier. |
-| `message_origin_host` | Validated bounded message Origin-Host, or null. |
-| `reason` | Bounded routing failure category. |
-| `result_code` | Returned result code. |
-| `route_peer_id` | Configured target peer id, when resolved. |
-| `session_id_hash` | Lowercase SHA-256 of Session-Id bytes, or null. |
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `application_id` | `msg.application_id` | Diameter application identifier. | `protocol_metadata` |
+| `command_code` | `msg.command_code` | Diameter command code. | `protocol_metadata` |
+| `destination_realm` | `msg.destination_realm` | Validated bounded Destination-Realm, or null. | `network_identity` |
+| `end_to_end_id` | `msg.end_to_end_id` | Incoming End-to-End Identifier. | `protocol_metadata` |
+| `hop_by_hop_id` | `msg.hop_by_hop_id` | Incoming Hop-by-Hop Identifier. | `protocol_metadata` |
+| `message_origin_host` | `msg.message_origin_host` | Validated bounded message Origin-Host, or null. | `network_identity` |
+| `reason` | `reason` | Bounded routing failure category. | `operational` |
+| `result_code` | `msg.result_code` | Returned result code. | `protocol_metadata` |
+| `route_peer_id` | `msg.route_peer_id` | Configured target peer id, when resolved. | `configured_identifier` |
+| `session_id_hash` | `msg.session_id_hash` | Lowercase SHA-256 of Session-Id bytes, or null. | `derived_correlation` |
 

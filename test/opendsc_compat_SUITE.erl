@@ -919,10 +919,14 @@ disconnect_ordering(Address, Family) ->
                 ]),
                 lists:foreach(
                     fun(Timeout) ->
-                        Id = maps:get(<<"peer_id">>, Timeout),
-                        [Send] = [E || #{<<"peer_id">> := PeerId} = E <- Sent, PeerId =:= Id],
+                        Id = opendsc_log_test_helpers:field(Timeout, <<"peer_id">>),
+                        [Send] = [
+                            E
+                         || #{<<"peer">> := #{<<"id">> := PeerId}} = E <- Sent,
+                            PeerId =:= Id
+                        ],
                         Elapsed =
-                            (maps:get(<<"timestamp">>, Timeout) - maps:get(<<"timestamp">>, Send)) div
+                            (opendsc_log_test_helpers:timestamp_us(Timeout) - opendsc_log_test_helpers:timestamp_us(Send)) div
                                 1000,
                         ?assert(Elapsed >= 190 andalso Elapsed < 1200)
                     end,
@@ -1028,7 +1032,7 @@ incoming_disconnect(Address, Family) ->
                 ),
                 Logs = capture([]),
                 [Received] = [L || #{<<"event">> := <<"diameter.peer.dpr_received">>} = L <- Logs],
-                ?assertEqual(1, maps:get(<<"disconnect_cause">>, Received)),
+                ?assertEqual(1, opendsc_log_test_helpers:field(Received, <<"disconnect_cause">>)),
                 ?assertEqual([], [
                     L
                  || #{<<"event">> := <<"diameter.peer.dpa_timeout">>} = L <- Logs

@@ -2,8 +2,9 @@
 
 ## Status and scope
 
-This model covers F1 TCP peer connectivity and F3 realm relay routing in
-progress. F3 acceptance remains open. It is an engineering threat model, not a penetration-test
+This model covers F1 TCP peer connectivity, F3 realm relay routing and the
+isolated F4 structured-logging implementation in progress. F1/F2 and Linux/
+release acceptance remain open. It is an engineering threat model, not a penetration-test
 report, a certification, or a claim of conformance to GSMA FS.19. FS.19
 interconnect screening concerns inform the threat themes below; F1 does not
 implement a complete FS.19 screening policy.
@@ -38,7 +39,7 @@ identity, listener, or set of expected peers and is therefore trusted.
 | Malformed or policy-inappropriate signaling | OTP Diameter performs framing/decoding. F1 admission remains unchanged. F3 validates the minimum base routing envelope and excludes own/source/visited loops before forwarding to exactly one admitted usable application-eligible peer. Protocol errors retain precedence. See the [request boundary](../development/event-processing.md) and routing tests. | Relaying expands the forwarding trust boundary. Opaque payloads may contain malicious or unauthorized application data; no subscriber, command or application-specific mandatory-AVP screening is implemented. Decoding consumes resources before rejection. FS.19 screening remains deferred. |
 | Peer-file tampering or parser input abuse | Bootstrap values and peer entries are validated; unknown peer fields and duplicate identifiers/hosts are rejected, invalid entries are skipped, and malformed whole-file JSON or structure fails startup. Diagnostics report validation categories rather than raw entries. See [configuration validation](https://github.com/bertuola/OpenDSC/blob/main/src/opendsc_config.erl) and [configuration reference](../configuration.md). | The file is read and decoded as a whole at startup. F1 imposes no application-level file-size, nesting-depth, peer-count, or identifier-length ceiling for every field. Filesystem ownership, permissions, integrity, backup, and safe deployment of the file are operational responsibilities. A compromised writer can change the accepted peer set. |
 | Resource exhaustion and connection churn | Capabilities exchange has a configured deadline (5 seconds by default); watchdog and reconnect behavior use bounded protocol timers; stop uses a shared bounded DPA shutdown budget. Startup and peer validation failures are explicit. | F1 has no application-level connection-rate limit, concurrent-connection cap, or per-source quota. Reachable clients can consume TCP, Diameter, scheduler, and memory resources before timeout or rejection. Timer bounds do not constitute denial-of-service protection. |
-| Information disclosure or log injection | Events use a fixed registry/allowlist and structured JSON. F3 records only bounded validated routing identities, safe header fields and lowercase SHA-256 Session-Id hashes, not raw Session-Id or application payload. Telemetry uses configured peer ids and bounded application/command categories. See the [event catalogue](../operations/log-events.md) and [event processing guide](../development/event-processing.md). | Hashes allow correlation and are not anonymity or credentials. Validated network identities remain untrusted data. Restrict log access/retention and render strings safely downstream. No log rotation, centralized access control or tracing/exporter is supplied. |
+| Information disclosure or log injection | Events use one nested registry/allowlist, declared sensitivity classes and a Logger safety filter. IMSI/MSISDN/IP values are partially masked; missing prefix metadata omits the value. Authentication and subscriber-profile material, raw Session-Id, arbitrary report payloads and non-report strings are not serialized. F3 continues to record only SHA-256 Session-Id hashes and safe routing context. Telemetry uses configured peer ids and bounded application/command categories. See the [event catalogue](../operations/log-events.md) and [event processing guide](../development/event-processing.md). | Hashes allow correlation and are not anonymity or credentials. Validated network identities remain untrusted data. Restrict log access and host-managed journald retention; the application adds no rotating-file sink or retention policy. No centralized access control, trace/exporter or Linux deployment acceptance is claimed. |
 
 ## F3 forwarding boundary
 
@@ -78,9 +79,10 @@ screening. The F1 security and privacy constraints are also summarized in the
   F3's minimum envelope checks and opaque relay are not a substitute for that policy.
 - **F10** adds runtime configuration behavior; until then the peer file and
   bootstrap configuration are read at startup.
-- **F4** and **F17** own later logging/privacy and observability work,
-  respectively. F1 does not promise log retention, rotation, metrics, or
-  tracing.
+- **F4** implements the nested, masked JSON log contract locally and delegates
+  retention to host journald policy; it does not add file rotation. F17 owns
+  metrics, packet capture and tracing. F1/F2, Linux deployment and release
+  gates remain independent and open.
 - Authentication/authorization for future management interfaces belongs to
   those interfaces' implementing features. No management interface exists in
   F1. Rate limiting and broader resource quotas are not claimed as implemented

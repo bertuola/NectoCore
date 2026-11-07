@@ -93,9 +93,9 @@ tracked_output(Root, Relative) ->
     end.
 
 render() ->
-    CommonRows = [
-        row(Field, Meaning)
-     || {Field, Meaning} <- opendsc_log_events:common_field_definitions()
+    FieldRows = [
+        field_row(Field, Path, Meaning, Sensitivity)
+     || {Field, Path, Meaning, Sensitivity} <- opendsc_log_events:field_definitions()
     ],
     EventDocs = [
         render_event(Event)
@@ -104,23 +104,29 @@ render() ->
     iolist_to_binary([
         "# Log event catalogue\n\n",
         "Generated from `opendsc_log_events`; do not edit by hand. ",
-        "This catalogue describes the implemented F1 lifecycle and F3 routing events; acceptance remains separately recorded.\n\n",
-        "## Common context\n\n",
-        "Every event carries these context fields. Values unavailable for a particular event are `null`; ",
-        "configured and exchanged identities retain separate provenance.\n\n",
+        "Values unavailable for an event are `null`. Configured and exchanged identities retain separate provenance.\n\n",
+        "## Field schema\n\n",
         table_header(),
-        CommonRows,
+        FieldRows,
         "\n## Events\n\n",
         EventDocs
     ]).
 
-render_event(#{name := Name, description := Description, level := Level, fields := Fields}) ->
-    FieldRows = [row(Field, Meaning) || {Field, Meaning} <- lists:keysort(1, Fields)],
+render_event(
+    #{name := Name, description := Description, trigger := Trigger, level := Level, fields := Fields}
+) ->
+    FieldRows = [
+        field_row(Field, opendsc_log_events:field_path(Field), Meaning,
+            opendsc_log_events:sensitivity(Field))
+     || {Field, Meaning} <- lists:keysort(1, Fields)
+    ],
     [
         "### `",
         Name,
         "`\n\n",
         Description,
+        "\n\n**Trigger:** ",
+        Trigger,
         "\n\n**Level:** ",
         level_text(Level),
         "\n\n",
@@ -133,10 +139,20 @@ render_event(#{name := Name, description := Description, level := Level, fields 
     ].
 
 table_header() ->
-    "| Field | Meaning |\n| --- | --- |\n".
+    "| Field | JSON path | Meaning | Sensitivity |\n| --- | --- | --- | --- |\n".
 
-row(Field, Meaning) ->
-    ["| `", atom_to_binary(Field, utf8), "` | ", Meaning, " |\n"].
+field_row(Field, Path, Meaning, Sensitivity) ->
+    [
+        "| `",
+        atom_to_binary(Field, utf8),
+        "` | `",
+        Path,
+        "` | ",
+        Meaning,
+        " | `",
+        atom_to_binary(Sensitivity, utf8),
+        "` |\n"
+    ].
 
 level_text(error) -> "`error`";
 level_text(warning) -> "`warning`";

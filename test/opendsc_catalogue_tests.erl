@@ -40,7 +40,10 @@ current_increment_status_test() ->
         proplists:get_value(<<"F1">>, Rows)
     ),
     ?assertEqual(<<"In progress; acceptance gates open">>, proplists:get_value(<<"F2">>, Rows)),
-    ?assertEqual(<<"In progress; acceptance gates open">>, proplists:get_value(<<"F3">>, Rows)),
+    ?assertEqual(
+        <<"Implemented locally; F3 acceptance verified">>,
+        proplists:get_value(<<"F3">>, Rows)
+    ),
     ?assertMatch({_, _}, binary:match(Readme, <<"waived by the user">>)),
     ?assertMatch({_, _}, binary:match(Readme, <<"not reported as passed">>)).
 
