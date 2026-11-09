@@ -38,7 +38,7 @@ load_registry(Root, Kind) ->
             events -> opendsc_log_events;
             alarms -> opendsc_alarm_defs
         end,
-    Source = filename:join([Root, "src", atom_to_list(Module) ++ ".erl"]),
+    Source = source_path(Root, Module),
     case compile:file(Source, [binary, return_errors, return_warnings]) of
         {ok, Module, Beam} ->
             load_registry_binary(Module, Source, Beam);
@@ -48,6 +48,28 @@ load_registry(Root, Kind) ->
             fail(2, "Registry compilation warnings: ~tp", [Warnings]);
         Error ->
             fail(2, "Cannot compile registry ~ts: ~tp", [Source, Error])
+    end.
+
+source_path(Root, Module) ->
+    SourceRoot = filename:join(Root, "src"),
+    Matches = [
+        Path
+     || Path <- filelib:fold_files(
+            SourceRoot,
+            ".*\\.erl$",
+            true,
+            fun(Path, Acc) -> [Path | Acc] end,
+            []
+        ),
+        filename:basename(Path, ".erl") =:= atom_to_list(Module)
+    ],
+    case Matches of
+        [Source] ->
+            Source;
+        _ ->
+            fail(2, "Expected one source file for ~p under ~ts; found ~tp", [
+                Module, SourceRoot, Matches
+            ])
     end.
 
 load_registry_binary(Module, Source, Beam) ->

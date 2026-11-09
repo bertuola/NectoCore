@@ -6,6 +6,10 @@ partial, and feature acceptance remains open. T025 remains unchecked: wiring
 presence does not waive its persistence, privacy, restart, fault and platform
 acceptance gate.
 
+The validation records below predate the source-directory reorganization;
+their test results remain historical, while source paths in this guide refer
+to the current layout.
+
 Use the pinned `.tool-versions` runtime and serialize expensive commands.
 First run focused EUnit for alarm, configuration, event and registry tests and
 the affected peer/routing Common Test cases. Then run compilation, formatting,
@@ -666,7 +670,7 @@ A repository-wide formatter check still reports these seven unrelated files:
 `test/opendsc_sup_tests.erl`, `test/opendsc_routing_tests.erl`,
 `test/opendsc_s6a_peer.erl`, `test/opendsc_log_test_helpers.erl`,
 `test/opendsc_fuzz_SUITE.erl`, `test/opendsc_compat_SUITE.erl` and
-`src/opendsc_json_formatter.erl`.
+`src/logging/opendsc_json_formatter.erl`.
 
 The pinned-WSL environmental retry, memory/disk discovery, disk snapshot and
 sampler-service selection passed 42 tests in one VM; the documentation suite
@@ -711,7 +715,7 @@ format checks pass for changed F5 Erlang files. Repository-wide
 `test/opendsc_sup_tests.erl`, `test/opendsc_routing_tests.erl`,
 `test/opendsc_s6a_peer.erl`, `test/opendsc_log_test_helpers.erl`,
 `test/opendsc_fuzz_SUITE.erl`, `test/opendsc_compat_SUITE.erl` and
-`src/opendsc_json_formatter.erl`; these unrelated files were not reformatted.
+`src/logging/opendsc_json_formatter.erl`; these unrelated files were not reformatted.
 This completes T019's focused F5 validation.
 
 On pinned WSL OTP 29.1.2, separate focused selections passed: disk and memory

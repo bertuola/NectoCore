@@ -96,3 +96,14 @@ The supported runtime transport remains TCP over IPv4 or IPv6.
 - F15 and F17 add operator APIs and observability interfaces.
 
 These are roadmap items, not components or guarantees of the current release.
+
+## Source layout
+
+The repository remains one OTP application. Root `src/` contains the
+application resource, public entry point, bootstrap configuration and
+supervisor. Implementation modules are grouped by responsibility:
+`src/alarms/` contains alarm management, with disk sampling under `disk/` and
+persistent history under `history/`; `src/logging/` contains structured
+logging; and `src/diameter/`, `src/peer/`, `src/routing/` and `src/transport/`
+contain their corresponding protocol and connectivity modules. Erlang module
+names and public APIs do not encode these directory paths.

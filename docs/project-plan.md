@@ -291,7 +291,7 @@ Run before every merge:
 ```bash
 scripts/gen_catalogues.escript   # regenerate log-events.md and alarms.md from the registries
 rebar3 ex_doc                    # core API docs, must build without warnings
-rebar3 ct --suite test/doctest_SUITE   # ct_doctest: examples in module docs and docs/*.md must run
+rebar3 ct --suite test/governance/opendsc_docs_SUITE   # ct_doctest: examples in module docs and docs/*.md must run
 mix docs                         # Elixir layer (from F15)
 ```
 

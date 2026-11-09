@@ -205,9 +205,7 @@ lock_survives_vm_exit() ->
     opendsc_alarm_disk_test_support:with_lock(fun({History, Release}) ->
         {ok, Lock} = opendsc_alarm_disk_lock:prepare(History, Release),
         Erl = os:find_executable("erl"),
-        BeamDir = filename:join(
-            filename:dirname(filename:dirname(code:which(?MODULE))), "ebin"
-        ),
+        BeamDir = filename:join(code:lib_dir(opendsc), "ebin"),
         Eval =
             "Parent=self(), Lock=os:getenv(\"F5_TEST_LOCK\"), "
             "spawn(fun()->opendsc_alarm_disk_command:run_wrapped("
@@ -707,9 +705,7 @@ managed_vm_exit() ->
     opendsc_alarm_disk_test_support:with_lock(fun({History, Release}) ->
         {ok, Lock} = opendsc_alarm_disk_lock:prepare(History, Release),
         Erl = os:find_executable("erl"),
-        BeamDir = filename:join(
-            filename:dirname(filename:dirname(code:which(?MODULE))), "ebin"
-        ),
+        BeamDir = filename:join(code:lib_dir(opendsc), "ebin"),
         Eval =
             "Parent=self(), Lock=os:getenv(\"F5_TEST_LOCK\"), "
             "spawn(fun()->opendsc_alarm_disk_command:run_managed("

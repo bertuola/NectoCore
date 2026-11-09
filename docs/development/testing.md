@@ -1,5 +1,15 @@
 # Testing and verification
 
+Test modules are grouped under `test/` by responsibility. Alarm tests live in
+`alarms/core/`, `alarms/disk/` and `alarms/history/`; Diameter, peer, routing,
+logging and governance tests are in their matching directories. Reusable test
+modules are in `support/`, while persistent test data and scripts remain under
+`fixtures/`. The test profile lists these non-overlapping source roots
+explicitly; adding a parent and its nested directories together makes Rebar
+compile nested test modules more than once. Module names remain stable, so
+EUnit `--module` selectors are module based; Common Test selectors use the
+suite path within `test/`.
+
 Use the repository-pinned OTP 29.1.2 and rebar3 3.28.0. Run the required local
 checks from the repository root in this order:
 
@@ -166,8 +176,8 @@ archive corruption; neither protection was waived by this boundary.
 <!-- example: manual; reason: focused routing verification runs network fixtures and is serialized by the contributor -->
 ```sh
 rebar3 eunit --module=opendsc_config_tests,opendsc_routing_tests,opendsc_events_tests,opendsc_catalogue_tests
-rebar3 ct --suite=test/opendsc_routing_SUITE
-rebar3 ct --suite=test/opendsc_docs_SUITE
+rebar3 ct --suite=test/routing/opendsc_routing_SUITE
+rebar3 ct --suite=test/governance/opendsc_docs_SUITE
 escript scripts/gen_catalogues.escript --check
 escript scripts/check_readme.escript --check
 ```

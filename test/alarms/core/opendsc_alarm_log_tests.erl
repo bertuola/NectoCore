@@ -73,7 +73,7 @@ stdout_submission_uses_the_f4_output_device() ->
     Executable = os:find_executable("erl"),
     {module, opendsc_alarm_log} = code:ensure_loaded(opendsc_alarm_log),
     TestDir = filename:absname(filename:dirname(code:which(?MODULE))),
-    SourceDir = filename:join(filename:dirname(TestDir), "ebin"),
+    SourceDir = filename:join(code:lib_dir(opendsc), "ebin"),
     Port = open_port({spawn_executable, Executable}, [
         binary,
         exit_status,

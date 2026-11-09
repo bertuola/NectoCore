@@ -79,7 +79,7 @@ source_inventory(_Config) ->
     {ok, ApplicationModules} = application:get_key(opendsc, modules),
     SourceModules = lists:sort([
         list_to_atom(filename:basename(Path, ".erl"))
-     || Path <- filelib:wildcard(filename:join([source_root(), "src", "*.erl"]))
+     || Path <- source_files()
     ]),
     ?assertEqual(SourceModules, lists:sort(ApplicationModules)),
     lists:foreach(
@@ -670,12 +670,32 @@ documentation_inventory() ->
     end.
 
 module_field_reads(Module) ->
-    Path = filename:join([source_root(), "src", atom_to_list(Module) ++ ".erl"]),
+    Path = source_file(Module),
     case epp:parse_file(Path, [], []) of
         {ok, Forms} ->
             lists:usort(lists:append([field_read(Node) || Node <- syntax_nodes(Forms)]));
         Other ->
             ct:fail({source_parse_failed, Module, Other})
+    end.
+
+source_files() ->
+    filelib:fold_files(
+        filename:join(source_root(), "src"),
+        ".*\\.erl$",
+        true,
+        fun(Path, Acc) -> [Path | Acc] end,
+        []
+    ).
+
+source_file(Module) ->
+    Matches = [
+        Path
+     || Path <- source_files(),
+        filename:basename(Path, ".erl") =:= atom_to_list(Module)
+    ],
+    case Matches of
+        [Path] -> Path;
+        _ -> ct:fail({source_file_not_unique, Module, Matches})
     end.
 
 field_read({call, _, {remote, _, {atom, _, maps}, {atom, _, Function}}, [Keys, _Map | _]}) when

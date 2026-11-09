@@ -233,8 +233,8 @@ OpenDSC follows IETF RFC 6733 (Diameter base protocol), GSMA IR.88 (LTE and EPC 
 <!-- example: illustrative; reason: this is a shortened repository layout, not executable input -->
 
 ```text
-src/          Erlang core application
-test/         EUnit and Common Test suites, test MME and HSS peers
+src/          Erlang core application, grouped by responsibility
+test/         EUnit/CT suites grouped by responsibility; fixtures remain in fixtures/
 dia/          Diameter dictionaries (.dia)
 config/       release and operational configuration
 docs/         project plan and documentation

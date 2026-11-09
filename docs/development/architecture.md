@@ -3,6 +3,18 @@
 This page describes F1 ownership and the F3 realm-relay implementation in
 progress, not an accepted multi-node or production deployment architecture.
 
+## Source layout
+
+The project is one OTP application. Keep `opendsc.app.src`, the public
+`opendsc` entry point, application/bootstrap modules and top-level supervisor
+at the root of `src/`. Group implementation modules by responsibility:
+alarm management in `src/alarms/` (`disk/` and `history/` for those
+subsystems), structured logging in `src/logging/`, Diameter service/callback
+modules in `src/diameter/`, peer state in `src/peer/`, route helpers in
+`src/routing/`, and transport adapters in `src/transport/`. Directory
+organization does not change Erlang module names or create additional OTP
+applications.
+
 ## Supervision tree
 
 <!-- example: illustrative; reason: explanatory supervision diagram, not executable input -->

@@ -24,9 +24,9 @@ From repository root:
 
 ```text
 rebar3 compile
-rebar3 ct --suite=test/opendsc_compat_SUITE
+rebar3 ct --suite=test/diameter/opendsc_compat_SUITE
 rebar3 eunit --cover
-rebar3 ct --cover --suite=test/opendsc_peer_SUITE,test/opendsc_compat_SUITE
+rebar3 ct --cover --suite=test/peer/opendsc_peer_SUITE,test/diameter/opendsc_compat_SUITE
 rebar3 cover
 rebar3 cover --min_coverage=80
 rebar3 xref

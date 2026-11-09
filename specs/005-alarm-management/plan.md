@@ -276,9 +276,12 @@ approved semantics must be surfaced, not silently weakened.
 
 ## Project Structure
 
-`src/` contains manager, adapter, definitions, registry and event changes;
-`test/` contains unit and loopback suites; `docs/` holds generated catalogue,
-operator and architecture guidance; feature artifacts live in this directory.
+The application entry, configuration and supervisor remain at the root of
+`src/`. Alarm management lives in `src/alarms/`, with disk sampling in
+`src/alarms/disk/` and persistent history in `src/alarms/history/`; structured
+logging lives in `src/logging/`. `test/` contains unit and loopback suites;
+`docs/` holds generated catalogue, operator and architecture guidance; feature
+artifacts live in this directory.
 
 ## Complexity Tracking
 

@@ -108,14 +108,14 @@ The following paths are **planned changes**, not changes made by this package:
 | Surface | Planned work |
 | --- | --- |
 | `src/opendsc_config.erl` | Extended one-read operational decoder/reader, route type and schema; preserve peer-only wrappers |
-| `src/opendsc_app.erl`, `src/opendsc_sup.erl`, `src/opendsc_service.erl` | Thread routes through existing startup; configure relay initial state and callback extras |
-| `src/opendsc_routing.erl` (new) | Pure routing-envelope/route matching and identity comparison helper |
-| `src/opendsc_diameter_cb.erl` | Gate errors/loops/routes; return relay; select target via extras; unchanged answer packet |
-| `src/opendsc_registry.erl` | Narrow admitted-association/context lookup API; no public ETS or second connectivity cache |
-| `src/opendsc_log_events.erl`, `src/opendsc_log.erl`, `src/opendsc_json_formatter.erl` | Exact new safe fields/levels/catalogue and message context |
+| `src/opendsc_app.erl`, `src/opendsc_sup.erl`, `src/diameter/opendsc_service.erl` | Thread routes through existing startup; configure relay initial state and callback extras |
+| `src/routing/opendsc_routing.erl` (new) | Pure routing-envelope/route matching and identity comparison helper |
+| `src/diameter/opendsc_diameter_cb.erl` | Gate errors/loops/routes; return relay; select target via extras; unchanged answer packet |
+| `src/peer/opendsc_registry.erl` | Narrow admitted-association/context lookup API; no public ETS or second connectivity cache |
+| `src/logging/opendsc_log_events.erl`, `src/logging/opendsc_log.erl`, `src/logging/opendsc_json_formatter.erl` | Exact new safe fields/levels/catalogue and message context |
 | `src/opendsc.app.src`, `rebar.config`, `rebar.config.script`, `rebar.lock`, `config/tooling.lock` | Actual runtime telemetry pin, OTP crypto startup dependency and inventory; test-only dictionary generation |
-| `test/opendsc_config_tests.erl`, `test/opendsc_routing_tests.erl` (new), `test/opendsc_log_tests.erl`, event/catalogue tests | Pure contracts, boundary cases and privacy |
-| `test/opendsc_routing_SUITE.erl`, `test/opendsc_s6a_peer.erl`, `test/fixtures/s6a/opendsc_s6a.dia` (new) | Synthetic endpoints, dictionary/provenance matrix, live forwarding and properties |
+| `test/governance/opendsc_config_tests.erl`, `test/routing/opendsc_routing_tests.erl` (new), `test/logging/opendsc_log_tests.erl`, event/catalogue tests | Pure contracts, boundary cases and privacy |
+| `test/routing/opendsc_routing_SUITE.erl`, `test/support/opendsc_s6a_peer.erl`, `test/fixtures/s6a/opendsc_s6a.dia` (new) | Synthetic endpoints, dictionary/provenance matrix, live forwarding and properties |
 
 **Structure Decision**: Reuse the current application/startup, registry and
 logging boundaries. A single routing helper prevents duplicating envelope

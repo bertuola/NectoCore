@@ -184,7 +184,7 @@ source_modules() ->
                     _ ->
                         []
                 end,
-            Sources = filelib:wildcard(filename:join(["src", "*.erl"])),
+            Sources = source_files("src"),
             SourceModules = [list_to_atom(filename:basename(Source, ".erl")) || Source <- Sources],
             case lists:subtract(SourceModules, Excluded) of
                 [] -> {error, no_handwritten_modules};
@@ -193,6 +193,15 @@ source_modules() ->
         {error, Reason} ->
             {error, {cannot_read_rebar_config, Reason}}
     end.
+
+source_files(Directory) ->
+    lists:sort(filelib:fold_files(
+        Directory,
+        ".*\\.erl$",
+        true,
+        fun(Path, Acc) -> [Path | Acc] end,
+        []
+    )).
 
 line_data(Modules) ->
     lists:foldl(

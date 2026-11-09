@@ -29,7 +29,7 @@ Use `ct_doctest:module/1,2,3` for EEP-48 module examples and `ct_doctest:file/1,
 
 Each runner invocation has a finite timetrap and reports document/location, expected/observed output, and reproduction command. Examples run with synthetic values on loopback only, restore application/logger state, and never require production credentials.
 
-T012's [native API proof](../../../test/opendsc_doctest_tests.erl) uses four
+T012's [native API proof](../../../test/governance/opendsc_doctest_tests.erl) uses four
 EEP-48 module templates and eight Markdown fixtures. All six API arities
 execute witnessed examples; module bindings are per-entry maps and file
 bindings are passed directly. Tests distinguish `ok`, missing-function

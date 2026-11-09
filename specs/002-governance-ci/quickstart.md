@@ -472,7 +472,7 @@ Use the isolated EUnit controls for the completed T011 proof.
 
 ### T012 native module/file doctest proof (2026-11-03)
 
-- Added [native API contracts](../../test/opendsc_doctest_tests.erl) and
+- Added [native API contracts](../../test/governance/opendsc_doctest_tests.erl) and
   [synthetic fixtures](../../test/fixtures/doctest): four EEP-48 module
   templates and eight Markdown files. The first test failed with `enoent`
   before fixtures existed. Persisting compiled BEAMs at their actual load
@@ -3133,8 +3133,9 @@ the docs completeness/example checks and generated peer fuzz suite together
 with the existing F1 Common Test suites. The job then requires the event
 catalogue `--check`, README/roadmap `--check`, and strict ExDoc build as
 ordinary failure-propagating steps. The freshness checker discovers every
-handwritten `src/*.erl` module dynamically; the only coverage exclusion is
-the generated `opendsc_s6a` dictionary, justified beside `cover_excl_mods` in
+handwritten Erlang module recursively under `src/`; the only coverage
+exclusion is the generated `opendsc_s6a` dictionary, justified beside
+`cover_excl_mods` in
 `rebar.config`. No command is hidden behind `continue-on-error` or a success
 fallback.
 

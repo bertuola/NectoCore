@@ -156,7 +156,13 @@ expected_events() ->
     ].
 
 source_event_names() ->
-    Sources = filelib:wildcard(filename:join(["src", "*.erl"])),
+    Sources = filelib:fold_files(
+        "src",
+        ".*\\.erl$",
+        true,
+        fun(Path, Acc) -> [Path | Acc] end,
+        []
+    ),
     lists:usort(
         lists:append([
             source_event_names(Contents)
