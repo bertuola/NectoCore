@@ -3,8 +3,9 @@
 **Branch**: `main` (unchanged) | **Date**: 2026-11-06 | **Spec**: [spec.md](spec.md)
 
 **Input**: [Refined increment](../../docs/increments/F3.md) and specification.
-**Status**: User approved scope and plan on 2026-11-06: "Approve and proceed
-with F3 implementation". Execute tasks.md; acceptance is not implied.
+**Status**: Scope and plan approved on 2026-11-06; implementation tasks and
+local acceptance are complete. See tasks.md and quickstart.md for evidence
+and remaining platform/release boundaries.
 
 ## Summary
 
@@ -37,8 +38,8 @@ integrity and privacy. No F6 precedence, default route, balancing or failover.
 No Elixir layer or language feature changes.
 
 **Primary Dependencies**: OTP Diameter, json, logger, crypto and existing locked
-tooling. Propose runtime `telemetry` 1.4.2, exactly pinned and inventoried
-during implementation. No dependency manifest changes in this draft.
+tooling. Runtime `telemetry` 1.4.2 is pinned and inventoried. No production
+S6a dictionary dependency is introduced.
 
 **Storage**: Startup immutable route map in relay callback state; existing
 private registry ETS for network state; OTP transactions. No new database,
@@ -66,9 +67,9 @@ Do not introduce a benchmark, sizing promise or deployment limit.
 
 ## Constitution Check
 
-Pre-research evaluation and post-design recheck give the same disposition:
-the proposed design meets the constraints below; executable acceptance
-remains unproven, and user approval is a hard stop before implementation.
+The approved design meets the constraints below. F3 implementation and local
+acceptance evidence are recorded in the task list and quickstart; Linux
+deployment, hosted and release acceptance remain separate gates.
 
 | Principles | Design response | Gate state |
 | --- | --- | --- |
@@ -77,9 +78,9 @@ remains unproven, and user approval is a hard stop before implementation.
 | IV: staged routing model | F3 roadmap's single-peer realm subset only; F6 owns full precedence and failover | Documented staging, not full RFC-model completion |
 | VII: configuration | Single read, existing startup skip/log policy; no F10 manager/version | Design satisfied |
 | VIII-X: events/alarms | Existing event pipeline extended, privacy-safe contract; no new alarms before F5 | Design satisfied |
-| XI: tests/coverage | TDD, negative cases, PropEr/fuzz, fresh EUnit+CT combined core coverage >=80% | Required, not run |
-| XII-XIII: documentation/refinement | Refined increment and proposed design; affected documentation planned | Approval pending; not ready to code |
-| XIV-XVIII: runtime/privacy/lifecycle | Exact pins, Linux target, hash session context, no capture, F1 shutdown preserved | No deployment or waived-check pass claimed |
+| XI: tests/coverage | TDD, negative cases, PropEr/fuzz, fresh EUnit+CT combined core coverage >=80% | Full Windows evidence recorded in quickstart |
+| XII-XIII: documentation/refinement | Refined increment and approved design; affected documentation updated | Local implementation complete |
+| XIV-XVIII: runtime/privacy/lifecycle | Exact pins, Linux target, hash session context, no capture, F1 shutdown preserved | F1 T051 local Linux pass recorded separately; no production deployment claim |
 | XIX: governance | Keep all F2 gates open; no commit/PR/main integration or tag; assess F3 feature acceptance independently of unfinished complete F2 inventory/provenance/audit work | F2 remains open; F3 local gates still required |
 
 The user approved scoped F3 acceptance decoupling on 2026-11-06: unfinished
@@ -88,24 +89,25 @@ not a F3 feature-acceptance blocker. No F2 requirement, tooling gate or CI
 security check is removed or weakened. F2 currently has 58/76 checked
 tasks. Its explicit disposition permits isolated F3 work, not integration
 to main or release. A clean branch-mode checkout on `main` is not proof of
-accepted governance or permission to commit. F1 T051 remains waived.
+accepted governance or permission to commit. F1 T051 passed local Linux
+validation; production deployment acceptance remains open.
 
 ## Project Structure
 
 ### Documentation (this feature)
 
-- `docs/increments/F3.md`: refined proposal and scope boundaries.
+- `docs/increments/F3.md`: implemented scope and acceptance boundaries.
 - `specs/003-s6a-relay-routing/spec.md`: requirements and acceptance.
 - `plan.md`, `research.md`, `data-model.md`, `quickstart.md`: Phase 0/1 design.
 - `contracts/configuration.md`, `contracts/relay.md`: external contracts.
-- `checklists/requirements.md`: draft specification-quality review.
-- `tasks.md`: deliberately absent; generate only after approval.
+- `checklists/requirements.md`: specification-quality review.
+- `tasks.md`: generated implementation checklist; all 20 tasks are complete.
 
 ### Source Code (repository root)
 
-The following paths are **planned changes**, not changes made by this package:
+These are the implementation surfaces completed for this package:
 
-| Surface | Planned work |
+| Surface | Implemented work |
 | --- | --- |
 | `src/opendsc_config.erl` | Extended one-read operational decoder/reader, route type and schema; preserve peer-only wrappers |
 | `src/opendsc_app.erl`, `src/opendsc_sup.erl`, `src/diameter/opendsc_service.erl` | Thread routes through existing startup; configure relay initial state and callback extras |
@@ -128,11 +130,14 @@ Do not modify the existing inbound-only peer file or broad draft dictionaries.
 [research.md](research.md) records alternatives and exact inspected sources:
 OTP's relay return values and limitations, RFC loop/error clauses,
 single-read configuration, S6a/S6d TS baseline, existing dictionary status,
-privacy and telemetry 1.4.2 proposal. Unknowns are not disguised as facts:
-callback extras, error-answer behavior and generated dictionary correctness
-must be proved by failing-then-passing implementation tests.
+privacy and telemetry 1.4.2. The approved public-call adapter amendment below
+supersedes the initial wrapper-only approach; implementation tests and final
+acceptance evidence are recorded in [quickstart.md](quickstart.md).
 
-## Phase 1 - Interfaces and implementation sequence for later approval
+## Phase 1 - Approved implementation sequence
+
+The approved sequence below was executed; task completion and acceptance
+evidence are recorded in `tasks.md` and `quickstart.md`.
 
 1. Establish failing configuration/routing/privacy contract tests and tiny
    live-wire relay probes. Freeze TS source digest/provenance matrix and
@@ -160,16 +165,15 @@ must be proved by failing-then-passing implementation tests.
    a prerequisite for F3 feature acceptance.
 6. Exercise S6a and S6d ULR/AIR over loopback, concurrency, error answers,
    own and predictive loops, disconnect/timeout and opaque unknown AVPs.
-   Run F1 regressions without altering its waiver; add bounded properties.
+   Run F1 regressions while preserving its admission behavior; add bounded
+   properties. T051's local Linux validation is recorded separately.
 7. Complete documentation, catalogue generation and required quality gates;
    distinguish focused evidence, full coverage, Linux runtime and hosted
    acceptance. Do not close gates based on draft checklists.
 
-This sequence is design guidance, not a generated task list or implementation
-authorization. Before coding, run `/speckit-tasks` and `/speckit-analyze`
-against the approved revision.
-
 ## Documentation and verification deliverables
+
+T017-T020 record these updates and acceptance evidence as complete.
 
 Update configuration reader tables and `docs/configuration.md`; both
 architecture guides and module-boundary/testing guides; safe event catalogue
@@ -177,23 +181,24 @@ and troubleshooting; threat model with new application-forwarding boundary;
 README capability/status/limitations and CHANGELOG. Record the single-peer
 staging and OTP adapter/privacy decisions in a new ADR. Register any new
 ExDoc extra and keep examples classified and executable as applicable.
-Do not claim F1/F2 formally closed or F3 delivered in this draft.
+Do not claim F1/F2 formally closed or F3 released.
 
 Use the [quickstart](quickstart.md) for targeted tests and the existing
 `docs/development/testing.md` acceptance sequence. Run resource-heavy suites
 serially and once per fresh evidence set. Keep exact commands, exits,
 coverage and failure details; unsupported dependency identities remain
 errors. No Windows-for-Linux substitution or stale coverage merge.
-F3 still requires compile/xref/Dialyzer, passing full EUnit/full CT, fresh
-serial combined core coverage >=80%, documentation and actual F3 dependency
-reconciliation. Complete F2 inventory/provenance/audit work is tracked
-externally, with its fail-closed tooling/status unchanged. The remaining
-native-lock fixture failure must be fixed and verified, not waived.
+F3 local acceptance required compile/xref/Dialyzer, passing full EUnit/full CT,
+fresh serial combined core coverage >=80%, documentation and actual F3
+dependency reconciliation; these results are recorded in quickstart.md.
+Complete F2 inventory/provenance/audit work remains an external limitation,
+with its fail-closed tooling/status unchanged. The native-lock fixture failure
+was corrected and verified.
 
 ## Complexity Tracking
 
-No justified constitutional violation is needed. The only new production
-module proposed is the routing helper; all other work extends existing
+No justified constitutional violation was needed. The only new production
+module introduced is the routing helper; all other work extends existing
 owners. Test dictionary generation and telemetry are explicit roadmap needs,
 not new application architecture.
 

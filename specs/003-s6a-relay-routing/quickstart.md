@@ -1,7 +1,8 @@
 # F3 validation guide and implementation evidence
 
 **Status:** F3 local implementation and acceptance verified; 20/20 tasks.
-Fresh Windows evidence below satisfies the F3 boundary. Under the user's
+Full Windows acceptance evidence is recorded below, with the current focused
+Linux results appended after that historical record. Under the user's
 2026-11-06 scoped decoupling, unfinished complete F2 inventory/provenance/audit
 work is an external limitation, not a F3 feature-acceptance prerequisite.
 Historical failure records below remain evidence, not the current gate policy.
@@ -9,9 +10,10 @@ Historical failure records below remain evidence, not the current gate policy.
 ## Prerequisites
 
 Review the [spec](spec.md), [plan](plan.md), contracts and exact Release 19
-source in [research](research.md). Obtain user approval, generate tasks and
-run consistency analysis before coding. Keep the existing inbound-only
-operational file untouched and use synthetic per-test files/ports.
+source in [research](research.md). Scope approval, task generation,
+consistency analysis and implementation are complete; use tasks.md and the
+evidence below as the record. Keep the existing inbound-only operational
+file untouched and use synthetic per-test files/ports.
 
 Use OTP 29.1.2 and rebar3 3.28.0 with current locks. Targeted checks run
 first; full resource-heavy stages never overlap. No installed dependency
@@ -76,7 +78,8 @@ and call it fresh acceptance.
 Record exact runtime/revision, commands, exits, coverage numerator/denominator
 and generated reports here during implementation. Linux deployment/runtime
 checks are separate from Windows tests. F2 hosted and inventory/audit gates
-remain open until their own actual evidence closes them; F1 T051 stays waived.
+remain open until their own actual evidence closes them. F1 T051 passed local
+Linux validation; production deployment acceptance remains separate.
 
 ## Preparation evidence (2026-11-06)
 
@@ -320,6 +323,29 @@ and all corrected tooling fixtures. The real dependency check separately
 reconciles packages, bundled ExDoc and validator recipe/bundle, then exits 2
 at the unchanged complete F2 inventory/provenance gate. Under the user's
 approved scoped decoupling this remains an external limitation, not a F3
-failure or a clean all-group audit claim. F2 remains 58/76 checked; F1 stays
-57 checked/1 waived. No Linux, hosted, integration or release acceptance is
-claimed. Changes remain persistent and uncommitted on `main`; no PR.
+failure or a clean all-group audit claim. F2 remains 58/76 checked; F1 was 57 checked/1 waived as of this historical
+2026-11-06 evidence. No Linux, hosted, integration or release acceptance is
+claimed by this run. Changes remain persistent and uncommitted on `main`; no PR.
+
+### Focused Linux validation (2026-11-09)
+
+Environment: Linux, OTP 29.1.2, rebar3 3.28.0, with
+`ERL_FLAGS='+S 1:1 +A 0'`.
+
+| Command | Result |
+| --- | --- |
+| `rebar3 compile` | Exit 0 |
+| `rebar3 eunit --module=opendsc_config_tests,opendsc_routing_tests,opendsc_log_tests,opendsc_events_tests,opendsc_catalogue_tests` | Exit 0; 61 tests, zero failures |
+| `rebar3 ct --suite=test/routing/opendsc_routing_SUITE.erl` | Exit 0; 11 tests passed |
+| `rebar3 ct --suite=test/peer/opendsc_peer_SUITE.erl,test/diameter/opendsc_compat_SUITE.erl` | Exit 1; 97 passed, one Windows-only case skipped, two failures |
+| `rebar3 ct --suite=test/peer/opendsc_peer_SUITE.erl --case=production_capabilities` | Exit 0; one test passed |
+| `rebar3 ct --suite=test/diameter/opendsc_compat_SUITE.erl --case=restart_ipv4` | Exit 0; one test passed |
+
+The combined peer/compatibility run failed in `production_capabilities` with
+an alarm-history `invalid_creation_artifact` startup error and in
+`restart_ipv4` when the socket received a CER answer instead of closing.
+Both cases passed in isolation; the combined-run failures remain unresolved
+and are not reported as a clean regression pass. The F3 routing and focused
+configuration/event/catalogue checks passed. Full Linux EUnit/CT, combined
+coverage, Linux deployment, hosted acceptance and release acceptance were not
+run or claimed.

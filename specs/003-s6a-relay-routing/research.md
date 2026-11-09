@@ -1,6 +1,8 @@
 # F3 design research
 
-**Status:** Proposed design, 2026-11-06; no runtime changes or acceptance evidence.
+**Status:** Historical initial design research, 2026-11-06. The approved
+public-call adapter amendment and implementation evidence are recorded in
+[plan.md](plan.md) and [quickstart.md](quickstart.md).
 
 ## 1. Reuse OTP relay handling
 

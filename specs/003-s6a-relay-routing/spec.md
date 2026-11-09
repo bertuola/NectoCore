@@ -213,7 +213,7 @@ retained routes, diagnostics and the unchanged admission policy.
 
 - Home-network use, existing TCP peers, no production-readiness claim.
   One route per realm is intentionally narrower than F6's full RFC model.
-- Proposed defaults for approval: first-valid duplicate route wins; missing
+- Approved defaults: first-valid duplicate route wins; missing
   routes means empty; no next-hop/source bounce; minimum routing validation;
   5000 ms bounded relay answer wait (existing underlying default, not a new
   operator setting). No new application/command authorization policy.
@@ -225,9 +225,10 @@ retained routes, diagnostics and the unchanged admission policy.
   acceptance from unfinished complete F2 inventory/provenance/audit work.
   This does not waive any F3 failing test, dependency reconciliation or
   fresh coverage requirement, or alter F2/integration/release restrictions.
-- F1 T051 remains skipped under waiver; successful Windows loopback
-  CER/CEA does not prove waived stop/file checks or Linux acceptance.
-- Draft approval precedes task generation, consistency analysis and coding.
+- F1 T051 passed local Linux validation as recorded in the F1 quickstart;
+  that does not establish production deployment acceptance.
+- Scope and plan approval, task generation, consistency analysis and
+  implementation are complete; acceptance evidence is recorded in quickstart.md.
 
 ## Clarifications
 

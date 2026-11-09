@@ -69,9 +69,10 @@ check_structure(Readme, Root) ->
     ),
     require(contains(Readme, <<"**Learning project.**">>), "README is missing the learning-project notice"),
     require(
-        contains(Readme, <<"T051">>) andalso contains(Readme, <<"waived by the user">>) andalso
-            contains(Readme, <<"not reported as passed">>),
-        "README must preserve the explicit F1 T051 waiver without claiming it passed"
+        contains(Readme, <<"local acceptance, including T051, passed on Linux">>) andalso
+            contains(Readme, <<"does not establish">>) andalso
+            contains(Readme, <<"production deployment acceptance">>),
+        "README must distinguish F1's local T051 pass from production deployment acceptance"
     ),
     check_documentation_links(Readme, Root).
 

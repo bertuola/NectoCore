@@ -36,7 +36,7 @@ current_increment_status_test() ->
     {ok, Readme} = file:read_file("README.md"),
     Rows = parse_feature_table(Readme, <<"## Status">>, 3),
     ?assertEqual(
-        <<"Implemented locally; not formally closed (T051 waived by user)">>,
+        <<"Implemented locally; local acceptance complete (T051 passed)">>,
         proplists:get_value(<<"F1">>, Rows)
     ),
     ?assertEqual(<<"In progress; acceptance gates open">>, proplists:get_value(<<"F2">>, Rows)),
@@ -44,8 +44,9 @@ current_increment_status_test() ->
         <<"Implemented locally; F3 acceptance verified">>,
         proplists:get_value(<<"F3">>, Rows)
     ),
-    ?assertMatch({_, _}, binary:match(Readme, <<"waived by the user">>)),
-    ?assertMatch({_, _}, binary:match(Readme, <<"not reported as passed">>)).
+    ?assertMatch({_, _}, binary:match(Readme, <<"local acceptance, including T051, passed on Linux">>)),
+    ?assertMatch({_, _}, binary:match(Readme, <<"does not establish">>)),
+    ?assertMatch({_, _}, binary:match(Readme, <<"production deployment acceptance">>)).
 
 readme_check_contract_test_() ->
     {timeout, 180, fun readme_check_contract/0}.
@@ -131,9 +132,13 @@ readme_check_contract() ->
         {1, StatusOutput} = run(Escripter, [Script, "--check", "--root", Root]),
         ?assertMatch({_, _}, binary:match(StatusOutput, <<"status">>)),
         ok = copy_file("README.md", ReadmePath),
-        mutate_file(ReadmePath, <<"not reported as passed">>, <<"reported as passed">>),
-        {1, WaiverOutput} = run(Escripter, [Script, "--check", "--root", Root]),
-        ?assertMatch({_, _}, binary:match(WaiverOutput, <<"waiver">>)),
+        mutate_file(
+            ReadmePath,
+            <<"local acceptance, including T051, passed on Linux">>,
+            <<"local acceptance, including T051, remains unverified">>
+        ),
+        {1, T051Output} = run(Escripter, [Script, "--check", "--root", Root]),
+        ?assertMatch({_, _}, binary:match(T051Output, <<"T051">>)),
         ok = copy_file("README.md", ReadmePath),
         mutate_file(ReadmePath, <<"## Standards">>, <<"## Unexpected section\n\n## Standards">>),
         {1, StructureOutput} = run(Escripter, [Script, "--check", "--root", Root]),

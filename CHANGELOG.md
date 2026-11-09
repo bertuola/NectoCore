@@ -28,7 +28,8 @@ increment is planned to increase the minor version.
   slow-storage, full-suite and feature acceptance remain open.
 - Test-only S6a/S6d ULR/AIR dictionary and routing verification fixtures.
   F3 local acceptance is verified; Windows evidence does not establish Linux
-  runtime acceptance. F1 T051 remains waived, and F2 integration/release gates remain open.
+  runtime acceptance. F1 T051 has since passed local Linux validation; F2
+  integration/release gates remain open.
 - F6 runtime integration with focused OTP 29.1.2 tests: Destination-Host
   precedence, ordered dictionary-typed AVP rules for exact Application-Id
   routes, wildcard/default routing, priority/weighted pools and distinct-peer

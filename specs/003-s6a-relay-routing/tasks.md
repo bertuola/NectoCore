@@ -49,7 +49,7 @@ limitation, not a F3 feature-acceptance prerequisite; F2 gates remain unchanged.
 - [X] T017 Update `docs\configuration.md`, architecture/development guides, threat model, troubleshooting, README/roadmap status and CHANGELOG; add `docs\adr\0007-realm-relay-routing.md` and register actual ExDoc extra/inventory.
 - [X] T018 Regenerate `docs\operations\log-events.md` and run schema/catalogue/README/documentation checks via existing scripts; record exact failures rather than bypassing them in `specs\003-s6a-relay-routing\quickstart.md`.
 - [X] T019 Pass compile/xref/Dialyzer, full EUnit and full CT, fresh serial combined handwritten-core coverage >=80%, and F3 dependency declaration/pin/native-lock/startup reconciliation; fix and verify the remaining native-lock fixture failure. Record unfinished complete F2 inventory/provenance/audit work as an external inherited limitation, not a F3 acceptance blocker, in `specs\003-s6a-relay-routing\quickstart.md`; preserve all F2 fail-closed tooling/CI gates and release/Linux/hosted boundaries.
-- [X] T020 Record implementation evidence and remaining Linux/hosted/F1-waiver/F2 acceptance gaps in `specs\003-s6a-relay-routing\quickstart.md`; do not claim formal closure without evidence.
+- [X] T020 Record implementation evidence and remaining Linux deployment/hosted/F2 acceptance gaps in `specs\003-s6a-relay-routing\quickstart.md`; do not claim formal closure without evidence.
 
 ## Dependencies and execution
 
