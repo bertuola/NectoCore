@@ -8,7 +8,7 @@
 
 ## Summary
 
-Establish Apache-2.0 governance, protected PR-only integration, required CI, full F1 documentation/security-testing backfill, and a real first release with an attributable dependency inventory. Preserve F1 protocol behavior, payload privacy, and its explicit shell-validation waiver.
+Establish Apache-2.0 governance, protected PR-only integration, required CI, full F1 documentation/security-testing backfill, and a real first release with an attributable dependency inventory. Preserve F1 protocol behavior and payload privacy, and accurately represent T051's verified local result and production-deployment limitation.
 
 Keep the single Erlang application. Use GitHub Actions with exact OTP 29.1.2/rebar3 3.28.0 plus a separately advisory latest-29 job, native OTP 29 doctests, erlfmt, current xref/Dialyzer/coverage tools, a shared event registry and configuration-documentation metadata, and test-only PropEr generators. Publish one ExDoc site after successful main validation.
 

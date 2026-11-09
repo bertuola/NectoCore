@@ -2,6 +2,8 @@
 
 This is the planned acceptance guide, not a record that F2 has passed. New scripts/workflows below are implemented by subsequent tasks.
 
+**Current F1 status (2026-11-09):** F1 T051 is complete. Linux shell and plain-release validation passed on OTP 29.1.2, with focused Common Test passing 5/5. Because the production history path was inaccessible, the shell/release checks used a temporary `config/sys.config` changing only the F5 history path; this is local acceptance evidence, not production-deployment acceptance. Earlier dated notes below that call T051 waived describe the status at that time. See the [F1 acceptance record](../001-peer-connectivity/quickstart.md).
+
 Development and local validation use a Windows laptop, while Linux is the intended
 application runtime and Ubuntu is the CI environment. Windows tooling results below
 are not evidence of Linux application runtime validation; build Linux release
@@ -23,7 +25,7 @@ T001 baseline inspection, before F2 code/tooling changes:
 | Existing quality config | Warnings as errors; undefined/local xref checks; Dialyzer; combined coverage with only generated `opendsc_s6a` excluded |
 | Dependencies | Native application lock empty; existing ExDoc project plugin unversioned; no claim of complete tooling locking |
 | Historical F1 results | F1 records 41 EUnit tests, 99 CT cases and 91% combined coverage; these were not rerun by setup inspection |
-| F1 waiver | F1 T051 shell checks remain explicitly waived by the user, not passed |
+| F1 T051 at baseline (2026-11-02) | Shell checks were explicitly waived at baseline; T051 was later completed as recorded above |
 | Worktree at entry | Existing modification to project plan plus untracked F2 increment/feature artifacts preserved |
 | Ignore verification | Existing ignore rules cover build output, generated `doc`, logs, local environment and editor artifacts; no new ignore file needed for this Erlang-only setup |
 
@@ -2576,7 +2578,7 @@ At implementation time, append measured results here, not unchecked success clai
 | Update proposal | Version/graph change, deduplication, normal PR validation |
 | Pages | Successful run, live URL, exact published revision |
 | v0.1.0 | Tag revision, release URL, downloaded inventory reconciliation |
-| F1 waiver | T051 remains explicitly waived, never relabeled passed |
+| F1 T051 | Passed locally on OTP 29.1.2; production-deployment acceptance remains open and must not be inferred |
 
 Post-tag evidence is committed through a follow-up PR; do not move/rewrite the release tag to include it.
 
@@ -3362,7 +3364,8 @@ machine reached approximately 100% CPU during the run, consistent with the
 observed delay from subprocess-heavy tests; no owned EUnit process remains.
 This closes the earlier EUnit-only diagnostic, but it does not establish
 Common Test, fresh combined coverage, the complete quickstart baseline, or
-T069 acceptance. The F1 T051 waiver and T007/T010 audit barriers are unchanged.
+T069 acceptance. At the time of this 2026-11-05 run, the earlier F1 T051
+waiver and T007/T010 audit barriers were unchanged.
 
 ### Serialized Common Test run after full EUnit (2026-11-05)
 
@@ -3373,7 +3376,8 @@ Common Test cases passed**, covering `opendsc_compat_SUITE`,
 was serialized after EUnit, with no overlapping build/test suite. These
 ordinary EUnit and Common Test runs did not produce fresh coverage exports;
 the complete coverage baseline and T069 remain open. No hosted check,
-publication, audit-clean claim, or change to the T051 waiver is implied.
+publication, or audit-clean claim is implied. At the time of this 2026-11-05
+run, no change to the then-current T051 status was implied.
 
 ### Local documentation publication validation (2026-11-05)
 
@@ -3598,7 +3602,7 @@ for every requirement.
 | FR-026 | Release verifier/workflow, retry controls, and inventory generation are implemented (T054, T057-T058). | Complete T007 inventory plus accepted tag's attached/reconciled BOM and source-inventory references (T075). |
 | FR-027 | Release, Pages, and governance mechanisms are implemented locally. | Actual v0.1.0 release/BOM, live docs site, and inspected hosted protections/private reporting (T031, T071, T074-T075). |
 | FR-028 | Local negative-control fixtures/tests cover multiple N1-N12 classes; T064 records isolated N11 replay evidence (T049, T064). | T068's complete scenario/revision/cleanup record and a real defective smoke PR observed blocked and closed unmerged (T068, T072). |
-| FR-029 | F1 behavior is preserved in the implementation scope; the T051 shell-validation waiver remains explicitly waived (T001, T024, T029). | Fresh full F1 regression evidence in the complete baseline (T069); the waiver remains waived, not passed. |
+| FR-029 | F1 behavior is preserved in the implementation scope; T051's local result and production-deployment limitation are documented (T001, T024, T029). | Fresh full F1 regression evidence in the complete baseline (T069); do not overstate local T051 validation as production-deployment acceptance. |
 
 | Success criterion | Local implementation/evidence | Remaining acceptance |
 |---|---|---|
@@ -3609,7 +3613,7 @@ for every requirement.
 | SC-005 | Pages workflow and metadata/stale-deploy controls are implemented. | Live accepted-revision site and hosted failure/stale-run observations (T074). |
 | SC-006 | Release workflow and shared inventory machinery are implemented. | Complete accepted-release graph, attached downloadable BOM, transitive accounting and source inventory reconciliation (T007, T075). |
 | SC-007 | Both fuzz paths, production-boundary mutations, replay helpers and restoration evidence are implemented (T062-T066). | Fresh full required run and consolidated evidence record (T068-T069). |
-| SC-008 | F1 behavior-preservation and explicit waiver policy are retained. | Fresh full F1 regression results; T051 remains waived (T069). |
+| SC-008 | F1 behavior-preservation and T051's verified local result/limitation are retained. | Fresh full F1 regression results; production-deployment acceptance remains outside the local T051 evidence (T069). |
 
 The README, roadmap, and changelog consistently describe F2 as in progress with
 acceptance gates open. On 2026-11-05, `escript scripts/check_readme.escript
@@ -4011,9 +4015,11 @@ The six-file patch had already passed the locked formatter check in a clean
 copy and token-equivalence comparison recorded above; the full current F2
 worktree formatter check also passes. No formatter dependency or manifest
 change was added to the isolated F1 candidate because T016 requires those
-prerequisites to be delivered separately. The explicit F1 T051 shell waiver
-remains waived, not passed. The temporary worktree was removed after
-validation. These local results do not perform or claim the dedicated
+prerequisites to be delivered separately. F1 T051 was not yet completed at
+the time of this validation; it was later passed in the local Linux run
+recorded at the top of this guide, with its production-deployment limitation
+preserved. The temporary worktree was removed after validation. These local
+results do not perform or claim the dedicated
 format-only commit/PR/merge required to close T016/T017.
 
 ### T007/T010 .NET SDK source attribution (2026-11-05)
@@ -4075,3 +4081,30 @@ These focused checks validate only the SDK attribution change; they are not a
 fresh full EUnit/CT/coverage run and do not close T007, T010, or T069. The
 production inventory completeness barrier and all seven unfiltered Ubuntu
 Noble glibc findings remain unchanged.
+
+### F2 continuation evidence (2026-11-09)
+
+The local OTP installation is `/home/opendsc/otp/29.1.2`; adding its `bin`
+directory to `PATH` restored the pinned toolchain for these checks. The
+toolchain reported OTP 29 / ERTS 17.1.1 and rebar3 3.28.0.
+
+| Command | Result |
+|---|---|
+| `PATH=/home/opendsc/otp/29.1.2/bin:$PATH ERL_FLAGS="+S 1:1 +A 0" rebar3 fmt --check` | Passed; all matched Erlang files use erlfmt style. |
+| `PATH=/home/opendsc/otp/29.1.2/bin:$PATH ERL_FLAGS="+S 1:1 +A 0" rebar3 eunit --module=opendsc_update_tests` | Passed; 12 tests, 0 failures. This verifies safe planner behavior, including explicit rejection of OTP and supplemental updates without exact resolver inputs; it does not demonstrate lock regeneration. |
+| `PATH=/home/opendsc/otp/29.1.2/bin:$PATH ERL_FLAGS="+S 1:1 +A 0" escript scripts/dependencies.escript check --profile default` | Generated and schema-validated default/test diagnostic CycloneDX graphs, then exited 2 at `require_complete_inventory`: native/shipping attribution, build-toolchain/source provenance, and full inventory integration/proof remain incomplete. |
+| `PATH=/home/opendsc/otp/29.1.2/bin:$PATH ERL_FLAGS="+S 1:1 +A 0" escript scripts/dependencies.escript sbom --profile default --output /tmp/opendsc-f2-t007-sbom.xml` | Validated the candidate JSON, then exited 2 at the same completeness barrier. The requested output file was not created, preserving fail-closed publication behavior. |
+
+These current probes do not satisfy T007 or T010; the seven Ubuntu Noble
+glibc findings remain unresolved. T055 remains open because exact OTP release
+and supplemental package/native closure regeneration is not implemented;
+passing tests confirm the blocker is reported safely, not that updates can be
+proposed. The current F1 T051 status and its production-deployment limitation
+are recorded at the top of this guide; earlier dated waiver notes describe
+historical state.
+
+T068 also remains open: the earlier N1-N12 matrix does not provide complete
+per-subcase child exit/restoration evidence at the current revision, a current
+N11 mutation/replay, or an observed workflow artifact. GitHub API reads in this
+session returned 404, so local test output is not represented as a hosted
+artifact.

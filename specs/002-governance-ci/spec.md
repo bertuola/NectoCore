@@ -120,7 +120,7 @@ As a maintainer, I want the existing input boundaries documented and exercised w
 - A formatting-only change must preserve behavior and remain separately identifiable in history; its ignore-history record is added after its commit hash exists.
 - A documentation publication or release-attachment failure must be visible and must not be reported as successful publication.
 - Repository settings requiring elevated permissions remain unverified until applied and inspected; committed workflow files alone do not prove protection or private reporting is active.
-- The existing F1 shell-validation waiver remains explicitly waived, not relabeled as passed by F2.
+- F1 T051 shell validation is complete on the recorded local Linux environment; its production-deployment limitation remains explicit and must not be overstated by F2.
 
 ## Requirements *(mandatory)*
 
@@ -165,7 +165,7 @@ As a maintainer, I want the existing input boundaries documented and exercised w
 - **FR-026**: Version tags MUST produce a downloadable CycloneDX software bill of materials attached to the corresponding release, identifying the project revision/version and all shipped components, including transitive runtime packages. The release inventory MUST also identify build, documentation, and test-only package dependencies, including transitive packages, separately from shipped components so consumers can distinguish their roles. Release notes MUST reference the runtime toolchain's published source inventories; missing generation or attachment MUST fail visibly.
 - **FR-027**: F2 completion MUST include the actual `v0.1.0` release covering accepted F1+F2, with its bill of materials attached, a live documentation site, and inspected active branch protection/private reporting settings. Workflow definitions alone are insufficient evidence.
 - **FR-028**: Acceptance evidence MUST include local negative demonstrations of each failure class listed below, plus at least one real red smoke-test pull request closed unmerged. Deliberately broken fixtures MUST NOT enter the accepted main branch.
-- **FR-029**: Existing F1 acceptance behavior and the documented shell-validation waiver MUST remain intact. F2 introduces no routing, forwarding, new bootstrap/peer-file settings, runtime configuration reload, alarms, or management interface.
+- **FR-029**: Existing F1 acceptance behavior and the verified T051 result and limitation MUST remain accurately represented. F2 introduces no routing, forwarding, new bootstrap/peer-file settings, runtime configuration reload, alarms, or management interface.
 
 ### Acceptance Evidence Matrix
 
@@ -207,7 +207,7 @@ Each negative demonstration records the controlled change, command/check, expect
 - **SC-005**: After the accepted main-branch publication completes, the public documentation site serves both guides and API reference for that revision; no missing required guide is concealed by a broken link.
 - **SC-006**: Release `v0.1.0` is available with a downloadable bill of materials matching its revision and version, accounting for 100% of runtime/build/documentation/test package dependencies including transitive packages, and distinguishing shipped components from development-only dependencies.
 - **SC-007**: Both deferred F1 malformed-input boundaries run in mandatory validation, an injected regression is detected in each, and every detected failure provides reproduction information.
-- **SC-008**: Existing F1 regression tests continue to pass without protocol behavior changes; the earlier shell-validation waiver remains accurately labeled.
+- **SC-008**: Existing F1 regression tests continue to pass without protocol behavior changes; T051's local pass and its production-deployment limitation remain accurately labeled.
 
 ## Assumptions
 
@@ -217,7 +217,7 @@ Each negative demonstration records the controlled change, command/check, expect
 - A maintainer can provide the repository permissions needed for protection, private reporting, publishing, and release setup. Missing permissions are reported as blockers rather than accepted as completed configuration.
 - Runtime compatibility exploration is advisory; the exact baseline remains authoritative until an update proposal is accepted.
 - Particular formatter, scanner, dependency updater, documentation runner, SBOM generator, cache layout, and workflow architecture belong to planning. Proposed tools in the increment draft must be verified to support the actual repository formats; inability to support them does not waive the required outcomes.
-- F1 remains the accepted behavior baseline, including its recorded skipped shell gate. This feature does not retroactively claim that waived test passed.
+- F1 remains the accepted behavior baseline, including the later-verified T051 local pass. This does not claim production deployment acceptance beyond the recorded local validation.
 - User/developer documentation follows the established project-plan structure rather than introducing a second competing directory layout.
 - Elixir tooling begins in F15, independent interoperability validation in F7, runtime reconfiguration in F10, and service-manager integration in F11. Long-running external fuzzing, signed-release attestations, and future-feature page completion are not part of F2.
 - F2 adds no operational settings, log event names, or alarms. Existing F1 event/security/privacy contracts still apply to generated-input testing and documentation examples; no secrets or real subscriber data are needed in fixtures.
