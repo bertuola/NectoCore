@@ -150,6 +150,44 @@ readme_check_contract() ->
 generated_catalogue_contract_test_() ->
     {timeout, 600, fun generated_catalogue_contract/0}.
 
+alarm_catalogue_contract_test_() ->
+    {timeout, 600, fun alarm_catalogue_contract/0}.
+
+alarm_catalogue_contract() ->
+    Escripter = os:find_executable("escript"),
+    Git = os:find_executable("git"),
+    Script = filename:absname(filename:join(["scripts", "gen_catalogues.escript"])),
+    {0, Expected} = run(Escripter, [Script, "--alarms", "--print"]),
+    Base =
+        case os:getenv("REBAR_BASE_DIR") of
+            false -> "_build";
+            Value -> Value
+        end,
+    Root = filename:absname(
+        filename:join([
+            Base,
+            "alarm-catalogue-contract",
+            os:getpid() ++ "-" ++ integer_to_list(erlang:unique_integer([positive]))
+        ])
+    ),
+    Output = filename:join([Root, "docs", "operations", "alarms.md"]),
+    ok = filelib:ensure_dir(Output),
+    try
+        {0, _} = run(Git, ["-C", Root, "init", "--quiet"]),
+        {0, _} = run(Escripter, [Script, "--alarms", "--root", Root]),
+        {ok, Expected} = file:read_file(Output),
+        {1, _} = run(Escripter, [Script, "--alarms", "--check", "--root", Root]),
+        {0, _} = run(Git, ["-C", Root, "add", "docs/operations/alarms.md"]),
+        {0, _} = run(Escripter, [Script, "--alarms", "--check", "--root", Root]),
+        ok = file:write_file(Output, <<Expected/binary, "stale\n">>),
+        {1, _} = run(Escripter, [Script, "--alarms", "--check", "--root", Root]),
+        ok = file:delete(Output),
+        {1, _} = run(Escripter, [Script, "--alarms", "--check", "--root", Root])
+    after
+        remove_tree(Root),
+        ?assertNot(filelib:is_dir(Root))
+    end.
+
 generated_catalogue_contract() ->
     Escripter = os:find_executable("escript"),
     Git = os:find_executable("git"),

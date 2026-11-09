@@ -8,7 +8,8 @@ publication_token_contract_test() ->
     ?assertEqual(nomatch, binary:match(Workflow, <<"Authorization: ******">>)).
 
 upload_failure_contract_test() ->
-    {ok, Workflow} = file:read_file(".github/workflows/release.yml"),
+    {ok, WorkflowBytes} = file:read_file(".github/workflows/release.yml"),
+    Workflow = binary:replace(WorkflowBytes, <<"\r\n">>, <<"\n">>, [global]),
     StrictMode = binary:match(Workflow, <<"set -euo pipefail">>),
     UploadLoopStart = binary:match(Workflow, <<"while IFS= read -r instruction; do">>),
     ?assertNotEqual(nomatch, StrictMode),

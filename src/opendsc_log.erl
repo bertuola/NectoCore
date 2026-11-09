@@ -180,8 +180,10 @@ mask_imsi(_, _) ->
     null.
 
 mask_msisdn(Value, CountryCodeLength) when
-    is_binary(Value), is_integer(CountryCodeLength),
-    CountryCodeLength >= 1, CountryCodeLength =< 3
+    is_binary(Value),
+    is_integer(CountryCodeLength),
+    CountryCodeLength >= 1,
+    CountryCodeLength =< 3
 ->
     {Prefix, Digits} =
         case Value of
@@ -215,9 +217,15 @@ mask_ipv4(_) ->
     null.
 
 mask_ipv6({A, B, C, _, _, _, _, _}) when
-    is_integer(A), A >= 0, A =< 16#ffff,
-    is_integer(B), B >= 0, B =< 16#ffff,
-    is_integer(C), C >= 0, C =< 16#ffff
+    is_integer(A),
+    A >= 0,
+    A =< 16#ffff,
+    is_integer(B),
+    B >= 0,
+    B =< 16#ffff,
+    is_integer(C),
+    C >= 0,
+    C =< 16#ffff
 ->
     address_binary(inet:ntoa({A, B, C, 0, 0, 0, 0, 0}));
 mask_ipv6(Value) when is_binary(Value) ->
@@ -234,18 +242,26 @@ address_binary({error, _}) -> null;
 address_binary(Address) -> list_to_binary(Address).
 
 all_digits(<<>>) -> false;
-all_digits(Value) ->
-    lists:all(fun(C) -> C >= $0 andalso C =< $9 end, binary_to_list(Value)).
+all_digits(Value) -> lists:all(fun(C) -> C >= $0 andalso C =< $9 end, binary_to_list(Value)).
 
 safe_value(Value) ->
     safe_value(Value, operational).
 
-safe_value(null, _) -> null;
-safe_value(Value, never_log) -> _ = Value, null;
-safe_value(Value, ue_ipv4) -> mask_ipv4(Value);
-safe_value(Value, ue_ipv6) -> mask_ipv6(Value);
-safe_value(Value, imsi) -> _ = Value, null;
-safe_value(Value, msisdn) -> _ = Value, null;
+safe_value(null, _) ->
+    null;
+safe_value(Value, never_log) ->
+    _ = Value,
+    null;
+safe_value(Value, ue_ipv4) ->
+    mask_ipv4(Value);
+safe_value(Value, ue_ipv6) ->
+    mask_ipv6(Value);
+safe_value(Value, imsi) ->
+    _ = Value,
+    null;
+safe_value(Value, msisdn) ->
+    _ = Value,
+    null;
 safe_value(Value, _) when is_atom(Value); is_binary(Value); is_integer(Value); is_float(Value) ->
     Value;
 safe_value(Value, _) when is_boolean(Value) ->
@@ -257,15 +273,36 @@ safe_value({A, B, C, D} = Address, _) when
 ->
     address_binary(inet:ntoa(Address));
 safe_value({A, B, C, D, E, F, G, H} = Address, _) when
-    is_integer(A), is_integer(B), is_integer(C), is_integer(D),
-    is_integer(E), is_integer(F), is_integer(G), is_integer(H)
+    is_integer(A),
+    is_integer(B),
+    is_integer(C),
+    is_integer(D),
+    is_integer(E),
+    is_integer(F),
+    is_integer(G),
+    is_integer(H)
 ->
     address_binary(inet:ntoa(Address));
 safe_value(_, _) ->
     null.
 
+forbidden_report({report, #{msg := #{session_id_hash := Hash} = Message} = Report}) ->
+    case is_normalized(Report) andalso valid_session_hash(Hash) of
+        true -> contains_forbidden(Report#{msg => maps:remove(session_id_hash, Message)});
+        false -> contains_forbidden(Report)
+    end;
 forbidden_report({report, Report}) ->
     contains_forbidden(Report).
+
+valid_session_hash(null) ->
+    true;
+valid_session_hash(Hash) when is_binary(Hash), byte_size(Hash) =:= 64 ->
+    lists:all(
+        fun(C) -> (C >= $0 andalso C =< $9) orelse (C >= $a andalso C =< $f) end,
+        binary_to_list(Hash)
+    );
+valid_session_hash(_) ->
+    false.
 
 contains_forbidden(Map) when is_map(Map) ->
     lists:any(

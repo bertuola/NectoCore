@@ -1,0 +1,131 @@
+-module(opendsc_alarm_defs).
+-moduledoc <<
+    "Definitions and validation for the initial OpenDSC alarm types.\n\n",
+    "## Configuration\n\n",
+    "This module reads no configuration.\n"
+>>.
+-export([catalogue/0, lookup/1, valid/3, valid_details/1]).
+
+-doc "Return the initial alarm catalogue with conditions and operator actions. Introduced in F5 (unreleased).".
+-spec catalogue() -> [map()].
+catalogue() ->
+    [
+        catalogue_entry(
+            peer_down,
+            <<"Configured peer">>,
+            <<"Down beyond startup grace and raise debounce">>,
+            <<"Up beyond stable-up debounce">>,
+            <<"Investigate connectivity and peer health">>
+        ),
+        catalogue_entry(
+            realm_unreachable,
+            <<"Configured realm">>,
+            <<"No usable route beyond startup grace and raise debounce">>,
+            <<"A route is usable beyond stable-up debounce">>,
+            <<"Restore the configured route peer">>
+        ),
+        catalogue_entry(
+            capabilities_exchange_failed,
+            <<"Configured peer">>,
+            <<"Identifiable exchange rejection, timeout or no common application">>,
+            <<"A successful exchange with the configured peer">>,
+            <<"Inspect peer configuration and capabilities">>
+        ),
+        catalogue_entry(
+            duplicate_peer_connection,
+            <<"Configured inbound peer">>,
+            <<"A duplicate inbound connection is rejected">>,
+            <<"No further duplicate rejection during the quiet interval">>,
+            <<"Investigate duplicate peer initiators">>
+        ),
+        catalogue_entry(
+            memory_high,
+            <<"Local node">>,
+            <<"os_mon reports high system memory">>,
+            <<"A valid measurement is at or below the memory clear threshold">>,
+            <<"Investigate memory pressure">>
+        ),
+        catalogue_entry(
+            disk_almost_full,
+            <<"Local mount">>,
+            <<"os_mon reports a nearly full disk">>,
+            <<"A valid measurement is at or below the disk clear threshold">>,
+            <<"Free space on the affected mount">>
+        )
+    ].
+
+catalogue_entry(Type, Object, RaisedWhen, ClearedWhen, OperatorAction) ->
+    {ok, Definition} = lookup(Type),
+    Definition#{
+        type => Type,
+        object => Object,
+        raised_when => RaisedWhen,
+        cleared_when => ClearedWhen,
+        operator_action => OperatorAction
+    }.
+
+-doc "Look up a supported alarm definition, returning error for an unknown type. Introduced in F5 (unreleased).".
+-spec lookup(atom()) -> {ok, map()} | error.
+lookup(peer_down) ->
+    definition(major, communicationsAlarm, peer_unavailable, <<"Peer down">>);
+lookup(realm_unreachable) ->
+    definition(critical, communicationsAlarm, realm_unreachable, <<"Realm unreachable">>);
+lookup(capabilities_exchange_failed) ->
+    definition(
+        major, communicationsAlarm, capabilities_failure, <<"Capabilities exchange failed">>
+    );
+lookup(duplicate_peer_connection) ->
+    definition(minor, communicationsAlarm, duplicate_connection, <<"Duplicate peer connection">>);
+lookup(memory_high) ->
+    definition(major, environmentalAlarm, memory_high, <<"Memory high">>);
+lookup(disk_almost_full) ->
+    definition(major, environmentalAlarm, disk_almost_full, <<"Disk almost full">>);
+lookup(_) ->
+    error.
+
+definition(Severity, EventType, Cause, Problem) ->
+    {ok, #{
+        severity => Severity,
+        event_type => EventType,
+        probable_cause => Cause,
+        specific_problem => Problem
+    }}.
+
+-doc "Check the supported alarm type, bounded managed object and severity. Introduced in F5 (unreleased).".
+-spec valid(term(), term(), term()) -> boolean().
+valid(Type, Object, Severity) ->
+    SeverityValid = lists:member(Severity, [critical, major, minor, warning]),
+    SeverityValid andalso valid_object(Type, Object) andalso lookup(Type) =/= error.
+
+valid_object(Type, {peer, Id}) when
+    Type =:= peer_down; Type =:= capabilities_exchange_failed; Type =:= duplicate_peer_connection
+->
+    bounded_binary(Id, 255);
+valid_object(realm_unreachable, {realm, Realm}) ->
+    bounded_binary(Realm, 255);
+valid_object(memory_high, {node, Node}) ->
+    Node =:= node();
+valid_object(disk_almost_full, {disk, Mount}) ->
+    bounded_binary(Mount, 4096) andalso
+        is_list(unicode:characters_to_list(Mount));
+valid_object(_, _) ->
+    false.
+
+bounded_binary(Value, Max) ->
+    is_binary(Value) andalso byte_size(Value) > 0 andalso byte_size(Value) =< Max.
+
+-doc "Check that optional alarm details contain only a bounded reason category. Introduced in F5 (unreleased).".
+-spec valid_details(term()) -> boolean().
+valid_details(Details) when is_map(Details), map_size(Details) =:= 0 -> true;
+valid_details(#{reason := Reason} = Details) when map_size(Details) =:= 1 ->
+    lists:member(Reason, [
+        watchdog_timeout,
+        connection_closed,
+        capabilities_timeout,
+        capabilities_rejected,
+        no_common_application,
+        duplicate_connection,
+        resource_high
+    ]);
+valid_details(_) ->
+    false.

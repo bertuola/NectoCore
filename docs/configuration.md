@@ -1,9 +1,11 @@
 # Configuration
 
 OpenDSC reads configuration once at application startup. Changes require a restart.
-There is no peer-status API, runtime reload, alarm manager or metrics endpoint.
-Peer state is available through structured JSON logs. F3 adds startup-only
-realm routes; its acceptance gates remain open.
+There is no peer-status API, runtime reload or metrics endpoint. Peer state is
+available through structured JSON logs and the F5 in-node alarm API. F3 adds
+startup-only realm routes; its acceptance gates remain open. F5 alarms run on
+Linux only and require the persistent history and sampler-service setup below;
+Windows application startup explicitly disables F5.
 
 ## Bootstrap
 
@@ -25,10 +27,30 @@ Paths are relative to the process working directory, not the configuration file.
 | tw_ms | bootstrap | Integer (ms) | 30000 | 6000 or greater | cold | startup failure |
 | capx_timeout_ms | bootstrap | Positive integer (ms) | 5000 | Greater than zero | cold | startup failure |
 | dpa_timeout_ms | bootstrap | Positive integer (ms) | 2000 | Greater than zero | cold | startup failure |
+| alarm_startup_grace_ms | bootstrap | Integer (ms) | 60000 | 0 through 86400000 | cold | startup failure |
+| alarm_raise_debounce_ms | bootstrap | Integer (ms) | 30000 | 0 through 86400000 | cold | startup failure |
+| alarm_clear_debounce_ms | bootstrap | Integer (ms) | 30000 | 0 through 86400000 | cold | startup failure |
+| alarm_duplicate_quiet_ms | bootstrap | Integer (ms) | 300000 | 1 through 86400000 | cold | startup failure |
+| alarm_history_limit | bootstrap | Integer | 1000 | 1 through 100000 | cold | startup failure |
+| alarm_history_disk_limit | bootstrap | Integer | 100000 | 1 through 1000000 and at least alarm_history_limit | cold | startup failure |
+| alarm_history_path | bootstrap | Absolute filesystem path | required | Private Linux path outside the release | cold | startup failure |
+| alarm_memory_clear_threshold | bootstrap | Number | 0.6 | 0 through 1 and less than the os_mon raise threshold | cold | startup failure |
+| alarm_disk_clear_threshold | bootstrap | Number | 0.7 | 0 through 1 and less than the os_mon raise threshold | cold | startup failure |
 
 All timers are global. The listener's family is independent of outbound peers.
 Use literal addresses, not DNS names. DiameterIdentity comparisons are
 case-insensitive; logs retain configured and received spelling separately.
+On Linux, `alarm_history_path` is required by F5 startup. Configure an absolute
+file path outside the release, and provision its parent directory for the
+OpenDSC effective user with mode `0700` before starting the application. The
+history file and its sampler lock are private files in that directory. The
+path is validated against the OTP/release roots and Linux mount topology.
+The independently supervised sampler user service must already be installed
+and running with the settings described in [deployment](deployment.md);
+startup fails closed if the history path or service is unavailable. F5 does
+not fall back to volatile history. On Windows, application startup remains
+supported with F5 disabled and a diagnostic; the history path is unused and
+no F5 handlers, timers or environmental policy are installed.
 
 ## Peer file
 

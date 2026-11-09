@@ -81,10 +81,13 @@ are passed through. Safe routing events hash Session-Id, never payload;
 bounded telemetry is send intent, not successful delivery.
 The supported runtime transport remains TCP over IPv4 or IPv6.
 
-## Explicitly future architecture
+## Current and future architecture
 
 - F6 adds full routing precedence, selection and failover; F3 is realm-only.
-- F5 adds an alarm manager; current conditions are structured log events only.
+- F5 includes a supervised alarm manager, SASL alarm adapter, environmental
+  recovery and persistent transition history. Linux starts F5 only after
+  history-path and independently supervised sampler preflight; Windows keeps
+  normal application startup with F5 disabled. Feature acceptance remains open.
 - F8 and F9 add SCTP and TLS respectively.
 - F10 adds runtime configuration; F1 configuration is read at startup.
 - F11 adds readiness integration, request draining, backup, and upgrade

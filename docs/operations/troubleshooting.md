@@ -1,11 +1,11 @@
 # Troubleshooting
 
-F1/F3/F4 expose peer, configuration, routing and route-availability diagnostics
-as structured JSON log events. The F4 implementation is local work and does not
-close F1/F2, Linux deployment or release acceptance.
-It has no peer-status API, alarm manager, health endpoint, metrics interface,
-or packet-capture facility. Do not infer a healthy peer from a running OTP
-application alone.
+F1/F3/F4/F5 expose peer, configuration, routing, alarm and route-availability
+diagnostics as structured JSON log events. F5 is implemented locally, but its
+persistent-service/reboot, slow-storage, full-suite, Linux and release
+acceptance remain open. OpenDSC has no peer-status API, health endpoint,
+metrics interface or packet-capture facility. Do not infer a healthy peer from
+a running OTP application alone.
 
 | Symptom or event | Checks and action |
 | --- | --- |

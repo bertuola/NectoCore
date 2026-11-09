@@ -1,0 +1,105 @@
+#!/bin/sh
+set -eu
+LC_ALL=C
+export LC_ALL
+
+if [ "$#" -ne 1 ]; then
+    printf '%s\n' "Usage: install-opendsc-disk-sampler <absolute-history-path>" >&2
+    exit 2
+fi
+case "$1" in
+    /*) ;;
+    *)
+        printf '%s\n' "History path must be absolute" >&2
+        exit 2
+        ;;
+esac
+
+history_path=$1
+if printf '%s' "$history_path" | grep -q '[[:cntrl:]]'; then
+    printf '%s\n' "History path must not contain control characters" >&2
+    exit 2
+fi
+case "$history_path" in
+    *'/../'*|*'/./'*|*/..|*/.)
+        printf '%s\n' "History path must not contain dot components" >&2
+        exit 2
+        ;;
+esac
+history_dir=$(dirname -- "$history_path")
+lock_path=$history_dir/.opendsc-disk-sample.lock
+unit_hash=$(printf '%s' "$lock_path" | sha256sum | cut -d ' ' -f 1 | tr '[:lower:]' '[:upper:]')
+case "$unit_hash" in
+    *[!A-F0-9]*|'')
+        printf '%s\n' "Could not derive the sampler service name" >&2
+        exit 1
+        ;;
+esac
+unit_name="opendsc-disk-$unit_hash.service"
+
+release_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+launcher=$release_root/bin/opendsc-disk-sampler
+[ -x "$launcher" ] || {
+    printf '%s\n' "Bundled sampler launcher is unavailable: %s\n" "$launcher" >&2
+    exit 1
+}
+
+config_home=${XDG_CONFIG_HOME:-"$HOME/.config"}
+unit_dir=$config_home/systemd/user
+if [ ! -d "$unit_dir" ]; then
+    mkdir -p -m 700 "$unit_dir"
+fi
+[ "$(stat -c '%u' "$unit_dir")" = "$(id -u)" ] || {
+    printf '%s\n' "Sampler unit directory is not owned by the current user" >&2
+    exit 1
+}
+[ -z "$(find "$unit_dir" -maxdepth 0 -perm /022 -print)" ] || {
+    printf '%s\n' "Sampler unit directory must not be group/world writable" >&2
+    exit 1
+}
+
+unit_file=$unit_dir/$unit_name
+tmp=$(mktemp "$unit_dir/.opendsc-disk-sampler.XXXXXXXX")
+trap 'rm -f -- "$tmp"' EXIT HUP INT TERM
+escape_systemd() {
+    printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g; s/\$/$$/g; s/%/%%/g'
+}
+escaped_launcher=$(escape_systemd "$launcher")
+escaped_history=$(escape_systemd "$history_path")
+cat >"$tmp" <<EOF
+[Unit]
+Description=OpenDSC persistent disk sampler
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart="$escaped_launcher" "$escaped_history"
+Restart=on-failure
+RestartSec=1s
+KillMode=control-group
+TimeoutStopSec=250ms
+
+[Install]
+WantedBy=default.target
+EOF
+chmod 600 "$tmp"
+
+if [ -e "$unit_file" ] || [ -L "$unit_file" ]; then
+    if cmp -s "$tmp" "$unit_file"; then
+        rm -f -- "$tmp"
+    else
+        printf 'Refusing to replace existing sampler unit: %s\n' "$unit_file" >&2
+        exit 1
+    fi
+else
+    if ! ln -- "$tmp" "$unit_file"; then
+        printf 'Refusing to replace existing sampler unit: %s\n' "$unit_file" >&2
+        exit 1
+    fi
+    rm -f -- "$tmp"
+fi
+trap - EXIT HUP INT TERM
+
+systemctl --user daemon-reload
+systemctl --user enable --now "$unit_name"
+printf 'Enabled %s\n' "$unit_name"

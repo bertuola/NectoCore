@@ -114,11 +114,13 @@ init({C, Peers}) ->
     T = maps:get(table, S),
     lists:foreach(
         fun(#{realm := Realm, peer_id := PeerId}) ->
-            true = ets:insert(T, {{route, Realm}, #{realm => Realm, peer_id => PeerId, usable => false}})
+            true = ets:insert(
+                T, {{route, Realm}, #{realm => Realm, peer_id => PeerId, usable => false}}
+            )
         end,
         maps:get(routes, C, [])
     ),
-    {ok, S#{config => C}};
+    {ok, condition_init(C, Peers, S#{config => C})};
 init(Peers) ->
     {ok, #{
         table => ets:new(?MODULE, [set, private]),
@@ -129,7 +131,10 @@ init(Peers) ->
         attempts => #{},
         recovery_refs => #{},
         reservations => #{},
-        monitors => #{}
+        monitors => #{},
+        conditions => undefined,
+        condition_timer => undefined,
+        condition_pending => #{}
     }}.
 
 -doc "Handle registry requests, serialize connection/admission state, and return the corresponding reply or deferred waiter state. This is the gen_server callback. Introduced in 0.1.0.".
@@ -408,7 +413,16 @@ handle_call({peer_up, Owner}, _, S) ->
         )
     ),
     Recovery = maps:get(recovery_refs, S),
-    {reply, ok, S#{recovery_refs => Recovery#{maps:get(ref, C) => true}}};
+    Next = condition_observe(
+        {peer, maps:get(peer_id, C, undefined)},
+        capabilities_ok,
+        condition_observe(
+            {peer, maps:get(peer_id, C, undefined)},
+            up,
+            S#{recovery_refs => Recovery#{maps:get(ref, C) => true}}
+        )
+    ),
+    {reply, ok, Next};
 handle_call({request_rejected, Owner, Command, App, Result}, _, S) ->
     C = lookup(maps:get(table, S), {owner, Owner}),
     {Event, Reason} =
@@ -474,27 +488,51 @@ handle_call({service_event, {watchdog, _, Owner, {From, To}, _}}, _, S) ->
                 #{reason => missing_watchdog_owner}
             )
     end,
-    {reply, ok, S};
-handle_call({service_event, {closed, Ref, _, _}}, _, S) ->
-    T = maps:get(table, S),
-    lists:foreach(
-        fun
-            ({{owner, _}, #{ref := R, tcp := _} = C}) when R =:= Ref ->
-                case maps:get(admitted, C, false) of
-                    false ->
-                        case is_process_alive(maps:get(owner, C)) of
-                            false -> save(T, complete_terminal(terminal_observed(C), S));
-                            true -> ok
-                        end;
-                    true ->
-                        ok
-                end;
-            (_) ->
-                ok
+    Next =
+        case {C, To} of
+            {#{peer_id := PeerId}, down} ->
+                condition_observe({peer, PeerId}, down, S);
+            _ ->
+                S
         end,
-        ets:tab2list(T)
+    {reply, ok, Next};
+handle_call({service_event, {closed, Ref, Reason, _}}, _, S) ->
+    T = maps:get(table, S),
+    Owners = [
+        C
+     || {{owner, _}, #{ref := R, tcp := _} = C} <- ets:tab2list(T),
+        R =:= Ref
+    ],
+    lists:foreach(
+        fun(C) ->
+            case maps:get(admitted, C, false) of
+                false ->
+                    case is_process_alive(maps:get(owner, C)) of
+                        false -> save(T, complete_terminal(terminal_observed(C), S));
+                        true -> ok
+                    end;
+                true ->
+                    ok
+            end
+        end,
+        Owners
     ),
-    {reply, ok, S};
+    Next = lists:foldl(
+        fun(C, Acc) ->
+            Failed =
+                case capability_failure_kind(Reason) of
+                    rejected -> capability_failure(Reason, C, Acc);
+                    _ -> Acc
+                end,
+            case maps:get(admitted, C, false) of
+                true -> condition_observe({peer, maps:get(peer_id, C, undefined)}, down, Failed);
+                false -> Failed
+            end
+        end,
+        S,
+        Owners
+    ),
+    {reply, ok, Next};
 handle_call({service_event, start}, _, S) ->
     {reply, ok, S#{service_active => true}};
 handle_call({service_event, stop}, _, S) ->
@@ -508,7 +546,24 @@ handle_call({service_event, stop}, _, S) ->
         end,
         ets:tab2list(T)
     ),
-    {reply, ok, finish_join(S#{service_active => false})};
+    Down = lists:foldl(
+        fun
+            ({{owner, _}, #{tcp := _, admitted := true, peer_id := PeerId}}, Acc) ->
+                condition_observe({peer, PeerId}, down, Acc);
+            (_, Acc) ->
+                Acc
+        end,
+        S,
+        ets:tab2list(T)
+    ),
+    {reply, ok, finish_join(Down#{service_active => false})};
+handle_call({service_event, {peer_down, Owner}}, _, S) ->
+    case lookup(maps:get(table, S), {owner, Owner}) of
+        #{admitted := true, peer_id := PeerId} ->
+            {reply, ok, condition_observe({peer, PeerId}, down, S)};
+        _ ->
+            {reply, ok, S}
+    end;
 handle_call({service_event, _}, _, S) ->
     {reply, ok, S};
 handle_call(Request, _, S) ->
@@ -527,34 +582,43 @@ handle_info({'DOWN', M, process, Pid, Reason}, S) ->
                     #{} = O when map_size(O) > 0 -> O;
                     _ -> lookup(T, {tcp, Pid})
                 end,
-            case maps:get(owner, C, undefined) of
-                Pid ->
-                    Terminal = C#{
-                        terminal_reason => Reason,
-                        terminal_at => erlang:monotonic_time(millisecond)
-                    },
-                    TerminalRecord =
-                        case Reason of
-                            {shutdown, watchdog_timeout} ->
-                                Terminal#{
-                                    subscription_terminal =>
-                                        maps:get(watchdog_state, C, undefined) =:= down
-                                };
+            S1 =
+                case maps:get(owner, C, undefined) of
+                    Pid ->
+                        Terminal = C#{
+                            terminal_reason => Reason,
+                            terminal_at => erlang:monotonic_time(millisecond)
+                        },
+                        TerminalRecord =
+                            case Reason of
+                                {shutdown, watchdog_timeout} ->
+                                    Terminal#{
+                                        subscription_terminal =>
+                                            maps:get(watchdog_state, C, undefined) =:= down
+                                    };
+                                _ ->
+                                    Terminal
+                            end,
+                        case C of
+                            #{tcp := _} ->
+                                save(
+                                    T, complete_disconnect(complete_terminal(TerminalRecord, S), S)
+                                );
                             _ ->
-                                Terminal
+                                _ = complete_terminal(TerminalRecord, S),
+                                ok
                         end,
-                    case C of
-                        #{tcp := _} ->
-                            save(T, complete_disconnect(complete_terminal(TerminalRecord, S), S));
-                        _ ->
-                            _ = complete_terminal(TerminalRecord, S),
-                            ok
-                    end,
-                    capx_timeout(Reason, C, S),
-                    ok;
-                _ ->
-                    ok
-            end,
+                        capability_failure(Reason, C, S);
+                    _ ->
+                        S
+                end,
+            S2 =
+                case C of
+                    #{admitted := true, peer_id := PeerId} ->
+                        condition_observe({peer, PeerId}, down, S1);
+                    _ ->
+                        S1
+                end,
             case C of
                 #{tcp := Pid, owner := Owner} ->
                     Current = lookup(T, {owner, Owner}),
@@ -576,17 +640,17 @@ handle_info({'DOWN', M, process, Pid, Reason}, S) ->
                 fun(_, #{tcp := TcpPid}) ->
                     TcpPid =/= Pid andalso is_process_alive(TcpPid)
                 end,
-                maps:get(reservations, S)
+                maps:get(reservations, S2)
             ),
             Recovery =
                 case maps:get(incoming_dpr, C, false) orelse maps:is_key(outgoing_dpr, C) of
-                    true -> maps:remove(maps:get(ref, C), maps:get(recovery_refs, S));
-                    false -> maps:get(recovery_refs, S)
+                    true -> maps:remove(maps:get(ref, C), maps:get(recovery_refs, S2));
+                    false -> maps:get(recovery_refs, S2)
                 end,
-            Joined = finish_join(S#{
+            Joined = finish_join(S2#{
                 reservations => Rs,
                 recovery_refs => Recovery,
-                monitors => maps:remove(Pid, maps:get(monitors, S))
+                monitors => maps:remove(Pid, maps:get(monitors, S2))
             }),
             {noreply, Joined};
         _ ->
@@ -626,6 +690,14 @@ handle_info({evict_tcp, Tcp}, S) ->
         _ -> ets:delete(T, {tcp, Tcp})
     end,
     {noreply, S};
+handle_info(
+    {timeout, Ref, alarm_condition_tick},
+    #{conditions := Conditions, condition_timer := Ref} = S
+) when is_map(Conditions) ->
+    {NextConditions, Actions} = opendsc_alarm_conditions:advance(
+        erlang:monotonic_time(millisecond), Conditions
+    ),
+    {noreply, condition_schedule(condition_actions(S#{conditions => NextConditions}, Actions))};
 handle_info(_, S) ->
     {noreply, S}.
 -doc "Terminate without introducing a second cleanup path; the service coordinates socket teardown. Returns ok. This is the gen_server callback. Introduced in 0.1.0.".
@@ -740,14 +812,15 @@ reserve(P, Owner, Tcp, C, #{reservations := Rs} = S) ->
         {ok, #{owner := Other, tcp := OtherTcp}} ->
             case is_process_alive(Other) orelse is_process_alive(OtherTcp) of
                 true ->
-                    reject(
+                    {reply, Result, Rejected} = reject(
                         discard,
                         duplicate_connection,
                         maps:get(peer_origin_host, C),
                         maps:get(peer_origin_realm, C),
                         peer_context(C, P),
                         S
-                    );
+                    ),
+                    {reply, Result, condition_observe({peer, Id}, duplicate, Rejected)};
                 false ->
                     reserve(P, Owner, Tcp, C, S#{reservations => maps:remove(Id, Rs)})
             end;
@@ -788,7 +861,9 @@ emit_unreachable_routes(C, S, At) ->
                             C#{
                                 destination_realm => Realm,
                                 realms_without_route => [Realm],
-                                uptime_ms => max(0, At - maps:get(up_at, C, maps:get(started, C, At)))
+                                uptime_ms => max(
+                                    0, At - maps:get(up_at, C, maps:get(started, C, At))
+                                )
                             }
                         );
                     false ->
@@ -854,9 +929,46 @@ log_connect_failure(#{type := connect, connect_error := R, peer := P} = C) ->
     opendsc_log:emit(<<"diameter.peer.connect_failed">>, (peer_context(C, P))#{reason => R});
 log_connect_failure(_) ->
     ok.
-capx_timeout({shutdown, {Direction, timeout}}, C, S) when
+capability_failure(Reason, C, S) ->
+    case capability_failure_kind(Reason) of
+        {timeout, Direction} ->
+            capability_timeout(Direction, C, S);
+        rejected ->
+            case maps:get(peer_id, C, undefined) of
+                undefined ->
+                    opendsc_log:emit(<<"diameter.integration.error">>, #{
+                        reason => unattributed_capabilities_failure
+                    }),
+                    S;
+                PeerId ->
+                    condition_observe({peer, PeerId}, capabilities_failed, S)
+            end;
+        none ->
+            S
+    end.
+
+capability_failure_kind({shutdown, Reason}) ->
+    capability_failure_kind(Reason);
+capability_failure_kind({Direction, timeout}) when
     Direction =:= 'CER'; Direction =:= 'CEA'
 ->
+    {timeout, Direction};
+capability_failure_kind({'CER', timeout}) ->
+    {timeout, 'CER'};
+capability_failure_kind({'CEA', timeout}) ->
+    {timeout, 'CEA'};
+capability_failure_kind({'CER', _, _, _}) ->
+    rejected;
+capability_failure_kind({'CER', _, {_, _}}) ->
+    rejected;
+capability_failure_kind({'CEA', _, _, _}) ->
+    rejected;
+capability_failure_kind({'CEA', _, _}) ->
+    rejected;
+capability_failure_kind(_) ->
+    none.
+
+capability_timeout(Direction, C, S) ->
     ConnectionDirection =
         case Direction of
             'CER' -> inbound;
@@ -869,9 +981,114 @@ capx_timeout({shutdown, {Direction, timeout}}, C, S) when
             direction => ConnectionDirection,
             deadline_ms => maps:get(capx_timeout_ms, maps:get(config, S), 5000)
         }
-    );
-capx_timeout(_, _, _) ->
+    ),
+    case maps:get(peer_id, C, undefined) of
+        undefined -> S;
+        PeerId -> condition_observe({peer, PeerId}, capabilities_failed, S)
+    end.
+
+condition_init(Config, Peers, State) ->
+    case os:type() of
+        {unix, linux} ->
+            Defaults = #{
+                alarm_startup_grace_ms => 60000,
+                alarm_raise_debounce_ms => 30000,
+                alarm_clear_debounce_ms => 30000,
+                alarm_duplicate_quiet_ms => 300000
+            },
+            ConditionConfig = maps:merge(Defaults, maps:with(maps:keys(Defaults), Config)),
+            Conditions = opendsc_alarm_conditions:new(
+                ConditionConfig,
+                [maps:get(id, Peer) || Peer <- Peers],
+                maps:get(routes, Config, []),
+                erlang:monotonic_time(millisecond)
+            ),
+            condition_schedule(State#{conditions => Conditions});
+        _ ->
+            State
+    end.
+
+condition_observe(_, _, #{conditions := undefined} = State) ->
+    State;
+condition_observe({peer, undefined}, _, State) ->
+    State;
+condition_observe(Key, Observation, #{conditions := Conditions} = State) ->
+    case
+        opendsc_alarm_conditions:observe(
+            Key, Observation, erlang:monotonic_time(millisecond), Conditions
+        )
+    of
+        {error, _} ->
+            State;
+        {NextConditions, Actions} ->
+            condition_schedule(condition_actions(State#{conditions => NextConditions}, Actions))
+    end.
+
+condition_actions(State, []) ->
+    condition_flush(State);
+condition_actions(#{condition_pending := Pending} = State, Actions) ->
+    Next = lists:foldl(
+        fun
+            ({raise, Type, Object, _} = Action, Acc) ->
+                Acc#{{Type, Object} => #{action => Action, reported => false}};
+            ({clear, Type, Object} = Action, Acc) ->
+                Acc#{{Type, Object} => #{action => Action, reported => false}}
+        end,
+        Pending,
+        Actions
+    ),
+    condition_flush(State#{condition_pending => Next}).
+
+condition_flush(#{condition_pending := Pending} = State) ->
+    Remaining = maps:fold(
+        fun(Key, #{action := Action, reported := Reported} = Entry, Acc) ->
+            case condition_submit(Action) of
+                ok ->
+                    Acc;
+                {error, _} = Error ->
+                    case Reported of
+                        true ->
+                            ok;
+                        false ->
+                            opendsc_log:emit(<<"diameter.integration.error">>, #{
+                                reason => alarm_condition_delivery_failed,
+                                reason_detail => Error
+                            })
+                    end,
+                    Acc#{Key => Entry#{reported => true}}
+            end
+        end,
+        #{},
+        Pending
+    ),
+    State#{condition_pending => Remaining}.
+
+condition_submit({raise, Type, Object, Severity}) ->
+    opendsc_alarm:raise(Type, Object, Severity, #{});
+condition_submit({clear, Type, Object}) ->
+    opendsc_alarm:clear(Type, Object).
+
+condition_schedule(#{conditions := Conditions, condition_pending := Pending} = State) ->
+    cancel_condition_timer(maps:get(condition_timer, State, undefined)),
+    Now = erlang:monotonic_time(millisecond),
+    Deadline =
+        case map_size(Pending) of
+            0 -> opendsc_alarm_conditions:next_deadline(Conditions);
+            _ -> Now + 1000
+        end,
+    Timer =
+        case Deadline of
+            infinity -> undefined;
+            _ -> erlang:start_timer(max(0, Deadline - Now), self(), alarm_condition_tick)
+        end,
+    State#{condition_timer => Timer}.
+
+cancel_condition_timer(Ref) when is_reference(Ref) ->
+    _ = erlang:cancel_timer(Ref),
+    ok;
+cancel_condition_timer(_) ->
     ok.
+
 schedule_retry(#{type := connect} = C, #{stopping := false, config := Config}) ->
     TwRecovery =
         (maps:get(admitted, C, false) orelse maps:get(recovery, C, false)) andalso

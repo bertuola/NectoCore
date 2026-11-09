@@ -29,6 +29,99 @@ bootstrap_test() ->
         ]
     ).
 
+alarm_bootstrap_test() ->
+    {ok, C} = opendsc_config:bootstrap(base()),
+    ?assertEqual(60000, maps:get(alarm_startup_grace_ms, C)),
+    ?assertEqual(30000, maps:get(alarm_raise_debounce_ms, C)),
+    ?assertEqual(30000, maps:get(alarm_clear_debounce_ms, C)),
+    ?assertEqual(300000, maps:get(alarm_duplicate_quiet_ms, C)),
+    ?assertEqual(1000, maps:get(alarm_history_limit, C)),
+    ?assertEqual(100000, maps:get(alarm_history_disk_limit, C)),
+    ?assertEqual(0.60, maps:get(alarm_memory_clear_threshold, C)),
+    ?assertEqual(0.70, maps:get(alarm_disk_clear_threshold, C)),
+    lists:foreach(
+        fun({Key, Invalid}) ->
+            ?assertMatch(
+                {error, #{event := <<"config.bootstrap_invalid">>}},
+                opendsc_config:bootstrap((base())#{Key => Invalid})
+            )
+        end,
+        [
+            {alarm_startup_grace_ms, -1},
+            {alarm_raise_debounce_ms, 86400001},
+            {alarm_clear_debounce_ms, false},
+            {alarm_duplicate_quiet_ms, 0},
+            {alarm_history_limit, 100001},
+            {alarm_history_disk_limit, 0},
+            {alarm_history_disk_limit, 1000001},
+            {alarm_history_disk_limit, false},
+            {alarm_history_disk_limit, 999},
+            {alarm_memory_clear_threshold, 0.80},
+            {alarm_disk_clear_threshold, -0.01}
+        ]
+    ).
+
+alarm_history_path_preserved_test() ->
+    Path = <<"/var/lib/opendsc/alarm-history.bin">>,
+    ?assertMatch(
+        {ok, #{alarm_history_path := Path}},
+        opendsc_config:bootstrap((base())#{alarm_history_path => Path})
+    ).
+
+alarm_history_disk_limit_test() ->
+    ?assertMatch(
+        {ok, #{alarm_history_limit := 1, alarm_history_disk_limit := 1}},
+        opendsc_config:bootstrap((base())#{alarm_history_limit => 1, alarm_history_disk_limit => 1})
+    ),
+    ?assertMatch(
+        {ok, #{alarm_history_disk_limit := 1000000}},
+        opendsc_config:bootstrap((base())#{alarm_history_disk_limit => 1000000})
+    ),
+    ?assertMatch(
+        {error, #{event := <<"config.bootstrap_invalid">>, setting := alarm_history_disk_limit}},
+        opendsc_config:bootstrap(
+            (base())#{alarm_history_limit => 10000, alarm_history_disk_limit => 9999}
+        )
+    ).
+
+alarm_threshold_override_test() ->
+    Previous = application:get_env(os_mon, system_memory_high_watermark),
+    try
+        ok = application:set_env(os_mon, system_memory_high_watermark, 0.55),
+        ?assertMatch(
+            {error, #{
+                event := <<"config.bootstrap_invalid">>, setting := alarm_memory_clear_threshold
+            }},
+            opendsc_config:bootstrap(base())
+        ),
+        ?assertMatch(
+            {ok, _},
+            opendsc_config:bootstrap((base())#{alarm_memory_clear_threshold => 0.50})
+        )
+    after
+        case Previous of
+            {ok, Value} -> application:set_env(os_mon, system_memory_high_watermark, Value);
+            undefined -> application:unset_env(os_mon, system_memory_high_watermark)
+        end
+    end.
+
+disk_threshold_rounding_test() ->
+    Previous = application:get_env(os_mon, disk_almost_full_threshold),
+    try
+        ok = application:set_env(os_mon, disk_almost_full_threshold, 0.804),
+        ?assertMatch(
+            {error, #{
+                event := <<"config.bootstrap_invalid">>, setting := alarm_disk_clear_threshold
+            }},
+            opendsc_config:bootstrap((base())#{alarm_disk_clear_threshold => 0.803})
+        )
+    after
+        case Previous of
+            {ok, Value} -> application:set_env(os_mon, disk_almost_full_threshold, Value);
+            undefined -> application:unset_env(os_mon, disk_almost_full_threshold)
+        end
+    end.
+
 peer_validation_test() ->
     Good = peer(),
     Invalid = [
@@ -116,26 +209,55 @@ operational_route_contract_test() ->
         #{<<"realm">> => <<"invalid realm">>, <<"peer_id">> => <<"in">>},
         #{<<"realm">> => <<"empty.example.net">>, <<"peer_id">> => <<>>},
         #{<<"realm">> => <<"missing-peer.example.net">>},
-        #{<<"realm">> => <<"extra.example.net">>, <<"peer_id">> => <<"in">>,
-            <<"secret-route-field">> => <<"synthetic-route-secret">>}
+        #{
+            <<"realm">> => <<"extra.example.net">>,
+            <<"peer_id">> => <<"in">>,
+            <<"secret-route-field">> => <<"synthetic-route-secret">>
+        }
     ],
-    {ok, #{peers := [_], routes := [#{realm := <<"home.example.net">>,
-            peer_id := <<"in">>}]}, Diagnostics} =
+    {ok,
+        #{
+            peers := [_],
+            routes := [
+                #{
+                    realm := <<"home.example.net">>,
+                    peer_id := <<"in">>
+                }
+            ]
+        },
+        Diagnostics} =
         opendsc_config:decode_operational(json:encode(PeerOnly#{<<"routes">> => Routes})),
-    ?assertEqual([duplicate_realm, unknown_peer, invalid_identity,
-            invalid_peer_id, missing_field, unknown_field],
-        [maps:get(reason, D) || D <- Diagnostics]),
+    ?assertEqual(
+        [
+            duplicate_realm,
+            unknown_peer,
+            invalid_identity,
+            invalid_peer_id,
+            missing_field,
+            unknown_field
+        ],
+        [maps:get(reason, D) || D <- Diagnostics]
+    ),
     ?assertEqual([2, 3, 4, 5, 6, 7], [maps:get(index, D) || D <- Diagnostics]),
-    Formatted = iolist_to_binary(opendsc_json_formatter:format(
-        #{level => warning, msg => {report, lists:last(Diagnostics)}, meta => #{}}, #{})),
+    Formatted = iolist_to_binary(
+        opendsc_json_formatter:format(
+            #{level => warning, msg => {report, lists:last(Diagnostics)}, meta => #{}}, #{}
+        )
+    ),
     ?assertEqual(nomatch, binary:match(Formatted, <<"synthetic-route-secret">>)),
-    ?assertMatch({error, #{event := <<"config.peers_file_invalid">>}},
-        opendsc_config:decode_operational(json:encode(PeerOnly#{<<"routes">> => null}))),
-    Missing = filename:join(test_dir(), "missing-operational-" ++
-        integer_to_list(erlang:unique_integer([positive])) ++ ".json"),
-    ?assertMatch({ok, #{peers := [], routes := []},
-            [#{event := <<"config.peers_file_missing">>}]},
-        opendsc_config:read_operational(Missing)).
+    ?assertMatch(
+        {error, #{event := <<"config.peers_file_invalid">>}},
+        opendsc_config:decode_operational(json:encode(PeerOnly#{<<"routes">> => null}))
+    ),
+    Missing = filename:join(
+        test_dir(),
+        "missing-operational-" ++
+            integer_to_list(erlang:unique_integer([positive])) ++ ".json"
+    ),
+    ?assertMatch(
+        {ok, #{peers := [], routes := []}, [#{event := <<"config.peers_file_missing">>}]},
+        opendsc_config:read_operational(Missing)
+    ).
 
 identity_test() ->
     ?assertEqual(

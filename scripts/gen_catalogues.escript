@@ -6,10 +6,10 @@ main(Args) ->
         ScriptRoot = filename:absname(
             filename:join(filename:dirname(escript:script_name()), "..")
         ),
-        {Mode, Root} = arguments(Args, ScriptRoot),
-        load_event_registry(ScriptRoot),
-        Bytes = render(),
-        execute(Mode, Root, Bytes)
+        {Mode, Root, Kind} = arguments(Args, ScriptRoot),
+        load_registry(ScriptRoot, Kind),
+        Bytes = render(Kind),
+        execute(Mode, Root, Kind, Bytes)
     catch
         throw:{catalogue_error, Status, Message} ->
             io:format(standard_error, "Catalogue error: ~ts~n", [Message]),
@@ -17,47 +17,54 @@ main(Args) ->
     end.
 
 arguments(Args, ScriptRoot) ->
-    arguments(Args, write, ScriptRoot).
+    arguments(Args, write, ScriptRoot, events).
 
-arguments([], Mode, Root) ->
-    {Mode, Root};
-arguments(["--check" | Rest], write, Root) ->
-    arguments(Rest, check, Root);
-arguments(["--print" | Rest], write, Root) ->
-    arguments(Rest, print, Root);
-arguments(["--root", Path | Rest], Mode, _Root) when Path =/= [] ->
-    arguments(Rest, Mode, filename:absname(Path));
-arguments(_, _, _) ->
-    fail(2, "Usage: gen_catalogues.escript [--check | --print] [--root DIRECTORY]", []).
+arguments([], Mode, Root, Kind) ->
+    {Mode, Root, Kind};
+arguments(["--check" | Rest], write, Root, Kind) ->
+    arguments(Rest, check, Root, Kind);
+arguments(["--print" | Rest], write, Root, Kind) ->
+    arguments(Rest, print, Root, Kind);
+arguments(["--alarms" | Rest], Mode, Root, events) ->
+    arguments(Rest, Mode, Root, alarms);
+arguments(["--root", Path | Rest], Mode, _Root, Kind) when Path =/= [] ->
+    arguments(Rest, Mode, filename:absname(Path), Kind);
+arguments(_, _, _, _) ->
+    fail(2, "Usage: gen_catalogues.escript [--alarms] [--check | --print] [--root DIRECTORY]", []).
 
-load_event_registry(Root) ->
-    Source = filename:join([Root, "src", "opendsc_log_events.erl"]),
+load_registry(Root, Kind) ->
+    Module =
+        case Kind of
+            events -> opendsc_log_events;
+            alarms -> opendsc_alarm_defs
+        end,
+    Source = filename:join([Root, "src", atom_to_list(Module) ++ ".erl"]),
     case compile:file(Source, [binary, return_errors, return_warnings]) of
-        {ok, opendsc_log_events, Beam} ->
-            load_event_binary(Source, Beam);
-        {ok, opendsc_log_events, Beam, []} ->
-            load_event_binary(Source, Beam);
-        {ok, opendsc_log_events, _Beam, Warnings} ->
-            fail(2, "Event registry compilation warnings: ~tp", [Warnings]);
+        {ok, Module, Beam} ->
+            load_registry_binary(Module, Source, Beam);
+        {ok, Module, Beam, []} ->
+            load_registry_binary(Module, Source, Beam);
+        {ok, Module, _Beam, Warnings} ->
+            fail(2, "Registry compilation warnings: ~tp", [Warnings]);
         Error ->
-            fail(2, "Cannot compile event registry ~ts: ~tp", [Source, Error])
+            fail(2, "Cannot compile registry ~ts: ~tp", [Source, Error])
     end.
 
-load_event_binary(Source, Beam) ->
-    case code:load_binary(opendsc_log_events, Source, Beam) of
-        {module, opendsc_log_events} -> ok;
-        Error -> fail(2, "Cannot load event registry: ~tp", [Error])
+load_registry_binary(Module, Source, Beam) ->
+    case code:load_binary(Module, Source, Beam) of
+        {module, Module} -> ok;
+        Error -> fail(2, "Cannot load registry: ~tp", [Error])
     end.
 
-execute(print, _Root, Bytes) ->
+execute(print, _Root, _Kind, Bytes) ->
     ok = file:write(standard_io, Bytes);
-execute(write, Root, Bytes) ->
-    Path = output_path(Root),
+execute(write, Root, Kind, Bytes) ->
+    Path = output_path(Root, Kind),
     ok = filelib:ensure_dir(Path),
     write_output(Path, Bytes);
-execute(check, Root, Bytes) ->
-    Path = output_path(Root),
-    Relative = filename:join(["docs", "operations", "log-events.md"]),
+execute(check, Root, Kind, Bytes) ->
+    Relative = relative_output_path(Kind),
+    Path = output_path(Root, Kind),
     case tracked_output(Root, Relative) of
         true -> ok;
         false -> fail(1, "Generated output is missing from Git or untracked: ~ts", [Relative])
@@ -73,8 +80,13 @@ execute(check, Root, Bytes) ->
             fail(2, "Cannot read ~ts: ~ts", [Path, file:format_error(Reason)])
     end.
 
-output_path(Root) ->
-    filename:join([Root, "docs", "operations", "log-events.md"]).
+output_path(Root, Kind) ->
+    filename:join(Root, relative_output_path(Kind)).
+
+relative_output_path(events) ->
+    filename:join(["docs", "operations", "log-events.md"]);
+relative_output_path(alarms) ->
+    filename:join(["docs", "operations", "alarms.md"]).
 
 write_output(Path, Bytes) ->
     case file:write_file(Path, Bytes) of
@@ -83,16 +95,17 @@ write_output(Path, Bytes) ->
     end.
 
 tracked_output(Root, Relative) ->
-    Git = case os:find_executable("git") of
-        false -> fail(2, "git is not available for generated-output tracking checks", []);
-        Path -> Path
-    end,
+    Git =
+        case os:find_executable("git") of
+            false -> fail(2, "git is not available for generated-output tracking checks", []);
+            Path -> Path
+        end,
     case run(Git, ["-C", Root, "ls-files", "--error-unmatch", "--", Relative]) of
         {0, _} -> true;
         _ -> false
     end.
 
-render() ->
+render(events) ->
     FieldRows = [
         field_row(Field, Path, Meaning, Sensitivity)
      || {Field, Path, Meaning, Sensitivity} <- opendsc_log_events:field_definitions()
@@ -110,14 +123,52 @@ render() ->
         FieldRows,
         "\n## Events\n\n",
         EventDocs
+    ]);
+render(alarms) ->
+    iolist_to_binary([
+        "# Alarms\n\n",
+        "**Status:** Alarm management is implemented locally; F5 acceptance gates remain open.\n\n",
+        "Generated from `opendsc_alarm_defs`; do not edit by hand. ",
+        "Alarm conditions are distinct from structured log events. Peer and realm ",
+        "alarms are suppressed during startup grace.\n\n",
+        "| Alarm | Object | Severity | Raised when | Cleared when | Operator action |\n",
+        "| --- | --- | --- | --- | --- | --- |\n",
+        [alarm_row(Entry) || Entry <- opendsc_alarm_defs:catalogue()]
     ]).
 
+alarm_row(Entry) ->
+    [
+        "| `",
+        atom_to_binary(maps:get(type, Entry), utf8),
+        "` | ",
+        maps:get(object, Entry),
+        " | `",
+        atom_to_binary(maps:get(severity, Entry), utf8),
+        "` | ",
+        maps:get(raised_when, Entry),
+        " | ",
+        maps:get(cleared_when, Entry),
+        " | ",
+        maps:get(operator_action, Entry),
+        " |\n"
+    ].
+
 render_event(
-    #{name := Name, description := Description, trigger := Trigger, level := Level, fields := Fields}
+    #{
+        name := Name,
+        description := Description,
+        trigger := Trigger,
+        level := Level,
+        fields := Fields
+    }
 ) ->
     FieldRows = [
-        field_row(Field, opendsc_log_events:field_path(Field), Meaning,
-            opendsc_log_events:sensitivity(Field))
+        field_row(
+            Field,
+            opendsc_log_events:field_path(Field),
+            Meaning,
+            opendsc_log_events:sensitivity(Field)
+        )
      || {Field, Meaning} <- lists:keysort(1, Fields)
     ],
     [

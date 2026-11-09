@@ -60,6 +60,15 @@ inventory references. An incomplete graph or failing audit prevents draft
 assets from being prepared. Validation uses read-only permissions; `contents:
 write` is restricted to the separate publication job after verification.
 
+On Linux, the release post-hook records the build runtime's exact OTP patch in
+`config/otp-version` only after checking `.tool-versions`, the bundled ERTS
+version and the hashes of the bundled emulator and os_mon memory helper
+against the build runtime. Missing or mismatched inputs fail the build,
+including in compatibility mode. The file is part of the locked release-root
+inventory; changes to release inputs require a reviewed manifest update and
+the normal inventory checks. This provenance is not a substitute for the
+remaining F2 release and audit gates.
+
 ## Immutable retry procedure
 
 Retry only the existing SemVer tag at its original commit. The verifier checks

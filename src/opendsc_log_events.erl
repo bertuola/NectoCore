@@ -29,6 +29,36 @@
 events() ->
     [
         definition(
+            <<"alarm.acknowledged">>,
+            <<"An active alarm was acknowledged.">>,
+            info,
+            alarm_fields()
+        ),
+        definition(
+            <<"alarm.changed">>,
+            <<"An active alarm changed.">>,
+            warning,
+            alarm_fields()
+        ),
+        definition(
+            <<"alarm.cleared">>,
+            <<"An active alarm cleared.">>,
+            info,
+            alarm_fields()
+        ),
+        definition(
+            <<"alarm.disabled">>,
+            <<"Alarm management is disabled on this platform.">>,
+            warning,
+            [{reason, <<"Reason alarm management is disabled.">>}]
+        ),
+        definition(
+            <<"alarm.raised">>,
+            <<"An alarm condition became active.">>,
+            warning,
+            alarm_fields()
+        ),
+        definition(
             <<"config.bootstrap_invalid">>,
             <<"Invalid bootstrap configuration prevents startup.">>,
             error,
@@ -291,8 +321,22 @@ common_field_definitions() ->
 -spec field_definitions() -> [{atom(), binary(), binary(), atom()}].
 field_definitions() ->
     Names = lists:usort(
-        [ts, level, event, node, service, local, peer, transport, state, reason,
-            connection, msg, impact, details] ++ allowed_fields()
+        [
+            ts,
+            level,
+            event,
+            node,
+            service,
+            local,
+            peer,
+            transport,
+            state,
+            reason,
+            connection,
+            msg,
+            impact,
+            details
+        ] ++ allowed_fields()
     ),
     [
         {Name, field_path(Name), field_meaning(Name), sensitivity(Name)}
@@ -372,6 +416,7 @@ sensitivity(session_id) -> never_log;
 sensitivity(imsi_mnc_digits) -> never_log;
 sensitivity(msisdn_country_code_length) -> never_log;
 sensitivity(peer_id) -> configured_identifier;
+sensitivity(alarm_object_id) -> configured_identifier;
 sensitivity(route_peer_id) -> configured_identifier;
 sensitivity(session_id_hash) -> derived_correlation;
 sensitivity(origin_host) -> network_identity;
@@ -390,33 +435,60 @@ sensitivity(end_to_end_id) -> protocol_metadata;
 sensitivity(result_code) -> protocol_metadata;
 sensitivity(_) -> operational.
 
-field_meaning(ts) -> <<"RFC 3339 UTC event timestamp with six fractional digits.">>;
-field_meaning(level) -> <<"Structured event severity.">>;
-field_meaning(event) -> <<"Stable structured event name.">>;
-field_meaning(local) -> <<"Local identity context object.">>;
-field_meaning(peer) -> <<"Peer identity and capability context object.">>;
-field_meaning(transport) -> <<"Observed transport endpoint context object.">>;
-field_meaning(state) -> <<"State transition context object.">>;
-field_meaning(reason) -> <<"Bounded reason context object.">>;
-field_meaning(connection) -> <<"Connection lifecycle and retry context object.">>;
-field_meaning(msg) -> <<"Safe Diameter message context object.">>;
-field_meaning(impact) -> <<"Operational impact context object.">>;
-field_meaning(details) -> <<"Allowlisted event-specific fields.">>;
-field_meaning(node) -> <<"OTP node identity.">>;
-field_meaning(service) -> <<"OpenDSC service identity.">>;
-field_meaning(transport_protocol) -> <<"Transport protocol.">>;
-field_meaning(reason_detail) -> <<"Safe bounded reason detail, when known.">>;
-field_meaning(imsi) -> <<"Partially masked IMSI; MCC and MNC are retained.">>;
-field_meaning(msisdn) -> <<"Partially masked MSISDN; country code is retained.">>;
-field_meaning(ue_ipv4) -> <<"Partially masked UE IPv4 address.">>;
-field_meaning(ue_ipv6) -> <<"Partially masked UE IPv6 address.">>;
-field_meaning(authentication_material) -> <<"Never emitted; authentication material is prohibited.">>;
-field_meaning(subscriber_profile) -> <<"Never emitted; subscriber-profile data is prohibited.">>;
-field_meaning(payload) -> <<"Never emitted; message payload is prohibited.">>;
-field_meaning(packet) -> <<"Never emitted; packet data is prohibited.">>;
-field_meaning(session_id) -> <<"Never emitted; raw Session-Id is prohibited.">>;
-field_meaning(imsi_mnc_digits) -> <<"Private masking metadata; never emitted.">>;
-field_meaning(msisdn_country_code_length) -> <<"Private masking metadata; never emitted.">>;
+field_meaning(ts) ->
+    <<"RFC 3339 UTC event timestamp with six fractional digits.">>;
+field_meaning(level) ->
+    <<"Structured event severity.">>;
+field_meaning(event) ->
+    <<"Stable structured event name.">>;
+field_meaning(local) ->
+    <<"Local identity context object.">>;
+field_meaning(peer) ->
+    <<"Peer identity and capability context object.">>;
+field_meaning(transport) ->
+    <<"Observed transport endpoint context object.">>;
+field_meaning(state) ->
+    <<"State transition context object.">>;
+field_meaning(reason) ->
+    <<"Bounded reason context object.">>;
+field_meaning(connection) ->
+    <<"Connection lifecycle and retry context object.">>;
+field_meaning(msg) ->
+    <<"Safe Diameter message context object.">>;
+field_meaning(impact) ->
+    <<"Operational impact context object.">>;
+field_meaning(details) ->
+    <<"Allowlisted event-specific fields.">>;
+field_meaning(node) ->
+    <<"OTP node identity.">>;
+field_meaning(service) ->
+    <<"OpenDSC service identity.">>;
+field_meaning(transport_protocol) ->
+    <<"Transport protocol.">>;
+field_meaning(reason_detail) ->
+    <<"Safe bounded reason detail, when known.">>;
+field_meaning(imsi) ->
+    <<"Partially masked IMSI; MCC and MNC are retained.">>;
+field_meaning(msisdn) ->
+    <<"Partially masked MSISDN; country code is retained.">>;
+field_meaning(ue_ipv4) ->
+    <<"Partially masked UE IPv4 address.">>;
+field_meaning(ue_ipv6) ->
+    <<"Partially masked UE IPv6 address.">>;
+field_meaning(authentication_material) ->
+    <<"Never emitted; authentication material is prohibited.">>;
+field_meaning(subscriber_profile) ->
+    <<"Never emitted; subscriber-profile data is prohibited.">>;
+field_meaning(payload) ->
+    <<"Never emitted; message payload is prohibited.">>;
+field_meaning(packet) ->
+    <<"Never emitted; packet data is prohibited.">>;
+field_meaning(session_id) ->
+    <<"Never emitted; raw Session-Id is prohibited.">>;
+field_meaning(imsi_mnc_digits) ->
+    <<"Private masking metadata; never emitted.">>;
+field_meaning(msisdn_country_code_length) ->
+    <<"Private masking metadata; never emitted.">>;
 field_meaning(Field) ->
     case lists:keyfind(Field, 1, common_field_definitions()) of
         {Field, Meaning} ->
@@ -471,6 +543,15 @@ allowed_fields() ->
                 transport_protocol,
                 reason_detail,
                 realms_without_route,
+                alarm_type,
+                alarm_object_kind,
+                alarm_object_id,
+                alarm_severity,
+                alarm_event_type,
+                alarm_probable_cause,
+                alarm_acknowledged,
+                alarm_transition_id,
+                alarm_replayed,
                 imsi,
                 imsi_mnc_digits,
                 msisdn,
@@ -488,6 +569,8 @@ allowed_fields() ->
 -doc "Return the existing event-specific logger level; watchdog okay is info, other watchdog states warn, and unknown events default to info. Introduced in 0.1.0.".
 -spec level(binary(), map()) -> error | warning | info | debug.
 level(<<"diameter.routing.forwarded">>, _) -> debug;
+level(<<"alarm.raised">>, _) -> warning;
+level(<<"alarm.changed">>, _) -> warning;
 level(<<"diameter.routing.rejected">>, _) -> warning;
 level(<<"config.route_invalid">>, _) -> warning;
 level(<<"config.bootstrap_invalid">>, _) -> error;
@@ -509,7 +592,26 @@ level(<<"config.peers_file_missing">>, _) -> warning;
 level(_, _) -> info.
 
 definition(Name, Description, Level, Fields) ->
-    #{name => Name, description => Description, trigger => Description, level => Level, fields => Fields}.
+    #{
+        name => Name,
+        description => Description,
+        trigger => Description,
+        level => Level,
+        fields => Fields
+    }.
+
+alarm_fields() ->
+    [
+        {alarm_type, <<"Registered alarm type.">>},
+        {alarm_object_kind, <<"Managed object category.">>},
+        {alarm_object_id, <<"Configured object identity or hashed local disk mount.">>},
+        {alarm_severity, <<"Current perceived severity.">>},
+        {alarm_event_type, <<"Alarm event type.">>},
+        {alarm_probable_cause, <<"Bounded probable cause.">>},
+        {alarm_acknowledged, <<"Whether the alarm is acknowledged, or null for a replay.">>},
+        {alarm_transition_id, <<"Stable opaque transition identifier in lowercase hexadecimal.">>},
+        {alarm_replayed, <<"Whether this event replays retained alarm history.">>}
+    ].
 
 routing_fields() ->
     [

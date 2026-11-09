@@ -58,8 +58,10 @@ disconnect(_Reason, _Ref, _Peer, Timeout) ->
 peer_up(_Service, {Owner, _Caps}, State) ->
     ok = opendsc_registry:peer_up(Owner),
     State.
--doc "Diameter peer_down/3 callback: leave callback state unchanged when a peer goes down. Introduced in 0.1.0.".
-peer_down(_, _, State) -> State.
+-doc "Diameter peer_down/3 callback: notify the registry that the configured peer went down and leave callback state unchanged. Introduced in 0.1.0.".
+peer_down(_Service, {Owner, _Caps}, State) ->
+    ok = opendsc_registry:service_event({peer_down, Owner}),
+    State.
 -doc "Diameter pick_peer/4 callback: decline peer selection because this application does not route requests. Introduced in 0.1.0.".
 pick_peer(_, _, _, _) -> false.
 -doc "Diameter prepare_request/3 callback: discard outgoing application requests because F1 has no request-routing implementation. Introduced in 0.1.0.".

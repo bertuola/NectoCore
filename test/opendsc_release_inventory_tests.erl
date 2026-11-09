@@ -21,6 +21,72 @@ release_configuration_modes_test_() ->
             []
     end.
 
+release_otp_provenance_test_() ->
+    case os:type() of
+        {unix, linux} ->
+            {timeout, 120, fun() -> release_subject(fun release_otp_provenance_contract/1) end};
+        _ ->
+            []
+    end.
+
+release_otp_provenance_contract(Root) ->
+    Release = filename:join(Root, "provenance-release"),
+    FixtureRepo = filename:join(Root, "provenance-repo"),
+    Script = filename:join([FixtureRepo, "scripts", "embed_otp_provenance.escript"]),
+    VersionFile = filename:join([Release, "config", "otp-version"]),
+    Erts = erlang:system_info(version),
+    Runtime = code:root_dir(),
+    OsMon = code:lib_dir(os_mon),
+    BeamRelative = filename:join(["erts-" ++ Erts, "bin", "beam.smp"]),
+    HelperRelative = filename:join(["lib", filename:basename(OsMon), "priv", "bin", "memsup"]),
+    {ok, ScriptBytes} = file:read_file("scripts/embed_otp_provenance.escript"),
+    {ok, Pin} = file:read_file(".tool-versions"),
+    {ok, Beam} = file:read_file(filename:join(Runtime, BeamRelative)),
+    {ok, Helper} = file:read_file(filename:join([OsMon, "priv", "bin", "memsup"])),
+    write(FixtureRepo, "scripts/embed_otp_provenance.escript", ScriptBytes),
+    write(FixtureRepo, ".tool-versions", Pin),
+    write(Release, "releases/start_erl.data", list_to_binary(Erts ++ " 0.1.0")),
+    write(Release, BeamRelative, Beam),
+    write(Release, HelperRelative, Helper),
+    ok = filelib:ensure_dir(VersionFile),
+    Run = fun() ->
+        Port = open_port(
+            {spawn_executable, os:find_executable("escript")},
+            [binary, exit_status, use_stdio, stderr_to_stdout, {args, [Script, Release]}]
+        ),
+        collect_mode_normalizer(Port, <<>>)
+    end,
+    RunCompatibility = fun() ->
+        Port = open_port(
+            {spawn_executable, os:find_executable("escript")},
+            [
+                binary,
+                exit_status,
+                use_stdio,
+                stderr_to_stdout,
+                {args, [Script, Release]},
+                {env, [{"OPENDSC_OTP_MODE", "compatibility"}]}
+            ]
+        ),
+        collect_mode_normalizer(Port, <<>>)
+    end,
+    ?assertMatch({0, _}, Run()),
+    ?assertEqual({ok, <<"29.1.2\n">>}, file:read_file(VersionFile)),
+    write(FixtureRepo, ".tool-versions", <<"erlang 29.1.3\nrebar 3.28.0\n">>),
+    ?assertMatch({1, _}, Run()),
+    ?assertMatch({1, _}, RunCompatibility()),
+    write(FixtureRepo, ".tool-versions", <<>>),
+    ?assertMatch({1, _}, Run()),
+    write(FixtureRepo, ".tool-versions", Pin),
+    write(Release, HelperRelative, <<"wrong helper">>),
+    ?assertMatch({1, _}, Run()),
+    write(Release, HelperRelative, Helper),
+    write(Release, BeamRelative, <<"wrong runtime">>),
+    ?assertMatch({1, _}, Run()),
+    write(Release, BeamRelative, Beam),
+    write(Release, "releases/start_erl.data", <<"0 0.1.0">>),
+    ?assertMatch({1, _}, Run()).
+
 release_inventory() ->
     release_subject(fun(Root) ->
         contracts(Root),
@@ -1549,10 +1615,16 @@ release_configuration_modes_contract(Root) ->
     >>,
     Launcher = filename:join([Release, "bin", "opendsc"]),
     VersionLauncher = filename:join([Release, "bin", "opendsc-0.1.0"]),
+    Sampler = filename:join([Release, "bin", "opendsc-disk-sampler"]),
+    SamplerInstaller = filename:join([Release, "bin", "install-opendsc-disk-sampler"]),
     ok = file:write_file(Launcher, LauncherBytes),
     ok = file:write_file(VersionLauncher, LauncherBytes),
+    write(Release, "bin/opendsc-disk-sampler", <<"sampler helper">>),
+    write(Release, "bin/install-opendsc-disk-sampler", <<"sampler installer">>),
     ok = file:change_mode(Launcher, 8#755),
     ok = file:change_mode(VersionLauncher, 8#755),
+    ok = file:change_mode(Sampler, 8#644),
+    ok = file:change_mode(SamplerInstaller, 8#644),
     write(Release, "config/peers.json", <<"[]\n">>),
     SysConfig = filename:join([Release, "releases", "0.1.0", "sys.config"]),
     VmArgs = filename:join([Release, "releases", "0.1.0", "vm.args"]),
@@ -1570,8 +1642,7 @@ release_configuration_modes_contract(Root) ->
     ),
     {Status, Output} = collect_mode_normalizer(Port, <<>>),
     ?assertEqual(0, Status),
-    ExpectedOutput =
-        <<"Normalized release configuration modes to 0644 and cleared LD_LIBRARY_PATH">>,
+    ExpectedOutput = <<"Normalized release configuration and helper modes.">>,
     ?assertNotEqual(
         nomatch,
         binary:match(Output, ExpectedOutput)
@@ -1583,6 +1654,8 @@ release_configuration_modes_contract(Root) ->
     ?assertEqual(ExpectedLauncher, NormalizedVersionLauncher),
     ?assertEqual(8#755, file_mode(Launcher)),
     ?assertEqual(8#755, file_mode(VersionLauncher)),
+    ?assertEqual(8#755, file_mode(Sampler)),
+    ?assertEqual(8#755, file_mode(SamplerInstaller)),
     UnreviewedLauncher = <<
         "#!/bin/sh\n",
         "export ROOTDIR=/release\n",

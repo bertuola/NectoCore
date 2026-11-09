@@ -93,4 +93,26 @@ if [[ "$found_version" != true ]]; then
 fi
 
 normalize_launcher "$release_root/bin/opendsc"
-printf 'Normalized release configuration modes to 0644 and cleared LD_LIBRARY_PATH.\n'
+
+normalize_helper() {
+    local helper=$1
+    local before after mode
+    if [[ ! -f "$helper" || -L "$helper" ]]; then
+        printf 'Expected regular release helper: %s\n' "$helper" >&2
+        exit 1
+    fi
+    before=$(sha256sum -- "$helper")
+    before=${before%% *}
+    chmod 0755 -- "$helper"
+    mode=$(stat -c '%a' -- "$helper")
+    after=$(sha256sum -- "$helper")
+    after=${after%% *}
+    if [[ "$mode" != 755 || "$before" != "$after" ]]; then
+        printf 'Could not normalize release helper mode: %s\n' "$helper" >&2
+        exit 1
+    fi
+}
+
+normalize_helper "$release_root/bin/opendsc-disk-sampler"
+normalize_helper "$release_root/bin/install-opendsc-disk-sampler"
+printf 'Normalized release configuration and helper modes.\n'

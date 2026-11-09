@@ -31,7 +31,7 @@ The roadmap builds the routing agent (DRA) first and adds the edge (DEA) functio
 | F2  | Project governance and CI                        | In progress; acceptance gates open                             |
 | F3  | S6a/S6d relay routing                            | Implemented locally; F3 acceptance verified                     |
 | F4  | Structured logging completion                    | Implemented locally; F4 local acceptance verified                |
-| F5  | Alarm management (SASL, os_mon)                  | Not started                                                    |
+| F5  | Alarm management (SASL, os_mon)                  | In progress; acceptance gates open                              |
 | F6  | Routing model (precedence, selection, failover)  | Not started                                                    |
 | F7  | Interoperability lab                             | Not started                                                    |
 | F8  | SCTP transport                                   | Not started                                                    |
@@ -89,15 +89,22 @@ It delivers peer connectivity:
 - TCP only: no SCTP (F8) or TLS (F9).
 - Relay role only: no proxy behaviour, screening, topology hiding or middleware.
 - Configuration is read once at start-up; changes need a restart (F10).
-- No alarms (F5) and no peer status query: logs are the only view of peer state.
+- F5 alarm management is implemented locally, with Linux persistent-history and
+  sampler-service preflight; acceptance gates remain open. F5 is explicitly
+  disabled on Windows, where alarms are not available.
 - Tested only against the project's own test peers; independent interoperability testing starts with F7.
 
 ## Requirements
 
 - Erlang/OTP 29, tested with the pinned patch release 29.1.2
 - rebar3
-- Development and local validation currently use a Windows laptop.
-- Linux (bare metal or VM) is the target runtime; build the release on Linux for the server's architecture. Linux production-runtime validation is still pending. systemd integration is planned for F11.
+- Linux is the primary deployment target; Windows remains supported as a
+  secondary platform. Support does not imply identical feature or deployment
+  guarantees, and individual acceptance gates remain open.
+- Focused Linux runtime validation uses pinned OTP 29.1.2 in WSL, including
+  packaged startup with a transient sampler unit. Persistent-unit/reboot,
+  slow-storage, complete Linux and release acceptance remain open. General
+  application service lifecycle integration is planned for F11.
 
 From later features: Elixir 1.20.x, tested with 1.20.2 (F15), the `sctp` kernel module and `lksctp-tools` (F8).
 
@@ -127,9 +134,9 @@ rebar3 shell
 rebar3 release
 ```
 
-Do not deploy the release produced on Windows. Build the Linux release on the
+Do not deploy a Windows-built release on Linux. Build the Linux release on the
 Linux server or a Linux build host matching its architecture, then start it in
-the foreground:
+the foreground. Windows release deployment has not been validated:
 
 <!-- example: manual; reason: foreground Linux release startup is an operator procedure, not an isolated smoke test -->
 

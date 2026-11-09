@@ -14,7 +14,9 @@ event_registry_contract() ->
         fun(Definition) ->
             ?assert(is_binary(maps:get(name, Definition))),
             ?assert(byte_size(maps:get(description, Definition)) > 0),
-            ?assert(lists:member(maps:get(level, Definition), [error, warning, info, debug, conditional])),
+            ?assert(
+                lists:member(maps:get(level, Definition), [error, warning, info, debug, conditional])
+            ),
             ?assert(is_binary(maps:get(trigger, Definition))),
             ?assert(is_list(maps:get(fields, Definition))),
             ?assert(
@@ -45,8 +47,7 @@ event_registry_contract() ->
     ),
     ?assert(
         lists:all(
-            fun({_Field, Meaning}) -> is_binary(Meaning) andalso byte_size(Meaning) > 0
-            end,
+            fun({_Field, Meaning}) -> is_binary(Meaning) andalso byte_size(Meaning) > 0 end,
             opendsc_log_events:common_field_definitions()
         )
     ),
@@ -83,17 +84,11 @@ event_preservation_and_privacy_test() ->
                     Name,
                     #{reason => tested, packet => Secret, session_id => Secret}
                 ),
-                receive
-                    {json_log, Bytes} ->
-                        Event = json:decode(Bytes),
-                        ?assertEqual(Name, maps:get(<<"event">>, Event)),
-                        ?assertEqual(
-                            nomatch,
-                            binary:match(Bytes, Secret)
-                        )
-                after 1000 ->
-                    ?assert(false)
-                end
+                {_Event, Bytes} = receive_log_event(Name),
+                ?assertEqual(
+                    nomatch,
+                    binary:match(Bytes, Secret)
+                )
             end,
             opendsc_log_events:events()
         ),
@@ -110,8 +105,29 @@ event_preservation_and_privacy_test() ->
         ok = logger:set_primary_config(level, maps:get(level, OldPrimary))
     end.
 
+receive_log_event(Name) ->
+    receive_log_event(Name, erlang:monotonic_time(millisecond) + 1000).
+
+receive_log_event(Name, Deadline) ->
+    Remaining = max(0, Deadline - erlang:monotonic_time(millisecond)),
+    receive
+        {json_log, Bytes} ->
+            Event = json:decode(Bytes),
+            case maps:get(<<"event">>, Event) of
+                Name -> {Event, Bytes};
+                _ -> receive_log_event(Name, Deadline)
+            end
+    after Remaining ->
+        error({missing_event, Name})
+    end.
+
 expected_events() ->
     [
+        <<"alarm.acknowledged">>,
+        <<"alarm.changed">>,
+        <<"alarm.cleared">>,
+        <<"alarm.disabled">>,
+        <<"alarm.raised">>,
         <<"config.bootstrap_invalid">>,
         <<"config.peer_invalid">>,
         <<"config.peers_file_invalid">>,
@@ -153,7 +169,7 @@ source_event_names(Contents) ->
     case
         re:run(
             Contents,
-            <<"<<\"((?:config|diameter)\\.[a-zA-Z0-9_.]+)\">>">>,
+            <<"<<\"((?:alarm|config|diameter)\\.[a-zA-Z0-9_.]+)\">>">>,
             [global, {capture, [1], binary}]
         )
     of

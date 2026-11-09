@@ -357,10 +357,10 @@
       ]
     },
     root_manifest => #{
-      sha256 => "de1191ae560522df7b864e6c09c230c51bd8b5b0eb8b9095996ffc595eb3956d",
+      sha256 => "2e5e9fdd26787c2c303da4ebb435e922263f82a5f6a39d6d02542567c47a63b3",
       files => [
         "bin/install_upgrade.escript", "bin/no_dot_erlang.boot", "bin/nodetool",
-        "bin/opendsc", "bin/opendsc-0.1.0", "config/peers.json",
+        "bin/opendsc", "bin/opendsc-0.1.0", "config/otp-version", "config/peers.json",
         "releases/0.1.0/no_dot_erlang.boot", "releases/0.1.0/opendsc.rel",
         "releases/0.1.0/start.boot", "releases/0.1.0/start.script",
         "releases/0.1.0/start_clean.boot", "releases/0.1.0/sys.config",

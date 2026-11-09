@@ -30,10 +30,17 @@ start(_, _) ->
     },
     case start_configured() of
         {ok, Pid} ->
+            report_disabled_alarm_platform(),
             {ok, Pid, State};
         {error, R} ->
             stop(State),
             {error, R}
+    end.
+
+report_disabled_alarm_platform() ->
+    case os:type() of
+        {win32, _} -> opendsc_log:emit(<<"alarm.disabled">>, #{reason => unsupported_platform});
+        _ -> ok
     end.
 
 -spec start_configured() -> {ok, pid()} | {error, term()}.

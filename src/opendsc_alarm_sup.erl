@@ -1,0 +1,140 @@
+-module(opendsc_alarm_sup).
+-moduledoc <<
+    "Supervise the alarm owner, SASL adapter and alarm API.\n\n",
+    "## Configuration\n\n",
+    "| Parameter | Source | Type | Default | Valid values | Change class | Effect |\n",
+    "| --- | --- | --- | --- | --- | --- | --- |\n",
+    "| alarm_history_limit | bootstrap | Integer | 1000 | 1 through 100000 | cold | startup failure |\n",
+    "| alarm_history_disk_limit | bootstrap | Integer | 100000 | 1 through 1000000 and at least alarm_history_limit | cold | startup failure |\n",
+    "| alarm_history_path | bootstrap | Absolute filesystem path | required | Private Linux path outside the release | cold | startup failure |\n",
+    "| peers[].id | peer_file | Nonempty string | required | Unique within the file; duplicate ids and unknown fields reject only that entry | cold | skip log entry |\n",
+    "| routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | cold | startup failure |\n",
+    "| routes[].realm | peer_file | Diameter identity | required | Same identity policy as peer realms; first valid case-insensitive duplicate wins | cold | skip log entry |\n"
+>>.
+-behaviour(supervisor).
+-export([start_link/2, init/1]).
+-ifdef(TEST).
+-export([start_test_link/2]).
+-endif.
+
+-doc "Start the linked alarm subsystem with validated configuration and peers. Introduced in F5 (unreleased).".
+-spec start_link(map(), [map()]) -> {ok, pid()} | {error, term()}.
+start_link(Config, Peers) ->
+    case validated_history(Config) of
+        ok ->
+            case os:type() of
+                {unix, linux} -> start_linux(Config, Peers);
+                _ -> opendsc_config:alarm_history(Config, undefined)
+            end;
+        {error, _} = Error ->
+            Error
+    end.
+
+start_linux(Config, Peers) ->
+    Path = maps:get(alarm_history_path, Config),
+    case opendsc_alarm_roots:protected() of
+        {ok, [ReleaseRoot | _]} ->
+            case opendsc_alarm_history_path:validate_syntax(Path) of
+                ok ->
+                    Probe = opendsc_alarm_history_names:artifact(Path, ".probe"),
+                    case opendsc_alarm_roots:validate_history(Probe) of
+                        {ok, ReleaseRoot} ->
+                            case recover_history(Path, ReleaseRoot) of
+                                ok ->
+                                    start_validated_linux(Path, ReleaseRoot, Config, Peers);
+                                {error, Reason} ->
+                                    {error, {history_recovery_failed, Reason}}
+                            end;
+                        {ok, _OtherRoot} ->
+                            {error, protected_roots_invalid};
+                        {error, Reason} ->
+                            {error, {protected_roots_invalid, Reason}}
+                    end;
+                {error, _} ->
+                    opendsc_config:alarm_history(Config, ReleaseRoot)
+            end;
+        {error, Reason} ->
+            {error, {protected_roots_invalid, Reason}}
+    end.
+
+start_validated_linux(Path, ReleaseRoot, Config, Peers) ->
+    case opendsc_config:alarm_history(Config, ReleaseRoot) of
+        {ok, _} ->
+            case opendsc_alarm_roots:validate_history(Path) of
+                {ok, ReleaseRoot} ->
+                    check_sampler(Path, ReleaseRoot, Config, Peers);
+                {ok, _OtherRoot} ->
+                    {error, protected_roots_invalid};
+                {error, Reason} ->
+                    {error, {protected_roots_invalid, Reason}}
+            end;
+        {error, _} = Error ->
+            Error
+    end.
+
+recover_history(Path, ReleaseRoot) ->
+    Creation = opendsc_alarm_history_file:recover_create(Path, ReleaseRoot),
+    Replacement = opendsc_alarm_history_install:recover(Path, ReleaseRoot),
+    case {Creation, Replacement} of
+        {{ok, _}, {ok, _}} ->
+            ok;
+        {{error, hardlink_path}, {ok, _}} ->
+            case opendsc_alarm_history_path:validate(Path, ReleaseRoot) of
+                ok -> ok;
+                {error, Reason} -> {error, {Creation, {post_recovery_validation, Reason}}}
+            end;
+        _ ->
+            {error, {Creation, Replacement}}
+    end.
+
+check_sampler(Path, ReleaseRoot, Config, Peers) ->
+    Context = {Path, ReleaseRoot},
+    case opendsc_alarm_disk_command:check_runtime(Context) of
+        ok ->
+            ProtectedConfig = Config#{alarm_history_release_root => ReleaseRoot},
+            supervisor:start_link(
+                {local, ?MODULE}, ?MODULE, {ProtectedConfig, Peers}
+            );
+        {error, Reason} ->
+            {error, {disk_supervision_unavailable, Reason}}
+    end.
+
+-ifdef(TEST).
+-doc "Start an isolated volatile alarm supervisor for tests only. Introduced in F5 (unreleased).".
+start_test_link(Config, Peers) ->
+    supervisor:start_link({local, ?MODULE}, ?MODULE, {Config, Peers}).
+-endif.
+
+validated_history(
+    #{
+        alarm_history_limit := Memory,
+        alarm_history_disk_limit := Disk,
+        alarm_history_path := _Path
+    }
+) when
+    is_integer(Memory),
+    Memory >= 1,
+    Memory =< 100000,
+    is_integer(Disk),
+    Disk >= Memory,
+    Disk =< 1000000
+->
+    ok;
+validated_history(_) ->
+    {error, invalid_history_configuration}.
+
+-doc "Initialize the alarm subsystem supervisor. Introduced in F5 (unreleased).".
+init({Config, Peers}) ->
+    StoreConfig = Config#{
+        alarm_peers => [Id || #{id := Id} <- Peers],
+        alarm_realms => [Realm || #{realm := Realm} <- maps:get(routes, Config, [])]
+    },
+    {ok,
+        {#{strategy => rest_for_one, intensity => 3, period => 10}, [
+            #{id => store, start => {opendsc_alarm_store, start_link, [StoreConfig]}},
+            #{
+                id => adapter,
+                start => {opendsc_alarm_adapter, start_link, [alarm_handler, opendsc_alarm_store]}
+            },
+            #{id => manager, start => {opendsc_alarm, start_link, []}}
+        ]}}.

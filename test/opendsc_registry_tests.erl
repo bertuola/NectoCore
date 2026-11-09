@@ -153,18 +153,27 @@ observed_outbound_endpoints_test() ->
                                     list_to_binary(inet:ntoa(Local)),
                                     opendsc_log_test_helpers:field(Up, <<"local_address">>)
                                 ),
-                                ?assertEqual(45000, opendsc_log_test_helpers:field(Up, <<"local_port">>)),
+                                ?assertEqual(
+                                    45000, opendsc_log_test_helpers:field(Up, <<"local_port">>)
+                                ),
                                 ?assertEqual(
                                     list_to_binary(inet:ntoa(Remote)),
                                     opendsc_log_test_helpers:field(Up, <<"remote_address">>)
                                 ),
-                                ?assertEqual(3869, opendsc_log_test_helpers:field(Up, <<"remote_port">>)),
-                                ?assertEqual(<<"cea">>, opendsc_log_test_helpers:field(Up, <<"identity_source">>)),
                                 ?assertEqual(
-                                    <<"IN.EXAMPLE.NET">>, opendsc_log_test_helpers:field(Up, <<"peer_origin_host">>)
+                                    3869, opendsc_log_test_helpers:field(Up, <<"remote_port">>)
                                 ),
                                 ?assertEqual(
-                                    <<"in.example.net">>, opendsc_log_test_helpers:field(Up, <<"configured_origin_host">>)
+                                    <<"cea">>,
+                                    opendsc_log_test_helpers:field(Up, <<"identity_source">>)
+                                ),
+                                ?assertEqual(
+                                    <<"IN.EXAMPLE.NET">>,
+                                    opendsc_log_test_helpers:field(Up, <<"peer_origin_host">>)
+                                ),
+                                ?assertEqual(
+                                    <<"in.example.net">>,
+                                    opendsc_log_test_helpers:field(Up, <<"configured_origin_host">>)
                                 )
                             end)
                         end,
@@ -216,14 +225,32 @@ capabilities_timeout_context_test() ->
                 ?assertEqual(Direction, opendsc_log_test_helpers:field(Timeout, <<"direction">>)),
                 ?assertEqual(5000, opendsc_log_test_helpers:field(Timeout, <<"deadline_ms">>)),
                 ?assertEqual(<<"warning">>, maps:get(<<"level">>, Timeout)),
-                ?assertEqual(<<"127.0.0.1">>, opendsc_log_test_helpers:field(Timeout, <<"local_address">>)),
+                ?assertEqual(
+                    <<"127.0.0.1">>, opendsc_log_test_helpers:field(Timeout, <<"local_address">>)
+                ),
                 ?assertEqual(3868, opendsc_log_test_helpers:field(Timeout, <<"local_port">>)),
-                ?assertEqual(<<"127.0.0.1">>, opendsc_log_test_helpers:field(Timeout, <<"remote_address">>)),
+                ?assertEqual(
+                    <<"127.0.0.1">>, opendsc_log_test_helpers:field(Timeout, <<"remote_address">>)
+                ),
                 ?assertEqual(3869, opendsc_log_test_helpers:field(Timeout, <<"remote_port">>))
             end)
         end,
         [{accept, <<"inbound">>, 'CER'}, {connect, <<"outbound">>, 'CEA'}]
     ).
+
+capabilities_timeout_is_attributed_once_test() ->
+    with_registry([peer()], fun(Owner, Tcp, _) ->
+        associate(Owner, Tcp, accept, undefined, {127, 0, 0, 1}),
+        [{{owner, Owner}, #{ref := Ref}}] = records(Owner),
+        Reason = {'CER', timeout},
+        ok = opendsc_registry:service_event({closed, Ref, Reason, []}),
+        exit(Owner, {shutdown, Reason}),
+        await_dead(Owner),
+        ?assertEqual(
+            1,
+            length([L || #{<<"event">> := <<"diameter.peer.capx_timeout">>} = L <- logs([])])
+        )
+    end).
 
 retry_context_test() ->
     Out = (peer())#{direction => outbound, port => 3869},
@@ -290,15 +317,9 @@ split_identity_and_suspect_test() ->
     end).
 
 send_failure_and_timeout_test() ->
-    {ok, _} = application:ensure_all_started(diameter),
     with_registry([peer()], fun(Owner, Tcp, _) ->
         associate(Owner, Tcp, accept, undefined, {127, 0, 0, 1}),
-        Dpr = opendsc_test_peer:packet([
-            'DPR',
-            {'Origin-Host', <<"in.example.net">>},
-            {'Origin-Realm', <<"example.net">>},
-            {'Disconnect-Cause', 2}
-        ]),
+        Dpr = <<1, 0, 0, 20, 128, 0, 1, 60, 0:96>>,
         ?assertEqual([Dpr], opendsc_transport:message(send, Dpr)),
         ?assertEqual([], opendsc_transport:message(ack, false)),
         ?assertEqual([], logs([])),
@@ -377,7 +398,8 @@ stale_monitor_test() ->
         ?assertEqual(
             [],
             [
-                E || E <- logs([]),
+                E
+             || E <- logs([]),
                 maps:get(<<"event">>, E, null) =:= <<"diameter.realm.unreachable">>
             ]
         )
@@ -406,7 +428,9 @@ delayed_terminal_context() ->
         lists:foreach(
             fun(L) ->
                 ?assertEqual(<<"in">>, opendsc_log_test_helpers:field(L, <<"peer_id">>)),
-                ?assertEqual(<<"127.0.0.1">>, opendsc_log_test_helpers:field(L, <<"remote_address">>))
+                ?assertEqual(
+                    <<"127.0.0.1">>, opendsc_log_test_helpers:field(L, <<"remote_address">>)
+                )
             end,
             Watchdogs
         ),
@@ -547,7 +571,9 @@ suspect_disconnect_cleanup() ->
                 ok = opendsc_registry:service_event({watchdog, Ref, Owner, {suspect, down}, []}),
                 Logs = logs([]),
                 [Down] = [L || #{<<"event">> := <<"diameter.peer.down">>} = L <- Logs],
-                ?assertEqual(<<"suspect">>, opendsc_log_test_helpers:field(Down, <<"previous_state">>)),
+                ?assertEqual(
+                    <<"suspect">>, opendsc_log_test_helpers:field(Down, <<"previous_state">>)
+                ),
                 ?assertEqual([], [
                     L
                  || #{<<"event">> := <<"diameter.peer.dpa_timeout">>} = L <- Logs
@@ -623,6 +649,289 @@ associate(Owner, Tcp, Type, Peer, Address) ->
 with_registry(Peers, Fun) ->
     with_registry_config(#{tc_ms => 1000, tw_ms => 6000}, Peers, Fun).
 
+duplicate_rejection_raises_minor_alarm_until_quiet_test_() ->
+    case os:type() of
+        {unix, linux} -> {timeout, 10, fun duplicate_rejection_raises_minor_alarm_until_quiet/0};
+        _ -> []
+    end.
+
+duplicate_rejection_raises_minor_alarm_until_quiet() ->
+    {ok, _} = application:ensure_all_started(sasl),
+    Peer = peer(),
+    AlarmConfig = #{
+        alarm_history_limit => 10,
+        alarm_startup_grace_ms => 100,
+        alarm_raise_debounce_ms => 0,
+        alarm_clear_debounce_ms => 0,
+        alarm_duplicate_quiet_ms => 250,
+        routes => [],
+        environment_discovery => false,
+        environment_disk_discovery => false
+    },
+    {ok, AlarmSup} = opendsc_alarm_sup:start_test_link(AlarmConfig, [Peer]),
+    try
+        Config = #{
+            tc_ms => 1000,
+            tw_ms => 6000,
+            alarm_startup_grace_ms => 100,
+            alarm_raise_debounce_ms => 0,
+            alarm_clear_debounce_ms => 0,
+            alarm_duplicate_quiet_ms => 250
+        },
+        with_registry_config(Config, [Peer], fun(Owner, Tcp, Other) ->
+            associate(Owner, Tcp, accept, undefined, {127, 0, 0, 1}),
+            ?assertEqual(
+                ok, opendsc_registry:admit(Owner, <<"in.example.net">>, <<"example.net">>)
+            ),
+            ok = opendsc_registry:peer_up(Owner),
+            associate(Other, Other, accept, undefined, {127, 0, 0, 1}),
+            ?assertEqual(
+                discard, opendsc_registry:admit(Other, <<"in.example.net">>, <<"example.net">>)
+            ),
+            wait_for_alarm(duplicate_peer_connection, 100),
+            [Duplicate] = [
+                Alarm
+             || #{key := {duplicate_peer_connection, {peer, <<"in">>}}} = Alarm <-
+                    opendsc_alarm:active()
+            ],
+            ?assertEqual(minor, maps:get(severity, Duplicate)),
+            timer:sleep(150),
+            ?assertEqual(
+                discard, opendsc_registry:admit(Other, <<"in.example.net">>, <<"example.net">>)
+            ),
+            timer:sleep(150),
+            ?assertMatch([_], opendsc_alarm:active()),
+            wait_for_alarm_clear(duplicate_peer_connection, 100)
+        end)
+    after
+        unlink(AlarmSup),
+        Monitor = monitor(process, AlarmSup),
+        exit(AlarmSup, shutdown),
+        receive
+            {'DOWN', Monitor, process, AlarmSup, _} -> ok
+        after 1000 -> error(alarm_supervisor_shutdown_timeout)
+        end
+    end.
+
+peer_and_realm_alarm_recover_with_registry_state_test_() ->
+    case os:type() of
+        {unix, linux} -> {timeout, 10, fun peer_and_realm_alarm_recover_with_registry_state/0};
+        _ -> []
+    end.
+
+capabilities_rejection_raises_configured_peer_alarm_test_() ->
+    case os:type() of
+        {unix, linux} ->
+            {timeout, 10, fun capabilities_rejection_raises_configured_peer_alarm/0};
+        _ ->
+            []
+    end.
+
+capabilities_rejection_raises_configured_peer_alarm() ->
+    {ok, _} = application:ensure_all_started(sasl),
+    Peer = peer(),
+    AlarmConfig = #{
+        alarm_history_limit => 10,
+        alarm_startup_grace_ms => 0,
+        alarm_raise_debounce_ms => 0,
+        alarm_clear_debounce_ms => 0,
+        alarm_duplicate_quiet_ms => 250,
+        routes => [],
+        environment_discovery => false,
+        environment_disk_discovery => false
+    },
+    {ok, AlarmSup} = opendsc_alarm_sup:start_test_link(AlarmConfig, [Peer]),
+    try
+        Config = #{
+            tc_ms => 1000,
+            tw_ms => 6000,
+            alarm_startup_grace_ms => 0,
+            alarm_raise_debounce_ms => 0,
+            alarm_clear_debounce_ms => 0,
+            alarm_duplicate_quiet_ms => 250
+        },
+        with_registry_config(Config, [Peer], fun(Owner, Tcp, _) ->
+            associate(Owner, Tcp, accept, undefined, {127, 0, 0, 1}),
+            ?assertEqual(
+                ok, opendsc_registry:admit(Owner, <<"in.example.net">>, <<"example.net">>)
+            ),
+            [{{owner, Owner}, #{ref := Ref}}] = records(Owner),
+            wait_for_alarm(peer_down, 100),
+            ok = opendsc_registry:peer_up(Owner),
+            wait_for_alarm_clear(peer_down, 100),
+            ok = opendsc_registry:service_event(
+                {closed, Ref, {'CER', 5010, undefined, undefined}, {listen, []}}
+            ),
+            wait_for_alarm(capabilities_exchange_failed, 100),
+            ?assert(
+                lists:any(
+                    fun
+                        (#{key := {capabilities_exchange_failed, {peer, <<"in">>}}}) -> true;
+                        (_) -> false
+                    end,
+                    opendsc_alarm:active()
+                )
+            ),
+            ok = opendsc_registry:peer_up(Owner),
+            wait_for_alarm_clear(capabilities_exchange_failed, 100)
+        end)
+    after
+        unlink(AlarmSup),
+        Monitor = monitor(process, AlarmSup),
+        exit(AlarmSup, shutdown),
+        receive
+            {'DOWN', Monitor, process, AlarmSup, _} -> ok
+        after 1000 -> error(alarm_supervisor_shutdown_timeout)
+        end
+    end.
+
+unattributed_capabilities_rejection_is_diagnosed_test() ->
+    with_registry([peer()], fun(Owner, Tcp, _) ->
+        associate(Owner, Tcp, accept, undefined, {127, 0, 0, 1}),
+        [{{owner, Owner}, #{ref := Ref}}] = records(Owner),
+        ok = opendsc_registry:service_event(
+            {closed, Ref, {'CER', 5010, undefined, undefined}, {listen, []}}
+        ),
+        Event = await_log_event(<<"diameter.integration.error">>, 1000),
+        ?assertEqual(
+            <<"unattributed_capabilities_failure">>,
+            opendsc_log_test_helpers:field(Event, <<"reason">>)
+        )
+    end).
+
+peer_and_realm_alarm_on_terminal_lifecycle_test_() ->
+    case os:type() of
+        {unix, linux} ->
+            {timeout, 10, fun peer_and_realm_alarm_on_terminal_lifecycle/0};
+        _ ->
+            []
+    end.
+
+peer_and_realm_alarm_on_terminal_lifecycle() ->
+    {ok, _} = application:ensure_all_started(sasl),
+    Peer = (peer())#{id => <<"out">>, direction => outbound, port => 3869},
+    Route = #{realm => <<"home.example.net">>, peer_id => <<"out">>},
+    AlarmConfig = #{
+        alarm_history_limit => 10,
+        alarm_startup_grace_ms => 0,
+        alarm_raise_debounce_ms => 0,
+        alarm_clear_debounce_ms => 0,
+        alarm_duplicate_quiet_ms => 250,
+        routes => [Route],
+        environment_discovery => false,
+        environment_disk_discovery => false
+    },
+    {ok, AlarmSup} = opendsc_alarm_sup:start_test_link(AlarmConfig, [Peer]),
+    try
+        Config = #{
+            tc_ms => 1000,
+            tw_ms => 6000,
+            alarm_startup_grace_ms => 0,
+            alarm_raise_debounce_ms => 0,
+            alarm_clear_debounce_ms => 0,
+            alarm_duplicate_quiet_ms => 250,
+            routes => [Route]
+        },
+        with_registry_config(Config, [Peer], fun(Owner, Tcp, _) ->
+            associate(Owner, Tcp, connect, Peer, {127, 0, 0, 1}),
+            ?assertEqual(
+                ok, opendsc_registry:admit(Owner, <<"in.example.net">>, <<"example.net">>)
+            ),
+            wait_for_alarm(peer_down, 100),
+            wait_for_alarm(realm_unreachable, 100),
+            ok = opendsc_registry:peer_up(Owner),
+            wait_for_alarm_clear(peer_down, 100),
+            wait_for_alarm_clear(realm_unreachable, 100),
+            ok = opendsc_registry:service_event(stop),
+            wait_for_alarm(peer_down, 100),
+            wait_for_alarm(realm_unreachable, 100),
+            ok = opendsc_registry:service_event(start),
+            ok = opendsc_registry:peer_up(Owner),
+            wait_for_alarm_clear(peer_down, 100),
+            wait_for_alarm_clear(realm_unreachable, 100),
+            CallbackState = make_ref(),
+            ?assertEqual(
+                CallbackState,
+                opendsc_diameter_cb:peer_down(test_service, {Owner, []}, CallbackState)
+            ),
+            wait_for_alarm(peer_down, 100),
+            wait_for_alarm(realm_unreachable, 100),
+            ok = opendsc_registry:peer_up(Owner),
+            wait_for_alarm_clear(peer_down, 100),
+            wait_for_alarm_clear(realm_unreachable, 100),
+            exit(Owner, kill),
+            await_dead(Owner),
+            wait_for_alarm(peer_down, 100),
+            wait_for_alarm(realm_unreachable, 100)
+        end)
+    after
+        unlink(AlarmSup),
+        Monitor = monitor(process, AlarmSup),
+        exit(AlarmSup, shutdown),
+        receive
+            {'DOWN', Monitor, process, AlarmSup, _} -> ok
+        after 1000 -> error(alarm_supervisor_shutdown_timeout)
+        end
+    end.
+
+peer_and_realm_alarm_recover_with_registry_state() ->
+    {ok, _} = application:ensure_all_started(sasl),
+    Peer = (peer())#{id => <<"out">>, direction => outbound, port => 3869},
+    Route = #{realm => <<"home.example.net">>, peer_id => <<"out">>},
+    AlarmConfig = #{
+        alarm_history_limit => 10,
+        alarm_startup_grace_ms => 50,
+        alarm_raise_debounce_ms => 0,
+        alarm_clear_debounce_ms => 0,
+        alarm_duplicate_quiet_ms => 250,
+        routes => [Route],
+        environment_discovery => false,
+        environment_disk_discovery => false
+    },
+    {ok, AlarmSup} = opendsc_alarm_sup:start_test_link(AlarmConfig, [Peer]),
+    try
+        Config = #{
+            tc_ms => 1000,
+            tw_ms => 6000,
+            alarm_startup_grace_ms => 50,
+            alarm_raise_debounce_ms => 0,
+            alarm_clear_debounce_ms => 0,
+            alarm_duplicate_quiet_ms => 250,
+            routes => [Route]
+        },
+        with_registry_config(Config, [Peer], fun(Owner, Tcp, _) ->
+            associate(Owner, Tcp, connect, Peer, {127, 0, 0, 1}),
+            ?assertEqual(
+                ok, opendsc_registry:admit(Owner, <<"in.example.net">>, <<"example.net">>)
+            ),
+            ok = opendsc_registry:peer_up(Owner),
+            ok = opendsc_registry:service_event(
+                {watchdog, make_ref(), Owner, {okay, down}, []}
+            ),
+            wait_for_alarm(peer_down, 100),
+            wait_for_alarm(realm_unreachable, 100),
+            ?assert(
+                lists:all(
+                    fun(#{severity := Severity}) ->
+                        Severity =:= major orelse Severity =:= critical
+                    end,
+                    opendsc_alarm:active()
+                )
+            ),
+            ok = opendsc_registry:peer_up(Owner),
+            wait_for_alarm_clear(peer_down, 100),
+            wait_for_alarm_clear(realm_unreachable, 100)
+        end)
+    after
+        unlink(AlarmSup),
+        Monitor = monitor(process, AlarmSup),
+        exit(AlarmSup, shutdown),
+        receive
+            {'DOWN', Monitor, process, AlarmSup, _} -> ok
+        after 1000 -> error(alarm_supervisor_shutdown_timeout)
+        end
+    end.
+
 route_outage_transition_test() ->
     Out = (peer())#{id => <<"out">>, direction => outbound, port => 3869},
     Config = #{
@@ -658,7 +967,8 @@ route_outage_transition_test() ->
         ?assertEqual(
             [],
             [
-                E || E <- logs([]),
+                E
+             || E <- logs([]),
                 maps:get(<<"event">>, E, null) =:= <<"diameter.realm.unreachable">>
             ]
         )
@@ -680,7 +990,8 @@ route_never_usable_test() ->
         ?assertEqual(
             [],
             [
-                E || E <- logs([]),
+                E
+             || E <- logs([]),
                 maps:get(<<"event">>, E, null) =:= <<"diameter.realm.unreachable">>
             ]
         )
@@ -737,3 +1048,35 @@ await_log_event(Name, Timeout) ->
     after Timeout ->
         ?assert(false)
     end.
+
+wait_for_alarm(Type, Attempts) when Attempts > 0 ->
+    case
+        lists:any(
+            fun(#{key := {CurrentType, _}}) -> CurrentType =:= Type end,
+            opendsc_alarm:active()
+        )
+    of
+        true ->
+            ok;
+        false ->
+            timer:sleep(10),
+            wait_for_alarm(Type, Attempts - 1)
+    end;
+wait_for_alarm(_, 0) ->
+    error(alarm_raise_timeout).
+
+wait_for_alarm_clear(Type, Attempts) when Attempts > 0 ->
+    case
+        lists:any(
+            fun(#{key := {CurrentType, _}}) -> CurrentType =:= Type end,
+            opendsc_alarm:active()
+        )
+    of
+        false ->
+            ok;
+        true ->
+            timer:sleep(10),
+            wait_for_alarm_clear(Type, Attempts - 1)
+    end;
+wait_for_alarm_clear(_, 0) ->
+    error(alarm_clear_timeout).

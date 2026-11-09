@@ -154,6 +154,43 @@ documentation_negative_controls(_Config) ->
                 ModuleAndExports
             )
         ),
+        ?assert(
+            has_release_marker(
+                opendsc_alarm,
+                {function, pending, 0},
+                [
+                    {
+                        {function, pending, 0},
+                        [],
+                        [],
+                        #{en => <<"Introduced in F5 (unreleased).">>},
+                        #{}
+                    }
+                ]
+            )
+        ),
+        ?assertNot(
+            has_release_marker(
+                opendsc_alarm,
+                {function, pending, 0},
+                [{{function, pending, 0}, [], [], #{en => <<"Not yet released.">>}, #{}}]
+            )
+        ),
+        ?assertNot(
+            has_release_marker(
+                opendsc_config,
+                {function, pending, 0},
+                [
+                    {
+                        {function, pending, 0},
+                        [],
+                        [],
+                        #{en => <<"Introduced in F5 (unreleased).">>},
+                        #{}
+                    }
+                ]
+            )
+        ),
         SchemaRows = [schema_row(Entry) || Entry <- configuration_schema()],
         ValidDoc = render_configuration_doc(SchemaRows),
         ?assertEqual(ok, configuration_doc_result(ValidDoc, SchemaRows)),
@@ -233,15 +270,19 @@ configuration_readers(_Config) ->
                 maps:get(module, Classification)
              || Classification <- Classifications,
                 maps:get(parameter, Classification) =:= Parameter,
-                lists:member(maps:get(classification, Classification),
-                    [bootstrap_key_collision, context_key_collision])
+                lists:member(
+                    maps:get(classification, Classification),
+                    [bootstrap_key_collision, context_key_collision]
+                )
             ],
             ClassifiedReaders = [
                 maps:get(module, Classification)
              || Classification <- Classifications,
                 maps:get(parameter, Classification) =:= Parameter,
-                lists:member(maps:get(classification, Classification),
-                    [callback_argument, helper_argument])
+                lists:member(
+                    maps:get(classification, Classification),
+                    [callback_argument, helper_argument]
+                )
             ],
             Expected = lists:sort(maps:get(readers, Entry)),
             Actual = lists:sort(
@@ -294,81 +335,81 @@ configuration_readers(_Config) ->
                     <<"opendsc_service reads bootstrap origin_realm for Diameter capabilities; it does not read peer-file entries.">>
             },
             #{
-                    parameter => origin_host,
-                    module => opendsc_routing,
-                    classification => bootstrap_key_collision,
-                    evidence =>
-                        <<"opendsc_routing reads peer origin_host when compiling route targets, not bootstrap origin_host.">>
+                parameter => origin_host,
+                module => opendsc_routing,
+                classification => bootstrap_key_collision,
+                evidence =>
+                    <<"opendsc_routing reads peer origin_host when compiling route targets, not bootstrap origin_host.">>
             },
             #{
-                    parameter => origin_host,
-                    module => opendsc_log,
-                    classification => context_key_collision,
-                    evidence =>
-                        <<"opendsc_log reads origin_host from an event context map; it does not read bootstrap configuration.">>
+                parameter => origin_host,
+                module => opendsc_log,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_log reads origin_host from an event context map; it does not read bootstrap configuration.">>
             },
             #{
-                    parameter => origin_realm,
-                    module => opendsc_log,
-                    classification => context_key_collision,
-                    evidence =>
-                        <<"opendsc_log reads origin_realm from an event context map; it does not read bootstrap configuration.">>
+                parameter => origin_realm,
+                module => opendsc_log,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_log reads origin_realm from an event context map; it does not read bootstrap configuration.">>
             },
             #{
-                    parameter => vendor_id,
-                    module => opendsc_log,
-                    classification => context_key_collision,
-                    evidence =>
-                        <<"opendsc_log reads vendor_id from event context; it does not read bootstrap configuration.">>
+                parameter => vendor_id,
+                module => opendsc_log,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_log reads vendor_id from event context; it does not read bootstrap configuration.">>
             },
             #{
-                    parameter => <<"peers[].origin_host">>,
-                    module => opendsc_log,
-                    classification => context_key_collision,
-                    evidence =>
-                        <<"opendsc_log reads exchanged/configured identity fields from event context, not peer-file configuration.">>
+                parameter => <<"peers[].origin_host">>,
+                module => opendsc_log,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_log reads exchanged/configured identity fields from event context, not peer-file configuration.">>
             },
             #{
-                    parameter => <<"peers[].origin_realm">>,
-                    module => opendsc_log,
-                    classification => context_key_collision,
-                    evidence =>
-                        <<"opendsc_log reads exchanged/configured identity fields from event context, not peer-file configuration.">>
+                parameter => <<"peers[].origin_realm">>,
+                module => opendsc_log,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_log reads exchanged/configured identity fields from event context, not peer-file configuration.">>
             },
             #{
-                    parameter => <<"routes[].peer_id">>,
-                    module => opendsc_log,
-                    classification => context_key_collision,
-                    evidence =>
-                        <<"opendsc_log reads peer_id from event context; it does not read startup route configuration.">>
+                parameter => <<"routes[].peer_id">>,
+                module => opendsc_log,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_log reads peer_id from event context; it does not read startup route configuration.">>
             },
             #{
-                    parameter => <<"peers[].direction">>,
-                    module => opendsc_log,
-                    classification => context_key_collision,
-                    evidence =>
-                        <<"opendsc_log reads direction from event context; it does not read peer-file configuration.">>
+                parameter => <<"peers[].direction">>,
+                module => opendsc_log,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_log reads direction from event context; it does not read peer-file configuration.">>
             },
             #{
-                    parameter => <<"peers[].local_address">>,
-                    module => opendsc_log,
-                    classification => context_key_collision,
-                    evidence =>
-                        <<"opendsc_log reads local_address from event context; it does not read peer-file configuration.">>
+                parameter => <<"peers[].local_address">>,
+                module => opendsc_log,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_log reads local_address from event context; it does not read peer-file configuration.">>
             },
             #{
-                    parameter => <<"routes[].realm">>,
-                    module => opendsc_config,
-                    classification => helper_argument,
-                    evidence =>
-                        <<"route_required receives the literal realm key and validates it through realm_identity; no direct maps read exists in the caller.">>
+                parameter => <<"routes[].realm">>,
+                module => opendsc_config,
+                classification => helper_argument,
+                evidence =>
+                    <<"route_required receives the literal realm key and validates it through realm_identity; no direct maps read exists in the caller.">>
             },
             #{
-                    parameter => <<"routes[].peer_id">>,
-                    module => opendsc_config,
-                    classification => helper_argument,
-                    evidence =>
-                        <<"route_required receives the literal peer_id key and peer_identifier validates the exact retained-peer reference.">>
+                parameter => <<"routes[].peer_id">>,
+                module => opendsc_config,
+                classification => helper_argument,
+                evidence =>
+                    <<"route_required receives the literal peer_id key and peer_identifier validates the exact retained-peer reference.">>
             }
         ],
         Classifications
@@ -732,7 +773,7 @@ missing_api_docs(Module, {docs_v1, _, _, _, ModuleDoc, _, Entries}, ExportedType
         {Module, {function, Name, Arity}}
      || {Name, Arity} <- documented_exports(Module),
         not has_documented_entry({function, Name, Arity}, Entries) orelse
-            not has_release_marker({function, Name, Arity}, Entries)
+            not has_release_marker(Module, {function, Name, Arity}, Entries)
     ],
     MissingTypes = [
         {Module, {type, Name, Arity}}
@@ -786,19 +827,25 @@ has_documented_entry(Key, Entries) ->
         false -> false
     end.
 
-has_release_marker(Key, Entries) ->
+has_release_marker(Module, Key, Entries) ->
     case lists:keyfind(Key, 1, Entries) of
         {Key, _, _, Documentation, _} when is_map(Documentation) ->
             lists:any(
                 fun(Value) ->
                     is_binary(Value) andalso
-                        binary:match(Value, <<"Introduced in 0.1.0.">>) =/= nomatch
+                        (binary:match(Value, <<"Introduced in 0.1.0.">>) =/= nomatch orelse
+                            (is_f5_module(Module) andalso
+                                binary:match(Value, <<"Introduced in F5 (unreleased).">>) =/=
+                                    nomatch))
                 end,
                 maps:values(Documentation)
             );
         _ ->
             false
     end.
+
+is_f5_module(Module) ->
+    Module =:= opendsc_alarm orelse lists:prefix("opendsc_alarm_", atom_to_list(Module)).
 
 has_documentation(Documentation) when is_map(Documentation) ->
     lists:any(
@@ -852,13 +899,25 @@ validate_schema(Schema, Modules) when is_list(Schema) ->
     [Routes] = [Entry || #{parameter := routes} = Entry <- Schema],
     ?assertEqual([], maps:get(default, Routes)),
     ?assertEqual(startup_failure, maps:get(invalid_effect, Routes)),
-    lists:foreach(fun(Parameter) ->
-        [Entry] = [Row || #{parameter := Key} = Row <- Schema, Key =:= Parameter],
-        ?assertEqual(required, maps:get(default, Entry)),
-        ?assertEqual(skip_log_entry, maps:get(invalid_effect, Entry))
-    end, [<<"routes[].realm">>, <<"routes[].peer_id">>]),
+    lists:foreach(
+        fun(Parameter) ->
+            [Entry] = [Row || #{parameter := Key} = Row <- Schema, Key =:= Parameter],
+            ?assertEqual(required, maps:get(default, Entry)),
+            ?assertEqual(skip_log_entry, maps:get(invalid_effect, Entry))
+        end,
+        [<<"routes[].realm">>, <<"routes[].peer_id">>]
+    ),
     ?assertEqual(
         lists:sort([
+            alarm_clear_debounce_ms,
+            alarm_disk_clear_threshold,
+            alarm_duplicate_quiet_ms,
+            alarm_history_disk_limit,
+            alarm_history_limit,
+            alarm_history_path,
+            alarm_memory_clear_threshold,
+            alarm_raise_debounce_ms,
+            alarm_startup_grace_ms,
             capx_timeout_ms,
             dpa_timeout_ms,
             listen_address,
@@ -1075,6 +1134,8 @@ schema_text(Value) when is_atom(Value) ->
     binary:replace(atom_to_binary(Value), <<"_">>, <<" ">>, [global]);
 schema_text(Value) when is_integer(Value) ->
     integer_to_binary(Value);
+schema_text(Value) when is_float(Value) ->
+    float_to_binary(Value, [short]);
 schema_text([]) ->
     <<"[]">>;
 schema_text(Value) when is_list(Value) ->

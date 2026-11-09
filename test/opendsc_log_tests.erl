@@ -19,9 +19,20 @@ format_test() ->
     ?assertEqual(null, maps:get(<<"id">>, maps:get(<<"peer">>, Decoded))),
     ?assertEqual(
         lists:sort([
-            <<"ts">>, <<"level">>, <<"event">>, <<"node">>, <<"service">>, <<"local">>,
-            <<"peer">>, <<"transport">>, <<"state">>, <<"reason">>, <<"connection">>,
-            <<"msg">>, <<"impact">>, <<"details">>
+            <<"ts">>,
+            <<"level">>,
+            <<"event">>,
+            <<"node">>,
+            <<"service">>,
+            <<"local">>,
+            <<"peer">>,
+            <<"transport">>,
+            <<"state">>,
+            <<"reason">>,
+            <<"connection">>,
+            <<"msg">>,
+            <<"impact">>,
+            <<"details">>
         ]),
         lists:sort(maps:keys(Decoded))
     ),
@@ -93,13 +104,8 @@ event_levels_test() ->
         lists:foreach(
             fun({Name, Level}) ->
                 ok = opendsc_log:emit(Name, #{reason => tested}),
-                receive
-                    {json_log, Bin} ->
-                        Parsed = json:decode(Bin),
-                        ?assertEqual(Name, maps:get(<<"event">>, Parsed)),
-                        ?assertEqual(atom_to_binary(Level), maps:get(<<"level">>, Parsed))
-                after 1000 -> ?assert(false)
-                end
+                {Parsed, _Bytes} = receive_log_event(Name),
+                ?assertEqual(atom_to_binary(Level), maps:get(<<"level">>, Parsed))
             end,
             Events
         )
@@ -212,9 +218,9 @@ privacy_masking_test() ->
     },
     Event = opendsc_log:event(<<"diameter.routing.rejected">>, Fields),
     Bytes = iolist_to_binary(
-            opendsc_json_formatter:format(
-                #{level => warning, msg => {report, Event}, meta => #{time => 0}}, #{}
-            )
+        opendsc_json_formatter:format(
+            #{level => warning, msg => {report, Event}, meta => #{time => 0}}, #{}
+        )
     ),
     Decoded = json:decode(Bytes),
     Details = maps:get(<<"details">>, Decoded),
@@ -234,9 +240,13 @@ two_digit_mnc_masking_test() ->
     ),
     Details = maps:get(
         <<"details">>,
-        json:decode(iolist_to_binary(opendsc_json_formatter:format(
-            #{level => warning, msg => {report, Event}, meta => #{time => 0}}, #{}
-        )))
+        json:decode(
+            iolist_to_binary(
+                opendsc_json_formatter:format(
+                    #{level => warning, msg => {report, Event}, meta => #{time => 0}}, #{}
+                )
+            )
+        )
     ),
     ?assertEqual(<<"31026xxxxxxxxxx">>, maps:get(<<"imsi">>, Details)).
 
@@ -271,6 +281,57 @@ safety_filter_test() ->
     ),
     ?assertEqual(stop, opendsc_log:safety_filter(#{msg => {string, "unstructured"}}, #{})).
 
+normalized_safe_session_hash_passes_filter_test() ->
+    Hash = binary:encode_hex(crypto:hash(sha256, <<"raw-session">>), lowercase),
+    Event = opendsc_log:event(<<"alarm.raised">>, #{session_id_hash => Hash}),
+    Report = #{msg => {report, Event}},
+    ?assertEqual(Report, opendsc_log:safety_filter(Report, #{})),
+    ?assertEqual(
+        stop,
+        opendsc_log:safety_filter(
+            #{msg => {report, Event#{session_id => <<"raw-session">>}}}, #{}
+        )
+    ),
+    ?assertEqual(
+        stop,
+        opendsc_log:safety_filter(
+            #{
+                msg =>
+                    {report,
+                        opendsc_log:event(
+                            <<"alarm.raised">>,
+                            #{session_id_hash => <<"raw-session">>}
+                        )}
+            },
+            #{}
+        )
+    ),
+    ?assertEqual(
+        stop,
+        opendsc_log:safety_filter(
+            #{msg => {report, #{msg => #{session_id_hash => <<"raw-session">>}}}}, #{}
+        )
+    ).
+
+normalized_event_survives_installed_safety_filter_test() ->
+    Previous = logger:get_primary_config(),
+    ok = logger:set_primary_config(level, all),
+    ok = logger:add_handler(opendsc_safety_capture, opendsc_capture_handler, #{
+        level => all,
+        filters => [{safety, {fun opendsc_log:safety_filter/2, undefined}}],
+        config => #{owner => self()}
+    }),
+    try
+        Hash = binary:encode_hex(crypto:hash(sha256, <<"raw-session">>), lowercase),
+        ok = opendsc_log:emit(<<"diameter.routing.forwarded">>, #{session_id_hash => Hash}),
+        {Parsed, Bytes} = receive_log_event(<<"diameter.routing.forwarded">>),
+        #{<<"msg">> := #{<<"session_id_hash">> := Hash}} = Parsed,
+        ?assertEqual(nomatch, binary:match(Bytes, <<"raw-session">>))
+    after
+        ok = logger:remove_handler(opendsc_safety_capture),
+        ok = logger:set_primary_config(level, maps:get(level, Previous))
+    end.
+
 watchdog_levels_test() ->
     Old = logger:get_primary_config(),
     ok = logger:set_primary_config(level, all),
@@ -283,15 +344,28 @@ watchdog_levels_test() ->
         lists:foreach(
             fun({State, Level}) ->
                 ok = opendsc_log:emit(<<"diameter.peer.watchdog">>, #{new_state => State}),
-                receive
-                    {json_log, Bin} ->
-                        ?assertEqual(Level, maps:get(<<"level">>, json:decode(Bin)))
-                after 1000 -> ?assert(false)
-                end
+                {Parsed, _Bytes} = receive_log_event(<<"diameter.peer.watchdog">>),
+                ?assertEqual(Level, maps:get(<<"level">>, Parsed))
             end,
             [{okay, <<"info">>}, {suspect, <<"warning">>}, {down, <<"warning">>}]
         )
     after
         ok = logger:remove_handler(opendsc_watchdog_capture),
         ok = logger:set_primary_config(level, maps:get(level, Old))
+    end.
+
+receive_log_event(Name) ->
+    receive_log_event(Name, erlang:monotonic_time(millisecond) + 1000).
+
+receive_log_event(Name, Deadline) ->
+    Remaining = max(0, Deadline - erlang:monotonic_time(millisecond)),
+    receive
+        {json_log, Bytes} ->
+            Event = json:decode(Bytes),
+            case maps:get(<<"event">>, Event) of
+                Name -> {Event, Bytes};
+                _ -> receive_log_event(Name, Deadline)
+            end
+    after Remaining ->
+        error({missing_event, Name})
     end.

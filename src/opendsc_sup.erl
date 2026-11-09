@@ -16,12 +16,27 @@ start_link(C, Peers) -> supervisor:start_link({local, ?MODULE}, ?MODULE, {C, Pee
     {ok, {map(), [map()]}}.
 init({C, Peers}) ->
     Budget = opendsc_service:shutdown_budget(C),
-    {ok,
-        {#{strategy => rest_for_one, intensity => 3, period => 10}, [
-            #{id => registry, start => {opendsc_registry, start_link, [{C, Peers}]}},
-            #{
-                id => service,
-                start => {opendsc_service, start_link, [C, Peers]},
-                shutdown => Budget
-            }
-        ]}}.
+    Children = [
+        #{id => registry, start => {opendsc_registry, start_link, [{C, Peers}]}},
+        #{
+            id => service,
+            start => {opendsc_service, start_link, [C, Peers]},
+            shutdown => Budget
+        }
+    ],
+    {ok, {
+        #{strategy => rest_for_one, intensity => 3, period => 10},
+        platform_children(C, Peers, Children)
+    }}.
+
+platform_children(C, Peers, [Registry, Service]) ->
+    case os:type() of
+        {unix, linux} ->
+            [
+                Registry,
+                #{id => alarm, start => {opendsc_alarm_sup, start_link, [C, Peers]}},
+                Service
+            ];
+        _ ->
+            [Registry, Service]
+    end.

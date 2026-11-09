@@ -7,6 +7,7 @@
     init_per_suite/1,
     end_per_suite/1,
     start_missing/1,
+    windows_f5_disabled/1,
     invalid_bootstrap/1,
     configured_inbound/1,
     silent_stop/1,
@@ -56,6 +57,7 @@
 all() ->
     [
         start_missing,
+        windows_f5_disabled,
         invalid_bootstrap,
         configured_inbound,
         silent_stop,
@@ -141,18 +143,33 @@ groups() ->
     ].
 init_per_group(ipv6_lifecycle, C) -> [{ip_family, inet6} | C].
 end_per_group(_, _) -> ok.
-init_per_suite(C) -> C.
+init_per_suite(C) ->
+    C.
 end_per_suite(_) -> ok.
+init_per_testcase(windows_f5_disabled, C) ->
+    case os:type() of
+        {win32, _} -> init_per_testcase(testcase, C);
+        _ -> {skip, "Windows platform gate"}
+    end;
 init_per_testcase(_, C) ->
+    Context =
+        case os:type() of
+            {unix, linux} -> opendsc_alarm_disk_test_support:start_ct_service();
+            _ -> undefined
+        end,
     ok = logger:add_handler(
         opendsc_ct_capture,
         opendsc_capture_handler,
         #{level => all, config => #{owner => self()}}
     ),
-    C.
-end_per_testcase(_, _) ->
+    [{f5_ct_service, Context} | C].
+end_per_testcase(_, C) ->
     opendsc:stop(),
-    ok = logger:remove_handler(opendsc_ct_capture).
+    ok = logger:remove_handler(opendsc_ct_capture),
+    case proplists:get_value(f5_ct_service, C) of
+        undefined -> ok;
+        Context -> opendsc_alarm_disk_test_support:stop_ct_service(Context)
+    end.
 start_missing(Config) ->
     setup(Config, []),
     ok = application:set_env(
@@ -185,6 +202,30 @@ start_missing(Config) ->
     end,
     ?assertEqual(ok, opendsc:stop()),
     ?assertEqual(ok, opendsc:stop()).
+windows_f5_disabled(Config) ->
+    case os:type() of
+        {win32, _} ->
+            setup(Config, []),
+            {ok, _} = application:ensure_all_started(os_mon),
+            BeforeEnv = lists:sort(application:get_all_env(os_mon)),
+            BeforeHandlers = lists:sort(gen_event:which_handlers(alarm_handler)),
+            ?assertEqual(ok, opendsc:start()),
+            ?assert(is_pid(whereis(opendsc_service))),
+            ?assertEqual(undefined, whereis(opendsc_alarm_sup)),
+            ?assertEqual(undefined, whereis(opendsc_alarm_store)),
+            ?assertEqual(undefined, whereis(opendsc_alarm)),
+            ?assertEqual(undefined, whereis(opendsc_alarm_adapter)),
+            ?assertEqual(BeforeHandlers, lists:sort(gen_event:which_handlers(alarm_handler))),
+            ?assertEqual(BeforeEnv, lists:sort(application:get_all_env(os_mon))),
+            Logs = collect_logs([]),
+            Disabled = [L || #{<<"event">> := <<"alarm.disabled">>} = L <- Logs],
+            ?assertMatch(
+                [#{<<"reason">> := #{<<"category">> := <<"unsupported_platform">>}}],
+                Disabled
+            );
+        _ ->
+            {skip, "Windows platform gate"}
+    end.
 invalid_bootstrap(Config) ->
     setup(Config, []),
     ok = application:set_env(opendsc, tw_ms, 1),
@@ -247,8 +288,14 @@ unreachable_outbound(Config) ->
     Next = wait_event(<<"diameter.peer.connecting">>, erlang:monotonic_time(millisecond) + 2500),
     ?assertEqual(2, opendsc_log_test_helpers:field(Next, <<"attempt">>)),
     ?assertEqual(<<"tc">>, opendsc_log_test_helpers:field(Retry, <<"timer_kind">>)),
-    ?assertEqual(proplists:get_value(tc_ms, Config, 1000), opendsc_log_test_helpers:field(Retry, <<"delay_min_ms">>)),
-    ?assert(opendsc_log_test_helpers:timestamp_us(Next) - opendsc_log_test_helpers:timestamp_us(Retry) >= 800000),
+    ?assertEqual(
+        proplists:get_value(tc_ms, Config, 1000),
+        opendsc_log_test_helpers:field(Retry, <<"delay_min_ms">>)
+    ),
+    ?assert(
+        opendsc_log_test_helpers:timestamp_us(Next) - opendsc_log_test_helpers:timestamp_us(Retry) >=
+            800000
+    ),
     ok.
 rapid_restart_guard(Config) ->
     {Address, Family} = endpoint(Config),
@@ -272,7 +319,10 @@ rapid_restart_guard(Config) ->
                 <<"diameter.peer.connecting">>,
                 erlang:monotonic_time(millisecond) + 2000
             ),
-            ?assert(opendsc_log_test_helpers:timestamp_us(Next) - opendsc_log_test_helpers:timestamp_us(Retry) >= 800000),
+            ?assert(
+                opendsc_log_test_helpers:timestamp_us(Next) -
+                    opendsc_log_test_helpers:timestamp_us(Retry) >= 800000
+            ),
             {ok, Again} = gen_tcp:accept(L, 1000),
             gen_tcp:close(Again)
         after
@@ -358,7 +408,8 @@ direct_budget_failure(Config) ->
         ?assert(
             lists:any(
                 fun(L) ->
-                    opendsc_log_test_helpers:field(L, <<"reason">>, null) =:= <<"shutdown_budget_exhausted">>
+                    opendsc_log_test_helpers:field(L, <<"reason">>, null) =:=
+                        <<"shutdown_budget_exhausted">>
                 end,
                 Logs
             )
@@ -568,7 +619,9 @@ assert_disconnect_deadlines(Logs, D, SentCount, TimeoutCount) ->
              || #{<<"peer">> := #{<<"id">> := P}} = L <- Sent,
                 P =:= Id
             ],
-            Elapsed = (opendsc_log_test_helpers:timestamp_us(T) - opendsc_log_test_helpers:timestamp_us(Send)) div 1000,
+            Elapsed =
+                (opendsc_log_test_helpers:timestamp_us(T) -
+                    opendsc_log_test_helpers:timestamp_us(Send)) div 1000,
             ?assert(Elapsed >= D - 20 andalso Elapsed < D + 1500)
         end,
         Timeouts
@@ -659,7 +712,9 @@ application_request(Config) ->
         ),
         lists:foreach(
             fun(L) ->
-                ?assertEqual(<<"in.example.net">>, opendsc_log_test_helpers:field(L, <<"peer_id">>)),
+                ?assertEqual(
+                    <<"in.example.net">>, opendsc_log_test_helpers:field(L, <<"peer_id">>)
+                ),
                 ?assertEqual(316, opendsc_log_test_helpers:field(L, <<"command_code">>)),
                 ?assertEqual(16777251, opendsc_log_test_helpers:field(L, <<"application_id">>)),
                 ?assertEqual(<<"warning">>, maps:get(<<"level">>, L))
@@ -696,10 +751,15 @@ production_capabilities(Config) ->
                         <<"diameter.peer.up">>, erlang:monotonic_time(millisecond) + 2000
                     ),
                     ?assertEqual(
-                        list_to_binary(inet:ntoa(Address)), opendsc_log_test_helpers:field(Up, <<"local_address">>)
+                        list_to_binary(inet:ntoa(Address)),
+                        opendsc_log_test_helpers:field(Up, <<"local_address">>)
                     ),
-                    ?assertEqual(<<"out.example.net">>, opendsc_log_test_helpers:field(Up, <<"peer_id">>)),
-                    ?assertEqual(<<"cea">>, opendsc_log_test_helpers:field(Up, <<"identity_source">>))
+                    ?assertEqual(
+                        <<"out.example.net">>, opendsc_log_test_helpers:field(Up, <<"peer_id">>)
+                    ),
+                    ?assertEqual(
+                        <<"cea">>, opendsc_log_test_helpers:field(Up, <<"identity_source">>)
+                    )
                 after
                     gen_tcp:close(S)
                 end
@@ -1091,7 +1151,10 @@ escaped_identity(Config) ->
         ),
         ?assertEqual(Host, opendsc_log_test_helpers:field(Log, <<"peer_origin_host">>)),
         ?assertEqual(null, opendsc_log_test_helpers:field(Log, <<"peer_id">>)),
-        ?assertEqual(list_to_binary(inet:ntoa(Address)), opendsc_log_test_helpers:field(Log, <<"remote_address">>))
+        ?assertEqual(
+            list_to_binary(inet:ntoa(Address)),
+            opendsc_log_test_helpers:field(Log, <<"remote_address">>)
+        )
     after
         gen_tcp:close(S)
     end.
@@ -1124,9 +1187,14 @@ forged_host_ip(Config) ->
             erlang:monotonic_time(millisecond) + 1000
         ),
         ?assertEqual(<<"unknown_address">>, opendsc_log_test_helpers:field(Log, <<"reason">>)),
-        ?assertEqual(list_to_binary(inet:ntoa(Actual)), opendsc_log_test_helpers:field(Log, <<"remote_address">>)),
+        ?assertEqual(
+            list_to_binary(inet:ntoa(Actual)),
+            opendsc_log_test_helpers:field(Log, <<"remote_address">>)
+        ),
         ?assertEqual(null, opendsc_log_test_helpers:field(Log, <<"peer_id">>)),
-        ?assertEqual(<<"in.example.net">>, opendsc_log_test_helpers:field(Log, <<"peer_origin_host">>))
+        ?assertEqual(
+            <<"in.example.net">>, opendsc_log_test_helpers:field(Log, <<"peer_origin_host">>)
+        )
     after
         gen_tcp:close(S)
     end.
@@ -1208,10 +1276,15 @@ admission_matrix(Config) ->
                                         <<"diameter.peer.admission_rejected">>,
                                         erlang:monotonic_time(millisecond) + 1000
                                     ),
-                                    ?assertEqual(Reason, opendsc_log_test_helpers:field(Rejected, <<"reason">>)),
+                                    ?assertEqual(
+                                        Reason,
+                                        opendsc_log_test_helpers:field(Rejected, <<"reason">>)
+                                    ),
                                     ?assertEqual(
                                         list_to_binary(inet:ntoa(Address)),
-                                        opendsc_log_test_helpers:field(Rejected, <<"remote_address">>)
+                                        opendsc_log_test_helpers:field(
+                                            Rejected, <<"remote_address">>
+                                        )
                                     )
                                 after
                                     gen_tcp:close(S)
@@ -1255,7 +1328,8 @@ admission_matrix(Config) ->
                                     erlang:monotonic_time(millisecond) + 1000
                                 ),
                                 ?assertEqual(
-                                    <<"duplicate_connection">>, opendsc_log_test_helpers:field(Duplicate, <<"reason">>)
+                                    <<"duplicate_connection">>,
+                                    opendsc_log_test_helpers:field(Duplicate, <<"reason">>)
                                 ),
                                 ok = gen_tcp:send(
                                     S1,
@@ -1307,7 +1381,10 @@ outbound_mismatch(Config) ->
                         <<"diameter.peer.admission_rejected">>,
                         erlang:monotonic_time(millisecond) + 1000
                     ),
-                    ?assertEqual(<<"identity_mismatch">>, opendsc_log_test_helpers:field(Rejected, <<"reason">>)),
+                    ?assertEqual(
+                        <<"identity_mismatch">>,
+                        opendsc_log_test_helpers:field(Rejected, <<"reason">>)
+                    ),
                     Retry = wait_event(
                         <<"diameter.peer.reconnect_scheduled">>,
                         erlang:monotonic_time(millisecond) + 1000
@@ -1347,8 +1424,12 @@ outbound_capx_timeout(Config) ->
                 erlang:monotonic_time(millisecond) + 1000
             ),
             assert_capx_context(Timeout, <<"outbound">>, Address),
-            ?assertEqual(<<"out.example.net">>, opendsc_log_test_helpers:field(Timeout, <<"peer_id">>)),
-            ?assertEqual(<<"configuration">>, opendsc_log_test_helpers:field(Timeout, <<"identity_source">>))
+            ?assertEqual(
+                <<"out.example.net">>, opendsc_log_test_helpers:field(Timeout, <<"peer_id">>)
+            ),
+            ?assertEqual(
+                <<"configuration">>, opendsc_log_test_helpers:field(Timeout, <<"identity_source">>)
+            )
         after
             gen_tcp:close(S)
         end
@@ -1383,7 +1464,9 @@ remote_disconnect(Config) ->
                     <<"diameter.peer.dpr_received">>,
                     erlang:monotonic_time(millisecond) + 1000
                 ),
-                ?assertEqual(Cause, opendsc_log_test_helpers:field(Received, <<"disconnect_cause">>)),
+                ?assertEqual(
+                    Cause, opendsc_log_test_helpers:field(Received, <<"disconnect_cause">>)
+                ),
                 Logs = collect_logs([]),
                 ?assertEqual([], [
                     L
@@ -1581,10 +1664,18 @@ assert_capx_context(Timeout, Direction, Address) ->
     ?assertEqual(Direction, opendsc_log_test_helpers:field(Timeout, <<"direction">>)),
     ?assertEqual(1000, opendsc_log_test_helpers:field(Timeout, <<"deadline_ms">>)),
     ?assertEqual(<<"warning">>, maps:get(<<"level">>, Timeout)),
-    ?assertEqual(<<"opendsc.example.net">>, opendsc_log_test_helpers:field(Timeout, <<"origin_host">>)),
+    ?assertEqual(
+        <<"opendsc.example.net">>, opendsc_log_test_helpers:field(Timeout, <<"origin_host">>)
+    ),
     ?assertEqual(<<"example.net">>, opendsc_log_test_helpers:field(Timeout, <<"origin_realm">>)),
-    ?assertEqual(list_to_binary(inet:ntoa(Address)), opendsc_log_test_helpers:field(Timeout, <<"local_address">>)),
-    ?assertEqual(list_to_binary(inet:ntoa(Address)), opendsc_log_test_helpers:field(Timeout, <<"remote_address">>)),
+    ?assertEqual(
+        list_to_binary(inet:ntoa(Address)),
+        opendsc_log_test_helpers:field(Timeout, <<"local_address">>)
+    ),
+    ?assertEqual(
+        list_to_binary(inet:ntoa(Address)),
+        opendsc_log_test_helpers:field(Timeout, <<"remote_address">>)
+    ),
     ?assert(is_integer(opendsc_log_test_helpers:field(Timeout, <<"local_port">>))),
     ?assert(is_integer(opendsc_log_test_helpers:field(Timeout, <<"remote_port">>))).
 watchdog_failure(Config) ->
@@ -1594,7 +1685,9 @@ watchdog_failure(Config) ->
     S = connect(Port, <<"in.example.net">>),
     try
         Up = wait_event(<<"diameter.peer.up">>, erlang:monotonic_time(millisecond) + 1000),
-        silent_watchdog(S, opendsc_log_test_helpers:timestamp_us(Up) div 1000, <<"in.example.net">>),
+        silent_watchdog(
+            S, opendsc_log_test_helpers:timestamp_us(Up) div 1000, <<"in.example.net">>
+        ),
         Logs = collect_logs([]),
         assert_silent_down(Logs, <<"in.example.net">>),
         ?assertEqual([], [

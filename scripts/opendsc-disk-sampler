@@ -1,0 +1,63 @@
+#!/bin/sh
+set -eu
+
+if [ "$#" -ne 1 ]; then
+    printf '%s\n' "Usage: opendsc-disk-sampler <absolute-history-path>" >&2
+    exit 2
+fi
+case "$1" in
+    /*) ;;
+    *)
+        printf '%s\n' "History path must be absolute" >&2
+        exit 2
+        ;;
+esac
+history_path=$1
+
+release_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+set -- "$release_root"/erts-*/bin/erl
+[ "$#" -eq 1 ] && [ -x "$1" ] || {
+    printf '%s\n' "Bundled Erlang runtime is unavailable" >&2
+    exit 1
+}
+erl=$1
+
+set -- "$release_root"/releases/*/start_clean.boot
+[ "$#" -eq 1 ] && [ -f "$1" ] || {
+    printf '%s\n' "Bundled start_clean boot file is unavailable" >&2
+    exit 1
+}
+boot=$1
+boot=${boot%.boot}
+
+set -- "$release_root"/lib/opendsc-*/ebin
+[ "$#" -eq 1 ] && [ -d "$1" ] || {
+    printf '%s\n' "Bundled OpenDSC application is unavailable" >&2
+    exit 1
+}
+app_ebin=$1
+
+set -- "$release_root"/lib/crypto-*/ebin
+[ "$#" -eq 1 ] && [ -d "$1" ] || {
+    printf '%s\n' "Bundled crypto application is unavailable" >&2
+    exit 1
+}
+crypto_ebin=$1
+
+eval_code='case application:ensure_all_started(crypto) of
+    {ok, _} ->
+        case opendsc_alarm_disk_service:start(os:getenv("OPENDSC_ALARM_HISTORY_PATH")) of
+            {error, Reason} ->
+                io:format(standard_error, "Disk sampler startup failed: ~p~n", [Reason]),
+                halt(1);
+            Other ->
+                io:format(standard_error, "Disk sampler stopped: ~p~n", [Other]),
+                halt(1)
+        end;
+    {error, Reason} ->
+        io:format(standard_error, "Disk sampler crypto startup failed: ~p~n", [Reason]),
+        halt(1)
+end.'
+
+export OPENDSC_ALARM_HISTORY_PATH=$history_path
+exec "$erl" -boot "$boot" -noshell -pa "$app_ebin" -pa "$crypto_ebin" -eval "$eval_code"

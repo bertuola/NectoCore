@@ -14,6 +14,15 @@
     "| tw_ms | bootstrap | Integer (ms) | 30000 | 6000 or greater | cold | startup failure |\n",
     "| capx_timeout_ms | bootstrap | Positive integer (ms) | 5000 | Greater than zero | cold | startup failure |\n",
     "| dpa_timeout_ms | bootstrap | Positive integer (ms) | 2000 | Greater than zero | cold | startup failure |\n",
+    "| alarm_startup_grace_ms | bootstrap | Integer (ms) | 60000 | 0 through 86400000 | cold | startup failure |\n",
+    "| alarm_raise_debounce_ms | bootstrap | Integer (ms) | 30000 | 0 through 86400000 | cold | startup failure |\n",
+    "| alarm_clear_debounce_ms | bootstrap | Integer (ms) | 30000 | 0 through 86400000 | cold | startup failure |\n",
+    "| alarm_duplicate_quiet_ms | bootstrap | Integer (ms) | 300000 | 1 through 86400000 | cold | startup failure |\n",
+    "| alarm_history_limit | bootstrap | Integer | 1000 | 1 through 100000 | cold | startup failure |\n",
+    "| alarm_history_disk_limit | bootstrap | Integer | 100000 | 1 through 1000000 and at least alarm_history_limit | cold | startup failure |\n",
+    "| alarm_history_path | bootstrap | Absolute filesystem path | required | Private Linux path outside the release | cold | startup failure |\n",
+    "| alarm_memory_clear_threshold | bootstrap | Number | 0.6 | 0 through 1 and less than the os_mon raise threshold | cold | startup failure |\n",
+    "| alarm_disk_clear_threshold | bootstrap | Number | 0.7 | 0 through 1 and less than the os_mon raise threshold | cold | startup failure |\n",
     "| peers[].id | peer_file | Nonempty string | required | Unique within the file; duplicate ids and unknown fields reject only that entry | cold | skip log entry |\n",
     "| peers[].origin_host | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot; duplicate hosts are case-insensitive | cold | skip log entry |\n",
     "| peers[].origin_realm | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | skip log entry |\n",
@@ -43,6 +52,15 @@
     tw_ms := pos_integer(),
     capx_timeout_ms := pos_integer(),
     dpa_timeout_ms := pos_integer(),
+    alarm_startup_grace_ms := non_neg_integer(),
+    alarm_raise_debounce_ms := non_neg_integer(),
+    alarm_clear_debounce_ms := non_neg_integer(),
+    alarm_duplicate_quiet_ms := pos_integer(),
+    alarm_history_limit := pos_integer(),
+    alarm_history_disk_limit := pos_integer(),
+    alarm_history_path => file:filename_all(),
+    alarm_memory_clear_threshold := number(),
+    alarm_disk_clear_threshold := number(),
     routes => [route()]
 }.
 -doc "Validated startup peer configuration decoded from the peer file.".
@@ -62,6 +80,7 @@
 -export_type([config/0, host/0, peer/0, peer_id/0, realm/0, route/0, operational/0]).
 -export([
     bootstrap/1,
+    alarm_history/2,
     decode/1,
     read_peers/1,
     decode_operational/1,
@@ -159,13 +178,85 @@ schema() ->
             <<"Greater than zero">>,
             [opendsc_config, opendsc_diameter_cb, opendsc_registry, opendsc_service]
         ),
+        bootstrap_schema(
+            alarm_startup_grace_ms,
+            <<"Integer">>,
+            <<"ms">>,
+            60000,
+            <<"0 through 86400000">>,
+            [opendsc_alarm_conditions, opendsc_config]
+        ),
+        bootstrap_schema(
+            alarm_raise_debounce_ms,
+            <<"Integer">>,
+            <<"ms">>,
+            30000,
+            <<"0 through 86400000">>,
+            [opendsc_alarm_conditions, opendsc_config]
+        ),
+        bootstrap_schema(
+            alarm_clear_debounce_ms,
+            <<"Integer">>,
+            <<"ms">>,
+            30000,
+            <<"0 through 86400000">>,
+            [opendsc_alarm_conditions, opendsc_config]
+        ),
+        bootstrap_schema(
+            alarm_duplicate_quiet_ms,
+            <<"Integer">>,
+            <<"ms">>,
+            300000,
+            <<"1 through 86400000">>,
+            [opendsc_alarm_conditions, opendsc_config]
+        ),
+        bootstrap_schema(
+            alarm_history_limit,
+            <<"Integer">>,
+            none,
+            1000,
+            <<"1 through 100000">>,
+            [opendsc_alarm_store, opendsc_alarm_sup, opendsc_config]
+        ),
+        bootstrap_schema(
+            alarm_history_disk_limit,
+            <<"Integer">>,
+            none,
+            100000,
+            <<"1 through 1000000 and at least alarm_history_limit">>,
+            [opendsc_alarm_store, opendsc_alarm_sup, opendsc_config]
+        ),
+        bootstrap_schema(
+            alarm_history_path,
+            <<"Absolute filesystem path">>,
+            none,
+            required,
+            <<"Private Linux path outside the release">>,
+            [opendsc_alarm_store, opendsc_alarm_sup, opendsc_config]
+        ),
+        bootstrap_schema(
+            alarm_memory_clear_threshold,
+            <<"Number">>,
+            none,
+            0.6,
+            <<"0 through 1 and less than the os_mon raise threshold">>,
+            [opendsc_alarm_store, opendsc_config]
+        ),
+        bootstrap_schema(
+            alarm_disk_clear_threshold,
+            <<"Number">>,
+            none,
+            0.7,
+            <<"0 through 1 and less than the os_mon raise threshold">>,
+            [opendsc_alarm_store, opendsc_config]
+        ),
         peer_schema(
             <<"peers[].id">>,
             <<"Nonempty string">>,
             none,
             required,
             <<"Unique within the file; duplicate ids and unknown fields reject only that entry">>,
-            [opendsc_config, opendsc_registry, opendsc_routing]
+            [opendsc_alarm_sup, opendsc_config, opendsc_registry, opendsc_routing]
         ),
         peer_schema(
             <<"peers[].origin_host">>,
@@ -223,7 +314,14 @@ schema() ->
             [],
             <<"Optional array; non-array fails whole-file validation">>,
             startup_failure,
-            [opendsc_app, opendsc_config, opendsc_registry, opendsc_service]
+            [
+                opendsc_alarm_conditions,
+                opendsc_alarm_sup,
+                opendsc_app,
+                opendsc_config,
+                opendsc_registry,
+                opendsc_service
+            ]
         ),
         peer_schema(
             <<"routes[].realm">>,
@@ -231,7 +329,13 @@ schema() ->
             none,
             required,
             <<"Same identity policy as peer realms; first valid case-insensitive duplicate wins">>,
-            [opendsc_config, opendsc_registry, opendsc_routing]
+            [
+                opendsc_alarm_conditions,
+                opendsc_alarm_sup,
+                opendsc_config,
+                opendsc_registry,
+                opendsc_routing
+            ]
         ),
         peer_schema(
             <<"routes[].peer_id">>,
@@ -239,7 +343,13 @@ schema() ->
             none,
             required,
             <<"Exact id of a retained valid peer; unknown fields reject only that route">>,
-            [opendsc_config, opendsc_diameter_cb, opendsc_registry, opendsc_routing]
+            [
+                opendsc_alarm_conditions,
+                opendsc_config,
+                opendsc_diameter_cb,
+                opendsc_registry,
+                opendsc_routing
+            ]
         )
     ].
 
@@ -289,11 +399,19 @@ bootstrap(Input) ->
         tc_ms => 30000,
         tw_ms => 30000,
         capx_timeout_ms => 5000,
-        dpa_timeout_ms => 2000
+        dpa_timeout_ms => 2000,
+        alarm_startup_grace_ms => 60000,
+        alarm_raise_debounce_ms => 30000,
+        alarm_clear_debounce_ms => 30000,
+        alarm_duplicate_quiet_ms => 300000,
+        alarm_history_limit => 1000,
+        alarm_history_disk_limit => 100000,
+        alarm_memory_clear_threshold => 0.6,
+        alarm_disk_clear_threshold => 0.7
     },
     try
         C = maps:merge(Defaults, Input),
-        {ok, #{
+        Validated = #{
             origin_host => host_identity(required(origin_host, C), origin_host),
             origin_realm => realm_identity(required(origin_realm, C), origin_realm),
             listen_address => ip(required(listen_address, C), listen_address),
@@ -303,12 +421,78 @@ bootstrap(Input) ->
             tc_ms => positive(required(tc_ms, C), tc_ms),
             tw_ms => integer(required(tw_ms, C), tw_ms, 6000, infinity),
             capx_timeout_ms => positive(required(capx_timeout_ms, C), capx_timeout_ms),
-            dpa_timeout_ms => positive(required(dpa_timeout_ms, C), dpa_timeout_ms)
-        }}
+            dpa_timeout_ms => positive(required(dpa_timeout_ms, C), dpa_timeout_ms),
+            alarm_startup_grace_ms => integer(
+                required(alarm_startup_grace_ms, C), alarm_startup_grace_ms, 0, 86400000
+            ),
+            alarm_raise_debounce_ms => integer(
+                required(alarm_raise_debounce_ms, C), alarm_raise_debounce_ms, 0, 86400000
+            ),
+            alarm_clear_debounce_ms => integer(
+                required(alarm_clear_debounce_ms, C), alarm_clear_debounce_ms, 0, 86400000
+            ),
+            alarm_duplicate_quiet_ms => integer(
+                required(alarm_duplicate_quiet_ms, C), alarm_duplicate_quiet_ms, 1, 86400000
+            ),
+            alarm_history_limit => integer(
+                required(alarm_history_limit, C), alarm_history_limit, 1, 100000
+            ),
+            alarm_memory_clear_threshold => clear_threshold(
+                required(alarm_memory_clear_threshold, C),
+                alarm_memory_clear_threshold,
+                system_memory_high_watermark
+            ),
+            alarm_disk_clear_threshold => clear_threshold(
+                required(alarm_disk_clear_threshold, C),
+                alarm_disk_clear_threshold,
+                disk_almost_full_threshold
+            )
+        },
+        DiskLimit = integer(
+            required(alarm_history_disk_limit, C),
+            alarm_history_disk_limit,
+            maps:get(alarm_history_limit, Validated),
+            1000000
+        ),
+        {ok,
+            maps:merge(
+                Validated#{alarm_history_disk_limit => DiskLimit},
+                maps:with([alarm_history_path], C)
+            )}
     catch
         throw:{invalid, K, R} ->
             {error, #{event => <<"config.bootstrap_invalid">>, setting => K, reason => R}}
     end.
+
+-doc "Validate F5 history configuration against the actual release root before enabling F5. Introduced in 0.1.0. Unreleased F5 addition.".
+-spec alarm_history(map(), file:filename_all() | undefined) -> {ok, map()} | {error, map()}.
+alarm_history(Input, ReleaseRoot) ->
+    case os:type() of
+        {unix, linux} ->
+            case maps:find(alarm_history_path, Input) of
+                error ->
+                    history_config_error(missing_field);
+                {ok, Path} ->
+                    case opendsc_alarm_history_path:validate(Path, ReleaseRoot) of
+                        ok ->
+                            {ok, #{
+                                alarm_history_path => Path,
+                                alarm_history_release_root => ReleaseRoot
+                            }};
+                        {error, Reason} ->
+                            history_config_error(Reason)
+                    end
+            end;
+        _ ->
+            history_config_error(unsupported_platform)
+    end.
+
+history_config_error(Reason) ->
+    {error, #{
+        event => <<"config.bootstrap_invalid">>,
+        setting => alarm_history_path,
+        reason => Reason
+    }}.
 
 -doc "Decode peer JSON, retaining valid entries and diagnostics for rejected entries; malformed top-level data returns an error. Introduced in 0.1.0.".
 -spec decode(binary() | iolist()) -> {ok, [peer()], [map()]} | {error, map()}.
@@ -634,6 +818,21 @@ path(_) ->
 positive(V, K) -> integer(V, K, 1, infinity).
 integer(V, _K, Min, Max) when is_integer(V), V >= Min, (Max =:= infinity orelse V =< Max) -> V;
 integer(_, K, _, _) -> invalid(K, invalid_integer).
+clear_threshold(Value, Key, RaiseKey) ->
+    Raise = application:get_env(os_mon, RaiseKey, 0.8),
+    EffectiveRaise =
+        case is_number(Raise) andalso Raise >= 0 andalso Raise =< 1 of
+            true when RaiseKey =:= disk_almost_full_threshold -> round(Raise * 100) / 100;
+            true -> Raise;
+            false -> invalid(Key, invalid_threshold)
+        end,
+    case
+        is_number(Value) andalso Value >= 0 andalso Value =< 1 andalso
+            Value < EffectiveRaise
+    of
+        true -> Value;
+        false -> invalid(Key, invalid_threshold)
+    end.
 ensure(true, _, _) -> ok;
 ensure(false, K, R) -> invalid(K, R).
 -spec invalid(term(), term()) -> no_return().

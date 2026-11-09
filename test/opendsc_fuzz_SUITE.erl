@@ -27,17 +27,32 @@ all() ->
         admission_ipv6
     ].
 
-init_per_testcase(_, Config) ->
+init_per_testcase(TestCase, Config) ->
     ?assertEqual(undefined, whereis(opendsc_sup)),
     ?assertEqual(false, lists:keymember(opendsc, 1, application:which_applications())),
+    Context =
+        case {os:type(), TestCase} of
+            {{unix, linux}, startup_policy} ->
+                opendsc_alarm_disk_test_support:start_ct_service();
+            {{unix, linux}, admission_ipv4} ->
+                opendsc_alarm_disk_test_support:start_ct_service();
+            {{unix, linux}, admission_ipv6} ->
+                opendsc_alarm_disk_test_support:start_ct_service();
+            _ ->
+                undefined
+        end,
     Snapshot = snapshot(),
     File = new_file(priv(Config)),
-    [{fuzz_snapshot, Snapshot}, {fuzz_file, File} | Config].
+    [{f5_ct_service, Context}, {fuzz_snapshot, Snapshot}, {fuzz_file, File} | Config].
 
 end_per_testcase(_, Config) ->
     %% CT invokes this in a fresh process even if the testcase hit its timetrap.
     restore(proplists:get_value(fuzz_snapshot, Config)),
     delete_file(proplists:get_value(fuzz_file, Config)),
+    case proplists:get_value(f5_ct_service, Config) of
+        undefined -> ok;
+        Context -> opendsc_alarm_disk_test_support:stop_ct_service(Context)
+    end,
     ok.
 
 oracle_negative_controls(_) ->
@@ -193,7 +208,10 @@ peer_trial({Tag, N}, #{file := File}) ->
             exact(maps:get(event, Diagnostic), maps:get(<<"event">>, Formatted)),
             case maps:find(reason, Diagnostic) of
                 {ok, Reason} ->
-                    exact(atom_to_binary(Reason), opendsc_log_test_helpers:field(Formatted, <<"reason">>));
+                    exact(
+                        atom_to_binary(Reason),
+                        opendsc_log_test_helpers:field(Formatted, <<"reason">>)
+                    );
                 error ->
                     ok
             end
@@ -424,9 +442,12 @@ startup_policy(Config) ->
                 ?assertEqual(undefined, whereis(opendsc_sup)),
                 ?assertEqual(undefined, whereis(opendsc_registry)),
                 Diagnostic = event(<<"config.peers_file_invalid">>),
-                exact(atom_to_binary(Reason), opendsc_log_test_helpers:field(Diagnostic, <<"reason">>)),
                 exact(
-                    unicode:characters_to_binary(File), opendsc_log_test_helpers:field(Diagnostic, <<"path">>)
+                    atom_to_binary(Reason), opendsc_log_test_helpers:field(Diagnostic, <<"reason">>)
+                ),
+                exact(
+                    unicode:characters_to_binary(File),
+                    opendsc_log_test_helpers:field(Diagnostic, <<"path">>)
                 )
             end,
             [{<<"{">>, invalid_json}, {<<"{\"peers\":false}">>, invalid_structure}]
@@ -451,7 +472,9 @@ startup_policy(Config) ->
         ok = application:set_env(opendsc, peers_file, Directory),
         ?assertMatch({error, _}, opendsc:start()),
         ReadDiagnostic = event(<<"config.peers_file_read_failed">>),
-        exact(atom_to_binary(ReadReason), opendsc_log_test_helpers:field(ReadDiagnostic, <<"reason">>)),
+        exact(
+            atom_to_binary(ReadReason), opendsc_log_test_helpers:field(ReadDiagnostic, <<"reason">>)
+        ),
         true
     end).
 
@@ -537,7 +560,10 @@ attempt(Family, Port, Tag, Upper, Forged) ->
                 exact(Realm, opendsc_log_test_helpers:field(Rejected, <<"peer_origin_realm">>)),
                 exact(<<"cer">>, opendsc_log_test_helpers:field(Rejected, <<"identity_source">>)),
                 exact(<<"responder">>, opendsc_log_test_helpers:field(Rejected, <<"role">>)),
-                exact(text(address(Family)), opendsc_log_test_helpers:field(Rejected, <<"remote_address">>)),
+                exact(
+                    text(address(Family)),
+                    opendsc_log_test_helpers:field(Rejected, <<"remote_address">>)
+                ),
                 Logs = drain(),
                 ?assertEqual([], [L || #{<<"event">> := <<"diameter.peer.up">>} = L <- Logs])
         end

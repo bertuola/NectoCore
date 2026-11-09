@@ -6,6 +6,15 @@ Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for
 
 | Field | JSON path | Meaning | Sensitivity |
 | --- | --- | --- | --- |
+| `alarm_acknowledged` | `details.alarm_acknowledged` | Whether the alarm is acknowledged, or null for a replay. | `operational` |
+| `alarm_event_type` | `details.alarm_event_type` | Alarm event type. | `operational` |
+| `alarm_object_id` | `details.alarm_object_id` | Configured object identity or hashed local disk mount. | `configured_identifier` |
+| `alarm_object_kind` | `details.alarm_object_kind` | Managed object category. | `operational` |
+| `alarm_probable_cause` | `details.alarm_probable_cause` | Bounded probable cause. | `operational` |
+| `alarm_replayed` | `details.alarm_replayed` | Whether this event replays retained alarm history. | `operational` |
+| `alarm_severity` | `details.alarm_severity` | Current perceived severity. | `operational` |
+| `alarm_transition_id` | `details.alarm_transition_id` | Stable opaque transition identifier in lowercase hexadecimal. | `operational` |
+| `alarm_type` | `details.alarm_type` | Registered alarm type. | `operational` |
 | `application_id` | `msg.application_id` | Diameter application identifier. | `protocol_metadata` |
 | `applications` | `peer.applications` | Diameter application identifiers associated with the connection. | `operational` |
 | `attempt` | `connection.reconnect_attempt` | Observed retry attempt number, when known. | `operational` |
@@ -80,6 +89,98 @@ Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for
 | `vendor_id` | `peer.vendor_id` | Configured local Vendor-Id. | `operational` |
 
 ## Events
+
+### `alarm.acknowledged`
+
+An active alarm was acknowledged.
+
+**Trigger:** An active alarm was acknowledged.
+
+**Level:** `info`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `alarm_acknowledged` | `details.alarm_acknowledged` | Whether the alarm is acknowledged, or null for a replay. | `operational` |
+| `alarm_event_type` | `details.alarm_event_type` | Alarm event type. | `operational` |
+| `alarm_object_id` | `details.alarm_object_id` | Configured object identity or hashed local disk mount. | `configured_identifier` |
+| `alarm_object_kind` | `details.alarm_object_kind` | Managed object category. | `operational` |
+| `alarm_probable_cause` | `details.alarm_probable_cause` | Bounded probable cause. | `operational` |
+| `alarm_replayed` | `details.alarm_replayed` | Whether this event replays retained alarm history. | `operational` |
+| `alarm_severity` | `details.alarm_severity` | Current perceived severity. | `operational` |
+| `alarm_transition_id` | `details.alarm_transition_id` | Stable opaque transition identifier in lowercase hexadecimal. | `operational` |
+| `alarm_type` | `details.alarm_type` | Registered alarm type. | `operational` |
+
+### `alarm.changed`
+
+An active alarm changed.
+
+**Trigger:** An active alarm changed.
+
+**Level:** `warning`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `alarm_acknowledged` | `details.alarm_acknowledged` | Whether the alarm is acknowledged, or null for a replay. | `operational` |
+| `alarm_event_type` | `details.alarm_event_type` | Alarm event type. | `operational` |
+| `alarm_object_id` | `details.alarm_object_id` | Configured object identity or hashed local disk mount. | `configured_identifier` |
+| `alarm_object_kind` | `details.alarm_object_kind` | Managed object category. | `operational` |
+| `alarm_probable_cause` | `details.alarm_probable_cause` | Bounded probable cause. | `operational` |
+| `alarm_replayed` | `details.alarm_replayed` | Whether this event replays retained alarm history. | `operational` |
+| `alarm_severity` | `details.alarm_severity` | Current perceived severity. | `operational` |
+| `alarm_transition_id` | `details.alarm_transition_id` | Stable opaque transition identifier in lowercase hexadecimal. | `operational` |
+| `alarm_type` | `details.alarm_type` | Registered alarm type. | `operational` |
+
+### `alarm.cleared`
+
+An active alarm cleared.
+
+**Trigger:** An active alarm cleared.
+
+**Level:** `info`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `alarm_acknowledged` | `details.alarm_acknowledged` | Whether the alarm is acknowledged, or null for a replay. | `operational` |
+| `alarm_event_type` | `details.alarm_event_type` | Alarm event type. | `operational` |
+| `alarm_object_id` | `details.alarm_object_id` | Configured object identity or hashed local disk mount. | `configured_identifier` |
+| `alarm_object_kind` | `details.alarm_object_kind` | Managed object category. | `operational` |
+| `alarm_probable_cause` | `details.alarm_probable_cause` | Bounded probable cause. | `operational` |
+| `alarm_replayed` | `details.alarm_replayed` | Whether this event replays retained alarm history. | `operational` |
+| `alarm_severity` | `details.alarm_severity` | Current perceived severity. | `operational` |
+| `alarm_transition_id` | `details.alarm_transition_id` | Stable opaque transition identifier in lowercase hexadecimal. | `operational` |
+| `alarm_type` | `details.alarm_type` | Registered alarm type. | `operational` |
+
+### `alarm.disabled`
+
+Alarm management is disabled on this platform.
+
+**Trigger:** Alarm management is disabled on this platform.
+
+**Level:** `warning`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `reason` | `reason` | Reason alarm management is disabled. | `operational` |
+
+### `alarm.raised`
+
+An alarm condition became active.
+
+**Trigger:** An alarm condition became active.
+
+**Level:** `warning`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `alarm_acknowledged` | `details.alarm_acknowledged` | Whether the alarm is acknowledged, or null for a replay. | `operational` |
+| `alarm_event_type` | `details.alarm_event_type` | Alarm event type. | `operational` |
+| `alarm_object_id` | `details.alarm_object_id` | Configured object identity or hashed local disk mount. | `configured_identifier` |
+| `alarm_object_kind` | `details.alarm_object_kind` | Managed object category. | `operational` |
+| `alarm_probable_cause` | `details.alarm_probable_cause` | Bounded probable cause. | `operational` |
+| `alarm_replayed` | `details.alarm_replayed` | Whether this event replays retained alarm history. | `operational` |
+| `alarm_severity` | `details.alarm_severity` | Current perceived severity. | `operational` |
+| `alarm_transition_id` | `details.alarm_transition_id` | Stable opaque transition identifier in lowercase hexadecimal. | `operational` |
+| `alarm_type` | `details.alarm_type` | Registered alarm type. | `operational` |
 
 ### `config.bootstrap_invalid`
 

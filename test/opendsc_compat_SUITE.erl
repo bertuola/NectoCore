@@ -6,6 +6,8 @@
     all/0,
     init_per_suite/1,
     end_per_suite/1,
+    init_per_testcase/2,
+    end_per_testcase/2,
     inbound_ipv4/1,
     inbound_ipv6/1,
     rejects_unknown/1,
@@ -60,6 +62,23 @@ init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(diameter),
     Config.
 end_per_suite(_) -> ok.
+init_per_testcase(TestCase, Config) ->
+    Context =
+        case {os:type(), TestCase} of
+            {{unix, linux}, restart_ipv4} ->
+                opendsc_alarm_disk_test_support:start_ct_service();
+            {{unix, linux}, restart_ipv6} ->
+                opendsc_alarm_disk_test_support:start_ct_service();
+            _ ->
+                undefined
+        end,
+    [{f5_ct_service, Context} | Config].
+end_per_testcase(_, Config) ->
+    opendsc:stop(),
+    case proplists:get_value(f5_ct_service, Config) of
+        undefined -> ok;
+        Context -> opendsc_alarm_disk_test_support:stop_ct_service(Context)
+    end.
 inbound_ipv4(_) -> inbound({127, 0, 0, 1}, inet).
 inbound_ipv6(_) -> inbound({0, 0, 0, 0, 0, 0, 0, 1}, inet6).
 rejects_unknown(_) -> inbound({127, 0, 0, 1}, inet, reject).
@@ -312,6 +331,7 @@ inbound(Address, Family, Mode) ->
     ],
     ok = diameter:start_service(Service, Options),
     try
+        ok = opendsc_registry:prepare_listener(),
         {ok, _} = diameter:add_transport(
             Service,
             {listen, [
@@ -321,6 +341,7 @@ inbound(Address, Family, Mode) ->
                 {capx_timeout, 1000}
             ]}
         ),
+        ok = opendsc_registry:await_listener(),
         {ok, S} = gen_tcp:connect(Address, Port, [Family, binary, {active, false}], 1000),
         try
             ok = gen_tcp:send(
@@ -926,7 +947,8 @@ disconnect_ordering(Address, Family) ->
                             PeerId =:= Id
                         ],
                         Elapsed =
-                            (opendsc_log_test_helpers:timestamp_us(Timeout) - opendsc_log_test_helpers:timestamp_us(Send)) div
+                            (opendsc_log_test_helpers:timestamp_us(Timeout) -
+                                opendsc_log_test_helpers:timestamp_us(Send)) div
                                 1000,
                         ?assert(Elapsed >= 190 andalso Elapsed < 1200)
                     end,

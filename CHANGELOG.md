@@ -22,6 +22,10 @@ increment is planned to increase the minor version.
 - F4 structured logging locally accepted on Windows: full EUnit 124/124, CT
   120/120, and combined handwritten-core coverage 89.28% (1049/1175); Linux,
   hosted, main-integration and release acceptance remain separate.
+- F5 alarm management implemented locally with bounded persistent history,
+  filtered history queries, privacy-safe transition logging, Linux startup
+  gating and explicit Windows disablement; persistent-service/reboot,
+  slow-storage, full-suite and feature acceptance remain open.
 - Test-only S6a/S6d ULR/AIR dictionary and routing verification fixtures.
   F3 local acceptance is verified; Windows evidence does not establish Linux
   runtime acceptance. F1 T051 remains waived, and F2 integration/release gates remain open.

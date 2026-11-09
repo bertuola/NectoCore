@@ -1,8 +1,8 @@
 # Event and request processing
 
-This page describes F1 peer handling, F3 realm relaying and the isolated F4
-logging implementation. F1/F2 and Linux/release acceptance remain separate;
-no alarm manager is implemented.
+This page describes F1 peer handling, F3 realm relaying, F4 structured logging
+and the locally implemented F5 alarm subsystem. F1/F2, Linux and release
+acceptance remain separate.
 
 ## Connection and capabilities path
 
