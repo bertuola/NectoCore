@@ -44,7 +44,8 @@ normalization and small allowlisted event maps; no throughput claim.
 **Constraints**: No F3 routing behavior change; no raw Session-Id or AVP
 payload; never log authentication material or subscriber profile; no unmasked
 mode, rotating file, application retention timer, metrics, tracing or alarms.
-Preserve the F2 gates and explicit F1 T051 waiver as they stand.
+Preserve the F2 gates; record the F1 T051 local Linux pass without implying
+production deployment acceptance.
 
 **Scale/Scope**: Existing bounded event registry, configured peers and F3's
 single peer per realm route. No new route-selection model.

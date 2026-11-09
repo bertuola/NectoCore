@@ -100,25 +100,55 @@ The local implementation is present; F4 acceptance remains incomplete.
 - F4 task status: **24/24 complete**; T023 is verified. This is local Windows
   acceptance only, not Linux, hosted, main-integration, or release acceptance.
 
-No F1, F2 or F3 acceptance gate was changed. F1 remains 57/58 with T051
-explicitly waived; F2 remains 58/76; F3 remains locally accepted at 20/20,
-EUnit 118/118, CT 119/119 and 89.52% coverage (829/926). Linux runtime,
-hosted, main-integration and release acceptance remain separate.
+No F1, F2 or F3 acceptance gate was changed. At this 2026-11-07 F4 acceptance,
+F1 remained 57/58 with T051 explicitly waived; F2 remained 58/76; F3 remained
+locally accepted at 20/20, EUnit 118/118, CT 119/119 and 89.52% coverage
+(829/926). Linux runtime, hosted, main-integration and release acceptance
+remain separate.
 
 ### Refinement baseline (2026-11-06)
 
 The user explicitly authorized isolated F4 work while F2 remains 58/76;
 F2 gates remain unchanged. F3 is locally accepted at 20/20 tasks with
 compile/xref/Dialyzer passing, EUnit 118/118, CT 119/119, and fresh combined
-coverage 89.52% (829/926). F1 remains 57/58 with T051 explicitly waived.
-No Linux, hosted, main-integration, or release acceptance is inferred.
-
+coverage 89.52% (829/926). At this 2026-11-06 baseline, F1 remained 57/58
+with T051 explicitly waived. No Linux, hosted, main-integration, or release
+acceptance is inferred.
 The existing application already uses OTP Logger, `json`, the event registry,
 private peer registry, Common Test capture handler, and catalogue generator.
 No dependency, runtime setting, new sink, or ignore rule is needed.
 `pix cache update` could not run because `pix` is unavailable; no local
 `org/elixir/app-nf/openapi` convention files were found.
 
+### Current F1 status reconciliation (2026-11-09)
+
+F1 T051 subsequently passed local Linux validation with OTP 29.1.2, as
+recorded in the F1 quickstart. This does not establish production deployment
+acceptance; the dated F4 baseline and final local acceptance evidence above
+are preserved as historical records.
+
 Checkout at refinement start: `main`, revision `3d576c6`. Existing uncommitted
 F3 and earlier user changes were present and preserved. No checkout branch
 switch, fetch, commit, push, or F4 PR was made.
+
+### Focused Linux validation (2026-11-09)
+
+Environment: Linux, OTP 29.1.2, rebar3 3.28.0,
+`ERL_FLAGS='+S 1:1 +A 0'`.
+
+| Command | Result |
+| --- | --- |
+| `rebar3 compile` | Exit 0 |
+| `rebar3 eunit --module=opendsc_log_tests,opendsc_events_tests,opendsc_registry_tests` | Exit 0; 46 tests, zero failures |
+| `rebar3 ct --suite=test/routing/opendsc_routing_SUITE.erl --case=realm_unreachable` | Exit 0; one test passed |
+| `rebar3 ct --suite=test/routing/opendsc_routing_SUITE.erl` | Exit 0; 11 tests passed |
+| `rebar3 ct --suite=test/governance/opendsc_docs_SUITE.erl` | Exit 0; 9 tests passed |
+| `escript scripts/gen_catalogues.escript --check` | Exit 0 |
+| `escript scripts/check_readme.escript --check` | Exit 0 |
+
+The documentation suite exposed stale README code-block line coordinates in
+`test/fixtures/documentation-inventory.config`; the fixture was updated to
+match the current README and all nine documentation tests then passed. This
+refresh did not run full Linux EUnit/CT, xref, Dialyzer, or combined coverage.
+F4's full local acceptance evidence above remains the Windows run; Linux
+deployment, hosted, main-integration, and release acceptance are not claimed.
