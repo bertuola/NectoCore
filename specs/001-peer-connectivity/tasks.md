@@ -5,26 +5,20 @@
 [quickstart](quickstart.md), [refined F1](../../docs/increments/F1.md) and
 [constitution](../../.specify/memory/constitution.md).
 
-**Status**: Implementation/local acceptance complete; T051 skipped at
-the user's explicit request on 2026-11-01, not reported as passed.
-Current progress: **57 completed, 1 skipped, 0 pending tasks**. Latest validation: **41 EUnit,
+**Status**: Implementation/local acceptance complete; T051 completed on
+2026-11-09 on Linux with OTP 29.1.2.
+Current progress: **58 completed, 0 skipped, 0 pending tasks**. Latest validation: **41 EUnit,
 99 Common Test, 91% combined coverage**, static checks and rebuilt packaged wire/file
 smoke. Compatibility, delayed/reordered terminal cleanup, crash/restart and multi-peer
 public/direct shutdown deadline/envelope gates pass in both IP families.
-T051 shell validation is blocked in this non-console Windows runner: the actual
-rebar3 shell provider exits with OTP `ReadConsoleInputW` invalid-handle errors,
-including controlled noshell modes. The user's real-terminal transcript now verifies
-compilation, Eshell startup and all required applications booting, with structured
-startup/retry logs and the strict OTP 29.1.2 check. The
+T051 shell lifecycle/configuration checks and plain-release start/stop/restart passed
+on Linux with OTP 29.1.2. The tests used a temporary copy of `config/sys.config`
+that changed only the F5 history path because `/var/lib/opendsc` is unavailable on
+the test host; production deployment acceptance remains open. The
 [2026-11-06 supplied capture](quickstart.md#user-supplied-interactive-handshake-2026-11-06)
 now verifies the Windows interactive inbound loopback CER/CEA handshake with
-DIAMETER_SUCCESS (2001). Graceful stop/DPR, socket cleanup/restart, retained shared
-dependencies and missing/mixed-invalid/malformed peer-file checks in that shell
-remain unverified. This is not Linux deployment acceptance.
-Bundled noninteractive release validation passes independently.
-See [measured validation and remaining gates](quickstart.md#local-implementation-evidence).
-All locally executable A1-A21/G1-G3 scopes pass. T051 remains unchecked to distinguish
-the user-authorized skip from successful validation; it no longer blocks this workflow.
+DIAMETER_SUCCESS (2001). See [measured validation and remaining gates](quickstart.md#local-implementation-evidence).
+All locally executable A1-A21/G1-G3 scopes pass.
 
 **Tests**: Required by specification SC-008 and constitution XI. Write each unit or
 integration test before its corresponding implementation; demonstrate the expected
@@ -195,7 +189,7 @@ reload, and escaped single-object JSON with truthful incomplete context.
 - [X] T048 [P] Update `README.md` with delivered F1 status/capabilities/exclusions, exact OTP requirement, start/stop API, shell/release quickstart, credential-free configuration example and documentation links; add public module/function Erlang documentation where exposed in `src\opendsc.erl`, `src\opendsc_transport.erl`, `src\opendsc_socket.erl` and `src\opendsc_diameter_cb.erl` without requiring F2 full rendered docs now.
 - [X] T049 [P] Deliver `docs\configuration.md` with every bootstrap/peer type/default/unit, startup failure/skip/missing policy, identity/source admission, shutdown/timer anchors/jitter/guard, stable log context and the pinned non-public module-option compatibility limitation; explain no runtime reload, alarms or management state view.
 - [X] T050 Run compilation with warnings-as-errors, xref, Dialyzer, EUnit/CT combined cover and `rebar3 cover --min_coverage=80` using `rebar.config`; verify all A1-A21 and G1-G3 across IPv4/IPv6, JSON/privacy assertions and error/timeout branches, fix uncovered relevant behaviour without weakening checks, and record measured commands/results in `specs\001-peer-connectivity\quickstart.md`.
-- [ ] T051 **SKIPPED by user request on 2026-11-01 ("Skip T051"); not passed.** Build and exercise shell and plain OTP release from `rebar.config`, `config\sys.config` and `config\vm.args`; verify OTP 29.1.2 pin, SASL/os_mon, valid/missing/invalid peer files, process-owned socket cleanup and graceful stop, and update release commands in `README.md` and `specs\001-peer-connectivity\quickstart.md` from actual runs. Packaged release, interactive startup and the supplied 2026-11-06 Windows inbound loopback CER/CEA succeeded; interactive graceful stop/DPR, socket cleanup/restart, retained shared dependencies and missing/mixed-invalid/malformed peer-file checks remain waived and unverified.
+- [X] T051 Build and exercise the shell and plain OTP release from `rebar.config`, `config\sys.config` and `config\vm.args`; verify OTP 29.1.2, SASL/os_mon, valid/missing/mixed-invalid/malformed peer files, socket cleanup and graceful stop; update release commands in `README.md` and `quickstart.md` from actual runs. Completed 2026-11-09 on Linux: targeted CT 5/5 passed, the shell harness passed lifecycle/configuration checks, and the plain release passed start, public stop/restart and shutdown. Tests used a temporary copy of `config\sys.config` with only the inaccessible F5 history path redirected to private storage; production deployment remains open.
 - [X] T052 Reconcile delivered acceptance/log/config status in `docs\increments\F1.md`, `specs\001-peer-connectivity\spec.md`, `specs\001-peer-connectivity\plan.md` and `specs\001-peer-connectivity\tasks.md`; verify documentation file links/whitespace and exact tested outcomes, preserve future-feature exclusions and leave tasks unchecked unless their implementation and validation actually passed.
 
 ## Dependencies & Execution Order
@@ -309,7 +303,7 @@ Do not merge/tag/claim completion merely because the task list exists.
 ### Summary
 
 Original 52 tasks: Setup 3, Foundation 12, US1 6, US2 6, US3 7, US4 7, US5 6, Polish 5.
-Convergence adds six tasks, for 58 total: 57 completed and T051 explicitly skipped.
+Convergence adds six tasks, for 58 total; all 58 are now completed.
 14 tasks have `[P]` markers in seven independent pairs. All story tasks have
 their `[USn]` label; every task has a sequential ID, checkbox and exact file paths.
 
@@ -320,14 +314,14 @@ Assessment on 2026-11-01 found the following remaining work in the current imple
 - [X] T053 **CRITICAL** Preserve synchronously observed outbound endpoints when merging provisional TCP records with configured owner context in `src\opendsc_registry.erl`: configuration defaults, nulls and wildcard bind addresses must never overwrite an acquired socket's actual local/remote addresses and ports. Add failing-then-passing regressions in `test\opendsc_registry_tests.erl` for endpoint-first and attachment-first ordering, IPv4/IPv6, absent and explicit/wildcard local binds; verify complete actual endpoint context in emitted peer events and retain configured-versus-observed provenance. The assessment's endpoint-first probe observed local 127.0.0.2:45000 but attachment replaced its local address with null; the 12-combination regression now passes. Update directly related measured evidence after validation per Constitution VIII, FR-019, SC-006, plan: G1 endpoint association, T010/T011/T021 (contradicts).
 - [X] T054 Complete silent-watchdog acceptance in `test\opendsc_peer_SUITE.erl` and the relevant pinned cases in `test\opendsc_compat_SUITE.erl`: exercise established inbound and outbound peers over IPv4/IPv6, measure actual first DWR, suspect transition, down transition and physical closure against each applicable Tw +/-2000ms interval with explicit scheduler/observation tolerance, assert required ordered state/context events, and verify silent outbound failure uses standard surviving-watchdog recovery without replacing OTP timers or counters. Replace the assessment's aggregate upper-limit/suspect-only test with per-interval assertions and actual silent outbound recovery. Record exact anchors, tolerances and results in `specs\001-peer-connectivity\quickstart.md` and `docs\increments\F1.md` per FR-012, US3/AC4, SC-004/SC-005, T029/T034 (partial).
 - [X] T055 Complete the production shutdown matrix in `test\opendsc_peer_SUITE.erl` with simultaneously established inbound and outbound peers, including two silent peers and one matching-DPA responder, using default dpa_timeout_ms=2000 and configured 6000 through both public `opendsc:stop/0` and direct supervisor teardown over IPv4/IPv6. Assert actual cause-2 DPR on every connection, overlapping sends/waits, independent DPR-relative timeout bounds, matching-DPA socket closure, required terminal logs, the shared total budget, preserved Diameter/SASL/os_mon and no post-stop admission/up/retry. Reuse the existing deadline helpers and correct `specs\001-peer-connectivity\quickstart.md`/`docs\increments\F1.md` evidence to describe the actual fixtures/results: all eight family/API/deadline combinations now use one outbound silent peer, one inbound silent peer and one inbound responder. Fix only demonstrated production failures per FR-014, US4/AC1-AC2, SC-005, T035/T039/T041/T052 (partial).
-- [X] T056 Add the missing public lifecycle API instructions to `README.md`: executable `opendsc:start().` and `opendsc:stop().` examples in the interactive shell, idempotent behavior, explicit error outcomes, bounded concurrent graceful shutdown and preservation of shared OTP dependencies, with a link to `docs\configuration.md` for configuration/deadline details. Preserve the documented T051 waiver and do not report skipped shell checks as passing per FR-020, T048/T052 (partial).
+- [X] T056 Add the missing public lifecycle API instructions to `README.md`: executable `opendsc:start().` and `opendsc:stop().` examples in the interactive shell, idempotent behavior, explicit error outcomes, bounded concurrent graceful shutdown and preservation of shared OTP dependencies, with a link to `docs\configuration.md` for configuration/deadline details. Preserve the documented T051 waiver as it stood at the time; the waiver was reopened and T051 completed on 2026-11-09 per FR-020, T048/T052 (partial).
 
 Validation on 2026-11-01: 40 EUnit tests, 99 Common Test cases (77 production,
 22 pinned compatibility), 91% combined core coverage, warnings-as-errors, xref,
 Dialyzer and release assembly pass. The rebuilt bundled runtime separately passes
 IPv4/IPv6 actual outbound peer-up endpoint/CEA provenance, real inbound/outbound
 CER/CEA, cause-2 DPR/matching DPA, socket closure and shared dependency preservation
-(`CONVERGENCE_PACKAGED_ENDPOINTS_STOP_OK`). T051 remains skipped, not passed.
+(`CONVERGENCE_PACKAGED_ENDPOINTS_STOP_OK`). At that point T051 remained skipped.
 
 ## Phase 10: Convergence
 
@@ -344,4 +338,5 @@ mandatory 3008/5011 errors, exactly one appropriate header-only event per reques
 inbound/outbound 200ms timeout direction/context, cause-2 DPR/DPA/closure and shared
 dependency preservation (`PHASE10_PACKAGED_REQUEST_TIMEOUT_STOP_OK`).
 The user confirmed valid-request 3002 with mandatory protocol errors preserved;
-the specification and related contracts record this boundary. T051 remains skipped.
+the specification and related contracts record this boundary. T051 remained skipped
+at the time of this 2026-11-02 validation; it was completed on 2026-11-09.

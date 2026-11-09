@@ -5,9 +5,9 @@
 **Input**: [Refined increment](../../docs/increments/F1.md), clarified specification,
 and user-approved socket delegation and bounded retry-log timing.
 
-**Status**: Implementation and local acceptance complete; T051 explicitly skipped by
-the user on 2026-11-01, not passed. Measured evidence and the waiver are tracked in
-[quickstart](quickstart.md#local-implementation-evidence) and [tasks](tasks.md).
+**Status**: Implementation and local acceptance complete; T051 passed on 2026-11-09
+on Linux with OTP 29.1.2. Measured evidence is tracked in
+[quickstart](quickstart.md#t051-shell-and-plain-release-validation) and [tasks](tasks.md).
 The original planning branch was `master`; the setup resolver's feature identifier is
 `001-peer-connectivity`. No branch was created or switched.
 Source inspection verifies design feasibility, not implemented behaviour. Compatibility
@@ -23,12 +23,11 @@ Accepted/recovering records retain context through required terminal subscriptio
 joins, then bounded eviction; reordered observations are deduplicated per generation.
 TCP termination fences late disconnect observations before outgoing timeout classification.
 Diameter monitors its owning OpenDSC service process through the documented option.
-Shell startup is verified by the user's real-terminal transcript; the
+Shell startup is verified by the user's real-terminal transcript and Linux T051 run; the
 [2026-11-06 supplied capture](quickstart.md#user-supplied-interactive-handshake-2026-11-06)
 also verifies Windows interactive inbound loopback CER/CEA with result 2001.
-Interactive graceful stop/DPR, socket cleanup/restart, shared dependency retention
-and missing/mixed-invalid/malformed peer-file checks remain unverified and waived.
-T051 remains skipped, not passed; Linux deployment acceptance is still pending.
+Linux shell lifecycle/configuration and plain-release start/stop/restart checks passed
+with a private F5 history path. Linux production deployment acceptance remains pending.
 The non-console Windows runner limitation persists, and the rebuilt bundled-runtime
 matrix passes independently.
 
@@ -65,10 +64,10 @@ loopback sockets using OTP peers and raw TCP misbehaving peers. Test-first; comb
 core coverage at least 80%; warnings-as-errors, xref and Dialyzer locally.
 Fuzzing and independent interoperability start in F2/F7 as specified.
 
-**Target Platform**: Developed and locally validated on Windows; Linux bare metal/VM
-is the runtime target. Build Linux release artifacts on Linux for the server's
-architecture. No systemd dependency in F1; Linux production-runtime validation remains
-pending.
+**Target Platform**: Developed on Windows and locally validated on Windows and Linux;
+Linux bare metal/VM is the runtime target. Build Linux release artifacts on Linux for
+the server's architecture. No systemd dependency in F1; production-runtime validation
+remains pending.
 
 **Project Type**: Single Erlang OTP application and documented lifecycle API.
 

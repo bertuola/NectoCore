@@ -1,10 +1,11 @@
 # F1 Quickstart and Validation Guide
 
-Implementation and local acceptance are complete. Windows interactive shell startup
-and the supplied 2026-11-06 inbound loopback CER/CEA handshake are user-verified.
-T051 remains skipped under the user's explicit 2026-11-01 waiver, not passed;
-interactive graceful stop/DPR, socket cleanup/restart, shared dependency retention
-and missing/mixed-invalid/malformed peer-file checks remain unverified.
+Implementation and local acceptance, including T051, are complete. T051 passed on
+2026-11-09 on Linux with OTP 29.1.2 in the shell and plain release. Its temporary
+test configuration redirected only the F5 history path to private storage because
+the default `/var/lib/opendsc` path is unavailable on the test host. This does not
+establish production deployment acceptance. Windows interactive shell startup and
+the supplied 2026-11-06 inbound loopback CER/CEA handshake are also user-verified.
 F1 is not tagged/released.
 
 ## Prerequisites
@@ -13,10 +14,9 @@ F1 is not tagged/released.
 - Ports/addresses available to the test runner; no live network peers needed.
 - [Configuration and API contracts](contracts/interfaces.md) and [state model](data-model.md).
 
-Development and local validation are performed on Windows. The commands below
-validate the development checkout; they do not establish Linux runtime support.
-Build a separate Linux release on Linux for the server's architecture before
-deployment. Linux production-runtime validation remains pending.
+Development is performed on Windows; local validation has been run on Windows and
+Linux. Build a Linux release on Linux for the server's architecture before deployment.
+The T051 Linux run does not establish production deployment or service-manager support.
 
 ## Build and Focused Validation
 
@@ -37,6 +37,17 @@ rebar3 release
 On Windows, use backslashes in suite paths. Configure warnings-as-errors in rebar.
 Do not install/replace runtime dependencies merely to make a failed compatibility test pass.
 The coverage report must combine EUnit/CT and exclude only justified generated modules.
+
+On Linux, build and run the plain release from its root directory. Stop it from a
+second terminal in the same directory:
+
+```sh
+cd _build/default/rel/opendsc
+./bin/opendsc foreground
+# In another terminal:
+cd _build/default/rel/opendsc
+./bin/opendsc stop
+```
 
 Expected: compatibility tests prove the selected delegation and race ordering; A1-A21
 pass over both families; logs parse as JSON with truthful context and no sensitive payload.
@@ -129,10 +140,9 @@ inbound/outbound 200ms timeout direction/context, cause-2 DPR/DPA/closure and sh
 dependency preservation (`PHASE10_PACKAGED_REQUEST_TIMEOUT_STOP_OK`).
 All 67 packaged log events parse as JSON objects.
 The final configuration-direction change also passed a focused 11-test unit run.
-Progress is **57 completed, 1 skipped, 0 pending tasks**. All locally executable A1-A21/G1-G3
-connectivity, admission, lifecycle, shutdown, configuration and privacy gates pass.
-T051 is explicitly skipped, with its checkbox left unchecked rather than claiming
-successful validation; packaged release validation is independent and passes.
+Progress is **58 completed, 0 skipped, 0 pending tasks**. All locally executable
+A1-A21/G1-G3 connectivity, admission, lifecycle, shutdown, configuration and privacy
+gates pass. T051 is complete; production deployment acceptance remains open.
 
 Verified coverage includes IPv4/IPv6 inbound/outbound capabilities and source/bind
 content, shared-IP admission order, eight competing inbound connections per family
@@ -220,7 +230,7 @@ IPv4/IPv6 inbound/outbound CER/CEA, outbound peer-up local address/port checked 
 the peer's socket observation, CEA identity provenance, concurrent cause-2 DPR/matching
 DPA, closed sockets and preserved shared dependencies
 (`CONVERGENCE_PACKAGED_ENDPOINTS_STOP_OK`), with 59 valid JSON events.
-This does not reopen or pass T051.
+At the time of this 2026-11-02 validation, this did not reopen or pass T051.
 
 Release assembly passed with installed OTP Diameter object/source timestamp
 warnings ("Object code ... out of date"); the shared OTP installation was not
@@ -249,12 +259,12 @@ noshell mode do not resolve it.
 On 2026-11-01 the user supplied real-terminal `rebar3 shell` output showing compilation,
 Eshell V17.1.1, booted Diameter/SASL/os_mon/OpenDSC, structured startup logs and
 outbound connect-failure/retry events. Earlier supplied terminal evidence also verifies
-the strict OTP 29.1.2 check. These records verify actual interactive shell startup,
-not the complete T051 matrix. The later capture below supplies successful CER/CEA
-wire evidence, but no interactive graceful stop/DPR, socket cleanup/restart,
-retained shared dependencies, changed peer-file results or
-`F1_INTERACTIVE_SHELL_MATRIX_OK` marker. Those results remain unverified; the
-non-console runner limitation is not an application startup failure.
+the strict OTP 29.1.2 check. These records verify actual interactive shell startup, not the complete T051 matrix.
+The Windows transcript has no graceful stop/DPR, socket cleanup/restart, retained
+shared dependency, changed peer-file or `F1_INTERACTIVE_SHELL_MATRIX_OK` evidence.
+Those Windows-specific results remain unverified; the Linux T051 run below verifies
+the corresponding lifecycle/configuration behavior. The non-console runner limitation
+is not an application startup failure.
 Windows os_mon's native port prints a final shutdown line directly to stderr;
 this is outside OTP logger and is not JSON.
 
@@ -294,40 +304,40 @@ trees); consumers must retain duplicate members or decode `tcp.payload` to inspe
 all AVPs. Ordinary map-based JSON parsing may retain only the last AVP tree.
 This capture contains no DPR/DPA, socket-close/restart or peer-file failure-policy
 evidence. Shared dependencies booting does not prove they remain running after stop.
-Progress remains **57 completed, 1 skipped, 0 pending tasks**; T051 stays unchecked.
+Progress is **58 completed, 0 skipped, 0 pending tasks**.
 
-### Skipped validation: T051
+### T051 shell and plain-release validation
 
-On 2026-11-01 the user instructed "Skip T051". The remaining interactive file/stop
-checks are waived for this workflow, not passed. Packaged runtime validation,
-real-terminal shell startup and the supplied 2026-11-06 Windows inbound loopback
-CER/CEA remain verified. No further terminal results are required
-to close the implementation workflow. The following checks are retained for optional
-future validation.
+The user reopened the 2026-11-01 T051 waiver on 2026-11-09. On Linux with OTP 29.1.2,
+`rebar3 compile`, `rebar3 as test compile`, `rebar3 release` and the following focused
+peer suite cases passed (5/5):
 
-T051's real-terminal shell startup and inbound loopback CER/CEA are verified.
-Optional remaining checks in that running shell begin with:
-
-```erlang
-opendsc:stop().
-application:which_applications().
-opendsc:start().
+```text
+rebar3 ct --suite=test/peer/opendsc_peer_SUITE --case=start_missing,configuration_files,configuration_snapshot,configured_inbound,responding_stop
 ```
 
-Stop must return `ok`, keep Diameter/SASL/os_mon running, close the peer socket and
-restart with one listener; record the cause-2 DPR/DPA or bounded timeout as well as
-physical socket cleanup. Repeat startup with a missing file, mixed valid/invalid
-entries and malformed JSON, checking the documented logs and admission policy:
-warn/start empty, skip invalid entries while retaining valid ones, and fail startup,
-respectively. These interactive results and post-stop dependency retention are
-still unverified. Record actual results if these optional checks are performed later;
-do not convert the skip into a passing result without complete evidence.
-No additional implementation invocation is needed.
+The actual shell lifecycle/configuration run verified OTP 29, OpenDSC/Diameter/SASL/
+os_mon startup, inbound CER/CEA (2001), graceful cause-2 DPR/DPA and socket closure,
+restart, retained shared applications, missing-file behavior, a mixed invalid/valid
+peer file, malformed-file startup failure and valid recovery. The run emitted
+`T051_SHELL_LIFECYCLE_CONFIG_OK` with no `T051_SHELL_FAILURE`.
+
+The plain OTP release was started in the foreground; `ping` returned `pong`, and the
+running application list included OpenDSC, Diameter, SASL and os_mon. `opendsc:stop()`
+returned `ok`, left the shared applications running and closed listener port 3868;
+`opendsc:start()` returned `ok`, and the release shutdown command exited successfully.
+
+The initial shell attempt with the checked-in `config/sys.config` could not start
+because its F5 history path `/var/lib/opendsc/alarm-history.bin` is inaccessible on
+this host. No system-level path was created. The passing shell and release runs used
+a temporary copy of `config/sys.config` with only that history path redirected to
+private temporary storage. This closes T051's local shell/release checks, not
+production storage, deployment or service-manager acceptance.
 
 Because coverage is globally enabled, a focused CT run replaces `ct.coverdata` even
 without `--cover`. Run full CT before final aggregate coverage; never infer a regression
 from aggregating a focused suite with old unit data.
 
 Only wholly completed tasks are checked in [tasks.md](tasks.md). No extension hook
-file is registered. F1 implementation/local acceptance is complete with the explicit
-T051 waiver. Nothing has been tagged or released.
+file is registered. T051 is complete; F1 has not been tagged or released, and
+production deployment acceptance remains open.

@@ -27,7 +27,7 @@ The roadmap builds the routing agent (DRA) first and adds the edge (DEA) functio
 
 | ID  | Feature                                          | Status                                                         |
 | --- | ------------------------------------------------ | -------------------------------------------------------------- |
-| F1  | Peer connectivity (DRA foundation)               | Implemented locally; not formally closed (T051 waived by user) |
+| F1  | Peer connectivity (DRA foundation)               | Implemented locally; local acceptance complete (T051 passed) |
 | F2  | Project governance and CI                        | In progress; acceptance gates open                             |
 | F3  | S6a/S6d relay routing                            | Implemented locally; F3 acceptance verified                     |
 | F4  | Structured logging completion                    | Implemented locally; F4 local acceptance verified                |
@@ -57,13 +57,11 @@ The full roadmap, with dependencies and the Spec Kit commands for each feature, 
 
 ## Capabilities
 
-Nothing is released yet. F1 is implemented and locally validated but is not formally
-closed; actual Windows interactive shell startup and the successful 2026-11-06 inbound
-loopback CER/CEA handshake (2001 DIAMETER_SUCCESS) are user-verified.
-T051 remains waived by the user (2026-11-01), not reported as passed;
-interactive stop/restart, shared-dependency retention
-and peer-file failure-policy checks remain unverified. See
-[measured results and waiver](https://github.com/bertuola/OpenDSC/blob/main/specs/001-peer-connectivity/quickstart.md#local-implementation-evidence).
+Nothing is released yet. F1 local acceptance, including T051, passed on Linux
+with OTP 29.1.2 using an isolated F5 history path; this does not establish
+production deployment acceptance. The Windows interactive shell startup and
+2026-11-06 inbound loopback CER/CEA handshake (2001 DIAMETER_SUCCESS) are also
+user-verified. See the [measured T051 validation](https://github.com/bertuola/OpenDSC/blob/main/specs/001-peer-connectivity/quickstart.md#t051-shell-and-plain-release-validation).
 It delivers peer connectivity:
 
 - Diameter peer connections over TCP, IPv4 or IPv6, each peer configured as inbound or outbound, with one listener (default port 3868).
@@ -142,14 +140,17 @@ rebar3 release
 
 Do not deploy a Windows-built release on Linux. Build the Linux release on the
 Linux server or a Linux build host matching its architecture, then start it in
-the foreground. Windows release deployment has not been validated:
+the foreground. Stop the release from another terminal in the release directory:
 
 <!-- example: manual; reason: foreground Linux release startup is an operator procedure, not an isolated smoke test -->
 
 ```sh
 rebar3 compile
 rebar3 release
-./_build/default/rel/opendsc/bin/opendsc foreground
+cd _build/default/rel/opendsc
+./bin/opendsc foreground
+# In another terminal, from this directory:
+./bin/opendsc stop
 ```
 
 The foreground command is not a systemd integration; managed service lifecycle
@@ -173,8 +174,8 @@ os_mon applications running. Start reads configuration again.
 
 See [configuration and shutdown deadlines](docs/configuration.md) for settings and
 failure behavior. The [supplied CER/CEA capture](https://github.com/bertuola/OpenDSC/blob/main/specs/001-peer-connectivity/quickstart.md#user-supplied-interactive-handshake-2026-11-06)
-verifies a Windows loopback handshake, not Linux deployment acceptance or the
-remaining waived interactive file/stop checks.
+verifies a Windows loopback handshake; Linux shell and release evidence is recorded
+in the [T051 validation results](https://github.com/bertuola/OpenDSC/blob/main/specs/001-peer-connectivity/quickstart.md#t051-shell-and-plain-release-validation).
 
 ## Configuration
 
