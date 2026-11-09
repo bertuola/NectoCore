@@ -5,7 +5,10 @@
     "| Parameter | Source | Type | Default | Valid values | Change class | Effect |\n",
     "| --- | --- | --- | --- | --- | --- | --- |\n",
     "| dpa_timeout_ms | bootstrap | Positive integer (ms) | 2000 | Greater than zero | cold | startup failure |\n",
-    "| routes[].peer_id | peer_file | Nonempty string | required | Exact id of a retained valid peer; unknown fields reject only that route | cold | skip log entry |\n"
+    "| routes[].peer_id | peer_file | Nonempty string | optional | Legacy alternative to peers; exact id of a retained valid peer | cold | skip log entry |\n",
+    "| routes[].peers | peer_file | Array of candidates | required with peer id alternative | Nonempty; at most four named-route candidates; unique exact retained peer IDs | cold | skip log entry |\n",
+    "| routes[].timeout_ms | peer_file | Integer (ms) | 1000 | 100 through 5000 per peer attempt | cold | skip log entry |\n",
+    "| routes[].failover | peer_file | Object | #{on_timeout => false,result_codes => []} | Distinct base Result-Codes 3000 through 5999; connection failures always permit retry | cold | skip log entry |\n"
 >>.
 -include_lib("diameter/include/diameter.hrl").
 -export([
@@ -145,47 +148,54 @@ error_code(Code) -> Code.
 peer_up(Service, Peer, State, _) -> peer_up(Service, Peer, State).
 -doc "Relay application lifecycle callback with immutable startup routes. Introduced in 0.1.0. Unreleased F3 addition.".
 peer_down(Service, Peer, State, _) -> peer_down(Service, Peer, State).
--doc "Decline calls that lack a validated per-request route. Introduced in 0.1.0. Unreleased F3 addition.".
+-doc "Decline calls without a selected attempt context. Introduced in 0.1.0. Unreleased F6 addition.".
 pick_peer(_, _, _, _, _) -> false.
--doc "Intersect OTP candidates with current watchdog usability, actual application support and the admitted target, excluding ingress. Introduced in 0.1.0. Unreleased F3 addition.".
-pick_peer(Local, Remote, Service, _, _, #{target := Id, ingress := Ingress, fields := Fields}) ->
-    App = maps:get(application_id, Fields),
-    Usable = usable_peers(Service),
+-doc "Intersect the selected attempt with live OTP and registry eligibility. Introduced in 0.1.0. Unreleased F6 addition.".
+pick_peer(Local, Remote, Service, _, _, #{selected := {Owner, Id}, fields := Fields}) ->
     case
         [
             P
-         || {Owner, Caps} = P <- Local ++ Remote,
-            Owner =/= Ingress,
-            lists:member(Owner, Usable),
-            supports(Caps, App),
-            opendsc_registry:routing_peer(Owner, Id)
+         || {O, Caps} = P <- Local ++ Remote,
+            O =:= Owner,
+            lists:keymember(O, 1, live_peers(Service)),
+            supports(Caps, maps:get(application_id, Fields)),
+            opendsc_registry:routing_peer(O, Id)
         ]
     of
         [Peer | _] -> {ok, Peer};
         [] -> false
     end.
 
-usable_peers(Service) ->
+live_peers(Service) ->
     case diameter:service_info(Service, connections) of
         undefined ->
             [];
-        Connections when is_list(Connections) ->
+        Connections ->
             [
-                Owner
+                {Owner, #diameter_caps{
+                    auth_application_id = proplists:get_value(auth_application_id, Caps),
+                    acct_application_id = proplists:get_value(acct_application_id, Caps),
+                    vendor_specific_application_id =
+                        proplists:get_value(vendor_specific_application_id, Caps)
+                }}
              || C <- Connections,
-                {Owner, _} <- [proplists:get_value(peer, C)],
-                {_, _, okay} <- [proplists:get_value(watchdog, C)]
+                {Owner, _Started} <- [proplists:get_value(peer, C)],
+                {_, _, okay} <- [proplists:get_value(watchdog, C)],
+                Caps <- [proplists:get_value(caps, C)]
             ]
     end.
 -doc "Discard calls without request context. Introduced in 0.1.0. Unreleased F3 addition.".
 prepare_request(_, _, _, _) -> discard.
--doc "Send opaque requests unchanged and observe only the encoded send-intent point. Introduced in 0.1.0. Unreleased F3 addition.".
-prepare_request(Packet, _, _, _, C) ->
-    {eval_packet, {send, Packet}, fun(_) -> forwarded(C) end}.
--doc "Never retransmit to an alternate peer. Introduced in 0.1.0. Unreleased F3 addition.".
+-doc "Send opaque requests unchanged and observe the encoded send-intent point with the selected peer. Introduced in 0.1.0. Unreleased F6 addition.".
+prepare_request(Packet, _, {Owner, _}, _, C) ->
+    {eval_packet, {send, Packet}, fun(_) -> forwarded(C, Owner) end};
+prepare_request(_, _, _, _, _) ->
+    discard.
+-doc "Decline retransmission callbacks without per-request relay context. Introduced in 0.1.0. Unreleased F6 addition.".
 prepare_retransmit(_, _, _, _) -> discard.
--doc "Never retransmit a routed request. Introduced in 0.1.0. Unreleased F3 addition.".
-prepare_retransmit(_, _, _, _, _) -> discard.
+-doc "Return transport failover to the request-local public-call retry loop. Introduced in 0.1.0. Unreleased F6 addition.".
+prepare_retransmit(_, _, _, _, _) ->
+    {discard, failover}.
 -doc "Return the received answer packet unchanged. Introduced in 0.1.0. Unreleased F3 addition.".
 handle_answer(Packet, _, _, _, _) -> Packet.
 -doc "Return the received answer packet unchanged; ingress adapter restores its hop using raw header/AVPs. Introduced in 0.1.0. Unreleased F3 addition.".
@@ -214,9 +224,16 @@ handle_request(
                 {error, Code, Avp} ->
                     invalid(Packet#diameter_packet{errors = [{Code, Avp}]}, Caps, Owner, Code);
                 {ok, Envelope} ->
-                    case opendsc_routing:route(Envelope, Routes, iolist_to_binary(Local)) of
+                    case
+                        opendsc_routing:attempt_plan(
+                            Envelope,
+                            H#diameter_header.application_id,
+                            Routes,
+                            iolist_to_binary(Local)
+                        )
+                    of
                         {error, Code, Reason} -> reject(Packet, Caps, Owner, Code, Reason, #{});
-                        {ok, #{peer_id := Id}} -> forward(Packet, Service, Caps, Owner, Id)
+                        {ok, Attempts} -> forward(Packet, Service, Caps, Owner, Attempts)
                     end
             end
     end.
@@ -248,44 +265,23 @@ forward(
     Service,
     #diameter_caps{origin_host = {_, Sender}} = Caps,
     Owner,
-    Id
+    Attempts
 ) ->
     Ingress = opendsc_registry:routing_context(Owner),
     Context = #{
-        target => Id,
         ingress => Owner,
-        fields =>
-            maps:merge(Ingress, (opendsc_routing:context(Packet))#{route_peer_id => Id})
+        fields => maps:merge(Ingress, opendsc_routing:context(Packet))
     },
     RouteRecord = #diameter_avp{data = {diameter_gen_base_rfc6733, 'Route-Record', Sender}},
     %% OTP assigns a fresh hop id and correlates the call; no relay-local table.
     Request = [H#diameter_header{hop_by_hop_id = undefined} | Avps ++ [RouteRecord]],
     %% Public diameter:call refuses relay aliases. The existing base alias is
     %% only a raw header/AVP carrier; explicit peers retain OTP liveness checks.
-    Peers = [{peer, P} || P <- opendsc_registry:routing_owners(Id)],
-    case {Peers, lists:member({peer, Owner}, Peers)} of
-        {[], _} -> reject(Packet, Caps, Owner, 3002, peer_unavailable, #{route_peer_id => Id});
-        {_, true} -> reject(Packet, Caps, Owner, 3002, source_peer, #{route_peer_id => Id});
-        {_, false} -> forward_call(Packet, Caps, Owner, Service, Request, Context, Peers)
-    end.
+    {Result, Fields} = attempt(Service, Request, Attempts, Context, [], none, none),
+    forward_result(Result, Packet, Caps, Owner, Fields).
 
-forward_call(
-    #diameter_packet{header = H} = Packet,
-    Caps,
-    Owner,
-    Service,
-    Request,
-    Context,
-    Peers
-) ->
-    case
-        diameter:call(
-            Service,
-            base,
-            Request,
-            [{extra, [#{}, Context]}, {timeout, 5000} | Peers]
-        )
-    of
+forward_result(Result, #diameter_packet{header = H} = Packet, Caps, Owner, Fields) ->
+    case Result of
         #diameter_packet{header = AH, avps = Avps} ->
             %% Raw header/AVPs bypass dictionary reconstruction and retain a
             %% header for OTP traffic counters (binary-only replies do not).
@@ -297,11 +293,155 @@ forward_call(
             Category =
                 case Reason of
                     timeout -> answer_timeout;
+                    no_route -> no_application_route;
                     no_connection -> peer_unavailable;
                     _ -> delivery_failed
                 end,
-            reject(Packet, Caps, Owner, 3002, Category, maps:get(fields, Context))
+            Code =
+                case Reason of
+                    no_route -> 3003;
+                    _ -> 3002
+                end,
+            reject(Packet, Caps, Owner, Code, Category, Fields)
     end.
+
+attempt(_Service, _Request, [], Context, Tried, First, _Trigger) ->
+    Result =
+        case Tried of
+            [] -> {error, no_route};
+            _ -> exhausted(First)
+        end,
+    {Result, maps:get(fields, Context)};
+attempt(Service, Request, [Pool | Rest], Context, Tried, First, Trigger) ->
+    Candidates = [
+        P
+     || P <- maps:get(peers, Pool),
+        not lists:member(maps:get(peer_id, P), Tried)
+    ],
+    Eligible = [
+        {Peer, Id}
+     || {O, Caps} = Peer <- live_peers(Service),
+        O =/= maps:get(ingress, Context),
+        supports(Caps, maps:get(application_id, maps:get(fields, Context))),
+        #{peer_id := Id} <- Candidates,
+        opendsc_registry:routing_peer(O, Id)
+    ],
+    Ids = lists:usort([Id || {_, Id} <- Eligible]),
+    Total = opendsc_routing:weight_total(Candidates, Ids),
+    case Total of
+        0 ->
+            case maps:get(tier, Pool) of
+                direct ->
+                    attempt(Service, Request, Rest, Context, Tried, First, Trigger);
+                _ ->
+                    Result =
+                        case Tried of
+                            [] -> {error, no_connection};
+                            _ -> exhausted(First)
+                        end,
+                    {Result, maps:get(fields, Context)}
+            end;
+        _ ->
+            {ok, #{peer_id := Id, priority := Priority}} =
+                opendsc_routing:select([Candidates], Ids, rand:uniform(Total)),
+            {{PeerOwner, _}, Id} = lists:keyfind(Id, 2, Eligible),
+            Fields = (maps:get(fields, Context))#{
+                route_peer_id => Id, route_tier => maps:get(tier, Pool), priority => Priority
+            },
+            C = Context#{selected => {PeerOwner, Id}, fields => Fields},
+            ok = opendsc_registry:routing_event(
+                maps:get(ingress, C), <<"diameter.routing.selected">>, Fields
+            ),
+            case Trigger of
+                none ->
+                    ok;
+                _ ->
+                    ok = opendsc_registry:routing_event(
+                        maps:get(ingress, C),
+                        <<"diameter.routing.failover">>,
+                        maps:merge(Fields, Trigger)
+                    )
+            end,
+            WireRequest =
+                case Tried of
+                    [] -> Request;
+                    _ -> mark_retry(Request)
+                end,
+            Result = diameter:call(Service, base, WireRequest, [
+                {peer, PeerOwner},
+                {extra, [#{}, C]},
+                {timeout, maps:get(timeout_ms, Pool, 1000)}
+            ]),
+            case retry_trigger(Result, Pool) of
+                none ->
+                    Final =
+                        case {Result, First} of
+                            {{error, _}, #diameter_packet{}} -> exhausted(First);
+                            _ -> Result
+                        end,
+                    {Final, Fields};
+                NextTrigger ->
+                    Initial =
+                        case First of
+                            none ->
+                                case Result of
+                                    #diameter_packet{} -> Result;
+                                    {error, timeout} -> timeout;
+                                    _ -> connection
+                                end;
+                            _ ->
+                                First
+                        end,
+                    attempt(
+                        Service,
+                        Request,
+                        [Pool | Rest],
+                        C,
+                        [Id | Tried],
+                        Initial,
+                        NextTrigger
+                    )
+            end
+    end.
+
+exhausted(#diameter_packet{} = Answer) -> Answer;
+exhausted(timeout) -> {error, timeout};
+exhausted(_) -> {error, failover}.
+
+mark_retry([H | Avps]) -> [H#diameter_header{is_retransmitted = true} | Avps].
+
+retry_trigger({error, Reason}, Pool) ->
+    case Reason of
+        timeout ->
+            case maps:get(on_timeout, maps:get(failover, Pool, #{}), false) of
+                true -> #{reason => answer_timeout};
+                false -> none
+            end;
+        no_connection ->
+            #{reason => connection_failure};
+        failover ->
+            #{reason => connection_failure};
+        _ ->
+            none
+    end;
+retry_trigger(#diameter_packet{header = #diameter_header{is_error = true}, avps = Avps}, Pool) ->
+    Codes = [
+        Code
+     || Entry <- Avps,
+        #diameter_avp{code = 268, vendor_id = undefined, data = <<Code:32>>} <-
+            [opendsc_routing:header(Entry)]
+    ],
+    case Codes of
+        [Code] ->
+            case lists:member(Code, maps:get(result_codes, maps:get(failover, Pool, #{}), [])) of
+                true -> #{reason => result_code, result_code => Code};
+                false -> none
+            end;
+        _ ->
+            none
+    end;
+retry_trigger(_, _) ->
+    none.
 
 supports(
     #diameter_caps{
@@ -329,22 +469,33 @@ supports(
             ),
     lists:member(App, Apps) orelse lists:member(16#FFFFFFFF, Apps).
 
-forwarded(#{ingress := Owner, target := Id, fields := Fields}) ->
-    ok = opendsc_registry:routing_event(Owner, <<"diameter.routing.forwarded">>, Fields),
-    App = maps:get(application_id, Fields),
-    Application =
-        case App of
-            16777251 -> s6a;
-            _ -> other
-        end,
-    Command =
-        case {App, maps:get(command_code, Fields)} of
-            {16777251, 316} -> ulr;
-            {16777251, 318} -> air;
-            _ -> other
-        end,
-    telemetry:execute(
-        [opendsc, routing, forwarded],
-        #{count => 1},
-        #{peer_id => Id, application => Application, command => Command}
-    ).
+forwarded(#{ingress := Owner} = Context, TargetOwner) ->
+    case context_peer_id(TargetOwner, Context) of
+        undefined ->
+            ok;
+        Id ->
+            Fields = (maps:get(fields, Context))#{route_peer_id => Id},
+            ok = opendsc_registry:routing_event(
+                Owner, <<"diameter.routing.forwarded">>, Fields
+            ),
+            App = maps:get(application_id, Fields),
+            Application =
+                case App of
+                    16777251 -> s6a;
+                    _ -> other
+                end,
+            Command =
+                case {App, maps:get(command_code, Fields)} of
+                    {16777251, 316} -> ulr;
+                    {16777251, 318} -> air;
+                    _ -> other
+                end,
+            telemetry:execute(
+                [opendsc, routing, forwarded],
+                #{count => 1},
+                #{peer_id => Id, application => Application, command => Command}
+            )
+    end.
+
+context_peer_id(Owner, #{selected := {Owner, Id}}) -> Id;
+context_peer_id(_, _) -> undefined.

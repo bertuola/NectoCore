@@ -131,6 +131,7 @@ failed_exchange(Address, Family) ->
         ]
     ),
     try
+        ok = opendsc_registry:prepare_listener(),
         {ok, Ref} = diameter:add_transport(
             Service,
             {listen, [
@@ -140,6 +141,7 @@ failed_exchange(Address, Family) ->
                 {capx_timeout, 1000}
             ]}
         ),
+        ok = opendsc_registry:await_listener(),
         lists:foreach(
             fun(_) ->
                 {ok, S} = gen_tcp:connect(Address, Port, [Family, binary, {active, false}], 1000),
@@ -174,6 +176,7 @@ failed_exchange(Address, Family) ->
         timer:sleep(1100),
         ?assertEqual(1, owner_count()),
         ok = diameter:remove_transport(Service, Ref),
+        ok = opendsc_registry:prepare_listener(),
         {ok, _} = diameter:add_transport(
             Service,
             {listen, [
@@ -183,6 +186,7 @@ failed_exchange(Address, Family) ->
                 {capx_timeout, 1000}
             ]}
         ),
+        ok = opendsc_registry:await_listener(),
         {ok, Good} = gen_tcp:connect(Address, Port, [Family, binary, {active, false}], 1000),
         try
             ok = gen_tcp:send(

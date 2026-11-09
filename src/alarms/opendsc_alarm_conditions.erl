@@ -9,8 +9,9 @@
     "| alarm_clear_debounce_ms | bootstrap | Integer (ms) | 30000 | 0 through 86400000 | cold | startup failure |\n",
     "| alarm_duplicate_quiet_ms | bootstrap | Integer (ms) | 300000 | 1 through 86400000 | cold | startup failure |\n",
     "| routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | cold | startup failure |\n",
-    "| routes[].realm | peer_file | Diameter identity | required | Same identity policy as peer realms; first valid case-insensitive duplicate wins | cold | skip log entry |\n",
-    "| routes[].peer_id | peer_file | Nonempty string | required | Exact id of a retained valid peer; unknown fields reject only that route | cold | skip log entry |\n"
+    "| routes[].realm | peer_file | Diameter identity | required | Case-insensitive realm key; same Application-Id may have distinct ordered match expressions | cold | skip log entry |\n",
+    "| routes[].peer_id | peer_file | Nonempty string | optional | Legacy alternative to peers; exact id of a retained valid peer | cold | skip log entry |\n",
+    "| routes[].peers | peer_file | Array of candidates | required with peer id alternative | Nonempty; at most four named-route candidates; unique exact retained peer IDs | cold | skip log entry |\n"
 >>.
 -export([new/4, observe/4, advance/2, next_deadline/1]).
 
@@ -22,7 +23,7 @@ new(Config, Peers, Routes, Now) ->
      || Id <- Peers
     ]),
     Realms = maps:from_list([
-        {Realm, #{up => false, since => Now, raised => false}}
+        {opendsc_config:identity_realm(Realm), #{up => false, since => Now, raised => false}}
      || #{realm := Realm} <- Routes
     ]),
     #{
@@ -111,8 +112,14 @@ update(Id, Observation, Now, #{peers := Peers} = State) when
     Realms = maps:map(
         fun(Realm, Value) ->
             Up = lists:any(
-                fun(#{realm := R, peer_id := PeerId}) ->
-                    R =:= Realm andalso maps:get(up, maps:get(PeerId, Peers1))
+                fun(#{realm := R} = Route) ->
+                    opendsc_config:identity_realm(R) =:= Realm andalso
+                        lists:any(
+                            fun(PeerId) ->
+                                maps:get(up, maps:get(PeerId, Peers1, #{up => false}))
+                            end,
+                            route_peer_ids(Route)
+                        )
                 end,
                 Routes
             ),
@@ -135,6 +142,11 @@ update(Id, Observation, _, #{capabilities := Capabilities} = State) ->
             Id => Existing#{failed => Observation =:= capabilities_failed}
         }
     }.
+
+route_peer_ids(#{peers := Peers}) ->
+    [maps:get(peer_id, Peer) || Peer <- Peers];
+route_peer_ids(#{peer_id := PeerId}) ->
+    [PeerId].
 
 availability(#{up := Up} = Current, Up, _) -> Current;
 availability(Current, Up, Now) -> Current#{up => Up, since => Now}.

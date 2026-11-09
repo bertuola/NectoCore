@@ -191,6 +191,14 @@ documentation_negative_controls(_Config) ->
                 ]
             )
         ),
+        ?assertEqual(
+            <<"#{on_timeout => false,result_codes => []}">>,
+            schema_text(#{on_timeout => false, result_codes => []})
+        ),
+        ?assertEqual(
+            [<<"priority">>, priority],
+            parameter_literals(<<"routes[].peers[].priority">>)
+        ),
         SchemaRows = [schema_row(Entry) || Entry <- configuration_schema()],
         ValidDoc = render_configuration_doc(SchemaRows),
         ?assertEqual(ok, configuration_doc_result(ValidDoc, SchemaRows)),
@@ -396,6 +404,55 @@ configuration_readers(_Config) ->
                 classification => context_key_collision,
                 evidence =>
                     <<"opendsc_log reads local_address from event context; it does not read peer-file configuration.">>
+            },
+            #{
+                parameter => vendor_id,
+                module => opendsc_routing,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_routing reads dictionary descriptor and AVP selector vendor_id, not bootstrap vendor_id.">>
+            },
+            #{
+                parameter => <<"routes[].application_id">>,
+                module => opendsc_diameter_cb,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_diameter_cb reads the request header application_id from routing context, not a configured route key.">>
+            },
+            #{
+                parameter => <<"routes[].application_id">>,
+                module => opendsc_log,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_log reads application_id from event context, not route configuration.">>
+            },
+            #{
+                parameter => <<"routes[].action">>,
+                module => opendsc_registry,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_registry reads pending alarm transition action, not the relay route action.">>
+            },
+            #{
+                parameter => <<"routes[].peers">>,
+                module => opendsc_alarm_store,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_alarm_store reads its configured alarm peer-id inventory from state, not route candidates.">>
+            },
+            #{
+                parameter => <<"routes[].peers">>,
+                module => opendsc_app,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_app reads the operational file top-level peers list, not a route candidate pool.">>
+            },
+            #{
+                parameter => <<"routes[].peers[].priority">>,
+                module => opendsc_diameter_cb,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_diameter_cb reads selected-peer priority for the selection event; routing owns priority selection.">>
             },
             #{
                 parameter => <<"routes[].realm">>,
@@ -712,10 +769,9 @@ field_read(_) ->
     [].
 
 parameter_literals(Parameter) when is_atom(Parameter) ->
-    [Parameter];
-parameter_literals(<<"peers[].", Property/binary>>) ->
-    [Property, binary_to_existing_atom(Property, utf8)];
-parameter_literals(<<"routes[].", Property/binary>>) ->
+    [Parameter, atom_to_binary(Parameter)];
+parameter_literals(Parameter) when is_binary(Parameter) ->
+    Property = lists:last(binary:split(Parameter, <<".">>, [global])),
     [Property, binary_to_existing_atom(Property, utf8)].
 
 literal_keys({atom, _, Value}) ->
@@ -925,8 +981,10 @@ validate_schema(Schema, Modules) when is_list(Schema) ->
             ?assertEqual(required, maps:get(default, Entry)),
             ?assertEqual(skip_log_entry, maps:get(invalid_effect, Entry))
         end,
-        [<<"routes[].realm">>, <<"routes[].peer_id">>]
+        [<<"routes[].realm">>]
     ),
+    [LegacyPeerId] = [Entry || #{parameter := <<"routes[].peer_id">>} = Entry <- Schema],
+    ?assertEqual(optional, maps:get(default, LegacyPeerId)),
     ?assertEqual(
         lists:sort([
             alarm_clear_debounce_ms,
@@ -962,7 +1020,16 @@ validate_schema(Schema, Modules) when is_list(Schema) ->
             <<"peers[].port">>,
             routes,
             <<"routes[].realm">>,
-            <<"routes[].peer_id">>
+            <<"routes[].peer_id">>,
+            <<"routes[].application_id">>,
+            <<"routes[].action">>,
+            <<"routes[].peers">>,
+            <<"routes[].peers[].priority">>,
+            <<"routes[].peers[].weight">>,
+            <<"routes[].timeout_ms">>,
+            <<"routes[].failover">>,
+            <<"routes[].match">>,
+            default_route
         ]),
         lists:sort([Parameter || #{source := peer_file, parameter := Parameter} <- Schema])
     );
@@ -1159,7 +1226,9 @@ schema_text(Value) when is_float(Value) ->
 schema_text([]) ->
     <<"[]">>;
 schema_text(Value) when is_list(Value) ->
-    unicode:characters_to_binary(Value).
+    unicode:characters_to_binary(Value);
+schema_text(Value) when is_map(Value) ->
+    iolist_to_binary(io_lib:format("~tw", [Value])).
 
 trim(Value) ->
     string:trim(Value).

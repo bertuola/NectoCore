@@ -38,7 +38,7 @@ Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for
 | `impact` | `impact` | Operational impact context object. | `operational` |
 | `imsi` | `details.imsi` | Partially masked IMSI; MCC and MNC are retained. | `imsi` |
 | `imsi_mnc_digits` | `details.imsi_mnc_digits` | Private masking metadata; never emitted. | `never_log` |
-| `index` | `details.index` | One-based peer entry index. | `operational` |
+| `index` | `details.index` | One-based peer or route entry index; 0 identifies the default route. | `operational` |
 | `level` | `level` | Structured event severity. | `operational` |
 | `loaded` | `details.loaded` | Number of retained peer entries. | `operational` |
 | `local` | `local` | Local identity context object. | `operational` |
@@ -61,6 +61,7 @@ Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for
 | `peer_origin_host` | `peer.origin_host` | Peer identity observed from CER/CEA or configuration, with provenance. | `network_identity` |
 | `peer_origin_realm` | `peer.origin_realm` | Peer realm observed from CER/CEA or configuration, with provenance. | `network_identity` |
 | `previous_state` | `state.from` | Peer state before termination. | `operational` |
+| `priority` | `details.priority` | Selected candidate priority. | `operational` |
 | `product_name` | `peer.product_name` | Configured local Product-Name. | `operational` |
 | `realms_without_route` | `impact.realms_without_route` | Configured realms with no usable route peer. | `network_identity` |
 | `reason` | `reason` | Bounded reason context object. | `operational` |
@@ -70,6 +71,7 @@ Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for
 | `result_code` | `msg.result_code` | Protocol validation result code. | `protocol_metadata` |
 | `role` | `peer.role` | Connection role, when known. | `operational` |
 | `route_peer_id` | `msg.route_peer_id` | Configured target peer id, when resolved. | `configured_identifier` |
+| `route_tier` | `details.route_tier` | Selected routing tier: direct, exact, wildcard or default. | `operational` |
 | `scheduling_anchor` | `connection.scheduling_anchor` | Null when OTP's timer-rearm anchor is unavailable. | `operational` |
 | `service` | `service` | OpenDSC service identity. | `operational` |
 | `session_id` | `details.session_id` | Never emitted; raw Session-Id is prohibited. | `never_log` |
@@ -272,7 +274,7 @@ A route entry was skipped after validation failed.
 | Field | JSON path | Meaning | Sensitivity |
 | --- | --- | --- | --- |
 | `field` | `details.field` | Invalid field name. | `operational` |
-| `index` | `details.index` | One-based route index. | `operational` |
+| `index` | `details.index` | One-based route index; 0 identifies the default route. | `operational` |
 | `path` | `details.path` | Operational file path. | `operational` |
 | `reason` | `reason` | Validation category. | `operational` |
 
@@ -489,6 +491,29 @@ A valid application request was rejected because F1 does not route application t
 | `command_code` | `msg.command_code` | Diameter command code. | `protocol_metadata` |
 | `result_code` | `msg.result_code` | Returned Diameter result code. | `protocol_metadata` |
 
+### `diameter.routing.failover`
+
+An alternate eligible peer attempt started after connection failure, opt-in timeout or configured E-bit base Result-Code; not a delivery guarantee.
+
+**Trigger:** An alternate eligible peer attempt started after connection failure, opt-in timeout or configured E-bit base Result-Code; not a delivery guarantee.
+
+**Level:** `info`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `application_id` | `msg.application_id` | Diameter application identifier. | `protocol_metadata` |
+| `command_code` | `msg.command_code` | Diameter command code. | `protocol_metadata` |
+| `destination_realm` | `msg.destination_realm` | Validated bounded Destination-Realm, or null. | `network_identity` |
+| `end_to_end_id` | `msg.end_to_end_id` | Incoming End-to-End Identifier. | `protocol_metadata` |
+| `hop_by_hop_id` | `msg.hop_by_hop_id` | Incoming Hop-by-Hop Identifier. | `protocol_metadata` |
+| `message_origin_host` | `msg.message_origin_host` | Validated bounded message Origin-Host, or null. | `network_identity` |
+| `priority` | `details.priority` | Selected candidate priority. | `operational` |
+| `reason` | `reason` | Bounded retry trigger: connection_failure, answer_timeout or result_code. | `operational` |
+| `result_code` | `msg.result_code` | Exact base Result-Code triggering retry, when applicable. | `protocol_metadata` |
+| `route_peer_id` | `msg.route_peer_id` | Configured target peer id, when resolved. | `configured_identifier` |
+| `route_tier` | `details.route_tier` | Selected routing tier: direct, exact, wildcard or default. | `operational` |
+| `session_id_hash` | `msg.session_id_hash` | Lowercase SHA-256 of Session-Id bytes, or null. | `derived_correlation` |
+
 ### `diameter.routing.forwarded`
 
 A routed request reached the encoded send-intent point; not a delivery guarantee.
@@ -505,7 +530,9 @@ A routed request reached the encoded send-intent point; not a delivery guarantee
 | `end_to_end_id` | `msg.end_to_end_id` | Incoming End-to-End Identifier. | `protocol_metadata` |
 | `hop_by_hop_id` | `msg.hop_by_hop_id` | Incoming Hop-by-Hop Identifier. | `protocol_metadata` |
 | `message_origin_host` | `msg.message_origin_host` | Validated bounded message Origin-Host, or null. | `network_identity` |
+| `priority` | `details.priority` | Selected candidate priority. | `operational` |
 | `route_peer_id` | `msg.route_peer_id` | Configured target peer id, when resolved. | `configured_identifier` |
+| `route_tier` | `details.route_tier` | Selected routing tier: direct, exact, wildcard or default. | `operational` |
 | `session_id_hash` | `msg.session_id_hash` | Lowercase SHA-256 of Session-Id bytes, or null. | `derived_correlation` |
 
 ### `diameter.routing.rejected`
@@ -524,8 +551,31 @@ A request failed local routing, including a late call failure or answer timeout.
 | `end_to_end_id` | `msg.end_to_end_id` | Incoming End-to-End Identifier. | `protocol_metadata` |
 | `hop_by_hop_id` | `msg.hop_by_hop_id` | Incoming Hop-by-Hop Identifier. | `protocol_metadata` |
 | `message_origin_host` | `msg.message_origin_host` | Validated bounded message Origin-Host, or null. | `network_identity` |
+| `priority` | `details.priority` | Selected candidate priority. | `operational` |
 | `reason` | `reason` | Bounded routing failure category. | `operational` |
 | `result_code` | `msg.result_code` | Returned result code. | `protocol_metadata` |
 | `route_peer_id` | `msg.route_peer_id` | Configured target peer id, when resolved. | `configured_identifier` |
+| `route_tier` | `details.route_tier` | Selected routing tier: direct, exact, wildcard or default. | `operational` |
+| `session_id_hash` | `msg.session_id_hash` | Lowercase SHA-256 of Session-Id bytes, or null. | `derived_correlation` |
+
+### `diameter.routing.selected`
+
+An eligible peer was selected with tier and priority; no AVP values or configured predicate literals are emitted.
+
+**Trigger:** An eligible peer was selected with tier and priority; no AVP values or configured predicate literals are emitted.
+
+**Level:** `debug`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `application_id` | `msg.application_id` | Diameter application identifier. | `protocol_metadata` |
+| `command_code` | `msg.command_code` | Diameter command code. | `protocol_metadata` |
+| `destination_realm` | `msg.destination_realm` | Validated bounded Destination-Realm, or null. | `network_identity` |
+| `end_to_end_id` | `msg.end_to_end_id` | Incoming End-to-End Identifier. | `protocol_metadata` |
+| `hop_by_hop_id` | `msg.hop_by_hop_id` | Incoming Hop-by-Hop Identifier. | `protocol_metadata` |
+| `message_origin_host` | `msg.message_origin_host` | Validated bounded message Origin-Host, or null. | `network_identity` |
+| `priority` | `details.priority` | Selected candidate priority. | `operational` |
+| `route_peer_id` | `msg.route_peer_id` | Configured target peer id, when resolved. | `configured_identifier` |
+| `route_tier` | `details.route_tier` | Selected routing tier: direct, exact, wildcard or default. | `operational` |
 | `session_id_hash` | `msg.session_id_hash` | Lowercase SHA-256 of Session-Id bytes, or null. | `derived_correlation` |
 

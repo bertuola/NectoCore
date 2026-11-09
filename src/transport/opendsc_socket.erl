@@ -10,7 +10,12 @@
 
 -doc "Call gen_tcp:listen/2 and synchronously report its bind result to the registry; return the original socket or error. Introduced in 0.1.0.".
 listen(Port, Opts) ->
-    Result = gen_tcp:listen(Port, Opts),
+    ListenOpts = [
+        {reuseaddr, true},
+        {backlog, 32}
+        | proplists:delete(backlog, proplists:delete(reuseaddr, Opts))
+    ],
+    Result = gen_tcp:listen(Port, ListenOpts),
     Ready =
         case Result of
             {ok, _} -> ok;

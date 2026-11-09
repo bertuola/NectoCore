@@ -151,8 +151,10 @@ expected_events() ->
         <<"diameter.realm.unreachable">>,
         <<"diameter.request.invalid">>,
         <<"diameter.request.rejected">>,
+        <<"diameter.routing.failover">>,
         <<"diameter.routing.forwarded">>,
-        <<"diameter.routing.rejected">>
+        <<"diameter.routing.rejected">>,
+        <<"diameter.routing.selected">>
     ].
 
 source_event_names() ->

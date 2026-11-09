@@ -72,6 +72,10 @@ invalid_response_is_rejected_test() ->
     ?assertEqual(
         {error, invalid_response},
         opendsc_alarm_disk_protocol:encode_response({error, unknown})
+    ),
+    ?assertEqual(
+        {error, invalid_response},
+        opendsc_alarm_disk_protocol:encode_response(not_a_response)
     ).
 
 decode_response(Header, Payload) ->

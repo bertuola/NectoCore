@@ -1,8 +1,10 @@
 # Architecture
 
 **Status:** F1 is a locally implemented TCP peer-connectivity foundation; F3
-realm relay routing is in progress with acceptance gates open. This is not a
-production-ready routing agent; no F1/F2 formal closure or release is claimed.
+relay routing is locally accepted and F6 runtime integration has focused
+OTP 29.1.2 verification with
+acceptance gates open. This is not a production-ready routing agent; no
+F1/F2 formal closure or release is claimed.
 
 ## Current process and ownership model
 
@@ -39,7 +41,7 @@ flowchart TD
     TCP --> REG
     SVC --> CB["Capabilities, disconnect, and request callbacks"]
     CB --> REG
-    CB --> ROUTE["Pure immutable realm-route and envelope helper"]
+    CB --> ROUTE["Pure immutable realm/Application-Id routing helper"]
     CB --> CALL["Public diameter:call transaction adapter"]
     CALL --> SVC
     REG --> LOG["Allowlisted structured JSON events"]
@@ -54,21 +56,30 @@ CEA 3010; duplicate inbound connections close without displacing the existing
 connection.
 
 The F1 base path retains its non-routing 3002 boundary. F3's relay path validates
-only the minimum base routing envelope and matches Destination-Realm to one
-configured peer. Application commands and payload remain opaque; the test-only
-S6a/S6d ULR/AIR dictionary is not a production payload decoder.
+only the minimum base routing envelope; F6 extends route matching with
+Destination-Host, Destination-Realm and Application-Id precedence, default
+routing, ordered typed AVP predicates, priority and weighted peer selection.
+Payload AVPs remain opaque unless a rule decodes a selected dictionary path;
+matching never rewrites the original AVPs. F6 adds no production 3GPP dictionary;
+the S6a/S6d and synthetic application dictionaries are test fixtures.
 
 The immutable route map contains configuration, never live connectivity.
-The registry remains the admission/association owner. Each send rechecks the
-exact target against admitted ownership, the public Diameter connections view's
-`watchdog=okay` state, exchanged application capabilities, and ingress/visited
-exclusions. Explicit `{peer, Owner}` candidates alone do not ensure eligibility.
-There is no alternate target, failover, session affinity or duplicate cache.
+The registry remains the admission/association owner. Candidate selection
+rechecks configured identity, admitted ownership, the public Diameter
+connections view's `watchdog=okay` state, exchanged application capabilities,
+and ingress/visited exclusions. Explicit `{peer, Owner}` candidates alone do
+not ensure eligibility. F6 selects the highest-priority eligible peer and
+weights ties; pending requests may fail over to an alternate eligible peer.
+There is no session-affinity or duplicate cache.
 
 The approved public `diameter:call/4` adapter uses the existing base alias with
 tagged per-request callback context; OTP's public call refuses the relay alias.
-OTP owns encoding, outgoing hop generation, transaction matching and the 5000ms
-answer timeout. The adapter appends the immediate exchanged sender's Origin-Host
+OTP owns encoding, outgoing hop generation, transaction matching and each
+attempt's timer. The callback keeps immutable request-local retry state and
+makes a separate public call per distinct peer attempt; it does not delegate
+Result-Code retry policy to OTP's transport failover callback. Route timeouts
+default to 1000 ms (100..5000), including legacy routes; there is no separate
+total request deadline. The adapter appends the immediate exchanged sender's Origin-Host
 as Route-Record and restores the incoming answer hop in the raw header/AVP
 response. It does not own a codec, hop table or new process.
 Local errors preserve ordered Proxy-Info, which the pinned OTP relay wrapper
@@ -77,13 +88,23 @@ otherwise drops on late generated errors. See [ADR 0007](adr/0007-realm-relay-ro
 Own loops yield 3005 before unknown realm (3003). Local destination, unusable/
 ineligible/source/visited target and delivery/timeout failures yield 3002.
 Mandatory protocol errors retain precedence. Error answers from the target
-are passed through. Safe routing events hash Session-Id, never payload;
+are passed through unless the matched route opts into exact base Result-Code
+retry with E set. Connection failure always permits a distinct alternate;
+timeout retries require `on_timeout`. Direct-host attempts retry only on
+connection failure into a matching named/default pool. Initial Result-Code
+exhaustion preserves its first triggering answer; other exhaustion yields 3002.
+Every alternate sets T. Safe routing events hash Session-Id, never payload
+or configured predicate literals;
 bounded telemetry is send intent, not successful delivery.
 The supported runtime transport remains TCP over IPv4 or IPv6.
 
 ## Current and future architecture
 
-- F6 adds full routing precedence, selection and failover; F3 is realm-only.
+- F6 implements routing precedence, typed AVP matching, selection and failover;
+  focused runtime tests pass, but full acceptance is pending. See the
+  [routing reference](operations/routing.md) and
+  [verification record](https://github.com/bertuola/OpenDSC/blob/main/specs/006-routing-model/quickstart.md).
+  F3 remains the one-peer-per-realm compatibility subset with F6's new timeout.
 - F5 includes a supervised alarm manager, SASL alarm adapter, environmental
   recovery and persistent transition history. Linux starts F5 only after
   history-path and independently supervised sampler preflight; Windows keeps

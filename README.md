@@ -10,12 +10,12 @@ An Erlang/OTP learning project for Diameter routing and governance, following IE
 
 ## What OpenDSC is
 
-The current implementation extends the F1 peer foundation with F3 realm relay
-routing; F3 local acceptance is verified. F2 and Linux/release acceptance gates
-remain open. The roadmap plans three
+The current implementation extends the F1 peer foundation with F3 relay routing
+and the F6 routing model; F6 implementation and local verification are complete.
+F2 and Linux/release acceptance gates remain open. The roadmap plans three
 roles, selectable per Diameter application and realm:
 
-- **Relay agent**: F1 exchanges capabilities and maintains peers; F3 adds startup-only realm routes to one eligible admitted peer, without application-payload decoding.
+- **Relay agent**: F1 exchanges capabilities and maintains peers; F3 adds startup-only realm routes to an eligible admitted peer. F6 adds typed decoding only for configured AVP rules, without rewriting payloads.
 - **Proxy agent (DRA / DEA)**: planned screening, modification and rejection; GSMA IR.88 border functions and PCRF session binding are not implemented.
 - **Edge middleware**: planned Diameter termination for backend applications; no HSS, PCRF or OCS backend is implemented.
 
@@ -32,7 +32,7 @@ The roadmap builds the routing agent (DRA) first and adds the edge (DEA) functio
 | F3  | S6a/S6d relay routing                            | Implemented locally; F3 acceptance verified                     |
 | F4  | Structured logging completion                    | Implemented locally; F4 local acceptance verified                |
 | F5  | Alarm management (SASL, os_mon)                  | In progress; acceptance gates open                              |
-| F6  | Routing model (precedence, selection, failover)  | Not started                                                    |
+| F6  | Routing model (precedence, selection, failover)  | Implemented locally; F6 acceptance gates verified               |
 | F7  | Interoperability lab                             | Not started                                                    |
 | F8  | SCTP transport                                   | Not started                                                    |
 | F9  | TLS over TCP with identity validation            | Not started                                                    |
@@ -72,7 +72,7 @@ It delivers peer connectivity:
 - Watchdog (DWR/DWA), reconnects of outbound peers, and graceful disconnect (DPR/DPA).
 - Structured JSON log events for the peer lifecycle and configuration.
 - F3 implemented locally: exact Destination-Realm routes, own/visited-loop
-  exclusion, OTP-owned transactions and 5000ms answer timeout, ordered Proxy-Info
+  exclusion, OTP-owned transactions and per-attempt timers, ordered Proxy-Info
   preservation, hashed-session routing events and bounded send-intent telemetry.
   S6a/S6d ULR/AIR are test scenarios, not local HSS behavior or payload screening.
   F3 full tests pass with fresh 89.52% combined core coverage (829/926 lines);
@@ -82,10 +82,16 @@ It delivers peer connectivity:
 
 ### Current limitations
 
-- Realm-only single-peer relay: no default route, balancing, application-specific
-  precedence or failover (F6). P-cleared/local/unusable/ineligible/source/visited
-  requests give 3002, unknown realm 3003 and own loop 3005; mandatory protocol
-  errors retain precedence. F1 base callbacks still reject rather than route.
+- F6 runtime integration has focused OTP 29.1.2 verification and its local
+  acceptance gates pass. Routing adds Destination-Host precedence, ordered typed
+  AVP rules for exact Application-Id routes, wildcard/default routes,
+  priority/weight pools and connection failover. Timeout and E-bit/exact-base-
+  Result-Code retries are opt-in per route. Per-attempt timeouts now default
+  to 1000 ms (100..5000), including legacy routes; there is no total deadline.
+  F6 adds no production 3GPP dictionaries. See the [routing reference](docs/operations/routing.md)
+  and [verification record](https://github.com/bertuola/OpenDSC/blob/main/specs/006-routing-model/quickstart.md).
+  Local backend delivery remains deferred to F13. The F1 base
+  callbacks still reject rather than route.
 - TCP only: no SCTP (F8) or TLS (F9).
 - Relay role only: no proxy behaviour, screening, topology hiding or middleware.
 - Configuration is read once at start-up; changes need a restart (F10).
@@ -175,7 +181,7 @@ remaining waived interactive file/stop checks.
 OpenDSC separates two kinds of configuration:
 
 - **Bootstrap settings** (local Diameter identity, listen addresses, transports) in the release configuration.
-- **Operational data** (`peers` and optional F3 `routes`, default `[]`) in one JSON file read at start-up.
+- **Operational data** (`peers`, optional `routes` defaulting to `[]`, and optional F6 `default_route`) in one JSON file read at start-up.
 
 Example peer file (see `docs/configuration.md` for the full reference):
 

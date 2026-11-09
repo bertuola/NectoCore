@@ -107,6 +107,48 @@ multiple_peers_keep_realm_available_test() ->
         lists:sort(Later)
     ).
 
+application_routes_keep_realm_available_test() ->
+    Config = #{
+        alarm_startup_grace_ms => 0,
+        alarm_raise_debounce_ms => 10,
+        alarm_clear_debounce_ms => 10,
+        alarm_duplicate_quiet_ms => 50
+    },
+    Routes = [
+        #{
+            realm => <<"home.example.net">>,
+            application_id => 16777251,
+            peers => [
+                #{peer_id => <<"a">>, priority => 10, weight => 2},
+                #{peer_id => <<"b">>, priority => 5, weight => 1}
+            ]
+        },
+        #{
+            realm => <<"HOME.EXAMPLE.NET">>,
+            application_id => 16777252,
+            peers => [#{peer_id => <<"c">>, priority => 1, weight => 1}]
+        }
+    ],
+    S0 = opendsc_alarm_conditions:new(Config, [<<"a">>, <<"b">>, <<"c">>], Routes, 0),
+    {S1, []} = opendsc_alarm_conditions:observe({peer, <<"a">>}, up, 1, S0),
+    {S2, []} = opendsc_alarm_conditions:observe({peer, <<"b">>}, down, 2, S1),
+    {S3, PeerActions} = opendsc_alarm_conditions:advance(12, S2),
+    ?assertEqual(
+        [
+            {raise, peer_down, {peer, <<"b">>}, major},
+            {raise, peer_down, {peer, <<"c">>}, major}
+        ],
+        lists:sort(PeerActions)
+    ),
+    {S4, []} = opendsc_alarm_conditions:observe({peer, <<"a">>}, down, 13, S3),
+    {_, Actions} = opendsc_alarm_conditions:advance(23, S4),
+    ?assert(
+        lists:member(
+            {raise, realm_unreachable, {realm, <<"home.example.net">>}, critical},
+            Actions
+        )
+    ).
+
 state(Grace, Raise, Clear, Quiet) ->
     opendsc_alarm_conditions:new(
         #{

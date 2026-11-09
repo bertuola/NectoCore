@@ -3,7 +3,7 @@
 ## Status
 
 Accepted implementation direction; local implementation is wired, while F5
-feature acceptance remains open. See the [F5 verification guide](../../specs/005-alarm-management/quickstart.md)
+feature acceptance remains open. See the [F5 verification guide](https://github.com/bertuola/OpenDSC/blob/main/specs/005-alarm-management/quickstart.md)
 for current evidence and remaining gates.
 
 ## Context

@@ -31,8 +31,17 @@
     "| peers[].port | peer_file | Integer | required | Outbound only, 1 through 65535; forbidden for inbound peers | cold | skip log entry |\n",
     "| peers[].local_address | peer_file | Literal IP address | optional | Optional for outbound peers; forbidden inbound; family must match address | cold | skip log entry |\n",
     "| routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | cold | startup failure |\n",
-    "| routes[].realm | peer_file | Diameter identity | required | Same identity policy as peer realms; first valid case-insensitive duplicate wins | cold | skip log entry |\n",
-    "| routes[].peer_id | peer_file | Nonempty string | required | Exact id of a retained valid peer; unknown fields reject only that route | cold | skip log entry |\n"
+    "| routes[].realm | peer_file | Diameter identity | required | Case-insensitive realm key; same Application-Id may have distinct ordered match expressions | cold | skip log entry |\n",
+    "| routes[].peer_id | peer_file | Nonempty string | optional | Legacy alternative to peers; exact id of a retained valid peer | cold | skip log entry |\n",
+    "| routes[].application_id | peer_file | Unsigned integer or wildcard | any | Omitted means any; otherwise 0 through 4294967295 | cold | skip log entry |\n",
+    "| routes[].action | peer_file | Enum | relay | Relay only | cold | skip log entry |\n",
+    "| routes[].peers | peer_file | Array of candidates | required with peer id alternative | Nonempty; at most four named-route candidates; unique exact retained peer IDs | cold | skip log entry |\n",
+    "| routes[].peers[].priority | peer_file | Integer | 1 | 0 through 65535; higher priority wins | cold | skip log entry |\n",
+    "| routes[].peers[].weight | peer_file | Integer | 1 | 1 through 1000 | cold | skip log entry |\n",
+    "| routes[].timeout_ms | peer_file | Integer (ms) | 1000 | 100 through 5000 per peer attempt | cold | skip log entry |\n",
+    "| routes[].failover | peer_file | Object | #{on_timeout => false,result_codes => []} | Distinct base Result-Codes 3000 through 5999; connection failures always permit retry | cold | skip log entry |\n",
+    "| routes[].match | peer_file | AVP expression | optional | Exact Application-Id required; 32 nodes, depth 8, path 8; dictionary resolution is deferred to routing | cold | skip log entry |\n",
+    "| default_route | peer_file | Route object | optional | Same peer, timeout and failover rules; uncapped candidate count; AVP match forbidden | cold | skip log entry |\n"
 >>.
 -doc "Validated Diameter Origin-Host identifier; callers should preserve its nominal identity.".
 -opaque host() :: binary().
@@ -61,7 +70,9 @@
     alarm_history_path => file:filename_all(),
     alarm_memory_clear_threshold := number(),
     alarm_disk_clear_threshold := number(),
-    routes => [route()]
+    routes => [route()],
+    default_route => map() | undefined,
+    application_dictionaries => map()
 }.
 -doc "Validated startup peer configuration decoded from the peer file.".
 -type peer() :: #{
@@ -73,10 +84,22 @@
     port => 1..65535,
     local_address => inet:ip_address()
 }.
--doc "Startup realm route referencing one retained configured peer.".
--type route() :: #{realm := realm(), peer_id := peer_id()}.
+-doc "Startup relay route keyed by realm and optionally Application-Id.".
+-type route() :: #{
+    realm := realm(),
+    application_id := non_neg_integer() | any,
+    action := relay,
+    peers := [map()],
+    match => map(),
+    timeout_ms := 100..5000,
+    failover := #{on_timeout := boolean(), result_codes := [3000..5999]}
+}.
 -doc "Coherently decoded startup peers and routes.".
--type operational() :: #{peers := [peer()], routes := [route()]}.
+-type operational() :: #{
+    peers := [peer()],
+    routes := [route()],
+    default_route => map() | undefined
+}.
 -export_type([config/0, host/0, peer/0, peer_id/0, realm/0, route/0, operational/0]).
 -export([
     bootstrap/1,
@@ -94,7 +117,7 @@
     schema/0
 ]).
 
--doc "Return authoritative bootstrap and operational peer/route metadata. Introduced in 0.1.0. Routes added by unreleased F3 work.".
+-doc "Return authoritative bootstrap and operational peer/route metadata. Introduced in 0.1.0. F6 extends the unreleased route shape with Application-Id, AVP rules, pools and retry policy.".
 -spec schema() -> [map()].
 schema() ->
     [
@@ -320,6 +343,7 @@ schema() ->
                 opendsc_app,
                 opendsc_config,
                 opendsc_registry,
+                opendsc_routing,
                 opendsc_service
             ]
         ),
@@ -328,7 +352,7 @@ schema() ->
             <<"Diameter identity">>,
             none,
             required,
-            <<"Same identity policy as peer realms; first valid case-insensitive duplicate wins">>,
+            <<"Case-insensitive realm key; same Application-Id may have distinct ordered match expressions">>,
             [
                 opendsc_alarm_conditions,
                 opendsc_alarm_sup,
@@ -341,8 +365,8 @@ schema() ->
             <<"routes[].peer_id">>,
             <<"Nonempty string">>,
             none,
-            required,
-            <<"Exact id of a retained valid peer; unknown fields reject only that route">>,
+            optional,
+            <<"Legacy alternative to peers; exact id of a retained valid peer">>,
             [
                 opendsc_alarm_conditions,
                 opendsc_config,
@@ -350,6 +374,84 @@ schema() ->
                 opendsc_registry,
                 opendsc_routing
             ]
+        ),
+        peer_schema(
+            <<"routes[].application_id">>,
+            <<"Unsigned integer or wildcard">>,
+            none,
+            <<"any">>,
+            <<"Omitted means any; otherwise 0 through 4294967295">>,
+            [opendsc_config, opendsc_routing]
+        ),
+        peer_schema(
+            <<"routes[].action">>,
+            <<"Enum">>,
+            none,
+            <<"relay">>,
+            <<"Relay only">>,
+            [opendsc_config]
+        ),
+        peer_schema(
+            <<"routes[].peers">>,
+            <<"Array of candidates">>,
+            none,
+            required_with_peer_id_alternative,
+            <<"Nonempty; at most four named-route candidates; unique exact retained peer IDs">>,
+            [
+                opendsc_alarm_conditions,
+                opendsc_config,
+                opendsc_diameter_cb,
+                opendsc_registry,
+                opendsc_routing
+            ]
+        ),
+        peer_schema(
+            <<"routes[].peers[].priority">>,
+            <<"Integer">>,
+            none,
+            1,
+            <<"0 through 65535; higher priority wins">>,
+            [opendsc_config, opendsc_routing]
+        ),
+        peer_schema(
+            <<"routes[].peers[].weight">>,
+            <<"Integer">>,
+            none,
+            1,
+            <<"1 through 1000">>,
+            [opendsc_config, opendsc_routing]
+        ),
+        peer_schema(
+            <<"routes[].timeout_ms">>,
+            <<"Integer">>,
+            <<"ms">>,
+            1000,
+            <<"100 through 5000 per peer attempt">>,
+            [opendsc_config, opendsc_diameter_cb, opendsc_routing]
+        ),
+        peer_schema(
+            <<"routes[].failover">>,
+            <<"Object">>,
+            none,
+            #{on_timeout => false, result_codes => []},
+            <<"Distinct base Result-Codes 3000 through 5999; connection failures always permit retry">>,
+            [opendsc_config, opendsc_diameter_cb]
+        ),
+        peer_schema(
+            <<"routes[].match">>,
+            <<"AVP expression">>,
+            none,
+            optional,
+            <<"Exact Application-Id required; 32 nodes, depth 8, path 8; dictionary resolution is deferred to routing">>,
+            [opendsc_config, opendsc_routing]
+        ),
+        peer_schema(
+            default_route,
+            <<"Route object">>,
+            none,
+            optional,
+            <<"Same peer, timeout and failover rules; uncapped candidate count; AVP match forbidden">>,
+            [opendsc_app, opendsc_config, opendsc_routing, opendsc_service]
         )
     ].
 
@@ -519,7 +621,11 @@ decode_operational(Data) ->
                 Routes when is_list(Routes) ->
                     {ok, Ps, Ds} = entries(Peers, 1, #{}, #{}, [], []),
                     {Rs, RDs} = route_entries(Routes, Ps, 1, #{}, [], []),
-                    {ok, #{peers => Ps, routes => Rs}, Ds ++ RDs};
+                    {Default, DefaultDiagnostics} = default_route(
+                        maps:get(<<"default_route">>, Root, undefined), Ps
+                    ),
+                    {ok, #{peers => Ps, routes => Rs, default_route => Default},
+                        Ds ++ RDs ++ DefaultDiagnostics};
                 _ ->
                     file_error(invalid_structure)
             end;
@@ -558,7 +664,7 @@ read_operational(Path) ->
                     {error, D#{path => Path}}
             end;
         {error, enoent} ->
-            {ok, #{peers => [], routes => []}, [
+            {ok, #{peers => [], routes => [], default_route => undefined}, [
                 #{event => <<"config.peers_file_missing">>, path => Path}
             ]};
         {error, R} ->
@@ -580,19 +686,71 @@ route_entries([], _, _, _, Rs, Ds) ->
 route_entries([Entry | Rest], Peers, N, Seen, Rs, Ds) ->
     try
         ensure(is_map(Entry), entry, invalid_entry),
-        ensure(maps:keys(Entry) -- [<<"realm">>, <<"peer_id">>] =:= [], entry, unknown_field),
+        ensure(
+            maps:keys(Entry) --
+                [
+                    <<"realm">>,
+                    <<"application_id">>,
+                    <<"action">>,
+                    <<"peer_id">>,
+                    <<"peers">>,
+                    <<"match">>,
+                    <<"timeout_ms">>,
+                    <<"failover">>
+                ] =:= [],
+            entry,
+            unknown_field
+        ),
         Realm = realm_identity(route_required(<<"realm">>, realm, Entry), realm),
-        Id = route_required(<<"peer_id">>, peer_id, Entry),
-        ensure(is_binary(Id) andalso byte_size(Id) > 0, peer_id, invalid_peer_id),
-        ensure(lists:any(fun(#{id := P}) -> P =:= Id end, Peers), peer_id, unknown_peer),
-        Key = identity_realm(Realm),
-        ensure(not maps:is_key(Key, Seen), realm, duplicate_realm),
+        ApplicationId = route_application_id(Entry),
+        Action = route_action(Entry),
+        RoutePeers = route_peers(Entry, Peers, true),
+        Match = route_match(Entry),
+        ensure(
+            Match =:= undefined orelse ApplicationId =/= any,
+            match,
+            match_requires_application_id
+        ),
+        Key = {identity_realm(Realm), ApplicationId},
+        ensure(
+            not maps:get(unconditional, maps:get(Key, Seen, #{}), false) orelse
+                Match =:= undefined,
+            match,
+            unconditional_route_must_be_last
+        ),
+        MatchKey = match_key(Match),
+        KeyState = maps:get(Key, Seen, #{matches => #{}, unconditional => false}),
+        ensure(
+            not maps:is_key(MatchKey, maps:get(matches, KeyState)),
+            match,
+            case Match of
+                undefined -> duplicate_route;
+                _ -> duplicate_match
+            end
+        ),
+        KeyState1 = KeyState#{
+            matches => (maps:get(matches, KeyState))#{MatchKey => true},
+            unconditional => Match =:= undefined
+        },
+        Route = #{
+            realm => Realm,
+            application_id => ApplicationId,
+            action => Action,
+            peers => RoutePeers,
+            timeout_ms => route_timeout(Entry),
+            failover => route_failover(Entry)
+        },
+        RetainedRoute =
+            case Match of
+                undefined -> Route;
+                _ -> Route#{match => Match}
+            end,
         route_entries(
             Rest,
             Peers,
             N + 1,
-            Seen#{Key => true},
-            [#{realm => Realm, peer_id => Id} | Rs],
+            Seen#{Key => KeyState1},
+            [RetainedRoute | Rs],
             Ds
         )
     catch
@@ -603,10 +761,283 @@ route_entries([Entry | Rest], Peers, N, Seen, Rs, Ds) ->
             route_entries(Rest, Peers, N + 1, Seen, Rs, [D | Ds])
     end.
 
+match_key(undefined) -> unconditional;
+match_key(Match) -> Match.
+
 route_required(Key, Field, Entry) ->
     case maps:find(Key, Entry) of
         {ok, Value} -> Value;
         error -> invalid(Field, missing_field)
+    end.
+
+route_application_id(Entry) ->
+    case maps:find(<<"application_id">>, Entry) of
+        error ->
+            any;
+        {ok, Id} ->
+            ensure(
+                is_integer(Id) andalso Id >= 0 andalso Id =< 16#FFFFFFFF,
+                application_id,
+                invalid_application_id
+            ),
+            Id
+    end.
+
+route_action(Entry) ->
+    case maps:get(<<"action">>, Entry, <<"relay">>) of
+        <<"relay">> -> relay;
+        _ -> invalid(action, unsupported_action)
+    end.
+
+route_peers(Entry, ConfiguredPeers, Named) ->
+    case {maps:find(<<"peer_id">>, Entry), maps:find(<<"peers">>, Entry)} of
+        {{ok, Id}, error} ->
+            [#{peer_id => configured_peer_id(Id, ConfiguredPeers), priority => 1, weight => 1}];
+        {error, {ok, PeerEntries}} when is_list(PeerEntries), PeerEntries =/= [] ->
+            case Named of
+                true -> ensure(length(PeerEntries) =< 4, peers, too_many_peers);
+                false -> ok
+            end,
+            route_peer_entries(PeerEntries, ConfiguredPeers, 1, #{}, []);
+        {error, {ok, _}} ->
+            invalid(peers, invalid_peer_list);
+        {{ok, _}, {ok, _}} ->
+            invalid(peers, conflicting_peer_fields);
+        {error, error} ->
+            invalid(peers, missing_field)
+    end.
+
+route_peer_entries([], _, _, _, Acc) ->
+    lists:reverse(Acc);
+route_peer_entries([Entry | Rest], ConfiguredPeers, Index, Seen, Acc) ->
+    ensure(is_map(Entry), peers, invalid_peer_entry),
+    ensure(
+        maps:keys(Entry) -- [<<"peer_id">>, <<"priority">>, <<"weight">>] =:= [],
+        peers,
+        unknown_field
+    ),
+    Id = configured_peer_id(route_required(<<"peer_id">>, peer_id, Entry), ConfiguredPeers),
+    ensure(not maps:is_key(Id, Seen), peers, duplicate_peer),
+    Priority = route_integer(maps:get(<<"priority">>, Entry, 1), priority, 0, 65535),
+    Weight = route_integer(maps:get(<<"weight">>, Entry, 1), weight, 1, 1000),
+    route_peer_entries(
+        Rest,
+        ConfiguredPeers,
+        Index + 1,
+        Seen#{Id => true},
+        [#{peer_id => Id, priority => Priority, weight => Weight} | Acc]
+    ).
+
+configured_peer_id(Id, ConfiguredPeers) ->
+    ensure(is_binary(Id) andalso byte_size(Id) > 0, peer_id, invalid_peer_id),
+    ensure(
+        lists:any(fun(#{id := PeerId}) -> PeerId =:= Id end, ConfiguredPeers),
+        peer_id,
+        unknown_peer
+    ),
+    Id.
+
+route_integer(Value, Field, Min, Max) ->
+    ensure(is_integer(Value) andalso Value >= Min andalso Value =< Max, Field, invalid_integer),
+    Value.
+
+route_timeout(Entry) ->
+    route_integer(maps:get(<<"timeout_ms">>, Entry, 1000), timeout_ms, 100, 5000).
+
+route_failover(Entry) ->
+    case maps:get(<<"failover">>, Entry, #{}) of
+        Policy when is_map(Policy) ->
+            ensure(
+                maps:keys(Policy) -- [<<"on_timeout">>, <<"result_codes">>] =:= [],
+                failover,
+                unknown_field
+            ),
+            OnTimeout = maps:get(<<"on_timeout">>, Policy, false),
+            ensure(is_boolean(OnTimeout), failover, invalid_on_timeout),
+            Codes = maps:get(<<"result_codes">>, Policy, []),
+            ensure(is_list(Codes), failover, invalid_result_codes),
+            ensure(
+                lists:all(fun(C) -> is_integer(C) andalso C >= 3000 andalso C =< 5999 end, Codes),
+                failover,
+                invalid_result_code
+            ),
+            ensure(length(lists:usort(Codes)) =:= length(Codes), failover, duplicate_result_code),
+            #{on_timeout => OnTimeout, result_codes => Codes};
+        _ ->
+            invalid(failover, invalid_failover)
+    end.
+
+route_match(Entry) ->
+    case maps:find(<<"match">>, Entry) of
+        error ->
+            undefined;
+        {ok, Expr} ->
+            {Normalized, _Nodes} = expression(Expr, 1, 0),
+            Normalized
+    end.
+
+expression(Expr, Depth, Nodes) when is_map(Expr) ->
+    ensure(Nodes < 32, match, too_many_nodes),
+    ensure(Depth =< 8, match, expression_too_deep),
+    case maps:keys(Expr) of
+        [<<"all">>] -> expression_group(all, maps:get(<<"all">>, Expr), Depth, Nodes);
+        [<<"any">>] -> expression_group(any, maps:get(<<"any">>, Expr), Depth, Nodes);
+        _ -> expression_predicate(Expr, Nodes)
+    end;
+expression(_, _, _) ->
+    invalid(match, invalid_expression).
+
+expression_group(Kind, Children, Depth, Nodes) ->
+    ensure(Depth =< 8, match, expression_too_deep),
+    ensure(is_list(Children) andalso Children =/= [], match, empty_group),
+    {Normalized, Count} = expression_children(Children, Depth + 1, Nodes + 1, []),
+    {#{Kind => Normalized}, Count}.
+
+expression_children([], _Depth, Nodes, Acc) ->
+    {lists:reverse(Acc), Nodes};
+expression_children([Child | Rest], Depth, Nodes, Acc) ->
+    {Normalized, Count} = expression(Child, Depth, Nodes),
+    expression_children(Rest, Depth, Count, [Normalized | Acc]).
+
+expression_predicate(Expr, Nodes) ->
+    Allowed = [<<"path">>, <<"operator">>, <<"value">>, <<"ignore_case">>],
+    ensure(maps:keys(Expr) -- Allowed =:= [], match, unknown_expression_field),
+    Path = route_path(route_required(<<"path">>, match, Expr)),
+    Operator = route_operator(route_required(<<"operator">>, match, Expr)),
+    IgnoreCase = maps:get(<<"ignore_case">>, Expr, false),
+    ensure(is_boolean(IgnoreCase), match, invalid_ignore_case),
+    ensure(
+        not IgnoreCase orelse lists:member(Operator, [equals, in, prefix, suffix, regex]),
+        match,
+        incompatible_ignore_case
+    ),
+    HasValue = maps:is_key(<<"value">>, Expr),
+    Value =
+        case Operator of
+            exists ->
+                ensure(not HasValue andalso not IgnoreCase, match, unexpected_value);
+            absent ->
+                ensure(not HasValue andalso not IgnoreCase, match, unexpected_value);
+            _ ->
+                ensure(HasValue, match, missing_value),
+                route_operator_value(Operator, maps:get(<<"value">>, Expr))
+        end,
+    Node =
+        case Operator of
+            exists -> #{path => Path, operator => Operator};
+            absent -> #{path => Path, operator => Operator};
+            _ -> #{path => Path, operator => Operator, value => Value}
+        end,
+    Node1 =
+        case IgnoreCase of
+            true -> Node#{ignore_case => true};
+            false -> Node
+        end,
+    {Node1, Nodes + 1}.
+
+route_path(Path) when is_list(Path), Path =/= [], length(Path) =< 8 ->
+    [route_path_segment(Segment) || Segment <- Path];
+route_path(_) ->
+    invalid(match, invalid_path).
+
+route_path_segment(Name) when is_binary(Name), byte_size(Name) > 0 ->
+    Name;
+route_path_segment(#{<<"vendor_id">> := Vendor, <<"code">> := Code} = Segment) ->
+    ensure(
+        maps:keys(Segment) -- [<<"vendor_id">>, <<"code">>] =:= [] andalso
+            is_integer(Vendor) andalso Vendor >= 0 andalso Vendor =< 16#FFFFFFFF andalso
+            is_integer(Code) andalso Code >= 0 andalso Code =< 16#FFFFFFFF,
+        match,
+        invalid_path_segment
+    ),
+    #{vendor_id => Vendor, code => Code};
+route_path_segment(_) ->
+    invalid(match, invalid_path_segment).
+
+route_operator(<<"equals">>) -> equals;
+route_operator(<<"in">>) -> in;
+route_operator(<<"range">>) -> range;
+route_operator(<<"prefix">>) -> prefix;
+route_operator(<<"suffix">>) -> suffix;
+route_operator(<<"regex">>) -> regex;
+route_operator(<<"exists">>) -> exists;
+route_operator(<<"absent">>) -> absent;
+route_operator(_) -> invalid(match, unsupported_operator).
+
+route_operator_value(equals, Value) ->
+    ensure(route_json_scalar(Value), match, invalid_value),
+    Value;
+route_operator_value(in, Values) when is_list(Values), Values =/= [] ->
+    ensure(lists:all(fun route_json_scalar/1, Values), match, invalid_value),
+    Values;
+route_operator_value(in, _) ->
+    invalid(match, invalid_value);
+route_operator_value(range, [Min, Max]) ->
+    ensure(is_number(Min) andalso is_number(Max) andalso Min =< Max, match, invalid_range),
+    [Min, Max];
+route_operator_value(range, #{<<"min">> := Min, <<"max">> := Max} = Bounds) ->
+    ensure(
+        maps:keys(Bounds) -- [<<"min">>, <<"max">>] =:= [] andalso
+            is_number(Min) andalso is_number(Max) andalso Min =< Max,
+        match,
+        invalid_range
+    ),
+    #{min => Min, max => Max};
+route_operator_value(range, _) ->
+    invalid(match, invalid_range);
+route_operator_value(Op, Pattern) when Op =:= prefix; Op =:= suffix; Op =:= regex ->
+    ensure(is_binary(Pattern), match, invalid_value),
+    case Op of
+        regex ->
+            ensure(byte_size(Pattern) =< 256, match, regex_too_long),
+            try re:compile(Pattern) of
+                {ok, _} -> Pattern;
+                {error, _} -> invalid(match, invalid_regex)
+            catch
+                _:_ -> invalid(match, invalid_regex)
+            end;
+        _ ->
+            Pattern
+    end.
+
+route_json_scalar(Value) ->
+    is_binary(Value) orelse is_integer(Value) orelse is_float(Value) orelse
+        is_boolean(Value) orelse Value =:= null.
+
+default_route(undefined, _) ->
+    {undefined, []};
+default_route(Entry, ConfiguredPeers) ->
+    try
+        ensure(is_map(Entry), default_route, invalid_entry),
+        ensure(
+            maps:keys(Entry) --
+                [
+                    <<"action">>,
+                    <<"peer_id">>,
+                    <<"peers">>,
+                    <<"timeout_ms">>,
+                    <<"failover">>
+                ] =:= [],
+            default_route,
+            unknown_field
+        ),
+        Route = #{
+            action => route_action(Entry),
+            peers => route_peers(Entry, ConfiguredPeers, false),
+            timeout_ms => route_timeout(Entry),
+            failover => route_failover(Entry)
+        },
+        {Route, []}
+    catch
+        throw:{invalid, Field, Reason} ->
+            {undefined, [
+                #{
+                    event => <<"config.route_invalid">>,
+                    index => 0,
+                    field => Field,
+                    reason => Reason
+                }
+            ]}
     end.
 
 -doc "Read and decode the peer file; a missing file produces an empty peer list and warning diagnostic. Introduced in 0.1.0.".

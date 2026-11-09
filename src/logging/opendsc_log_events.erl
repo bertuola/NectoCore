@@ -112,7 +112,7 @@ events() ->
             warning,
             [
                 {path, <<"Operational file path.">>},
-                {index, <<"One-based route index.">>},
+                {index, <<"One-based route index; 0 identifies the default route.">>},
                 {field, <<"Invalid field name.">>},
                 {reason, <<"Validation category.">>}
             ]
@@ -257,6 +257,17 @@ events() ->
             ]
         ),
         definition(
+            <<"diameter.routing.failover">>,
+            <<"An alternate eligible peer attempt started after connection failure, opt-in timeout or configured E-bit base Result-Code; not a delivery guarantee.">>,
+            info,
+            routing_fields() ++
+                [
+                    {reason,
+                        <<"Bounded retry trigger: connection_failure, answer_timeout or result_code.">>},
+                    {result_code, <<"Exact base Result-Code triggering retry, when applicable.">>}
+                ]
+        ),
+        definition(
             <<"diameter.routing.forwarded">>,
             <<"A routed request reached the encoded send-intent point; not a delivery guarantee.">>,
             debug,
@@ -271,6 +282,12 @@ events() ->
                     {result_code, <<"Returned result code.">>},
                     {reason, <<"Bounded routing failure category.">>}
                 ]
+        ),
+        definition(
+            <<"diameter.routing.selected">>,
+            <<"An eligible peer was selected with tier and priority; no AVP values or configured predicate literals are emitted.">>,
+            debug,
+            routing_fields()
         )
     ].
 
@@ -463,6 +480,8 @@ field_meaning(node) ->
     <<"OTP node identity.">>;
 field_meaning(service) ->
     <<"OpenDSC service identity.">>;
+field_meaning(index) ->
+    <<"One-based peer or route entry index; 0 identifies the default route.">>;
 field_meaning(transport_protocol) ->
     <<"Transport protocol.">>;
 field_meaning(reason_detail) ->
@@ -535,6 +554,8 @@ allowed_fields() ->
                 field,
                 setting,
                 route_peer_id,
+                route_tier,
+                priority,
                 session_id_hash,
                 hop_by_hop_id,
                 end_to_end_id,
@@ -569,6 +590,8 @@ allowed_fields() ->
 -doc "Return the existing event-specific logger level; watchdog okay is info, other watchdog states warn, and unknown events default to info. Introduced in 0.1.0.".
 -spec level(binary(), map()) -> error | warning | info | debug.
 level(<<"diameter.routing.forwarded">>, _) -> debug;
+level(<<"diameter.routing.selected">>, _) -> debug;
+level(<<"diameter.routing.failover">>, _) -> info;
 level(<<"alarm.raised">>, _) -> warning;
 level(<<"alarm.changed">>, _) -> warning;
 level(<<"diameter.routing.rejected">>, _) -> warning;
@@ -616,6 +639,8 @@ alarm_fields() ->
 routing_fields() ->
     [
         {route_peer_id, <<"Configured target peer id, when resolved.">>},
+        {route_tier, <<"Selected routing tier: direct, exact, wildcard or default.">>},
+        {priority, <<"Selected candidate priority.">>},
         {session_id_hash, <<"Lowercase SHA-256 of Session-Id bytes, or null.">>},
         {hop_by_hop_id, <<"Incoming Hop-by-Hop Identifier.">>},
         {end_to_end_id, <<"Incoming End-to-End Identifier.">>},

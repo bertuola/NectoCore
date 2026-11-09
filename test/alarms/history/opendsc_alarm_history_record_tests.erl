@@ -48,6 +48,7 @@ invalid_records_are_rejected_test() ->
         end,
         [
             #{transition => unknown, alarm => Alarm},
+            #{transition => raised, alarm => Alarm#{event_type => communicationsAlarm}},
             #{transition => raised, alarm => Alarm#{details => #{reason => <<"raw-data">>}}},
             #{transition => raised, alarm => Alarm#{key => {memory_high, {peer, <<"bad">>}}}},
             #{transition => raised, alarm => Alarm#{last_changed => -1}},

@@ -9,7 +9,7 @@
     "| alarm_history_path | bootstrap | Absolute filesystem path | required | Private Linux path outside the release | cold | startup failure |\n",
     "| peers[].id | peer_file | Nonempty string | required | Unique within the file; duplicate ids and unknown fields reject only that entry | cold | skip log entry |\n",
     "| routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | cold | startup failure |\n",
-    "| routes[].realm | peer_file | Diameter identity | required | Same identity policy as peer realms; first valid case-insensitive duplicate wins | cold | skip log entry |\n"
+    "| routes[].realm | peer_file | Diameter identity | required | Case-insensitive realm key; same Application-Id may have distinct ordered match expressions | cold | skip log entry |\n"
 >>.
 -behaviour(supervisor).
 -export([start_link/2, init/1]).
@@ -127,7 +127,10 @@ validated_history(_) ->
 init({Config, Peers}) ->
     StoreConfig = Config#{
         alarm_peers => [Id || #{id := Id} <- Peers],
-        alarm_realms => [Realm || #{realm := Realm} <- maps:get(routes, Config, [])]
+        alarm_realms => lists:usort([
+            opendsc_config:identity_realm(Realm)
+         || #{realm := Realm} <- maps:get(routes, Config, [])
+        ])
     },
     {ok,
         {#{strategy => rest_for_one, intensity => 3, period => 10}, [

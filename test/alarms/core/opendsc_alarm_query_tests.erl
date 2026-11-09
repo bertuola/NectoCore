@@ -12,6 +12,7 @@ filter_validation_test() ->
             transition => acknowledged
         })
     ),
+    ?assert(opendsc_alarm_query:valid_filters(#{object => {realm, <<"example.net">>}})),
     ?assert(opendsc_alarm_query:valid_filters(#{object => {node, 'old@node'}})),
     ?assert(opendsc_alarm_query:valid_filters(#{object => {node, <<"old@node">>}})),
     lists:foreach(

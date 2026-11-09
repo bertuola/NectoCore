@@ -18,7 +18,8 @@
     "| peers[].address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1 | cold | skip log entry |\n",
     "| peers[].port | peer_file | Integer | required | Outbound only, 1 through 65535; forbidden for inbound peers | cold | skip log entry |\n",
     "| peers[].local_address | peer_file | Literal IP address | optional | Optional for outbound peers; forbidden inbound; family must match address | cold | skip log entry |\n",
-    "| routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | cold | startup failure |\n"
+    "| routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | cold | startup failure |\n",
+    "| default_route | peer_file | Route object | optional | Same peer, timeout and failover rules; uncapped candidate count; AVP match forbidden | cold | skip log entry |\n"
 >>.
 -include_lib("diameter/include/diameter.hrl").
 %% OTP 29.1.2 incorrectly types the repeated Supported-Vendor-Id capability as scalar.
@@ -59,6 +60,24 @@ init({C, Peers}) ->
 init_service(C, Peers) ->
     ok = opendsc_registry:prepare_listener(),
     true = diameter:subscribe(opendsc),
+    Dictionaries = maps:get(application_dictionaries, C, #{
+        0 => base_dictionary()
+    }),
+    Routes = opendsc_routing:compile(
+        maps:get(routes, C, []),
+        Peers,
+        maps:get(default_route, C, undefined),
+        Dictionaries
+    ),
+    lists:foreach(
+        fun(D) ->
+            opendsc_log:emit(
+                maps:get(event, D),
+                maps:merge(maps:with([origin_host, origin_realm], C), maps:remove(event, D))
+            )
+        end,
+        maps:get(diagnostics, Routes)
+    ),
     Options = [
         {'Origin-Host', maps:get(origin_host, C)},
         {'Origin-Realm', maps:get(origin_realm, C)},
@@ -73,9 +92,7 @@ init_service(C, Peers) ->
             {dictionary, diameter_gen_relay},
             {module, [
                 opendsc_diameter_cb,
-                opendsc_routing:compile(
-                    maps:get(routes, C, []), Peers
-                )
+                Routes
             ]},
             {request_errors, callback}
         ]},
@@ -107,6 +124,46 @@ init_service(C, Peers) ->
             end;
         {error, R} ->
             {stop, R}
+    end.
+
+base_dictionary() ->
+    Dictionary = diameter_gen_base_rfc6733,
+    Types = proplists:get_value(avp_types, Dictionary:dict()),
+    #{avps => [base_descriptor(Name, Type, Types, 0) || {Name, _, Type, _} <- Types]}.
+
+base_descriptor(Name, Type, Types, Depth) ->
+    Dictionary = diameter_gen_base_rfc6733,
+    Atom = list_to_existing_atom(Name),
+    {Code, _, _Vendor} = Dictionary:avp_header(Atom),
+    Base = #{
+        name => list_to_binary(Name),
+        code => Code,
+        vendor_id => 0,
+        type => list_to_existing_atom(Type)
+    },
+    case {Type, Depth < 8} of
+        {"Grouped", true} ->
+            Base#{
+                children => [
+                    base_descriptor(N, T, Types, Depth + 1)
+                 || {N, _, T, _} <- Types,
+                    Dictionary:avp_arity(Atom, list_to_existing_atom(N)) =/= 0
+                ]
+            };
+        {"Enumerated", _} ->
+            Base#{
+                enum => maps:from_list([
+                    {list_to_binary(N), V}
+                 || {N, V} <-
+                        proplists:get_value(
+                            Name,
+                            proplists:get_value(enum, Dictionary:dict()),
+                            []
+                        )
+                ])
+            };
+        _ ->
+            Base
     end.
 -doc "Handle bounded stop requests and reject unsupported calls with an error reply. This is the gen_server callback. Introduced in 0.1.0.".
 handle_call(stop, _, #{stopped := true, result := Result} = S) ->

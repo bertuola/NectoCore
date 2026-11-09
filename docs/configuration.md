@@ -3,7 +3,9 @@
 OpenDSC reads configuration once at application startup. Changes require a restart.
 There is no peer-status API, runtime reload or metrics endpoint. Peer state is
 available through structured JSON logs and the F5 in-node alarm API. F3 adds
-startup-only realm routes; its acceptance gates remain open. F5 alarms run on
+startup-only realm routes; F6 extends them with typed AVP rules, peer pools and
+per-route retry policies. F6 focused checks pass; full acceptance remains open.
+F5 alarms run on
 Linux only and require the persistent history and sampler-service setup below;
 Windows application startup explicitly disables F5.
 
@@ -55,8 +57,9 @@ no F5 handlers, timers or environmental policy are installed.
 ## Peer file
 
 The root is a JSON object containing a `peers` array, without a schema version.
-The optional sibling `routes` array defaults to `[]`; other root extensions
-retain their existing behavior. Unknown fields inside a peer invalidate that entry.
+The optional sibling `routes` array defaults to `[]`; `default_route` is optional.
+Other root extensions retain their existing behavior. Unknown fields inside a
+peer invalidate that entry.
 See [the peer example](../config/peers.json).
 
 | Parameter | Source | Type | Default | Valid values | Change class | Effect |
@@ -81,21 +84,107 @@ Invalid bootstrap, malformed JSON, absent/non-array `peers`, and other read erro
 fail startup with structured errors. An occupied listener also fails startup;
 asynchronous transport registration alone is not treated as listener readiness.
 
-## Realm routes (F3)
+## Routing rules (F3 and F6)
 
 | Parameter | Source | Type | Default | Valid values | Change class | Effect |
 |---|---|---|---|---|---|---|
 | routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | cold | startup failure |
-| routes[].realm | peer_file | Diameter identity | required | Same identity policy as peer realms; first valid case-insensitive duplicate wins | cold | skip log entry |
-| routes[].peer_id | peer_file | Nonempty string | required | Exact id of a retained valid peer; unknown fields reject only that route | cold | skip log entry |
+| routes[].realm | peer_file | Diameter identity | required | Case-insensitive realm key; same Application-Id may have distinct ordered match expressions | cold | skip log entry |
+| routes[].peer_id | peer_file | Nonempty string | optional | Legacy alternative to peers; exact id of a retained valid peer | cold | skip log entry |
+| routes[].application_id | peer_file | Unsigned integer or wildcard | any | Omitted means any; otherwise 0 through 4294967295 | cold | skip log entry |
+| routes[].action | peer_file | Enum | relay | Relay only | cold | skip log entry |
+| routes[].peers | peer_file | Array of candidates | required with peer id alternative | Nonempty; at most four named-route candidates; unique exact retained peer IDs | cold | skip log entry |
+| routes[].peers[].priority | peer_file | Integer | 1 | 0 through 65535; higher priority wins | cold | skip log entry |
+| routes[].peers[].weight | peer_file | Integer | 1 | 1 through 1000 | cold | skip log entry |
+| routes[].timeout_ms | peer_file | Integer (ms) | 1000 | 100 through 5000 per peer attempt | cold | skip log entry |
+| routes[].failover | peer_file | Object | #{on_timeout => false,result_codes => []} | Distinct base Result-Codes 3000 through 5999; connection failures always permit retry | cold | skip log entry |
+| routes[].match | peer_file | AVP expression | optional | Exact Application-Id required; 32 nodes, depth 8, path 8; dictionary resolution is deferred to routing | cold | skip log entry |
+| default_route | peer_file | Route object | optional | Same peer, timeout and failover rules; uncapped candidate count; AVP match forbidden | cold | skip log entry |
 
 Peers are validated before routes, regardless of textual key order. An invalid
 route object, missing/unknown field, invalid realm/id, reference to a skipped
-or absent peer, or duplicate canonical realm skips only that route.
-The first **valid** case-insensitive realm wins. Multiple realms may reference
-one retained peer, inbound or outbound. No route is inferred from a peer's realm.
-`routes` with any non-array value fails whole-file validation, including through
-the compatibility peer-only decoder/reader.
+or absent peer, or duplicate expression for a canonical `{realm, application_id}`
+key skips only
+that route. Realm matching is case-insensitive. An omitted `application_id`
+matches any application; an explicit value is an unsigned 32-bit integer.
+Distinct AVP expressions may share a key and are evaluated in file order.
+The first matching rule wins; an unconditional catch-all for that key must
+come last. An exact-key expression miss can proceed to wildcard/default
+routes, but a matched route without an eligible peer returns 3002 rather than
+trying a later rule or lower tier. Multiple realms may reference one retained
+peer, inbound or outbound. No route is
+inferred from a peer's realm. `routes` with any non-array value fails whole-file
+validation, including through the compatibility peer-only decoder/reader.
+
+F6 accepts only the `relay` action. A route may use the legacy `peer_id` field
+or a nonempty `peers` array, but not both. A named route has at most four
+distinct candidates. Each peer entry requires a retained
+`peer_id`; `priority` defaults to 1 and is bounded to 0..65535, while `weight`
+defaults to 1 and is bounded to 1..1000. Higher priority wins; equal-priority
+peers share traffic in proportion to weight. The optional top-level
+`default_route` uses the same action and peer-list syntax, without the
+named-route candidate-count cap, and is used only when
+no realm/Application-Id route matches. A malformed default route is skipped
+and reported with `config.route_invalid` index 0; numbered route entries use
+one-based indexes.
+
+`timeout_ms` is an integer per-peer-attempt timeout, default 1000 ms, range
+100..5000 ms, for both legacy and pool routes. It replaces F3's 5000 ms default.
+There is no total request deadline; total elapsed time can grow with the number
+of attempts. A direct-host attempt uses the first matching realm route's
+timeout, else the default route's timeout, else 1000 ms.
+
+The optional `failover` object accepts only `on_timeout` (boolean, default
+`false`) and `result_codes` (distinct exact integers in 3000..5999, default
+`[]`, no new list-length cap). Connection failure always permits retry.
+Timeout retries are opt-in. Result-Code retries require an error answer's
+E bit and an exact listed base Result-Code, not Experimental-Result or a
+vendor-specific lookalike. Each distinct peer is attempted at most once;
+alternates set T. Retry selection rechecks eligibility, priority and weight
+within the matched pool. Non-trigger answers stop retry unchanged; exhaustion
+preserves the first triggering error answer for an initial Result-Code trigger,
+otherwise returns 3002. Direct-host timeout/Result-Code retries are disabled;
+a direct connection failure may enter a matching route/default pool, whose
+policy then governs attempts.
+
+### AVP expressions
+
+Only named routes with an explicit Application-Id may contain `match`.
+The default route cannot contain `match`, realm or Application-Id selectors.
+An expression is either a nonempty `all`/`any` array of expressions, or a
+predicate with `path`, `operator`, an operator-specific `value`, and optional
+boolean `ignore_case` (default `false`, textual/byte comparisons only).
+There is no `not`. A tree has at most 32 nodes and depth 8; each path is a
+nonempty array of at most eight dictionary names or numeric
+`{"vendor_id": 0, "code": 1}` selectors, mixed as needed for grouped children.
+
+Names resolve case-insensitively in the request application's dictionary.
+Ambiguous names require numeric disambiguation. Values must match the decoded
+dictionary type; enumerated literals accept numeric codes or case-insensitive
+dictionary names. Repeated occurrences use any-occurrence semantics. Grouped
+AVPs allow child traversal and `exists`/`absent`, not scalar comparison.
+Missing or undecodable values do not match (except explicit `absent` for a
+missing path); matching never rewrites packet AVPs.
+
+| Operator | Value and behavior |
+| --- | --- |
+| `equals` | One type-compatible scalar |
+| `in` | Nonempty list of type-compatible scalars |
+| `range` | Inclusive numeric `{"min": 1, "max": 10}` bounds |
+| `prefix`, `suffix` | Text/bytes; case-sensitive unless `ignore_case` is true |
+| `regex` | Erlang `re` pattern, compiled at startup, at most 256 bytes |
+| `exists`, `absent` | No `value`; test path presence/absence |
+
+Regex evaluation bounds input to 4096 bytes, `match_limit` to 100000 and
+`match_limit_recursion` to 1000 per predicate. Oversize values and runtime
+match-limit results are non-matches with bounded diagnostics. No implicit
+Unicode normalization is applied. Unsupported dictionaries/selectors/types
+or invalid literals/regexes invalidate only their route. F6 adds no production
+3GPP dictionaries; tests inject a synthetic application dictionary. Deploy
+AVP rules only for an Application-Id whose dictionary is supplied by the
+service. Never place subscriber data in examples or log predicate literals.
+
+### Example
 
 <!-- example: illustrative; reason: synthetic startup route shape; does not replace the inbound-only shipped peer file -->
 ```json
@@ -103,20 +192,40 @@ the compatibility peer-only decoder/reader.
   "peers": [
     {"id": "test-hss", "origin_host": "hss.example.net",
      "origin_realm": "example.net", "direction": "outbound",
-     "address": "127.0.0.1", "port": 13869}
+     "address": "127.0.0.1", "port": 13869},
+    {"id": "test-hss-backup", "origin_host": "hss-backup.example.net",
+     "origin_realm": "example.net", "direction": "outbound",
+     "address": "127.0.0.1", "port": 13870}
   ],
-  "routes": [{"realm": "home.example.net", "peer_id": "test-hss"}]
+  "routes": [{
+    "realm": "home.example.net",
+    "application_id": 16777251,
+    "action": "relay",
+    "timeout_ms": 1000,
+    "failover": {"on_timeout": true, "result_codes": [3002]},
+    "peers": [
+      {"peer_id": "test-hss", "priority": 10, "weight": 3},
+      {"peer_id": "test-hss-backup", "priority": 5, "weight": 1}
+    ]
+  }],
+  "default_route": {
+    "action": "relay",
+    "timeout_ms": 1000,
+    "failover": {"on_timeout": false, "result_codes": []},
+    "peers": [{"peer_id": "test-hss", "priority": 1, "weight": 1}]
+  }
 }
 ```
 
-`config.route_invalid` gives the one-based index and bounded field/reason
-without raw entries or unknown field names. `config.routes_loaded` counts
-retained/skipped routes after successful processing; a missing file produces
-only the existing missing-file warning, not a loaded event.
+`config.route_invalid` gives the route index and bounded field/reason without
+raw entries or unknown field names. `config.routes_loaded` counts retained and
+skipped route entries after successful processing; an invalid default route
+also contributes one skipped entry. A missing file produces only the existing
+missing-file warning, not a loaded event.
 The application reads and decodes the operational file once into a coherent
-peer/route object. Restart rereads it. No hot reload, default route, balancing,
-failover, Destination-Host precedence table, or application-specific route
-is provided; F6 owns the complete routing model.
+peer/route object. Restart rereads it. There is no hot reload; F10 owns runtime
+configuration updates. See the [routing reference](operations/routing.md) for
+Destination-Host precedence, eligibility, weighted selection and failover.
 
 ## Admission and capabilities
 
@@ -144,9 +253,12 @@ The minimum relay envelope requires Origin-Host, Origin-Realm and
 Destination-Realm; missing mandatory identities give 5005, duplicate singleton
 routing AVPs 5009 and invalid identities 5004. An own Route-Record loop gives
 3005 before unknown realm lookup (3003). Local Destination-Host, unusable/
-ineligible/source/visited target, delivery failure or the fixed 5000ms answer
-timeout gives 3002. No alternate peer is tried. Target error answers remain
-unchanged. Generated errors preserve Session-Id, ordered Proxy-Info and required
+ineligible/source/visited target and initial connection/timeout exhaustion
+give 3002. F6's per-attempt timeout defaults to 1000 ms, including legacy
+routes. Alternates follow the matched pool's connection/opt-in timeout/error
+policy described above. Non-trigger target answers remain unchanged; initial
+Result-Code exhaustion preserves its first triggering error answer.
+Generated errors preserve Session-Id, ordered Proxy-Info and required
 Failed-AVP, with the original incoming identifiers.
 
 CER/CEA advertise only Relay Auth-Application-Id 4294967295, configured local

@@ -19,8 +19,9 @@
     "| peers[].port | peer_file | Integer | required | Outbound only, 1 through 65535; forbidden for inbound peers | cold | skip log entry |\n",
     "| peers[].local_address | peer_file | Literal IP address | optional | Optional for outbound peers; forbidden inbound; family must match address | cold | skip log entry |\n",
     "| routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | cold | startup failure |\n",
-    "| routes[].realm | peer_file | Diameter identity | required | Same identity policy as peer realms; first valid case-insensitive duplicate wins | cold | skip log entry |\n",
-    "| routes[].peer_id | peer_file | Nonempty string | required | Exact id of a retained valid peer; unknown fields reject only that route | cold | skip log entry |\n"
+    "| routes[].realm | peer_file | Diameter identity | required | Case-insensitive realm key; same Application-Id may have distinct ordered match expressions | cold | skip log entry |\n",
+    "| routes[].peer_id | peer_file | Nonempty string | optional | Legacy alternative to peers; exact id of a retained valid peer | cold | skip log entry |\n",
+    "| routes[].peers | peer_file | Array of candidates | required with peer id alternative | Nonempty; at most four named-route candidates; unique exact retained peer IDs | cold | skip log entry |\n"
 >>.
 -type identifier_context() :: #{
     peer_id := opendsc_config:peer_id(),
@@ -113,12 +114,10 @@ init({C, Peers}) ->
     {ok, S} = init(Peers),
     T = maps:get(table, S),
     lists:foreach(
-        fun(#{realm := Realm, peer_id := PeerId}) ->
-            true = ets:insert(
-                T, {{route, Realm}, #{realm => Realm, peer_id => PeerId, usable => false}}
-            )
+        fun({Realm, Route}) ->
+            true = ets:insert(T, {{route, Realm}, Route})
         end,
-        maps:get(routes, C, [])
+        configured_realm_routes(maps:get(routes, C, []))
     ),
     {ok, condition_init(C, Peers, S#{config => C})};
 init(Peers) ->
@@ -837,34 +836,19 @@ reserve(P, Owner, Tcp, C, #{reservations := Rs} = S) ->
 set_route_usability(T, PeerId, Usable) ->
     lists:foreach(
         fun
-            ({{route, Realm}, #{peer_id := RoutePeerId} = Route}) ->
-                case RoutePeerId =:= PeerId of
-                    true -> true = ets:insert(T, {{route, Realm}, Route#{usable => Usable}});
-                    false -> ok
-                end;
-            (_) ->
-                ok
-        end,
-        ets:tab2list(T)
-    ).
-
-emit_unreachable_routes(C, S, At) ->
-    T = maps:get(table, S),
-    lists:foreach(
-        fun
-            ({{route, Realm}, #{peer_id := PeerId, usable := true} = Route}) ->
-                case PeerId =:= maps:get(peer_id, C, undefined) of
+            ({{route, Realm}, #{peer_ids := PeerIds, peer_states := States} = Route}) ->
+                case lists:member(PeerId, PeerIds) of
                     true ->
-                        true = ets:insert(T, {{route, Realm}, Route#{usable => false}}),
-                        opendsc_log:emit(
-                            <<"diameter.realm.unreachable">>,
-                            C#{
-                                destination_realm => Realm,
-                                realms_without_route => [Realm],
-                                uptime_ms => max(
-                                    0, At - maps:get(up_at, C, maps:get(started, C, At))
-                                )
-                            }
+                        UpdatedStates = States#{PeerId => Usable},
+                        IsUsable = lists:any(
+                            fun({_Id, State}) -> State end,
+                            maps:to_list(UpdatedStates)
+                        ),
+                        true = ets:insert(
+                            T,
+                            {{route, Realm}, Route#{
+                                peer_states => UpdatedStates, usable => IsUsable
+                            }}
                         );
                     false ->
                         ok
@@ -874,6 +858,83 @@ emit_unreachable_routes(C, S, At) ->
         end,
         ets:tab2list(T)
     ).
+
+emit_unreachable_routes(C, S, At) ->
+    T = maps:get(table, S),
+    PeerId = maps:get(peer_id, C, undefined),
+    lists:foreach(
+        fun
+            (
+                {
+                    {route, Realm},
+                    #{peer_ids := PeerIds, peer_states := States, usable := true} = Route
+                }
+            ) ->
+                case lists:member(PeerId, PeerIds) of
+                    true ->
+                        UpdatedStates = States#{PeerId => false},
+                        IsUsable = lists:any(
+                            fun({_Id, State}) -> State end,
+                            maps:to_list(UpdatedStates)
+                        ),
+                        true = ets:insert(
+                            T,
+                            {{route, Realm}, Route#{
+                                peer_states => UpdatedStates, usable => IsUsable
+                            }}
+                        ),
+                        case IsUsable of
+                            true ->
+                                ok;
+                            false ->
+                                DisplayRealm = maps:get(realm, Route, Realm),
+                                opendsc_log:emit(
+                                    <<"diameter.realm.unreachable">>,
+                                    C#{
+                                        destination_realm => DisplayRealm,
+                                        realms_without_route => [DisplayRealm],
+                                        uptime_ms => max(
+                                            0, At - maps:get(up_at, C, maps:get(started, C, At))
+                                        )
+                                    }
+                                )
+                        end;
+                    false ->
+                        ok
+                end;
+            (_) ->
+                ok
+        end,
+        ets:tab2list(T)
+    ).
+
+configured_realm_routes(Routes) ->
+    Grouped = lists:foldl(
+        fun(#{realm := Realm} = Route, Acc) ->
+            Key = opendsc_config:identity_realm(Realm),
+            PeerIds = lists:usort(route_peer_ids(Route)),
+            Existing = maps:get(Key, Acc, #{
+                realm => Realm,
+                peer_ids => [],
+                peer_states => #{},
+                usable => false
+            }),
+            AllIds = lists:usort(maps:get(peer_ids, Existing) ++ PeerIds),
+            States = maps:merge(
+                maps:from_list([{Id, false} || Id <- AllIds]),
+                maps:get(peer_states, Existing)
+            ),
+            Acc#{Key => Existing#{peer_ids => AllIds, peer_states => States}}
+        end,
+        #{},
+        Routes
+    ),
+    maps:to_list(Grouped).
+
+route_peer_ids(#{peers := Peers}) ->
+    [maps:get(peer_id, Peer) || Peer <- Peers];
+route_peer_ids(#{peer_id := PeerId}) ->
+    [PeerId].
 
 reject(Result, Reason, H, R, C, S) ->
     {Role, Source} =

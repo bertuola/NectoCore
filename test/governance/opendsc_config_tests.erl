@@ -221,7 +221,7 @@ operational_route_contract_test() ->
             routes := [
                 #{
                     realm := <<"home.example.net">>,
-                    peer_id := <<"in">>
+                    peers := [#{peer_id := <<"in">>}]
                 }
             ]
         },
@@ -229,7 +229,7 @@ operational_route_contract_test() ->
         opendsc_config:decode_operational(json:encode(PeerOnly#{<<"routes">> => Routes})),
     ?assertEqual(
         [
-            duplicate_realm,
+            duplicate_route,
             unknown_peer,
             invalid_identity,
             invalid_peer_id,
@@ -258,6 +258,266 @@ operational_route_contract_test() ->
         {ok, #{peers := [], routes := []}, [#{event := <<"config.peers_file_missing">>}]},
         opendsc_config:read_operational(Missing)
     ).
+
+routing_model_configuration_test() ->
+    Peer = peer(),
+    Backup = Peer#{<<"id">> => <<"backup">>, <<"origin_host">> => <<"backup.example.net">>},
+    Config = #{
+        <<"peers">> => [Peer, Backup],
+        <<"routes">> => [
+            #{
+                <<"realm">> => <<"home.example.net">>,
+                <<"application_id">> => 16777251,
+                <<"action">> => <<"relay">>,
+                <<"peers">> => [
+                    #{<<"peer_id">> => <<"in">>, <<"priority">> => 10, <<"weight">> => 3},
+                    #{<<"peer_id">> => <<"backup">>, <<"priority">> => 10, <<"weight">> => 1}
+                ]
+            },
+            #{<<"realm">> => <<"HOME.EXAMPLE.NET">>, <<"peer_id">> => <<"in">>}
+        ],
+        <<"default_route">> => #{
+            <<"action">> => <<"relay">>,
+            <<"peers">> => [#{<<"peer_id">> => <<"backup">>}]
+        }
+    },
+    {ok, #{routes := [Specific, Wildcard], default_route := Default}, []} =
+        opendsc_config:decode_operational(json:encode(Config)),
+    ?assertEqual(16777251, maps:get(application_id, Specific)),
+    ?assertEqual(
+        [
+            #{peer_id => <<"in">>, priority => 10, weight => 3},
+            #{peer_id => <<"backup">>, priority => 10, weight => 1}
+        ],
+        maps:get(peers, Specific)
+    ),
+    ?assertEqual(any, maps:get(application_id, Wildcard)),
+    ?assertEqual(
+        [#{peer_id => <<"in">>, priority => 1, weight => 1}],
+        maps:get(peers, Wildcard)
+    ),
+    ?assertEqual(1000, maps:get(timeout_ms, Specific)),
+    ?assertEqual(#{on_timeout => false, result_codes => []}, maps:get(failover, Specific)),
+    ?assertEqual(1000, maps:get(timeout_ms, Default)),
+    ?assertEqual(#{on_timeout => false, result_codes => []}, maps:get(failover, Default)),
+    ?assertEqual(
+        [#{peer_id => <<"backup">>, priority => 1, weight => 1}],
+        maps:get(peers, Default)
+    ),
+    Invalid = Config#{
+        <<"routes">> => [
+            #{
+                <<"realm">> => <<"invalid-app.example.net">>,
+                <<"application_id">> => 16#100000000,
+                <<"peers">> => [#{<<"peer_id">> => <<"in">>}]
+            }
+        ],
+        <<"default_route">> => #{<<"peers">> => []}
+    },
+    {ok, #{routes := [], default_route := undefined}, Diagnostics} =
+        opendsc_config:decode_operational(json:encode(Invalid)),
+    ?assertEqual(
+        [invalid_application_id, invalid_peer_list],
+        [maps:get(reason, D) || D <- Diagnostics]
+    ),
+    ?assertEqual([1, 0], [maps:get(index, D) || D <- Diagnostics]).
+
+route_policy_validation_test() ->
+    Peer = peer(),
+    PeerList = [#{<<"peer_id">> => <<"in">>}],
+    Base = #{<<"peers">> => [Peer]},
+    GoodRoute = #{
+        <<"realm">> => <<"home.example.net">>,
+        <<"application_id">> => 4,
+        <<"peers">> => PeerList,
+        <<"timeout_ms">> => 250,
+        <<"failover">> => #{
+            <<"on_timeout">> => true,
+            <<"result_codes">> => [3001, 4000, 5999]
+        }
+    },
+    {ok, #{routes := [Route]}, []} =
+        opendsc_config:decode_operational(json:encode(Base#{<<"routes">> => [GoodRoute]})),
+    ?assertEqual(250, maps:get(timeout_ms, Route)),
+    ?assertEqual(
+        #{on_timeout => true, result_codes => [3001, 4000, 5999]},
+        maps:get(failover, Route)
+    ),
+    Invalid = [
+        GoodRoute#{<<"timeout_ms">> => 99},
+        GoodRoute#{<<"timeout_ms">> => 5001},
+        GoodRoute#{<<"failover">> => #{<<"on_timeout">> => 1}},
+        GoodRoute#{<<"failover">> => #{<<"result_codes">> => [2999]}},
+        GoodRoute#{<<"failover">> => #{<<"result_codes">> => [6000]}},
+        GoodRoute#{<<"failover">> => #{<<"result_codes">> => [3000, 3000]}},
+        GoodRoute#{<<"peers">> => lists:duplicate(5, hd(PeerList))},
+        GoodRoute#{<<"peers">> => [hd(PeerList), hd(PeerList)]}
+    ],
+    {ok, #{routes := []}, Diagnostics} =
+        opendsc_config:decode_operational(json:encode(Base#{<<"routes">> => Invalid})),
+    ?assertEqual(length(Invalid), length(Diagnostics)).
+
+route_match_validation_test() ->
+    Peer = peer(),
+    Base = #{<<"peers">> => [Peer]},
+    Prefix = #{
+        <<"realm">> => <<"home.example.net">>,
+        <<"application_id">> => 4,
+        <<"peer_id">> => <<"in">>
+    },
+    Expr = #{
+        <<"all">> => [
+            #{
+                <<"path">> => [<<"Grouped-AVP">>, #{<<"vendor_id">> => 10415, <<"code">> => 42}],
+                <<"operator">> => <<"equals">>,
+                <<"value">> => 1
+            },
+            #{
+                <<"any">> => [
+                    #{<<"path">> => [<<"Session-Id">>], <<"operator">> => <<"exists">>},
+                    #{
+                        <<"path">> => [#{<<"vendor_id">> => 0, <<"code">> => 263}],
+                        <<"operator">> => <<"regex">>,
+                        <<"value">> => <<"^abc">>,
+                        <<"ignore_case">> => true
+                    }
+                ]
+            }
+        ]
+    },
+    {ok, #{routes := [Route]}, []} = opendsc_config:decode_operational(
+        json:encode(Base#{<<"routes">> => [Prefix#{<<"match">> => Expr}]})
+    ),
+    Match = maps:get(match, Route),
+    ?assertMatch(
+        #{all := [#{path := [<<"Grouped-AVP">>, #{vendor_id := 10415, code := 42}]}, _]},
+        Match
+    ),
+    Invalid = [
+        {Prefix, #{<<"path">> => [<<"A">>], <<"operator">> => <<"equals">>}},
+        {Prefix, #{<<"not">> => #{}}},
+        {Prefix, #{<<"all">> => []}},
+        {Prefix, #{<<"path">> => [], <<"operator">> => <<"exists">>}},
+        {Prefix, #{<<"path">> => lists:duplicate(9, <<"A">>), <<"operator">> => <<"exists">>}},
+        {Prefix, #{<<"path">> => [<<"A">>], <<"operator">> => <<"in">>, <<"value">> => []}},
+        {Prefix, #{<<"path">> => [<<"A">>], <<"operator">> => <<"range">>, <<"value">> => [3, 2]}},
+        {Prefix, #{<<"path">> => [<<"A">>], <<"operator">> => <<"regex">>, <<"value">> => <<"(">>}},
+        {Prefix, #{
+            <<"path">> => [<<"A">>],
+            <<"operator">> => <<"regex">>,
+            <<"value">> => binary:copy(<<"a">>, 257)
+        }},
+        {maps:remove(<<"application_id">>, Prefix), #{
+            <<"path">> => [<<"A">>], <<"operator">> => <<"exists">>
+        }}
+    ],
+    BadRoutes = [R#{<<"match">> => M} || {R, M} <- Invalid],
+    {ok, #{routes := []}, Ds} =
+        opendsc_config:decode_operational(json:encode(Base#{<<"routes">> => BadRoutes})),
+    ?assertEqual(length(Invalid), length(Ds)),
+    Leaf = #{<<"path">> => [<<"A">>], <<"operator">> => <<"exists">>},
+    Depth8 = lists:foldl(fun(_, E) -> #{<<"all">> => [E]} end, Leaf, lists:seq(1, 7)),
+    Depth9 = #{<<"all">> => [Depth8]},
+    Nodes32 = #{<<"all">> => lists:duplicate(31, Leaf)},
+    Nodes33 = #{<<"all">> => lists:duplicate(32, Leaf)},
+    {ok, #{routes := [_]}, []} =
+        opendsc_config:decode_operational(
+            json:encode(Base#{<<"routes">> => [Prefix#{<<"match">> => Depth8}]})
+        ),
+    {ok, #{routes := []}, [#{reason := expression_too_deep}]} =
+        opendsc_config:decode_operational(
+            json:encode(Base#{<<"routes">> => [Prefix#{<<"match">> => Depth9}]})
+        ),
+    {ok, #{routes := [_]}, []} =
+        opendsc_config:decode_operational(
+            json:encode(Base#{<<"routes">> => [Prefix#{<<"match">> => Nodes32}]})
+        ),
+    {ok, #{routes := []}, [#{reason := too_many_nodes}]} =
+        opendsc_config:decode_operational(
+            json:encode(Base#{<<"routes">> => [Prefix#{<<"match">> => Nodes33}]})
+        ).
+
+default_route_uncapped_pool_test() ->
+    Peers = [
+        (peer())#{
+            <<"id">> => <<"p", (integer_to_binary(N))/binary>>,
+            <<"origin_host">> => <<"p", (integer_to_binary(N))/binary, ".example.net">>
+        }
+     || N <- lists:seq(1, 5)
+    ],
+    Candidates = [
+        #{<<"peer_id">> => <<"p", (integer_to_binary(N))/binary>>}
+     || N <- lists:seq(1, 5)
+    ],
+    {ok, #{default_route := #{peers := Normalized}}, []} = opendsc_config:decode_operational(
+        json:encode(#{
+            <<"peers">> => Peers,
+            <<"default_route">> => #{<<"peers">> => Candidates}
+        })
+    ),
+    ?assertEqual(5, length(Normalized)).
+
+route_match_operator_syntax_test() ->
+    Peer = peer(),
+    Match = #{
+        <<"all">> => [
+            #{<<"path">> => [<<"A">>], <<"operator">> => <<"equals">>, <<"value">> => 1},
+            #{<<"path">> => [<<"B">>], <<"operator">> => <<"in">>, <<"value">> => [1, 2]},
+            #{
+                <<"path">> => [<<"C">>],
+                <<"operator">> => <<"range">>,
+                <<"value">> => #{<<"min">> => 1, <<"max">> => 5}
+            },
+            #{<<"path">> => [<<"D">>], <<"operator">> => <<"prefix">>, <<"value">> => <<"ab">>},
+            #{<<"path">> => [<<"E">>], <<"operator">> => <<"suffix">>, <<"value">> => <<"yz">>},
+            #{<<"path">> => [<<"F">>], <<"operator">> => <<"regex">>, <<"value">> => <<".+">>},
+            #{<<"path">> => [<<"G">>], <<"operator">> => <<"exists">>},
+            #{<<"path">> => [<<"H">>], <<"operator">> => <<"absent">>}
+        ]
+    },
+    Route = #{
+        <<"realm">> => <<"home.example.net">>,
+        <<"application_id">> => 4,
+        <<"peer_id">> => <<"in">>,
+        <<"match">> => Match
+    },
+    {ok, #{routes := [#{match := #{all := Children}}]}, []} =
+        opendsc_config:decode_operational(
+            json:encode(#{<<"peers">> => [Peer], <<"routes">> => [Route]})
+        ),
+    ?assertEqual(8, length(Children)),
+    ?assertMatch([#{operator := equals, value := 1} | _], Children).
+
+route_match_ordering_test() ->
+    Peer = peer(),
+    Base = #{<<"peers">> => [Peer]},
+    Route = #{
+        <<"realm">> => <<"home.example.net">>,
+        <<"application_id">> => 4,
+        <<"peer_id">> => <<"in">>
+    },
+    A = #{<<"path">> => [<<"A">>], <<"operator">> => <<"exists">>},
+    B = #{<<"path">> => [<<"B">>], <<"operator">> => <<"exists">>},
+    Good = [
+        Route#{<<"match">> => A},
+        Route#{<<"match">> => B},
+        Route
+    ],
+    {ok, #{routes := [_, _, _]}, []} =
+        opendsc_config:decode_operational(json:encode(Base#{<<"routes">> => Good})),
+    {ok, #{routes := [_]}, [#{reason := duplicate_match}]} =
+        opendsc_config:decode_operational(
+            json:encode(Base#{
+                <<"routes">> => [
+                    Route#{<<"match">> => A},
+                    Route#{<<"match">> => A}
+                ]
+            })
+        ),
+    {ok, #{routes := [_]}, [#{reason := unconditional_route_must_be_last}]} =
+        opendsc_config:decode_operational(
+            json:encode(Base#{<<"routes">> => [Route, Route#{<<"match">> => A}]})
+        ).
 
 identity_test() ->
     ?assertEqual(

@@ -6,36 +6,42 @@
 >>.
 -export([protected/0, validate_history/1]).
 -ifdef(TEST).
--export([derive_test/2, validate_test/2]).
+-export([derive_test/2, protected_test/3, validate_history_test/2, validate_test/2]).
 -endif.
 
 -doc "Find the protected OTP and application roots; reject an unverified development tree. Introduced in F5 (unreleased).".
 -spec protected() -> {ok, [file:filename_all()]} | {error, atom()}.
 protected() ->
-    case os:type() of
-        {unix, linux} ->
-            case code:lib_dir(opendsc) of
-                {error, _} -> {error, application_root_unverified};
-                App -> derive(code:root_dir(), App)
-            end;
-        _ ->
-            {error, unsupported_platform}
-    end.
+    protected_for(os:type(), fun code:lib_dir/1, fun code:root_dir/0).
+
+protected_for({unix, linux}, LibDir, RootDir) ->
+    case LibDir(opendsc) of
+        {error, _} -> {error, application_root_unverified};
+        App -> derive(RootDir(), App)
+    end;
+protected_for(_, _, _) ->
+    {error, unsupported_platform}.
 
 -doc "Validate a history path against every protected tree and return the OTP root for continued checks. Introduced in F5 (unreleased).".
 -spec validate_history(term()) -> {ok, file:filename_all()} | {error, term()}.
 validate_history(History) ->
-    case protected() of
-        {ok, [Primary | _] = Roots} ->
-            case validate_all(History, Roots) of
-                ok -> {ok, Primary};
-                {error, _} = Error -> Error
-            end;
-        {error, _} = Error ->
-            Error
-    end.
+    validate_with_roots(History, protected()).
+
+validate_with_roots(History, {ok, [Primary | _] = Roots}) ->
+    case validate_all(History, Roots) of
+        ok -> {ok, Primary};
+        {error, _} = Error -> Error
+    end;
+validate_with_roots(_, {error, _} = Error) ->
+    Error.
 
 -ifdef(TEST).
+-doc "Resolve protected roots through injected platform/path functions in test builds. Introduced in F5 (unreleased).".
+protected_test(Platform, App, Otp) ->
+    protected_for(Platform, fun(_) -> App end, fun() -> Otp end).
+-doc "Validate a history path against an injected protected-root result in test builds. Introduced in F5 (unreleased).".
+validate_history_test(History, Protected) ->
+    validate_with_roots(History, Protected).
 -doc "Derive roots from injected runtime paths in test builds. Introduced in F5 (unreleased).".
 derive_test(Otp, App) -> derive(Otp, App).
 -doc "Validate a history path against injected protected roots in test builds. Introduced in F5 (unreleased).".

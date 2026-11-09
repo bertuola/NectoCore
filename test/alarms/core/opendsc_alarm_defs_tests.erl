@@ -29,3 +29,10 @@ catalogue_covers_alarm_definitions_test() ->
         end,
         Catalogue
     ).
+
+details_validation_rejects_unregistered_shapes_test() ->
+    ?assert(opendsc_alarm_defs:valid_details(#{})),
+    ?assert(opendsc_alarm_defs:valid_details(#{reason => watchdog_timeout})),
+    ?assertNot(opendsc_alarm_defs:valid_details(not_a_map)),
+    ?assertNot(opendsc_alarm_defs:valid_details(#{reason => unregistered_reason})),
+    ?assertNot(opendsc_alarm_defs:valid_details(#{reason => watchdog_timeout, extra => true})).

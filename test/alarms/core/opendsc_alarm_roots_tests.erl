@@ -14,6 +14,26 @@ dotdot_cannot_impersonate_bundled_application_test() ->
         opendsc_alarm_roots:derive_test(Root, App)
     ).
 
+protected_error_branches_test() ->
+    ?assertEqual(
+        {error, application_root_unverified},
+        opendsc_alarm_roots:protected_test({unix, linux}, {error, bad_name}, "/otp")
+    ),
+    ?assertEqual(
+        {error, unsupported_platform},
+        opendsc_alarm_roots:protected_test({win32, nt}, "/app", "/otp")
+    ).
+
+validate_history_error_propagation_test() ->
+    ?assertEqual(
+        {error, invalid_path},
+        opendsc_alarm_roots:validate_history_test("relative", {ok, ["/"]})
+    ),
+    ?assertEqual(
+        {error, unsupported_platform},
+        opendsc_alarm_roots:validate_history_test("/tmp/history", {error, unsupported_platform})
+    ).
+
 runtime_roots_are_derived_on_linux_test_() ->
     case os:type() of
         {unix, linux} ->
@@ -93,6 +113,8 @@ supervisor_rejects_project_history() ->
     ok = filelib:ensure_dir(AppFile),
     ok = filelib:ensure_dir(Source),
     ok = filelib:ensure_dir(filename:join(State, "placeholder")),
+    ok = file:change_mode(Root, 8#700),
+    ok = file:change_mode(Project, 8#700),
     ok = file:change_mode(State, 8#700),
     ok = file:write_file(Config, <<>>),
     ok = file:write_file(Source, <<>>),
@@ -156,6 +178,9 @@ reject_protected_history() ->
     ok = filelib:ensure_dir(filename:join(OtpState, "placeholder")),
     ok = filelib:ensure_dir(filename:join(ProjectState, "placeholder")),
     ok = filelib:ensure_dir(filename:join(External, "placeholder")),
+    ok = file:change_mode(Root, 8#700),
+    ok = file:change_mode(Otp, 8#700),
+    ok = file:change_mode(Project, 8#700),
     ok = file:change_mode(OtpState, 8#700),
     ok = file:change_mode(ProjectState, 8#700),
     ok = file:change_mode(External, 8#700),

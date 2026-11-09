@@ -1,8 +1,8 @@
 # Event and request processing
 
-This page describes F1 peer handling, F3 realm relaying, F4 structured logging
-and the locally implemented F5 alarm subsystem. F1/F2, Linux and release
-acceptance remain separate.
+This page describes F1 peer handling, F3/F6 relay routing, F4 structured
+logging and the locally implemented F5 alarm subsystem. F1/F2, F5 Linux, F6
+feature, Linux and release acceptance remain separate.
 
 ## Connection and capabilities path
 
@@ -36,24 +36,47 @@ Tagged relay callbacks follow this order:
    invalid identity 5004. P-cleared requests give 3002.
 2. Detect a case-insensitive own Route-Record loop (3005) before looking up an
    unknown realm (3003); reject local Destination-Host with 3002.
-3. Match exactly one configured realm peer. Exclude source and visited peers,
-   require admitted ownership, public Diameter connection `watchdog=okay` and
-   exchanged AppId support (Auth/Acct/Vendor-Specific or Relay). An explicit
-   peer candidate is not sufficient proof of usability.
+3. Apply F6 precedence: eligible Destination-Host peer, exact
+   realm/Application-Id route with the first matching typed AVP expression,
+   wildcard realm route, then default route. A matched pool without eligible
+   peers stops with 3002; it does not fall through. An exact expression miss
+   may proceed to wildcard/default.
+   Exclude source and Route-Record-visited peers; require admitted ownership,
+   public Diameter connection `watchdog=okay` and exchanged AppId support
+   (Auth/Acct/Vendor-Specific or Relay). Prefer the highest priority and use
+   configured weights among ties. An explicit peer candidate is not sufficient
+   proof of usability.
 4. Invoke public `diameter:call/4` using the existing base alias and tagged
    request context. Append the immediate exchanged sender Origin-Host as
    Route-Record; request an OTP-generated outgoing hop. OTP owns encoding,
-   correlation and the 5000ms answer deadline. Do not retry an alternate peer.
+   correlation and a separate per-attempt timer. Route `timeout_ms` defaults to
+   1000 ms (100..5000), including legacy routes; no total deadline is imposed.
+   The callback issues a separate public call per distinct peer, tracking
+   attempts in immutable request-local context. Connection failure always
+   permits retry; timeout requires `failover.on_timeout`, and answer retry
+   requires E plus an exact listed base Result-Code in 3000..5999.
+   Experimental-Result/vendor-specific lookalikes never trigger retries.
+   Direct-host attempts use the matching realm/default timeout but retry only
+   on connection failure into that pool, whose policy then applies. Every
+   alternate sets T; OTP assigns a new hop while original AVPs and End-to-End
+   remain unchanged.
 5. Return the target raw header/AVPs, restoring the incoming hop. Preserve
    End-to-End, original AVPs/order, Proxy-Info, flags and application errors.
-   Local early/late errors use the explicit error builder to preserve ordered
+   Non-trigger answers stop retry unchanged. Exhaustion follows the initial
+   trigger: preserve its first error answer for Result-Code retry, otherwise
+   return 3002. Local early/late errors use the explicit error builder to preserve ordered
    Proxy-Info, Session-Id and required Failed-AVP.
 
 `diameter.request.invalid` remains the protocol-validation event.
 `diameter.routing.rejected` is emitted once per local routing failure, including
 timeout/delivery failures. `diameter.routing.forwarded` is debug send intent,
-not proof that the peer received or answered a request. Default info logging
-filters it. No unrelated runtime log-level setting is introduced.
+not proof that the peer received or answered a request.
+`diameter.routing.selected` is debug-level selection evidence, while
+`diameter.routing.failover` is info-level evidence that an alternate attempt
+started, with a bounded trigger and optional numeric Result-Code, not a retry
+proposal or proof of delivery.
+Default info logging filters send-intent and selection events. No unrelated
+runtime log-level setting is introduced.
 
 ## Event ownership and privacy
 
@@ -72,15 +95,17 @@ hop/End-to-End ids, numeric command/application, validated message Origin-Host/
 Destination-Realm and lowercase SHA-256 Session-Id hash. Missing/malformed
 identities are null; valid identities are bounded to 255 bytes. Hashing provides
 correlation, not anonymity or authorization. No raw Session-Id, subscriber,
-authentication, profile, location, unknown AVP or packet bytes enter event maps.
+authentication, profile, location, unknown AVP, configured predicate literal
+or packet bytes enter event maps. Dictionary/path/regex failures report bounded
+categories, never decoded values. F6 adds no alarms or telemetry exporters.
 
 The registry owns configured route availability in its existing private ETS
-table. An admitted route peer becoming usable arms each configured realm;
-watchdog-down or terminal loss emits one `diameter.realm.unreachable` event
-per usable-to-unavailable transition. Duplicate terminal observations do not
-repeat it; peer recovery rearms the next outage. The event includes the
-unavailable realm and peer lifecycle context. F4 does not add F6 failover or
-F5 alarms.
+table. An admitted peer becoming usable arms each realm for which it is a
+candidate; a realm remains usable while any configured candidate is available.
+Watchdog-down or terminal loss emits one `diameter.realm.unreachable` event
+when the final usable candidate is lost. Duplicate terminal observations do
+not repeat it; peer recovery rearms the next outage. F5's realm alarm condition
+uses the same multi-peer availability rule.
 
 Only safe OTP report maps are retained as generic `runtime.sasl`,
 `runtime.os_mon` or `runtime.report` events; arbitrary report content,
@@ -102,7 +127,6 @@ for the approved privacy and retention decisions.
 
 ## Deferred request processing
 
-F6 owns full routing precedence, selection and failover; F3 has no
-application-specific route or default. F5 adds alarms and F17 adds
-exporters/tracing. The F3
-telemetry hook does not implement these later interfaces.
+Proxy/local actions, runtime configuration reload, session affinity, overload
+exclusion, exporters/tracing and packet capture remain deferred to later
+features. The F3 telemetry hook still does not implement those interfaces.

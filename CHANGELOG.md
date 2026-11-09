@@ -29,6 +29,22 @@ increment is planned to increase the minor version.
 - Test-only S6a/S6d ULR/AIR dictionary and routing verification fixtures.
   F3 local acceptance is verified; Windows evidence does not establish Linux
   runtime acceptance. F1 T051 remains waived, and F2 integration/release gates remain open.
+- F6 runtime integration with focused OTP 29.1.2 tests: Destination-Host
+  precedence, ordered dictionary-typed AVP rules for exact Application-Id
+  routes, wildcard/default routing, priority/weighted pools and distinct-peer
+  T-flag retries. Connection failure always permits retry; per-route timeout
+  and E-bit/exact-base-Result-Code retries are opt-in. No production 3GPP
+  dictionaries, new alarms, transaction store or runtime reload are added.
+  Selection/failover events and diagnostics never include AVP values or
+  predicate literals. Full feature and repository acceptance remain pending.
+
+### Changed
+
+- F6 route timeouts default to 1000 ms per peer attempt (100..5000 ms),
+  including legacy F3 single-peer routes, replacing their 5000 ms default.
+  There is no separate total request deadline. Result-Code retry exhaustion
+  preserves the first triggering error answer; initial connection/timeout
+  exhaustion returns 3002.
 
 ### Planned
 
