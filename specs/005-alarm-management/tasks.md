@@ -67,7 +67,7 @@ multiple os_mon disk events produce independently identified alarms.
 - [x] T017 Generate alarm catalogue and add staleness tests in `scripts/gen_catalogues.escript`, `docs/operations/alarms.md` and `test/logging/opendsc_catalogue_tests.erl`.
 - [x] T018 Update configuration, API, architecture, ADR, threat model, README, changelog and documentation inventory under `docs/`, `README.md`, `CHANGELOG.md` and `test/fixtures/documentation-inventory.config`.
 - [x] T019 Run focused tests, format, compile, xref and Dialyzer; record evidence in `specs/005-alarm-management/quickstart.md`.
-- [ ] T020 Run serial full EUnit, Common Test and fresh combined coverage; record counts and coverage in `specs/005-alarm-management/quickstart.md`.
+- [x] T020 Run serial full EUnit, Common Test and fresh combined coverage; record counts and coverage in `specs/005-alarm-management/quickstart.md`.
 - [x] T021 Run documentation and catalogue checks and Spec Kit convergence; record remaining F1/F2/Linux/hosted/release gates in `specs/005-alarm-management/quickstart.md`.
 
 ## Dependencies and execution

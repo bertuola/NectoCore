@@ -3,6 +3,17 @@
 -include_lib("eunit/include/eunit.hrl").
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2, code_change/3]).
 
+lockless_entry_points_fail_closed_test() ->
+    ?assertEqual({error, invalid_timeout}, opendsc_alarm_disk_snapshot:sample(0)),
+    ?assertEqual({error, lock_required}, opendsc_alarm_disk_snapshot:sample(1000)),
+    ?assertEqual({error, invalid_timeout}, opendsc_alarm_disk_snapshot:sample(0, unused)),
+    ?assertEqual(
+        {error, lock_required}, opendsc_alarm_disk_snapshot:sample_clear(<<"/mnt">>, 0.7, 1000)
+    ),
+    ?assertEqual(
+        {error, invalid_threshold}, opendsc_alarm_disk_snapshot:sample_clear(<<"/mnt">>, 1.1, 1000)
+    ).
+
 snapshot_serializes_effective_threshold_test() ->
     {ok, Server} = gen_server:start_link(?MODULE, 80, []),
     Parent = self(),

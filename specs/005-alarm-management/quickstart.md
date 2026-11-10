@@ -739,7 +739,7 @@ accepted as complete while these gates remain open. Windows startup without
 F5 remains the approved platform behavior. F1 T051, F2, hosted and release
 gates remain independent and open.
 
-## Final local WSL validation (2026-11-09)
+## Earlier local WSL validation (2026-11-09)
 
 Validation ran in the Linux-native scratch checkout on Ubuntu 24.04 with pinned
 OTP 29.1.2 and rebar3 3.28.0. Repository-wide formatting, compilation, xref and
@@ -770,8 +770,27 @@ including `public_api_docs`; the generated alarm catalogue check passed.
 No task-owned sampler units, sampler processes or `df` workers remained after
 the tests. No persistent sampler service was installed or enabled, and no WSL
 or host reboot was performed. Windows acceptance and production persistence
-across service/system restart remain unverified. T020 and T025 remain open;
-T021's documentation, catalogue and convergence checks are complete. T033
-records the controlled baseline classification; the final validation logs and
-exit files are retained in the isolated WSL builds' `evidence` directories, not
-in the repository.
+across service/system restart remain unverified. At this validation point
+T020 and T025 remained open; see the fresh rerun below for the updated T020
+result. T021's documentation, catalogue and convergence checks are complete.
+T033 records the controlled baseline classification; the final validation
+logs and exit files are retained in the isolated WSL builds' `evidence`
+directories, not in the repository.
+
+## Fresh full-suite and coverage rerun (2026-11-09)
+
+The lockless disk-snapshot API edge-case tests passed **6/6**. The serial full
+EUnit run with coverage passed **458 tests with zero failures**. A first full
+Common Test run had one known baseline failure in
+`opendsc_compat_SUITE:restart_ipv4` and one Windows-only skip; the serialized
+full-suite rerun passed **124 tests with one Windows-only skip and no failures**.
+No assertions were weakened.
+
+Fresh combined EUnit/Common Test coverage was **80.03% (3880/4848 executable
+lines)**. `scripts/check_coverage.escript check` and
+`rebar3 cover --min_coverage=80` both passed. T020 is complete.
+
+T025 remains open: the tests exercise transient Linux systemd sampler behavior,
+but no persistent sampler unit was installed or enabled, no WSL/host reboot
+was performed, and Windows acceptance was not run on Windows. Persistent
+service/reboot, slow-storage and platform acceptance remain unverified.
