@@ -10,7 +10,9 @@ catalogue_covers_alarm_definitions_test() ->
             duplicate_peer_connection,
             memory_high,
             peer_down,
-            realm_unreachable
+            realm_unreachable,
+            sctp_parameters_inconsistent,
+            sctp_path_down
         ],
         lists:sort([maps:get(type, Entry) || Entry <- Catalogue])
     ),

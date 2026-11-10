@@ -15,9 +15,12 @@
     "| peers[].origin_host | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot; duplicate hosts are case-insensitive | cold | skip log entry |\n",
     "| peers[].origin_realm | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | skip log entry |\n",
     "| peers[].direction | peer_file | Enum | required | inbound or outbound; unknown JSON fields reject the entry | cold | skip log entry |\n",
-    "| peers[].address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1 | cold | skip log entry |\n",
+    "| peers[].address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1; exactly one of address or addresses | cold | skip log entry |\n",
     "| peers[].port | peer_file | Integer | required | Outbound only, 1 through 65535; forbidden for inbound peers | cold | skip log entry |\n",
-    "| peers[].local_address | peer_file | Literal IP address | optional | Optional for outbound peers; forbidden inbound; family must match address | cold | skip log entry |\n",
+    "| peers[].local_address | peer_file | Literal IP address | required | Required for every peer, inbound or outbound; exactly one of local_address or local_addresses; family must match address | cold | skip log entry |\n",
+    "| peers[].addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with address; count must equal local_addresses | cold | skip log entry |\n",
+    "| peers[].local_addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with local_address; inbound addresses must be listener addresses | cold | skip log entry |\n",
+    "| peers[].transport | peer_file | Enum | tcp | tcp or sctp | cold | skip log entry |\n",
     "| routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | cold | startup failure |\n",
     "| routes[].realm | peer_file | Diameter identity | required | Case-insensitive realm key; same Application-Id may have distinct ordered match expressions | cold | skip log entry |\n",
     "| routes[].peer_id | peer_file | Nonempty string | optional | Legacy alternative to peers; exact id of a retained valid peer | cold | skip log entry |\n",
@@ -30,7 +33,7 @@
     configured_origin_host := opendsc_config:host(),
     configured_origin_realm := opendsc_config:realm()
 }.
--export([start_link/1, begin_owner/3, begin_owner/4, attach/2, endpoints/6, admit/3, disconnect/6]).
+-export([start_link/1, begin_owner/3, begin_owner/4, attach/2, endpoints/6, sctp_endpoints/7, admit/3, disconnect/6]).
 -export([stopping/0, service_event/1, peer_up/1, request_rejected/3, request_rejected/4]).
 -export([metadata/2, socket_failed/2, close_owned/0, await_terminal/1]).
 -export([routing_peer/2, routing_owners/1, routing_context/1, routing_event/3]).
@@ -53,6 +56,11 @@ attach(Owner, Tcp) -> gen_server:call(?MODULE, {attach, Owner, Tcp}).
 -doc "Record the accepted socket and actual local/remote endpoints for a TCP process. Returns ok. Introduced in 0.1.0.".
 endpoints(Tcp, Socket, Local, LPort, Remote, RPort) ->
     gen_server:call(?MODULE, {endpoints, Tcp, Socket, Local, LPort, Remote, RPort}).
+-doc "Record the actual local and remote address sets of an SCTP association for its transport process. Returns ok. Introduced in 0.1.0.".
+sctp_endpoints(Pid, Socket, Locals, LPort, Remotes, RPort, Device) ->
+    gen_server:call(
+        ?MODULE, {sctp_endpoints, Pid, Socket, Locals, LPort, Remotes, RPort, Device}
+    ).
 -doc "Evaluate observed peer identity and endpoint against configured peers; returns ok, discard, or Diameter result code 3010. Introduced in 0.1.0.".
 -spec admit(pid(), opendsc_config:host(), opendsc_config:realm()) ->
     ok | discard | 3010.
@@ -282,6 +290,28 @@ handle_call({endpoints, Tcp, Socket, Local, LPort, Remote, RPort}, _, S) ->
         error -> ok
     end,
     {reply, ok, monitor_pid(Tcp, S)};
+handle_call({sctp_endpoints, Pid, Socket, Locals, LPort, Remotes, RPort, Device}, _, S) ->
+    T = maps:get(table, S),
+    C = (lookup(T, {tcp, Pid}))#{
+        tcp => Pid,
+        socket => Socket,
+        transport => sctp,
+        transport_protocol => sctp,
+        local_address => hd(Locals),
+        local_addresses => Locals,
+        local_port => LPort,
+        remote_address => hd(Remotes),
+        remote_addresses => Remotes,
+        remote_port => RPort,
+        bound_device => Device
+    },
+    true = ets:insert(T, {{tcp, Pid}, C}),
+    case maps:find(owner, C) of
+        {ok, Owner} -> true = ets:insert(T, {{owner, Owner}, C});
+        error -> ok
+    end,
+    opendsc_log:emit(<<"diameter.sctp.association_up">>, sctp_log_fields(C)),
+    {reply, ok, monitor_pid(Pid, S)};
 handle_call({admit, _, _, _}, _, #{stopping := true} = S) ->
     {reply, discard, S};
 handle_call({admit, Owner, Host, Realm}, _, S) ->
@@ -290,11 +320,11 @@ handle_call({admit, Owner, Host, Realm}, _, S) ->
         peer_origin_realm => Realm
     },
     case C of
-        #{type := accept, remote_address := Remote, tcp := Tcp} ->
+        #{type := accept, remote_address := _, tcp := Tcp} ->
             Matches = [
                 P
              || P <- maps:get(peers, S),
-                matches(P, Host, Realm, Remote)
+                matches(P, Host, Realm, C)
             ],
             case [P || #{direction := inbound} = P <- Matches] of
                 [P] ->
@@ -307,7 +337,7 @@ handle_call({admit, Owner, Host, Realm}, _, S) ->
                             [] ->
                                 case
                                     lists:any(
-                                        fun(P) -> maps:get(address, P) =:= Remote end,
+                                        fun(P) -> known_address(P, C) end,
                                         maps:get(peers, S)
                                     )
                                 of
@@ -321,7 +351,7 @@ handle_call({admit, Owner, Host, Realm}, _, S) ->
                                 peer_context(C, Matched);
                             [] ->
                                 case
-                                    [P || P <- maps:get(peers, S), maps:get(address, P) =:= Remote]
+                                    [P || P <- maps:get(peers, S), known_address(P, C)]
                                 of
                                     [Matched] -> peer_context(C, Matched);
                                     _ -> C
@@ -329,8 +359,8 @@ handle_call({admit, Owner, Host, Realm}, _, S) ->
                         end,
                     reject(3010, Reason, Host, Realm, Known, S)
             end;
-        #{type := connect, peer := P, remote_address := Remote} when is_map(P) ->
-            case matches(P, Host, Realm, Remote) of
+        #{type := connect, peer := P, remote_address := _} when is_map(P) ->
+            case matches(P, Host, Realm, C) of
                 true ->
                     save(maps:get(table, S), (peer_context(C, P))#{
                         identity_source => cea,
@@ -581,6 +611,7 @@ handle_info({'DOWN', M, process, Pid, Reason}, S) ->
                     #{} = O when map_size(O) > 0 -> O;
                     _ -> lookup(T, {tcp, Pid})
                 end,
+            ok = sctp_down(Pid, Reason, C),
             S1 =
                 case maps:get(owner, C, undefined) of
                     Pid ->
@@ -795,14 +826,46 @@ lookup(T, K) ->
     opendsc_config:peer(),
     opendsc_config:host(),
     opendsc_config:realm(),
-    inet:ip_address()
+    map()
 ) -> boolean().
-matches(P, H, R, A) ->
-    maps:get(address, P) =:= A andalso
+matches(P, H, R, C) ->
+    path_match(P, C) andalso
         opendsc_config:identity_host(maps:get(origin_host, P)) =:=
             opendsc_config:identity_host(H) andalso
         opendsc_config:identity_realm(maps:get(origin_realm, P)) =:=
             opendsc_config:identity_realm(R).
+sctp_down(Pid, Reason, #{transport := sctp, tcp := Pid} = C) ->
+    opendsc_log:emit(
+        <<"diameter.sctp.association_down">>, (sctp_log_fields(C))#{reason => down_reason(Reason)}
+    );
+sctp_down(_, _, _) ->
+    ok.
+sctp_log_fields(C) ->
+    C#{
+        sctp_local_addresses => maps:get(local_addresses, C, null),
+        sctp_remote_addresses => maps:get(remote_addresses, C, null),
+        bound_device => maps:get(bound_device, C, null)
+    }.
+down_reason({shutdown, R}) when is_atom(R) -> R;
+down_reason(R) when is_atom(R) -> R;
+down_reason(_) -> transport_down.
+path_match(P, #{transport := sctp, remote_addresses := Rs, local_addresses := Ls}) ->
+    maps:get(transport, P, tcp) =:= sctp andalso
+        lists:all(fun(A) -> lists:member(A, maps:get(addresses, P)) end, Rs) andalso
+        lists:all(fun(A) -> lists:member(A, maps:get(local_addresses, P)) end, Ls);
+path_match(P, #{remote_address := Remote} = C) ->
+    maps:get(transport, P, tcp) =:= tcp andalso maps:get(address, P) =:= Remote andalso
+        case maps:find(local_address, P) of
+            error -> true;
+            {ok, Local} -> wildcard(Local) orelse Local =:= maps:get(local_address, C, Local)
+        end.
+wildcard({0, 0, 0, 0}) -> true;
+wildcard({0, 0, 0, 0, 0, 0, 0, 0}) -> true;
+wildcard(_) -> false.
+known_address(P, #{transport := sctp, remote_addresses := Rs}) ->
+    lists:any(fun(A) -> lists:member(A, maps:get(addresses, P, [])) end, Rs);
+known_address(P, #{remote_address := Remote}) ->
+    maps:get(address, P) =:= Remote.
 reserve(P, Owner, Tcp, C, #{reservations := Rs} = S) ->
     Id = maps:get(id, P),
     case maps:find(Id, Rs) of

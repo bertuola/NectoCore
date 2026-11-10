@@ -1094,7 +1094,8 @@ restart(C, Address, Family) ->
         <<"origin_host">> => <<"in.example.net">>,
         <<"origin_realm">> => <<"example.net">>,
         <<"direction">> => <<"inbound">>,
-        <<"address">> => list_to_binary(inet:ntoa(Address))
+        <<"address">> => list_to_binary(inet:ntoa(Address)),
+        <<"local_address">> => list_to_binary(inet:ntoa(Address))
     },
     case application:load(opendsc) of
         ok -> ok;

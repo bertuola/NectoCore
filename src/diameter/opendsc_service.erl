@@ -9,15 +9,23 @@
     "| origin_realm | bootstrap | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | startup failure |\n",
     "| listen_address | bootstrap | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1 | cold | startup failure |\n",
     "| listen_port | bootstrap | Integer | 3868 | 1 through 65535 | cold | startup failure |\n",
+    "| listen_device | bootstrap | Linux interface or VRF device name | optional | 1 to 15 bytes, no slash or whitespace; binds the TCP listener to the device (SO_BINDTODEVICE) | cold | startup failure |\n",
+    "| tcp_listeners | bootstrap | Array of listener maps | [] | Each map has addresses (one literal IP), port (default 3868) and optional device; extra TCP listeners | cold | startup failure |\n",
+    "| sctp_listeners | bootstrap | Array of listener maps | [] | Each map has addresses (one or two literal IPs of one family), port (default 3868) and optional device; SCTP is off when empty | cold | startup failure |\n",
     "| vendor_id | bootstrap | Integer | 10415 | 0 through 4294967295 | cold | startup failure |\n",
     "| tc_ms | bootstrap | Positive integer (ms) | 30000 | Greater than zero | cold | startup failure |\n",
     "| tw_ms | bootstrap | Integer (ms) | 30000 | 6000 or greater | cold | startup failure |\n",
     "| capx_timeout_ms | bootstrap | Positive integer (ms) | 5000 | Greater than zero | cold | startup failure |\n",
     "| dpa_timeout_ms | bootstrap | Positive integer (ms) | 2000 | Greater than zero | cold | startup failure |\n",
+    "| peers[].id | peer_file | Nonempty string | required | Unique within the file; duplicate ids and unknown fields reject only that entry | cold | skip log entry |\n",
     "| peers[].direction | peer_file | Enum | required | inbound or outbound; unknown JSON fields reject the entry | cold | skip log entry |\n",
-    "| peers[].address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1 | cold | skip log entry |\n",
+    "| peers[].address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1; exactly one of address or addresses | cold | skip log entry |\n",
     "| peers[].port | peer_file | Integer | required | Outbound only, 1 through 65535; forbidden for inbound peers | cold | skip log entry |\n",
-    "| peers[].local_address | peer_file | Literal IP address | optional | Optional for outbound peers; forbidden inbound; family must match address | cold | skip log entry |\n",
+    "| peers[].local_address | peer_file | Literal IP address | required | Required for every peer, inbound or outbound; exactly one of local_address or local_addresses; family must match address | cold | skip log entry |\n",
+    "| peers[].addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with address; count must equal local_addresses | cold | skip log entry |\n",
+    "| peers[].local_addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with local_address; inbound addresses must be listener addresses | cold | skip log entry |\n",
+    "| peers[].transport | peer_file | Enum | tcp | tcp or sctp | cold | skip log entry |\n",
+    "| peers[].bind_device | peer_file | Linux interface or VRF device name | optional | 1 to 15 bytes, no slash or whitespace; binds every socket of the peer to the device | cold | skip log entry |\n",
     "| routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | cold | startup failure |\n",
     "| default_route | peer_file | Route object | optional | Same peer, timeout and failover rules; uncapped candidate count; AVP match forbidden | cold | skip log entry |\n"
 >>.
@@ -106,15 +114,8 @@ init_service(C, Peers) ->
     ],
     case diameter:start_service(opendsc, Options) of
         ok ->
-            Listener = [
-                {ip, maps:get(listen_address, C)},
-                {port, maps:get(listen_port, C)},
-                family(maps:get(listen_address, C))
-            ],
-            Transports = [
-                {listen, Listener}
-                | [{connect, peer_options(P)} || #{direction := outbound} = P <- Peers]
-            ],
+            ok = check_inbound_sctp(C, Peers),
+            Transports = listeners(C) ++ peer_transports(Peers),
             case add_transports(Transports, C) of
                 ok ->
                     {ok, #{config => C, stopping => false, stopped => false, waiters => []}};
@@ -360,9 +361,9 @@ remove_owned_transports() ->
 
 add_transports([], _) ->
     ok;
-add_transports([{Type, Config} | Rest], C) ->
+add_transports([{Type, Module, Config} | Rest], C) ->
     Opts = [
-        {transport_module, opendsc_transport},
+        {transport_module, Module},
         {transport_config, Config},
         {connect_timer, maps:get(tc_ms, C)},
         {watchdog_timer, maps:get(tw_ms, C)},
@@ -371,6 +372,7 @@ add_transports([{Type, Config} | Rest], C) ->
         {disconnect_cb, {opendsc_diameter_cb, disconnect, [maps:get(dpa_timeout_ms, C)]}},
         {capabilities_cb, {opendsc_diameter_cb, capabilities, []}}
     ],
+    Type =:= listen andalso (ok = opendsc_registry:prepare_listener()),
     case diameter:add_transport(opendsc, {Type, Opts}) of
         {ok, _} ->
             case Type of
@@ -392,13 +394,122 @@ add_transports([{Type, Config} | Rest], C) ->
             opendsc_log:emit(<<"diameter.integration.error">>, #{reason => transport_start_failed}),
             {error, R}
     end.
+listeners(C) ->
+    Device = maps:get(listen_device, C, undefined),
+    Primary = [
+        {listen, opendsc_transport,
+            [
+                {ip, maps:get(listen_address, C)},
+                {port, maps:get(listen_port, C)},
+                family(maps:get(listen_address, C))
+            ] ++ device_options(Device)}
+    ],
+    Tcp = [
+        {listen, opendsc_transport,
+            [{ip, A}, {port, Port}, family(A)] ++ device_options(maps:get(device, L, undefined))}
+     || #{addresses := [A], port := Port} = L <- maps:get(tcp_listeners, C, [])
+    ],
+    Sctp = [
+        {listen, opendsc_sctp_transport,
+            [{ip, A} || A <- As] ++
+                [{port, Port}, family(hd(As)), {opendsc_device, maps:get(device, L, undefined)}] ++
+                opendsc_sctp_params:socket_options(
+                    opendsc_sctp_params:default(), maps:get(device, L, undefined)
+                )}
+     || #{addresses := As, port := Port} = L <- maps:get(sctp_listeners, C, [])
+    ],
+    Primary ++ Tcp ++ Sctp.
+
+peer_transports(Peers) ->
+    Available = opendsc_sctp_params:available(),
+    ok = check_sctp_parameters(Peers),
+    lists:filtermap(
+        fun
+            (#{direction := outbound, transport := sctp} = P) when not Available ->
+                opendsc_log:emit(
+                    <<"config.peer_invalid">>,
+                    #{
+                        reason => sctp_unavailable,
+                        transport => sctp,
+                        remote_address => maps:get(address, P)
+                    }
+                ),
+                false;
+            (#{direction := outbound, transport := sctp} = P) ->
+                {true, {connect, opendsc_sctp_transport, peer_options(P)}};
+            (#{direction := outbound} = P) ->
+                {true, {connect, opendsc_transport, peer_options(P)}};
+            (_) ->
+                false
+        end,
+        Peers
+    ).
+
+check_inbound_sctp(C, Peers) ->
+    Listeners = [maps:get(addresses, L) || L <- maps:get(sctp_listeners, C, [])],
+    lists:foreach(
+        fun
+            (#{direction := inbound, transport := sctp, local_addresses := As} = P) ->
+                case lists:member(As, Listeners) of
+                    true ->
+                        ok;
+                    false ->
+                        opendsc_log:emit(
+                            <<"config.peer_invalid">>,
+                            #{reason => no_matching_sctp_listener, transport_protocol => sctp}
+                        ),
+                        _ = P,
+                        ok
+                end;
+            (_) ->
+                ok
+        end,
+        Peers
+    ).
+
+check_sctp_parameters(Peers) ->
+    lists:foreach(
+        fun
+            (#{transport := sctp, sctp_params := Params, id := Id} = P) ->
+                Paths = length(maps:get(addresses, P, [])),
+                case opendsc_sctp_params:consistent(Params, max(1, Paths)) of
+                    true ->
+                        _ = opendsc_alarm:clear(sctp_parameters_inconsistent, {peer, Id}),
+                        ok;
+                    false ->
+                        opendsc_log:emit(
+                            <<"diameter.sctp.parameters_inconsistent">>,
+                            maps:put(peer_id, Id, #{reason => sctp_parameters_inconsistent})
+                        ),
+                        _ = opendsc_alarm:raise(
+                            sctp_parameters_inconsistent,
+                            {peer, Id},
+                            warning,
+                            #{reason => sctp_parameters_inconsistent}
+                        ),
+                        ok
+                end;
+            (_) ->
+                ok
+        end,
+        Peers
+    ).
+
+device_options(undefined) -> [];
+device_options(Device) -> [{bind_to_device, Device}].
+
 -spec peer_options(opendsc_config:peer()) -> list().
+peer_options(#{transport := sctp} = P) ->
+    Device = maps:get(bind_device, P, undefined),
+    [{opendsc_peer, P}, {opendsc_device, Device}] ++
+        [{raddr, A} || A <- maps:get(addresses, P)] ++
+        [{rport, maps:get(port, P)}] ++
+        [{ip, L} || L <- maps:get(local_addresses, P)] ++
+        [family(maps:get(address, P))] ++
+        opendsc_sctp_params:socket_options(maps:get(sctp_params, P), Device);
 peer_options(P) ->
     A = maps:get(address, P),
-    Base = [{opendsc_peer, P}, {raddr, A}, {rport, maps:get(port, P)}, family(A)],
-    case maps:find(local_address, P) of
-        {ok, L} -> [{ip, L} | Base];
-        error -> Base
-    end.
+    [{opendsc_peer, P}, {raddr, A}, {rport, maps:get(port, P)}, family(A), {ip, maps:get(local_address, P)}] ++
+        device_options(maps:get(bind_device, P, undefined)).
 family(A) when tuple_size(A) =:= 4 -> inet;
 family(A) when tuple_size(A) =:= 8 -> inet6.

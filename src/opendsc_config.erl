@@ -9,6 +9,9 @@
     "| listen_address | bootstrap | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1 | cold | startup failure |\n",
     "| peers_file | bootstrap | Nonempty filesystem path | required | Nonempty path without NUL; a missing file warns and starts with no peers | cold | startup failure |\n",
     "| listen_port | bootstrap | Integer | 3868 | 1 through 65535 | cold | startup failure |\n",
+    "| listen_device | bootstrap | Linux interface or VRF device name | optional | 1 to 15 bytes, no slash or whitespace; binds the TCP listener to the device (SO_BINDTODEVICE) | cold | startup failure |\n",
+    "| tcp_listeners | bootstrap | Array of listener maps | [] | Each map has addresses (one literal IP), port (default 3868) and optional device; extra TCP listeners | cold | startup failure |\n",
+    "| sctp_listeners | bootstrap | Array of listener maps | [] | Each map has addresses (one or two literal IPs of one family), port (default 3868) and optional device; SCTP is off when empty | cold | startup failure |\n",
     "| vendor_id | bootstrap | Integer | 10415 | 0 through 4294967295 | cold | startup failure |\n",
     "| tc_ms | bootstrap | Positive integer (ms) | 30000 | Greater than zero | cold | startup failure |\n",
     "| tw_ms | bootstrap | Integer (ms) | 30000 | 6000 or greater | cold | startup failure |\n",
@@ -27,9 +30,15 @@
     "| peers[].origin_host | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot; duplicate hosts are case-insensitive | cold | skip log entry |\n",
     "| peers[].origin_realm | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | skip log entry |\n",
     "| peers[].direction | peer_file | Enum | required | inbound or outbound; unknown JSON fields reject the entry | cold | skip log entry |\n",
-    "| peers[].address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1 | cold | skip log entry |\n",
+    "| peers[].address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1; exactly one of address or addresses | cold | skip log entry |\n",
     "| peers[].port | peer_file | Integer | required | Outbound only, 1 through 65535; forbidden for inbound peers | cold | skip log entry |\n",
-    "| peers[].local_address | peer_file | Literal IP address | optional | Optional for outbound peers; forbidden inbound; family must match address | cold | skip log entry |\n",
+    "| peers[].local_address | peer_file | Literal IP address | required | Required for every peer, inbound or outbound; exactly one of local_address or local_addresses; family must match address | cold | skip log entry |\n",
+    "| peers[].addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with address; count must equal local_addresses | cold | skip log entry |\n",
+    "| peers[].local_addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with local_address; inbound addresses must be listener addresses | cold | skip log entry |\n",
+    "| peers[].transport | peer_file | Enum | tcp | tcp or sctp | cold | skip log entry |\n",
+    "| peers[].bind_device | peer_file | Linux interface or VRF device name | optional | 1 to 15 bytes, no slash or whitespace; binds every socket of the peer to the device | cold | skip log entry |\n",
+    "| peers[].sctp_parameters | peer_file | Nonempty string | optional | SCTP peers only; name of a sctp_parameter_sets entry or default; omitted selects the built-in default set | cold | skip log entry |\n",
+    "| sctp_parameter_sets | peer_file | Object of named sets | #{} | Names other than default; keys heartbeat_ms 1-3600000, path_max_retrans 1-20, assoc_max_retrans 1-40, rto_initial_ms/rto_min_ms/rto_max_ms 1-3600000 with min <= initial <= max, sack_delay_ms 1-500; omitted keys take the default set | cold | skip log entry |\n",
     "| routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | cold | startup failure |\n",
     "| routes[].realm | peer_file | Diameter identity | required | Case-insensitive realm key; same Application-Id may have distinct ordered match expressions | cold | skip log entry |\n",
     "| routes[].peer_id | peer_file | Nonempty string | optional | Legacy alternative to peers; exact id of a retained valid peer | cold | skip log entry |\n",
@@ -47,6 +56,12 @@
 -opaque host() :: binary().
 -doc "Validated Diameter Origin-Realm identifier; callers should preserve its nominal identity.".
 -opaque realm() :: binary().
+-doc "Validated additional listener: one or two local addresses of one IP family, a port and an optional bound device.".
+-type listener() :: #{
+    addresses := [inet:ip_address()],
+    port := 1..65535,
+    device => binary()
+}.
 -doc "Validated peer identifier from the startup peer file.".
 -opaque peer_id() :: binary().
 -doc "Normalized bootstrap settings returned by bootstrap/1 and used by the application supervision tree.".
@@ -56,6 +71,9 @@
     listen_address := inet:ip_address(),
     peers_file := file:filename_all(),
     listen_port := 1..65535,
+    listen_device => binary(),
+    tcp_listeners := [listener()],
+    sctp_listeners := [listener()],
     vendor_id := 0..16#FFFFFFFF,
     tc_ms := pos_integer(),
     tw_ms := pos_integer(),
@@ -80,9 +98,15 @@
     origin_host := host(),
     origin_realm := realm(),
     direction := inbound | outbound,
+    transport := tcp | sctp,
     address := inet:ip_address(),
+    addresses := [inet:ip_address()],
+    local_address := inet:ip_address(),
+    local_addresses := [inet:ip_address()],
     port => 1..65535,
-    local_address => inet:ip_address()
+    bind_device => binary(),
+    sctp_parameters => binary(),
+    sctp_params => opendsc_sctp_params:params()
 }.
 -doc "Startup relay route keyed by realm and optionally Application-Id.".
 -type route() :: #{
@@ -100,7 +124,7 @@
     routes := [route()],
     default_route => map() | undefined
 }.
--export_type([config/0, host/0, peer/0, peer_id/0, realm/0, route/0, operational/0]).
+-export_type([listener/0, config/0, host/0, peer/0, peer_id/0, realm/0, route/0, operational/0]).
 -export([
     bootstrap/1,
     alarm_history/2,
@@ -159,6 +183,30 @@ schema() ->
             none,
             3868,
             <<"1 through 65535">>,
+            [opendsc_config, opendsc_service]
+        ),
+        bootstrap_schema(
+            listen_device,
+            <<"Linux interface or VRF device name">>,
+            none,
+            optional,
+            <<"1 to 15 bytes, no slash or whitespace; binds the TCP listener to the device (SO_BINDTODEVICE)">>,
+            [opendsc_config, opendsc_service]
+        ),
+        bootstrap_schema(
+            tcp_listeners,
+            <<"Array of listener maps">>,
+            none,
+            [],
+            <<"Each map has addresses (one literal IP), port (default 3868) and optional device; extra TCP listeners">>,
+            [opendsc_config, opendsc_service]
+        ),
+        bootstrap_schema(
+            sctp_listeners,
+            <<"Array of listener maps">>,
+            none,
+            [],
+            <<"Each map has addresses (one or two literal IPs of one family), port (default 3868) and optional device; SCTP is off when empty">>,
             [opendsc_config, opendsc_service]
         ),
         bootstrap_schema(
@@ -279,7 +327,7 @@ schema() ->
             none,
             required,
             <<"Unique within the file; duplicate ids and unknown fields reject only that entry">>,
-            [opendsc_alarm_sup, opendsc_config, opendsc_registry, opendsc_routing]
+            [opendsc_alarm_sup, opendsc_config, opendsc_registry, opendsc_routing, opendsc_service]
         ),
         peer_schema(
             <<"peers[].origin_host">>,
@@ -310,7 +358,7 @@ schema() ->
             <<"Literal IP address">>,
             none,
             required,
-            <<"IPv4 or IPv6 accepted by inet:parse_address/1">>,
+            <<"IPv4 or IPv6 accepted by inet:parse_address/1; exactly one of address or addresses">>,
             [opendsc_config, opendsc_registry, opendsc_service]
         ),
         peer_schema(
@@ -325,9 +373,57 @@ schema() ->
             <<"peers[].local_address">>,
             <<"Literal IP address">>,
             none,
-            optional,
-            <<"Optional for outbound peers; forbidden inbound; family must match address">>,
+            required,
+            <<"Required for every peer, inbound or outbound; exactly one of local_address or local_addresses; family must match address">>,
             [opendsc_config, opendsc_registry, opendsc_service]
+        ),
+        peer_schema(
+            <<"peers[].addresses">>,
+            <<"Array of literal IP addresses">>,
+            none,
+            none,
+            <<"SCTP only; one or two distinct addresses of one family; exclusive with address; count must equal local_addresses">>,
+            [opendsc_config, opendsc_registry, opendsc_service]
+        ),
+        peer_schema(
+            <<"peers[].local_addresses">>,
+            <<"Array of literal IP addresses">>,
+            none,
+            none,
+            <<"SCTP only; one or two distinct addresses of one family; exclusive with local_address; inbound addresses must be listener addresses">>,
+            [opendsc_config, opendsc_registry, opendsc_service]
+        ),
+        peer_schema(
+            <<"peers[].transport">>,
+            <<"Enum">>,
+            none,
+            tcp,
+            <<"tcp or sctp">>,
+            [opendsc_config, opendsc_registry, opendsc_service]
+        ),
+        peer_schema(
+            <<"peers[].bind_device">>,
+            <<"Linux interface or VRF device name">>,
+            none,
+            optional,
+            <<"1 to 15 bytes, no slash or whitespace; binds every socket of the peer to the device">>,
+            [opendsc_config, opendsc_service]
+        ),
+        peer_schema(
+            <<"peers[].sctp_parameters">>,
+            <<"Nonempty string">>,
+            none,
+            optional,
+            <<"SCTP peers only; name of a sctp_parameter_sets entry or default; omitted selects the built-in default set">>,
+            [opendsc_config]
+        ),
+        peer_schema(
+            sctp_parameter_sets,
+            <<"Object of named sets">>,
+            none,
+            #{},
+            <<"Names other than default; keys heartbeat_ms 1-3600000, path_max_retrans 1-20, assoc_max_retrans 1-40, rto_initial_ms/rto_min_ms/rto_max_ms 1-3600000 with min <= initial <= max, sack_delay_ms 1-500; omitted keys take the default set">>,
+            [opendsc_config]
         ),
         schema_entry(
             routes,
@@ -519,6 +615,8 @@ bootstrap(Input) ->
             listen_address => ip(required(listen_address, C), listen_address),
             peers_file => path(required(peers_file, C)),
             listen_port => integer(required(listen_port, C), listen_port, 1, 65535),
+            tcp_listeners => listeners(maps:get(tcp_listeners, C, []), tcp_listeners, tcp),
+            sctp_listeners => listeners(maps:get(sctp_listeners, C, []), sctp_listeners, sctp),
             vendor_id => integer(required(vendor_id, C), vendor_id, 0, 16#FFFFFFFF),
             tc_ms => positive(required(tc_ms, C), tc_ms),
             tw_ms => integer(required(tw_ms, C), tw_ms, 6000, infinity),
@@ -559,12 +657,42 @@ bootstrap(Input) ->
         {ok,
             maps:merge(
                 Validated#{alarm_history_disk_limit => DiskLimit},
-                maps:with([alarm_history_path], C)
+                maps:merge(
+                    maps:with([alarm_history_path], C),
+                    case maps:find(listen_device, C) of
+                        {ok, D} -> #{listen_device => device_name(D, listen_device)};
+                        error -> #{}
+                    end
+                )
             )}
     catch
         throw:{invalid, K, R} ->
             {error, #{event => <<"config.bootstrap_invalid">>, setting => K, reason => R}}
     end.
+
+listeners(L, Key, Transport) when is_list(L) ->
+    [listener(E, Key, Transport) || E <- L];
+listeners(_, Key, _) ->
+    invalid(Key, invalid_listener).
+
+listener(E, Key, Transport) when is_map(E) ->
+    ensure(maps:keys(E) -- [addresses, port, device] =:= [], Key, unknown_field),
+    As = required(addresses, E),
+    ensure(is_list(As) andalso As =/= [] andalso length(As) =< 2, Key, invalid_address_list),
+    ensure(Transport =:= sctp orelse length(As) =:= 1, Key, array_requires_sctp),
+    Ips = [ip(A, Key) || A <- As],
+    ensure(length(lists:usort(Ips)) =:= length(Ips), Key, duplicate_address),
+    ensure(length(lists:usort([tuple_size(A) || A <- Ips])) =:= 1, Key, address_family_mismatch),
+    L = #{
+        addresses => Ips,
+        port => integer(maps:get(port, E, 3868), Key, 1, 65535)
+    },
+    case maps:find(device, E) of
+        {ok, D} -> L#{device => device_name(D, Key)};
+        error -> L
+    end;
+listener(_, Key, _) ->
+    invalid(Key, invalid_listener).
 
 -doc "Validate F5 history configuration against the actual release root before enabling F5. Introduced in 0.1.0. Unreleased F5 addition.".
 -spec alarm_history(map(), file:filename_all() | undefined) -> {ok, map()} | {error, map()}.
@@ -619,13 +747,15 @@ decode_operational(Data) ->
         {ok, #{<<"peers">> := Peers} = Root} when is_list(Peers) ->
             case maps:get(<<"routes">>, Root, []) of
                 Routes when is_list(Routes) ->
-                    {ok, Ps, Ds} = entries(Peers, 1, #{}, #{}, [], []),
+                    Sets = parameter_sets(maps:get(<<"sctp_parameter_sets">>, Root, #{})),
+                    {ok, Ps, Ds} = entries(Peers, 1, #{}, #{}, [], [], Sets),
                     {Rs, RDs} = route_entries(Routes, Ps, 1, #{}, [], []),
                     {Default, DefaultDiagnostics} = default_route(
                         maps:get(<<"default_route">>, Root, undefined), Ps
                     ),
                     {ok, #{peers => Ps, routes => Rs, default_route => Default},
-                        Ds ++ RDs ++ DefaultDiagnostics};
+                        set_diagnostics(maps:get(<<"sctp_parameter_sets">>, Root, #{}), Sets) ++
+                            Ds ++ RDs ++ DefaultDiagnostics};
                 _ ->
                     file_error(invalid_structure)
             end;
@@ -643,7 +773,7 @@ read_operational(Path) ->
             case decode_operational(Data) of
                 {ok, #{peers := Ps, routes := Rs} = Operational, Ds} ->
                     PeerSkipped = length([D || #{event := <<"config.peer_invalid">>} = D <- Ds]),
-                    RouteSkipped = length(Ds) - PeerSkipped,
+                    RouteSkipped = length([D || #{event := <<"config.route_invalid">>} = D <- Ds]),
                     {ok, Operational,
                         [D#{path => Path} || D <- Ds] ++
                             [
@@ -1095,18 +1225,18 @@ realm_identity(Bin, Key) -> diameter_identity(Bin, Key).
 -spec peer_identifier(binary(), atom()) -> peer_id().
 peer_identifier(Bin, Key) -> nonempty(Bin, Key).
 
--spec entries(list(), pos_integer(), map(), map(), [peer()], [map()]) ->
+-spec entries(list(), pos_integer(), map(), map(), [peer()], [map()], map()) ->
     {ok, [peer()], [map()]}.
-entries([], _, _, _, Ps, Ds) ->
+entries([], _, _, _, Ps, Ds, _) ->
     {ok, lists:reverse(Ps), lists:reverse(Ds)};
-entries([Entry | Rest], N, Ids, Hosts, Ps, Ds) ->
+entries([Entry | Rest], N, Ids, Hosts, Ps, Ds, Sets) ->
     try
-        P = peer(Entry),
+        P = peer(Entry, Sets),
         Id = maps:get(id, P),
         Host = identity(maps:get(origin_host, P)),
         ensure(not maps:is_key(Id, Ids), id, duplicate_id),
         ensure(not maps:is_key(Host, Hosts), origin_host, duplicate_origin_host),
-        entries(Rest, N + 1, Ids#{Id => true}, Hosts#{Host => true}, [P | Ps], Ds)
+        entries(Rest, N + 1, Ids#{Id => true}, Hosts#{Host => true}, [P | Ps], Ds, Sets)
     catch
         throw:{invalid, K, R} ->
             D = (diagnostic_context(Entry))#{
@@ -1115,18 +1245,23 @@ entries([Entry | Rest], N, Ids, Hosts, Ps, Ds) ->
                 field => K,
                 reason => R
             },
-            entries(Rest, N + 1, Ids, Hosts, Ps, [D | Ds])
+            entries(Rest, N + 1, Ids, Hosts, Ps, [D | Ds], Sets)
     end.
 
-peer(E) when is_map(E) ->
+peer(E, Sets) when is_map(E) ->
     Allowed = [
         <<"id">>,
         <<"origin_host">>,
         <<"origin_realm">>,
         <<"direction">>,
+        <<"transport">>,
         <<"address">>,
+        <<"addresses">>,
         <<"port">>,
-        <<"local_address">>
+        <<"local_address">>,
+        <<"local_addresses">>,
+        <<"bind_device">>,
+        <<"sctp_parameters">>
     ],
     case lists:sort(maps:keys(E) -- Allowed) of
         [] -> ok;
@@ -1138,35 +1273,146 @@ peer(E) when is_map(E) ->
             <<"outbound">> -> outbound;
             _ -> invalid(direction, invalid_direction)
         end,
+    Transport =
+        case maps:get(<<"transport">>, E, <<"tcp">>) of
+            <<"tcp">> -> tcp;
+            <<"sctp">> -> sctp;
+            _ -> invalid(transport, invalid_transport)
+        end,
+    Remote = address_side(
+        {maps:find(<<"address">>, E), maps:find(<<"addresses">>, E)},
+        <<"address">>,
+        {address, addresses},
+        Transport
+    ),
+    Local = address_side(
+        {maps:find(<<"local_address">>, E), maps:find(<<"local_addresses">>, E)},
+        <<"local_address">>,
+        {local_address, local_addresses},
+        Transport
+    ),
+    ensure(
+        (is_list(maps:get(<<"addresses">>, E, none)) =:= is_list(maps:get(<<"local_addresses">>, E, none))),
+        local_addresses,
+        mixed_address_forms
+    ),
+    ensure(length(Remote) =:= length(Local), local_addresses, address_count_mismatch),
+    ensure(
+        length(lists:usort([tuple_size(A) || A <- Remote ++ Local])) =:= 1,
+        local_address,
+        address_family_mismatch
+    ),
     P = #{
         id => peer_identifier(required(<<"id">>, E), id),
         origin_host => host_identity(required(<<"origin_host">>, E), origin_host),
         origin_realm => realm_identity(required(<<"origin_realm">>, E), origin_realm),
         direction => Direction,
-        address => ip(required(<<"address">>, E), address)
+        transport => Transport,
+        address => hd(Remote),
+        addresses => Remote,
+        local_address => hd(Local),
+        local_addresses => Local
     },
+    P1 = device(E, P),
+    P2 = sctp_parameters(E, Transport, Sets, P1),
     case Direction of
         inbound ->
             ensure(not maps:is_key(<<"port">>, E), port, forbidden_field),
-            ensure(not maps:is_key(<<"local_address">>, E), local_address, forbidden_field),
-            P;
+            P2;
         outbound ->
-            P1 = P#{port => integer(required(<<"port">>, E), port, 1, 65535)},
-            case maps:find(<<"local_address">>, E) of
-                error ->
-                    P1;
-                {ok, A} ->
-                    Local = ip(A, local_address),
-                    ensure(
-                        tuple_size(Local) =:= tuple_size(maps:get(address, P)),
-                        local_address,
-                        address_family_mismatch
-                    ),
-                    P1#{local_address => Local}
-            end
+            P2#{port => integer(required(<<"port">>, E), port, 1, 65535)}
     end;
-peer(_) ->
+peer(_, _) ->
     invalid(entry, invalid_type).
+
+address_side(Found, Scalar, {ScalarKey, ArrayKey}, Transport) ->
+    case Found of
+        {{ok, _}, {ok, _}} ->
+            invalid(ArrayKey, conflicting_fields);
+        {error, error} ->
+            invalid(Scalar, missing_field);
+        {{ok, A}, error} ->
+            [ip(A, ScalarKey)];
+        {error, {ok, L}} ->
+            ensure(Transport =:= sctp, ArrayKey, array_requires_sctp),
+            ensure(is_list(L) andalso L =/= [] andalso length(L) =< 2, ArrayKey, invalid_address_list),
+            As = [ip(A, ArrayKey) || A <- L],
+            ensure(length(lists:usort(As)) =:= length(As), ArrayKey, duplicate_address),
+            As
+    end.
+
+device(E, P) ->
+    case maps:find(<<"bind_device">>, E) of
+        error ->
+            P;
+        {ok, D} ->
+            P#{bind_device => device_name(D, bind_device)}
+    end.
+
+-spec device_name(term(), atom()) -> binary().
+device_name(D, K) when is_binary(D), byte_size(D) >= 1, byte_size(D) =< 15 ->
+    ensure(
+        re:run(D, <<"[/\\s\\x00]">>, [{capture, none}]) =:= nomatch,
+        K,
+        invalid_device
+    ),
+    D;
+device_name(_, K) ->
+    invalid(K, invalid_device).
+
+sctp_parameters(E, Transport, Sets, P) ->
+    case {maps:find(<<"sctp_parameters">>, E), Transport} of
+        {{ok, _}, tcp} ->
+            invalid(sctp_parameters, forbidden_field);
+        {error, tcp} ->
+            P;
+        {error, sctp} ->
+            Params = opendsc_sctp_params:default(),
+            P#{sctp_params => Params};
+        {{ok, Name}, sctp} ->
+            ensure(is_binary(Name) andalso Name =/= <<>>, sctp_parameters, invalid_string),
+            case maps:find(Name, Sets#{<<"default">> => {ok, opendsc_sctp_params:default()}}) of
+                {ok, {ok, Params}} ->
+                    P#{sctp_parameters => Name, sctp_params => Params};
+                {ok, {error, _}} ->
+                    invalid(sctp_parameters, invalid_parameter_set);
+                error ->
+                    invalid(sctp_parameters, unknown_parameter_set)
+            end
+    end.
+
+set_diagnostics(Raw, Sets) when is_map(Raw) ->
+    Invalid = [
+        #{
+            event => <<"config.sctp_parameter_set_invalid">>,
+            set => Name,
+            field => Field,
+            reason => Reason
+        }
+     || {Name, {error, {Field, Reason}}} <- maps:to_list(Sets)
+    ],
+    Reserved =
+        case maps:is_key(<<"default">>, Raw) of
+            true ->
+                [
+                    #{
+                        event => <<"config.sctp_parameter_set_invalid">>,
+                        set => <<"default">>,
+                        field => <<"default">>,
+                        reason => reserved_name
+                    }
+                ];
+            false ->
+                []
+        end,
+    Reserved ++ Invalid;
+set_diagnostics(_, _) ->
+    [].
+
+parameter_sets(Sets) when is_map(Sets) ->
+    maps:map(fun(_, V) -> opendsc_sctp_params:validate(V) end, maps:remove(<<"default">>, Sets));
+parameter_sets(_) ->
+    #{}.
 
 diagnostic_context(E) when is_map(E) ->
     Fields = [
@@ -1177,7 +1423,13 @@ diagnostic_context(E) when is_map(E) ->
         end},
         {<<"address">>, remote_address, fun(V) -> ip(V, address) end},
         {<<"port">>, remote_port, fun(V) -> integer(V, port, 1, 65535) end},
-        {<<"local_address">>, local_address, fun(V) -> ip(V, local_address) end}
+        {<<"local_address">>, local_address, fun(V) -> ip(V, local_address) end},
+        {<<"transport">>, transport, fun
+            (<<"tcp">>) -> tcp;
+            (<<"sctp">>) -> sctp;
+            (_) -> invalid(transport, invalid_transport)
+        end},
+        {<<"bind_device">>, bind_device, fun(V) -> device_name(V, bind_device) end}
     ],
     Known = lists:foldl(
         fun({Key, Target, Validate}, Acc) ->

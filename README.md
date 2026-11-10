@@ -33,8 +33,8 @@ The roadmap builds the routing agent (DRA) first and adds the edge (DEA) functio
 | F4  | Structured logging completion                    | Implemented locally; F4 local acceptance verified                |
 | F5  | Alarm management (SASL, os_mon)                  | In progress; acceptance gates open                              |
 | F6  | Routing model (precedence, selection, failover)  | Implemented locally; F6 acceptance gates verified               |
-| F7  | Interoperability lab                             | Not started                                                    |
-| F8  | SCTP transport                                   | Not started                                                    |
+| F7  | Interoperability lab                             | On stand-by; F8 proceeds first                                 |
+| F8  | SCTP transport                                   | In progress (implementation)                                 |
 | F9  | TLS over TCP with identity validation            | Not started                                                    |
 | F10 | Runtime configuration with rollback and recovery | Not started                                                    |
 | F11 | Operational lifecycle                            | Not started                                                    |
@@ -102,6 +102,8 @@ It delivers peer connectivity:
 
 - Erlang/OTP 29, tested with the pinned patch release 29.1.2
 - rebar3
+- For SCTP (F8): OTP built with SCTP support (kerl with `libsctp-dev` installed)
+  and the Linux `sctp` kernel module
 - Linux is the primary deployment target; Windows remains supported as a
   secondary platform. Support does not imply identical feature or deployment
   guarantees, and individual acceptance gates remain open.

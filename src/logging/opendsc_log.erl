@@ -37,7 +37,10 @@ event(Name, Fields) ->
             local_address => safe_value(maps:get(local_address, Allowed, null)),
             local_port => safe_value(maps:get(local_port, Allowed, null)),
             remote_address => safe_value(maps:get(remote_address, Allowed, null)),
-            remote_port => safe_value(maps:get(remote_port, Allowed, null))
+            remote_port => safe_value(maps:get(remote_port, Allowed, null)),
+            sctp_local_addresses => safe_value(maps:get(sctp_local_addresses, Allowed, null)),
+            sctp_remote_addresses => safe_value(maps:get(sctp_remote_addresses, Allowed, null)),
+            bound_device => safe_value(maps:get(bound_device, Allowed, null))
         },
         state => #{
             from => safe_value(maps:get(previous_state, Allowed, null)),
@@ -124,6 +127,9 @@ details(Allowed) ->
         local_port,
         remote_address,
         remote_port,
+        sctp_local_addresses,
+        sctp_remote_addresses,
+        bound_device,
         previous_state,
         new_state,
         reason,

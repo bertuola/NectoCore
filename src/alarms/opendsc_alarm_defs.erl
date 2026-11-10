@@ -51,6 +51,20 @@ catalogue() ->
             <<"os_mon reports a nearly full disk">>,
             <<"A valid measurement is at or below the disk clear threshold">>,
             <<"Free space on the affected mount">>
+        ),
+        catalogue_entry(
+            sctp_path_down,
+            <<"Configured peer and remote SCTP address">>,
+            <<"An SCTP path of an established association is no longer active">>,
+            <<"The path is active again">>,
+            <<"Check the network path to the remote address">>
+        ),
+        catalogue_entry(
+            sctp_parameters_inconsistent,
+            <<"Configured SCTP peer">>,
+            <<"Association maximum retransmissions exceed the sum of the path maximum retransmissions">>,
+            <<"The parameter set is corrected and the peer restarted">>,
+            <<"Correct the SCTP parameter set">>
         )
     ].
 
@@ -76,6 +90,12 @@ lookup(capabilities_exchange_failed) ->
     );
 lookup(duplicate_peer_connection) ->
     definition(minor, communicationsAlarm, duplicate_connection, <<"Duplicate peer connection">>);
+lookup(sctp_path_down) ->
+    definition(minor, communicationsAlarm, sctp_path_down, <<"SCTP path down">>);
+lookup(sctp_parameters_inconsistent) ->
+    definition(
+        warning, communicationsAlarm, sctp_parameters_inconsistent, <<"SCTP parameters inconsistent">>
+    );
 lookup(memory_high) ->
     definition(major, environmentalAlarm, memory_high, <<"Memory high">>);
 lookup(disk_almost_full) ->
@@ -98,7 +118,11 @@ valid(Type, Object, Severity) ->
     SeverityValid andalso valid_object(Type, Object) andalso lookup(Type) =/= error.
 
 valid_object(Type, {peer, Id}) when
-    Type =:= peer_down; Type =:= capabilities_exchange_failed; Type =:= duplicate_peer_connection
+    Type =:= peer_down;
+    Type =:= capabilities_exchange_failed;
+    Type =:= duplicate_peer_connection;
+    Type =:= sctp_path_down;
+    Type =:= sctp_parameters_inconsistent
 ->
     bounded_binary(Id, 255);
 valid_object(realm_unreachable, {realm, Realm}) ->
@@ -125,7 +149,9 @@ valid_details(#{reason := Reason} = Details) when map_size(Details) =:= 1 ->
         capabilities_rejected,
         no_common_application,
         duplicate_connection,
-        resource_high
+        resource_high,
+        sctp_path_down,
+        sctp_parameters_inconsistent
     ]);
 valid_details(_) ->
     false.

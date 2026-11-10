@@ -249,6 +249,8 @@ alarm_type(<<"peer_down">>) -> peer_down;
 alarm_type(<<"realm_unreachable">>) -> realm_unreachable;
 alarm_type(<<"capabilities_exchange_failed">>) -> capabilities_exchange_failed;
 alarm_type(<<"duplicate_peer_connection">>) -> duplicate_peer_connection;
+alarm_type(<<"sctp_path_down">>) -> sctp_path_down;
+alarm_type(<<"sctp_parameters_inconsistent">>) -> sctp_parameters_inconsistent;
 alarm_type(<<"memory_high">>) -> memory_high;
 alarm_type(<<"disk_almost_full">>) -> disk_almost_full;
 alarm_type(_) -> invalid.

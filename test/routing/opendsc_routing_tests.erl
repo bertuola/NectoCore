@@ -8,7 +8,8 @@ operational_routes_test() ->
         <<"origin_host">> => <<"hss.example.net">>,
         <<"origin_realm">> => <<"example.net">>,
         <<"direction">> => <<"inbound">>,
-        <<"address">> => <<"127.0.0.1">>
+        <<"address">> => <<"127.0.0.1">>,
+        <<"local_address">> => <<"127.0.0.1">>
     },
     Route = #{<<"realm">> => <<"HOME.example.net">>, <<"peer_id">> => <<"hss">>},
     {ok, #{peers := [_], routes := [#{peers := [#{peer_id := Id}]}]}, Ds} =
@@ -629,7 +630,8 @@ normalized_route_config_integrates_with_engine_test() ->
         <<"origin_host">> => <<"hss.example.net">>,
         <<"origin_realm">> => <<"example.net">>,
         <<"direction">> => <<"inbound">>,
-        <<"address">> => <<"127.0.0.1">>
+        <<"address">> => <<"127.0.0.1">>,
+        <<"local_address">> => <<"127.0.0.1">>
     },
     Route = #{
         <<"realm">> => <<"home.example.net">>,
@@ -809,7 +811,8 @@ config_route_property() ->
                 <<"origin_host">> => <<"hss.example.net">>,
                 <<"origin_realm">> => <<"example.net">>,
                 <<"direction">> => <<"inbound">>,
-                <<"address">> => <<"127.0.0.1">>
+                <<"address">> => <<"127.0.0.1">>,
+                <<"local_address">> => <<"127.0.0.1">>
             },
             First = #{<<"realm">> => FirstRealm, <<"peer_id">> => FirstPeer},
             Second = #{<<"realm">> => <<"home.example.net">>, <<"peer_id">> => <<"hss">>},

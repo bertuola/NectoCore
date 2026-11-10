@@ -341,7 +341,7 @@ bad_entry(address, _, P) ->
 bad_entry(inbound_port, _, P) ->
     P#{<<"port">> => 3868};
 bad_entry(inbound_local, _, P) ->
-    P#{<<"local_address">> => <<"127.0.0.1">>};
+    maps:remove(<<"local_address">>, P);
 bad_entry(outbound_port_missing, _, P) ->
     maps:remove(<<"port">>, outbound(P));
 bad_entry(outbound_port, N, P) ->
@@ -417,7 +417,9 @@ normalized(P) ->
         origin_host => maps:get(<<"origin_host">>, P),
         origin_realm => maps:get(<<"origin_realm">>, P),
         direction => Direction,
-        address => IP
+        transport => tcp,
+        address => IP,
+        addresses => [IP]
     },
     WithPort =
         case maps:find(<<"port">>, P) of
@@ -427,7 +429,7 @@ normalized(P) ->
     case maps:find(<<"local_address">>, P) of
         {ok, Text} ->
             {ok, Local} = inet:parse_address(binary_to_list(Text)),
-            WithPort#{local_address => Local};
+            WithPort#{local_address => Local, local_addresses => [Local]};
         error ->
             WithPort
     end.
@@ -803,6 +805,7 @@ peer(Host, IP) ->
         <<"origin_host">> => Host,
         <<"origin_realm">> => ?REALM,
         <<"direction">> => <<"inbound">>,
-        <<"address">> => text(IP)
+        <<"address">> => text(IP),
+        <<"local_address">> => text(IP)
     }.
 outbound(P) -> P#{<<"direction">> => <<"outbound">>, <<"port">> => 1}.

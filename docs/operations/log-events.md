@@ -19,6 +19,7 @@ Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for
 | `applications` | `peer.applications` | Diameter application identifiers associated with the connection. | `operational` |
 | `attempt` | `connection.reconnect_attempt` | Observed retry attempt number, when known. | `operational` |
 | `authentication_material` | `details.authentication_material` | Never emitted; authentication material is prohibited. | `never_log` |
+| `bound_device` | `transport.bind_device` | Linux interface or VRF device the socket is bound to, when configured. | `operational` |
 | `command_code` | `msg.command_code` | Diameter command code. | `protocol_metadata` |
 | `configured_origin_host` | `peer.configured_origin_host` | Configured peer Origin-Host, retained separately from the exchanged identity. | `network_identity` |
 | `configured_origin_realm` | `peer.configured_origin_realm` | Configured peer Origin-Realm, retained separately from the exchanged identity. | `network_identity` |
@@ -73,6 +74,8 @@ Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for
 | `route_peer_id` | `msg.route_peer_id` | Configured target peer id, when resolved. | `configured_identifier` |
 | `route_tier` | `details.route_tier` | Selected routing tier: direct, exact, wildcard or default. | `operational` |
 | `scheduling_anchor` | `connection.scheduling_anchor` | Null when OTP's timer-rearm anchor is unavailable. | `operational` |
+| `sctp_local_addresses` | `transport.local_addresses` | Every local address of a multihomed SCTP association, when available. | `operational` |
+| `sctp_remote_addresses` | `transport.remote_addresses` | Every remote address of a multihomed SCTP association, when available. | `operational` |
 | `service` | `service` | OpenDSC service identity. | `operational` |
 | `session_id` | `details.session_id` | Never emitted; raw Session-Id is prohibited. | `never_log` |
 | `session_id_hash` | `msg.session_id_hash` | Lowercase SHA-256 of Session-Id bytes, or null. | `derived_correlation` |
@@ -262,6 +265,70 @@ Peer-file processing completed with retained and skipped entry counts.
 | `loaded` | `details.loaded` | Number of retained peer entries. | `operational` |
 | `path` | `details.path` | Configured peer-file path. | `operational` |
 | `skipped` | `details.skipped` | Number of skipped peer entries. | `operational` |
+
+### `config.sctp_parameter_set_invalid`
+
+A named SCTP parameter set was skipped after validation failed; peers that reference it are skipped.
+
+**Trigger:** A named SCTP parameter set was skipped after validation failed; peers that reference it are skipped.
+
+**Level:** `warning`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `field` | `details.field` | Invalid parameter name. | `operational` |
+| `path` | `details.path` | Peer file path. | `operational` |
+| `reason` | `reason` | Validation category. | `operational` |
+
+### `diameter.sctp.association_up`
+
+An SCTP association was established; the transport fields carry every local and remote address and the bound device.
+
+**Trigger:** An SCTP association was established; the transport fields carry every local and remote address and the bound device.
+
+**Level:** `info`
+
+No event-specific fields.
+
+### `diameter.sctp.association_down`
+
+An SCTP association ended; the reason field carries the cause.
+
+**Trigger:** An SCTP association ended; the reason field carries the cause.
+
+**Level:** `info`
+
+No event-specific fields.
+
+### `diameter.sctp.path_down`
+
+An SCTP path of an established association became inactive; remote_address names the path.
+
+**Trigger:** An SCTP path of an established association became inactive; remote_address names the path.
+
+**Level:** `warning`
+
+No event-specific fields.
+
+### `diameter.sctp.path_up`
+
+An SCTP path of an established association became active again; remote_address names the path.
+
+**Trigger:** An SCTP path of an established association became active again; remote_address names the path.
+
+**Level:** `info`
+
+No event-specific fields.
+
+### `diameter.sctp.parameters_inconsistent`
+
+A peer's SCTP parameter set has association maximum retransmissions above the sum of the path maximum retransmissions.
+
+**Trigger:** A peer's SCTP parameter set has association maximum retransmissions above the sum of the path maximum retransmissions.
+
+**Level:** `warning`
+
+No event-specific fields.
 
 ### `config.route_invalid`
 

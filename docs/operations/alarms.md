@@ -12,3 +12,5 @@ Generated from `opendsc_alarm_defs`; do not edit by hand. Alarm conditions are d
 | `duplicate_peer_connection` | Configured inbound peer | `minor` | A duplicate inbound connection is rejected | No further duplicate rejection during the quiet interval | Investigate duplicate peer initiators |
 | `memory_high` | Local node | `major` | os_mon reports high system memory | A valid measurement is at or below the memory clear threshold | Investigate memory pressure |
 | `disk_almost_full` | Local mount | `major` | os_mon reports a nearly full disk | A valid measurement is at or below the disk clear threshold | Free space on the affected mount |
+| `sctp_path_down` | Configured peer and remote SCTP address | `minor` | An SCTP path of an established association is no longer active | The path is active again | Check the network path to the remote address |
+| `sctp_parameters_inconsistent` | Configured SCTP peer | `warning` | Association maximum retransmissions exceed the sum of the path maximum retransmissions | The parameter set is corrected and the peer restarted | Correct the SCTP parameter set |

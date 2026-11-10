@@ -164,7 +164,8 @@ init_per_testcase(TestCase, C) ->
             <<"origin_host">> => H,
             <<"origin_realm">> => <<"example.net">>,
             <<"direction">> => <<"inbound">>,
-            <<"address">> => <<"127.0.0.1">>
+            <<"address">> => <<"127.0.0.1">>,
+            <<"local_address">> => <<"127.0.0.1">>
         }
      || H <- [
             <<"mme.example.net">>,

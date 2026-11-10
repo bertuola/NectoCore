@@ -107,6 +107,46 @@ events() ->
             ]
         ),
         definition(
+            <<"config.sctp_parameter_set_invalid">>,
+            <<"A named SCTP parameter set was skipped after validation failed; peers that reference it are skipped.">>,
+            warning,
+            [
+                {path, <<"Peer file path.">>},
+                {field, <<"Invalid parameter name.">>},
+                {reason, <<"Validation category.">>}
+            ]
+        ),
+        definition(
+            <<"diameter.sctp.association_up">>,
+            <<"An SCTP association was established; the transport fields carry every local and remote address and the bound device.">>,
+            info,
+            []
+        ),
+        definition(
+            <<"diameter.sctp.association_down">>,
+            <<"An SCTP association ended; the reason field carries the cause.">>,
+            info,
+            []
+        ),
+        definition(
+            <<"diameter.sctp.path_down">>,
+            <<"An SCTP path of an established association became inactive; remote_address names the path.">>,
+            warning,
+            []
+        ),
+        definition(
+            <<"diameter.sctp.path_up">>,
+            <<"An SCTP path of an established association became active again; remote_address names the path.">>,
+            info,
+            []
+        ),
+        definition(
+            <<"diameter.sctp.parameters_inconsistent">>,
+            <<"A peer's SCTP parameter set has association maximum retransmissions above the sum of the path maximum retransmissions.">>,
+            warning,
+            []
+        ),
+        definition(
             <<"config.route_invalid">>,
             <<"A route entry was skipped after validation failed.">>,
             warning,
@@ -331,7 +371,11 @@ common_field_definitions() ->
         {local_address, <<"Actual local socket address, when available.">>},
         {local_port, <<"Actual local socket port, when available.">>},
         {remote_address, <<"Actual remote socket address, when available.">>},
-        {remote_port, <<"Actual remote socket port, when available.">>}
+        {remote_port, <<"Actual remote socket port, when available.">>},
+        {sctp_local_addresses, <<"Every local address of a multihomed SCTP association, when available.">>},
+        {sctp_remote_addresses,
+            <<"Every remote address of a multihomed SCTP association, when available.">>},
+        {bound_device, <<"Linux interface or VRF device the socket is bound to, when configured.">>}
     ].
 
 -doc "Return the complete scalar field inventory with nested JSON path, meaning, and sensitivity class. Introduced in 0.1.0.".
@@ -394,6 +438,9 @@ field_path(local_address) -> <<"transport.local_address">>;
 field_path(local_port) -> <<"transport.local_port">>;
 field_path(remote_address) -> <<"transport.remote_address">>;
 field_path(remote_port) -> <<"transport.remote_port">>;
+field_path(sctp_local_addresses) -> <<"transport.local_addresses">>;
+field_path(sctp_remote_addresses) -> <<"transport.remote_addresses">>;
+field_path(bound_device) -> <<"transport.bind_device">>;
 field_path(previous_state) -> <<"state.from">>;
 field_path(new_state) -> <<"state.to">>;
 field_path(reason_detail) -> <<"reason.detail">>;
@@ -612,6 +659,12 @@ level(<<"diameter.request.rejected">>, _) -> warning;
 level(<<"diameter.request.invalid">>, _) -> warning;
 level(<<"config.peer_invalid">>, _) -> warning;
 level(<<"config.peers_file_missing">>, _) -> warning;
+level(<<"config.sctp_parameter_set_invalid">>, _) -> warning;
+level(<<"diameter.sctp.association_up">>, _) -> info;
+level(<<"diameter.sctp.path_down">>, _) -> warning;
+level(<<"diameter.sctp.path_up">>, _) -> info;
+level(<<"diameter.sctp.parameters_inconsistent">>, _) -> warning;
+level(<<"diameter.sctp.association_down">>, _) -> info;
 level(_, _) -> info.
 
 definition(Name, Description, Level, Fields) ->

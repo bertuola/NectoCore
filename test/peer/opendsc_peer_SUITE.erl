@@ -977,7 +977,10 @@ pending_stop(Config) ->
 concurrent_duplicates(Config) ->
     lists:foreach(
         fun({Address, Family}) ->
-            P = (peer(<<"in.example.net">>))#{<<"address">> => list_to_binary(inet:ntoa(Address))},
+            P = (peer(<<"in.example.net">>))#{
+                <<"address">> => list_to_binary(inet:ntoa(Address)),
+                <<"local_address">> => list_to_binary(inet:ntoa(Address))
+            },
             setup(Config, [P]),
             ok = application:set_env(opendsc, listen_address, list_to_binary(inet:ntoa(Address))),
             ok = opendsc:start(),
@@ -1222,7 +1225,8 @@ outbound_peer(Address, Port) ->
     (peer(<<"out.example.net">>))#{
         <<"direction">> => <<"outbound">>,
         <<"port">> => Port,
-        <<"address">> => list_to_binary(inet:ntoa(Address))
+        <<"address">> => list_to_binary(inet:ntoa(Address)),
+        <<"local_address">> => list_to_binary(inet:ntoa(Address))
     }.
 send_cea(S, H, Host, Realm, Address) ->
     gen_tcp:send(
@@ -1245,7 +1249,10 @@ send_cea(S, H, Host, Realm, Address) ->
 admission_matrix(Config) ->
     lists:foreach(
         fun({Address, Family}) ->
-            In = (peer(<<"in.example.net">>))#{<<"address">> => list_to_binary(inet:ntoa(Address))},
+            In = (peer(<<"in.example.net">>))#{
+                <<"address">> => list_to_binary(inet:ntoa(Address)),
+                <<"local_address">> => list_to_binary(inet:ntoa(Address))
+            },
             Out = outbound_peer(Address, 1),
             lists:foreach(
                 fun(Peers) ->
@@ -1601,11 +1608,15 @@ peer(Host) ->
         <<"origin_host">> => Host,
         <<"origin_realm">> => <<"example.net">>,
         <<"direction">> => <<"inbound">>,
-        <<"address">> => <<"127.0.0.1">>
+        <<"address">> => <<"127.0.0.1">>,
+        <<"local_address">> => <<"127.0.0.1">>
     }.
 peer(Host, Config) ->
     {Address, _} = endpoint(Config),
-    (peer(Host))#{<<"address">> => list_to_binary(inet:ntoa(Address))}.
+    (peer(Host))#{
+        <<"address">> => list_to_binary(inet:ntoa(Address)),
+        <<"local_address">> => list_to_binary(inet:ntoa(Address))
+    }.
 endpoint(Config) ->
     case proplists:get_value(ip_family, Config, inet) of
         inet -> {{127, 0, 0, 1}, inet};
@@ -1786,7 +1797,8 @@ configured_inbound(Config) ->
         <<"origin_host">> => <<"in.example.net">>,
         <<"origin_realm">> => <<"example.net">>,
         <<"direction">> => <<"inbound">>,
-        <<"address">> => maps:get(<<"address">>, peer(<<"in.example.net">>, Config))
+        <<"address">> => maps:get(<<"address">>, peer(<<"in.example.net">>, Config)),
+        <<"local_address">> => maps:get(<<"local_address">>, peer(<<"in.example.net">>, Config))
     },
     setup(Config, [Peer]),
     ?assertEqual(ok, opendsc:start()),

@@ -129,7 +129,8 @@ peer_validation_test() ->
         Good#{<<"extra">> => true},
         Good#{<<"direction">> => <<"both">>},
         Good#{<<"port">> => 3868},
-        Good#{<<"local_address">> => <<"127.0.0.1">>},
+        maps:remove(<<"local_address">>, Good),
+        Good#{<<"local_address">> => <<"::1">>},
         Good#{<<"address">> => <<"hostname">>},
         Good#{<<"id">> => 1}
     ],
@@ -616,7 +617,14 @@ bootstrap_contract_test() ->
 
 peer_field_contract_test() ->
     P = peer(),
-    Required = [<<"id">>, <<"origin_host">>, <<"origin_realm">>, <<"direction">>, <<"address">>],
+    Required = [
+        <<"id">>,
+        <<"origin_host">>,
+        <<"origin_realm">>,
+        <<"direction">>,
+        <<"address">>,
+        <<"local_address">>
+    ],
     Missing = [maps:remove(K, P) || K <- Required],
     BadTypes = [P#{K => V} || K <- Required, V <- [null, false, 1, [], #{}]],
     Empty = [P#{K => <<>>} || K <- Required],
@@ -721,12 +729,41 @@ base() ->
         listen_address => <<"127.0.0.1">>,
         peers_file => <<"peers.json">>
     }.
+sctp_peer_fields_test() ->
+    Sctp = (peer())#{
+        <<"transport">> => <<"sctp">>,
+        <<"address">> => null,
+        <<"addresses">> => [<<"127.0.0.1">>, <<"127.0.0.3">>],
+        <<"local_addresses">> => [<<"127.0.0.2">>, <<"127.0.0.4">>],
+        <<"bind_device">> => <<"vrf-a">>
+    },
+    Good = maps:remove(<<"local_address">>, maps:remove(<<"address">>, Sctp)),
+    {ok, [P], []} = opendsc_config:decode(json:encode(#{<<"peers">> => [Good]})),
+    ?assertEqual(sctp, maps:get(transport, P)),
+    ?assertEqual(2, length(maps:get(addresses, P))),
+    ?assertEqual(<<"vrf-a">>, maps:get(bind_device, P)),
+    Invalid = [
+        Good#{<<"addresses">> => [<<"127.0.0.1">>]},
+        Good#{<<"addresses">> => [<<"127.0.0.1">>, <<"127.0.0.1">>]},
+        Good#{<<"addresses">> => [<<"127.0.0.1">>, <<"::1">>]},
+        Good#{<<"addresses">> => [<<"127.0.0.1">>, <<"127.0.0.3">>, <<"127.0.0.5">>]},
+        Good#{<<"address">> => <<"127.0.0.1">>},
+        Good#{<<"bind_device">> => <<"bad/dev">>},
+        Good#{<<"bind_device">> => <<"a-very-long-device-name">>},
+        Good#{<<"transport">> => <<"udp">>},
+        Good#{<<"sctp_parameters">> => <<"missing">>},
+        (peer())#{<<"addresses">> => [<<"127.0.0.1">>, <<"127.0.0.3">>]}
+    ],
+    {ok, [], Ds} = opendsc_config:decode(json:encode(#{<<"peers">> => Invalid})),
+    ?assertEqual(length(Invalid), length(Ds)).
+
 peer() ->
     #{
         <<"id">> => <<"in">>,
         <<"origin_host">> => <<"in.example.net">>,
         <<"origin_realm">> => <<"example.net">>,
         <<"direction">> => <<"inbound">>,
-        <<"address">> => <<"127.0.0.1">>
+        <<"address">> => <<"127.0.0.1">>,
+        <<"local_address">> => <<"127.0.0.2">>
     }.
 test_dir() -> filename:dirname(code:which(?MODULE)).

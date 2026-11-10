@@ -11,6 +11,11 @@ increment is planned to increase the minor version.
 
 ### Added
 
+- F8 SCTP transport (in progress): single-homed and multihomed associations through
+  `diameter_sctp`, SCTP listeners, per-peer device/VRF binding, SCTP parameter
+  sets, path-state polling with `sctp_path_down` and `sctp_parameters_inconsistent`
+  alarms. **Breaking:** every peer must now define a local address (`local_address`
+  or `local_addresses`) as well as its remote address.
 - F1 peer connectivity implementation and its local validation evidence.
 - F2 governance, inventory, audit, CI, and documentation work in progress.
 - F3 realm-relay implementation locally accepted: startup-only single-peer
