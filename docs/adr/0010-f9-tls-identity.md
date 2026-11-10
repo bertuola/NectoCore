@@ -1,0 +1,85 @@
+# ADR-0010: F9 TLS integration stop gate
+
+## Status
+
+Blocked, 2026-11-10. This decision records a failed implementation gate,
+not approval of the proposed TLS integration or acceptance of F9.
+
+## Context
+
+F9 requires mutual TLS before Diameter CER/CEA on TCP 5658 (RFC 6733
+section 2.1), exact DNS SAN/configured/exchanged identity binding, real
+negotiated TLS metadata, and safe credential rotation. OTP Diameter must
+retain ownership of framing, peer FSMs, capabilities exchange, and shutdown.
+Public SSL APIs need the SSL socket; the capabilities callback does not
+receive one.
+
+The test-only spike on OTP 29.1.2 and rebar3 3.28.0 successfully negotiates
+mutual TLS 1.3 through stock `diameter_tcp` with `{ssl_options, true}` and
+then completes CER/CEA. Missing, expired, future, untrusted, mismatched-key,
+and plaintext clients cannot reach capabilities admission. The synthetic
+client reports its actual cipher and `secp256r1` group through
+`ssl:connection_information/2`.
+
+However, the documented `diameter:service_info/2` transport/connection info
+does not expose the required certificate/session evidence or usable
+endpoints on this pinned implementation, either during the capabilities
+callback or after establishment. Knowing the callback pid and the test
+client's SSL socket is not an authenticated association to the server's
+exact peer owner. The passing `public_metadata_boundary` characterization
+asserts this limitation; it is not a feature-gate pass.
+
+## Decision
+
+Stop before production TLS changes. Preserve the existing plaintext
+behavior and toolchain pins. Keep the safe fixture helper and repeatable
+stock-OTP spike as evidence. T001-T002 are complete; the remaining
+integration tasks, all user stories, and acceptance remain open.
+
+Do not obtain evidence through private OTP process state, undocumented
+peer accessors, tracing, opaque-socket reconstruction, forked framing, or
+fabricated metadata. Do not use global service shutdown or overlapping
+connections to bypass the separate rotation gate.
+
+A supported pre-admission evidence hook, or an explicitly revised and
+demonstrated public transport integration, must bind the authenticated
+leaf certificate and actual negotiated protocol/cipher/group to the exact
+Diameter owner. Only then can the simultaneous-peer identity and targeted
+rotation spikes authorize production implementation.
+
+## Consequences
+
+F9 cannot be deployed from this checkpoint. The selected architecture
+remains proposed; no relaxation of the authentication or observability
+requirements is approved. A toolchain/API change requires a separate
+reviewed decision, not an unpinned local patch.
+
+The Windows mixed-configuration policy, TLS resumption after trust/key
+rotation, bounded monitoring/retry policy, and replacement-expiry alarm
+wording were unresolved at the spike checkpoint. The subsequent
+[planning revision](../../specs/009-tls-identity/research.md#replanning-decisions-2026-11-10)
+defines those policies, TLS 1.2 opt-in and OTP default-group handling.
+The current OpenSSL 3.0.13 runtime has no hybrid group; hybrid-capable
+interoperability remains an explicit evidence prerequisite.
+Independent interoperability, full coverage, dependency auditing, and
+repository acceptance have not passed.
+
+The revised certificate-verification design does not demonstrate TLS
+Finished completion, negotiated metadata or exact owner association.
+This ADR remains blocked: no public-interface exception, toolchain change
+or production integration is approved by replanning.
+
+The subsequent accepted clarification permits a separately reviewed platform
+upgrade if necessary, but approves no specific upgrade or pin change. The
+[upgrade assessment](../../specs/009-tls-identity/research.md#reviewed-platform-upgrade-assessment-2026-11-10)
+found no published OTP 29 release newer than the 29.1.2 baseline. The
+[qualification plan](../../specs/009-tls-identity/plan.md#platform-qualification-and-adoption)
+now defines isolated candidate review, positive evidence/lifecycle tests and
+adoption gates. Upgrading crypto capability alone does not establish the
+missing Diameter handoff; STOP remains in force.
+
+See the
+[F9 verification checkpoint](https://github.com/bertuola/OpenDSC/blob/main/specs/009-tls-identity/quickstart.md)
+and
+[research results](https://github.com/bertuola/OpenDSC/blob/main/specs/009-tls-identity/research.md)
+for exact commands and observed API boundaries.
