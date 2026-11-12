@@ -11,6 +11,12 @@ platform, restart and fault checks have recorded evidence. Production startup
 continues to fail closed when history, lock or sampler prerequisites are
 missing or unsafe.
 
+**Platform scope update (2026-11-12):** Linux is the only supported deployment
+target. Completed Windows tasks/results below remain historical compatibility
+evidence, not required deployment gates. Their checkboxes are unchanged; this
+scope change does not complete T025 or any Linux/release gate. See the
+[platform policy](../../docs/deployment.md#supported-platform-policy).
+
 ## Phase 1: Setup
 
 - [x] T001 Verify local OTP patch and SASL/os_mon contracts, measurement freshness and Windows availability, and record results and pending Linux verification in `specs/005-alarm-management/research.md`.
@@ -26,7 +32,7 @@ missing or unsafe.
 - [x] T022 Finalize the selected explicit absolute, release-external history path, versioned schema, privacy projection, durability/log ordering, permissions and failure recovery in the F5 specification, plan, data model, contract and increment.
 - [x] T023 Write failing tests for validated history path and independent persistent capacity (default 100000, at least the memory limit); bounded oldest-first compaction/load; durability and log ordering; bounded failure buffering, retries and diagnosed gaps; corruption, truncation, unreadable files and diagnostic behavior; and manager, owner and node restarts.
 - [x] T024 Implement the validated settings and OTP-only persistent history with bounded disk records and bounded loading, private storage, explicit durability and diagnosed recovery; never restore active alarms or acknowledgements.
-- [ ] T025 Verify Linux persistence and privacy and Windows explicit unsupported-platform behavior on pinned OTP, including file-limit boundaries and restart/fault cases, before F5 application wiring.
+- [ ] T025 Verify Linux persistence and privacy on pinned OTP, including file-limit boundaries, persistent sampler service/system restart, slow-storage and fault cases, before accepting F5 application wiring. Windows deployment acceptance is no longer required; retain existing compatibility tests and diagnostics.
 - [x] T026 Write failing persistent-history query tests for exact filters, UTC range boundaries, deterministic sequence ordering, bounded pagination, invalid options and cursors, storage outages, recovery gaps on all filtered pages, bounded and explicitly truncated gap metadata, retention eviction and bounded-memory access.
 - [x] T027 Implement the documented `history_query/1` in-node API against persistent history while preserving `history(N)` compatibility.
 - [x] T028 Add bounded generated malformed-input tests for the history header, frame, JSON record and query decoders, including oversized, truncated and corrupt input, as required by Constitution XI.
@@ -76,7 +82,8 @@ T001-T002 block implementation; T003 precedes T004; T005 precedes T006;
 T022 precedes T023, T023 precedes T024, and T024 precedes T025. T024 and T026
 precede T027; T028 precedes T025. The updated T002, T025 and T027 are prerequisites for wiring F5
 into the application; T031 precedes T032 and both are also prerequisites for wiring.
-T029 precedes T030 and both are required for Windows acceptance.
+T029 precedes T030 as completed compatibility work; neither is a current
+Windows deployment acceptance gate.
 T007 and the foundation precede the three story phases. Each story's tests
 precede its implementation. T017-T018 follow implementation, and T019-T021
 run sequentially after documentation. Independent story tests can be authored

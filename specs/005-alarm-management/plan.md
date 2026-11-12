@@ -15,7 +15,8 @@ The user approved one standard SASL marker set/clear per OpenDSC occurrence
 and private `gen_event` updates for later changes. Retain the OTP default
 handler and unrelated alarms; the supervised store is authoritative for
 severity and details. Do not wire the subsystem into the application until
-the lifecycle risk tests in T005 pass on Windows and pinned Linux OTP.
+the lifecycle risk tests in T005 pass on pinned Linux OTP. Existing Windows
+results are retained as historical compatibility evidence.
 The user reserved SASL identity tuples beginning with `opendsc_alarm` for F5;
 violation detection and preservation of unrelated identities remain mandatory
 risk gates. OTP cannot guarantee preservation of a concurrently injected
@@ -30,8 +31,9 @@ history, lock or sampler prerequisites are missing or unsafe.
 ## Technical Context
 
 Erlang/OTP 29, rebar3, EUnit and Common Test; volatile active state and
-OTP-only persistent history. Linux is the primary deployment target; Windows
-is a supported secondary application target, not merely a test platform.
+OTP-only persistent history. Linux is the only supported deployment target;
+Windows deployment and acceptance are not required. See the
+[platform policy](../../docs/deployment.md#supported-platform-policy).
 The existing Erlang core owns the API and Logger pipeline. No new
 Erlang/rebar dependency or remote management surface is intended. Linux F5
 does require the approved runtime tools and service prerequisites: GNU
@@ -52,12 +54,12 @@ writes and retry without silently dropping gaps. Persist acknowledgement
 events and managed-object identity, but omit operator identity and
 acknowledgement state from durable records and query results. Never restore
 live acknowledgements or disclose sensitive fields in logs.
-Production persistence is Linux-only; Windows must return an explicit
+Production persistence is Linux-only; existing Windows compatibility returns an explicit
 unsupported-platform error rather than claim comparable durability or privacy.
 On Windows, start the application with F5 explicitly disabled and emit a
 clear diagnostic. Do not start any F5 handler, timer or environmental policy,
-or silently substitute volatile history. This does not establish Windows F5
-acceptance.
+or silently substitute volatile history. This is retained compatibility
+behavior, not a Windows deployment or F5 acceptance requirement.
 
 Add a separate in-node persistent-history query with exact field filters,
 inclusive-start/exclusive-end UTC ranges, bounded pages and deterministic

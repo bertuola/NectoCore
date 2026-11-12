@@ -9,7 +9,11 @@ Use the versions in `.tool-versions`:
 
 - Erlang/OTP 29.1.2
 - rebar3 3.28.0
-- Linux for a Linux release build; the supported CI target is Ubuntu 24.04
+- Linux for deployment and release builds; the supported CI target is Ubuntu 24.04
+
+Linux is the only supported deployment target. Windows installation and
+release artifacts are not required; see the
+[platform policy](deployment.md#supported-platform-policy).
 
 Verify the repository's exact OTP pin and inspect the rebar3/ERTS versions
 before building. Run `rebar3 version` to inspect the installed rebar3 and ERTS

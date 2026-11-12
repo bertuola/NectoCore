@@ -16,6 +16,14 @@ subsequently verified as test-only work; all remaining tasks are unchecked.
 Task generation itself executed no feature work, and T003 does not approve
 production integration.
 
+**Platform scope update (2026-11-12):** Linux-only deployment acceptance
+supersedes the former Windows acceptance obligation. Windows portions of
+mixed-platform tests and the FR-014/SC-009 mapping below are optional
+compatibility validation, not release blockers. Preserve the design's
+per-entry rejection and unaffected plaintext behavior; no task is marked
+complete by this scope change. See the
+[platform policy](../../docs/deployment.md#supported-platform-policy).
+
 The former 61-task list contained duplicate convergence aggregates. This
 generation consolidates those obligations into the phases below; it does not
 waive unfinished work. Historical IDs are mapped at the end of this file.

@@ -46,6 +46,10 @@ increment is planned to increase the minor version.
 
 ### Changed
 
+- Deployment support and acceptance are Linux-only. Windows deployment,
+  release assets and feature parity are no longer required; existing
+  compatibility behavior and historical Windows validation are retained.
+  Linux feature, service/reboot, interoperability and release gates remain open.
 - F6 route timeouts default to 1000 ms per peer attempt (100..5000 ms),
   including legacy F3 single-peer routes, replacing their 5000 ms default.
   There is no separate total request deadline. Result-Code retry exhaustion

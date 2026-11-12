@@ -3,9 +3,20 @@
 **Status:** F1 supports a plain OTP release; operating-system service
 integration is not implemented. F11 completes this page.
 
-Linux is the primary deployment target; Windows remains supported as a
-secondary platform. This policy does not imply identical feature or release
-guarantees, and platform-specific acceptance remains separate.
+## Supported platform policy
+
+Linux is the only supported deployment target. Build and validate releases on
+Linux for the target architecture with the pinned toolchain. Windows
+deployment, Windows release assets, Windows-specific installation/runbooks
+and cross-platform feature parity are not acceptance requirements.
+
+This policy supersedes earlier secondary-platform support wording in feature
+artifacts. Historical Windows validation records and existing compatibility
+code or defensive unsupported-platform diagnostics are retained; they do not
+establish supported deployment or replace Linux evidence. Optional Windows
+development checks are not release blockers. Linux feature, interoperability,
+service/reboot and release gates still require their own evidence; narrowing
+platform scope does not complete any of them.
 
 ## Current F1 behavior
 
@@ -52,11 +63,10 @@ history directory or replace its permanent `.opendsc-disk-sample.lock` inode
 until all previous sampler processes have exited. Non-systemd Linux
 deployments do not run the F5 sampler.
 
-Windows remains a supported secondary application platform, but F5 is
-explicitly disabled there with a diagnostic. No F5 handlers, timers or
-environmental policy are installed, and durable history is not claimed.
-This is a feature-specific limitation, not a withdrawal of Windows
-application support. A pinned Linux release completed a full application
+Existing Windows compatibility behavior disables F5 with a diagnostic. No F5
+handlers, timers or environmental policy are installed, and durable history
+is not claimed. This behavior is unchanged, but Windows deployment is outside
+the supported platform contract. A pinned Linux release completed a full application
 startup and shutdown against a transient sampler unit with the required
 systemd properties; the runtime confirmed the F5 supervisor, store and manager
 were running. No persistent user unit was installed or enabled, so

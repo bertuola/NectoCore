@@ -6,6 +6,12 @@ Accepted implementation direction; local implementation is wired, while F5
 feature acceptance remains open. See the [F5 verification guide](https://github.com/bertuola/OpenDSC/blob/main/specs/005-alarm-management/quickstart.md)
 for current evidence and remaining gates.
 
+**Platform policy amendment (2026-11-12):** Linux-only deployment support
+supersedes the former Windows secondary-platform commitment. Existing Windows
+behavior and dated validation remain compatibility/history, not deployment
+acceptance requirements. See the
+[current policy](../deployment.md#supported-platform-policy).
+
 ## Context
 
 F5 adds peer, realm, capabilities, duplicate-connection, memory and disk
@@ -37,9 +43,9 @@ the approved F4 logging contract does not permit a rotating-file sink.
   independently supervised systemd user service with cgroup cleanup. Operators
   install and maintain that per-history service; OpenDSC development
   validation did not install or enable a persistent unit.
-- Keep Windows as a supported secondary application platform but disable F5
-  explicitly there. Do not start F5 handlers, timers, environmental policy or
-  volatile history on Windows.
+- Retain the existing Windows compatibility behavior that disables F5
+  explicitly. Do not start F5 handlers, timers, environmental policy or
+  volatile history on Windows; no Windows deployment support is promised.
 - Preserve the F4 nested event schema, privacy masking, standard-output/
   journald-only policy and SHA-256 Session-Id semantics. Do not log raw mount
   paths or operator identities.

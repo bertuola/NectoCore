@@ -7,6 +7,8 @@ metrics endpoint, alarm manager, or service-manager integration in F1.
 
 ## Prerequisites
 
+- Linux for supported deployment and release acceptance; see the
+  [platform policy](deployment.md#supported-platform-policy).
 - Erlang/OTP **29.1.2** and rebar3 **3.28.0**, as pinned in `.tool-versions`.
 - A source checkout and network access only when dependencies need to be restored.
 - A loopback-only local test environment. No external Diameter peer is needed

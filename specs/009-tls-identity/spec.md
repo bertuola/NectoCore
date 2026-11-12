@@ -174,9 +174,12 @@ certificate-reloaded event and applicable alarm transition.
   matching the configured local Origin-Host, case-insensitively and without
   wildcard or Common Name fallback. Invalid local identity MUST prevent the
   certificate from becoming active.
-- **FR-014**: TLS-configured peers MUST be supported only on Linux while the
-  project alarm manager is unavailable on Windows. On Windows, TLS
-  configuration MUST fail explicitly and plaintext TCP MUST remain available.
+- **FR-014**: TLS-configured peers MUST be supported only on Linux, the only
+  supported deployment target. The existing design rejects Windows TLS
+  configuration explicitly without disrupting valid plaintext entries;
+  this is a defensive compatibility contract, not Windows deployment support.
+  Windows acceptance is not required by the
+  [platform policy](../../docs/deployment.md#supported-platform-policy).
 
 ### Configuration
 
@@ -262,9 +265,10 @@ certificate-reloaded event and applicable alarm transition.
 - **SC-008**: A peer lacking the preferred key-exchange group negotiates a
   mutually supported secure group when available, and the event records the
   negotiated group.
-- **SC-009**: A local certificate whose DNS subjectAltName does not match the
-  node's configured Origin-Host is rejected on startup and reload; on Windows,
-  TLS configuration fails explicitly without disrupting plaintext peers.
+- **SC-009**: On Linux, a local certificate whose DNS subjectAltName does not
+  match the node's configured Origin-Host is rejected on startup and reload.
+  Windows TLS rejection without disrupting plaintext peers remains optional
+  compatibility validation, not deployment acceptance.
 
 ## Assumptions
 
@@ -273,7 +277,8 @@ certificate-reloaded event and applicable alarm transition.
 - TLS is optional per peer so operators can migrate incrementally.
 - Direct TLS uses port 5658 and never falls back to plaintext TCP.
 - F9 TLS is enabled on Linux, where the certificate-expiry alarm is available;
-  Windows keeps plaintext support but rejects TLS configuration.
+  the Windows design retains plaintext compatibility but rejects TLS
+  configuration without a deployment support commitment.
 - The node certificate/key references and peer trust anchors are configured
   centrally in bootstrap settings; operators secure the referenced files.
 - Credential rotation is initiated by replacing those files; the node detects

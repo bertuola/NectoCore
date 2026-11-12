@@ -6,6 +6,13 @@ repository-pinned OTP 29.1.2 and rebar3 3.28.0. Use synthetic identities and
 runtime-generated test certificates; do not commit private keys or copy
 production certificates into fixtures.
 
+**Platform scope update (2026-11-12):** All required deployment acceptance is
+Linux-only. Windows rejection/mixed-file checks referenced here and in the
+plan, tasks and contracts are optional compatibility validation, not required
+deployment evidence. Preserve the design's explicit rejection and unaffected
+plaintext behavior; do not interpret it as Windows support. See the
+[platform policy](../../docs/deployment.md#supported-platform-policy).
+
 ## Revised-plan validation: 2026-11-10
 
 This is a Phase 1 design revision, not a new integration pass. Actual Git
@@ -54,8 +61,8 @@ Validate 5-second monitoring, 250-ms paired-read stability, bounded worker/
 retry/activation/compensation behavior, retained inbound sessions and
 unaffected plaintext peers against the reload contract. Test expiry at
 activation, each threshold, periodic checks and near-expiry replacement.
-On Windows, assert TLS entries are explicitly rejected while valid plaintext
-entries in the same file remain usable.
+An optional Windows compatibility check may assert TLS entries are explicitly
+rejected while valid plaintext entries in the same file remain usable.
 
 Task regeneration reconciled the contracts into 48 current tasks, preserving
 the then-verified T001-T002 completions. The

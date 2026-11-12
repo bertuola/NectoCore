@@ -107,9 +107,10 @@ It delivers peer connectivity:
 - rebar3
 - For SCTP (F8): OTP built with SCTP support (kerl with `libsctp-dev` installed)
   and the Linux `sctp` kernel module
-- Linux is the primary deployment target; Windows remains supported as a
-  secondary platform. Support does not imply identical feature or deployment
-  guarantees, and individual acceptance gates remain open.
+- Linux is the only supported deployment target. Windows deployment, release
+  artifacts and feature parity are not required. Existing Windows-compatible
+  behavior and historical test evidence do not imply a support commitment.
+  Individual Linux, feature and release acceptance gates remain open.
 - Focused Linux runtime validation uses pinned OTP 29.1.2 in WSL, including
   packaged startup with a transient sampler unit. Persistent-unit/reboot,
   slow-storage, complete Linux and release acceptance remain open. General
@@ -121,7 +122,8 @@ From later features: Elixir 1.20.x, tested with 1.20.2 (F15), the `sctp` kernel 
 
 <!-- Confirm the paths against the repository. -->
 
-Run the development and test commands from Windows PowerShell:
+The following Windows PowerShell commands remain optional contributor
+instructions, not supported deployment or Linux acceptance procedures:
 
 <!-- example: manual; reason: full checkout and validation steps are contributor-operated instructions -->
 

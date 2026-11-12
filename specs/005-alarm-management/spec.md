@@ -6,6 +6,15 @@
 
 ## Clarifications
 
+### Session 2026-11-12
+
+- Linux is the only supported deployment target. Windows deployment and
+  acceptance are no longer required. Earlier secondary-platform decisions
+  below are historical; existing Windows F5 disablement and diagnostics are
+  retained without changing runtime behavior. Linux persistence, privacy,
+  service/reboot, fault and release acceptance remain required. See the
+  [platform policy](../../docs/deployment.md#supported-platform-policy).
+
 ### Session 2026-11-07
 
 - Duplicate connection severity is minor; clear after a configurable quiet
@@ -221,11 +230,11 @@ races, multiple disk alarms and bounded history require explicit tests.
   and evaluate elapsed durations with monotonic time. A handler/event-manager
   outage may lose transient conditions that cannot be reconstructed; surface
   the outage and do not claim lossless replay.
-- **FR-015**: Preserve Windows application startup as a supported secondary
-  platform by explicitly disabling F5 and emitting a diagnostic. Do not start
-  any F5 handler, timer or environmental policy on Windows, and do not
-  present volatile history as durable. Linux remains the primary deployment
-  target and retains the required persistent-history contract.
+- **FR-015**: Linux is the only supported deployment target and retains the
+  required persistent-history contract. Existing Windows compatibility
+  behavior disables F5 with a diagnostic, without handlers, timers,
+  environmental policy or claims of durable history. Preserve that behavior;
+  Windows deployment acceptance is not required.
 
 ### Key Entities
 

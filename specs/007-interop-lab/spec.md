@@ -17,7 +17,7 @@ recorded in the documentation.
 
 A developer can redo the pass, for example for a later ComboCore release, using
 a runbook and Bash helper scripts without tribal knowledge. Linux is the
-primary platform; Windows users follow manual steps.
+only supported deployment and interoperability acceptance platform.
 
 ### User Story 3 - Reuse the format for future features (Priority: P2)
 
@@ -44,8 +44,8 @@ to a consistent report template and runbook structure.
 - **Deployment**: ComboCore runs locally on Linux (host, VM or container the
   owner controls), reachable from the OpenDSC host.
 - **Transport**: TCP only. No TLS/DTLS, no SCTP.
-- **Capture**: `tcpdump` on Linux. Wireshark/`dumpcap` may be described in the
-  runbook's manual Windows steps.
+- **Capture**: `tcpdump` on Linux. Wireshark/`dumpcap` may be used for
+  optional inspection; Windows runbook steps are not required.
 - **Execution**: a developer runs the pass using the runbook; the project owner
   reviews and signs off.
 
@@ -118,9 +118,8 @@ result, expected OpenDSC log/alarm/routing behavior, and a pass/fail field.
 - **FR-009:** F7 MUST provide Bash helper scripts for Linux only: capture
   commands (`tcpdump`), configuration templates for OpenDSC and ComboCore
   peers using placeholders, and log collection.
-- **FR-010:** Windows is a secondary platform: the runbook MUST describe
-  manual steps for Windows (for example Wireshark/`dumpcap`); no Windows
-  helper scripts are provided.
+- **FR-010:** The runbook MUST describe Linux execution. Windows deployment,
+  manual runbook steps and helper scripts are not required.
 - **FR-011:** Scripts MUST NOT write real network identifiers into tracked
   files, and local real-value files MUST be gitignored.
 
@@ -160,7 +159,7 @@ result, expected OpenDSC log/alarm/routing behavior, and a pass/fail field.
 4. No committed pcaps or real network identifiers.
 5. No performance or load testing.
 6. No interfaces other than S6a and base Diameter.
-7. No Windows helper scripts; Windows gets manual steps only.
+7. No required Windows deployment, helper scripts or manual runbook steps.
 8. No additional S6a messages beyond F3's ULR/ULA and AIR/AIA.
 9. No amendment of the constitution rule for future features.
 
@@ -185,7 +184,7 @@ result, expected OpenDSC log/alarm/routing behavior, and a pass/fail field.
   OpenDSC over TCP.
 - F1 explicitly lists SCTP and TLS as out of scope, so SCTP and TLS/DTLS
   interop is deferred to a feature that implements them.
-- Linux is the primary deployment target; Windows remains supported as a
-  secondary platform.
+- Linux is the only supported deployment target, under the
+  [platform policy](../../docs/deployment.md#supported-platform-policy).
 - Reports for later features append to the F7 template; F7 only produces the
   ComboCore baseline.

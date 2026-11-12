@@ -6,6 +6,13 @@ partial, and feature acceptance remains open. T025 remains unchecked: wiring
 presence does not waive its persistence, privacy, restart, fault and platform
 acceptance gate.
 
+**Platform scope update (2026-11-12):** Linux-only deployment support
+supersedes earlier Windows acceptance requirements in this guide. Windows
+records below describe historical checks and unchanged compatibility
+behavior, not a remaining release blocker. T025's Linux persistence/privacy,
+persistent-service/reboot, slow-storage and fault gates remain open. See the
+[platform policy](../../docs/deployment.md#supported-platform-policy).
+
 The validation records below predate the source-directory reorganization;
 their test results remain historical, while source paths in this guide refer
 to the current layout.
