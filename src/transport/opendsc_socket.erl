@@ -26,7 +26,16 @@ listen(Port, Opts) ->
 -doc "Accept a TCP connection and record observed local/remote endpoints before returning the socket; propagate accept errors. Introduced in 0.1.0.".
 accept(Socket) -> observed(gen_tcp:accept(Socket)).
 -doc "Connect to the configured endpoint and record observed local/remote endpoints before returning the socket; propagate connect errors. Introduced in 0.1.0.".
-connect(Address, Port, Opts) -> observed(gen_tcp:connect(Address, Port, Opts)).
+connect(Address, Port, Opts) ->
+    try gen_tcp:connect(Address, Port, Opts) of
+        Result -> observed(Result)
+    catch
+        Class:badarg:Stack ->
+            case lists:keyfind(bind_to_device, 1, Opts) of
+                {bind_to_device, _} -> observed({error, badarg});
+                false -> erlang:raise(Class, badarg, Stack)
+            end
+    end.
 -doc "Delegate the supplied bytes to gen_tcp:send/2 and return its result unchanged. Introduced in 0.1.0.".
 send(Socket, Data) -> gen_tcp:send(Socket, Data).
 -doc "Close the supplied TCP socket through gen_tcp:close/1 and return its result. Introduced in 0.1.0.".

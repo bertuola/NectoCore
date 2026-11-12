@@ -42,9 +42,22 @@ start({Type, Ref} = Transport, Service, Config) ->
             listener_ready(Type),
             Result;
         {error, Error} = Failure ->
-            Type =:= accept andalso listener_failed(Error),
+            case Type of
+                accept -> listener_failed(Error);
+                connect ->
+                    ok = opendsc_registry:connect_start_failed(
+                        self(), connect_start_error(Error)
+                    )
+            end,
             Failure
     end.
+
+connect_start_error({Class, Reason}) when Class =:= error; Class =:= exit ->
+    connect_start_error(Reason);
+connect_start_error(Reason) when is_atom(Reason); is_binary(Reason); is_integer(Reason) ->
+    Reason;
+connect_start_error(_) ->
+    sctp_connect_start_failed.
 
 -doc "Diameter message callback: record the association endpoints once, then delegate to the shared message observer. Introduced in 0.1.0.".
 message(Direction, Msg, Device) ->

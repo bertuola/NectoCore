@@ -29,6 +29,10 @@ field(Event, <<"local_address">>) -> get(Event, [<<"transport">>, <<"local_addre
 field(Event, <<"local_port">>) -> get(Event, [<<"transport">>, <<"local_port">>]);
 field(Event, <<"remote_address">>) -> get(Event, [<<"transport">>, <<"remote_address">>]);
 field(Event, <<"remote_port">>) -> get(Event, [<<"transport">>, <<"remote_port">>]);
+field(Event, <<"sctp_local_addresses">>) -> get(Event, [<<"transport">>, <<"sctp_local_addresses">>]);
+field(Event, <<"sctp_remote_addresses">>) ->
+    get(Event, [<<"transport">>, <<"sctp_remote_addresses">>]);
+field(Event, <<"bound_device">>) -> get(Event, [<<"transport">>, <<"bound_device">>]);
 field(Event, <<"previous_state">>) -> get(Event, [<<"state">>, <<"from">>]);
 field(Event, <<"new_state">>) -> get(Event, [<<"state">>, <<"to">>]);
 field(Event, <<"reason">>) -> get(Event, [<<"reason">>, <<"category">>]);

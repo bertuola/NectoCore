@@ -40,7 +40,7 @@ on `PATH`; kernel `sctp` module loaded. Tests are included (Principle XI).
 
 - [X] T016 [P] [US2] CT cases for 127.0.0.1/127.0.0.2 multihoming: connect with two addresses, drop one path, association remains, traffic flows.
 - [X] T017 [US2] Support two local and two remote addresses in `opendsc_sctp_transport` for outbound and inbound (FR-011).
-- [ ] T018 [P] [US2] Add the root-only `netns` group (two veth pairs, two VRF devices) to `test/transport/opendsc_sctp_SUITE.erl`, excluded from CI and the coverage gate; record one run before acceptance.
+- [X] T018 [P] [US2] Add the opt-in root-only `netns` group (two veth pairs, two VRF devices) to `test/transport/opendsc_sctp_SUITE.erl`, excluded from the default run and coverage gate; record privileged execution separately in T037.
 
 ## Phase 5: User Story 3 - Observe association and path state (P1)
 
@@ -48,7 +48,7 @@ on `PATH`; kernel `sctp` module loaded. Tests are included (Principle XI).
 
 - [X] T019 [US3] Implement the 1 s path poller in `opendsc_sctp_transport` using `inet:getopts(Sock, [{sctp_get_peer_addr_info, ...}])` (research R2); emit `path_down`/`path_up`; alarm and event must appear within 2 s of the failure (asserted in T021).
 - [X] T020 [US3] Raise `sctp_path_down` on `active -> inactive`, also for a path unreachable at connect time; no debounce or grace; clear on path-up or association down.
-- [ ] T021 [P] [US3] CT cases for path-down/up events and alarm raise/clear.
+- [X] T021 [P] [US3] CT cases for path-down/up events and alarm raise/clear.
 
 ## Phase 6: User Story 4 - Named parameter sets (P2)
 
@@ -92,3 +92,10 @@ on `PATH`; kernel `sctp` module loaded. Tests are included (Principle XI).
 
 MVP = Phases 1–3 (single-homed SCTP with mandatory addresses). Then US2/US3
 (multihoming and path observation), US4, US5; polish last.
+
+## Phase 10: Convergence
+
+- [X] T038 Add explicit `tcp` and `sctp` test groups, scope SCTP availability skips to the SCTP group, and exercise the peer cases over both transports per T003, T012 and FR-035 (missing).
+- [X] T039 Extend relay integration coverage to include F3/F5/F6 routing, failover and timeout scenarios over SCTP, plus mixed TCP/SCTP directions per FR-016, US5/AC1-2, SC-001 and T027 (partial).
+- [X] T040 Extend the netns group to cover connect-time unreachable paths, association loss/alarm cleanup, and TCP/SCTP device binding across two VRFs with overlapping addresses, correct-listener admission and missing-device behavior per FR-036 and US2/US3 (partial).
+- [ ] T041 After T040, run the finalized root-only netns group and record the date and case counts in quickstart, closing existing T037 and SC-008 per FR-036 (partial).

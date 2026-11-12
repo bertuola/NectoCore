@@ -464,6 +464,180 @@ one_generation_cannot_bind_multiple_transport_refs_test() ->
         ?assert(opendsc_registry:routing_peer(Owner, <<"in">>, 1))
     end).
 
+tcp_admission_rejects_observed_listener_device_mismatch_test() ->
+    Primary = #{
+        id => <<"tcp-primary">>,
+        transport => tcp,
+        addresses => [{127, 0, 0, 1}],
+        port => 3868,
+        device => <<"vrf-a">>
+    },
+    Peer = (configuration_peer(<<"in">>, <<"tcp-primary">>))#{
+        bind_device => <<"vrf-a">>
+    },
+    Config = #{
+        origin_host => <<"opendsc.example.net">>,
+        origin_realm => <<"example.net">>,
+        tc_ms => 1000,
+        tw_ms => 6000,
+        listener_catalogue => #{<<"tcp-primary">> => Primary}
+    },
+    with_registry_config(Config, [Peer], fun(Owner, Tcp, _) ->
+        {ok, Metadata} = opendsc_registry:stage_peer(make_ref(), Peer, 1),
+        configuration_associate(Owner, Tcp, make_ref(), Metadata, 3868),
+        ObservedEndpoint = Primary#{device => <<"vrf-b">>},
+        ok = opendsc_registry:metadata(Owner, #{
+            listener_endpoint => ObservedEndpoint,
+            bound_device => <<"vrf-b">>
+        }),
+        ?assertEqual(
+            3010, opendsc_registry:admit(Owner, <<"in.example.net">>, <<"example.net">>)
+        ),
+        [Rejected] = [
+            Event
+         || #{<<"event">> := <<"diameter.peer.admission_rejected">>} = Event <- logs([])
+        ],
+        ?assertEqual(
+            <<"vrf-b">>, opendsc_log_test_helpers:field(Rejected, <<"bound_device">>)
+        )
+    end).
+
+sctp_admission_rejects_observed_listener_device_mismatch_test() ->
+    Primary = #{
+        id => <<"sctp-primary">>,
+        transport => sctp,
+        addresses => [{127, 0, 0, 1}],
+        port => 3868,
+        device => <<"vrf-a">>
+    },
+    Peer = (configuration_peer(<<"in">>, <<"sctp-primary">>))#{
+        transport => sctp,
+        addresses => [{127, 0, 0, 1}],
+        local_addresses => [{127, 0, 0, 1}],
+        bind_device => <<"vrf-a">>
+    },
+    Config = #{
+        origin_host => <<"opendsc.example.net">>,
+        origin_realm => <<"example.net">>,
+        tc_ms => 1000,
+        tw_ms => 6000,
+        listener_catalogue => #{<<"sctp-primary">> => Primary}
+    },
+    with_registry_config(Config, [Peer], fun(Owner, Tcp, _) ->
+        {ok, Metadata} = opendsc_registry:stage_peer(make_ref(), Peer, 1),
+        Ref = make_ref(),
+        ok = opendsc_registry:begin_owner(Owner, Ref, accept, Metadata),
+        ok = opendsc_registry:attach(Owner, Tcp),
+        ok = opendsc_registry:sctp_endpoints(
+            Tcp,
+            socket,
+            [{127, 0, 0, 1}],
+            3868,
+            [{127, 0, 0, 1}],
+            40000,
+            <<"vrf-a">>
+        ),
+        ObservedEndpoint = Primary#{device => <<"vrf-b">>},
+        ok = opendsc_registry:metadata(Owner, #{
+            listener_endpoint => ObservedEndpoint,
+            bound_device => <<"vrf-b">>
+        }),
+        ?assertEqual(
+            3010, opendsc_registry:admit(Owner, <<"in.example.net">>, <<"example.net">>)
+        ),
+        [Rejected] = [
+            Event
+         || #{<<"event">> := <<"diameter.peer.admission_rejected">>} = Event <- logs([])
+        ],
+        ?assertEqual(
+            <<"vrf-b">>, opendsc_log_test_helpers:field(Rejected, <<"bound_device">>)
+        )
+    end).
+
+tcp_admission_rejects_observed_local_address_mismatch_test() ->
+    Primary = #{
+        id => <<"tcp-primary">>,
+        transport => tcp,
+        addresses => [{127, 0, 0, 1}],
+        port => 3868
+    },
+    Peer = configuration_peer(<<"in">>, <<"tcp-primary">>),
+    Config = #{
+        origin_host => <<"opendsc.example.net">>,
+        origin_realm => <<"example.net">>,
+        tc_ms => 1000,
+        tw_ms => 6000,
+        listener_catalogue => #{<<"tcp-primary">> => Primary}
+    },
+    with_registry_config(Config, [Peer], fun(Owner, Tcp, _) ->
+        {ok, Metadata} = opendsc_registry:stage_peer(make_ref(), Peer, 1),
+        configuration_associate(Owner, Tcp, make_ref(), Metadata, 3868),
+        ok = opendsc_registry:metadata(Owner, #{
+            listener_endpoint => Primary#{addresses => [{127, 0, 0, 2}]},
+            local_address => {127, 0, 0, 2}
+        }),
+        ?assertEqual(
+            3010, opendsc_registry:admit(Owner, <<"in.example.net">>, <<"example.net">>)
+        ),
+        [Rejected] = [
+            Event
+         || #{<<"event">> := <<"diameter.peer.admission_rejected">>} = Event <- logs([])
+        ],
+        ?assertEqual(
+            <<"127.0.0.2">>, opendsc_log_test_helpers:field(Rejected, <<"local_address">>)
+        )
+    end).
+
+sctp_admission_rejects_observed_local_address_mismatch_test() ->
+    Primary = #{
+        id => <<"sctp-primary">>,
+        transport => sctp,
+        addresses => [{127, 0, 0, 1}],
+        port => 3868
+    },
+    Peer = (configuration_peer(<<"in">>, <<"sctp-primary">>))#{
+        transport => sctp,
+        addresses => [{127, 0, 0, 1}],
+        local_addresses => [{127, 0, 0, 1}]
+    },
+    Config = #{
+        origin_host => <<"opendsc.example.net">>,
+        origin_realm => <<"example.net">>,
+        tc_ms => 1000,
+        tw_ms => 6000,
+        listener_catalogue => #{<<"sctp-primary">> => Primary}
+    },
+    with_registry_config(Config, [Peer], fun(Owner, Tcp, _) ->
+        {ok, Metadata} = opendsc_registry:stage_peer(make_ref(), Peer, 1),
+        Ref = make_ref(),
+        ok = opendsc_registry:begin_owner(Owner, Ref, accept, Metadata),
+        ok = opendsc_registry:attach(Owner, Tcp),
+        ok = opendsc_registry:sctp_endpoints(
+            Tcp,
+            socket,
+            [{127, 0, 0, 1}],
+            3868,
+            [{127, 0, 0, 1}],
+            40000,
+            undefined
+        ),
+        ok = opendsc_registry:metadata(Owner, #{
+            listener_endpoint => Primary#{addresses => [{127, 0, 0, 2}]},
+            local_addresses => [{127, 0, 0, 2}]
+        }),
+        ?assertEqual(
+            3010, opendsc_registry:admit(Owner, <<"in.example.net">>, <<"example.net">>)
+        ),
+        [Rejected] = [
+            Event
+         || #{<<"event">> := <<"diameter.peer.admission_rejected">>} = Event <- logs([])
+        ],
+        ?assertEqual(
+            [<<"127.0.0.2">>],
+            opendsc_log_test_helpers:field(Rejected, <<"sctp_local_addresses">>)
+        )
+    end).
+
 configuration_peer(Id, Listener) ->
     #{
         id => Id,
@@ -760,7 +934,7 @@ capabilities_timeout_is_attributed_once_test() ->
     end).
 
 retry_context_test() ->
-    Out = (peer())#{direction => outbound, port => 3869},
+    Out = (peer())#{direction => outbound, port => 3869, bind_device => <<"loopback">>},
     with_registry([Out], fun(Owner, Tcp, _) ->
         associate(Owner, Tcp, connect, Out, {127, 0, 0, 1}),
         ok = opendsc_registry:socket_failed(Tcp, econnrefused),
@@ -769,6 +943,9 @@ retry_context_test() ->
         Logs = logs([]),
         [Failure] = [L || #{<<"event">> := <<"diameter.peer.connect_failed">>} = L <- Logs],
         ?assertEqual(3869, opendsc_log_test_helpers:field(Failure, <<"remote_port">>)),
+        ?assertEqual(
+            <<"loopback">>, opendsc_log_test_helpers:field(Failure, <<"bound_device">>)
+        ),
         [Retry] = [L || #{<<"event">> := <<"diameter.peer.reconnect_scheduled">>} = L <- Logs],
         ?assertEqual(<<"tc">>, opendsc_log_test_helpers:field(Retry, <<"timer_kind">>)),
         ?assertEqual(1000, opendsc_log_test_helpers:field(Retry, <<"delay_min_ms">>)),

@@ -46,6 +46,7 @@
 -export([
     metadata/2,
     socket_failed/2,
+    connect_start_failed/2,
     local_socket_started/1,
     connect_start_result/1,
     close_owned/0,
@@ -82,6 +83,10 @@ attach(Owner, Tcp) -> gen_server:call(?MODULE, {attach, Owner, Tcp}).
 -doc "Record the accepted socket and actual local/remote endpoints for a TCP process. Returns ok. Introduced in 0.1.0.".
 endpoints(Tcp, Socket, Local, LPort, Remote, RPort) ->
     gen_server:call(?MODULE, {endpoints, Tcp, Socket, Local, LPort, Remote, RPort}).
+-doc "Record a definitive outbound transport-start failure before a transport process can be attached; returns ok or an explicit owner error. Introduced in 0.1.0.".
+-spec connect_start_failed(pid(), term()) -> ok | {error, unknown_connect_owner}.
+connect_start_failed(Owner, Reason) ->
+    gen_server:call(?MODULE, {connect_start_failed, Owner, Reason}).
 -doc "Record the actual local and remote address sets of an SCTP association for its transport process. Returns ok. Introduced in 0.1.0.".
 sctp_endpoints(Pid, Socket, Locals, LPort, Remotes, RPort, Device) ->
     gen_server:call(
@@ -432,6 +437,17 @@ handle_call({connect_start_result, Ref}, _, S) ->
     ],
     Result = connect_start_result_for(Owners),
     {reply, Result, S};
+handle_call({connect_start_failed, Owner, Reason}, _, S) ->
+    T = maps:get(table, S),
+    case lookup(T, {owner, Owner}) of
+        #{type := connect} = C ->
+            Failed = C#{connect_error => Reason},
+            true = ets:insert(T, {{owner, Owner}, Failed}),
+            log_connect_failure(Failed),
+            {reply, ok, S};
+        _ ->
+            {reply, {error, unknown_connect_owner}, S}
+    end;
 handle_call({metadata, Owner, Fields}, _, S) ->
     T = maps:get(table, S),
     C = lookup(T, {owner, Owner}),
@@ -442,13 +458,20 @@ handle_call({metadata, Owner, Fields}, _, S) ->
     {reply, ok, S};
 handle_call({endpoints, Tcp, Socket, Local, LPort, Remote, RPort}, _, S) ->
     T = maps:get(table, S),
-    C = (lookup(T, {tcp, Tcp}))#{
+    Base = lookup(T, {tcp, Tcp}),
+    Endpoint =
+        case maps:get(listener_endpoint, Base, undefined) of
+            Value when is_map(Value) -> Value;
+            _ -> #{}
+        end,
+    C = Base#{
         tcp => Tcp,
         socket => Socket,
         local_address => Local,
         local_port => LPort,
         remote_address => Remote,
-        remote_port => RPort
+        remote_port => RPort,
+        bound_device => maps:get(bound_device, Base, maps:get(device, Endpoint, undefined))
     },
     true = ets:insert(T, {{tcp, Tcp}, C}),
     case maps:find(owner, C) of
@@ -1496,6 +1519,8 @@ listener_binding_valid(P, C) ->
                 case maps:get(transport, P, tcp) of
                     sctp ->
                         maps:get(transport, Endpoint, undefined) =:= sctp andalso
+                            maps:get(bind_device, P, undefined) =:=
+                                maps:get(device, Endpoint, undefined) andalso
                             maps:get(local_port, C, undefined) =:=
                                 maps:get(port, Endpoint, undefined) andalso
                             maps:get(bound_device, C, undefined) =:=
@@ -1503,8 +1528,12 @@ listener_binding_valid(P, C) ->
                             local_addresses_match(Addresses, maps:get(local_addresses, C, []));
                     tcp ->
                         maps:get(transport, Endpoint, undefined) =:= tcp andalso
+                            maps:get(bind_device, P, undefined) =:=
+                                maps:get(device, Endpoint, undefined) andalso
                             maps:get(local_port, C, undefined) =:=
                                 maps:get(port, Endpoint, undefined) andalso
+                            maps:get(bound_device, C, undefined) =:=
+                                maps:get(device, Endpoint, undefined) andalso
                             local_addresses_match(
                                 Addresses, [maps:get(local_address, C, undefined)]
                             )
@@ -1673,9 +1702,14 @@ reject(Result, Reason, H, R, C, S) ->
             connect -> {initiator, cea};
             accept -> {responder, cer}
         end,
+    Context =
+        case maps:get(transport, C, undefined) of
+            sctp -> sctp_log_fields(C);
+            _ -> C
+        end,
     opendsc_log:emit(
         <<"diameter.peer.admission_rejected">>,
-        (unadmitted_log_context(C))#{
+        (unadmitted_log_context(Context))#{
             reason => Reason,
             peer_origin_host => H,
             peer_origin_realm => R,
@@ -1714,7 +1748,8 @@ peer_context(C, P) when is_map(P) ->
         #{
             remote_address => maps:get(address, P),
             remote_port => maps:get(port, P, null),
-            local_address => maps:get(local_address, P, null)
+            local_address => maps:get(local_address, P, null),
+            bound_device => maps:get(bind_device, P, null)
         },
         C
     ),
