@@ -1,14 +1,16 @@
 # Internal architecture
 
-This page describes F1 ownership, F3 realm relaying, and the F6 routing model
-in progress, not an accepted multi-node or production deployment architecture.
+This page describes the current single-node implementation, including F10
+runtime-configuration work in progress. F10 acceptance, independent
+interoperability and production deployment remain open.
 
 ## Source layout
 
 The project is one OTP application. Keep `opendsc.app.src`, the public
 `opendsc` entry point, application/bootstrap modules and top-level supervisor
 at the root of `src/`. Group implementation modules by responsibility:
-alarm management in `src/alarms/` (`disk/` and `history/` for those
+configuration schema, store and guard in `src/config/`; alarm management in
+`src/alarms/` (`disk/` and `history/` for those
 subsystems), structured logging in `src/logging/`, Diameter service/callback
 modules in `src/diameter/`, peer state in `src/peer/`, route helpers in
 `src/routing/`, and transport adapters in `src/transport/`. Directory
@@ -21,46 +23,67 @@ applications.
 ```text
 opendsc_app
 └── opendsc_sup (rest_for_one; intensity 3 in 10 seconds)
+    ├── opendsc_config_guard (lifecycle guard)
+    ├── opendsc_config (single configuration writer)
     ├── opendsc_registry (gen_server; owns private ETS)
-    └── opendsc_service (gen_server; owns Diameter service)
-        └── OTP diameter peer FSMs and TCP transports
+    ├── opendsc_alarm_sup (Linux)
+    └── opendsc_service (gen_server; owns the Diameter service)
+        └── OTP diameter peer FSMs and TCP/SCTP transports
 ```
 
 `opendsc_app` saves the current default logger formatter and primary level,
-installs the OpenDSC formatter, validates bootstrap configuration, decodes the
-startup peer/route file once, and starts the supervisor. The registry starts first so
-transport startup and callbacks can synchronously record state. A registry
-failure restarts the following service child under `rest_for_one`; a service
-failure does not restart the registry.
+installs the OpenDSC formatter, validates bootstrap and protected storage, and
+starts the supervisor. The configuration authority selects and prepares a
+valid primary, seed or last-known-good document before the registry and service
+start. After resources succeed, the application commits the boot snapshot.
+Dispatch remains fenced until public application-start confirmation; the
+`opendsc:start/0` wrapper waits for it, with a bounded confirmation timeout.
+Outbound connectivity is independent of local startup readiness.
+
+The guard also starts an independently monitored enforcer outside this tree.
+Its deadline survives guard or application teardown. Registry failure restarts
+the following children under `rest_for_one`; they obtain the latest desired
+configuration rather than a captured startup peer list. An unexpected
+operational authority or guard loss follows the fatal fence path, not an
+ordinary stale-configuration recovery.
 
 ## Process and state ownership
 
 - `opendsc_service` starts the OTP Diameter service, configures the listener
-  and outbound transports, subscribes to Diameter events, and coordinates
-  bounded shutdown.
+  and outbound transports, owns dedicated listener/connect Ref inventory,
+  subscribes to Diameter events, and coordinates targeted and global shutdown.
+- `opendsc_config` serializes version-checked updates, warm action records,
+  compensation, history and persistence obligations. It publishes only a
+  complete committed immutable snapshot; live sockets and peer state are not
+  part of that snapshot. `opendsc_config_schema` validates complete documents,
+  and `opendsc_config_store` protects and publishes the durable artifacts.
+- `opendsc_config_guard` and its independent enforcer monitor lifecycle and
+  uncertain effects. They do not own configuration writes. Failed restoration
+  or uncertain action completion fences dispatch and initiates bounded fatal
+  node shutdown.
 - `opendsc_registry` serializes connection ownership, endpoint observations,
   inbound peer reservations, admission, lifecycle events, and terminal-event
   joins. Its private ETS table is owned by the registry process; callers use
   synchronous messages rather than reading the table directly.
 - OTP Diameter owns each peer state machine, capabilities exchange, watchdog,
   reconnect timers, framing, and protocol codec.
-- `opendsc_transport` and `opendsc_socket` adapt OTP transport startup and
-  observe actual local/remote socket endpoints without taking over TCP
-  ownership or framing.
+- `opendsc_transport`, `opendsc_socket` and SCTP adapters observe actual
+  local/remote socket endpoints without taking over transport framing.
 - `opendsc_app` owns logger formatter/level restoration around application
   start and stop. The registry does not own logger configuration.
 - `opendsc_routing` is a pure envelope/route helper. It compiles retained peer
   ids and Origin-Hosts into immutable realm/Application-Id routes and holds no
   live peer state. Ordered AVP rules compile against Application-Id dictionaries;
-  unsupported or ambiguous selectors skip only their route without exposing
-  literals.
+  under F10, validation or compiler diagnostics reject the complete candidate
+  without exposing configured literals.
 - `opendsc_diameter_cb` owns request-local relay context and the narrow public
   `diameter:call/4` adapter. Explicit candidate owners are constrained by the
   registry admission view, public Diameter connection watchdog state and
   exchanged AppIds at selection time. OTP still owns encoding, peer FSMs,
   transaction correlation and each attempt's timer. The callback's immutable
-  context drives one public call per distinct peer attempt, not a new process
-  or transaction store. Route timeouts default to 1000 ms (100..5000) per
+  context pins the captured snapshot's routes and peer revisions across
+  retries. It drives one public call per distinct peer attempt, not a new
+  transaction store. Route timeouts default to 1000 ms (100..5000) per
   attempt; there is no total deadline. Connection retries are always enabled,
   while timeout and E-bit/exact-base-Result-Code retries are route opt-ins.
 
@@ -71,8 +94,12 @@ null in event context; the ETS state is not a supported management API.
 ## Failure and teardown boundaries
 
 Bootstrap validation, whole-file peer JSON failures, listener bind failures,
-and integration failures are returned or logged explicitly. Invalid individual
-peer/route entries are skipped with a reason-bearing, payload-free event.
+and integration failures are returned or logged explicitly. F10 rejects a
+whole operational candidate when any peer or route is invalid. If the primary
+is unusable, startup may use a validated last-known-good copy without
+automatically repairing the primary; neither usable source means startup fails.
+Source selection checks SCTP availability, but an actual listener bind failure
+after selection still fails startup without trying the recovery source.
 F1 base callbacks retain rejection behavior. The relay callback applies F6
 Destination-Host, ordered exact/AVP, wildcard/default, priority and weight
 rules. A matched ineligible pool stops with 3002. Direct connection failures
@@ -83,13 +110,14 @@ See [event processing](event-processing.md).
 Shutdown is coordinated by `opendsc_service` and the registry rather than by
 sequential peer waits. The outer application callback restores the previous
 logger state. See the [F1 lifecycle guide](../operations/lifecycle.md) for
-deadlines and failure behavior.
+deadlines and failure behavior. Warm removal uses the same OTP disconnect
+callback with cause 2 (RFC 6733 sections 5.4.2-5.4.5), while leaving
+unchanged dedicated peer Refs in place. Warm actions are compensated in reverse
+on known failure; incomplete or uncertain restoration is fail-closed.
 
 ## Deferred design
 
-F3 and F6 introduce immutable route configuration and per-request context, not
-a new process, ETS table, custom codec or transaction store. F5 adds an alarm
-process; F10 adds a runtime
-configuration manager; F11 adds readiness and operational lifecycle support;
-F13 adds backend processes; F15 adds management APIs. No such process, table,
-or API is implied by current relay support.
+F3 and F6 introduce per-request routing context, not a custom codec or
+transaction store. F10's core Erlang configuration API is in progress, not
+a REST or CLI interface. F11 adds readiness and operational lifecycle support;
+F13 adds backend processes; F15 adds management APIs. F9 TLS remains blocked.

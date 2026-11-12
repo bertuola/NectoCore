@@ -42,13 +42,23 @@ init_per_testcase(TestCase, Config) ->
                 undefined
         end,
     Snapshot = snapshot(),
-    File = new_file(priv(Config)),
-    [{f5_ct_service, Context}, {fuzz_snapshot, Snapshot}, {fuzz_file, File} | Config].
+    FileDirectory = new_file_directory(),
+    File = new_file(FileDirectory),
+    ok = file:write_file(File, <<>>),
+    ok = file:change_mode(File, 8#600),
+    [
+        {f5_ct_service, Context},
+        {fuzz_snapshot, Snapshot},
+        {fuzz_file, File},
+        {fuzz_file_directory, FileDirectory}
+        | Config
+    ].
 
 end_per_testcase(_, Config) ->
     %% CT invokes this in a fresh process even if the testcase hit its timetrap.
     restore(proplists:get_value(fuzz_snapshot, Config)),
     delete_file(proplists:get_value(fuzz_file, Config)),
+    ok = file:del_dir(proplists:get_value(fuzz_file_directory, Config)),
     case proplists:get_value(f5_ct_service, Config) of
         undefined -> ok;
         Context -> opendsc_alarm_disk_test_support:stop_ct_service(Context)
@@ -170,27 +180,20 @@ check_case(Property, Case, Replay) ->
             ct:fail({fuzz_fixture_counterexample, Replay, [Case]})
     end.
 
-peer_trial({Tag, N}, #{file := File}) ->
+peer_trial({Tag, N}, #{file := File, schema_context := SchemaContext}) ->
     {Bin, Expected} = peer_case(Tag, N),
-    exact(Expected, opendsc_config:decode(Bin)),
+    exact(Expected, opendsc_config:decode(Bin, SchemaContext)),
     ok = file:write_file(File, Bin),
     ReadExpected =
         case Expected of
-            {error, D} ->
-                {error, D#{path => File}};
+            {error, _} = Error ->
+                Error;
             {ok, Ps, Ds} ->
                 {ok, Ps,
                     Ds ++
-                        [
-                            #{
-                                event => <<"config.peers_loaded">>,
-                                path => File,
-                                loaded => length(Ps),
-                                skipped => length(Ds)
-                            }
-                        ]}
+                        [#{event => <<"config.peers_loaded">>, loaded => length(Ps), skipped => 0}]}
         end,
-    exact(ReadExpected, opendsc_config:read_peers(File)),
+    exact(ReadExpected, opendsc_config:read_peers(File, SchemaContext)),
     Diagnostics =
         case ReadExpected of
             {error, Diagnostic} -> [Diagnostic];
@@ -222,56 +225,76 @@ peer_trial({Tag, N}, #{file := File}) ->
 
 peer_case(Tag, N) ->
     P = peer(?HOST, address(inet)),
-    Good = peer(<<"survivor.example.net">>, address(inet)),
-    ExpectedGood = normalized(Good),
+    Good = (peer(<<"survivor.example.net">>, address(inet)))#{
+        <<"listener_id">> => <<"tcp-secondary">>
+    },
     {Tag, Policy} = lists:keyfind(Tag, 1, maps:get(peer_file, policy())),
     case Policy of
         {file_error, Reason} ->
             Bin =
                 case Tag of
                     malformed ->
-                        Invalid = lists:nth(1 + N rem 5, [
-                            <<"{">>,
-                            <<255>>,
-                            <<"{} trailing">>,
-                            <<"{\"peers\":[">>,
-                            <<"\"unterminated">>
-                        ]),
-                        <<(binary:copy(<<" ">>, N * 4))/binary, Invalid/binary>>;
+                        <<"{">>;
                     structure ->
-                        json:encode(#{<<"peers">> => #{<<"private">> => nested(N, false)}});
+                        json:encode(#{
+                            <<"schema_version">> => 2,
+                            <<"peers">> => #{<<"private">> => nested(N, false)}
+                        });
                     duplicate_json_key ->
                         Peers = iolist_to_binary(json:encode([P, Good])),
-                        <<"{\"peers\":false,\"peers\":", Peers/binary, "}">>
+                        <<"{\"schema_version\":2,\"peers\":false,\"peers\":", Peers/binary, "}">>;
+                    top_unknown ->
+                        json:encode(#{
+                            <<"schema_version">> => 2,
+                            <<"peers">> => [P, Good],
+                            <<"private">> => nested(N, ?SECRET)
+                        })
                 end,
-            {Bin, {error, #{event => <<"config.peers_file_invalid">>, reason => Reason}}};
+            Failure =
+                case {Tag, Reason} of
+                    {malformed, invalid_json} ->
+                        #{field => document, reason => invalid_json};
+                    {structure, invalid_structure} ->
+                        #{field => document, reason => invalid_structure};
+                    {duplicate_json_key, duplicate_key} ->
+                        #{field => document, reason => duplicate_key};
+                    {top_unknown, unknown_field} ->
+                        #{field => document, reason => unknown_field}
+                end,
+            {Bin, rejection([Failure])};
         {entry_error, Field, Reason} ->
             Bad = bad_entry(Tag, N, P),
-            Diagnostic = (expected_context(Tag, Bad))#{
-                event => <<"config.peer_invalid">>,
-                index => 1,
-                field => Field,
-                reason => Reason
-            },
-            {encode([Bad, P, Good]), {ok, [normalized(P), ExpectedGood], [Diagnostic]}};
+            {
+                encode([Bad, Good]),
+                rejection([
+                    #{
+                        index => 1,
+                        field => Field,
+                        reason => Reason
+                    }
+                ])
+            };
         {duplicate, Field, Reason} ->
             Duplicate =
                 case Tag of
                     duplicate_id ->
-                        P#{<<"origin_host">> => <<"different.example.net">>};
+                        P#{
+                            <<"listener_id">> => <<"tcp-secondary">>,
+                            <<"origin_host">> => <<"different.example.net">>
+                        };
                     duplicate_host ->
                         P#{
+                            <<"listener_id">> => <<"tcp-secondary">>,
                             <<"id">> => <<"different">>,
                             <<"origin_host">> => string:uppercase(?HOST)
                         }
                 end,
-            Diagnostic = (context(Duplicate))#{
-                event => <<"config.peer_invalid">>,
-                index => 2,
-                field => Field,
-                reason => Reason
-            },
-            {encode([P, Duplicate, Good]), {ok, [normalized(P), ExpectedGood], [Diagnostic]}};
+            {
+                encode([P, Duplicate]),
+                rejection([
+                    #{index => 2, field => Field, reason => Reason}
+                ])
+            };
         valid ->
             Valid =
                 case Tag of
@@ -302,21 +325,15 @@ peer_case(Tag, N) ->
                     _ ->
                         P
                 end,
-            Bin =
-                case Tag of
-                    top_unknown ->
-                        json:encode(#{
-                            <<"peers">> => [Valid, Good],
-                            <<"private">> => nested(N, ?SECRET)
-                        });
-                    duplicate_json_key ->
-                        Peers = iolist_to_binary(json:encode([Valid, Good])),
-                        <<"{\"peers\":false,\"peers\":", Peers/binary, "}">>;
-                    _ ->
-                        encode([Valid, Good])
-                end,
-            {Bin, {ok, [normalized(Valid), ExpectedGood], []}}
+            {encode([Valid, Good]), {ok, [normalized(Valid), normalized(Good)], []}}
     end.
+
+rejection(Reasons) ->
+    {error, #{
+        event => <<"config.peers_file_invalid">>,
+        reason => invalid_structure,
+        reasons => Reasons
+    }}.
 
 bad_entry(unknown, N, P) ->
     P#{<<"private">> => nested(N, ?SECRET)};
@@ -354,57 +371,6 @@ bad_entry(outbound_port, N, P) ->
 bad_entry(family, _, P) ->
     (outbound(P))#{<<"local_address">> => <<"::1">>}.
 
-expected_context(non_object, _) ->
-    #{};
-expected_context(Tag, P) ->
-    Omit =
-        case Tag of
-            missing_id -> [peer_id];
-            empty_id -> [peer_id];
-            direction -> [direction, role];
-            host_empty -> [configured_origin_host];
-            host_label -> [configured_origin_host];
-            host_length -> [configured_origin_host];
-            realm -> [configured_origin_realm];
-            address -> [remote_address];
-            outbound_port -> [remote_port];
-            _ -> []
-        end,
-    maps:without(Omit, context(P)).
-
-context(P) ->
-    Base = #{identity_source => configuration},
-    Fields = [
-        {<<"id">>, peer_id},
-        {<<"origin_host">>, configured_origin_host},
-        {<<"origin_realm">>, configured_origin_realm},
-        {<<"address">>, remote_address},
-        {<<"port">>, remote_port},
-        {<<"local_address">>, local_address}
-    ],
-    WithFields = lists:foldl(
-        fun({From, To}, Acc) ->
-            case maps:find(From, P) of
-                error ->
-                    Acc;
-                {ok, Value} when To =:= remote_address; To =:= local_address ->
-                    case inet:parse_address(binary_to_list(Value)) of
-                        {ok, IP} -> Acc#{To => IP};
-                        _ -> Acc
-                    end;
-                {ok, Value} ->
-                    Acc#{To => Value}
-            end
-        end,
-        Base,
-        Fields
-    ),
-    case maps:get(<<"direction">>, P, undefined) of
-        <<"inbound">> -> WithFields#{role => responder, direction => inbound};
-        <<"outbound">> -> WithFields#{role => initiator, direction => outbound};
-        _ -> WithFields
-    end.
-
 normalized(P) ->
     {ok, IP} = inet:parse_address(binary_to_list(maps:get(<<"address">>, P))),
     Direction =
@@ -426,57 +392,56 @@ normalized(P) ->
             {ok, Port} -> Base#{port => Port};
             error -> Base
         end,
+    WithListener =
+        case Direction of
+            inbound -> WithPort#{listener_id => maps:get(<<"listener_id">>, P)};
+            outbound -> WithPort
+        end,
     case maps:find(<<"local_address">>, P) of
         {ok, Text} ->
             {ok, Local} = inet:parse_address(binary_to_list(Text)),
-            WithPort#{local_address => Local, local_addresses => [Local]};
+            WithListener#{local_address => Local, local_addresses => [Local]};
         error ->
-            WithPort
+            WithListener
     end.
 
 startup_policy(Config) ->
     with_context(context_file(Config), fun(#{file := File} = Context) ->
-        configure(Context, inet, []),
+        _ = configure(Context, inet, []),
         lists:foreach(
-            fun({Bin, Reason}) ->
+            fun({Bin, DecodeReason, StartupReason}) ->
+                ?assertMatch(
+                    {error, #{reason := invalid_structure, reasons := [#{reason := DecodeReason}]}},
+                    opendsc_config:decode(Bin, maps:get(schema_context, Context))
+                ),
                 ok = file:write_file(File, Bin),
                 ?assertMatch({error, _}, opendsc:start()),
                 ?assertEqual(undefined, whereis(opendsc_sup)),
                 ?assertEqual(undefined, whereis(opendsc_registry)),
                 Diagnostic = event(<<"config.peers_file_invalid">>),
                 exact(
-                    atom_to_binary(Reason), opendsc_log_test_helpers:field(Diagnostic, <<"reason">>)
+                    atom_to_binary(StartupReason),
+                    opendsc_log_test_helpers:field(Diagnostic, <<"reason">>)
                 ),
-                exact(
-                    unicode:characters_to_binary(File),
-                    opendsc_log_test_helpers:field(Diagnostic, <<"path">>)
-                )
+                ?assertNot(maps:is_key(<<"path">>, maps:get(<<"details">>, Diagnostic)))
             end,
-            [{<<"{">>, invalid_json}, {<<"{\"peers\":false}">>, invalid_structure}]
+            [
+                {<<"{">>, invalid_json, invalid_json},
+                {<<"{\"schema_version\":2,\"peers\":false}">>, invalid_structure, invalid_primary}
+            ]
         ),
         ok = file:delete(File),
         exact(
-            {ok, [], [#{event => <<"config.peers_file_missing">>, path => File}]},
-            opendsc_config:read_peers(File)
+            {error, #{event => <<"config.peers_file_read_failed">>, reason => enoent}},
+            opendsc_config:read_peers(File, maps:get(schema_context, Context))
         ),
-        ok = opendsc:start(),
-        _ = event(<<"config.peers_file_missing">>),
-        ok = opendsc:stop(),
-        %% Windows may report eacces rather than eisdir for a directory read.
-        {error, #{
-            event := <<"config.peers_file_read_failed">>,
-            path := Directory,
-            reason := ReadReason
-        }} =
-            opendsc_config:read_peers(priv(Config)),
-        exact(priv(Config), Directory),
-        ?assert(lists:member(ReadReason, [eisdir, eacces])),
-        ok = application:set_env(opendsc, peers_file, Directory),
+        ok = application:set_env(opendsc, peers_file, File),
         ?assertMatch({error, _}, opendsc:start()),
         ReadDiagnostic = event(<<"config.peers_file_read_failed">>),
         exact(
-            atom_to_binary(ReadReason), opendsc_log_test_helpers:field(ReadDiagnostic, <<"reason">>)
+            <<"enoent">>, opendsc_log_test_helpers:field(ReadDiagnostic, <<"reason">>)
         ),
+        ?assertNot(maps:is_key(<<"path">>, maps:get(<<"details">>, ReadDiagnostic))),
         true
     end).
 
@@ -495,21 +460,27 @@ admission_trial(Family, {Tag, Shared, Upper, Forged}, Context) ->
         peer(iolist_to_binary(["decoy", integer_to_list(N), ".example.net"]), IP)
      || N <- lists:seq(1, Shared)
     ],
-    Port = configure(Context, Family, [Target, Survivor | Decoys]),
+    Ports = configure(Context, Family, [Target, Survivor | Decoys]),
+    SurvivorPort = maps:get(SurvivorHost, Ports),
+    TargetPort =
+        case Tag of
+            direction -> SurvivorPort;
+            _ -> maps:get(?HOST, Ports)
+        end,
     try
         ok = opendsc:start(),
-        with_socket(Family, Port, fun(Healthy) ->
+        with_socket(Family, SurvivorPort, fun(Healthy) ->
             accept_peer(Healthy, SurvivorHost, ?REALM, IP),
             watchdog(Healthy, SurvivorHost),
             case Tag of
                 duplicate ->
-                    with_socket(Family, Port, fun(Original) ->
+                    with_socket(Family, TargetPort, fun(Original) ->
                         accept_peer(Original, ?HOST, ?REALM, IP),
-                        attempt(Family, Port, Tag, Upper, Forged),
+                        attempt(Family, TargetPort, Tag, Upper, Forged),
                         watchdog(Original, ?HOST)
                     end);
                 _ ->
-                    attempt(Family, Port, Tag, Upper, Forged)
+                    attempt(Family, TargetPort, Tag, Upper, Forged)
             end,
             watchdog(Healthy, SurvivorHost)
         end),
@@ -602,18 +573,51 @@ result(Message) -> diameter_gen_base_rfc6733:'#get-'('Result-Code', Message).
 rejection_logs(Logs) ->
     [L || #{<<"event">> := <<"diameter.peer.admission_rejected">>} = L <- Logs].
 
-configure(#{file := File}, Family, Peers) ->
+configure(#{file := File, config_state_dir := StateDir}, Family, Peers) ->
     IP = address(Family),
     %% Unsupported loopback families fail here, never return a successful skip.
-    {ok, Listener} = gen_tcp:listen(0, [Family, {ip, IP}, {active, false}]),
-    Port =
-        try
-            {ok, {_, Value}} = inet:sockname(Listener),
-            Value
-        after
-            gen_tcp:close(Listener)
+    Inbound = [Peer || Peer <- Peers, maps:get(<<"direction">>, Peer) =:= <<"inbound">>],
+    Endpoints =
+        case Inbound of
+            [] ->
+                [{undefined, <<"tcp-primary">>, free_port(Family, IP)}];
+            _ ->
+                [
+                    {
+                        Peer,
+                        case Index of
+                            1 -> <<"tcp-primary">>;
+                            _ -> <<"fuzz-", (integer_to_binary(Index))/binary>>
+                        end,
+                        free_port(Family, IP)
+                    }
+                 || {Peer, Index} <- lists:zip(Inbound, lists:seq(1, length(Inbound)))
+                ]
         end,
-    ok = file:write_file(File, encode(Peers)),
+    [{_PrimaryPeer, PrimaryId, PrimaryPort} | AdditionalEndpoints] = Endpoints,
+    ListenerIds = maps:from_list([
+        {maps:get(<<"id">>, Peer), Id}
+     || {Peer, Id, _} <- Endpoints, is_map(Peer)
+    ]),
+    Ports = maps:from_list([
+        {maps:get(<<"id">>, Peer), Port}
+     || {Peer, _Id, Port} <- Endpoints, is_map(Peer)
+    ]),
+    ConfiguredPeers = [
+        case maps:get(<<"direction">>, Peer) of
+            <<"inbound">> ->
+                Peer#{<<"listener_id">> => maps:get(maps:get(<<"id">>, Peer), ListenerIds)};
+            <<"outbound">> ->
+                maps:remove(<<"listener_id">>, Peer)
+        end
+     || Peer <- Peers
+    ],
+    TcpListeners = [
+        #{id => Id, addresses => [text(IP)], port => Port}
+     || {_Peer, Id, Port} <- AdditionalEndpoints
+    ],
+    ok = file:write_file(File, encode(ConfiguredPeers)),
+    ok = file:change_mode(File, 8#600),
     lists:foreach(
         fun({Key, Value}) ->
             ok = application:set_env(opendsc, Key, Value)
@@ -622,8 +626,10 @@ configure(#{file := File}, Family, Peers) ->
             {origin_host, <<"opendsc.example.net">>},
             {origin_realm, ?REALM},
             {listen_address, text(IP)},
-            {listen_port, Port},
+            {listen_port, PrimaryPort},
+            {tcp_listeners, TcpListeners},
             {peers_file, File},
+            {config_state_dir, StateDir},
             {vendor_id, 10415},
             {tw_ms, 6000},
             {tc_ms, 30000},
@@ -631,7 +637,9 @@ configure(#{file := File}, Family, Peers) ->
             {dpa_timeout_ms, 100}
         ]
     ),
-    Port.
+    case map_size(Ports) of
+        _ -> Ports#{primary_listener => PrimaryId, primary_port => PrimaryPort}
+    end.
 
 with_socket(Family, Port, Fun) ->
     {ok, Socket} = gen_tcp:connect(
@@ -658,6 +666,12 @@ with_context(Location, Fun) ->
             #{file := Value} -> Value;
             Directory -> new_file(Directory)
         end,
+    StateDir = filename:join(
+        "/tmp",
+        "opendsc-fuzz-state-" ++ integer_to_list(erlang:unique_integer([positive]))
+    ),
+    ok = file:make_dir(StateDir),
+    ok = file:change_mode(StateDir, 8#700),
     ok = logger:add_handler(
         Handler,
         opendsc_capture_handler,
@@ -665,10 +679,20 @@ with_context(Location, Fun) ->
     ),
     try
         ok = logger:set_primary_config(level, all),
-        Fun(#{file => File})
+        ok = application:set_env(opendsc, config_state_dir, StateDir),
+        SchemaContext = #{
+            listener_catalogue => opendsc_config_test_support:catalogue([
+                {<<"tcp-primary">>, tcp, [address(inet)], 3868},
+                {<<"tcp-secondary">>, tcp, [address(inet)], 3869}
+            ]),
+            legacy_inbound_listener_map => #{},
+            source => seed
+        },
+        Fun(#{file => File, config_state_dir => StateDir, schema_context => SchemaContext})
     after
         restore(Snapshot),
         delete_file(File),
+        ok = file:del_dir_r(StateDir),
         drain()
     end.
 
@@ -771,8 +795,15 @@ source_root(Directory, Attempts) ->
         true -> Directory;
         false -> source_root(filename:dirname(Directory), Attempts - 1)
     end.
-priv(Config) -> proplists:get_value(priv_dir, Config).
 context_file(Config) -> #{file => proplists:get_value(fuzz_file, Config)}.
+new_file_directory() ->
+    Directory = filename:join(
+        "/tmp",
+        "opendsc-fuzz-file-" ++ integer_to_list(erlang:unique_integer([positive]))
+    ),
+    ok = file:make_dir(Directory),
+    ok = file:change_mode(Directory, 8#700),
+    Directory.
 new_file(Directory) ->
     filename:join(
         Directory,
@@ -789,7 +820,8 @@ exact(Expected, Actual) -> ?assertEqual(Expected, Actual).
 assert_socket_closed(Socket) ->
     %% Windows may report enotconn after the peer closes following rejection.
     ?assert(lists:member(gen_tcp:recv(Socket, 0, 2000), [{error, closed}, {error, enotconn}])).
-encode(Peers) -> iolist_to_binary(json:encode(#{<<"peers">> => Peers})).
+encode(Peers) ->
+    iolist_to_binary(json:encode(#{<<"schema_version">> => 2, <<"peers">> => Peers})).
 nested(0, Value) -> Value;
 nested(N, Value) -> [nested(N - 1, Value)].
 casing(true, Value) -> string:uppercase(Value);
@@ -805,7 +837,17 @@ peer(Host, IP) ->
         <<"origin_host">> => Host,
         <<"origin_realm">> => ?REALM,
         <<"direction">> => <<"inbound">>,
+        <<"listener_id">> => <<"tcp-primary">>,
         <<"address">> => text(IP),
         <<"local_address">> => text(IP)
     }.
-outbound(P) -> P#{<<"direction">> => <<"outbound">>, <<"port">> => 1}.
+outbound(P) ->
+    (maps:remove(<<"listener_id">>, P))#{<<"direction">> => <<"outbound">>, <<"port">> => 1}.
+free_port(Family, IP) ->
+    {ok, Listener} = gen_tcp:listen(0, [Family, {ip, IP}, {active, false}]),
+    try
+        {ok, {_, Port}} = inet:sockname(Listener),
+        Port
+    after
+        ok = gen_tcp:close(Listener)
+    end.

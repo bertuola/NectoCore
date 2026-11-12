@@ -22,6 +22,10 @@ This module reads no configuration.
 -include_lib("kernel/include/inet_sctp.hrl").
 
 -export([default/0, validate/1, consistent/2, socket_options/2, available/0]).
+-ifdef(TEST).
+-export([test_availability/1]).
+-define(TEST_AVAILABILITY_KEY, {?MODULE, test_availability}).
+-endif.
 -export_type([params/0]).
 
 -doc "Validated SCTP parameter set with every timer and retransmission bound resolved.".
@@ -114,7 +118,26 @@ socket_options(Params, Device) ->
 
 -doc "Probe whether the host and OTP build provide SCTP. Introduced in 0.1.0.".
 -spec available() -> boolean().
+-ifdef(TEST).
 available() ->
+    case persistent_term:get(?TEST_AVAILABILITY_KEY, undefined) of
+        undefined -> probe();
+        Available -> Available
+    end.
+
+-doc "Test-build-only: force or restore the SCTP availability probe. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec test_availability(boolean() | undefined) -> ok.
+test_availability(undefined) ->
+    _ = persistent_term:erase(?TEST_AVAILABILITY_KEY),
+    ok;
+test_availability(Available) when is_boolean(Available) ->
+    persistent_term:put(?TEST_AVAILABILITY_KEY, Available).
+-else.
+available() ->
+    probe().
+-endif.
+
+probe() ->
     case gen_sctp:open() of
         {ok, S} ->
             _ = gen_sctp:close(S),

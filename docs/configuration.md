@@ -1,10 +1,24 @@
 # Configuration
 
-OpenDSC reads configuration once at application startup. Changes require a restart.
-There is no peer-status API, runtime reload or metrics endpoint. Peer state is
-available through structured JSON logs and the F5 in-node alarm API. F3 adds
-startup-only realm routes; F6 extends them with typed AVP rules, peer pools and
-per-route retry policies. F6 focused checks pass; full acceptance remains open.
+**F10 is in progress and not deployable.** Startup now uses the strict
+configuration manager, per-peer listener topology and protected durable store.
+The core runtime API, rollback and persistence retry are implemented, with
+focused regression evidence. The six-case SCTP gate passes; whole-feature
+integration, interoperability and repository
+acceptance remain open; see the
+[validation checkpoint](https://github.com/bertuola/OpenDSC/blob/main/specs/010-runtime-configuration/quickstart.md#2026-11-11-sctp-and-persistence-regression-checkpoint).
+
+OpenDSC selects a validated managed primary, external seed or
+last-known-good document at application startup. It starts all configured
+resources before committing the boot snapshot, then enables dispatch only after
+the application controller confirms startup. Seed promotion and last-known-
+good promotion happen only after that confirmation; fallback startup leaves the
+primary untouched. Runtime updates use the version-checked core API below,
+not a file watcher or a REST/CLI endpoint.
+There is no peer-status API or metrics endpoint. Peer state is available through
+structured JSON logs and the F5 in-node alarm API. F3 adds realm routes; F6
+extends them with typed AVP rules, peer pools and per-route retry policies.
+F6 focused checks pass; full acceptance remains open.
 F5 alarms run on
 Linux only and require the persistent history and sampler-service setup below;
 Windows application startup explicitly disables F5.
@@ -15,14 +29,29 @@ Use application `opendsc` in the Erlang release configuration. See
 [the loopback example](../config/sys.config). Identity and address values are
 Erlang binaries; `peers_file` is a nonempty binary or Unicode filename string.
 NUL bytes and malformed Unicode filename lists fail bootstrap validation explicitly.
-Paths are relative to the process working directory, not the configuration file.
+Relative paths are resolved from the process working directory, not the
+configuration file. The shipped deployment template places the operator-owned
+peer document at `/etc/opendsc/peers.json` and managed configuration state at
+`/var/lib/opendsc/config`, both outside the release tree.
+
+Before startup, provision the operational peer document from
+[`config/peers.json`](../config/peers.json) at the configured `peers_file`
+location. The OpenDSC effective user must own that file and the private
+`config_state_dir`; use mode `0600` for the file and `0700` for the state
+directory. OpenDSC creates its managed `versions` directory and recovery copy
+inside the state directory. Do not copy release artifacts into the mutable
+state directory or point either setting into the release tree.
 
 | Parameter | Source | Type | Default | Valid values | Change class | Effect |
 |---|---|---|---|---|---|---|
 | origin_host | bootstrap | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | startup failure |
 | origin_realm | bootstrap | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | startup failure |
 | listen_address | bootstrap | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1 | cold | startup failure |
-| peers_file | bootstrap | Nonempty filesystem path | required | Nonempty path without NUL; a missing file warns and starts with no peers | cold | startup failure |
+| peers_file | bootstrap | Nonempty filesystem path | required | Nonempty path without NUL; unreadable or invalid sources fail explicitly | cold | startup failure |
+| config_state_dir | bootstrap | Absolute filesystem path | required | Private absolute directory outside release artifacts; no NUL | cold | startup failure |
+| config_history_limit | bootstrap | Positive integer | 10 | Greater than zero | cold | startup failure |
+| config_persist_retry_ms | bootstrap | Integer (ms) | 5000 | 1 through 3600000 | cold | startup failure |
+| legacy_inbound_listener_map | bootstrap | Peer-ID to endpoint-ID map | #{} | Nonempty binary keys/values with valid catalogue references; schema-1 import only | cold | startup failure |
 | listen_port | bootstrap | Integer | 3868 | 1 through 65535 | cold | startup failure |
 | listen_device | bootstrap | Linux interface or VRF device name | optional | 1 to 15 bytes, no slash or whitespace; binds the TCP listener to the device (SO_BINDTODEVICE) | cold | startup failure |
 | tcp_listeners | bootstrap | Array of listener maps | [] | Each map has addresses (one literal IP), port (default 3868) and optional device; extra TCP listeners | cold | startup failure |
@@ -53,68 +82,106 @@ path is validated against the OTP/release roots and Linux mount topology.
 The independently supervised sampler user service must already be installed
 and running with the settings described in [deployment](deployment.md);
 startup fails closed if the history path or service is unavailable. F5 does
-not fall back to volatile history. On Windows, application startup remains
-supported with F5 disabled and a diagnostic; the history path is unused and
-no F5 handlers, timers or environmental policy are installed.
+not fall back to volatile history. Existing Windows startup disables F5 with a
+diagnostic; F10's required behavior when alarm support is unavailable remains
+an open acceptance item.
 
 ## Peer file
 
-The root is a JSON object containing a `peers` array, without a schema version.
+The root is a JSON object containing a required `peers` array.
+`schema_version` is 2 for current documents; absent or 1 imports legacy data.
 The optional sibling `routes` array defaults to `[]`; `default_route` is optional.
-Other root extensions retain their existing behavior. Unknown fields inside a
-peer invalidate that entry.
+Unknown fields, duplicate JSON keys, non-whitespace trailing data, invalid
+entries and unresolved references reject the complete document. Policies,
+backends and TLS are not accepted extension blobs.
 See [the peer example](../config/peers.json).
+
+Bootstrap settings and listener catalogue capacity are cold. Peer definitions
+and their assignments to preconfigured listener endpoints are warm; routes and
+the default route are hot. `schema_version` is import-format metadata, not a
+runtime setting. Invalid peer-file fields reject the complete document; invalid
+runtime candidates are rejected without changing the active version.
 
 | Parameter | Source | Type | Default | Valid values | Change class | Effect |
 |---|---|---|---|---|---|---|
-| peers[].id | peer_file | Nonempty string | required | Unique within the file; duplicate ids and unknown fields reject only that entry | cold | skip log entry |
-| peers[].origin_host | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot; duplicate hosts are case-insensitive | cold | skip log entry |
-| peers[].origin_realm | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | skip log entry |
-| peers[].direction | peer_file | Enum | required | inbound or outbound; unknown JSON fields reject the entry | cold | skip log entry |
-| peers[].address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1; exactly one of address or addresses | cold | skip log entry |
-| peers[].port | peer_file | Integer | required | Outbound only, 1 through 65535; forbidden for inbound peers | cold | skip log entry |
-| peers[].local_address | peer_file | Literal IP address | required | Required for every peer, inbound or outbound; exactly one of local_address or local_addresses; family must match address | cold | skip log entry |
-| peers[].addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with address; count must equal local_addresses | cold | skip log entry |
-| peers[].local_addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with local_address; inbound addresses must be listener addresses | cold | skip log entry |
-| peers[].transport | peer_file | Enum | tcp | tcp or sctp | cold | skip log entry |
-| peers[].bind_device | peer_file | Linux interface or VRF device name | optional | 1 to 15 bytes, no slash or whitespace; binds every socket of the peer to the device | cold | skip log entry |
-| peers[].sctp_parameters | peer_file | Nonempty string | optional | SCTP peers only; name of a sctp_parameter_sets entry or default; omitted selects the built-in default set | cold | skip log entry |
-| sctp_parameter_sets | peer_file | Object of named sets | #{} | Names other than default; keys heartbeat_ms 1-3600000, path_max_retrans 1-20, assoc_max_retrans 1-40, rto_initial_ms/rto_min_ms/rto_max_ms 1-3600000 with min <= initial <= max, sack_delay_ms 1-500; omitted keys take the default set | cold | skip log entry |
+| schema_version | peer_file | Integer | 1 | Absent or 1 imports legacy configuration; 2 is current; other versions reject | format metadata | document rejection |
+| peers[].listener_id | peer_file | Nonempty string | required inbound | Required inbound, forbidden outbound; compatible exclusive bootstrap catalogue reference | warm | document rejection |
+| peers[].id | peer_file | Nonempty string | required | Unique within the file; duplicates and unknown fields reject the complete document | warm | document rejection |
+| peers[].origin_host | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot; duplicate hosts are case-insensitive | warm | document rejection |
+| peers[].origin_realm | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | warm | document rejection |
+| peers[].direction | peer_file | Enum | required | inbound or outbound; unknown JSON fields reject the complete document | warm | document rejection |
+| peers[].address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1; exactly one of address or addresses | warm | document rejection |
+| peers[].port | peer_file | Integer | required | Outbound only, 1 through 65535; forbidden for inbound peers | warm | document rejection |
+| peers[].local_address | peer_file | Literal IP address | required | Required for every peer, inbound or outbound; exactly one of local_address or local_addresses; family must match address | warm | document rejection |
+| peers[].addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with address; count must equal local_addresses | warm | document rejection |
+| peers[].local_addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with local_address; inbound addresses must be listener addresses | warm | document rejection |
+| peers[].transport | peer_file | Enum | tcp | tcp or sctp | warm | document rejection |
+| peers[].bind_device | peer_file | Linux interface or VRF device name | optional | 1 to 15 bytes, no slash or whitespace; binds every socket of the peer to the device | warm | document rejection |
+| peers[].sctp_parameters | peer_file | Nonempty string | optional | SCTP peers only; name of a sctp_parameter_sets entry or default; omitted selects the built-in default set | warm | document rejection |
+| sctp_parameter_sets | peer_file | Object of named sets | #{} | Names other than default; keys heartbeat_ms 1-3600000, path_max_retrans 1-20, assoc_max_retrans 1-40, rto_initial_ms/rto_min_ms/rto_max_ms 1-3600000 with min <= initial <= max, sack_delay_ms 1-500; omitted keys take the default set | warm | document rejection |
 
-Entries are processed in order. The first **valid** id/Origin-Host occurrence wins;
-an invalid entry does not reserve either value. Shared IP addresses are allowed.
-Invalid entries are skipped with indexed `config.peer_invalid` events, a field and
-reason, and individually validated known context (never a raw entry dump).
-`config.peers_loaded` reports retained/skipped counts.
+Peer IDs are exact and unique; Origin-Host duplicates are case-insensitive.
+Shared remote IP addresses remain allowed, but inbound peers require distinct
+compatible catalogue endpoints. An inbound peer's `bind_device` must match the
+listener's `device`; when either is absent, both must be absent. This also
+applies when inferring a legacy endpoint. Primary TCP is `tcp-primary`;
+additional listener maps may specify nonempty binary `id`, otherwise their IDs are
+`tcp-N`/`sctp-N` by list position. Duplicate IDs and overlapping binds reject
+bootstrap. Different transports may share a numeric port.
 
-A missing file emits `config.peers_file_missing` and starts an empty-peer,
-empty-route listener.
-Invalid bootstrap, malformed JSON, absent/non-array `peers`, and other read errors
-fail startup with structured errors. An occupied listener also fails startup;
-asynchronous transport registration alone is not treated as listener readiness.
+Schema-1 imports use the cold `legacy_inbound_listener_map`, or infer an
+endpoint only when exactly one compatible endpoint exists and no other peer
+claims it. Shared or ambiguous legacy assignments require explicit cold
+migration and coordinated remote endpoint changes. Schema-2 documents retain
+resolved `listener_id` values and ignore import mappings.
+
+A schema-1 last-known-good must have a valid version and digest. Migration
+assigns a new version and attempts schema-2 promotion after successful startup;
+fallback never rewrites primary. `config.migrated` records conversions without
+implying activation. Managed schema-1 primaries and their referenced history
+are also digest-validated and migrated together during startup. The cold
+listener map is applied independently to each schema-1 source; successful
+startup publishes schema-2 current and retained history at new versions above
+the managed versions. Remote endpoint changes still require coordinated cold
+migration; this is not a warm conversion.
+
+The pure `opendsc_config` decode/read functions accept an optional explicit
+context argument carrying the validated bootstrap catalogue and import map.
+Without context, inbound documents fail explicitly rather than guessing an
+assignment. JSON and binary-key objects use the same schema; diagnostics carry
+bounded field/index/reason codes, not paths, raw entries or values.
+
+An invalid primary or unavailable SCTP capability can fall back to a validated
+last-known-good copy; neither usable source causes startup failure, not empty
+peers. Invalid bootstrap or occupied listeners also fail; asynchronous
+transport registration alone is not listener readiness. A bind failure after
+source selection does not yet retry last-known-good.
+
+Source selection does not yet probe SCTP availability. If the primary needs
+unavailable SCTP, service startup fails without trying a TCP-only last-known-
+good copy. This recovery limitation remains open.
 
 ## Routing rules (F3 and F6)
 
 | Parameter | Source | Type | Default | Valid values | Change class | Effect |
 |---|---|---|---|---|---|---|
-| routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | cold | startup failure |
-| routes[].realm | peer_file | Diameter identity | required | Case-insensitive realm key; same Application-Id may have distinct ordered match expressions | cold | skip log entry |
-| routes[].peer_id | peer_file | Nonempty string | optional | Legacy alternative to peers; exact id of a retained valid peer | cold | skip log entry |
-| routes[].application_id | peer_file | Unsigned integer or wildcard | any | Omitted means any; otherwise 0 through 4294967295 | cold | skip log entry |
-| routes[].action | peer_file | Enum | relay | Relay only | cold | skip log entry |
-| routes[].peers | peer_file | Array of candidates | required with peer id alternative | Nonempty; at most four named-route candidates; unique exact retained peer IDs | cold | skip log entry |
-| routes[].peers[].priority | peer_file | Integer | 1 | 0 through 65535; higher priority wins | cold | skip log entry |
-| routes[].peers[].weight | peer_file | Integer | 1 | 1 through 1000 | cold | skip log entry |
-| routes[].timeout_ms | peer_file | Integer (ms) | 1000 | 100 through 5000 per peer attempt | cold | skip log entry |
-| routes[].failover | peer_file | Object | #{on_timeout => false,result_codes => []} | Distinct base Result-Codes 3000 through 5999; connection failures always permit retry | cold | skip log entry |
-| routes[].match | peer_file | AVP expression | optional | Exact Application-Id required; 32 nodes, depth 8, path 8; dictionary resolution is deferred to routing | cold | skip log entry |
-| default_route | peer_file | Route object | optional | Same peer, timeout and failover rules; uncapped candidate count; AVP match forbidden | cold | skip log entry |
+| routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | hot | document rejection |
+| routes[].realm | peer_file | Diameter identity | required | Case-insensitive realm key; same Application-Id may have distinct ordered match expressions | hot | document rejection |
+| routes[].peer_id | peer_file | Nonempty string | optional | Legacy alternative to peers; exact id of a retained valid peer | hot | document rejection |
+| routes[].application_id | peer_file | Unsigned integer or wildcard | any | Omitted means any; otherwise 0 through 4294967295 | hot | document rejection |
+| routes[].action | peer_file | Enum | relay | Relay only | hot | document rejection |
+| routes[].peers | peer_file | Array of candidates | required with peer id alternative | Nonempty; at most four named-route candidates; unique exact retained peer IDs | hot | document rejection |
+| routes[].peers[].priority | peer_file | Integer | 1 | 0 through 65535; higher priority wins | hot | document rejection |
+| routes[].peers[].weight | peer_file | Integer | 1 | 1 through 1000 | hot | document rejection |
+| routes[].timeout_ms | peer_file | Integer (ms) | 1000 | 100 through 5000 per peer attempt | hot | document rejection |
+| routes[].failover | peer_file | Object | #{on_timeout => false,result_codes => []} | Distinct base Result-Codes 3000 through 5999; connection failures always permit retry | hot | document rejection |
+| routes[].match | peer_file | AVP expression | optional | Exact Application-Id required; 32 nodes, depth 8, path 8; dictionary resolution is deferred to routing | hot | document rejection |
+| default_route | peer_file | Route object | optional | Same peer, timeout and failover rules; uncapped candidate count; AVP match forbidden | hot | document rejection |
 
 Peers are validated before routes, regardless of textual key order. An invalid
-route object, missing/unknown field, invalid realm/id, reference to a skipped
-or absent peer, or duplicate expression for a canonical `{realm, application_id}`
-key skips only
-that route. Realm matching is case-insensitive. An omitted `application_id`
+route object, missing/unknown field, invalid realm/id, reference to an
+absent peer, or duplicate expression for a canonical `{realm, application_id}`
+key rejects the complete document. Realm matching is case-insensitive. An omitted `application_id`
 matches any application; an explicit value is an unsigned 32-bit integer.
 Distinct AVP expressions may share a key and are evaluated in file order.
 The first matching rule wins; an unconditional catch-all for that key must
@@ -133,9 +200,8 @@ defaults to 1 and is bounded to 1..1000. Higher priority wins; equal-priority
 peers share traffic in proportion to weight. The optional top-level
 `default_route` uses the same action and peer-list syntax, without the
 named-route candidate-count cap, and is used only when
-no realm/Application-Id route matches. A malformed default route is skipped
-and reported with `config.route_invalid` index 0; numbered route entries use
-one-based indexes.
+no realm/Application-Id route matches. A malformed default route rejects the
+complete document; numbered route diagnostics use one-based indexes.
 
 `timeout_ms` is an integer per-peer-attempt timeout, default 1000 ms, range
 100..5000 ms, for both legacy and pool routes. It replaces F3's 5000 ms default.
@@ -188,7 +254,7 @@ Regex evaluation bounds input to 4096 bytes, `match_limit` to 100000 and
 `match_limit_recursion` to 1000 per predicate. Oversize values and runtime
 match-limit results are non-matches with bounded diagnostics. No implicit
 Unicode normalization is applied. Unsupported dictionaries/selectors/types
-or invalid literals/regexes invalidate only their route. F6 adds no production
+or invalid literals/regexes invalidate the complete candidate. F6 adds no production
 3GPP dictionaries; tests inject a synthetic application dictionary. Deploy
 AVP rules only for an Application-Id whose dictionary is supplied by the
 service. Never place subscriber data in examples or log predicate literals.
@@ -198,13 +264,14 @@ service. Never place subscriber data in examples or log predicate literals.
 <!-- example: illustrative; reason: synthetic startup route shape; does not replace the inbound-only shipped peer file -->
 ```json
 {
+  "schema_version": 2,
   "peers": [
     {"id": "test-hss", "origin_host": "hss.example.net",
      "origin_realm": "example.net", "direction": "outbound",
-     "address": "127.0.0.1", "port": 13869},
+     "address": "127.0.0.1", "local_address": "127.0.0.1", "port": 13869},
     {"id": "test-hss-backup", "origin_host": "hss-backup.example.net",
      "origin_realm": "example.net", "direction": "outbound",
-     "address": "127.0.0.1", "port": 13870}
+     "address": "127.0.0.1", "local_address": "127.0.0.1", "port": 13870}
   ],
   "routes": [{
     "realm": "home.example.net",
@@ -226,15 +293,81 @@ service. Never place subscriber data in examples or log predicate literals.
 }
 ```
 
-`config.route_invalid` gives the route index and bounded field/reason without
-raw entries or unknown field names. `config.routes_loaded` counts retained and
-skipped route entries after successful processing; an invalid default route
-also contributes one skipped entry. A missing file produces only the existing
-missing-file warning, not a loaded event.
-The application reads and decodes the operational file once into a coherent
-peer/route object. Restart rereads it. There is no hot reload; F10 owns runtime
-configuration updates. See the [routing reference](operations/routing.md) for
+Invalid routes reject the entire candidate with bounded field/index/reason
+diagnostics; the strict manager does not retain a partially valid source.
+Startup selects a coherent primary, seed or last-known-good document.
+Editing the external seed does not change running service state or override
+an existing managed primary. See the [routing reference](operations/routing.md) for
 Destination-Host precedence, eligibility, weighted selection and failover.
+
+## Core runtime configuration API
+
+The local `opendsc_config` manager is the sole mutation authority.
+`apply(ExpectedVersion, Document)` replaces the complete operational document;
+it is not a patch. Supply a JSON binary or equivalent binary-key JSON map.
+`ExpectedVersion` must be the positive current active version. A stale call
+returns `{error, {version_conflict, CurrentVersion}}` before side effects,
+including when the current version is not yet persisted.
+
+Route changes are hot. Peer changes are warm and may assign only compatible
+exclusive endpoints from the cold listener catalogue. Changing bootstrap
+settings or adding endpoint capacity requires restart. Requests pin one
+committed snapshot and peer-definition revisions across retries; candidate
+resources cannot authorize application traffic before commit.
+
+Successful mutation returns `{ok, #{outcome => applied, version => V,
+persisted => Boolean}}`. An applied-but-not-persisted result means running
+state changed: inspect `status/0` rather than retrying blindly. The manager
+retries the latest pending primary/history publication and keeps captured
+startup recovery promotion as a separate obligation. Known compensated warm
+failure reports `rolled_back`; uncertain effects or failed restoration fence
+traffic and stop the node. A caller timeout does not cancel an executing change.
+
+`snapshot/0` returns `{ok, Snapshot}` for the committed immutable snapshot.
+`status/0` returns `{ok, Status}` with active and persisted versions, source,
+phase/outcome and pending obligations. Its `pending` list distinguishes
+`history`, `primary`, `cleanup` and `last_known_good`; `pending_reasons`
+maps these to bounded codes, including `durability_unknown` when a rename or
+cleanup cannot be confirmed durable. `blocked_by_history` means the primary
+is waiting for required history; `storage_failed` reports another storage
+failure. `reason_unavailable` can describe an obligation retained across an
+upgrade from a manager without reason tracking. Cleanup includes failed
+removal or directory sync of reserved temporary files, including files
+rediscovered on restart; unexpected replacements are not deleted. It can
+remain alongside a newer pending publication. No path or filesystem error
+is included in these reasons.
+
+For migrated recovery, `recovery_source_version` records the original legacy
+source for this startup. Initially, `active_version` identifies the newly
+assigned version; subsequent updates can advance it. The recovery provenance
+remains visible until restart, even after primary repair.
+
+`persisted_version` and `config.persisted` describe acknowledged primary,
+history and retention publication; independent recovery or temporary cleanup
+can still be pending. Startup syncs the protected directories before treating
+loaded managed files as durable; unconfirmed syncs remain pending. A valid
+primary also resumes cleanup of obsolete older history files. Fallback cleanup
+does not rewrite the primary or prune its history.
+
+Snapshot and status return `not_ready` before boot commit; history, export and
+mutations return `not_ready` until startup confirmation. `history/0` returns
+`{ok, History}` containing the newest N applied version summaries and
+independent last-known-good availability; N defaults to 10. `export(Version)`
+returns `{ok, JsonBinary}` for available canonical configuration contents,
+without live state.
+
+`rollback(ExpectedVersion, TargetVersion)` verifies available retained or
+last-known-good contents and runs ordinary validation, warm actions and
+persistence as a new version. Success includes `rollback_source`; it does not
+revive old sockets or in-flight work. Pending retained contents are available
+while the manager owns them, but unpersisted state is not guaranteed after
+restart. Missing or invalid targets reject without changing active state.
+Fallback startup leaves primary bytes untouched; only an explicit persisted
+apply/rollback or later valid-primary startup clears the recovery condition.
+
+See the [normative API contract](https://github.com/bertuola/OpenDSC/blob/main/specs/010-runtime-configuration/contracts/configuration-api.md)
+for required acceptance assertions and result/privacy rules. Implementation
+evidence is not a full F10 deployment claim.
 
 ## Admission and capabilities
 

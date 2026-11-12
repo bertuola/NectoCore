@@ -9,21 +9,22 @@ the packet AVPs.
 
 | Parameter | Source | Type | Default | Valid values | Change class | Effect |
 | --- | --- | --- | --- | --- | --- | --- |
-| peers[].id | peer_file | Nonempty string | required | Unique within the file; duplicate ids and unknown fields reject only that entry | cold | skip log entry |
-| peers[].origin_host | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot; duplicate hosts are case-insensitive | cold | skip log entry |
-| routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | cold | startup failure |
-| routes[].realm | peer_file | Diameter identity | required | Case-insensitive realm key; same Application-Id may have distinct ordered match expressions | cold | skip log entry |
-| routes[].peer_id | peer_file | Nonempty string | optional | Legacy alternative to peers; exact id of a retained valid peer | cold | skip log entry |
-| routes[].application_id | peer_file | Unsigned integer or wildcard | any | Omitted means any; otherwise 0 through 4294967295 | cold | skip log entry |
-| routes[].peers | peer_file | Array of candidates | required with peer id alternative | Nonempty; at most four named-route candidates; unique exact retained peer IDs | cold | skip log entry |
-| routes[].peers[].priority | peer_file | Integer | 1 | 0 through 65535; higher priority wins | cold | skip log entry |
-| routes[].peers[].weight | peer_file | Integer | 1 | 1 through 1000 | cold | skip log entry |
-| routes[].timeout_ms | peer_file | Integer (ms) | 1000 | 100 through 5000 per peer attempt | cold | skip log entry |
-| routes[].match | peer_file | AVP expression | optional | Exact Application-Id required; 32 nodes, depth 8, path 8; dictionary resolution is deferred to routing | cold | skip log entry |
-| default_route | peer_file | Route object | optional | Same peer, timeout and failover rules; uncapped candidate count; AVP match forbidden | cold | skip log entry |
+| peers[].id | peer_file | Nonempty string | required | Unique within the file; duplicates and unknown fields reject the complete document | warm | document rejection |
+| peers[].origin_host | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot; duplicate hosts are case-insensitive | warm | document rejection |
+| routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | hot | document rejection |
+| routes[].realm | peer_file | Diameter identity | required | Case-insensitive realm key; same Application-Id may have distinct ordered match expressions | hot | document rejection |
+| routes[].peer_id | peer_file | Nonempty string | optional | Legacy alternative to peers; exact id of a retained valid peer | hot | document rejection |
+| routes[].application_id | peer_file | Unsigned integer or wildcard | any | Omitted means any; otherwise 0 through 4294967295 | hot | document rejection |
+| routes[].peers | peer_file | Array of candidates | required with peer id alternative | Nonempty; at most four named-route candidates; unique exact retained peer IDs | hot | document rejection |
+| routes[].peers[].priority | peer_file | Integer | 1 | 0 through 65535; higher priority wins | hot | document rejection |
+| routes[].peers[].weight | peer_file | Integer | 1 | 1 through 1000 | hot | document rejection |
+| routes[].timeout_ms | peer_file | Integer (ms) | 1000 | 100 through 5000 per peer attempt | hot | document rejection |
+| routes[].match | peer_file | AVP expression | optional | Exact Application-Id required; 32 nodes, depth 8, path 8; dictionary resolution is deferred to routing | hot | document rejection |
+| default_route | peer_file | Route object | optional | Same peer, timeout and failover rules; uncapped candidate count; AVP match forbidden | hot | document rejection |
 """.
 -include_lib("diameter/include/diameter.hrl").
 -export([
+    base_dictionary/0,
     compile/2,
     compile/3,
     compile/4,
@@ -37,6 +38,51 @@ the packet AVPs.
     values/2,
     header/1
 ]).
+
+-doc """
+Build the built-in RFC 6733 dictionary descriptors used by the pure routing
+compiler. Introduced in 0.1.0. Unreleased F10 addition.
+""".
+-spec base_dictionary() -> map().
+base_dictionary() ->
+    Dictionary = diameter_gen_base_rfc6733,
+    Types = proplists:get_value(avp_types, Dictionary:dict()),
+    #{avps => [base_descriptor(Name, Type, Types, 0) || {Name, _, Type, _} <- Types]}.
+
+base_descriptor(Name, Type, Types, Depth) ->
+    Dictionary = diameter_gen_base_rfc6733,
+    Atom = list_to_existing_atom(Name),
+    {Code, _, _Vendor} = Dictionary:avp_header(Atom),
+    Base = #{
+        name => list_to_binary(Name),
+        code => Code,
+        vendor_id => 0,
+        type => list_to_existing_atom(Type)
+    },
+    case {Type, Depth < 8} of
+        {"Grouped", true} ->
+            Base#{
+                children => [
+                    base_descriptor(N, T, Types, Depth + 1)
+                 || {N, _, T, _} <- Types,
+                    Dictionary:avp_arity(Atom, list_to_existing_atom(N)) =/= 0
+                ]
+            };
+        {"Enumerated", _} ->
+            Base#{
+                enum => maps:from_list([
+                    {list_to_binary(N), V}
+                 || {N, V} <-
+                        proplists:get_value(
+                            Name,
+                            proplists:get_value(enum, Dictionary:dict()),
+                            []
+                        )
+                ])
+            };
+        _ ->
+            Base
+    end.
 
 -doc "Compile validated startup routes against retained peers; no connectivity state is stored. Introduced in 0.1.0. Unreleased F3 addition.".
 -spec compile([opendsc_config:route()], [opendsc_config:peer()]) -> map().

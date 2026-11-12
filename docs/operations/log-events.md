@@ -20,6 +20,7 @@ Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for
 | `attempt` | `connection.reconnect_attempt` | Observed retry attempt number, when known. | `operational` |
 | `authentication_material` | `details.authentication_material` | Never emitted; authentication material is prohibited. | `never_log` |
 | `bound_device` | `transport.bind_device` | Linux interface or VRF device the socket is bound to, when configured. | `operational` |
+| `changes` | `details.changes` | Bounded counts of added, removed and changed peers/routes. | `operational` |
 | `command_code` | `msg.command_code` | Diameter command code. | `protocol_metadata` |
 | `configured_origin_host` | `peer.configured_origin_host` | Configured peer Origin-Host, retained separately from the exchanged identity. | `network_identity` |
 | `configured_origin_realm` | `peer.configured_origin_realm` | Configured peer Origin-Realm, retained separately from the exchanged identity. | `network_identity` |
@@ -54,6 +55,7 @@ Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for
 | `observed_at_ms` | `connection.observed_at_ms` | Registry monotonic observation time in milliseconds. | `operational` |
 | `origin_host` | `local.origin_host` | Configured local Diameter Origin-Host. | `network_identity` |
 | `origin_realm` | `local.origin_realm` | Configured local Diameter Origin-Realm. | `network_identity` |
+| `outcome` | `details.outcome` | Restoration result: rolled_back or restoration_failed. | `operational` |
 | `packet` | `details.packet` | Never emitted; packet data is prohibited. | `never_log` |
 | `path` | `details.path` | Configured peer-file path. | `operational` |
 | `payload` | `details.payload` | Never emitted; message payload is prohibited. | `never_log` |
@@ -61,16 +63,22 @@ Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for
 | `peer_id` | `peer.id` | Configured peer identifier, when associated. | `configured_identifier` |
 | `peer_origin_host` | `peer.origin_host` | Peer identity observed from CER/CEA or configuration, with provenance. | `network_identity` |
 | `peer_origin_realm` | `peer.origin_realm` | Peer realm observed from CER/CEA or configuration, with provenance. | `network_identity` |
+| `pending` | `details.pending` | Whether a required persistence obligation remains. | `operational` |
+| `persisted` | `details.persisted` | Whether required durable publication completed. | `operational` |
+| `phase` | `details.phase` | Bounded phase in which rejection occurred. | `operational` |
 | `previous_state` | `state.from` | Peer state before termination. | `operational` |
+| `previous_version` | `details.previous_version` | Previously committed configuration version. | `operational` |
 | `priority` | `details.priority` | Selected candidate priority. | `operational` |
 | `product_name` | `peer.product_name` | Configured local Product-Name. | `operational` |
 | `realms_without_route` | `impact.realms_without_route` | Configured realms with no usable route peer. | `network_identity` |
 | `reason` | `reason` | Bounded reason context object. | `operational` |
 | `reason_detail` | `reason.detail` | Safe bounded reason detail, when known. | `operational` |
+| `reasons` | `details.reasons` | Bounded field identifiers and validation reason codes. | `operational` |
 | `remote_address` | `transport.remote_address` | Actual remote socket address, when available. | `operational` |
 | `remote_port` | `transport.remote_port` | Actual remote socket port, when available. | `operational` |
 | `result_code` | `msg.result_code` | Protocol validation result code. | `protocol_metadata` |
 | `role` | `peer.role` | Connection role, when known. | `operational` |
+| `rollback_source` | `details.rollback_source` | Retained source version for an explicit rollback, when applicable. | `operational` |
 | `route_peer_id` | `msg.route_peer_id` | Configured target peer id, when resolved. | `configured_identifier` |
 | `route_tier` | `details.route_tier` | Selected routing tier: direct, exact, wildcard or default. | `operational` |
 | `scheduling_anchor` | `connection.scheduling_anchor` | Null when OTP's timer-rearm anchor is unavailable. | `operational` |
@@ -81,8 +89,10 @@ Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for
 | `session_id_hash` | `msg.session_id_hash` | Lowercase SHA-256 of Session-Id bytes, or null. | `derived_correlation` |
 | `setting` | `details.setting` | Bootstrap setting that failed validation. | `operational` |
 | `skipped` | `details.skipped` | Number of skipped peer entries. | `operational` |
+| `source_schema_version` | `details.source_schema_version` | Input schema version. | `operational` |
 | `state` | `state` | State transition context object. | `operational` |
 | `subscriber_profile` | `details.subscriber_profile` | Never emitted; subscriber-profile data is prohibited. | `never_log` |
+| `target_schema_version` | `details.target_schema_version` | Current output schema version. | `operational` |
 | `timer_kind` | `connection.timer_kind` | OTP timer responsible for the retry. | `operational` |
 | `timing_kind` | `connection.timing_kind` | Exact or bounded timing classification. | `operational` |
 | `transport` | `transport` | Observed transport endpoint context object. | `operational` |
@@ -92,6 +102,7 @@ Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for
 | `ue_ipv6` | `details.ue_ipv6` | Partially masked UE IPv6 address. | `ue_ipv6` |
 | `uptime_ms` | `connection.uptime_ms` | Connection uptime in milliseconds, when known. | `operational` |
 | `vendor_id` | `peer.vendor_id` | Configured local Vendor-Id. | `operational` |
+| `version` | `details.version` | New committed configuration version. | `operational` |
 
 ## Events
 
@@ -200,6 +211,104 @@ Invalid bootstrap configuration prevents startup.
 | `reason` | `reason` | Validation failure category. | `operational` |
 | `setting` | `details.setting` | Bootstrap setting that failed validation. | `operational` |
 
+### `config.applied`
+
+A complete runtime configuration was committed.
+
+**Trigger:** A complete runtime configuration was committed.
+
+**Level:** `info`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `changes` | `details.changes` | Bounded counts of added, removed and changed peers/routes. | `operational` |
+| `persisted` | `details.persisted` | Whether required durable publication completed. | `operational` |
+| `previous_version` | `details.previous_version` | Previously committed configuration version. | `operational` |
+| `rollback_source` | `details.rollback_source` | Retained source version for an explicit rollback, when applicable. | `operational` |
+| `version` | `details.version` | New committed configuration version. | `operational` |
+
+### `config.rejected`
+
+A candidate was rejected before commit.
+
+**Trigger:** A candidate was rejected before commit.
+
+**Level:** `warning`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `phase` | `details.phase` | Bounded phase in which rejection occurred. | `operational` |
+| `reasons` | `details.reasons` | Bounded field identifiers and validation reason codes. | `operational` |
+| `version` | `details.version` | Unchanged active configuration version. | `operational` |
+
+### `config.apply_failed`
+
+A warm configuration action failed and restoration was attempted.
+
+**Trigger:** A warm configuration action failed and restoration was attempted.
+
+**Level:** `warning`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `outcome` | `details.outcome` | Restoration result: rolled_back or restoration_failed. | `operational` |
+| `phase` | `details.phase` | Bounded warm phase that failed. | `operational` |
+| `reason` | `reason` | Bounded warm action failure category. | `operational` |
+| `version` | `details.version` | Unchanged active configuration version. | `operational` |
+
+### `config.persisted`
+
+The active configuration and required retained history were durably published.
+
+**Trigger:** The active configuration and required retained history were durably published.
+
+**Level:** `info`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `version` | `details.version` | Exactly persisted active configuration version. | `operational` |
+
+### `config.persistence_failed`
+
+A required configuration or recovery artifact remains pending persistence.
+
+**Trigger:** A required configuration or recovery artifact remains pending persistence.
+
+**Level:** `error`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `pending` | `details.pending` | Whether a required persistence obligation remains. | `operational` |
+| `reason` | `reason` | Bounded persistence failure category. | `operational` |
+| `version` | `details.version` | Affected active or recovery configuration version. | `operational` |
+
+### `config.loaded_last_known_good`
+
+Startup recovered from the standalone last-known-good configuration.
+
+**Trigger:** Startup recovered from the standalone last-known-good configuration.
+
+**Level:** `warning`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `reason` | `reason` | Bounded primary-source failure category. | `operational` |
+| `version` | `details.version` | Recovered configuration version. | `operational` |
+
+### `config.migrated`
+
+Operational configuration was converted to the current schema format.
+
+**Trigger:** Operational configuration was converted to the current schema format.
+
+**Level:** `info`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `source_schema_version` | `details.source_schema_version` | Input schema version. | `operational` |
+| `target_schema_version` | `details.target_schema_version` | Current output schema version. | `operational` |
+| `version` | `details.version` | Manager-assigned configuration version, when known. | `operational` |
+
 ### `config.peer_invalid`
 
 A peer-file entry was skipped after validation failed.
@@ -217,39 +326,26 @@ A peer-file entry was skipped after validation failed.
 
 ### `config.peers_file_invalid`
 
-The peer file could not be decoded or has an invalid root structure.
+The primary configuration could not be decoded or validated and no last-known-good source was usable; startup is refused.
 
-**Trigger:** The peer file could not be decoded or has an invalid root structure.
+**Trigger:** The primary configuration could not be decoded or validated and no last-known-good source was usable; startup is refused.
 
 **Level:** `error`
 
 | Field | JSON path | Meaning | Sensitivity |
 | --- | --- | --- | --- |
-| `reason` | `reason` | File parsing or structure failure category. | `operational` |
-
-### `config.peers_file_missing`
-
-The configured peer file is missing; startup continues with no peers.
-
-**Trigger:** The configured peer file is missing; startup continues with no peers.
-
-**Level:** `warning`
-
-| Field | JSON path | Meaning | Sensitivity |
-| --- | --- | --- | --- |
-| `path` | `details.path` | Configured peer-file path. | `operational` |
+| `reason` | `reason` | File parsing, structure or preparation failure category. | `operational` |
 
 ### `config.peers_file_read_failed`
 
-The configured peer file could not be read and startup fails.
+The primary configuration file is missing or unreadable and no last-known-good source was usable; startup is refused.
 
-**Trigger:** The configured peer file could not be read and startup fails.
+**Trigger:** The primary configuration file is missing or unreadable and no last-known-good source was usable; startup is refused.
 
 **Level:** `error`
 
 | Field | JSON path | Meaning | Sensitivity |
 | --- | --- | --- | --- |
-| `path` | `details.path` | Configured peer-file path. | `operational` |
 | `reason` | `reason` | Read failure category. | `operational` |
 
 ### `config.peers_loaded`
@@ -279,6 +375,18 @@ A named SCTP parameter set was skipped after validation failed; peers that refer
 | `field` | `details.field` | Invalid parameter name. | `operational` |
 | `path` | `details.path` | Peer file path. | `operational` |
 | `reason` | `reason` | Validation category. | `operational` |
+
+### `config.snapshot_invalid`
+
+A prepared configuration snapshot failed version, content, or routing validation.
+
+**Trigger:** A prepared configuration snapshot failed version, content, or routing validation.
+
+**Level:** `error`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `reason` | `reason` | Bounded snapshot validation failure category. | `operational` |
 
 ### `diameter.sctp.association_up`
 

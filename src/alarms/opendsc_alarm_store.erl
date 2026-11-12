@@ -12,7 +12,7 @@
 >>.
 -behaviour(gen_server).
 -define(HISTORY_IO_TIMEOUT, 300000).
--export([start_link/1, active/0, history/1, history_query/1, ack/2, valid/3, submit/4]).
+-export([start_link/1, active/0, history/1, history_query/1, ack/2, valid/3, submit/4, condition/2]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2, code_change/3]).
 
 -doc "Start the linked alarm state owner with validated configuration. Introduced in F5 (unreleased).".
@@ -41,6 +41,10 @@ valid(Type, Object, Severity) -> gen_server:call(?MODULE, {valid, Type, Object, 
 -doc "Serialize an OpenDSC marker operation with its authoritative state transition. Introduced in F5 (unreleased).".
 submit(Type, Object, Severity, Event) ->
     gen_server:call(?MODULE, {submit, Type, Object, Severity, Event}).
+
+-doc "Serialize a peer or realm condition transition against the committed configuration version. Introduced in 0.1.0. Unreleased F10 addition.".
+condition(Version, Action) ->
+    gen_server:call(?MODULE, {condition, Version, Action}).
 
 -doc "Initialize the alarm state owner. Introduced in F5 (unreleased).".
 init(#{alarm_history_limit := Limit} = Config) ->
@@ -79,18 +83,16 @@ handle_call(reconcile_markers, _, State) ->
 handle_call(restore_default_handler, _, State) ->
     reconcile_reply(restore_default_handler(State), State);
 handle_call({submit, Type, Object, Severity, Event}, _, State) ->
-    case valid_alarm(Type, Object, Severity, State) of
-        false ->
-            {reply, {error, invalid_alarm}, State};
-        true ->
-            Key = {Type, Object},
-            case requires_measurement(Key, Event, State) of
-                true ->
-                    {reply, {error, measurement_required}, State};
-                false ->
-                    {Reply, Next} = submit_event(Key, Event, State),
-                    {reply, Reply, Next}
-            end
+    submit_call(Type, Object, Severity, Event, State);
+handle_call({condition, Version, Action}, _, State) ->
+    case {whereis(opendsc_config), persistent_term:get({opendsc, config}, undefined)} of
+        {Authority, #{version := Version} = Snapshot} when
+            is_pid(Authority), is_integer(Version), Version > 0
+        ->
+            {reply, Reply, Next} = condition_call(Action, State#{condition_snapshot => Snapshot}),
+            {reply, Reply, maps:remove(condition_snapshot, Next)};
+        _ ->
+            {reply, {error, stale_configuration}, State}
     end;
 handle_call({ack, Key, Operator}, _, #{active := Active} = State) ->
     case maps:find(Key, Active) of
@@ -106,6 +108,48 @@ handle_call({ack, Key, Operator}, _, #{active := Active} = State) ->
     end;
 handle_call(_, _, State) ->
     {reply, {error, unsupported}, State}.
+
+submit_call(Type, Object, Severity, Event, State) ->
+    case valid_submission(Type, Object, Severity, Event, State) of
+        false ->
+            {reply, {error, invalid_alarm}, State};
+        true ->
+            Key = {Type, Object},
+            case requires_measurement(Key, Event, State) of
+                true ->
+                    {reply, {error, measurement_required}, State};
+                false ->
+                    {Reply, Next} = submit_event(Key, Event, State),
+                    {reply, Reply, Next}
+            end
+    end.
+
+condition_call({raise, Type, Object, Severity}, State) when
+    Type =:= peer_down;
+    Type =:= realm_unreachable;
+    Type =:= duplicate_peer_connection;
+    Type =:= capabilities_exchange_failed
+->
+    Event = {set_alarm, {{opendsc_alarm, Type, Object}, #{severity => Severity, details => #{}}}},
+    submit_call(Type, Object, Severity, Event, State);
+condition_call({clear, Type, Object}, State) when
+    Type =:= peer_down;
+    Type =:= realm_unreachable;
+    Type =:= duplicate_peer_connection;
+    Type =:= capabilities_exchange_failed
+->
+    Event = {clear_alarm, {opendsc_alarm, Type, Object}},
+    case valid_submission(Type, Object, major, Event, State) of
+        true ->
+            submit_call(Type, Object, major, Event, State);
+        false ->
+            case opendsc_alarm_defs:valid(Type, Object, major) of
+                true -> {reply, {error, not_found}, State};
+                false -> {reply, {error, invalid_alarm}, State}
+            end
+    end;
+condition_call(_, State) ->
+    {reply, {error, invalid_alarm}, State}.
 
 -doc "Handle an asynchronous notification to the alarm state owner. Introduced in F5 (unreleased).".
 handle_cast(reconcile_markers, State) ->
@@ -228,8 +272,8 @@ process_event(
             integration_error(invalid_alarm),
             State
     end;
-process_event({clear_alarm, {opendsc_alarm, Type, Object}}, State) ->
-    case valid_alarm(Type, Object, major, State) of
+process_event({clear_alarm, {opendsc_alarm, Type, Object}} = Event, State) ->
+    case valid_submission(Type, Object, major, Event, State) of
         true ->
             clear_alarm({Type, Object}, State);
         false ->
@@ -1033,11 +1077,37 @@ cancel_history_timer(_) ->
 
 valid_alarm(Type, Object, Severity, State) ->
     opendsc_alarm_defs:valid(Type, Object, Severity) andalso
-        case Object of
-            {peer, Id} -> lists:member(Id, maps:get(peers, State));
-            {realm, Realm} -> lists:member(Realm, maps:get(realms, State));
-            _ -> true
-        end.
+        configured_object(Type, Object, State).
+
+valid_submission(Type, Object, Severity, {clear_alarm, {opendsc_alarm, Type, Object}}, State) ->
+    valid_alarm(Type, Object, Severity, State) orelse
+        (opendsc_alarm_defs:valid(Type, Object, Severity) andalso
+            maps:is_key({Type, Object}, maps:get(active, State)));
+valid_submission(Type, Object, Severity, _, State) ->
+    valid_alarm(Type, Object, Severity, State).
+
+configured_object(_, {peer, Id}, State) ->
+    case configuration_snapshot(State) of
+        #{peer_revisions := PeerRevisions} ->
+            maps:is_key(Id, PeerRevisions);
+        _ ->
+            lists:member(Id, maps:get(peers, State))
+    end;
+configured_object(_, {realm, Realm}, State) ->
+    case configuration_snapshot(State) of
+        #{routing := #{realms := Realms}} ->
+            maps:is_key(Realm, Realms);
+        _ ->
+            lists:member(Realm, maps:get(realms, State))
+    end;
+configured_object(_, _, _) ->
+    true.
+
+configuration_snapshot(State) ->
+    case maps:find(condition_snapshot, State) of
+        {ok, Snapshot} -> Snapshot;
+        error -> persistent_term:get({opendsc, config}, undefined)
+    end.
 
 requires_measurement({Type, _} = Key, {clear_alarm, _}, #{active := Active}) when
     Type =:= memory_high; Type =:= disk_almost_full

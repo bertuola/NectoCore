@@ -1,6 +1,514 @@
 -module(opendsc_registry_tests).
 -include_lib("eunit/include/eunit.hrl").
 
+sctp_routing_context_retains_actual_multihomed_addresses_test() ->
+    with_registry([peer()], fun(Owner, Tcp, _) ->
+        associate(Owner, Tcp, accept, undefined, {127, 0, 0, 1}),
+        Locals = [{127, 0, 0, 1}, {127, 0, 0, 4}],
+        Remotes = [{127, 0, 0, 2}, {127, 0, 0, 5}],
+        ok = opendsc_registry:sctp_endpoints(
+            Tcp, synthetic_socket, Locals, 3868, Remotes, 3869, <<"loopback">>
+        ),
+        Context = opendsc_registry:routing_context(Owner),
+        ?assertEqual(Locals, maps:get(sctp_local_addresses, Context)),
+        ?assertEqual(Remotes, maps:get(sctp_remote_addresses, Context)),
+        ?assertEqual(<<"loopback">>, maps:get(bound_device, Context)),
+        ?assertNot(maps:is_key(socket, Context)),
+        ?assertNot(maps:is_key(tcp, Context))
+    end).
+
+connect_start_result_is_ref_scoped_and_remote_failure_is_not_local_test() ->
+    Out = (peer())#{id => <<"out">>, direction => outbound},
+    with_registry([Out], fun(Owner, Tcp, Other) ->
+        LocalRef = make_ref(),
+        ok = opendsc_registry:begin_owner(Owner, LocalRef, connect, Out),
+        ok = opendsc_registry:attach(Owner, Tcp),
+        ?assertEqual(pending, opendsc_registry:connect_start_result(LocalRef)),
+        ok = opendsc_registry:socket_failed(Tcp, eaddrnotavail),
+        ?assertEqual(
+            {error, {local_start_failed, eaddrnotavail}},
+            opendsc_registry:connect_start_result(LocalRef)
+        ),
+        RemoteRef = make_ref(),
+        ok = opendsc_registry:begin_owner(Other, RemoteRef, connect, Out),
+        ok = opendsc_registry:attach(Other, Other),
+        ok = opendsc_registry:socket_failed(Other, econnrefused),
+        ?assertEqual(ready, opendsc_registry:connect_start_result(RemoteRef)),
+        ?assertEqual(pending, opendsc_registry:connect_start_result(make_ref()))
+    end).
+
+local_socket_started_confirms_sctp_start_for_exact_owner_test() ->
+    Out = (peer())#{id => <<"out">>, direction => outbound},
+    with_registry([Out], fun(Owner, Tcp, _) ->
+        Ref = make_ref(),
+        ok = opendsc_registry:begin_owner(Owner, Ref, connect, Out),
+        ok = opendsc_registry:attach(Owner, Tcp),
+        ?assertEqual(pending, opendsc_registry:connect_start_result(Ref)),
+        ok = opendsc_registry:local_socket_started(Owner),
+        ?assertEqual(ready, opendsc_registry:connect_start_result(Ref))
+    end).
+
+captured_revision_gates_association_before_peer_up_test() ->
+    Peer = configuration_peer(<<"in">>, <<"tcp-primary">>),
+    with_configuration_registry([Peer], fun(Owner, Tcp, _) ->
+        {ok, Metadata} = opendsc_registry:stage_peer(make_ref(), Peer, 2),
+        configuration_associate(Owner, Tcp, make_ref(), Metadata, 3868),
+        ?assertEqual(ok, opendsc_registry:admit(Owner, <<"in.example.net">>, <<"example.net">>)),
+        ?assertNot(opendsc_registry:routing_peer(Owner, <<"in">>, 1)),
+        ?assert(opendsc_registry:routing_peer(Owner, <<"in">>, 2)),
+        ?assertNot(opendsc_registry:routing_peer(Owner, <<"other">>, 2)),
+        ok = opendsc_registry:peer_up(Owner),
+        ?assertNot(opendsc_registry:routing_peer(Owner, <<"in">>, 1)),
+        ?assert(opendsc_registry:routing_peer(Owner, <<"in">>, 2))
+    end).
+
+unbound_or_legacy_admission_is_not_application_authority_test() ->
+    with_registry([peer()], fun(Owner, Tcp, Other) ->
+        ?assertNot(opendsc_registry:routing_peer(Other, <<"in">>, 1)),
+        associate(Owner, Tcp, accept, undefined, {127, 0, 0, 1}),
+        ?assertEqual(ok, opendsc_registry:admit(Owner, <<"in.example.net">>, <<"example.net">>)),
+        ?assertNot(opendsc_registry:routing_peer(Owner, <<"in">>, 1))
+    end).
+
+dedicated_endpoint_has_one_expected_identity_test() ->
+    A = configuration_peer(<<"in">>, <<"tcp-primary">>),
+    B = configuration_peer(<<"other">>, <<"spare">>),
+    with_configuration_registry([A, B], fun(Owner, Tcp, Other) ->
+        {ok, Metadata} = opendsc_registry:stage_peer(make_ref(), A, 1),
+        Ref = make_ref(),
+        configuration_associate(Owner, Tcp, Ref, Metadata, 3868),
+        ?assertEqual(
+            3010, opendsc_registry:admit(Owner, <<"other.example.net">>, <<"example.net">>)
+        ),
+        ?assertEqual(ok, opendsc_registry:admit(Owner, <<"in.example.net">>, <<"example.net">>)),
+        configuration_associate(Other, Other, Ref, Metadata, 3869),
+        ?assertEqual(3010, opendsc_registry:admit(Other, <<"in.example.net">>, <<"example.net">>)),
+        ?assert(opendsc_registry:routing_peer(Owner, <<"in">>, 1)),
+        ?assertNot(opendsc_registry:routing_peer(Other, <<"in">>, 1))
+    end).
+
+wildcard_listener_matches_observed_local_address_test_() ->
+    [
+        ?_test(assert_wildcard_listener(Transport, Wildcard, Locals, Remote, OtherRemote, WrongFamily))
+     || {Transport, Wildcard, Locals, Remote, OtherRemote, WrongFamily} <- [
+            {tcp, {0, 0, 0, 0}, [{127, 0, 0, 1}], {127, 0, 0, 2}, {127, 0, 0, 3},
+                {0, 0, 0, 0, 0, 0, 0, 1}},
+            {tcp, {0, 0, 0, 0, 0, 0, 0, 0}, [{0, 0, 0, 0, 0, 0, 0, 1}],
+                {0, 0, 0, 0, 0, 0, 0, 1}, {0, 0, 0, 0, 0, 0, 0, 2}, {127, 0, 0, 1}},
+            {sctp, {0, 0, 0, 0}, [{127, 0, 0, 1}, {127, 0, 0, 4}], {127, 0, 0, 2},
+                {127, 0, 0, 3}, {0, 0, 0, 0, 0, 0, 0, 1}},
+            {sctp, {0, 0, 0, 0, 0, 0, 0, 0}, [{0, 0, 0, 0, 0, 0, 0, 1}],
+                {0, 0, 0, 0, 0, 0, 0, 1}, {0, 0, 0, 0, 0, 0, 0, 2}, {127, 0, 0, 1}}
+        ]
+    ].
+
+assert_wildcard_listener(Transport, Wildcard, Locals, Remote, OtherRemote, WrongFamily) ->
+    Peer = (configuration_peer(<<"in">>, <<"tcp-primary">>))#{
+        transport => Transport,
+        address => Remote,
+        addresses => [Remote],
+        local_address => Wildcard,
+        local_addresses => [Wildcard]
+    },
+    Catalogue = opendsc_config_test_support:catalogue([
+        {<<"tcp-primary">>, Transport, [Wildcard], 3868}
+    ]),
+    Config = #{tc_ms => 1000, tw_ms => 6000, listener_catalogue => Catalogue},
+    with_registry_config(Config, [Peer], fun(Owner, Tcp, Other) ->
+        {ok, Metadata} = opendsc_registry:stage_peer(make_ref(), Peer, 1),
+        Ref = make_ref(),
+        ok = opendsc_registry:begin_owner(Other, Ref, accept, Metadata),
+        ok = opendsc_registry:attach(Other, Other),
+        observe_wildcard_path(Transport, Other, Locals, 3869, Remote),
+        ?assertEqual(3010, opendsc_registry:admit(Other, <<"in.example.net">>, <<"example.net">>)),
+        observe_wildcard_path(Transport, Other, [WrongFamily], 3868, Remote),
+        ?assertEqual(3010, opendsc_registry:admit(Other, <<"in.example.net">>, <<"example.net">>)),
+        observe_wildcard_path(Transport, Other, Locals, 3868, OtherRemote),
+        ?assertEqual(3010, opendsc_registry:admit(Other, <<"in.example.net">>, <<"example.net">>)),
+        observe_wildcard_path(Transport, Other, Locals, 3868, Remote),
+        ?assertEqual(3010, opendsc_registry:admit(Other, <<"wrong.example.net">>, <<"example.net">>)),
+        ok = opendsc_registry:begin_owner(Owner, Ref, accept, Metadata),
+        ok = opendsc_registry:attach(Owner, Tcp),
+        observe_wildcard_path(Transport, Tcp, Locals, 3868, Remote),
+        ?assertEqual(ok, opendsc_registry:admit(Owner, <<"in.example.net">>, <<"example.net">>)),
+        ?assert(opendsc_registry:routing_peer(Owner, <<"in">>, 1))
+    end).
+
+observe_wildcard_path(tcp, Tcp, [Local], Port, Remote) ->
+    ok = opendsc_registry:endpoints(Tcp, socket, Local, Port, Remote, 40000);
+observe_wildcard_path(sctp, Tcp, Locals, Port, Remote) ->
+    ok = opendsc_registry:sctp_endpoints(Tcp, socket, Locals, Port, [Remote], 40000, undefined).
+
+duplicate_candidate_never_becomes_a_usable_binding_test() ->
+    Peer = configuration_peer(<<"in">>, <<"tcp-primary">>),
+    with_configuration_registry([Peer], fun(Owner, Tcp, Other) ->
+        {ok, Metadata} = opendsc_registry:stage_peer(make_ref(), Peer, 1),
+        Ref = make_ref(),
+        configuration_associate(Owner, Tcp, Ref, Metadata, 3868),
+        ?assertEqual(ok, opendsc_registry:admit(Owner, <<"in.example.net">>, <<"example.net">>)),
+        configuration_associate(Other, Other, Ref, Metadata, 3868),
+        ?assertEqual(
+            discard, opendsc_registry:admit(Other, <<"in.example.net">>, <<"example.net">>)
+        ),
+        ?assert(opendsc_registry:routing_peer(Owner, <<"in">>, 1)),
+        ?assertNot(opendsc_registry:routing_peer(Other, <<"in">>, 1))
+    end).
+
+replacement_and_late_events_preserve_definition_revision_test() ->
+    Old = configuration_peer(<<"in">>, <<"tcp-primary">>),
+    New = Old#{origin_host => <<"replacement.example.net">>},
+    with_configuration_registry([Old], fun(Owner, Tcp, Replacement) ->
+        {ok, OldMetadata} = opendsc_registry:stage_peer(make_ref(), Old, 1),
+        OldRef = make_ref(),
+        configuration_associate(Owner, Tcp, OldRef, OldMetadata, 3868),
+        ?assertEqual(ok, opendsc_registry:admit(Owner, <<"in.example.net">>, <<"example.net">>)),
+        ok = opendsc_registry:retire_transport(OldRef),
+        ?assertNot(opendsc_registry:routing_peer(Owner, <<"in">>, 1)),
+        ?assertEqual(3010, opendsc_registry:admit(Owner, <<"in.example.net">>, <<"example.net">>)),
+        Owner ! stop,
+        Tcp ! stop,
+        ok = opendsc_registry:await_transport(OldRef, erlang:monotonic_time(millisecond) + 1000),
+        ?assertEqual(
+            {error, retired},
+            opendsc_registry:begin_owner(self(), make_ref(), accept, OldMetadata)
+        ),
+        {ok, NewMetadata} = opendsc_registry:stage_peer(make_ref(), New, 2),
+        configuration_associate(Replacement, Replacement, make_ref(), NewMetadata, 3868),
+        ?assertEqual(
+            ok,
+            opendsc_registry:admit(Replacement, <<"replacement.example.net">>, <<"example.net">>)
+        ),
+        ?assertNot(opendsc_registry:routing_peer(Replacement, <<"in">>, 1)),
+        ?assert(opendsc_registry:routing_peer(Replacement, <<"in">>, 2)),
+        ok = opendsc_registry:service_event({watchdog, OldRef, Owner, {okay, down}, []}),
+        ok = opendsc_registry:service_event({closed, OldRef, normal, []}),
+        ok = opendsc_registry:peer_up(Owner),
+        ?assert(opendsc_registry:routing_peer(Replacement, <<"in">>, 2)),
+        ?assertEqual(
+            {error, retired}, opendsc_registry:begin_owner(self(), OldRef, accept, OldMetadata)
+        )
+    end).
+
+same_id_candidate_is_fenced_across_retirement_test() ->
+    Old = configuration_peer(<<"in">>, <<"tcp-primary">>),
+    New = Old#{listener_id => <<"spare">>},
+    OldRevision = make_ref(),
+    NewRevision = make_ref(),
+    with_configuration_registry([Old], fun(Owner, Tcp, Duplicate) ->
+        {ok, OldMetadata} = opendsc_registry:stage_peer(make_ref(), Old, OldRevision),
+        {ok, NewMetadata} = opendsc_registry:stage_peer(make_ref(), New, NewRevision),
+        OldRef = make_ref(),
+        NewRef = make_ref(),
+        configuration_associate(Owner, Tcp, OldRef, OldMetadata, 3868),
+        ?assertEqual(ok, opendsc_registry:admit(Owner, <<"in.example.net">>, <<"example.net">>)),
+        configuration_associate(Duplicate, Duplicate, NewRef, NewMetadata, 3869),
+        ?assertEqual(
+            discard, opendsc_registry:admit(Duplicate, <<"in.example.net">>, <<"example.net">>)
+        ),
+        ?assert(opendsc_registry:routing_peer(Owner, <<"in">>, OldRevision)),
+        ?assertNot(opendsc_registry:routing_peer(Duplicate, <<"in">>, NewRevision)),
+
+        ok = opendsc_registry:retire_transport(OldRef),
+        ?assertNot(opendsc_registry:routing_peer(Owner, <<"in">>, OldRevision)),
+        ?assertEqual(
+            {error, terminal_join_timeout},
+            opendsc_registry:await_transport(OldRef, erlang:monotonic_time(millisecond) + 30)
+        ),
+        Duplicate ! stop,
+        Owner ! stop,
+        Tcp ! stop,
+        ok = opendsc_registry:await_transport(OldRef, erlang:monotonic_time(millisecond) + 1000),
+
+        with_owned_registry_actor(fun(Replacement) ->
+            configuration_associate(Replacement, Replacement, NewRef, NewMetadata, 3869),
+            ?assertEqual(
+                ok, opendsc_registry:admit(Replacement, <<"in.example.net">>, <<"example.net">>)
+            ),
+            ?assertNot(opendsc_registry:routing_peer(Replacement, <<"in">>, OldRevision)),
+            ?assert(opendsc_registry:routing_peer(Replacement, <<"in">>, NewRevision)),
+            ok = opendsc_registry:peer_up(Owner),
+            ok = opendsc_registry:service_event({closed, OldRef, normal, []}),
+            ?assert(opendsc_registry:routing_peer(Replacement, <<"in">>, NewRevision)),
+            ?assertNot(opendsc_registry:routing_peer(Replacement, <<"in">>, OldRevision))
+        end)
+    end).
+
+same_definition_can_be_restored_under_a_fresh_change_after_join_test() ->
+    Peer = configuration_peer(<<"in">>, <<"tcp-primary">>),
+    with_configuration_registry([Peer], fun(Owner, Tcp, Replacement) ->
+        {ok, Metadata} = opendsc_registry:stage_peer(make_ref(), Peer, 1),
+        Ref = make_ref(),
+        configuration_associate(Owner, Tcp, Ref, Metadata, 3868),
+        ?assertEqual(ok, opendsc_registry:admit(Owner, <<"in.example.net">>, <<"example.net">>)),
+        ok = opendsc_registry:retire_transport(Ref),
+        Owner ! stop,
+        Tcp ! stop,
+        ok = opendsc_registry:await_transport(Ref, erlang:monotonic_time(millisecond) + 1000),
+        {ok, RestoredMetadata} = opendsc_registry:stage_peer(make_ref(), Peer, 1),
+        configuration_associate(Replacement, Replacement, make_ref(), RestoredMetadata, 3868),
+        ?assertEqual(
+            ok,
+            opendsc_registry:admit(Replacement, <<"in.example.net">>, <<"example.net">>)
+        ),
+        ?assert(opendsc_registry:routing_peer(Replacement, <<"in">>, 1))
+    end).
+
+aborted_change_releases_unowned_listener_generation_test() ->
+    Peer = configuration_peer(<<"in">>, <<"tcp-primary">>),
+    with_configuration_registry([Peer], fun(Owner, Tcp, _) ->
+        ChangeId = make_ref(),
+        {ok, Metadata} = opendsc_registry:stage_peer(ChangeId, Peer, 1),
+        Ref = make_ref(),
+        configuration_associate(Owner, Tcp, Ref, Metadata, 3868),
+        ?assertEqual({error, generation_in_use}, opendsc_registry:abort_change(ChangeId)),
+        Owner ! stop,
+        Tcp ! stop,
+        ok = opendsc_registry:await_terminal(erlang:monotonic_time(millisecond) + 1000),
+        ?assertEqual(ok, opendsc_registry:abort_change(ChangeId)),
+        {ok, _} = opendsc_registry:stage_peer(ChangeId, Peer, 1)
+    end).
+
+service_stop_releases_listener_for_restarted_service_test() ->
+    %% A restarted service stops Diameter first, so the previous lifetime's
+    %% generation must not keep its endpoint claimed against the new one.
+    Peer = configuration_peer(<<"in">>, <<"tcp-primary">>),
+    with_configuration_registry([Peer], fun(Owner, Tcp, _) ->
+        {ok, Metadata} = opendsc_registry:stage_peer(make_ref(), Peer, 1),
+        configuration_associate(Owner, Tcp, make_ref(), Metadata, 3868),
+        ?assertEqual({error, listener_in_use}, opendsc_registry:stage_peer(make_ref(), Peer, 1)),
+        ok = opendsc_registry:service_event(stop),
+        ?assertMatch({ok, _}, opendsc_registry:stage_peer(make_ref(), Peer, 1)),
+        ?assertNot(opendsc_registry:routing_peer(Owner, <<"in">>, 1))
+    end).
+
+targeted_join_includes_pending_owners_but_not_unchanged_peers_test() ->
+    Peer = configuration_peer(<<"in">>, <<"tcp-primary">>),
+    Unchanged = configuration_peer(<<"unchanged">>, <<"spare">>),
+    with_configuration_registry([Peer, Unchanged], fun(Owner, Tcp, Pending) ->
+        with_owned_registry_actor(fun(Other) ->
+            {ok, Metadata} = opendsc_registry:stage_peer(make_ref(), Peer, 1),
+            {ok, UnchangedMetadata} = opendsc_registry:stage_peer(make_ref(), Unchanged, 3),
+            Ref = make_ref(),
+            configuration_associate(Owner, Tcp, Ref, Metadata, 3868),
+            ?assertEqual(
+                ok, opendsc_registry:admit(Owner, <<"in.example.net">>, <<"example.net">>)
+            ),
+            configuration_associate(Pending, Pending, Ref, Metadata, 3868),
+            configuration_associate(Other, Other, make_ref(), UnchangedMetadata, 3869),
+            ?assertEqual(
+                ok, opendsc_registry:admit(Other, <<"unchanged.example.net">>, <<"example.net">>)
+            ),
+            ok = opendsc_registry:retire_transport(Ref),
+            ?assertNot(opendsc_registry:routing_peer(Owner, <<"in">>, 1)),
+            Owner ! stop,
+            Tcp ! stop,
+            ?assertEqual(
+                {error, terminal_join_timeout},
+                opendsc_registry:await_transport(Ref, erlang:monotonic_time(millisecond) + 30)
+            ),
+            ?assert(opendsc_registry:routing_peer(Other, <<"unchanged">>, 3)),
+            Pending ! stop,
+            ?assertEqual(
+                ok, opendsc_registry:await_transport(Ref, erlang:monotonic_time(millisecond) + 1000)
+            ),
+            ?assert(is_process_alive(Other)),
+            ?assert(opendsc_registry:routing_peer(Other, <<"unchanged">>, 3))
+        end)
+    end).
+
+retirement_releases_generation_after_last_owner_exits_test() ->
+    Peer = configuration_peer(<<"in">>, <<"tcp-primary">>),
+    Replacement = Peer#{origin_host => <<"replacement.example.net">>},
+    with_configuration_registry([Peer], fun(Owner, _Tcp, _Other) ->
+        {ok, Metadata} = opendsc_registry:stage_peer(make_ref(), Peer, 1),
+        Ref = make_ref(),
+        ok = opendsc_registry:begin_owner(Owner, Ref, accept, Metadata),
+        Owner ! stop,
+        ?assertEqual(
+            ok, opendsc_registry:await_terminal(erlang:monotonic_time(millisecond) + 1000)
+        ),
+        ok = opendsc_registry:retire_transport(Ref),
+        ?assertEqual(
+            ok, opendsc_registry:await_transport(Ref, erlang:monotonic_time(millisecond) + 1000)
+        ),
+        ?assertEqual(
+            {error, retired}, opendsc_registry:begin_owner(self(), Ref, accept, Metadata)
+        ),
+        ?assertMatch({ok, _}, opendsc_registry:stage_peer(make_ref(), Replacement, 2))
+    end).
+
+retirement_before_first_owner_fences_late_start_test() ->
+    Peer = configuration_peer(<<"in">>, <<"tcp-primary">>),
+    Replacement = Peer#{origin_host => <<"replacement.example.net">>},
+    with_configuration_registry([Peer], fun(_Owner, _Tcp, _Other) ->
+        {ok, Metadata} = opendsc_registry:stage_peer(make_ref(), Peer, 1),
+        Ref = make_ref(),
+        ?assertEqual(ok, opendsc_registry:retire_transport(Ref, Metadata)),
+        ?assertEqual(
+            ok, opendsc_registry:await_transport(Ref, erlang:monotonic_time(millisecond) + 1000)
+        ),
+        ?assertEqual(
+            {error, retired}, opendsc_registry:begin_owner(self(), Ref, accept, Metadata)
+        ),
+        ?assertEqual(
+            {error, retired}, opendsc_registry:begin_owner(self(), make_ref(), accept, Metadata)
+        ),
+        ?assertMatch({ok, _}, opendsc_registry:stage_peer(make_ref(), Replacement, 2))
+    end).
+
+retirement_keeps_listener_claimed_until_old_owners_join_test() ->
+    Peer = configuration_peer(<<"in">>, <<"tcp-primary">>),
+    Replacement = Peer#{origin_host => <<"replacement.example.net">>},
+    with_configuration_registry([Peer], fun(Owner, Tcp, _Other) ->
+        {ok, Metadata} = opendsc_registry:stage_peer(make_ref(), Peer, 1),
+        Ref = make_ref(),
+        configuration_associate(Owner, Tcp, Ref, Metadata, 3868),
+        ?assertEqual(ok, opendsc_registry:admit(Owner, <<"in.example.net">>, <<"example.net">>)),
+        ok = opendsc_registry:retire_transport(Ref, Metadata),
+        ?assertNot(opendsc_registry:routing_peer(Owner, <<"in">>, 1)),
+        ?assertEqual(
+            {error, listener_in_use}, opendsc_registry:stage_peer(make_ref(), Replacement, 2)
+        ),
+        ?assertEqual(
+            {error, terminal_join_timeout},
+            opendsc_registry:await_transport(Ref, erlang:monotonic_time(millisecond) + 30)
+        ),
+        Owner ! stop,
+        Tcp ! stop,
+        ?assertEqual(
+            ok, opendsc_registry:await_transport(Ref, erlang:monotonic_time(millisecond) + 1000)
+        ),
+        ?assertMatch({ok, _}, opendsc_registry:stage_peer(make_ref(), Replacement, 2))
+    end).
+
+retirement_rejects_mismatched_generation_without_fencing_owner_test() ->
+    Peer = configuration_peer(<<"in">>, <<"tcp-primary">>),
+    OtherPeer = configuration_peer(<<"other">>, <<"spare">>),
+    with_configuration_registry([Peer, OtherPeer], fun(Owner, Tcp, _Other) ->
+        {ok, Metadata} = opendsc_registry:stage_peer(make_ref(), Peer, 1),
+        {ok, OtherMetadata} = opendsc_registry:stage_peer(make_ref(), OtherPeer, 2),
+        Ref = make_ref(),
+        configuration_associate(Owner, Tcp, Ref, Metadata, 3868),
+        ?assertEqual(ok, opendsc_registry:admit(Owner, <<"in.example.net">>, <<"example.net">>)),
+        ?assertEqual({error, invalid_generation}, opendsc_registry:retire_transport(Ref, #{})),
+        ?assertEqual(
+            {error, generation_conflict}, opendsc_registry:retire_transport(Ref, OtherMetadata)
+        ),
+        ?assert(opendsc_registry:routing_peer(Owner, <<"in">>, 1))
+    end).
+
+retirement_rejects_another_ref_for_live_generation_test() ->
+    Peer = configuration_peer(<<"in">>, <<"tcp-primary">>),
+    Replacement = Peer#{origin_host => <<"replacement.example.net">>},
+    with_configuration_registry([Peer], fun(Owner, Tcp, _Other) ->
+        {ok, Metadata} = opendsc_registry:stage_peer(make_ref(), Peer, 1),
+        Ref = make_ref(),
+        configuration_associate(Owner, Tcp, Ref, Metadata, 3868),
+        ?assertEqual(ok, opendsc_registry:admit(Owner, <<"in.example.net">>, <<"example.net">>)),
+        ?assertEqual(
+            {error, generation_conflict},
+            opendsc_registry:retire_transport(make_ref(), Metadata)
+        ),
+        ?assert(opendsc_registry:routing_peer(Owner, <<"in">>, 1)),
+        ?assertEqual(
+            {error, listener_in_use}, opendsc_registry:stage_peer(make_ref(), Replacement, 2)
+        )
+    end).
+
+retire_before_transport_attach_blocks_new_starts_and_joins_test() ->
+    Peer = configuration_peer(<<"in">>, <<"tcp-primary">>),
+    with_configuration_registry([Peer], fun(_Owner, _Tcp, _Pending) ->
+        with_owned_registry_actor(fun(Early) ->
+            {ok, Metadata} = opendsc_registry:stage_peer(make_ref(), Peer, 1),
+            Ref = make_ref(),
+            ok = opendsc_registry:begin_owner(Early, Ref, accept, Metadata),
+            ok = opendsc_registry:retire_transport(Ref),
+            ?assertNot(opendsc_registry:routing_peer(Early, <<"in">>, 1)),
+            ?assertEqual(
+                {error, retired},
+                opendsc_registry:begin_owner(self(), Ref, accept, Metadata)
+            ),
+            Early ! stop,
+            ?assertEqual(
+                ok, opendsc_registry:await_transport(Ref, erlang:monotonic_time(millisecond) + 1000)
+            )
+        end)
+    end).
+
+one_listener_ref_cannot_bind_multiple_peer_generations_test() ->
+    Peer = configuration_peer(<<"in">>, <<"tcp-primary">>),
+    OtherPeer = configuration_peer(<<"other">>, <<"spare">>),
+    with_configuration_registry([Peer, OtherPeer], fun(Owner, Tcp, Other) ->
+        {ok, Metadata} = opendsc_registry:stage_peer(make_ref(), Peer, 1),
+        {ok, OtherMetadata} = opendsc_registry:stage_peer(make_ref(), OtherPeer, 2),
+        Ref = make_ref(),
+        configuration_associate(Owner, Tcp, Ref, Metadata, 3868),
+        ?assertEqual(
+            {error, generation_conflict},
+            opendsc_registry:begin_owner(Other, Ref, accept, OtherMetadata)
+        )
+    end).
+
+one_generation_cannot_bind_multiple_transport_refs_test() ->
+    Peer = configuration_peer(<<"in">>, <<"tcp-primary">>),
+    with_configuration_registry([Peer], fun(Owner, Tcp, Pending) ->
+        {ok, Metadata} = opendsc_registry:stage_peer(make_ref(), Peer, 1),
+        Ref = make_ref(),
+        configuration_associate(Owner, Tcp, Ref, Metadata, 3868),
+        ?assertEqual(ok, opendsc_registry:admit(Owner, <<"in.example.net">>, <<"example.net">>)),
+        ?assertEqual(ok, opendsc_registry:begin_owner(Pending, Ref, accept, Metadata)),
+        ?assertEqual(
+            {error, generation_conflict},
+            opendsc_registry:begin_owner(self(), make_ref(), accept, Metadata)
+        ),
+        ?assert(opendsc_registry:routing_peer(Owner, <<"in">>, 1))
+    end).
+
+configuration_peer(Id, Listener) ->
+    #{
+        id => Id,
+        origin_host => <<Id/binary, ".example.net">>,
+        origin_realm => <<"example.net">>,
+        direction => inbound,
+        transport => tcp,
+        address => {127, 0, 0, 1},
+        addresses => [{127, 0, 0, 1}],
+        local_address => {127, 0, 0, 1},
+        local_addresses => [{127, 0, 0, 1}],
+        listener_id => Listener
+    }.
+
+with_configuration_registry(Peers, Fun) ->
+    Catalogue = opendsc_config_test_support:catalogue([
+        {<<"tcp-primary">>, tcp, [{127, 0, 0, 1}], 3868},
+        {<<"spare">>, tcp, [{127, 0, 0, 1}], 3869}
+    ]),
+    with_registry_config(
+        #{tc_ms => 1000, tw_ms => 6000, listener_catalogue => Catalogue}, Peers, Fun
+    ).
+
+configuration_associate(Owner, Tcp, Ref, Metadata, Port) ->
+    ok = opendsc_registry:begin_owner(Owner, Ref, accept, Metadata),
+    ok = opendsc_registry:attach(Owner, Tcp),
+    ok = opendsc_registry:endpoints(Tcp, socket, {127, 0, 0, 1}, Port, {127, 0, 0, 1}, 40000).
+
+with_owned_registry_actor(Fun) ->
+    Pid = spawn(fun() ->
+        receive
+            stop -> ok
+        end
+    end),
+    Monitor = monitor(process, Pid),
+    try
+        Fun(Pid)
+    after
+        exit(Pid, kill),
+        receive
+            {'DOWN', Monitor, process, Pid, _} -> ok
+        after 1000 -> error(configuration_registry_actor_not_reaped)
+        end
+    end.
+
 association_test() ->
     {ok, P} = opendsc_registry:start_link([peer()]),
     try
@@ -240,8 +748,7 @@ capabilities_timeout_context_test() ->
 
 capabilities_timeout_is_attributed_once_test() ->
     with_registry([peer()], fun(Owner, Tcp, _) ->
-        associate(Owner, Tcp, accept, undefined, {127, 0, 0, 1}),
-        [{{owner, Owner}, #{ref := Ref}}] = records(Owner),
+        Ref = associate_ref(Owner, Tcp, accept, undefined, {127, 0, 0, 1}),
         Reason = {'CER', timeout},
         ok = opendsc_registry:service_event({closed, Ref, Reason, []}),
         exit(Owner, {shutdown, Reason}),
@@ -285,9 +792,8 @@ provisional_failure_test() ->
 
 failed_exchange_cleanup_test() ->
     with_registry([peer()], fun(Owner, Tcp, Other) ->
-        associate(Owner, Tcp, accept, undefined, {127, 0, 0, 1}),
+        Ref = associate_ref(Owner, Tcp, accept, undefined, {127, 0, 0, 1}),
         ?assertEqual(ok, opendsc_registry:admit(Owner, <<"in.example.net">>, <<"example.net">>)),
-        [{{owner, Owner}, #{ref := Ref}}] = records(Owner),
         exit(Owner, {shutdown, failed_exchange}),
         exit(Tcp, kill),
         await_dead(Owner),
@@ -296,7 +802,7 @@ failed_exchange_cleanup_test() ->
         ?assertEqual(ok, opendsc_registry:admit(Other, <<"in.example.net">>, <<"example.net">>)),
         ok = opendsc_registry:service_event({closed, Ref, {capabilities, 5010}, []}),
         timer:sleep(1100),
-        ?assertEqual([], records(Owner)),
+        ?assertEqual(#{}, opendsc_registry:routing_context(Owner)),
         ?assertEqual(ok, opendsc_registry:admit(Other, <<"in.example.net">>, <<"example.net">>)),
         #{reservations := Rs} = sys:get_state(opendsc_registry),
         ?assertMatch(#{<<"in">> := #{owner := Other}}, Rs)
@@ -435,15 +941,7 @@ delayed_terminal_context() ->
             Watchdogs
         ),
         timer:sleep(1100),
-        Parent = self(),
-        _ = sys:replace_state(opendsc_registry, fun(#{table := T} = State) ->
-            Parent ! {retained, ets:lookup(T, {owner, Owner})},
-            State
-        end),
-        receive
-            {retained, Records} -> ?assertEqual([], Records)
-        after 1000 -> ?assert(false)
-        end
+        ?assertEqual(#{}, opendsc_registry:routing_context(Owner))
     end).
 
 reordered_lifecycle_test() ->
@@ -567,7 +1065,7 @@ suspect_disconnect_cleanup() ->
                         ok
                 end,
                 timer:sleep(1100),
-                ?assertMatch([_], records(Owner)),
+                ?assertMatch(#{peer_id := <<"in">>}, opendsc_registry:routing_context(Owner)),
                 ok = opendsc_registry:service_event({watchdog, Ref, Owner, {suspect, down}, []}),
                 Logs = logs([]),
                 [Down] = [L || #{<<"event">> := <<"diameter.peer.down">>} = L <- Logs],
@@ -579,22 +1077,11 @@ suspect_disconnect_cleanup() ->
                  || #{<<"event">> := <<"diameter.peer.dpa_timeout">>} = L <- Logs
                 ]),
                 timer:sleep(1100),
-                ?assertEqual([], records(Owner))
+                ?assertEqual(#{}, opendsc_registry:routing_context(Owner))
             end)
         end,
         [subscription_first, terminal_first]
     ).
-
-records(Owner) ->
-    Parent = self(),
-    _ = sys:replace_state(opendsc_registry, fun(#{table := T} = State) ->
-        Parent ! {records, ets:lookup(T, {owner, Owner})},
-        State
-    end),
-    receive
-        {records, Records} -> Records
-    after 1000 -> ?assert(false)
-    end.
 
 concurrent_reservation_test() ->
     with_registry([peer()], fun(_, _, _) ->
@@ -643,9 +1130,15 @@ concurrent_reservation_test() ->
     end).
 
 associate(Owner, Tcp, Type, Peer, Address) ->
-    ok = opendsc_registry:begin_owner(Owner, make_ref(), Type, Peer),
+    _ = associate_ref(Owner, Tcp, Type, Peer, Address),
+    ok.
+
+associate_ref(Owner, Tcp, Type, Peer, Address) ->
+    Ref = make_ref(),
+    ok = opendsc_registry:begin_owner(Owner, Ref, Type, Peer),
     ok = opendsc_registry:endpoints(Tcp, socket, Address, 3868, Address, 3869),
-    ok = opendsc_registry:attach(Owner, Tcp).
+    ok = opendsc_registry:attach(Owner, Tcp),
+    Ref.
 with_registry(Peers, Fun) ->
     with_registry_config(#{tc_ms => 1000, tw_ms => 6000}, Peers, Fun).
 
@@ -751,11 +1244,10 @@ capabilities_rejection_raises_configured_peer_alarm() ->
             alarm_duplicate_quiet_ms => 250
         },
         with_registry_config(Config, [Peer], fun(Owner, Tcp, _) ->
-            associate(Owner, Tcp, accept, undefined, {127, 0, 0, 1}),
+            Ref = associate_ref(Owner, Tcp, accept, undefined, {127, 0, 0, 1}),
             ?assertEqual(
                 ok, opendsc_registry:admit(Owner, <<"in.example.net">>, <<"example.net">>)
             ),
-            [{{owner, Owner}, #{ref := Ref}}] = records(Owner),
             wait_for_alarm(peer_down, 100),
             ok = opendsc_registry:peer_up(Owner),
             wait_for_alarm_clear(peer_down, 100),
@@ -787,8 +1279,7 @@ capabilities_rejection_raises_configured_peer_alarm() ->
 
 unattributed_capabilities_rejection_is_diagnosed_test() ->
     with_registry([peer()], fun(Owner, Tcp, _) ->
-        associate(Owner, Tcp, accept, undefined, {127, 0, 0, 1}),
-        [{{owner, Owner}, #{ref := Ref}}] = records(Owner),
+        Ref = associate_ref(Owner, Tcp, accept, undefined, {127, 0, 0, 1}),
         ok = opendsc_registry:service_event(
             {closed, Ref, {'CER', 5010, undefined, undefined}, {listen, []}}
         ),
@@ -805,6 +1296,54 @@ peer_and_realm_alarm_on_terminal_lifecycle_test_() ->
             {timeout, 10, fun peer_and_realm_alarm_on_terminal_lifecycle/0};
         _ ->
             []
+    end.
+
+late_owner_down_does_not_demote_reconnected_peer_test_() ->
+    case os:type() of
+        {unix, linux} ->
+            {timeout, 10, fun late_owner_down_does_not_demote_reconnected_peer/0};
+        _ ->
+            []
+    end.
+
+late_owner_down_does_not_demote_reconnected_peer() ->
+    {ok, _} = application:ensure_all_started(sasl),
+    Peer = (peer())#{id => <<"out">>, direction => outbound, port => 3869},
+    Config = #{
+        alarm_history_limit => 10,
+        alarm_startup_grace_ms => 0,
+        alarm_raise_debounce_ms => 0,
+        alarm_clear_debounce_ms => 0,
+        alarm_duplicate_quiet_ms => 250,
+        routes => [#{realm => <<"home.example.net">>, peer_id => <<"out">>}],
+        environment_discovery => false,
+        environment_disk_discovery => false
+    },
+    {ok, AlarmSup} = opendsc_alarm_sup:start_test_link(Config, [Peer]),
+    try
+        with_registry_config(Config, [Peer], fun(Old, Tcp, New) ->
+            associate(Old, Tcp, connect, Peer, {127, 0, 0, 1}),
+            ?assertEqual(ok, opendsc_registry:admit(Old, <<"in.example.net">>, <<"example.net">>)),
+            ok = opendsc_registry:peer_up(Old),
+            associate(New, New, connect, Peer, {127, 0, 0, 1}),
+            ?assertEqual(ok, opendsc_registry:admit(New, <<"in.example.net">>, <<"example.net">>)),
+            ok = opendsc_registry:peer_up(New),
+            wait_for_alarm_clear(peer_down, 100),
+            wait_for_alarm_clear(realm_unreachable, 100),
+            ok = opendsc_registry:service_event({peer_down, Old}),
+            ?assertEqual([], opendsc_alarm:active()),
+            ok = opendsc_registry:service_event({peer_down, New}),
+            wait_for_alarm(peer_down, 100),
+            wait_for_alarm(realm_unreachable, 100)
+        end)
+    after
+        unlink(AlarmSup),
+        Monitor = monitor(process, AlarmSup),
+        exit(AlarmSup, shutdown),
+        receive
+            {'DOWN', Monitor, process, AlarmSup, _} -> ok
+        after 1000 -> error(alarm_supervisor_shutdown_timeout)
+        end
     end.
 
 peer_and_realm_alarm_on_terminal_lifecycle() ->

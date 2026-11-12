@@ -9,7 +9,8 @@
 -doc "Build the normalized nested event envelope from internal flat context, applying only registered fields and their sensitivity policy. Returns an internal normalized map. Introduced in 0.1.0.".
 -spec event(binary(), map()) -> map().
 event(Name, Fields) ->
-    Allowed = maps:with(opendsc_log_events:allowed_fields(), Fields),
+    Registered = maps:with(opendsc_log_events:allowed_fields(), Fields),
+    Allowed = configuration_event_fields(Name, Registered),
     #{
         '$opendsc_normalized' => normalization_token(),
         event => Name,
@@ -170,8 +171,147 @@ sanitize_detail(ue_ipv4, Value, _) ->
     mask_ipv4(Value);
 sanitize_detail(ue_ipv6, Value, _) ->
     mask_ipv6(Value);
+sanitize_detail(changes, Value, _) ->
+    safe_change_counts(Value);
+sanitize_detail(reasons, Value, _) ->
+    safe_reasons(Value);
 sanitize_detail(Field, Value, _) ->
     safe_value(Value, opendsc_log_events:sensitivity(Field)).
+
+configuration_event_fields(Name, Fields) when
+    Name =:= <<"config.applied">>;
+    Name =:= <<"config.rejected">>;
+    Name =:= <<"config.apply_failed">>;
+    Name =:= <<"config.persisted">>;
+    Name =:= <<"config.persistence_failed">>;
+    Name =:= <<"config.loaded_last_known_good">>;
+    Name =:= <<"config.migrated">>;
+    Name =:= <<"config.snapshot_invalid">>
+->
+    maps:filter(fun valid_configuration_field/2, Fields);
+configuration_event_fields(_, Fields) ->
+    Fields.
+
+valid_configuration_field(version, Value) ->
+    is_positive_integer(Value);
+valid_configuration_field(previous_version, Value) ->
+    is_positive_integer(Value);
+valid_configuration_field(rollback_source, Value) ->
+    is_positive_integer(Value);
+valid_configuration_field(source_schema_version, Value) ->
+    is_positive_integer(Value);
+valid_configuration_field(target_schema_version, Value) ->
+    is_positive_integer(Value);
+valid_configuration_field(persisted, Value) ->
+    is_boolean(Value);
+valid_configuration_field(pending, Value) ->
+    is_boolean(Value);
+valid_configuration_field(changes, Value) ->
+    is_map(Value) andalso safe_change_counts(Value) =/= null;
+valid_configuration_field(reasons, Value) ->
+    is_list(Value) andalso safe_reasons(Value) =/= null;
+valid_configuration_field(phase, Value) ->
+    lists:member(Value, [
+        queued, validating, preparing, warming, compensating, committing, persisting, terminal, warm
+    ]);
+valid_configuration_field(outcome, Value) ->
+    lists:member(Value, [rolled_back, restoration_failed]);
+valid_configuration_field(reason, Value) ->
+    lists:member(Value, configuration_reason_codes());
+valid_configuration_field(field, Value) ->
+    is_atom(Value);
+valid_configuration_field(setting, Value) ->
+    is_atom(Value);
+valid_configuration_field(_, _) ->
+    false.
+
+safe_change_counts(Changes) when is_map(Changes) ->
+    Keys = [
+        peers_added,
+        peers_removed,
+        peers_changed,
+        routes_added,
+        routes_removed,
+        routes_changed
+    ],
+    case
+        lists:sort(maps:keys(Changes)) =:= lists:sort(Keys) andalso
+            lists:all(fun is_nonnegative_integer/1, maps:values(Changes))
+    of
+        true -> Changes;
+        false -> null
+    end;
+safe_change_counts(_) ->
+    null.
+
+safe_reasons(Reasons) when is_list(Reasons), length(Reasons) =< 32 ->
+    SafeReasons = [safe_reason(Reason) || Reason <- Reasons],
+    case lists:member(invalid, SafeReasons) of
+        true -> null;
+        false -> SafeReasons
+    end;
+safe_reasons(_) ->
+    null.
+
+safe_reason(#{field := Field, index := Index, reason := Reason} = Entry) ->
+    case
+        map_size(Entry) =:= 3 andalso is_atom(Field) andalso is_positive_integer(Index) andalso
+            lists:member(Reason, configuration_reason_codes())
+    of
+        true -> #{field => Field, index => Index, reason => Reason};
+        false -> invalid
+    end;
+safe_reason(_) ->
+    invalid.
+
+configuration_reason_codes() ->
+    [
+        invalid_json,
+        invalid_structure,
+        missing_field,
+        invalid_field,
+        invalid_operational,
+        invalid_previous,
+        invalid_version_or_bootstrap,
+        unknown_field,
+        duplicate_field,
+        duplicate_id,
+        unknown_peer,
+        unsupported_schema_version,
+        checksum_mismatch,
+        digest_mismatch,
+        permission_denied,
+        eacces,
+        enoent,
+        eisdir,
+        read_failed,
+        write_failed,
+        sync_failed,
+        close_failed,
+        rename_failed,
+        directory_sync_failed,
+        transport_start_failed,
+        transport_stop_failed,
+        registry_stage_failed,
+        guard_completion_failed,
+        timeout,
+        stale_version,
+        invalid_candidate,
+        migration_required,
+        rollback_unavailable,
+        invalid_history,
+        owner_mismatch,
+        unsafe_path,
+        version_not_new,
+        route_compilation_failed,
+        persistence_pending
+    ].
+
+is_positive_integer(Value) ->
+    is_integer(Value) andalso Value > 0.
+
+is_nonnegative_integer(Value) ->
+    is_integer(Value) andalso Value >= 0.
 
 mask_imsi(Value, MncDigits) when is_binary(Value), (MncDigits =:= 2 orelse MncDigits =:= 3) ->
     PrefixLength = 3 + MncDigits,

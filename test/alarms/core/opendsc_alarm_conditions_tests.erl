@@ -149,6 +149,111 @@ application_routes_keep_realm_available_test() ->
         )
     ).
 
+reconfiguration_preserves_unaffected_debounce_test() ->
+    S0 = state(0, 30, 20, 50),
+    Routes = [#{realm => <<"realm">>, peer_id => <<"peer">>}],
+    {S1, []} = opendsc_alarm_conditions:reconfigure(
+        #{<<"peer">> => {one, true}}, Routes, 0, S0
+    ),
+    {S2, []} = opendsc_alarm_conditions:observe({peer, <<"peer">>}, down, 10, S1),
+    {S3, []} = opendsc_alarm_conditions:reconfigure(
+        #{<<"peer">> => {one, false}, <<"new">> => {two, true}},
+        Routes ++ [#{realm => <<"new.realm">>, peer_id => <<"new">>}],
+        20,
+        S2
+    ),
+    {S4, []} = opendsc_alarm_conditions:advance(39, S3),
+    {S5, Actions} = opendsc_alarm_conditions:advance(40, S4),
+    ?assertEqual(
+        [
+            {raise, peer_down, {peer, <<"peer">>}, major},
+            {raise, realm_unreachable, {realm, <<"realm">>}, critical}
+        ],
+        lists:sort(Actions)
+    ),
+    ?assertEqual(
+        {error, invalid_time},
+        opendsc_alarm_conditions:reconfigure(#{}, [], 39, S5)
+    ).
+
+reconfiguration_preserves_startup_grace_test() ->
+    S0 = state(100, 30, 20, 50),
+    Routes = [
+        #{realm => <<"realm">>, peer_id => <<"peer">>},
+        #{realm => <<"new.realm">>, peer_id => <<"new">>}
+    ],
+    {S1, []} = opendsc_alarm_conditions:reconfigure(
+        #{<<"peer">> => {one, false}, <<"new">> => {two, false}}, Routes, 20, S0
+    ),
+    {S2, []} = opendsc_alarm_conditions:advance(99, S1),
+    {_, Actions} = opendsc_alarm_conditions:advance(100, S2),
+    ?assertEqual(
+        [
+            {raise, peer_down, {peer, <<"new">>}, major},
+            {raise, peer_down, {peer, <<"peer">>}, major},
+            {raise, realm_unreachable, {realm, <<"new.realm">>}, critical},
+            {raise, realm_unreachable, {realm, <<"realm">>}, critical}
+        ],
+        lists:sort(Actions)
+    ).
+
+reconfiguration_retires_and_replaces_scoped_conditions_test() ->
+    S0 = state(0, 0, 20, 100),
+    Routes = [#{realm => <<"realm">>, peer_id => <<"peer">>}],
+    {S1, Initial} = opendsc_alarm_conditions:reconfigure(
+        #{<<"peer">> => {one, false}}, Routes, 0, S0
+    ),
+    ?assertEqual(2, length(Initial)),
+    {S2, [_]} = opendsc_alarm_conditions:observe({peer, <<"peer">>}, duplicate, 1, S1),
+    {S3, [_]} = opendsc_alarm_conditions:observe(
+        {peer, <<"peer">>}, capabilities_failed, 2, S2
+    ),
+    ?assertEqual(
+        [
+            {raise, capabilities_exchange_failed, {peer, <<"peer">>}, major},
+            {raise, duplicate_peer_connection, {peer, <<"peer">>}, minor},
+            {raise, peer_down, {peer, <<"peer">>}, major},
+            {raise, realm_unreachable, {realm, <<"realm">>}, critical}
+        ],
+        lists:sort(opendsc_alarm_conditions:raised(S3))
+    ),
+    {S4, Replaced} = opendsc_alarm_conditions:reconfigure(
+        #{<<"peer">> => {two, true}}, Routes, 3, S3
+    ),
+    ?assertEqual(
+        [
+            {clear, capabilities_exchange_failed, {peer, <<"peer">>}},
+            {clear, duplicate_peer_connection, {peer, <<"peer">>}}
+        ],
+        lists:sort(Replaced)
+    ),
+    {S5, []} = opendsc_alarm_conditions:advance(22, S4),
+    {S6, Recovered} = opendsc_alarm_conditions:advance(23, S5),
+    ?assertEqual(
+        [
+            {clear, peer_down, {peer, <<"peer">>}},
+            {clear, realm_unreachable, {realm, <<"realm">>}}
+        ],
+        lists:sort(Recovered)
+    ),
+    {S7, RaisedAgain} = opendsc_alarm_conditions:observe({peer, <<"peer">>}, down, 24, S6),
+    ?assertEqual(2, length(RaisedAgain)),
+    {S8, [_]} = opendsc_alarm_conditions:observe({peer, <<"peer">>}, duplicate, 25, S7),
+    {S9, [_]} = opendsc_alarm_conditions:observe(
+        {peer, <<"peer">>}, capabilities_failed, 26, S8
+    ),
+    {S10, Retired} = opendsc_alarm_conditions:reconfigure(#{}, [], 27, S9),
+    ?assertEqual(
+        [
+            {clear, capabilities_exchange_failed, {peer, <<"peer">>}},
+            {clear, duplicate_peer_connection, {peer, <<"peer">>}},
+            {clear, peer_down, {peer, <<"peer">>}},
+            {clear, realm_unreachable, {realm, <<"realm">>}}
+        ],
+        lists:sort(Retired)
+    ),
+    ?assertEqual(infinity, opendsc_alarm_conditions:next_deadline(S10)).
+
 state(Grace, Raise, Clear, Quiet) ->
     opendsc_alarm_conditions:new(
         #{

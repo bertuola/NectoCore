@@ -6,6 +6,8 @@ catalogue_covers_alarm_definitions_test() ->
     ?assertEqual(
         [
             capabilities_exchange_failed,
+            configuration_last_known_good,
+            configuration_persistence_failed,
             disk_almost_full,
             duplicate_peer_connection,
             memory_high,
@@ -31,6 +33,76 @@ catalogue_covers_alarm_definitions_test() ->
         end,
         Catalogue
     ).
+
+configuration_alarms_are_major_node_conditions_test() ->
+    lists:foreach(
+        fun(Type) ->
+            ?assertMatch({ok, #{severity := major}}, opendsc_alarm_defs:lookup(Type)),
+            ?assert(opendsc_alarm_defs:valid(Type, {node, node()}, major)),
+            ?assertNot(opendsc_alarm_defs:valid(Type, {peer, <<"synthetic">>}, major)),
+            ?assertNot(opendsc_alarm_defs:valid(Type, {disk, <<"/synthetic">>}, major)),
+            ?assertNot(opendsc_alarm_defs:valid(Type, {node, not_this_node}, major))
+        end,
+        configuration_alarm_types()
+    ).
+
+configuration_alarm_transitions_are_logged_test() ->
+    lists:foreach(
+        fun(Type) ->
+            {ok, Definition} = opendsc_alarm_defs:lookup(Type),
+            lists:foreach(
+                fun({Transition, EventName}) ->
+                    Record = #{
+                        transition => Transition,
+                        transition_id => <<1:128>>,
+                        alarm => Definition#{
+                            key => {Type, {node, node()}},
+                            acknowledged => false,
+                            operator => <<"synthetic-private-config-operator">>
+                        }
+                    },
+                    Parent = self(),
+                    ok = opendsc_alarm_log:replay(Record, fun(Bytes) ->
+                        Parent ! {configuration_transition, iolist_to_binary(Bytes)},
+                        ok
+                    end),
+                    receive
+                        {configuration_transition, Bytes} ->
+                            Event = json:decode(Bytes),
+                            ?assertEqual(EventName, maps:get(<<"event">>, Event)),
+                            Details = maps:get(<<"details">>, Event),
+                            ?assertEqual(atom_to_binary(Type), maps:get(<<"alarm_type">>, Details)),
+                            ?assertEqual(<<"major">>, maps:get(<<"alarm_severity">>, Details)),
+                            ?assertEqual(<<"node">>, maps:get(<<"alarm_object_kind">>, Details)),
+                            ?assertEqual(
+                                nomatch,
+                                binary:match(Bytes, <<"synthetic-private-config-operator">>)
+                            )
+                    after 1000 -> error({configuration_alarm_transition_missing, Type, Transition})
+                    end
+                end,
+                [
+                    {raised, <<"alarm.raised">>},
+                    {changed, <<"alarm.changed">>},
+                    {acknowledged, <<"alarm.acknowledged">>},
+                    {cleared, <<"alarm.cleared">>}
+                ]
+            )
+        end,
+        configuration_alarm_types()
+    ).
+
+configuration_alarm_details_remain_bounded_test() ->
+    ?assert(opendsc_alarm_defs:valid_details(#{reason => persistence_failed})),
+    ?assert(opendsc_alarm_defs:valid_details(#{reason => primary_unusable})),
+    ?assertNot(opendsc_alarm_defs:valid_details(#{reason => <<"/synthetic/private/path">>})),
+    ?assertNot(
+        opendsc_alarm_defs:valid_details(#{reason => {error, <<"/synthetic/private/path">>}})
+    ),
+    ?assertNot(opendsc_alarm_defs:valid_details(#{reason => persistence_failed, version => 1})).
+
+configuration_alarm_types() ->
+    [configuration_persistence_failed, configuration_last_known_good].
 
 details_validation_rejects_unregistered_shapes_test() ->
     ?assert(opendsc_alarm_defs:valid_details(#{})),

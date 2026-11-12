@@ -7,42 +7,170 @@
     "| --- | --- | --- | --- | --- | --- | --- |\n",
     "| origin_host | bootstrap | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | startup failure |\n",
     "| origin_realm | bootstrap | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | startup failure |\n",
-    "| listen_address | bootstrap | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1 | cold | startup failure |\n",
-    "| listen_port | bootstrap | Integer | 3868 | 1 through 65535 | cold | startup failure |\n",
-    "| listen_device | bootstrap | Linux interface or VRF device name | optional | 1 to 15 bytes, no slash or whitespace; binds the TCP listener to the device (SO_BINDTODEVICE) | cold | startup failure |\n",
-    "| tcp_listeners | bootstrap | Array of listener maps | [] | Each map has addresses (one literal IP), port (default 3868) and optional device; extra TCP listeners | cold | startup failure |\n",
-    "| sctp_listeners | bootstrap | Array of listener maps | [] | Each map has addresses (one or two literal IPs of one family), port (default 3868) and optional device; SCTP is off when empty | cold | startup failure |\n",
     "| vendor_id | bootstrap | Integer | 10415 | 0 through 4294967295 | cold | startup failure |\n",
     "| tc_ms | bootstrap | Positive integer (ms) | 30000 | Greater than zero | cold | startup failure |\n",
     "| tw_ms | bootstrap | Integer (ms) | 30000 | 6000 or greater | cold | startup failure |\n",
     "| capx_timeout_ms | bootstrap | Positive integer (ms) | 5000 | Greater than zero | cold | startup failure |\n",
     "| dpa_timeout_ms | bootstrap | Positive integer (ms) | 2000 | Greater than zero | cold | startup failure |\n",
-    "| peers[].id | peer_file | Nonempty string | required | Unique within the file; duplicate ids and unknown fields reject only that entry | cold | skip log entry |\n",
-    "| peers[].direction | peer_file | Enum | required | inbound or outbound; unknown JSON fields reject the entry | cold | skip log entry |\n",
-    "| peers[].address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1; exactly one of address or addresses | cold | skip log entry |\n",
-    "| peers[].port | peer_file | Integer | required | Outbound only, 1 through 65535; forbidden for inbound peers | cold | skip log entry |\n",
-    "| peers[].local_address | peer_file | Literal IP address | required | Required for every peer, inbound or outbound; exactly one of local_address or local_addresses; family must match address | cold | skip log entry |\n",
-    "| peers[].addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with address; count must equal local_addresses | cold | skip log entry |\n",
-    "| peers[].local_addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with local_address; inbound addresses must be listener addresses | cold | skip log entry |\n",
-    "| peers[].transport | peer_file | Enum | tcp | tcp or sctp | cold | skip log entry |\n",
-    "| peers[].bind_device | peer_file | Linux interface or VRF device name | optional | 1 to 15 bytes, no slash or whitespace; binds every socket of the peer to the device | cold | skip log entry |\n",
-    "| routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | cold | startup failure |\n",
-    "| default_route | peer_file | Route object | optional | Same peer, timeout and failover rules; uncapped candidate count; AVP match forbidden | cold | skip log entry |\n"
+    "| peers[].listener_id | peer_file | Nonempty string | required inbound | Required inbound, forbidden outbound; compatible exclusive bootstrap catalogue reference | warm | document rejection |\n",
+    "| peers[].id | peer_file | Nonempty string | required | Unique within the file; duplicates and unknown fields reject the complete document | warm | document rejection |\n",
+    "| peers[].direction | peer_file | Enum | required | inbound or outbound; unknown JSON fields reject the complete document | warm | document rejection |\n",
+    "| peers[].address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1; exactly one of address or addresses | warm | document rejection |\n",
+    "| peers[].port | peer_file | Integer | required | Outbound only, 1 through 65535; forbidden for inbound peers | warm | document rejection |\n",
+    "| peers[].local_address | peer_file | Literal IP address | required | Required for every peer, inbound or outbound; exactly one of local_address or local_addresses; family must match address | warm | document rejection |\n",
+    "| peers[].addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with address; count must equal local_addresses | warm | document rejection |\n",
+    "| peers[].local_addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with local_address; inbound addresses must be listener addresses | warm | document rejection |\n",
+    "| peers[].transport | peer_file | Enum | tcp | tcp or sctp | warm | document rejection |\n",
+    "| peers[].bind_device | peer_file | Linux interface or VRF device name | optional | 1 to 15 bytes, no slash or whitespace; binds every socket of the peer to the device | warm | document rejection |\n",
+    "| routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | hot | document rejection |\n",
+    "| default_route | peer_file | Route object | optional | Same peer, timeout and failover rules; uncapped candidate count; AVP match forbidden | hot | document rejection |\n"
 >>.
 -include_lib("diameter/include/diameter.hrl").
 %% OTP 29.1.2 incorrectly types the repeated Supported-Vendor-Id capability as scalar.
--dialyzer({no_return, [init_service/2]}).
--export([start_link/2, stop/0, shutdown_budget/1]).
+-dialyzer({no_return, [init_service/4]}).
+-export([start_link/0, start_link/2, start_link/3, stop/0, shutdown_budget/1]).
+-export([
+    add_peer/4,
+    remove_peer/2,
+    remove_peer/3,
+    sctp_parameter_conditions/1,
+    check_transport_availability/1
+]).
+-ifdef(TEST).
+-export([test_transport/1]).
+-endif.
+
+-define(TEST_TRANSPORT_KEY, {?MODULE, test_transport}).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2, code_change/3]).
 
--doc "Start the locally registered gen_server with validated configuration and decoded peers. Returns the linked pid or a start error. Introduced in 0.1.0.".
+-doc "Start the locally registered gen_server from the latest manager-owned configuration snapshot. Returns the linked pid or a start error. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec start_link() -> {ok, pid()} | ignore | {error, term()}.
+start_link() ->
+    case opendsc_config:runtime_config() of
+        {ok, Config, Operational, PeerRevisions} ->
+            start_link(Config, maps:get(peers, Operational), PeerRevisions);
+        {error, _} = Error ->
+            Error
+    end.
+
+-doc "Start the locally registered gen_server with validated configuration and decoded peers, assigning initial revisions for compatibility. Runtime snapshot owners should use start_link/3. Returns the linked pid or a start error. Introduced in 0.1.0.".
 -spec start_link(opendsc_config:config(), [opendsc_config:peer()]) ->
     {ok, pid()} | ignore | {error, term()}.
-start_link(C, Peers) -> gen_server:start_link({local, ?MODULE}, ?MODULE, {C, Peers}, []).
+start_link(C, Peers) -> start_link(C, Peers, initial_peer_revisions(Peers)).
+-doc "Start the locally registered gen_server with validated configuration, peers and the snapshot's immutable peer revisions. Returns the linked pid or a start error. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec start_link(
+    opendsc_config:config(),
+    [opendsc_config:peer()],
+    #{opendsc_config:peer_id() => opendsc_config:peer_revision()}
+) -> {ok, pid()} | ignore | {error, term()}.
+start_link(C, Peers, PeerRevisions) ->
+    ChangeId = make_ref(),
+    Result =
+        try
+            gen_server:start_link(
+                {local, ?MODULE},
+                ?MODULE,
+                {C, Peers, PeerRevisions, ChangeId},
+                []
+            )
+        of
+            {ok, _} = Started -> Started;
+            ignore -> ignore;
+            {error, _} = StartError -> StartError
+        catch
+            exit:StartExitReason -> {startup_exit, StartExitReason}
+        end,
+    case Result of
+        {startup_exit, ExitReason} ->
+            case cleanup_startup(C, ChangeId) of
+                ok ->
+                    {error, ExitReason};
+                {error, CleanupReason} ->
+                    {error, {startup_cleanup_failed, ExitReason, CleanupReason}}
+            end;
+        {error, {startup_resource_failure, Reason}} ->
+            case opendsc_config:fallback_startup() of
+                {ok, FallbackConfig, Operational, FallbackRevisions} ->
+                    start_link(
+                        FallbackConfig,
+                        maps:get(peers, Operational),
+                        FallbackRevisions
+                    );
+                {error, startup_fallback_not_available} ->
+                    {error, {startup_resource_failure, Reason}};
+                {error, FallbackReason} ->
+                    {error, {startup_fallback_failed, Reason, FallbackReason}}
+            end;
+        OtherResult ->
+            OtherResult
+    end.
 %% S=1000ms, J=1000ms, outer teardown allowance=1000ms.
 -doc "Return the complete bounded teardown budget derived from dpa_timeout_ms. Introduced in 0.1.0.".
 -spec shutdown_budget(opendsc_config:config()) -> pos_integer().
 shutdown_budget(C) -> maps:get(dpa_timeout_ms, C) + 3000.
+
+-doc """
+Return inconsistent SCTP peer conditions without changing alarms.
+
+<!-- example: illustrative; reason: this API example is also exercised by ct_doctest -->
+```erlang
+1> Params = (opendsc_sctp_params:default())#{assoc_max_retrans => 10}.
+2> Identity = #{id => <<"p">>, origin_host => <<"p.example">>, origin_realm => <<"example">>}.
+3> Endpoints = #{address => {127,0,0,2}, addresses => [{127,0,0,2}], local_address => {127,0,0,1}, local_addresses => [{127,0,0,1}]}.
+4> Peer = maps:merge(Identity, Endpoints#{direction => inbound, listener_id => <<"sctp1">>, transport => sctp, sctp_params => Params}).
+5> opendsc_service:sctp_parameter_conditions([Peer]).
+#{<<"p">> => {10,5,1}}
+```
+
+Introduced in 0.1.0. Unreleased F10 addition.
+""".
+-spec sctp_parameter_conditions([opendsc_config:peer()]) ->
+    #{opendsc_config:peer_id() => {pos_integer(), pos_integer(), pos_integer()}}.
+sctp_parameter_conditions(Peers) ->
+    maps:from_list([
+        {Id, {maps:get(assoc_max_retrans, Params), maps:get(path_max_retrans, Params), Paths}}
+     || #{transport := sctp, sctp_params := Params, id := Id, addresses := Addresses} <- Peers,
+        Paths <- [max(1, length(Addresses))],
+        not opendsc_sctp_params:consistent(Params, Paths)
+    ]).
+
+-doc "Start one peer's transport under a fresh generation and return its exact transport Ref. Failures after a Ref exists are discarded before returning; {uncertain, Reason} means the outcome cannot be proven and the caller must fail closed. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec add_peer(
+    opendsc_config:peer(), opendsc_config:peer_revision(), reference(), integer()
+) -> {ok, term()} | {error, term()}.
+add_peer(Peer, Revision, ChangeId, Deadline) ->
+    peer_call({add_peer, Peer, Revision, ChangeId, Deadline}, Deadline).
+-doc "Retire, remove and join every transport owned by a configured peer within the absolute monotonic deadline. Returns the removed Refs; {uncertain, Reason} means the caller must fail closed. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec remove_peer(opendsc_config:peer_id(), integer()) -> {ok, [term()]} | {error, term()}.
+remove_peer(PeerId, Deadline) ->
+    peer_call({remove_peer, PeerId, Deadline}, Deadline).
+-doc "Remove a peer only when its owned Ref inventory matches the recorded action exactly, then join all terminal owners. Inventory mismatch returns an uncertain outcome without removing any transport. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec remove_peer(opendsc_config:peer_id(), [term()], integer()) ->
+    {ok, [term()]} | {error, term()}.
+remove_peer(PeerId, ExpectedRefs, Deadline) ->
+    peer_call({remove_peer, PeerId, ExpectedRefs, Deadline}, Deadline).
+peer_call(Request, Deadline) ->
+    Timeout = Deadline - erlang:monotonic_time(millisecond),
+    case Timeout > 0 of
+        false ->
+            {error, action_deadline_expired};
+        true ->
+            try gen_server:call(?MODULE, Request, Timeout) of
+                Reply ->
+                    case erlang:monotonic_time(millisecond) < Deadline of
+                        true -> Reply;
+                        false -> {error, {uncertain, service_reply_after_deadline}}
+                    end
+            catch
+                exit:Reason -> {error, {uncertain, {service_call_failed, Reason}}}
+            end
+    end.
+-ifdef(TEST).
+-doc "Test-build-only: route subsequent warm transport starts through an owned fault controller. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec test_transport(pid()) -> ok.
+test_transport(Controller) when is_pid(Controller) ->
+    persistent_term:put(?TEST_TRANSPORT_KEY, Controller).
+-endif.
 -doc "Request graceful Diameter shutdown within the established deadline; return ok or the shutdown error. Repeated calls after completion return the recorded result. Introduced in 0.1.0.".
 stop() ->
     try
@@ -53,23 +181,33 @@ stop() ->
             opendsc_log:emit(<<"diameter.integration.error">>, #{reason => shutdown_failed}),
             {error, Reason}
     end.
--doc "Initialize the gen_server, stop any previous Diameter service, and start the configured listener and outbound transports. Returns the OTP init result. Introduced in 0.1.0.".
--spec init({opendsc_config:config(), [opendsc_config:peer()]}) ->
+-doc "Initialize the gen_server, stop any previous Diameter service, then start only assigned inbound endpoints and configured outbound transports with registered peer revisions. Returns the OTP init result. Introduced in 0.1.0.".
+-spec init(
+    {opendsc_config:config(), [opendsc_config:peer()]}
+    | {
+        opendsc_config:config(),
+        [opendsc_config:peer()],
+        #{opendsc_config:peer_id() => opendsc_config:peer_revision()},
+        reference()
+    }
+) ->
     {ok, map()} | {stop, term()}.
 init({C, Peers}) ->
+    init({C, Peers, initial_peer_revisions(Peers), make_ref()});
+init({C, Peers, PeerRevisions, ChangeId}) ->
     process_flag(trap_exit, true),
     case stop_diameter() of
         ok ->
             ok = opendsc_registry:service_event(stop),
-            init_service(C, Peers);
+            init_service(C, Peers, PeerRevisions, ChangeId);
         {error, R} ->
             {stop, R}
     end.
-init_service(C, Peers) ->
+init_service(C, Peers, PeerRevisions, ChangeId) ->
     ok = opendsc_registry:prepare_listener(),
     true = diameter:subscribe(opendsc),
     Dictionaries = maps:get(application_dictionaries, C, #{
-        0 => base_dictionary()
+        0 => opendsc_routing:base_dictionary()
     }),
     Routes = opendsc_routing:compile(
         maps:get(routes, C, []),
@@ -114,58 +252,55 @@ init_service(C, Peers) ->
     ],
     case diameter:start_service(opendsc, Options) of
         ok ->
-            ok = check_inbound_sctp(C, Peers),
-            Transports = listeners(C) ++ peer_transports(Peers),
-            case add_transports(Transports, C) of
-                ok ->
-                    {ok, #{config => C, stopping => false, stopped => false, waiters => []}};
+            case transport_plan(C, Peers, PeerRevisions, ChangeId) of
+                {ok, Transports} ->
+                    case add_transports(Transports, C) of
+                        {ok, Inventory} ->
+                            ListenerRefs = maps:from_list([
+                                {ListenerId, Ref}
+                             || #{listener_id := ListenerId, ref := Ref} <- Inventory,
+                                ListenerId =/= undefined
+                            ]),
+                            {ok, #{
+                                config => C,
+                                stopping => false,
+                                stopped => false,
+                                waiters => [],
+                                transport_refs => maps:from_list([
+                                    {maps:get(ref, Entry), Entry}
+                                 || Entry <- Inventory
+                                ]),
+                                listener_refs => ListenerRefs
+                            }};
+                        {error, R} ->
+                            failed_start(C, ChangeId, R)
+                    end;
                 {error, R} ->
-                    _ = stop_diameter(),
-                    {stop, R}
+                    failed_start(C, ChangeId, R)
             end;
         {error, R} ->
-            {stop, R}
+            failed_start(C, ChangeId, R)
     end.
 
-base_dictionary() ->
-    Dictionary = diameter_gen_base_rfc6733,
-    Types = proplists:get_value(avp_types, Dictionary:dict()),
-    #{avps => [base_descriptor(Name, Type, Types, 0) || {Name, _, Type, _} <- Types]}.
-
-base_descriptor(Name, Type, Types, Depth) ->
-    Dictionary = diameter_gen_base_rfc6733,
-    Atom = list_to_existing_atom(Name),
-    {Code, _, _Vendor} = Dictionary:avp_header(Atom),
-    Base = #{
-        name => list_to_binary(Name),
-        code => Code,
-        vendor_id => 0,
-        type => list_to_existing_atom(Type)
-    },
-    case {Type, Depth < 8} of
-        {"Grouped", true} ->
-            Base#{
-                children => [
-                    base_descriptor(N, T, Types, Depth + 1)
-                 || {N, _, T, _} <- Types,
-                    Dictionary:avp_arity(Atom, list_to_existing_atom(N)) =/= 0
-                ]
-            };
-        {"Enumerated", _} ->
-            Base#{
-                enum => maps:from_list([
-                    {list_to_binary(N), V}
-                 || {N, V} <-
-                        proplists:get_value(
-                            Name,
-                            proplists:get_value(enum, Dictionary:dict()),
-                            []
-                        )
-                ])
-            };
-        _ ->
-            Base
+failed_start(C, ChangeId, Reason) ->
+    case cleanup_startup(C, ChangeId) of
+        ok -> {stop, {startup_resource_failure, Reason}};
+        {error, CleanupReason} -> {stop, {startup_cleanup_failed, Reason, CleanupReason}}
     end.
+
+cleanup_startup(C, ChangeId) ->
+    case stop_diameter() of
+        ok ->
+            ok = opendsc_registry:service_event(stop),
+            Deadline = erlang:monotonic_time(millisecond) + shutdown_budget(C),
+            case opendsc_registry:await_terminal(Deadline) of
+                ok -> opendsc_registry:abort_change(ChangeId);
+                {error, _} = Error -> Error
+            end;
+        {error, _} = Error ->
+            Error
+    end.
+
 -doc "Handle bounded stop requests and reject unsupported calls with an error reply. This is the gen_server callback. Introduced in 0.1.0.".
 handle_call(stop, _, #{stopped := true, result := Result} = S) ->
     {reply, Result, S};
@@ -185,8 +320,37 @@ handle_call(stop, From, S) ->
     end),
     Timer = erlang:send_after(remaining(Deadline), self(), stop_budget_exhausted),
     {noreply, Updated#{stopping => true, worker => {Pid, M}, timer => Timer, waiters => [From]}};
+handle_call(
+    {add_peer, Peer, Revision, ChangeId, Deadline}, _, #{stopping := false, stopped := false} = S
+) ->
+    peer_action(Deadline, S, fun() -> do_add_peer(Peer, Revision, ChangeId, Deadline, S) end);
+handle_call({remove_peer, PeerId, Deadline}, _, #{stopping := false, stopped := false} = S) ->
+    peer_action(Deadline, S, fun() -> do_remove_peer(PeerId, Deadline, S) end);
+handle_call(
+    {remove_peer, PeerId, ExpectedRefs, Deadline}, _, #{stopping := false, stopped := false} = S
+) ->
+    peer_action(Deadline, S, fun() ->
+        case lists:sort(peer_refs(PeerId, S)) =:= lists:sort(ExpectedRefs) of
+            true -> do_remove_peer(PeerId, Deadline, S);
+            false -> {{error, {uncertain, transport_inventory_mismatch}}, S}
+        end
+    end);
+handle_call(Request, _, S) when
+    element(1, Request) =:= add_peer; element(1, Request) =:= remove_peer
+->
+    {reply, {error, stopping}, S};
 handle_call(Request, _, S) ->
     {reply, {error, {unsupported_call, Request}}, S}.
+
+peer_action(Deadline, S, Action) ->
+    case erlang:monotonic_time(millisecond) < Deadline of
+        true ->
+            {Reply, Next} = Action(),
+            {reply, Reply, Next};
+        false ->
+            {reply, {error, action_deadline_expired}, S}
+    end.
+
 -doc "Ignore unsupported asynchronous casts without changing service state. This is the gen_server callback. Introduced in 0.1.0.".
 handle_cast(_, S) -> {noreply, S}.
 -doc "Process shutdown-worker results and Diameter service events; return updated state while preserving the bounded cleanup deadline. This is the gen_server callback. Introduced in 0.1.0.".
@@ -359,12 +523,24 @@ remove_owned_transports() ->
             {error, Reason}
     end.
 
-add_transports([], _) ->
-    ok;
-add_transports([{Type, Module, Config} | Rest], C) ->
+add_transports(Transports, C) ->
+    Deadline = erlang:monotonic_time(millisecond) + shutdown_budget(C),
+    add_transports(Transports, C, Deadline, []).
+add_transports([], _, _, Inventory) ->
+    {ok, lists:reverse(Inventory)};
+add_transports([Transport | Rest], C, Deadline, Inventory) ->
+    case add_one(Transport, C, Deadline) of
+        {ok, Entry} -> add_transports(Rest, C, Deadline, [Entry | Inventory]);
+        {error, R} -> {error, R};
+        {error, R, _Entry} -> {error, R}
+    end.
+
+%% Returns {error, Reason, Entry} when the transport exists but did not become ready.
+add_one({Type, Module, Config}, C, Deadline) ->
+    {StartModule, StartConfig} = start_transport(Module, Config),
     Opts = [
-        {transport_module, Module},
-        {transport_config, Config},
+        {transport_module, StartModule},
+        {transport_config, StartConfig},
         {connect_timer, maps:get(tc_ms, C)},
         {watchdog_timer, maps:get(tw_ms, C)},
         {capx_timeout, maps:get(capx_timeout_ms, C)},
@@ -373,143 +549,321 @@ add_transports([{Type, Module, Config} | Rest], C) ->
         {capabilities_cb, {opendsc_diameter_cb, capabilities, []}}
     ],
     Type =:= listen andalso (ok = opendsc_registry:prepare_listener()),
-    case diameter:add_transport(opendsc, {Type, Opts}) of
-        {ok, _} ->
+    Result =
+        try diameter:add_transport(opendsc, {Type, Opts}) of
+            AddResult -> AddResult
+        catch
+            exit:Reason -> {error, {transport_start_exit, Reason}}
+        end,
+    case Result of
+        {ok, Ref} ->
+            Entry = transport_entry(Type, Config, Ref),
             case Type of
                 connect ->
-                    add_transports(Rest, C);
+                    case await_connect_start(Ref, Deadline) of
+                        ok -> {ok, Entry};
+                        {error, R} -> {error, R, Entry}
+                    end;
                 listen ->
                     case opendsc_registry:await_listener() of
                         ok ->
-                            add_transports(Rest, C);
+                            {ok, Entry};
                         {error, R} ->
                             opendsc_log:emit(
                                 <<"diameter.integration.error">>,
                                 #{reason => listener_start_failed}
                             ),
-                            {error, R}
+                            {error, R, Entry}
                     end
             end;
         {error, R} ->
             opendsc_log:emit(<<"diameter.integration.error">>, #{reason => transport_start_failed}),
             {error, R}
     end.
-listeners(C) ->
-    Device = maps:get(listen_device, C, undefined),
-    Primary = [
-        {listen, opendsc_transport,
-            [
-                {ip, maps:get(listen_address, C)},
-                {port, maps:get(listen_port, C)},
-                family(maps:get(listen_address, C))
-            ] ++ device_options(Device)}
-    ],
-    Tcp = [
-        {listen, opendsc_transport,
-            [{ip, A}, {port, Port}, family(A)] ++ device_options(maps:get(device, L, undefined))}
-     || #{addresses := [A], port := Port} = L <- maps:get(tcp_listeners, C, [])
-    ],
-    Sctp = [
-        {listen, opendsc_sctp_transport,
-            [{ip, A} || A <- As] ++
-                [{port, Port}, family(hd(As)), {opendsc_device, maps:get(device, L, undefined)}] ++
-                opendsc_sctp_params:socket_options(
-                    opendsc_sctp_params:default(), maps:get(device, L, undefined)
-                )}
-     || #{addresses := As, port := Port} = L <- maps:get(sctp_listeners, C, [])
-    ],
-    Primary ++ Tcp ++ Sctp.
 
-peer_transports(Peers) ->
-    Available = opendsc_sctp_params:available(),
-    ok = check_sctp_parameters(Peers),
-    lists:filtermap(
-        fun
-            (#{direction := outbound, transport := sctp} = P) when not Available ->
-                opendsc_log:emit(
-                    <<"config.peer_invalid">>,
-                    #{
-                        reason => sctp_unavailable,
-                        transport => sctp,
-                        remote_address => maps:get(address, P)
-                    }
+await_connect_start(Ref, Deadline) ->
+    case opendsc_registry:connect_start_result(Ref) of
+        ready ->
+            ok;
+        {error, _} = Error ->
+            Error;
+        pending ->
+            Remaining = Deadline - erlang:monotonic_time(millisecond),
+            case Remaining > 0 of
+                true ->
+                    timer:sleep(min(10, Remaining)),
+                    await_connect_start(Ref, Deadline);
+                false ->
+                    {error, {uncertain, connect_start_outcome_unknown}}
+            end
+    end.
+
+-ifdef(TEST).
+start_transport(Module, Config) ->
+    case persistent_term:get(?TEST_TRANSPORT_KEY, undefined) of
+        undefined ->
+            {Module, Config};
+        Controller ->
+            {opendsc_config_fault_transport, [
+                {fault_controller, Controller}, {fault_transport_module, Module} | Config
+            ]}
+    end.
+-else.
+start_transport(Module, Config) -> {Module, Config}.
+-endif.
+
+do_add_peer(Peer, Revision, ChangeId, Deadline, #{config := C} = S) ->
+    Id = maps:get(id, Peer),
+    case transport_plan(C, [Peer], #{Id => Revision}, ChangeId) of
+        {ok, [Transport]} ->
+            case add_one(Transport, C, Deadline) of
+                {ok, Entry} ->
+                    {{ok, maps:get(ref, Entry)}, track(Entry, S)};
+                {error, R} ->
+                    {{error, R}, S};
+                {error, R, Entry} ->
+                    case discard_transports([Entry], Deadline) of
+                        ok -> {{error, R}, S};
+                        {error, Why} -> {{error, {uncertain, Why}}, S}
+                    end
+            end;
+        {ok, []} ->
+            {{error, transport_unavailable}, S};
+        {error, R} ->
+            {{error, R}, S}
+    end.
+
+do_remove_peer(PeerId, Deadline, S) ->
+    Refs = peer_refs(PeerId, S),
+    Inventory = maps:get(transport_refs, S),
+    Entries = [maps:get(Ref, Inventory) || Ref <- Refs],
+    case discard_transports(Entries, Deadline) of
+        ok -> {{ok, Refs}, untrack(Refs, S)};
+        {error, Why} -> {{error, {uncertain, Why}}, S}
+    end.
+
+peer_refs(PeerId, S) ->
+    [
+        Ref
+     || {Ref, #{peer_id := Id}} <- maps:to_list(maps:get(transport_refs, S)), Id =:= PeerId
+    ].
+
+%% Retire, remove and join exact Refs; the caller treats failure as an uncertain outcome.
+discard_transports([], _) ->
+    ok;
+discard_transports(Entries, Deadline) ->
+    Refs = [maps:get(ref, Entry) || Entry <- Entries],
+    try
+        lists:foreach(
+            fun(Entry) ->
+                Ref = maps:get(ref, Entry),
+                Metadata = proplists:get_value(
+                    opendsc_generation, maps:get(transport_options, Entry)
                 ),
-                false;
-            (#{direction := outbound, transport := sctp} = P) ->
-                {true, {connect, opendsc_sctp_transport, peer_options(P)}};
-            (#{direction := outbound} = P) ->
-                {true, {connect, opendsc_transport, peer_options(P)}};
-            (_) ->
-                false
-        end,
-        Peers
-    ).
+                ok = opendsc_registry:retire_transport(Ref, Metadata)
+            end,
+            Entries
+        ),
+        ok = diameter:remove_transport(opendsc, fun(Ref, _, _) -> lists:member(Ref, Refs) end),
+        lists:foreach(
+            fun(Ref) -> ok = opendsc_registry:await_transport(Ref, Deadline) end, Refs
+        )
+    of
+        ok -> ok
+    catch
+        Class:Reason ->
+            opendsc_log:emit(
+                <<"diameter.integration.error">>, #{reason => transport_removal_failed}
+            ),
+            {error, {Class, Reason}}
+    end.
 
-check_inbound_sctp(C, Peers) ->
-    Listeners = [maps:get(addresses, L) || L <- maps:get(sctp_listeners, C, [])],
-    lists:foreach(
-        fun
-            (#{direction := inbound, transport := sctp, local_addresses := As} = P) ->
-                case lists:member(As, Listeners) of
-                    true ->
-                        ok;
-                    false ->
-                        opendsc_log:emit(
-                            <<"config.peer_invalid">>,
-                            #{reason => no_matching_sctp_listener, transport_protocol => sctp}
-                        ),
-                        _ = P,
-                        ok
-                end;
-            (_) ->
-                ok
-        end,
-        Peers
-    ).
+track(Entry, S) ->
+    refresh_listeners(S#{
+        transport_refs => (maps:get(transport_refs, S))#{maps:get(ref, Entry) => Entry}
+    }).
 
-check_sctp_parameters(Peers) ->
-    lists:foreach(
+untrack(Refs, S) ->
+    refresh_listeners(S#{transport_refs => maps:without(Refs, maps:get(transport_refs, S))}).
+
+refresh_listeners(S) ->
+    S#{
+        listener_refs => maps:from_list([
+            {ListenerId, Ref}
+         || #{listener_id := ListenerId, ref := Ref} <- maps:values(maps:get(transport_refs, S))
+        ])
+    }.
+
+transport_plan(C, Peers, PeerRevisions, ChangeId) ->
+    case missing_peer_revisions(Peers, PeerRevisions) of
+        [] ->
+            case check_transport_availability(Peers) of
+                ok ->
+                    case inbound_transports(Peers, C, PeerRevisions, ChangeId) of
+                        {ok, Inbound} ->
+                            case outbound_transports(Peers, PeerRevisions, ChangeId) of
+                                {ok, Outbound} -> {ok, Inbound ++ Outbound};
+                                {error, _} = Error -> Error
+                            end;
+                        {error, _} = Error ->
+                            Error
+                    end;
+                {error, _} = Error ->
+                    Error
+            end;
+        _ ->
+            {error, missing_peer_revision}
+    end.
+
+missing_peer_revisions(Peers, PeerRevisions) ->
+    [
+        maps:get(id, Peer)
+     || Peer <- Peers,
+        not maps:is_key(maps:get(id, Peer), PeerRevisions)
+    ].
+
+-doc "Check SCTP capability when the validated peers require it, logging and returning an error if unavailable. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec check_transport_availability([opendsc_config:peer()]) -> ok | {error, transport_unavailable}.
+check_transport_availability(Peers) ->
+    RequiresSctp = lists:any(
         fun
-            (#{transport := sctp, sctp_params := Params, id := Id} = P) ->
-                Paths = length(maps:get(addresses, P, [])),
-                case opendsc_sctp_params:consistent(Params, max(1, Paths)) of
-                    true ->
-                        _ = opendsc_alarm:clear(sctp_parameters_inconsistent, {peer, Id}),
-                        ok;
-                    false ->
-                        opendsc_log:emit(
-                            <<"diameter.sctp.parameters_inconsistent">>,
-                            maps:put(peer_id, Id, #{reason => sctp_parameters_inconsistent})
-                        ),
-                        _ = opendsc_alarm:raise(
-                            sctp_parameters_inconsistent,
-                            {peer, Id},
-                            warning,
-                            #{reason => sctp_parameters_inconsistent}
-                        ),
-                        ok
-                end;
-            (_) ->
-                ok
+            (#{transport := sctp}) -> true;
+            (_) -> false
         end,
         Peers
+    ),
+    case RequiresSctp andalso not opendsc_sctp_params:available() of
+        true ->
+            opendsc_log:emit(<<"diameter.integration.error">>, #{reason => sctp_unavailable}),
+            {error, transport_unavailable};
+        false ->
+            ok
+    end.
+
+inbound_transports(Peers, C, PeerRevisions, ChangeId) ->
+    inbound_transports(Peers, C, PeerRevisions, ChangeId, []).
+inbound_transports([], _, _, _, Acc) ->
+    {ok, lists:reverse(Acc)};
+inbound_transports([#{direction := inbound} = Peer | Rest], C, PeerRevisions, ChangeId, Acc) ->
+    case stage_generation(Peer, PeerRevisions, ChangeId) of
+        {ok, Metadata} ->
+            case inbound_transport(Peer, Metadata, C) of
+                {ok, Transport} ->
+                    inbound_transports(Rest, C, PeerRevisions, ChangeId, [Transport | Acc]);
+                {error, _} = Error ->
+                    Error
+            end;
+        {error, _} = Error ->
+            Error
+    end;
+inbound_transports([_ | Rest], C, PeerRevisions, ChangeId, Acc) ->
+    inbound_transports(Rest, C, PeerRevisions, ChangeId, Acc).
+
+inbound_transport(Peer, Metadata, Config) ->
+    ListenerId = maps:get(listener_id, Peer),
+    Catalogue = maps:get(listener_catalogue, Config, #{}),
+    case maps:find(ListenerId, Catalogue) of
+        error ->
+            {error, unknown_listener};
+        {ok, #{transport := tcp, addresses := [Address], port := Port} = Endpoint} ->
+            Device = maps:get(device, Endpoint, undefined),
+            {ok,
+                {listen, opendsc_transport,
+                    [
+                        {opendsc_peer, Peer},
+                        {opendsc_generation, Metadata},
+                        {ip, Address},
+                        {port, Port},
+                        family(Address)
+                    ] ++ device_options(Device)}};
+        {ok, #{transport := sctp, addresses := Addresses, port := Port} = Endpoint} ->
+            Device = maps:get(device, Endpoint, undefined),
+            Params = maps:get(sctp_params, Peer, opendsc_sctp_params:default()),
+            {ok,
+                {listen, opendsc_sctp_transport,
+                    [
+                        {opendsc_peer, Peer},
+                        {opendsc_generation, Metadata}
+                    ] ++
+                        [{ip, Address} || Address <- Addresses] ++
+                        [
+                            {port, Port},
+                            family(hd(Addresses)),
+                            {opendsc_device, Device}
+                        ] ++ opendsc_sctp_params:socket_options(Params, Device)}}
+    end.
+
+outbound_transports(Peers, PeerRevisions, ChangeId) ->
+    outbound_transports(Peers, PeerRevisions, ChangeId, []).
+outbound_transports([], _, _, Acc) ->
+    {ok, lists:reverse(Acc)};
+outbound_transports(
+    [#{direction := outbound, transport := sctp} = Peer | Rest], Revisions, ChangeId, Acc
+) ->
+    case stage_generation(Peer, Revisions, ChangeId) of
+        {ok, Metadata} ->
+            Transport = {connect, opendsc_sctp_transport, peer_options(Peer, Metadata)},
+            outbound_transports(Rest, Revisions, ChangeId, [Transport | Acc]);
+        {error, _} = Error ->
+            Error
+    end;
+outbound_transports([#{direction := outbound} = Peer | Rest], Revisions, ChangeId, Acc) ->
+    case stage_generation(Peer, Revisions, ChangeId) of
+        {ok, Metadata} ->
+            Transport = {connect, opendsc_transport, peer_options(Peer, Metadata)},
+            outbound_transports(Rest, Revisions, ChangeId, [Transport | Acc]);
+        {error, _} = Error ->
+            Error
+    end;
+outbound_transports([_ | Rest], Revisions, ChangeId, Acc) ->
+    outbound_transports(Rest, Revisions, ChangeId, Acc).
+
+stage_generation(Peer, PeerRevisions, ChangeId) ->
+    PeerId = maps:get(id, Peer),
+    case maps:find(PeerId, PeerRevisions) of
+        {ok, Revision} -> opendsc_registry:stage_peer(ChangeId, Peer, Revision);
+        error -> {error, missing_peer_revision}
+    end.
+
+initial_peer_revisions(Peers) ->
+    maps:from_list([{maps:get(id, Peer), make_ref()} || Peer <- Peers]).
+
+transport_entry(Type, Config, Ref) ->
+    Metadata = proplists:get_value(opendsc_generation, Config, #{}),
+    Generation = maps:filter(
+        fun(_, Value) -> Value =/= undefined end,
+        maps:with(
+            [peer_id, peer_revision, change_id, listener_id, listener_endpoint],
+            Metadata
+        )
+    ),
+    maps:merge(
+        Generation,
+        #{type => Type, ref => Ref, transport_options => Config}
     ).
 
 device_options(undefined) -> [];
 device_options(Device) -> [{bind_to_device, Device}].
 
--spec peer_options(opendsc_config:peer()) -> list().
-peer_options(#{transport := sctp} = P) ->
+-spec peer_options(opendsc_config:peer(), map()) -> list().
+peer_options(#{transport := sctp} = P, Metadata) ->
     Device = maps:get(bind_device, P, undefined),
-    [{opendsc_peer, P}, {opendsc_device, Device}] ++
+    [{opendsc_peer, P}, {opendsc_generation, Metadata}, {opendsc_device, Device}] ++
         [{raddr, A} || A <- maps:get(addresses, P)] ++
         [{rport, maps:get(port, P)}] ++
         [{ip, L} || L <- maps:get(local_addresses, P)] ++
         [family(maps:get(address, P))] ++
         opendsc_sctp_params:socket_options(maps:get(sctp_params, P), Device);
-peer_options(P) ->
+peer_options(P, Metadata) ->
     A = maps:get(address, P),
-    [{opendsc_peer, P}, {raddr, A}, {rport, maps:get(port, P)}, family(A), {ip, maps:get(local_address, P)}] ++
+    [
+        {opendsc_peer, P},
+        {opendsc_generation, Metadata},
+        {raddr, A},
+        {rport, maps:get(port, P)},
+        family(A),
+        {ip, maps:get(local_address, P)}
+    ] ++
         device_options(maps:get(bind_device, P, undefined)).
 family(A) when tuple_size(A) =:= 4 -> inet;
 family(A) when tuple_size(A) =:= 8 -> inet6.

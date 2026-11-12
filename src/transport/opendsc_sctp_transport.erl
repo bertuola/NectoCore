@@ -15,9 +15,12 @@
 -doc "Diameter transport start/3 callback for SCTP: register the owner, start diameter_sctp with the observing message callback, publish listener readiness, and attach the transport pid. Introduced in 0.1.0.".
 start({Type, Ref} = Transport, Service, Config) ->
     Peer = proplists:get_value(opendsc_peer, Config),
+    Metadata = proplists:get_value(opendsc_generation, Config, Peer),
     Device = proplists:get_value(opendsc_device, Config, undefined),
-    Rest = proplists:delete(opendsc_device, proplists:delete(opendsc_peer, Config)),
-    ok = opendsc_registry:begin_owner(self(), Ref, Type, Peer),
+    Rest = proplists:delete(
+        opendsc_generation, proplists:delete(opendsc_device, proplists:delete(opendsc_peer, Config))
+    ),
+    ok = opendsc_registry:begin_owner(self(), Ref, Type, Metadata),
     Result =
         try
             diameter_sctp:start(
@@ -35,6 +38,7 @@ start({Type, Ref} = Transport, Service, Config) ->
     case Result of
         {ok, Pid, _Addresses} ->
             ok = opendsc_registry:attach(self(), Pid),
+            Type =:= connect andalso (ok = opendsc_registry:local_socket_started(self())),
             listener_ready(Type),
             Result;
         {error, Error} = Failure ->

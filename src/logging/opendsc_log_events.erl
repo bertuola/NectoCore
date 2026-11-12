@@ -68,6 +68,74 @@ events() ->
             ]
         ),
         definition(
+            <<"config.applied">>,
+            <<"A complete runtime configuration was committed.">>,
+            info,
+            [
+                {previous_version, <<"Previously committed configuration version.">>},
+                {version, <<"New committed configuration version.">>},
+                {changes, <<"Bounded counts of added, removed and changed peers/routes.">>},
+                {persisted, <<"Whether required durable publication completed.">>},
+                {rollback_source, <<"Retained source version for an explicit rollback, when applicable.">>}
+            ]
+        ),
+        definition(
+            <<"config.rejected">>,
+            <<"A candidate was rejected before commit.">>,
+            warning,
+            [
+                {version, <<"Unchanged active configuration version.">>},
+                {phase, <<"Bounded phase in which rejection occurred.">>},
+                {reasons, <<"Bounded field identifiers and validation reason codes.">>}
+            ]
+        ),
+        definition(
+            <<"config.apply_failed">>,
+            <<"A warm configuration action failed and restoration was attempted.">>,
+            warning,
+            [
+                {version, <<"Unchanged active configuration version.">>},
+                {phase, <<"Bounded warm phase that failed.">>},
+                {reason, <<"Bounded warm action failure category.">>},
+                {outcome, <<"Restoration result: rolled_back or restoration_failed.">>}
+            ]
+        ),
+        definition(
+            <<"config.persisted">>,
+            <<"The active configuration and required retained history were durably published.">>,
+            info,
+            [{version, <<"Exactly persisted active configuration version.">>}]
+        ),
+        definition(
+            <<"config.persistence_failed">>,
+            <<"A required configuration or recovery artifact remains pending persistence.">>,
+            error,
+            [
+                {version, <<"Affected active or recovery configuration version.">>},
+                {reason, <<"Bounded persistence failure category.">>},
+                {pending, <<"Whether a required persistence obligation remains.">>}
+            ]
+        ),
+        definition(
+            <<"config.loaded_last_known_good">>,
+            <<"Startup recovered from the standalone last-known-good configuration.">>,
+            warning,
+            [
+                {version, <<"Recovered configuration version.">>},
+                {reason, <<"Bounded primary-source failure category.">>}
+            ]
+        ),
+        definition(
+            <<"config.migrated">>,
+            <<"Operational configuration was converted to the current schema format.">>,
+            info,
+            [
+                {version, <<"Manager-assigned configuration version, when known.">>},
+                {source_schema_version, <<"Input schema version.">>},
+                {target_schema_version, <<"Current output schema version.">>}
+            ]
+        ),
+        definition(
             <<"config.peer_invalid">>,
             <<"A peer-file entry was skipped after validation failed.">>,
             warning,
@@ -80,21 +148,15 @@ events() ->
         ),
         definition(
             <<"config.peers_file_invalid">>,
-            <<"The peer file could not be decoded or has an invalid root structure.">>,
+            <<"The primary configuration could not be decoded or validated and no last-known-good source was usable; startup is refused.">>,
             error,
-            [{reason, <<"File parsing or structure failure category.">>}]
-        ),
-        definition(
-            <<"config.peers_file_missing">>,
-            <<"The configured peer file is missing; startup continues with no peers.">>,
-            warning,
-            [{path, <<"Configured peer-file path.">>}]
+            [{reason, <<"File parsing, structure or preparation failure category.">>}]
         ),
         definition(
             <<"config.peers_file_read_failed">>,
-            <<"The configured peer file could not be read and startup fails.">>,
+            <<"The primary configuration file is missing or unreadable and no last-known-good source was usable; startup is refused.">>,
             error,
-            [{path, <<"Configured peer-file path.">>}, {reason, <<"Read failure category.">>}]
+            [{reason, <<"Read failure category.">>}]
         ),
         definition(
             <<"config.peers_loaded">>,
@@ -115,6 +177,12 @@ events() ->
                 {field, <<"Invalid parameter name.">>},
                 {reason, <<"Validation category.">>}
             ]
+        ),
+        definition(
+            <<"config.snapshot_invalid">>,
+            <<"A prepared configuration snapshot failed version, content, or routing validation.">>,
+            error,
+            [{reason, <<"Bounded snapshot validation failure category.">>}]
         ),
         definition(
             <<"diameter.sctp.association_up">>,
@@ -600,6 +668,17 @@ allowed_fields() ->
                 index,
                 field,
                 setting,
+                previous_version,
+                version,
+                changes,
+                persisted,
+                rollback_source,
+                phase,
+                reasons,
+                outcome,
+                pending,
+                source_schema_version,
+                target_schema_version,
                 route_peer_id,
                 route_tier,
                 priority,
@@ -646,6 +725,11 @@ level(<<"config.route_invalid">>, _) -> warning;
 level(<<"config.bootstrap_invalid">>, _) -> error;
 level(<<"config.peers_file_invalid">>, _) -> error;
 level(<<"config.peers_file_read_failed">>, _) -> error;
+level(<<"config.persistence_failed">>, _) -> error;
+level(<<"config.apply_failed">>, #{outcome := restoration_failed}) -> error;
+level(<<"config.apply_failed">>, _) -> warning;
+level(<<"config.rejected">>, _) -> warning;
+level(<<"config.loaded_last_known_good">>, _) -> warning;
 level(<<"diameter.integration.error">>, _) -> error;
 level(<<"diameter.peer.watchdog">>, #{new_state := okay}) -> info;
 level(<<"diameter.peer.watchdog">>, _) -> warning;
@@ -658,7 +742,6 @@ level(<<"diameter.peer.dpa_timeout">>, _) -> warning;
 level(<<"diameter.request.rejected">>, _) -> warning;
 level(<<"diameter.request.invalid">>, _) -> warning;
 level(<<"config.peer_invalid">>, _) -> warning;
-level(<<"config.peers_file_missing">>, _) -> warning;
 level(<<"config.sctp_parameter_set_invalid">>, _) -> warning;
 level(<<"diameter.sctp.association_up">>, _) -> info;
 level(<<"diameter.sctp.path_down">>, _) -> warning;

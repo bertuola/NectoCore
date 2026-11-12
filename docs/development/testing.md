@@ -26,7 +26,7 @@ rebar3 ct --cover
 escript scripts/check_coverage.escript check
 rebar3 cover --min_coverage=80
 escript scripts/dependencies.escript check
-escript scripts/dependencies.escript audit
+escript scripts/dependencies.escript audit --output _build/dependency-audit.json
 escript scripts/gen_catalogues.escript --check
 escript scripts/check_readme.escript --check
 rebar3 ex_doc --ex_doc scripts/ex_doc_strict.escript

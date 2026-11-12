@@ -11,11 +11,11 @@ An Erlang/OTP learning project for Diameter routing and governance, following IE
 ## What OpenDSC is
 
 The current implementation extends the F1 peer foundation with F3 relay routing
-and the F6 routing model; F6 implementation and local verification are complete.
-F2 and Linux/release acceptance gates remain open. The roadmap plans three
+and the F6 routing model; F10 runtime configuration is in progress.
+F2, F10 and Linux/release acceptance gates remain open. The roadmap plans three
 roles, selectable per Diameter application and realm:
 
-- **Relay agent**: F1 exchanges capabilities and maintains peers; F3 adds startup-only realm routes to an eligible admitted peer. F6 adds typed decoding only for configured AVP rules, without rewriting payloads.
+- **Relay agent**: F1 exchanges capabilities and maintains peers; F3 adds realm routes to an eligible admitted peer. F6 adds typed decoding only for configured AVP rules, without rewriting payloads. F10 adds a local runtime configuration API, pending acceptance.
 - **Proxy agent (DRA / DEA)**: planned screening, modification and rejection; GSMA IR.88 border functions and PCRF session binding are not implemented.
 - **Edge middleware**: planned Diameter termination for backend applications; no HSS, PCRF or OCS backend is implemented.
 
@@ -36,7 +36,7 @@ The roadmap builds the routing agent (DRA) first and adds the edge (DEA) functio
 | F7  | Interoperability lab                             | On stand-by; F8 proceeds first                                 |
 | F8  | SCTP transport                                   | In progress (implementation)                                 |
 | F9  | TLS over TCP with identity validation            | Not started                                                    |
-| F10 | Runtime configuration with rollback and recovery | Not started                                                    |
+| F10 | Runtime configuration with rollback and recovery | In progress; acceptance gates open                             |
 | F11 | Operational lifecycle                            | Not started                                                    |
 | F12 | S6a proxy mode with screening and validation     | Not started                                                    |
 | F13 | Edge middleware with in-node backends            | Not started                                                    |
@@ -64,7 +64,7 @@ production deployment acceptance. The Windows interactive shell startup and
 user-verified. See the [measured T051 validation](https://github.com/bertuola/OpenDSC/blob/main/specs/001-peer-connectivity/quickstart.md#t051-shell-and-plain-release-validation).
 It delivers peer connectivity:
 
-- Diameter peer connections over TCP, IPv4 or IPv6, each peer configured as inbound or outbound, with one listener (default port 3868).
+- Diameter peer connections over TCP, IPv4 or IPv6, each peer configured as inbound or outbound, with dedicated inbound listener endpoints (the primary defaults to port 3868).
 - Capabilities exchange (CER/CEA) as a pure relay, advertising the Relay Application-Id.
 - Admission of inbound peers only when Origin-Host, Origin-Realm and source address match the configuration; anything else is answered with DIAMETER_UNKNOWN_PEER (3010).
 - Watchdog (DWR/DWA), reconnects of outbound peers, and graceful disconnect (DPR/DPA).
@@ -92,7 +92,10 @@ It delivers peer connectivity:
   callbacks still reject rather than route.
 - TCP only: no SCTP (F8) or TLS (F9).
 - Relay role only: no proxy behaviour, screening, topology hiding or middleware.
-- Configuration is read once at start-up; changes need a restart (F10).
+- F10's in-node configuration API supports version-checked route/peer changes,
+  rollback and recovery, but full validation and independent interoperability
+  remain open. Bootstrap/listener-catalogue changes require restart; editing
+  configuration files does not hot-reload the running node.
 - F5 alarm management is implemented locally, with Linux persistent-history and
   sampler-service preflight; acceptance gates remain open. F5 is explicitly
   disabled on Windows, where alarms are not available.
@@ -184,14 +187,16 @@ in the [T051 validation results](https://github.com/bertuola/OpenDSC/blob/main/s
 OpenDSC separates two kinds of configuration:
 
 - **Bootstrap settings** (local Diameter identity, listen addresses, transports) in the release configuration.
-- **Operational data** (`peers`, optional `routes` defaulting to `[]`, and optional F6 `default_route`) in one JSON file read at start-up.
+- **Operational data** (`peers`, optional `routes` defaulting to `[]`, and optional F6 `default_route`) in a managed JSON configuration selected at startup and changed explicitly through the local F10 API.
 
-Example peer file (see `docs/configuration.md` for the full reference):
+Example peer file (the inbound listener must be declared in bootstrap with the
+matching address; see `docs/configuration.md` for the full reference):
 
 <!-- example: illustrative; reason: shows the peer-file shape and uses documentation-only identities and addresses -->
 
 ```json
 {
+  "schema_version": 2,
   "peers": [
     {
       "id": "hss-1",
@@ -206,7 +211,9 @@ Example peer file (see `docs/configuration.md` for the full reference):
       "origin_host": "mme01.epc.mnc001.mcc001.3gppnetwork.org",
       "origin_realm": "epc.mnc001.mcc001.3gppnetwork.org",
       "direction": "inbound",
-      "address": "2001:db8:10::31"
+      "address": "2001:db8:10::31",
+      "local_address": "2001:db8:10::10",
+      "listener_id": "mme-listener"
     }
   ],
   "routes": [

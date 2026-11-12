@@ -7,15 +7,25 @@
     "| alarm_history_limit | bootstrap | Integer | 1000 | 1 through 100000 | cold | startup failure |\n",
     "| alarm_history_disk_limit | bootstrap | Integer | 100000 | 1 through 1000000 and at least alarm_history_limit | cold | startup failure |\n",
     "| alarm_history_path | bootstrap | Absolute filesystem path | required | Private Linux path outside the release | cold | startup failure |\n",
-    "| peers[].id | peer_file | Nonempty string | required | Unique within the file; duplicate ids and unknown fields reject only that entry | cold | skip log entry |\n",
-    "| routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | cold | startup failure |\n",
-    "| routes[].realm | peer_file | Diameter identity | required | Case-insensitive realm key; same Application-Id may have distinct ordered match expressions | cold | skip log entry |\n"
+    "| peers[].id | peer_file | Nonempty string | required | Unique within the file; duplicates and unknown fields reject the complete document | warm | document rejection |\n",
+    "| routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | hot | document rejection |\n",
+    "| routes[].realm | peer_file | Diameter identity | required | Case-insensitive realm key; same Application-Id may have distinct ordered match expressions | hot | document rejection |\n"
 >>.
 -behaviour(supervisor).
--export([start_link/2, init/1]).
+-export([start_link/0, start_link/2, init/1]).
 -ifdef(TEST).
 -export([start_test_link/2]).
 -endif.
+
+-doc "Start the linked alarm subsystem from the latest manager-owned configuration snapshot. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec start_link() -> {ok, pid()} | {error, term()} | ignore.
+start_link() ->
+    case opendsc_config:runtime_config() of
+        {ok, Config, Operational, _PeerRevisions} ->
+            start_link(Config, maps:get(peers, Operational));
+        {error, _} = Error ->
+            Error
+    end.
 
 -doc "Start the linked alarm subsystem with validated configuration and peers. Introduced in F5 (unreleased).".
 -spec start_link(map(), [map()]) -> {ok, pid()} | {error, term()}.

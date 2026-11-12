@@ -65,6 +65,20 @@ catalogue() ->
             <<"Association maximum retransmissions exceed the sum of the path maximum retransmissions">>,
             <<"The parameter set is corrected and the peer restarted">>,
             <<"Correct the SCTP parameter set">>
+        ),
+        catalogue_entry(
+            configuration_persistence_failed,
+            <<"Local node">>,
+            <<"A required active-configuration or recovery artifact remains pending after persistence failure">>,
+            <<"Every required pending artifact is durably published">>,
+            <<"Restore private storage access and verify the persistence obligation is resolved">>
+        ),
+        catalogue_entry(
+            configuration_last_known_good,
+            <<"Local node">>,
+            <<"Startup selected the standalone last-known-good configuration because the primary source was unusable">>,
+            <<"A subsequent successful startup selected a valid primary configuration">>,
+            <<"Repair and validate the primary configuration, then restart the service">>
         )
     ].
 
@@ -100,6 +114,20 @@ lookup(memory_high) ->
     definition(major, environmentalAlarm, memory_high, <<"Memory high">>);
 lookup(disk_almost_full) ->
     definition(major, environmentalAlarm, disk_almost_full, <<"Disk almost full">>);
+lookup(configuration_persistence_failed) ->
+    definition(
+        major,
+        processingErrorAlarm,
+        configuration_persistence_failed,
+        <<"Configuration persistence obligation pending">>
+    );
+lookup(configuration_last_known_good) ->
+    definition(
+        major,
+        processingErrorAlarm,
+        configuration_last_known_good,
+        <<"Last-known-good configuration selected">>
+    );
 lookup(_) ->
     error.
 
@@ -129,6 +157,10 @@ valid_object(realm_unreachable, {realm, Realm}) ->
     bounded_binary(Realm, 255);
 valid_object(memory_high, {node, Node}) ->
     Node =:= node();
+valid_object(configuration_persistence_failed, {node, Node}) ->
+    Node =:= node();
+valid_object(configuration_last_known_good, {node, Node}) ->
+    Node =:= node();
 valid_object(disk_almost_full, {disk, Mount}) ->
     bounded_binary(Mount, 4096) andalso
         is_list(unicode:characters_to_list(Mount));
@@ -151,7 +183,9 @@ valid_details(#{reason := Reason} = Details) when map_size(Details) =:= 1 ->
         duplicate_connection,
         resource_high,
         sctp_path_down,
-        sctp_parameters_inconsistent
+        sctp_parameters_inconsistent,
+        persistence_failed,
+        primary_unusable
     ]);
 valid_details(_) ->
     false.

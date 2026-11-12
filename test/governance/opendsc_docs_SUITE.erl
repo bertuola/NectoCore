@@ -329,6 +329,34 @@ configuration_readers(_Config) ->
                     <<"opendsc_service reads bootstrap origin_host for Diameter capabilities; it does not read peer-file entries.">>
             },
             #{
+                parameter => <<"peers[].id">>,
+                module => opendsc_config,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_config validates peer IDs in normalized snapshots, not the listener or route schema fields.">>
+            },
+            #{
+                parameter => <<"peers[].origin_host">>,
+                module => opendsc_config,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_config validates normalized peer host identities, not the operational-file reader responsibility.">>
+            },
+            #{
+                parameter => <<"peers[].origin_realm">>,
+                module => opendsc_config,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_config reads origin_realm in startup-refusal context, not as the peer-file decoder.">>
+            },
+            #{
+                parameter => origin_realm,
+                module => opendsc_config,
+                classification => bootstrap_key_collision,
+                evidence =>
+                    <<"opendsc_config reads bootstrap origin_realm when reporting startup refusal, not peer-file identities.">>
+            },
+            #{
                 parameter => <<"peers[].origin_realm">>,
                 module => opendsc_app,
                 classification => bootstrap_key_collision,
@@ -351,6 +379,13 @@ configuration_readers(_Config) ->
             },
             #{
                 parameter => origin_host,
+                module => opendsc_config,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_config validates peer origin_host values in normalized snapshots, not the bootstrap identity.">>
+            },
+            #{
+                parameter => origin_host,
                 module => opendsc_log,
                 classification => context_key_collision,
                 evidence =>
@@ -362,6 +397,90 @@ configuration_readers(_Config) ->
                 classification => context_key_collision,
                 evidence =>
                     <<"opendsc_log reads origin_realm from an event context map; it does not read bootstrap configuration.">>
+            },
+            #{
+                parameter => schema_version,
+                module => opendsc_config,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_config treats schema_version as import-format metadata, separate from runtime hot/warm values.">>
+            },
+            #{
+                parameter => schema_version,
+                module => opendsc_config_store,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_config_store verifies the stored-document schema marker; it does not decode the peer-file schema.">>
+            },
+            #{
+                parameter => sctp_parameter_sets,
+                module => opendsc_config,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_config validates warm SCTP peer parameters in normalized snapshots, not the schema decoder field.">>
+            },
+            #{
+                parameter => sctp_parameter_sets,
+                module => opendsc_config_store,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_config_store serializes the normalized SCTP parameter-set container; schema decoding remains elsewhere.">>
+            },
+            #{
+                parameter => routes,
+                module => opendsc_config,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_config compiles hot normalized routes; peer-file schema decoding remains owned by opendsc_config_schema.">>
+            },
+            #{
+                parameter => routes,
+                module => opendsc_config_store,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_config_store serializes hot route contents without interpreting routing semantics.">>
+            },
+            #{
+                parameter => <<"routes[].realm">>,
+                module => opendsc_config,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_config compiles the hot, already normalized route realm rather than decoding route fields.">>
+            },
+            #{
+                parameter => <<"routes[].peers">>,
+                module => opendsc_config,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_config validates the top-level peer list separately; route candidate lists are consumed by the routing compiler.">>
+            },
+            #{
+                parameter => <<"routes[].peers">>,
+                module => opendsc_config_store,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_config_store serializes the operational peer list, not the hot nested route candidate list.">>
+            },
+            #{
+                parameter => <<"routes[].peers">>,
+                module => opendsc_alarm_sup,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_alarm_sup receives the top-level operational peer list, not route candidates.">>
+            },
+            #{
+                parameter => <<"routes[].peers">>,
+                module => opendsc_service,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_service starts from the top-level operational peer list, not route candidates.">>
+            },
+            #{
+                parameter => default_route,
+                module => opendsc_config,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_config passes the normalized default route to the compiler without decoding it.">>
             },
             #{
                 parameter => vendor_id,
@@ -392,11 +511,39 @@ configuration_readers(_Config) ->
                     <<"opendsc_log reads peer_id from event context; it does not read startup route configuration.">>
             },
             #{
+                parameter => <<"routes[].peer_id">>,
+                module => opendsc_service,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_service reads peer_id from staged generation metadata; it does not read route peer IDs.">>
+            },
+            #{
+                parameter => <<"routes[].peer_id">>,
+                module => opendsc_config,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_config records peer_id in transport inverse intent; it does not read route peer IDs.">>
+            },
+            #{
                 parameter => <<"peers[].direction">>,
                 module => opendsc_log,
                 classification => context_key_collision,
                 evidence =>
                     <<"opendsc_log reads direction from event context; it does not read peer-file configuration.">>
+            },
+            #{
+                parameter => <<"peers[].listener_id">>,
+                module => opendsc_registry,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_registry consumes an already staged peer binding token; operational-file decoding remains owned by opendsc_config_schema.">>
+            },
+            #{
+                parameter => <<"peers[].bind_device">>,
+                module => opendsc_registry,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_registry compares a staged peer binding with its listener catalogue endpoint; bootstrap decoding remains owned by opendsc_config_schema.">>
             },
             #{
                 parameter => <<"peers[].local_address">>,
@@ -434,6 +581,13 @@ configuration_readers(_Config) ->
                     <<"opendsc_registry reads pending alarm transition action, not the relay route action.">>
             },
             #{
+                parameter => <<"routes[].action">>,
+                module => opendsc_config,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_config reads transport inverse action metadata, not configured route actions.">>
+            },
+            #{
                 parameter => <<"routes[].peers">>,
                 module => opendsc_alarm_store,
                 classification => context_key_collision,
@@ -456,14 +610,14 @@ configuration_readers(_Config) ->
             },
             #{
                 parameter => <<"routes[].realm">>,
-                module => opendsc_config,
+                module => opendsc_config_schema,
                 classification => helper_argument,
                 evidence =>
                     <<"route_required receives the literal realm key and validates it through realm_identity; no direct maps read exists in the caller.">>
             },
             #{
                 parameter => <<"routes[].peer_id">>,
-                module => opendsc_config,
+                module => opendsc_config_schema,
                 classification => helper_argument,
                 evidence =>
                     <<"route_required receives the literal peer_id key and peer_identifier validates the exact retained-peer reference.">>
@@ -955,7 +1109,22 @@ validate_schema(Schema, Modules) when is_list(Schema) ->
             ?assert(is_map(Entry)),
             ?assertEqual(lists:sort(RequiredKeys), lists:sort(maps:keys(Entry))),
             ?assert(lists:member(maps:get(source, Entry), [bootstrap, peer_file])),
-            ?assertEqual(cold, maps:get(change_class, Entry)),
+            ExpectedClass =
+                case {maps:get(source, Entry), maps:get(parameter, Entry)} of
+                    {bootstrap, _} -> cold;
+                    {peer_file, schema_version} -> format_metadata;
+                    {peer_file, routes} -> hot;
+                    {peer_file, default_route} -> hot;
+                    {peer_file, <<"routes[].", _/binary>>} -> hot;
+                    {peer_file, _} -> warm
+                end,
+            ?assertEqual(ExpectedClass, maps:get(change_class, Entry)),
+            ExpectedEffect =
+                case maps:get(source, Entry) of
+                    bootstrap -> startup_failure;
+                    peer_file -> document_rejection
+                end,
+            ?assertEqual(ExpectedEffect, maps:get(invalid_effect, Entry)),
             ?assert(is_list(maps:get(readers, Entry))),
             ?assert(maps:get(readers, Entry) =/= []),
             ?assertEqual(
@@ -974,12 +1143,16 @@ validate_schema(Schema, Modules) when is_list(Schema) ->
     ?assertEqual(length(Parameters), length(lists:usort(Parameters))),
     [Routes] = [Entry || #{parameter := routes} = Entry <- Schema],
     ?assertEqual([], maps:get(default, Routes)),
-    ?assertEqual(startup_failure, maps:get(invalid_effect, Routes)),
+    ?assertEqual(hot, maps:get(change_class, Routes)),
+    ?assertEqual(document_rejection, maps:get(invalid_effect, Routes)),
+    [SchemaVersion] = [Entry || #{parameter := schema_version} = Entry <- Schema],
+    ?assertEqual(format_metadata, maps:get(change_class, SchemaVersion)),
     lists:foreach(
         fun(Parameter) ->
             [Entry] = [Row || #{parameter := Key} = Row <- Schema, Key =:= Parameter],
             ?assertEqual(required, maps:get(default, Entry)),
-            ?assertEqual(skip_log_entry, maps:get(invalid_effect, Entry))
+            ?assertEqual(hot, maps:get(change_class, Entry)),
+            ?assertEqual(document_rejection, maps:get(invalid_effect, Entry))
         end,
         [<<"routes[].realm">>]
     ),
@@ -997,10 +1170,14 @@ validate_schema(Schema, Modules) when is_list(Schema) ->
             alarm_raise_debounce_ms,
             alarm_startup_grace_ms,
             capx_timeout_ms,
+            config_state_dir,
+            config_history_limit,
+            config_persist_retry_ms,
             dpa_timeout_ms,
             listen_address,
             listen_device,
             listen_port,
+            legacy_inbound_listener_map,
             origin_host,
             origin_realm,
             peers_file,
@@ -1014,6 +1191,8 @@ validate_schema(Schema, Modules) when is_list(Schema) ->
     ),
     ?assertEqual(
         lists:sort([
+            schema_version,
+            <<"peers[].listener_id">>,
             <<"peers[].address">>,
             <<"peers[].addresses">>,
             <<"peers[].bind_device">>,
@@ -1058,9 +1237,16 @@ compare_configuration_doc(Module, SchemaRows) ->
 configuration_doc_result(ModuleDoc, SchemaRows) ->
     case configuration_section(ModuleDoc) of
         {no_configuration, Section} when SchemaRows =:= [] ->
-            case binary:match(Section, <<"This module reads no configuration.">>) of
-                nomatch -> {error, missing_no_configuration_statement};
-                _ -> ok
+            case
+                binary:match(Section, <<"This module reads no configuration.">>) =/=
+                    nomatch orelse
+                    (binary:match(
+                        Section,
+                        <<"does not read application environment or files directly">>
+                    ) =/= nomatch)
+            of
+                true -> ok;
+                false -> {error, missing_no_configuration_statement}
             end;
         {no_configuration, _Section} ->
             {error, missing_configuration_table};

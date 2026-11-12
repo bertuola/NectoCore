@@ -1,0 +1,1650 @@
+-module(opendsc_config_store).
+-moduledoc """
+Protect, validate and atomically publish operational configuration artifacts.
+The caller serializes all writers; this module owns no live configuration.
+
+## Configuration
+
+| Parameter | Source | Type | Default | Valid values | Change class | Effect |
+| --- | --- | --- | --- | --- | --- | --- |
+| peers_file | bootstrap | Nonempty filesystem path | required | Nonempty path without NUL; unreadable or invalid sources fail explicitly | cold | startup failure |
+| config_state_dir | bootstrap | Absolute filesystem path | required | Private absolute directory outside release artifacts; no NUL | cold | startup failure |
+| peers[].transport | peer_file | Enum | tcp | tcp or sctp | warm | document rejection |
+| routes[].application_id | peer_file | Unsigned integer or wildcard | any | Omitted means any; otherwise 0 through 4294967295 | hot | document rejection |
+""".
+-include_lib("kernel/include/file.hrl").
+-export([
+    prepare/1,
+    document/2,
+    canonical/1,
+    canonical_operational/1,
+    verify/2,
+    publish/3,
+    promote/2,
+    cleanup/1,
+    load_seed/1,
+    load_primary/1,
+    load_last_known_good/1,
+    load_version/2
+]).
+-ifdef(TEST).
+-export([with_io_test_hook/2]).
+-endif.
+
+-define(HOOK_KEY, {?MODULE, io_test_hook}).
+-define(CHUNK, 65536).
+
+-doc "Validate and retain a private primary/state directory context; create only the managed versions directory. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec prepare(map()) -> {ok, map()} | {error, map()}.
+prepare(#{peers_file := Primary, config_state_dir := StateDir, release_root := Release} = Options) ->
+    Versions = filename:join(StateDir, "versions"),
+    Lkg = filename:join(StateDir, "last-known-good.json"),
+    StateProbe = filename:join(
+        StateDir, ".opendsc-config-state-check-" ++ random_suffix()
+    ),
+    case validate_paths(Primary, StateDir, Versions, Lkg, StateProbe, Release) of
+        ok ->
+            case ensure_versions_directory(Versions, StateDir, Release) of
+                ok ->
+                    capture_context(Options, Primary, StateDir, Versions, Lkg, Release);
+                {error, _} = Error ->
+                    Error
+            end;
+        {error, _} = Error ->
+            Error
+    end;
+prepare(_) ->
+    {error, #{reason => invalid_options}}.
+
+-doc "Create a versioned stored document from validated normalized operational contents. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec document(pos_integer(), map()) -> {ok, map()} | {error, map()}.
+document(Version, #{schema_version := 2, peers := Peers, routes := Routes} = Operational) when
+    is_integer(Version), Version > 0, is_list(Peers), is_list(Routes)
+->
+    JsonOperational = operational_json(Operational),
+    Content = JsonOperational#{<<"schema_version">> => 2, <<"version">> => Version},
+    Document = Content#{
+        <<"sha256">> => digest(Content)
+    },
+    case verify(Document, stored) of
+        ok -> {ok, Document};
+        {error, _} = Error -> Error
+    end;
+document(_, _) ->
+    {error, #{reason => invalid_document}}.
+
+-doc "Encode a JSON value with recursively sorted binary object keys and normalized IP literals. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec canonical(map()) -> binary().
+canonical(Object) when is_map(Object) ->
+    iolist_to_binary(canonical_value(Object)).
+
+-doc "Encode validated normalized operational contents without assigning a version or digest. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec canonical_operational(opendsc_config:operational()) -> binary().
+canonical_operational(Operational) ->
+    canonical(operational_json(Operational)).
+
+-doc "Check seed structure or stored version integrity without inferring cold listener endpoints. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec verify(map(), seed | stored) -> ok | {error, map()}.
+verify(Document, seed) when is_map(Document) ->
+    case
+        valid_operational_document(Document) andalso
+            not lists:any(fun(Key) -> maps:is_key(Key, Document) end, [
+                <<"version">>, <<"history">>, <<"sha256">>
+            ])
+    of
+        true -> ok;
+        false -> {error, #{reason => invalid_seed}}
+    end;
+verify(Document, stored) when is_map(Document) ->
+    case stored_document(Document) of
+        ok -> ok;
+        {error, _} = Error -> Error
+    end;
+verify(_, _) ->
+    {error, #{reason => invalid_document}}.
+
+-doc """
+Durably publish immutable version files, atomically replace the primary
+manifest, then prune obsolete versions. Failure includes the
+`publication_stage` (`history`, `primary` or `cleanup`) and marks unknown
+durability when a directory change is not confirmed. Introduced in 0.1.0.
+Unreleased F10 addition.
+""".
+-spec publish(map(), map(), [map()]) ->
+    {ok, map()} | {error, map(), map()}.
+publish(Store, PrimaryDocument, HistoryDocuments) when
+    is_map(Store), is_map(PrimaryDocument), is_list(HistoryDocuments)
+->
+    case valid_publication(PrimaryDocument, HistoryDocuments) of
+        {ok, Manifest} ->
+            case cleanup_temporaries(Store, [version]) of
+                {ok, Store1} ->
+                    publish_versions(Store1, PrimaryDocument, HistoryDocuments, Manifest);
+                {error, Reason, Store1} ->
+                    publication_error(history, Reason, Store1)
+            end;
+        {error, Reason} ->
+            publication_error(history, Reason, Store)
+    end;
+publish(Store, _, _) ->
+    publication_error(history, #{reason => invalid_publication}, Store).
+
+publish_versions(Store, PrimaryDocument, HistoryDocuments, Manifest) ->
+    case ensure_versions(Store, HistoryDocuments) of
+        {ok, Store1} ->
+            case cleanup_temporaries(Store1, [primary]) of
+                {ok, Store2} ->
+                    Primary = PrimaryDocument#{<<"history">> => Manifest},
+                    case write_primary(Store2, Primary) of
+                        {ok, Store3} ->
+                            case
+                                prune(
+                                    Store3,
+                                    [maps:get(<<"version">>, D) || D <- HistoryDocuments]
+                                )
+                            of
+                                {ok, Store4} ->
+                                    {ok, Store4};
+                                {error, Reason, Store4} ->
+                                    publication_error(cleanup, Reason, Store4)
+                            end;
+                        {error, Reason, Store3} ->
+                            publication_error(primary, Reason, Store3)
+                    end;
+                {error, Reason, Store2} ->
+                    publication_error(primary, Reason, Store2)
+            end;
+        {error, Reason, Store1} ->
+            publication_error(history, Reason, Store1)
+    end.
+
+publication_error(Stage, Reason, Store) ->
+    Uncertain =
+        case Stage of
+            history ->
+                map_size(maps:get(pending_versions, Store, #{})) > 0 orelse
+                    maps:get(pending_versions_directory_uncertain, Store, false);
+            primary ->
+                maps:get(pending_primary_uncertain, Store, false);
+            cleanup ->
+                false
+        end,
+    Failure = preserve_durability(Reason, Uncertain),
+    {error, Failure#{publication_stage => Stage}, Store}.
+
+preserve_durability(Reason, true) ->
+    (reason_map(Reason))#{durability => unknown};
+preserve_durability(Reason, false) ->
+    reason_map(Reason).
+
+-doc "Atomically promote a standalone last-known-good copy without changing the primary. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec promote(map(), map()) -> {ok, map()} | {error, map(), map()}.
+promote(Store, Document) when is_map(Store), is_map(Document) ->
+    case verify(Document, stored) =:= ok andalso not maps:is_key(<<"history">>, Document) of
+        true ->
+            case cleanup_temporaries(Store, [lkg]) of
+                {ok, Store1} ->
+                    Bytes = canonical(maps:remove(<<"history">>, Document)),
+                    case
+                        write_target(
+                            Store1,
+                            lkg,
+                            maps:get(<<"version">>, Document),
+                            maps:get(lkg, Store1),
+                            Bytes
+                        )
+                    of
+                        {ok, Store2} ->
+                            {ok, Store2};
+                        {error, Reason, Store2} ->
+                            {error,
+                                preserve_durability(
+                                    Reason, maps:get(pending_lkg_uncertain, Store2, false)
+                                ),
+                                Store2}
+                    end;
+                {error, Reason, Store1} ->
+                    {error,
+                        preserve_durability(
+                            Reason, maps:get(pending_lkg_uncertain, Store1, false)
+                        ),
+                        Store1}
+            end;
+        false ->
+            {error, #{reason => invalid_last_known_good}, Store}
+    end;
+promote(Store, _) ->
+    {error, #{reason => invalid_last_known_good}, Store}.
+
+-doc """
+Retry cleanup of previously created or recovered configuration temporary
+files and unconfirmed directory changes without rewriting the primary or
+last-known-good target. Unexpected replacement is rejected rather than
+deleted. Introduced in 0.1.0. Unreleased F10 addition.
+""".
+-spec cleanup(map()) -> {ok, map()} | {error, map(), map()}.
+cleanup(Store) when is_map(Store) ->
+    cleanup_temporaries(Store, [version, primary, lkg]).
+
+-doc "Load and validate the primary as an external schema-2 seed without modifying it. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec load_seed(map()) -> {ok, map()} | {error, map()}.
+load_seed(Store) when is_map(Store) ->
+    case read_target(Store, primary, maps:get(primary, Store), maps:get(primary_identity, Store)) of
+        {ok, Bytes} ->
+            case decode_document(Bytes) of
+                {ok, Document} ->
+                    case verify(Document, seed) of
+                        ok -> {ok, Document};
+                        {error, _} = Error -> Error
+                    end;
+                {error, _} = Error ->
+                    Error
+            end;
+        {error, _} = Error ->
+            Error
+    end;
+load_seed(_) ->
+    {error, #{reason => invalid_store}}.
+
+-doc "Load the primary and exactly its manifest-referenced immutable versions; digest-verified managed schema-1 sources are returned for explicit startup migration and orphan files are ignored. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec load_primary(map()) -> {ok, map(), [map()]} | {error, map()}.
+load_primary(Store) when is_map(Store) ->
+    case read_target(Store, primary, maps:get(primary, Store), maps:get(primary_identity, Store)) of
+        {ok, Bytes} ->
+            case decode_document(Bytes) of
+                {ok, Primary} ->
+                    load_primary_document(Store, Primary);
+                {error, _} = Error ->
+                    Error
+            end;
+        {error, _} = Error ->
+            Error
+    end;
+load_primary(_) ->
+    {error, #{reason => invalid_store}}.
+
+-doc "Load and verify the independent last-known-good version, including a digest-verified schema-1 source for migration, without touching the primary. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec load_last_known_good(map()) -> {ok, map()} | {error, map()}.
+load_last_known_good(Store) when is_map(Store) ->
+    case
+        read_target(
+            Store, lkg, maps:get(lkg, Store), maps:get(lkg_identity, Store)
+        )
+    of
+        {ok, Bytes} ->
+            case decode_document(Bytes) of
+                {ok, Document} ->
+                    case
+                        not maps:is_key(<<"history">>, Document) andalso
+                            (verify(Document, stored) =:= ok orelse
+                                valid_legacy_recovery(Document))
+                    of
+                        true -> {ok, Document};
+                        false -> {error, #{reason => invalid_last_known_good}}
+                    end;
+                {error, _} = Error ->
+                    Error
+            end;
+        {error, _} = Error ->
+            Error
+    end;
+load_last_known_good(_) ->
+    {error, #{reason => invalid_store}}.
+
+-doc "Load and verify one immutable retained version by its trusted version-file identity. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec load_version(map(), pos_integer()) -> {ok, map()} | {error, map()}.
+load_version(Store, Version) when is_map(Store), is_integer(Version), Version > 0 ->
+    case maps:find(Version, maps:get(version_identities, Store, #{})) of
+        {ok, Identity} ->
+            Path = version_path(Store, Version),
+            case read_target(Store, version, Path, Identity) of
+                {ok, Bytes} ->
+                    case decode_document(Bytes) of
+                        {ok, Document} ->
+                            case
+                                valid_stored_source(Document) andalso
+                                    maps:get(<<"version">>, Document, undefined) =:= Version andalso
+                                    not maps:is_key(<<"history">>, Document)
+                            of
+                                true -> {ok, Document};
+                                false -> {error, #{reason => invalid_history_version}}
+                            end;
+                        {error, _} = Error ->
+                            Error
+                    end;
+                {error, _} = Error ->
+                    Error
+            end;
+        error ->
+            {error, #{reason => missing_history_version}}
+    end;
+load_version(_, _) ->
+    {error, #{reason => invalid_version}}.
+
+-ifdef(TEST).
+-doc "Install a process-independent fault/trace hook for private store tests and restore the prior hook afterward. Introduced in 0.1.0. Unreleased F10 addition.".
+with_io_test_hook(Hook, Fun) when is_function(Hook, 2), is_function(Fun, 0) ->
+    Previous = persistent_term:get(?HOOK_KEY, undefined),
+    persistent_term:put(?HOOK_KEY, Hook),
+    try
+        Fun()
+    after
+        case Previous of
+            undefined -> persistent_term:erase(?HOOK_KEY);
+            _ -> persistent_term:put(?HOOK_KEY, Previous)
+        end
+    end.
+-endif.
+
+validate_paths(Primary, StateDir, _Versions, Lkg, StateProbe, Release) ->
+    case absolute_outside_state(Primary, StateDir) of
+        true ->
+            first_error([
+                {peers_file, opendsc_alarm_history_path:validate(Primary, Release)},
+                {config_state_dir, opendsc_alarm_history_path:validate(StateProbe, Release)},
+                {config_state_dir, opendsc_alarm_history_path:validate(Lkg, Release)}
+            ]);
+        false ->
+            {error, #{reason => invalid_path}}
+    end.
+
+absolute_outside_state(Primary, StateDir) ->
+    filename:pathtype(Primary) =:= absolute andalso
+        filename:pathtype(StateDir) =:= absolute andalso
+        valid_path_chars(Primary) andalso valid_path_chars(StateDir) andalso
+        not path_under(Primary, StateDir).
+
+valid_path_chars(Path) ->
+    case unicode:characters_to_binary(Path) of
+        Binary when is_binary(Binary) -> binary:match(Binary, <<0>>) =:= nomatch;
+        _ -> false
+    end.
+
+path_under(Path, Parent) ->
+    PathParts = filename:split(filename:absname(Path)),
+    ParentParts = filename:split(filename:absname(Parent)),
+    lists:prefix(ParentParts, PathParts).
+
+first_error([]) -> ok;
+first_error([{_, ok} | Rest]) -> first_error(Rest);
+first_error([{Setting, {error, Reason}} | _]) -> {error, #{reason => Reason, setting => Setting}}.
+
+ensure_versions_directory(Versions, StateDir, Release) ->
+    case file:make_dir(Versions) of
+        ok ->
+            case file:change_mode(Versions, 8#700) of
+                ok -> sync_new_directory(StateDir);
+                {error, Reason} -> {error, #{reason => Reason}}
+            end;
+        {error, eexist} ->
+            validate_directory(Versions, Release);
+        {error, Reason} ->
+            {error, #{reason => Reason}}
+    end.
+
+sync_new_directory(Directory) ->
+    case file:open(Directory, [read, raw, directory]) of
+        {ok, Handle} ->
+            Sync = file:sync(Handle),
+            Close = file:close(Handle),
+            case {Sync, Close} of
+                {ok, ok} -> ok;
+                {{error, Reason}, _} -> {error, #{reason => Reason}};
+                {_, {error, Reason}} -> {error, #{reason => Reason}}
+            end;
+        {error, Reason} ->
+            {error, #{reason => Reason}}
+    end.
+
+validate_directory(Directory, Release) ->
+    Probe = filename:join(Directory, ".check-" ++ random_suffix()),
+    case opendsc_alarm_history_path:validate(Probe, Release) of
+        ok -> ok;
+        {error, Reason} -> {error, #{reason => Reason}}
+    end.
+
+capture_context(Options, Primary, StateDir, Versions, Lkg, Release) ->
+    case
+        {
+            directory_info(filename:dirname(Primary)),
+            directory_info(StateDir),
+            directory_info(Versions),
+            target_initial_info(Primary),
+            target_initial_info(Lkg),
+            version_identities(Versions, Release)
+        }
+    of
+        {
+            {ok, PrimaryParentInfo},
+            {ok, StateInfo},
+            {ok, VersionsInfo},
+            {ok, PrimaryInfo},
+            {ok, LkgInfo},
+            {ok, VersionInfos}
+        } ->
+            Store = Options#{
+                primary => Primary,
+                state_dir => StateDir,
+                versions_dir => Versions,
+                lkg => Lkg,
+                release_root => Release,
+                primary_parent_identity => directory_identity_info(PrimaryParentInfo),
+                state_identity => directory_identity_info(StateInfo),
+                versions_identity => directory_identity_info(VersionsInfo),
+                primary_identity => maybe_identity(PrimaryInfo),
+                lkg_identity => maybe_identity(LkgInfo),
+                version_identities => VersionInfos,
+                pending_versions => #{},
+                pending_versions_directory_uncertain => false,
+                pending_primary_uncertain => false,
+                pending_lkg_uncertain => false,
+                pending_cleanup => false,
+                pending_cleanup_uncertain => false,
+                pending_temporaries => []
+            },
+            case discover_temporaries(Store) of
+                {ok, Store1} -> confirm_startup_directories(Store1);
+                {error, _} = Error -> Error
+            end;
+        _ ->
+            {error, #{reason => inaccessible}}
+    end.
+
+discover_temporaries(Store) ->
+    Directories = [
+        {primary, filename:dirname(maps:get(primary, Store))},
+        {version, maps:get(versions_dir, Store)},
+        {lkg, maps:get(state_dir, Store)}
+    ],
+    discover_temporary_directories(Directories, Store, []).
+
+confirm_startup_directories(Store) ->
+    Directories = [
+        {version, maps:get(versions_dir, Store)},
+        {primary, filename:dirname(maps:get(primary, Store))},
+        {lkg, maps:get(state_dir, Store)}
+    ],
+    confirm_startup_directories(Directories, Store).
+
+confirm_startup_directories([], Store) ->
+    {ok, Store};
+confirm_startup_directories([{Kind, Parent} | Rest], Store) ->
+    case sync_directory(Store, Kind, 0, Parent, startup) of
+        ok ->
+            confirm_startup_directories(Rest, Store);
+        {error, _} ->
+            %% Retry an unconfirmed directory change even if no temporary remains.
+            Entry = #{
+                kind => Kind,
+                version => 0,
+                parent => Parent,
+                removed => true,
+                uncertain => true
+            },
+            Store1 = mark_startup_directory_pending(Store, Kind),
+            confirm_startup_directories(Rest, Store1#{
+                pending_temporaries => maps:get(pending_temporaries, Store1) ++ [Entry]
+            })
+    end.
+
+mark_startup_directory_pending(Store, version) ->
+    Store#{pending_versions_directory_uncertain => true};
+mark_startup_directory_pending(Store, primary) ->
+    Store#{pending_primary_uncertain => true};
+mark_startup_directory_pending(Store, lkg) ->
+    Store#{pending_lkg_uncertain => true}.
+
+discover_temporary_directories([], Store, Entries) ->
+    {ok, Store#{pending_temporaries => lists:reverse(Entries)}};
+discover_temporary_directories([{Kind, Parent} | Rest], Store, Entries) ->
+    case parent_identity(Store, Kind, Parent) of
+        ok ->
+            case file:list_dir(Parent) of
+                {ok, Names} ->
+                    case discover_temporary_names(Names, Store, Kind, Parent, Entries) of
+                        {ok, Entries1} ->
+                            discover_temporary_directories(Rest, Store, Entries1);
+                        {error, _} = Error ->
+                            Error
+                    end;
+                {error, Reason} ->
+                    {error, reason_map(Reason)}
+            end;
+        {error, _} = Error ->
+            Error
+    end.
+
+discover_temporary_names([], _, _, _, Entries) ->
+    {ok, Entries};
+discover_temporary_names([Name | Rest], Store, Kind, Parent, Entries) ->
+    case temporary_name(Kind, Name) of
+        false ->
+            discover_temporary_names(Rest, Store, Kind, Parent, Entries);
+        true ->
+            Path = filename:join(Parent, Name),
+            case file:read_link_info(Path) of
+                {ok, Info} ->
+                    Expected =
+                        case trusted_temporary_info(Store, Kind, Info) of
+                            true -> temporary_identity(Info);
+                            false -> untrusted
+                        end,
+                    Entry = temporary_entry(Kind, 0, Path, Expected),
+                    discover_temporary_names(Rest, Store, Kind, Parent, [Entry | Entries]);
+                {error, enoent} ->
+                    discover_temporary_names(Rest, Store, Kind, Parent, Entries);
+                {error, Reason} ->
+                    {error, reason_map(Reason)}
+            end
+    end.
+
+temporary_name(Kind, Name) ->
+    Prefix = ".opendsc-config-" ++ atom_to_list(Kind) ++ "-",
+    case
+        lists:prefix(Prefix, Name) andalso lists:suffix(".tmp", Name) andalso
+            length(Name) =:= length(Prefix) + 36
+    of
+        true ->
+            Suffix = lists:sublist(Name, length(Prefix) + 1, 32),
+            lists:all(
+                fun(Char) ->
+                    (Char >= $0 andalso Char =< $9) orelse (Char >= $A andalso Char =< $F)
+                end,
+                Suffix
+            );
+        false ->
+            false
+    end.
+
+trusted_temporary_info(Store, Kind, #file_info{
+    type = regular, links = 1, uid = Uid, mode = Mode, size = Size
+}) ->
+    Uid =:= element(5, directory_identity(Store, Kind)) andalso
+        (Mode band 8#7777 =:= 8#600 orelse Size =:= 0);
+trusted_temporary_info(_, _, _) ->
+    false.
+
+temporary_identity(#file_info{
+    type = Type,
+    major_device = Major,
+    minor_device = Minor,
+    inode = Inode,
+    uid = Uid,
+    gid = Gid
+}) ->
+    {Type, Major, Minor, Inode, Uid, Gid}.
+
+temporary_entry(Kind, Version, Path, Expected) ->
+    #{
+        kind => Kind,
+        version => Version,
+        path => Path,
+        expected => Expected,
+        removed => false,
+        uncertain => false
+    }.
+
+directory_info(Path) ->
+    case file:read_link_info(Path) of
+        {ok, #file_info{type = directory, mode = Mode} = Info} when Mode band 8#7777 =:= 8#700 ->
+            {ok, Info};
+        _ ->
+            {error, inaccessible}
+    end.
+
+target_initial_info(Path) ->
+    case file:read_link_info(Path) of
+        {ok, #file_info{type = regular, mode = Mode, links = 1} = Info} when
+            Mode band 8#7777 =:= 8#600
+        ->
+            {ok, Info};
+        {error, enoent} ->
+            {ok, missing};
+        _ ->
+            {error, inaccessible}
+    end.
+
+version_identities(Versions, Release) ->
+    case file:list_dir(Versions) of
+        {ok, Names} ->
+            collect_version_identities(Names, Versions, Release, #{});
+        {error, Reason} ->
+            {error, Reason}
+    end.
+
+collect_version_identities([], _, _, Acc) ->
+    {ok, Acc};
+collect_version_identities([Name | Rest], Versions, Release, Acc) ->
+    case parse_version_name(Name) of
+        {ok, Version} ->
+            Path = filename:join(Versions, Name),
+            case opendsc_alarm_history_path:validate(Path, Release) of
+                ok ->
+                    case file:read_link_info(Path) of
+                        {ok, #file_info{type = regular} = Info} ->
+                            collect_version_identities(
+                                Rest, Versions, Release, Acc#{Version => Info}
+                            );
+                        _ ->
+                            {error, inaccessible}
+                    end;
+                {error, Reason} ->
+                    {error, Reason}
+            end;
+        error ->
+            collect_version_identities(Rest, Versions, Release, Acc)
+    end.
+
+parse_version_name(Name) ->
+    case filename:extension(Name) of
+        ".json" ->
+            Digits = filename:basename(Name, ".json"),
+            try list_to_integer(Digits) of
+                Version when Version > 0 ->
+                    case integer_to_list(Version) =:= Digits of
+                        true -> {ok, Version};
+                        false -> error
+                    end;
+                _ ->
+                    error
+            catch
+                error:badarg -> error
+            end;
+        _ ->
+            error
+    end.
+
+maybe_identity(missing) -> missing;
+maybe_identity(Info) -> Info.
+
+identity(#file_info{
+    type = Type,
+    major_device = Major,
+    minor_device = Minor,
+    inode = Inode,
+    uid = Uid,
+    gid = Gid,
+    mode = Mode,
+    links = Links,
+    size = Size,
+    mtime = Mtime,
+    ctime = Ctime
+}) ->
+    {Type, Major, Minor, Inode, Uid, Gid, Mode, Links, Size, Mtime, Ctime}.
+
+directory_identity_info(#file_info{
+    type = Type,
+    major_device = Major,
+    minor_device = Minor,
+    inode = Inode,
+    uid = Uid,
+    gid = Gid,
+    mode = Mode,
+    links = Links
+}) ->
+    {Type, Major, Minor, Inode, Uid, Gid, Mode, Links}.
+
+operational_json(Operational) ->
+    Peers = [stored_peer(Peer) || Peer <- maps:get(peers, Operational)],
+    Routes = [stored_route(Route) || Route <- maps:get(routes, Operational)],
+    json_term(Operational#{peers => Peers, routes => Routes}).
+
+%% Keep only the address form the schema accepts so stored versions decode
+%% and re-apply unchanged.
+stored_peer(#{transport := sctp} = Peer) ->
+    maps:without([sctp_params, address, local_address], Peer);
+stored_peer(Peer) ->
+    maps:without([sctp_params, addresses, local_addresses], Peer).
+
+stored_route(#{application_id := any} = Route) ->
+    maps:remove(application_id, Route);
+stored_route(Route) ->
+    Route.
+
+json_term(Map) when is_map(Map) ->
+    maps:from_list([{json_key(Key), json_term(Value)} || {Key, Value} <- maps:to_list(Map)]);
+json_term(List) when is_list(List) ->
+    [json_term(Value) || Value <- List];
+json_term(Value) when is_tuple(Value), tuple_size(Value) =:= 4 ->
+    list_to_binary(inet:ntoa(Value));
+json_term(Value) when is_tuple(Value), tuple_size(Value) =:= 8 ->
+    list_to_binary(inet:ntoa(Value));
+json_term(true) ->
+    true;
+json_term(false) ->
+    false;
+json_term(null) ->
+    null;
+json_term(Value) when is_atom(Value) ->
+    atom_to_binary(Value, utf8);
+json_term(Value) ->
+    Value.
+
+json_key(Key) when is_binary(Key) -> Key;
+json_key(Key) when is_atom(Key) -> atom_to_binary(Key, utf8).
+
+canonical_value(Map) when is_map(Map) ->
+    true = lists:all(fun is_binary/1, maps:keys(Map)),
+    Pairs = lists:sort(maps:to_list(Map)),
+    Encoded = [
+        [json:encode(Key), $:, canonical_value(canonical_field(Key, Value))]
+     || {Key, Value} <- Pairs
+    ],
+    [${, join(Encoded, $,), $}];
+canonical_value(List) when is_list(List) ->
+    [$[, join([canonical_value(Value) || Value <- List], $,), $]];
+canonical_value(Value) ->
+    json:encode(Value).
+
+canonical_field(Key, Value) when
+    Key =:= <<"address">>; Key =:= <<"local_address">>
+->
+    canonical_ip(Value);
+canonical_field(Key, Values) when
+    (Key =:= <<"addresses">> orelse Key =:= <<"local_addresses">>), is_list(Values)
+->
+    [canonical_ip(Value) || Value <- Values];
+canonical_field(_, Value) ->
+    Value.
+
+canonical_ip(Value) when is_binary(Value) ->
+    case inet:parse_address(binary_to_list(Value)) of
+        {ok, Address} -> list_to_binary(inet:ntoa(Address));
+        {error, _} -> Value
+    end;
+canonical_ip(Value) ->
+    Value.
+
+join([], _) -> [];
+join([One], _) -> One;
+join([One | Rest], Sep) -> [One, Sep | join(Rest, Sep)].
+
+digest(Content) ->
+    binary:encode_hex(crypto:hash(sha256, canonical(Content)), lowercase).
+
+valid_operational_document(Document) ->
+    Allowed = [
+        <<"schema_version">>,
+        <<"version">>,
+        <<"history">>,
+        <<"sha256">>,
+        <<"peers">>,
+        <<"routes">>,
+        <<"default_route">>,
+        <<"sctp_parameter_sets">>
+    ],
+    lists:all(fun(Key) -> lists:member(Key, Allowed) end, maps:keys(Document)) andalso
+        lists:all(fun json_object/1, [Document]) andalso
+        lists:member(maps:get(<<"schema_version">>, Document, 1), [1, 2]) andalso
+        is_list(maps:get(<<"peers">>, Document, invalid)) andalso
+        lists:all(fun is_map/1, maps:get(<<"peers">>, Document, [])) andalso
+        is_list(maps:get(<<"routes">>, Document, [])) andalso
+        is_map(maps:get(<<"sctp_parameter_sets">>, Document, #{})).
+
+json_object(Value) when is_map(Value) ->
+    lists:all(
+        fun({Key, Item}) -> is_binary(Key) andalso json_object(Item) end,
+        maps:to_list(Value)
+    );
+json_object(Value) when is_list(Value) ->
+    lists:all(fun json_object/1, Value);
+json_object(Value) when is_binary(Value); is_integer(Value); is_float(Value) ->
+    true;
+json_object(true) ->
+    true;
+json_object(false) ->
+    true;
+json_object(null) ->
+    true;
+json_object(_) ->
+    false.
+
+stored_document(Document) ->
+    Version = maps:get(<<"version">>, Document, invalid),
+    Digest = maps:get(<<"sha256">>, Document, invalid),
+    Content = maps:without([<<"history">>, <<"sha256">>], Document),
+    case
+        valid_operational_document(Document) andalso
+            maps:get(<<"schema_version">>, Document, undefined) =:= 2 andalso
+            is_integer(Version) andalso Version > 0 andalso
+            valid_digest(Digest) andalso Digest =:= digest(Content) andalso
+            valid_manifest_optional(Document, Version, Digest)
+    of
+        true -> ok;
+        false -> {error, #{reason => invalid_stored_document}}
+    end.
+
+valid_stored_source(Document) ->
+    verify(Document, stored) =:= ok orelse valid_legacy_managed(Document).
+
+valid_legacy_managed(Document) ->
+    Version = maps:get(<<"version">>, Document, invalid),
+    Digest = maps:get(<<"sha256">>, Document, invalid),
+    Content = maps:without([<<"history">>, <<"sha256">>], Document),
+    valid_operational_document(Document) andalso
+        maps:get(<<"schema_version">>, Document, 1) =:= 1 andalso
+        is_integer(Version) andalso Version > 0 andalso
+        valid_digest(Digest) andalso Digest =:= digest(Content) andalso
+        valid_manifest_optional(Document, Version, Digest).
+
+valid_legacy_recovery(Document) ->
+    Version = maps:get(<<"version">>, Document, invalid),
+    Digest = maps:get(<<"sha256">>, Document, invalid),
+    Content = maps:without([<<"history">>, <<"sha256">>], Document),
+    valid_operational_document(Document) andalso
+        maps:get(<<"schema_version">>, Document, 1) =:= 1 andalso
+        is_integer(Version) andalso Version > 0 andalso
+        valid_digest(Digest) andalso Digest =:= digest(Content).
+
+valid_manifest_optional(Document, Version, Digest) ->
+    case maps:find(<<"history">>, Document) of
+        error ->
+            true;
+        {ok, Manifest} ->
+            case valid_manifest(Manifest) of
+                {ok, [#{<<"version">> := Version, <<"sha256">> := Digest} | _]} -> true;
+                _ -> false
+            end
+    end.
+
+valid_digest(Digest) when is_binary(Digest), byte_size(Digest) =:= 64 ->
+    lists:all(
+        fun(Char) -> (Char >= $0 andalso Char =< $9) orelse (Char >= $a andalso Char =< $f) end,
+        binary_to_list(Digest)
+    );
+valid_digest(_) ->
+    false.
+
+valid_manifest(Manifest) when is_list(Manifest), Manifest =/= [] ->
+    valid_manifest_entries(Manifest, infinity, []);
+valid_manifest(_) ->
+    error.
+
+valid_manifest_entries([], _, Acc) ->
+    {ok, lists:reverse(Acc)};
+valid_manifest_entries(
+    [#{<<"version">> := Version, <<"sha256">> := Digest} = Entry | Rest], Prior, Acc
+) when
+    is_integer(Version), Version > 0
+->
+    case maps:size(Entry) =:= 2 andalso valid_digest(Digest) andalso Version < Prior of
+        true -> valid_manifest_entries(Rest, Version, [Entry | Acc]);
+        false -> error
+    end;
+valid_manifest_entries(_, _, _) ->
+    error.
+
+valid_publication(Primary, [Active | _] = History) ->
+    ValidHistory = lists:all(
+        fun(Document) ->
+            is_map(Document) andalso
+                not maps:is_key(<<"history">>, Document) andalso
+                verify(Document, stored) =:= ok
+        end,
+        History
+    ),
+    case
+        verify(Primary, stored) =:= ok andalso ValidHistory andalso
+            canonical(maps:remove(<<"history">>, Primary)) =:= canonical(Active)
+    of
+        false ->
+            {error, #{reason => invalid_publication}};
+        true ->
+            Versions = [maps:get(<<"version">>, Document) || Document <- History],
+            case strictly_descending(Versions) of
+                true ->
+                    {ok, [manifest_entry(Document) || Document <- History]};
+                false ->
+                    {error, #{reason => invalid_history_order}}
+            end
+    end;
+valid_publication(_, _) ->
+    {error, #{reason => empty_history}}.
+
+strictly_descending([_]) -> true;
+strictly_descending([A, B | Rest]) when A > B -> strictly_descending([B | Rest]);
+strictly_descending(_) -> false.
+
+manifest_entry(#{<<"version">> := Version, <<"sha256">> := Digest}) ->
+    #{<<"version">> => Version, <<"sha256">> => Digest}.
+
+ensure_versions(Store, []) ->
+    {ok, Store};
+ensure_versions(Store, [Document | Rest]) ->
+    Version = maps:get(<<"version">>, Document),
+    case ensure_version(Store, Version, Document) of
+        {ok, Store1} -> ensure_versions(Store1, Rest);
+        {error, Reason, Store1} -> {error, Reason, Store1}
+    end.
+
+ensure_version(Store, Version, Document) ->
+    Path = version_path(Store, Version),
+    Expected = maps:get(Version, maps:get(version_identities, Store), missing),
+    case checked_target_info(Store, version, Version, Path, Expected) of
+        {ok, missing} ->
+            Bytes = canonical(Document),
+            case write_target(Store, version, Version, Path, Bytes) of
+                {ok, Store1} -> {ok, Store1};
+                {error, Reason, Store1} -> {error, Reason, Store1}
+            end;
+        {ok, Info} ->
+            case read_target(Store, version, Path, Info) of
+                {ok, ExistingBytes} ->
+                    case decode_document(ExistingBytes) of
+                        {ok, Existing} ->
+                            case
+                                verify(Existing, stored) =:= ok andalso
+                                    canonical(Existing) =:= canonical(Document)
+                            of
+                                true ->
+                                    ensure_version_durable(Store, Version);
+                                false ->
+                                    {error, #{reason => version_content_conflict}, Store}
+                            end;
+                        _ ->
+                            {error, #{reason => version_content_conflict}, Store}
+                    end;
+                {error, Reason} ->
+                    {error, Reason, Store}
+            end;
+        {error, Reason} ->
+            {error, Reason, Store}
+    end.
+
+ensure_version_durable(Store, Version) ->
+    case maps:is_key(Version, maps:get(pending_versions, Store)) of
+        false ->
+            {ok, Store};
+        true ->
+            case sync_directory(Store, version, Version, maps:get(versions_dir, Store)) of
+                ok ->
+                    {ok, clear_pending(Store, version, Version)};
+                {error, Reason} ->
+                    {error, Reason#{durability => unknown}, Store}
+            end
+    end.
+
+write_primary(Store, Document) ->
+    Version = maps:get(<<"version">>, Document),
+    write_target(Store, primary, Version, maps:get(primary, Store), canonical(Document)).
+
+write_target(Store, Kind, Version, Path, Bytes) ->
+    Parent = filename:dirname(Path),
+    case
+        {
+            parent_identity(Store, Kind, Parent),
+            checked_target_info(
+                Store, Kind, Version, Path, target_identity(Store, Kind, Version)
+            )
+        }
+    of
+        {ok, {ok, _}} ->
+            write_temporary(Store, Kind, Version, Path, Parent, Bytes);
+        {{error, Reason}, _} ->
+            {error, Reason, Store};
+        {_, {error, Reason}} ->
+            {error, Reason, Store}
+    end.
+
+write_temporary(Store, Kind, Version, Path, Parent, Bytes) ->
+    Temp = filename:join(
+        Parent,
+        ".opendsc-config-" ++ atom_to_list(Kind) ++ "-" ++ random_suffix() ++ ".tmp"
+    ),
+    case
+        io_step({Kind, temporary_open}, Version, fun() ->
+            file:open(Temp, [write, raw, binary, exclusive])
+        end)
+    of
+        {ok, File} ->
+            case file:read_file_info(File) of
+                {ok, Info} ->
+                    case trusted_temporary_info(Store, Kind, Info) of
+                        true ->
+                            Expected = temporary_identity(Info),
+                            Result = prepare_temporary(Temp, File, Kind, Version, Bytes),
+                            Close = checked_close(File, {Kind, close}, Version),
+                            finish_temporary(
+                                Store, Kind, Version, Path, Parent, Temp, Expected, Result, Close
+                            );
+                        false ->
+                            temporary_identity_failure(Store, Kind, Version, Temp, File)
+                    end;
+                {error, _} ->
+                    temporary_identity_failure(Store, Kind, Version, Temp, File)
+            end;
+        {error, Reason} ->
+            {error, reason_map(Reason), Store}
+    end.
+
+temporary_identity_failure(Store, Kind, Version, Temp, File) ->
+    Reason =
+        case checked_close(File, {Kind, close}, Version) of
+            ok -> #{reason => temporary_identity_unavailable};
+            {error, _} -> #{reason => temporary_identity_unavailable, close_failed => true}
+        end,
+    cleanup_after_failure(Store, Kind, Version, Temp, untrusted, Reason).
+
+prepare_temporary(Temp, File, Kind, Version, Bytes) ->
+    Steps = [
+        fun() ->
+            io_step({Kind, temporary_permissions}, Version, fun() ->
+                file:change_mode(Temp, 8#600)
+            end)
+        end,
+        fun() -> io_step({Kind, write}, Version, fun() -> file:write(File, Bytes) end) end,
+        fun() -> io_step({Kind, sync}, Version, fun() -> file:sync(File) end) end
+    ],
+    run_steps(Steps).
+
+run_steps([]) ->
+    ok;
+run_steps([Step | Rest]) ->
+    case Step() of
+        ok -> run_steps(Rest);
+        {error, _} = Error -> Error;
+        Other -> {error, Other}
+    end.
+
+-ifdef(TEST).
+checked_close(File, Point, Version) ->
+    Hook = hook_result(Point, Version),
+    Actual = file:close(File),
+    case {Hook, Actual} of
+        {continue, ok} -> ok;
+        {{return, Result}, ok} -> Result;
+        {continue, {error, Reason}} -> {error, Reason};
+        {{return, {error, _} = Error}, _} -> Error;
+        {{return, Other}, _} -> {error, Other}
+    end.
+-else.
+checked_close(File, _, _) ->
+    file:close(File).
+-endif.
+
+finish_temporary(Store, Kind, Version, Path, Parent, Temp, Expected, Result, Close) ->
+    case {Result, Close} of
+        {ok, ok} ->
+            case checked_temporary_info(Store, Kind, Version, Temp, Expected, true) of
+                {ok, Info} when Info =/= missing ->
+                    finish_checked_temporary(Store, Kind, Version, Path, Parent, Temp, Expected);
+                {ok, missing} ->
+                    cleanup_after_failure(
+                        Store, Kind, Version, Temp, Expected, #{reason => temporary_changed}
+                    );
+                {error, Reason} ->
+                    cleanup_after_failure(Store, Kind, Version, Temp, Expected, Reason)
+            end;
+        {{error, Reason}, _} ->
+            cleanup_after_failure(Store, Kind, Version, Temp, Expected, Reason);
+        {_, {error, Reason}} ->
+            cleanup_after_failure(Store, Kind, Version, Temp, Expected, Reason)
+    end.
+
+finish_checked_temporary(Store, Kind, Version, Path, Parent, Temp, Expected) ->
+    case check_target_identity(Store, Kind, Version, Path) of
+        ok ->
+            case io_step({Kind, rename}, Version, fun() -> file:rename(Temp, Path) end) of
+                ok ->
+                    renamed_target(Store, Kind, Version, Path, Parent);
+                {error, Reason} ->
+                    cleanup_after_failure(Store, Kind, Version, Temp, Expected, Reason)
+            end;
+        {error, Reason} ->
+            cleanup_after_failure(Store, Kind, Version, Temp, Expected, Reason)
+    end.
+
+renamed_target(Store, Kind, Version, Path, Parent) ->
+    case file:read_link_info(Path) of
+        {ok, #file_info{type = regular, mode = Mode, links = 1} = Info} when
+            Mode band 8#7777 =:= 8#600
+        ->
+            Store1 = set_target_identity(Store, Kind, Version, Info),
+            case sync_directory(Store1, Kind, Version, Parent) of
+                ok ->
+                    {ok, clear_pending(Store1, Kind, Version)};
+                {error, Reason} ->
+                    {error, Reason#{durability => unknown},
+                        mark_pending(
+                            Store1, Kind, Version
+                        )}
+            end;
+        _ ->
+            {error, #{reason => target_changed, durability => unknown},
+                mark_pending(Store, Kind, Version)}
+    end.
+
+cleanup_after_failure(Store, Kind, Version, Path, Expected, Reason) ->
+    Entry = temporary_entry(Kind, Version, Path, Expected),
+    Store1 = Store#{
+        pending_temporaries => [
+            Entry | maps:get(pending_temporaries, Store, [])
+        ]
+    },
+    case cleanup_temporaries(Store1, [Kind]) of
+        {ok, Store2} ->
+            {error, reason_map(Reason), Store2};
+        {error, CleanupReason, Store2} ->
+            {error,
+                (reason_map(Reason))#{
+                    temporary_cleanup => pending,
+                    temporary_cleanup_reason => maps:get(reason, CleanupReason)
+                },
+                Store2}
+    end.
+
+cleanup_temporaries(Store, Kinds) ->
+    cleanup_temporary_entries(maps:get(pending_temporaries, Store, []), Store, Kinds, []).
+
+cleanup_temporary_entries([], Store, _, Remaining) ->
+    {ok, Store#{pending_temporaries => lists:reverse(Remaining)}};
+cleanup_temporary_entries([Entry | Rest], Store, Kinds, Remaining) ->
+    case lists:member(maps:get(kind, Entry), Kinds) of
+        false ->
+            cleanup_temporary_entries(Rest, Store, Kinds, [Entry | Remaining]);
+        true ->
+            case cleanup_temporary_entry(Store, Entry) of
+                {ok, Store1} ->
+                    cleanup_temporary_entries(Rest, Store1, Kinds, Remaining);
+                {error, Reason, Store1, Entry1} ->
+                    {error, Reason#{temporary_kind => maps:get(kind, Entry1)}, Store1#{
+                        pending_temporaries => lists:reverse(Remaining) ++ [Entry1 | Rest]
+                    }}
+            end
+    end.
+
+cleanup_temporary_entry(Store, #{removed := true} = Entry) ->
+    sync_temporary_cleanup(Store, Entry);
+cleanup_temporary_entry(
+    Store, #{kind := Kind, version := Version, path := Path, expected := Expected} = Entry
+) ->
+    case checked_temporary_info(Store, Kind, Version, Path, Expected, false) of
+        {ok, missing} ->
+            sync_temporary_cleanup(Store, Entry#{removed => true});
+        {ok, _} ->
+            case io_step({Kind, temporary_delete}, Version, fun() -> file:delete(Path) end) of
+                ok ->
+                    sync_temporary_cleanup(Store, Entry#{removed => true});
+                {error, enoent} ->
+                    sync_temporary_cleanup(Store, Entry#{removed => true});
+                {error, Reason} ->
+                    {error, reason_map(Reason), Store, Entry};
+                Other ->
+                    {error, reason_map(Other), Store, Entry}
+            end;
+        {error, Reason} ->
+            {error, Reason, Store, Entry}
+    end.
+
+sync_temporary_cleanup(Store, #{kind := Kind, version := Version} = Entry) ->
+    Parent =
+        case Entry of
+            #{parent := Directory} -> Directory;
+            #{path := Path} -> filename:dirname(Path)
+        end,
+    Result = io_step({Kind, temporary_cleanup_sync}, Version, fun() ->
+        sync_directory(Store, Kind, Version, Parent)
+    end),
+    case Result of
+        ok ->
+            {ok, clear_directory_uncertainty(Store, Kind)};
+        {error, Reason} ->
+            {error, reason_map(Reason), Store, Entry#{removed => true, uncertain => true}};
+        Other ->
+            {error, reason_map(Other), Store, Entry#{removed => true, uncertain => true}}
+    end.
+
+checked_temporary_info(Store, Kind, Version, Path, Expected, RequirePrivate) ->
+    case parent_identity(Store, Kind, filename:dirname(Path)) of
+        ok ->
+            case
+                io_step({Kind, temporary_check}, Version, fun() -> file:read_link_info(Path) end)
+            of
+                {ok, #file_info{type = regular, links = 1, mode = Mode} = Info} when
+                    Expected =/= untrusted
+                ->
+                    case
+                        temporary_identity(Info) =:= Expected andalso
+                            (not RequirePrivate orelse Mode band 8#7777 =:= 8#600)
+                    of
+                        true -> {ok, Info};
+                        false -> {error, #{reason => temporary_changed}}
+                    end;
+                {error, enoent} ->
+                    {ok, missing};
+                {error, Reason} ->
+                    {error, reason_map(Reason)};
+                _ ->
+                    {error, #{reason => temporary_changed}}
+            end;
+        {error, _} = Error ->
+            Error
+    end.
+
+check_target_identity(Store, Kind, Version, Path) ->
+    case io_step({Kind, check_identity}, Version, fun() -> ok end) of
+        ok ->
+            Expected = target_identity(Store, Kind, Version),
+            case file:read_link_info(Path) of
+                {error, enoent} when Expected =:= missing ->
+                    ok;
+                {ok, Info} when Expected =/= missing ->
+                    case identity(Info) =:= identity(Expected) of
+                        true -> ok;
+                        false -> {error, #{reason => target_changed}}
+                    end;
+                _ ->
+                    {error, #{reason => target_changed}}
+            end;
+        {error, Reason} ->
+            {error, reason_map(Reason)};
+        Other ->
+            {error, reason_map(Other)}
+    end.
+
+checked_target_info(_Store, Kind, Version, Path, Expected) ->
+    case io_step({Kind, target_info}, Version, fun() -> file:read_link_info(Path) end) of
+        {error, enoent} when Expected =:= missing ->
+            {ok, missing};
+        {ok, #file_info{type = regular, mode = Mode, links = 1} = Info} when
+            Mode band 8#7777 =:= 8#600, Expected =/= missing
+        ->
+            case identity(Info) =:= identity(Expected) of
+                true -> {ok, Info};
+                false -> {error, #{reason => target_changed}}
+            end;
+        {error, Reason} ->
+            {error, reason_map(Reason)};
+        _ ->
+            {error, #{reason => target_changed}}
+    end.
+
+target_identity(Store, primary, _) ->
+    maps:get(primary_identity, Store);
+target_identity(Store, lkg, _) ->
+    maps:get(lkg_identity, Store);
+target_identity(Store, version, Version) ->
+    maps:get(Version, maps:get(version_identities, Store), missing).
+
+set_target_identity(Store, primary, _, Info) ->
+    Store#{primary_identity => Info};
+set_target_identity(Store, lkg, _, Info) ->
+    Store#{lkg_identity => Info};
+set_target_identity(Store, version, Version, Info) ->
+    Store#{version_identities => (maps:get(version_identities, Store))#{Version => Info}}.
+
+mark_pending(Store, version, Version) ->
+    Store#{pending_versions => (maps:get(pending_versions, Store))#{Version => true}};
+mark_pending(Store, primary, _) ->
+    Store#{pending_primary_uncertain => true};
+mark_pending(Store, lkg, _) ->
+    Store#{pending_lkg_uncertain => true}.
+
+clear_pending(Store, Kind, _) ->
+    clear_directory_uncertainty(Store, Kind).
+
+clear_directory_uncertainty(Store, version) ->
+    Store#{
+        pending_versions => #{},
+        pending_versions_directory_uncertain => false,
+        pending_cleanup_uncertain => false
+    };
+clear_directory_uncertainty(Store, primary) ->
+    Store#{pending_primary_uncertain => false};
+clear_directory_uncertainty(Store, lkg) ->
+    Store#{pending_lkg_uncertain => false};
+clear_directory_uncertainty(Store, _) ->
+    Store.
+
+parent_identity(Store, primary, Parent) ->
+    match_directory(Parent, maps:get(primary_parent_identity, Store));
+parent_identity(Store, lkg, Parent) ->
+    match_directory(Parent, maps:get(state_identity, Store));
+parent_identity(Store, version, Parent) ->
+    match_directory(Parent, maps:get(versions_identity, Store));
+parent_identity(Store, cleanup, Parent) ->
+    match_directory(Parent, maps:get(versions_identity, Store)).
+
+match_directory(Path, Expected) ->
+    case file:read_link_info(Path) of
+        {ok, #file_info{type = directory} = Info} ->
+            case directory_identity_info(Info) =:= Expected of
+                true -> ok;
+                false -> {error, #{reason => parent_changed}}
+            end;
+        _ ->
+            {error, #{reason => parent_changed}}
+    end.
+
+read_target(Store, Kind, Path, Expected) ->
+    Version = version_number(Path),
+    case Expected of
+        missing ->
+            {error, #{reason => enoent}};
+        _ ->
+            case
+                io_step({Kind, read}, Version, fun() ->
+                    read_checked_file(Store, Kind, Path, Expected, Version)
+                end)
+            of
+                {error, Reason} -> {error, reason_map(Reason)};
+                Result -> Result
+            end
+    end.
+
+read_checked_file(Store, Kind, Path, Expected, Version) ->
+    Parent = filename:dirname(Path),
+    case parent_identity(Store, Kind, Parent) of
+        ok ->
+            case checked_target_info(Store, Kind, Version, Path, Expected) of
+                {ok, Info} when Info =/= missing ->
+                    case file:open(Path, [read, raw, binary]) of
+                        {ok, File} ->
+                            read_open_file(File, Path, Info);
+                        {error, Reason} ->
+                            {error, reason_map(Reason)}
+                    end;
+                {error, _} = Error ->
+                    Error;
+                _ ->
+                    {error, #{reason => enoent}}
+            end;
+        {error, _} = Error ->
+            Error
+    end.
+
+read_open_file(File, Path, Expected) ->
+    Result =
+        case {file:read_file_info(File), file:read_link_info(Path)} of
+            {{ok, OpenInfo}, {ok, PathInfo}} ->
+                case
+                    identity(OpenInfo) =:= identity(Expected) andalso
+                        identity(PathInfo) =:= identity(Expected)
+                of
+                    true -> read_chunks(File, []);
+                    false -> {error, #{reason => target_changed}}
+                end;
+            _ ->
+                {error, #{reason => target_changed}}
+        end,
+    Close = file:close(File),
+    case {Result, Close} of
+        {{ok, Bytes}, ok} -> {ok, Bytes};
+        {{error, _} = Error, ok} -> Error;
+        {_, {error, Reason}} -> {error, reason_map(Reason)}
+    end.
+
+read_chunks(File, Acc) ->
+    case file:read(File, ?CHUNK) of
+        eof -> {ok, iolist_to_binary(lists:reverse(Acc))};
+        {ok, Bytes} -> read_chunks(File, [Bytes | Acc]);
+        {error, Reason} -> {error, reason_map(Reason)}
+    end.
+
+decode_document(Bytes) ->
+    Push = fun(Key, Value, Acc) ->
+        case lists:keymember(Key, 1, Acc) of
+            true -> erlang:error(duplicate_json_key);
+            false -> [{Key, Value} | Acc]
+        end
+    end,
+    try json:decode(Bytes, undefined, #{object_push => Push}) of
+        {Document, _, Remainder} when is_map(Document) ->
+            case whitespace_only(Remainder) of
+                true -> {ok, Document};
+                false -> {error, #{reason => trailing_data}}
+            end;
+        _ ->
+            {error, #{reason => invalid_json}}
+    catch
+        error:duplicate_json_key -> {error, #{reason => duplicate_key}};
+        error:unexpected_end -> {error, #{reason => invalid_json}};
+        error:{invalid_byte, _} -> {error, #{reason => invalid_json}};
+        error:{unexpected_sequence, _} -> {error, #{reason => invalid_json}}
+    end.
+
+whitespace_only(Bytes) ->
+    lists:all(fun(Char) -> lists:member(Char, " \r\n\t") end, binary_to_list(Bytes)).
+
+load_primary_document(Store, Primary) ->
+    case {valid_stored_source(Primary), maps:find(<<"history">>, Primary)} of
+        {true, {ok, Manifest}} ->
+            case valid_manifest(Manifest) of
+                {ok, Entries} ->
+                    case load_versions(Store, Entries, Primary, []) of
+                        {ok, History} -> {ok, Primary, History};
+                        {error, _} = Error -> Error
+                    end;
+                error ->
+                    {error, #{reason => invalid_history_manifest}}
+            end;
+        _ ->
+            {error, #{reason => invalid_primary}}
+    end.
+
+load_versions(_, [], _, Acc) ->
+    {ok, lists:reverse(Acc)};
+load_versions(Store, [Entry | Rest], Primary, Acc) ->
+    Version = maps:get(<<"version">>, Entry),
+    Digest = maps:get(<<"sha256">>, Entry),
+    Path = version_path(Store, Version),
+    Expected = maps:get(Version, maps:get(version_identities, Store), missing),
+    case read_target(Store, version, Path, Expected) of
+        {ok, Bytes} ->
+            case decode_document(Bytes) of
+                {ok, Document} ->
+                    case
+                        valid_stored_source(Document) andalso
+                            not maps:is_key(<<"history">>, Document) andalso
+                            maps:get(<<"version">>, Document) =:= Version andalso
+                            maps:get(<<"sha256">>, Document) =:= Digest andalso
+                            primary_version_matches(Primary, Document, Version)
+                    of
+                        true -> load_versions(Store, Rest, Primary, [Document | Acc]);
+                        false -> {error, #{reason => invalid_history_version}}
+                    end;
+                {error, _} ->
+                    {error, #{reason => invalid_history_version}}
+            end;
+        {error, #{reason := enoent}} ->
+            {error, #{reason => missing_history_version}};
+        {error, _} = Error ->
+            Error
+    end.
+
+primary_version_matches(Primary, Document, Version) ->
+    case maps:get(<<"version">>, Primary) =:= Version of
+        true ->
+            canonical(maps:remove(<<"history">>, Primary)) =:= canonical(Document);
+        false ->
+            true
+    end.
+
+version_path(Store, Version) ->
+    filename:join(maps:get(versions_dir, Store), integer_to_list(Version) ++ ".json").
+
+prune(Store, Retained) ->
+    Versions = maps:get(versions_dir, Store),
+    case parent_identity(Store, cleanup, Versions) of
+        ok ->
+            case file:list_dir(Versions) of
+                {ok, Names} ->
+                    Obsolete = [
+                        {Name, Version}
+                     || Name <- Names,
+                        {ok, Version} <- [parse_version_name(Name)],
+                        not lists:member(Version, Retained)
+                    ],
+                    prune_files(Store, Obsolete, Retained);
+                {error, Reason} ->
+                    cleanup_error(Store, Reason)
+            end;
+        {error, Reason} ->
+            cleanup_error(Store, Reason)
+    end.
+
+prune_files(Store, Obsolete, Retained) ->
+    case delete_obsolete(Store, Obsolete) of
+        {ok, Store1, SyncVersion} ->
+            Pending = maps:get(pending_cleanup, Store1, false),
+            case SyncVersion =/= undefined orelse Pending of
+                false ->
+                    {ok, Store1};
+                true ->
+                    Version =
+                        case SyncVersion of
+                            undefined -> 0;
+                            _ -> SyncVersion
+                        end,
+                    case
+                        sync_directory(
+                            Store1, cleanup, Version, maps:get(versions_dir, Store1)
+                        )
+                    of
+                        ok ->
+                            {ok, Store1#{
+                                pending_cleanup => false,
+                                pending_cleanup_uncertain => false,
+                                version_identities => retain_identities(
+                                    maps:get(version_identities, Store1), Retained
+                                )
+                            }};
+                        {error, Reason} ->
+                            cleanup_error(Store1, Reason#{durability => unknown})
+                    end
+            end;
+        {error, Reason, Store1} ->
+            cleanup_error(Store1, Reason)
+    end.
+
+cleanup_error(Store, Reason0) ->
+    Reason = reason_map(Reason0),
+    Uncertain =
+        maps:get(pending_cleanup_uncertain, Store, false) orelse
+            maps:get(durability, Reason, undefined) =:= unknown,
+    Failure =
+        case Uncertain of
+            true -> Reason#{durability => unknown};
+            false -> Reason
+        end,
+    {error, Failure, Store#{
+        pending_cleanup => true,
+        pending_cleanup_uncertain => Uncertain
+    }}.
+
+delete_obsolete(Store, []) ->
+    {ok, Store, undefined};
+delete_obsolete(Store, [{Name, Version} | Rest]) ->
+    Path = filename:join(maps:get(versions_dir, Store), Name),
+    Expected = maps:get(Version, maps:get(version_identities, Store), missing),
+    case checked_target_info(Store, version, Version, Path, Expected) of
+        {ok, Info} when Info =/= missing ->
+            case io_step({cleanup, delete}, Version, fun() -> file:delete(Path) end) of
+                ok ->
+                    Store1 = Store#{
+                        version_identities => maps:remove(
+                            Version, maps:get(version_identities, Store)
+                        )
+                    },
+                    case delete_obsolete(Store1, Rest) of
+                        {ok, Store2, undefined} -> {ok, Store2, Version};
+                        {ok, Store2, SyncVersion} -> {ok, Store2, SyncVersion};
+                        {error, Reason, Store2} -> {error, Reason#{durability => unknown}, Store2}
+                    end;
+                {error, Reason} ->
+                    {error, reason_map(Reason), Store}
+            end;
+        {ok, missing} ->
+            delete_obsolete(Store, Rest);
+        {error, Reason} ->
+            {error, Reason, Store}
+    end.
+
+retain_identities(Identities, Retained) ->
+    maps:filter(fun(Version, _) -> lists:member(Version, Retained) end, Identities).
+
+sync_directory(Store, Kind, Version, Directory) ->
+    sync_directory(Store, Kind, Version, Directory, publication).
+
+sync_directory(Store, Kind, Version, Directory, Phase) ->
+    {OpenStep, SyncStep, CloseStep} = directory_steps(Phase),
+    case parent_identity(Store, Kind, Directory) of
+        ok ->
+            case
+                io_step({Kind, OpenStep}, Version, fun() ->
+                    file:open(Directory, [read, raw, directory])
+                end)
+            of
+                {ok, Handle} ->
+                    Result =
+                        case file:read_file_info(Handle) of
+                            {ok, Info} ->
+                                case
+                                    directory_identity_info(Info) =:=
+                                        directory_identity(Store, Kind)
+                                of
+                                    true ->
+                                        io_step({Kind, SyncStep}, Version, fun() ->
+                                            file:sync(Handle)
+                                        end);
+                                    false ->
+                                        {error, parent_changed}
+                                end;
+                            _ ->
+                                {error, parent_changed}
+                        end,
+                    Close = checked_close(Handle, {Kind, CloseStep}, Version),
+                    case {Result, Close} of
+                        {ok, ok} -> ok;
+                        {{error, Reason}, _} -> {error, reason_map(Reason)};
+                        {_, {error, Reason}} -> {error, reason_map(Reason)}
+                    end;
+                {error, Reason} ->
+                    {error, reason_map(Reason)}
+            end;
+        {error, _} = Error ->
+            Error
+    end.
+
+directory_steps(publication) ->
+    {directory_open, directory_sync, directory_close};
+directory_steps(startup) ->
+    {startup_directory_open, startup_directory_sync, startup_directory_close}.
+
+directory_identity(Store, primary) -> maps:get(primary_parent_identity, Store);
+directory_identity(Store, lkg) -> maps:get(state_identity, Store);
+directory_identity(Store, version) -> maps:get(versions_identity, Store);
+directory_identity(Store, cleanup) -> maps:get(versions_identity, Store).
+
+read_version_number(Path) ->
+    case parse_version_name(filename:basename(Path)) of
+        {ok, Version} -> Version;
+        error -> 0
+    end.
+
+version_number(Path) -> read_version_number(Path).
+
+-ifdef(TEST).
+hook_result(Point, Version) ->
+    case persistent_term:get(?HOOK_KEY, undefined) of
+        undefined -> continue;
+        Hook -> Hook(Point, Version)
+    end.
+
+io_step(Point, Version, Operation) ->
+    case hook_result(Point, Version) of
+        continue -> Operation();
+        {return, Result} -> Result;
+        _ -> Operation()
+    end.
+-else.
+io_step(_, _, Operation) ->
+    Operation().
+-endif.
+
+reason_map(#{reason := _} = Reason) -> Reason;
+reason_map({error, Reason}) -> #{reason => Reason};
+reason_map(Reason) -> #{reason => Reason}.
+
+random_suffix() ->
+    binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(16))).

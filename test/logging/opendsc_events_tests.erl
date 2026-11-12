@@ -69,14 +69,8 @@ event_registry_contract() ->
     ?assertEqual(info, opendsc_log_events:level(<<"unknown.synthetic">>, #{})).
 
 event_preservation_and_privacy_test() ->
-    OldPrimary = logger:get_primary_config(),
-    ok = logger:set_primary_config(level, all),
-    ok = logger:add_handler(opendsc_event_contract, opendsc_capture_handler, #{
-        level => all,
-        config => #{owner => self()}
-    }),
-    Secret = <<"synthetic-secret-IMSI">>,
-    try
+    with_capture(fun() ->
+        Secret = <<"synthetic-secret-IMSI">>,
         lists:foreach(
             fun(Definition) ->
                 Name = maps:get(name, Definition),
@@ -85,10 +79,7 @@ event_preservation_and_privacy_test() ->
                     #{reason => tested, packet => Secret, session_id => Secret}
                 ),
                 {_Event, Bytes} = receive_log_event(Name),
-                ?assertEqual(
-                    nomatch,
-                    binary:match(Bytes, Secret)
-                )
+                ?assertEqual(nomatch, binary:match(Bytes, Secret))
             end,
             opendsc_log_events:events()
         ),
@@ -100,10 +91,139 @@ event_preservation_and_privacy_test() ->
             warning,
             opendsc_log_events:level(<<"diameter.peer.watchdog">>, #{new_state => suspect})
         )
+    end).
+
+configuration_event_fields_and_outcomes_test() ->
+    with_capture(fun() ->
+        lists:foreach(
+            fun({Name, Fields}) ->
+                {ok, Definition} = opendsc_log_events:lookup(Name),
+                Defined = [Field || {Field, _} <- maps:get(fields, Definition)],
+                ?assertEqual([], maps:keys(Fields) -- Defined),
+                ok = opendsc_log:emit(Name, Fields),
+                {Event, _} = receive_log_event(Name),
+                maps:foreach(
+                    fun(Field, Value) ->
+                        ?assertEqual(json_value(Value), event_field(Field, Event))
+                    end,
+                    Fields
+                )
+            end,
+            configuration_events()
+        ),
+        lists:foreach(
+            fun(Outcome) ->
+                ok = opendsc_log:emit(<<"config.apply_failed">>, #{
+                    version => 2,
+                    phase => warm,
+                    reason => transport_start_failed,
+                    outcome => Outcome
+                }),
+                {Event, _} = receive_log_event(<<"config.apply_failed">>),
+                ?assertEqual(atom_to_binary(Outcome), event_field(outcome, Event))
+            end,
+            [rolled_back, restoration_failed]
+        ),
+        ?assertEqual(
+            error,
+            opendsc_log_events:level(<<"config.apply_failed">>, #{outcome => restoration_failed})
+        )
+    end).
+
+configuration_events_reject_unbounded_fields_test() ->
+    Marker = <<"synthetic-config-raw-path-document-value-exception">>,
+    Probes = [
+        #{path => Marker},
+        #{reason => Marker},
+        #{reason_detail => {badmatch, Marker}},
+        #{field => Marker, setting => Marker},
+        #{phase => Marker, outcome => Marker},
+        #{version => Marker, previous_version => Marker, rollback_source => Marker},
+        #{changes => #{<<"unexpected">> => Marker}},
+        #{reasons => [#{field => Marker, reason => Marker, value => Marker}]},
+        #{candidate => Marker, document => Marker, exception => {error, Marker, []}},
+        #{packet => Marker, payload => Marker, authentication_material => Marker}
+    ],
+    with_capture(fun() ->
+        lists:foreach(
+            fun({Name, Fields}) ->
+                lists:foreach(
+                    fun(Probe) ->
+                        ok = opendsc_log:emit(Name, maps:merge(Fields, Probe)),
+                        {_Event, Bytes} = receive_log_event(Name),
+                        ?assertEqual(nomatch, binary:match(Bytes, Marker), {Name, maps:keys(Probe)})
+                    end,
+                    Probes
+                )
+            end,
+            configuration_events()
+        )
+    end).
+
+with_capture(Fun) ->
+    OldPrimary = logger:get_primary_config(),
+    ok = logger:set_primary_config(level, all),
+    try
+        ok = logger:add_handler(opendsc_event_contract, opendsc_capture_handler, #{
+            level => all, config => #{owner => self()}
+        }),
+        try
+            Fun()
+        after
+            ok = logger:remove_handler(opendsc_event_contract)
+        end
     after
-        ok = logger:remove_handler(opendsc_event_contract),
         ok = logger:set_primary_config(level, maps:get(level, OldPrimary))
     end.
+
+configuration_events() ->
+    [
+        {<<"config.applied">>, #{
+            previous_version => 1,
+            version => 2,
+            changes => #{
+                peers_added => 1,
+                peers_removed => 0,
+                peers_changed => 0,
+                routes_added => 1,
+                routes_removed => 0,
+                routes_changed => 0
+            },
+            persisted => false,
+            rollback_source => 1
+        }},
+        {<<"config.rejected">>, #{
+            version => 2,
+            phase => validating,
+            reasons => [#{field => routes, index => 1, reason => unknown_peer}]
+        }},
+        {<<"config.apply_failed">>, #{
+            version => 2, phase => warm, reason => transport_start_failed, outcome => rolled_back
+        }},
+        {<<"config.persisted">>, #{version => 2}},
+        {<<"config.persistence_failed">>, #{version => 2, reason => eacces, pending => true}},
+        {<<"config.loaded_last_known_good">>, #{version => 2, reason => invalid_json}},
+        {<<"config.migrated">>, #{
+            version => 2, source_schema_version => 1, target_schema_version => 2
+        }}
+    ].
+
+event_field(reason, Event) ->
+    maps:get(<<"category">>, maps:get(<<"reason">>, Event));
+event_field(Field, Event) ->
+    lists:foldl(
+        fun(Key, Object) -> maps:get(Key, Object) end,
+        Event,
+        binary:split(opendsc_log_events:field_path(Field), <<".">>, [global])
+    ).
+
+json_value(Value) when is_boolean(Value) -> Value;
+json_value(Value) when is_atom(Value) -> atom_to_binary(Value);
+json_value(Value) when is_map(Value) ->
+    maps:from_list([{atom_to_binary(Key), json_value(Item)} || {Key, Item} <- maps:to_list(Value)]);
+json_value(Value) when is_list(Value) -> [json_value(Item) || Item <- Value];
+json_value(Value) ->
+    Value.
 
 receive_log_event(Name) ->
     receive_log_event(Name, erlang:monotonic_time(millisecond) + 1000).
@@ -129,12 +249,19 @@ expected_events() ->
         <<"alarm.disabled">>,
         <<"alarm.raised">>,
         <<"config.bootstrap_invalid">>,
+        <<"config.applied">>,
+        <<"config.rejected">>,
+        <<"config.apply_failed">>,
+        <<"config.persisted">>,
+        <<"config.persistence_failed">>,
+        <<"config.loaded_last_known_good">>,
+        <<"config.migrated">>,
         <<"config.peer_invalid">>,
         <<"config.peers_file_invalid">>,
-        <<"config.peers_file_missing">>,
         <<"config.peers_file_read_failed">>,
         <<"config.peers_loaded">>,
         <<"config.sctp_parameter_set_invalid">>,
+        <<"config.snapshot_invalid">>,
         <<"diameter.sctp.association_up">>,
         <<"diameter.sctp.association_down">>,
         <<"diameter.sctp.path_down">>,

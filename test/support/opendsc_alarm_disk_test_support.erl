@@ -60,6 +60,8 @@ start_ct_service() ->
     ok = file:make_dir(Dir),
     ok = file:change_mode(Dir, 8#700),
     History = filename:join(Dir, "history"),
+    StateDir = Dir ++ "-config",
+    PreviousStateDir = application:get_env(opendsc, config_state_dir),
     Release = code:root_dir(),
     {ok, Lock} = opendsc_alarm_disk_lock:prepare(History, Release),
     Unit = opendsc_alarm_disk_cgroup:unit_name(Lock),
@@ -67,18 +69,24 @@ start_ct_service() ->
     try
         start_service(History, Unit),
         await_socket(Socket, 5000),
+        ok = file:make_dir(StateDir),
+        ok = file:change_mode(StateDir, 8#700),
         ok = application:set_env(opendsc, alarm_history_path, History),
+        ok = application:set_env(opendsc, config_state_dir, StateDir),
         #{
             directory => Dir,
             history => History,
+            config_state_dir => StateDir,
             lock => Lock,
             socket => Socket,
             unit => Unit,
-            previous_history => PreviousHistory
+            previous_history => PreviousHistory,
+            previous_state_dir => PreviousStateDir
         }
     catch
         Class:ErrorReason:Stack ->
             _ = run_systemd("systemctl", ["--user", "stop", Unit ++ ".service"]),
+            delete_dir_if_present(StateDir),
             cleanup_ct_directory(Dir),
             erlang:raise(Class, ErrorReason, Stack)
     end.
@@ -87,7 +95,9 @@ stop_ct_service(
     #{
         directory := Dir,
         unit := Unit,
-        previous_history := PreviousHistory
+        previous_history := PreviousHistory,
+        config_state_dir := StateDir,
+        previous_state_dir := PreviousStateDir
     }
 ) ->
     case lists:keymember(opendsc, 1, application:which_applications()) of
@@ -98,8 +108,20 @@ stop_ct_service(
         {ok, Value} -> ok = application:set_env(opendsc, alarm_history_path, Value);
         undefined -> ok = application:unset_env(opendsc, alarm_history_path)
     end,
+    restore_state_dir(PreviousStateDir),
     stop_service(Unit),
+    delete_dir_if_present(StateDir),
     cleanup_ct_directory(Dir).
+
+restore_state_dir({ok, Value}) -> ok = application:set_env(opendsc, config_state_dir, Value);
+restore_state_dir(undefined) -> ok = application:unset_env(opendsc, config_state_dir).
+
+delete_dir_if_present(Path) ->
+    case file:read_link_info(Path) of
+        {ok, _} -> ok = file:del_dir_r(Path);
+        {error, enoent} -> ok;
+        {error, Reason} -> error({test_state_directory_inspection_failed, Path, Reason})
+    end.
 
 cleanup_ct_directory(Dir) ->
     {ok, Entries} = file:list_dir(Dir),

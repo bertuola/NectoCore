@@ -53,6 +53,7 @@
     outbound_watchdog_failure/1
 ]).
 -export([groups/0, init_per_group/2, end_per_group/2]).
+-export([child_case/2]).
 
 all() ->
     [
@@ -165,41 +166,31 @@ init_per_testcase(_, C) ->
     [{f5_ct_service, Context} | C].
 end_per_testcase(_, C) ->
     opendsc:stop(),
+    remove_state_dir(),
     ok = logger:remove_handler(opendsc_ct_capture),
     case proplists:get_value(f5_ct_service, C) of
         undefined -> ok;
         Context -> opendsc_alarm_disk_test_support:stop_ct_service(Context)
     end.
 start_missing(Config) ->
+    %% F10: with neither a primary nor a last-known-good source, startup is
+    %% refused instead of running with an empty peer list.
     setup(Config, []),
     ok = application:set_env(
         opendsc,
         peers_file,
-        filename:join(?config(priv_dir, Config), "missing.json")
+        filename:join(private_root(), "missing.json")
     ),
-    ?assertEqual(ok, opendsc:start()),
-    ?assertEqual(ok, opendsc:start()),
+    ?assertMatch({error, _}, opendsc:start()),
+    ?assertMatch({error, _}, opendsc:start()),
+    ?assertEqual(undefined, whereis(opendsc_service)),
+    ?assertEqual({error, not_ready}, opendsc_config:snapshot()),
     {ok, Port} = application:get_env(opendsc, listen_port),
-    {Address, _} = endpoint(Config),
-    {ok, S} = client_socket(Port),
-    try
-        ok = gen_tcp:send(
-            S,
-            opendsc_test_peer:cer(
-                <<"unknown.example.net">>, <<"example.net">>, Address
-            )
-        ),
-        {ok, #diameter_packet{msg = CEA}} = opendsc_test_peer:recv(S, 1000),
-        ?assertEqual(3010, diameter_gen_base_rfc6733:'#get-'('Result-Code', CEA)),
-        ?assertEqual({error, closed}, gen_tcp:recv(S, 0, 1000)),
-        Logs = collect_logs([]),
-        ?assertEqual(
-            1, length([L || #{<<"event">> := <<"config.peers_file_missing">>} = L <- Logs])
-        ),
-        ?assertEqual([], [L || #{<<"event">> := <<"diameter.peer.up">>} = L <- Logs])
-    after
-        gen_tcp:close(S)
-    end,
+    ?assertEqual({error, econnrefused}, client_socket(Port)),
+    Logs = collect_logs([]),
+    ?assertEqual([], [L || #{<<"event">> := <<"diameter.peer.up">>} = L <- Logs]),
+    {ok, #{filters := Filters}} = logger:get_handler_config(default),
+    ?assertNot(lists:keymember(opendsc_safety, 1, Filters)),
     ?assertEqual(ok, opendsc:stop()),
     ?assertEqual(ok, opendsc:stop()).
 windows_f5_disabled(Config) ->
@@ -237,8 +228,226 @@ direct_teardown(Config) ->
     direct_stop_case(Config, 6000).
 direct_default_teardown(Config) ->
     direct_stop_case(Config, 2000).
+
+%% F10: stopping opendsc_sup outside application stop is lost guard lifetime,
+%% which fences traffic and stops the node. The direct-stop cases therefore
+%% run OpenDSC in an owned node; peers and assertions stay in this node, and
+%% the node must end with the guard's fatal stop after the DPR/DPA exchange.
 direct_stop_case(Config, D) ->
-    shutdown_matrix(Config, D, direct).
+    {Address, Family} = endpoint(Config),
+    {ok, L} = gen_tcp:listen(0, [Family, binary, {ip, Address}, {active, false}]),
+    {ok, {_, OutPort}} = inet:sockname(L),
+    try
+        setup(Config, [
+            outbound_peer(Address, OutPort),
+            peer(<<"in.example.net">>, Config),
+            peer(<<"reply.example.net">>, Config)
+        ]),
+        ok = application:set_env(opendsc, dpa_timeout_ms, D),
+        Node = start_direct_node(#{stop_timeout => D + 4000}),
+        {ok, Out} = gen_tcp:accept(L, 10000),
+        try
+            {ok, #diameter_packet{header = CerH}} = opendsc_test_peer:recv(Out, 1000),
+            ok = send_cea(Out, CerH, <<"out.example.net">>, <<"example.net">>, Address),
+            {ok, Port} = application:get_env(opendsc, listen_port),
+            In = connect(Port, <<"in.example.net">>),
+            try
+                Reply = connect(Port, <<"reply.example.net">>),
+                try
+                    Mark = await_node_events(Node, <<"diameter.peer.up">>, 3),
+                    ok = release_direct_node(Node),
+                    lists:foreach(
+                        fun(S) ->
+                            {ok, #diameter_packet{msg = DPR}} = opendsc_test_peer:recv(S, 1000),
+                            ?assertEqual(
+                                2, diameter_gen_base_rfc6733:'#get-'('Disconnect-Cause', DPR)
+                            )
+                        end,
+                        [In, Out]
+                    ),
+                    {ok, #diameter_packet{header = H, msg = ReplyDPR}} =
+                        opendsc_test_peer:recv(Reply, 1000),
+                    ?assertEqual(
+                        2, diameter_gen_base_rfc6733:'#get-'('Disconnect-Cause', ReplyDPR)
+                    ),
+                    ok = gen_tcp:send(
+                        Reply,
+                        opendsc_test_peer:answer(H, 'DPA', [
+                            {'Result-Code', 2001},
+                            {'Origin-Host', <<"reply.example.net">>},
+                            {'Origin-Realm', <<"example.net">>}
+                        ])
+                    ),
+                    ?assertEqual({error, closed}, gen_tcp:recv(Reply, 0, 1000)),
+                    Stop = await_direct_node(Node, D + 15000),
+                    ?assertMatch(
+                        #{result := ok, registry := undefined, transports := undefined}, Stop
+                    ),
+                    ?assert(maps:get(dependencies, Stop)),
+                    Elapsed = maps:get(elapsed, Stop),
+                    ?assert(Elapsed >= D andalso Elapsed < D + 2000),
+                    lists:foreach(
+                        fun(S) ->
+                            ?assertEqual({error, closed}, gen_tcp:recv(S, 0, 1000))
+                        end,
+                        [In, Out]
+                    ),
+                    ?assertEqual({error, timeout}, gen_tcp:accept(L, 100)),
+                    Logs = lists:nthtail(Mark, node_logs(Node)),
+                    assert_disconnect_deadlines(Logs, D, 3, 2),
+                    ?assertEqual(
+                        3, length([E || #{<<"event">> := <<"diameter.peer.down">>} = E <- Logs])
+                    ),
+                    ?assertEqual([], [
+                        E
+                     || #{<<"event">> := Event} = E <- Logs,
+                        Event =:= <<"diameter.peer.up">> orelse
+                            Event =:= <<"diameter.peer.connecting">>
+                    ])
+                after
+                    gen_tcp:close(Reply)
+                end
+            after
+                gen_tcp:close(In)
+            end
+        after
+            gen_tcp:close(Out)
+        end
+    after
+        gen_tcp:close(L)
+    end.
+
+start_direct_node(Options) ->
+    %% The peers in this node still need the Diameter codec's sequence table.
+    {ok, _} = application:ensure_all_started(diameter),
+    Root = private_root(),
+    Fixture = Options#{
+        directory => Root,
+        environment => application:get_all_env(opendsc)
+    },
+    Parent = self(),
+    Runner = spawn(fun() ->
+        Result =
+            try
+                opendsc_config_node:run_case(?MODULE, direct_stop, Fixture)
+            catch
+                Class:Reason -> {Class, Reason}
+            end,
+        Parent ! {direct_node, self(), Result}
+    end),
+    Node = #{root => Root, runner => Runner},
+    await_node(Node, fun() -> filelib:is_regular(filename:join(Root, "ready")) end, 30000),
+    Node.
+
+release_direct_node(#{root := Root}) ->
+    file:write_file(filename:join(Root, "go"), <<>>).
+
+%% The owned node must report its stop observation and then be stopped by the
+%% F10 guard: a zero or assertion-failure (74) exit is not a fatal-stop proof.
+await_direct_node(#{runner := Runner}, Timeout) ->
+    receive
+        {direct_node, Runner, #{exit_status := Status, output := Output} = Result} ->
+            ?assert(Status =/= 0, Result),
+            ?assert(Status =/= 74, Result),
+            ?assertNotEqual(nomatch, binary:match(Output, <<"f10_fatal">>), Result),
+            {match, [R, Elapsed, Registry, Transports, Dependencies]} = re:run(
+                Output,
+                <<"\\{direct_stop,(\\w+),(\\d+),(\\w+),(\\w+),(\\w+)\\}">>,
+                [{capture, all_but_first, binary}]
+            ),
+            #{
+                result => binary_to_atom(R),
+                elapsed => binary_to_integer(Elapsed),
+                registry => binary_to_atom(Registry),
+                transports => binary_to_atom(Transports),
+                dependencies => Dependencies =:= <<"true">>
+            };
+        {direct_node, Runner, Other} ->
+            ct:fail({direct_node_failed, Other})
+    after Timeout -> ct:fail(direct_node_timeout)
+    end.
+
+node_logs(#{root := Root}) ->
+    case file:read_file(filename:join(Root, "events.jsonl")) of
+        {ok, Bin} -> [json:decode(Line) || Line <- binary:split(Bin, <<"\n">>, [global, trim_all])];
+        {error, enoent} -> []
+    end.
+
+%% Wait until the node has logged Count events of Name; return the log length.
+await_node_events(Node, Name, Count) ->
+    await_node(
+        Node,
+        fun() ->
+            length([L || #{<<"event">> := E} = L <- node_logs(Node), E =:= Name]) >= Count
+        end,
+        5000
+    ),
+    length(node_logs(Node)).
+
+await_node(#{runner := Runner} = Node, Ready, Timeout) ->
+    case Ready() of
+        true ->
+            ok;
+        false when Timeout =< 0 ->
+            ct:fail(direct_node_not_ready);
+        false ->
+            receive
+                {direct_node, Runner, Early} -> ct:fail({direct_node_exited, Early})
+            after 20 -> await_node(Node, Ready, Timeout - 20)
+            end
+    end.
+
+%% Owned-node side of the direct-stop cases; never returns, because the guard
+%% stops the node once the supervisor is gone.
+child_case(direct_stop, #{directory := Root, environment := Environment} = Fixture) ->
+    Events = filename:join(Root, "events.jsonl"),
+    Writer = spawn(fun() -> event_writer(Events) end),
+    ok = logger:add_handler(
+        opendsc_direct_capture,
+        opendsc_capture_handler,
+        #{level => all, config => #{owner => Writer}}
+    ),
+    _ = application:load(opendsc),
+    lists:foreach(fun({K, V}) -> ok = application:set_env(opendsc, K, V) end, Environment),
+    ok = opendsc:start(),
+    ok = file:write_file(filename:join(Root, "ready"), <<>>),
+    await_go(filename:join(Root, "go"), 30000),
+    case maps:get(expire_budget, Fixture, false) of
+        true ->
+            _ = sys:replace_state(opendsc_service, fun(State) ->
+                State#{deadline => erlang:monotonic_time(millisecond) + 100}
+            end),
+            ok;
+        false ->
+            ok
+    end,
+    Sup = whereis(opendsc_sup),
+    Start = erlang:monotonic_time(millisecond),
+    Result = gen_server:stop(Sup, normal, maps:get(stop_timeout, Fixture)),
+    Apps = application:which_applications(),
+    erlang:display(
+        {direct_stop, Result, erlang:monotonic_time(millisecond) - Start,
+            whereis(opendsc_registry), diameter:service_info(opendsc, transport),
+            lists:all(fun(App) -> lists:keymember(App, 1, Apps) end, [diameter, sasl, os_mon])}
+    ),
+    timer:sleep(infinity).
+
+event_writer(File) ->
+    receive
+        {json_log, Bin} ->
+            ok = file:write_file(File, [Bin, $\n], [append]),
+            event_writer(File)
+    end.
+
+await_go(File, Timeout) when Timeout > 0 ->
+    case filelib:is_regular(File) of
+        true ->
+            ok;
+        false ->
+            timer:sleep(20),
+            await_go(File, Timeout - 20)
+    end.
+
 registry_restart(Config) ->
     setup(Config, []),
     ok = opendsc:start(),
@@ -266,7 +475,26 @@ configuration_files(Config) ->
         end,
         [<<"{">>, <<"[]">>, <<"{}">>, <<"{\"peers\":true}">>]
     ),
-    ok = application:set_env(opendsc, peers_file, ?config(priv_dir, Config)),
+    %% An unprotected primary location is a bounded bootstrap failure that
+    %% restores the logger, so a corrected configuration can start afterwards.
+    ok = file:write_file(File, json:encode(#{<<"schema_version">> => 2, <<"peers">> => []})),
+    Shared = filename:join(private_root(), "shared"),
+    ok = file:make_dir(Shared),
+    ok = file:change_mode(Shared, 8#777),
+    {ok, _} = file:copy(File, filename:join(Shared, "peers.json")),
+    ok = application:set_env(opendsc, peers_file, filename:join(Shared, "peers.json")),
+    _ = collect_logs([]),
+    ?assertMatch(
+        {error, {opendsc, {#{event := <<"config.bootstrap_invalid">>, setting := peers_file}, _}}},
+        opendsc:start()
+    ),
+    ?assertMatch(
+        [#{<<"event">> := <<"config.bootstrap_invalid">>}],
+        [L || #{<<"event">> := <<"config.bootstrap_invalid">>} = L <- collect_logs([])]
+    ),
+    {ok, #{filters := Filters}} = logger:get_handler_config(default),
+    ?assertNot(lists:keymember(opendsc_safety, 1, Filters)),
+    ok = application:set_env(opendsc, peers_file, private_root()),
     ?assertMatch({error, _}, opendsc:start()).
 unreachable_outbound(Config) ->
     {Address, Family} = endpoint(Config),
@@ -386,25 +614,18 @@ shutdown_worker_failure(Config) ->
 direct_budget_failure(Config) ->
     setup(Config, [peer(<<"in.example.net">>, Config)]),
     ok = application:set_env(opendsc, dpa_timeout_ms, 6000),
-    ok = opendsc:start(),
+    Node = start_direct_node(#{stop_timeout => 2000, expire_budget => true}),
     {ok, Port} = application:get_env(opendsc, listen_port),
     S = connect(Port, <<"in.example.net">>),
-    Parent = self(),
-    Sup = whereis(opendsc_sup),
     try
-        _ = sys:replace_state(opendsc_service, fun(State) ->
-            State#{deadline => erlang:monotonic_time(millisecond) + 100}
-        end),
-        Start = erlang:monotonic_time(millisecond),
-        spawn(fun() -> Parent ! {direct_failed_stop, gen_server:stop(Sup, normal, 2000)} end),
+        Mark = await_node_events(Node, <<"diameter.peer.up">>, 1),
+        ok = release_direct_node(Node),
         {ok, _} = opendsc_test_peer:recv(S, 1000),
-        receive
-            {direct_failed_stop, Result} -> ?assertEqual(ok, Result)
-        after 2000 -> ct:fail(direct_failure_timeout)
-        end,
-        ?assert(erlang:monotonic_time(millisecond) - Start < 1500),
+        Stop = await_direct_node(Node, 15000),
+        ?assertMatch(#{result := ok}, Stop),
+        ?assert(maps:get(elapsed, Stop) < 1500),
         ?assertEqual({error, closed}, gen_tcp:recv(S, 0, 1000)),
-        Logs = collect_logs([]),
+        Logs = lists:nthtail(Mark, node_logs(Node)),
         ?assert(
             lists:any(
                 fun(L) ->
@@ -414,14 +635,11 @@ direct_budget_failure(Config) ->
                 Logs
             )
         ),
-        ?assertEqual([], [L || #{<<"event">> := <<"diameter.peer.dpa_timeout">>} = L <- Logs]),
-        ok = application:stop(opendsc),
-        ok = opendsc:start(),
-        Transports = diameter:service_info(opendsc, transport),
-        ?assertEqual(1, length([T || T <- Transports, proplists:get_value(type, T) =:= listen]))
+        ?assertEqual([], [L || #{<<"event">> := <<"diameter.peer.dpa_timeout">>} = L <- Logs])
+        %% A restart in the same node is no longer possible after a direct
+        %% stop; restart after a public stop is covered by shutdown_failure/2.
     after
-        gen_tcp:close(S),
-        opendsc:stop()
+        gen_tcp:close(S)
     end.
 shutdown_failure(Config, Mode) ->
     setup(Config, [peer(<<"in.example.net">>, Config)]),
@@ -1301,7 +1519,10 @@ admission_matrix(Config) ->
                                 {<<"wrong.example.net">>, <<"example.net">>,
                                     <<"identity_mismatch">>},
                                 {<<"in.example.net">>, <<"wrong.net">>, <<"identity_mismatch">>},
-                                {<<"out.example.net">>, <<"example.net">>, <<"wrong_direction">>}
+                                %% F10: a dedicated endpoint admits only its assigned
+                                %% peer, so an outbound-only identity is a mismatch
+                                %% there, no longer a direction error.
+                                {<<"out.example.net">>, <<"example.net">>, <<"identity_mismatch">>}
                             ]
                         ),
                         {ok, S1} = gen_tcp:connect(
@@ -1560,37 +1781,37 @@ healthy_watchdog(Config) ->
     end.
 
 configuration_snapshot(Config) ->
+    %% F10: one invalid entry rejects the whole document; nothing is skipped
+    %% and no value from the rejected entry reaches a diagnostic.
     Invalid = (peer(<<"invalid.example.net">>, Config))#{
         <<"secret">> => <<"synthetic-invalid-secret">>
     },
     setup(Config, [Invalid, peer(<<"in.example.net">>, Config)]),
+    _ = collect_logs([]),
+    ?assertMatch({error, _}, opendsc:start()),
+    ?assertEqual(undefined, whereis(opendsc_service)),
+    Rejected = collect_logs([]),
+    ?assertEqual([], [
+        L
+     || #{<<"event">> := E} = L <- Rejected,
+        E =:= <<"config.peers_loaded">> orelse E =:= <<"diameter.peer.up">>
+    ]),
+    ?assertEqual(
+        nomatch,
+        binary:match(iolist_to_binary(json:encode(Rejected)), <<"synthetic-invalid-secret">>)
+    ),
+    %% The started snapshot is not reread from a later primary rewrite.
+    setup(Config, [peer(<<"in.example.net">>, Config)]),
     ok = opendsc:start(),
     {ok, Port} = application:get_env(opendsc, listen_port),
     {ok, File} = application:get_env(opendsc, peers_file),
     try
-        InvalidLog = wait_event(
-            <<"config.peer_invalid">>,
-            erlang:monotonic_time(millisecond) + 1000
-        ),
-        ?assertEqual(
-            <<"invalid.example.net">>, opendsc_log_test_helpers:field(InvalidLog, <<"peer_id">>)
-        ),
-        ?assertEqual(1, opendsc_log_test_helpers:field(InvalidLog, <<"index">>)),
-        ?assertEqual(<<"unknown_field">>, opendsc_log_test_helpers:field(InvalidLog, <<"reason">>)),
-        ?assertEqual(<<"secret">>, opendsc_log_test_helpers:field(InvalidLog, <<"field">>)),
-        ?assertEqual(
-            nomatch,
-            binary:match(
-                iolist_to_binary(json:encode(InvalidLog)),
-                <<"synthetic-invalid-secret">>
-            )
-        ),
-        Loaded = wait_event(<<"config.peers_loaded">>, erlang:monotonic_time(millisecond) + 1000),
-        ?assertEqual(1, opendsc_log_test_helpers:field(Loaded, <<"loaded">>)),
-        ?assertEqual(1, opendsc_log_test_helpers:field(Loaded, <<"skipped">>)),
-        ok = file:write_file(File, <<"{\"peers\":[]}">>),
+        {ok, #{version := Version}} = opendsc_config:snapshot(),
+        _ = collect_logs([]),
+        ok = file:write_file(File, <<"{\"schema_version\":2,\"peers\":[]}">>),
         S = connect(Port, <<"in.example.net">>),
         gen_tcp:close(S),
+        ?assertMatch({ok, #{version := Version}}, opendsc_config:snapshot()),
         Later = collect_logs([]),
         ?assertEqual([], [
             L
@@ -1632,7 +1853,7 @@ client_socket(Port) ->
         end,
     gen_tcp:connect(Address, Port, [Family, binary, {active, false}], 1000).
 connect(Port, Host) ->
-    {ok, S} = client_socket(Port),
+    {ok, S} = client_socket(peer_port(Host, Port)),
     {ok, {Address, _}} = inet:sockname(S),
     ok = gen_tcp:send(
         S,
@@ -1834,20 +2055,61 @@ configured_inbound(Config) ->
 
 setup(Config, Peers) ->
     _ = application:load(opendsc),
-    File = filename:join(?config(priv_dir, Config), "peers.json"),
-    ok = file:write_file(File, json:encode(#{<<"peers">> => Peers})),
+    StateDir = state_dir(),
+    File = filename:join(filename:dirname(StateDir), "peers.json"),
     {Address, Family} = endpoint(Config),
-    {ok, L} = gen_tcp:listen(0, [Family, {ip, Address}, {active, false}]),
-    {ok, {_, Port}} = inet:sockname(L),
-    ok = gen_tcp:close(L),
+    AddressText = list_to_binary(inet:ntoa(Address)),
+    Port = free_port(Address, Family),
+    %% F10 opens one dedicated listener per assigned inbound peer (ADR-0011).
+    %% The first inbound peer keeps the primary endpoint, so cases that read
+    %% listen_port still reach it; every further inbound peer gets its own
+    %% endpoint, resolved by connect/2 through peer_port/2. A case without an
+    %% inbound peer gets a synthetic one so the primary endpoint still accepts
+    %% connections for unknown-peer and timeout assertions.
+    Configured =
+        case [P || #{<<"direction">> := <<"inbound">>} = P <- Peers] of
+            [] -> Peers ++ [placeholder_peer(Config)];
+            _ -> Peers
+        end,
+    {Assigned, Listeners, Ports} = lists:foldl(
+        fun
+            (#{<<"direction">> := <<"inbound">>} = P, {Ps, Ls, Map}) when
+                not is_map_key(<<"listener_id">>, P)
+            ->
+                Host = maps:get(<<"origin_host">>, P, undefined),
+                case maps:size(Map) of
+                    0 ->
+                        {[P#{<<"listener_id">> => <<"tcp-primary">>} | Ps], Ls, Map#{Host => Port}};
+                    N ->
+                        Id = <<"peer-", (integer_to_binary(N))/binary>>,
+                        Extra = free_port(Address, Family),
+                        {
+                            [P#{<<"listener_id">> => Id} | Ps],
+                            [#{id => Id, addresses => [AddressText], port => Extra} | Ls],
+                            Map#{Host => Extra}
+                        }
+                end;
+            (P, {Ps, Ls, Map}) ->
+                {[P | Ps], Ls, Map}
+        end,
+        {[], [], #{}},
+        Configured
+    ),
+    persistent_term:put({?MODULE, peer_ports}, Ports),
+    ok = file:write_file(
+        File, json:encode(#{<<"schema_version">> => 2, <<"peers">> => lists:reverse(Assigned)})
+    ),
+    ok = file:change_mode(File, 8#600),
     lists:foreach(
         fun({K, V}) -> ok = application:set_env(opendsc, K, V) end,
         [
             {origin_host, <<"opendsc.example.net">>},
             {origin_realm, <<"example.net">>},
-            {listen_address, list_to_binary(inet:ntoa(Address))},
+            {listen_address, AddressText},
             {listen_port, Port},
+            {tcp_listeners, lists:reverse(Listeners)},
             {peers_file, File},
+            {config_state_dir, StateDir},
             {vendor_id, 10415},
             {tw_ms, 6000},
             {tc_ms, proplists:get_value(tc_ms, Config, 1000)},
@@ -1855,3 +2117,49 @@ setup(Config, Peers) ->
             {dpa_timeout_ms, 200}
         ]
     ).
+
+%% The synthetic peer's remote address is a documentation address, so no
+%% loopback connection is ever attributed to it.
+placeholder_peer(Config) ->
+    Remote =
+        case endpoint(Config) of
+            {_, inet} -> <<"192.0.2.1">>;
+            {_, inet6} -> <<"2001:db8::1">>
+        end,
+    (peer(<<"placeholder.example.net">>, Config))#{<<"address">> => Remote}.
+
+free_port(Address, Family) ->
+    {ok, L} = gen_tcp:listen(0, [Family, {ip, Address}, {active, false}]),
+    {ok, {_, Port}} = inet:sockname(L),
+    ok = gen_tcp:close(L),
+    Port.
+
+%% Dedicated endpoint of a configured inbound peer; unknown hosts use Default.
+peer_port(Host, Default) ->
+    maps:get(Host, persistent_term:get({?MODULE, peer_ports}, #{}), Default).
+
+%% F10 requires a private state directory; each case owns a fresh one.
+state_dir() ->
+    remove_state_dir(),
+    Root =
+        "/tmp/opendsc-peer-state-" ++
+            binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(8))),
+    ok = file:make_dir(Root),
+    ok = file:change_mode(Root, 8#700),
+    StateDir = filename:join(Root, "state"),
+    ok = file:make_dir(StateDir),
+    ok = file:change_mode(StateDir, 8#700),
+    StateDir.
+
+private_root() ->
+    {ok, StateDir} = application:get_env(opendsc, config_state_dir),
+    filename:dirname(StateDir).
+
+remove_state_dir() ->
+    case application:get_env(opendsc, config_state_dir) of
+        {ok, "/tmp/opendsc-peer-state-" ++ _ = StateDir} ->
+            _ = file:del_dir_r(filename:dirname(StateDir)),
+            ok = application:unset_env(opendsc, config_state_dir);
+        _ ->
+            ok
+    end.

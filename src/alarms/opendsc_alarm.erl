@@ -5,7 +5,7 @@
     "This module reads no configuration.\n"
 >>.
 -behaviour(gen_server).
--export([start_link/0, raise/4, clear/2, active/0, history/1, history_query/1, ack/2]).
+-export([start_link/0, raise/4, clear/2, condition/2, active/0, history/1, history_query/1, ack/2]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2, code_change/3]).
 
 -doc "Start the linked in-node alarm API process. Introduced in F5 (unreleased).".
@@ -31,6 +31,16 @@ raise(Type, Object, Severity, Details) ->
 -spec clear(atom(), term()) -> ok | {error, atom()}.
 clear(Type, Object) ->
     submit(Type, Object, major, {clear_alarm, {opendsc_alarm, Type, Object}}).
+
+-doc """
+Submit a peer or realm condition transition only if the given committed
+configuration version is still current. Returns `stale_configuration` on a
+version mismatch and `not_found` when clearing an absent retired condition.
+Introduced in 0.1.0. Unreleased F10 addition.
+""".
+-spec condition(non_neg_integer(), tuple()) -> ok | {error, atom()}.
+condition(Version, Action) ->
+    available_call(fun() -> gen_server:call(?MODULE, {condition, Version, Action}) end).
 
 -doc "Return the current volatile active alarm records. Introduced in F5 (unreleased).".
 -spec active() -> [map()] | {error, unavailable}.
@@ -62,6 +72,8 @@ init([]) -> {ok, #{}}.
 handle_call({submit, Type, Object, Severity, Event}, _, State) ->
     {reply, available_call(fun() -> opendsc_alarm_store:submit(Type, Object, Severity, Event) end),
         State};
+handle_call({condition, Version, Action}, _, State) ->
+    {reply, available_call(fun() -> opendsc_alarm_store:condition(Version, Action) end), State};
 handle_call(active, _, State) ->
     {reply, available_call(fun opendsc_alarm_store:active/0), State};
 handle_call({history, N}, _, State) ->

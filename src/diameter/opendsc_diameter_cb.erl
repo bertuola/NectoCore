@@ -5,10 +5,10 @@
     "| Parameter | Source | Type | Default | Valid values | Change class | Effect |\n",
     "| --- | --- | --- | --- | --- | --- | --- |\n",
     "| dpa_timeout_ms | bootstrap | Positive integer (ms) | 2000 | Greater than zero | cold | startup failure |\n",
-    "| routes[].peer_id | peer_file | Nonempty string | optional | Legacy alternative to peers; exact id of a retained valid peer | cold | skip log entry |\n",
-    "| routes[].peers | peer_file | Array of candidates | required with peer id alternative | Nonempty; at most four named-route candidates; unique exact retained peer IDs | cold | skip log entry |\n",
-    "| routes[].timeout_ms | peer_file | Integer (ms) | 1000 | 100 through 5000 per peer attempt | cold | skip log entry |\n",
-    "| routes[].failover | peer_file | Object | #{on_timeout => false,result_codes => []} | Distinct base Result-Codes 3000 through 5999; connection failures always permit retry | cold | skip log entry |\n"
+    "| routes[].peer_id | peer_file | Nonempty string | optional | Legacy alternative to peers; exact id of a retained valid peer | hot | document rejection |\n",
+    "| routes[].peers | peer_file | Array of candidates | required with peer id alternative | Nonempty; at most four named-route candidates; unique exact retained peer IDs | hot | document rejection |\n",
+    "| routes[].timeout_ms | peer_file | Integer (ms) | 1000 | 100 through 5000 per peer attempt | hot | document rejection |\n",
+    "| routes[].failover | peer_file | Object | #{on_timeout => false,result_codes => []} | Distinct base Result-Codes 3000 through 5999; connection failures always permit retry | hot | document rejection |\n"
 >>.
 -include_lib("diameter/include/diameter.hrl").
 -export([
@@ -33,6 +33,48 @@
     handle_answer/5, handle_answer/6,
     handle_error/5, handle_error/6
 ]).
+
+%% Release builds never defer peer-up, so that branch is unreachable there.
+-dialyzer({no_match, [peer_up/3]}).
+-ifdef(TEST).
+-export([test_peer_up/1, test_attempt/1]).
+-define(PEER_UP_KEY, {?MODULE, test_peer_up}).
+-define(ATTEMPT_KEY, {?MODULE, test_attempt}).
+
+-doc "Test-build-only: install a hook that may defer registry peer-up for an owner and its configured peer ID. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec test_peer_up(fun((pid(), binary() | undefined) -> continue | defer | term())) -> ok.
+test_peer_up(Hook) when is_function(Hook, 2) ->
+    persistent_term:put(?PEER_UP_KEY, Hook).
+
+-doc "Test-build-only: hold a request before selecting a relay attempt to test snapshot/revision pinning across configuration commits. undefined removes the hook. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec test_attempt(undefined | fun(([binary()], map()) -> term())) -> ok.
+test_attempt(undefined) ->
+    _ = persistent_term:erase(?ATTEMPT_KEY),
+    ok;
+test_attempt(Hook) when is_function(Hook, 2) ->
+    persistent_term:put(?ATTEMPT_KEY, Hook).
+
+attempt_gate(Tried, Context) ->
+    case persistent_term:get(?ATTEMPT_KEY, undefined) of
+        undefined -> continue;
+        Hook -> Hook(Tried, Context)
+    end.
+
+peer_up_gate(Owner) ->
+    case persistent_term:get(?PEER_UP_KEY, undefined) of
+        undefined ->
+            continue;
+        Hook ->
+            PeerId = maps:get(peer_id, opendsc_registry:routing_context(Owner), undefined),
+            case Hook(Owner, PeerId) of
+                defer -> defer;
+                _ -> continue
+            end
+    end.
+-else.
+peer_up_gate(_Owner) -> continue.
+attempt_gate(_Tried, _Context) -> continue.
+-endif.
 
 -doc "Admit only the configured peer identity and synchronously observed socket source; return the registry's admission result. Introduced in 0.1.0.".
 -spec capabilities(term(), #diameter_caps{}) -> ok | discard | 3010.
@@ -59,7 +101,10 @@ disconnect(_Reason, _Ref, _Peer, Timeout) ->
     {dpr, [{cause, goaway}, {timeout, Timeout}]}.
 -doc "Diameter peer_up/3 callback: record the admitted owner in the registry and return the callback state unchanged. Introduced in 0.1.0.".
 peer_up(_Service, {Owner, _Caps}, State) ->
-    ok = opendsc_registry:peer_up(Owner),
+    case peer_up_gate(Owner) of
+        continue -> ok = opendsc_registry:peer_up(Owner);
+        defer -> ok
+    end,
     State.
 -doc "Diameter peer_down/3 callback: notify the registry that the configured peer went down and leave callback state unchanged. Introduced in 0.1.0.".
 peer_down(_Service, {Owner, _Caps}, State) ->
@@ -151,15 +196,17 @@ peer_down(Service, Peer, State, _) -> peer_down(Service, Peer, State).
 -doc "Decline calls without a selected attempt context. Introduced in 0.1.0. Unreleased F6 addition.".
 pick_peer(_, _, _, _, _) -> false.
 -doc "Intersect the selected attempt with live OTP and registry eligibility. Introduced in 0.1.0. Unreleased F6 addition.".
-pick_peer(Local, Remote, Service, _, _, #{selected := {Owner, Id}, fields := Fields}) ->
+pick_peer(Local, Remote, Service, _, _, #{selected := {Owner, Id}, fields := Fields} = Context) ->
+    Revisions = maps:get(revisions, Context, undefined),
     case
         [
             P
          || {O, Caps} = P <- Local ++ Remote,
             O =:= Owner,
+            dispatch_allowed(),
             lists:keymember(O, 1, live_peers(Service)),
             supports(Caps, maps:get(application_id, Fields)),
-            opendsc_registry:routing_peer(O, Id)
+            route_peer(O, Id, Revisions)
         ]
     of
         [Peer | _] -> {ok, Peer};
@@ -220,21 +267,76 @@ handle_request(
         [] when not H#diameter_header.is_proxiable ->
             reject(Packet, Caps, Owner, 3002, not_proxiable, #{});
         [] ->
-            case opendsc_routing:envelope(Packet) of
-                {error, Code, Avp} ->
-                    invalid(Packet#diameter_packet{errors = [{Code, Avp}]}, Caps, Owner, Code);
-                {ok, Envelope} ->
-                    case
-                        opendsc_routing:attempt_plan(
-                            Envelope,
-                            H#diameter_header.application_id,
-                            Routes,
-                            iolist_to_binary(Local)
-                        )
-                    of
-                        {error, Code, Reason} -> reject(Packet, Caps, Owner, Code, Reason, #{});
-                        {ok, Attempts} -> forward(Packet, Service, Caps, Owner, Attempts)
+            case dispatch_allowed() of
+                false ->
+                    reject(Packet, Caps, Owner, 3002, no_application_route, #{});
+                true ->
+                    {Plan, Revisions} = captured_routes(Routes),
+                    case ingress_allowed(Owner, Revisions) of
+                        true ->
+                            route_request(
+                                Packet, Service, Caps, Owner, H, Local, Plan, Revisions
+                            );
+                        false ->
+                            reject(Packet, Caps, Owner, 3002, ingress_not_admitted, #{})
                     end
+            end
+    end.
+
+%% One snapshot read per request; every retry attempt reuses it.
+captured_routes(Fallback) ->
+    case persistent_term:get({opendsc, config}, undefined) of
+        #{routing := Routing, peer_revisions := Revisions} -> {Routing, Revisions};
+        _ -> {Fallback, undefined}
+    end.
+
+%% A connection whose peer generation is not in the captured snapshot (for example a
+%% warm candidate before commit, or a replaced revision) must not inject traffic.
+ingress_allowed(_Owner, undefined) ->
+    true;
+ingress_allowed(Owner, Revisions) ->
+    case maps:get(peer_id, opendsc_registry:routing_context(Owner), undefined) of
+        undefined -> false;
+        PeerId -> route_peer(Owner, PeerId, Revisions)
+    end.
+
+route_peer(Owner, PeerId, undefined) ->
+    opendsc_registry:routing_peer(Owner, PeerId);
+route_peer(Owner, PeerId, Revisions) ->
+    case maps:find(PeerId, Revisions) of
+        {ok, Revision} -> opendsc_registry:routing_peer(Owner, PeerId, Revision);
+        error -> false
+    end.
+
+route_request(Packet, Service, Caps, Owner, H, Local, Routes, Revisions) ->
+    case opendsc_routing:envelope(Packet) of
+        {error, Code, Avp} ->
+            invalid(Packet#diameter_packet{errors = [{Code, Avp}]}, Caps, Owner, Code);
+        {ok, Envelope} ->
+            case
+                opendsc_routing:attempt_plan(
+                    Envelope,
+                    H#diameter_header.application_id,
+                    Routes,
+                    iolist_to_binary(Local)
+                )
+            of
+                {error, Code, Reason} -> reject(Packet, Caps, Owner, Code, Reason, #{});
+                {ok, Attempts} -> forward(Packet, Service, Caps, Owner, Attempts, Revisions)
+            end
+    end.
+
+dispatch_allowed() ->
+    case whereis(opendsc_config_guard) of
+        undefined ->
+            not lists:keymember(opendsc, 1, application:which_applications());
+        _Pid ->
+            try opendsc_config_guard:dispatch_allowed() of
+                Allowed -> Allowed
+            catch
+                exit:{noproc, _} -> false;
+                exit:{normal, _} -> false;
+                exit:{timeout, _} -> false
             end
     end.
 
@@ -265,11 +367,13 @@ forward(
     Service,
     #diameter_caps{origin_host = {_, Sender}} = Caps,
     Owner,
-    Attempts
+    Attempts,
+    Revisions
 ) ->
     Ingress = opendsc_registry:routing_context(Owner),
     Context = #{
         ingress => Owner,
+        revisions => Revisions,
         fields => maps:merge(Ingress, opendsc_routing:context(Packet))
     },
     RouteRecord = #diameter_avp{data = {diameter_gen_base_rfc6733, 'Route-Record', Sender}},
@@ -313,6 +417,7 @@ attempt(_Service, _Request, [], Context, Tried, First, _Trigger) ->
         end,
     {Result, maps:get(fields, Context)};
 attempt(Service, Request, [Pool | Rest], Context, Tried, First, Trigger) ->
+    _ = attempt_gate(Tried, Context),
     Candidates = [
         P
      || P <- maps:get(peers, Pool),
@@ -324,7 +429,7 @@ attempt(Service, Request, [Pool | Rest], Context, Tried, First, Trigger) ->
         O =/= maps:get(ingress, Context),
         supports(Caps, maps:get(application_id, maps:get(fields, Context))),
         #{peer_id := Id} <- Candidates,
-        opendsc_registry:routing_peer(O, Id)
+        route_peer(O, Id, maps:get(revisions, Context, undefined))
     ],
     Ids = lists:usort([Id || {_, Id} <- Eligible]),
     Total = opendsc_routing:weight_total(Candidates, Ids),

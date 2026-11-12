@@ -3,23 +3,32 @@
 **Status:** F1 is a locally implemented TCP peer-connectivity foundation; F3
 relay routing is locally accepted and F6 runtime integration has focused
 OTP 29.1.2 verification with
-acceptance gates open. This is not a production-ready routing agent; no
-F1/F2 formal closure or release is claimed.
+acceptance gates open. F10 runtime configuration is implemented in part and
+under verification, not accepted or deployable. This is not a production-ready
+routing agent; no F1/F2 formal closure or release is claimed.
 
 ## Current process and ownership model
 
 `opendsc:start/0` starts the OTP application. The application callback preserves
 the current default logger configuration, installs the payload-free JSON
-formatter, validates bootstrap settings, reads peers and routes once, and starts
-the supervisor. Invalid bootstrap configuration or an unreadable/malformed peer
-file fails startup; an absent file warns and starts with empty peers and routes.
+formatter, validates bootstrap and protected storage, and starts the supervisor.
+The configuration owner selects a validated primary, seed or last-known-good
+source. Invalid entries reject the complete source; no usable source fails
+startup rather than starting with empty peers. Source selection checks SCTP
+capability, but an actual listener bind failure after selection still fails
+startup without retrying another source.
 
 The supervisor uses `rest_for_one` ordering:
 
-1. `opendsc_registry` owns serialized connection associations, inbound admission
+1. `opendsc_config_guard` monitors the configuration authority and arms an
+   independent fail-closed enforcer for uncertain changes.
+2. `opendsc_config` owns serialized writes, prepared snapshots, history and
+   persistence obligations.
+3. `opendsc_registry` owns serialized connection associations, inbound admission
    reservations, terminal-event joins, and a private ETS table containing live
    connection context.
-2. `opendsc_service` owns the OTP Diameter service, listener, outbound
+4. `opendsc_alarm_sup` supervises the Linux alarm subsystem.
+5. `opendsc_service` owns the OTP Diameter service, dedicated listeners, outbound
    transports, subscription, and bounded shutdown coordination.
 
 The service relies on OTP `diameter` for the Diameter peer state machines,
@@ -35,11 +44,18 @@ does not expose the ETS table as a public status API.
 flowchart TD
     API["opendsc:start / opendsc:stop"] --> APP["OTP application and configuration"]
     APP --> SUP["rest_for_one supervisor"]
+    SUP --> GUARD["Configuration guard"]
+    GUARD --> ENF["Independent fatal-deadline enforcer"]
+    SUP --> CFG["Single configuration authority"]
+    CFG --> STORE["Protected primary, history and recovery store"]
+    CFG --> SNAP["Committed immutable snapshot"]
     SUP --> REG["Registry and private connection table"]
     SUP --> SVC["Diameter service and transports"]
-    SVC --> TCP["diameter_tcp through observed gen_tcp sockets"]
-    TCP --> REG
+    SUP --> ALARM["Alarm supervisor on Linux"]
+    SVC --> TRANSPORT["OTP TCP/SCTP with observed socket endpoints"]
+    TRANSPORT --> REG
     SVC --> CB["Capabilities, disconnect, and request callbacks"]
+    SNAP --> CB
     CB --> REG
     CB --> ROUTE["Pure immutable realm/Application-Id routing helper"]
     CB --> CALL["Public diameter:call transaction adapter"]
@@ -63,7 +79,9 @@ Payload AVPs remain opaque unless a rule decodes a selected dictionary path;
 matching never rewrites the original AVPs. F6 adds no production 3GPP dictionary;
 the S6a/S6d and synthetic application dictionaries are test fixtures.
 
-The immutable route map contains configuration, never live connectivity.
+The immutable snapshot contains prepared route and peer configuration, never
+live connectivity. Each request captures one snapshot and retains its peer
+definition revisions for selection and retries across a later commit.
 The registry remains the admission/association owner. Candidate selection
 rechecks configured identity, admitted ownership, the public Diameter
 connections view's `watchdog=okay` state, exchanged application capabilities,
@@ -96,7 +114,8 @@ exhaustion preserves its first triggering answer; other exhaustion yields 3002.
 Every alternate sets T. Safe routing events hash Session-Id, never payload
 or configured predicate literals;
 bounded telemetry is send intent, not successful delivery.
-The supported runtime transport remains TCP over IPv4 or IPv6.
+TCP and SCTP use OTP transport ownership; F8 and interoperability acceptance
+remain open. F9 TLS is blocked and must not be enabled as part of F10.
 
 ## Current and future architecture
 
@@ -109,8 +128,10 @@ The supported runtime transport remains TCP over IPv4 or IPv6.
   recovery and persistent transition history. Linux starts F5 only after
   history-path and independently supervised sampler preflight; Windows keeps
   normal application startup with F5 disabled. Feature acceptance remains open.
-- F8 and F9 add SCTP and TLS respectively.
-- F10 adds runtime configuration; F1 configuration is read at startup.
+- F8 SCTP is in progress; F9 TLS remains blocked.
+- F10 implements a local version-checked core configuration API, dedicated
+  listener ownership, compensation, persistence and recovery with focused
+  evidence. Its complete acceptance gates remain open.
 - F11 adds readiness integration, request draining, backup, and upgrade
   lifecycle.
 - F13 and F16 add in-node and REST backends; neither exists in F1.

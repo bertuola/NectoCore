@@ -1,0 +1,1393 @@
+# F10 validation guide
+
+## Current state and prerequisites
+
+**F10 remains incomplete and not deployable.** The approved
+[dedicated-endpoint design](contracts/peer-transitions.md#dedicated-listener-endpoints)
+resolves the shared-inbound topology blocker. The standalone topology suite,
+isolated test support and guard feasibility model exist and pass. Strict
+schema, registry-generation, durable-store, observability and real-node CT
+assertions are authored. T020 now integrates the manager, guard, registry,
+alarms and Diameter service at startup/shutdown, with schema-2 bootstrap and
+default-deny dispatch. Runtime mutation, warm peer changes and startup paths are present, but
+persistence recovery and full F10 acceptance remain incomplete. Missing or
+unexecuted suites are not passing evidence.
+
+Use Linux, exact OTP 29.1.2/rebar3 3.28.0, an unprivileged test identity,
+private per-suite files and synthetic loopback peers. Fatal-stop tests must
+run in separately spawned test BEAM nodes, never the developer/current node.
+SCTP tests require actual supported SCTP; unavailable capability remains an
+explicit acceptance gap. F9 TLS stays blocked.
+
+The [API](contracts/configuration-api.md), [persistence](contracts/persistence.md),
+[peer transitions](contracts/peer-transitions.md) and [model](data-model.md)
+define assertions; do not invent alternate shortcuts in the guide.
+
+## Planning evidence already obtained
+
+An isolated pinned VM verified file and directory sync with same-directory
+rename and real permission denial, strict duplicate-key JSON callbacks plus
+trailing-data visibility, and 200 atomic swaps/8,000 single-fetch primitive
+observations. The probe fixture was removed. These are not real F10
+PropEr/CT, warm-lifecycle or crash/power-loss acceptance.
+
+The standalone `opendsc_config_lifecycle_spike_SUITE` passes **8/8** cases on
+the pinned runtime, with real TCP and SCTP. For each transport it records the
+shared-listener limitation, dedicated targeted cause-2 DPR/DPA, no-DPA deadline,
+unaffected application responses/Ref preservation, endpoint reuse under a fresh
+Ref, and wrong-endpoint identity rejection. It does not start the production
+OpenDSC service or implement the manager/admission/compensation.
+Independent interoperability, production coverage and F10 acceptance remain open.
+
+## Implementation evidence
+
+On 2026-11-10, T001 was rerun on OTP **29.1.2**, ERTS **17.1.1** and
+rebar3 **3.28.0**, using the topology command below and
+`REBAR_BASE_DIR="$PWD/_build/f10-runtime-config-validation"`.
+All **8/8** TCP/SCTP cases passed, including real kernel SCTP, shared-listener
+negative characterization, dedicated DPR/DPA/no-DPA, unaffected traffic,
+endpoint reuse and identity rejection. Fresh-build PropEr dependency
+compilation emitted existing OTP compatibility warnings; the OpenDSC strict
+pin pre-hook and compilation succeeded. This was not a coverage or full
+acceptance run.
+
+T002 registers `test/config` exactly once in both test-profile source and CT
+directory lists. Existing Erlang/universal ignore patterns were verified;
+no ignore-file changes or dependency/pin changes were needed.
+T003 adds owned private JSON/catalogue fixtures and a test-build-only ordered
+fault transport. Focused EUnit results: **4/4** passed for exceptional
+cleanup/permission restoration, ordered start/inverse failure and explicitly
+released delayed completion, plus the synthetic peer's existing address
+constraints. The missing local address was demonstrated by a failing test
+before correcting the fixture. The transport delegates successful starts to stock
+OTP TCP/SCTP and is not an operator-selectable production transport.
+
+T007 adds a **test-only lifecycle model**, not the production guard, registry
+traffic gates or configuration authority. Its **16/16** assertions passed
+on the pinned runtime: 14 disposable-node scenarios, parent-VM refusal and
+forced timeout cleanup. Combined with T003, the focused run passed **20/20**.
+The child executable comes from the running OTP installation, without EPMD
+or distribution. Only explicitly owned child OS PIDs may be terminated.
+
+The fixture enforcer uses public process monitors and `group_leader/2` to
+survive application process-group teardown. It fences synthetic dispatch,
+detects authority/guard/enforcer loss, refuses a stale authority restart,
+requests public `init:stop(1)` and preserves a five-second absolute hard-exit
+timer during stalled teardown. Fatal cases assert actual nonzero OS exit
+within six seconds of the observed fatal marker; clean-stop cases remain
+alive beyond that bound. The application-local timer negative control
+demonstrates why a timer inside the application group is insufficient.
+
+A stalled fence-call test initially failed with exit 74 after twelve seconds:
+the RPC timeout killed both timer owners. The corrected model reports fence
+failure explicitly, retains the original hard deadline and exits 73 without
+claiming a successful fence. Its forced collector-timeout test also verifies
+the owned child is killed and reaped; the outer test timeout leaves cleanup
+headroom. T018's registry-generation gates and T019's dedicated production
+TCP service listeners now pass; remaining snapshot dispatch,
+admission/compensation and supervisor integration gates remain mandatory in
+T020 and later stories. T014 verifies the standalone production guard
+implementation, not those integrations.
+
+T008 authors the seven-event, two-major-node-alarm, transition serialization,
+catalogue and raw-field privacy assertions. On the pinned runtime,
+the focused observability run compiled and executed **19 tests: 11 passed,
+8 failed as expected before T015/T016**. Missing definitions/catalogue rows
+and leaked raw-path markers are genuine failing assertions, not skipped
+acceptance. The complete output is retained locally under
+`_build/f10-runtime-config-validation/f10-observability-red.log`.
+New field meanings are asserted through the existing nested field-path
+registry; rollback and restoration failure remain distinct outcomes.
+
+T004 authors strict schema/file/map equivalence, duplicate-key/remainder,
+unsupported-feature, reference, explicit migration, managed-base metadata,
+cold mixed-change, compiler-diagnostic and bootstrap-setting assertions.
+The new pure component contracts use `opendsc_config_schema:decode/2` and
+`read/2` with the cold catalogue/import context; prepared snapshots are
+asserted through `opendsc_config:prepare_snapshot/4`. Neither component existed
+at that authoring checkpoint; T011 below implements the validator only.
+Existing governance expectations now require whole-source
+rejection rather than partial acceptance, retaining positive controls and
+checking invalid entries independently. The seeded malformed-input replay
+entry point is `opendsc_config_schema_tests:malformed_trials/2`; its 1,000-trial
+gate was authored but not yet passed at that checkpoint.
+
+The initial focused schema/governance run compiled and executed **35 tests:
+9 passed, 26 failed as expected before T011/T012**. It demonstrates the
+existing decoder's partial acceptance and missing new component paths.
+Output is retained locally in
+`_build/f10-runtime-config-validation/f10-schema-red.log`.
+
+T005 adds six public revision/staging/retirement/default-deny cases. The
+focused registry run executes **37 tests: 31 existing cases pass, six new
+cases fail as expected before T018**. Removed legacy private-ETS inspection:
+tests retain the transport Ref supplied to `begin_owner/4` and observe retained
+or expired context through `routing_context/1`. Generation assertions use
+captured revision arguments, not a fake snapshot publication; real publication
+and callback races remain T009/T030. Output is retained locally in
+`_build/f10-runtime-config-validation/f10-registry-red.log`.
+
+T006 authors **63 durable-store cases**, covering canonical nested-key bytes,
+normalized addresses and content digests; seed/stored metadata; immutable
+conflicts and invalid manifests; orphan non-authority; protected paths,
+ownership and inode replacement; ordered history/primary/cleanup publication;
+read/write/sync/checked-close/rename failures and retries; independent LKG and
+safe pruning. Directory-sync failure after rename must report unknown
+durability, including when a numbered document already exists on retry.
+Failed cleanup remains explicit work after the new manifest is committed.
+The T006-focused run compiled and executed **63 tests, all failing at the
+missing store component as expected before T013**; that was expected-red
+authoring evidence, not passing fault-injection evidence. T013 then added
+`src/config/opendsc_config_store.erl`, with canonical content hashing,
+strict stored-document verification, protected path/identity checks, immutable
+version publication before primary-manifest replacement, independent LKG
+promotion, bounded manifest-based loading/pruning, explicit post-rename
+durability uncertainty and retry bookkeeping. The focused run now passes
+**63/63** store EUnit cases on OTP 29.1.2; production compilation and
+`rebar3 fmt --check`, xref and Dialyzer pass; the documentation contract suite
+passes **9/9**. Test hooks are compile-time test-only. The full strict ExDoc
+command still fails on unresolved links from existing F9/F10 design pages to
+spec artifacts outside the ExDoc extras; this is not a store-module warning.
+T010 still owns real permission denial after apply; the store is not yet
+integrated with production startup or runtime mutation.
+
+T014 adds `src/config/opendsc_config_guard.erl`. A separately monitored
+enforcer is moved to the `init` process group, monitors both the authority and
+guard, fences dispatch through a persistent fatal latch, enforces the supplied
+absolute warm deadline, and requests public nonzero node shutdown before its
+independent hard deadline. Authority binding and state transitions are
+serialized; only the authority can arm, settle or quiesce. Late completion
+cannot cross the recorded deadline, and quiescence disables dispatch without
+claiming pending persistence succeeded. The production guard's five owned-node
+cases pass: clean stop survives beyond the fatal deadline, while guard loss,
+authority loss, warm timeout and stalled application shutdown exit nonzero
+within the bound. The earlier guard-feasibility model suite also remains
+passing. T020 wires startup, shutdown and real application dispatch to the
+production guard; the five owned-node bootstrap cases pass. Runtime warm
+operations remain unavailable.
+
+The store tests define internal component contracts, not new operator APIs:
+`prepare/1` returns a protected context; `publish/3` and `promote/2` return
+an updated context even on error so retries retain identity/rename knowledge.
+`document/2`, `canonical/1`, `verify/2`, `load_primary/1` and
+`load_last_known_good/1` cover encoding and validated reads.
+The proposed `with_io_test_hook/2` must exist only in test builds.
+Its fault/trace callbacks also simulate a changed owner without changing
+host ownership; genuine unprivileged permission denial remains required in T010.
+
+T009 extends the owned-node runner to execute actual application assertions,
+with all required code paths and private mode-0600 arguments. The parent owns
+the F5 sampler and its cleanup, so killing a child cannot strand that helper.
+The runner rejects parent-VM entry, reaps only its own child and restores
+private fixture permissions before argument cleanup. Exit 74 means assertion
+failure and is never accepted as a fatal-stop proof. The combined support/
+guard regression run passed **21/21**: the existing 20 cases plus a private
+argument/normal-exit runner control. This is not a production-guard pass.
+Output is retained locally in
+`_build/f10-runtime-config-validation/f10-node-harness-green.log`.
+
+The new configuration CT suite authors 13 warm/bootstrap cases: failure after
+each completed action, exact old snapshot and public transport intent, unchanged
+peer traffic/Ref, candidate traffic with deferred peer-up, same-ID revision
+replacement and stale events, pending/duplicate-owner joins, late results,
+authority/guard loss, inverse failure and interrupted shutdown. Fatal cases
+check bounded nonzero OS exit and application exclusion; an immediate node
+exit can preempt the in-node wire probe. Shipped-template smoke cases copy
+`config/sys.config` and `config/peers.json`, substitute private paths/loopback
+endpoints, require schema 2 and protected storage, test clean stop beyond the
+fatal deadline and reject missing/invalid state directories. The initial CT
+run exposed a relative-path harness bug; source-root discovery now follows
+the existing documentation-suite pattern.
+
+T010 adds seven persistence/recovery/history cases. Seventeen publication
+crash boundaries pair an abruptly terminated owned writer with a second
+owned node loading the same files; the recovered version/content must be a
+complete prior or new source, never an orphan. Other assertions cover real
+`eacces` introduced after commit, a queued A retry crossing newer B,
+unchanged primary bytes on fallback, neither-source refusal, failed-start
+non-promotion, independent older startup recovery obligations and more-than-N
+retention with rollback while storage is pending. Permission denial, all
+crash boundaries and warm traffic assertions are authored, **not yet passed**.
+
+The final pinned CT run compiled and executed **20 cases: 20 failures,
+zero passes or skips**. It reaches the missing shipped `config_state_dir`
+and schema-2 setup, current acceptance of missing/invalid state directories,
+and rejection of cold listener IDs by the pre-F10 bootstrap parser.
+These are expected red gates before T011-T020 and later stories, not
+compensation, persistence or recovery acceptance. The full fault loops will
+execute only after their initial startup prerequisites pass. Output is
+retained locally in
+`_build/f10-runtime-config-validation/f10-integration-red.log`.
+
+The CT uses proposed test-build-only `opendsc_config:test_hook/1`,
+`opendsc_service:test_transport/1` and
+`opendsc_diameter_cb:test_peer_up/1` controls. They must not be release exports
+or operational settings. The store's existing proposed `with_io_test_hook/2`
+must scope faults across the owned test node, including manager/startup
+processes, and restore its prior hook on exit. No operator module selector
+or independent production configuration writer is introduced.
+
+The inspection assertions use these return envelopes consistently:
+`snapshot/0` returns `{ok, Snapshot}` or `{error, not_ready}`;
+`status/0` returns `{ok, Status}` with `active_version`, `persisted_version`,
+`pending`, bounded `pending_reasons` and `source` (`seed`, `primary` or
+`last_known_good`), with `pending = []` only after all storage obligations
+clear. `history/0` returns `{ok, History}` with
+`versions` (version-bearing summaries) and `last_known_good` (a version-bearing
+summary). `export/1` returns `{ok, JsonBinary}`. These concrete inspection
+envelopes must be implemented alongside the API contract, not hidden behind
+shape fallbacks in tests.
+
+T011 extracts the single strict validator/migrator into
+`src/config/opendsc_config_schema.erl`; `opendsc_config` retains pure facade
+functions and opaque identifier type aliases. The user approved context-aware
+decode/read variants and explicit context-free inbound rejection rather than
+syntax-only success or invented endpoints. Startup now supplies validated
+cold context. Schema 1 imports preserve definitions and ordered route semantics
+through exclusive compatible assignments; schema 2 persists those references.
+Unknown/unsupported fields, duplicate keys/references, trailing data and invalid
+unreferenced SCTP sets reject the whole document. Absent default routes remain
+absent. Managed runtime metadata asserts the committed base, not edited contents.
+Stored own-content integrity remains the T013 store's responsibility.
+
+Required state-directory syntax/release boundaries, history/retry defaults,
+catalogue IDs/bind overlap/device compatibility and cold import maps are now
+validated. Actual private ownership, inode and durability checks remain T013;
+no directory provisioning, persistence or runtime mutation was added.
+Diagnostics omit paths, values and raw entry context. Configuration tables,
+reader ownership and doctest inventory were updated with the extraction.
+
+The pinned T011 EUnit selectors executed **55 tests: 54 passed, one failed**.
+The sole remaining failure is the preauthored T012
+`prepare_snapshot/4` compiler-diagnostic gate, not a validator failure.
+This run includes the 1,000 bounded malformed schema trials and existing
+routing properties. Two previously unreachable byte-concatenation tests
+assumed `json:encode/1` returned a binary; explicit `iolist_to_binary/1`
+conversion now lets those assertions execute. Output:
+`_build/f10-runtime-config-validation/f10-schema-t011.log`.
+
+Production xref and Dialyzer pass, preserving opaque identities without casts.
+The first Dialyzer run exposed a closed-context type mismatch and unreachable
+validation branches; startup now passes only its explicit two-field context.
+The configuration CT rerun passes **2/20** (missing/invalid state directory
+rejection), with **18 expected failures** awaiting templates/startup integration
+and later stories, not passing warm/recovery evidence. Output:
+`_build/f10-runtime-config-validation/f10-integration-t011.log`.
+Seven focused documentation gates pass: source/API inventory, configuration
+tables/readers, module examples, Markdown examples and guide links.
+Changed implementation modules/tests pass targeted formatting. Whole-file
+formatting still flags pre-existing,
+unchanged executable forms in `opendsc_service` and `opendsc_registry`;
+they were not broadly reformatted. The hand-formatted documentation inventory
+is outside the formatter's default targets and passes its documentation gates.
+`git diff --check` passes. No implementation extension hooks are registered.
+
+T012 defines typed prepared snapshots, per-definition opaque reference
+revisions and transport inverse-intent records in `opendsc_config`. Its pure
+`prepare_snapshot/4` compiles the complete normalized operational contents
+through the existing routing compiler and returns an error if any compiler
+diagnostic is present. The built-in RFC 6733 dictionary descriptor builder now
+lives in `opendsc_routing` and the Diameter service reuses it; there is one
+implementation, not a second compiler. Snapshot terms contain only schema
+version, reserved version, normalized operational contents, compiled routing
+and peer revisions.
+
+Changed peer definitions receive fresh revisions even when the ID is reused;
+unchanged definitions carry the previous revision through route-only changes.
+The tests cover editing a peer away and back without reviving its earlier
+revision. Candidate versions must be positive, and malformed operational or
+previous-snapshot envelopes are rejected explicitly.
+
+The combined pinned EUnit selectors pass **57/57**, including the 1,000
+malformed-input trials, route properties, complete snapshot capture,
+revision preservation/invalidation and compiler-diagnostic rejection.
+Production xref and Dialyzer pass. Documentation reader metadata and the
+module doctest inventory are kept aligned with startup ownership.
+
+T017's manager foundation is complete. The registered `opendsc_config`
+manager defines the attempt/action/inverse model, redacts
+`gen_server:format_status/1`, validates known version digests, derives its
+high-water mark and rejects a boot snapshot that aliases a known version with
+different content. Its focused manager suite passes **6/6**; formatting, xref
+and Dialyzer pass. Runtime reservation/gap and caller-timeout semantics remain
+assigned to T021/T024/T057; lifecycle protection against losing
+active-unpersisted state remains assigned to T020/T039. This foundation is
+not runtime mutation or F10 acceptance.
+
+T018 adds staged generation tokens carrying the exact peer revision,
+change identity and dedicated listener endpoint. Each transport Ref is bound
+to one generation; admission checks the selected identity and actual local
+endpoint, and retired generations cannot reconnect, gain revisionless routing
+authority or let late watchdog/down events alter replacement state. Ref-scoped
+retirement joins every owner, including pending owners, without joining
+unchanged peers. The TCP/SCTP wrappers synchronously register the token before
+stock OTP transport startup and remove the private metadata option before
+delegating.
+
+T019 starts one listener Ref only for each assigned inbound endpoint, retains
+outbound transport ownership, and passes the captured peer revision into
+generation staging. Production CER tests prove same-IP peer identities remain
+endpoint-bound and wrong identities receive 3010; unassigned catalogue entries
+produce no Ref. An occupied-port failure proves startup releases its staged
+assignment. Registry EUnit passes **40/40**, service listener CT passes **2/2**,
+and formatting, xref, Dialyzer, documentation CT (**9/9**) and
+`git diff --check` pass.
+
+T020 wires guard/config/registry/alarm/service ownership in dependency order.
+Startup selects a validated primary, schema-2 seed or LKG; children acquire
+manager-owned configuration, bootstrap commits after resources start, and
+public application-start confirmation gates dispatch and boot promotion.
+Shutdown quiesces and disarms the guard. Startup failure does not promote an
+LKG, and the shipped example uses private state storage plus dedicated listener
+references. The focused manager/store/supervisor/guard/routing EUnit selectors
+pass **125/125**, the owned-node bootstrap CT cases pass **5/5**, documentation
+CT passes **9/9**, and formatting, xref, Dialyzer and `git diff --check` pass.
+The full configuration suite still fails on warm-operation and persistence/
+recovery cases owned by later tasks; those failures remain visible and are not
+counted as T020 evidence.
+
+At the T020 checkpoint, runtime mutations, warm rollback and persistence
+retry/recovery were incomplete. Later work below supersedes that status; the
+T020 test results above remain historical evidence for that checkpoint only.
+
+<!-- example: manual; runnable F10 support and owned-node feasibility validation -->
+```sh
+rebar3 eunit --module=opendsc_config_test_support_tests,opendsc_config_guard_tests
+```
+
+### US1 internal MVP evidence (T021-T028)
+
+Hot `apply/2` of route and default-route changes is implemented in the
+configuration manager: strict validation, preparation, atomic publication of
+one `{opendsc, config}` snapshot, then durable persistence. An applied-but-
+unpersisted version is reported without rollback. The relay callback captures
+that snapshot once per request and uses the pinned peer revisions for every
+attempt. The manager now reconciles warm peer changes, compensates known
+failures, exposes history/rollback, and schedules serialized persistence
+retries. Stored and exported documents keep only the address form the schema
+accepts, so an export re-applies unchanged.
+
+The governance and snapshot EUnit modules pass (40 tests), the full EUnit run
+passes (611 tests), and the routing CT suite passes **12/12**. The suite now
+uses per-peer listeners, peer revisions and a published snapshot; the real-
+application cases assert the first request after an acknowledged apply uses the
+new route, a route-less version answers 3003 with no delivery to any peer, a
+rejected candidate leaves routing unchanged, and the applied version survives
+an application restart. These results predate the latest manager changes and
+do not establish warm peer, retry/recovery, rollback or full F10 acceptance.
+
+<!-- example: manual; US1 hot-apply validation -->
+```sh
+rebar3 eunit --module=opendsc_config_tests,opendsc_config_snapshot_tests
+rebar3 ct --suite=test/routing/opendsc_routing_SUITE
+```
+
+## Test-first validation commands
+
+Run from the repository root. Set the pinned runtime on PATH and use one
+build directory for EUnit, CT and combined coverage. These are contributor-run
+commands. The spike starts only suite-owned Diameter services; no existing
+service or privileged filesystem resource is changed.
+
+<!-- example: manual; runnable standalone topology spike on the pinned runtime -->
+```sh
+export PATH=/home/opendsc/.kerl/29.1.2-sctp-tls/bin:$PATH
+export ERL_FLAGS='+S 2:2'
+export REBAR_BASE_DIR="$PWD/_build/f10-runtime-config-validation"
+
+rebar3 ct --suite=test/transport/opendsc_config_lifecycle_spike_SUITE
+```
+
+The spike uses uniquely named Diameter services and loopback ephemeral ports,
+does not stop any existing service, and cleans up its own resources. SCTP
+unavailability is a failure, not a skipped/passing topology proof.
+Only connection-refused/cant-associate startup races are retried to a fixed
+deadline; other errors fail explicitly.
+
+The T011/T012 schema and snapshot-focused EUnit selectors pass, as do the
+T013 store, T014 guard and T015/T016 observability selectors. The
+configuration CT suite remains blocked at its not-yet-integrated startup
+contract; the T018 registry-generation assertions pass, while complete warm
+action, service-listener and dispatch integration remain unimplemented.
+The snapshot property module has not been authored yet:
+
+<!-- example: manual; runnable expected-red F10 schema and durable-store selectors -->
+```sh
+rebar3 eunit --module=opendsc_config_tests,opendsc_config_schema_tests,opendsc_config_store_tests
+rebar3 ct --suite=test/config/opendsc_config_SUITE
+```
+
+<!-- example: manual; proposed F10 selectors require test generation and implementation -->
+```sh
+rebar3 eunit --module=opendsc_config_snapshot_tests
+```
+
+Retain the negative shared-listener characterization and positive dedicated
+proofs. The user approved one cold endpoint per inbound peer and explicit
+legacy migration. Before production integration author additional free-slot,
+exclusive assignment, startup bind failure, duplicate/pending-owner join,
+SCTP multihoming/parameters, endpoint swap and migration assertions. Never
+substitute shared-ref teardown or a mock that hides it.
+
+Author compensation, admission-race, crash-point and fatal-stop assertions
+before their production paths. Mock-transport startup failure exercises
+partially completed warm changes. The mock selector/fault hooks exist only in
+test builds, never as an operator-selectable production transport/module.
+Change permissions only on an owned private directory
+**after apply/before persist**, verify real `eacces`, and restore
+permissions/files even when assertions fail. Inject deterministic storage
+failures as well as that real permission case.
+
+## End-to-end scenarios and expected outcomes
+
+| Scenario | Expected observation |
+| --- | --- |
+| Add route through `apply(Expected, Document)` | Next request begun after applied acknowledgement follows it without node restart |
+| Concurrent changes based on V | First applies W; second rejects version_conflict on W with no warm effect |
+| Invalid/unsupported/cold mixed candidate | No snapshot/version/transport change; bounded config.rejected |
+| Candidate-only connection before commit | No application forwarding/dispatch; unchanged peers remain usable |
+| Add inbound peer using spare `listener_id` | Dedicated listener installed without restart; candidate-only application traffic denied until commit |
+| Unknown/conflicting listener reference | Whole candidate rejected before effects; adding catalogue capacity requires restart |
+| Remove established peer | Dedicated inbound/connect Ref, targeted cause-2 DPR, bounded complete-owner join, unaffected peers usable |
+| Fail each middle warm action | Old contents/version restored, exact prior transport intent; no config.applied |
+| Fail compensation / kill authority during change | Traffic fence and nonzero guarded test-node exit, not a successful rollback |
+| Fail persistence after apply, then apply B | B active; major persistence alarm; retry never writes obsolete A over B |
+| Restore storage | Latest required primary/history/recovery state persists, exact config.persisted and alarm clear |
+| More than N applies and explicit rollback | Exactly newest N API versions, independent LKG, new rollback version/source |
+| Corrupt primary then restart | Valid LKG selected, major recovery alarm; primary bytes untouched and no primary retry |
+| Explicit apply after fallback, identical content allowed | New version persisted deliberately; recovery alarm clears without LKG runtime promotion |
+| Invalid primary and LKG | Startup refuses; no empty-config substitution |
+| Legacy migration | Identities/routes preserved with explicit exclusive endpoint mapping; ambiguous/shared assignment requires coordinated cold migration, never silent remapping |
+| Crash at every publication boundary | Only coherent validated primary/history or explicit LKG recovery; never orphan activation |
+| Marker privacy probes | Zero secrets, raw paths/configured values or application payloads in required logs |
+
+PropEr must use the real reader/route/peer path under generated successful,
+failed and compensated changes. Assert a single version for the entire
+request and every retry, including old requests crossing same-ID replacement.
+A standalone immutable-map property is insufficient.
+
+## Regression, documentation and release gates
+
+After implementation, run the complete ordered sequence in
+[testing.md](../../docs/development/testing.md), including coverage begin/check,
+compile/format/xref/Dialyzer, EUnit+CT coverage in the same build directory,
+the 80% handwritten-core threshold, dependency check/audit, generated
+catalogues/README and strict ExDoc. Do not turn unavailable scanners into clean
+results. Keep the existing F1 T051 waiver wording and all mandatory error paths.
+
+The existing focused documentation checks are runnable now:
+
+<!-- example: manual; focused contributor documentation validation -->
+```sh
+rebar3 ct --suite=test/governance/opendsc_docs_SUITE --case=markdown_examples,guide_links
+```
+
+Finally record route activation and graceful removal against at least one
+independent Diameter implementation, with actual versions, topology, observed
+events/alarms and privacy-safe evidence. Synthetic peers or a mock do not
+satisfy FR-022/SC-012. Until all production acceptance evidence is obtained,
+report F10 as not delivered.
+
+## 2026-11-11 implementation checkpoint
+
+The manager now exposes retained history and rollback to retained or
+last-known-good content. Rollback revalidates the target as a new version;
+the store verifies retained version files before use. Persistence failures
+schedule a single manager-owned retry, defer retries behind queued mutations,
+and keep startup last-known-good promotion as a separate exact-document
+obligation. The SCTP relay fixture now uses dedicated schema-2 listener
+endpoints and waits for both watchdog-ready connections before sending traffic.
+
+After these changes, `rebar3 compile`, `rebar3 as test compile`,
+`rebar3 xref` and formatting checks for the touched Erlang files passed on
+OTP 29.1.2. At this initial checkpoint test suites were not rerun: the environment denied execution of
+the Common Test suite. The earlier 611/611 EUnit result, 18/22 configuration
+CT result and 4/5 SCTP CT result predate this checkpoint and must be rerun
+before acceptance.
+
+The SCTP relay failure log shows the configured wildcard route was present;
+the incoming request was instead rejected with 3002 while the lifecycle guard
+still denied dispatch during asynchronous startup confirmation. The test also
+accepted any Diameter packet from the HSS association as the forwarded
+request, so a watchdog request could satisfy the receive before the relay
+request. `opendsc:start/0` now waits up to 30 seconds for dispatch readiness,
+and the SCTP relay case waits for the guard and handles watchdog requests
+before asserting the forwarded command and end-to-end ID. `rebar3 as test
+compile`, `rebar3 xref`, `rebar3 dialyzer`, `rebar3 fmt --check` and
+`git diff --check` pass after these changes. At that checkpoint Common Test remained unrerun due
+the prior permission denial; later behavioral verification is recorded below.
+The pinned `rebar3 eunit --cover` run completed **612 tests with zero
+failures** after these edits.
+
+The existing US2 API-driven CT case now additionally authors occupied-listener
+rollback, wrong-endpoint rejection, endpoint reuse under a new peer, same-ID
+endpoint swaps, two-peer targeted teardown with unaffected peer traffic, and
+outbound add/edit/remove assertions. Test-profile compilation and formatting
+passed before these assertions were executed. The subsequent configuration
+suite result is recorded below; wider T029-T041 acceptance remains open.
+
+## 2026-11-11 SCTP and persistence regression checkpoint
+
+The original SCTP suite subsequently passed **5/5**, including `sctp_relay`
+with command 316 and identifier preservation. T073 is complete. The expanded
+configuration suite passed **22/22**, including the warm API mutations and
+all four persistence/recovery/history cases named in T075. T075 is complete;
+this does not establish every requirement in T044-T063.
+
+The failures required three corrections: disabling the test hook must accept
+`undefined`; primary retries must publish the existing retained history rather
+than prepend the active version a second time; and validated retained/LKG IDs
+must contribute to version allocation without becoming startup authority.
+The new runtime SCTP multihoming/parameter-set case independently passed
+**1/1**, including targeted removal and unaffected-peer watchdog traffic.
+
+Focused manager, history, store and fixture EUnit regressions then passed
+**111/111**. Additional rollback coverage exposed an unavailable-version error
+for applied-but-unpersisted retained contents. Rollback now verifies trusted
+manager-owned contents when no numbered identity exists, while durable targets
+still undergo file-integrity verification. The tests cover successful rollback
+to a pending retained version and rejection of a tampered durable target.
+Alarm-fixture teardown now joins its owned process to avoid cross-test races.
+
+A subsequent complete six-case SCTP run passed **5/6**: all original cases
+passed, but an added actual-address assertion exposed missing SCTP address
+fields in `routing_context/1`. The registry now reuses its existing SCTP
+allowlisted field mapping. Production compile, xref and Dialyzer pass after
+that correction. The verification CT rerun was denied by the environment;
+at that checkpoint the six-case SCTP gate, T031/T074 and full acceptance remained open. Earlier
+successful CT runs are real evidence, not a substitute for that final rerun.
+
+The subsequent pinned `rebar3 eunit --cover` run passed **614/614**. After
+adding the SCTP registry-context regression, the combined registry/config/
+store/manager/fixture selectors passed **153/153**, including that new case.
+`rebar3 fmt --check`, `git diff --check`, generated catalogue `--check` and
+README `--check` also pass. The full EUnit run used the existing build
+directory and precedes the additional focused regression; this is not the
+fresh ordered EUnit-plus-CT acceptance sequence or combined coverage proof.
+Public configuration and increment documentation now describe the implemented
+API while retaining the explicit not-deployable status.
+
+## 2026-11-11 final SCTP gate
+
+After explicit renewed authorization, the following command exited **0** on
+OTP **29.1.2** / rebar3 **3.28.0**:
+
+<!-- example: manual; executed final six-case SCTP verification -->
+```sh
+PATH=/home/opendsc/otp/29.1.2/bin:$PATH rebar3 ct --suite=test/transport/opendsc_sctp_SUITE
+```
+
+**All six cases passed, with no failures or skips:** inbound CER, outbound
+CER, multihomed inbound, wrong-remote rejection, relay and runtime multihomed
+peers. This verifies the public SCTP local/remote address-context correction,
+per-peer heartbeat options, targeted cause-2 DPR/DPA removal, endpoint reuse,
+occupied-port compensation and unaffected association traffic. Relay command
+and identifier preservation assertions remain intact.
+
+The SCTP gate is closed; T031 and T073 are complete. Authorization was
+restored for that SCTP rerun. T074 still requires wider T029-T041 evidence, and
+full F10 interoperability, documentation and ordered acceptance remain open.
+The focused documentation CT checks `markdown_examples` and `guide_links`
+also pass **2/2** after synchronizing the configuration example's inventory
+line with the updated guide.
+
+## 2026-11-11 warm-pipeline checkpoint and current blockers
+
+The warm action engine now records each intent before execution and the
+confirmed result and inverse after execution. Added transports are compensated
+only when the service inventory matches the recorded Ref; an inventory
+mismatch is uncertain and cannot be reported as a successful rollback.
+Known compensation errors now include the API contract's `phase` and `reason`.
+The pinned configuration CT selectors `warm_step_failures`,
+`candidate_before_peer_up`, `same_id_replacement`, `inverse_failure`,
+`late_start_result` and `warm_api_changes` passed **6/6** after these changes.
+
+A subsequent test-only change authored 100 seeded real warm/hot/compensation
+traces, a wrong-inventory check and a held retry across same-ID replacement.
+The requested formatting and configuration CT command for those new tests was
+permission-denied, so they have not been verified and T030/T040/T074 remain
+open. The earlier 6/6 result predates these test-only additions.
+
+The F7 lab configuration contains peer addressing settings but no identified
+automated peer control or traffic-trigger mechanism. No independent peer pass
+has been performed. A local `freeDiameterd` executable was not found on PATH;
+the requested independent-daemon version probe was permission-denied. No
+package was installed and the external peer environment was not changed.
+FR-022, SC-012 and T070 remain open; the denied daemon action and denied
+configuration validation must not be represented as successful evidence.
+
+Architecture, lifecycle, threat-model and ADR guidance has been updated to
+describe the current ownership boundaries and explicitly retain F10/F9
+acceptance limitations. The README, project-plan, changelog, increment and
+configuration guide now describe the current F10 status, whole-document
+rejection and dedicated-listener migration. The pinned documentation
+governance suite subsequently passed **9/9**, including reader inventory,
+negative controls, examples and guide links. The schema reference tables still
+contain legacy cold classifications, which the guide identifies explicitly;
+an attempted update of those table classifications was permission-denied.
+The experimental metadata change was reverted and the documentation suite
+passed **9/9** again. Correcting and validating those classifications remains
+open under T066.
+
+The subsequent combined whitespace, README and catalogue validation command
+was permission-denied and was not retried. T066-T069 remain open: the documentation
+suite does not replace those checks, the blocked formatting/tests, or their
+story prerequisites. Independent interoperability and whole-feature
+acceptance also remain open.
+
+## 2026-11-11 legacy migration coverage
+
+The pinned `rebar3 eunit --module=opendsc_config_schema_tests` run passed
+**18/18** after formatting that test module. The new fixtures compare legacy
+and schema-2 contents for generated and explicit listener IDs, IPv4/IPv6,
+TCP and single-/multihomed SCTP, named/default SCTP parameters, route
+shorthand and pools. They verify independent primary/LKG peer-set mappings,
+duplicate/incompatible/unknown assignments and schema-1 listener-ID rejection.
+The bounded generator exercises **128 seeded trials** (seed 1701), including
+whole-source rejection of dangling routes. This completes T049's schema
+assertions; actual startup/fallback and recovery-alarm integration remain
+open under T050/T056.
+
+## 2026-11-11 persistence retry unit coverage
+
+The pinned `rebar3 eunit --module=opendsc_config_tests` run passed **39/39**.
+T042 uses deterministic store faults to verify one retry timer, a rejected
+obsolete token, active versions 2/3 versus durable version 1, and publication
+of version 3 and its existing history without another apply event or version.
+The manager performs writes synchronously, so no asynchronous write-result
+message exists. A separate failed startup promotion preserves the exact
+proven version 1 as last-known-good after version 2 becomes active and durable;
+the persistence condition clears only after that obligation completes. These
+are injected faults, not the real unprivileged permission and crash-boundary
+integration evidence required by T043/T048.
+
+The expanded manager module subsequently passed **51/51**, including 12
+injected version, primary and cleanup failure boundaries. It checks active
+versus acknowledged durable versions, no premature persisted event or alarm
+clear, retry publication and independent last-known-good retention. Post-rename
+and cleanup failures explicitly leave version 2 visible on disk while version 1
+remains the last acknowledged durable version. These unit cases do not replace
+T043's real-storage CT failures or T048's crash/warm integration.
+
+T043 now also has an authored 12-boundary real-node storage-fault matrix in
+`opendsc_config_SUITE`, covering applied traffic, active/durable status,
+retained recovery, and major-alarm/log transitions. `rebar3 as test compile`
+passes, but the new CT matrix has **not** been executed; the configuration-test
+authorization blocker remains, so T043 and T048 are still open.
+
+The registry EUnit module passed **43/43** with an additional same-ID
+replacement interleaving: a duplicate candidate is refused while the old
+generation is admitted, retirement fences the old owner before its join, and
+the replacement is never eligible for the old revision, even after late old
+events. This is supplementary unit evidence; T030's actual callback/traffic
+retry test remains unverified.
+
+An API-driven TCP scenario for two connected outbound peers is now authored
+and test-profile compilation passes. It holds the removed peer's DPA while
+checking traffic and Ref preservation on the other peer, then repeats the
+removal without a DPA and asserts the shutdown bound. The scenario has not
+been run because configuration CT remains authorization-blocked; T029, T041
+and T074 therefore remain open.
+
+The public `apply/2` and `rollback/2` type specifications now include
+compensated and fatal warm outcomes; rollback also specifies its persistence
+status and source version. Production compilation and Dialyzer pass. This
+does not complete T066 or synchronize the blocked change-class tables.
+
+Runtime persistence and recovery alarm delivery failures are now reported
+through the existing bounded integration-error event instead of being silently
+discarded. Failed condition transitions are retried; a newer persistence
+failure supersedes a pending clear. The pinned manager EUnit module passes
+**56/56**, and a combined manager/store/alarm run passes **142/142**. Xref,
+Dialyzer, manager-test formatting and the focused public-API/reader
+documentation checks (**2/2**) pass. The manager source formatting check
+reports a style issue; the subsequent formatter-diff inspection was denied.
+The configuration CT and T046 acceptance gates remain open.
+
+Startup confirmation now retains an acknowledged primary version when its
+required persistence alarm cannot be delivered. A later confirmation retries
+the alarm before activation and preserves both primary and recovery-copy
+obligations when both writes failed. The manager EUnit module now passes
+**59/59**; the combined manager/store/alarm selectors pass **145/145**, and
+Xref and Dialyzer pass. These isolated manager assertions do not replace the
+real startup/lifecycle CT required by T050 and T056.
+
+The application startup confirmation worker makes the initial confirmation
+attempt; after an alarm-delivery failure the manager now retries confirmation
+using its existing serialized timer. Manager tests cover a real timer firing,
+continued rejection while alarms are unavailable, startup with an outstanding
+older recovery copy, and fallback without primary repair. The manager module
+passes **63/63** and the combined manager/store/alarm selectors pass **149/149**;
+Xref, Dialyzer and manager-test formatting pass. Real application lifecycle
+failure and recovery remain unverified under T050/T055/T056.
+
+A schema-valid seed or managed primary whose routes cannot be prepared now
+falls back to a usable last-known-good document. Manager regressions verify
+both source forms, untouched primary bytes, the recovery alarm, high-water
+preservation for the managed primary and refusal when recovery is invalid.
+The manager EUnit module passes **66/66**; Xref, Dialyzer and manager-test
+formatting pass. T050/T051/T056 still require their real lifecycle evidence.
+
+Startup now indexes validated stored version identities before selecting a
+source. An unversioned seed receives an ID above the known recovery and
+numbered versions; conflicting contents for an existing ID fail explicitly.
+Manager tests cover both recovery-only and higher orphan IDs, preserve seed
+authority over the orphan, and reject a conflicting recovery copy. The
+manager module passes **69/69**, and the combined manager/store/alarm selectors
+pass **155/155**; Xref, Dialyzer and manager-test formatting pass. History and
+full startup acceptance remain open under T057/T060 and T050/T056.
+
+Rollback and standalone recovery reads now compare validated stored content
+against the manager's known version digest. Two injected rehashed-content
+regressions demonstrate rejection of a conflicting retained version and
+unavailability of a conflicting recovery copy. The pinned manager EUnit
+module passes **71/71**; `rebar3 eunit
+--module=opendsc_config_tests,opendsc_config_store_tests,opendsc_alarm_conditions_tests`
+passes **142/142**, and Xref, Dialyzer and manager-test formatting pass.
+These injected reads are not physical tampering tests; T058/T061/T063 and
+the configuration CT gate remain open.
+
+Recovery-copy availability now also requires the version and digest of an
+observed or startup-proven promotion target, not merely any known applied
+version. Injected reads reject an unproven retained version substituted as
+LKG. Promotion regressions cover both failure before rename and uncertain
+directory sync after rename, followed by successful retry.
+
+The manager now informs the lifecycle guard when a retry durably publishes
+the current primary, and records primary durability independently of an
+older pending recovery promotion. A rejected or expired guard completion
+cannot produce an applied/rolled-back result: the authority exits and emits
+a bounded failure event. These manager tests use a non-fatal stand-in that
+executes the guard's actual call handlers; they do not prove fatal node
+shutdown or warm integration. The manager module passes **78/78**; the
+combined manager/store/alarm-condition/log-event selectors pass **153/153**.
+Xref, Dialyzer, manager-test formatting and logging-source formatting pass.
+T039, T044-T048 and T058-T063 remain open pending their required integration
+evidence; the manager-source formatting blocker is unchanged.
+
+Additional manager assertions cover exact N-version retention, immutable
+canonical export across a failed publication and retry, independent LKG
+rollback, rejected-update exclusion, and managed startup high-water indexing
+across primary, history and LKG. The manager module passes **80/80** and the
+same four focused EUnit selectors pass **155/155**. Compensated warm-history
+and full history/rollback integration evidence remain open under T063.
+
+T057's manager-level history assertions now also verify that a compensated
+attempt does not enter history and its reserved version is not reused. The
+test exercises manager compensation with service/registry stand-ins, not live
+transports. Export checks also exclude fixture paths and managed metadata.
+The pinned manager EUnit module passes **81/81**; real warm compensation and
+rollback acceptance remain open under T040/T063. The combined
+manager/store/alarm-condition/log-event selectors pass **156/156**.
+
+An additional stand-in-based regression exercises expired guard completion
+after a compensated warm attempt: the authority exits and reports
+`restoration_failed` rather than `rolled_back`. Manager EUnit passes
+**82/82**; this does not replace T039's owned-node fatal-shutdown tests.
+
+The supervised authority now requires its guard and remembers the bound guard
+PID. If that guard disappears, startup confirmation refuses before writing
+the seed or promoting LKG, and a post-commit or retry acknowledgement cannot
+silently proceed as though the manager were an isolated guardless fixture.
+Stand-in regressions cover these cases and the supervisor child specification.
+The manager module passes **86/86**; the combined manager/supervisor/store/
+alarm-condition/log-event selectors pass **162/162**, with Xref and Dialyzer
+passing. Adding the separate manager-initialization selector gives
+**168/168**. Actual guard-loss/lifecycle CT and source formatting remain open.
+
+The manager now checks its bound guard before retry work and after startup or
+retry storage operations. If the guard disappears during a primary write, it
+exits before starting a subsequent recovery promotion; loss during a failed
+write or recovery promotion also stops the authority. An already in-flight
+write may finish before the loss is detected and is not acknowledged as
+successful. If the guard dies while handling a completion or persistence
+acknowledgement, the authority emits the bounded failure instead of leaking
+the failed call or reporting success. An already-fenced guard is rejected
+before startup or retry writes and cannot acknowledge persistence. A pending
+retry after fatal restoration stops the authority without writing. Losing the
+enforcer before guard activation also fences the guard. Stand-in and direct
+handler regressions cover these paths, not real-node fatal shutdown. On the
+pinned runtime, `rebar3 eunit --module=opendsc_config_tests` passes **99/99**, and
+the combined manager, initialization, supervisor, store, alarm-condition and
+event selectors pass **181/181**. The hot snapshot unit selector passes
+**5/5**; it is not a warm or wire-traffic acceptance test. Xref, Dialyzer and
+manager-test formatting pass, as does documentation CT (**9/9**); the actual
+lifecycle CT and production-source formatting gates remain open.
+
+After the guard and enforcer-loss changes, the previously authorized pinned
+`rebar3 ct --suite=test/transport/opendsc_sctp_SUITE` passed **6/6** again.
+This does not replace the blocked configuration/warm CT or independent-peer
+gate.
+
+Storage publication errors now identify whether history, primary or retention
+cleanup failed. Status keeps a prior cleanup obligation alongside a newer failed
+publication and reports bounded reasons, including unknown post-rename or
+cleanup durability, including a failure after an earlier deletion in the same
+cleanup pass; recovery promotion remains independent. Manager tests cover
+failure boundaries, multiple newer attempts, alarm clearing and uncertain LKG
+promotion. The pinned manager selector passes **104/104**, and the combined
+manager, initialization, supervisor, store, alarm-condition and event selectors
+pass **186/186**; Xref, Dialyzer and manager-test formatting pass. Documentation
+CT passes **9/9**, and the authorized SCTP suite passes **6/6** after the status
+changes. T045 and T062 remain open pending their required integration evidence,
+and production source formatting remains unresolved.
+
+Temporary-file deletion and directory-sync failures now remain pending,
+including recovered reserved temporary files. Replacements and symlinks are
+not deleted; retries are guard-fenced and independent primary/LKG work can
+progress. Startup syncs the protected directories before acknowledging loaded
+managed files, retries unconfirmed syncs, and resumes cleanup of obsolete older
+history after a valid primary. Fallback performs no implicit primary rewrite
+or history pruning. A completed explicit repair clears the recovery condition
+after all remaining obligations finish. `config.persisted` now identifies
+primary/history publication rather than a potentially obsolete LKG promotion.
+
+On the pinned runtime, the manager EUnit module passes **137/137** and the
+combined manager, initialization, supervisor, store, alarm-condition and event
+selectors pass **219/219**. Xref, Dialyzer and manager-test formatting pass;
+documentation CT passes **9/9**, and the authorized SCTP suite passes **6/6**.
+These are injected-fault and process-restart regressions, not physical
+power-loss certification. Configuration/warm CT, genuine permission and crash
+integration, production-source formatting, independent-peer interoperability
+and the fresh ordered acceptance sequence remain open. F10 is not deployable.
+
+The pinned `opendsc_config_schema_tests` selector also passes **18/18**,
+including 1,000 deterministic malformed schema inputs with seed 731. T064
+remains open: that unit evidence does not establish the required real warm
+request/peer traces or isolated negative controls.
+
+## 2026-11-11 transport generation retirement
+
+The registry now retains the generation associated with a transport Ref when
+its final owner has already exited. The service also supplies the exact staged
+generation during retirement, so a Ref can be fenced and its listener claim
+released after joining even if its first transport callback has not run.
+Mismatched metadata fails explicitly; a live retiring owner keeps the listener
+claimed until it terminates. The pinned registry EUnit selector passes **47/47**,
+the explicitly authorized SCTP suite passes **6/6**, documentation CT passes
+**9/9**, and Xref and Dialyzer pass. TCP warm/callback and full integration
+gates remain open.
+
+At this checkpoint the registered `config.migrated` event was not emitted and
+the stored-LKG verifier rejected schema-1 artifacts. A subsequent manager EUnit
+invocation was denied. Later authorized work below supersedes this status;
+T052 remains open for managed legacy history and live startup evidence.
+
+## 2026-11-11 unavailable SCTP startup check
+
+The service now rejects a complete transport plan when an inbound or outbound
+peer needs unavailable SCTP, rather than silently skipping an outbound peer.
+A test-only availability override reproduced the original partial startup and
+now verifies rejection of mixed TCP/SCTP and inbound SCTP plans, release of
+listener claims, and unaffected TCP-only startup. The standalone service
+listener suite passes **3/3**, the authorized real-SCTP suite passes **6/6**,
+the affected public-API/module documentation cases pass **2/2**, and Xref and
+Dialyzer pass on the pinned toolchain.
+
+At this checkpoint the safeguard was service-level only. Later manager work
+below also probes SCTP during source selection. T051 remains open for live
+startup and listener/resource failure recovery; the override does not establish
+behavior on an actually unsupported host.
+
+## 2026-11-11 publication consistency check
+
+The store now validates the complete publication before any I/O: the active
+history document must match the primary's canonical contents, and every
+numbered version must be standalone. Non-document history entries are rejected
+explicitly. Previously, conflicting active contents or an embedded history
+manifest could be acknowledged while making the primary unreadable.
+
+Four test-first regressions verify rejection without changing the existing
+primary, retained version or LKG and without creating a new version file.
+Valid primary/manifest republication remains supported. The pinned store
+EUnit suite passes **68/68**; Xref and Dialyzer pass. Full persistence and
+startup integration gates remain open.
+
+## 2026-11-11 generation-to-transport binding
+
+A staged peer generation now binds to at most one transport Ref, while multiple
+owners on that Ref and legacy bindings remain supported. Previously a different
+Ref could retire the generation and release its listener while the original Ref
+still had live owners. Two new registry regressions failed before the guard and
+passed afterward. The full selector then passed **48/49**: an existing
+wrong-endpoint test had associated one generation with two Refs. That test now
+uses the same Ref for both owners while retaining its wrong-port rejection
+assertion. After authorization was restored, the registry selector passed
+**49/49**, then **53/53** with the wildcard regressions. T030, T034, T041 and
+T074 remain open.
+
+After the guard, the separately authorized SCTP suite passed **6/6** on the
+pinned toolchain, and Xref and Dialyzer passed. Subsequent TCP warm-integration
+evidence is recorded below.
+
+## 2026-11-11 listener device compatibility
+
+Schema validation now requires an inbound peer and its listener to have the
+same device, including when neither is bound, as required by F8 FR-005b and
+the registry. Previously an unbound peer could select a device-bound listener
+that the registry would reject, or make legacy inference appear ambiguous.
+Focused TCP, multihomed SCTP and legacy-inference regressions cover matching,
+mismatched and absent devices. The schema and store suites pass **89/89**
+combined; the authorized SCTP suite passes **6/6**, documentation CT passes
+**9/9**, and Xref and Dialyzer pass. These results do not replace
+startup/fallback or isolated VRF integration.
+
+SCTP parameter warnings now follow the committed snapshot rather than
+transport planning. Real SCTP cases cover a failed addition, candidate and
+compensation isolation, successful changes, removal, SCTP-to-TCP replacement,
+unavailable alarm delivery, superseded retries and alarm-store restart.
+Delivery failures are logged and retried without reporting a rollback after
+commit. The warning event still omits the retransmission values, path count
+and set name required by F8 FR-023; catalogue work remains outstanding.
+
+F5 peer-down, realm-unreachable, duplicate-connection and capabilities
+conditions now reconcile with committed peer revisions and route realms.
+Unchanged conditions retain their grace and debounce timers; retired conditions
+are cleared, stale delivery retries are superseded, and a restarted alarm
+state owner receives current raised conditions. Store-side version checks
+fence stale submissions, and staged or retired owners cannot affect committed
+conditions. Real warm cases cover additions, removals, failed and successful
+same-ID replacements, hot route changes, alarm delivery failures, recovery
+and state-owner restart. T074 remains open for the other US2 evidence.
+
+The schema accepts wildcard endpoints and peer local addresses. Accepted
+connections report concrete local addresses, so the registry now matches
+wildcards by address family while retaining listener, port, device, remote and
+identity checks. Four registry regressions cover IPv4 and IPv6 TCP/SCTP with
+negative isolation assertions; real IPv4 and IPv6 TCP warm cases and an IPv4
+SCTP admission case also pass. Real IPv6 SCTP admission remains unverified.
+
+## 2026-11-11 authorized registry and warm checks
+
+After authorization was restored, the registry EUnit suite passed **49/49**
+and the configuration-manager EUnit suite passed **137/137**. The first
+warm-integration selection passed 11 cases and failed two because the tests
+assumed the registry immediately evicted retired owners. The tests now observe
+the replacement owner directly and assert both the old and new revisions; the
+100-step trace also returns the required `ok` after reporting its result.
+
+The following selection now passes **20/20**, including
+100 real warm traces with seed 41, the same-ID retry case and both wildcard
+TCP cases, plus five F5 alarm-reconciliation cases. The combined registry,
+manager and alarm EUnit selection passes **219/219**,
+and the expanded real-SCTP suite passed **13/13**. Xref, Dialyzer and
+documentation CT (**9/9**) passed:
+
+<!-- example: manual; reason: runs owned warm-configuration integration fixtures -->
+```sh
+rebar3 ct --suite=test/transport/opendsc_sctp_SUITE
+rebar3 eunit --module=opendsc_registry_tests,opendsc_config_tests,opendsc_config_manager_tests,opendsc_alarm_tests,opendsc_alarm_conditions_tests
+rebar3 ct --suite=test/config/opendsc_config_SUITE --case=warm_step_failures,candidate_before_peer_up,same_id_replacement,pending_and_duplicate_join,late_start_result,authority_loss,guard_loss,inverse_failure,shutdown_during_warm,warm_api_changes,warm_outbound_targeted,warm_snapshot_traces,same_id_retry,wildcard_ipv4,wildcard_ipv6,warm_condition_membership,warm_condition_generation,warm_condition_hot_route,warm_condition_retry,warm_condition_recovery_snapshot
+rebar3 xref
+rebar3 dialyzer
+rebar3 ct --suite=test/governance/opendsc_docs_SUITE
+```
+
+These results do not complete the remaining US2 cases, recovery/rollback
+acceptance, formatting, independent interoperability, or full F10 acceptance.
+
+## 2026-11-11 startup selection and legacy recovery
+
+Startup source preparation now uses the service's SCTP capability check, so a
+TCP-only last-known-good can be selected when an SCTP primary is unavailable.
+A digest-verified standalone schema-1 last-known-good is migrated under a new
+version above known IDs, preserving the original version's content identity.
+The manager emits bounded `config.migrated` events without implying activation
+and promotes the migrated recovery only after startup confirmation. A failed
+promotion remains retryable independently of newer primary publication.
+
+The manager/store/event EUnit selection passed **222/222** before final
+provenance and documentation cleanup. A later combined EUnit rerun including
+alarm and event modules was denied as outside the restored authorization; it
+was not rerun or split. After renewed authorization, the narrowly scoped
+manager, store and manager-initialization EUnit selection passed **224/224**.
+The authorized non-alarm warm selection passed
+**15/15**, the six real-SCTP cases passed **6/6**, documentation CT passed
+**9/9**, and Xref and Dialyzer passed. The existing `same_id_retry` warm case
+was added to the suite's `all/0` and passed **1/1** after registration.
+Manager-test formatting passes; the full configuration CT file's formatting
+check fails both with and without that registration. Production formatting
+and the full acceptance sequence remain blocked.
+
+These are not full startup-recovery acceptance: SCTP unavailability was
+injected, actual listener/resource failure does not yet trigger source
+fallback, managed schema-1 primary/history sources remain unsupported, and
+the non-warm lifecycle integration cases have not been reauthorized.
+
+An isolated negative-control copy was prepared, but the build-link change
+needed to keep its test build independent was denied. No negative-control
+mutation or test ran. Architecture, lifecycle, ADR and threat-model guidance
+now state the actual listener-failure recovery limitation; documentation CT
+passes **9/9** after updating the diagram inventory.
+
+The user ran the focused `late_start_result,outbound_local_start` CT selection
+against the previous production code: **0/2 passed**. A start released after
+its step deadline was applied, and an outbound peer with the unbindable local
+address `192.0.2.1` was also applied. The deadline fix made
+`late_start_result` pass in the user's subsequent run; outbound startup still
+needed an exact transport outcome.
+
+Outbound startup now checks the registry outcome for the exact Ref. TCP
+connector socket failures are classified so local bind failures reject and
+compensate, while remote failures such as `econnrefused` remain valid
+unavailable peers. SCTP reports successful local socket creation only after
+the pinned `diameter_sctp:start/3` has opened and bound its socket. The
+regression verifies both fixture preconditions and both actual connector
+failure events. The registry EUnit selector passed **56/56**, the expanded
+warm lifecycle Common Test selection (including `late_start_result` and
+`outbound_local_start`) passed **21/21**, and the SCTP suite passed **13/13**.
+Xref and Dialyzer pass. T032 remains open for its broader action-inventory and
+callback-deadlock gates; T034 remains open for expired queued actions and the
+remaining lifecycle acceptance gates.
+
+## 2026-11-12 reconciliation run
+
+One run on the pinned OTP 29.1.2 (`~/.kerl/29.1.2-sctp-tls`) and rebar3 3.28.0
+in the default build directory, without coverage, executed in this order:
+
+<!-- example: illustrative; commands as executed for this evidence entry -->
+```sh
+rebar3 eunit
+rebar3 ct
+rebar3 fmt --check
+escript scripts/gen_catalogues.escript --check
+escript scripts/check_readme.escript --check
+```
+
+| Command | Exit | Result |
+| --- | --- | --- |
+| `rebar3 eunit` | 0 | **756/756** passed |
+| `rebar3 ct` | 1 | **114 passed, 81 failed, 1 skipped** (Windows platform gate) of 196 |
+| `rebar3 fmt --check` | 0 | all matched files formatted |
+| `gen_catalogues.escript --check` | 0 | catalogues current |
+| `check_readme.escript --check` | 0 | README structure, statuses and release claims consistent |
+
+Common Test by directory:
+
+| Directory | Passed | Failed |
+| --- | --- | --- |
+| `test/config` (34 F10 cases) | 34 | 0 |
+| `test/routing` | 13 | 0 |
+| `test/transport` (SCTP, listener, lifecycle spike) | 35 | 0 |
+| `test/governance` (documentation 9/9; fuzz 1/5) | 10 | 4 |
+| `test/diameter` | 20 | 2 |
+| `test/peer` | 2 | 75 |
+
+All 81 failures are older fixtures not yet moved to F10 startup (T065), not
+F10 behaviour regressions observed in the F10 suites:
+
+- 75 `opendsc_peer_SUITE` cases (35 of them inside `ipv6_lifecycle`) and
+  `opendsc_compat_SUITE` `restart_ipv4` / `restart_ipv6` start the application
+  without `config_state_dir` and get `config.bootstrap_invalid` with
+  `missing_field`.
+- `opendsc_fuzz_SUITE` `startup_policy` times out waiting for
+  `config.peers_file_invalid`; `peer_file`, `admission_ipv4` and
+  `admission_ipv6` report replay counterexamples at their first trial.
+
+## Queued action deadline regression
+
+The queued-action regression passed **1/1** on OTP 29.1.2 and rebar3 3.28.0:
+`rebar3 ct --suite=test/config/opendsc_config_SUITE --case=queued_action_deadline`.
+It suspends `opendsc_service`, queues a `remove_peer` request with an absolute
+deadline, resumes the service after expiry, and verifies the exact
+`action_deadline_expired` reply, unchanged listener Ref, and successful relay.
+Together with the existing regression evidence above and the preceding
+selectors (registry EUnit **56/56**, warm lifecycle CT **21/21**, SCTP CT
+**13/13**), this closes T034 and T041. The unrelated legacy startup fixture
+failures in the full CT run remain tracked by T065.
+
+## Warm-change persistence failure
+
+`rebar3 ct --suite=test/config/opendsc_config_SUITE --case=storage_failure_warm`
+passed **1/1**. The test adds inbound peer `c` and switches the target realm to
+it, injects `enospc` at primary temporary-file creation, and verifies the new
+active version and relay path while the previous primary remains durable and
+the persistence alarm is raised. After retry, the new primary is durable, the
+last-known-good bytes remain unchanged, and the alarm clears without a second
+`config.applied` event. This closes T048 alongside the previously recorded
+storage-failure matrix and publication-crash run.
+
+## Startup fallback after resource failure
+
+`rebar3 ct --suite=test/config/opendsc_config_SUITE --case=startup_resource_fallback`
+passed **1/1**. The test persists a primary configuration that needs inbound
+listener `c`, leaves the last-known-good topology on listeners `a` and `b`,
+then occupies `c` during restart. The application starts from LKG, reports the
+selected source/version and recovery alarm, preserves primary and LKG bytes,
+and successfully relays through `a` to `b`. The neighboring selectors
+`fallback_untouched`, `neither_source`, and `startup_promotion` passed **4/4**
+together with the new case. The config manager EUnit module passed **150/150**;
+`rebar3 fmt --check`, xref, and Dialyzer passed. This closes T051; it does not
+certify physical power-loss behavior or replace the ordered acceptance run.
+
+This is the first full Common Test run recorded for F10; earlier entries are
+selector runs. It is not the ordered acceptance sequence (no coverage marker,
+Xref, Dialyzer, dependency audit or strict ExDoc), so T071 stays open, and T076
+stays open because the three commands do not pass together.
+
+Task checkboxes in `tasks.md` were reconciled against this run and the test
+Task checkboxes in `tasks.md` were reconciled against the test sources and
+validation evidence. Managed schema-1 startup migration and
+registry/service restart-after-apply evidence are recorded below. Full feature
+acceptance remains incomplete.
+
+## Managed schema-1 primary/history migration
+
+`rebar3 ct --suite=test/config/opendsc_config_SUITE --case=startup_legacy_managed_primary`
+passed **1/1**. The case starts from a managed schema-1 primary and two
+digest-verified history documents, applies cold listener mappings per source,
+and verifies that the primary manifest and retained exports are schema 2 with
+fresh non-aliasing versions. Peer identities and routes survive migration,
+including an explicit mapping for an ID absent from one source. The migration
+event reports the source/target schemas and version, and no `config.applied`
+event is emitted.
+
+The startup/fallback regression selectors passed **5/5**, covering managed
+migration, untouched fallback, neither-source refusal, startup promotion and
+resource-failure fallback. Configuration/schema/store/manager EUnit passed
+**247/247**. Formatting, xref and Dialyzer passed after the migration and
+documentation changes. The strict ExDoc command remains blocked by pre-existing
+links to F10/F9 spec artifacts excluded from its extras, including
+`configuration-api.md`; the docs CT suite passes **9/9** after updating the
+configuration example line and reader classifications.
+
+## Restart after runtime apply
+
+`rebar3 ct --suite=test/config/opendsc_config_SUITE --case=registry_restart_after_apply`
+passed **1/1**. After applying and persisting a route to peer `c`, the case
+kills the registry and observes the supervisor restart both registry and
+Diameter service. It verifies the active version is unchanged and relays
+through the new route, demonstrating the restarted service reads the current
+manager-owned snapshot rather than startup-only peer data. Existing
+`authority_loss` and failed-start non-promotion cases cover the other T055
+failure boundaries.
+
+## US4 startup/fallback validation
+
+The legacy schema EUnit module passed **21/21**. The startup/fallback CT
+selectors passed **8/8**: `fallback_untouched`, `neither_source`,
+`startup_promotion`, `startup_resource_fallback`,
+`startup_legacy_managed_primary`, `registry_restart_after_apply`,
+`recovery_obligation`, and `bootstrap_failed_start_no_lkg`. These cover
+primary preservation, neither-source refusal, LKG promotion/fallback and
+recovery obligations, digest-verified schema migration, post-apply supervisor
+restart, and failed-start non-promotion. No SCTP platform failure was
+encountered on this pinned Linux runtime; independent interoperability remains
+open.
+
+## Rollback and recovery repair acceptance
+
+The four rollback-focused CT selectors passed **4/4**:
+`history_pending_rollback`, `rollback_incompatible_resources`,
+`rollback_inverse_failure`, and `fallback_rollback_repair`. The history case
+applies five versions with a retention limit of three, rolls back to the
+independent LKG as a newly numbered version, checks stale expected-version
+rejection and pending persistence, and verifies the retained/LKG content and
+relay path. The endpoint case occupies a removed peer's listener and confirms
+the failed rollback is compensated without changing the active snapshot. The
+inverse-failure case exits through the bounded fail-closed path. The fallback
+repair case starts from LKG, injects a primary `enospc` during rollback,
+confirms both recovery and persistence alarms remain raised while publication
+is pending, then verifies both clear only after the rollback version persists.
+The configuration manager EUnit module passes **150/150**, including
+unavailable, tampered and rehashed rollback-target validation.
+
+## Bounded property and negative controls
+
+The existing 1,000 seeded malformed-schema trials and 100 real warm request /
+route / peer-change traces (seed 41) remain passing. The isolated
+`opendsc_fuzz_SUITE:oracle_negative_controls` case passed **1/1**, proving the
+file-rejection and admission oracles detect deliberately success-shaped
+regressions without mutating production source or persistent fixtures. Fatal
+guard cases remain isolated in owned-node subprocess tests.
+
+## T065 startup and fixture migration
+
+The F10 fuzz fixtures now use private temporary state, protected schema-2 peer
+files, explicit listener catalogue context, and dedicated inbound endpoints.
+`startup_policy` verifies decoder-level bounded reasons separately from the
+manager's startup-refusal reason and checks that diagnostics contain no path.
+`peer_file`, both admission-family cases, `startup_policy`, and
+`oracle_negative_controls` pass **5/5**. The admission policy expectations
+retain rejection and privacy checks while distinguishing an outbound-only
+identity on a dedicated endpoint (`identity_mismatch`) from an identity
+present at the wrong configured address (`unknown_address`).
+
+The complete `rebar3 ct` run passes **203 tests**, with one Windows-only
+platform-gated skip. The SCTP-unavailable startup test asserts the bounded
+`startup_fallback_failed` result when exercised without the configuration
+manager/LKG authority; the application-level fallback path remains covered by
+the configuration startup tests. This closes T065's fixture migration.
+The T076 EUnit/Common Test/formatting run is recorded below.
+
+## T066 configuration reference classifications
+
+The configuration reference and all affected Erlang module tables now
+classify bootstrap settings as cold, peer definitions and endpoint assignments
+as warm, routes as hot, and `schema_version` as format metadata. Operational
+validation effects are shown as whole-document rejection; bootstrap invalidity
+remains a startup failure. The reader inventory evidence now distinguishes
+normalized runtime values from similarly named bootstrap, store and file-schema
+fields. The existing private-state/operator-owned provisioning guidance remains
+cross-checked against the T009 bootstrap smoke cases.
+
+`rebar3 ct --suite=test/governance/opendsc_docs_SUITE` passes **9/9**,
+`rebar3 eunit --module=opendsc_config_schema_tests` passes **21/21**, and
+`rebar3 fmt --check` passes. These documentation/schema checks do not clear the
+previous strict ExDoc unresolved-spec-link limitation or the whole-feature
+acceptance gate.
+
+## T076 consolidated EUnit, Common Test, and formatting
+
+On OTP **29.1.2** / rebar3 **3.28.0**, using the repository's default
+`_build` base for all commands:
+
+- `rebar3 eunit` — **759 tests, 0 failures**.
+- `rebar3 ct` — **203 passed, 1 Windows-only platform skip, 0 failures**.
+- `rebar3 fmt --check` — passed.
+
+This closes T076. It is not the ordered full acceptance sequence: no
+run-specific coverage freshness/threshold, dependency audit, xref, Dialyzer or
+strict ExDoc result is established here. T071 and T072 remain open, and F10 is
+not deployable.
+
+## 2026-11-12 strict ExDoc link resolution
+
+The F9/F10 specification references excluded from ExDoc extras now use
+canonical GitHub links in `docs/configuration.md`, `docs/increments/F10.md`,
+`docs/adr/0011-f10-dedicated-inbound-listeners.md` and
+`docs/adr/0010-f9-tls-identity.md`. On OTP **29.1.2** / rebar3 **3.28.0**,
+`rebar3 ex_doc --ex_doc scripts/ex_doc_strict.escript` passes with exit status
+0. This closes T077; it does not establish full acceptance.
+
+## 2026-11-12 F10 inbound MME/HSS interoperability (partial)
+
+The isolated source-tree run used the private, ignored F10 configuration under
+`interop-evidence/f10-2026-11-12/`. The remote source addresses and Diameter
+identities supplied for MME and HSS were applied to the TCP and SCTP peer
+records; real endpoint and identity values remain outside tracked documents.
+The inbound listener topology used distinct MME/HSS endpoints: TCP and SCTP
+MME on port 3868, HSS on port 3869. The independent implementation product
+versions were not captured.
+
+Both TCP peers became usable. Removing the HSS peer and its route through
+`opendsc_config:apply/2` applied and persisted version 2, emitted one
+`diameter.peer.dpr_sent`, left MME connected, and produced no DPA timeout.
+Re-applying the retained configuration applied and persisted version 3,
+restored the route, and HSS reconnected. The user reported a successful
+synthetic ULR/ULA after re-add; however, the F10 node recorded no matching
+`diameter.routing.selected` or `diameter.routing.forwarded` events, so the
+transaction is not independently correlated to this runtime.
+
+On SCTP, HSS became usable but MME did not; therefore the SCTP peer pair is
+incomplete. A header-only capture was blocked by host permissions and no
+application payload was captured. T070/T078 remain open pending correlated
+route evidence, external implementation versions, and complete SCTP evidence.
+F10 remains not deployable.
+The partial evidence is summarized in the registered
+[F10 interoperability report](../../docs/interop/f10-runtime-configuration.md);
+the exact runtime command transcript and external build versions were not
+retained. After report registration, `opendsc_docs_SUITE` passed 9/9,
+`rebar3 fmt --check` passed, and strict ExDoc passed separately; these do not
+close the missing external-interoperability evidence.
+
+## 2026-11-12 ordered acceptance attempt
+
+The final acceptance attempt used a newly created in-repository
+`REBAR_BASE_DIR` at `_build/f10-acceptance-20261112`, pinned OTP **29.1.2** and
+rebar3 **3.28.0**. The locked CycloneDX validator was copied into that base
+after its SHA-256 matched `config/tooling.lock`; no lock or dependency files
+were changed.
+
+| Ordered command | Result |
+| --- | --- |
+| `escript scripts/check_otp.escript` | Pass |
+| `rebar3 fmt --check` | Pass |
+| `rebar3 compile` | Pass |
+| `rebar3 xref` | Pass |
+| `rebar3 dialyzer` | Pass |
+| `escript scripts/check_coverage.escript begin` | Pass; fresh marker |
+| `rebar3 eunit --cover` | Pass, 759 tests, 0 failures |
+| `rebar3 ct --cover` | Pass, 203 passed, 1 Windows-only skip |
+| `escript scripts/check_coverage.escript check` | Pass, 81.70% combined handwritten-core coverage |
+| `rebar3 cover --min_coverage=80` | Pass |
+| `escript scripts/dependencies.escript check` | Pass; runtime/test CycloneDX inventories generated |
+| `escript scripts/dependencies.escript audit --output _build/f10-acceptance-20261112/dependency-audit.json` | **Exit 2**; complete native/shipping attribution, build-toolchain/source provenance and full inventory integration/proof remain incomplete; no clean audit is claimed |
+| `escript scripts/gen_catalogues.escript --check` | Not run after the audit failure |
+| `escript scripts/check_readme.escript --check` | Not run after the audit failure |
+| `rebar3 ex_doc --ex_doc scripts/ex_doc_strict.escript` | Separately passed for T077 and again after F10 report registration; not reached in this ordered run |
+
+The exit-2 audit gate is inherited from the still-open F2 T007/T010 inventory
+and audit work: complete native/shipping attribution, build-toolchain/source
+provenance, full inventory integration/proof and supported all-group advisory
+coverage remain unproven. Diagnostic inventory generation is not a clean
+audit. T072 remains open until the interop and ordered acceptance gates pass.
+
+Two setup attempts were not acceptance evidence: direct invocation of
+`scripts/check_otp.escript` was denied by file permissions (exit 126); an
+external `/tmp` build base produced 10 EUnit failures because the test
+application root was not under the project; the first in-repository attempt
+had 14 tooling tests fail because its fresh base lacked the locked validator.
+The final in-repository run resolved these setup issues and passed EUnit,
+Common Test and coverage. T079 remains open because the required dependency
+audit failed; the ordered sequence stopped there. F10 remains not deployable.
+
+## Local requirements and acceptance-scenario evidence reconciliation
+
+The FR-to-task/SC table in `tasks.md` maps all 22 functional requirements to
+their implementation and assertion tasks. Review of those task records finds
+local test evidence for FR-001 through FR-021; this is not a claim that the
+ordered acceptance gate passed. FR-022 remains incomplete: the report lacks
+correlated route events, external implementation versions and a complete
+SCTP peer-pair result (T070).
+
+The specification contains 20 acceptance scenarios (3 + 5 + 3 + 6 + 3 across
+US1-US5). The requirements-checklist notes section still says 19; that
+historical note was left unchanged because implementation treats checklist
+files as read-only.
+
+| Success criterion | Recorded local evidence | Disposition |
+| --- | --- | --- |
+| SC-001 | T023-T028; routing Common Test verifies the first request after acknowledged apply | Local evidence recorded; external correlation remains under FR-022 |
+| SC-002 | T022, T028, T030, T035, T037, T040-T041 | Local snapshot/concurrency evidence recorded |
+| SC-003 | T001, T019, T029-T041; dedicated TCP/SCTP lifecycle and removal regressions | Local evidence recorded; lab SCTP pair remains incomplete |
+| SC-004 | T004, T011, T021, T029, T038, T049, T052, T064 | Local rejection, stale-version and malformed-input evidence recorded |
+| SC-005 | T007, T009, T014, T033-T041; owned-node compensation/fatal-stop regressions | Local evidence recorded |
+| SC-006 | T043-T048; injected storage failures, active-not-persisted outcome and retry | Local evidence recorded |
+| SC-007 | T042-T048, T058, T061, T063; serialized retry and newer-version cases | Local evidence recorded |
+| SC-008 | T057-T063; retention, independent LKG and new-version rollback cases | Local evidence recorded |
+| SC-009 | T050, T056, T058, T063; fallback, refusal, promotion and rollback-repair cases | Local evidence recorded |
+| SC-010 | T049, T052, T056; schema-1 migration, explicit endpoint mapping and whole-source rejection | Local evidence recorded |
+| SC-011 | T008, T015-T016, T069; event/alarm catalogue and privacy assertions | Local evidence recorded |
+| SC-012 | T070 and the partial report above | Incomplete; independent interoperability gate remains open |
+
+The 20 specification acceptance scenarios reconcile to the story checkpoints
+as follows. “Local evidence recorded” refers to the test results in the
+checkpoint tasks; it does not satisfy T070 or T071.
+
+| User story / scenario | Evidence checkpoint | Disposition |
+| --- | --- | --- |
+| US1 / 1 — first post-acknowledgement request uses new route | T023-T028 | Local evidence recorded |
+| US1 / 2 — concurrent requests each use one complete version | T022, T028 | Local evidence recorded |
+| US1 / 3 — invalid, stale or cold candidate has no effect | T021, T028 | Local evidence recorded |
+| US2 / 1 — graceful bounded removal of connected peer | T001, T029-T041 | Local evidence recorded |
+| US2 / 2 — failed warm action restores prior state | T009, T033-T041 | Local evidence recorded |
+| US2 / 3 — candidate-only peers fenced; unaffected peers usable | T009, T030, T035-T040 | Local evidence recorded |
+| US2 / 4 — failed compensation stops fail-closed | T007, T039, T041 | Local evidence recorded |
+| US2 / 5 — warm inbound addition uses spare endpoint | T019, T029-T031, T041 | Local evidence recorded |
+| US3 / 1 — apply remains active and reports persistence failure | T043-T048 | Local evidence recorded |
+| US3 / 2 — newer change cannot be overwritten by obsolete retry | T042-T048 | Local evidence recorded |
+| US3 / 3 — required durable state clears persistence condition | T048 | Local evidence recorded |
+| US4 / 1 — fallback uses LKG without repairing primary | T050, T056 | Local evidence recorded |
+| US4 / 2 — startup refuses when neither source is usable | T050, T056 | Local evidence recorded |
+| US4 / 3 — legacy input migrates with explicit endpoint mapping | T049, T056 | Local evidence recorded |
+| US4 / 4 — invalid entry or migration rejects the source | T049, T052, T056 | Local evidence recorded |
+| US4 / 5 — LKG promotion follows successful startup | T050, T056 | Local evidence recorded |
+| US4 / 6 — recovery condition clears only after valid persisted recovery | T056, T058, T063 | Local evidence recorded |
+| US5 / 1 — last N versions and independent LKG retained | T057-T063 | Local evidence recorded |
+| US5 / 2 — rollback creates a new version with source identity | T058, T063 | Local evidence recorded |
+| US5 / 3 — unusable rollback target leaves active state unchanged | T058, T063 | Local evidence recorded |
+
+T071 remains open because the ordered acceptance sequence stopped at the
+dependency audit (exit 2). T072 remains open until both T070 and T071 pass;
+the local traceability reconciliation does not change the F10 delivery status.

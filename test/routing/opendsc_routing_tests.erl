@@ -12,8 +12,10 @@ operational_routes_test() ->
         <<"local_address">> => <<"127.0.0.1">>
     },
     Route = #{<<"realm">> => <<"HOME.example.net">>, <<"peer_id">> => <<"hss">>},
-    {ok, #{peers := [_], routes := [#{peers := [#{peer_id := Id}]}]}, Ds} =
-        opendsc_config:decode_operational(
+    {ok, #{peers := [_], routes := [#{peers := [#{peer_id := Id}]}]}, []} =
+        decode_operational(json:encode(#{<<"peers">> => [Peer], <<"routes">> => [Route]})),
+    {error, #{reasons := Ds}} =
+        decode_operational(
             json:encode(#{
                 <<"peers">> => [Peer],
                 <<"routes">> => [Route, Route, Route#{<<"peer_id">> => <<"missing">>}]
@@ -23,11 +25,22 @@ operational_routes_test() ->
     ?assertEqual([duplicate_route, unknown_peer], [maps:get(reason, D) || D <- Ds]),
     ?assertMatch(
         {error, _},
-        opendsc_config:decode_operational(
+        decode_operational(
             json:encode(#{<<"peers">> => [Peer], <<"routes">> => null})
         )
     ),
-    ?assertMatch({ok, [_], []}, opendsc_config:decode(json:encode(#{<<"peers">> => [Peer]}))).
+    ?assertMatch(
+        {ok, [_], []},
+        opendsc_config:decode(json:encode(#{<<"peers">> => [Peer]}), decode_context())
+    ).
+
+decode_operational(Data) -> opendsc_config:decode_operational(Data, decode_context()).
+decode_context() ->
+    #{
+        listener_catalogue => opendsc_config_test_support:catalogue([
+            {<<"tcp-primary">>, tcp, [{127, 0, 0, 1}], 3868}
+        ])
+    }.
 
 envelope_test() ->
     Packet = request(),
@@ -653,7 +666,7 @@ normalized_route_config_integrates_with_engine_test() ->
         }
     },
     {ok, #{peers := Peers, routes := [Normalized]}, []} =
-        opendsc_config:decode_operational(
+        decode_operational(
             json:encode(#{
                 <<"peers">> => [Peer],
                 <<"routes">> => [Route]
@@ -815,32 +828,30 @@ config_route_property() ->
                 <<"local_address">> => <<"127.0.0.1">>
             },
             First = #{<<"realm">> => FirstRealm, <<"peer_id">> => FirstPeer},
-            Second = #{<<"realm">> => <<"home.example.net">>, <<"peer_id">> => <<"hss">>},
-            Result = opendsc_config:decode_operational(
+            Second = #{<<"realm">> => <<"other.example.net">>, <<"peer_id">> => <<"hss">>},
+            Result = decode_operational(
                 json:encode(
                     #{<<"peers">> => [P], <<"routes">> => [First, Second]}
                 )
             ),
-            case Result of
-                {ok, #{peers := [#{id := <<"hss">>}], routes := Routes}, Diagnostics} ->
-                    Expected =
-                        case
-                            FirstPeer =:= <<"hss">> andalso
-                                opendsc_config:valid_identity(FirstRealm)
-                        of
-                            true -> [First];
-                            false -> [Second]
-                        end,
-                    [#{realm := Realm, peers := [#{peer_id := <<"hss">>}]}] = Routes,
-                    ExpectedRealm = maps:get(<<"realm">>, hd(Expected)),
-                    Realm =:= ExpectedRealm andalso
-                        lists:all(
-                            fun(#{peers := [#{peer_id := Id}]}) ->
-                                Id =:= <<"hss">>
-                            end,
-                            Routes
-                        ) andalso
-                        length(Diagnostics) =:= 1;
+            Valid = FirstPeer =:= <<"hss">> andalso opendsc_config:valid_identity(FirstRealm),
+            case {Valid, Result} of
+                {true,
+                    {ok,
+                        #{
+                            peers := [#{id := <<"hss">>}],
+                            routes := [
+                                #{realm := FirstRealm, peers := [#{peer_id := <<"hss">>}]},
+                                #{
+                                    realm := <<"other.example.net">>,
+                                    peers := [#{peer_id := <<"hss">>}]
+                                }
+                            ]
+                        },
+                        []}} ->
+                    true;
+                {false, {error, _}} ->
+                    true;
                 _ ->
                     false
             end

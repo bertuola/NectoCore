@@ -85,6 +85,83 @@ reject_unconfigured_peer_test() ->
         ?assertEqual([], opendsc_alarm:active())
     end).
 
+condition_transitions_are_fenced_by_committed_version_test() ->
+    with_manager(fun() ->
+        Key = {peer_down, {peer, <<"peer-1">>}},
+        Previous = persistent_term:get({opendsc, config}, undefined),
+        Authority = spawn(fun() ->
+            receive
+                stop -> ok
+            end
+        end),
+        true = register(opendsc_config, Authority),
+        try
+            persistent_term:put({opendsc, config}, #{
+                version => 1,
+                peer_revisions => #{<<"peer-1">> => one},
+                routing => #{realms => #{<<"old.realm">> => true}}
+            }),
+            ?assertEqual(
+                {error, stale_configuration},
+                opendsc_alarm:condition(0, {raise, peer_down, {peer, <<"peer-1">>}, major})
+            ),
+            ok = opendsc_alarm:condition(
+                1, {raise, peer_down, {peer, <<"peer-1">>}, major}
+            ),
+            [_] = await_active(1),
+            persistent_term:put({opendsc, config}, #{
+                version => 2,
+                peer_revisions => #{<<"peer-2">> => two},
+                routing => #{realms => #{<<"new.realm">> => true}}
+            }),
+            ?assertEqual(
+                {error, stale_configuration},
+                opendsc_alarm:condition(1, {clear, peer_down, {peer, <<"peer-1">>}})
+            ),
+            ?assertMatch([#{key := Key}], opendsc_alarm:active()),
+            ?assertEqual(
+                {error, invalid_alarm},
+                opendsc_alarm:raise(peer_down, {peer, <<"peer-1">>}, major, #{})
+            ),
+            ok = opendsc_alarm:condition(2, {clear, peer_down, {peer, <<"peer-1">>}}),
+            ?assertEqual(
+                {error, not_found},
+                opendsc_alarm:condition(2, {clear, peer_down, {peer, <<"peer-1">>}})
+            ),
+            ok = opendsc_alarm:condition(
+                2, {raise, realm_unreachable, {realm, <<"new.realm">>}, critical}
+            ),
+            ?assertEqual(
+                {error, invalid_alarm},
+                opendsc_alarm:condition(
+                    2, {raise, realm_unreachable, {realm, <<"old.realm">>}, critical}
+                )
+            ),
+            true = unregister(opendsc_config),
+            ?assertEqual(
+                {error, stale_configuration},
+                opendsc_alarm:condition(
+                    2, {clear, realm_unreachable, {realm, <<"new.realm">>}}
+                )
+            )
+        after
+            case whereis(opendsc_config) of
+                Authority -> unregister(opendsc_config);
+                undefined -> ok
+            end,
+            Monitor = monitor(process, Authority),
+            Authority ! stop,
+            receive
+                {'DOWN', Monitor, process, Authority, _} -> ok
+            after 1000 -> error(configuration_authority_shutdown_timeout)
+            end,
+            case Previous of
+                undefined -> persistent_term:erase({opendsc, config});
+                _ -> persistent_term:put({opendsc, config}, Previous)
+            end
+        end
+    end).
+
 reject_invalid_disk_identity_test() ->
     with_manager(fun() ->
         ?assertEqual(

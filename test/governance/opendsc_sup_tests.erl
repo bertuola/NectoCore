@@ -2,25 +2,22 @@
 -include_lib("eunit/include/eunit.hrl").
 
 alarm_supervisor_child_is_platform_gated_test() ->
-    {ok, {_Flags, Children}} = opendsc_sup:init({config(), []}),
+    {ok, {_Flags, Children}} = opendsc_sup:init({config(), #{}}),
     AlarmChildren = [Child || #{id := alarm} = Child <- Children],
     ChildIds = [maps:get(id, Child) || Child <- Children],
     case os:type() of
         {unix, linux} ->
-            ?assertEqual([registry, alarm, service], ChildIds),
+            ?assertEqual([config_guard, config, registry, alarm, service], ChildIds),
             ?assertMatch(
                 [
                     #{
-                        start :=
-                            {opendsc_alarm_sup, start_link, [
-                                #{alarm_history_path := "/var/lib/opendsc/alarm-history.bin"}, []
-                            ]}
+                        start := {opendsc_alarm_sup, start_link, []}
                     }
                 ],
                 AlarmChildren
             );
         _ ->
-            ?assertEqual([registry, service], ChildIds),
+            ?assertEqual([config_guard, config, registry, service], ChildIds),
             ?assertEqual([], AlarmChildren)
     end.
 
@@ -30,6 +27,7 @@ config() ->
         origin_realm => <<"example.net">>,
         listen_address => <<"127.0.0.1">>,
         peers_file => <<"peers.json">>,
+        config_state_dir => "/tmp/opendsc-config-test",
         alarm_history_path => "/var/lib/opendsc/alarm-history.bin"
     }),
     Config#{routes => []}.

@@ -1087,10 +1087,21 @@ owner_count() ->
     after 1000 -> ct:fail(no_cleanup_observation)
     end.
 
-restart(C, Address, Family) ->
-    File = filename:join(?config(priv_dir, C), "restart-peers.json"),
+restart(_C, Address, Family) ->
+    %% F10 needs a private state directory, a protected primary and an
+    %% explicit dedicated endpoint for the inbound peer.
+    Root =
+        "/tmp/opendsc-compat-state-" ++
+            binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(8))),
+    ok = file:make_dir(Root),
+    ok = file:change_mode(Root, 8#700),
+    StateDir = filename:join(Root, "state"),
+    ok = file:make_dir(StateDir),
+    ok = file:change_mode(StateDir, 8#700),
+    File = filename:join(Root, "restart-peers.json"),
     Peer = #{
         <<"id">> => <<"in">>,
+        <<"listener_id">> => <<"tcp-primary">>,
         <<"origin_host">> => <<"in.example.net">>,
         <<"origin_realm">> => <<"example.net">>,
         <<"direction">> => <<"inbound">>,
@@ -1103,8 +1114,12 @@ restart(C, Address, Family) ->
     end,
     Old = application:get_all_env(opendsc),
     Port = free_port(Address, Family),
-    ok = file:write_file(File, json:encode(#{<<"peers">> => [Peer]})),
+    ok = file:write_file(
+        File, json:encode(#{<<"schema_version">> => 2, <<"peers">> => [Peer]})
+    ),
+    ok = file:change_mode(File, 8#600),
     lists:foreach(fun({K, V}) -> ok = application:set_env(opendsc, K, V) end, [
+        {config_state_dir, StateDir},
         {origin_host, <<"opendsc.example.net">>},
         {origin_realm, <<"example.net">>},
         {listen_address, list_to_binary(inet:ntoa(Address))},
@@ -1148,7 +1163,8 @@ restart(C, Address, Family) ->
             fun({K, _}) -> application:unset_env(opendsc, K) end,
             application:get_all_env(opendsc)
         ),
-        lists:foreach(fun({K, V}) -> application:set_env(opendsc, K, V) end, Old)
+        lists:foreach(fun({K, V}) -> application:set_env(opendsc, K, V) end, Old),
+        _ = file:del_dir_r(Root)
     end.
 admitted(Address, Family, Port) ->
     {ok, S} = gen_tcp:connect(Address, Port, [Family, binary, {active, false}], 1000),

@@ -6,15 +6,49 @@
 >>.
 -export([start/0, stop/0]).
 
--doc "Start OpenDSC and its OTP dependencies; repeated start is idempotent. Introduced in 0.1.0.".
+-doc "Start OpenDSC and its OTP dependencies, returning only after configuration startup enables dispatch; repeated start is idempotent. Introduced in 0.1.0.".
 -spec start() -> ok | {error, term()}.
 start() ->
     case application:ensure_all_started(opendsc) of
         {ok, _} ->
-            ok;
+            await_dispatch_ready(erlang:monotonic_time(millisecond) + 30000);
         {error, Reason} ->
             opendsc_log:emit(<<"diameter.integration.error">>, #{reason => startup_failed}),
             {error, Reason}
+    end.
+
+await_dispatch_ready(Deadline) ->
+    case whereis(opendsc_config_guard) of
+        undefined ->
+            wait_for_dispatch(Deadline);
+        _ ->
+            case guard_dispatch_allowed() of
+                true ->
+                    ok;
+                false ->
+                    wait_for_dispatch(Deadline)
+            end
+    end.
+
+guard_dispatch_allowed() ->
+    try opendsc_config_guard:dispatch_allowed() of
+        Allowed -> Allowed
+    catch
+        exit:{noproc, _} -> false;
+        exit:{normal, _} -> false;
+        exit:{timeout, _} -> false
+    end.
+
+wait_for_dispatch(Deadline) ->
+    case Deadline - erlang:monotonic_time(millisecond) of
+        Remaining when Remaining > 0 ->
+            timer:sleep(min(10, Remaining)),
+            await_dispatch_ready(Deadline);
+        _ ->
+            opendsc_log:emit(<<"diameter.integration.error">>, #{
+                reason => startup_confirmation_failed
+            }),
+            {error, startup_confirmation_timeout}
     end.
 
 -doc "Disconnect peers and stop only OpenDSC, preserving shared dependencies. Introduced in 0.1.0.".

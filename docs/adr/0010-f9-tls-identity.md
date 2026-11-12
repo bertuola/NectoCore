@@ -57,7 +57,7 @@ reviewed decision, not an unpinned local patch.
 The Windows mixed-configuration policy, TLS resumption after trust/key
 rotation, bounded monitoring/retry policy, and replacement-expiry alarm
 wording were unresolved at the spike checkpoint. The subsequent
-[planning revision](../../specs/009-tls-identity/research.md#replanning-decisions-2026-11-10)
+[planning revision](https://github.com/bertuola/OpenDSC/blob/main/specs/009-tls-identity/research.md#replanning-decisions-2026-11-10)
 defines those policies, TLS 1.2 opt-in and OTP default-group handling.
 The current OpenSSL 3.0.13 runtime has no hybrid group; hybrid-capable
 interoperability remains an explicit evidence prerequisite.
@@ -71,9 +71,9 @@ or production integration is approved by replanning.
 
 The subsequent accepted clarification permits a separately reviewed platform
 upgrade if necessary, but approves no specific upgrade or pin change. The
-[upgrade assessment](../../specs/009-tls-identity/research.md#reviewed-platform-upgrade-assessment-2026-11-10)
+[upgrade assessment](https://github.com/bertuola/OpenDSC/blob/main/specs/009-tls-identity/research.md#reviewed-platform-upgrade-assessment-2026-11-10)
 found no published OTP 29 release newer than the 29.1.2 baseline. The
-[qualification plan](../../specs/009-tls-identity/plan.md#platform-qualification-and-adoption)
+[qualification plan](https://github.com/bertuola/OpenDSC/blob/main/specs/009-tls-identity/plan.md#platform-qualification-and-adoption)
 now defines isolated candidate review, positive evidence/lifecycle tests and
 adoption gates. Upgrading crypto capability alone does not establish the
 missing Diameter handoff; STOP remains in force.

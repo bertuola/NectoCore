@@ -10,8 +10,9 @@
 -doc "Diameter transport start/3 callback: associate the calling peer FSM, start TCP with the observing socket adapter, and attach its pid before returning the successful start result. Introduced in 0.1.0.".
 start({Type, Ref} = Transport, Service, Config) ->
     Peer = proplists:get_value(opendsc_peer, Config),
-    TcpConfig = proplists:delete(opendsc_peer, Config),
-    ok = opendsc_registry:begin_owner(self(), Ref, Type, Peer),
+    Metadata = proplists:get_value(opendsc_generation, Config, Peer),
+    TcpConfig = proplists:delete(opendsc_generation, proplists:delete(opendsc_peer, Config)),
+    ok = opendsc_registry:begin_owner(self(), Ref, Type, Metadata),
     case
         diameter_tcp:start(
             Transport,

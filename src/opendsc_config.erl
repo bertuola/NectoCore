@@ -1,137 +1,62 @@
 -module(opendsc_config).
--moduledoc <<
-    "Startup-only configuration validation; diagnostics contain no raw entries.\n\n",
-    "## Configuration\n\n",
-    "| Parameter | Source | Type | Default | Valid values | Change class | Effect |\n",
-    "| --- | --- | --- | --- | --- | --- | --- |\n",
-    "| origin_host | bootstrap | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | startup failure |\n",
-    "| origin_realm | bootstrap | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | startup failure |\n",
-    "| listen_address | bootstrap | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1 | cold | startup failure |\n",
-    "| peers_file | bootstrap | Nonempty filesystem path | required | Nonempty path without NUL; a missing file warns and starts with no peers | cold | startup failure |\n",
-    "| listen_port | bootstrap | Integer | 3868 | 1 through 65535 | cold | startup failure |\n",
-    "| listen_device | bootstrap | Linux interface or VRF device name | optional | 1 to 15 bytes, no slash or whitespace; binds the TCP listener to the device (SO_BINDTODEVICE) | cold | startup failure |\n",
-    "| tcp_listeners | bootstrap | Array of listener maps | [] | Each map has addresses (one literal IP), port (default 3868) and optional device; extra TCP listeners | cold | startup failure |\n",
-    "| sctp_listeners | bootstrap | Array of listener maps | [] | Each map has addresses (one or two literal IPs of one family), port (default 3868) and optional device; SCTP is off when empty | cold | startup failure |\n",
-    "| vendor_id | bootstrap | Integer | 10415 | 0 through 4294967295 | cold | startup failure |\n",
-    "| tc_ms | bootstrap | Positive integer (ms) | 30000 | Greater than zero | cold | startup failure |\n",
-    "| tw_ms | bootstrap | Integer (ms) | 30000 | 6000 or greater | cold | startup failure |\n",
-    "| capx_timeout_ms | bootstrap | Positive integer (ms) | 5000 | Greater than zero | cold | startup failure |\n",
-    "| dpa_timeout_ms | bootstrap | Positive integer (ms) | 2000 | Greater than zero | cold | startup failure |\n",
-    "| alarm_startup_grace_ms | bootstrap | Integer (ms) | 60000 | 0 through 86400000 | cold | startup failure |\n",
-    "| alarm_raise_debounce_ms | bootstrap | Integer (ms) | 30000 | 0 through 86400000 | cold | startup failure |\n",
-    "| alarm_clear_debounce_ms | bootstrap | Integer (ms) | 30000 | 0 through 86400000 | cold | startup failure |\n",
-    "| alarm_duplicate_quiet_ms | bootstrap | Integer (ms) | 300000 | 1 through 86400000 | cold | startup failure |\n",
-    "| alarm_history_limit | bootstrap | Integer | 1000 | 1 through 100000 | cold | startup failure |\n",
-    "| alarm_history_disk_limit | bootstrap | Integer | 100000 | 1 through 1000000 and at least alarm_history_limit | cold | startup failure |\n",
-    "| alarm_history_path | bootstrap | Absolute filesystem path | required | Private Linux path outside the release | cold | startup failure |\n",
-    "| alarm_memory_clear_threshold | bootstrap | Number | 0.6 | 0 through 1 and less than the os_mon raise threshold | cold | startup failure |\n",
-    "| alarm_disk_clear_threshold | bootstrap | Number | 0.7 | 0 through 1 and less than the os_mon raise threshold | cold | startup failure |\n",
-    "| peers[].id | peer_file | Nonempty string | required | Unique within the file; duplicate ids and unknown fields reject only that entry | cold | skip log entry |\n",
-    "| peers[].origin_host | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot; duplicate hosts are case-insensitive | cold | skip log entry |\n",
-    "| peers[].origin_realm | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | skip log entry |\n",
-    "| peers[].direction | peer_file | Enum | required | inbound or outbound; unknown JSON fields reject the entry | cold | skip log entry |\n",
-    "| peers[].address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1; exactly one of address or addresses | cold | skip log entry |\n",
-    "| peers[].port | peer_file | Integer | required | Outbound only, 1 through 65535; forbidden for inbound peers | cold | skip log entry |\n",
-    "| peers[].local_address | peer_file | Literal IP address | required | Required for every peer, inbound or outbound; exactly one of local_address or local_addresses; family must match address | cold | skip log entry |\n",
-    "| peers[].addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with address; count must equal local_addresses | cold | skip log entry |\n",
-    "| peers[].local_addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with local_address; inbound addresses must be listener addresses | cold | skip log entry |\n",
-    "| peers[].transport | peer_file | Enum | tcp | tcp or sctp | cold | skip log entry |\n",
-    "| peers[].bind_device | peer_file | Linux interface or VRF device name | optional | 1 to 15 bytes, no slash or whitespace; binds every socket of the peer to the device | cold | skip log entry |\n",
-    "| peers[].sctp_parameters | peer_file | Nonempty string | optional | SCTP peers only; name of a sctp_parameter_sets entry or default; omitted selects the built-in default set | cold | skip log entry |\n",
-    "| sctp_parameter_sets | peer_file | Object of named sets | #{} | Names other than default; keys heartbeat_ms 1-3600000, path_max_retrans 1-20, assoc_max_retrans 1-40, rto_initial_ms/rto_min_ms/rto_max_ms 1-3600000 with min <= initial <= max, sack_delay_ms 1-500; omitted keys take the default set | cold | skip log entry |\n",
-    "| routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | cold | startup failure |\n",
-    "| routes[].realm | peer_file | Diameter identity | required | Case-insensitive realm key; same Application-Id may have distinct ordered match expressions | cold | skip log entry |\n",
-    "| routes[].peer_id | peer_file | Nonempty string | optional | Legacy alternative to peers; exact id of a retained valid peer | cold | skip log entry |\n",
-    "| routes[].application_id | peer_file | Unsigned integer or wildcard | any | Omitted means any; otherwise 0 through 4294967295 | cold | skip log entry |\n",
-    "| routes[].action | peer_file | Enum | relay | Relay only | cold | skip log entry |\n",
-    "| routes[].peers | peer_file | Array of candidates | required with peer id alternative | Nonempty; at most four named-route candidates; unique exact retained peer IDs | cold | skip log entry |\n",
-    "| routes[].peers[].priority | peer_file | Integer | 1 | 0 through 65535; higher priority wins | cold | skip log entry |\n",
-    "| routes[].peers[].weight | peer_file | Integer | 1 | 1 through 1000 | cold | skip log entry |\n",
-    "| routes[].timeout_ms | peer_file | Integer (ms) | 1000 | 100 through 5000 per peer attempt | cold | skip log entry |\n",
-    "| routes[].failover | peer_file | Object | #{on_timeout => false,result_codes => []} | Distinct base Result-Codes 3000 through 5999; connection failures always permit retry | cold | skip log entry |\n",
-    "| routes[].match | peer_file | AVP expression | optional | Exact Application-Id required; 32 nodes, depth 8, path 8; dictionary resolution is deferred to routing | cold | skip log entry |\n",
-    "| default_route | peer_file | Route object | optional | Same peer, timeout and failover rules; uncapped candidate count; AVP match forbidden | cold | skip log entry |\n"
->>.
--doc "Validated Diameter Origin-Host identifier; callers should preserve its nominal identity.".
--opaque host() :: binary().
--doc "Validated Diameter Origin-Realm identifier; callers should preserve its nominal identity.".
--opaque realm() :: binary().
--doc "Validated additional listener: one or two local addresses of one IP family, a port and an optional bound device.".
--type listener() :: #{
-    addresses := [inet:ip_address()],
-    port := 1..65535,
-    device => binary()
-}.
--doc "Validated peer identifier from the startup peer file.".
--opaque peer_id() :: binary().
--doc "Normalized bootstrap settings returned by bootstrap/1 and used by the application supervision tree.".
--type config() :: #{
-    origin_host := host(),
-    origin_realm := realm(),
-    listen_address := inet:ip_address(),
-    peers_file := file:filename_all(),
-    listen_port := 1..65535,
-    listen_device => binary(),
-    tcp_listeners := [listener()],
-    sctp_listeners := [listener()],
-    vendor_id := 0..16#FFFFFFFF,
-    tc_ms := pos_integer(),
-    tw_ms := pos_integer(),
-    capx_timeout_ms := pos_integer(),
-    dpa_timeout_ms := pos_integer(),
-    alarm_startup_grace_ms := non_neg_integer(),
-    alarm_raise_debounce_ms := non_neg_integer(),
-    alarm_clear_debounce_ms := non_neg_integer(),
-    alarm_duplicate_quiet_ms := pos_integer(),
-    alarm_history_limit := pos_integer(),
-    alarm_history_disk_limit := pos_integer(),
-    alarm_history_path => file:filename_all(),
-    alarm_memory_clear_threshold := number(),
-    alarm_disk_clear_threshold := number(),
-    routes => [route()],
-    default_route => map() | undefined,
-    application_dictionaries => map()
-}.
--doc "Validated startup peer configuration decoded from the peer file.".
--type peer() :: #{
-    id := peer_id(),
-    origin_host := host(),
-    origin_realm := realm(),
-    direction := inbound | outbound,
-    transport := tcp | sctp,
-    address := inet:ip_address(),
-    addresses := [inet:ip_address()],
-    local_address := inet:ip_address(),
-    local_addresses := [inet:ip_address()],
-    port => 1..65535,
-    bind_device => binary(),
-    sctp_parameters => binary(),
-    sctp_params => opendsc_sctp_params:params()
-}.
--doc "Startup relay route keyed by realm and optionally Application-Id.".
--type route() :: #{
-    realm := realm(),
-    application_id := non_neg_integer() | any,
-    action := relay,
-    peers := [map()],
-    match => map(),
-    timeout_ms := 100..5000,
-    failover := #{on_timeout := boolean(), result_codes := [3000..5999]}
-}.
--doc "Coherently decoded startup peers and routes.".
--type operational() :: #{
-    peers := [peer()],
-    routes := [route()],
-    default_route => map() | undefined
-}.
--export_type([listener/0, config/0, host/0, peer/0, peer_id/0, realm/0, route/0, operational/0]).
+-moduledoc """
+Single registered configuration-manager process and pure facade over
+`opendsc_config_schema`.
+
+The manager starts from validated bootstrap and durable-store recovery context.
+Its process status is redacted. Operational decoding rejects an entire invalid
+document. Inbound definitions need an explicit cold listener catalogue: use
+the context-aware variants. Context-free calls never infer endpoints from
+peers or application environment. Startup loads a validated primary, seed or
+last-known-good snapshot. Runtime apply, history inspection, export and
+rollback are serialized through the manager.
+
+## Configuration
+
+This module does not read application environment or files directly. It
+consumes validated bootstrap and store context; pure validation is delegated
+to `opendsc_config_schema:schema/0`.
+
+| Parameter | Source | Type | Default | Valid values | Change class | Effect |
+| --- | --- | --- | --- | --- | --- | --- |
+| config_history_limit | bootstrap | Positive integer | 10 | Greater than zero | cold | startup failure |
+| config_persist_retry_ms | bootstrap | Integer (ms) | 5000 | 1 through 3600000 | cold | startup failure |
+| legacy_inbound_listener_map | bootstrap | Peer-ID to endpoint-ID map | #{} | Nonempty binary keys/values with valid catalogue references; schema-1 import only | cold | startup failure |
+| peers[].listener_id | peer_file | Nonempty string | required inbound | Required inbound, forbidden outbound; compatible exclusive bootstrap catalogue reference | warm | document rejection |
+| peers[].transport | peer_file | Enum | tcp | tcp or sctp | warm | document rejection |
+""".
+
+-behaviour(gen_server).
+
+-compile({no_auto_import, [apply/2]}).
+
 -export([
+    start_link/1,
+    apply/2,
+    history/0,
+    export/1,
+    rollback/2,
     bootstrap/1,
     alarm_history/2,
-    decode/1,
-    read_peers/1,
-    decode_operational/1,
-    read_operational/1,
+    prepare_snapshot/4,
+    format_status/1,
+    snapshot/0,
+    status/0,
+    runtime_config/0,
+    fallback_startup/0,
+    commit_boot/0,
+    confirm_start/0,
+    prepare_stop/0,
+    init/1,
+    handle_call/3,
+    handle_cast/2,
+    handle_info/2,
+    terminate/2,
+    code_change/3,
+    decode/1, decode/2,
+    read_peers/1, read_peers/2,
+    decode_operational/1, decode_operational/2,
+    read_operational/1, read_operational/2,
     valid_identity/1,
     identity/1,
     diameter_host/1,
@@ -140,1384 +65,2758 @@
     identity_realm/1,
     schema/0
 ]).
+-ifdef(TEST).
+-export([test_hook/1]).
+-endif.
+-export_type([
+    listener/0,
+    config/0,
+    host/0,
+    peer/0,
+    peer_id/0,
+    peer_revision/0,
+    realm/0,
+    route/0,
+    operational/0,
+    prepared_snapshot/0,
+    inverse_intent/0
+]).
 
--doc "Return authoritative bootstrap and operational peer/route metadata. Introduced in 0.1.0. F6 extends the unreleased route shape with Application-Id, AVP rules, pools and retry policy.".
--spec schema() -> [map()].
-schema() ->
-    [
-        bootstrap_schema(
-            origin_host,
-            <<"Diameter identity">>,
-            none,
-            required,
-            <<"Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot">>,
-            [opendsc_app, opendsc_config, opendsc_registry, opendsc_service]
-        ),
-        bootstrap_schema(
-            origin_realm,
-            <<"Diameter identity">>,
-            none,
-            required,
-            <<"Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot">>,
-            [opendsc_app, opendsc_config, opendsc_registry, opendsc_service]
-        ),
-        bootstrap_schema(
-            listen_address,
-            <<"Literal IP address">>,
-            none,
-            required,
-            <<"IPv4 or IPv6 accepted by inet:parse_address/1">>,
-            [opendsc_config, opendsc_service]
-        ),
-        bootstrap_schema(
-            peers_file,
-            <<"Nonempty filesystem path">>,
-            none,
-            required,
-            <<"Nonempty path without NUL; a missing file warns and starts with no peers">>,
-            [opendsc_app, opendsc_config]
-        ),
-        bootstrap_schema(
-            listen_port,
-            <<"Integer">>,
-            none,
-            3868,
-            <<"1 through 65535">>,
-            [opendsc_config, opendsc_service]
-        ),
-        bootstrap_schema(
-            listen_device,
-            <<"Linux interface or VRF device name">>,
-            none,
-            optional,
-            <<"1 to 15 bytes, no slash or whitespace; binds the TCP listener to the device (SO_BINDTODEVICE)">>,
-            [opendsc_config, opendsc_service]
-        ),
-        bootstrap_schema(
-            tcp_listeners,
-            <<"Array of listener maps">>,
-            none,
-            [],
-            <<"Each map has addresses (one literal IP), port (default 3868) and optional device; extra TCP listeners">>,
-            [opendsc_config, opendsc_service]
-        ),
-        bootstrap_schema(
-            sctp_listeners,
-            <<"Array of listener maps">>,
-            none,
-            [],
-            <<"Each map has addresses (one or two literal IPs of one family), port (default 3868) and optional device; SCTP is off when empty">>,
-            [opendsc_config, opendsc_service]
-        ),
-        bootstrap_schema(
-            vendor_id,
-            <<"Integer">>,
-            none,
-            10415,
-            <<"0 through 4294967295">>,
-            [opendsc_config, opendsc_service]
-        ),
-        bootstrap_schema(
-            tc_ms,
-            <<"Positive integer">>,
-            <<"ms">>,
-            30000,
-            <<"Greater than zero">>,
-            [opendsc_config, opendsc_registry, opendsc_service]
-        ),
-        bootstrap_schema(
-            tw_ms,
-            <<"Integer">>,
-            <<"ms">>,
-            30000,
-            <<"6000 or greater">>,
-            [opendsc_config, opendsc_registry, opendsc_service]
-        ),
-        bootstrap_schema(
-            capx_timeout_ms,
-            <<"Positive integer">>,
-            <<"ms">>,
-            5000,
-            <<"Greater than zero">>,
-            [opendsc_config, opendsc_registry, opendsc_service]
-        ),
-        bootstrap_schema(
-            dpa_timeout_ms,
-            <<"Positive integer">>,
-            <<"ms">>,
-            2000,
-            <<"Greater than zero">>,
-            [opendsc_config, opendsc_diameter_cb, opendsc_registry, opendsc_service]
-        ),
-        bootstrap_schema(
-            alarm_startup_grace_ms,
-            <<"Integer">>,
-            <<"ms">>,
-            60000,
-            <<"0 through 86400000">>,
-            [opendsc_alarm_conditions, opendsc_config]
-        ),
-        bootstrap_schema(
-            alarm_raise_debounce_ms,
-            <<"Integer">>,
-            <<"ms">>,
-            30000,
-            <<"0 through 86400000">>,
-            [opendsc_alarm_conditions, opendsc_config]
-        ),
-        bootstrap_schema(
-            alarm_clear_debounce_ms,
-            <<"Integer">>,
-            <<"ms">>,
-            30000,
-            <<"0 through 86400000">>,
-            [opendsc_alarm_conditions, opendsc_config]
-        ),
-        bootstrap_schema(
-            alarm_duplicate_quiet_ms,
-            <<"Integer">>,
-            <<"ms">>,
-            300000,
-            <<"1 through 86400000">>,
-            [opendsc_alarm_conditions, opendsc_config]
-        ),
-        bootstrap_schema(
-            alarm_history_limit,
-            <<"Integer">>,
-            none,
-            1000,
-            <<"1 through 100000">>,
-            [opendsc_alarm_store, opendsc_alarm_sup, opendsc_config]
-        ),
-        bootstrap_schema(
-            alarm_history_disk_limit,
-            <<"Integer">>,
-            none,
-            100000,
-            <<"1 through 1000000 and at least alarm_history_limit">>,
-            [opendsc_alarm_store, opendsc_alarm_sup, opendsc_config]
-        ),
-        bootstrap_schema(
-            alarm_history_path,
-            <<"Absolute filesystem path">>,
-            none,
-            required,
-            <<"Private Linux path outside the release">>,
-            [opendsc_alarm_store, opendsc_alarm_sup, opendsc_config]
-        ),
-        bootstrap_schema(
-            alarm_memory_clear_threshold,
-            <<"Number">>,
-            none,
-            0.6,
-            <<"0 through 1 and less than the os_mon raise threshold">>,
-            [opendsc_alarm_store, opendsc_config]
-        ),
-        bootstrap_schema(
-            alarm_disk_clear_threshold,
-            <<"Number">>,
-            none,
-            0.7,
-            <<"0 through 1 and less than the os_mon raise threshold">>,
-            [opendsc_alarm_store, opendsc_config]
-        ),
-        peer_schema(
-            <<"peers[].id">>,
-            <<"Nonempty string">>,
-            none,
-            required,
-            <<"Unique within the file; duplicate ids and unknown fields reject only that entry">>,
-            [opendsc_alarm_sup, opendsc_config, opendsc_registry, opendsc_routing, opendsc_service]
-        ),
-        peer_schema(
-            <<"peers[].origin_host">>,
-            <<"Diameter identity">>,
-            none,
-            required,
-            <<"Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot; duplicate hosts are case-insensitive">>,
-            [opendsc_config, opendsc_registry, opendsc_routing]
-        ),
-        peer_schema(
-            <<"peers[].origin_realm">>,
-            <<"Diameter identity">>,
-            none,
-            required,
-            <<"Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot">>,
-            [opendsc_config, opendsc_registry]
-        ),
-        peer_schema(
-            <<"peers[].direction">>,
-            <<"Enum">>,
-            none,
-            required,
-            <<"inbound or outbound; unknown JSON fields reject the entry">>,
-            [opendsc_config, opendsc_registry, opendsc_service]
-        ),
-        peer_schema(
-            <<"peers[].address">>,
-            <<"Literal IP address">>,
-            none,
-            required,
-            <<"IPv4 or IPv6 accepted by inet:parse_address/1; exactly one of address or addresses">>,
-            [opendsc_config, opendsc_registry, opendsc_service]
-        ),
-        peer_schema(
-            <<"peers[].port">>,
-            <<"Integer">>,
-            none,
-            required,
-            <<"Outbound only, 1 through 65535; forbidden for inbound peers">>,
-            [opendsc_config, opendsc_registry, opendsc_service]
-        ),
-        peer_schema(
-            <<"peers[].local_address">>,
-            <<"Literal IP address">>,
-            none,
-            required,
-            <<"Required for every peer, inbound or outbound; exactly one of local_address or local_addresses; family must match address">>,
-            [opendsc_config, opendsc_registry, opendsc_service]
-        ),
-        peer_schema(
-            <<"peers[].addresses">>,
-            <<"Array of literal IP addresses">>,
-            none,
-            none,
-            <<"SCTP only; one or two distinct addresses of one family; exclusive with address; count must equal local_addresses">>,
-            [opendsc_config, opendsc_registry, opendsc_service]
-        ),
-        peer_schema(
-            <<"peers[].local_addresses">>,
-            <<"Array of literal IP addresses">>,
-            none,
-            none,
-            <<"SCTP only; one or two distinct addresses of one family; exclusive with local_address; inbound addresses must be listener addresses">>,
-            [opendsc_config, opendsc_registry, opendsc_service]
-        ),
-        peer_schema(
-            <<"peers[].transport">>,
-            <<"Enum">>,
-            none,
-            tcp,
-            <<"tcp or sctp">>,
-            [opendsc_config, opendsc_registry, opendsc_service]
-        ),
-        peer_schema(
-            <<"peers[].bind_device">>,
-            <<"Linux interface or VRF device name">>,
-            none,
-            optional,
-            <<"1 to 15 bytes, no slash or whitespace; binds every socket of the peer to the device">>,
-            [opendsc_config, opendsc_service]
-        ),
-        peer_schema(
-            <<"peers[].sctp_parameters">>,
-            <<"Nonempty string">>,
-            none,
-            optional,
-            <<"SCTP peers only; name of a sctp_parameter_sets entry or default; omitted selects the built-in default set">>,
-            [opendsc_config]
-        ),
-        peer_schema(
-            sctp_parameter_sets,
-            <<"Object of named sets">>,
-            none,
-            #{},
-            <<"Names other than default; keys heartbeat_ms 1-3600000, path_max_retrans 1-20, assoc_max_retrans 1-40, rto_initial_ms/rto_min_ms/rto_max_ms 1-3600000 with min <= initial <= max, sack_delay_ms 1-500; omitted keys take the default set">>,
-            [opendsc_config]
-        ),
-        schema_entry(
-            routes,
-            peer_file,
-            <<"Array">>,
-            none,
-            [],
-            <<"Optional array; non-array fails whole-file validation">>,
-            startup_failure,
-            [
-                opendsc_alarm_conditions,
-                opendsc_alarm_sup,
-                opendsc_app,
-                opendsc_config,
-                opendsc_registry,
-                opendsc_routing,
-                opendsc_service
-            ]
-        ),
-        peer_schema(
-            <<"routes[].realm">>,
-            <<"Diameter identity">>,
-            none,
-            required,
-            <<"Case-insensitive realm key; same Application-Id may have distinct ordered match expressions">>,
-            [
-                opendsc_alarm_conditions,
-                opendsc_alarm_sup,
-                opendsc_config,
-                opendsc_registry,
-                opendsc_routing
-            ]
-        ),
-        peer_schema(
-            <<"routes[].peer_id">>,
-            <<"Nonempty string">>,
-            none,
-            optional,
-            <<"Legacy alternative to peers; exact id of a retained valid peer">>,
-            [
-                opendsc_alarm_conditions,
-                opendsc_config,
-                opendsc_diameter_cb,
-                opendsc_registry,
-                opendsc_routing
-            ]
-        ),
-        peer_schema(
-            <<"routes[].application_id">>,
-            <<"Unsigned integer or wildcard">>,
-            none,
-            <<"any">>,
-            <<"Omitted means any; otherwise 0 through 4294967295">>,
-            [opendsc_config, opendsc_routing]
-        ),
-        peer_schema(
-            <<"routes[].action">>,
-            <<"Enum">>,
-            none,
-            <<"relay">>,
-            <<"Relay only">>,
-            [opendsc_config]
-        ),
-        peer_schema(
-            <<"routes[].peers">>,
-            <<"Array of candidates">>,
-            none,
-            required_with_peer_id_alternative,
-            <<"Nonempty; at most four named-route candidates; unique exact retained peer IDs">>,
-            [
-                opendsc_alarm_conditions,
-                opendsc_config,
-                opendsc_diameter_cb,
-                opendsc_registry,
-                opendsc_routing
-            ]
-        ),
-        peer_schema(
-            <<"routes[].peers[].priority">>,
-            <<"Integer">>,
-            none,
-            1,
-            <<"0 through 65535; higher priority wins">>,
-            [opendsc_config, opendsc_routing]
-        ),
-        peer_schema(
-            <<"routes[].peers[].weight">>,
-            <<"Integer">>,
-            none,
-            1,
-            <<"1 through 1000">>,
-            [opendsc_config, opendsc_routing]
-        ),
-        peer_schema(
-            <<"routes[].timeout_ms">>,
-            <<"Integer">>,
-            <<"ms">>,
-            1000,
-            <<"100 through 5000 per peer attempt">>,
-            [opendsc_config, opendsc_diameter_cb, opendsc_routing]
-        ),
-        peer_schema(
-            <<"routes[].failover">>,
-            <<"Object">>,
-            none,
-            #{on_timeout => false, result_codes => []},
-            <<"Distinct base Result-Codes 3000 through 5999; connection failures always permit retry">>,
-            [opendsc_config, opendsc_diameter_cb]
-        ),
-        peer_schema(
-            <<"routes[].match">>,
-            <<"AVP expression">>,
-            none,
-            optional,
-            <<"Exact Application-Id required; 32 nodes, depth 8, path 8; dictionary resolution is deferred to routing">>,
-            [opendsc_config, opendsc_routing]
-        ),
-        peer_schema(
-            default_route,
-            <<"Route object">>,
-            none,
-            optional,
-            <<"Same peer, timeout and failover rules; uncapped candidate count; AVP match forbidden">>,
-            [opendsc_app, opendsc_config, opendsc_routing, opendsc_service]
-        )
-    ].
-
-bootstrap_schema(Parameter, Type, Unit, Default, ValidValues, Readers) ->
-    schema_entry(
-        Parameter,
-        bootstrap,
-        Type,
-        Unit,
-        Default,
-        ValidValues,
-        startup_failure,
-        Readers
-    ).
-
-peer_schema(Parameter, Type, Unit, Default, ValidValues, Readers) ->
-    schema_entry(
-        Parameter,
-        peer_file,
-        Type,
-        Unit,
-        Default,
-        ValidValues,
-        skip_log_entry,
-        Readers
-    ).
-
-schema_entry(Parameter, Source, Type, Unit, Default, ValidValues, InvalidEffect, Readers) ->
+-doc "Validated cold listener endpoint. Introduced in 0.1.0. Unreleased F10 addition.".
+-type listener() :: opendsc_config_schema:listener().
+-doc "Validated bootstrap settings. Introduced in 0.1.0. Unreleased F10 addition.".
+-type config() :: opendsc_config_schema:config().
+-doc "Opaque validated Diameter host identity. Introduced in 0.1.0. Unreleased F10 addition.".
+-type host() :: opendsc_config_schema:host().
+-doc "Validated configured peer definition. Introduced in 0.1.0. Unreleased F10 addition.".
+-type peer() :: opendsc_config_schema:peer().
+-doc "Opaque validated configured peer identifier. Introduced in 0.1.0. Unreleased F10 addition.".
+-type peer_id() :: opendsc_config_schema:peer_id().
+-doc "Opaque validated Diameter realm identity. Introduced in 0.1.0. Unreleased F10 addition.".
+-type realm() :: opendsc_config_schema:realm().
+-doc "Validated relay route. Introduced in 0.1.0. Unreleased F10 addition.".
+-type route() :: opendsc_config_schema:route().
+-doc "Complete normalized operational document. Introduced in 0.1.0. Unreleased F10 addition.".
+-type operational() :: opendsc_config_schema:operational().
+-type change_phase() ::
+    queued | validating | preparing | warming | compensating | committing | persisting | terminal.
+-type change_outcome() ::
+    rejected | rolled_back | applied_persisted | applied_not_persisted | restoration_failed.
+-type mutation_error() ::
+    {error, {version_conflict, pos_integer()}}
+    | {error, not_ready}
+    | {error, #{
+        outcome := rejected,
+        version := pos_integer(),
+        phase := validating | preparing,
+        reasons := [map()]
+    }}
+    | {error, #{
+        outcome := rolled_back,
+        version := pos_integer(),
+        phase := warm,
+        reason := atom()
+    }}
+    | {error, #{outcome := restoration_failed, version := pos_integer()}}.
+-type change_action() :: #{
+    intent := tuple(),
+    completion := planned | in_progress | completed | compensating | compensated,
+    result => term(),
+    inverse => inverse_intent()
+}.
+-type change_attempt() :: #{
+    change_id := reference(),
+    expected_version := pos_integer(),
+    previous := #{snapshot := prepared_snapshot(), desired_transports := map()},
+    candidate := prepared_snapshot() | undefined,
+    rollback_source => pos_integer(),
+    actions := [change_action()],
+    phase := change_phase(),
+    outcome := change_outcome() | undefined
+}.
+-type manager_state() :: #{
+    bootstrap := config(),
+    store := map(),
+    guard_pid := pid() | undefined,
+    boot_snapshot := prepared_snapshot() | undefined,
+    source := primary | last_known_good | seed,
+    recovery_source_version => pos_integer(),
+    high_water_version := non_neg_integer(),
+    version_contents := #{pos_integer() => binary()},
+    last_known_good_contents := [{pos_integer(), binary()}],
+    active_snapshot := prepared_snapshot() | undefined,
+    persisted_version := pos_integer() | undefined,
+    pending := [atom()],
+    publication_pending := history | primary | cleanup | undefined,
+    pending_reasons := #{atom() => storage_failed | durability_unknown | blocked_by_history},
+    startup_action := none | seed | promote_lkg,
+    startup_document := map() | undefined,
+    committed := boolean(),
+    confirmed := boolean(),
+    startup_confirmation_retry := boolean(),
+    history := [map()],
+    phase := change_phase(),
+    outcome := change_outcome() | undefined,
+    active_change := change_attempt() | undefined,
+    retry_timer := undefined | {reference(), reference()},
+    alarm_monitor := undefined | {pid(), reference()},
+    alarm_pending := #{
+        configuration_persistence_failed
+        | configuration_last_known_good
+        | {sctp_parameters_inconsistent, peer_id()} =>
+            #{action := raise | clear, reported := boolean()}
+    }
+}.
+-type status_map() :: #{
+    state := term(),
+    message := term(),
+    reason := term(),
+    log := [term()]
+}.
+-doc "Opaque per-definition generation token used to pin requests to a peer revision. Introduced in 0.1.0. Unreleased F10 addition.".
+-opaque peer_revision() :: reference().
+-doc "Complete immutable request-routing snapshot prepared for a reserved positive version. Introduced in 0.1.0. Unreleased F10 addition.".
+-type prepared_snapshot() :: #{
+    schema_version := 2,
+    version := pos_integer(),
+    operational := operational(),
+    routing := map(),
+    peer_revisions := #{peer_id() => peer_revision()}
+}.
+-doc "Recorded inverse for a completed transport action. Removal carries its exact Ref; restoration carries complete effective options. Introduced in 0.1.0. Unreleased F10 addition.".
+-type inverse_intent() ::
     #{
-        parameter => Parameter,
-        source => Source,
-        type => Type,
-        unit => Unit,
-        default => Default,
-        valid_values => ValidValues,
-        change_class => cold,
-        invalid_effect => InvalidEffect,
-        readers => Readers
+        action := remove_transport,
+        change_id := reference(),
+        peer_id := peer_id(),
+        peer_revision := peer_revision(),
+        transport_ref := term()
+    }
+    | #{
+        action := add_transport,
+        change_id := reference(),
+        peer_id := peer_id(),
+        peer_revision := peer_revision(),
+        transport := tcp | sctp,
+        listener_id => binary(),
+        options := map()
     }.
 
--doc "Validate bootstrap values and return normalized settings; invalid settings return a structured startup error. Introduced in 0.1.0.".
--spec bootstrap(map()) -> {ok, config()} | {error, map()}.
-bootstrap(Input) ->
-    Defaults = #{
-        listen_port => 3868,
-        vendor_id => 10415,
-        tc_ms => 30000,
-        tw_ms => 30000,
-        capx_timeout_ms => 5000,
-        dpa_timeout_ms => 2000,
-        alarm_startup_grace_ms => 60000,
-        alarm_raise_debounce_ms => 30000,
-        alarm_clear_debounce_ms => 30000,
-        alarm_duplicate_quiet_ms => 300000,
-        alarm_history_limit => 1000,
-        alarm_history_disk_limit => 100000,
-        alarm_memory_clear_threshold => 0.6,
-        alarm_disk_clear_threshold => 0.7
-    },
-    try
-        C = maps:merge(Defaults, Input),
-        Validated = #{
-            origin_host => host_identity(required(origin_host, C), origin_host),
-            origin_realm => realm_identity(required(origin_realm, C), origin_realm),
-            listen_address => ip(required(listen_address, C), listen_address),
-            peers_file => path(required(peers_file, C)),
-            listen_port => integer(required(listen_port, C), listen_port, 1, 65535),
-            tcp_listeners => listeners(maps:get(tcp_listeners, C, []), tcp_listeners, tcp),
-            sctp_listeners => listeners(maps:get(sctp_listeners, C, []), sctp_listeners, sctp),
-            vendor_id => integer(required(vendor_id, C), vendor_id, 0, 16#FFFFFFFF),
-            tc_ms => positive(required(tc_ms, C), tc_ms),
-            tw_ms => integer(required(tw_ms, C), tw_ms, 6000, infinity),
-            capx_timeout_ms => positive(required(capx_timeout_ms, C), capx_timeout_ms),
-            dpa_timeout_ms => positive(required(dpa_timeout_ms, C), dpa_timeout_ms),
-            alarm_startup_grace_ms => integer(
-                required(alarm_startup_grace_ms, C), alarm_startup_grace_ms, 0, 86400000
-            ),
-            alarm_raise_debounce_ms => integer(
-                required(alarm_raise_debounce_ms, C), alarm_raise_debounce_ms, 0, 86400000
-            ),
-            alarm_clear_debounce_ms => integer(
-                required(alarm_clear_debounce_ms, C), alarm_clear_debounce_ms, 0, 86400000
-            ),
-            alarm_duplicate_quiet_ms => integer(
-                required(alarm_duplicate_quiet_ms, C), alarm_duplicate_quiet_ms, 1, 86400000
-            ),
-            alarm_history_limit => integer(
-                required(alarm_history_limit, C), alarm_history_limit, 1, 100000
-            ),
-            alarm_memory_clear_threshold => clear_threshold(
-                required(alarm_memory_clear_threshold, C),
-                alarm_memory_clear_threshold,
-                system_memory_high_watermark
-            ),
-            alarm_disk_clear_threshold => clear_threshold(
-                required(alarm_disk_clear_threshold, C),
-                alarm_disk_clear_threshold,
-                disk_almost_full_threshold
-            )
-        },
-        DiskLimit = integer(
-            required(alarm_history_disk_limit, C),
-            alarm_history_disk_limit,
-            maps:get(alarm_history_limit, Validated),
-            1000000
-        ),
-        {ok,
-            maps:merge(
-                Validated#{alarm_history_disk_limit => DiskLimit},
-                maps:merge(
-                    maps:with([alarm_history_path], C),
-                    case maps:find(listen_device, C) of
-                        {ok, D} -> #{listen_device => device_name(D, listen_device)};
-                        error -> #{}
-                    end
-                )
-            )}
-    catch
-        throw:{invalid, K, R} ->
-            {error, #{event => <<"config.bootstrap_invalid">>, setting => K, reason => R}}
+-define(SNAPSHOT_KEY, {opendsc, config}).
+-define(HOT_APPLY_DEADLINE_MS, 5000).
+-define(TEST_HOOK_KEY, {?MODULE, test_hook}).
+
+-doc "Start the locally registered configuration authority with validated bootstrap, durable-store and recovered-source context. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec start_link(map()) -> {ok, pid()} | {error, term()}.
+start_link(Options) when is_map(Options) ->
+    gen_server:start_link({local, ?MODULE}, ?MODULE, Options, []).
+
+-doc "Return the single immutable committed snapshot or `{error, not_ready}` before startup commit. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec snapshot() -> {ok, prepared_snapshot()} | {error, not_ready}.
+snapshot() ->
+    case {whereis(?MODULE), persistent_term:get(?SNAPSHOT_KEY, undefined)} of
+        {undefined, _} -> {error, not_ready};
+        {_, undefined} -> manager_call(snapshot);
+        {_, Snapshot} -> {ok, Snapshot}
     end.
 
-listeners(L, Key, Transport) when is_list(L) ->
-    [listener(E, Key, Transport) || E <- L];
-listeners(_, Key, _) ->
-    invalid(Key, invalid_listener).
+-doc """
+Apply a complete replacement document when `ExpectedVersion` is still the
+active version at processing time. Hot route and default-route changes are
+validated and committed as one new version. Peer-definition changes use warm
+transport reconciliation and may require compensation. Bootstrap changes
+require restart. A compensated failure reports `rolled_back` with the previous
+version and a warm-phase reason. An uncertain restoration fences traffic and
+stops the node; the caller may receive `restoration_failed` or a call exit.
+A caller timeout does not cancel an executing mutation, so inspect `status/0`
+before resubmitting.
+Introduced in 0.1.0. Unreleased F10 addition.
+""".
+-spec apply(term(), binary() | iolist() | map()) ->
+    {ok, #{outcome := applied, version := pos_integer(), persisted := boolean()}}
+    | mutation_error().
+apply(ExpectedVersion, Document) ->
+    manager_call({apply, ExpectedVersion, Document}).
 
-listener(E, Key, Transport) when is_map(E) ->
-    ensure(maps:keys(E) -- [addresses, port, device] =:= [], Key, unknown_field),
-    As = required(addresses, E),
-    ensure(is_list(As) andalso As =/= [] andalso length(As) =< 2, Key, invalid_address_list),
-    ensure(Transport =:= sctp orelse length(As) =:= 1, Key, array_requires_sctp),
-    Ips = [ip(A, Key) || A <- As],
-    ensure(length(lists:usort(Ips)) =:= length(Ips), Key, duplicate_address),
-    ensure(length(lists:usort([tuple_size(A) || A <- Ips])) =:= 1, Key, address_family_mismatch),
-    L = #{
-        addresses => Ips,
-        port => integer(maps:get(port, E, 3868), Key, 1, 65535)
-    },
-    case maps:find(device, E) of
-        {ok, D} -> L#{device => device_name(D, Key)};
-        error -> L
+-doc "Return the newest retained version summaries and independent last-known-good availability. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec history() -> {ok, map()} | {error, not_ready}.
+history() ->
+    manager_call(history).
+
+-doc "Return the canonical operational content of a retained or active applied version without managed publication metadata. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec export(term()) -> {ok, binary()} | {error, not_ready | unavailable_version}.
+export(Version) ->
+    manager_call({export, Version}).
+
+-doc "Revalidate and apply a retained or last-known-good version as a new version when ExpectedVersion is still active. Persistence, compensation and timeout semantics match apply/2; successful results include the rollback source version. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec rollback(term(), term()) ->
+    {ok, #{
+        outcome := applied,
+        version := pos_integer(),
+        persisted := boolean(),
+        rollback_source := pos_integer()
+    }}
+    | mutation_error().
+rollback(ExpectedVersion, TargetVersion) ->
+    manager_call({rollback, ExpectedVersion, TargetVersion}).
+
+-doc """
+Return bounded configuration lifecycle status without exposing documents or
+persistence paths. Pending history precedes a pending primary; cleanup and
+last-known-good promotion are reported independently. `pending_reasons`
+identifies storage failures, blocked publication and unknown durability
+without exposing filesystem errors. `recovery_source_version` identifies the
+legacy recovery version when migration allocated a different active version;
+it records startup provenance until restart, even after primary repair.
+Introduced in 0.1.0. Unreleased F10 addition.
+""".
+-spec status() -> {ok, map()} | {error, not_ready}.
+status() ->
+    manager_call(status).
+
+manager_call(Request) ->
+    case whereis(?MODULE) of
+        undefined ->
+            {error, not_ready};
+        _Pid ->
+            try gen_server:call(?MODULE, Request) of
+                Reply -> Reply
+            catch
+                exit:{noproc, _} -> {error, not_ready};
+                exit:{normal, _} -> {error, not_ready}
+            end
+    end.
+
+-doc "Return the latest prepared or active bootstrap, operational configuration and peer revisions for supervised runtime children. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec runtime_config() ->
+    {ok, config(), operational(), #{peer_id() => peer_revision()}} | {error, not_ready}.
+runtime_config() ->
+    gen_server:call(?MODULE, runtime_config).
+
+-doc "Select the validated last-known-good snapshot after the primary configuration cannot start its required resources; succeeds only before boot commit from a primary source and never writes either source. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec fallback_startup() ->
+    {ok, config(), operational(), #{peer_id() => peer_revision()}} | {error, term()}.
+fallback_startup() ->
+    manager_call(fallback_startup).
+
+-doc "Commit the prepared boot snapshot after all supervised resources have started. Dispatch remains denied until confirm_start/0. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec commit_boot() -> ok | {error, term()}.
+commit_boot() ->
+    gen_server:call(?MODULE, commit_boot).
+
+-doc "Complete boot persistence and enable dispatch only after the application controller confirms startup. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec confirm_start() -> {ok, map()} | {error, term()}.
+confirm_start() ->
+    gen_server:call(?MODULE, confirm_start, 30000).
+
+-doc "Quiesce manager mutations and disarm the lifecycle guard for planned application shutdown. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec prepare_stop() -> ok | {error, term()}.
+prepare_stop() ->
+    gen_server:call(?MODULE, prepare_stop, 10000).
+
+-doc """
+Compile a validated operational document into one immutable snapshot. The
+reserved version is not active until a later manager commit. Unchanged peer
+definitions retain their revisions; changed and new definitions receive fresh
+revisions. Introduced in 0.1.0. Unreleased F10 addition.
+""".
+-spec prepare_snapshot(
+    pos_integer(),
+    operational(),
+    config(),
+    prepared_snapshot() | undefined
+) -> {ok, prepared_snapshot()} | {error, map()}.
+prepare_snapshot(Version, Operational, Bootstrap, Previous) when
+    is_integer(Version), Version > 0, is_map(Bootstrap)
+->
+    case {valid_operational(Operational), valid_previous(Previous)} of
+        {true, true} ->
+            case Version > previous_version(Previous) of
+                true ->
+                    prepare_valid_snapshot(Version, Operational, Bootstrap, Previous);
+                false ->
+                    {error, #{event => <<"config.snapshot_invalid">>, reason => version_not_new}}
+            end;
+        {false, _} ->
+            {error, #{event => <<"config.snapshot_invalid">>, reason => invalid_operational}};
+        {_, false} ->
+            {error, #{event => <<"config.snapshot_invalid">>, reason => invalid_previous}}
     end;
-listener(_, Key, _) ->
-    invalid(Key, invalid_listener).
+prepare_snapshot(_, _, _, _) ->
+    {error, #{event => <<"config.snapshot_invalid">>, reason => invalid_version_or_bootstrap}}.
 
--doc "Validate F5 history configuration against the actual release root before enabling F5. Introduced in 0.1.0. Unreleased F5 addition.".
--spec alarm_history(map(), file:filename_all() | undefined) -> {ok, map()} | {error, map()}.
-alarm_history(Input, ReleaseRoot) ->
-    case os:type() of
-        {unix, linux} ->
-            case maps:find(alarm_history_path, Input) of
-                error ->
-                    history_config_error(missing_field);
-                {ok, Path} ->
-                    case opendsc_alarm_history_path:validate(Path, ReleaseRoot) of
-                        ok ->
-                            {ok, #{
-                                alarm_history_path => Path,
-                                alarm_history_release_root => ReleaseRoot
-                            }};
-                        {error, Reason} ->
-                            history_config_error(Reason)
+-doc """
+Format manager process status without exposing snapshots, candidate documents,
+action details or arbitrary failure messages. The callback preserves only
+bounded lifecycle/version fields. Introduced in 0.1.0. Unreleased F10 addition.
+""".
+-spec format_status(status_map()) -> status_map().
+format_status(#{state := State} = Status) ->
+    SafeMetadata = maps:with([status, parent, module], Status),
+    SafeMetadata#{
+        state => status_summary(State),
+        message => redacted,
+        reason => redacted,
+        log => []
+    }.
+
+-doc "Initialize the sole configuration manager from already validated bootstrap and store recovery context. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec init(map()) -> {ok, manager_state()} | {stop, term()}.
+init(Options) ->
+    _ = persistent_term:erase(?SNAPSHOT_KEY),
+    case manager_initial_state(Options) of
+        {ok, State} ->
+            case {whereis(opendsc_config_guard), maps:get(require_guard, Options, false)} of
+                {undefined, false} ->
+                    {ok, State};
+                {undefined, _} ->
+                    {stop, guard_unavailable};
+                {Pid, _} when is_pid(Pid) ->
+                    case opendsc_config_guard:bind_authority(self()) of
+                        ok -> {ok, State#{guard_pid => Pid}};
+                        {error, Reason} -> {stop, {guard_bind_failed, Reason}}
                     end
             end;
-        _ ->
-            history_config_error(unsupported_platform)
+        {error, Reason} ->
+            report_startup_refusal(Reason, Options),
+            {stop, {invalid_manager_initial_state, Reason}}
     end.
 
-history_config_error(Reason) ->
-    {error, #{
-        event => <<"config.bootstrap_invalid">>,
-        setting => alarm_history_path,
-        reason => Reason
+%% A refused startup logs the primary source's bounded failure category, never
+%% the path or contents. A usable last-known-good source is reported by
+%% config.loaded_last_known_good instead.
+report_startup_refusal(
+    {no_valid_configuration_source, #{reason := Reason} = Primary, _Recovery}, Options
+) when is_atom(Reason) ->
+    Event =
+        case Primary of
+            #{event := Name} ->
+                Name;
+            _ ->
+                case lists:member(Reason, [enoent, eacces, eisdir, enotdir, eperm, eio, eloop]) of
+                    true -> <<"config.peers_file_read_failed">>;
+                    false -> <<"config.peers_file_invalid">>
+                end
+        end,
+    Identity = maps:with([origin_host, origin_realm], maps:get(bootstrap, Options, #{})),
+    opendsc_log:emit(Event, Identity#{reason => Reason});
+report_startup_refusal(_, _) ->
+    ok.
+
+-doc "Handle serialized manager reads and reject mutation messages until their owning implementation tasks are integrated. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec handle_call(term(), gen_server:from(), manager_state()) ->
+    {reply, term(), manager_state()}.
+handle_call(snapshot, _From, #{active_snapshot := undefined} = State) ->
+    {reply, {error, not_ready}, State};
+handle_call(snapshot, _From, #{active_snapshot := Snapshot} = State) ->
+    {reply, {ok, Snapshot}, State};
+handle_call(status, _From, #{active_snapshot := undefined} = State) ->
+    {reply, {error, not_ready}, State};
+handle_call(status, _From, State) ->
+    {reply, {ok, manager_status(State)}, State};
+handle_call(runtime_config, _From, State) ->
+    case maps:get(active_snapshot, State, undefined) of
+        undefined ->
+            case maps:get(boot_snapshot, State, undefined) of
+                undefined -> {reply, {error, not_ready}, State};
+                Snapshot -> {reply, runtime_config_reply(State, Snapshot), State}
+            end;
+        Snapshot ->
+            {reply, runtime_config_reply(State, Snapshot), State}
+    end;
+handle_call(fallback_startup, _From, #{committed := false, source := primary} = State) ->
+    case startup_resource_fallback(State) of
+        {ok, Fallback} ->
+            Snapshot = maps:get(boot_snapshot, Fallback),
+            {reply, runtime_config_reply(Fallback, Snapshot), Fallback};
+        {error, Reason} ->
+            {reply, {error, Reason}, State}
+    end;
+handle_call(fallback_startup, _From, State) ->
+    {reply, {error, startup_fallback_not_available}, State};
+handle_call(commit_boot, _From, #{committed := false, boot_snapshot := Snapshot} = State) when
+    is_map(Snapshot)
+->
+    ok = publish_snapshot(Snapshot),
+    State1 = State#{active_snapshot => Snapshot, committed => true},
+    {reply, ok, reconcile_sctp_alarms(undefined, Snapshot, State1)};
+handle_call(commit_boot, _From, #{committed := true} = State) ->
+    {reply, ok, State};
+handle_call(commit_boot, _From, State) ->
+    {reply, {error, not_ready}, State};
+handle_call(confirm_start, _From, #{committed := true, confirmed := false} = State) ->
+    case confirm_boot(State) of
+        {ok, State1, Result} -> {reply, {ok, Result}, State1};
+        {error, Reason, State1} -> {reply, {error, Reason}, State1}
+    end;
+handle_call(confirm_start, _From, #{confirmed := true} = State) ->
+    Snapshot = maps:get(active_snapshot, State),
+    {reply,
+        {ok, #{
+            version => maps:get(version, Snapshot),
+            persisted =>
+                maps:get(persisted_version, State, undefined) =:=
+                maps:get(version, Snapshot) andalso maps:get(pending, State) =:= []
+        }},
+        State};
+handle_call(confirm_start, _From, State) ->
+    {reply, {error, not_committed}, State};
+handle_call(prepare_stop, _From, State) ->
+    case whereis(opendsc_config_guard) of
+        undefined ->
+            {reply, {error, guard_unavailable}, State};
+        _ ->
+            case opendsc_config_guard:quiesce() of
+                ok ->
+                    case opendsc_config_guard:prepare_stop() of
+                        ok -> {reply, ok, State};
+                        {error, Reason} -> {reply, {error, Reason}, State}
+                    end;
+                {error, Reason} ->
+                    {reply, {error, Reason}, State}
+            end
+    end;
+handle_call({apply, Expected, Document}, _From, State) ->
+    {Reply, State1} = apply_change(Expected, Document, State),
+    {reply, Reply, State1};
+handle_call(history, _From, State) ->
+    {reply, history_summary(State), State};
+handle_call({export, Version}, _From, State) ->
+    {reply, export_version(Version, State), State};
+handle_call({rollback, Expected, Target}, _From, State) ->
+    {Reply, State1} = rollback_change(Expected, Target, State),
+    {reply, Reply, State1};
+handle_call(_Request, _From, State) ->
+    {reply, {error, unsupported_request}, State}.
+
+-doc "Reject unsupported asynchronous writes; all configuration changes must use serialized calls. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec handle_cast(term(), manager_state()) -> {noreply, manager_state()}.
+handle_cast(_Request, State) ->
+    opendsc_log:emit(<<"diameter.integration.error">>, #{reason => invalid_config_manager_call}),
+    {noreply, State}.
+
+-doc "Report unexpected manager messages through the bounded integration event. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec handle_info(term(), manager_state()) -> {noreply, manager_state()}.
+handle_info(
+    {retry_persistence, Token},
+    #{retry_timer := {_Timer, Token}} = State
+) ->
+    State1 = State#{retry_timer => undefined},
+    _ = hook(after_persist_failure, #{}),
+    {noreply, retry_persistence(State1)};
+handle_info({retry_persistence, _Token}, State) ->
+    {noreply, State};
+handle_info({'DOWN', Ref, process, Pid, _}, #{alarm_monitor := {Pid, Ref}} = State) ->
+    {noreply, queue_active_sctp_alarms(State#{alarm_monitor => undefined})};
+handle_info(_Message, State) ->
+    opendsc_log:emit(<<"diameter.integration.error">>, #{reason => invalid_config_manager_message}),
+    {noreply, State}.
+
+-doc "Release manager-owned runtime resources during supervised termination. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec terminate(term(), manager_state()) -> ok.
+terminate(_Reason, _State) ->
+    _ = persistent_term:erase(?SNAPSHOT_KEY),
+    ok.
+
+-doc "Preserve the manager state across compatible code upgrades. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec code_change(term(), manager_state(), term()) -> {ok, manager_state()}.
+code_change(_OldVersion, State, _Extra) ->
+    {ok, State}.
+
+manager_initial_state(
+    #{bootstrap := Bootstrap, store := Store} = Options
+) when is_map(Bootstrap), is_map(Store), not is_map_key(boot_snapshot, Options) ->
+    startup_initial_state(Bootstrap, Store);
+manager_initial_state(
+    #{
+        bootstrap := Bootstrap,
+        store := Store,
+        boot_snapshot := BootSnapshot,
+        source := Source,
+        known_versions := KnownVersions
+    }
+) when
+    is_map(Bootstrap),
+    is_map(Store),
+    (BootSnapshot =:= undefined orelse is_map(BootSnapshot)),
+    (Source =:= primary orelse Source =:= last_known_good orelse Source =:= seed),
+    is_map(KnownVersions)
+->
+    case
+        {
+            BootSnapshot =:= undefined orelse valid_previous(BootSnapshot),
+            valid_version_contents(KnownVersions)
+        }
+    of
+        {true, true} ->
+            BootVersion =
+                case BootSnapshot of
+                    #{version := Version} -> Version;
+                    undefined -> 0
+                end,
+            case snapshot_content_digest(BootSnapshot) of
+                {ok, undefined} ->
+                    manager_state(
+                        BootVersion, Bootstrap, Store, BootSnapshot, Source, KnownVersions
+                    );
+                {ok, Digest} ->
+                    case maps:find(BootVersion, KnownVersions) of
+                        {ok, Digest} ->
+                            manager_state(
+                                BootVersion, Bootstrap, Store, BootSnapshot, Source, KnownVersions
+                            );
+                        error ->
+                            manager_state(
+                                BootVersion,
+                                Bootstrap,
+                                Store,
+                                BootSnapshot,
+                                Source,
+                                KnownVersions#{BootVersion => Digest}
+                            );
+                        {ok, _OtherDigest} ->
+                            {error, version_content_alias}
+                    end;
+                {error, _} ->
+                    {error, invalid_boot_snapshot}
+            end;
+        {false, _} ->
+            {error, invalid_boot_snapshot};
+        {_, false} ->
+            {error, invalid_recovery_context}
+    end;
+manager_initial_state(_) ->
+    {error, missing_recovery_context}.
+
+manager_state(BootVersion, Bootstrap, Store, BootSnapshot, Source, VersionContents) ->
+    Pending =
+        case maps:get(pending_temporaries, Store, []) of
+            [] -> [];
+            _ -> [temporary_cleanup]
+        end,
+    {ok, #{
+        bootstrap => Bootstrap,
+        store => Store,
+        guard_pid => undefined,
+        boot_snapshot => BootSnapshot,
+        source => Source,
+        high_water_version => lists:max([BootVersion, 0 | maps:keys(VersionContents)]),
+        active_snapshot => undefined,
+        persisted_version => undefined,
+        pending => Pending,
+        publication_pending => undefined,
+        pending_reasons => #{},
+        startup_action => none,
+        startup_document => undefined,
+        committed => false,
+        confirmed => false,
+        startup_confirmation_retry => false,
+        history => [],
+        phase => terminal,
+        outcome => undefined,
+        active_change => undefined,
+        retry_timer => undefined,
+        alarm_monitor => undefined,
+        alarm_pending => #{},
+        version_contents => VersionContents,
+        last_known_good_contents => []
     }}.
 
--doc "Decode peer JSON, retaining valid entries and diagnostics for rejected entries; malformed top-level data returns an error. Introduced in 0.1.0.".
--spec decode(binary() | iolist()) -> {ok, [peer()], [map()]} | {error, map()}.
-decode(Data) ->
-    case decode_operational(Data) of
-        {ok, #{peers := Peers}, Ds} ->
-            {ok, Peers, [D || #{event := E} = D <- Ds, E =:= <<"config.peer_invalid">>]};
-        Error ->
+startup_initial_state(Bootstrap, Store) ->
+    Context = #{
+        listener_catalogue => maps:get(listener_catalogue, Bootstrap),
+        legacy_inbound_listener_map => maps:get(legacy_inbound_listener_map, Bootstrap)
+    },
+    case known_stored_versions(Store) of
+        {ok, Known, Recovery} ->
+            startup_initial_state(Bootstrap, Store, Context, Known, Recovery);
+        {error, _} = Error ->
             Error
     end.
 
--doc "Decode peers and optional routes once; reject whole-file structure and skip invalid individual entries. Introduced in 0.1.0. Unreleased F3 addition.".
--spec decode_operational(binary() | iolist()) -> {ok, operational(), [map()]} | {error, map()}.
-decode_operational(Data) ->
-    Parsed =
-        try
-            {ok, json:decode(iolist_to_binary(Data))}
-        catch
-            error:_ -> {error, invalid_json}
+startup_initial_state(Bootstrap, Store, Context, Known, Recovery) ->
+    Result =
+        case opendsc_config_store:load_primary(Store) of
+            {ok, Primary, History} ->
+                startup_from_primary(Bootstrap, Store, Context, Primary, History, Known, Recovery);
+            {error, PrimaryError} ->
+                case opendsc_config_store:load_seed(Store) of
+                    {ok, Seed} ->
+                        startup_from_seed(Bootstrap, Store, Context, Seed, Known, Recovery);
+                    {error, _SeedError} ->
+                        startup_from_recovery(
+                            Bootstrap, Store, Context, PrimaryError, Known, Recovery
+                        )
+                end
         end,
-    case Parsed of
-        {ok, #{<<"peers">> := Peers} = Root} when is_list(Peers) ->
-            case maps:get(<<"routes">>, Root, []) of
-                Routes when is_list(Routes) ->
-                    Sets = parameter_sets(maps:get(<<"sctp_parameter_sets">>, Root, #{})),
-                    {ok, Ps, Ds} = entries(Peers, 1, #{}, #{}, [], [], Sets),
-                    {Rs, RDs} = route_entries(Routes, Ps, 1, #{}, [], []),
-                    {Default, DefaultDiagnostics} = default_route(
-                        maps:get(<<"default_route">>, Root, undefined), Ps
-                    ),
-                    {ok, #{peers => Ps, routes => Rs, default_route => Default},
-                        set_diagnostics(maps:get(<<"sctp_parameter_sets">>, Root, #{}), Sets) ++
-                            Ds ++ RDs ++ DefaultDiagnostics};
-                _ ->
-                    file_error(invalid_structure)
+    case Result of
+        {ok, State} ->
+            case merge_version_contents(Known, maps:get(version_contents, State)) of
+                {ok, AllKnown} ->
+                    {ok, State#{
+                        version_contents => AllKnown,
+                        last_known_good_contents => recovery_contents(Recovery),
+                        high_water_version => lists:max([
+                            maps:get(high_water_version, State) | maps:keys(AllKnown)
+                        ])
+                    }};
+                {error, _} = Error ->
+                    Error
             end;
-        {ok, _} ->
-            file_error(invalid_structure);
-        {error, R} ->
-            file_error(R)
+        {error, _} = Error ->
+            Error
     end.
 
--doc "Read one operational file; missing files retain F1's empty startup warning. Introduced in 0.1.0. Unreleased F3 addition.".
--spec read_operational(file:filename_all()) -> {ok, operational(), [map()]} | {error, map()}.
-read_operational(Path) ->
-    case file:read_file(Path) of
-        {ok, Data} ->
-            case decode_operational(Data) of
-                {ok, #{peers := Ps, routes := Rs} = Operational, Ds} ->
-                    PeerSkipped = length([D || #{event := <<"config.peer_invalid">>} = D <- Ds]),
-                    RouteSkipped = length([D || #{event := <<"config.route_invalid">>} = D <- Ds]),
-                    {ok, Operational,
-                        [D#{path => Path} || D <- Ds] ++
-                            [
-                                #{
-                                    event => <<"config.peers_loaded">>,
-                                    path => Path,
-                                    loaded => length(Ps),
-                                    skipped => PeerSkipped
-                                },
-                                #{
-                                    event => <<"config.routes_loaded">>,
-                                    path => Path,
-                                    loaded => length(Rs),
-                                    skipped => RouteSkipped
-                                }
-                            ]};
-                {error, D} ->
-                    {error, D#{path => Path}}
-            end;
-        {error, enoent} ->
-            {ok, #{peers => [], routes => [], default_route => undefined}, [
-                #{event => <<"config.peers_file_missing">>, path => Path}
-            ]};
-        {error, R} ->
-            {error, #{event => <<"config.peers_file_read_failed">>, path => Path, reason => R}}
-    end.
-
--doc "Check a routing identity using the same syntax/size policy as configured identities. Introduced in 0.1.0. Unreleased F3 addition.".
--spec valid_identity(term()) -> boolean().
-valid_identity(Value) ->
-    try
-        _ = diameter_identity(Value, identity),
-        true
-    catch
-        throw:{invalid, _, _} -> false
-    end.
-
-route_entries([], _, _, _, Rs, Ds) ->
-    {lists:reverse(Rs), lists:reverse(Ds)};
-route_entries([Entry | Rest], Peers, N, Seen, Rs, Ds) ->
-    try
-        ensure(is_map(Entry), entry, invalid_entry),
-        ensure(
-            maps:keys(Entry) --
-                [
-                    <<"realm">>,
-                    <<"application_id">>,
-                    <<"action">>,
-                    <<"peer_id">>,
-                    <<"peers">>,
-                    <<"match">>,
-                    <<"timeout_ms">>,
-                    <<"failover">>
-                ] =:= [],
-            entry,
-            unknown_field
-        ),
-        Realm = realm_identity(route_required(<<"realm">>, realm, Entry), realm),
-        ApplicationId = route_application_id(Entry),
-        Action = route_action(Entry),
-        RoutePeers = route_peers(Entry, Peers, true),
-        Match = route_match(Entry),
-        ensure(
-            Match =:= undefined orelse ApplicationId =/= any,
-            match,
-            match_requires_application_id
-        ),
-        Key = {identity_realm(Realm), ApplicationId},
-        ensure(
-            not maps:get(unconditional, maps:get(Key, Seen, #{}), false) orelse
-                Match =:= undefined,
-            match,
-            unconditional_route_must_be_last
-        ),
-        MatchKey = match_key(Match),
-        KeyState = maps:get(Key, Seen, #{matches => #{}, unconditional => false}),
-        ensure(
-            not maps:is_key(MatchKey, maps:get(matches, KeyState)),
-            match,
-            case Match of
-                undefined -> duplicate_route;
-                _ -> duplicate_match
-            end
-        ),
-        KeyState1 = KeyState#{
-            matches => (maps:get(matches, KeyState))#{MatchKey => true},
-            unconditional => Match =:= undefined
-        },
-        Route = #{
-            realm => Realm,
-            application_id => ApplicationId,
-            action => Action,
-            peers => RoutePeers,
-            timeout_ms => route_timeout(Entry),
-            failover => route_failover(Entry)
-        },
-        RetainedRoute =
-            case Match of
-                undefined -> Route;
-                _ -> Route#{match => Match}
+known_stored_versions(Store) ->
+    Recovery = opendsc_config_store:load_last_known_good(Store),
+    RecoveryVersions =
+        case Recovery of
+            {ok, RecoveryDocument} ->
+                version_contents([RecoveryDocument]);
+            {error, _} ->
+                #{}
+        end,
+    case
+        lists:foldl(
+            fun
+                (Version, {ok, Known}) ->
+                    case opendsc_config_store:load_version(Store, Version) of
+                        {ok, Document} ->
+                            merge_version_contents(Known, version_contents([Document]));
+                        {error, _} ->
+                            opendsc_log:emit(<<"config.snapshot_invalid">>, #{
+                                reason => invalid_history_version
+                            }),
+                            {ok, Known}
+                    end;
+                (_, {error, _} = Error) ->
+                    Error
             end,
-        route_entries(
-            Rest,
-            Peers,
-            N + 1,
-            Seen#{Key => KeyState1},
-            [RetainedRoute | Rs],
-            Ds
+            {ok, RecoveryVersions},
+            maps:keys(maps:get(version_identities, Store))
         )
-    catch
-        throw:{invalid, Field, Reason} ->
-            D = #{
-                event => <<"config.route_invalid">>, index => N, field => Field, reason => Reason
-            },
-            route_entries(Rest, Peers, N + 1, Seen, Rs, [D | Ds])
+    of
+        {ok, Known} -> {ok, Known, Recovery};
+        {error, _} = Error -> Error
     end.
 
-match_key(undefined) -> unconditional;
-match_key(Match) -> Match.
-
-route_required(Key, Field, Entry) ->
-    case maps:find(Key, Entry) of
-        {ok, Value} -> Value;
-        error -> invalid(Field, missing_field)
-    end.
-
-route_application_id(Entry) ->
-    case maps:find(<<"application_id">>, Entry) of
-        error ->
-            any;
-        {ok, Id} ->
-            ensure(
-                is_integer(Id) andalso Id >= 0 andalso Id =< 16#FFFFFFFF,
-                application_id,
-                invalid_application_id
-            ),
-            Id
-    end.
-
-route_action(Entry) ->
-    case maps:get(<<"action">>, Entry, <<"relay">>) of
-        <<"relay">> -> relay;
-        _ -> invalid(action, unsupported_action)
-    end.
-
-route_peers(Entry, ConfiguredPeers, Named) ->
-    case {maps:find(<<"peer_id">>, Entry), maps:find(<<"peers">>, Entry)} of
-        {{ok, Id}, error} ->
-            [#{peer_id => configured_peer_id(Id, ConfiguredPeers), priority => 1, weight => 1}];
-        {error, {ok, PeerEntries}} when is_list(PeerEntries), PeerEntries =/= [] ->
-            case Named of
-                true -> ensure(length(PeerEntries) =< 4, peers, too_many_peers);
-                false -> ok
-            end,
-            route_peer_entries(PeerEntries, ConfiguredPeers, 1, #{}, []);
-        {error, {ok, _}} ->
-            invalid(peers, invalid_peer_list);
-        {{ok, _}, {ok, _}} ->
-            invalid(peers, conflicting_peer_fields);
-        {error, error} ->
-            invalid(peers, missing_field)
-    end.
-
-route_peer_entries([], _, _, _, Acc) ->
-    lists:reverse(Acc);
-route_peer_entries([Entry | Rest], ConfiguredPeers, Index, Seen, Acc) ->
-    ensure(is_map(Entry), peers, invalid_peer_entry),
-    ensure(
-        maps:keys(Entry) -- [<<"peer_id">>, <<"priority">>, <<"weight">>] =:= [],
-        peers,
-        unknown_field
-    ),
-    Id = configured_peer_id(route_required(<<"peer_id">>, peer_id, Entry), ConfiguredPeers),
-    ensure(not maps:is_key(Id, Seen), peers, duplicate_peer),
-    Priority = route_integer(maps:get(<<"priority">>, Entry, 1), priority, 0, 65535),
-    Weight = route_integer(maps:get(<<"weight">>, Entry, 1), weight, 1, 1000),
-    route_peer_entries(
-        Rest,
-        ConfiguredPeers,
-        Index + 1,
-        Seen#{Id => true},
-        [#{peer_id => Id, priority => Priority, weight => Weight} | Acc]
-    ).
-
-configured_peer_id(Id, ConfiguredPeers) ->
-    ensure(is_binary(Id) andalso byte_size(Id) > 0, peer_id, invalid_peer_id),
-    ensure(
-        lists:any(fun(#{id := PeerId}) -> PeerId =:= Id end, ConfiguredPeers),
-        peer_id,
-        unknown_peer
-    ),
-    Id.
-
-route_integer(Value, Field, Min, Max) ->
-    ensure(is_integer(Value) andalso Value >= Min andalso Value =< Max, Field, invalid_integer),
-    Value.
-
-route_timeout(Entry) ->
-    route_integer(maps:get(<<"timeout_ms">>, Entry, 1000), timeout_ms, 100, 5000).
-
-route_failover(Entry) ->
-    case maps:get(<<"failover">>, Entry, #{}) of
-        Policy when is_map(Policy) ->
-            ensure(
-                maps:keys(Policy) -- [<<"on_timeout">>, <<"result_codes">>] =:= [],
-                failover,
-                unknown_field
-            ),
-            OnTimeout = maps:get(<<"on_timeout">>, Policy, false),
-            ensure(is_boolean(OnTimeout), failover, invalid_on_timeout),
-            Codes = maps:get(<<"result_codes">>, Policy, []),
-            ensure(is_list(Codes), failover, invalid_result_codes),
-            ensure(
-                lists:all(fun(C) -> is_integer(C) andalso C >= 3000 andalso C =< 5999 end, Codes),
-                failover,
-                invalid_result_code
-            ),
-            ensure(length(lists:usort(Codes)) =:= length(Codes), failover, duplicate_result_code),
-            #{on_timeout => OnTimeout, result_codes => Codes};
-        _ ->
-            invalid(failover, invalid_failover)
-    end.
-
-route_match(Entry) ->
-    case maps:find(<<"match">>, Entry) of
-        error ->
-            undefined;
-        {ok, Expr} ->
-            {Normalized, _Nodes} = expression(Expr, 1, 0),
-            Normalized
-    end.
-
-expression(Expr, Depth, Nodes) when is_map(Expr) ->
-    ensure(Nodes < 32, match, too_many_nodes),
-    ensure(Depth =< 8, match, expression_too_deep),
-    case maps:keys(Expr) of
-        [<<"all">>] -> expression_group(all, maps:get(<<"all">>, Expr), Depth, Nodes);
-        [<<"any">>] -> expression_group(any, maps:get(<<"any">>, Expr), Depth, Nodes);
-        _ -> expression_predicate(Expr, Nodes)
-    end;
-expression(_, _, _) ->
-    invalid(match, invalid_expression).
-
-expression_group(Kind, Children, Depth, Nodes) ->
-    ensure(Depth =< 8, match, expression_too_deep),
-    ensure(is_list(Children) andalso Children =/= [], match, empty_group),
-    {Normalized, Count} = expression_children(Children, Depth + 1, Nodes + 1, []),
-    {#{Kind => Normalized}, Count}.
-
-expression_children([], _Depth, Nodes, Acc) ->
-    {lists:reverse(Acc), Nodes};
-expression_children([Child | Rest], Depth, Nodes, Acc) ->
-    {Normalized, Count} = expression(Child, Depth, Nodes),
-    expression_children(Rest, Depth, Count, [Normalized | Acc]).
-
-expression_predicate(Expr, Nodes) ->
-    Allowed = [<<"path">>, <<"operator">>, <<"value">>, <<"ignore_case">>],
-    ensure(maps:keys(Expr) -- Allowed =:= [], match, unknown_expression_field),
-    Path = route_path(route_required(<<"path">>, match, Expr)),
-    Operator = route_operator(route_required(<<"operator">>, match, Expr)),
-    IgnoreCase = maps:get(<<"ignore_case">>, Expr, false),
-    ensure(is_boolean(IgnoreCase), match, invalid_ignore_case),
-    ensure(
-        not IgnoreCase orelse lists:member(Operator, [equals, in, prefix, suffix, regex]),
-        match,
-        incompatible_ignore_case
-    ),
-    HasValue = maps:is_key(<<"value">>, Expr),
-    Value =
-        case Operator of
-            exists ->
-                ensure(not HasValue andalso not IgnoreCase, match, unexpected_value);
-            absent ->
-                ensure(not HasValue andalso not IgnoreCase, match, unexpected_value);
-            _ ->
-                ensure(HasValue, match, missing_value),
-                route_operator_value(Operator, maps:get(<<"value">>, Expr))
-        end,
-    Node =
-        case Operator of
-            exists -> #{path => Path, operator => Operator};
-            absent -> #{path => Path, operator => Operator};
-            _ -> #{path => Path, operator => Operator, value => Value}
-        end,
-    Node1 =
-        case IgnoreCase of
-            true -> Node#{ignore_case => true};
-            false -> Node
-        end,
-    {Node1, Nodes + 1}.
-
-route_path(Path) when is_list(Path), Path =/= [], length(Path) =< 8 ->
-    [route_path_segment(Segment) || Segment <- Path];
-route_path(_) ->
-    invalid(match, invalid_path).
-
-route_path_segment(Name) when is_binary(Name), byte_size(Name) > 0 ->
-    Name;
-route_path_segment(#{<<"vendor_id">> := Vendor, <<"code">> := Code} = Segment) ->
-    ensure(
-        maps:keys(Segment) -- [<<"vendor_id">>, <<"code">>] =:= [] andalso
-            is_integer(Vendor) andalso Vendor >= 0 andalso Vendor =< 16#FFFFFFFF andalso
-            is_integer(Code) andalso Code >= 0 andalso Code =< 16#FFFFFFFF,
-        match,
-        invalid_path_segment
-    ),
-    #{vendor_id => Vendor, code => Code};
-route_path_segment(_) ->
-    invalid(match, invalid_path_segment).
-
-route_operator(<<"equals">>) -> equals;
-route_operator(<<"in">>) -> in;
-route_operator(<<"range">>) -> range;
-route_operator(<<"prefix">>) -> prefix;
-route_operator(<<"suffix">>) -> suffix;
-route_operator(<<"regex">>) -> regex;
-route_operator(<<"exists">>) -> exists;
-route_operator(<<"absent">>) -> absent;
-route_operator(_) -> invalid(match, unsupported_operator).
-
-route_operator_value(equals, Value) ->
-    ensure(route_json_scalar(Value), match, invalid_value),
-    Value;
-route_operator_value(in, Values) when is_list(Values), Values =/= [] ->
-    ensure(lists:all(fun route_json_scalar/1, Values), match, invalid_value),
-    Values;
-route_operator_value(in, _) ->
-    invalid(match, invalid_value);
-route_operator_value(range, [Min, Max]) ->
-    ensure(is_number(Min) andalso is_number(Max) andalso Min =< Max, match, invalid_range),
-    [Min, Max];
-route_operator_value(range, #{<<"min">> := Min, <<"max">> := Max} = Bounds) ->
-    ensure(
-        maps:keys(Bounds) -- [<<"min">>, <<"max">>] =:= [] andalso
-            is_number(Min) andalso is_number(Max) andalso Min =< Max,
-        match,
-        invalid_range
-    ),
-    #{min => Min, max => Max};
-route_operator_value(range, _) ->
-    invalid(match, invalid_range);
-route_operator_value(Op, Pattern) when Op =:= prefix; Op =:= suffix; Op =:= regex ->
-    ensure(is_binary(Pattern), match, invalid_value),
-    case Op of
-        regex ->
-            ensure(byte_size(Pattern) =< 256, match, regex_too_long),
-            try re:compile(Pattern) of
-                {ok, _} -> Pattern;
-                {error, _} -> invalid(match, invalid_regex)
-            catch
-                _:_ -> invalid(match, invalid_regex)
-            end;
-        _ ->
-            Pattern
-    end.
-
-route_json_scalar(Value) ->
-    is_binary(Value) orelse is_integer(Value) orelse is_float(Value) orelse
-        is_boolean(Value) orelse Value =:= null.
-
-default_route(undefined, _) ->
-    {undefined, []};
-default_route(Entry, ConfiguredPeers) ->
-    try
-        ensure(is_map(Entry), default_route, invalid_entry),
-        ensure(
-            maps:keys(Entry) --
-                [
-                    <<"action">>,
-                    <<"peer_id">>,
-                    <<"peers">>,
-                    <<"timeout_ms">>,
-                    <<"failover">>
-                ] =:= [],
-            default_route,
-            unknown_field
-        ),
-        Route = #{
-            action => route_action(Entry),
-            peers => route_peers(Entry, ConfiguredPeers, false),
-            timeout_ms => route_timeout(Entry),
-            failover => route_failover(Entry)
-        },
-        {Route, []}
-    catch
-        throw:{invalid, Field, Reason} ->
-            {undefined, [
-                #{
-                    event => <<"config.route_invalid">>,
-                    index => 0,
-                    field => Field,
-                    reason => Reason
-                }
-            ]}
-    end.
-
--doc "Read and decode the peer file; a missing file produces an empty peer list and warning diagnostic. Introduced in 0.1.0.".
--spec read_peers(file:filename_all()) -> {ok, [peer()], [map()]} | {error, map()}.
-read_peers(Path) ->
-    case file:read_file(Path) of
-        {ok, Data} ->
-            case decode(Data) of
-                {ok, Ps, Ds} ->
-                    {ok, Ps,
-                        Ds ++
-                            [
-                                #{
-                                    event => <<"config.peers_loaded">>,
-                                    path => Path,
-                                    loaded => length(Ps),
-                                    skipped => length(Ds)
-                                }
-                            ]};
-                {error, D} ->
-                    {error, D#{path => Path}}
-            end;
-        {error, enoent} ->
-            {ok, [], [#{event => <<"config.peers_file_missing">>, path => Path}]};
-        {error, R} ->
-            {error, #{event => <<"config.peers_file_read_failed">>, path => Path, reason => R}}
-    end.
-
--doc "Lowercase an already validated Diameter identity for case-insensitive comparison. Introduced in 0.1.0.".
--spec identity(binary()) -> binary().
-identity(Bin) -> string:lowercase(Bin).
-
--doc "Carry an observed Diameter Origin-Host as a host identifier without changing its bytes; admission still validates it against configured peers. Introduced in 0.1.0.".
--spec diameter_host(binary()) -> host().
-diameter_host(Bin) -> Bin.
-
--doc "Carry an observed Diameter Origin-Realm as a realm identifier without changing its bytes; admission still validates it against configured peers. Introduced in 0.1.0.".
--spec diameter_realm(binary()) -> realm().
-diameter_realm(Bin) -> Bin.
-
--doc "Lowercase an already validated Diameter host for case-insensitive comparison without changing its identifier type. Introduced in 0.1.0.".
--spec identity_host(host()) -> host().
-identity_host(Bin) -> string:lowercase(Bin).
-
--doc "Lowercase an already validated Diameter realm for case-insensitive comparison without changing its identifier type. Introduced in 0.1.0.".
--spec identity_realm(realm()) -> realm().
-identity_realm(Bin) -> string:lowercase(Bin).
-
--spec host_identity(binary(), atom()) -> host().
-host_identity(Bin, Key) -> diameter_identity(Bin, Key).
-
--spec realm_identity(binary(), atom()) -> realm().
-realm_identity(Bin, Key) -> diameter_identity(Bin, Key).
-
--spec peer_identifier(binary(), atom()) -> peer_id().
-peer_identifier(Bin, Key) -> nonempty(Bin, Key).
-
--spec entries(list(), pos_integer(), map(), map(), [peer()], [map()], map()) ->
-    {ok, [peer()], [map()]}.
-entries([], _, _, _, Ps, Ds, _) ->
-    {ok, lists:reverse(Ps), lists:reverse(Ds)};
-entries([Entry | Rest], N, Ids, Hosts, Ps, Ds, Sets) ->
-    try
-        P = peer(Entry, Sets),
-        Id = maps:get(id, P),
-        Host = identity(maps:get(origin_host, P)),
-        ensure(not maps:is_key(Id, Ids), id, duplicate_id),
-        ensure(not maps:is_key(Host, Hosts), origin_host, duplicate_origin_host),
-        entries(Rest, N + 1, Ids#{Id => true}, Hosts#{Host => true}, [P | Ps], Ds, Sets)
-    catch
-        throw:{invalid, K, R} ->
-            D = (diagnostic_context(Entry))#{
-                event => <<"config.peer_invalid">>,
-                index => N,
-                field => K,
-                reason => R
-            },
-            entries(Rest, N + 1, Ids, Hosts, Ps, [D | Ds], Sets)
-    end.
-
-peer(E, Sets) when is_map(E) ->
-    Allowed = [
-        <<"id">>,
-        <<"origin_host">>,
-        <<"origin_realm">>,
-        <<"direction">>,
-        <<"transport">>,
-        <<"address">>,
-        <<"addresses">>,
-        <<"port">>,
-        <<"local_address">>,
-        <<"local_addresses">>,
-        <<"bind_device">>,
-        <<"sctp_parameters">>
-    ],
-    case lists:sort(maps:keys(E) -- Allowed) of
-        [] -> ok;
-        [K | _] -> invalid(K, unknown_field)
-    end,
-    Direction =
-        case required(<<"direction">>, E) of
-            <<"inbound">> -> inbound;
-            <<"outbound">> -> outbound;
-            _ -> invalid(direction, invalid_direction)
-        end,
-    Transport =
-        case maps:get(<<"transport">>, E, <<"tcp">>) of
-            <<"tcp">> -> tcp;
-            <<"sctp">> -> sctp;
-            _ -> invalid(transport, invalid_transport)
-        end,
-    Remote = address_side(
-        {maps:find(<<"address">>, E), maps:find(<<"addresses">>, E)},
-        <<"address">>,
-        {address, addresses},
-        Transport
-    ),
-    Local = address_side(
-        {maps:find(<<"local_address">>, E), maps:find(<<"local_addresses">>, E)},
-        <<"local_address">>,
-        {local_address, local_addresses},
-        Transport
-    ),
-    ensure(
-        (is_list(maps:get(<<"addresses">>, E, none)) =:= is_list(maps:get(<<"local_addresses">>, E, none))),
-        local_addresses,
-        mixed_address_forms
-    ),
-    ensure(length(Remote) =:= length(Local), local_addresses, address_count_mismatch),
-    ensure(
-        length(lists:usort([tuple_size(A) || A <- Remote ++ Local])) =:= 1,
-        local_address,
-        address_family_mismatch
-    ),
-    P = #{
-        id => peer_identifier(required(<<"id">>, E), id),
-        origin_host => host_identity(required(<<"origin_host">>, E), origin_host),
-        origin_realm => realm_identity(required(<<"origin_realm">>, E), origin_realm),
-        direction => Direction,
-        transport => Transport,
-        address => hd(Remote),
-        addresses => Remote,
-        local_address => hd(Local),
-        local_addresses => Local
-    },
-    P1 = device(E, P),
-    P2 = sctp_parameters(E, Transport, Sets, P1),
-    case Direction of
-        inbound ->
-            ensure(not maps:is_key(<<"port">>, E), port, forbidden_field),
-            P2;
-        outbound ->
-            P2#{port => integer(required(<<"port">>, E), port, 1, 65535)}
-    end;
-peer(_, _) ->
-    invalid(entry, invalid_type).
-
-address_side(Found, Scalar, {ScalarKey, ArrayKey}, Transport) ->
-    case Found of
-        {{ok, _}, {ok, _}} ->
-            invalid(ArrayKey, conflicting_fields);
-        {error, error} ->
-            invalid(Scalar, missing_field);
-        {{ok, A}, error} ->
-            [ip(A, ScalarKey)];
-        {error, {ok, L}} ->
-            ensure(Transport =:= sctp, ArrayKey, array_requires_sctp),
-            ensure(is_list(L) andalso L =/= [] andalso length(L) =< 2, ArrayKey, invalid_address_list),
-            As = [ip(A, ArrayKey) || A <- L],
-            ensure(length(lists:usort(As)) =:= length(As), ArrayKey, duplicate_address),
-            As
-    end.
-
-device(E, P) ->
-    case maps:find(<<"bind_device">>, E) of
-        error ->
-            P;
-        {ok, D} ->
-            P#{bind_device => device_name(D, bind_device)}
-    end.
-
--spec device_name(term(), atom()) -> binary().
-device_name(D, K) when is_binary(D), byte_size(D) >= 1, byte_size(D) =< 15 ->
-    ensure(
-        re:run(D, <<"[/\\s\\x00]">>, [{capture, none}]) =:= nomatch,
-        K,
-        invalid_device
-    ),
-    D;
-device_name(_, K) ->
-    invalid(K, invalid_device).
-
-sctp_parameters(E, Transport, Sets, P) ->
-    case {maps:find(<<"sctp_parameters">>, E), Transport} of
-        {{ok, _}, tcp} ->
-            invalid(sctp_parameters, forbidden_field);
-        {error, tcp} ->
-            P;
-        {error, sctp} ->
-            Params = opendsc_sctp_params:default(),
-            P#{sctp_params => Params};
-        {{ok, Name}, sctp} ->
-            ensure(is_binary(Name) andalso Name =/= <<>>, sctp_parameters, invalid_string),
-            case maps:find(Name, Sets#{<<"default">> => {ok, opendsc_sctp_params:default()}}) of
-                {ok, {ok, Params}} ->
-                    P#{sctp_parameters => Name, sctp_params => Params};
-                {ok, {error, _}} ->
-                    invalid(sctp_parameters, invalid_parameter_set);
-                error ->
-                    invalid(sctp_parameters, unknown_parameter_set)
-            end
-    end.
-
-set_diagnostics(Raw, Sets) when is_map(Raw) ->
-    Invalid = [
-        #{
-            event => <<"config.sctp_parameter_set_invalid">>,
-            set => Name,
-            field => Field,
-            reason => Reason
-        }
-     || {Name, {error, {Field, Reason}}} <- maps:to_list(Sets)
-    ],
-    Reserved =
-        case maps:is_key(<<"default">>, Raw) of
-            true ->
-                [
-                    #{
-                        event => <<"config.sctp_parameter_set_invalid">>,
-                        set => <<"default">>,
-                        field => <<"default">>,
-                        reason => reserved_name
-                    }
-                ];
-            false ->
-                []
-        end,
-    Reserved ++ Invalid;
-set_diagnostics(_, _) ->
+recovery_contents({ok, Document}) ->
+    [document_identity(Document)];
+recovery_contents({error, _}) ->
     [].
 
-parameter_sets(Sets) when is_map(Sets) ->
-    maps:map(fun(_, V) -> opendsc_sctp_params:validate(V) end, maps:remove(<<"default">>, Sets));
-parameter_sets(_) ->
-    #{}.
+document_identity(Document) ->
+    {maps:get(<<"version">>, Document), maps:get(<<"sha256">>, Document)}.
 
-diagnostic_context(E) when is_map(E) ->
-    Fields = [
-        {<<"id">>, peer_id, fun(V) -> nonempty(V, id) end},
-        {<<"origin_host">>, configured_origin_host, fun(V) -> diameter_identity(V, origin_host) end},
-        {<<"origin_realm">>, configured_origin_realm, fun(V) ->
-            diameter_identity(V, origin_realm)
-        end},
-        {<<"address">>, remote_address, fun(V) -> ip(V, address) end},
-        {<<"port">>, remote_port, fun(V) -> integer(V, port, 1, 65535) end},
-        {<<"local_address">>, local_address, fun(V) -> ip(V, local_address) end},
-        {<<"transport">>, transport, fun
-            (<<"tcp">>) -> tcp;
-            (<<"sctp">>) -> sctp;
-            (_) -> invalid(transport, invalid_transport)
-        end},
-        {<<"bind_device">>, bind_device, fun(V) -> device_name(V, bind_device) end}
-    ],
-    Known = lists:foldl(
-        fun({Key, Target, Validate}, Acc) ->
-            case maps:find(Key, E) of
-                {ok, Value} ->
-                    try
-                        Acc#{Target => Validate(Value)}
-                    catch
-                        throw:{invalid, _, _} -> Acc
-                    end;
-                error ->
-                    Acc
-            end
+merge_version_contents(Left, Right) ->
+    maps:fold(
+        fun
+            (Version, Digest, {ok, Known}) ->
+                case maps:find(Version, Known) of
+                    {ok, Digest} -> {ok, Known};
+                    {ok, _Other} -> {error, version_content_alias};
+                    error -> {ok, Known#{Version => Digest}}
+                end;
+            (_, _, {error, _} = Error) ->
+                Error
         end,
-        #{identity_source => configuration},
-        Fields
-    ),
-    case maps:get(<<"direction">>, E, undefined) of
-        <<"outbound">> -> Known#{role => initiator, direction => outbound};
-        <<"inbound">> -> Known#{role => responder, direction => inbound};
-        _ -> Known
-    end;
-diagnostic_context(_) ->
-    #{}.
+        {ok, Left},
+        Right
+    ).
 
-required(K, C) ->
-    case maps:find(K, C) of
-        {ok, V} -> V;
-        error -> invalid(K, missing_field)
+startup_from_primary(Bootstrap, Store, Context, Primary, History, Known, Recovery) ->
+    case decode_startup_document(Primary, Context, stored) of
+        {ok, Operational, Metadata} ->
+            case
+                maps:get(migrated, Metadata) orelse
+                    lists:any(fun is_legacy_managed_document/1, History)
+            of
+                true ->
+                    startup_from_migrated_primary(
+                        Bootstrap, Store, Context, Primary, History, Known, Recovery
+                    );
+                false ->
+                    Version = maps:get(<<"version">>, Primary),
+                    case prepare_startup_snapshot(Version, Operational, Bootstrap) of
+                        {ok, Snapshot} ->
+                            PrimaryVersions = version_contents([Primary | History]),
+                            {ok, State0} = manager_state(
+                                Version, Bootstrap, Store, Snapshot, primary, PrimaryVersions
+                            ),
+                            State1 = record_startup_publication_obligations(State0, History),
+                            {ok, State1#{
+                                startup_action => promote_lkg,
+                                startup_document => maps:remove(<<"history">>, Primary),
+                                history => History
+                            }};
+                        {error, Reason} ->
+                            startup_from_recovery(
+                                Bootstrap, Store, Context, Reason, Known, Recovery
+                            )
+                    end
+            end;
+        {error, Reason} ->
+            startup_from_recovery(Bootstrap, Store, Context, Reason, Known, Recovery)
     end.
-nonempty(B, _K) when is_binary(B), byte_size(B) > 0 -> B;
-nonempty(_, K) -> invalid(K, invalid_string).
-diameter_identity(B, K) ->
-    _ = nonempty(B, K),
-    ensure(byte_size(B) =< 255, K, invalid_identity),
+
+startup_from_migrated_primary(Bootstrap, Store, Context, Primary, History, Known, Recovery) ->
+    PrimaryVersion = maps:get(<<"version">>, Primary),
+    Sources = [
+        Primary
+        | [Document || Document <- History, maps:get(<<"version">>, Document) =/= PrimaryVersion]
+    ],
+    case decode_startup_documents(Sources, Context, []) of
+        {ok, Decoded} ->
+            Limit = maps:get(config_history_limit, Bootstrap),
+            Retained = lists:sublist(Decoded, Limit),
+            HighWater = lists:max([0 | maps:keys(Known)]),
+            Versions = lists:seq(HighWater + length(Retained), HighWater + 1, -1),
+            case migrated_documents(Retained, Versions, []) of
+                {ok, [Current | _] = Documents} ->
+                    Version = maps:get(<<"version">>, Current),
+                    Operational = element(1, hd(Retained)),
+                    case prepare_startup_snapshot(Version, Operational, Bootstrap) of
+                        {ok, Snapshot} ->
+                            report_migration(
+                                #{migrated => true, source_schema => 1}, Version
+                            ),
+                            {ok, State0} = manager_state(
+                                Version,
+                                Bootstrap,
+                                Store,
+                                Snapshot,
+                                primary,
+                                version_contents(Documents)
+                            ),
+                            {ok, State0#{
+                                startup_action => seed,
+                                startup_document => Current,
+                                history => Documents
+                            }};
+                        {error, Reason} ->
+                            startup_from_recovery(
+                                Bootstrap, Store, Context, Reason, Known, Recovery
+                            )
+                    end;
+                {error, Reason} ->
+                    startup_from_recovery(Bootstrap, Store, Context, Reason, Known, Recovery)
+            end;
+        {error, Reason} ->
+            startup_from_recovery(Bootstrap, Store, Context, Reason, Known, Recovery)
+    end.
+
+decode_startup_documents([], _Context, Acc) ->
+    {ok, lists:reverse(Acc)};
+decode_startup_documents([Document | Rest], Context, Acc) ->
+    case decode_startup_document(Document, Context, stored) of
+        {ok, Operational, _Metadata} ->
+            decode_startup_documents(Rest, Context, [{Operational, Document} | Acc]);
+        {error, _} = Error ->
+            Error
+    end.
+
+migrated_documents([], [], Acc) ->
+    {ok, lists:reverse(Acc)};
+migrated_documents([{Operational, _Source} | Rest], [Version | Versions], Acc) ->
+    case opendsc_config_store:document(Version, Operational) of
+        {ok, Document} ->
+            migrated_documents(Rest, Versions, [Document | Acc]);
+        {error, _} = Error ->
+            Error
+    end.
+
+is_legacy_managed_document(Document) ->
+    maps:get(<<"schema_version">>, Document, 1) =:= 1.
+
+record_startup_publication_obligations(State, History) ->
+    Store0 = maps:get(store, State),
+    VersionsPending =
+        map_size(maps:get(pending_versions, Store0, #{})) > 0 orelse
+            maps:get(pending_versions_directory_uncertain, Store0, false),
+    PrimaryPending = maps:get(pending_primary_uncertain, Store0, false),
+    ActiveVersion = maps:get(<<"version">>, hd(History)),
+    Retained = maps:from_list([{maps:get(<<"version">>, Document), true} || Document <- History]),
+    %% Newer unreferenced files can be staged orphans rather than failed retention.
+    Obsolete = lists:any(
+        fun(Version) -> Version < ActiveVersion andalso not maps:is_key(Version, Retained) end,
+        maps:keys(maps:get(version_identities, Store0))
+    ),
+    Store = Store0#{
+        pending_cleanup => maps:get(pending_cleanup, Store0, false) orelse Obsolete,
+        pending_cleanup_uncertain =>
+            maps:get(pending_cleanup_uncertain, Store0, false) orelse
+            (Obsolete andalso VersionsPending)
+    },
+    State1 = State#{store => Store},
+    case {VersionsPending, PrimaryPending, Obsolete} of
+        {false, false, false} ->
+            State1;
+        _ ->
+            Reason =
+                case {VersionsPending, PrimaryPending} of
+                    {true, _} -> #{publication_stage => history, durability => unknown};
+                    {false, true} -> #{publication_stage => primary, durability => unknown};
+                    {false, false} -> #{publication_stage => cleanup}
+                end,
+            State2 = record_publication_failure(State1, Reason),
+            State2#{pending => add_pending(primary, maps:get(pending, State2))}
+    end.
+
+startup_from_seed(Bootstrap, Store, Context, Seed, Known, Recovery) ->
+    case decode_startup_document(Seed, Context, seed) of
+        {ok, Operational, Metadata} ->
+            Version = lists:max([0 | maps:keys(Known)]) + 1,
+            Prepared = prepare_startup_snapshot(Version, Operational, Bootstrap),
+            report_migration(Metadata, prepared_version(Prepared, Version)),
+            case Prepared of
+                {ok, Snapshot} ->
+                    case opendsc_config_store:document(Version, Operational) of
+                        {ok, Document} ->
+                            {ok, State0} = manager_state(
+                                Version,
+                                Bootstrap,
+                                Store,
+                                Snapshot,
+                                seed,
+                                version_contents([Document])
+                            ),
+                            {ok, State0#{
+                                startup_action => seed,
+                                startup_document => Document,
+                                history => [Document]
+                            }};
+                        {error, Reason} ->
+                            {error, Reason}
+                    end;
+                {error, Reason} ->
+                    startup_from_recovery(Bootstrap, Store, Context, Reason, Known, Recovery)
+            end;
+        {error, Reason} ->
+            startup_from_recovery(Bootstrap, Store, Context, Reason, Known, Recovery)
+    end.
+
+startup_from_recovery(Bootstrap, Store, Context, PrimaryError, Known, Recovery) ->
+    case Recovery of
+        {ok, Document} ->
+            case decode_startup_document(Document, Context, stored) of
+                {ok, Operational, Metadata} ->
+                    SourceVersion = maps:get(<<"version">>, Document),
+                    Migrated = maps:get(migrated, Metadata),
+                    Version =
+                        case Migrated of
+                            true -> lists:max([SourceVersion | maps:keys(Known)]) + 1;
+                            false -> SourceVersion
+                        end,
+                    Prepared = prepare_startup_snapshot(Version, Operational, Bootstrap),
+                    MigrationVersion =
+                        case Prepared of
+                            {ok, _} -> Version;
+                            {error, _} -> SourceVersion
+                        end,
+                    report_migration(Metadata, MigrationVersion),
+                    case Prepared of
+                        {ok, Snapshot} ->
+                            case recovery_document(Migrated, Version, Operational, Document) of
+                                {ok, ActiveDocument, StartupAction} ->
+                                    {ok, State0} = manager_state(
+                                        Version,
+                                        Bootstrap,
+                                        Store,
+                                        Snapshot,
+                                        last_known_good,
+                                        version_contents([ActiveDocument])
+                                    ),
+                                    State1 =
+                                        case Migrated of
+                                            true ->
+                                                State0#{recovery_source_version => SourceVersion};
+                                            false ->
+                                                State0
+                                        end,
+                                    {ok, State1#{
+                                        startup_action => StartupAction,
+                                        startup_document => ActiveDocument,
+                                        history => [ActiveDocument]
+                                    }};
+                                {error, _} = Error ->
+                                    Error
+                            end;
+                        {error, Reason} ->
+                            {error, Reason}
+                    end;
+                {error, Reason} ->
+                    {error, {invalid_last_known_good, Reason}}
+            end;
+        {error, RecoveryError} ->
+            {error, {no_valid_configuration_source, PrimaryError, RecoveryError}}
+    end.
+
+recovery_document(true, Version, Operational, _Original) ->
+    case opendsc_config_store:document(Version, Operational) of
+        {ok, Document} -> {ok, Document, promote_lkg};
+        {error, _} = Error -> Error
+    end;
+recovery_document(false, _Version, _Operational, Original) ->
+    {ok, Original, none}.
+
+startup_resource_fallback(State) ->
+    Bootstrap = maps:get(bootstrap, State),
+    Store = maps:get(store, State),
+    Context = #{
+        listener_catalogue => maps:get(listener_catalogue, Bootstrap),
+        legacy_inbound_listener_map => maps:get(legacy_inbound_listener_map, Bootstrap)
+    },
+    case known_stored_versions(Store) of
+        {ok, Known, Recovery} ->
+            case
+                startup_from_recovery(
+                    Bootstrap,
+                    Store,
+                    Context,
+                    #{reason => startup_resource_unavailable},
+                    Known,
+                    Recovery
+                )
+            of
+                {ok, Fallback0} ->
+                    case merge_version_contents(Known, maps:get(version_contents, Fallback0)) of
+                        {ok, AllKnown} ->
+                            {ok, Fallback0#{
+                                guard_pid => maps:get(guard_pid, State),
+                                version_contents => AllKnown,
+                                last_known_good_contents => recovery_contents(Recovery),
+                                high_water_version => lists:max([
+                                    maps:get(high_water_version, State)
+                                    | maps:keys(AllKnown)
+                                ])
+                            }};
+                        {error, _} = Error ->
+                            Error
+                    end;
+                {error, _} = Error ->
+                    Error
+            end;
+        {error, _} = Error ->
+            Error
+    end.
+
+prepare_startup_snapshot(Version, Operational, Bootstrap) ->
+    case prepare_snapshot(Version, Operational, Bootstrap, undefined) of
+        {ok, Snapshot} ->
+            case opendsc_service:check_transport_availability(maps:get(peers, Operational)) of
+                ok -> {ok, Snapshot};
+                {error, Reason} -> {error, #{reason => Reason}}
+            end;
+        {error, _} = Error ->
+            Error
+    end.
+
+decode_startup_document(Document, Context, Source) ->
+    case opendsc_config_schema:decode(Document, Context#{source => Source}) of
+        {ok, Operational, Metadata} -> {ok, Operational, Metadata};
+        {error, Reason} -> {error, Reason}
+    end.
+
+prepared_version({ok, _}, Version) -> Version;
+prepared_version({error, _}, _Version) -> undefined.
+
+report_migration(#{migrated := true, source_schema := Source}, Version) ->
+    Fields = #{source_schema_version => Source, target_schema_version => 2},
+    EventFields =
+        case Version of
+            undefined -> Fields;
+            _ -> Fields#{version => Version}
+        end,
+    opendsc_log:emit(<<"config.migrated">>, EventFields);
+report_migration(_, _) ->
+    ok.
+
+version_contents(Documents) ->
+    maps:from_list([
+        {maps:get(<<"version">>, Document), maps:get(<<"sha256">>, Document)}
+     || Document <- Documents
+    ]).
+
+runtime_config_reply(State, Snapshot) ->
+    Bootstrap = maps:get(bootstrap, State),
+    Operational = maps:get(operational, Snapshot),
+    Config = Bootstrap#{
+        routes => maps:get(routes, Operational),
+        default_route => maps:get(default_route, Operational, undefined)
+    },
+    {ok, Config, Operational, maps:get(peer_revisions, Snapshot)}.
+
+confirm_boot(State) ->
+    case persistence_guard_available(State) of
+        ok -> confirm_boot_with_guard(State);
+        {error, Reason} -> {error, {guard_activation_failed, Reason}, State}
+    end.
+
+confirm_boot_with_guard(State) ->
+    Snapshot = maps:get(active_snapshot, State),
+    Version = maps:get(version, Snapshot),
+    case persist_startup(State, Version) of
+        {ok, State1, PrimaryPersisted} ->
+            case report_startup_state(State1, Version) of
+                ok ->
+                    case guard_activate(Version, PrimaryPersisted, State1) of
+                        ok ->
+                            PersistedVersion =
+                                case PrimaryPersisted of
+                                    true -> Version;
+                                    false -> undefined
+                                end,
+                            State2 = State1#{
+                                confirmed => true,
+                                startup_confirmation_retry => false,
+                                persisted_version => PersistedVersion
+                            },
+                            {ok, State2, #{
+                                version => Version,
+                                persisted =>
+                                    PrimaryPersisted andalso maps:get(pending, State2) =:= []
+                            }};
+                        {error, Reason} ->
+                            {error, {guard_activation_failed, Reason}, State1#{
+                                startup_confirmation_retry => false
+                            }}
+                    end;
+                {error, Reason} ->
+                    {error, {startup_alarm_failed, Reason},
+                        schedule_retry(State1#{startup_confirmation_retry => true})}
+            end;
+        {error, Reason, State1} ->
+            {error, Reason, schedule_retry(State1#{startup_confirmation_retry => true})}
+    end.
+
+persist_startup(#{startup_action := none} = State, Version) ->
+    Pending = maps:get(pending, State),
+    PrimaryPersisted =
+        maps:get(persisted_version, State, undefined) =:= Version orelse
+            (maps:get(source, State) =:= primary andalso not lists:member(primary, Pending)),
+    case Pending of
+        [] ->
+            {ok, State, PrimaryPersisted};
+        _ ->
+            pending_persistence(State, Version, Pending, persistence_failed, PrimaryPersisted)
+    end;
+persist_startup(#{startup_action := promote_lkg} = State, Version) ->
+    Store = maps:get(store, State),
+    Document = maps:get(startup_document, State),
+    Result = opendsc_config_store:promote(Store, Document),
+    ok = ensure_persistence_guard(State),
+    case Result of
+        {ok, Store1} ->
+            State1 = reconcile_temporary_pending(
+                record_recovery_promotion(State#{store => Store1}, Document, ok)
+            ),
+            Pending = lists:delete(last_known_good, maps:get(pending, State1)),
+            State2 = State1#{startup_action => none, pending => Pending},
+            PrimaryPersisted =
+                maps:get(source, State2) =:= primary andalso not lists:member(primary, Pending),
+            case Pending of
+                [] ->
+                    {ok, State2, PrimaryPersisted};
+                _ ->
+                    pending_persistence(
+                        State2, Version, Pending, persistence_failed, PrimaryPersisted
+                    )
+            end;
+        {error, Reason, Store1} ->
+            State1 = reconcile_temporary_pending(
+                record_recovery_promotion(State#{store => Store1}, Document, {error, Reason})
+            ),
+            Pending = add_pending(last_known_good, maps:get(pending, State1)),
+            PrimaryPersisted =
+                maps:get(source, State1) =:= primary andalso not lists:member(primary, Pending),
+            pending_persistence(
+                State1#{startup_action => none},
+                Version,
+                Pending,
+                Reason,
+                PrimaryPersisted
+            )
+    end;
+persist_startup(#{startup_action := seed} = State, Version) ->
+    Store = maps:get(store, State),
+    Document = maps:get(startup_document, State),
+    History = maps:get(history, State, [Document]),
+    PublishResult = opendsc_config_store:publish(Store, Document, History),
+    ok = ensure_persistence_guard(State),
+    {Store1, PrimaryResult} =
+        case PublishResult of
+            {ok, PublishedStore} -> {PublishedStore, ok};
+            {error, PrimaryReason, PrimaryStore} -> {PrimaryStore, {error, PrimaryReason}}
+        end,
+    PromoteResult = opendsc_config_store:promote(Store1, Document),
+    ok = ensure_persistence_guard(State),
+    {Store2, RecoveryResult} =
+        case PromoteResult of
+            {ok, RecoveryStore} -> {RecoveryStore, ok};
+            {error, RecoveryReason, RecoveryStore} -> {RecoveryStore, {error, RecoveryReason}}
+        end,
+    State1 = reconcile_temporary_pending(
+        record_recovery_promotion(State#{store => Store2}, Document, RecoveryResult)
+    ),
+    State2 =
+        case PrimaryResult of
+            ok -> clear_publication_failure(State1);
+            {error, PrimaryFailure} -> record_publication_failure(State1, PrimaryFailure)
+        end,
+    PrimaryPersisted = PrimaryResult =:= ok,
+    Pending =
+        [
+            Obligation
+         || {Obligation, Result} <- [
+                {primary, PrimaryResult},
+                {last_known_good, RecoveryResult}
+            ],
+            Result =/= ok
+        ] ++ maps:get(pending, State1),
+    case PrimaryResult of
+        ok -> opendsc_log:emit(<<"config.persisted">>, #{version => Version});
+        {error, _} -> ok
+    end,
+    case Pending of
+        [] ->
+            {ok,
+                State2#{
+                    startup_action => none,
+                    pending => [],
+                    persisted_version => Version
+                },
+                true};
+        _ ->
+            pending_persistence(
+                State2#{startup_action => none},
+                Version,
+                Pending,
+                persistence_failed,
+                PrimaryPersisted
+            )
+    end.
+
+record_recovery_promotion(State, Document, ok) ->
+    State#{
+        last_known_good_contents => [document_identity(Document)],
+        pending_reasons => maps:remove(last_known_good, maps:get(pending_reasons, State, #{}))
+    };
+record_recovery_promotion(State, Document, {error, Reason}) ->
+    Reasons = maps:get(pending_reasons, State, #{}),
+    State1 = State#{pending_reasons => Reasons#{last_known_good => persistence_reason(Reason)}},
+    case Reason of
+        #{durability := unknown} ->
+            Candidates = maps:get(last_known_good_contents, State1),
+            State1#{
+                last_known_good_contents => lists:usort([document_identity(Document) | Candidates])
+            };
+        _ ->
+            State1
+    end.
+
+pending_persistence(State, Version, Pending, Reason, PrimaryPersisted) ->
+    opendsc_log:emit(<<"config.persistence_failed">>, #{
+        version => Version,
+        reason => persistence_failed,
+        pending => true
+    }),
+    PersistedVersion =
+        case PrimaryPersisted of
+            true -> Version;
+            false -> maps:get(persisted_version, State, undefined)
+        end,
     case
-        re:run(
-            B,
-            <<"\\A(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\\.?\\z">>,
-            [{capture, none}]
+        opendsc_alarm:raise(
+            configuration_persistence_failed,
+            {node, node()},
+            major,
+            #{reason => persistence_failed}
         )
     of
-        match -> B;
-        nomatch -> invalid(K, invalid_identity)
+        ok ->
+            AlarmPending = maps:remove(
+                configuration_persistence_failed, maps:get(alarm_pending, State)
+            ),
+            {ok,
+                schedule_retry(State#{
+                    pending => Pending,
+                    persisted_version => PersistedVersion,
+                    alarm_pending => AlarmPending
+                }), PrimaryPersisted};
+        {error, AlarmReason} ->
+            {error, {persistence_alarm_failed, AlarmReason, Reason},
+                schedule_retry(State#{
+                    pending => Pending,
+                    persisted_version => PersistedVersion
+                })}
     end.
-ip(B, K) when is_binary(B) ->
-    case inet:parse_address(binary_to_list(B)) of
-        {ok, A} -> A;
-        {error, _} -> invalid(K, invalid_ip)
+
+reconcile_temporary_pending(State) ->
+    Pending = maps:get(pending, State),
+    case maps:get(pending_temporaries, maps:get(store, State), []) of
+        [] ->
+            State#{pending => lists:delete(temporary_cleanup, Pending)};
+        _ ->
+            case lists:member(temporary_cleanup, Pending) of
+                true -> State;
+                false -> State#{pending => Pending ++ [temporary_cleanup]}
+            end
+    end.
+
+add_pending(Item, Pending) ->
+    case lists:member(Item, Pending) of
+        true -> Pending;
+        false -> [Item | Pending]
+    end.
+
+schedule_retry(#{retry_timer := undefined} = State) ->
+    Delay = maps:get(config_persist_retry_ms, maps:get(bootstrap, State), 5000),
+    Token = make_ref(),
+    Timer = erlang:send_after(Delay, self(), {retry_persistence, Token}),
+    State#{retry_timer => {Timer, Token}};
+schedule_retry(State) ->
+    State.
+
+retry_persistence(#{outcome := restoration_failed}) ->
+    exit(restoration_failed);
+retry_persistence(State) ->
+    ok = ensure_persistence_guard(State),
+    retry_persistence_guarded(State).
+
+retry_persistence_guarded(State) ->
+    case process_info(self(), message_queue_len) of
+        {message_queue_len, QueueLength} when QueueLength > 0 ->
+            schedule_retry(State);
+        _ ->
+            State1 = retry_alarm_actions(State),
+            ok = ensure_persistence_guard(State1),
+            {State2, BlockedKind} = retry_temporary_cleanup(State1),
+            ok = ensure_persistence_guard(State2),
+            State3 =
+                case {lists:member(primary, maps:get(pending, State2)), BlockedKind} of
+                    {true, Kind} when Kind =/= primary, Kind =/= version ->
+                        retry_primary(State2);
+                    _ ->
+                        State2
+                end,
+            ok = ensure_persistence_guard(State3),
+            State4 =
+                case BlockedKind of
+                    lkg -> State3;
+                    _ -> retry_recovery_promotion(State3)
+                end,
+            ok = ensure_persistence_guard(State4),
+            retry_startup_confirmation(State4)
+    end.
+
+retry_temporary_cleanup(State) ->
+    case lists:member(temporary_cleanup, maps:get(pending, State)) of
+        false ->
+            {State, none};
+        true ->
+            Result = opendsc_config_store:cleanup(maps:get(store, State)),
+            ok = ensure_persistence_guard(State),
+            case Result of
+                {ok, Store} ->
+                    State1 = reconcile_temporary_pending(State#{store => Store}),
+                    {clear_persistence_alarm_if_complete(State1), none};
+                {error, Reason, Store} ->
+                    State1 = reconcile_temporary_pending(State#{store => Store}),
+                    Version = maps:get(version, maps:get(active_snapshot, State1)),
+                    State2 =
+                        case
+                            pending_persistence(
+                                State1,
+                                Version,
+                                maps:get(pending, State1),
+                                persistence_failed,
+                                false
+                            )
+                        of
+                            {ok, Updated, _} ->
+                                Updated;
+                            {error, _, Updated} ->
+                                alarm_delivery_failed(
+                                    Updated, configuration_persistence_failed, raise
+                                )
+                        end,
+                    {State2, maps:get(temporary_kind, Reason)}
+            end
+    end.
+
+retry_startup_confirmation(#{startup_confirmation_retry := true} = State) ->
+    case confirm_boot(State) of
+        {ok, State1, _Result} ->
+            State1;
+        {error, {startup_alarm_failed, _}, State1} ->
+            State1;
+        {error, {persistence_alarm_failed, _, _}, State1} ->
+            State1;
+        {error, _Reason, State1} ->
+            opendsc_log:emit(<<"diameter.integration.error">>, #{
+                reason => startup_confirmation_failed
+            }),
+            State1#{startup_confirmation_retry => false}
     end;
-ip(_, K) ->
-    invalid(K, invalid_ip).
-path(B) when is_binary(B), byte_size(B) > 0 ->
-    ensure(binary:match(B, <<0>>) =:= nomatch, peers_file, invalid_path),
-    B;
-path(L) when is_list(L), L =/= [] ->
-    Converted =
-        try
-            unicode:characters_to_binary(L)
-        catch
-            error:badarg -> invalid(peers_file, invalid_path)
-        end,
-    case Converted of
-        B when is_binary(B) -> path(B);
-        _ -> invalid(peers_file, invalid_path)
-    end;
-path(_) ->
-    invalid(peers_file, invalid_path).
-positive(V, K) -> integer(V, K, 1, infinity).
-integer(V, _K, Min, Max) when is_integer(V), V >= Min, (Max =:= infinity orelse V =< Max) -> V;
-integer(_, K, _, _) -> invalid(K, invalid_integer).
-clear_threshold(Value, Key, RaiseKey) ->
-    Raise = application:get_env(os_mon, RaiseKey, 0.8),
-    EffectiveRaise =
-        case is_number(Raise) andalso Raise >= 0 andalso Raise =< 1 of
-            true when RaiseKey =:= disk_almost_full_threshold -> round(Raise * 100) / 100;
-            true -> Raise;
-            false -> invalid(Key, invalid_threshold)
-        end,
+retry_startup_confirmation(State) ->
+    State.
+
+retry_primary(State) ->
+    Version = maps:get(version, maps:get(active_snapshot, State)),
+    [Document | _] = maps:get(history, State),
+    Result = opendsc_config_store:publish(
+        maps:get(store, State), Document, maps:get(history, State)
+    ),
+    ok = ensure_persistence_guard(State),
+    case Result of
+        {ok, Store} ->
+            State1 = reconcile_temporary_pending(State#{store => Store}),
+            {_Persisted, Updated} = persisted_runtime(State1, Version),
+            notify_guard_persisted(Updated, Version);
+        {error, Reason, Store} ->
+            State1 = reconcile_temporary_pending(State#{store => Store}),
+            persistence_pending(State1, Version, Reason)
+    end.
+
+retry_recovery_promotion(State) ->
     case
-        is_number(Value) andalso Value >= 0 andalso Value =< 1 andalso
-            Value < EffectiveRaise
+        {lists:member(last_known_good, maps:get(pending, State)), maps:get(startup_document, State)}
     of
-        true -> Value;
-        false -> invalid(Key, invalid_threshold)
+        {true, Document} when is_map(Document) ->
+            Store = maps:get(store, State),
+            Result = opendsc_config_store:promote(Store, Document),
+            ok = ensure_persistence_guard(State),
+            case Result of
+                {ok, Store1} ->
+                    State1 = reconcile_temporary_pending(State#{store => Store1}),
+                    Pending = lists:delete(last_known_good, maps:get(pending, State1)),
+                    State2 = record_recovery_promotion(
+                        State1#{pending => Pending}, Document, ok
+                    ),
+                    clear_persistence_alarm_if_complete(State2);
+                {error, Reason, Store1} ->
+                    State1 = reconcile_temporary_pending(
+                        record_recovery_promotion(
+                            State#{store => Store1}, Document, {error, Reason}
+                        )
+                    ),
+                    case
+                        pending_persistence(
+                            State1,
+                            maps:get(version, maps:get(active_snapshot, State)),
+                            maps:get(pending, State1),
+                            persistence_failed,
+                            false
+                        )
+                    of
+                        {ok, State2, _} ->
+                            State2;
+                        {error, _Failure, State2} ->
+                            alarm_delivery_failed(State2, configuration_persistence_failed, raise)
+                    end
+            end;
+        _ ->
+            State
     end.
-ensure(true, _, _) -> ok;
-ensure(false, K, R) -> invalid(K, R).
--spec invalid(term(), term()) -> no_return().
-invalid(K, R) -> throw({invalid, K, R}).
-file_error(R) -> {error, #{event => <<"config.peers_file_invalid">>, reason => R}}.
+
+clear_persistence_alarm_if_complete(#{pending := []} = State) ->
+    State1 = request_alarm(State, configuration_persistence_failed, clear),
+    clear_recovery_alarm_if_repaired(State1);
+clear_persistence_alarm_if_complete(State) ->
+    State.
+
+clear_recovery_alarm_if_repaired(
+    #{
+        source := last_known_good,
+        persisted_version := Version,
+        active_snapshot := #{version := Version}
+    } = State
+) when is_integer(Version) ->
+    request_alarm(State#{source => primary}, configuration_last_known_good, clear);
+clear_recovery_alarm_if_repaired(State) ->
+    State.
+
+report_startup_state(#{source := last_known_good} = State, Version) ->
+    opendsc_log:emit(<<"config.loaded_last_known_good">>, #{
+        version => maps:get(recovery_source_version, State, Version),
+        reason => primary_unusable
+    }),
+    opendsc_alarm:raise(
+        configuration_last_known_good,
+        {node, node()},
+        major,
+        #{reason => primary_unusable}
+    );
+report_startup_state(#{source := Source, pending := Pending}, _Version) when
+    (Source =:= primary orelse Source =:= seed), Pending =:= []
+->
+    case
+        opendsc_alarm:clear(
+            configuration_last_known_good, {node, node()}
+        )
+    of
+        ok -> opendsc_alarm:clear(configuration_persistence_failed, {node, node()});
+        {error, _} = Error -> Error
+    end;
+report_startup_state(#{source := Source}, _Version) when
+    Source =:= primary orelse Source =:= seed
+->
+    opendsc_alarm:clear(configuration_last_known_good, {node, node()});
+report_startup_state(_State, _Version) ->
+    ok.
+
+valid_version_contents(VersionContents) ->
+    lists:all(
+        fun({Version, Digest}) -> is_positive_version(Version) andalso valid_digest(Digest) end,
+        maps:to_list(VersionContents)
+    ).
+
+valid_digest(Digest) when is_binary(Digest), byte_size(Digest) =:= 64 ->
+    lists:all(
+        fun(Character) ->
+            (Character >= $0 andalso Character =< $9) orelse
+                (Character >= $a andalso Character =< $f)
+        end,
+        binary_to_list(Digest)
+    );
+valid_digest(_) ->
+    false.
+
+snapshot_content_digest(undefined) ->
+    {ok, undefined};
+snapshot_content_digest(#{version := Version, operational := Operational}) ->
+    case opendsc_config_store:document(Version, Operational) of
+        {ok, Document} -> {ok, maps:get(<<"sha256">>, Document)};
+        {error, _} = Error -> Error
+    end;
+snapshot_content_digest(_) ->
+    {error, invalid_snapshot}.
+
+manager_status(#{active_snapshot := Snapshot} = State) ->
+    Pending = pending_status(State),
+    Reasons = maps:get(pending_reasons, State, #{}),
+    (maps:with(
+        [phase, outcome, source, high_water_version, persisted_version, recovery_source_version],
+        State
+    ))#{
+        active_version => maps:get(version, Snapshot),
+        pending => Pending,
+        pending_reasons => maps:from_list([
+            {Obligation, status_pending_reason(Obligation, State, Reasons)}
+         || Obligation <- Pending
+        ])
+    }.
+
+pending_status(#{pending := Pending, store := Store} = State) ->
+    Items = lists:flatmap(
+        fun
+            (primary) ->
+                Stage = maps:get(publication_pending, State, primary),
+                Publication =
+                    case Stage of
+                        history -> [history, primary];
+                        cleanup -> [cleanup];
+                        _ -> [primary]
+                    end,
+                case maps:get(pending_cleanup, Store, false) andalso Stage =/= cleanup of
+                    true -> Publication ++ [cleanup];
+                    false -> Publication
+                end;
+            (temporary_cleanup) ->
+                [cleanup];
+            (Other) ->
+                [Other]
+        end,
+        Pending
+    ),
+    lists:reverse(
+        lists:foldl(
+            fun(Item, Acc) ->
+                case lists:member(Item, Acc) of
+                    true -> Acc;
+                    false -> [Item | Acc]
+                end
+            end,
+            [],
+            Items
+        )
+    ).
+
+status_pending_reason(cleanup, #{store := Store}, Reasons) ->
+    Temporaries = maps:get(pending_temporaries, Store, []),
+    Uncertain =
+        maps:get(pending_cleanup_uncertain, Store, false) orelse
+            lists:any(fun(Entry) -> maps:get(uncertain, Entry, false) end, Temporaries),
+    case {Uncertain, maps:get(pending_cleanup, Store, false), Temporaries} of
+        {true, _, _} -> durability_unknown;
+        {false, true, _} -> storage_failed;
+        {false, false, [_ | _]} -> storage_failed;
+        {false, false, []} -> maps:get(cleanup, Reasons, reason_unavailable)
+    end;
+status_pending_reason(Obligation, _State, Reasons) ->
+    maps:get(Obligation, Reasons, reason_unavailable).
+
+publication_stage(#{publication_stage := Stage}) when
+    Stage =:= history; Stage =:= primary; Stage =:= cleanup
+->
+    Stage.
+
+persistence_reason(#{durability := unknown}) -> durability_unknown;
+persistence_reason(_) -> storage_failed.
+
+record_publication_failure(State, Reason) ->
+    Stage = publication_stage(Reason),
+    Existing = maps:without([history, primary], maps:get(pending_reasons, State, #{})),
+    Store = maps:get(store, State),
+    WithoutCleanup =
+        case maps:get(pending_cleanup, Store, false) of
+            true ->
+                CleanupReason =
+                    case maps:get(pending_cleanup_uncertain, Store, false) of
+                        true -> durability_unknown;
+                        false -> storage_failed
+                    end,
+                Existing#{cleanup => CleanupReason};
+            false ->
+                maps:remove(cleanup, Existing)
+        end,
+    Code = persistence_reason(Reason),
+    Reasons =
+        case Stage of
+            history ->
+                PrimaryReason =
+                    case maps:get(pending_primary_uncertain, Store, false) of
+                        true -> durability_unknown;
+                        false -> blocked_by_history
+                    end,
+                WithoutCleanup#{history => Code, primary => PrimaryReason};
+            primary ->
+                WithoutCleanup#{primary => Code};
+            cleanup ->
+                WithoutCleanup#{cleanup => Code}
+        end,
+    State#{publication_pending => Stage, pending_reasons => Reasons}.
+
+clear_publication_failure(State) ->
+    State#{
+        publication_pending => undefined,
+        pending_reasons => maps:without(
+            [history, primary, cleanup], maps:get(pending_reasons, State, #{})
+        )
+    }.
+
+is_positive_version(Version) ->
+    is_integer(Version) andalso Version > 0.
+
+status_summary(State) when is_map(State) ->
+    maps:filter(
+        fun(Key, Value) -> safe_status_value(Key, Value) end,
+        maps:with(
+            [
+                active_version,
+                persisted_version,
+                high_water_version,
+                phase,
+                outcome,
+                source
+            ],
+            State
+        )
+    );
+status_summary(_) ->
+    redacted.
+
+safe_status_value(active_version, Value) ->
+    is_integer(Value) andalso Value > 0;
+safe_status_value(persisted_version, Value) ->
+    is_integer(Value) andalso Value > 0;
+safe_status_value(high_water_version, Value) ->
+    is_integer(Value) andalso Value >= 0;
+safe_status_value(phase, Value) ->
+    lists:member(Value, [
+        queued, validating, preparing, warming, compensating, committing, persisting, terminal
+    ]);
+safe_status_value(outcome, Value) ->
+    lists:member(Value, [
+        rejected, rolled_back, applied_persisted, applied_not_persisted, restoration_failed
+    ]);
+safe_status_value(source, Value) ->
+    lists:member(Value, [primary, last_known_good, seed]);
+safe_status_value(_, _) ->
+    false.
+
+publish_snapshot(Snapshot) ->
+    ok = persistent_term:put(?SNAPSHOT_KEY, Snapshot),
+    case whereis(opendsc_registry) of
+        undefined ->
+            ok;
+        Registry ->
+            Registry ! configuration_published,
+            ok
+    end.
+
+guard_available(#{guard_pid := undefined}) ->
+    ok;
+guard_available(#{guard_pid := Pid}) ->
+    case whereis(opendsc_config_guard) of
+        Pid -> ok;
+        _ -> {error, guard_unavailable}
+    end.
+
+persistence_guard_available(#{guard_pid := undefined}) ->
+    ok;
+persistence_guard_available(State) ->
+    case guard_available(State) of
+        ok ->
+            try opendsc_config_guard:status() of
+                #{fenced := false} -> guard_available(State);
+                _ -> {error, guard_unavailable}
+            catch
+                exit:{_, {gen_server, call, _}} -> {error, guard_unavailable}
+            end;
+        {error, _} = Error ->
+            Error
+    end.
+
+ensure_persistence_guard(State) ->
+    case persistence_guard_available(State) of
+        ok -> ok;
+        {error, _} -> guard_persistence_failed()
+    end.
+
+guard_action(#{guard_pid := undefined}, _Action) ->
+    ok;
+guard_action(State, Action) ->
+    case guard_available(State) of
+        ok -> Action();
+        {error, _} = Error -> Error
+    end.
+
+guard_acknowledgement(State, Action) ->
+    try guard_action(State, Action) of
+        ok -> guard_available(State);
+        {error, _} = Error -> Error
+    catch
+        exit:{_, {gen_server, call, _}} -> {error, guard_unavailable}
+    end.
+
+guard_activate(Version, Persisted, State) ->
+    guard_action(State, fun() -> opendsc_config_guard:activate(Version, Persisted) end).
+
+guard_arm(ChangeId, State) ->
+    Deadline = erlang:monotonic_time(millisecond) + ?HOT_APPLY_DEADLINE_MS,
+    guard_arm(ChangeId, Deadline, State).
+
+guard_arm(ChangeId, Deadline, State) ->
+    guard_action(State, fun() -> opendsc_config_guard:arm(ChangeId, Deadline) end).
+
+guard_fail_closed(ChangeId, Reason, State) ->
+    case guard_action(State, fun() -> opendsc_config_guard:fail_closed(ChangeId, Reason) end) of
+        ok -> ok;
+        {error, _} -> exit(guard_fail_closed_failed)
+    end.
+
+%% Release builds have no hook, so its error branches are unreachable there.
+-dialyzer({no_match, [finish_warm/4, run_forward/5, run_inverse/3]}).
+-ifdef(TEST).
+-doc "Test-build-only: install a hook called at warm pipeline points; a hook may block or return {error, Reason} after an action. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec test_hook(undefined | fun((term(), map()) -> continue | {error, term()} | term())) -> ok.
+test_hook(undefined) ->
+    _ = persistent_term:erase(?TEST_HOOK_KEY),
+    ok;
+test_hook(Hook) when is_function(Hook, 2) ->
+    persistent_term:put(?TEST_HOOK_KEY, Hook).
+
+hook(Event, Context) ->
+    case persistent_term:get(?TEST_HOOK_KEY, undefined) of
+        undefined -> continue;
+        Hook -> Hook(Event, Context)
+    end.
+-else.
+hook(_Event, _Context) -> continue.
+-endif.
+
+guard_complete(ChangeId, Version, Persisted, State) ->
+    guard_acknowledgement(
+        State, fun() -> opendsc_config_guard:complete(ChangeId, Version, Persisted) end
+    ).
+
+settle_guard(ChangeId, Version, Persisted, Phase, State) ->
+    case guard_complete(ChangeId, Version, Persisted, State) of
+        ok ->
+            ok;
+        {error, _} ->
+            opendsc_log:emit(<<"config.apply_failed">>, #{
+                version => Version,
+                phase => Phase,
+                reason => guard_completion_failed,
+                outcome => restoration_failed
+            }),
+            exit(guard_completion_failed)
+    end.
+
+notify_guard_persisted(#{confirmed := true} = State, Version) ->
+    case guard_acknowledgement(State, fun() -> opendsc_config_guard:persisted(Version) end) of
+        ok ->
+            State;
+        {error, _} ->
+            guard_persistence_failed()
+    end;
+notify_guard_persisted(State, _Version) ->
+    State.
+
+-spec guard_persistence_failed() -> no_return().
+guard_persistence_failed() ->
+    opendsc_log:emit(<<"diameter.integration.error">>, #{reason => guard_persistence_failed}),
+    exit(guard_persistence_failed).
+
+apply_change(_Expected, _Document, #{confirmed := false} = State) ->
+    {{error, not_ready}, State};
+apply_change(_Expected, _Document, #{outcome := restoration_failed} = State) ->
+    {{error, not_ready}, State};
+apply_change(Expected, Document, State) ->
+    Active = maps:get(active_snapshot, State),
+    ActiveVersion = maps:get(version, Active),
+    case is_positive_version(Expected) of
+        false ->
+            reject(State, validating, [#{field => expected_version, reason => invalid_field}]);
+        true when Expected =/= ActiveVersion ->
+            log_rejection(State, validating, [
+                #{field => expected_version, reason => stale_version}
+            ]),
+            {{error, {version_conflict, ActiveVersion}}, State#{
+                phase => terminal, outcome => rejected
+            }};
+        true ->
+            decode_candidate(Document, State)
+    end.
+
+decode_candidate(Document, State) ->
+    Bootstrap = maps:get(bootstrap, State),
+    Active = maps:get(active_snapshot, State),
+    Context = #{
+        source => runtime,
+        listener_catalogue => maps:get(listener_catalogue, Bootstrap, #{}),
+        legacy_inbound_listener_map => maps:get(legacy_inbound_listener_map, Bootstrap, #{}),
+        current_metadata => current_metadata(State)
+    },
+    case opendsc_config_schema:decode(Document, Context) of
+        {ok, Operational, Metadata} ->
+            case incomplete_metadata(Metadata) of
+                true ->
+                    reject(State, validating, [#{field => metadata, reason => invalid_field}]);
+                false ->
+                    prepare_candidate(Operational, Metadata, Active, State)
+            end;
+        {error, #{reasons := Reasons}} ->
+            reject(State, validating, Reasons)
+    end.
+
+incomplete_metadata(Metadata) ->
+    maps:is_key(<<"version">>, Metadata) andalso not maps:is_key(<<"sha256">>, Metadata).
+
+current_metadata(State) ->
+    Active = maps:get(active_snapshot, State),
+    Version = maps:get(version, Active),
+    {ok, Digest} = snapshot_content_digest(Active),
+    Manifest = [
+        #{<<"version">> => maps:get(<<"version">>, D), <<"sha256">> => maps:get(<<"sha256">>, D)}
+     || D <- maps:get(history, State)
+    ],
+    case Manifest of
+        [] -> #{<<"version">> => Version, <<"sha256">> => Digest};
+        _ -> #{<<"version">> => Version, <<"sha256">> => Digest, <<"history">> => Manifest}
+    end.
+
+prepare_candidate(Operational, Metadata, Active, State) ->
+    ActiveOperational = maps:get(operational, Active),
+    Warm = not peers_unchanged(Operational, ActiveOperational),
+    case Warm andalso whereis(opendsc_service) =:= undefined of
+        true ->
+            report_migration(Metadata, undefined),
+            reject(State, preparing, [#{field => peers, reason => invalid_candidate}]);
+        false ->
+            Version = maps:get(high_water_version, State) + 1,
+            Bootstrap = maps:get(bootstrap, State),
+            Prepared = prepare_snapshot(Version, Operational, Bootstrap, Active),
+            report_migration(Metadata, prepared_version(Prepared, Version)),
+            case Prepared of
+                {ok, Snapshot} when Warm ->
+                    warm_candidate(Snapshot, State);
+                {ok, Snapshot} ->
+                    commit_candidate(Snapshot, State);
+                {error, #{diagnostics := Diagnostics}} ->
+                    reject(State, preparing, [
+                        compile_reason(Diagnostic)
+                     || Diagnostic <- Diagnostics
+                    ]);
+                {error, _} ->
+                    reject(State, preparing, [
+                        #{field => routes, reason => route_compilation_failed}
+                    ])
+            end
+    end.
+
+%% Warm pipeline: arm the guard, run ordered peer actions with recorded inverses, then
+%% commit one snapshot or compensate in reverse. Unproven outcomes fail closed.
+warm_candidate(Snapshot, State) ->
+    ChangeId = make_ref(),
+    Active = maps:get(active_snapshot, State),
+    Plan = warm_plan(Active, Snapshot),
+    Count = max(1, length(Plan)),
+    StepBudget = opendsc_service:shutdown_budget(maps:get(bootstrap, State)),
+    Deadline = erlang:monotonic_time(millisecond) + 2 * Count * StepBudget + 1000,
+    case guard_arm(ChangeId, Deadline, State) of
+        ok ->
+            Context = #{change_id => ChangeId, step_budget => StepBudget},
+            Attempt = #{
+                change_id => ChangeId,
+                expected_version => maps:get(version, Active),
+                previous => #{
+                    snapshot => Active,
+                    desired_transports => peers_by_id(maps:get(operational, Active))
+                },
+                candidate => Snapshot,
+                actions => [#{intent => A, completion => planned} || A <- Plan],
+                phase => warming,
+                outcome => undefined
+            },
+            State1 = State#{active_change => Attempt, phase => warming},
+            case run_forward(Plan, 1, [], Context, State1) of
+                {ok, Done, State2} ->
+                    finish_warm(Done, Snapshot, Context, State2);
+                {failed, Reason, Done, State2} ->
+                    compensate(Reason, Done, Snapshot, Context, State2);
+                {fatal, Reason, State2} ->
+                    fatal_warm(Reason, Snapshot, ChangeId, State2)
+            end;
+        {error, _} ->
+            reject(State, preparing, [#{field => document, reason => invalid_candidate}])
+    end.
+
+finish_warm(Done, Snapshot, Context, State) ->
+    ChangeId = maps:get(change_id, Context),
+    case hook(before_commit, #{change_id => ChangeId}) of
+        {error, Reason} ->
+            compensate(Reason, Done, Snapshot, Context, State);
+        _ ->
+            {Reply, State1} = commit_armed(ChangeId, Snapshot, State),
+            {Reply, State1#{active_change => undefined}}
+    end.
+
+warm_plan(Active, Snapshot) ->
+    Old = peers_by_id(maps:get(operational, Active)),
+    New = peers_by_id(maps:get(operational, Snapshot)),
+    OldRevisions = maps:get(peer_revisions, Active),
+    NewRevisions = maps:get(peer_revisions, Snapshot),
+    Changed = fun(Id, Peer, Other) -> maps:get(Id, Other, undefined) =/= Peer end,
+    Removes = [
+        {remove, Id, Peer, maps:get(Id, OldRevisions)}
+     || {Id, Peer} <- lists:sort(maps:to_list(Old)), Changed(Id, Peer, New)
+    ],
+    Adds = [
+        {add, Peer, maps:get(Id, NewRevisions)}
+     || {Id, Peer} <- lists:sort(maps:to_list(New)), Changed(Id, Peer, Old)
+    ],
+    Removes ++ Adds.
+
+peers_by_id(Operational) ->
+    maps:from_list([{maps:get(id, Peer), Peer} || Peer <- maps:get(peers, Operational)]).
+
+run_forward([], _, Done, _, State) ->
+    {ok, Done, State};
+run_forward([Action | Rest], Index, Done, Context, State) ->
+    Intent = #{intent => Action, completion => in_progress},
+    State1 = record_action(Index, Intent, State),
+    _ = hook({before_action, Index}, #{direction => forward, action => Intent}),
+    case execute(Action, Context) of
+        {ok, Effect} ->
+            Completed = Intent#{
+                completion => completed,
+                result => Effect,
+                inverse => inverse_record(Action, Effect, Context)
+            },
+            State2 = record_action(Index, Completed, State1),
+            case hook({after_action, Index}, #{direction => forward, action => Completed}) of
+                {error, Reason} ->
+                    {failed, Reason, [{Index, Completed} | Done], State2};
+                _ ->
+                    run_forward(Rest, Index + 1, [{Index, Completed} | Done], Context, State2)
+            end;
+        {error, {uncertain, Reason}} ->
+            {fatal, Reason, State1};
+        {error, Reason} ->
+            {failed, Reason, Done, State1}
+    end.
+
+record_action(Index, Action, #{active_change := Attempt} = State) ->
+    Actions = maps:get(actions, Attempt),
+    {Before, [_ | After]} = lists:split(Index - 1, Actions),
+    State#{active_change => Attempt#{actions => Before ++ [Action | After]}}.
+
+inverse_record({add, Peer, Revision}, Ref, #{change_id := ChangeId}) ->
+    #{
+        action => remove_transport,
+        change_id => ChangeId,
+        peer_id => maps:get(id, Peer),
+        peer_revision => Revision,
+        transport_ref => Ref
+    };
+inverse_record({remove, Id, Peer, Revision}, _Refs, #{change_id := ChangeId}) ->
+    maps:merge(
+        #{
+            action => add_transport,
+            change_id => ChangeId,
+            peer_id => Id,
+            peer_revision => Revision,
+            transport => maps:get(transport, Peer, tcp),
+            options => Peer
+        },
+        maps:with([listener_id], Peer)
+    ).
+
+execute({remove, Id, _, _}, #{step_budget := Budget}) ->
+    opendsc_service:remove_peer(Id, step_deadline(Budget));
+execute({add, Peer, Revision}, #{change_id := ChangeId, step_budget := Budget}) ->
+    opendsc_service:add_peer(Peer, Revision, ChangeId, step_deadline(Budget)).
+
+step_deadline(Budget) -> erlang:monotonic_time(millisecond) + Budget.
+
+compensate(Reason, Done, Snapshot, Context, State) ->
+    ChangeId = maps:get(change_id, Context),
+    Previous = maps:get(active_snapshot, State),
+    Restoration = Context#{change_id => make_ref()},
+    State1 = State#{phase => compensating},
+    case run_inverse(Done, Restoration, State1) of
+        {ok, State2} ->
+            case opendsc_registry:abort_change(ChangeId) of
+                ok -> rolled_back(Reason, Previous, Snapshot, ChangeId, State2);
+                {error, _} -> fatal_warm(generation_in_use, Snapshot, ChangeId, State2)
+            end;
+        {error, Why, State2} ->
+            fatal_warm(Why, Snapshot, ChangeId, State2)
+    end.
+
+run_inverse([], _, State) ->
+    {ok, State};
+run_inverse([{Index, Action} | Rest], Context, State) ->
+    State1 = record_action(Index, Action#{completion => compensating}, State),
+    case inverse(maps:get(inverse, Action), Context) of
+        {ok, _} ->
+            Completed = Action#{completion => compensated},
+            State2 = record_action(Index, Completed, State1),
+            case hook({after_action, Index}, #{direction => inverse, action => Completed}) of
+                {error, Reason} -> {error, Reason, State2};
+                _ -> run_inverse(Rest, Context, State2)
+            end;
+        {error, {uncertain, Reason}} ->
+            {error, Reason, State1};
+        {error, Reason} ->
+            {error, Reason, State1}
+    end.
+
+inverse(
+    #{action := remove_transport, peer_id := Id, transport_ref := Ref}, #{step_budget := Budget}
+) ->
+    opendsc_service:remove_peer(Id, [Ref], step_deadline(Budget));
+inverse(
+    #{action := add_transport, options := Peer, peer_revision := Revision},
+    #{change_id := ChangeId, step_budget := Budget}
+) ->
+    opendsc_service:add_peer(Peer, Revision, ChangeId, step_deadline(Budget)).
+
+rolled_back(Reason, Previous, Snapshot, ChangeId, State) ->
+    Version = maps:get(version, Previous),
+    Burned = maps:get(version, Snapshot),
+    Persisted = maps:get(persisted_version, State) =:= Version,
+    ok = settle_guard(ChangeId, Version, Persisted, compensating, State),
+    opendsc_log:emit(<<"config.apply_failed">>, #{
+        version => Version,
+        phase => warm,
+        reason => warm_reason(Reason),
+        outcome => rolled_back
+    }),
+    {
+        {error, #{
+            outcome => rolled_back, version => Version, phase => warm, reason => warm_reason(Reason)
+        }},
+        State#{
+            high_water_version => max(Burned, maps:get(high_water_version, State)),
+            active_change => undefined,
+            phase => terminal,
+            outcome => rolled_back
+        }
+    }.
+
+fatal_warm(Reason, Snapshot, ChangeId, State) ->
+    Previous = maps:get(active_snapshot, State),
+    Version = maps:get(version, Previous),
+    _ = hook(restoration_failed, #{change_id => ChangeId}),
+    opendsc_log:emit(<<"config.apply_failed">>, #{
+        version => Version,
+        phase => compensating,
+        reason => warm_reason(Reason),
+        outcome => restoration_failed
+    }),
+    ok = guard_fail_closed(ChangeId, restoration_failed, State),
+    {{error, #{outcome => restoration_failed, version => Version}}, State#{
+        high_water_version => max(
+            maps:get(version, Snapshot), maps:get(high_water_version, State)
+        ),
+        phase => terminal,
+        outcome => restoration_failed
+    }}.
+
+warm_reason(Reason) when is_atom(Reason) -> Reason;
+warm_reason(_) -> action_failed.
+
+compile_reason(#{index := Index, reason := Reason}) when is_integer(Index), Index > 0 ->
+    #{field => routes, index => Index, reason => Reason};
+compile_reason(_) ->
+    #{field => routes, reason => route_compilation_failed}.
+
+peers_unchanged(Candidate, Active) ->
+    ById = fun(Operational) ->
+        lists:keysort(1, [{maps:get(id, Peer), Peer} || Peer <- maps:get(peers, Operational)])
+    end,
+    ById(Candidate) =:= ById(Active).
+
+commit_candidate(Snapshot, State) ->
+    ChangeId = make_ref(),
+    case guard_arm(ChangeId, State) of
+        ok ->
+            commit_armed(ChangeId, Snapshot, State);
+        {error, _} ->
+            reject(State, preparing, [#{field => document, reason => invalid_candidate}])
+    end.
+
+commit_armed(ChangeId, Snapshot, State) ->
+    Previous = maps:get(active_snapshot, State),
+    Version = maps:get(version, Snapshot),
+    ok = publish_snapshot(Snapshot),
+    State1 = State#{
+        high_water_version => Version,
+        active_snapshot => Snapshot,
+        phase => persisting
+    },
+    State2 = reconcile_sctp_alarms(Previous, Snapshot, State1),
+    AppliedEvent = #{
+        previous_version => maps:get(version, Previous),
+        version => Version,
+        changes => change_counts(maps:get(operational, Previous), maps:get(operational, Snapshot)),
+        persisted => false
+    },
+    Event =
+        case maps:find(rollback_source, State) of
+            {ok, LogSourceVersion} -> AppliedEvent#{rollback_source => LogSourceVersion};
+            error -> AppliedEvent
+        end,
+    opendsc_log:emit(<<"config.applied">>, Event),
+    _ = hook(after_commit, #{version => Version}),
+    {Persisted, State3} = persist_runtime(State2, Snapshot),
+    PrimaryPersisted = maps:get(persisted_version, State3) =:= Version,
+    ok = settle_guard(ChangeId, Version, PrimaryPersisted, committing, State3),
+    Outcome =
+        case Persisted of
+            true -> applied_persisted;
+            false -> applied_not_persisted
+        end,
+    Result = #{outcome => applied, version => Version, persisted => Persisted},
+    Reply =
+        case maps:find(rollback_source, State) of
+            {ok, ReplySourceVersion} -> Result#{rollback_source => ReplySourceVersion};
+            error -> Result
+        end,
+    {{ok, Reply}, State3#{
+        phase => terminal, outcome => Outcome
+    }}.
+
+change_counts(Previous, Candidate) ->
+    {PA, PR, PC} = diff_by_key(maps:get(peers, Previous), maps:get(peers, Candidate), id),
+    {RA, RR, RC} = diff_routes(maps:get(routes, Previous), maps:get(routes, Candidate)),
+    #{
+        peers_added => PA,
+        peers_removed => PR,
+        peers_changed => PC,
+        routes_added => RA,
+        routes_removed => RR,
+        routes_changed => RC
+    }.
+
+diff_by_key(Old, New, Key) ->
+    OldMap = maps:from_list([{maps:get(Key, E), E} || E <- Old]),
+    NewMap = maps:from_list([{maps:get(Key, E), E} || E <- New]),
+    Added = maps:size(maps:without(maps:keys(OldMap), NewMap)),
+    Removed = maps:size(maps:without(maps:keys(NewMap), OldMap)),
+    Changed = length([
+        K
+     || {K, V} <- maps:to_list(NewMap), maps:is_key(K, OldMap), maps:get(K, OldMap) =/= V
+    ]),
+    {Added, Removed, Changed}.
+
+diff_routes(Old, New) ->
+    Indexed = fun(Routes) -> lists:zip(lists:seq(1, length(Routes)), Routes) end,
+    OldIndexed = Indexed(Old),
+    NewIndexed = Indexed(New),
+    Common = min(length(Old), length(New)),
+    Changed = length([
+        I
+     || {I, R} <- NewIndexed, I =< Common, R =/= element(2, lists:keyfind(I, 1, OldIndexed))
+    ]),
+    {max(0, length(New) - length(Old)), max(0, length(Old) - length(New)), Changed}.
+
+persist_runtime(State, Snapshot) ->
+    Version = maps:get(version, Snapshot),
+    Store = maps:get(store, State),
+    Limit = maps:get(config_history_limit, maps:get(bootstrap, State), 10),
+    case opendsc_config_store:document(Version, maps:get(operational, Snapshot)) of
+        {ok, Document} ->
+            History = [Document | lists:sublist(maps:get(history, State), max(0, Limit - 1))],
+            State1 = State#{
+                history => History,
+                version_contents => (maps:get(version_contents, State))#{
+                    Version => maps:get(<<"sha256">>, Document)
+                }
+            },
+            case opendsc_config_store:publish(Store, Document, History) of
+                {ok, Store1} ->
+                    State2 = reconcile_temporary_pending(State1#{store => Store1}),
+                    persisted_runtime(State2, Version);
+                {error, Reason, Store1} ->
+                    State2 = reconcile_temporary_pending(State1#{store => Store1}),
+                    {false, persistence_pending(State2, Version, Reason)}
+            end;
+        {error, _} ->
+            {false, persistence_pending(State, Version, #{publication_stage => history})}
+    end.
+
+persisted_runtime(State, Version) ->
+    Pending = lists:delete(primary, maps:get(pending, State)),
+    opendsc_log:emit(<<"config.persisted">>, #{version => Version}),
+    State1 = (clear_publication_failure(State))#{
+        pending => Pending,
+        persisted_version => Version
+    },
+    State2 = clear_persistence_alarm_if_complete(State1),
+    {Pending =:= [], State2}.
+
+persistence_pending(State, Version, Reason) ->
+    opendsc_log:emit(<<"config.persistence_failed">>, #{
+        version => Version,
+        reason => persistence_pending,
+        pending => true
+    }),
+    State1 = record_publication_failure(State, Reason),
+    State2 = State1#{pending => lists:usort([primary | maps:get(pending, State1)])},
+    schedule_retry(request_alarm(State2, configuration_persistence_failed, raise)).
+
+reconcile_sctp_alarms(Previous, Snapshot, State) ->
+    Old = inconsistent_sctp_peers(Previous),
+    New = inconsistent_sctp_peers(Snapshot),
+    Pending = maps:get(alarm_pending, State),
+    PendingIds = [Id || {sctp_parameters_inconsistent, Id} <- maps:keys(Pending)],
+    Ids = lists:usort(maps:keys(Old) ++ maps:keys(New) ++ PendingIds),
+    lists:foldl(
+        fun(Id, Acc) ->
+            Key = {sctp_parameters_inconsistent, Id},
+            OldCondition = maps:get(Id, Old, undefined),
+            NewCondition = maps:get(Id, New, undefined),
+            case {OldCondition =:= NewCondition, maps:is_key(Key, Pending), NewCondition} of
+                {true, false, _} ->
+                    Acc;
+                {_, _, undefined} ->
+                    request_alarm(Acc, Key, clear);
+                {Unchanged, _, _} ->
+                    case Unchanged of
+                        true ->
+                            ok;
+                        false ->
+                            opendsc_log:emit(<<"diameter.sctp.parameters_inconsistent">>, #{
+                                peer_id => Id,
+                                reason => sctp_parameters_inconsistent
+                            })
+                    end,
+                    request_alarm(Acc, Key, raise)
+            end
+        end,
+        State,
+        Ids
+    ).
+
+inconsistent_sctp_peers(undefined) ->
+    #{};
+inconsistent_sctp_peers(#{operational := #{peers := Peers}}) ->
+    opendsc_service:sctp_parameter_conditions(Peers).
+
+request_alarm(State, Type, Action) ->
+    State1 = watch_alarm_service(State),
+    case submit_alarm(Type, Action, State1) of
+        ok ->
+            State1#{alarm_pending => maps:remove(Type, maps:get(alarm_pending, State1))};
+        {error, _} ->
+            alarm_delivery_failed(State1, Type, Action)
+    end.
+
+watch_alarm_service(#{alarm_monitor := Current} = State) ->
+    case {whereis(opendsc_alarm), Current} of
+        {undefined, _} ->
+            State;
+        {Pid, {Pid, _}} ->
+            State;
+        {Pid, undefined} ->
+            State#{alarm_monitor => {Pid, monitor(process, Pid)}};
+        {Pid, {_OldPid, Ref}} ->
+            _ = demonitor(Ref, [flush]),
+            queue_active_sctp_alarms(State#{alarm_monitor => {Pid, monitor(process, Pid)}})
+    end.
+
+queue_active_sctp_alarms(#{active_snapshot := undefined} = State) ->
+    State;
+queue_active_sctp_alarms(#{active_snapshot := Snapshot, alarm_pending := Pending} = State) ->
+    Ids = maps:keys(inconsistent_sctp_peers(Snapshot)),
+    case Ids of
+        [] ->
+            State;
+        _ ->
+            Next = lists:foldl(
+                fun(Id, Acc) ->
+                    Acc#{
+                        {sctp_parameters_inconsistent, Id} =>
+                            #{action => raise, reported => false}
+                    }
+                end,
+                Pending,
+                Ids
+            ),
+            schedule_retry(State#{alarm_pending => Next})
+    end.
+
+submit_alarm(configuration_persistence_failed, raise, _State) ->
+    opendsc_alarm:raise(
+        configuration_persistence_failed,
+        {node, node()},
+        major,
+        #{reason => persistence_failed}
+    );
+submit_alarm({sctp_parameters_inconsistent, Id}, raise, _State) ->
+    opendsc_alarm:raise(
+        sctp_parameters_inconsistent,
+        {peer, Id},
+        warning,
+        #{reason => sctp_parameters_inconsistent}
+    );
+submit_alarm({sctp_parameters_inconsistent, Id}, clear, State) ->
+    #{peer_revisions := PeerRevisions} = maps:get(active_snapshot, State),
+    case maps:is_key(Id, PeerRevisions) of
+        true ->
+            opendsc_alarm:clear(sctp_parameters_inconsistent, {peer, Id});
+        false ->
+            clear_retired_sctp_alarm(Id)
+    end;
+submit_alarm(Type, clear, _State) ->
+    opendsc_alarm:clear(Type, {node, node()}).
+
+clear_retired_sctp_alarm(Id) ->
+    case opendsc_alarm:active() of
+        {error, _} = Error ->
+            Error;
+        Alarms ->
+            case
+                lists:any(
+                    fun
+                        (#{key := {sctp_parameters_inconsistent, {peer, PeerId}}}) -> PeerId =:= Id;
+                        (_) -> false
+                    end,
+                    Alarms
+                )
+            of
+                true -> opendsc_alarm:clear(sctp_parameters_inconsistent, {peer, Id});
+                false -> ok
+            end
+    end.
+
+alarm_delivery_failed(#{alarm_pending := Pending} = State, Type, Action) ->
+    Reported =
+        case maps:get(Type, Pending, undefined) of
+            #{action := Action, reported := true} -> true;
+            _ -> false
+        end,
+    case Reported of
+        true ->
+            ok;
+        false ->
+            opendsc_log:emit(<<"diameter.integration.error">>, #{
+                reason => alarm_condition_delivery_failed,
+                reason_detail => alarm_type(Type)
+            })
+    end,
+    Next = Pending#{Type => #{action => Action, reported => true}},
+    schedule_retry(State#{alarm_pending => Next}).
+
+alarm_type({Type, _}) -> Type;
+alarm_type(Type) -> Type.
+
+retry_alarm_actions(#{alarm_pending := Pending, pending := StoragePending} = State) ->
+    maps:fold(
+        fun
+            (configuration_persistence_failed, #{action := raise}, Acc) when
+                StoragePending =/= []
+            ->
+                %% The storage retry reconciles this condition with its current obligation.
+                Acc;
+            (Type, #{action := Action}, Acc) ->
+                request_alarm(Acc, Type, Action)
+        end,
+        State,
+        Pending
+    ).
+
+reject(State, Phase, Reasons) ->
+    log_rejection(State, Phase, Reasons),
+    Version = maps:get(version, maps:get(active_snapshot, State)),
+    {
+        {error, #{outcome => rejected, version => Version, phase => Phase, reasons => Reasons}},
+        State#{phase => terminal, outcome => rejected}
+    }.
+
+log_rejection(State, Phase, Reasons) ->
+    opendsc_log:emit(<<"config.rejected">>, #{
+        version => maps:get(version, maps:get(active_snapshot, State)),
+        phase => Phase,
+        reasons => [log_reason(Reason) || Reason <- lists:sublist(Reasons, 32)]
+    }).
+
+log_reason(Reason) ->
+    Field = maps:get(field, Reason, document),
+    #{
+        field =>
+            case is_atom(Field) of
+                true -> Field;
+                false -> document
+            end,
+        index =>
+            case maps:get(index, Reason, 1) of
+                Index when is_integer(Index), Index > 0 -> Index;
+                _ -> 1
+            end,
+        reason => log_reason_code(maps:get(reason, Reason, invalid_candidate))
+    }.
+
+log_reason_code(Code) ->
+    case
+        lists:member(Code, [
+            invalid_json,
+            invalid_structure,
+            missing_field,
+            invalid_field,
+            unknown_field,
+            duplicate_field,
+            duplicate_id,
+            unknown_peer,
+            stale_version,
+            route_compilation_failed
+        ])
+    of
+        true -> Code;
+        false -> invalid_candidate
+    end.
+
+export_version(_Version, #{confirmed := false}) ->
+    {error, not_ready};
+export_version(Version, State) ->
+    Active = maps:get(active_snapshot, State),
+    Result = export_document(Version, Active, State),
+    case Result of
+        {ok, Stored} ->
+            export_content(Stored, State);
+        _ ->
+            {error, unavailable_version}
+    end.
+
+export_content(Stored, State) ->
+    case maps:get(<<"schema_version">>, Stored, 1) of
+        1 ->
+            case decode_legacy_recovery(Stored, State) of
+                {ok, Operational, Metadata} ->
+                    report_migration(Metadata, undefined),
+                    {ok, opendsc_config_store:canonical_operational(Operational)};
+                {error, _} ->
+                    {error, unavailable_version}
+            end;
+        2 ->
+            {ok,
+                opendsc_config_store:canonical(
+                    maps:without([<<"version">>, <<"sha256">>, <<"history">>], Stored)
+                )}
+    end.
+
+export_document(Version, Active, State) ->
+    case [D || D <- history_documents(State), maps:get(<<"version">>, D) =:= Version] of
+        [Document | _] ->
+            {ok, Document};
+        [] ->
+            case maps:get(version, Active) =:= Version of
+                true ->
+                    opendsc_config_store:document(Version, maps:get(operational, Active));
+                false ->
+                    case load_known_last_known_good(State) of
+                        {ok, #{<<"version">> := Version} = Document} -> {ok, Document};
+                        _ -> error
+                    end
+            end
+    end.
+
+history_summary(#{confirmed := false}) ->
+    {error, not_ready};
+history_summary(State) ->
+    ActiveVersion = maps:get(version, maps:get(active_snapshot, State)),
+    PersistedVersion = maps:get(persisted_version, State, undefined),
+    Recovery =
+        case load_known_last_known_good(State) of
+            {ok, Document} ->
+                #{available => true, version => maps:get(<<"version">>, Document)};
+            {error, _} ->
+                #{available => false}
+        end,
+    RecoveryVersion = maps:get(version, Recovery, undefined),
+    Versions = [
+        #{
+            version => maps:get(<<"version">>, Document),
+            active => maps:get(<<"version">>, Document) =:= ActiveVersion,
+            persisted =>
+                (is_integer(PersistedVersion) andalso
+                    maps:get(<<"version">>, Document) =< PersistedVersion) orelse
+                (maps:get(source, State) =:= last_known_good andalso
+                    maps:get(<<"version">>, Document) =:= RecoveryVersion),
+            sha256 => maps:get(<<"sha256">>, Document)
+        }
+     || Document <- history_documents(State)
+    ],
+    {ok, #{versions => Versions, last_known_good => Recovery}}.
+
+rollback_change(_Expected, _Target, #{confirmed := false} = State) ->
+    {{error, not_ready}, State};
+rollback_change(_Expected, _Target, #{outcome := restoration_failed} = State) ->
+    {{error, not_ready}, State};
+rollback_change(Expected, Target, State) ->
+    ActiveVersion = maps:get(version, maps:get(active_snapshot, State)),
+    case is_positive_version(Expected) of
+        false ->
+            reject(State, validating, [#{field => expected_version, reason => invalid_field}]);
+        true when Expected =/= ActiveVersion ->
+            log_rejection(State, validating, [
+                #{field => expected_version, reason => stale_version}
+            ]),
+            {{error, {version_conflict, ActiveVersion}}, State#{
+                phase => terminal, outcome => rejected
+            }};
+        true ->
+            case is_positive_version(Target) of
+                false ->
+                    reject(State, validating, [
+                        #{field => target_version, reason => invalid_field}
+                    ]);
+                true ->
+                    rollback_target(Expected, Target, State)
+            end
+    end.
+
+rollback_target(Expected, Target, State) ->
+    case rollback_document(Target, State) of
+        {ok, Document} ->
+            OperationalDocument = maps:without(
+                [<<"version">>, <<"sha256">>, <<"history">>], Document
+            ),
+            {Reply, State1} = apply_change(
+                Expected, OperationalDocument, State#{rollback_source => Target}
+            ),
+            FinalReply =
+                case Reply of
+                    {ok, Result} when is_map(Result) ->
+                        {ok, Result#{rollback_source => Target}};
+                    _ ->
+                        Reply
+                end,
+            {FinalReply, maps:remove(rollback_source, State1)};
+        {error, _} ->
+            reject(State, validating, [
+                #{field => target_version, reason => unavailable_version}
+            ])
+    end.
+
+rollback_document(Target, State) ->
+    Snapshot = maps:get(active_snapshot, State),
+    ActiveVersion = maps:get(version, Snapshot),
+    case Target =:= ActiveVersion of
+        true ->
+            opendsc_config_store:document(Target, maps:get(operational, Snapshot));
+        false ->
+            case
+                [
+                    Document
+                 || Document <- history_documents(State),
+                    maps:get(<<"version">>, Document) =:= Target
+                ]
+            of
+                [Document | _] ->
+                    Store = maps:get(store, State),
+                    case maps:is_key(Target, maps:get(version_identities, Store)) of
+                        true ->
+                            verify_known_document(
+                                opendsc_config_store:load_version(Store, Target), State
+                            );
+                        false ->
+                            case opendsc_config_store:verify(Document, stored) of
+                                ok -> verify_known_document({ok, Document}, State);
+                                {error, _} = Error -> Error
+                            end
+                    end;
+                [] ->
+                    case load_known_last_known_good(State) of
+                        {ok, #{<<"version">> := Target} = Document} -> {ok, Document};
+                        {ok, _} -> {error, #{reason => unavailable_version}};
+                        {error, _} -> {error, #{reason => unavailable_version}}
+                    end
+            end
+    end.
+
+load_known_last_known_good(State) ->
+    case
+        verify_known_document(
+            opendsc_config_store:load_last_known_good(maps:get(store, State)), State
+        )
+    of
+        {ok, Document} = Result ->
+            case
+                lists:member(document_identity(Document), maps:get(last_known_good_contents, State)) andalso
+                    legacy_recovery_usable(Document, State)
+            of
+                true -> Result;
+                false -> {error, #{reason => invalid_last_known_good}}
+            end;
+        {error, _} = Error ->
+            Error
+    end.
+
+legacy_recovery_usable(Document, State) ->
+    case maps:get(<<"schema_version">>, Document, 1) of
+        1 ->
+            case decode_legacy_recovery(Document, State) of
+                {ok, _, _} -> true;
+                {error, _} -> false
+            end;
+        2 ->
+            true
+    end.
+
+decode_legacy_recovery(Document, State) ->
+    Bootstrap = maps:get(bootstrap, State),
+    Context = #{
+        listener_catalogue => maps:get(listener_catalogue, Bootstrap),
+        legacy_inbound_listener_map => maps:get(legacy_inbound_listener_map, Bootstrap)
+    },
+    decode_startup_document(Document, Context, stored).
+
+verify_known_document(
+    {ok, #{<<"version">> := Version, <<"sha256">> := Digest} = Document}, State
+) ->
+    case maps:find(Version, maps:get(version_contents, State)) of
+        {ok, Digest} -> {ok, Document};
+        _ -> {error, #{reason => version_content_conflict}}
+    end;
+verify_known_document({error, _} = Error, _State) ->
+    Error.
+
+history_documents(State) ->
+    Limit = maps:get(config_history_limit, maps:get(bootstrap, State), 10),
+    lists:sublist(maps:get(history, State), max(0, Limit)).
+
+prepare_valid_snapshot(Version, Operational, Bootstrap, Previous) ->
+    Peers = maps:get(peers, Operational),
+    Dictionaries = maps:get(application_dictionaries, Bootstrap, #{
+        0 => opendsc_routing:base_dictionary()
+    }),
+    Routing = opendsc_routing:compile(
+        maps:get(routes, Operational),
+        Peers,
+        maps:get(default_route, Operational, undefined),
+        Dictionaries
+    ),
+    case maps:get(diagnostics, Routing) of
+        [] ->
+            {ok, #{
+                schema_version => 2,
+                version => Version,
+                operational => Operational,
+                routing => Routing,
+                peer_revisions => peer_revisions(Peers, Previous)
+            }};
+        Diagnostics ->
+            {error, #{
+                event => <<"config.snapshot_invalid">>,
+                reason => route_compilation_failed,
+                diagnostics => [
+                    maps:with([index, reason], Diagnostic)
+                 || Diagnostic <- Diagnostics
+                ]
+            }}
+    end.
+
+valid_operational(
+    #{
+        schema_version := 2,
+        peers := Peers,
+        routes := Routes,
+        sctp_parameter_sets := ParameterSets
+    } = Operational
+) when is_list(Peers), is_list(Routes), is_map(ParameterSets) ->
+    lists:all(
+        fun
+            (#{id := Id, origin_host := Host}) -> is_binary(Id) andalso is_binary(Host);
+            (_) -> false
+        end,
+        Peers
+    ) andalso
+        lists:all(
+            fun
+                (#{realm := Realm}) -> is_binary(Realm);
+                (_) -> false
+            end,
+            Routes
+        ) andalso
+        valid_default_route(maps:get(default_route, Operational, undefined));
+valid_operational(_) ->
+    false.
+
+valid_default_route(undefined) -> true;
+valid_default_route(#{}) -> true;
+valid_default_route(_) -> false.
+
+valid_previous(undefined) ->
+    true;
+valid_previous(
+    #{
+        schema_version := 2,
+        version := Version,
+        operational := Operational,
+        routing := Routing,
+        peer_revisions := Revisions
+    } = Previous
+) when is_integer(Version), Version > 0, is_map(Routing), is_map(Revisions) ->
+    Peers = maps:get(peers, Operational, []),
+    lists:sort(maps:keys(Previous)) =:=
+        [operational, peer_revisions, routing, schema_version, version] andalso
+        valid_operational(Operational) andalso
+        maps:get(diagnostics, Routing, invalid) =:= [] andalso
+        maps:size(Revisions) =:= length(Peers) andalso
+        lists:all(
+            fun
+                (#{id := Id}) ->
+                    is_binary(Id) andalso is_reference(maps:get(Id, Revisions, undefined));
+                (_) ->
+                    false
+            end,
+            Peers
+        );
+valid_previous(_) ->
+    false.
+
+previous_version(undefined) -> 0;
+previous_version(#{version := Version}) -> Version.
+
+peer_revisions(Peers, Previous) ->
+    {PreviousPeers, PreviousRevisions} =
+        case Previous of
+            #{operational := #{peers := OldPeers}, peer_revisions := OldRevisions} ->
+                {maps:from_list([{maps:get(id, Peer), Peer} || Peer <- OldPeers]), OldRevisions};
+            undefined ->
+                {#{}, #{}}
+        end,
+    maps:from_list([
+        begin
+            Id = maps:get(id, Peer),
+            Revision =
+                case {maps:find(Id, PreviousPeers), maps:find(Id, PreviousRevisions)} of
+                    {{ok, Peer}, {ok, Existing}} when is_reference(Existing) ->
+                        Existing;
+                    _ ->
+                        make_ref()
+                end,
+            {Id, Revision}
+        end
+     || Peer <- Peers
+    ]).
+
+-doc "Validate bootstrap values without creating resources. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec bootstrap(map()) -> {ok, config()} | {error, map()}.
+bootstrap(Input) -> opendsc_config_schema:bootstrap(Input).
+
+-doc "Validate F5 history paths against the actual release root. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec alarm_history(map(), file:filename_all() | undefined) -> {ok, map()} | {error, map()}.
+alarm_history(Input, Root) -> opendsc_config_schema:alarm_history(Input, Root).
+
+-doc "Strictly decode peers without an inbound catalogue; inbound documents fail explicitly. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec decode(binary() | iolist() | map()) -> {ok, [peer()], []} | {error, map()}.
+decode(Data) -> decode(Data, #{}).
+
+-doc "Strictly decode peers using explicit cold endpoint/import context. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec decode(binary() | iolist() | map(), opendsc_config_schema:context()) ->
+    {ok, [peer()], []} | {error, map()}.
+decode(Data, Context) -> opendsc_config_schema:decode_peers(Data, Context).
+
+-doc "Strictly read peers without an inbound catalogue; missing files are errors. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec read_peers(file:filename_all()) -> {ok, [peer()], [map()]} | {error, map()}.
+read_peers(Path) -> read_peers(Path, #{}).
+
+-doc "Strictly read peers using explicit cold endpoint/import context. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec read_peers(file:filename_all(), opendsc_config_schema:context()) ->
+    {ok, [peer()], [map()]} | {error, map()}.
+read_peers(Path, Context) -> opendsc_config_schema:read_peers(Path, Context).
+
+-doc "Strictly decode operational contents without an inbound catalogue. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec decode_operational(binary() | iolist() | map()) ->
+    {ok, operational(), []} | {error, map()}.
+decode_operational(Data) -> decode_operational(Data, #{}).
+
+-doc "Decode a complete document using explicit cold endpoint/import context. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec decode_operational(binary() | iolist() | map(), opendsc_config_schema:context()) ->
+    {ok, operational(), []} | {error, map()}.
+decode_operational(Data, Context) -> opendsc_config_schema:decode_operational(Data, Context).
+
+-doc "Strictly read operational contents without an inbound catalogue. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec read_operational(file:filename_all()) ->
+    {ok, operational(), [map()]} | {error, map()}.
+read_operational(Path) -> read_operational(Path, #{}).
+
+-doc "Read a complete document using explicit cold endpoint/import context; no missing-file fallback. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec read_operational(file:filename_all(), opendsc_config_schema:context()) ->
+    {ok, operational(), [map()]} | {error, map()}.
+read_operational(Path, Context) -> opendsc_config_schema:read_operational(Path, Context).
+
+-doc "Check the configured Diameter identity syntax and size policy. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec valid_identity(term()) -> boolean().
+valid_identity(Value) -> opendsc_config_schema:valid_identity(Value).
+
+-doc "Lowercase an already validated Diameter identity. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec identity(binary()) -> binary().
+identity(Bin) -> opendsc_config_schema:identity(Bin).
+
+-doc "Carry an observed Diameter host without changing its bytes; admission validates it. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec diameter_host(binary()) -> host().
+diameter_host(Bin) -> opendsc_config_schema:diameter_host(Bin).
+
+-doc "Carry an observed Diameter realm without changing its bytes; admission validates it. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec diameter_realm(binary()) -> realm().
+diameter_realm(Bin) -> opendsc_config_schema:diameter_realm(Bin).
+
+-doc "Lowercase a validated host while preserving its opaque identifier type. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec identity_host(host()) -> host().
+identity_host(Bin) -> opendsc_config_schema:identity_host(Bin).
+
+-doc "Lowercase a validated realm while preserving its opaque identifier type. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec identity_realm(realm()) -> realm().
+identity_realm(Bin) -> opendsc_config_schema:identity_realm(Bin).
+
+-doc "Return the authoritative bootstrap/operational metadata. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec schema() -> [map()].
+schema() -> opendsc_config_schema:schema().

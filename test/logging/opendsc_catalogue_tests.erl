@@ -1,6 +1,30 @@
 -module(opendsc_catalogue_tests).
 -include_lib("eunit/include/eunit.hrl").
 
+configuration_catalogue_contract_test_() ->
+    {timeout, 120, fun() ->
+        Escripter = os:find_executable("escript"),
+        Script = filename:absname("scripts/gen_catalogues.escript"),
+        {0, Events} = run(Escripter, [Script, "--print"]),
+        {0, Alarms} = run(Escripter, [Script, "--alarms", "--print"]),
+        lists:foreach(
+            fun(Name) -> ?assertNotEqual(nomatch, binary:match(Events, Name), Name) end,
+            [
+                <<"config.applied">>,
+                <<"config.rejected">>,
+                <<"config.apply_failed">>,
+                <<"config.persisted">>,
+                <<"config.persistence_failed">>,
+                <<"config.loaded_last_known_good">>,
+                <<"config.migrated">>
+            ]
+        ),
+        lists:foreach(
+            fun(Type) -> ?assertNotEqual(nomatch, binary:match(Alarms, Type), Type) end,
+            [<<"configuration_persistence_failed">>, <<"configuration_last_known_good">>]
+        )
+    end}.
+
 roadmap_coverage_test() ->
     {ok, Readme} = file:read_file("README.md"),
     {ok, Plan} = file:read_file("docs/project-plan.md"),
@@ -44,7 +68,9 @@ current_increment_status_test() ->
         <<"Implemented locally; F3 acceptance verified">>,
         proplists:get_value(<<"F3">>, Rows)
     ),
-    ?assertMatch({_, _}, binary:match(Readme, <<"local acceptance, including T051, passed on Linux">>)),
+    ?assertMatch(
+        {_, _}, binary:match(Readme, <<"local acceptance, including T051, passed on Linux">>)
+    ),
     ?assertMatch({_, _}, binary:match(Readme, <<"does not establish">>)),
     ?assertMatch({_, _}, binary:match(Readme, <<"production deployment acceptance">>)).
 

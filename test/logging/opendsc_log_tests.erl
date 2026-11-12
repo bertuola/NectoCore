@@ -91,7 +91,6 @@ event_levels_test() ->
         {<<"diameter.request.rejected">>, warning},
         {<<"diameter.request.invalid">>, warning},
         {<<"config.peer_invalid">>, warning},
-        {<<"config.peers_file_missing">>, warning},
         {<<"diameter.peer.connecting">>, info},
         {<<"diameter.peer.up">>, info},
         {<<"diameter.peer.dpr_sent">>, info},
@@ -195,7 +194,7 @@ context_contract_test() ->
     ?assertEqual(10, maps:get(<<"uptime_ms">>, Connection)),
     Ts = maps:get(<<"ts">>, Json),
     ?assertEqual(<<"1970-01-01T00:00:00.000042Z">>, Ts),
-    Empty = opendsc_log:event(<<"config.peers_file_missing">>, #{}),
+    Empty = opendsc_log:event(<<"config.peers_file_read_failed">>, #{}),
     lists:foreach(
         fun(K) -> ?assertEqual(null, maps:get(K, maps:get(peer, Empty))) end,
         maps:keys(maps:get(peer, Empty))

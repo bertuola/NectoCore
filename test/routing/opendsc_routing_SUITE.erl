@@ -13,6 +13,8 @@
     concurrent/1,
     realm_unreachable/1,
     restart_routes/1,
+    hot_apply_routes/1,
+    same_id_retry/1,
     watchdog_suspect/1,
     avp_selection/1,
     timeout_failover/1,
@@ -28,6 +30,8 @@ all() ->
         failures,
         concurrent,
         restart_routes,
+        hot_apply_routes,
+        same_id_retry,
         watchdog_suspect,
         realm_unreachable,
         avp_selection,
@@ -125,6 +129,10 @@ await_sampler_socket(Path, Remaining) ->
             await_sampler_socket(Path, Remaining - 1)
     end.
 
+same_id_retry(C) -> opendsc_config_SUITE:same_id_retry(C).
+
+init_per_testcase(same_id_retry, C) ->
+    C;
 init_per_testcase(TestCase, C) when
     TestCase =:= avp_selection;
     TestCase =:= timeout_failover;
@@ -154,33 +162,39 @@ init_per_testcase(TestCase, C) ->
         opendsc_capture_handler,
         #{level => all, config => #{owner => self()}}
     ),
-    {ok, L} = gen_tcp:listen(0, [{ip, {127, 0, 0, 1}}, {active, false}]),
-    {ok, {_, Port}} = inet:sockname(L),
-    ok = gen_tcp:close(L),
-    File = filename:join(?config(priv_dir, C), "routing.json"),
+    Hosts = [<<"mme.example.net">>, <<"sgsn.example.net">>, <<"hss.example.net">>],
+    Ports = maps:from_list([{H, free_port()} || H <- Hosts]),
+    Port = free_port(),
+    StateRoot =
+        "/tmp/opendsc-routing-state-" ++ integer_to_list(erlang:unique_integer([positive])),
+    ok = file:make_dir(StateRoot),
+    ok = file:change_mode(StateRoot, 8#700),
+    StateDir = filename:join(StateRoot, "state"),
+    ok = file:make_dir(StateDir),
+    ok = file:change_mode(StateDir, 8#700),
+    File = filename:join(StateRoot, "routing.json"),
     Peers = [
         #{
             <<"id">> => H,
             <<"origin_host">> => H,
             <<"origin_realm">> => <<"example.net">>,
             <<"direction">> => <<"inbound">>,
+            <<"listener_id">> => H,
             <<"address">> => <<"127.0.0.1">>,
             <<"local_address">> => <<"127.0.0.1">>
         }
-     || H <- [
-            <<"mme.example.net">>,
-            <<"sgsn.example.net">>,
-            <<"hss.example.net">>
-        ]
+     || H <- Hosts
     ],
     ok = file:write_file(
         File,
         json:encode(#{
+            schema_version => 2,
             peers => Peers,
             routes =>
                 [#{realm => <<"home.example.net">>, peer_id => <<"hss.example.net">>}]
         })
     ),
+    ok = file:change_mode(File, 8#600),
     F5Environment =
         case os:type() of
             {unix, linux} ->
@@ -213,6 +227,11 @@ init_per_testcase(TestCase, C) ->
             {listen_address, <<"127.0.0.1">>},
             {listen_port, Port},
             {peers_file, File},
+            {config_state_dir, StateDir},
+            {tcp_listeners, [
+                #{id => H, addresses => [<<"127.0.0.1">>], port => maps:get(H, Ports)}
+             || H <- Hosts
+            ]},
             {vendor_id, 10415},
             {tc_ms, 1000},
             {capx_timeout_ms, 1000},
@@ -239,6 +258,7 @@ init_per_testcase(TestCase, C) ->
             end,
             error({routing_application_start_failed, StartError})
     end,
+    ok = await_config_ready(100),
     {ok, StartedHandler} = logger:get_handler_config(default),
     true = lists:keymember(opendsc_safety, 1, maps:get(filters, StartedHandler, [])),
     ok = logger:set_primary_config(level, all),
@@ -254,12 +274,12 @@ init_per_testcase(TestCase, C) ->
     Apps = [16777251, 999],
     Sockets =
         [
-            connect(Port, H, Apps)
+            connect(Ports, H, Apps)
          || H <- [
                 <<"mme.example.net">>,
                 <<"sgsn.example.net">>
             ]
-        ] ++ [connect(Port, <<"hss.example.net">>, Apps)],
+        ] ++ [connect(Ports, <<"hss.example.net">>, Apps)],
     case {os:type(), TestCase} of
         {{unix, linux}, realm_unreachable} ->
             await_peer_ups([
@@ -271,7 +291,8 @@ init_per_testcase(TestCase, C) ->
     [
         {sockets, Sockets},
         {routing_file, File},
-        {routing_port, Port},
+        {routing_port, Ports},
+        {routing_state_dir, StateRoot},
         {routing_logger, Logger},
         {routing_handler_filters, maps:get(filters, OriginalHandler, [])},
         {routing_env, Environment},
@@ -281,6 +302,8 @@ init_per_testcase(TestCase, C) ->
         | C
     ].
 
+end_per_testcase(same_id_retry, _C) ->
+    ok;
 end_per_testcase(TestCase, _C) when
     TestCase =:= avp_selection;
     TestCase =:= timeout_failover;
@@ -295,6 +318,7 @@ end_per_testcase(TestCase, _C) when
     lists:foreach(fun gen_tcp:close/1, get(routing_sockets)),
     ok = gen_server:stop(opendsc_service),
     ok = gen_server:stop(opendsc_registry),
+    _ = persistent_term:erase({opendsc, config}),
     ok = telemetry:detach({?MODULE, self()}),
     ok = logger:remove_handler(opendsc_routing_capture),
     ok = logger:set_primary_config(level, erase(f6_logger_level)),
@@ -328,7 +352,9 @@ end_per_testcase(_, C) ->
     case ?config(routing_f5_runtime, C) of
         undefined -> ok;
         Runtime -> stop_f5_test_runtime(Runtime)
-    end.
+    end,
+    _ = file:del_dir_r(?config(routing_state_dir, C)),
+    ok.
 
 forwarding(C) ->
     [MME, _, HSS] = ?config(sockets, C),
@@ -542,12 +568,35 @@ concurrent(C) ->
     {ok, _} = opendsc_test_peer:recv(HSS, 2000),
     {ok, _} = opendsc_test_peer:recv(HSS, 2000).
 
+hot_apply_routes(C) ->
+    [MME, SGSN, HSS] = ?config(sockets, C),
+    {ok, Original} = opendsc_config:export(1),
+    NoRoutes = (json:decode(Original))#{<<"routes">> => []},
+    ?assertMatch({ok, #{version := 2}}, opendsc_config:apply(1, NoRoutes)),
+    %% No route: relay failure 3003, never delivered to any configured peer.
+    assert_rejected(MME, request(16777251, 316, 81, 82, false), 3003),
+    assert_no_forwarded_request(HSS, 100),
+    assert_no_forwarded_request(SGSN, 100),
+    %% A rejected candidate leaves the active routes untouched.
+    Invalid = (json:decode(Original))#{
+        <<"routes">> => [#{<<"realm">> => <<"home.example.net">>, <<"peer_id">> => <<"nope">>}]
+    },
+    ?assertMatch({error, #{outcome := rejected}}, opendsc_config:apply(2, Invalid)),
+    assert_rejected(MME, request(16777251, 316, 83, 84, false), 3003),
+    assert_no_forwarded_request(HSS, 100),
+    %% Restoring the original document routes the next request to the HSS.
+    ?assertMatch({ok, #{version := 3}}, opendsc_config:apply(2, json:decode(Original))),
+    P = request(16777251, 316, 85, 86, false),
+    ok = gen_tcp:send(MME, encode(P)),
+    {ok, Forward} = opendsc_test_peer:recv(HSS, 2000),
+    answer_request(HSS, MME, Forward, 85, 86),
+    assert_no_forwarded_request(SGSN, 100).
+
 restart_routes(C) ->
     [MME, SGSN, HSS] = ?config(sockets, C),
-    File = ?config(routing_file, C),
-    {ok, Original} = file:read_file(File),
-    Config = json:decode(Original),
-    Updated = Config#{
+    {ok, #{version := 1}} = opendsc_config:snapshot(),
+    {ok, Original} = opendsc_config:export(1),
+    Updated = (json:decode(Original))#{
         <<"routes">> =>
             [
                 #{
@@ -556,16 +605,23 @@ restart_routes(C) ->
                 }
             ]
     },
-    ok = file:write_file(File, json:encode(Updated)),
     P = request(16777251, 316, 71, 72, false),
     ok = gen_tcp:send(MME, encode(P)),
-    {ok, BeforeRestart} = opendsc_test_peer:recv(HSS, 2000),
-    ?assertEqual([<<"mme.example.net">>], data(282, BeforeRestart)),
+    {ok, BeforeApply} = opendsc_test_peer:recv(HSS, 2000),
+    ?assertEqual([<<"mme.example.net">>], data(282, BeforeApply)),
     ?assertEqual({error, timeout}, gen_tcp:recv(SGSN, 0, 100)),
-    answer_request(HSS, MME, BeforeRestart, 71, 72),
+    answer_request(HSS, MME, BeforeApply, 71, 72),
+    ?assertMatch({ok, #{outcome := applied, version := 2}}, opendsc_config:apply(1, Updated)),
+    %% The first request after acknowledgement already uses the new route.
+    P1 = request(16777251, 316, 75, 76, false),
+    ok = gen_tcp:send(MME, encode(P1)),
+    {ok, AfterApply} = opendsc_test_peer:recv(SGSN, 2000),
+    assert_no_forwarded_request(HSS, 100),
+    answer_request(SGSN, MME, AfterApply, 75, 76),
     lists:foreach(fun gen_tcp:close/1, [MME, SGSN, HSS]),
     ok = opendsc:stop(),
     ok = opendsc:start(),
+    ok = await_config_ready(100),
     ok = logger:set_primary_config(level, all),
     Apps = [16777251, 999],
     NewSockets = [
@@ -574,6 +630,7 @@ restart_routes(C) ->
     ],
     put(routing_sockets, NewSockets),
     [NewMME, NewSGSN, NewHSS] = NewSockets,
+    ?assertMatch({ok, #{version := 2}}, opendsc_config:snapshot()),
     P2 = request(16777251, 316, 73, 74, false),
     ok = gen_tcp:send(NewMME, encode(P2)),
     {ok, AfterRestart} = opendsc_test_peer:recv(NewSGSN, 2000),
@@ -581,9 +638,9 @@ restart_routes(C) ->
     assert_no_forwarded_request(NewHSS, 100),
     answer_request(NewSGSN, NewMME, AfterRestart, 73, 74),
     assert_routing_observations(
-        2,
-        [{s6a, ulr}, {s6a, ulr}],
-        [<<"hss.example.net">>, <<"sgsn.example.net">>],
+        3,
+        [{s6a, ulr}, {s6a, ulr}, {s6a, ulr}],
+        [<<"hss.example.net">>, <<"sgsn.example.net">>, <<"sgsn.example.net">>],
         C
     ).
 
@@ -966,12 +1023,14 @@ configure(C, Routes, Default, Dictionaries) ->
     lists:foreach(fun gen_tcp:close/1, Sockets),
     {Config, Peers} = get(f6_config),
     ok = gen_server:stop(opendsc_service),
+    ok = gen_server:stop(opendsc_registry),
+    {ok, _} = opendsc_registry:start_link({Config, Peers}),
     Updated = Config#{
         routes => Routes,
         default_route => Default,
         application_dictionaries => Dictionaries
     },
-    {ok, _} = opendsc_service:start_link(Updated, Peers),
+    {ok, _} = start_service(Updated, Peers),
     New = [
         connect(?config(routing_port, C), H, [16777251, 999])
      || H <- [<<"mme.example.net">>, <<"sgsn.example.net">>, <<"hss.example.net">>]
@@ -990,14 +1049,19 @@ init_runtime_test(TestCase, C) ->
         opendsc_capture_handler,
         #{level => all, config => #{owner => self()}}
     ),
-    {ok, L} = gen_tcp:listen(0, [{ip, {127, 0, 0, 1}}, {active, false}]),
-    {ok, {_, Port}} = inet:sockname(L),
-    ok = gen_tcp:close(L),
+    Hosts = [<<"mme.example.net">>, <<"sgsn.example.net">>, <<"hss.example.net">>],
+    Ports = maps:from_list([{H, free_port()} || H <- Hosts]),
+    Port = maps:get(<<"mme.example.net">>, Ports),
     Config = #{
         origin_host => <<"relay.example.net">>,
         origin_realm => <<"example.net">>,
         listen_address => {127, 0, 0, 1},
         listen_port => Port,
+        listener_catalogue =>
+            #{
+                H => #{transport => tcp, addresses => [{127, 0, 0, 1}], port => maps:get(H, Ports)}
+             || H <- Hosts
+            },
         vendor_id => 10415,
         tc_ms => 1000,
         capx_timeout_ms => 1000,
@@ -1015,12 +1079,15 @@ init_runtime_test(TestCase, C) ->
             origin_host => H,
             origin_realm => <<"example.net">>,
             direction => inbound,
-            address => {127, 0, 0, 1}
+            transport => tcp,
+            listener_id => H,
+            address => {127, 0, 0, 1},
+            local_address => {127, 0, 0, 1}
         }
      || H <- [<<"mme.example.net">>, <<"sgsn.example.net">>, <<"hss.example.net">>]
     ],
     {ok, _} = opendsc_registry:start_link({Config, Peers}),
-    {ok, _} = opendsc_service:start_link(Config, Peers),
+    {ok, _} = start_service(Config, Peers),
     ok = telemetry:attach(
         {?MODULE, self()},
         [opendsc, routing, forwarded],
@@ -1030,12 +1097,46 @@ init_runtime_test(TestCase, C) ->
         self()
     ),
     put(f6_config, {Config, Peers}),
-    Sockets = [
-        connect(Port, H, [16777251, 999])
-     || H <- [<<"mme.example.net">>, <<"sgsn.example.net">>, <<"hss.example.net">>]
-    ],
+    Sockets = [connect(Ports, H, [16777251, 999]) || H <- Hosts],
     put(routing_sockets, Sockets),
-    [{routing_port, Port}, {sockets, Sockets} | C].
+    [{routing_port, Ports}, {sockets, Sockets} | C].
+
+%% Startup confirmation is asynchronous; dispatch stays denied until it completes.
+await_config_ready(0) ->
+    error(config_not_ready);
+await_config_ready(Attempts) ->
+    Ready =
+        case opendsc_config:snapshot() of
+            {ok, #{version := Version}} -> element(1, opendsc_config:export(Version)) =:= ok;
+            {error, not_ready} -> false
+        end,
+    case Ready of
+        true ->
+            ok;
+        false ->
+            timer:sleep(50),
+            await_config_ready(Attempts - 1)
+    end.
+
+free_port() ->
+    {ok, L} = gen_tcp:listen(0, [{ip, {127, 0, 0, 1}}, {active, false}]),
+    {ok, {_, Port}} = inet:sockname(L),
+    ok = gen_tcp:close(L),
+    Port.
+
+%% Mirrors the manager: the service owns peer revisions and the published
+%% snapshot is the callback's only routing authority.
+start_service(Config, Peers) ->
+    Revisions = maps:from_list([{maps:get(id, Peer), make_ref()} || Peer <- Peers]),
+    Result = opendsc_service:start_link(Config, Peers, Revisions),
+    Routing = opendsc_routing:compile(
+        maps:get(routes, Config, []),
+        Peers,
+        maps:get(default_route, Config, undefined),
+        maps:get(application_dictionaries, Config, #{0 => opendsc_routing:base_dictionary()})
+    ),
+    persistent_term:put({opendsc, config}, #{routing => Routing, peer_revisions => Revisions}),
+    Result.
 
 send_and_answer(Source, Target, P) ->
     ok = gen_tcp:send(Source, encode(P)),
@@ -1195,6 +1296,8 @@ await_realm_events(Count, Acc) ->
         ct:fail({missing_realm_unreachable, Count})
     end.
 
+connect(Ports, Host, Apps) when is_map(Ports) ->
+    connect(maps:get(Host, Ports), Host, Apps);
 connect(Port, Host, Apps) ->
     {ok, S} = gen_tcp:connect({127, 0, 0, 1}, Port, [binary, {active, false}], 1000),
     CER = [

@@ -11,20 +11,20 @@
     "| tw_ms | bootstrap | Integer (ms) | 30000 | 6000 or greater | cold | startup failure |\n",
     "| capx_timeout_ms | bootstrap | Positive integer (ms) | 5000 | Greater than zero | cold | startup failure |\n",
     "| dpa_timeout_ms | bootstrap | Positive integer (ms) | 2000 | Greater than zero | cold | startup failure |\n",
-    "| peers[].id | peer_file | Nonempty string | required | Unique within the file; duplicate ids and unknown fields reject only that entry | cold | skip log entry |\n",
-    "| peers[].origin_host | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot; duplicate hosts are case-insensitive | cold | skip log entry |\n",
-    "| peers[].origin_realm | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | skip log entry |\n",
-    "| peers[].direction | peer_file | Enum | required | inbound or outbound; unknown JSON fields reject the entry | cold | skip log entry |\n",
-    "| peers[].address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1; exactly one of address or addresses | cold | skip log entry |\n",
-    "| peers[].port | peer_file | Integer | required | Outbound only, 1 through 65535; forbidden for inbound peers | cold | skip log entry |\n",
-    "| peers[].local_address | peer_file | Literal IP address | required | Required for every peer, inbound or outbound; exactly one of local_address or local_addresses; family must match address | cold | skip log entry |\n",
-    "| peers[].addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with address; count must equal local_addresses | cold | skip log entry |\n",
-    "| peers[].local_addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with local_address; inbound addresses must be listener addresses | cold | skip log entry |\n",
-    "| peers[].transport | peer_file | Enum | tcp | tcp or sctp | cold | skip log entry |\n",
-    "| routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | cold | startup failure |\n",
-    "| routes[].realm | peer_file | Diameter identity | required | Case-insensitive realm key; same Application-Id may have distinct ordered match expressions | cold | skip log entry |\n",
-    "| routes[].peer_id | peer_file | Nonempty string | optional | Legacy alternative to peers; exact id of a retained valid peer | cold | skip log entry |\n",
-    "| routes[].peers | peer_file | Array of candidates | required with peer id alternative | Nonempty; at most four named-route candidates; unique exact retained peer IDs | cold | skip log entry |\n"
+    "| peers[].id | peer_file | Nonempty string | required | Unique within the file; duplicates and unknown fields reject the complete document | warm | document rejection |\n",
+    "| peers[].origin_host | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot; duplicate hosts are case-insensitive | warm | document rejection |\n",
+    "| peers[].origin_realm | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | warm | document rejection |\n",
+    "| peers[].direction | peer_file | Enum | required | inbound or outbound; unknown JSON fields reject the complete document | warm | document rejection |\n",
+    "| peers[].address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1; exactly one of address or addresses | warm | document rejection |\n",
+    "| peers[].port | peer_file | Integer | required | Outbound only, 1 through 65535; forbidden for inbound peers | warm | document rejection |\n",
+    "| peers[].local_address | peer_file | Literal IP address | required | Required for every peer, inbound or outbound; exactly one of local_address or local_addresses; family must match address | warm | document rejection |\n",
+    "| peers[].addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with address; count must equal local_addresses | warm | document rejection |\n",
+    "| peers[].local_addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with local_address; inbound addresses must be listener addresses | warm | document rejection |\n",
+    "| peers[].transport | peer_file | Enum | tcp | tcp or sctp | warm | document rejection |\n",
+    "| routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | hot | document rejection |\n",
+    "| routes[].realm | peer_file | Diameter identity | required | Case-insensitive realm key; same Application-Id may have distinct ordered match expressions | hot | document rejection |\n",
+    "| routes[].peer_id | peer_file | Nonempty string | optional | Legacy alternative to peers; exact id of a retained valid peer | hot | document rejection |\n",
+    "| routes[].peers | peer_file | Array of candidates | required with peer id alternative | Nonempty; at most four named-route candidates; unique exact retained peer IDs | hot | document rejection |\n"
 >>.
 -type identifier_context() :: #{
     peer_id := opendsc_config:peer_id(),
@@ -33,12 +33,38 @@
     configured_origin_host := opendsc_config:host(),
     configured_origin_realm := opendsc_config:realm()
 }.
--export([start_link/1, begin_owner/3, begin_owner/4, attach/2, endpoints/6, sctp_endpoints/7, admit/3, disconnect/6]).
+-export([
+    start_link/0, start_link/1,
+    begin_owner/3, begin_owner/4,
+    attach/2,
+    endpoints/6,
+    sctp_endpoints/7,
+    admit/3,
+    disconnect/6
+]).
 -export([stopping/0, service_event/1, peer_up/1, request_rejected/3, request_rejected/4]).
--export([metadata/2, socket_failed/2, close_owned/0, await_terminal/1]).
--export([routing_peer/2, routing_owners/1, routing_context/1, routing_event/3]).
+-export([
+    metadata/2,
+    socket_failed/2,
+    local_socket_started/1,
+    connect_start_result/1,
+    close_owned/0,
+    await_terminal/1
+]).
+-export([routing_peer/2, routing_peer/3, routing_owners/1, routing_context/1, routing_event/3]).
+-export([stage_peer/3, abort_change/1, retire_transport/1, retire_transport/2, await_transport/2]).
 -export([prepare_listener/0, listener_result/1, await_listener/0]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2, code_change/3]).
+
+-doc "Start from the latest manager-owned configuration snapshot. Returns the linked server pid or start error. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec start_link() -> {ok, pid()} | ignore | {error, term()}.
+start_link() ->
+    case opendsc_config:runtime_config() of
+        {ok, Config, Operational, _PeerRevisions} ->
+            start_link({Config, maps:get(peers, Operational)});
+        {error, _} = Error ->
+            Error
+    end.
 
 -doc "Start the locally registered gen_server with decoded peers and optional validated configuration. Returns the linked server pid or start error. Introduced in 0.1.0.".
 -spec start_link(
@@ -48,7 +74,7 @@
 start_link(Peers) -> gen_server:start_link({local, ?MODULE}, ?MODULE, Peers, []).
 -doc "Associate an owner process with a transport reference and accept/connect role. Returns ok or a stopping error. Introduced in 0.1.0.".
 begin_owner(Owner, Ref, Type) -> begin_owner(Owner, Ref, Type, undefined).
--doc "Associate an owner process with a transport and optional configured peer entry; returns the registry call result. Introduced in 0.1.0.".
+-doc "Synchronously associate an owner process and transport Ref with an optional configured peer or staged generation token before transport start; returns ok or an explicit error. Introduced in 0.1.0.".
 begin_owner(Owner, Ref, Type, Peer) ->
     gen_server:call(?MODULE, {begin_owner, Owner, Ref, Type, Peer}).
 -doc "Attach the TCP process to its previously registered owner and return ok. Introduced in 0.1.0.".
@@ -81,11 +107,15 @@ request_rejected(Owner, Command, App, Result) ->
     gen_server:call(?MODULE, {request_rejected, Owner, Command, App, Result}).
 -doc "Attach allowlisted capability metadata to an associated owner; returns ok even if the association is missing, after emitting an integration diagnostic. Introduced in 0.1.0.".
 metadata(Owner, Fields) -> gen_server:call(?MODULE, {metadata, Owner, Fields}).
--doc "Check that an OTP candidate belongs to the exact admitted configured peer. The caller must additionally check public Diameter connection watchdog state and exchanged application capabilities. Introduced in 0.1.0. Unreleased F3 addition.".
+-doc "Check a revisionless legacy owner against its admitted peer ID; generation-bound owners are denied and must use routing_peer/3. The caller must additionally check public Diameter connection watchdog state and exchanged application capabilities. Introduced in 0.1.0. Unreleased F3 addition.".
 -spec routing_peer(diameter:peer_ref(), opendsc_config:peer_id()) -> boolean().
 routing_peer(Owner, PeerId) ->
     gen_server:call(?MODULE, {routing_peer, Owner, PeerId}).
--doc "Return admitted owners for a configured route; explicit candidates still require caller checks of public Diameter connection watchdog state and exchanged application capabilities. Introduced in 0.1.0. Unreleased F3 addition.".
+-doc "Check that an admitted transport owner matches the selected peer definition revision and is not retiring. The caller must additionally enforce its captured snapshot and public Diameter connection/capability state. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec routing_peer(diameter:peer_ref(), opendsc_config:peer_id(), term()) -> boolean().
+routing_peer(Owner, PeerId, Revision) ->
+    gen_server:call(?MODULE, {routing_peer, Owner, PeerId, Revision}).
+-doc "Return admitted owners for a configured peer ID, including staged-generation owners; callers must use routing_peer/3 for revision eligibility. Candidates still require public Diameter connection watchdog and capability checks. Introduced in 0.1.0. Unreleased F3 addition.".
 -spec routing_owners(opendsc_config:peer_id()) -> [diameter:peer_ref()].
 routing_owners(Id) -> gen_server:call(?MODULE, {routing_owners, Id}).
 -doc "Snapshot only allowlisted ingress diagnostics for request-local late-failure observations; never return connectivity or payload state. Introduced in 0.1.0. Unreleased F3 addition.".
@@ -95,8 +125,35 @@ routing_context(Owner) -> gen_server:call(?MODULE, {routing_context, Owner}).
 -spec routing_event(diameter:peer_ref(), binary(), map()) -> ok.
 routing_event(Owner, Event, Fields) ->
     gen_server:call(?MODULE, {routing_event, Owner, Event, Fields}).
+-doc "Stage a configured peer definition and return synchronous transport-start metadata for its generation. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec stage_peer(reference(), opendsc_config:peer(), term()) -> {ok, map()} | {error, atom()}.
+stage_peer(ChangeId, Peer, Revision) ->
+    gen_server:call(?MODULE, {stage_peer, ChangeId, Peer, Revision}).
+-doc "Discard all staged peer generations for a failed startup change after their owners have terminated. Returns ok or generation_in_use. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec abort_change(reference()) -> ok | {error, generation_in_use}.
+abort_change(ChangeId) -> gen_server:call(?MODULE, {abort_change, ChangeId}).
+-doc "Retire all owners associated with an exact transport Ref and fence new starts on it. Returns ok. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec retire_transport(term()) -> ok.
+retire_transport(Ref) -> gen_server:call(?MODULE, {retire_transport, Ref}).
+-doc "Retire an exact transport Ref with its staged generation, including when no owner has started yet. Reject inconsistent or retired bindings. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec retire_transport(term(), map()) -> ok | {error, atom()}.
+retire_transport(Ref, Metadata) -> gen_server:call(?MODULE, {retire_transport, Ref, Metadata}).
+-doc "Join all owners associated with an exact retired transport Ref until the monotonic deadline. Returns ok or a terminal-join timeout. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec await_transport(term(), integer()) -> ok | {error, terminal_join_timeout}.
+await_transport(Ref, Deadline) ->
+    gen_server:call(
+        ?MODULE,
+        {await_transport, Ref, Deadline},
+        max(1, Deadline - erlang:monotonic_time(millisecond)) + 100
+    ).
 -doc "Record a socket startup failure and return ok. Introduced in 0.1.0.".
 socket_failed(Tcp, Reason) -> gen_server:call(?MODULE, {socket_failed, Tcp, Reason}).
+-doc "Return the observed local startup result for an exact outbound Ref: pending, ready, or a confirmed local-socket failure. Remote connection errors count as ready because peer availability is network-driven. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec connect_start_result(term()) -> pending | ready | {error, {local_start_failed, term()}}.
+connect_start_result(Ref) -> gen_server:call(?MODULE, {connect_start_result, Ref}).
+-doc "Record that the local socket for an exact registered transport owner started successfully. Returns ok or an explicit owner error. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec local_socket_started(pid()) -> ok | {error, missing_owner | wrong_transport}.
+local_socket_started(Owner) -> gen_server:call(?MODULE, {local_socket_started, Owner}).
 -doc "Close owned sockets and owner processes during bounded forced teardown. Returns ok. Introduced in 0.1.0.".
 close_owned() -> gen_server:call(?MODULE, close_owned).
 -doc "Wait for terminal connection observations until the monotonic deadline; returns ok or a terminal-join timeout. Introduced in 0.1.0.".
@@ -130,7 +187,7 @@ init({C, Peers}) ->
     {ok, condition_init(C, Peers, S#{config => C})};
 init(Peers) ->
     {ok, #{
-        table => ets:new(?MODULE, [set, private]),
+        table => ets:new(?MODULE, [set, private, {read_concurrency, true}]),
         peers => Peers,
         config => #{},
         stopping => false,
@@ -138,8 +195,15 @@ init(Peers) ->
         attempts => #{},
         recovery_refs => #{},
         reservations => #{},
+        generations => #{},
+        transport_generations => #{},
+        retired_transports => #{},
+        transport_waiters => #{},
         monitors => #{},
         conditions => undefined,
+        condition_version => undefined,
+        condition_revisions => #{},
+        condition_store_monitor => undefined,
         condition_timer => undefined,
         condition_pending => #{}
     }}.
@@ -152,8 +216,52 @@ handle_call({routing_peer, Owner, PeerId}, _, S) ->
     Eligible =
         not maps:get(stopping, S) andalso
             maps:get(admission_accepted, C, false) andalso
-            maps:get(peer_id, C, undefined) =:= PeerId,
+            maps:get(peer_id, C, undefined) =:= PeerId andalso
+            not maps:is_key(change_id, C),
     {reply, Eligible, S};
+handle_call({routing_peer, Owner, PeerId, Revision}, _, S) ->
+    C = lookup(maps:get(table, S), {owner, Owner}),
+    {reply, not maps:get(stopping, S) andalso generation_eligible(C, PeerId, Revision, S), S};
+handle_call({stage_peer, ChangeId, Peer, Revision}, _, S) ->
+    case stage_generation(ChangeId, Peer, Revision, S) of
+        {ok, Metadata, Next} -> {reply, {ok, Metadata}, Next};
+        {error, Reason} -> {reply, {error, Reason}, S}
+    end;
+handle_call({abort_change, ChangeId}, _, S) when is_reference(ChangeId) ->
+    case change_has_live_owners(ChangeId, S) of
+        true -> {reply, {error, generation_in_use}, S};
+        false -> {reply, ok, discard_change(ChangeId, S)}
+    end;
+handle_call({retire_transport, Ref}, _, S) ->
+    {reply, ok, retire_ref(Ref, S)};
+handle_call({retire_transport, Ref, Metadata}, _, S) ->
+    case retire_generation_ref(Ref, Metadata, S) of
+        {ok, Next} -> {reply, ok, Next};
+        {error, Reason} -> {reply, {error, Reason}, S}
+    end;
+handle_call({await_transport, Ref, Deadline}, From, S) ->
+    case transport_quiescent(Ref, S) of
+        true ->
+            {reply, ok, terminalize_ref(Ref, S)};
+        false ->
+            case Deadline > erlang:monotonic_time(millisecond) of
+                true ->
+                    TimerTag = make_ref(),
+                    Timer = erlang:send_after(
+                        max(0, Deadline - erlang:monotonic_time(millisecond)),
+                        self(),
+                        {transport_join_timeout, Ref, TimerTag}
+                    ),
+                    Waiters = maps:get(transport_waiters, S),
+                    Existing = maps:get(Ref, Waiters, []),
+                    {noreply, S#{
+                        transport_waiters =>
+                            Waiters#{Ref => [{From, Timer, TimerTag} | Existing]}
+                    }};
+                false ->
+                    {reply, {error, terminal_join_timeout}, S}
+            end
+    end;
 handle_call({routing_owners, Id}, _, S) ->
     Owners = [
         Owner
@@ -168,7 +276,12 @@ handle_call({routing_event, Owner, Event, Fields}, _, S) ->
     {reply, ok, S};
 handle_call({routing_context, Owner}, _, S) ->
     C = lookup(maps:get(table, S), {owner, Owner}),
-    {reply, maps:with(opendsc_log_events:common_fields(), C), S};
+    Context =
+        case C of
+            #{transport := sctp} -> sctp_log_fields(C);
+            _ -> C
+        end,
+    {reply, maps:with(opendsc_log_events:common_fields(), Context), S};
 handle_call({await_terminal, _}, _, #{monitors := Ms, service_active := false} = S) when
     map_size(Ms) =:= 0
 ->
@@ -208,41 +321,74 @@ handle_call(close_owned, _, S) ->
     {reply, ok, S};
 handle_call({begin_owner, _, _, _, _}, _, #{stopping := true} = S) ->
     {reply, {error, stopping}, S};
-handle_call({begin_owner, Owner, Ref, Type, Peer}, _, S) ->
-    T = maps:get(table, S),
-    Role =
-        case Type of
-            accept -> responder;
-            connect -> initiator
-        end,
-    Direction =
-        case Type of
-            accept -> inbound;
-            connect -> outbound
-        end,
-    C = maps:with([origin_host, origin_realm], maps:get(config, S)),
-    Attempts = maps:get(attempts, S),
-    Attempt = maps:get(Ref, Attempts, 0) + 1,
-    Record = peer_context(
-        maps:merge(C, #{
-            ref => Ref,
-            type => Type,
-            owner => Owner,
-            peer => Peer,
-            attempt => Attempt,
-            role => Role,
-            direction => Direction,
-            recovery => maps:get(Ref, maps:get(recovery_refs, S), false),
-            started => erlang:monotonic_time(millisecond)
-        }),
-        Peer
-    ),
-    true = ets:insert(T, {{owner, Owner}, Record}),
-    case Type of
-        connect -> opendsc_log:emit(<<"diameter.peer.connecting">>, peer_context(Record, Peer));
-        accept -> ok
-    end,
-    {reply, ok, monitor_pid(Owner, S#{attempts => Attempts#{Ref => Attempt}})};
+handle_call({begin_owner, Owner, Ref, Type, StartMetadata}, _, S) ->
+    case maps:is_key(Ref, maps:get(retired_transports, S)) of
+        true ->
+            {reply, {error, retired}, S};
+        false ->
+            case generation_metadata(StartMetadata, S) of
+                {error, Reason} ->
+                    {reply, {error, Reason}, S};
+                {ok, Peer, Generation} ->
+                    case bind_transport_generation(Ref, Generation, S) of
+                        {error, Reason} ->
+                            {reply, {error, Reason}, S};
+                        {ok, TransportGenerations} ->
+                            T = maps:get(table, S),
+                            Role =
+                                case Type of
+                                    accept -> responder;
+                                    connect -> initiator
+                                end,
+                            Direction =
+                                case Type of
+                                    accept -> inbound;
+                                    connect -> outbound
+                                end,
+                            C = maps:with([origin_host, origin_realm], maps:get(config, S)),
+                            Attempts = maps:get(attempts, S),
+                            Attempt = maps:get(Ref, Attempts, 0) + 1,
+                            Base = maps:merge(
+                                maps:merge(C, Generation),
+                                #{
+                                    ref => Ref,
+                                    type => Type,
+                                    owner => Owner,
+                                    peer => Peer,
+                                    attempt => Attempt,
+                                    role => Role,
+                                    direction => Direction,
+                                    recovery =>
+                                        maps:get(Ref, maps:get(recovery_refs, S), false),
+                                    started => erlang:monotonic_time(millisecond)
+                                }
+                            ),
+                            %% An accepted connection is only a candidate for its
+                            %% endpoint's peer until admission: it carries no peer
+                            %% identity before the CER is matched.
+                            Record =
+                                case Type of
+                                    connect -> peer_context(Base, Peer);
+                                    accept -> Base
+                                end,
+                            true = ets:insert(T, {{owner, Owner}, Record}),
+                            case Type of
+                                connect ->
+                                    opendsc_log:emit(
+                                        <<"diameter.peer.connecting">>,
+                                        peer_context(Record, Peer)
+                                    );
+                                accept ->
+                                    ok
+                            end,
+                            Next = S#{
+                                attempts => Attempts#{Ref => Attempt},
+                                transport_generations => TransportGenerations
+                            },
+                            {reply, ok, monitor_pid(Owner, Next)}
+                    end
+            end
+    end;
 handle_call({attach, Owner, Tcp}, _, S) ->
     T = maps:get(table, S),
     O = lookup(T, {owner, Owner}),
@@ -266,6 +412,26 @@ handle_call({socket_failed, Tcp, R}, _, S) ->
             ok
     end,
     {reply, ok, monitor_pid(Tcp, S)};
+handle_call({local_socket_started, Owner}, _, S) ->
+    T = maps:get(table, S),
+    case lookup(T, {owner, Owner}) of
+        C when map_size(C) =:= 0 ->
+            {reply, {error, missing_owner}, S};
+        #{type := connect, tcp := Tcp} = C ->
+            save(T, C#{local_socket_started => true}),
+            {reply, ok, monitor_pid(Tcp, S)};
+        _ ->
+            {reply, {error, wrong_transport}, S}
+    end;
+handle_call({connect_start_result, Ref}, _, S) ->
+    Owners = [
+        C
+     || {{owner, _}, C} <- ets:tab2list(maps:get(table, S)),
+        maps:get(ref, C, undefined) =:= Ref,
+        maps:get(type, C, undefined) =:= connect
+    ],
+    Result = connect_start_result_for(Owners),
+    {reply, Result, S};
 handle_call({metadata, Owner, Fields}, _, S) ->
     T = maps:get(table, S),
     C = lookup(T, {owner, Owner}),
@@ -319,11 +485,12 @@ handle_call({admit, Owner, Host, Realm}, _, S) ->
         peer_origin_host => Host,
         peer_origin_realm => Realm
     },
+    CandidatePeers = admission_peers(C, S),
     case C of
         #{type := accept, remote_address := _, tcp := Tcp} ->
             Matches = [
                 P
-             || P <- maps:get(peers, S),
+             || P <- CandidatePeers,
                 matches(P, Host, Realm, C)
             ],
             case [P || #{direction := inbound} = P <- Matches] of
@@ -338,7 +505,7 @@ handle_call({admit, Owner, Host, Realm}, _, S) ->
                                 case
                                     lists:any(
                                         fun(P) -> known_address(P, C) end,
-                                        maps:get(peers, S)
+                                        CandidatePeers
                                     )
                                 of
                                     true -> identity_mismatch;
@@ -350,9 +517,7 @@ handle_call({admit, Owner, Host, Realm}, _, S) ->
                             [Matched] ->
                                 peer_context(C, Matched);
                             [] ->
-                                case
-                                    [P || P <- maps:get(peers, S), known_address(P, C)]
-                                of
+                                case [P || P <- CandidatePeers, known_address(P, C)] of
                                     [Matched] -> peer_context(C, Matched);
                                     _ -> C
                                 end
@@ -360,8 +525,8 @@ handle_call({admit, Owner, Host, Realm}, _, S) ->
                     reject(3010, Reason, Host, Realm, Known, S)
             end;
         #{type := connect, peer := P, remote_address := _} when is_map(P) ->
-            case matches(P, Host, Realm, C) of
-                true ->
+            case {generation_retiring(C, S), matches(P, Host, Realm, C)} of
+                {false, true} ->
                     save(maps:get(table, S), (peer_context(C, P))#{
                         identity_source => cea,
                         admission_accepted => true,
@@ -369,7 +534,9 @@ handle_call({admit, Owner, Host, Realm}, _, S) ->
                         peer_origin_realm => Realm
                     }),
                     {reply, ok, S};
-                false ->
+                {true, _} ->
+                    reject(3010, retired_generation, Host, Realm, C, S);
+                {false, false} ->
                     reject(3010, identity_mismatch, Host, Realm, C, S)
             end;
         _ ->
@@ -415,43 +582,51 @@ handle_call({disconnect, Tcp, Direction, Request, Hop, End, Cause}, _, S) ->
 handle_call({peer_up, Owner}, _, S) ->
     T = maps:get(table, S),
     C = lookup(T, {owner, Owner}),
-    UpAt = maps:get(up_at, C, erlang:monotonic_time(millisecond)),
-    case maps:get(up_reported, C, false) of
+    case generation_retiring(C, S) orelse map_size(C) =:= 0 of
         true ->
-            ok;
+            {reply, ok, S};
         false ->
-            opendsc_log:emit(
-                <<"diameter.peer.up">>,
-                C#{
-                    previous_state => maps:get(watchdog_state, C, initial),
-                    new_state => okay,
-                    uptime_ms => max(0, UpAt - maps:get(started, C, UpAt))
-                }
-            )
-    end,
-    set_route_usability(T, maps:get(peer_id, C, undefined), true),
-    save(
-        T,
-        complete_terminal(
-            C#{
+            UpAt = maps:get(up_at, C, erlang:monotonic_time(millisecond)),
+            case maps:get(up_reported, C, false) of
+                true ->
+                    ok;
+                false ->
+                    opendsc_log:emit(
+                        <<"diameter.peer.up">>,
+                        C#{
+                            previous_state => maps:get(watchdog_state, C, initial),
+                            new_state => okay,
+                            uptime_ms => max(0, UpAt - maps:get(started, C, UpAt))
+                        }
+                    )
+            end,
+            set_route_usability(T, maps:get(peer_id, C, undefined), true),
+            Updated = C#{
                 admitted => true,
                 up_reported => true,
-                up_at => UpAt
+                condition_up => true,
+                up_at => UpAt,
+                lifecycle => eligible
             },
-            S
-        )
-    ),
-    Recovery = maps:get(recovery_refs, S),
-    Next = condition_observe(
-        {peer, maps:get(peer_id, C, undefined)},
-        capabilities_ok,
-        condition_observe(
-            {peer, maps:get(peer_id, C, undefined)},
-            up,
-            S#{recovery_refs => Recovery#{maps:get(ref, C) => true}}
-        )
-    ),
-    {reply, ok, Next};
+            save(T, complete_terminal(Updated, S)),
+            Recovery = maps:get(recovery_refs, S),
+            Next = condition_observe(
+                C,
+                capabilities_ok,
+                condition_observe(
+                    C,
+                    up,
+                    update_generation_lifecycle(
+                        S#{recovery_refs => Recovery#{maps:get(ref, C) => true}},
+                        maps:get(peer_id, C, undefined),
+                        maps:get(peer_revision, C, undefined),
+                        maps:get(change_id, C, undefined),
+                        eligible
+                    )
+                )
+            ),
+            {reply, ok, Next}
+    end;
 handle_call({request_rejected, Owner, Command, App, Result}, _, S) ->
     C = lookup(maps:get(table, S), {owner, Owner}),
     {Event, Reason} =
@@ -469,68 +644,75 @@ handle_call({request_rejected, Owner, Command, App, Result}, _, S) ->
         }
     ),
     {reply, ok, S};
-handle_call({service_event, {watchdog, _, Owner, {From, To}, _}}, _, S) ->
+handle_call({service_event, {watchdog, Ref, Owner, {From, To}, _}}, _, S) ->
     T = maps:get(table, S),
     C = lookup(T, {owner, Owner}),
-    case C of
-        #{tcp := _} ->
-            case maps:get(watchdog_state, C, undefined) of
-                To ->
-                    ok;
-                _ ->
-                    opendsc_log:emit(
-                        <<"diameter.peer.watchdog">>,
-                        C#{previous_state => From, new_state => To}
-                    )
-            end,
-            Updated = C#{watchdog_state => To},
-            case To of
-                down ->
-                    emit_unreachable_routes(
-                        Updated,
-                        S,
-                        erlang:monotonic_time(millisecond)
-                    );
-                _ ->
-                    ok
-            end,
-            save(
-                T,
-                complete_terminal(
+    case generation_event_current(C, Ref, S) of
+        false ->
+            {reply, ok, S};
+        true ->
+            case C of
+                #{tcp := _} ->
+                    case maps:get(watchdog_state, C, undefined) of
+                        To ->
+                            ok;
+                        _ ->
+                            opendsc_log:emit(
+                                <<"diameter.peer.watchdog">>,
+                                C#{previous_state => From, new_state => To}
+                            )
+                    end,
+                    Updated = C#{watchdog_state => To},
                     case To of
                         down ->
-                            terminal_observed(Updated#{
-                                terminal_previous_state => From,
-                                up_reported => false
-                            });
-                        suspect ->
-                            Updated#{up_reported => false};
+                            emit_unreachable_routes(
+                                Updated,
+                                S,
+                                erlang:monotonic_time(millisecond)
+                            );
                         _ ->
-                            Updated
+                            ok
                     end,
-                    S
-                )
-            );
-        _ ->
-            opendsc_log:emit(
-                <<"diameter.integration.error">>,
-                #{reason => missing_watchdog_owner}
-            )
-    end,
-    Next =
-        case {C, To} of
-            {#{peer_id := PeerId}, down} ->
-                condition_observe({peer, PeerId}, down, S);
-            _ ->
-                S
-        end,
-    {reply, ok, Next};
+                    save(
+                        T,
+                        complete_terminal(
+                            case To of
+                                down ->
+                                    terminal_observed(Updated#{
+                                        terminal_previous_state => From,
+                                        up_reported => false,
+                                        condition_up => false
+                                    });
+                                suspect ->
+                                    Updated#{up_reported => false};
+                                _ ->
+                                    Updated
+                            end,
+                            S
+                        )
+                    );
+                _ ->
+                    opendsc_log:emit(
+                        <<"diameter.integration.error">>,
+                        #{reason => missing_watchdog_owner}
+                    )
+            end,
+            Next =
+                case {C, To} of
+                    {#{peer_id := _}, down} ->
+                        condition_observe(C, down, S);
+                    _ ->
+                        S
+                end,
+            {reply, ok, Next}
+    end;
 handle_call({service_event, {closed, Ref, Reason, _}}, _, S) ->
     T = maps:get(table, S),
     Owners = [
         C
      || {{owner, _}, #{ref := R, tcp := _} = C} <- ets:tab2list(T),
-        R =:= Ref
+        R =:= Ref,
+        generation_event_current(C, Ref, S)
     ],
     lists:foreach(
         fun(C) ->
@@ -546,16 +728,12 @@ handle_call({service_event, {closed, Ref, Reason, _}}, _, S) ->
         end,
         Owners
     ),
+    %% A listen Ref can cover several owners, so closure alone cannot demote a live peer.
     Next = lists:foldl(
         fun(C, Acc) ->
-            Failed =
-                case capability_failure_kind(Reason) of
-                    rejected -> capability_failure(Reason, C, Acc);
-                    _ -> Acc
-                end,
-            case maps:get(admitted, C, false) of
-                true -> condition_observe({peer, maps:get(peer_id, C, undefined)}, down, Failed);
-                false -> Failed
+            case capability_failure_kind(Reason) of
+                rejected -> capability_failure(Reason, C, Acc);
+                _ -> Acc
             end
         end,
         S,
@@ -569,7 +747,7 @@ handle_call({service_event, stop}, _, S) ->
     lists:foreach(
         fun
             ({{owner, _}, #{tcp := _} = C}) ->
-                save(T, complete_terminal(terminal_observed(C), S));
+                save(T, complete_terminal(terminal_observed(C#{condition_up => false}), S));
             (_) ->
                 ok
         end,
@@ -577,19 +755,33 @@ handle_call({service_event, stop}, _, S) ->
     ),
     Down = lists:foldl(
         fun
-            ({{owner, _}, #{tcp := _, admitted := true, peer_id := PeerId}}, Acc) ->
-                condition_observe({peer, PeerId}, down, Acc);
+            ({{owner, _}, #{tcp := _, admitted := true, peer_id := _} = C}, Acc) ->
+                condition_observe(C, down, Acc);
             (_, Acc) ->
                 Acc
         end,
         S,
         ets:tab2list(T)
     ),
-    {reply, ok, finish_join(Down#{service_active => false})};
+    %% The service stops Diameter and removes every transport before this
+    %% event, so no generation of that service lifetime can serve again. Ending
+    %% them releases their endpoints for a restarted service while late events
+    %% from old owners stay fenced.
+    Ended = maps:map(
+        fun(_, Generation) -> Generation#{lifecycle => terminal} end,
+        maps:get(generations, Down)
+    ),
+    {reply, ok, finish_join(Down#{service_active => false, generations => Ended})};
 handle_call({service_event, {peer_down, Owner}}, _, S) ->
     case lookup(maps:get(table, S), {owner, Owner}) of
-        #{admitted := true, peer_id := PeerId} ->
-            {reply, ok, condition_observe({peer, PeerId}, down, S)};
+        #{admitted := true, peer_id := _} = C ->
+            case generation_retiring(C, S) of
+                true ->
+                    {reply, ok, S};
+                false ->
+                    save(maps:get(table, S), C#{up_reported => false, condition_up => false}),
+                    {reply, ok, condition_observe(C, down, S)}
+            end;
         _ ->
             {reply, ok, S}
     end;
@@ -602,6 +794,15 @@ handle_call(Request, _, S) ->
 -doc "Ignore unsupported asynchronous casts without changing registry state. This is the gen_server callback. Introduced in 0.1.0.".
 handle_cast(_, S) -> {noreply, S}.
 -doc "Handle process monitors, bounded listener/terminal timeouts, and deferred ETS eviction; return updated registry state. This is the gen_server callback. Introduced in 0.1.0.".
+handle_info(configuration_published, S) ->
+    {noreply, condition_schedule_if_enabled(condition_sync(S))};
+handle_info(
+    {'DOWN', Monitor, process, _Pid, _Reason},
+    #{condition_store_monitor := Monitor, conditions := Conditions} = S
+) when is_reference(Monitor), is_map(Conditions) ->
+    Synced = condition_sync(S#{condition_store_monitor => undefined}),
+    Actions = opendsc_alarm_conditions:raised(maps:get(conditions, Synced)),
+    {noreply, condition_schedule(condition_actions(Synced, Actions))};
 handle_info({'DOWN', M, process, Pid, Reason}, S) ->
     case maps:find(Pid, maps:get(monitors, S)) of
         {ok, M} ->
@@ -613,8 +814,10 @@ handle_info({'DOWN', M, process, Pid, Reason}, S) ->
                 end,
             ok = sctp_down(Pid, Reason, C),
             S1 =
-                case maps:get(owner, C, undefined) of
-                    Pid ->
+                case {maps:get(owner, C, undefined), generation_retiring(C, S)} of
+                    {Pid, true} ->
+                        S;
+                    {Pid, false} ->
                         Terminal = C#{
                             terminal_reason => Reason,
                             terminal_at => erlang:monotonic_time(millisecond)
@@ -644,15 +847,23 @@ handle_info({'DOWN', M, process, Pid, Reason}, S) ->
                 end,
             S2 =
                 case C of
-                    #{admitted := true, peer_id := PeerId} ->
-                        condition_observe({peer, PeerId}, down, S1);
+                    #{admitted := true, peer_id := _} ->
+                        case generation_retiring(C, S) of
+                            true -> S1;
+                            false -> condition_observe(C, down, S1)
+                        end;
                     _ ->
                         S1
                 end,
             case C of
                 #{tcp := Pid, owner := Owner} ->
                     Current = lookup(T, {owner, Owner}),
-                    save(T, complete_disconnect(Current#{tcp_terminated => true}, S));
+                    Updated =
+                        case generation_retiring(Current, S) of
+                            true -> Current#{tcp_terminated => true};
+                            false -> complete_disconnect(Current#{tcp_terminated => true}, S)
+                        end,
+                    save(T, Updated);
                 _ ->
                     ok
             end,
@@ -682,13 +893,31 @@ handle_info({'DOWN', M, process, Pid, Reason}, S) ->
                 recovery_refs => Recovery,
                 monitors => maps:remove(Pid, maps:get(monitors, S2))
             }),
-            {noreply, Joined};
+            {noreply, finish_transport_waiters(Joined)};
         _ ->
             {noreply, S}
     end;
 handle_info(listener_timeout, #{listener := {waiting, From, _}} = S) ->
     gen_server:reply(From, {error, listener_timeout}),
     {noreply, S#{listener => {error, listener_timeout}}};
+handle_info({transport_join_timeout, Ref, TimerTag}, S) ->
+    Waiters = maps:get(transport_waiters, S),
+    {TimedOut, Remaining} = lists:partition(
+        fun({_, _, Tag}) -> Tag =:= TimerTag end,
+        maps:get(Ref, Waiters, [])
+    ),
+    lists:foreach(
+        fun({From, _, _}) ->
+            gen_server:reply(From, {error, terminal_join_timeout})
+        end,
+        TimedOut
+    ),
+    NextWaiters =
+        case Remaining of
+            [] -> maps:remove(Ref, Waiters);
+            _ -> Waiters#{Ref => Remaining}
+        end,
+    {noreply, S#{transport_waiters => NextWaiters}};
 handle_info(terminal_join_timeout, #{terminal_waiter := {From, _}} = S) ->
     opendsc_log:emit(<<"diameter.integration.error">>, #{reason => terminal_join_timeout}),
     gen_server:reply(From, {error, terminal_join_timeout}),
@@ -724,10 +953,12 @@ handle_info(
     {timeout, Ref, alarm_condition_tick},
     #{conditions := Conditions, condition_timer := Ref} = S
 ) when is_map(Conditions) ->
+    Synced = condition_sync(S),
     {NextConditions, Actions} = opendsc_alarm_conditions:advance(
-        erlang:monotonic_time(millisecond), Conditions
+        erlang:monotonic_time(millisecond), maps:get(conditions, Synced)
     ),
-    {noreply, condition_schedule(condition_actions(S#{conditions => NextConditions}, Actions))};
+    {noreply,
+        condition_schedule(condition_actions(Synced#{conditions => NextConditions}, Actions))};
 handle_info(_, S) ->
     {noreply, S}.
 -doc "Terminate without introducing a second cleanup path; the service coordinates socket teardown. Returns ok. This is the gen_server callback. Introduced in 0.1.0.".
@@ -812,6 +1043,368 @@ finish_join(#{monitors := Ms, terminal_waiter := {From, Timer}} = S) when
 finish_join(S) ->
     S.
 
+change_has_live_owners(ChangeId, S) ->
+    lists:any(
+        fun
+            ({{owner, Owner}, #{change_id := OwnerChange} = C}) when OwnerChange =:= ChangeId ->
+                is_process_alive(Owner) orelse
+                    case maps:find(tcp, C) of
+                        {ok, Tcp} -> is_process_alive(Tcp);
+                        error -> false
+                    end;
+            (_) ->
+                false
+        end,
+        ets:tab2list(maps:get(table, S))
+    ).
+
+discard_change(ChangeId, S) ->
+    Generations = maps:filter(
+        fun(_, Generation) -> maps:get(change_id, Generation, undefined) =/= ChangeId end,
+        maps:get(generations, S)
+    ),
+    RemainingBindings = maps:filter(
+        fun(_, Binding) ->
+            not is_map(Binding) orelse maps:get(change_id, Binding, undefined) =/= ChangeId
+        end,
+        maps:get(transport_generations, S)
+    ),
+    S#{
+        generations => Generations,
+        transport_generations => RemainingBindings
+    }.
+
+stage_generation(ChangeId, Peer, Revision, S) when
+    is_reference(ChangeId), is_map(Peer), Revision =/= undefined
+->
+    PeerId = maps:get(id, Peer, undefined),
+    case {is_binary(PeerId), generation_listener(Peer, maps:get(config, S))} of
+        {false, _} ->
+            {error, invalid_peer};
+        {true, {error, Reason}} ->
+            {error, Reason};
+        {true, {ok, ListenerId, Endpoint}} ->
+            Key = {PeerId, Revision, ChangeId},
+            Generations = maps:get(generations, S),
+            case maps:find(Key, Generations) of
+                {ok, #{change_id := ChangeId, peer := Peer} = Existing} ->
+                    {ok, Existing, S};
+                {ok, _} ->
+                    {error, generation_conflict};
+                error ->
+                    case listener_claimed(ListenerId, Key, Generations) of
+                        true ->
+                            {error, listener_in_use};
+                        false ->
+                            Metadata = #{
+                                peer => Peer,
+                                peer_id => PeerId,
+                                peer_revision => Revision,
+                                listener_id => ListenerId,
+                                listener_endpoint => Endpoint,
+                                change_id => ChangeId,
+                                lifecycle => staged
+                            },
+                            {ok, Metadata, S#{generations => Generations#{Key => Metadata}}}
+                    end
+            end
+    end;
+stage_generation(_, _, _, _) ->
+    {error, invalid_generation}.
+
+generation_listener(Peer, Config) ->
+    case {maps:get(direction, Peer, undefined), maps:find(listener_id, Peer)} of
+        {outbound, error} ->
+            {ok, undefined, undefined};
+        {inbound, {ok, ListenerId}} ->
+            Catalogue = maps:get(listener_catalogue, Config, #{}),
+            case maps:find(ListenerId, Catalogue) of
+                error ->
+                    {error, unknown_listener};
+                {ok, Endpoint} ->
+                    PeerLocalAddresses =
+                        case maps:get(transport, Peer, tcp) of
+                            sctp ->
+                                maps:get(
+                                    local_addresses,
+                                    Peer,
+                                    [maps:get(local_address, Peer, undefined)]
+                                );
+                            _ ->
+                                [maps:get(local_address, Peer, undefined)]
+                        end,
+                    Compatible =
+                        maps:get(transport, Peer, tcp) =:= maps:get(transport, Endpoint) andalso
+                            PeerLocalAddresses =/= [] andalso
+                            maps:get(bind_device, Peer, undefined) =:=
+                                maps:get(device, Endpoint, undefined) andalso
+                            lists:all(
+                                fun(Address) ->
+                                    Address =/= undefined andalso
+                                        (lists:member(
+                                            Address, maps:get(addresses, Endpoint, [])
+                                        ) orelse wildcard(Address))
+                                end,
+                                PeerLocalAddresses
+                            ),
+                    case Compatible of
+                        true -> {ok, ListenerId, Endpoint};
+                        false -> {error, listener_mismatch}
+                    end
+            end;
+        _ ->
+            {error, invalid_peer}
+    end.
+
+listener_claimed(undefined, _, _) ->
+    false;
+listener_claimed(ListenerId, CandidateKey, Generations) ->
+    lists:any(
+        fun({Key, Generation}) ->
+            Key =/= CandidateKey andalso
+                maps:get(listener_id, Generation, undefined) =:= ListenerId andalso
+                maps:get(lifecycle, Generation, terminal) =/= terminal
+        end,
+        maps:to_list(Generations)
+    ).
+
+generation_metadata(#{change_id := ChangeId} = Metadata, S) ->
+    PeerId = maps:get(peer_id, Metadata, undefined),
+    Revision = maps:get(peer_revision, Metadata, undefined),
+    case maps:find({PeerId, Revision, ChangeId}, maps:get(generations, S)) of
+        {ok, #{change_id := ChangeId, peer := Peer} = Generation} ->
+            case maps:get(peer, Metadata, undefined) =:= Peer of
+                true ->
+                    case lists:member(maps:get(lifecycle, Generation), [retiring, terminal]) of
+                        true ->
+                            {error, retired};
+                        false ->
+                            {ok, Peer,
+                                maps:with(
+                                    [
+                                        peer_id,
+                                        peer_revision,
+                                        listener_id,
+                                        listener_endpoint,
+                                        change_id,
+                                        lifecycle
+                                    ],
+                                    Generation
+                                )}
+                    end;
+                false ->
+                    {error, invalid_generation}
+            end;
+        _ ->
+            {error, invalid_generation}
+    end;
+generation_metadata(Peer, _) ->
+    {ok, Peer, #{}}.
+
+bind_transport_generation(Ref, Generation, S) ->
+    Binding =
+        case maps:is_key(change_id, Generation) of
+            true ->
+                maps:with([peer_id, peer_revision, change_id, listener_id], Generation);
+            false ->
+                legacy
+        end,
+    Bindings = maps:get(transport_generations, S),
+    case maps:find(Ref, Bindings) of
+        {ok, Binding} ->
+            {ok, Bindings};
+        {ok, _} ->
+            {error, generation_conflict};
+        error ->
+            case is_map(Binding) andalso lists:member(Binding, maps:values(Bindings)) of
+                true -> {error, generation_conflict};
+                false -> {ok, Bindings#{Ref => Binding}}
+            end
+    end.
+
+admission_peers(#{change_id := _} = C, S) ->
+    case generation_retiring(C, S) of
+        true -> [];
+        false -> [maps:get(peer, C)]
+    end;
+admission_peers(_, S) ->
+    maps:get(peers, S).
+
+generation_eligible(C, PeerId, Revision, S) ->
+    ChangeId = maps:get(change_id, C, undefined),
+    case maps:find({PeerId, Revision, ChangeId}, maps:get(generations, S)) of
+        {ok, Generation} ->
+            not maps:get(stopping, S) andalso
+                maps:get(admission_accepted, C, false) andalso
+                maps:get(peer_id, C, undefined) =:= PeerId andalso
+                maps:get(peer_revision, C, undefined) =:= Revision andalso
+                not generation_retiring(C, S) andalso
+                not lists:member(maps:get(lifecycle, Generation), [retiring, terminal]);
+        error ->
+            false
+    end.
+
+generation_retiring(C, S) ->
+    case maps:is_key(change_id, C) of
+        false ->
+            false;
+        true ->
+            lists:member(maps:get(lifecycle, C, staged), [retiring, terminal]) orelse
+                maps:is_key(maps:get(ref, C, undefined), maps:get(retired_transports, S))
+    end.
+
+generation_event_current(C, Ref, S) ->
+    case maps:is_key(change_id, C) of
+        false ->
+            true;
+        true ->
+            maps:get(ref, C, undefined) =:= Ref andalso not generation_retiring(C, S)
+    end.
+
+retire_generation_ref(Ref, #{change_id := ChangeId} = Metadata, S) when
+    is_reference(ChangeId)
+->
+    case maps:is_key(Ref, maps:get(retired_transports, S)) of
+        true ->
+            {error, retired};
+        false ->
+            case generation_metadata(Metadata, S) of
+                {ok, _, Generation} ->
+                    case bind_transport_generation(Ref, Generation, S) of
+                        {ok, Bindings} ->
+                            {ok, retire_ref(Ref, S#{transport_generations => Bindings})};
+                        {error, _} = Error ->
+                            Error
+                    end;
+                {error, _} = Error ->
+                    Error
+            end
+    end;
+retire_generation_ref(_, _, _) ->
+    {error, invalid_generation}.
+
+retire_ref(Ref, S) ->
+    T = maps:get(table, S),
+    Owners = [
+        {Owner, C}
+     || {{owner, Owner}, #{ref := OwnerRef} = C} <- ets:tab2list(T),
+        OwnerRef =:= Ref
+    ],
+    BoundGeneration =
+        case maps:get(Ref, maps:get(transport_generations, S), undefined) of
+            #{
+                peer_id := BoundPeer,
+                peer_revision := BoundRevision,
+                change_id := BoundChange
+            } ->
+                [{BoundPeer, BoundRevision, BoundChange}];
+            _ ->
+                []
+        end,
+    GenerationKeys = lists:usort(
+        BoundGeneration ++
+            [
+                {maps:get(peer_id, C), maps:get(peer_revision, C), maps:get(change_id, C)}
+             || {_, C} <- Owners,
+                maps:is_key(change_id, C)
+            ]
+    ),
+    lists:foreach(
+        fun({Owner, C}) ->
+            Retiring = C#{lifecycle => retiring},
+            true = ets:insert(T, {{owner, Owner}, Retiring}),
+            case Retiring of
+                #{tcp := Tcp} -> true = ets:insert(T, {{tcp, Tcp}, Retiring});
+                _ -> ok
+            end
+        end,
+        Owners
+    ),
+    Reservations = lists:foldl(
+        fun({Owner, C}, Acc) ->
+            case maps:find(maps:get(peer_id, C, undefined), Acc) of
+                {ok, #{owner := Owner}} -> maps:remove(maps:get(peer_id, C), Acc);
+                _ -> Acc
+            end
+        end,
+        maps:get(reservations, S),
+        Owners
+    ),
+    Retired = maps:get(retired_transports, S),
+    Next = S#{
+        reservations => Reservations,
+        retired_transports => Retired#{Ref => GenerationKeys}
+    },
+    lists:foldl(
+        fun({PeerId, Revision, ChangeId}, Acc) ->
+            update_generation_lifecycle(Acc, PeerId, Revision, ChangeId, retiring)
+        end,
+        Next,
+        GenerationKeys
+    ).
+
+transport_quiescent(Ref, S) ->
+    T = maps:get(table, S),
+    not lists:any(
+        fun
+            ({{owner, _}, #{ref := OwnerRef, owner := Owner} = C}) when OwnerRef =:= Ref ->
+                is_process_alive(Owner) orelse
+                    case maps:find(tcp, C) of
+                        {ok, Tcp} -> is_process_alive(Tcp);
+                        error -> false
+                    end;
+            (_) ->
+                false
+        end,
+        ets:tab2list(T)
+    ).
+
+terminalize_ref(Ref, S) ->
+    GenerationKeys = maps:get(Ref, maps:get(retired_transports, S), []),
+    lists:foldl(
+        fun({PeerId, Revision, ChangeId}, Acc) ->
+            update_generation_lifecycle(Acc, PeerId, Revision, ChangeId, terminal)
+        end,
+        S,
+        GenerationKeys
+    ).
+
+update_generation_lifecycle(S, undefined, _, _, _) ->
+    S;
+update_generation_lifecycle(S, _, undefined, _, _) ->
+    S;
+update_generation_lifecycle(S, PeerId, Revision, ChangeId, Lifecycle) ->
+    Generations = maps:get(generations, S),
+    Key = {PeerId, Revision, ChangeId},
+    case maps:find(Key, Generations) of
+        {ok, Generation} ->
+            S#{generations => Generations#{Key => Generation#{lifecycle => Lifecycle}}};
+        error ->
+            S
+    end.
+
+finish_transport_waiters(S) ->
+    lists:foldl(
+        fun({Ref, Waiters}, Acc) ->
+            case transport_quiescent(Ref, Acc) of
+                false ->
+                    Acc;
+                true ->
+                    lists:foreach(
+                        fun({From, Timer, _}) ->
+                            _ = erlang:cancel_timer(Timer),
+                            gen_server:reply(From, ok)
+                        end,
+                        Waiters
+                    ),
+                    WaiterMap = maps:remove(Ref, maps:get(transport_waiters, Acc)),
+                    terminalize_ref(Ref, Acc#{transport_waiters => WaiterMap})
+            end
+        end,
+        S,
+        maps:to_list(maps:get(transport_waiters, S))
+    ).
+
 monitor_pid(Pid, #{monitors := Ms} = S) ->
     case maps:is_key(Pid, Ms) of
         true -> S;
@@ -822,6 +1415,38 @@ lookup(T, K) ->
         [{_, C}] -> C;
         [] -> #{}
     end.
+connect_start_result_for(Owners) ->
+    case
+        [
+            Reason
+         || #{connect_error := Reason} <- Owners,
+            local_socket_start_error(Reason)
+        ]
+    of
+        [Reason | _] ->
+            {error, {local_start_failed, Reason}};
+        [] ->
+            case
+                lists:any(
+                    fun(C) ->
+                        maps:is_key(socket, C) orelse maps:get(local_socket_started, C, false)
+                    end,
+                    Owners
+                ) orelse
+                    lists:any(fun(C) -> maps:is_key(connect_error, C) end, Owners)
+            of
+                true -> ready;
+                false -> pending
+            end
+    end.
+local_socket_start_error(eaddrnotavail) -> true;
+local_socket_start_error(eaddrinuse) -> true;
+local_socket_start_error(eafnosupport) -> true;
+local_socket_start_error(eacces) -> true;
+local_socket_start_error(eperm) -> true;
+local_socket_start_error(enodev) -> true;
+local_socket_start_error(einval) -> true;
+local_socket_start_error(_) -> false.
 -spec matches(
     opendsc_config:peer(),
     opendsc_config:host(),
@@ -849,16 +1474,59 @@ sctp_log_fields(C) ->
 down_reason({shutdown, R}) when is_atom(R) -> R;
 down_reason(R) when is_atom(R) -> R;
 down_reason(_) -> transport_down.
-path_match(P, #{transport := sctp, remote_addresses := Rs, local_addresses := Ls}) ->
+path_match(P, #{transport := sctp, remote_addresses := Rs, local_addresses := Ls} = C) ->
     maps:get(transport, P, tcp) =:= sctp andalso
         lists:all(fun(A) -> lists:member(A, maps:get(addresses, P)) end, Rs) andalso
-        lists:all(fun(A) -> lists:member(A, maps:get(local_addresses, P)) end, Ls);
+        local_addresses_match(maps:get(local_addresses, P), Ls) andalso
+        listener_binding_valid(P, C);
 path_match(P, #{remote_address := Remote} = C) ->
     maps:get(transport, P, tcp) =:= tcp andalso maps:get(address, P) =:= Remote andalso
         case maps:find(local_address, P) of
             error -> true;
-            {ok, Local} -> wildcard(Local) orelse Local =:= maps:get(local_address, C, Local)
-        end.
+            {ok, Local} -> local_address_match(Local, maps:get(local_address, C, Local))
+        end andalso listener_binding_valid(P, C).
+listener_binding_valid(P, C) ->
+    case maps:find(listener_id, P) of
+        error ->
+            true;
+        {ok, ListenerId} ->
+            Endpoint = maps:get(listener_endpoint, C, #{}),
+            Addresses = maps:get(addresses, Endpoint, []),
+            maps:get(listener_id, C, undefined) =:= ListenerId andalso
+                case maps:get(transport, P, tcp) of
+                    sctp ->
+                        maps:get(transport, Endpoint, undefined) =:= sctp andalso
+                            maps:get(local_port, C, undefined) =:=
+                                maps:get(port, Endpoint, undefined) andalso
+                            maps:get(bound_device, C, undefined) =:=
+                                maps:get(device, Endpoint, undefined) andalso
+                            local_addresses_match(Addresses, maps:get(local_addresses, C, []));
+                    tcp ->
+                        maps:get(transport, Endpoint, undefined) =:= tcp andalso
+                            maps:get(local_port, C, undefined) =:=
+                                maps:get(port, Endpoint, undefined) andalso
+                            local_addresses_match(
+                                Addresses, [maps:get(local_address, C, undefined)]
+                            )
+                end
+    end.
+local_addresses_match(Configured, Observed) ->
+    lists:all(
+        fun(Address) ->
+            lists:any(fun(Expected) -> local_address_match(Expected, Address) end, Configured)
+        end,
+        Observed
+    ).
+local_address_match({0, 0, 0, 0}, Address) when is_tuple(Address), tuple_size(Address) =:= 4 ->
+    true;
+local_address_match({0, 0, 0, 0, 0, 0, 0, 0}, Address) when
+    is_tuple(Address), tuple_size(Address) =:= 8
+->
+    true;
+local_address_match(Address, Address) ->
+    true;
+local_address_match(_, _) ->
+    false.
 wildcard({0, 0, 0, 0}) -> true;
 wildcard({0, 0, 0, 0, 0, 0, 0, 0}) -> true;
 wildcard(_) -> false.
@@ -882,7 +1550,7 @@ reserve(P, Owner, Tcp, C, #{reservations := Rs} = S) ->
                         peer_context(C, P),
                         S
                     ),
-                    {reply, Result, condition_observe({peer, Id}, duplicate, Rejected)};
+                    {reply, Result, condition_observe(peer_context(C, P), duplicate, Rejected)};
                 false ->
                     reserve(P, Owner, Tcp, C, S#{reservations => maps:remove(Id, Rs)})
             end;
@@ -1007,7 +1675,7 @@ reject(Result, Reason, H, R, C, S) ->
         end,
     opendsc_log:emit(
         <<"diameter.peer.admission_rejected">>,
-        C#{
+        (unadmitted_log_context(C))#{
             reason => Reason,
             peer_origin_host => H,
             peer_origin_realm => R,
@@ -1016,6 +1684,14 @@ reject(Result, Reason, H, R, C, S) ->
         }
     ),
     {reply, Result, S}.
+
+%% An accepted connection inherits its endpoint generation's peer_id for
+%% revision gating. Until a configured peer is matched, that is an endpoint
+%% assignment, not an observed identity, so diagnostics must not report it.
+unadmitted_log_context(#{type := accept} = C) when not is_map_key(configured_origin_host, C) ->
+    maps:without([peer_id], C);
+unadmitted_log_context(C) ->
+    C.
 
 save(T, #{owner := Owner, tcp := Tcp} = C) ->
     true = ets:insert(T, [{{owner, Owner}, C}, {{tcp, Tcp}, C}]),
@@ -1064,8 +1740,8 @@ capability_failure(Reason, C, S) ->
                         reason => unattributed_capabilities_failure
                     }),
                     S;
-                PeerId ->
-                    condition_observe({peer, PeerId}, capabilities_failed, S)
+                _PeerId ->
+                    condition_observe(C, capabilities_failed, S)
             end;
         none ->
             S
@@ -1100,7 +1776,7 @@ capability_timeout(Direction, C, S) ->
         end,
     opendsc_log:emit(
         <<"diameter.peer.capx_timeout">>,
-        C#{
+        (unadmitted_log_context(C))#{
             reason => capabilities_timeout,
             direction => ConnectionDirection,
             deadline_ms => maps:get(capx_timeout_ms, maps:get(config, S), 5000)
@@ -1108,7 +1784,7 @@ capability_timeout(Direction, C, S) ->
     ),
     case maps:get(peer_id, C, undefined) of
         undefined -> S;
-        PeerId -> condition_observe({peer, PeerId}, capabilities_failed, S)
+        _PeerId -> condition_observe(C, capabilities_failed, S)
     end.
 
 condition_init(Config, Peers, State) ->
@@ -1127,26 +1803,133 @@ condition_init(Config, Peers, State) ->
                 maps:get(routes, Config, []),
                 erlang:monotonic_time(millisecond)
             ),
+            self() ! configuration_published,
             condition_schedule(State#{conditions => Conditions});
         _ ->
             State
     end.
 
+condition_sync(#{conditions := undefined} = State) ->
+    State;
+condition_sync(#{condition_version := Current} = State) ->
+    case opendsc_config:snapshot() of
+        {ok, #{version := Current}} ->
+            State;
+        {ok, #{
+            version := Version,
+            peer_revisions := Revisions,
+            operational := #{routes := Routes}
+        }} ->
+            Owners = [
+                C
+             || {{owner, _}, C} <- ets:tab2list(maps:get(table, State))
+            ],
+            PeerStates = maps:map(
+                fun(Id, Revision) ->
+                    {Revision,
+                        lists:any(
+                            fun(C) -> condition_owner_up(C, Id, Revision, State) end,
+                            Owners
+                        )}
+                end,
+                Revisions
+            ),
+            {Conditions, Actions} = opendsc_alarm_conditions:reconfigure(
+                PeerStates, Routes, erlang:monotonic_time(millisecond), maps:get(conditions, State)
+            ),
+            condition_actions(
+                State#{
+                    conditions => Conditions,
+                    condition_version => Version,
+                    condition_revisions => Revisions
+                },
+                Actions
+            );
+        {error, not_ready} ->
+            State
+    end.
+
+condition_owner_up(
+    #{
+        peer_id := Id,
+        admission_accepted := true,
+        admitted := true,
+        condition_up := true,
+        owner := Owner,
+        tcp := Tcp
+    } = C,
+    Id,
+    Revision,
+    State
+) ->
+    maps:get(peer_revision, C, undefined) =:= Revision andalso
+        is_process_alive(Owner) andalso is_process_alive(Tcp) andalso
+        not maps:get(tcp_terminated, C, false) andalso
+        not generation_retiring(C, State);
+condition_owner_up(_, _, _, _) ->
+    false.
+
 condition_observe(_, _, #{conditions := undefined} = State) ->
     State;
-condition_observe({peer, undefined}, _, State) ->
-    State;
-condition_observe(Key, Observation, #{conditions := Conditions} = State) ->
-    case
-        opendsc_alarm_conditions:observe(
-            Key, Observation, erlang:monotonic_time(millisecond), Conditions
-        )
-    of
-        {error, _} ->
-            State;
-        {NextConditions, Actions} ->
-            condition_schedule(condition_actions(State#{conditions => NextConditions}, Actions))
-    end.
+condition_observe(#{peer_id := Id} = C, Observation, State) when is_binary(Id) ->
+    Synced = condition_sync(State),
+    Eligible =
+        condition_owner_current(C, Synced) andalso
+            condition_observation_eligible(C, Observation, Synced),
+    case Eligible of
+        false ->
+            condition_schedule(Synced);
+        true ->
+            case
+                opendsc_alarm_conditions:observe(
+                    {peer, Id},
+                    Observation,
+                    erlang:monotonic_time(millisecond),
+                    maps:get(conditions, Synced)
+                )
+            of
+                {error, Reason} ->
+                    opendsc_log:emit(<<"diameter.integration.error">>, #{
+                        reason => alarm_condition_invalid,
+                        reason_detail => Reason
+                    }),
+                    condition_schedule(Synced);
+                {NextConditions, Actions} ->
+                    condition_schedule(
+                        condition_actions(Synced#{conditions => NextConditions}, Actions)
+                    )
+            end
+    end;
+condition_observe(_, _, State) ->
+    State.
+
+condition_owner_current(_, #{condition_version := undefined}) ->
+    true;
+condition_owner_current(#{peer_id := Id, peer_revision := Revision} = C, State) ->
+    case maps:find(Id, maps:get(condition_revisions, State)) of
+        {ok, Revision} -> not generation_retiring(C, State);
+        _ -> false
+    end;
+condition_owner_current(_, _) ->
+    false.
+
+condition_observation_eligible(C, Observation, _) when
+    Observation =:= up; Observation =:= capabilities_ok
+->
+    maps:get(admission_accepted, C, false);
+condition_observation_eligible(#{peer_id := Id, owner := Owner} = C, down, State) ->
+    Revision = maps:get(peer_revision, C, undefined),
+    not lists:any(
+        fun
+            ({{owner, Other}, Candidate}) when Other =/= Owner ->
+                condition_owner_up(Candidate, Id, Revision, State);
+            (_) ->
+                false
+        end,
+        ets:tab2list(maps:get(table, State))
+    );
+condition_observation_eligible(_, _, _) ->
+    true.
 
 condition_actions(State, []) ->
     condition_flush(State);
@@ -1163,12 +1946,14 @@ condition_actions(#{condition_pending := Pending} = State, Actions) ->
     ),
     condition_flush(State#{condition_pending => Next}).
 
-condition_flush(#{condition_pending := Pending} = State) ->
+condition_flush(#{condition_pending := Pending, condition_version := Version} = State) ->
     Remaining = maps:fold(
         fun(Key, #{action := Action, reported := Reported} = Entry, Acc) ->
-            case condition_submit(Action) of
+            case condition_submit(Version, Action) of
                 ok ->
                     Acc;
+                {error, stale_configuration} ->
+                    Acc#{Key => Entry};
                 {error, _} = Error ->
                     case Reported of
                         true ->
@@ -1187,25 +1972,45 @@ condition_flush(#{condition_pending := Pending} = State) ->
     ),
     State#{condition_pending => Remaining}.
 
-condition_submit({raise, Type, Object, Severity}) ->
+condition_submit(undefined, {raise, Type, Object, Severity}) ->
     opendsc_alarm:raise(Type, Object, Severity, #{});
-condition_submit({clear, Type, Object}) ->
-    opendsc_alarm:clear(Type, Object).
+condition_submit(undefined, {clear, Type, Object}) ->
+    opendsc_alarm:clear(Type, Object);
+condition_submit(Version, Action) ->
+    case opendsc_alarm:condition(Version, Action) of
+        {error, not_found} when element(1, Action) =:= clear -> ok;
+        Result -> Result
+    end.
 
-condition_schedule(#{conditions := Conditions, condition_pending := Pending} = State) ->
+condition_schedule_if_enabled(#{conditions := undefined} = State) ->
+    State;
+condition_schedule_if_enabled(State) ->
+    condition_schedule(State).
+
+condition_schedule(#{conditions := Conditions, condition_pending := Pending} = State0) ->
+    State = condition_track_store(State0),
     cancel_condition_timer(maps:get(condition_timer, State, undefined)),
     Now = erlang:monotonic_time(millisecond),
-    Deadline =
-        case map_size(Pending) of
-            0 -> opendsc_alarm_conditions:next_deadline(Conditions);
-            _ -> Now + 1000
+    Retry =
+        case map_size(Pending) > 0 orelse maps:get(condition_store_monitor, State) =:= undefined of
+            true -> Now + 1000;
+            false -> infinity
         end,
+    Deadline = min(opendsc_alarm_conditions:next_deadline(Conditions), Retry),
     Timer =
         case Deadline of
             infinity -> undefined;
             _ -> erlang:start_timer(max(0, Deadline - Now), self(), alarm_condition_tick)
         end,
     State#{condition_timer => Timer}.
+
+condition_track_store(#{condition_store_monitor := undefined} = State) ->
+    case whereis(opendsc_alarm_store) of
+        undefined -> State;
+        Pid -> State#{condition_store_monitor => erlang:monitor(process, Pid)}
+    end;
+condition_track_store(State) ->
+    State.
 
 cancel_condition_timer(Ref) when is_reference(Ref) ->
     _ = erlang:cancel_timer(Ref),

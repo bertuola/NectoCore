@@ -1,0 +1,204 @@
+-module(opendsc_config_snapshot_tests).
+-include_lib("eunit/include/eunit.hrl").
+
+-export([replay/1, generate/2, generate_warm/2]).
+
+-define(KEY, {opendsc, config}).
+
+hot_change_publishes_one_snapshot_test() ->
+    with_manager(fun() ->
+        {ok, #{version := 1}} = opendsc_config:snapshot(),
+        ?assertEqual(1, published_version()),
+        ?assertMatch(
+            {ok, #{outcome := applied, version := 2}},
+            opendsc_config:apply(1, doc([<<"a.example.net">>]))
+        ),
+        {ok, Snapshot} = opendsc_config:snapshot(),
+        ?assertEqual(Snapshot, persistent_term:get(?KEY)),
+        ?assertEqual(2, maps:get(version, Snapshot))
+    end).
+
+rejected_change_never_publishes_candidate_test() ->
+    with_manager(fun() ->
+        {ok, Before} = opendsc_config:snapshot(),
+        Invalid = (doc([<<"a.example.net">>]))#{
+            <<"routes">> => [#{<<"realm">> => <<"x">>, <<"peer_id">> => <<"missing">>}]
+        },
+        ?assertMatch({error, #{outcome := rejected}}, opendsc_config:apply(1, Invalid)),
+        ?assertEqual(
+            {error, {version_conflict, 1}}, opendsc_config:apply(7, doc([<<"b.example.net">>]))
+        ),
+        ?assertEqual(Before, persistent_term:get(?KEY)),
+        ?assertEqual({ok, Before}, opendsc_config:snapshot())
+    end).
+
+concurrent_readers_see_consistent_versions_test() ->
+    with_manager(fun() ->
+        Parent = self(),
+        Readers = [
+            spawn_link(fun() -> reader(Parent, 200, []) end)
+         || _ <- lists:seq(1, 4)
+        ],
+        Trace = generate(1, 12),
+        Expected = replay(Trace),
+        Observed = lists:append([
+            receive
+                {reader_done, R, Seen} -> Seen
+            after 10000 -> error(reader_timeout)
+            end
+         || R <- Readers
+        ]),
+        %% Every observed (version, routing) pair must match what the manager
+        %% reported for that version: no torn or failed-candidate snapshots.
+        lists:foreach(
+            fun({Version, Routing}) ->
+                case maps:find(Version, Expected) of
+                    {ok, Routing} -> ok;
+                    error -> error({unknown_published_version, Version});
+                    {ok, Other} -> ?assertEqual(Other, Routing)
+                end
+            end,
+            Observed
+        )
+    end).
+
+captured_reference_survives_later_commits_test() ->
+    with_manager(fun() ->
+        Captured = persistent_term:get(?KEY),
+        {ok, _} = opendsc_config:apply(1, doc([<<"c.example.net">>])),
+        ?assertEqual(1, maps:get(version, Captured)),
+        ?assertEqual(2, published_version()),
+        ?assertNotEqual(maps:get(routing, Captured), maps:get(routing, persistent_term:get(?KEY)))
+    end).
+
+replay_trace_matches_versions_test() ->
+    with_manager(fun() ->
+        Trace = [{apply, [<<"a.example.net">>]}, invalid, {apply, [<<"b.example.net">>]}, stale],
+        Result = replay(Trace),
+        ?assertEqual([1, 2, 3], lists:sort(maps:keys(Result))),
+        ?assertEqual(3, published_version())
+    end).
+
+%% Bounded deterministic trace generator; US2 warm traces extend the step kinds.
+-spec generate(integer(), pos_integer()) -> [term()].
+generate(Seed, Count) when Count > 0, Count =< 64 ->
+    rand:seed(exsss, {Seed, Seed, Seed}),
+    [
+        case rand:uniform(4) of
+            1 -> invalid;
+            2 -> stale;
+            _ -> {apply, [realm(rand:uniform(5))]}
+        end
+     || _ <- lists:seq(1, Count)
+    ].
+
+-spec generate_warm(integer(), pos_integer()) -> [{atom(), pos_integer()}].
+generate_warm(Seed, Count) when Count >= 4, Count =< 1000 ->
+    Kinds = {hot, invalid, compensated, same_id},
+    Random = rand:seed_s(exsss, {Seed, Seed + 1, Seed + 2}),
+    {Generated, _} = lists:mapfoldl(
+        fun(Index, State) ->
+            {Choice, Next} = rand:uniform_s(4, State),
+            Kind =
+                case Index =< 4 of
+                    true -> element(Index, Kinds);
+                    false -> element(Choice, Kinds)
+                end,
+            {{Kind, Index}, Next}
+        end,
+        Random,
+        lists:seq(1, Count)
+    ),
+    Generated.
+
+%% Apply each step against the live manager; return #{Version => Routing}.
+-spec replay([term()]) -> #{pos_integer() => term()}.
+replay(Trace) ->
+    {ok, Initial} = opendsc_config:snapshot(),
+    Start = #{maps:get(version, Initial) => maps:get(routing, Initial)},
+    lists:foldl(fun step/2, Start, Trace).
+
+step({apply, Realms}, Acc) ->
+    {ok, #{version := V}} = opendsc_config:snapshot(),
+    case opendsc_config:apply(V, doc(Realms)) of
+        {ok, #{version := New}} ->
+            {ok, #{routing := Routing, version := New}} = opendsc_config:snapshot(),
+            ?assertEqual(New, published_version()),
+            Acc#{New => Routing};
+        Other ->
+            error({unexpected_apply, Other})
+    end;
+step(invalid, Acc) ->
+    {ok, #{version := V} = Before} = opendsc_config:snapshot(),
+    Bad = (doc([<<"z.example.net">>]))#{
+        <<"routes">> => [#{<<"realm">> => <<"z">>, <<"peer_id">> => <<"missing">>}]
+    },
+    ?assertMatch({error, #{outcome := rejected}}, opendsc_config:apply(V, Bad)),
+    ?assertEqual(Before, persistent_term:get(?KEY)),
+    Acc;
+step(stale, Acc) ->
+    {ok, #{version := V} = Before} = opendsc_config:snapshot(),
+    ?assertEqual(
+        {error, {version_conflict, V}}, opendsc_config:apply(V + 100, doc([<<"s.example.net">>]))
+    ),
+    ?assertEqual(Before, persistent_term:get(?KEY)),
+    Acc.
+
+reader(Parent, 0, Seen) ->
+    Parent ! {reader_done, self(), Seen};
+reader(Parent, N, Seen) ->
+    #{version := V, routing := Routing} = persistent_term:get(?KEY),
+    timer:sleep(1),
+    reader(Parent, N - 1, [{V, Routing} | Seen]).
+
+realm(N) -> <<"r", (integer_to_binary(N))/binary, ".example.net">>.
+
+published_version() -> maps:get(version, persistent_term:get(?KEY)).
+
+doc(Realms) ->
+    #{
+        <<"schema_version">> => 2,
+        <<"peers">> => [
+            #{
+                <<"id">> => <<"out">>,
+                <<"origin_host">> => <<"out.example.net">>,
+                <<"origin_realm">> => <<"example.net">>,
+                <<"direction">> => <<"outbound">>,
+                <<"address">> => <<"127.0.0.2">>,
+                <<"local_address">> => <<"127.0.0.1">>,
+                <<"port">> => 3869
+            }
+        ],
+        <<"routes">> => [#{<<"realm">> => R, <<"peer_id">> => <<"out">>} || R <- Realms]
+    }.
+
+with_manager(Fun) ->
+    opendsc_config_test_support:with_alarm_stub(fun() ->
+        opendsc_config_test_support:with_fixture("/tmp", fun(#{directory := Directory} = Fixture) ->
+            Primary = maps:get(peers_file, Fixture),
+            StateDir = maps:get(config_state_dir, Fixture),
+            ReleaseRoot = filename:join(Directory, "release"),
+            ok = file:make_dir(ReleaseRoot),
+            ok = opendsc_config_test_support:write_document(Fixture, doc([])),
+            {ok, Bootstrap} = opendsc_config:bootstrap(#{
+                origin_host => <<"opendsc.example.net">>,
+                origin_realm => <<"example.net">>,
+                listen_address => <<"127.0.0.1">>,
+                peers_file => Primary,
+                config_state_dir => StateDir
+            }),
+            {ok, Store} = opendsc_config_store:prepare(#{
+                peers_file => Primary,
+                config_state_dir => StateDir,
+                release_root => ReleaseRoot
+            }),
+            {ok, Pid} = opendsc_config:start_link(#{bootstrap => Bootstrap, store => Store}),
+            try
+                ok = opendsc_config:commit_boot(),
+                {ok, _} = opendsc_config:confirm_start(),
+                Fun()
+            after
+                ok = gen_server:stop(Pid)
+            end
+        end)
+    end).

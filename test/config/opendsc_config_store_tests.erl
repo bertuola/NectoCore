@@ -1,0 +1,730 @@
+-module(opendsc_config_store_tests).
+-include_lib("eunit/include/eunit.hrl").
+-include_lib("kernel/include/file.hrl").
+
+canonical_bytes_and_digest_test() ->
+    Object = #{<<"z">> => [#{<<"b">> => 2, <<"a">> => 1}], <<"a">> => true},
+    ?assertEqual(
+        <<"{\"a\":true,\"z\":[{\"a\":1,\"b\":2}]}">>,
+        opendsc_config_store:canonical(Object)
+    ),
+    Document = document(1),
+    Content = maps:without([<<"history">>, <<"sha256">>], Document),
+    Expected = binary:encode_hex(
+        crypto:hash(sha256, opendsc_config_store:canonical(Content)), lowercase
+    ),
+    ?assertEqual(Expected, maps:get(<<"sha256">>, Document)),
+    ?assertEqual(ok, opendsc_config_store:verify(Document, stored)),
+    WithManifest = Document#{<<"history">> => [entry(Document)]},
+    ?assertEqual(ok, opendsc_config_store:verify(WithManifest, stored)),
+    ?assertNot(maps:is_key(<<"history">>, Document)),
+    ?assertMatch(
+        {error, _},
+        opendsc_config_store:verify(Document#{<<"version">> => 2}, stored)
+    ).
+
+canonical_normalized_addresses_test() ->
+    Peer = outbound(),
+    Documents = [
+        document(1, [
+            Peer#{<<"address">> => Address, <<"local_address">> => Address}
+        ])
+     || Address <- [<<"::1">>, <<"0:0:0:0:0:0:0:1">>]
+    ],
+    [Compressed, Expanded] = Documents,
+    ?assertEqual(Compressed, Expanded).
+
+seed_and_stored_metadata_are_distinct_test() ->
+    Seed = opendsc_config_test_support:document([]),
+    ?assertEqual(ok, opendsc_config_store:verify(Seed, seed)),
+    ?assertMatch({error, _}, opendsc_config_store:verify(Seed, stored)),
+    Document = document(1),
+    lists:foreach(
+        fun(Bad) ->
+            ?assertMatch({error, _}, opendsc_config_store:verify(Bad, stored))
+        end,
+        [
+            maps:remove(<<"sha256">>, Document),
+            Document#{<<"sha256">> => <<"invalid">>},
+            Document#{<<"version">> => 0},
+            Document#{<<"schema_version">> => 3},
+            Document#{<<"peers">> => [null]}
+        ]
+    ).
+
+external_seed_load_does_not_modify_primary_test() ->
+    fixture(fun(Fixture, Store) ->
+        Primary = bytes(maps:get(peers_file, Fixture)),
+        {ok, Seed} = opendsc_config_store:load_seed(Store),
+        ?assertEqual(ok, opendsc_config_store:verify(Seed, seed)),
+        ?assertEqual(Primary, bytes(maps:get(peers_file, Fixture)))
+    end).
+
+legacy_last_known_good_requires_its_original_digest_test() ->
+    fixture(fun(Fixture, _Store) ->
+        Path = maps:get(last_known_good, Fixture),
+        Legacy = legacy_document(5, true),
+        LegacyBytes = opendsc_config_store:canonical(Legacy),
+        ok = write_private(Path, LegacyBytes),
+        {ok, Store} = opendsc_config_store:prepare(options(Fixture)),
+        ?assertEqual({ok, Legacy}, opendsc_config_store:load_last_known_good(Store)),
+        ?assertEqual(LegacyBytes, bytes(Path)),
+        ?assertMatch({error, _}, opendsc_config_store:verify(Legacy, stored)),
+        UnversionedSchema = legacy_document(5, false),
+        ok = file:write_file(Path, opendsc_config_store:canonical(UnversionedSchema)),
+        {ok, UnversionedStore} = opendsc_config_store:prepare(options(Fixture)),
+        ?assertEqual(
+            {ok, UnversionedSchema}, opendsc_config_store:load_last_known_good(UnversionedStore)
+        ),
+        Bad = [
+            Legacy#{<<"sha256">> => binary:copy(<<"0">>, 64)},
+            Legacy#{<<"peers">> => [outbound()]},
+            Legacy#{<<"history">> => [entry(Legacy)]},
+            Legacy#{<<"schema_version">> => 3},
+            maps:remove(<<"version">>, Legacy),
+            maps:remove(<<"sha256">>, Legacy)
+        ],
+        lists:foreach(
+            fun(Document) ->
+                ok = file:write_file(Path, opendsc_config_store:canonical(Document)),
+                {ok, ChangedStore} = opendsc_config_store:prepare(options(Fixture)),
+                ?assertMatch({error, _}, opendsc_config_store:load_last_known_good(ChangedStore))
+            end,
+            Bad
+        )
+    end).
+
+publication_and_independent_lkg_test() ->
+    fixture(fun(Fixture, Store0) ->
+        One = document(1),
+        Two = document(2),
+        {ok, Store1} = opendsc_config_store:publish(Store0, One, [One]),
+        {ok, Store2} = opendsc_config_store:promote(Store1, One),
+        Lkg = bytes(maps:get(last_known_good, Fixture)),
+        {ok, Store3} = opendsc_config_store:publish(Store2, Two, [Two, One]),
+        {ok, Primary, History} = opendsc_config_store:load_primary(Store3),
+        ?assertEqual(2, maps:get(<<"version">>, Primary)),
+        ?assertEqual([entry(Two), entry(One)], maps:get(<<"history">>, Primary)),
+        ?assertEqual([Two, One], History),
+        ?assertEqual(Lkg, bytes(maps:get(last_known_good, Fixture))),
+        {ok, Store4} = opendsc_config_store:publish(Store3, Primary, History),
+        ?assertEqual({ok, Primary, History}, opendsc_config_store:load_primary(Store4)),
+        lists:foreach(
+            fun(Path) ->
+                {ok, Info} = file:read_link_info(Path),
+                ?assertEqual(regular, Info#file_info.type),
+                ?assertEqual(1, Info#file_info.links),
+                ?assertEqual(8#600, Info#file_info.mode band 8#7777),
+                {ok, Parent} = file:read_link_info(filename:dirname(Path)),
+                ?assertEqual(Info#file_info.uid, Parent#file_info.uid),
+                ?assertEqual(8#700, Parent#file_info.mode band 8#7777)
+            end,
+            [
+                maps:get(peers_file, Fixture),
+                maps:get(last_known_good, Fixture),
+                version_path(Fixture, 1),
+                version_path(Fixture, 2)
+            ]
+        ),
+        ?assertNot(maps:is_key(<<"history">>, json:decode(Lkg)))
+    end).
+
+immutable_version_conflict_test() ->
+    fixture(fun(Fixture, Store0) ->
+        One = document(1),
+        Two = document(2),
+        {ok, Store1} = opendsc_config_store:publish(Store0, One, [One]),
+        Before = bytes(maps:get(peers_file, Fixture)),
+        Conflict = document(1, [outbound()]),
+        ?assertNotEqual(maps:get(<<"sha256">>, One), maps:get(<<"sha256">>, Conflict)),
+        ?assertMatch(
+            {error, #{reason := version_content_conflict}, _},
+            opendsc_config_store:publish(Store1, Two, [Two, Conflict])
+        ),
+        ?assertEqual(Before, bytes(maps:get(peers_file, Fixture))),
+        ?assertEqual(One, json:decode(bytes(version_path(Fixture, 1))))
+    end).
+
+inconsistent_publication_is_rejected_before_io_test_() ->
+    [
+        {atom_to_list(Variant), fun() ->
+            fixture(fun(Fixture, Store0) ->
+                One = document(1),
+                Two = document(2),
+                OtherTwo = document(2, [outbound()]),
+                {ok, Store1} = opendsc_config_store:publish(Store0, One, [One]),
+                {ok, Store2} = opendsc_config_store:promote(Store1, One),
+                PrimaryBefore = bytes(maps:get(peers_file, Fixture)),
+                VersionBefore = bytes(version_path(Fixture, 1)),
+                RecoveryBefore = bytes(maps:get(last_known_good, Fixture)),
+                History =
+                    case Variant of
+                        conflicting_active ->
+                            [OtherTwo, One];
+                        active_with_manifest ->
+                            [Two#{<<"history">> => [entry(Two)]}, One];
+                        retained_with_manifest ->
+                            [Two, One#{<<"history">> => [entry(One)]}];
+                        non_document ->
+                            [Two, invalid]
+                    end,
+                Tag = make_ref(),
+                Parent = self(),
+                Hook = fun(Point, Version) ->
+                    Parent ! {Tag, {Point, Version}},
+                    continue
+                end,
+                Result = opendsc_config_store:with_io_test_hook(
+                    Hook, fun() -> opendsc_config_store:publish(Store2, Two, History) end
+                ),
+                ?assertMatch(
+                    {error, #{reason := invalid_publication, publication_stage := history}, Store2},
+                    Result
+                ),
+                ?assertEqual([], trace(Tag, [])),
+                ?assertEqual(PrimaryBefore, bytes(maps:get(peers_file, Fixture))),
+                ?assertEqual(VersionBefore, bytes(version_path(Fixture, 1))),
+                ?assertEqual(RecoveryBefore, bytes(maps:get(last_known_good, Fixture))),
+                ?assertEqual({error, enoent}, file:read_file(version_path(Fixture, 2))),
+                {ok, _, [One]} = opendsc_config_store:load_primary(Store2)
+            end)
+        end}
+     || Variant <- [
+            conflicting_active, active_with_manifest, retained_with_manifest, non_document
+        ]
+    ].
+
+orphan_is_not_active_and_referenced_history_is_required_test() ->
+    fixture(fun(Fixture, Store0) ->
+        One = document(1),
+        {ok, Store1} = opendsc_config_store:publish(Store0, One, [One]),
+        write_private(version_path(Fixture, 99), opendsc_config_store:canonical(document(99))),
+        {ok, Primary, [One]} = opendsc_config_store:load_primary(Store1),
+        ?assertEqual(1, maps:get(<<"version">>, Primary)),
+        ok = file:delete(version_path(Fixture, 1)),
+        ?assertMatch({error, _}, opendsc_config_store:load_primary(Store1))
+    end).
+
+manifest_integrity_test_() ->
+    [
+        {atom_to_list(Attack), fun() ->
+            fixture(fun(Fixture, Store0) ->
+                One = document(1),
+                Two = document(2),
+                {ok, Store1} = opendsc_config_store:publish(Store0, Two, [Two, One]),
+                {ok, Primary, [Two, One]} = opendsc_config_store:load_primary(Store1),
+                Bad =
+                    case Attack of
+                        missing_active ->
+                            Primary#{<<"history">> => [entry(One)]};
+                        duplicate ->
+                            Primary#{<<"history">> => [entry(Two), entry(Two), entry(One)]};
+                        ascending ->
+                            Primary#{<<"history">> => [entry(One), entry(Two)]};
+                        wrong_digest ->
+                            Wrong = (entry(One))#{<<"sha256">> => maps:get(<<"sha256">>, Two)},
+                            Primary#{<<"history">> => [entry(Two), Wrong]};
+                        corrupt_numbered ->
+                            ok = file:write_file(version_path(Fixture, 1), <<"broken">>),
+                            Primary;
+                        aliased_version ->
+                            ok = file:write_file(
+                                version_path(Fixture, 1), opendsc_config_store:canonical(Two)
+                            ),
+                            Primary
+                    end,
+                ok = file:write_file(
+                    maps:get(peers_file, Fixture), opendsc_config_store:canonical(Bad)
+                ),
+                ?assertMatch({error, _}, opendsc_config_store:load_primary(Store1))
+            end)
+        end}
+     || Attack <- [
+            missing_active, duplicate, ascending, wrong_digest, corrupt_numbered, aliased_version
+        ]
+    ].
+
+stored_artifact_aliases_test_() ->
+    [
+        {lists:flatten(io_lib:format("~p/~p", [Kind, Alias])), fun() ->
+            fixture(fun(Fixture, Store0) ->
+                One = document(1),
+                {ok, Store1} = opendsc_config_store:publish(Store0, One, [One]),
+                {ok, Store2} = opendsc_config_store:promote(Store1, One),
+                {ok, One} = opendsc_config_store:load_last_known_good(Store2),
+                Path =
+                    case Kind of
+                        version -> version_path(Fixture, 1);
+                        lkg -> maps:get(last_known_good, Fixture)
+                    end,
+                Saved = Path ++ ".saved",
+                case Alias of
+                    symlink ->
+                        ok = file:rename(Path, Saved),
+                        ok = file:make_symlink(Saved, Path);
+                    hardlink ->
+                        ok = file:make_link(Path, Saved)
+                end,
+                case Kind of
+                    version ->
+                        ?assertMatch({error, _}, opendsc_config_store:load_primary(Store2));
+                    lkg ->
+                        ?assertMatch(
+                            {error, _}, opendsc_config_store:load_last_known_good(Store2)
+                        )
+                end,
+                ?assertEqual(One, json:decode(bytes(Saved)))
+            end)
+        end}
+     || Kind <- [version, lkg], Alias <- [symlink, hardlink]
+    ].
+
+pruning_preserves_standalone_lkg_and_unmanaged_files_test() ->
+    fixture(fun(Fixture, Store0) ->
+        One = document(1),
+        Two = document(2),
+        Three = document(3),
+        {ok, Store1} = opendsc_config_store:publish(Store0, One, [One]),
+        {ok, Store2} = opendsc_config_store:promote(Store1, One),
+        Recovery = bytes(maps:get(last_known_good, Fixture)),
+        Unmanaged = filename:join(filename:dirname(version_path(Fixture, 1)), "operator-note"),
+        write_private(Unmanaged, <<"owned synthetic note">>),
+        {ok, Store3} = opendsc_config_store:publish(Store2, Two, [Two, One]),
+        {ok, Store4} = opendsc_config_store:publish(Store3, Three, [Three, Two]),
+        ?assertEqual({error, enoent}, file:read_file(version_path(Fixture, 1))),
+        ?assertEqual(Two, json:decode(bytes(version_path(Fixture, 2)))),
+        ?assertEqual(Three, json:decode(bytes(version_path(Fixture, 3)))),
+        ?assertEqual(Recovery, bytes(maps:get(last_known_good, Fixture))),
+        ?assertEqual(<<"owned synthetic note">>, bytes(Unmanaged)),
+        {ok, Primary, [Three, Two]} = opendsc_config_store:load_primary(Store4),
+        ?assertEqual([entry(Three), entry(Two)], maps:get(<<"history">>, Primary))
+    end).
+
+publication_and_cleanup_order_test() ->
+    fixture(fun(_Fixture, Store0) ->
+        One = document(1),
+        Two = document(2),
+        {ok, Store1} = opendsc_config_store:publish(Store0, One, [One]),
+        Tag = make_ref(),
+        Parent = self(),
+        Hook = fun(Point, Version) ->
+            Parent ! {Tag, {Point, Version}},
+            continue
+        end,
+        {ok, Store2} = opendsc_config_store:with_io_test_hook(
+            Hook, fun() -> opendsc_config_store:publish(Store1, Two, [Two]) end
+        ),
+        Trace = trace(Tag, []),
+        Ordered = [
+            {{version, temporary_open}, 2},
+            {{version, temporary_permissions}, 2},
+            {{version, write}, 2},
+            {{version, sync}, 2},
+            {{version, close}, 2},
+            {{version, rename}, 2},
+            {{version, directory_sync}, 2},
+            {{version, directory_close}, 2},
+            {{primary, temporary_open}, 2},
+            {{primary, temporary_permissions}, 2},
+            {{primary, write}, 2},
+            {{primary, sync}, 2},
+            {{primary, close}, 2},
+            {{primary, rename}, 2},
+            {{primary, directory_sync}, 2},
+            {{primary, directory_close}, 2},
+            {{cleanup, delete}, 1},
+            {{cleanup, directory_sync}, 1}
+        ],
+        Positions = [position(Point, Trace) || Point <- Ordered],
+        ?assertEqual(lists:sort(Positions), Positions),
+        {ok, Store3} = opendsc_config_store:with_io_test_hook(
+            Hook, fun() -> opendsc_config_store:promote(Store2, One) end
+        ),
+        RecoveryTrace = trace(Tag, []),
+        RecoveryPositions = [
+            position({{lkg, Operation}, 1}, RecoveryTrace)
+         || Operation <- [
+                temporary_open,
+                temporary_permissions,
+                write,
+                sync,
+                close,
+                rename,
+                directory_sync,
+                directory_close
+            ]
+        ],
+        ?assertEqual(lists:sort(RecoveryPositions), RecoveryPositions),
+        {ok, Active, [Two]} = opendsc_config_store:load_primary(Store3),
+        ?assertEqual(2, maps:get(<<"version">>, Active)),
+        ?assertEqual({ok, One}, opendsc_config_store:load_last_known_good(Store3))
+    end).
+
+io_failures_test_() ->
+    [
+        {lists:flatten(io_lib:format("~p/~p failure", [Kind, Operation])), fun() ->
+            io_failure(Kind, Operation)
+        end}
+     || Kind <- [version, primary, lkg],
+        Operation <- [
+            temporary_open,
+            temporary_permissions,
+            write,
+            sync,
+            close,
+            rename,
+            directory_open,
+            directory_sync,
+            directory_close
+        ]
+    ].
+
+io_failure(Kind, Operation) ->
+    fixture(fun(Fixture, Store0) ->
+        One = document(1),
+        Two = document(2),
+        {ok, Store1} = opendsc_config_store:publish(Store0, One, [One]),
+        {ok, Store2} = opendsc_config_store:promote(Store1, One),
+        Primary = bytes(maps:get(peers_file, Fixture)),
+        Recovery = bytes(maps:get(last_known_good, Fixture)),
+        Run = fun() ->
+            case Kind of
+                lkg -> opendsc_config_store:promote(Store2, Two);
+                _ -> opendsc_config_store:publish(Store2, Two, [Two, One])
+            end
+        end,
+        {error, #{reason := eio} = Reason, Store3} = fail({Kind, Operation}, Run),
+        AfterRename = lists:member(Operation, [directory_sync, directory_close]),
+        case {Kind, AfterRename, Operation} of
+            {primary, _, directory_open} ->
+                {ok, Complete, _} = opendsc_config_store:load_primary(Store3),
+                ?assert(lists:member(maps:get(<<"version">>, Complete), [1, 2]));
+            {primary, true, _} ->
+                ?assertEqual(
+                    2, maps:get(<<"version">>, json:decode(bytes(maps:get(peers_file, Fixture))))
+                );
+            _ ->
+                ?assertEqual(Primary, bytes(maps:get(peers_file, Fixture)))
+        end,
+        case {Kind, AfterRename, Operation} of
+            {lkg, _, directory_open} ->
+                {ok, CompleteRecovery} = opendsc_config_store:load_last_known_good(Store3),
+                ?assert(lists:member(CompleteRecovery, [One, Two]));
+            {lkg, true, _} ->
+                ?assertEqual(
+                    2,
+                    maps:get(<<"version">>, json:decode(bytes(maps:get(last_known_good, Fixture))))
+                );
+            _ ->
+                ?assertEqual(Recovery, bytes(maps:get(last_known_good, Fixture)))
+        end,
+        case Operation of
+            directory_sync ->
+                ?assertMatch(#{durability := unknown}, Reason);
+            _ ->
+                ok
+        end,
+        ?assertEqual(One, json:decode(bytes(version_path(Fixture, 1)))),
+        ?assertEqual([], unexpected_artifacts(Fixture)),
+        case Kind of
+            lkg ->
+                {ok, _} = opendsc_config_store:promote(Store3, Two);
+            _ ->
+                {ok, _} = opendsc_config_store:publish(Store3, Two, [Two, One])
+        end
+    end).
+
+read_failures_are_explicit_test_() ->
+    [
+        {atom_to_list(Kind), fun() ->
+            fixture(fun(Fixture, Store0) ->
+                One = document(1),
+                {ok, Store1} = opendsc_config_store:publish(Store0, One, [One]),
+                {ok, Store2} = opendsc_config_store:promote(Store1, One),
+                Before = bytes(maps:get(peers_file, Fixture)),
+                ?assertMatch(
+                    {error, #{reason := eio}},
+                    fail({Kind, read}, fun() ->
+                        case Kind of
+                            lkg -> opendsc_config_store:load_last_known_good(Store2);
+                            _ -> opendsc_config_store:load_primary(Store2)
+                        end
+                    end)
+                ),
+                ?assertEqual(Before, bytes(maps:get(peers_file, Fixture)))
+            end)
+        end}
+     || Kind <- [version, primary, lkg]
+    ].
+
+existing_version_after_failed_sync_still_requires_durability_test() ->
+    fixture(fun(Fixture, Store0) ->
+        One = document(1),
+        Two = document(2),
+        {ok, Store1} = opendsc_config_store:publish(Store0, One, [One]),
+        Before = bytes(maps:get(peers_file, Fixture)),
+        {error, _, Store2} = fail({version, directory_sync}, 2, fun() ->
+            opendsc_config_store:publish(Store1, Two, [Two, One])
+        end),
+        ?assertEqual(Two, json:decode(bytes(version_path(Fixture, 2)))),
+        {error, _, Store3} = fail({version, directory_sync}, 2, fun() ->
+            opendsc_config_store:publish(Store2, Two, [Two, One])
+        end),
+        ?assertEqual(Before, bytes(maps:get(peers_file, Fixture))),
+        {ok, _} = opendsc_config_store:publish(Store3, Two, [Two, One])
+    end).
+
+cleanup_failure_is_pending_without_destroying_manifest_test_() ->
+    [
+        {atom_to_list(Operation), fun() ->
+            fixture(fun(Fixture, Store0) ->
+                One = document(1),
+                Two = document(2),
+                {ok, Store1} = opendsc_config_store:publish(Store0, One, [One]),
+                {ok, Store2} = opendsc_config_store:promote(Store1, One),
+                Recovery = bytes(maps:get(last_known_good, Fixture)),
+                {error, #{reason := eio}, Store3} = fail({cleanup, Operation}, fun() ->
+                    opendsc_config_store:publish(Store2, Two, [Two])
+                end),
+                {ok, Primary, [Two]} = opendsc_config_store:load_primary(Store3),
+                ?assertEqual([entry(Two)], maps:get(<<"history">>, Primary)),
+                ?assertEqual(Recovery, bytes(maps:get(last_known_good, Fixture))),
+                {ok, _} = opendsc_config_store:publish(Store3, Two, [Two]),
+                ?assertEqual({error, enoent}, file:read_file(version_path(Fixture, 1)))
+            end)
+        end}
+     || Operation <- [delete, directory_open, directory_sync, directory_close]
+    ].
+
+protected_paths_test_() ->
+    [
+        {atom_to_list(Attack), fun() ->
+            opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
+                Options = attack(Attack, Fixture),
+                ?assertMatch({error, _}, opendsc_config_store:prepare(Options))
+            end)
+        end}
+     || Attack <- [
+            primary_mode,
+            state_mode,
+            primary_symlink,
+            state_symlink,
+            primary_hardlink,
+            path_escape,
+            inside_release
+        ]
+    ].
+
+prepare_names_the_unprotected_setting_test() ->
+    opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
+        Options = Fixture#{release_root => code:lib_dir(opendsc)},
+        Root = maps:get(directory, Fixture),
+        try
+            Shared = filename:join(Root, "shared"),
+            ok = file:make_dir(Shared),
+            ok = file:change_mode(Shared, 8#777),
+            ?assertMatch(
+                {error, #{setting := peers_file, reason := _}},
+                opendsc_config_store:prepare(Options#{
+                    peers_file => filename:join(Shared, "current.json")
+                })
+            ),
+            SharedState = filename:join(Shared, "state"),
+            ok = file:make_dir(SharedState),
+            ok = file:change_mode(SharedState, 8#700),
+            ?assertMatch(
+                {error, #{setting := config_state_dir, reason := _}},
+                opendsc_config_store:prepare(Options#{config_state_dir => SharedState})
+            )
+        after
+            ok = file:change_mode(Root, 8#700)
+        end
+    end).
+
+target_replacement_is_not_overwritten_test() ->
+    fixture(fun(Fixture, Store0) ->
+        Primary = maps:get(peers_file, Fixture),
+        Saved = Primary ++ ".saved",
+        Marker = <<"synthetic external replacement">>,
+        Hook = fun
+            ({primary, check_identity}, _) ->
+                ok = file:rename(Primary, Saved),
+                write_private(Primary, Marker),
+                continue;
+            (_, _) ->
+                continue
+        end,
+        One = document(1),
+        ?assertMatch(
+            {error, _, _},
+            opendsc_config_store:with_io_test_hook(
+                Hook, fun() -> opendsc_config_store:publish(Store0, One, [One]) end
+            )
+        ),
+        ?assertEqual(Marker, bytes(Primary)),
+        ?assertEqual(
+            opendsc_config_test_support:document([]), json:decode(bytes(Saved))
+        )
+    end).
+
+changed_owner_is_rejected_without_chown_test() ->
+    fixture(fun(Fixture, Store0) ->
+        Primary = maps:get(peers_file, Fixture),
+        Before = bytes(Primary),
+        {ok, Info} = file:read_link_info(Primary),
+        Hook = fun
+            ({primary, target_info}, _) ->
+                {return, {ok, Info#file_info{uid = Info#file_info.uid + 1}}};
+            (_, _) ->
+                continue
+        end,
+        One = document(1),
+        ?assertMatch(
+            {error, _, _},
+            opendsc_config_store:with_io_test_hook(
+                Hook, fun() -> opendsc_config_store:publish(Store0, One, [One]) end
+            )
+        ),
+        ?assertEqual(Before, bytes(Primary))
+    end).
+
+replaced_parent_is_not_followed_test() ->
+    fixture(fun(Fixture, Store0) ->
+        Versions = filename:dirname(version_path(Fixture, 1)),
+        Before = bytes(maps:get(peers_file, Fixture)),
+        ok = file:rename(Versions, Versions ++ ".saved"),
+        ok = file:make_dir(Versions),
+        ok = file:change_mode(Versions, 8#700),
+        One = document(1),
+        ?assertMatch(
+            {error, _, _},
+            opendsc_config_store:publish(Store0, One, [One])
+        ),
+        ?assertEqual(Before, bytes(maps:get(peers_file, Fixture))),
+        ?assertEqual({ok, []}, file:list_dir(Versions))
+    end).
+
+fixture(Fun) ->
+    opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
+        {ok, Store} = opendsc_config_store:prepare(options(Fixture)),
+        Fun(Fixture, Store)
+    end).
+
+options(Fixture) ->
+    Fixture#{release_root => code:lib_dir(opendsc)}.
+
+document(Version) ->
+    document(Version, []).
+
+document(Version, Peers) ->
+    {ok, Operational, []} = opendsc_config:decode_operational(
+        json:encode(opendsc_config_test_support:document(Peers))
+    ),
+    {ok, Document} = opendsc_config_store:document(
+        Version, Operational#{schema_version => 2, sctp_parameter_sets => #{}}
+    ),
+    Document.
+
+legacy_document(Version, ExplicitSchema) ->
+    Base = #{<<"version">> => Version, <<"peers">> => [], <<"routes">> => []},
+    Content =
+        case ExplicitSchema of
+            true -> Base#{<<"schema_version">> => 1};
+            false -> Base
+        end,
+    Digest = binary:encode_hex(
+        crypto:hash(sha256, opendsc_config_store:canonical(Content)), lowercase
+    ),
+    Content#{<<"sha256">> => Digest}.
+
+outbound() ->
+    #{
+        <<"id">> => <<"out">>,
+        <<"origin_host">> => <<"out.example.net">>,
+        <<"origin_realm">> => <<"example.net">>,
+        <<"direction">> => <<"outbound">>,
+        <<"address">> => <<"127.0.0.1">>,
+        <<"local_address">> => <<"127.0.0.1">>,
+        <<"port">> => 3869
+    }.
+
+entry(#{<<"version">> := Version, <<"sha256">> := Digest}) ->
+    #{<<"version">> => Version, <<"sha256">> => Digest}.
+
+version_path(#{config_state_dir := State}, Version) ->
+    filename:join([State, "versions", integer_to_list(Version) ++ ".json"]).
+
+bytes(Path) ->
+    {ok, Bytes} = file:read_file(Path),
+    Bytes.
+
+write_private(Path, Bytes) ->
+    {ok, File} = file:open(Path, [write, binary, exclusive]),
+    try
+        ok = file:change_mode(Path, 8#600),
+        ok = file:write(File, Bytes)
+    after
+        ok = file:close(File)
+    end.
+
+fail(Point, Fun) ->
+    fail(Point, any, Fun).
+
+fail(Point, Version, Fun) ->
+    Hook = fun
+        (At, V) when At =:= Point, (Version =:= any orelse Version =:= V) ->
+            {return, {error, eio}};
+        (_, _) ->
+            continue
+    end,
+    opendsc_config_store:with_io_test_hook(Hook, Fun).
+
+trace(Tag, Acc) ->
+    receive
+        {Tag, Event} -> trace(Tag, [Event | Acc])
+    after 0 -> lists:reverse(Acc)
+    end.
+
+position(Point, Trace) ->
+    {Before, [Point | _]} = lists:splitwith(fun(Item) -> Item =/= Point end, Trace),
+    length(Before).
+
+unexpected_artifacts(#{directory := Directory, config_state_dir := State}) ->
+    lists:append([
+        begin
+            {ok, Names} = file:list_dir(Parent),
+            [
+                filename:join(Parent, Name)
+             || Name <- Names, not lists:member(Name, Allowed)
+            ]
+        end
+     || {Parent, Allowed} <- [
+            {Directory, ["current.json", "state"]},
+            {State, ["last-known-good.json", "versions"]},
+            {filename:join(State, "versions"), ["1.json", "2.json"]}
+        ]
+    ]).
+
+attack(primary_mode, #{peers_file := Primary} = Fixture) ->
+    ok = file:change_mode(Primary, 8#644),
+    options(Fixture);
+attack(state_mode, #{config_state_dir := State} = Fixture) ->
+    ok = file:change_mode(State, 8#755),
+    options(Fixture);
+attack(primary_symlink, #{peers_file := Primary} = Fixture) ->
+    Saved = Primary ++ ".saved",
+    ok = file:rename(Primary, Saved),
+    ok = file:make_symlink(Saved, Primary),
+    options(Fixture);
+attack(state_symlink, #{config_state_dir := State} = Fixture) ->
+    Saved = State ++ ".saved",
+    ok = file:rename(State, Saved),
+    ok = file:make_symlink(Saved, State),
+    options(Fixture);
+attack(primary_hardlink, #{peers_file := Primary} = Fixture) ->
+    ok = file:make_link(Primary, Primary ++ ".alias"),
+    options(Fixture);
+attack(path_escape, #{config_state_dir := State} = Fixture) ->
+    (options(Fixture))#{peers_file => filename:join([State, "..", "current.json"])};
+attack(inside_release, #{directory := Directory} = Fixture) ->
+    (options(Fixture))#{release_root => Directory}.

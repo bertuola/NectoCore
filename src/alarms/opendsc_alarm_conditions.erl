@@ -8,12 +8,12 @@
     "| alarm_raise_debounce_ms | bootstrap | Integer (ms) | 30000 | 0 through 86400000 | cold | startup failure |\n",
     "| alarm_clear_debounce_ms | bootstrap | Integer (ms) | 30000 | 0 through 86400000 | cold | startup failure |\n",
     "| alarm_duplicate_quiet_ms | bootstrap | Integer (ms) | 300000 | 1 through 86400000 | cold | startup failure |\n",
-    "| routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | cold | startup failure |\n",
-    "| routes[].realm | peer_file | Diameter identity | required | Case-insensitive realm key; same Application-Id may have distinct ordered match expressions | cold | skip log entry |\n",
-    "| routes[].peer_id | peer_file | Nonempty string | optional | Legacy alternative to peers; exact id of a retained valid peer | cold | skip log entry |\n",
-    "| routes[].peers | peer_file | Array of candidates | required with peer id alternative | Nonempty; at most four named-route candidates; unique exact retained peer IDs | cold | skip log entry |\n"
+    "| routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | hot | document rejection |\n",
+    "| routes[].realm | peer_file | Diameter identity | required | Case-insensitive realm key; same Application-Id may have distinct ordered match expressions | hot | document rejection |\n",
+    "| routes[].peer_id | peer_file | Nonempty string | optional | Legacy alternative to peers; exact id of a retained valid peer | hot | document rejection |\n",
+    "| routes[].peers | peer_file | Array of candidates | required with peer id alternative | Nonempty; at most four named-route candidates; unique exact retained peer IDs | hot | document rejection |\n"
 >>.
--export([new/4, observe/4, advance/2, next_deadline/1]).
+-export([new/4, reconfigure/4, observe/4, advance/2, raised/1, next_deadline/1]).
 
 -doc "Create the condition state at a monotonic millisecond timestamp. Introduced in F5 (unreleased).".
 -spec new(map(), [binary()], [map()], integer()) -> map().
@@ -31,11 +31,79 @@ new(Config, Peers, Routes, Now) ->
         grace_end => Now + maps:get(alarm_startup_grace_ms, Config),
         now => Now,
         peers => Availability,
+        peer_revisions => #{},
         routes => Routes,
         realms => Realms,
         duplicates => #{},
         capabilities => #{}
     }.
+
+-doc """
+Reconcile committed peer revisions, current availability and routes without
+resetting unaffected grace or debounce deadlines. Retired and replaced
+generation-specific conditions return clear transitions.
+Introduced in 0.1.0. Unreleased F10 addition.
+""".
+-spec reconfigure(#{binary() => {term(), boolean()}}, [map()], integer(), map()) ->
+    {map(), [tuple()]} | {error, invalid_time}.
+reconfigure(PeerStates, Routes, Now, #{now := Previous} = State) when
+    is_map(PeerStates), is_list(Routes), is_integer(Now), Now >= Previous
+->
+    PreviousPeers = maps:get(peers, State),
+    PreviousRevisions = maps:get(peer_revisions, State),
+    Removed = maps:keys(PreviousPeers) -- maps:keys(PeerStates),
+    Replaced = [
+        Id
+     || {Id, {Revision, _}} <- maps:to_list(PeerStates),
+        maps:is_key(Id, PreviousRevisions),
+        maps:get(Id, PreviousRevisions) =/= Revision
+    ],
+    Peers = maps:map(
+        fun(Id, {_, Up}) ->
+            Current = maps:get(Id, PreviousPeers, #{up => false, since => Now, raised => false}),
+            availability(Current, Up, Now)
+        end,
+        PeerStates
+    ),
+    RealmIds = lists:usort([
+        opendsc_config:identity_realm(Realm)
+     || #{realm := Realm} <- Routes
+    ]),
+    PreviousRealms = maps:get(realms, State),
+    RemovedRealms = maps:keys(PreviousRealms) -- RealmIds,
+    Realms = maps:from_list([
+        begin
+            Current = maps:get(
+                Realm, PreviousRealms, #{up => false, since => Now, raised => false}
+            ),
+            {Realm, availability(Current, realm_up(Realm, Routes, Peers), Now)}
+        end
+     || Realm <- RealmIds
+    ]),
+    Retired = Removed ++ Replaced,
+    Duplicates = maps:get(duplicates, State),
+    Capabilities = maps:get(capabilities, State),
+    RetiredActions =
+        clear_objects(Removed, peer_down, peer) ++
+            clear_objects(RemovedRealms, realm_unreachable, realm) ++
+            clear_objects(Retired, duplicate_peer_connection, peer) ++
+            clear_objects(Retired, capabilities_exchange_failed, peer),
+    Revisions = maps:map(fun(_, {Revision, _}) -> Revision end, PeerStates),
+    {Next, Actions} = evaluate(State#{
+        now => Now,
+        peers => Peers,
+        peer_revisions => Revisions,
+        routes => Routes,
+        realms => Realms,
+        duplicates => maps:without(Retired, Duplicates),
+        capabilities => maps:without(Retired, Capabilities)
+    }),
+    {Next, RetiredActions ++ Actions};
+reconfigure(_, _, _, _) ->
+    {error, invalid_time}.
+
+clear_objects(Ids, Type, Kind) ->
+    [{clear, Type, {Kind, Id}} || Id <- Ids].
 
 -doc "Observe a configured peer state or peer-scoped condition at monotonic time. Introduced in F5 (unreleased).".
 -spec observe(term(), atom(), integer(), map()) ->
@@ -68,6 +136,20 @@ advance(Now, #{now := Previous} = State) when is_integer(Now), Now >= Previous -
     evaluate(State#{now => Now});
 advance(_, _) ->
     {error, invalid_time}.
+
+-doc "Return the current raised conditions for reassertion after an alarm state-owner restart. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec raised(map()) -> [tuple()].
+raised(State) ->
+    raised_actions(maps:get(peers, State), peer_down, peer, major) ++
+        raised_actions(maps:get(realms, State), realm_unreachable, realm, critical) ++
+        raised_actions(maps:get(duplicates, State), duplicate_peer_connection, peer, minor) ++
+        raised_actions(maps:get(capabilities, State), capabilities_exchange_failed, peer, major).
+
+raised_actions(Values, Type, Kind, Severity) ->
+    [
+        {raise, Type, {Kind, Id}, Severity}
+     || {Id, #{raised := true}} <- maps:to_list(Values)
+    ].
 
 -doc "Return the next pending monotonic deadline, or infinity if none is pending. Introduced in F5 (unreleased).".
 -spec next_deadline(map()) -> integer() | infinity.
@@ -111,19 +193,7 @@ update(Id, Observation, Now, #{peers := Peers} = State) when
     Routes = maps:get(routes, State),
     Realms = maps:map(
         fun(Realm, Value) ->
-            Up = lists:any(
-                fun(#{realm := R} = Route) ->
-                    opendsc_config:identity_realm(R) =:= Realm andalso
-                        lists:any(
-                            fun(PeerId) ->
-                                maps:get(up, maps:get(PeerId, Peers1, #{up => false}))
-                            end,
-                            route_peer_ids(Route)
-                        )
-                end,
-                Routes
-            ),
-            availability(Value, Up, Now)
+            availability(Value, realm_up(Realm, Routes, Peers1), Now)
         end,
         maps:get(realms, State)
     ),
@@ -142,6 +212,20 @@ update(Id, Observation, _, #{capabilities := Capabilities} = State) ->
             Id => Existing#{failed => Observation =:= capabilities_failed}
         }
     }.
+
+realm_up(Realm, Routes, Peers) ->
+    lists:any(
+        fun(#{realm := R} = Route) ->
+            opendsc_config:identity_realm(R) =:= Realm andalso
+                lists:any(
+                    fun(PeerId) ->
+                        maps:get(up, maps:get(PeerId, Peers, #{up => false}))
+                    end,
+                    route_peer_ids(Route)
+                )
+        end,
+        Routes
+    ).
 
 route_peer_ids(#{peers := Peers}) ->
     [maps:get(peer_id, Peer) || Peer <- Peers];

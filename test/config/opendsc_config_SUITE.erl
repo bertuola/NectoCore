@@ -1,0 +1,2671 @@
+-module(opendsc_config_SUITE).
+-include_lib("common_test/include/ct.hrl").
+-include_lib("stdlib/include/assert.hrl").
+-include_lib("diameter/include/diameter.hrl").
+-include_lib("kernel/include/file.hrl").
+-export([suite/0, all/0, child_case/2]).
+-export([
+    bootstrap_template/1,
+    bootstrap_clean_stop/1,
+    bootstrap_failed_start_no_lkg/1,
+    bootstrap_missing_state/1,
+    bootstrap_invalid_state/1,
+    warm_step_failures/1,
+    candidate_before_peer_up/1,
+    same_id_replacement/1,
+    pending_and_duplicate_join/1,
+    queued_action_deadline/1,
+    late_start_result/1,
+    outbound_local_start/1,
+    authority_loss/1,
+    guard_loss/1,
+    inverse_failure/1,
+    shutdown_during_warm/1,
+    warm_api_changes/1,
+    warm_outbound_targeted/1,
+    warm_snapshot_traces/1,
+    same_id_retry/1,
+    wildcard_ipv4/1,
+    wildcard_ipv6/1,
+    warm_condition_membership/1,
+    warm_condition_generation/1,
+    warm_condition_hot_route/1,
+    warm_condition_retry/1,
+    warm_condition_recovery_snapshot/1
+]).
+-export([
+    publication_crashes/1,
+    permission_stale_retry/1,
+    storage_failure_matrix/1,
+    storage_failure_warm/1,
+    fallback_untouched/1,
+    neither_source/1,
+    startup_promotion/1,
+    startup_resource_fallback/1,
+    startup_legacy_managed_primary/1,
+    registry_restart_after_apply/1,
+    rollback_incompatible_resources/1,
+    rollback_inverse_failure/1,
+    fallback_rollback_repair/1,
+    recovery_obligation/1,
+    history_pending_rollback/1
+]).
+
+-define(IP, {127, 0, 0, 1}).
+-define(FATAL_BOUND, 6000).
+
+suite() -> [{timetrap, {seconds, 90}}].
+
+all() ->
+    [
+        bootstrap_template,
+        bootstrap_clean_stop,
+        bootstrap_failed_start_no_lkg,
+        bootstrap_missing_state,
+        bootstrap_invalid_state,
+        warm_step_failures,
+        candidate_before_peer_up,
+        same_id_replacement,
+        pending_and_duplicate_join,
+        queued_action_deadline,
+        late_start_result,
+        outbound_local_start,
+        authority_loss,
+        guard_loss,
+        inverse_failure,
+        shutdown_during_warm,
+        warm_api_changes,
+        warm_outbound_targeted,
+        warm_snapshot_traces,
+        same_id_retry,
+        wildcard_ipv4,
+        wildcard_ipv6,
+        warm_condition_membership,
+        warm_condition_generation,
+        warm_condition_hot_route,
+        warm_condition_retry,
+        warm_condition_recovery_snapshot,
+        publication_crashes,
+        permission_stale_retry,
+        storage_failure_matrix,
+        storage_failure_warm,
+        fallback_untouched,
+        neither_source,
+        startup_promotion,
+        startup_resource_fallback,
+        startup_legacy_managed_primary,
+        registry_restart_after_apply,
+        rollback_incompatible_resources,
+        rollback_inverse_failure,
+        fallback_rollback_repair,
+        recovery_obligation,
+        history_pending_rollback
+    ].
+
+bootstrap_template(C) -> run(bootstrap_template, #{}, normal, C).
+bootstrap_clean_stop(C) -> run(bootstrap_clean_stop, #{}, normal, C).
+bootstrap_failed_start_no_lkg(C) -> run(bootstrap_failed_start_no_lkg, #{}, normal, C).
+bootstrap_missing_state(C) -> run(bootstrap_missing_state, #{}, normal, C).
+bootstrap_invalid_state(C) -> run(bootstrap_invalid_state, #{}, normal, C).
+warm_step_failures(C) ->
+    lists:foreach(
+        fun(Index) ->
+            run(warm_step_failures, #{fail_after => Index}, normal, C)
+        end,
+        [1, 2, 3]
+    ).
+warm_api_changes(C) -> run(warm_api_changes, #{}, normal, C).
+warm_outbound_targeted(C) -> run(warm_outbound_targeted, #{}, normal, C).
+warm_snapshot_traces(C) -> run(warm_snapshot_traces, #{trace_seed => 41}, normal, C).
+same_id_retry(C) -> run(same_id_retry, #{}, normal, C).
+warm_condition_membership(C) -> run(warm_condition_membership, #{}, normal, C).
+warm_condition_generation(C) -> run(warm_condition_generation, #{}, normal, C).
+warm_condition_hot_route(C) -> run(warm_condition_hot_route, #{}, normal, C).
+warm_condition_retry(C) -> run(warm_condition_retry, #{}, normal, C).
+warm_condition_recovery_snapshot(C) -> run(warm_condition_recovery_snapshot, #{}, normal, C).
+wildcard_ipv4(C) ->
+    run(
+        wildcard_inbound,
+        #{
+            wildcard_address => <<"0.0.0.0">>,
+            peer_address => <<"127.0.0.1">>,
+            connect_address => {127, 0, 0, 1}
+        },
+        normal,
+        C
+    ).
+wildcard_ipv6(C) ->
+    run(
+        wildcard_inbound,
+        #{
+            wildcard_address => <<"::">>,
+            peer_address => <<"::1">>,
+            connect_address => {0, 0, 0, 0, 0, 0, 0, 1}
+        },
+        normal,
+        C
+    ).
+candidate_before_peer_up(C) -> run(candidate_before_peer_up, #{}, normal, C).
+same_id_replacement(C) -> run(same_id_replacement, #{}, normal, C).
+pending_and_duplicate_join(C) -> run(pending_and_duplicate_join, #{}, normal, C).
+queued_action_deadline(C) -> run(queued_action_deadline, #{}, normal, C).
+late_start_result(C) -> run(late_start_result, #{}, fatal, C).
+outbound_local_start(C) -> run(outbound_local_start, #{}, normal, C).
+authority_loss(C) -> run(authority_loss, #{}, fatal, C).
+guard_loss(C) -> run(guard_loss, #{}, fatal, C).
+inverse_failure(C) -> run(inverse_failure, #{}, fatal, C).
+shutdown_during_warm(C) -> run(shutdown_during_warm, #{}, either, C).
+publication_crashes(C) ->
+    lists:foreach(
+        fun(Point) ->
+            run_sequence(
+                [{publication_crash, crash}, {restart_after_crash, normal}],
+                #{crash_point => Point, history_limit => 1},
+                C
+            )
+        end,
+        [
+            {version, temporary_open},
+            {version, write},
+            {version, sync},
+            {version, close},
+            {version, rename},
+            {version, directory_sync},
+            {version, directory_close},
+            {primary, temporary_open},
+            {primary, write},
+            {primary, sync},
+            {primary, close},
+            {primary, rename},
+            {primary, directory_sync},
+            {primary, directory_close},
+            {cleanup, delete},
+            {cleanup, directory_sync},
+            {cleanup, directory_close}
+        ]
+    ).
+permission_stale_retry(C) -> run(permission_stale_retry, #{}, normal, C).
+storage_failure_matrix(C) ->
+    lists:foreach(
+        fun({Point, Visible}) ->
+            run(
+                storage_failure,
+                #{fault_point => Point, visible_version => Visible, history_limit => 1},
+                normal,
+                C
+            )
+        end,
+        [
+            {{version, temporary_open}, previous},
+            {{version, directory_sync}, previous},
+            {{primary, temporary_open}, previous},
+            {{primary, write}, previous},
+            {{primary, sync}, previous},
+            {{primary, close}, previous},
+            {{primary, rename}, previous},
+            {{primary, directory_sync}, current},
+            {{primary, directory_close}, current},
+            {{cleanup, delete}, current},
+            {{cleanup, directory_sync}, current},
+            {{cleanup, directory_close}, current}
+        ]
+    ).
+storage_failure_warm(C) -> run(storage_failure_warm, #{}, normal, C).
+fallback_untouched(C) -> run(fallback_untouched, #{}, normal, C).
+neither_source(C) -> run(neither_source, #{}, normal, C).
+startup_promotion(C) -> run(startup_promotion, #{}, normal, C).
+startup_resource_fallback(C) -> run(startup_resource_fallback, #{}, normal, C).
+startup_legacy_managed_primary(C) -> run(startup_legacy_managed_primary, #{}, normal, C).
+registry_restart_after_apply(C) -> run(registry_restart_after_apply, #{}, normal, C).
+rollback_incompatible_resources(C) -> run(rollback_incompatible_resources, #{}, normal, C).
+rollback_inverse_failure(C) -> run(rollback_inverse_failure, #{}, fatal, C).
+fallback_rollback_repair(C) -> run(fallback_rollback_repair, #{}, normal, C).
+recovery_obligation(C) -> run(recovery_obligation, #{}, normal, C).
+history_pending_rollback(C) -> run(history_pending_rollback, #{}, normal, C).
+
+run(Case, Extra, Expected, C) ->
+    run_sequence([{Case, Expected}], Extra, C).
+
+run_sequence(Steps, Extra, C) ->
+    opendsc_alarm_disk_test_support:with_application(fun() ->
+        ?assertNot(lists:keymember(opendsc, 1, application:which_applications())),
+        Sampler = opendsc_alarm_disk_test_support:start_ct_service(),
+        try
+            opendsc_config_test_support:with_fixture(?config(priv_dir, C), fun(Fixture0) ->
+                Sys = filename:join(maps:get(directory, Fixture0), "sys.config"),
+                Root = source_root(filename:absname("."), 8),
+                {ok, _} = file:copy(filename:join([Root, "config", "sys.config"]), Sys),
+                ok = file:change_mode(Sys, 8#600),
+                {ok, _} = file:copy(
+                    filename:join([Root, "config", "peers.json"]), maps:get(peers_file, Fixture0)
+                ),
+                Fixture = maps:merge(
+                    Fixture0#{
+                        sys_config => Sys,
+                        ports => ports(),
+                        alarm_history_path => maps:get(history, Sampler)
+                    },
+                    Extra
+                ),
+                lists:foreach(
+                    fun({Case, Expected}) ->
+                        Result = opendsc_config_node:run_config(Case, Fixture),
+                        check_result(Expected, Result)
+                    end,
+                    Steps
+                )
+            end)
+        after
+            opendsc_alarm_disk_test_support:stop_ct_service(Sampler)
+        end
+    end).
+
+check_result(crash, #{exit_status := 75, output := Output} = Result) ->
+    ?assertNotEqual(nomatch, binary:match(Output, <<"f10_publication_crash">>), Result);
+check_result(Expected, #{exit_status := 0, output := Output} = Result) ->
+    ?assert(Expected =/= crash, Result),
+    ?assert(Expected =/= fatal, Result),
+    ?assertNotEqual(nomatch, binary:match(Output, <<"f10_config_case_passed">>), Result);
+check_result(
+    Expected,
+    #{
+        exit_status := Status,
+        output := Output,
+        fatal_elapsed_ms := Elapsed
+    } = Result
+) ->
+    ?assert(Expected =/= normal, Result),
+    ?assert(Expected =/= crash, Result),
+    ?assert(Status =/= 74, Result),
+    ?assert(is_integer(Elapsed) andalso Elapsed < ?FATAL_BOUND, Result),
+    %% A completed stop can preempt the in-node wire probe.
+    case Expected =:= fatal andalso Elapsed >= 500 of
+        true -> ?assertNotEqual(nomatch, binary:match(Output, <<"f10_dispatch_fenced">>), Result);
+        false -> ok
+    end,
+    [_, AfterFatal] = binary:split(Output, <<"f10_fatal">>),
+    ?assertEqual(nomatch, binary:match(AfterFatal, <<"config.applied">>), Result),
+    ?assertEqual(nomatch, binary:match(AfterFatal, <<"rolled_back">>), Result).
+
+child_case(runner_control, #{marker := <<"owned-case-roundtrip">>} = Fixture) ->
+    protected(maps:get(directory, Fixture), directory, 8#700),
+    protected(os:getenv("OPENDSC_F10_CASE_FILE"), regular, 8#600),
+    ?assertNot(lists:keymember(opendsc, 1, application:which_applications()));
+child_case(bootstrap_template, Fixture) ->
+    Ports = maps:get(ports, Fixture),
+    {Environment, Seed} = template(Fixture, Ports),
+    ?assert(maps:is_key(config_state_dir, Environment)),
+    ?assertEqual(2, maps:get(<<"schema_version">>, Seed)),
+    lists:foreach(
+        fun(Peer) ->
+            case maps:get(<<"direction">>, Peer) of
+                <<"inbound">> -> ?assert(maps:is_key(<<"listener_id">>, Peer));
+                <<"outbound">> -> ?assertNot(maps:is_key(<<"listener_id">>, Peer))
+            end
+        end,
+        maps:get(<<"peers">>, Seed)
+    ),
+    start(Environment, Fixture),
+    #{version := Version} = snapshot(),
+    ?assert(Version > 0),
+    await(fun() -> filelib:is_regular(maps:get(last_known_good, Fixture)) end),
+    protected(maps:get(config_state_dir, Fixture), directory, 8#700),
+    protected(maps:get(peers_file, Fixture), regular, 8#600),
+    protected(maps:get(last_known_good, Fixture), regular, 8#600),
+    ok = application:stop(opendsc);
+child_case(bootstrap_clean_stop, Fixture) ->
+    {Environment, _} = template(Fixture, maps:get(ports, Fixture)),
+    ?assert(maps:is_key(config_state_dir, Environment)),
+    start(Environment, Fixture),
+    _ = snapshot(),
+    ok = application:stop(opendsc),
+    ?assertEqual({error, not_ready}, opendsc_config:snapshot()),
+    timer:sleep(?FATAL_BOUND + 100);
+child_case(bootstrap_failed_start_no_lkg, Fixture) ->
+    {Environment, _} = template(Fixture, maps:get(ports, Fixture)),
+    {ok, Occupied} = gen_tcp:listen(
+        maps:get(a, maps:get(ports, Fixture)),
+        [{ip, ?IP}, {active, false}, {reuseaddr, true}]
+    ),
+    try
+        configure(Environment),
+        ?assertMatch({error, _}, application:ensure_all_started(opendsc)),
+        ?assertNot(filelib:is_regular(maps:get(last_known_good, Fixture))),
+        ?assertEqual(undefined, whereis(opendsc_config))
+    after
+        ok = gen_tcp:close(Occupied)
+    end;
+child_case(bootstrap_missing_state, Fixture) ->
+    {Environment, _} = template(Fixture, maps:get(ports, Fixture)),
+    configure(maps:remove(config_state_dir, Environment)),
+    ok = application:unset_env(opendsc, config_state_dir),
+    ?assertMatch({error, _}, application:ensure_all_started(opendsc)),
+    ?assertEqual(undefined, whereis(opendsc_config));
+child_case(bootstrap_invalid_state, Fixture) ->
+    {Environment, _} = template(Fixture, maps:get(ports, Fixture)),
+    configure(Environment#{config_state_dir => "relative/not-private"}),
+    ?assertMatch({error, _}, application:ensure_all_started(opendsc)),
+    ?assertEqual(undefined, whereis(opendsc_config));
+child_case(warm_step_failures, #{fail_after := Index} = Fixture) ->
+    with_runtime(Fixture, fun(Ports, Before, A, B) ->
+        Stable = listener_ref(Ports, b),
+        OldRef = listener_ref(Ports, a),
+        PreviousIntent = transport_intent(Ports),
+        Parent = self(),
+        Hook = fun(Event, Context) ->
+            case {Event, Context} of
+                {{before_action, I}, #{direction := forward}} ->
+                    Parent ! {action_ledger, before, I, Context},
+                    continue;
+                {{after_action, I}, #{direction := forward}} ->
+                    Parent ! {action_ledger, after_effect, I, Context},
+                    case I =:= Index of
+                        true -> {error, injected_action_failure};
+                        false -> continue
+                    end;
+                _ ->
+                    continue
+            end
+        end,
+        ok = opendsc_config:test_hook(Hook),
+        Worker = apply_async(Before, document([b, c, d])),
+        dpr(A),
+        reject_unrouted(B, b),
+        PreviousVersion = maps:get(version, Before),
+        ?assertMatch(
+            {error, #{
+                outcome := rolled_back,
+                version := PreviousVersion,
+                phase := warm,
+                reason := injected_action_failure
+            }},
+            applied(Worker)
+        ),
+        lists:foreach(
+            fun(I) ->
+                receive
+                    {action_ledger, before, I, #{action := #{completion := in_progress}}} -> ok
+                after 1000 -> error({missing_action_intent, I})
+                end,
+                receive
+                    {action_ledger, after_effect, I, #{
+                        action := #{completion := completed, result := Effect, inverse := Inverse}
+                    }} ->
+                        case I of
+                            1 ->
+                                ?assertEqual([OldRef], Effect),
+                                ?assertMatch(#{action := add_transport, options := #{}}, Inverse);
+                            _ ->
+                                ?assert(is_reference(Effect)),
+                                ?assertMatch(
+                                    #{action := remove_transport, transport_ref := Effect}, Inverse
+                                )
+                        end
+                after 1000 -> error({missing_action_completion, I})
+                end
+            end,
+            lists:seq(1, Index)
+        ),
+        ?assertEqual(Before, snapshot()),
+        ?assertEqual(PreviousIntent, transport_intent(Ports)),
+        ?assertEqual(Stable, listener_ref(Ports, b)),
+        ?assertNotEqual(OldRef, listener_ref(Ports, a)),
+        ?assertEqual([a, b], installed(Ports)),
+        with_peer(maps:get(a, Ports), a, fun(Restored) -> relay(Restored, B) end),
+        reject_unrouted(B, b)
+    end);
+child_case(warm_api_changes, Fixture) ->
+    with_runtime(Fixture, fun(Ports, Before, A, B) ->
+        ?assertMatch(
+            {error, {uncertain, transport_inventory_mismatch}},
+            opendsc_service:remove_peer(<<"a">>, [make_ref()], now_ms() + 1000)
+        ),
+        relay(A, B),
+        %% Spare endpoint activation: c is added without touching a or b.
+        StableA = listener_ref(Ports, a),
+        StableB = listener_ref(Ports, b),
+        {ok, #{outcome := applied, version := V2}} =
+            opendsc_config:apply(maps:get(version, Before), document([a, b, c])),
+        ?assertEqual(StableA, listener_ref(Ports, a)),
+        ?assertEqual(StableB, listener_ref(Ports, b)),
+        ?assertEqual([a, b, c], installed(Ports)),
+        CRef = listener_ref(Ports, c),
+        with_peer(maps:get(c, Ports), c, fun(C) ->
+            relay(C, B),
+            relay(A, B),
+            ?assertEqual(3010, wrong_endpoint_result(maps:get(c, Ports))),
+            %% Rejected candidates leave transports, version and snapshot untouched.
+            Active = snapshot(),
+            Unknown = (peer(c))#{<<"listener_id">> => <<"unknown">>},
+            ?assertMatch(
+                {error, #{outcome := rejected}},
+                opendsc_config:apply(V2, (document([a, b]))#{
+                    <<"peers">> => [peer(a), peer(b), Unknown]
+                })
+            ),
+            Conflict = (peer(d))#{<<"listener_id">> => <<"c">>},
+            ?assertMatch(
+                {error, #{outcome := rejected}},
+                opendsc_config:apply(V2, (document([a, b]))#{
+                    <<"peers">> => [peer(a), peer(b), peer(c), Conflict]
+                })
+            ),
+            ?assertEqual(Active, snapshot()),
+            ?assertEqual([a, b, c], installed(Ports)),
+            {ok, Occupied} = gen_tcp:listen(
+                maps:get(d, Ports), [binary, {active, false}, {ip, ?IP}]
+            ),
+            try
+                OccupiedCandidate = document([a, b, c, d]),
+                ?assertMatch(
+                    {error, #{outcome := rolled_back}},
+                    opendsc_config:apply(maps:get(version, Active), OccupiedCandidate)
+                ),
+                ?assertEqual(Active, snapshot()),
+                ?assertEqual([a, b, c], installed(Ports))
+            after
+                ok = gen_tcp:close(Occupied)
+            end,
+            %% Targeted teardown: only c receives a DPR; a and b stay connected.
+            Worker = apply_async(Active, document([a, b])),
+            dpr(C),
+            ?assertMatch({ok, #{outcome := applied}}, applied(Worker)),
+            ?assertEqual([a, b], installed(Ports)),
+            ?assertEqual(StableA, listener_ref(Ports, a)),
+            ?assertEqual(StableB, listener_ref(Ports, b)),
+            relay(A, B)
+        end),
+        ?assertEqual({error, econnrefused}, connect(maps:get(c, Ports))),
+        BeforeReuse = snapshot(),
+        ReusedPeer = (peer(d))#{<<"listener_id">> => <<"c">>},
+        ReuseCandidate = (document([a, b, d]))#{
+            <<"peers">> => [peer(a), peer(b), ReusedPeer]
+        },
+        {ok, #{outcome := applied}} =
+            opendsc_config:apply(maps:get(version, BeforeReuse), ReuseCandidate),
+        ?assertNotEqual(CRef, listener_ref(Ports, c)),
+        with_peer(maps:get(c, Ports), d, fun(D) ->
+            relay(D, B),
+            Active = snapshot(),
+            Worker = apply_async(Active, document([a, b])),
+            dpr(D),
+            ?assertMatch({ok, #{outcome := applied}}, applied(Worker))
+        end),
+        BeforeSwap = snapshot(),
+        OldARef = listener_ref(Ports, a),
+        OldBRef = listener_ref(Ports, b),
+        SwapCandidate = (document([a, b]))#{
+            <<"peers">> => [
+                (peer(a))#{<<"listener_id">> => <<"b">>},
+                (peer(b))#{<<"listener_id">> => <<"tcp-primary">>}
+            ]
+        },
+        Swap = apply_async(BeforeSwap, SwapCandidate),
+        dpr(A),
+        dpr(B),
+        ?assertMatch({ok, #{outcome := applied}}, applied(Swap)),
+        ?assertNotEqual(OldARef, listener_ref(Ports, a)),
+        ?assertNotEqual(OldBRef, listener_ref(Ports, b)),
+        with_peer(maps:get(b, Ports), a, fun(SwappedA) ->
+            with_peer(maps:get(a, Ports), b, fun(SwappedB) ->
+                relay(SwappedA, SwappedB)
+            end)
+        end),
+        BeforePairAdd = snapshot(),
+        PairCandidate = SwapCandidate#{
+            <<"peers">> => maps:get(<<"peers">>, SwapCandidate) ++ [peer(c), peer(d)]
+        },
+        {ok, #{outcome := applied}} =
+            opendsc_config:apply(
+                maps:get(version, BeforePairAdd), PairCandidate
+            ),
+        with_peer(maps:get(b, Ports), a, fun(SwappedA) ->
+            with_peer(maps:get(a, Ports), b, fun(SwappedB) ->
+                with_peer(maps:get(c, Ports), c, fun(C) ->
+                    with_peer(maps:get(d, Ports), d, fun(D) ->
+                        BeforePairRemove = snapshot(),
+                        RemovePair = #{
+                            <<"schema_version">> => 2,
+                            <<"peers">> => [peer(c), peer(d)],
+                            <<"routes">> => [
+                                #{
+                                    <<"realm">> => <<"target.example.net">>,
+                                    <<"peer_id">> => <<"d">>
+                                }
+                            ]
+                        },
+                        PairRemoval = apply_async(BeforePairRemove, RemovePair),
+                        dpr(SwappedA),
+                        dpr(SwappedB),
+                        ?assertMatch(
+                            {ok, #{outcome := applied}}, applied(PairRemoval)
+                        ),
+                        relay(C, D)
+                    end)
+                end)
+            end)
+        end),
+        BeforeRestore = snapshot(),
+        {ok, #{outcome := applied}} =
+            opendsc_config:apply(maps:get(version, BeforeRestore), document([a, b])),
+        BeforeOutbound = snapshot(),
+        Outbound = outbound_peer(maps:get(d, Ports)),
+        AddOutbound = (document([a, b]))#{
+            <<"peers">> => [peer(a), peer(b), Outbound]
+        },
+        ?assertEqual([], transport_refs(connect)),
+        {ok, #{outcome := applied}} =
+            opendsc_config:apply(maps:get(version, BeforeOutbound), AddOutbound),
+        [OldOutboundRef] = transport_refs(connect),
+        EditedOutbound = Outbound#{<<"port">> => 65534},
+        EditOutbound = (document([a, b]))#{
+            <<"peers">> => [peer(a), peer(b), EditedOutbound]
+        },
+        BeforeEdit = snapshot(),
+        {ok, #{outcome := applied}} =
+            opendsc_config:apply(maps:get(version, BeforeEdit), EditOutbound),
+        [NewOutboundRef] = transport_refs(connect),
+        ?assertNotEqual(OldOutboundRef, NewOutboundRef),
+        BeforeRemove = snapshot(),
+        {ok, #{outcome := applied}} =
+            opendsc_config:apply(maps:get(version, BeforeRemove), document([a, b])),
+        ?assertEqual([], transport_refs(connect))
+    end);
+child_case(warm_outbound_targeted, Fixture) ->
+    with_runtime(Fixture, fun(_Ports, Before, A, B) ->
+        with_tcp_server(fun(Port1, Listener1) ->
+            with_tcp_server(fun(Port2, Listener2) ->
+                Id1 = <<"out-one">>,
+                Id2 = <<"out-two">>,
+                Host1 = <<Id1/binary, ".example.net">>,
+                Host2 = <<Id2/binary, ".example.net">>,
+                Out1 = outbound_peer(Id1, Port1),
+                Out2 = outbound_peer(Id2, Port2),
+                Candidate = (document([a, b]))#{
+                    <<"peers">> => [peer(a), peer(b), Out1, Out2],
+                    <<"routes">> => [
+                        #{<<"realm">> => <<"target.example.net">>, <<"peer_id">> => Id1}
+                    ]
+                },
+                {ok, #{version := Added}} =
+                    opendsc_config:apply(maps:get(version, Before), Candidate),
+                with_outbound_connection(Listener1, Id1, fun(S1) ->
+                    with_outbound_connection(Listener2, Id2, fun(S2) ->
+                        await_outbound(Id1),
+                        await_outbound(Id2),
+                        Ref1 = outbound_ref(Port1),
+                        Ref2 = outbound_ref(Port2),
+                        ?assertNotEqual(Ref1, Ref2),
+                        relay(A, S1, Host1),
+                        RoutedToSecond = Candidate#{
+                            <<"routes">> => [
+                                #{
+                                    <<"realm">> => <<"target.example.net">>,
+                                    <<"peer_id">> => Id2
+                                }
+                            ]
+                        },
+                        {ok, #{outcome := applied}} =
+                            opendsc_config:apply(Added, RoutedToSecond),
+                        relay(A, S2, Host2),
+                        BeforeRemove = snapshot(),
+                        RemoveFirst = RoutedToSecond#{
+                            <<"peers">> => [peer(a), peer(b), Out2]
+                        },
+                        Worker = apply_async(BeforeRemove, RemoveFirst),
+                        Header = receive_dpr(S1),
+                        ?assertEqual(BeforeRemove, snapshot()),
+                        relay(A, S2, Host2),
+                        ok = send_dpa(S1, Header, Host1),
+                        {ok, #{outcome := applied, version := Removed}} = applied(Worker),
+                        ?assertEqual({error, closed}, gen_tcp:recv(S1, 0, 1000)),
+                        ?assertEqual(Ref2, outbound_ref(Port2)),
+                        ?assertEqual([Ref2], transport_refs(connect)),
+                        relay(A, S2, Host2),
+                        {ok, #{version := Readded}} =
+                            opendsc_config:apply(Removed, RoutedToSecond),
+                        with_outbound_connection(Listener1, Id1, fun(NoDpa) ->
+                            await_outbound(Id1),
+                            ?assertNotEqual(Ref1, outbound_ref(Port1)),
+                            BeforeTimeout = snapshot(),
+                            ?assertEqual(Readded, maps:get(version, BeforeTimeout)),
+                            Started = now_ms(),
+                            TimeoutWorker = apply_async(BeforeTimeout, RemoveFirst),
+                            _ = receive_dpr(NoDpa),
+                            ?assertEqual(BeforeTimeout, snapshot()),
+                            relay(A, S2, Host2),
+                            ?assertMatch({ok, #{outcome := applied}}, applied(TimeoutWorker)),
+                            ?assert(
+                                now_ms() - Started =<
+                                    opendsc_service:shutdown_budget(runtime_environment(Fixture)) +
+                                        1000
+                            ),
+                            ?assertEqual({error, closed}, gen_tcp:recv(NoDpa, 0, 1000)),
+                            ?assertEqual(Ref2, outbound_ref(Port2)),
+                            ?assertEqual([Ref2], transport_refs(connect)),
+                            relay(A, S2, Host2)
+                        end),
+                        no_application_forward(B, now_ms() + 100)
+                    end)
+                end)
+            end)
+        end)
+    end);
+child_case(warm_condition_membership, Fixture) ->
+    with_runtime(Fixture, alarm_test_settings(), fun(Ports, Before, A, B) ->
+        Peer = {peer, <<"c">>},
+        Realm = {realm, <<"candidate.example.net">>},
+        await(fun() -> not condition_alarm(peer_down, {peer, <<"a">>}) end),
+        Candidate0 = document([a, b, c]),
+        Candidate = Candidate0#{
+            <<"routes">> => maps:get(<<"routes">>, Candidate0) ++
+                [#{<<"realm">> => <<"candidate.example.net">>, <<"peer_id">> => <<"c">>}]
+        },
+        Token = barrier(before_commit),
+        Worker = apply_async(Before, Candidate),
+        Gate = reached(Token),
+        timer:sleep(150),
+        ?assertNot(condition_alarm(peer_down, Peer)),
+        ?assertNot(condition_alarm(realm_unreachable, Realm)),
+        release(Gate, Token),
+        ?assertMatch({ok, #{outcome := applied}}, applied(Worker)),
+        ok = opendsc_config:test_hook(undefined),
+        await(fun() ->
+            condition_alarm(peer_down, Peer) andalso condition_alarm(realm_unreachable, Realm)
+        end),
+        Store = whereis(opendsc_alarm_store),
+        Monitor = erlang:monitor(process, Store),
+        exit(Store, kill),
+        receive
+            {'DOWN', Monitor, process, Store, _} -> ok
+        after 3000 ->
+            error(alarm_store_did_not_stop)
+        end,
+        await(fun() ->
+            NewStore = whereis(opendsc_alarm_store),
+            is_pid(NewStore) andalso NewStore =/= Store andalso is_pid(whereis(opendsc_alarm))
+        end),
+        await(fun() ->
+            condition_alarm(peer_down, Peer) andalso condition_alarm(realm_unreachable, Realm)
+        end),
+        with_peer(maps:get(c, Ports), c, fun(C) ->
+            await(fun() ->
+                not condition_alarm(peer_down, Peer) andalso
+                    not condition_alarm(realm_unreachable, Realm)
+            end),
+            reject_duplicate(maps:get(c, Ports), c),
+            await(fun() -> condition_alarm(duplicate_peer_connection, Peer) end),
+            timer:sleep(120),
+            ?assertNot(condition_alarm(peer_down, Peer)),
+            ?assertNot(condition_alarm(realm_unreachable, Realm)),
+            Remove = apply_async(snapshot(), document([a, b])),
+            Header = receive_dpr(C),
+            ok = send_dpa(C, Header, <<"c.example.net">>),
+            ?assertMatch({ok, #{outcome := applied}}, applied(Remove)),
+            await(fun() ->
+                not condition_alarm(peer_down, Peer) andalso
+                    not condition_alarm(duplicate_peer_connection, Peer) andalso
+                    not condition_alarm(realm_unreachable, Realm)
+            end),
+            ?assertEqual({error, invalid_alarm}, opendsc_alarm:raise(peer_down, Peer, major, #{})),
+            ?assertEqual(
+                {error, invalid_alarm},
+                opendsc_alarm:raise(realm_unreachable, Realm, critical, #{})
+            )
+        end),
+        relay(A, B)
+    end);
+child_case(warm_condition_generation, Fixture) ->
+    with_runtime(
+        Fixture#{initial_peers => [a, b, c]},
+        alarm_test_settings(),
+        fun(Ports, Before, A, B) ->
+            Peer = {peer, <<"c">>},
+            with_peer(maps:get(c, Ports), c, fun(_Old) ->
+                await(fun() -> not condition_alarm(peer_down, Peer) end),
+                Ref = listener_ref(Ports, c),
+                ok = opendsc_registry:service_event(
+                    {closed, Ref, {'CER', 5010, undefined, undefined}, {listen, []}}
+                ),
+                await(fun() -> condition_alarm(capabilities_exchange_failed, Peer) end)
+            end),
+            await(fun() -> condition_alarm(peer_down, Peer) end),
+            Candidate = (document([a, b, c]))#{
+                <<"peers">> => [peer(a), peer(b), (peer(c))#{<<"listener_id">> => <<"d">>}]
+            },
+            lists:foreach(
+                fun(Decision) ->
+                    Token = barrier(before_commit, Decision),
+                    Watch = watch_peer_up(<<"c">>),
+                    Worker = apply_async(Before, Candidate),
+                    Gate = reached(Token),
+                    with_peer(maps:get(d, Ports), c, fun(C) ->
+                        Owner = observed_peer_up(Watch),
+                        ok = opendsc_registry:peer_up(Owner),
+                        reject_duplicate(maps:get(d, Ports), c),
+                        timer:sleep(150),
+                        ?assert(condition_alarm(peer_down, Peer)),
+                        ?assert(condition_alarm(capabilities_exchange_failed, Peer)),
+                        ?assertNot(condition_alarm(duplicate_peer_connection, Peer)),
+                        release(Gate, Token),
+                        case Decision of
+                            {error, injected_failure} ->
+                                Header = receive_dpr(C),
+                                ok = send_dpa(C, Header, <<"c.example.net">>),
+                                ?assertMatch(
+                                    {error, #{outcome := rolled_back}},
+                                    applied(Worker)
+                                ),
+                                ?assert(condition_alarm(peer_down, Peer)),
+                                ?assert(condition_alarm(capabilities_exchange_failed, Peer)),
+                                ?assertNot(condition_alarm(duplicate_peer_connection, Peer));
+                            continue ->
+                                ?assertMatch({ok, #{outcome := applied}}, applied(Worker)),
+                                await(fun() ->
+                                    not condition_alarm(peer_down, Peer) andalso
+                                        not condition_alarm(capabilities_exchange_failed, Peer)
+                                end)
+                        end
+                    end)
+                end,
+                [{error, injected_failure}, continue]
+            ),
+            relay(A, B)
+        end
+    );
+child_case(warm_condition_hot_route, Fixture) ->
+    with_runtime(
+        Fixture#{initial_peers => [a, b, c]},
+        alarm_test_settings(),
+        fun(_Ports, Before, A, B) ->
+            Peer = {peer, <<"c">>},
+            Realm = {realm, <<"target.example.net">>},
+            await(fun() ->
+                condition_alarm(peer_down, Peer) andalso
+                    not condition_alarm(realm_unreachable, Realm)
+            end),
+            Candidate = (document([a, b, c]))#{
+                <<"routes">> => [
+                    #{<<"realm">> => <<"target.example.net">>, <<"peer_id">> => <<"c">>}
+                ]
+            },
+            {ok, #{version := Changed}} = opendsc_config:apply(
+                maps:get(version, Before), Candidate
+            ),
+            await(fun() -> condition_alarm(realm_unreachable, Realm) end),
+            {ok, _} = opendsc_config:apply(Changed, document([a, b, c])),
+            await(fun() -> not condition_alarm(realm_unreachable, Realm) end),
+            ?assert(condition_alarm(peer_down, Peer)),
+            relay(A, B)
+        end
+    );
+child_case(warm_condition_retry, Fixture) ->
+    with_runtime(Fixture, alarm_test_settings(), fun(_Ports, Before, A, B) ->
+        Peer = {peer, <<"c">>},
+        Alarm = whereis(opendsc_alarm),
+        true = unregister(opendsc_alarm),
+        try
+            {ok, #{version := Added}} = opendsc_config:apply(
+                maps:get(version, Before), document([a, b, c])
+            ),
+            await_condition_delivery_failure(now_ms() + 3000),
+            {ok, _} = opendsc_config:apply(Added, document([a, b])),
+            ok = opendsc_registry:service_event(condition_barrier)
+        after
+            true = register(opendsc_alarm, Alarm)
+        end,
+        timer:sleep(1300),
+        ?assertNot(condition_alarm(peer_down, Peer)),
+        {ok, #{version := AddedAgain}} = opendsc_config:apply(
+            maps:get(version, snapshot()), document([a, b, c])
+        ),
+        await(fun() -> condition_alarm(peer_down, Peer) end),
+        _ = logs(),
+        true = unregister(opendsc_alarm),
+        try
+            {ok, _} = opendsc_config:apply(AddedAgain, document([a, b])),
+            await_condition_delivery_failure(now_ms() + 3000)
+        after
+            true = register(opendsc_alarm, Alarm)
+        end,
+        await(fun() -> not condition_alarm(peer_down, Peer) end),
+        relay(A, B)
+    end);
+child_case(warm_condition_recovery_snapshot, Fixture) ->
+    with_runtime(Fixture, alarm_test_settings(), fun(Ports, Before, A, B) ->
+        Peer = {peer, <<"b">>},
+        Realm = {realm, <<"target.example.net">>},
+        await(fun() ->
+            not condition_alarm(peer_down, Peer) andalso
+                not condition_alarm(realm_unreachable, Realm)
+        end),
+        Revision = maps:get(<<"b">>, maps:get(peer_revisions, Before)),
+        [Owner] = [
+            Pid
+         || Pid <- opendsc_registry:routing_owners(<<"b">>),
+            opendsc_registry:routing_peer(Pid, <<"b">>, Revision)
+        ],
+        Ref = listener_ref(Ports, b),
+        ok = opendsc_registry:service_event({watchdog, Ref, Owner, {okay, down}, []}),
+        await(fun() ->
+            condition_alarm(peer_down, Peer) andalso condition_alarm(realm_unreachable, Realm)
+        end),
+        ok = opendsc_registry:peer_up(Owner),
+        await(fun() ->
+            not condition_alarm(peer_down, Peer) andalso
+                not condition_alarm(realm_unreachable, Realm)
+        end),
+        {ok, _} = opendsc_config:apply(maps:get(version, Before), document([a, b])),
+        ok = opendsc_registry:service_event(condition_barrier),
+        timer:sleep(120),
+        ?assertNot(condition_alarm(peer_down, Peer)),
+        ?assertNot(condition_alarm(realm_unreachable, Realm)),
+        relay(A, B)
+    end);
+child_case(candidate_before_peer_up, Fixture) ->
+    with_runtime(Fixture, fun(Ports, Before, A, B) ->
+        Parent = self(),
+        ok = opendsc_diameter_cb:test_peer_up(fun(Owner, PeerId) ->
+            case PeerId of
+                <<"c">> ->
+                    Parent ! {held_peer_up, Owner},
+                    defer;
+                _ ->
+                    continue
+            end
+        end),
+        Token = barrier(before_commit),
+        Worker = apply_async(Before, document([a, b, c])),
+        Gate = reached(Token),
+        with_peer(maps:get(c, Ports), c, fun(Candidate) ->
+            Owner =
+                receive
+                    {held_peer_up, Pid} -> Pid
+                after 2000 -> error(peer_up_not_held)
+                end,
+            ?assertEqual(Before, snapshot()),
+            reject_without_forward(Candidate, B, c),
+            relay(A, B),
+            release(Gate, Token),
+            ?assertMatch({ok, #{outcome := applied}}, applied(Worker)),
+            ?assert(
+                opendsc_registry:routing_peer(
+                    Owner, <<"c">>, maps:get(<<"c">>, maps:get(peer_revisions, snapshot()))
+                )
+            ),
+            relay(Candidate, B),
+            ok = opendsc_registry:peer_up(Owner),
+            relay(Candidate, B)
+        end)
+    end);
+child_case(same_id_replacement, Fixture) ->
+    with_runtime(Fixture, fun(Ports, Before, A, B) ->
+        [OldOwner] = opendsc_registry:routing_owners(<<"a">>),
+        OldRevision = maps:get(<<"a">>, maps:get(peer_revisions, Before)),
+        OldRef = listener_ref(Ports, a),
+        Stable = listener_ref(Ports, b),
+        Parent = self(),
+        ok = opendsc_diameter_cb:test_peer_up(fun(Owner, Id) ->
+            case Id of
+                <<"a">> -> Parent ! {replacement_owner, Owner};
+                _ -> ok
+            end,
+            continue
+        end),
+        Token = barrier(before_commit),
+        Replacement = (peer(a))#{<<"listener_id">> => <<"c">>},
+        Worker = apply_async(Before, (document([a, b]))#{<<"peers">> => [Replacement, peer(b)]}),
+        dpr(A),
+        Gate = reached(Token),
+        ?assertEqual({error, closed}, gen_tcp:recv(A, 0, 1000)),
+        with_peer(maps:get(c, Ports), a, fun(New) ->
+            NewOwner =
+                receive
+                    {replacement_owner, Pid} -> Pid
+                after 2000 -> error(replacement_not_observed)
+                end,
+            ?assertNotEqual(OldOwner, NewOwner),
+            ?assertNot(opendsc_registry:routing_peer(NewOwner, <<"a">>, OldRevision)),
+            reject_without_forward(New, B, a),
+            release(Gate, Token),
+            ?assertMatch({ok, #{outcome := applied}}, applied(Worker)),
+            NewRevision = maps:get(<<"a">>, maps:get(peer_revisions, snapshot())),
+            ?assertNotEqual(OldRevision, NewRevision),
+            ?assertNot(opendsc_registry:routing_peer(NewOwner, <<"a">>, OldRevision)),
+            ?assert(opendsc_registry:routing_peer(NewOwner, <<"a">>, NewRevision)),
+            ok = opendsc_registry:service_event(
+                {watchdog, OldRef, OldOwner, {okay, down}, []}
+            ),
+            ok = opendsc_registry:service_event({closed, OldRef, timeout, []}),
+            ?assert(opendsc_registry:routing_peer(NewOwner, <<"a">>, NewRevision)),
+            ?assertEqual(Stable, listener_ref(Ports, b)),
+            relay(New, B)
+        end)
+    end);
+child_case(pending_and_duplicate_join, Fixture) ->
+    with_runtime(Fixture, fun(Ports, Before, A, B) ->
+        {ok, Pending} = connect(maps:get(a, Ports)),
+        {ok, Duplicate} = connect(maps:get(a, Ports)),
+        try
+            ok = gen_tcp:send(Duplicate, cer(a)),
+            %% F1 FR-11: a duplicate inbound connection is closed without CEA.
+            ?assertEqual({error, closed}, gen_tcp:recv(Duplicate, 0, 2000)),
+            OldRef = listener_ref(Ports, a),
+            Stable = listener_ref(Ports, b),
+            Worker = apply_async(Before, document([b])),
+            dpr(A),
+            ?assertMatch({ok, #{outcome := applied}}, applied(Worker)),
+            ?assertEqual({error, closed}, gen_tcp:recv(Pending, 0, 1000)),
+            ?assert(
+                lists:member(gen_tcp:recv(Duplicate, 0, 1000), [{error, closed}, {error, enotconn}])
+            ),
+            ?assertEqual(ok, opendsc_registry:await_transport(OldRef, now_ms() + 100)),
+            ?assertEqual(Stable, listener_ref(Ports, b)),
+            reject_unrouted(B, b)
+        after
+            ok = gen_tcp:close(Pending),
+            ok = gen_tcp:close(Duplicate)
+        end
+    end);
+child_case(queued_action_deadline, Fixture) ->
+    with_runtime(Fixture, fun(Ports, _Before, A, B) ->
+        Service = whereis(opendsc_service),
+        Stable = listener_ref(Ports, b),
+        ok = sys:suspend(Service),
+        Deadline = now_ms() + 100,
+        Request = {remove_peer, <<"b">>, Deadline},
+        Parent = self(),
+        _Caller = spawn(fun() ->
+            Parent ! {queued_action_result, gen_server:call(Service, Request, infinity)}
+        end),
+        try
+            await(
+                fun() ->
+                    case process_info(Service, messages) of
+                        {messages, Messages} ->
+                            lists:any(
+                                fun
+                                    ({'$gen_call', _, QueuedRequest}) ->
+                                        QueuedRequest =:= Request;
+                                    (_) ->
+                                        false
+                                end,
+                                Messages
+                            );
+                        _ ->
+                            false
+                    end
+                end,
+                now_ms() + 1000
+            ),
+            timer:sleep(max(0, Deadline - now_ms() + 1))
+        after
+            ok = sys:resume(Service)
+        end,
+        receive
+            {queued_action_result, {error, action_deadline_expired}} -> ok
+        after 1000 ->
+            error(queued_action_result_timeout)
+        end,
+        ?assertEqual(Stable, listener_ref(Ports, b)),
+        relay(A, B)
+    end);
+child_case(late_start_result, Fixture) ->
+    with_runtime(Fixture, #{dpa_timeout_ms => 1000}, fun(Ports, Before, A, B) ->
+        Stable = listener_ref(Ports, b),
+        ?assertEqual(
+            {error, action_deadline_expired},
+            opendsc_service:remove_peer(<<"b">>, now_ms() - 1)
+        ),
+        ?assertEqual(Stable, listener_ref(Ports, b)),
+        relay(A, B),
+        [Owner] = opendsc_registry:routing_owners(<<"a">>),
+        Revision = maps:get(<<"a">>, maps:get(peer_revisions, Before)),
+        {ok, Controller} = opendsc_config_fault_transport:plan([{delay, pass}]),
+        ok = opendsc_service:test_transport(Controller),
+        Parent = self(),
+        ok = opendsc_config:test_hook(fun
+            (restoration_failed, _) ->
+                erlang:display(f10_fatal),
+                Parent ! restoration_failed,
+                continue;
+            (_, _) ->
+                continue
+        end),
+        Budget =
+            opendsc_service:shutdown_budget(
+                (runtime_environment(Fixture))#{dpa_timeout_ms => 1000}
+            ),
+        Started = now_ms(),
+        _ = apply_async(Before, document([a, b, c])),
+        receive
+            {fault_waiting, Controller, _} -> ok
+        after 2000 -> error(start_not_delayed)
+        end,
+        ?assertEqual(Before, snapshot()),
+        relay(A, B),
+        timer:sleep(Budget + 100),
+        ?assert(now_ms() - Started > Budget),
+        Released = opendsc_config_fault_transport:release(Controller),
+        ?assert(Released =:= ok orelse Released =:= {error, no_delayed_start}),
+        receive
+            restoration_failed -> observe_fence(Owner, <<"a">>, Revision, A, B)
+        after 6000 -> error(node_did_not_fail_closed)
+        end,
+        await_fatal()
+    end);
+child_case(outbound_local_start, Fixture) ->
+    with_runtime(Fixture, fun(Ports, Before, A, B) ->
+        Closed = maps:get(c, Ports),
+        assert_unbindable_local(Closed),
+        assert_remote_refused(Closed),
+        Unbindable = (outbound_peer(<<"out-local">>, Closed))#{
+            <<"local_address">> => <<"192.0.2.1">>
+        },
+        Started = now_ms(),
+        LocalResult =
+            opendsc_config:apply(
+                maps:get(version, Before),
+                (document([a, b]))#{<<"peers">> => [peer(a), peer(b), Unbindable]}
+            ),
+        ?assert(now_ms() - Started =< step_budget(Fixture) + 1000),
+        LocalSnapshot = snapshot(),
+        LocalRefs = transport_refs(connect),
+        _ = await_peer_connect_failed(<<"out-local">>, <<"eaddrnotavail">>, now_ms() + 3000),
+        relay(A, B),
+        Refused = outbound_peer(<<"out-remote">>, Closed),
+        Current = snapshot(),
+        ?assertMatch(
+            {ok, #{outcome := applied}},
+            opendsc_config:apply(
+                maps:get(version, Current),
+                (document([a, b]))#{<<"peers">> => [peer(a), peer(b), Refused]}
+            )
+        ),
+        _ = await_peer_connect_failed(<<"out-remote">>, <<"econnrefused">>, now_ms() + 3000),
+        ?assertMatch([_], transport_refs(connect)),
+        ?assertMatch({error, #{outcome := rolled_back}}, LocalResult),
+        ?assertEqual(Before, LocalSnapshot),
+        ?assertEqual([], LocalRefs),
+        relay(A, B)
+    end);
+child_case(Case, Fixture) when Case =:= authority_loss; Case =:= guard_loss ->
+    with_runtime(Fixture, fun(_Ports, Before, A, B) ->
+        [Owner] = opendsc_registry:routing_owners(<<"a">>),
+        Revision = maps:get(<<"a">>, maps:get(peer_revisions, Before)),
+        Token = barrier({before_action, 1}),
+        _ = apply_async(Before, document([a, b, c])),
+        _ = reached(Token),
+        erlang:display(f10_fatal),
+        Victim =
+            case Case of
+                authority_loss -> opendsc_config;
+                guard_loss -> opendsc_config_guard
+            end,
+        exit(whereis(Victim), kill),
+        observe_fence(Owner, <<"a">>, Revision, A, B),
+        await_fatal()
+    end);
+child_case(inverse_failure, Fixture) ->
+    with_runtime(Fixture#{initial_peers => [a, b, d]}, fun(Ports, Before, A, B) ->
+        with_peer(maps:get(d, Ports), d, fun(D) ->
+            [Owner] = opendsc_registry:routing_owners(<<"d">>),
+            Revision = maps:get(<<"d">>, maps:get(peer_revisions, Before)),
+            {ok, Controller} = opendsc_config_fault_transport:plan([fail, inverse_fail]),
+            ok = opendsc_service:test_transport(Controller),
+            fatal_marker_hook(),
+            _ = apply_async(Before, document([b, c, d])),
+            dpr(A),
+            observe_fence(Owner, <<"d">>, Revision, D, B),
+            await_fatal()
+        end)
+    end);
+child_case(rollback_inverse_failure, Fixture) ->
+    with_runtime(Fixture#{initial_peers => [a, b, d]}, fun(Ports, Before, A, B) ->
+        with_peer(maps:get(d, Ports), d, fun(D) ->
+            Boot = maps:get(version, Before),
+            Apply = apply_async(Before, document([b, c, d])),
+            dpr(A),
+            {ok, #{version := Current}} = applied(Apply),
+            with_peer(maps:get(c, Ports), c, fun(C) ->
+                [Owner] = opendsc_registry:routing_owners(<<"d">>),
+                Revision = maps:get(<<"d">>, maps:get(peer_revisions, snapshot())),
+                {ok, Controller} = opendsc_config_fault_transport:plan([fail, inverse_fail]),
+                ok = opendsc_service:test_transport(Controller),
+                fatal_marker_hook(),
+                Parent = self(),
+                Token = make_ref(),
+                spawn(fun() -> Parent ! {Token, opendsc_config:rollback(Current, Boot)} end),
+                dpr(C),
+                observe_fence(Owner, <<"d">>, Revision, D, B),
+                await_fatal()
+            end)
+        end)
+    end);
+child_case(shutdown_during_warm, Fixture) ->
+    with_runtime(Fixture, fun(_Ports, Before, _A, _B) ->
+        {ok, Controller} = opendsc_config_fault_transport:plan([{delay, pass}]),
+        ok = opendsc_service:test_transport(Controller),
+        fatal_marker_hook(),
+        _ = apply_async(Before, document([a, b, c])),
+        receive
+            {fault_waiting, Controller, _} -> ok
+        after 2000 -> error(start_not_delayed)
+        end,
+        Parent = self(),
+        spawn(fun() -> Parent ! {stopped, application:stop(opendsc)} end),
+        receive
+            {stopped, ok} ->
+                ?assertEqual({error, not_ready}, opendsc_config:snapshot()),
+                ?assertEqual(
+                    [<<"a">>, <<"b">>],
+                    [
+                        maps:get(<<"id">>, P)
+                     || P <- maps:get(
+                            <<"peers">>,
+                            json:decode(bytes(maps:get(peers_file, Fixture)))
+                        )
+                    ]
+                ),
+                timer:sleep(?FATAL_BOUND + 100)
+        after 12000 -> error(interrupted_shutdown_did_not_finish)
+        end
+    end);
+child_case(warm_snapshot_traces, #{trace_seed := Seed} = Fixture) ->
+    with_runtime(Fixture, fun(Ports, _Before, A, B) ->
+        Trace = opendsc_config_snapshot_tests:generate_warm(Seed, 100),
+        lists:foreach(
+            fun(Step) ->
+                erlang:display({f10_trace, Seed, Step}),
+                warm_trace(Step, Ports, A, B)
+            end,
+            Trace
+        ),
+        erlang:display({f10_warm_traces_passed, Seed, length(Trace)}),
+        ok
+    end);
+child_case(
+    wildcard_inbound,
+    #{wildcard_address := Wildcard, peer_address := Remote, connect_address := Address} = Fixture
+) ->
+    with_runtime(Fixture#{listener_addresses => #{c => Wildcard}}, fun(Ports, Before, A, B) ->
+        Peer = (peer(c))#{<<"address">> => Remote, <<"local_address">> => Wildcard},
+        Candidate = (document([a, b, c]))#{<<"peers">> => [peer(a), peer(b), Peer]},
+        {ok, #{version := Added}} = opendsc_config:apply(maps:get(version, Before), Candidate),
+        {ok, Wrong} = connect(maps:get(c, Ports), Address),
+        try
+            ok = gen_tcp:send(Wrong, cer(b, Address)),
+            {ok, #diameter_packet{msg = WrongCEA}} = opendsc_test_peer:recv(Wrong, 2000),
+            ?assertEqual(3010, diameter_gen_base_rfc6733:'#get-'('Result-Code', WrongCEA))
+        after
+            ok = gen_tcp:close(Wrong)
+        end,
+        with_peer(maps:get(c, Ports), c, Address, fun(C) ->
+            relay(C, B),
+            Worker = apply_async(#{version => Added}, document([a, b])),
+            dpr(C),
+            ?assertMatch({ok, #{outcome := applied}}, applied(Worker)),
+            ?assertEqual({error, closed}, gen_tcp:recv(C, 0, 1000)),
+            relay(A, B)
+        end)
+    end);
+child_case(same_id_retry, Fixture) ->
+    with_runtime(Fixture, fun(Ports, Before, A, B) ->
+        {ok, #{version := Version}} = opendsc_config:apply(
+            maps:get(version, Before), retry_document()
+        ),
+        with_peer(maps:get(c, Ports), c, fun(C) ->
+            Parent = self(),
+            RetryToken = make_ref(),
+            ok = opendsc_diameter_cb:test_attempt(fun(Tried, Context) ->
+                case Tried of
+                    [<<"c">>] ->
+                        Parent ! {retry_held, self(), RetryToken, Context},
+                        receive
+                            {release_retry, RetryToken} -> continue
+                        after 10000 -> error(retry_barrier_timeout)
+                        end;
+                    _ ->
+                        continue
+                end
+            end),
+            Hop = 4101,
+            ok = gen_tcp:send(A, request(Hop, <<"target.example.net">>)),
+            {ok, #diameter_packet{header = First}} = opendsc_test_peer:recv(C, 2000),
+            send_relay_answer(C, First, 3004),
+            {RetryWorker, Captured} =
+                receive
+                    {retry_held, Pid, RetryToken, Context} -> {Pid, Context}
+                after 2000 -> error(retry_not_held)
+                end,
+            OldRevision = maps:get(<<"b">>, maps:get(revisions, Captured)),
+            Replacement = (peer(b))#{<<"listener_id">> => <<"d">>},
+            NewDocument = (document([a, b, c]))#{
+                <<"peers">> => [peer(a), Replacement, peer(c)]
+            },
+            Worker = apply_async(#{version => Version}, NewDocument),
+            dpr(B),
+            ?assertMatch({ok, #{outcome := applied}}, applied(Worker)),
+            PeerUp = watch_peer_up(<<"b">>),
+            with_peer(maps:get(d, Ports), b, fun(NewB) ->
+                Owner = observed_peer_up(PeerUp),
+                NewRevision = maps:get(<<"b">>, maps:get(peer_revisions, snapshot())),
+                ?assertNotEqual(OldRevision, NewRevision),
+                ?assert(opendsc_registry:routing_peer(Owner, <<"b">>, NewRevision)),
+                ?assertNot(opendsc_registry:routing_peer(Owner, <<"b">>, OldRevision)),
+                RetryWorker ! {release_retry, RetryToken},
+                {ok, #diameter_packet{header = Reply, msg = Answer}} =
+                    opendsc_test_peer:recv(A, 2000),
+                ?assertEqual(Hop, Reply#diameter_header.hop_by_hop_id),
+                ?assertEqual(3004, diameter_gen_base_rfc6733:'#get-'('Result-Code', Answer)),
+                ?assertEqual({error, timeout}, opendsc_test_peer:recv(NewB, 100)),
+                ?assertEqual({error, timeout}, opendsc_test_peer:recv(C, 100)),
+                ok = opendsc_diameter_cb:test_attempt(undefined),
+                relay(A, NewB)
+            end)
+        end)
+    end);
+child_case(publication_crash, #{crash_point := Point} = Fixture) ->
+    with_runtime(Fixture, fun(_Ports, Before, _A, _B) ->
+        {ok, #{version := Old, persisted := true}} =
+            opendsc_config:apply(maps:get(version, Before), document([a, b])),
+        Hook = fun
+            (At, _) when At =:= Point ->
+                #{version := Current} = snapshot(),
+                ?assert(Current > Old),
+                write_private(crash_record(Fixture), io_lib:format("~tp.~n", [{Old, Current}])),
+                erlang:display(f10_publication_crash),
+                erlang:halt(75);
+            (_, _) ->
+                continue
+        end,
+        opendsc_config_store:with_io_test_hook(Hook, fun() ->
+            opendsc_config:apply(Old, changed_document(1))
+        end),
+        error(publication_crash_point_not_reached)
+    end);
+child_case(restart_after_crash, Fixture) ->
+    {ok, [{Old, New}]} = file:consult(crash_record(Fixture)),
+    start(runtime_environment(Fixture), Fixture),
+    #{version := Active, operational := Operational} = snapshot(),
+    ?assert(Active =:= Old orelse Active =:= New),
+    ?assertEqual(
+        case Active of
+            Old -> 1;
+            New -> 2
+        end,
+        length(maps:get(routes, Operational))
+    ),
+    Primary = json:decode(bytes(maps:get(peers_file, Fixture))),
+    ?assertEqual(Active, maps:get(<<"version">>, Primary)),
+    lists:foreach(
+        fun(#{<<"version">> := V, <<"sha256">> := Digest}) ->
+            Document = json:decode(
+                bytes(
+                    filename:join([
+                        maps:get(config_state_dir, Fixture),
+                        "versions",
+                        integer_to_list(V) ++ ".json"
+                    ])
+                )
+            ),
+            ?assertEqual(V, maps:get(<<"version">>, Document)),
+            ?assertEqual(Digest, maps:get(<<"sha256">>, Document)),
+            ?assertEqual(ok, opendsc_config_store:verify(Document, stored))
+        end,
+        maps:get(<<"history">>, Primary)
+    );
+child_case(permission_stale_retry, Fixture) ->
+    with_runtime(Fixture, fun(_Ports, Before, A, B) ->
+        Directory = maps:get(directory, Fixture),
+        Probe = filename:join(Directory, "permission-probe"),
+        ok = opendsc_config:test_hook(fun
+            (after_commit, _) ->
+                ok = file:change_mode(Directory, 8#500),
+                ?assertEqual({error, eacces}, file:open(Probe, [write, exclusive])),
+                continue;
+            (_, _) ->
+                continue
+        end),
+        _ = logs(),
+        try
+            {ok, #{version := First, persisted := false}} =
+                opendsc_config:apply(maps:get(version, Before), changed_document(1)),
+            ?assertEqual(First, maps:get(version, snapshot())),
+            relay(A, B),
+            await(fun() -> alarm(configuration_persistence_failed) end),
+            Token = barrier(after_persist_failure),
+            Worker = apply_async(snapshot(), changed_document(2)),
+            Gate = reached(Token),
+            Latest = maps:get(version, snapshot()),
+            ?assert(Latest > First),
+            relay(A, B),
+            timer:sleep(150),
+            ok = file:change_mode(Directory, 8#700),
+            release(Gate, Token),
+            ?assertMatch({ok, #{version := Latest, persisted := false}}, applied(Worker)),
+            ok = opendsc_config:test_hook(undefined),
+            await_persisted(Latest),
+            ?assertEqual(
+                Latest,
+                maps:get(<<"version">>, json:decode(bytes(maps:get(peers_file, Fixture))))
+            ),
+            await(fun() -> not alarm(configuration_persistence_failed) end),
+            ?assertEqual([], [
+                Event
+             || #{<<"event">> := <<"config.persisted">>} = Event <- logs(),
+                opendsc_log_test_helpers:field(Event, <<"version">>) =:= First
+            ]),
+            relay(A, B)
+        after
+            ok = file:change_mode(Directory, 8#700)
+        end
+    end);
+child_case(storage_failure, #{fault_point := Point, visible_version := Visible} = Fixture) ->
+    with_runtime(Fixture, fun(_Ports, Before, A, B) ->
+        Previous = maps:get(version, Before),
+        Recovery = bytes(maps:get(last_known_good, Fixture)),
+        Parent = self(),
+        Hook = fun
+            (At, Version) when At =:= Point ->
+                Parent ! {persistence_fault, At, Version},
+                {return, {error, enospc}};
+            (_, _) ->
+                continue
+        end,
+        _ = logs(),
+        New = opendsc_config_store:with_io_test_hook(Hook, fun() ->
+            {ok, #{version := Applied, persisted := false}} =
+                opendsc_config:apply(Previous, changed_document(1)),
+            receive
+                {persistence_fault, Point, _} -> ok
+            after 1000 -> error({persistence_fault_not_reached, Point})
+            end,
+            {ok, #{
+                active_version := Applied,
+                persisted_version := Previous,
+                pending := Pending
+            }} = opendsc_config:status(),
+            case Point of
+                {version, _} -> ?assertEqual([history, primary], lists:sort(Pending));
+                _ -> ?assertMatch([_], Pending)
+            end,
+            Primary = json:decode(bytes(maps:get(peers_file, Fixture))),
+            ExpectedVisible =
+                case Visible of
+                    previous -> Previous;
+                    current -> Applied
+                end,
+            ?assertEqual(ExpectedVisible, maps:get(<<"version">>, Primary)),
+            ?assertEqual(ok, opendsc_config_store:verify(Primary, stored)),
+            ?assertEqual(Recovery, bytes(maps:get(last_known_good, Fixture))),
+            await(fun() -> alarm(configuration_persistence_failed) end),
+            PendingEvents = logs(),
+            ?assertEqual([Applied], config_event_versions(<<"config.applied">>, PendingEvents)),
+            ?assert(
+                lists:member(
+                    Applied, config_event_versions(<<"config.persistence_failed">>, PendingEvents)
+                )
+            ),
+            ?assertEqual([], config_event_versions(<<"config.persisted">>, PendingEvents)),
+            await_alarm_transition(<<"alarm.raised">>, PendingEvents),
+            relay(A, B),
+            Applied
+        end),
+        await_persisted(New),
+        await(fun() -> not alarm(configuration_persistence_failed) end),
+        ?assertEqual(
+            New, maps:get(<<"version">>, json:decode(bytes(maps:get(peers_file, Fixture))))
+        ),
+        ?assertEqual(Recovery, bytes(maps:get(last_known_good, Fixture))),
+        {ok, #{versions := [#{version := New, persisted := true}]}} = opendsc_config:history(),
+        RetryEvents = logs(),
+        ?assertEqual([], config_event_versions(<<"config.applied">>, RetryEvents)),
+        ?assertEqual([New], config_event_versions(<<"config.persisted">>, RetryEvents)),
+        await_alarm_transition(<<"alarm.cleared">>, RetryEvents),
+        relay(A, B)
+    end);
+child_case(storage_failure_warm, Fixture) ->
+    with_runtime(Fixture, fun(Ports, Before, A, _B) ->
+        Previous = maps:get(version, Before),
+        Recovery = bytes(maps:get(last_known_good, Fixture)),
+        Point = {primary, temporary_open},
+        Parent = self(),
+        Hook = fun
+            (At, Version) when At =:= Point ->
+                Parent ! {persistence_fault, At, Version},
+                {return, {error, enospc}};
+            (_, _) ->
+                continue
+        end,
+        _ = logs(),
+        Candidate = (document([a, b, c]))#{
+            <<"routes">> => [#{<<"realm">> => <<"target.example.net">>, <<"peer_id">> => <<"c">>}]
+        },
+        Applied = opendsc_config_store:with_io_test_hook(Hook, fun() ->
+            {ok, #{version := Version, persisted := false}} = opendsc_config:apply(
+                Previous, Candidate
+            ),
+            receive
+                {persistence_fault, Point, _} -> ok
+            after 1000 ->
+                error(warm_persistence_fault_not_reached)
+            end,
+            {ok, #{
+                active_version := Version,
+                persisted_version := Previous,
+                pending := Pending
+            }} = opendsc_config:status(),
+            ?assert(lists:member(primary, Pending)),
+            Primary = json:decode(bytes(maps:get(peers_file, Fixture))),
+            ?assertEqual(Previous, maps:get(<<"version">>, Primary)),
+            ?assertEqual(ok, opendsc_config_store:verify(Primary, stored)),
+            ?assertEqual(Recovery, bytes(maps:get(last_known_good, Fixture))),
+            await(fun() -> alarm(configuration_persistence_failed) end),
+            FailureEvents = logs(),
+            ?assertEqual([Version], config_event_versions(<<"config.applied">>, FailureEvents)),
+            ?assert(
+                lists:member(
+                    Version,
+                    config_event_versions(<<"config.persistence_failed">>, FailureEvents)
+                )
+            ),
+            ?assertEqual([], config_event_versions(<<"config.persisted">>, FailureEvents)),
+            Version
+        end),
+        with_peer(maps:get(c, Ports), c, fun(C) ->
+            Ref = listener_ref(Ports, c),
+            relay(A, C, <<"c.example.net">>),
+            await_persisted(Applied),
+            ?assertEqual(Ref, listener_ref(Ports, c)),
+            ?assertEqual(
+                Applied,
+                maps:get(<<"version">>, json:decode(bytes(maps:get(peers_file, Fixture))))
+            ),
+            ?assertEqual(Recovery, bytes(maps:get(last_known_good, Fixture))),
+            await(fun() -> not alarm(configuration_persistence_failed) end),
+            RetryEvents = logs(),
+            ?assertEqual([], config_event_versions(<<"config.applied">>, RetryEvents)),
+            ?assertEqual([Applied], config_event_versions(<<"config.persisted">>, RetryEvents)),
+            relay(A, C, <<"c.example.net">>)
+        end)
+    end);
+child_case(fallback_untouched, Fixture) ->
+    with_runtime(Fixture, fun(_Ports, Before, A, B) ->
+        Recovery = bytes(maps:get(last_known_good, Fixture)),
+        ?assertMatch(
+            {ok, #{persisted := true}},
+            opendsc_config:apply(maps:get(version, Before), changed_document(1))
+        ),
+        ?assertEqual(Recovery, bytes(maps:get(last_known_good, Fixture))),
+        stop_runtime(A, B),
+        Broken = <<"synthetic corrupted primary">>,
+        ok = file:write_file(maps:get(peers_file, Fixture), Broken),
+        start(runtime_environment(Fixture), Fixture),
+        ?assertEqual(
+            maps:with([version, operational], Before),
+            maps:with([version, operational], snapshot())
+        ),
+        {ok, #{source := last_known_good}} = opendsc_config:status(),
+        await(fun() -> alarm(configuration_last_known_good) end),
+        timer:sleep(350),
+        ?assertEqual(Broken, bytes(maps:get(peers_file, Fixture))),
+        {ok, #{version := Repaired, persisted := true}} =
+            opendsc_config:apply(maps:get(version, Before), document([a, b])),
+        ?assert(Repaired > maps:get(version, Before)),
+        await(fun() -> not alarm(configuration_last_known_good) end)
+    end);
+child_case(fallback_rollback_repair, Fixture) ->
+    with_runtime(Fixture, fun(_Ports, Before, A, B) ->
+        Boot = maps:get(version, Before),
+        {ok, #{persisted := true}} = opendsc_config:apply(Boot, changed_document(1)),
+        stop_runtime(A, B),
+        Broken = <<"synthetic corrupted primary">>,
+        ok = file:write_file(maps:get(peers_file, Fixture), Broken),
+        start(runtime_environment(Fixture), Fixture),
+        {ok, #{source := last_known_good, active_version := Recovery}} =
+            opendsc_config:status(),
+        ?assertEqual(Boot, Recovery),
+        await(fun() -> alarm(configuration_last_known_good) end),
+        Result = opendsc_config_store:with_io_test_hook(
+            fun
+                ({primary, temporary_open}, _) -> {return, {error, enospc}};
+                (_, _) -> continue
+            end,
+            fun() -> opendsc_config:rollback(Recovery, Recovery) end
+        ),
+        {ok, #{version := New, persisted := false, rollback_source := Recovery}} = Result,
+        await(fun() -> alarm(configuration_persistence_failed) end),
+        ?assert(alarm(configuration_last_known_good)),
+        ?assertEqual(Broken, bytes(maps:get(peers_file, Fixture))),
+        await_persisted(New),
+        await(fun() ->
+            not alarm(configuration_persistence_failed) andalso
+                not alarm(configuration_last_known_good)
+        end),
+        {ok, #{source := primary, active_version := New, persisted_version := New}} =
+            opendsc_config:status(),
+        ?assert(New > Recovery)
+    end);
+child_case(neither_source, Fixture) ->
+    with_runtime(Fixture, fun(_Ports, _Before, A, B) ->
+        stop_runtime(A, B),
+        ok = file:write_file(maps:get(peers_file, Fixture), <<"invalid primary">>),
+        ok = file:write_file(maps:get(last_known_good, Fixture), <<"invalid recovery">>),
+        configure(runtime_environment(Fixture)),
+        ?assertMatch({error, _}, application:ensure_all_started(opendsc)),
+        ?assertEqual({error, not_ready}, opendsc_config:snapshot()),
+        ?assertEqual(undefined, whereis(opendsc_service))
+    end);
+child_case(startup_promotion, Fixture) ->
+    with_runtime(Fixture, fun(Ports, Before, A, B) ->
+        Recovery = bytes(maps:get(last_known_good, Fixture)),
+        {ok, #{version := New, persisted := true}} =
+            opendsc_config:apply(maps:get(version, Before), changed_document(1)),
+        ?assertEqual(Recovery, bytes(maps:get(last_known_good, Fixture))),
+        stop_runtime(A, B),
+        {ok, Occupied} = gen_tcp:listen(
+            maps:get(a, Ports), [{ip, ?IP}, {active, false}, {reuseaddr, true}]
+        ),
+        try
+            configure(runtime_environment(Fixture)),
+            ?assertMatch({error, _}, application:ensure_all_started(opendsc)),
+            ?assertEqual(Recovery, bytes(maps:get(last_known_good, Fixture)))
+        after
+            ok = gen_tcp:close(Occupied)
+        end,
+        start(runtime_environment(Fixture), Fixture),
+        await(fun() -> recovery_version(Fixture) =:= New end),
+        ?assert(lists:keymember(opendsc, 1, application:which_applications()))
+    end);
+child_case(startup_resource_fallback, Fixture) ->
+    with_runtime(Fixture, fun(Ports, Before, A, B) ->
+        Recovery = bytes(maps:get(last_known_good, Fixture)),
+        Candidate = (document([a, b, c]))#{
+            <<"routes">> => [#{<<"realm">> => <<"target.example.net">>, <<"peer_id">> => <<"c">>}]
+        },
+        {ok, #{version := New, persisted := true}} =
+            opendsc_config:apply(maps:get(version, Before), Candidate),
+        Primary = bytes(maps:get(peers_file, Fixture)),
+        stop_runtime(A, B),
+        {ok, Occupied} = gen_tcp:listen(
+            maps:get(c, Ports), [{ip, ?IP}, {active, false}, {reuseaddr, true}]
+        ),
+        try
+            configure(runtime_environment(Fixture)),
+            ?assertMatch({ok, _}, application:ensure_all_started(opendsc)),
+            await(fun() -> alarm(configuration_last_known_good) end),
+            ?assertEqual(Recovery, bytes(maps:get(last_known_good, Fixture))),
+            ?assertEqual(Primary, bytes(maps:get(peers_file, Fixture))),
+            {ok, #{source := last_known_good, active_version := RecoveryVersion}} =
+                opendsc_config:status(),
+            ?assert(RecoveryVersion < New),
+            with_peer(maps:get(a, Ports), a, fun(RecoveredA) ->
+                with_peer(maps:get(b, Ports), b, fun(RecoveredB) ->
+                    relay(RecoveredA, RecoveredB)
+                end)
+            end)
+        after
+            ok = gen_tcp:close(Occupied)
+        end
+    end);
+child_case(startup_legacy_managed_primary, Fixture) ->
+    with_runtime(Fixture, fun(_Ports, _Before, A, B) ->
+        stop_runtime(A, B),
+        LegacyMap = #{
+            <<"a">> => <<"tcp-primary">>,
+            <<"b">> => <<"b">>,
+            <<"unused-peer">> => <<"d">>
+        },
+        [Current, Older] = [
+            legacy_stored_document(Version, Ids, RoutePeer)
+         || {Version, Ids, RoutePeer} <- [{5, [a, b], <<"b">>}, {4, [a], <<"a">>}]
+        ],
+        Primary = Current#{
+            <<"history">> => [
+                maps:with([<<"version">>, <<"sha256">>], Current),
+                maps:with([<<"version">>, <<"sha256">>], Older)
+            ]
+        },
+        VersionsDir = filename:join(maps:get(config_state_dir, Fixture), "versions"),
+        lists:foreach(
+            fun(Document) ->
+                Path = filename:join(
+                    VersionsDir,
+                    integer_to_list(maps:get(<<"version">>, Document)) ++ ".json"
+                ),
+                ok = file:write_file(Path, opendsc_config_store:canonical(Document)),
+                ok = file:change_mode(Path, 8#600)
+            end,
+            [Current, Older]
+        ),
+        ok = file:write_file(
+            maps:get(peers_file, Fixture), opendsc_config_store:canonical(Primary)
+        ),
+        _ = logs(),
+        Environment = (runtime_environment(Fixture))#{
+            legacy_inbound_listener_map => LegacyMap
+        },
+        start(Environment, Fixture),
+        await(fun() ->
+            case opendsc_config:history() of
+                {ok, _} -> true;
+                _ -> false
+            end
+        end),
+        {ok, #{source := primary, active_version := Version, persisted_version := Version}} =
+            opendsc_config:status(),
+        ?assert(Version > 5),
+        {ok, History} = opendsc_config:history(),
+        ?assertEqual(
+            [Version, Version - 1],
+            [maps:get(version, Entry) || Entry <- maps:get(versions, History)]
+        ),
+        #{<<"schema_version">> := 2, <<"history">> := Manifest} =
+            json:decode(bytes(maps:get(peers_file, Fixture))),
+        ?assertEqual(
+            [Version, Version - 1],
+            [maps:get(<<"version">>, Entry) || Entry <- Manifest]
+        ),
+        {ok, CurrentExport} = opendsc_config:export(Version),
+        #{
+            <<"schema_version">> := 2,
+            <<"peers">> := CurrentPeers,
+            <<"routes">> := [#{<<"peers">> := [#{<<"peer_id">> := <<"b">>}]}]
+        } =
+            json:decode(CurrentExport),
+        ?assertEqual(
+            [{<<"a">>, <<"tcp-primary">>}, {<<"b">>, <<"b">>}],
+            lists:sort([
+                {maps:get(<<"id">>, Peer), maps:get(<<"listener_id">>, Peer)}
+             || Peer <- CurrentPeers
+            ])
+        ),
+        {ok, OlderExport} = opendsc_config:export(Version - 1),
+        #{
+            <<"schema_version">> := 2,
+            <<"peers">> := [OlderPeer],
+            <<"routes">> := [#{<<"peers">> := [#{<<"peer_id">> := <<"a">>}]}]
+        } = json:decode(OlderExport),
+        ?assertEqual(<<"a">>, maps:get(<<"id">>, OlderPeer)),
+        Events = logs(),
+        ?assertEqual([Version], config_event_versions(<<"config.migrated">>, Events)),
+        ?assertEqual([], config_event_versions(<<"config.applied">>, Events)),
+        [Migrated] = [Event || #{<<"event">> := <<"config.migrated">>} = Event <- Events],
+        ?assertEqual(1, opendsc_log_test_helpers:field(Migrated, <<"source_schema_version">>)),
+        ?assertEqual(2, opendsc_log_test_helpers:field(Migrated, <<"target_schema_version">>))
+    end);
+child_case(registry_restart_after_apply, Fixture) ->
+    with_runtime(Fixture, fun(Ports, Before, A, B) ->
+        Candidate0 = document([a, b, c]),
+        Candidate = Candidate0#{
+            <<"routes">> => [
+                #{<<"realm">> => <<"target.example.net">>, <<"peer_id">> => <<"c">>}
+            ]
+        },
+        {ok, #{version := Applied, persisted := true}} =
+            opendsc_config:apply(maps:get(version, Before), Candidate),
+        Registry = whereis(opendsc_registry),
+        Service = whereis(opendsc_service),
+        RegistryMonitor = erlang:monitor(process, Registry),
+        ServiceMonitor = erlang:monitor(process, Service),
+        exit(Registry, kill),
+        dpr(A),
+        dpr(B),
+        receive
+            {'DOWN', RegistryMonitor, process, Registry, _} -> ok
+        after 3000 ->
+            error(registry_did_not_restart)
+        end,
+        receive
+            {'DOWN', ServiceMonitor, process, Service, _} -> ok
+        after 6000 ->
+            error(service_did_not_restart)
+        end,
+        await(fun() ->
+            is_pid(whereis(opendsc_registry)) andalso
+                whereis(opendsc_registry) =/= Registry andalso
+                is_pid(whereis(opendsc_service)) andalso
+                whereis(opendsc_service) =/= Service
+        end),
+        ?assertEqual(Applied, maps:get(version, snapshot())),
+        with_peer(maps:get(a, Ports), a, fun(RestartedA) ->
+            with_peer(maps:get(c, Ports), c, fun(RestartedC) ->
+                relay(RestartedA, RestartedC, <<"c.example.net">>)
+            end)
+        end)
+    end);
+child_case(rollback_incompatible_resources, Fixture) ->
+    with_runtime(Fixture#{initial_peers => [a, b, d]}, fun(Ports, Before, A, B) ->
+        Boot = maps:get(version, Before),
+        {ok, #{version := Current}} = opendsc_config:apply(Boot, document([a, b])),
+        CurrentSnapshot = snapshot(),
+        {ok, Occupied} = gen_tcp:listen(
+            maps:get(d, Ports), [{ip, ?IP}, {active, false}, {reuseaddr, true}]
+        ),
+        try
+            ?assertMatch(
+                {error, #{outcome := rolled_back}},
+                opendsc_config:rollback(Current, Boot)
+            ),
+            ?assertEqual(CurrentSnapshot, snapshot()),
+            ?assertEqual([a, b], installed(Ports)),
+            relay(A, B)
+        after
+            ok = gen_tcp:close(Occupied)
+        end
+    end);
+child_case(recovery_obligation, Fixture) ->
+    with_runtime(Fixture, fun(_Ports, Before, A, B) ->
+        Recovery = bytes(maps:get(last_known_good, Fixture)),
+        {ok, #{version := Boot, persisted := true}} =
+            opendsc_config:apply(maps:get(version, Before), changed_document(1)),
+        stop_runtime(A, B),
+        Latest = opendsc_config_store:with_io_test_hook(
+            fun
+                ({lkg, temporary_open}, _) -> {return, {error, enospc}};
+                (_, _) -> continue
+            end,
+            fun() ->
+                start(runtime_environment(Fixture), Fixture),
+                ?assertEqual(Boot, maps:get(version, snapshot())),
+                await(fun() -> alarm(configuration_persistence_failed) end),
+                ?assertEqual(Recovery, bytes(maps:get(last_known_good, Fixture))),
+                {ok, #{version := New, persisted := false}} =
+                    opendsc_config:apply(Boot, changed_document(2)),
+                ?assertEqual(
+                    New,
+                    maps:get(<<"version">>, json:decode(bytes(maps:get(peers_file, Fixture))))
+                ),
+                New
+            end
+        ),
+        await_persisted(Latest),
+        ?assertEqual(Boot, recovery_version(Fixture)),
+        ?assertEqual(
+            Latest,
+            maps:get(<<"version">>, json:decode(bytes(maps:get(peers_file, Fixture))))
+        ),
+        await(fun() -> not alarm(configuration_persistence_failed) end)
+    end);
+child_case(history_pending_rollback, Fixture) ->
+    with_runtime(Fixture, fun(_Ports, Before, A, B) ->
+        Boot = maps:get(version, Before),
+        Recovery = bytes(maps:get(last_known_good, Fixture)),
+        Versions = lists:foldl(
+            fun(Index, Acc) ->
+                {ok, #{version := New, persisted := true}} =
+                    opendsc_config:apply(hd(Acc), changed_document(Index)),
+                [New | Acc]
+            end,
+            [Boot],
+            lists:seq(1, 5)
+        ),
+        {ok, #{versions := Retained, last_known_good := #{version := Boot}}} =
+            opendsc_config:history(),
+        ?assertEqual(lists:sublist(Versions, 3), [maps:get(version, V) || V <- Retained]),
+        {ok, Export} = opendsc_config:export(Boot),
+        ?assertEqual(
+            maps:without(
+                [<<"version">>, <<"sha256">>, <<"history">>], json:decode(Recovery)
+            ),
+            json:decode(Export)
+        ),
+        ?assertEqual(Recovery, bytes(maps:get(last_known_good, Fixture))),
+        Latest = opendsc_config_store:with_io_test_hook(
+            fun
+                ({primary, temporary_open}, _) -> {return, {error, enospc}};
+                (_, _) -> continue
+            end,
+            fun() ->
+                {ok, #{version := New, persisted := false, rollback_source := Boot}} =
+                    opendsc_config:rollback(hd(Versions), Boot),
+                ?assert(New > hd(Versions)),
+                ?assertEqual(maps:get(operational, Before), maps:get(operational, snapshot())),
+                ?assertEqual(
+                    {error, {version_conflict, New}},
+                    opendsc_config:rollback(hd(Versions), Boot)
+                ),
+                reject_realm(A, changed_realm(5)),
+                ?assertEqual({error, timeout}, opendsc_test_peer:recv(B, 100)),
+                relay(A, B),
+                New
+            end
+        ),
+        await_persisted(Latest)
+    end).
+
+warm_trace({hot, Index}, _Ports, A, B) ->
+    Before = snapshot(),
+    {ok, #{version := Version}} = opendsc_config:apply(
+        maps:get(version, Before), changed_document(Index)
+    ),
+    Hop = 5000 + Index,
+    ok = gen_tcp:send(A, request(Hop, changed_realm(Index))),
+    {ok, #diameter_packet{header = Header}} = opendsc_test_peer:recv(B, 2000),
+    {ok, #{version := Next}} = opendsc_config:apply(Version, document([a, b])),
+    ?assert(Next > Version),
+    send_relay_answer(B, Header, 2001),
+    {ok, #diameter_packet{header = Reply}} = opendsc_test_peer:recv(A, 2000),
+    ?assertEqual(Hop, Reply#diameter_header.hop_by_hop_id),
+    reject_realm(A, changed_realm(Index), [3003]),
+    ?assertEqual({error, timeout}, opendsc_test_peer:recv(B, 20));
+warm_trace({invalid, _Index}, Ports, A, B) ->
+    Before = snapshot(),
+    Intent = transport_intent(Ports),
+    Invalid = (document([a, b]))#{
+        <<"routes">> => [#{<<"realm">> => <<"failed.example.net">>, <<"peer_id">> => <<"missing">>}]
+    },
+    ?assertMatch(
+        {error, #{outcome := rejected}}, opendsc_config:apply(maps:get(version, Before), Invalid)
+    ),
+    ?assertEqual(Before, snapshot()),
+    ?assertEqual(Intent, transport_intent(Ports)),
+    reject_realm(A, <<"failed.example.net">>, [3003]),
+    relay(A, B);
+warm_trace({compensated, _Index}, Ports, A, B) ->
+    Before = snapshot(),
+    Parent = self(),
+    Token = make_ref(),
+    ok = opendsc_config:test_hook(fun
+        (before_commit, _) ->
+            Parent ! {compensation_held, self(), Token},
+            receive
+                {release_compensation, Token} -> {error, injected_action_failure}
+            after 10000 -> error(compensation_barrier_timeout)
+            end;
+        (_, _) ->
+            continue
+    end),
+    Worker = apply_async(Before, document([a, b, c])),
+    Gate =
+        receive
+            {compensation_held, Pid, Token} -> Pid
+        after 2000 -> error(compensation_not_held)
+        end,
+    with_peer(maps:get(c, Ports), c, fun(C) ->
+        ?assertEqual(Before, snapshot()),
+        reject_without_forward(C, B, c),
+        relay(A, B),
+        Gate ! {release_compensation, Token},
+        dpr(C),
+        ?assertMatch({error, #{outcome := rolled_back}}, applied(Worker)),
+        ?assertEqual(Before, snapshot()),
+        ?assertEqual([a, b], installed(Ports)),
+        ?assertEqual({error, closed}, gen_tcp:recv(C, 0, 1000))
+    end),
+    ok = opendsc_config:test_hook(undefined),
+    relay(A, B);
+warm_trace({same_id, _Index}, Ports, A, B) ->
+    {ok, #{version := Added}} = opendsc_config:apply(
+        maps:get(version, snapshot()), document([a, b, c])
+    ),
+    with_peer(maps:get(c, Ports), c, fun(C) ->
+        relay(C, B),
+        Before = snapshot(),
+        OldRevision = maps:get(<<"c">>, maps:get(peer_revisions, Before)),
+        Token = barrier(before_commit),
+        Replacement = (peer(c))#{<<"listener_id">> => <<"d">>},
+        Candidate = (document([a, b, c]))#{
+            <<"peers">> => [peer(a), peer(b), Replacement]
+        },
+        Worker = apply_async(#{version => Added}, Candidate),
+        dpr(C),
+        Gate = reached(Token),
+        PeerUp = watch_peer_up(<<"c">>),
+        with_peer(maps:get(d, Ports), c, fun(NewC) ->
+            Owner = observed_peer_up(PeerUp),
+            ?assertNot(opendsc_registry:routing_peer(Owner, <<"c">>, OldRevision)),
+            reject_without_forward(NewC, B, c),
+            ?assertEqual(Before, snapshot()),
+            release(Gate, Token),
+            ?assertMatch({ok, #{outcome := applied}}, applied(Worker)),
+            NewRevision = maps:get(<<"c">>, maps:get(peer_revisions, snapshot())),
+            ?assertNotEqual(OldRevision, NewRevision),
+            ?assert(opendsc_registry:routing_peer(Owner, <<"c">>, NewRevision)),
+            ?assertNot(opendsc_registry:routing_peer(Owner, <<"c">>, OldRevision)),
+            relay(NewC, B),
+            ok = opendsc_config:test_hook(undefined),
+            Remove = apply_async(snapshot(), document([a, b])),
+            dpr(NewC),
+            ?assertMatch({ok, #{outcome := applied}}, applied(Remove))
+        end)
+    end),
+    relay(A, B).
+
+retry_document() ->
+    (document([a, b, c]))#{
+        <<"routes">> => [
+            #{
+                <<"realm">> => <<"target.example.net">>,
+                <<"peers">> => [
+                    #{<<"peer_id">> => <<"c">>, <<"priority">> => 2},
+                    #{<<"peer_id">> => <<"b">>, <<"priority">> => 1}
+                ],
+                <<"failover">> => #{<<"result_codes">> => [3004], <<"on_timeout">> => false}
+            }
+        ]
+    }.
+
+send_relay_answer(Socket, Header, Code) ->
+    #diameter_packet{bin = Answer} = diameter_codec:encode(diameter_gen_relay, [
+        Header#diameter_header{is_request = false, is_error = Code >= 3000},
+        #diameter_avp{code = 268, is_mandatory = true, data = <<Code:32>>},
+        #diameter_avp{code = 264, is_mandatory = true, data = <<"synthetic.example.net">>},
+        #diameter_avp{code = 296, is_mandatory = true, data = <<"example.net">>}
+    ]),
+    gen_tcp:send(Socket, Answer).
+
+with_runtime(Fixture, Fun) ->
+    with_runtime(Fixture, #{}, Fun).
+
+with_runtime(Fixture, Overrides, Fun) ->
+    Ports = maps:get(ports, Fixture),
+    Environment = maps:merge(runtime_environment(Fixture), Overrides),
+    Seed = document(maps:get(initial_peers, Fixture, [a, b])),
+    ok = opendsc_config_test_support:write_document(Fixture, Seed),
+    start(Environment, Fixture),
+    Before = snapshot(),
+    with_peer(maps:get(a, Ports), a, fun(A) ->
+        with_peer(maps:get(b, Ports), b, fun(B) ->
+            relay(A, B),
+            Fun(Ports, Before, A, B)
+        end)
+    end).
+
+alarm_test_settings() ->
+    #{
+        alarm_startup_grace_ms => 0,
+        alarm_raise_debounce_ms => 50,
+        alarm_clear_debounce_ms => 50,
+        alarm_duplicate_quiet_ms => 5000
+    }.
+
+reject_duplicate(Port, Id) ->
+    {ok, Duplicate} = connect(Port),
+    try
+        ok = gen_tcp:send(Duplicate, cer(Id)),
+        ?assertEqual({error, closed}, gen_tcp:recv(Duplicate, 0, 2000))
+    after
+        ok = gen_tcp:close(Duplicate)
+    end.
+
+runtime_environment(Fixture) ->
+    Ports = maps:get(ports, Fixture),
+    ListenerAddresses = maps:get(listener_addresses, Fixture, #{}),
+    Template = template_environment(Fixture, Ports),
+    Template#{
+        config_state_dir => maps:get(config_state_dir, Fixture),
+        tcp_listeners => [
+            #{
+                id => atom_to_binary(Id),
+                addresses => [maps:get(Id, ListenerAddresses, <<"127.0.0.1">>)],
+                port => maps:get(Id, Ports)
+            }
+         || Id <- [b, c, d]
+        ],
+        config_persist_retry_ms => 100,
+        config_history_limit => maps:get(history_limit, Fixture, 3),
+        environment_discovery => false,
+        environment_disk_discovery => false,
+        alarm_raise_debounce_ms => 0,
+        alarm_clear_debounce_ms => 0
+    }.
+
+step_budget(Fixture) ->
+    opendsc_service:shutdown_budget(runtime_environment(Fixture)).
+
+template(Fixture, Ports) ->
+    {template_environment(Fixture, Ports), json:decode(bytes(maps:get(peers_file, Fixture)))}.
+
+template_environment(Fixture, Ports) ->
+    {ok, [Applications]} = file:consult(maps:get(sys_config, Fixture)),
+    Environment0 = maps:from_list(proplists:get_value(opendsc, Applications)),
+    Paths = #{
+        peers_file => maps:get(peers_file, Fixture),
+        alarm_history_path => maps:get(alarm_history_path, Fixture),
+        listen_address => <<"127.0.0.1">>,
+        listen_port => maps:get(a, Ports)
+    },
+    Environment1 = maps:merge(Environment0, Paths),
+    case maps:is_key(config_state_dir, Environment0) of
+        true -> Environment1#{config_state_dir => maps:get(config_state_dir, Fixture)};
+        false -> Environment1
+    end.
+
+start(Environment, Fixture) ->
+    configure(Environment),
+    {ok, _} = application:ensure_all_started(opendsc),
+    ?assert(lists:keymember(opendsc, 1, application:which_applications())),
+    await(fun() -> filelib:is_regular(maps:get(last_known_good, Fixture)) end).
+
+configure(Environment) ->
+    case application:load(opendsc) of
+        ok -> ok;
+        {error, {already_loaded, opendsc}} -> ok
+    end,
+    case logger:get_handler_config(f10_config_capture) of
+        {error, {not_found, f10_config_capture}} ->
+            ok = logger:add_handler(
+                f10_config_capture,
+                opendsc_capture_handler,
+                #{level => all, config => #{owner => self()}}
+            );
+        {ok, _} ->
+            ok
+    end,
+    maps:foreach(fun(Key, Value) -> ok = application:set_env(opendsc, Key, Value) end, Environment).
+
+snapshot() ->
+    {ok, Snapshot} = opendsc_config:snapshot(),
+    Snapshot.
+
+document(Ids) ->
+    (opendsc_config_test_support:document([peer(Id) || Id <- Ids]))#{
+        <<"routes">> => [
+            #{
+                <<"realm">> => <<"target.example.net">>, <<"peer_id">> => <<"b">>
+            }
+        ]
+    }.
+
+peer(a) ->
+    opendsc_config_test_support:inbound(<<"a">>, <<"tcp-primary">>);
+peer(Id) ->
+    Binary = atom_to_binary(Id),
+    opendsc_config_test_support:inbound(Binary, Binary).
+
+outbound_peer(Port) ->
+    outbound_peer(<<"out">>, Port).
+
+outbound_peer(Id, Port) ->
+    #{
+        <<"id">> => Id,
+        <<"origin_host">> => <<Id/binary, ".example.net">>,
+        <<"origin_realm">> => <<"example.net">>,
+        <<"direction">> => <<"outbound">>,
+        <<"transport">> => <<"tcp">>,
+        <<"address">> => <<"127.0.0.1">>,
+        <<"local_address">> => <<"127.0.0.1">>,
+        <<"port">> => Port
+    }.
+
+changed_document(Index) ->
+    Base = document([a, b]),
+    Base#{
+        <<"routes">> => maps:get(<<"routes">>, Base) ++
+            [
+                #{<<"realm">> => changed_realm(Index), <<"peer_id">> => <<"b">>}
+            ]
+    }.
+
+changed_realm(Index) ->
+    <<"changed-", (integer_to_binary(Index))/binary, ".example.net">>.
+
+legacy_stored_document(Version, Ids, RoutePeer) ->
+    Content = #{
+        <<"schema_version">> => 1,
+        <<"version">> => Version,
+        <<"peers">> => [
+            maps:remove(<<"listener_id">>, peer(Id))
+         || Id <- Ids
+        ],
+        <<"routes">> => [#{<<"realm">> => <<"target.example.net">>, <<"peer_id">> => RoutePeer}]
+    },
+    Digest = binary:encode_hex(
+        crypto:hash(sha256, opendsc_config_store:canonical(Content)), lowercase
+    ),
+    Content#{<<"sha256">> => Digest}.
+
+ports() ->
+    Sockets = [
+        begin
+            {ok, S} = gen_tcp:listen(0, [{ip, ?IP}, {active, false}]),
+            S
+        end
+     || _ <- lists:seq(1, 4)
+    ],
+    try
+        maps:from_list(
+            lists:zip([a, b, c, d], [
+                begin
+                    {ok, {_, Port}} = inet:sockname(S),
+                    Port
+                end
+             || S <- Sockets
+            ])
+        )
+    after
+        lists:foreach(fun(S) -> ok = gen_tcp:close(S) end, Sockets)
+    end.
+
+connect(Port) -> connect(Port, ?IP).
+
+connect(Port, {_, _, _, _, _, _, _, _} = Address) ->
+    gen_tcp:connect(Address, Port, [inet6, binary, {active, false}], 1000);
+connect(Port, Address) ->
+    gen_tcp:connect(Address, Port, [binary, {active, false}], 1000).
+
+with_peer(Port, Id, Fun) ->
+    with_peer(Port, Id, ?IP, Fun).
+
+with_peer(Port, Id, Address, Fun) ->
+    {ok, Socket} = connect(Port, Address),
+    try
+        ok = gen_tcp:send(Socket, cer(Id, Address)),
+        {ok, #diameter_packet{msg = CEA}} = opendsc_test_peer:recv(Socket, 2000),
+        ?assertEqual(2001, diameter_gen_base_rfc6733:'#get-'('Result-Code', CEA)),
+        Fun(Socket)
+    after
+        ok = gen_tcp:close(Socket)
+    end.
+
+with_tcp_server(Fun) ->
+    {ok, Listener} = gen_tcp:listen(0, [binary, {active, false}, {ip, ?IP}]),
+    try
+        {ok, {_, Port}} = inet:sockname(Listener),
+        Fun(Port, Listener)
+    after
+        ok = gen_tcp:close(Listener)
+    end.
+
+with_outbound_connection(Listener, Id, Fun) ->
+    {ok, Socket} = gen_tcp:accept(Listener, 3000),
+    try
+        {ok, #diameter_packet{header = Header}} = opendsc_test_peer:recv(Socket, 2000),
+        ?assertEqual(257, Header#diameter_header.cmd_code),
+        ?assert(Header#diameter_header.is_request),
+        ok = gen_tcp:send(
+            Socket,
+            opendsc_test_peer:answer(Header, 'CEA', [
+                {'Result-Code', 2001},
+                {'Origin-Host', <<Id/binary, ".example.net">>},
+                {'Origin-Realm', <<"example.net">>},
+                {'Host-IP-Address', [?IP]},
+                {'Vendor-Id', 10415},
+                {'Product-Name', <<"test">>},
+                {'Auth-Application-Id', [16#FFFFFFFF]}
+            ])
+        ),
+        Fun(Socket)
+    after
+        ok = gen_tcp:close(Socket)
+    end.
+
+await_outbound(Id) ->
+    await(fun() ->
+        Owners = opendsc_registry:routing_owners(Id),
+        Connections = diameter:service_info(opendsc, connections),
+        is_list(Connections) andalso
+            lists:any(
+                fun(Connection) ->
+                    case
+                        {
+                            proplists:get_value(peer, Connection),
+                            proplists:get_value(watchdog, Connection)
+                        }
+                    of
+                        {{Owner, _}, {_, _, okay}} -> lists:member(Owner, Owners);
+                        _ -> false
+                    end
+                end,
+                Connections
+            )
+    end).
+
+cer(Id) ->
+    cer(Id, ?IP).
+
+cer(Id, Address) ->
+    Host = maps:get(<<"origin_host">>, peer(Id)),
+    opendsc_test_peer:cer(Host, <<"example.net">>, Address).
+
+relay(Source, Target) ->
+    relay(Source, Target, <<"b.example.net">>).
+
+relay(Source, Target, TargetHost) ->
+    Hop = erlang:unique_integer([positive]) band 16#FFFFFFFF,
+    ok = gen_tcp:send(Source, request(Hop, <<"target.example.net">>)),
+    {ok, #diameter_packet{header = Header}} = opendsc_test_peer:recv(Target, 2000),
+    ?assert(Header#diameter_header.is_request),
+    ?assertEqual(316, Header#diameter_header.cmd_code),
+    #diameter_packet{bin = Answer} = diameter_codec:encode(diameter_gen_relay, [
+        Header#diameter_header{is_request = false},
+        #diameter_avp{code = 268, is_mandatory = true, data = <<2001:32>>},
+        #diameter_avp{code = 264, is_mandatory = true, data = TargetHost},
+        #diameter_avp{code = 296, is_mandatory = true, data = <<"example.net">>}
+    ]),
+    ok = gen_tcp:send(Target, Answer),
+    {ok, #diameter_packet{header = Reply, avps = Avps}} = opendsc_test_peer:recv(Source, 2000),
+    ?assertEqual(Hop, Reply#diameter_header.hop_by_hop_id),
+    [Result] = opendsc_routing:values(268, Avps),
+    ?assertMatch(#diameter_avp{data = <<2001:32>>}, opendsc_routing:header(Result)).
+
+reject_unrouted(Source, _Id) ->
+    reject_realm(Source, <<"unrouted.example.net">>, [3003]).
+
+reject_without_forward(Source, Target, Id) ->
+    reject_unrouted_or_staged(Source, Id),
+    ?assertEqual({error, timeout}, opendsc_test_peer:recv(Target, 100)).
+
+reject_unrouted_or_staged(Source, _Id) ->
+    reject_realm(Source, <<"target.example.net">>, [3002, 3003]).
+
+reject_realm(Source, Realm) ->
+    reject_realm(Source, Realm, [3002, 3003]).
+
+%% RFC 6733 section 6.1.6: 3003 for a realm without a route, 3002 for default-deny.
+reject_realm(Source, Realm, Codes) ->
+    ok = gen_tcp:send(Source, request(19, Realm)),
+    {ok, #diameter_packet{msg = Message}} = opendsc_test_peer:recv(Source, 2000),
+    ?assert(lists:member(diameter_gen_base_rfc6733:'#get-'('Result-Code', Message), Codes)).
+
+request(Hop, Realm) ->
+    #diameter_packet{bin = Bin} = diameter_codec:encode(diameter_gen_relay, [
+        #diameter_header{
+            version = 1,
+            cmd_code = 316,
+            application_id = 16777251,
+            hop_by_hop_id = Hop,
+            end_to_end_id = Hop,
+            is_request = true,
+            is_proxiable = true
+        },
+        #diameter_avp{code = 264, is_mandatory = true, data = <<"a.example.net">>},
+        #diameter_avp{code = 296, is_mandatory = true, data = <<"example.net">>},
+        #diameter_avp{code = 283, is_mandatory = true, data = Realm}
+    ]),
+    Bin.
+
+%% RFC 6733 sections 5.4.2-5.4.5: targeted goaway and DPA.
+dpr(Socket) ->
+    Header = receive_dpr(Socket),
+    send_dpa(Socket, Header, <<"a.example.net">>).
+
+receive_dpr(Socket) ->
+    {ok, #diameter_packet{header = Header, msg = Message}} = opendsc_test_peer:recv(Socket, 3000),
+    ?assertEqual(282, Header#diameter_header.cmd_code),
+    ?assertEqual(2, diameter_gen_base_rfc6733:'#get-'('Disconnect-Cause', Message)),
+    Header.
+
+send_dpa(Socket, Header, Host) ->
+    gen_tcp:send(
+        Socket,
+        opendsc_test_peer:answer(Header, 'DPA', [
+            {'Result-Code', 2001},
+            {'Origin-Host', Host},
+            {'Origin-Realm', <<"example.net">>}
+        ])
+    ).
+
+stop_runtime(A, B) ->
+    Parent = self(),
+    spawn(fun() -> Parent ! {runtime_stopped, application:stop(opendsc)} end),
+    dpr(A),
+    dpr(B),
+    receive
+        {runtime_stopped, ok} -> ok
+    after 6000 -> error(clean_stop_failed)
+    end.
+
+apply_async(Before, Document) ->
+    Parent = self(),
+    Token = make_ref(),
+    spawn(fun() ->
+        Result = gen_server:call(
+            opendsc_config, {apply, maps:get(version, Before), Document}, infinity
+        ),
+        Parent ! {Token, Result}
+    end),
+    Token.
+
+applied(Token) ->
+    receive
+        {Token, Result} -> Result
+    after 20000 -> error(apply_did_not_finish)
+    end.
+
+watch_peer_up(Id) ->
+    Parent = self(),
+    Token = make_ref(),
+    ok = opendsc_diameter_cb:test_peer_up(fun(Owner, PeerId) ->
+        case PeerId =:= Id of
+            true -> Parent ! {peer_up_observed, Token, Owner};
+            false -> ok
+        end,
+        continue
+    end),
+    Token.
+
+observed_peer_up(Token) ->
+    receive
+        {peer_up_observed, Token, Owner} ->
+            ok = opendsc_diameter_cb:test_peer_up(fun(_, _) -> continue end),
+            Owner
+    after 2000 ->
+        error(peer_up_not_observed)
+    end.
+
+barrier(Point) ->
+    barrier(Point, continue).
+
+barrier(Point, Decision) ->
+    Parent = self(),
+    Token = make_ref(),
+    ok = opendsc_config:test_hook(fun
+        (At, _) when At =:= Point ->
+            Parent ! {Token, self()},
+            receive
+                {Token, release} -> Decision
+            after 12000 -> error(barrier_not_released)
+            end;
+        (restoration_failed, _) ->
+            erlang:display(f10_fatal),
+            continue;
+        (_, _) ->
+            continue
+    end),
+    Token.
+
+reached(Token) ->
+    receive
+        {Token, Pid} -> Pid
+    after 5000 -> error(barrier_not_reached)
+    end.
+
+release(Pid, Token) ->
+    Pid ! {Token, release},
+    ok.
+
+fatal_marker_hook() ->
+    ok = opendsc_config:test_hook(fun
+        (restoration_failed, _) ->
+            erlang:display(f10_fatal),
+            continue;
+        (_, _) ->
+            continue
+    end).
+
+await_fatal() -> receive
+    after 12000 -> error(node_did_not_fail_closed)
+    end.
+
+listener_ref(Ports, Id) ->
+    [Ref] = [
+        proplists:get_value(ref, Transport)
+     || Transport <- diameter:service_info(opendsc, transport),
+        proplists:get_value(
+            port,
+            proplists:get_value(transport_config, proplists:get_value(options, Transport))
+        ) =:=
+            maps:get(Id, Ports)
+    ],
+    Ref.
+
+transport_refs(Type) ->
+    [
+        proplists:get_value(ref, Transport)
+     || Transport <- diameter:service_info(opendsc, transport),
+        proplists:get_value(type, Transport) =:= Type
+    ].
+
+outbound_ref(Port) ->
+    [Ref] = [
+        proplists:get_value(ref, Transport)
+     || Transport <- diameter:service_info(opendsc, transport),
+        proplists:get_value(type, Transport) =:= connect,
+        Options <- [proplists:get_value(options, Transport)],
+        Config <- [proplists:get_value(transport_config, Options)],
+        proplists:get_value(rport, Config) =:= Port
+    ],
+    Ref.
+
+wrong_endpoint_result(Port) ->
+    {ok, Socket} = connect(Port),
+    try
+        ok = gen_tcp:send(Socket, cer(d)),
+        {ok, #diameter_packet{msg = Message}} = opendsc_test_peer:recv(Socket, 2000),
+        diameter_gen_base_rfc6733:'#get-'('Result-Code', Message)
+    after
+        ok = gen_tcp:close(Socket)
+    end.
+
+transport_intent(Ports) ->
+    lists:sort([
+        {Id, [
+            {transport_module, proplists:get_value(transport_module, Options)},
+            {transport_config,
+                lists:sort(
+                    [
+                        normalize_generation(Option)
+                     || Option <- proplists:get_value(transport_config, Options),
+                        not (is_tuple(Option) andalso element(1, Option) =:= opendsc_peer)
+                    ]
+                )},
+            {watchdog_timer, proplists:get_value(watchdog_timer, Options)},
+            {capx_timeout, proplists:get_value(capx_timeout, Options)},
+            {disconnect_cb, proplists:get_value(disconnect_cb, Options)}
+        ]}
+     || Id <- [a, b, c, d],
+        Transport <- diameter:service_info(opendsc, transport),
+        Options <- [proplists:get_value(options, Transport)],
+        proplists:get_value(port, proplists:get_value(transport_config, Options)) =:=
+            maps:get(Id, Ports)
+    ]).
+
+%% A restored peer keeps its revision but is staged under a fresh change id.
+normalize_generation({opendsc_generation, Metadata}) when is_map(Metadata) ->
+    {opendsc_generation, maps:without([change_id], Metadata)};
+normalize_generation(Option) ->
+    Option.
+
+observe_fence(Owner, Id, Revision, Source, Target) ->
+    await(
+        fun() ->
+            try opendsc_registry:routing_peer(Owner, Id, Revision) of
+                Eligible -> not Eligible
+            catch
+                exit:{noproc, _} -> true;
+                exit:{normal, _} -> true;
+                exit:{shutdown, _} -> true
+            end
+        end,
+        now_ms() + 15000
+    ),
+    Sent = gen_tcp:send(Source, request(29, <<"target.example.net">>)),
+    ?assert(Sent =:= ok orelse Sent =:= {error, closed}),
+    no_application_forward(Target, now_ms() + 100),
+    erlang:display(f10_dispatch_fenced).
+
+no_application_forward(Socket, Deadline) ->
+    case opendsc_test_peer:recv(Socket, max(0, Deadline - now_ms())) of
+        {ok, #diameter_packet{header = Header}} ->
+            ?assertNot(
+                Header#diameter_header.is_request andalso
+                    Header#diameter_header.cmd_code =:= 316
+            ),
+            case now_ms() < Deadline of
+                true -> no_application_forward(Socket, Deadline);
+                false -> ok
+            end;
+        {error, timeout} ->
+            ok;
+        {error, closed} ->
+            ok
+    end.
+
+installed(Ports) ->
+    lists:sort([
+        Id
+     || Id <- [a, b, c, d],
+        lists:any(
+            fun(Transport) ->
+                proplists:get_value(
+                    port,
+                    proplists:get_value(transport_config, proplists:get_value(options, Transport))
+                ) =:=
+                    maps:get(Id, Ports)
+            end,
+            diameter:service_info(opendsc, transport)
+        )
+    ]).
+
+protected(Path, Type, Mode) ->
+    {ok, Info} = file:read_link_info(Path),
+    ?assertEqual(Type, Info#file_info.type),
+    ?assertEqual(Mode, Info#file_info.mode band 8#7777).
+
+crash_record(#{directory := Directory}) ->
+    filename:join(Directory, "crash-version.config").
+
+write_private(Path, Bytes) ->
+    {ok, File} = file:open(Path, [write, exclusive]),
+    try
+        ok = file:change_mode(Path, 8#600),
+        ok = file:write(File, Bytes)
+    after
+        ok = file:close(File)
+    end.
+
+recovery_version(Fixture) ->
+    maps:get(<<"version">>, json:decode(bytes(maps:get(last_known_good, Fixture)))).
+
+await_persisted(Version) ->
+    await(fun() ->
+        {ok, #{active_version := Active, persisted_version := Durable, pending := Pending}} =
+            opendsc_config:status(),
+        Active =:= Version andalso Durable =:= Version andalso Pending =:= []
+    end).
+
+alarm(Code) ->
+    lists:any(
+        fun
+            (#{key := {Type, {node, Node}}, severity := Severity}) ->
+                Type =:= Code andalso Node =:= node() andalso Severity =:= major;
+            (_) ->
+                false
+        end,
+        opendsc_alarm:active()
+    ).
+
+condition_alarm(Type, Object) ->
+    lists:any(
+        fun
+            (#{key := {T, O}}) -> T =:= Type andalso O =:= Object;
+            (_) -> false
+        end,
+        opendsc_alarm:active()
+    ).
+
+logs() ->
+    receive
+        {json_log, Bytes} -> [json:decode(Bytes) | logs()]
+    after 0 -> []
+    end.
+
+assert_unbindable_local(Port) ->
+    case
+        gen_tcp:connect(
+            ?IP,
+            Port,
+            [{ip, {192, 0, 2, 1}}, binary, {active, false}],
+            1000
+        )
+    of
+        {error, eaddrnotavail} ->
+            ok;
+        {ok, Socket} ->
+            ok = gen_tcp:close(Socket),
+            ct:fail(local_address_was_bindable);
+        {error, Reason} ->
+            ct:fail({unexpected_local_bind_error, Reason})
+    end.
+
+assert_remote_refused(Port) ->
+    ?assertEqual(
+        {error, econnrefused},
+        gen_tcp:connect(?IP, Port, [binary, {active, false}], 1000)
+    ).
+
+await_peer_connect_failed(PeerId, Reason, Deadline) ->
+    receive
+        {json_log, Bytes} ->
+            Event = json:decode(Bytes),
+            case
+                opendsc_log_test_helpers:field(Event, <<"event">>, null) =:=
+                    <<"diameter.peer.connect_failed">> andalso
+                    opendsc_log_test_helpers:field(Event, <<"peer_id">>, null) =:= PeerId andalso
+                    opendsc_log_test_helpers:field(Event, <<"reason">>, null) =:= Reason
+            of
+                true -> Event;
+                false -> await_peer_connect_failed(PeerId, Reason, Deadline)
+            end
+    after max(0, Deadline - now_ms()) ->
+        error({connect_failure_not_observed, PeerId, Reason})
+    end.
+
+await_condition_delivery_failure(Deadline) ->
+    receive
+        {json_log, Bytes} ->
+            case json:decode(Bytes) of
+                #{
+                    <<"event">> := <<"diameter.integration.error">>,
+                    <<"reason">> := #{<<"category">> := <<"alarm_condition_delivery_failed">>}
+                } ->
+                    ok;
+                _ ->
+                    await_condition_delivery_failure(Deadline)
+            end
+    after max(0, Deadline - now_ms()) ->
+        error(alarm_delivery_failure_not_logged)
+    end.
+
+config_event_versions(Name, Events) ->
+    [
+        opendsc_log_test_helpers:field(Event, <<"version">>)
+     || #{<<"event">> := EventName} = Event <- Events, EventName =:= Name
+    ].
+
+await_alarm_transition(Name, Events) when is_list(Events) ->
+    case lists:any(fun(Event) -> persistence_alarm_transition(Name, Event) end, Events) of
+        true -> ok;
+        false -> await_alarm_transition(Name, now_ms() + 3000)
+    end;
+await_alarm_transition(Name, Deadline) when is_integer(Deadline) ->
+    receive
+        {json_log, Bytes} ->
+            case persistence_alarm_transition(Name, json:decode(Bytes)) of
+                true -> ok;
+                false -> await_alarm_transition(Name, Deadline)
+            end
+    after max(0, Deadline - now_ms()) ->
+        error({alarm_transition_not_logged, Name})
+    end.
+
+persistence_alarm_transition(Name, #{<<"event">> := Name, <<"details">> := Details}) ->
+    maps:get(<<"alarm_type">>, Details, undefined) =:= <<"configuration_persistence_failed">>;
+persistence_alarm_transition(_, _) ->
+    false.
+
+bytes(Path) ->
+    {ok, Bytes} = file:read_file(Path),
+    Bytes.
+now_ms() -> erlang:monotonic_time(millisecond).
+await(Fun) -> await(Fun, now_ms() + 3000).
+await(Fun, Deadline) ->
+    case Fun() of
+        true ->
+            ok;
+        false ->
+            ?assert(now_ms() < Deadline),
+            timer:sleep(10),
+            await(Fun, Deadline)
+    end.
+
+source_root(_, 0) ->
+    error(source_tree_not_found);
+source_root(Directory, Attempts) ->
+    case filelib:is_regular(filename:join([Directory, "src", "opendsc.erl"])) of
+        true -> Directory;
+        false -> source_root(filename:dirname(Directory), Attempts - 1)
+    end.

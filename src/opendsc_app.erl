@@ -5,10 +5,7 @@
     "| Parameter | Source | Type | Default | Valid values | Change class | Effect |\n",
     "| --- | --- | --- | --- | --- | --- | --- |\n",
     "| origin_host | bootstrap | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | startup failure |\n",
-    "| origin_realm | bootstrap | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | startup failure |\n",
-    "| peers_file | bootstrap | Nonempty filesystem path | required | Nonempty path without NUL; a missing file warns and starts with no peers | cold | startup failure |\n",
-    "| routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | cold | startup failure |\n",
-    "| default_route | peer_file | Route object | optional | Same peer, timeout and failover rules; uncapped candidate count; AVP match forbidden | cold | skip log entry |\n"
+    "| origin_realm | bootstrap | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | startup failure |\n"
 >>.
 -behaviour(application).
 -export([start/2, prep_stop/1, stop/1]).
@@ -31,11 +28,55 @@ start(_, _) ->
     },
     case start_configured() of
         {ok, Pid} ->
-            report_disabled_alarm_platform(),
-            {ok, Pid, State};
+            case opendsc_config:commit_boot() of
+                ok ->
+                    _ = spawn(fun confirm_after_public_start/0),
+                    report_disabled_alarm_platform(),
+                    {ok, Pid, State};
+                {error, Reason} ->
+                    unlink(Pid),
+                    exit(Pid, shutdown),
+                    stop(State),
+                    {error, {configuration_commit_failed, Reason}}
+            end;
         {error, R} ->
             stop(State),
             {error, R}
+    end.
+
+confirm_after_public_start() ->
+    case await_public_start(30000) of
+        ok ->
+            case opendsc_config:confirm_start() of
+                {ok, _Result} ->
+                    ok;
+                {error, _Reason} ->
+                    opendsc_log:emit(<<"diameter.integration.error">>, #{
+                        reason => startup_confirmation_failed
+                    })
+            end;
+        {error, _Reason} ->
+            opendsc_log:emit(<<"diameter.integration.error">>, #{
+                reason => startup_confirmation_failed
+            })
+    end.
+
+await_public_start(Timeout) ->
+    Deadline = erlang:monotonic_time(millisecond) + Timeout,
+    await_public_start_until(Deadline).
+
+await_public_start_until(Deadline) ->
+    case lists:keymember(opendsc, 1, application:which_applications()) of
+        true ->
+            ok;
+        false ->
+            case erlang:monotonic_time(millisecond) >= Deadline of
+                true ->
+                    {error, startup_confirmation_timeout};
+                false ->
+                    timer:sleep(10),
+                    await_public_start_until(Deadline)
+            end
     end.
 
 report_disabled_alarm_platform() ->
@@ -48,40 +89,41 @@ report_disabled_alarm_platform() ->
 start_configured() ->
     case opendsc_config:bootstrap(maps:from_list(application:get_all_env(opendsc))) of
         {ok, C} ->
-            case opendsc_config:read_operational(maps:get(peers_file, C)) of
-                {ok, #{peers := Peers, routes := Routes, default_route := DefaultRoute},
-                    Diagnostics} ->
-                    lists:foreach(
-                        fun(D) ->
-                            publish(
-                                maps:merge(
-                                    maps:with([origin_host, origin_realm], C), D
-                                )
-                            )
-                        end,
-                        Diagnostics
-                    ),
-                    opendsc_sup:start_link(
-                        C#{routes => Routes, default_route => DefaultRoute}, Peers
-                    );
+            StoreOptions = C#{release_root => code:lib_dir(opendsc)},
+            case opendsc_config_store:prepare(StoreOptions) of
+                {ok, Store} ->
+                    opendsc_sup:start_link(C, Store);
                 {error, D} ->
-                    publish(maps:merge(maps:with([origin_host, origin_realm], C), D)),
-                    {error, D}
+                    %% Store preparation reports no event; without one the
+                    %% failure must still be a bounded bootstrap error.
+                    Failure = maps:merge(
+                        #{event => <<"config.bootstrap_invalid">>, setting => config_state_dir},
+                        D
+                    ),
+                    publish(maps:merge(maps:with([origin_host, origin_realm], C), Failure)),
+                    {error, Failure}
             end;
         {error, D} ->
             publish(D),
             {error, D}
     end.
--doc "OTP application prep_stop/1 callback: stop the peer service before shutdown and preserve logger state for stop/1. Returns the state, adding shutdown_error when graceful shutdown fails. Introduced in 0.1.0.".
+-doc "OTP application prep_stop/1 callback: quiesce configuration changes, disarm the guard, stop the peer service and preserve logger state for stop/1. Returns the state with shutdown_error when either step fails. Introduced in 0.1.0. Unreleased F10 addition.".
 prep_stop(State) ->
-    case whereis(opendsc_service) of
-        undefined ->
-            State;
-        _ ->
-            case opendsc_service:stop() of
-                ok -> State;
-                {error, R} -> State#{shutdown_error => R}
-            end
+    ConfigResult =
+        case whereis(opendsc_config) of
+            undefined -> ok;
+            _ -> opendsc_config:prepare_stop()
+        end,
+    ServiceResult =
+        case whereis(opendsc_service) of
+            undefined -> ok;
+            _ -> opendsc_service:stop()
+        end,
+    case {ConfigResult, ServiceResult} of
+        {ok, ok} -> State;
+        {ConfigError, ok} -> State#{shutdown_error => {configuration_quiesce_failed, ConfigError}};
+        {ok, ServiceError} -> State#{shutdown_error => ServiceError};
+        {ConfigError, ServiceError} -> State#{shutdown_error => {ConfigError, ServiceError}}
     end.
 -doc "OTP application stop/1 callback: restore the default logger formatter and primary level captured by start/2. Returns ok on success. Introduced in 0.1.0.".
 stop(#{logger := Formatter, filters := Filters, level := Level}) ->
