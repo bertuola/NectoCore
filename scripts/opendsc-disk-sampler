@@ -1,14 +1,33 @@
 #!/bin/sh
 set -eu
 
+emit_failure() {
+    reason=$1
+    case "$reason" in
+        invalid_arguments|invalid_history_path|runtime_unavailable|boot_unavailable|application_unavailable|crypto_unavailable|crypto_start_failed|sampler_startup_failed|sampler_stopped|timestamp_unavailable)
+            ;;
+        *)
+            reason=sampler_startup_failed
+            ;;
+    esac
+    if timestamp=$(date -u '+%Y-%m-%dT%H:%M:%S.%NZ'); then
+        timestamp=${timestamp%???Z}Z
+        timestamp_json="\"$timestamp\""
+    else
+        reason=timestamp_unavailable
+        timestamp_json=null
+    fi
+    printf '{"event":"alarm.disk_sampler.error","node":"nonode@nohost","service":"opendsc","local":{"origin_host":null,"origin_realm":null},"peer":{"id":null,"origin_host":null,"origin_realm":null,"identity_source":null,"configured_origin_host":null,"configured_origin_realm":null,"vendor_id":null,"product_name":null,"applications":null,"role":null,"direction":null},"transport":{"protocol":null,"local_address":null,"local_port":null,"remote_address":null,"remote_port":null,"sctp_local_addresses":null,"sctp_remote_addresses":null,"bound_device":null},"state":{"from":null,"to":null},"reason":{"category":"%s","detail":null,"deadline_ms":null,"disconnect_cause":null},"connection":{"uptime_ms":null,"reconnect_attempt":null,"timer_kind":null,"timing_kind":null,"delay_min_ms":null,"delay_max_ms":null,"scheduling_anchor":null,"observed_at_ms":null},"msg":{"route_peer_id":null,"session_id_hash":null,"hop_by_hop_id":null,"end_to_end_id":null,"command_code":null,"application_id":null,"message_origin_host":null,"destination_realm":null,"result_code":null},"impact":{"realms_without_route":null},"details":{},"ts":%s,"level":"error"}\n' "$reason" "$timestamp_json" >&2
+}
+
 if [ "$#" -ne 1 ]; then
-    printf '%s\n' "Usage: opendsc-disk-sampler <absolute-history-path>" >&2
+    emit_failure invalid_arguments
     exit 2
 fi
 case "$1" in
     /*) ;;
     *)
-        printf '%s\n' "History path must be absolute" >&2
+        emit_failure invalid_history_path
         exit 2
         ;;
 esac
@@ -17,14 +36,14 @@ history_path=$1
 release_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
 set -- "$release_root"/erts-*/bin/erl
 [ "$#" -eq 1 ] && [ -x "$1" ] || {
-    printf '%s\n' "Bundled Erlang runtime is unavailable" >&2
+    emit_failure runtime_unavailable
     exit 1
 }
 erl=$1
 
 set -- "$release_root"/releases/*/start_clean.boot
 [ "$#" -eq 1 ] && [ -f "$1" ] || {
-    printf '%s\n' "Bundled start_clean boot file is unavailable" >&2
+    emit_failure boot_unavailable
     exit 1
 }
 boot=$1
@@ -32,14 +51,14 @@ boot=${boot%.boot}
 
 set -- "$release_root"/lib/opendsc-*/ebin
 [ "$#" -eq 1 ] && [ -d "$1" ] || {
-    printf '%s\n' "Bundled OpenDSC application is unavailable" >&2
+    emit_failure application_unavailable
     exit 1
 }
 app_ebin=$1
 
 set -- "$release_root"/lib/crypto-*/ebin
 [ "$#" -eq 1 ] && [ -d "$1" ] || {
-    printf '%s\n' "Bundled crypto application is unavailable" >&2
+    emit_failure crypto_unavailable
     exit 1
 }
 crypto_ebin=$1
@@ -48,14 +67,14 @@ eval_code='case application:ensure_all_started(crypto) of
     {ok, _} ->
         case opendsc_alarm_disk_service:start(os:getenv("OPENDSC_ALARM_HISTORY_PATH")) of
             {error, Reason} ->
-                io:format(standard_error, "Disk sampler startup failed: ~p~n", [Reason]),
+                opendsc_alarm_disk_service:report_failure(Reason),
                 halt(1);
-            Other ->
-                io:format(standard_error, "Disk sampler stopped: ~p~n", [Other]),
+            _Other ->
+                opendsc_alarm_disk_service:report_failure(sampler_stopped),
                 halt(1)
         end;
-    {error, Reason} ->
-        io:format(standard_error, "Disk sampler crypto startup failed: ~p~n", [Reason]),
+    {error, _Reason} ->
+        opendsc_alarm_disk_service:report_failure(crypto_start_failed),
         halt(1)
 end.'
 

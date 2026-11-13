@@ -100,10 +100,7 @@ stdout_submission_uses_the_f4_output_device() ->
     ?assertEqual(nomatch, binary:match(Bytes, <<"/private/mount">>)).
 
 stdout_probe() ->
-    ok = logger:set_handler_config(default, formatter, {opendsc_json_formatter, #{}}),
-    ok = logger:add_handler_filter(
-        default, opendsc_safety, {fun opendsc_log:safety_filter/2, undefined}
-    ),
+    ok = opendsc_log:configure(),
     ok = opendsc_alarm_log:replay(record(), fun opendsc_alarm_log:stdout/1).
 
 receive_probe(Port, Acc) ->

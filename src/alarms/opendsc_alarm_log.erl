@@ -4,7 +4,7 @@
     "## Configuration\n\n",
     "This module reads no configuration.\n"
 >>.
--export([emit/1, replay/2, stdout/1]).
+-export([emit/1, replay/2, stdout/1, validate_stdout/1]).
 -ifdef(TEST).
 -export([validate_stdout_test/1]).
 -endif.
@@ -49,6 +49,8 @@ validate_stdout_test(Config) ->
     validate_stdout(Config).
 -endif.
 
+-doc "Check that a logger handler is the F4 JSON standard-output pipeline captured by journald. Returns ok or an explicit unsupported-destination error. Introduced in F5 (unreleased).".
+-spec validate_stdout(map()) -> ok | {error, unsupported_log_destination}.
 validate_stdout(#{
     module := logger_std_h,
     config := #{type := standard_io},

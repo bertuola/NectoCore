@@ -247,6 +247,8 @@ expected_events() ->
         <<"alarm.changed">>,
         <<"alarm.cleared">>,
         <<"alarm.disabled">>,
+        <<"alarm.disk_sampler.error">>,
+        <<"alarm.disk_sampler.request_rejected">>,
         <<"alarm.raised">>,
         <<"config.bootstrap_invalid">>,
         <<"config.applied">>,

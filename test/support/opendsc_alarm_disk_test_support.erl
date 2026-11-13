@@ -142,8 +142,11 @@ start_service(History, Unit) ->
     BeamDir = filename:dirname(code:which(opendsc_alarm_disk_service)),
     AppEbin = filename:absname(filename:join(code:lib_dir(opendsc), "ebin")),
     Eval =
-        "case opendsc_alarm_disk_service:start(os:getenv(\"F5_TEST_HISTORY\")) "
-        "of {error,R}->io:format(standard_error,\"~p~n\",[R]),halt(1) end.",
+        "case application:ensure_all_started(crypto) of "
+        "{ok,_}->case opendsc_alarm_disk_service:start(os:getenv(\"F5_TEST_HISTORY\")) "
+        "of {error,R}->io:format(standard_error,\"~p~n\",[R]),halt(1) end; "
+        "{error,R}->io:format(standard_error,\"~p~n\",[R]),halt(1) end.",
+    CryptoEbin = filename:absname(filename:join(code:lib_dir(crypto), "ebin")),
     Args = [
         "--user",
         "--quiet",
@@ -154,7 +157,11 @@ start_service(History, Unit) ->
         "--property=TimeoutStopSec=0.25s",
         "--setenv=F5_TEST_HISTORY=" ++ History,
         os:find_executable("erl"),
+        "-boot",
+        "start_clean",
         "-noshell",
+        "-pa",
+        CryptoEbin,
         "-pa",
         AppEbin,
         "-pa",

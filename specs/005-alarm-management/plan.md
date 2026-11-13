@@ -22,11 +22,13 @@ violation detection and preservation of unrelated identities remain mandatory
 risk gates. OTP cannot guarantee preservation of a concurrently injected
 same-identity entry from a namespace-violating producer.
 
-The Linux application wiring is present in the implementation, but it is not
-accepted as complete while T025 remains open. This does not change the required
-task order: verify persistence/platform behavior before accepting F5 wiring.
-The production supervisor fails closed before creating F5 children when
-history, lock or sampler prerequisites are missing or unsafe.
+The Linux application wiring and T025 persistence acceptance passed locally on
+pinned OTP 29.1.2 on 2026-11-13. T035 also verified packaged application
+startup with the bundled persistent sampler installer and authenticated
+sampler request; see the [acceptance record](quickstart.md). These local checks
+do not establish production deployment, hosted or release acceptance. The
+production supervisor fails closed before creating F5 children when history,
+lock or sampler prerequisites are missing or unsafe.
 
 ## Technical Context
 
@@ -132,9 +134,10 @@ Serialize disk work in a monitored worker with a bounded response timeout.
 The isolated owner integration uses a capacity-scaled I/O deadline of at least
 60 seconds and at most 300 seconds, and a one-second per-transition
 logging deadline: if synchronization has not completed by then it diagnoses
-non-durability and logs once. The maximum-capacity streaming fixture passes on
-pinned WSL; these values still require acceptance under realistic slow-storage
-conditions.
+non-durability and logs once. The maximum-capacity streaming fixture and a
+reproducible ext4 fsync-contention profile passed locally on pinned WSL; see
+the T041/T042 records in [quickstart.md](quickstart.md). This profile is not
+physical-storage or production-hardware qualification.
 On timeout, mark history degraded, emit the pending transition log and
 continue live processing without claiming durability. Do not start a
 replacement writer until the old worker has exited and closed its descriptors.
@@ -226,27 +229,36 @@ privacy and journald requirements in XVI and existing F1/F3/F4 contracts.
 The user resolved the contradiction by choosing lower measured clear
 thresholds: 60% memory and 70% disk by default, configurable and strictly
 below the respective effective raise threshold. See [research](research.md).
-The isolated implementation routes each completed sample through the SASL
-event manager before the owner can apply it. Earlier native sets therefore
-reach the owner first and invalidate the sample; an unavailable mirror
-instead retains the alarm, diagnoses the failure and retries. When marker
-reconciliation succeeds after handler loss, active environmental conditions
-are resampled. After owner restart, the isolated adapter also replays native
-alarms still present in SASL after orphan-marker cleanup. The isolated memory
-path also discovers a high condition absent from SASL: on the pinned runtime,
-the exact watermark and fresh helper sample are serialized inside a `memsup`
-system-state callback that leaves state unchanged. A single flight survives a
-caller timeout until the monitor answers or exits, bounding queued requests;
-an expired request performs no sample. Native events and newer measured clears
-invalidate stale results. A clear sample also checks that the current watermark
-still exceeds the configured clear threshold. Discovery of absent disk
-conditions and the complete environmental acceptance gate remain unfinished.
+The F5 store routes completed samples through the SASL event manager before
+applying them. Earlier native sets therefore reach the owner first and
+invalidate the sample; an unavailable mirror instead retains the alarm,
+diagnoses the failure and retries. When marker reconciliation succeeds after
+handler loss, active environmental conditions are resampled. After owner
+restart, the adapter also replays native alarms still present in SASL after
+orphan-marker cleanup. The memory path discovers a high condition absent from
+SASL: on the pinned runtime, the exact watermark and fresh helper sample are
+serialized inside a `memsup` system-state callback that leaves state unchanged.
+A single flight survives a caller timeout until the monitor answers or exits,
+bounding queued requests; an expired queued request performs no sample. Native
+events and newer measured clears invalidate stale results. A clear sample also
+checks that the current watermark still exceeds the configured clear threshold.
+The authenticated disk sampler discovers high mounts absent from native SASL
+markers and reconstructs per-mount alarms during reconciliation; focused
+pinned-WSL tests cover reconstruction, retries and stale-snapshot rejection.
+T025's persistent sampler service/system-restart, slow-storage and Linux
+fault/privacy checks passed locally on pinned OTP 29.1.2. T035 additionally
+verified local packaged-release application startup with the bundled per-user
+sampler installer and authenticated sampler request; see the
+[acceptance record](quickstart.md). These checks do not establish production
+deployment, system-wide service installation, startup before a user's systemd
+manager is active, hosted acceptance or production/release acceptance.
 The user approved GNU coreutils `timeout` as a Linux runtime dependency for a
-separate fresh disk command. The planned integration must validate that the
-packaged environment supplies it, retain one owned in-flight command across
-caller or alarm-owner death, diagnose timeouts and command failures, and
-prove that repeated retries cannot overlap a command that has not exited.
-It must not claim bounded termination during an uninterruptible kernel wait.
+separate fresh disk command. The resulting command path validates the packaged
+runtime, retains one owned in-flight command across caller or alarm-owner
+death, diagnoses timeouts and command failures, and prevents retries from
+overlapping a command that has not exited; the Linux local acceptance evidence
+is recorded under T025/T035 in [quickstart.md](quickstart.md). It does not
+claim bounded termination during an uninterruptible kernel wait.
 The user approved investigation of util-linux `flock` and the operator
 precondition that the private history directory and its permanent
 `.opendsc-disk-sample.lock` inode remain unchanged across restarts. Before
@@ -254,8 +266,11 @@ moving the directory or replacing the lock file, the operator must verify
 that all old samplers have exited. A prototype uses this lock around the
 GNU timeout and direct df command; lock preparation validates the private
 directory, rejects insecure files and never removes the permanent file.
-Packaging, executable and filesystem assumptions, failure diagnostics and
-full acceptance remain gates, not guarantees established by these probes.
+Those prototype probes did not establish packaging, executable and filesystem
+assumptions or full acceptance at that checkpoint. T025/T035 later verified
+the packaged Linux path and local persistence, service/system-restart,
+slow-storage and fault/privacy acceptance; production deployment, hosted and
+release acceptance remain open.
 The approved production sampler is an operator-provisioned persistent systemd
 user service with private authenticated local IPC. It must already be
 independently supervised before OpenDSC starts, own every subprocess in its
@@ -263,13 +278,14 @@ cgroup, and fail closed when unavailable. The production client now uses
 bounded requests and output, peer authentication, service/cgroup identity and
 runtime checks for `KillMode=control-group`, `Restart=on-failure`, and a
 250 ms stop timeout. Its launcher and installer are included in Linux
-releases; the launcher and installer have been smoke-tested, but no persistent
-unit was installed or enabled during development validation. The application
-supervisor now adds F5 on Linux and passes the configured history path; it
-does not add F5 children on Windows. End-to-end Linux application startup with
-an operator-provisioned persistent unit and overall environmental acceptance
-remain open. GNU head, timeout and flock remain runtime dependencies. Never
-claim bounded termination during an uninterruptible kernel wait.
+releases. The earlier installer smoke test did not install a persistent unit;
+T025 subsequently passed local persistence, service/system-restart,
+slow-storage and Linux fault/privacy acceptance, and T035 verified packaged
+application startup and authenticated sampler integration. These local
+acceptance results do not establish production deployment, hosted or release
+acceptance. The application supervisor adds F5 on Linux and does not add F5
+children on Windows. GNU head, timeout and flock remain runtime dependencies.
+Never claim bounded termination during an uninterruptible kernel wait.
 
 **Engineering gate:** prove marker ownership, notification shapes, existing os_mon
 state/recovery and hysteresis on the pinned version. Reconcile restart and

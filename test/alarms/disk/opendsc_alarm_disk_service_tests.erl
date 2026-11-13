@@ -8,6 +8,9 @@ unmanaged_service_is_rejected_test_() ->
                 fun unmanaged_service_is_rejected/0,
                 fun unavailable_service_fails_preflight/0,
                 {timeout, 30, fun unsafe_service_properties_fail_preflight/0},
+                fun launcher_invalid_arguments_are_json/0,
+                fun launcher_missing_crypto_is_json/0,
+                fun start_clean_failure_is_synchronously_logged/0,
                 fun expired_request_is_not_sampled_test/0,
                 {timeout, 30, fun queued_expired_request_is_not_sampled/0},
                 {timeout, 30, fun systemd_service_accepts_authenticated_requests/0},
@@ -18,6 +21,105 @@ unmanaged_service_is_rejected_test_() ->
         _ ->
             []
     end.
+
+launcher_invalid_arguments_are_json() ->
+    Script = filename:absname("scripts/opendsc-disk-sampler"),
+    {2, Bytes} = run_systemd("sh", [Script]),
+    Event = json:decode(string:trim(Bytes)),
+    ?assertEqual(<<"alarm.disk_sampler.error">>, maps:get(<<"event">>, Event)),
+    ?assertEqual(
+        <<"invalid_arguments">>,
+        maps:get(<<"category">>, maps:get(<<"reason">>, Event))
+    ),
+    ?assertEqual(<<"error">>, maps:get(<<"level">>, Event)),
+    ?assertEqual(
+        lists:sort([
+            <<"ts">>,
+            <<"level">>,
+            <<"event">>,
+            <<"node">>,
+            <<"service">>,
+            <<"local">>,
+            <<"peer">>,
+            <<"transport">>,
+            <<"state">>,
+            <<"reason">>,
+            <<"connection">>,
+            <<"msg">>,
+            <<"impact">>,
+            <<"details">>
+        ]),
+        lists:sort(maps:keys(Event))
+    ),
+    ?assertEqual(
+        lists:sort([
+            <<"protocol">>,
+            <<"local_address">>,
+            <<"local_port">>,
+            <<"remote_address">>,
+            <<"remote_port">>,
+            <<"sctp_local_addresses">>,
+            <<"sctp_remote_addresses">>,
+            <<"bound_device">>
+        ]),
+        lists:sort(maps:keys(maps:get(<<"transport">>, Event)))
+    ).
+
+launcher_missing_crypto_is_json() ->
+    Root = filename:join(
+        "/tmp",
+        "opendsc-sampler-launcher-" ++
+            binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(16)))
+    ),
+    Erl = filename:join([Root, "erts-29.1.2", "bin", "erl"]),
+    Boot = filename:join([Root, "releases", "0.1.0", "start_clean.boot"]),
+    App = filename:join([Root, "lib", "opendsc-0.1.0", "ebin", "opendsc.app"]),
+    Script = filename:join([Root, "bin", "opendsc-disk-sampler"]),
+    History = filename:join([Root, "state", "history"]),
+    ok = file:make_dir(Root),
+    try
+        ok = filelib:ensure_dir(Erl),
+        ok = file:write_file(Erl, <<>>),
+        ok = file:change_mode(Erl, 8#700),
+        ok = filelib:ensure_dir(Boot),
+        ok = file:write_file(Boot, <<>>),
+        ok = filelib:ensure_dir(App),
+        ok = file:write_file(App, <<>>),
+        ok = filelib:ensure_dir(Script),
+        {ok, _} = file:copy(filename:absname("scripts/opendsc-disk-sampler"), Script),
+        ok = file:change_mode(Script, 8#700),
+        {1, Bytes} = run_systemd("sh", [Script, History]),
+        Event = json:decode(string:trim(Bytes)),
+        ?assertEqual(<<"alarm.disk_sampler.error">>, maps:get(<<"event">>, Event)),
+        ?assertEqual(
+            <<"crypto_unavailable">>,
+            maps:get(<<"category">>, maps:get(<<"reason">>, Event))
+        )
+    after
+        ok = file:del_dir_r(Root)
+    end.
+
+start_clean_failure_is_synchronously_logged() ->
+    AppEbin = filename:absname(
+        filename:join([filename:dirname(code:which(?MODULE)), "..", "..", "..", "ebin"])
+    ),
+    Eval =
+        "_=opendsc_alarm_disk_service:start(\"relative\"),"
+        "{ok,#{formatter:={opendsc_json_formatter,_}}}=logger:get_handler_config(default),"
+        "opendsc_alarm_disk_service:report_failure(#{secret=><<115,101,99,114,101,116>>}),"
+        "halt(0).",
+    {0, Bytes} = run_systemd(
+        "erl",
+        ["-boot", "start_clean", "-noshell", "-pa", AppEbin, "-eval", Eval]
+    ),
+    Event = json:decode(string:trim(Bytes)),
+    ?assertEqual(<<"alarm.disk_sampler.error">>, maps:get(<<"event">>, Event)),
+    ?assertEqual(
+        <<"sampler_startup_failed">>,
+        maps:get(<<"category">>, maps:get(<<"reason">>, Event))
+    ),
+    ?assertEqual(<<"error">>, maps:get(<<"level">>, Event)),
+    ?assertEqual(nomatch, binary:match(Bytes, <<"secret">>)).
 
 expired_request_is_not_sampled_test() ->
     ?assertEqual({ok, 300}, opendsc_alarm_disk_service:request_timeout(500, 1000, 1200)),

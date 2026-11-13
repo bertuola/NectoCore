@@ -12,8 +12,9 @@ An Erlang/OTP learning project for Diameter routing and governance, following IE
 
 The current implementation extends the F1 peer foundation with F3 relay routing
 and the F6 routing model; F10 runtime configuration is in progress.
-F2, F10 and Linux/release acceptance gates remain open. The roadmap plans three
-roles, selectable per Diameter application and realm:
+F2, F10 and remaining feature-specific Linux/release acceptance gates remain
+open. The roadmap plans three roles, selectable per Diameter application and
+realm:
 
 - **Relay agent**: F1 exchanges capabilities and maintains peers; F3 adds realm routes to an eligible admitted peer. F6 adds typed decoding only for configured AVP rules, without rewriting payloads. F10 adds a local runtime configuration API, pending acceptance.
 - **Proxy agent (DRA / DEA)**: planned screening, modification and rejection; GSMA IR.88 border functions and PCRF session binding are not implemented.
@@ -31,7 +32,7 @@ The roadmap builds the routing agent (DRA) first and adds the edge (DEA) functio
 | F2  | Project governance and CI                        | In progress; acceptance gates open                             |
 | F3  | S6a/S6d relay routing                            | Implemented locally; F3 acceptance verified                     |
 | F4  | Structured logging completion                    | Implemented locally; F4 local acceptance verified                |
-| F5  | Alarm management (SASL, os_mon)                  | In progress; acceptance gates open                              |
+| F5  | Alarm management (SASL, os_mon)                  | Implemented locally; Linux acceptance passed (T025)             |
 | F6  | Routing model (precedence, selection, failover)  | Implemented locally; F6 acceptance gates verified               |
 | F7  | Interoperability lab                             | On stand-by; F8 proceeds first                                 |
 | F8  | SCTP transport                                   | In progress (implementation)                                 |
@@ -101,8 +102,8 @@ It delivers peer connectivity:
   remain open. Bootstrap/listener-catalogue changes require restart; editing
   configuration files does not hot-reload the running node.
 - F5 alarm management is implemented locally, with Linux persistent-history and
-  sampler-service preflight; acceptance gates remain open. F5 is explicitly
-  disabled on Windows, where alarms are not available.
+  sampler-service preflight; pinned Linux acceptance passed locally (T025).
+  F5 is explicitly disabled on Windows, where alarms are not available.
 - External MME/HSS testing verified F1 TCP cases; the full F7 pass has not been
   completed or signed off. See [interop status](docs/interop/README.md).
 
@@ -115,11 +116,12 @@ It delivers peer connectivity:
 - Linux is the only supported deployment target. Windows deployment, release
   artifacts and feature parity are not required. Existing Windows-compatible
   behavior and historical test evidence do not imply a support commitment.
-  Individual Linux, feature and release acceptance gates remain open.
-- Focused Linux runtime validation uses pinned OTP 29.1.2 in WSL, including
-  packaged startup with a transient sampler unit. Persistent-unit/reboot,
-  slow-storage, complete Linux and release acceptance remain open. General
-  application service lifecycle integration is planned for F11.
+  Other feature-specific Linux, hosted and release acceptance gates remain
+  open.
+- F5's Linux persistence, privacy, sampler-service, slow-storage and reboot
+  acceptance passed locally on pinned OTP 29.1.2 (T025). Production-deployment,
+  hosted and release acceptance remain open. General application service
+  lifecycle integration is planned for F11.
 
 From later features: Elixir 1.20.x, tested with 1.20.2 (F15), the `sctp` kernel module and `lksctp-tools` (F8).
 
