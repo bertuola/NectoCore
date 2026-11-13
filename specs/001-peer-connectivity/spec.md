@@ -4,14 +4,14 @@
 
 **Created**: 2026-11-01
 
-**Status**: Implementation/local acceptance complete; T051 explicitly skipped by the
-user on 2026-11-01, not passed. See [validation evidence](quickstart.md#local-implementation-evidence).
-Latest full evidence: 41 EUnit tests, 99 Common Test cases and 91% combined coverage;
-all locally executable A1-A21/G1-G3 gates pass. T051's real-terminal startup and
-[2026-11-06 Windows inbound loopback CER/CEA](quickstart.md#user-supplied-interactive-handshake-2026-11-06)
-are user-verified. Interactive graceful stop/DPR, socket cleanup/restart, shared
-dependency retention and missing/mixed-invalid/malformed peer-file checks remain
-waived and unverified. This evidence does not establish Linux deployment acceptance.
+**Status**: Implementation and local acceptance complete. T051 passed on 2026-11-09
+on Linux with OTP 29.1.2; the 2026-11-01 waiver was reopened before that run.
+The run verified shell lifecycle/configuration and plain-release start/stop/restart,
+along with its focused Common Test cases. See the [T051 validation evidence](quickstart.md#t051-shell-and-plain-release-validation).
+The latest full local evidence records 41 EUnit tests, 99 Common Test cases and 91%
+combined coverage; all locally executable A1-A21/G1-G3 gates pass. Because T051 used
+a temporary configuration redirecting the unavailable F5 history path, it does not
+establish Linux production-deployment acceptance. F1 is not tagged or released.
 
 **Input**: User description: "Build the first increment of OpenDSC: peer connectivity
 only inside an operator's home network, with no message forwarding."

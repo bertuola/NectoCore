@@ -342,8 +342,11 @@ appear in [quickstart](quickstart.md#local-implementation-evidence).
   events. Startup is verified independently of the runner's console limitation.
   The [2026-11-06 supplied capture](quickstart.md#user-supplied-interactive-handshake-2026-11-06)
   subsequently verifies Windows interactive inbound loopback CER/CEA with result 2001.
-  Interactive graceful stop/DPR, socket cleanup/restart, shared dependency retention
-  and missing/mixed-invalid/malformed peer-file checks still lack evidence.
-  The user explicitly instructed "Skip T051" on 2026-11-01; it stays unchecked and
-  marked skipped rather than treating startup and one handshake as full shell
-  acceptance or Linux deployment validation.
+  At the time of this assessment, interactive graceful stop/DPR, socket
+  cleanup/restart, shared dependency retention and missing/mixed-invalid/malformed
+  peer-file checks still lacked evidence. The user had instructed "Skip T051" on
+  2026-11-01, so T051 was then skipped rather than treating startup and one handshake
+  as full shell acceptance or Linux deployment validation. The waiver was reopened
+  and T051 passed on Linux with OTP 29.1.2 on 2026-11-09; see the
+  [completed T051 validation](quickstart.md#t051-shell-and-plain-release-validation).
+  Production-deployment acceptance remains open.
