@@ -2,9 +2,13 @@
 -include_lib("common_test/include/ct.hrl").
 -include_lib("stdlib/include/assert.hrl").
 -include_lib("diameter/include/diameter.hrl").
+-include_lib("kernel/include/inet_sctp.hrl").
 -export([
     suite/0,
     all/0,
+    groups/0,
+    init_per_group/2,
+    end_per_group/2,
     init_per_testcase/2,
     end_per_testcase/2,
     forwarding/1,
@@ -19,7 +23,10 @@
     avp_selection/1,
     timeout_failover/1,
     result_code_failover/1,
-    connection_failover/1
+    connection_failover/1,
+    drain_preserves_answer_before_deadline/1,
+    drain_deadline_answers_pending_with_3002/1,
+    drain_no_dpa_is_bounded/1
 ]).
 
 suite() -> [{timetrap, {seconds, 90}}].
@@ -37,8 +44,26 @@ all() ->
         avp_selection,
         timeout_failover,
         result_code_failover,
-        connection_failover
+        connection_failover,
+        drain_preserves_answer_before_deadline,
+        drain_deadline_answers_pending_with_3002,
+        drain_no_dpa_is_bounded,
+        {group, sctp}
     ].
+
+groups() ->
+    [{sctp, [], [
+        forwarding, s6a_forwarding, failures, concurrent, watchdog_suspect,
+        avp_selection, timeout_failover, result_code_failover, connection_failover
+    ]}].
+
+init_per_group(sctp, C) ->
+    case opendsc_sctp_params:available() of
+        true -> [{test_transport, sctp} | C];
+        false -> {skip, "SCTP is not available on this host"}
+    end.
+
+end_per_group(_, _) -> ok.
 
 start_f5_test_runtime() ->
     _ = application:load(opendsc),
@@ -142,7 +167,10 @@ init_per_testcase(TestCase, C) when
     TestCase =:= s6a_forwarding;
     TestCase =:= failures;
     TestCase =:= concurrent;
-    TestCase =:= watchdog_suspect
+    TestCase =:= watchdog_suspect;
+    TestCase =:= drain_preserves_answer_before_deadline;
+    TestCase =:= drain_deadline_answers_pending_with_3002;
+    TestCase =:= drain_no_dpa_is_bounded
 ->
     init_runtime_test(TestCase, C);
 init_per_testcase(TestCase, C) ->
@@ -313,15 +341,21 @@ end_per_testcase(TestCase, _C) when
     TestCase =:= s6a_forwarding;
     TestCase =:= failures;
     TestCase =:= concurrent;
-    TestCase =:= watchdog_suspect
+    TestCase =:= watchdog_suspect;
+    TestCase =:= drain_preserves_answer_before_deadline;
+    TestCase =:= drain_deadline_answers_pending_with_3002;
+    TestCase =:= drain_no_dpa_is_bounded
 ->
-    lists:foreach(fun gen_tcp:close/1, get(routing_sockets)),
+    lists:foreach(fun peer_close/1, get(routing_sockets)),
     ok = gen_server:stop(opendsc_service),
     ok = gen_server:stop(opendsc_registry),
+    ok = gen_server:stop(erase(routing_lifecycle)),
     _ = persistent_term:erase({opendsc, config}),
     ok = telemetry:detach({?MODULE, self()}),
     ok = logger:remove_handler(opendsc_routing_capture),
     ok = logger:set_primary_config(level, erase(f6_logger_level)),
+    lists:foreach(fun application:stop/1, lists:reverse(erase(routing_systemd_apps))),
+    restore_systemd_formatter(erase(routing_systemd_formatter)),
     erase(f6_config),
     erase(routing_sockets),
     ok;
@@ -331,7 +365,7 @@ end_per_testcase(_, C) ->
             undefined -> ?config(sockets, C);
             Updated -> Updated
         end,
-    lists:foreach(fun gen_tcp:close/1, Sockets),
+    lists:foreach(fun peer_close/1, Sockets),
     ok = opendsc:stop(),
     {ok, StoppedHandler} = logger:get_handler_config(default),
     ?assertEqual(
@@ -356,13 +390,18 @@ end_per_testcase(_, C) ->
     _ = file:del_dir_r(?config(routing_state_dir, C)),
     ok.
 
+restore_systemd_formatter({ok, Value}) ->
+    ok = application:set_env(systemd, auto_formatter, Value);
+restore_systemd_formatter(undefined) ->
+    ok = application:unset_env(systemd, auto_formatter).
+
 forwarding(C) ->
     [MME, _, HSS] = ?config(sockets, C),
     lists:foreach(
         fun({App, Cmd, Retransmit}) ->
             P = request(App, Cmd, 123, 456, Retransmit),
-            ok = gen_tcp:send(MME, encode(P)),
-            {ok, Forward} = opendsc_test_peer:recv(HSS, 2000),
+            ok = peer_send(MME, encode(P)),
+            {ok, Forward} = peer_recv(HSS, 2000),
             FH = Forward#diameter_packet.header,
             ?assertNotEqual(123, FH#diameter_header.hop_by_hop_id),
             ?assertEqual(456, FH#diameter_header.end_to_end_id),
@@ -376,8 +415,8 @@ forwarding(C) ->
                 avps =
                     [avp(268, <<3004:32>>) | Forward#diameter_packet.avps]
             },
-            ok = gen_tcp:send(HSS, encode(Answer)),
-            {ok, Returned} = opendsc_test_peer:recv(MME, 2000),
+            ok = peer_send(HSS, encode(Answer)),
+            {ok, Returned} = peer_recv(MME, 2000),
             RH = Returned#diameter_packet.header,
             ?assertEqual(123, RH#diameter_header.hop_by_hop_id),
             ?assertEqual(456, RH#diameter_header.end_to_end_id),
@@ -393,6 +432,70 @@ forwarding(C) ->
         C
     ).
 
+drain_preserves_answer_before_deadline(C) ->
+    [MME, SGSN, HSS] = get(routing_sockets),
+    Request = request(16777251, 316, 123, 456, false),
+    ok = peer_send(MME, encode(Request)),
+    {ok, Forward} = peer_recv(HSS, 2000),
+    Parent = self(),
+    _ = spawn(fun() -> Parent ! {drain_stopped, opendsc_service:stop()} end),
+    ok = await_drain_phase(40),
+    assert_new_connection_refused(?config(routing_port, C)),
+    NewRequest = request(16777251, 316, 987, 789, false),
+    ok = peer_send(MME, encode(NewRequest)),
+    assert_answer(MME, 3002),
+    ?assertEqual({error, timeout}, peer_raw_recv(HSS, 4, 100)),
+    Header = Forward#diameter_packet.header,
+    Answer = Forward#diameter_packet{
+        header = Header#diameter_header{is_request = false, is_error = false},
+        avps = [avp(268, <<2001:32>>) | Forward#diameter_packet.avps]
+    },
+    ok = peer_send(HSS, encode(Answer)),
+    {ok, Returned} = peer_recv(MME, 2000),
+    ?assertEqual([<<2001:32>>], data(268, Returned)),
+    reply_to_dpr(MME, <<"mme.example.net">>),
+    reply_to_dpr(SGSN, <<"sgsn.example.net">>),
+    reply_to_dpr(HSS, <<"hss.example.net">>),
+    receive
+        {drain_stopped, ok} -> ok
+    after 5000 ->
+        ct:fail(drain_stop_timeout)
+    end.
+
+drain_deadline_answers_pending_with_3002(_C) ->
+    [MME, SGSN, HSS] = get(routing_sockets),
+    Request = request(16777251, 316, 321, 654, false),
+    ok = peer_send(MME, encode(Request)),
+    {ok, _Forward} = peer_recv(HSS, 2000),
+    Parent = self(),
+    _ = spawn(fun() -> Parent ! {drain_stopped, opendsc_service:stop()} end),
+    ok = await_drain_phase(40),
+    assert_answer(MME, 3002),
+    reply_to_dpr(MME, <<"mme.example.net">>),
+    reply_to_dpr(SGSN, <<"sgsn.example.net">>),
+    reply_to_dpr(HSS, <<"hss.example.net">>),
+    receive
+        {drain_stopped, ok} -> ok
+    after 5000 ->
+        ct:fail(drain_stop_timeout)
+    end.
+
+drain_no_dpa_is_bounded(_C) ->
+    [MME, SGSN, HSS] = get(routing_sockets),
+    StartedAt = erlang:monotonic_time(millisecond),
+    Parent = self(),
+    _ = spawn(fun() -> Parent ! {drain_stopped, opendsc_service:stop()} end),
+    ok = await_drain_phase(40),
+    assert_dpr(MME),
+    assert_dpr(SGSN),
+    assert_dpr(HSS),
+    receive
+        {drain_stopped, ok} ->
+            ?assert(erlang:monotonic_time(millisecond) - StartedAt < 3000)
+    after 4000 ->
+        ct:fail(drain_stop_timeout_without_dpa)
+    end.
+
 s6a_forwarding(C) ->
     [MME, SGSN, HSS] = ?config(sockets, C),
     lists:foreach(
@@ -405,8 +508,8 @@ s6a_forwarding(C) ->
                 (DecodedRequest#diameter_packet.header)#diameter_header.cmd_code
             ),
             ?assertEqual(1, length(opendsc_s6a_peer:values(1407, DecodedRequest))),
-            ok = gen_tcp:send(Source, RequestWire),
-            {ok, Forward} = opendsc_test_peer:recv(HSS, 2000),
+            ok = peer_send(Source, RequestWire),
+            {ok, Forward} = peer_recv(HSS, 2000),
             FH = Forward#diameter_packet.header,
             ?assertEqual(16777251, FH#diameter_header.application_id),
             ?assertEqual(Command, FH#diameter_header.cmd_code),
@@ -423,8 +526,8 @@ s6a_forwarding(C) ->
                 318 -> ?assertEqual(1, length(opendsc_s6a_peer:values(1413, DecodedAnswer)));
                 316 -> ?assertEqual([], opendsc_s6a_peer:values(1413, DecodedAnswer))
             end,
-            ok = gen_tcp:send(HSS, AnswerWire),
-            {ok, Returned} = opendsc_test_peer:recv(Source, 2000),
+            ok = peer_send(HSS, AnswerWire),
+            {ok, Returned} = peer_recv(Source, 2000),
             RH = Returned#diameter_packet.header,
             ?assertEqual(Hop, RH#diameter_header.hop_by_hop_id),
             ?assertEqual(End, RH#diameter_header.end_to_end_id),
@@ -465,8 +568,8 @@ failures(C) ->
     P = request(16777251, 316, 10, 20, true),
     lists:foreach(
         fun({Packet, Code}) ->
-            ok = gen_tcp:send(MME, encode(Packet)),
-            {ok, A} = opendsc_test_peer:recv(MME, 2000),
+            ok = peer_send(MME, encode(Packet)),
+            {ok, A} = peer_recv(MME, 2000),
             ?assertEqual([<<Code:32>>], data(268, A)),
             ?assertEqual(data(263, Packet), data(263, A)),
             ?assertEqual(data(284, Packet), data(284, A)),
@@ -495,36 +598,36 @@ failures(C) ->
             application_id = 1234
         }
     },
-    ok = gen_tcp:send(MME, encode(Unsupported)),
-    {ok, UnsupportedAnswer} = opendsc_test_peer:recv(MME, 2000),
+    ok = peer_send(MME, encode(Unsupported)),
+    {ok, UnsupportedAnswer} = peer_recv(MME, 2000),
     ?assertEqual([<<3002:32>>], data(268, UnsupportedAnswer)),
     ?assertEqual(
         false, (UnsupportedAnswer#diameter_packet.header)#diameter_header.is_retransmitted
     ),
     Returning = opendsc_s6a_peer:request(<<"hss.example.net">>, 316, 40, 50, false),
-    ok = gen_tcp:send(HSS, opendsc_s6a_peer:encode(Returning)),
-    {ok, SourceExcluded} = opendsc_test_peer:recv(HSS, 2000),
+    ok = peer_send(HSS, opendsc_s6a_peer:encode(Returning)),
+    {ok, SourceExcluded} = peer_recv(HSS, 2000),
     ?assertEqual([<<3002:32>>], data(268, SourceExcluded)),
     ?assertEqual(false, (SourceExcluded#diameter_packet.header)#diameter_header.is_retransmitted),
-    ?assertEqual({error, timeout}, gen_tcp:recv(HSS, 0, 100)),
+    ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
     Start = erlang:monotonic_time(millisecond),
-    ok = gen_tcp:send(MME, encode(P)),
-    {ok, _} = opendsc_test_peer:recv(HSS, 2000),
-    {ok, Timeout} = opendsc_test_peer:recv(MME, 2500),
+    ok = peer_send(MME, encode(P)),
+    {ok, _} = peer_recv(HSS, 2000),
+    {ok, Timeout} = peer_recv(MME, 2500),
     ?assertEqual([<<3002:32>>], data(268, Timeout)),
     ?assertEqual(data(284, P), data(284, Timeout)),
     ?assertEqual(false, (Timeout#diameter_packet.header)#diameter_header.is_retransmitted),
     ?assert(erlang:monotonic_time(millisecond) - Start >= 1000),
     ?assert(erlang:monotonic_time(millisecond) - Start < 2500),
-    ok = gen_tcp:send(MME, encode(P)),
-    {ok, _} = opendsc_test_peer:recv(HSS, 2000),
-    ok = gen_tcp:close(HSS),
-    {ok, Disconnected} = opendsc_test_peer:recv(MME, 2000),
+    ok = peer_send(MME, encode(P)),
+    {ok, _} = peer_recv(HSS, 2000),
+    ok = peer_close(HSS),
+    {ok, Disconnected} = peer_recv(MME, 2000),
     ?assertEqual([<<3002:32>>], data(268, Disconnected)),
     ?assertEqual(data(284, P), data(284, Disconnected)),
     ?assertEqual(false, (Disconnected#diameter_packet.header)#diameter_header.is_retransmitted),
-    ok = gen_tcp:send(MME, encode(P)),
-    {ok, Unavailable} = opendsc_test_peer:recv(MME, 2000),
+    ok = peer_send(MME, encode(P)),
+    {ok, Unavailable} = peer_recv(MME, 2000),
     ?assertEqual([<<3002:32>>], data(268, Unavailable)),
     ?assertEqual(data(284, P), data(284, Unavailable)),
     ?assertEqual(false, (Unavailable#diameter_packet.header)#diameter_header.is_retransmitted),
@@ -534,17 +637,17 @@ concurrent(C) ->
     [MME, SGSN, HSS] = ?config(sockets, C),
     P = request(16777251, 318, 77, 88, true),
     Q = replace(263, <<"sgsn-collision-session">>, P),
-    ok = gen_tcp:send(MME, encode(P)),
-    ok = gen_tcp:send(SGSN, encode(Q)),
-    {ok, A} = opendsc_test_peer:recv(HSS, 2000),
-    {ok, B} = opendsc_test_peer:recv(HSS, 2000),
+    ok = peer_send(MME, encode(P)),
+    ok = peer_send(SGSN, encode(Q)),
+    {ok, A} = peer_recv(HSS, 2000),
+    {ok, B} = peer_recv(HSS, 2000),
     ?assertNotEqual(
         (A#diameter_packet.header)#diameter_header.hop_by_hop_id,
         (B#diameter_packet.header)#diameter_header.hop_by_hop_id
     ),
     lists:foreach(
         fun(Packet) ->
-            ok = gen_tcp:send(
+            ok = peer_send(
                 HSS,
                 encode(Packet#diameter_packet{
                     header =
@@ -557,16 +660,16 @@ concurrent(C) ->
     ),
     lists:foreach(
         fun({S, Session}) ->
-            {ok, R} = opendsc_test_peer:recv(S, 2000),
+            {ok, R} = peer_recv(S, 2000),
             ?assertEqual(77, (R#diameter_packet.header)#diameter_header.hop_by_hop_id),
             ?assertEqual([Session], data(263, R))
         end,
         [{MME, <<"synthetic-session">>}, {SGSN, <<"sgsn-collision-session">>}]
     ),
     %% Identical retransmitted requests are independent, not suppressed.
-    ok = gen_tcp:send(MME, [encode(P), encode(P)]),
-    {ok, _} = opendsc_test_peer:recv(HSS, 2000),
-    {ok, _} = opendsc_test_peer:recv(HSS, 2000).
+    ok = peer_send(MME, [encode(P), encode(P)]),
+    {ok, _} = peer_recv(HSS, 2000),
+    {ok, _} = peer_recv(HSS, 2000).
 
 hot_apply_routes(C) ->
     [MME, SGSN, HSS] = ?config(sockets, C),
@@ -587,8 +690,8 @@ hot_apply_routes(C) ->
     %% Restoring the original document routes the next request to the HSS.
     ?assertMatch({ok, #{version := 3}}, opendsc_config:apply(2, json:decode(Original))),
     P = request(16777251, 316, 85, 86, false),
-    ok = gen_tcp:send(MME, encode(P)),
-    {ok, Forward} = opendsc_test_peer:recv(HSS, 2000),
+    ok = peer_send(MME, encode(P)),
+    {ok, Forward} = peer_recv(HSS, 2000),
     answer_request(HSS, MME, Forward, 85, 86),
     assert_no_forwarded_request(SGSN, 100).
 
@@ -606,19 +709,19 @@ restart_routes(C) ->
             ]
     },
     P = request(16777251, 316, 71, 72, false),
-    ok = gen_tcp:send(MME, encode(P)),
-    {ok, BeforeApply} = opendsc_test_peer:recv(HSS, 2000),
+    ok = peer_send(MME, encode(P)),
+    {ok, BeforeApply} = peer_recv(HSS, 2000),
     ?assertEqual([<<"mme.example.net">>], data(282, BeforeApply)),
-    ?assertEqual({error, timeout}, gen_tcp:recv(SGSN, 0, 100)),
+    ?assertEqual({error, timeout}, peer_raw_recv(SGSN, 0, 100)),
     answer_request(HSS, MME, BeforeApply, 71, 72),
     ?assertMatch({ok, #{outcome := applied, version := 2}}, opendsc_config:apply(1, Updated)),
     %% The first request after acknowledgement already uses the new route.
     P1 = request(16777251, 316, 75, 76, false),
-    ok = gen_tcp:send(MME, encode(P1)),
-    {ok, AfterApply} = opendsc_test_peer:recv(SGSN, 2000),
+    ok = peer_send(MME, encode(P1)),
+    {ok, AfterApply} = peer_recv(SGSN, 2000),
     assert_no_forwarded_request(HSS, 100),
     answer_request(SGSN, MME, AfterApply, 75, 76),
-    lists:foreach(fun gen_tcp:close/1, [MME, SGSN, HSS]),
+    lists:foreach(fun peer_close/1, [MME, SGSN, HSS]),
     ok = opendsc:stop(),
     ok = opendsc:start(),
     ok = await_config_ready(100),
@@ -632,8 +735,8 @@ restart_routes(C) ->
     [NewMME, NewSGSN, NewHSS] = NewSockets,
     ?assertMatch({ok, #{version := 2}}, opendsc_config:snapshot()),
     P2 = request(16777251, 316, 73, 74, false),
-    ok = gen_tcp:send(NewMME, encode(P2)),
-    {ok, AfterRestart} = opendsc_test_peer:recv(NewSGSN, 2000),
+    ok = peer_send(NewMME, encode(P2)),
+    {ok, AfterRestart} = peer_recv(NewSGSN, 2000),
     ?assertEqual([<<"mme.example.net">>], data(282, AfterRestart)),
     assert_no_forwarded_request(NewHSS, 100),
     answer_request(NewSGSN, NewMME, AfterRestart, 73, 74),
@@ -655,8 +758,8 @@ watchdog_suspect(C) ->
         )
     ),
     P = request(16777251, 316, 61, 62, false),
-    ok = gen_tcp:send(MME, encode(P)),
-    {ok, Rejected} = opendsc_test_peer:recv(MME, 2000),
+    ok = peer_send(MME, encode(P)),
+    {ok, Rejected} = peer_recv(MME, 2000),
     ?assertEqual([<<3002:32>>], data(268, Rejected)),
     assert_no_forwarded_request(HSS, 100),
     assert_private_logs(1, 0, 0, C).
@@ -665,7 +768,7 @@ realm_unreachable(C) ->
     [MME, SGSN, HSS] = ?config(sockets, C),
     assert_alarm_state({peer_down, {peer, <<"hss.example.net">>}}, false),
     assert_alarm_state({realm_unreachable, {realm, <<"home.example.net">>}}, false),
-    ok = gen_tcp:close(HSS),
+    ok = peer_close(HSS),
     assert_alarm_state({peer_down, {peer, <<"hss.example.net">>}}, true),
     assert_alarm_state({realm_unreachable, {realm, <<"home.example.net">>}}, true),
     [Event] = await_realm_events(1, []),
@@ -685,7 +788,7 @@ realm_unreachable(C) ->
     await_peer_up(<<"hss.example.net">>),
     assert_alarm_state({peer_down, {peer, <<"hss.example.net">>}}, false),
     assert_alarm_state({realm_unreachable, {realm, <<"home.example.net">>}}, false),
-    ok = gen_tcp:close(Reconnected),
+    ok = peer_close(Reconnected),
     [RecoveredOutage] = await_realm_events(1, []),
     ?assertEqual(<<"diameter.realm.unreachable">>, maps:get(<<"event">>, RecoveredOutage)).
 
@@ -793,12 +896,12 @@ avp_selection(C) ->
     %% An unavailable direct peer continues normal precedence; without a
     %% matching realm/default it is a routing miss, not pool exhaustion.
     [MME3, SGSN3, HSS3] = configure(C, [], undefined, #{}),
-    ok = gen_tcp:close(HSS3),
+    ok = peer_close(HSS3),
     await_peer_down(<<"hss.example.net">>),
     assert_rejected(MME3, add(293, <<"hss.example.net">>, P), 3003),
     assert_no_forwarded_request(SGSN3, 100),
     [MME4, SGSN4, HSS4] = configure(C, [SGSN], undefined, #{}),
-    ok = gen_tcp:close(HSS4),
+    ok = peer_close(HSS4),
     await_peer_down(<<"hss.example.net">>),
     send_and_answer(MME4, SGSN4, add(293, <<"hss.example.net">>, P)).
 
@@ -809,8 +912,8 @@ timeout_failover(C) ->
     ),
     [MME, SGSN, HSS] = configure(C, [R], undefined, #{}),
     P = request(999, 999, 91, 92, false),
-    ok = gen_tcp:send(MME, encode(P)),
-    {ok, _} = opendsc_test_peer:recv(HSS, 1000),
+    ok = peer_send(MME, encode(P)),
+    {ok, _} = peer_recv(HSS, 1000),
     assert_answer(MME, 3002),
     assert_no_forwarded_request(SGSN, 100),
     [M2, S2, H2] = configure(
@@ -819,9 +922,9 @@ timeout_failover(C) ->
         undefined,
         #{}
     ),
-    ok = gen_tcp:send(M2, encode(P)),
-    {ok, First} = opendsc_test_peer:recv(H2, 1000),
-    {ok, Retry} = opendsc_test_peer:recv(S2, 1000),
+    ok = peer_send(M2, encode(P)),
+    {ok, First} = peer_recv(H2, 1000),
+    {ok, Retry} = peer_recv(S2, 1000),
     assert_retry(P, First, Retry),
     answer_request(S2, M2, Retry, 91, 92),
     [M3, S3, H3] = configure(
@@ -837,24 +940,24 @@ timeout_failover(C) ->
     ),
     %% Two full timeouts, no total-request timer, and no peer tried twice.
     Started = erlang:monotonic_time(millisecond),
-    ok = gen_tcp:send(M3, encode(P)),
-    {ok, _} = opendsc_test_peer:recv(H3, 1000),
-    {ok, _} = opendsc_test_peer:recv(S3, 1000),
+    ok = peer_send(M3, encode(P)),
+    {ok, _} = peer_recv(H3, 1000),
+    {ok, _} = peer_recv(S3, 1000),
     assert_answer(M3, 3002),
     ?assert(erlang:monotonic_time(millisecond) - Started >= 1200),
     assert_no_forwarded_request(H3, 100),
     assert_no_forwarded_request(S3, 100),
     %% Initial timeout controls mixed exhaustion even if a later error triggers.
-    ok = gen_tcp:send(M3, encode(P)),
-    {ok, _} = opendsc_test_peer:recv(H3, 1000),
-    {ok, Last} = opendsc_test_peer:recv(S3, 1000),
+    ok = peer_send(M3, encode(P)),
+    {ok, _} = peer_recv(H3, 1000),
+    {ok, Last} = peer_recv(S3, 1000),
     send_result(S3, Last, 3004, true),
     assert_answer(M3, 3002),
     %% Direct-host timeouts never use the matching route's retry policy.
     Direct = add(293, <<"hss.example.net">>, P),
     DirectStarted = erlang:monotonic_time(millisecond),
-    ok = gen_tcp:send(M3, encode(Direct)),
-    {ok, _} = opendsc_test_peer:recv(H3, 1000),
+    ok = peer_send(M3, encode(Direct)),
+    {ok, _} = peer_recv(H3, 1000),
     assert_answer(M3, 3002),
     DirectElapsed = erlang:monotonic_time(millisecond) - DirectStarted,
     ?assert(DirectElapsed >= 600),
@@ -871,10 +974,10 @@ result_code_failover(C) ->
     P = request(999, 999, 101, 102, false),
     lists:foreach(
         fun({Code, E}) ->
-            ok = gen_tcp:send(MME, encode(P)),
-            {ok, Forward} = opendsc_test_peer:recv(HSS, 1000),
+            ok = peer_send(MME, encode(P)),
+            {ok, Forward} = peer_recv(HSS, 1000),
             Answer = send_result(HSS, Forward, Code, E),
-            {ok, Returned} = opendsc_test_peer:recv(MME, 1000),
+            {ok, Returned} = peer_recv(MME, 1000),
             ?assertEqual(
                 signature(Answer#diameter_packet.avps),
                 signature(Returned#diameter_packet.avps)
@@ -884,8 +987,8 @@ result_code_failover(C) ->
         [{3004, false}, {3005, true}]
     ),
     %% Experimental-Result and vendor-specific lookalikes are never triggers.
-    ok = gen_tcp:send(MME, encode(P)),
-    {ok, ExpForward} = opendsc_test_peer:recv(HSS, 1000),
+    ok = peer_send(MME, encode(P)),
+    {ok, ExpForward} = peer_recv(HSS, 1000),
     Experimental = ExpForward#diameter_packet{
         header = (ExpForward#diameter_packet.header)#diameter_header{
             is_request = false, is_error = true
@@ -902,25 +1005,25 @@ result_code_failover(C) ->
             | ExpForward#diameter_packet.avps
         ]
     },
-    ok = gen_tcp:send(HSS, encode(Experimental)),
-    {ok, ExpReturned} = opendsc_test_peer:recv(MME, 1000),
+    ok = peer_send(HSS, encode(Experimental)),
+    {ok, ExpReturned} = peer_recv(MME, 1000),
     ?assertEqual(
         signature(Experimental#diameter_packet.avps),
         signature(ExpReturned#diameter_packet.avps)
     ),
     assert_no_forwarded_request(SGSN, 50),
-    ok = gen_tcp:send(MME, encode(P)),
-    {ok, First} = opendsc_test_peer:recv(HSS, 1000),
+    ok = peer_send(MME, encode(P)),
+    {ok, First} = peer_recv(HSS, 1000),
     send_result(HSS, First, 3004, true),
-    {ok, Retry} = opendsc_test_peer:recv(SGSN, 1000),
+    {ok, Retry} = peer_recv(SGSN, 1000),
     assert_retry(P, First, Retry),
     answer_request(SGSN, MME, Retry, 101, 102),
-    ok = gen_tcp:send(MME, encode(P)),
-    {ok, NontriggerFirst} = opendsc_test_peer:recv(HSS, 1000),
+    ok = peer_send(MME, encode(P)),
+    {ok, NontriggerFirst} = peer_recv(HSS, 1000),
     send_result(HSS, NontriggerFirst, 3004, true),
-    {ok, NontriggerRetry} = opendsc_test_peer:recv(SGSN, 1000),
+    {ok, NontriggerRetry} = peer_recv(SGSN, 1000),
     NontriggerAnswer = send_result(SGSN, NontriggerRetry, 3005, true),
-    {ok, NontriggerReturned} = opendsc_test_peer:recv(MME, 1000),
+    {ok, NontriggerReturned} = peer_recv(MME, 1000),
     ?assertEqual(
         signature(NontriggerAnswer#diameter_packet.avps),
         signature(NontriggerReturned#diameter_packet.avps)
@@ -928,15 +1031,15 @@ result_code_failover(C) ->
     %% Exhaustion preserves the first triggering answer, not the last one.
     lists:foreach(
         fun(LastAction) ->
-            ok = gen_tcp:send(MME, encode(P)),
-            {ok, F} = opendsc_test_peer:recv(HSS, 1000),
+            ok = peer_send(MME, encode(P)),
+            {ok, F} = peer_recv(HSS, 1000),
             OriginalAnswer = send_result(HSS, F, 3004, true),
-            {ok, Last} = opendsc_test_peer:recv(SGSN, 1000),
+            {ok, Last} = peer_recv(SGSN, 1000),
             case LastAction of
                 result_code -> send_result(SGSN, Last, 5001, true);
                 timeout -> ok
             end,
-            {ok, Preserved} = opendsc_test_peer:recv(MME, 1000),
+            {ok, Preserved} = peer_recv(MME, 1000),
             ?assertEqual(
                 signature(OriginalAnswer#diameter_packet.avps),
                 signature(Preserved#diameter_packet.avps)
@@ -946,8 +1049,8 @@ result_code_failover(C) ->
         [result_code, timeout]
     ),
     %% A direct Result-Code answer is returned even if the realm enables it.
-    ok = gen_tcp:send(MME, encode(add(293, <<"hss.example.net">>, P))),
-    {ok, Direct} = opendsc_test_peer:recv(HSS, 1000),
+    ok = peer_send(MME, encode(add(293, <<"hss.example.net">>, P))),
+    {ok, Direct} = peer_recv(HSS, 1000),
     send_result(HSS, Direct, 3004, true),
     assert_answer(MME, 3004),
     assert_no_forwarded_request(SGSN, 50),
@@ -957,33 +1060,33 @@ connection_failover(C) ->
     R = route([<<"hss.example.net">>, <<"sgsn.example.net">>], #{}),
     [MME, SGSN, HSS] = configure(C, [R], undefined, #{}),
     P = request(999, 999, 111, 112, false),
-    ok = gen_tcp:send(MME, encode(P)),
-    {ok, First} = opendsc_test_peer:recv(HSS, 1000),
-    ok = gen_tcp:close(HSS),
-    {ok, Retry} = opendsc_test_peer:recv(SGSN, 2000),
+    ok = peer_send(MME, encode(P)),
+    {ok, First} = peer_recv(HSS, 1000),
+    ok = peer_close(HSS),
+    {ok, Retry} = peer_recv(SGSN, 2000),
     assert_retry(P, First, Retry),
     answer_request(SGSN, MME, Retry, 111, 112),
     [M2, S2, H2] = configure(C, [R], undefined, #{}),
     Direct = add(293, <<"hss.example.net">>, P),
-    ok = gen_tcp:send(M2, encode(Direct)),
-    {ok, DirectFirst} = opendsc_test_peer:recv(H2, 1000),
-    ok = gen_tcp:close(H2),
-    {ok, Fallback} = opendsc_test_peer:recv(S2, 2000),
+    ok = peer_send(M2, encode(Direct)),
+    {ok, DirectFirst} = peer_recv(H2, 1000),
+    ok = peer_close(H2),
+    {ok, Fallback} = peer_recv(S2, 2000),
     assert_retry(Direct, DirectFirst, Fallback),
     answer_request(S2, M2, Fallback, 111, 112),
     %% Exhaustion after a pending connection failure returns 3002.
-    ok = gen_tcp:send(M2, encode(P)),
-    {ok, _} = opendsc_test_peer:recv(S2, 1000),
-    ok = gen_tcp:close(S2),
+    ok = peer_send(M2, encode(P)),
+    {ok, _} = peer_recv(S2, 1000),
+    ok = peer_close(S2),
     assert_answer(M2, 3002),
     %% After a direct connection failure the matched route's policy applies;
     %% initial connection-trigger exhaustion still yields 3002.
     PolicyRoute = R#{failover => #{on_timeout => true, result_codes => [3004]}},
     [M3, S3, H3] = configure(C, [PolicyRoute], undefined, #{}),
-    ok = gen_tcp:send(M3, encode(Direct)),
-    {ok, _} = opendsc_test_peer:recv(H3, 1000),
-    ok = gen_tcp:close(H3),
-    {ok, PolicyRetry} = opendsc_test_peer:recv(S3, 2000),
+    ok = peer_send(M3, encode(Direct)),
+    {ok, _} = peer_recv(H3, 1000),
+    ok = peer_close(H3),
+    {ok, PolicyRetry} = peer_recv(S3, 2000),
     send_result(S3, PolicyRetry, 3004, true),
     assert_answer(M3, 3002),
     [M4, S4, H4] = configure(
@@ -992,10 +1095,10 @@ connection_failover(C) ->
         route([<<"sgsn.example.net">>], #{}),
         #{}
     ),
-    ok = gen_tcp:send(M4, encode(Direct)),
-    {ok, DefaultFirst} = opendsc_test_peer:recv(H4, 1000),
-    ok = gen_tcp:close(H4),
-    {ok, DefaultRetry} = opendsc_test_peer:recv(S4, 2000),
+    ok = peer_send(M4, encode(Direct)),
+    {ok, DefaultFirst} = peer_recv(H4, 1000),
+    ok = peer_close(H4),
+    {ok, DefaultRetry} = peer_recv(S4, 2000),
     assert_retry(Direct, DefaultFirst, DefaultRetry),
     answer_request(S4, M4, DefaultRetry, 111, 112),
     assert_failover_logs().
@@ -1020,7 +1123,7 @@ configure(C, Routes, Default, Dictionaries) ->
             undefined -> ?config(sockets, C);
             Existing -> Existing
         end,
-    lists:foreach(fun gen_tcp:close/1, Sockets),
+    lists:foreach(fun peer_close/1, Sockets),
     {Config, Peers} = get(f6_config),
     ok = gen_server:stop(opendsc_service),
     ok = gen_server:stop(opendsc_registry),
@@ -1040,8 +1143,15 @@ configure(C, Routes, Default, Dictionaries) ->
     New.
 
 init_runtime_test(TestCase, C) ->
+    Transport = proplists:get_value(test_transport, C, tcp),
+    put(test_transport, Transport),
     {ok, _} = application:ensure_all_started(diameter),
     {ok, _} = application:ensure_all_started(telemetry),
+    PreviousSystemdFormatter = application:get_env(systemd, auto_formatter),
+    ok = application:set_env(systemd, auto_formatter, false),
+    {ok, SystemdApps} = application:ensure_all_started(systemd),
+    put(routing_systemd_apps, SystemdApps),
+    put(routing_systemd_formatter, PreviousSystemdFormatter),
     put(f6_logger_level, maps:get(level, logger:get_primary_config())),
     ok = logger:set_primary_config(level, all),
     ok = logger:add_handler(
@@ -1059,19 +1169,32 @@ init_runtime_test(TestCase, C) ->
         listen_port => Port,
         listener_catalogue =>
             #{
-                H => #{transport => tcp, addresses => [{127, 0, 0, 1}], port => maps:get(H, Ports)}
+                H => #{transport => Transport, addresses => [{127, 0, 0, 1}], port => maps:get(H, Ports)}
              || H <- Hosts
             },
         vendor_id => 10415,
         tc_ms => 1000,
         capx_timeout_ms => 1000,
         dpa_timeout_ms => 100,
+        drain_timeout_ms => 1000,
         tw_ms =>
             case TestCase of
                 watchdog_suspect -> 6000;
                 _ -> 60000
             end,
-        routes => [route([<<"hss.example.net">>], #{})]
+        routes => [
+            route(
+                [<<"hss.example.net">>],
+                case TestCase of
+                    drain_preserves_answer_before_deadline ->
+                        #{timeout_ms => 5000};
+                    drain_deadline_answers_pending_with_3002 ->
+                        #{timeout_ms => 5000};
+                    _ ->
+                        #{}
+                end
+            )
+        ]
     },
     Peers = [
         #{
@@ -1079,13 +1202,16 @@ init_runtime_test(TestCase, C) ->
             origin_host => H,
             origin_realm => <<"example.net">>,
             direction => inbound,
-            transport => tcp,
+            transport => Transport,
             listener_id => H,
             address => {127, 0, 0, 1},
-            local_address => {127, 0, 0, 1}
+            local_address => {127, 0, 0, 1},
+            addresses => [{127, 0, 0, 1}],
+            local_addresses => [{127, 0, 0, 1}]
         }
      || H <- [<<"mme.example.net">>, <<"sgsn.example.net">>, <<"hss.example.net">>]
     ],
+    {ok, Lifecycle} = opendsc_lifecycle:start_link(),
     {ok, _} = opendsc_registry:start_link({Config, Peers}),
     {ok, _} = start_service(Config, Peers),
     ok = telemetry:attach(
@@ -1099,6 +1225,8 @@ init_runtime_test(TestCase, C) ->
     put(f6_config, {Config, Peers}),
     Sockets = [connect(Ports, H, [16777251, 999]) || H <- Hosts],
     put(routing_sockets, Sockets),
+    ok = opendsc_lifecycle:mark_ready(),
+    put(routing_lifecycle, Lifecycle),
     [{routing_port, Ports}, {sockets, Sockets} | C].
 
 %% Startup confirmation is asynchronous; dispatch stays denied until it completes.
@@ -1119,9 +1247,20 @@ await_config_ready(Attempts) ->
     end.
 
 free_port() ->
+    case get(test_transport) of
+        sctp ->
+            {ok, Socket} = gen_sctp:open([{ip, {127, 0, 0, 1}}, {active, false}]),
+            {ok, Port} = inet:port(Socket),
+            ok = gen_sctp:close(Socket),
+            Port;
+        _ ->
+            tcp_free_port()
+    end.
+
+tcp_free_port() ->
     {ok, L} = gen_tcp:listen(0, [{ip, {127, 0, 0, 1}}, {active, false}]),
     {ok, {_, Port}} = inet:sockname(L),
-    ok = gen_tcp:close(L),
+    ok = peer_close(L),
     Port.
 
 %% Mirrors the manager: the service owns peer revisions and the published
@@ -1139,8 +1278,8 @@ start_service(Config, Peers) ->
     Result.
 
 send_and_answer(Source, Target, P) ->
-    ok = gen_tcp:send(Source, encode(P)),
-    {ok, Forward} = opendsc_test_peer:recv(Target, 1000),
+    ok = peer_send(Source, encode(P)),
+    {ok, Forward} = peer_recv(Target, 1000),
     assert_original_avps(P, Forward),
     H = P#diameter_packet.header,
     ?assertEqual(
@@ -1156,12 +1295,57 @@ send_and_answer(Source, Target, P) ->
     ).
 
 assert_rejected(Source, P, Code) ->
-    ok = gen_tcp:send(Source, encode(P)),
+    ok = peer_send(Source, encode(P)),
     assert_answer(Source, Code).
 
 assert_answer(Source, Code) ->
-    {ok, Answer} = opendsc_test_peer:recv(Source, 2000),
+    {ok, Answer} = peer_recv(Source, 2000),
     ?assertEqual([<<Code:32>>], data(268, Answer)).
+
+await_drain_phase(0) ->
+    ct:fail(drain_did_not_start);
+await_drain_phase(Attempts) ->
+    case opendsc_lifecycle:drain_status() of
+        #{phase := _Phase} ->
+            ok;
+        _ ->
+            timer:sleep(25),
+            await_drain_phase(Attempts - 1)
+    end.
+
+reply_to_dpr(Socket, Host) ->
+    {ok, #diameter_packet{header = Header, msg = DPR}} = peer_recv(Socket, 2000),
+    ?assertEqual(2, diameter_gen_base_rfc6733:'#get-'('Disconnect-Cause', DPR)),
+    ok = peer_send(
+        Socket,
+        opendsc_test_peer:answer(Header, 'DPA', [
+            {'Result-Code', 2001},
+            {'Origin-Host', Host},
+            {'Origin-Realm', <<"example.net">>}
+        ])
+    ).
+
+assert_dpr(Socket) ->
+    {ok, #diameter_packet{msg = DPR}} = peer_recv(Socket, 2000),
+    ?assertEqual(2, diameter_gen_base_rfc6733:'#get-'('Disconnect-Cause', DPR)).
+
+assert_new_connection_refused(Ports) ->
+    Port = maps:get(<<"mme.example.net">>, Ports),
+    {ok, Socket} = gen_tcp:connect({127, 0, 0, 1}, Port, [binary, {active, false}], 1000),
+    try
+        ok = peer_send(
+            Socket,
+            opendsc_test_peer:cer(<<"mme.example.net">>, <<"example.net">>, {127, 0, 0, 1})
+        ),
+        case peer_recv(Socket, 1000) of
+            {ok, #diameter_packet{msg = CEA}} ->
+                ?assertNotEqual(2001, diameter_gen_base_rfc6733:'#get-'('Result-Code', CEA));
+            {error, closed} ->
+                ok
+        end
+    after
+        peer_close(Socket)
+    end.
 
 send_result(Socket, Forward, Code, E) ->
     Answer = Forward#diameter_packet{
@@ -1170,7 +1354,7 @@ send_result(Socket, Forward, Code, E) ->
         },
         avps = [avp(268, <<Code:32>>) | Forward#diameter_packet.avps]
     },
-    ok = gen_tcp:send(Socket, encode(Answer)),
+    ok = peer_send(Socket, encode(Answer)),
     Answer.
 
 assert_retry(Original, First, Retry) ->
@@ -1299,7 +1483,7 @@ await_realm_events(Count, Acc) ->
 connect(Ports, Host, Apps) when is_map(Ports) ->
     connect(maps:get(Host, Ports), Host, Apps);
 connect(Port, Host, Apps) ->
-    {ok, S} = gen_tcp:connect({127, 0, 0, 1}, Port, [binary, {active, false}], 1000),
+    {ok, S} = peer_open(Port),
     CER = [
         'CER',
         {'Origin-Host', Host},
@@ -1309,10 +1493,60 @@ connect(Port, Host, Apps) ->
         {'Product-Name', <<"test">>},
         {'Auth-Application-Id', Apps}
     ],
-    ok = gen_tcp:send(S, opendsc_test_peer:packet(CER)),
-    {ok, #diameter_packet{msg = CEA}} = opendsc_test_peer:recv(S, 2000),
+    ok = peer_send(S, opendsc_test_peer:packet(CER)),
+    {ok, #diameter_packet{msg = CEA}} = peer_recv(S, 2000),
     ?assertEqual(2001, diameter_gen_base_rfc6733:'#get-'('Result-Code', CEA)),
     S.
+
+peer_open(Port) ->
+    case get(test_transport) of
+        sctp ->
+            {ok, Socket} = gen_sctp:open([{ip, {127, 0, 0, 1}}, binary, {active, false}]),
+            case gen_sctp:connect(Socket, {127, 0, 0, 1}, Port, [], 1000) of
+                {ok, #sctp_assoc_change{assoc_id = Assoc}} -> {ok, {sctp, Socket, Assoc}};
+                Error ->
+                    gen_sctp:close(Socket),
+                    Error
+            end;
+        _ ->
+            gen_tcp:connect({127, 0, 0, 1}, Port, [binary, {active, false}], 1000)
+    end.
+
+peer_send({sctp, Socket, Assoc}, Messages) when is_list(Messages) ->
+    %% TCP can coalesce PDUs; SCTP submits each PDU as one message.
+    lists:foreach(fun(Message) -> ok = gen_sctp:send(Socket, Assoc, 0, Message) end, Messages);
+peer_send({sctp, Socket, Assoc}, Binary) ->
+    gen_sctp:send(Socket, Assoc, 0, Binary);
+peer_send(Socket, Binary) ->
+    gen_tcp:send(Socket, Binary).
+
+peer_close({sctp, Socket, _}) -> gen_sctp:close(Socket);
+peer_close(Socket) -> gen_tcp:close(Socket).
+
+peer_recv({sctp, _, _} = Socket, Timeout) ->
+    case peer_raw_recv(Socket, 0, Timeout) of
+        {ok, Binary} -> {ok, diameter_codec:decode(diameter_gen_base_rfc6733, Binary)};
+        Error -> Error
+    end;
+peer_recv(Socket, Timeout) ->
+    opendsc_test_peer:recv(Socket, Timeout).
+
+peer_raw_recv({sctp, Socket, Assoc}, _, Timeout) ->
+    sctp_recv(Socket, Assoc, erlang:monotonic_time(millisecond) + Timeout);
+peer_raw_recv(Socket, Length, Timeout) ->
+    gen_tcp:recv(Socket, Length, Timeout).
+
+sctp_recv(Socket, Assoc, Deadline) ->
+    case gen_sctp:recv(Socket, max(0, Deadline - erlang:monotonic_time(millisecond))) of
+        {ok, {_, _, _, Binary}} when is_binary(Binary) -> {ok, Binary};
+        {ok, {_, _, _, #sctp_shutdown_event{assoc_id = Assoc}}} -> {error, closed};
+        {ok, {_, _, _, #sctp_assoc_change{assoc_id = Assoc, state = State}}} when
+            State =:= comm_lost; State =:= shutdown_comp
+        ->
+            {error, closed};
+        {ok, _} -> sctp_recv(Socket, Assoc, Deadline);
+        Error -> Error
+    end.
 
 request(App, Cmd, Hop, End, T) ->
     ProxyA = encode_avps([avp(280, <<"proxy-a.example.net">>), avp(33, <<"proxy-state-a">>)]),
@@ -1471,8 +1705,8 @@ answer_request(Target, Source, Forward, OriginalHop, OriginalEnd) ->
         },
         avps = [avp(268, <<2001:32>>) | Forward#diameter_packet.avps]
     },
-    ok = gen_tcp:send(Target, encode(Answer)),
-    {ok, Returned} = opendsc_test_peer:recv(Source, 2000),
+    ok = peer_send(Target, encode(Answer)),
+    {ok, Returned} = peer_recv(Source, 2000),
     RH = Returned#diameter_packet.header,
     ?assertEqual(OriginalHop, RH#diameter_header.hop_by_hop_id),
     ?assertEqual(OriginalEnd, RH#diameter_header.end_to_end_id),
@@ -1675,7 +1909,7 @@ observe_suspect() ->
     end.
 
 answer_watchdog(Socket, Host) ->
-    case opendsc_test_peer:recv(Socket, 0) of
+    case peer_recv(Socket, 0) of
         {ok, #diameter_packet{
             header =
                 #diameter_header{
@@ -1688,13 +1922,13 @@ answer_watchdog(Socket, Host) ->
                 {'Origin-Host', Host},
                 {'Origin-Realm', <<"example.net">>}
             ]),
-            ok = gen_tcp:send(Socket, DWA);
+            ok = peer_send(Socket, DWA);
         _ ->
             ok
     end.
 
 assert_no_forwarded_request(Socket, Timeout) ->
-    case opendsc_test_peer:recv(Socket, Timeout) of
+    case peer_recv(Socket, Timeout) of
         {ok, #diameter_packet{header = H}} ->
             ?assertNot(
                 (H#diameter_header.is_request andalso
