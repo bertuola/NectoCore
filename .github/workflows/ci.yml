@@ -151,18 +151,30 @@ jobs:
       - name: Resolve test dependencies
         run: rebar3 as test compile
 
+      - name: Build Linux release for complete inventory
+        run: rebar3 release
+
       - name: Check default dependency inventory
-        run: escript scripts/dependencies.escript check --profile default
+        run: |
+          escript scripts/dependencies.escript check --profile default \
+            --release-dir "${REBAR_BASE_DIR:-_build}/default/rel/opendsc" \
+            --otp-source "$HOME/.kerl/archives/OTP-29.1.2.tar.gz"
 
       - name: Check test dependency inventory
         if: ${{ always() && steps.beam.outcome == 'success' }}
-        run: escript scripts/dependencies.escript check --profile test
+        run: |
+          escript scripts/dependencies.escript check --profile test \
+            --release-dir "${REBAR_BASE_DIR:-_build}/default/rel/opendsc" \
+            --otp-source "$HOME/.kerl/archives/OTP-29.1.2.tar.gz"
 
       - name: Audit default dependency inventory
         if: ${{ always() && steps.beam.outcome == 'success' }}
         run: |
           report="$RUNNER_TEMP/dependency-audit-default.json"
-          if escript scripts/dependencies.escript audit --profile default --output "$report"; then
+          if escript scripts/dependencies.escript audit --profile default \
+            --release-dir "${REBAR_BASE_DIR:-_build}/default/rel/opendsc" \
+            --otp-source "$HOME/.kerl/archives/OTP-29.1.2.tar.gz" \
+            --output "$report"; then
             cat "$report"
           else
             status=$?
@@ -174,7 +186,10 @@ jobs:
         if: ${{ always() && steps.beam.outcome == 'success' }}
         run: |
           report="$RUNNER_TEMP/dependency-audit-test.json"
-          if escript scripts/dependencies.escript audit --profile test --output "$report"; then
+          if escript scripts/dependencies.escript audit --profile test \
+            --release-dir "${REBAR_BASE_DIR:-_build}/default/rel/opendsc" \
+            --otp-source "$HOME/.kerl/archives/OTP-29.1.2.tar.gz" \
+            --output "$report"; then
             cat "$report"
           else
             status=$?

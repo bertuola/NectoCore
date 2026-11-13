@@ -33,24 +33,34 @@ parse_pins(Content) ->
     Lines = binary:split(Content, <<"\n">>, [global]),
     Pins = lists:foldl(fun parse_line/2, #{}, Lines),
     case lists:sort(maps:keys(Pins)) of
-        [<<"erlang">>, <<"rebar">>] -> Pins;
-        _ -> fail("Toolchain file requires exactly erlang and rebar pins", [])
+        [<<"elixir">>, <<"erlang">>, <<"rebar">>] -> Pins;
+        _ -> fail("Toolchain file requires exact erlang, rebar, and elixir pins", [])
     end.
 
 parse_line(Line, Pins) ->
     Text = hd(binary:split(Line, <<"#">>)),
     case string:lexemes(string:trim(Text), " \t\r") of
         [] -> Pins;
-        [Name, Version] when Name =:= <<"erlang">>; Name =:= <<"rebar">> ->
+        [Name, Version] when
+            Name =:= <<"erlang">>; Name =:= <<"rebar">>; Name =:= <<"elixir">>
+        ->
             case maps:is_key(Name, Pins) of
                 true -> fail("Duplicate toolchain pin: ~ts", [Name]);
                 false -> ok
             end,
-            Parts = version(Version),
-            Major = case Name of <<"erlang">> -> 29; <<"rebar">> -> 3 end,
-            case hd(Parts) =:= Major of
-                true -> Pins#{Name => Version};
-                false -> fail("Unsupported ~ts major in ~ts", [Name, Version])
+            case Name of
+                <<"elixir">> ->
+                    case re:run(Version, "^1\\.20\\.[0-9]+-otp-29$", [{capture, none}]) of
+                        match -> Pins#{Name => Version};
+                        nomatch -> fail("Expected an exact Elixir 1.20.x OTP 29 pin; found ~ts", [Version])
+                    end;
+                _ ->
+                    Parts = version(Version),
+                    Major = case Name of <<"erlang">> -> 29; <<"rebar">> -> 3 end,
+                    case hd(Parts) =:= Major of
+                        true -> Pins#{Name => Version};
+                        false -> fail("Unsupported ~ts major in ~ts", [Name, Version])
+                    end
             end;
         _ -> fail("Malformed or unsupported toolchain entry: ~ts", [Line])
     end.

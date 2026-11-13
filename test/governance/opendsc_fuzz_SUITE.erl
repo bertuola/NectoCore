@@ -6,12 +6,13 @@
     suite/0,
     oracle_negative_controls/1,
     peer_file/1,
+    sctp_peer_fields/1,
     admission_ipv4/1,
     admission_ipv6/1,
     startup_policy/1
 ]).
 -export([init_per_testcase/2, end_per_testcase/2]).
--export([replay_peer_file/2, replay_admission/3]).
+-export([replay_peer_file/2, replay_sctp_peer_fields/2, replay_admission/3]).
 
 -define(SECRET, <<"synthetic-fuzz-private-payload">>).
 -define(HOST, <<"target.example.net">>).
@@ -23,6 +24,7 @@ all() ->
         oracle_negative_controls,
         startup_policy,
         peer_file,
+        sctp_peer_fields,
         admission_ipv4,
         admission_ipv6
     ].
@@ -96,6 +98,154 @@ peer_file(Config) ->
         )
     end).
 
+sctp_peer_fields(Config) ->
+    with_context(context_file(Config), fun(#{file := File, schema_context := SchemaContext}) ->
+        run_property(sctp_peer_property(File, SchemaContext), 1000, replay_sctp_peer_fields)
+    end).
+
+sctp_peer_property(File, SchemaContext) ->
+    proper:forall(
+        proper_types:tuple([
+            proper_types:elements([
+                valid_single,
+                valid_multi,
+                invalid_transport,
+                invalid_remote_addresses,
+                invalid_local_addresses,
+                mismatched_address_counts,
+                unknown_parameters,
+                invalid_parameters_type,
+                invalid_device_type,
+                valid_parameter_set,
+                invalid_parameter_set_range,
+                invalid_parameter_set_field
+            ]),
+            proper_types:integer(0, 8)
+        ]),
+        fun({Tag, N}) ->
+            guarded(fun() -> sctp_peer_trial(Tag, N, File, SchemaContext) end)
+        end
+    ).
+
+sctp_peer_trial(Tag, N, File, SchemaContext) ->
+    {Document, Valid} = sctp_peer_case(Tag, N),
+    Encoded = iolist_to_binary(json:encode(Document)),
+    Decoded = opendsc_config:decode(Encoded, SchemaContext),
+    Validation =
+        case {Valid, Decoded} of
+            {true, {ok, [Peer], []}} ->
+                ?assertEqual(sctp, maps:get(transport, Peer)),
+                Remote = maps:get(addresses, Peer),
+                Local = maps:get(local_addresses, Peer),
+                ?assert(length(Remote) >= 1 andalso length(Remote) =< 2),
+                ?assertEqual(length(Remote), length(Local)),
+                ?assert(is_map(maps:get(sctp_params, Peer))),
+                ok;
+            {false, {error, #{reason := invalid_structure, reasons := [_ | _]}}} ->
+                ok;
+            Other ->
+                ct:pal("Unexpected SCTP peer validation result: ~p", [Other]),
+                false
+        end,
+    case Validation of
+        false ->
+            false;
+        ok ->
+            ok = file:write_file(File, Encoded),
+            ReadResult = opendsc_config:read_peers(File, SchemaContext),
+            ExpectedRead =
+                case Decoded of
+                    {ok, Ps, Diagnostics} ->
+                        {ok, Ps,
+                            Diagnostics ++
+                                [
+                                    #{
+                                        event => <<"config.peers_loaded">>,
+                                        loaded => length(Ps),
+                                        skipped => 0
+                                    }
+                                ]};
+                    {error, _} = Error ->
+                        Error
+                end,
+            exact(ExpectedRead, ReadResult),
+            true
+    end.
+
+sctp_peer_case(Tag, N) ->
+    Single = #{
+        <<"id">> => <<"sctp-out">>,
+        <<"origin_host">> => <<"sctp-out.example.net">>,
+        <<"origin_realm">> => ?REALM,
+        <<"direction">> => <<"outbound">>,
+        <<"transport">> => <<"sctp">>,
+        <<"port">> => 3868,
+        <<"addresses">> => [<<"127.0.0.2">>],
+        <<"local_addresses">> => [<<"127.0.0.1">>],
+        <<"sctp_parameters">> => <<"default">>
+    },
+    Multi = Single#{
+        <<"addresses">> => [<<"127.0.0.2">>, <<"127.0.0.3">>],
+        <<"local_addresses">> => [<<"127.0.0.1">>, <<"127.0.0.4">>],
+        <<"bind_device">> => <<"vrf-a">>
+    },
+    {Peer, Valid, ParameterSets} =
+        case Tag of
+            valid_single ->
+                {Single, true, #{}};
+            valid_multi ->
+                {Multi, true, #{}};
+            invalid_transport ->
+                {Single#{<<"transport">> => <<"tls">>}, false, #{}};
+            invalid_remote_addresses ->
+                {Single#{<<"addresses">> => bad_json_value(N)}, false, #{}};
+            invalid_local_addresses ->
+                {Single#{<<"local_addresses">> => bad_json_value(N)}, false, #{}};
+            mismatched_address_counts ->
+                {Multi#{<<"local_addresses">> => [<<"127.0.0.1">>]}, false, #{}};
+            unknown_parameters ->
+                {Single#{<<"sctp_parameters">> => <<"missing">>}, false, #{}};
+            invalid_parameters_type ->
+                {Single#{<<"sctp_parameters">> => bad_json_value(N)}, false, #{}};
+            invalid_device_type ->
+                {Single#{<<"bind_device">> => bad_device_value(N)}, false, #{}};
+            valid_parameter_set ->
+                {
+                    Single#{<<"sctp_parameters">> => <<"fast">>},
+                    true,
+                    #{<<"fast">> => #{<<"heartbeat_ms">> => 5000}}
+                };
+            invalid_parameter_set_range ->
+                {
+                    Single#{<<"sctp_parameters">> => <<"fast">>},
+                    false,
+                    #{<<"fast">> => #{<<"heartbeat_ms">> => 3600001}}
+                };
+            invalid_parameter_set_field ->
+                {
+                    Single#{<<"sctp_parameters">> => <<"fast">>},
+                    false,
+                    #{<<"fast">> => #{<<"unknown">> => bad_json_value(N)}}
+                }
+        end,
+    {
+        #{
+            <<"schema_version">> => 2,
+            <<"peers">> => [Peer],
+            <<"sctp_parameter_sets">> => ParameterSets
+        },
+        Valid
+    }.
+
+bad_json_value(N) ->
+    lists:nth(1 + N rem 6, [null, false, 1, <<"invalid">>, [], #{}]).
+
+bad_device_value(N) ->
+    lists:nth(
+        1 + N rem 6,
+        [<<"bad/dev">>, binary:copy(<<"a">>, 64), null, false, 1, []]
+    ).
+
 admission_ipv4(Config) -> admission(Config, inet).
 admission_ipv6(Config) -> admission(Config, inet6).
 admission(Config, Family) ->
@@ -117,6 +267,10 @@ admission(Config, Family) ->
 replay_peer_file(Counterexample, Directory) ->
     with_context(Directory, fun(Context) ->
         proper:check(peer_property(Context), Counterexample, [verbose])
+    end).
+replay_sctp_peer_fields(Counterexample, Directory) ->
+    with_context(Directory, fun(#{file := File, schema_context := SchemaContext}) ->
+        proper:check(sctp_peer_property(File, SchemaContext), Counterexample, [verbose])
     end).
 replay_admission(Family, Counterexample, Directory) when
     Family =:= inet; Family =:= inet6
@@ -577,10 +731,10 @@ configure(#{file := File, config_state_dir := StateDir}, Family, Peers) ->
     IP = address(Family),
     %% Unsupported loopback families fail here, never return a successful skip.
     Inbound = [Peer || Peer <- Peers, maps:get(<<"direction">>, Peer) =:= <<"inbound">>],
-    Endpoints =
+    EndpointSpecs =
         case Inbound of
             [] ->
-                [{undefined, <<"tcp-primary">>, free_port(Family, IP)}];
+                [{undefined, <<"tcp-primary">>}];
             _ ->
                 [
                     {
@@ -588,12 +742,17 @@ configure(#{file := File, config_state_dir := StateDir}, Family, Peers) ->
                         case Index of
                             1 -> <<"tcp-primary">>;
                             _ -> <<"fuzz-", (integer_to_binary(Index))/binary>>
-                        end,
-                        free_port(Family, IP)
+                        end
                     }
                  || {Peer, Index} <- lists:zip(Inbound, lists:seq(1, length(Inbound)))
                 ]
         end,
+    Endpoints = [
+        {Peer, Id, Port}
+     || {{Peer, Id}, Port} <- lists:zip(
+            EndpointSpecs, free_ports(Family, IP, length(EndpointSpecs))
+        )
+    ],
     [{_PrimaryPeer, PrimaryId, PrimaryPort} | AdditionalEndpoints] = Endpoints,
     ListenerIds = maps:from_list([
         {maps:get(<<"id">>, Peer), Id}
@@ -843,11 +1002,26 @@ peer(Host, IP) ->
     }.
 outbound(P) ->
     (maps:remove(<<"listener_id">>, P))#{<<"direction">> => <<"outbound">>, <<"port">> => 1}.
-free_port(Family, IP) ->
-    {ok, Listener} = gen_tcp:listen(0, [Family, {ip, IP}, {active, false}]),
+free_ports(Family, IP, Count) ->
+    free_ports(Family, IP, Count, []).
+
+free_ports(_Family, _IP, 0, Listeners) ->
     try
-        {ok, {_, Port}} = inet:sockname(Listener),
-        Port
+        [
+            begin
+                {ok, {_, Port}} = inet:sockname(Listener),
+                Port
+            end
+         || Listener <- Listeners
+        ]
     after
-        ok = gen_tcp:close(Listener)
+        lists:foreach(fun gen_tcp:close/1, Listeners)
+    end;
+free_ports(Family, IP, Count, Listeners) ->
+    case gen_tcp:listen(0, [Family, {ip, IP}, {active, false}]) of
+        {ok, Listener} ->
+            free_ports(Family, IP, Count - 1, [Listener | Listeners]);
+        {error, Reason} ->
+            lists:foreach(fun gen_tcp:close/1, Listeners),
+            error({fuzz_listener_port_allocation_failed, Reason})
     end.

@@ -113,7 +113,7 @@ Dependency rules:
 
 Prerequisites:
 
-- Current development and local validation use Windows. Linux is the target runtime; create Linux release artifacts on Linux for the server's architecture, not by copying Windows build output.
+- Windows may be used for contributor checks, but it is not a deployment target. Build supported release artifacts on Linux for the server's architecture; Windows build output is not deployable.
 - Erlang/OTP 29, pinned to an exact patch release (29.1.2 as of October 2026), and rebar3. OTP 27 is the technical minimum for the built-in `json` module, but OTP 29 is the project baseline for its documentation and safety checks and its 2026 security fixes (section 14.17).
 - Elixir 1.20.x when the ops layer starts (F15), pinned to an exact patch release (1.20.2 as of October 2026): it requires OTP 27+ and is compatible with OTP 29, while Elixir 1.19 only states support for OTP 28.1+. Pin versions per project with `mise` or `asdf`.
 - Python 3.11+ and `uv` (for Spec Kit), git.
@@ -443,11 +443,11 @@ The order is DRA first, DEA second: F1–F11 build the routing agent inside the 
 | F4  | Structured logging completion (routing events, masking, catalogue)                                                                        | RFC 3339                                   | F3         | Implemented locally; F4 local acceptance verified               |
 | F5  | Alarm management (SASL, os_mon), including the duplicate-connection alarm                                                                 | ITU-T X.733, TS 32.111-2                   | F4         | Implemented locally; Linux acceptance passed (T025)             |
 | F6  | Routing model: Destination-Host precedence, priority and weight, failover                                                                 | RFC 6733 §5.5, §6.1                        | F5         | Implemented locally; F6 acceptance gates verified               |
-| F7  | Interoperability lab; re-verifies F1–F6                                                                                                   | —                                          | F6         | On stand-by; F8 proceeds first                                |
-| F8  | SCTP transport, single-homed and multihomed                                                                                               | RFC 9260                                   | F6 (F7 on stand-by) | In progress (implementation)                         |
+| F7  | Interoperability lab; re-verifies F1–F6                                                                                                   | —                                          | F6         | Runbook/scripts drafted; external MME/HSS pass pending           |
+| F8  | SCTP transport, single-homed and multihomed                                                                                               | RFC 9260                                   | F6         | Implemented locally; privileged validation passed; interop pending |
 | F9  | TLS over TCP with identity validation                                                                                                     | RFC 6733 §13, RFC 8446, RFC 9325, RFC 9525 | F7         | Not started                                                    |
-| F10 | Runtime configuration manager with rollback and recovery                                                                                  | RFC 8259                                   | F6         | Not started                                                    |
-| F11 | Operational lifecycle (readiness, graceful shutdown, backup, upgrade, rollback)                                                           | RFC 6733 §5.4                              | F10        | Not started                                                    |
+| F10 | Runtime configuration manager with rollback and recovery                                                                                  | RFC 8259                                   | F6         | In progress; acceptance gates open                             |
+| F11 | Operational lifecycle (readiness, graceful shutdown, backup, upgrade, rollback)                                                           | RFC 6733 §5.4                              | F10        | In progress; acceptance gates open                             |
 | F12 | S6a proxy mode with screening and validation (DEA)                                                                                        | IR.88, FS.19                               | F10        | Not started                                                    |
 | F13 | Edge middleware with in-node backends                                                                                                     | RFC 6733, TS 29.272                        | F12        | Not started                                                    |
 | F14 | Topology hiding (DEA)                                                                                                                     | IR.88                                      | F12        | Not started                                                    |
@@ -594,7 +594,7 @@ Adds message forwarding on top of F1, as the thinnest useful routing step: one p
 ```
 
 ```
-/speckit-plan systemd unit with Type=notify, using an Erlang systemd integration library (for example the systemd package on Hex) for READY=1, STOPPING=1 and the watchdog. Shutdown in the application's prep_stop/1: stop listeners, diameter:remove_transport/2 for each peer (which disconnects with DPR; the disconnect_cb transport option decides whether DPR is sent at application stop, service stop or transport removal and with which Disconnect-Cause, kept at DO_NOT_WANT_TO_TALK_TO_YOU as configured in F1), wait for in-flight requests with a bounded timer. Backup and restore as release commands or an escript; keys and certificates exported with file permissions preserved. Releases built with rebar3 release, installed side by side in versioned directories so rollback is a switch of the active version plus configuration restore. Consider OTP 28 priority messages (EEP 76) so shutdown and drain control messages are not queued behind traffic in busy processes. Hot code upgrade remains a stretch goal. Lifecycle reference: docs/project-plan.md section 9.11.
+/speckit-plan Use a systemd unit with Type=notify and an Erlang integration library for READY=1, STOPPING=1 and the watchdog; report readiness only after configuration is committed and local services/listeners are up, without waiting for remote peers. In prep_stop/1 notify STOPPING, refuse new connections and requests, drain in-flight requests to the configured deadline (answer pending requests with 3002), then remove peer transports with the configured cause-2 disconnect_cb and join bounded DPA/teardown outcomes. Set the systemd stop timeout above the complete drain and shutdown budget. Consider OTP 28 priority messages (EEP 76) only for low-volume lifecycle control, with deadlines as the correctness bound. Provide backup/restore as release commands or an escript; preserve certificate and key file modes. Build releases with rebar3 release in side-by-side versioned directories so rollback switches to the prior release and restores its matching configuration backup. Hot code upgrade remains a stretch goal. Lifecycle reference: docs/project-plan.md section 9.11.
 ```
 
 ### F12 — S6a proxy mode with screening and validation
@@ -1143,9 +1143,15 @@ retention is separate, and packet captures are handled by F17.
 
 ### 9.11 Operational lifecycle
 
-Start-up: load bootstrap configuration → load operational configuration (fall back to last-known-good, migrate schema) → start alarm manager and grace period → start Diameter services and listeners → connect peers → notify systemd `READY=1`.
+Start-up: load bootstrap configuration → load operational configuration (fall back to last-known-good, migrate schema) → start alarm manager and grace period → start Diameter services and listeners → confirm the committed configuration and local dispatch readiness → notify systemd `READY=1`. Remote peer connectivity is not a readiness prerequisite.
 
-Shutdown: notify `STOPPING=1` → stop listeners and new requests → DPR (Disconnect-Cause DO_NOT_WANT_TO_TALK_TO_YOU, as in F1) to every peer → drain in-flight requests until the drain deadline → answer remaining ones with 3002 → stop.
+Shutdown: notify `STOPPING=1` → refuse new connections and requests → drain in-flight requests until the drain deadline → answer remaining ones with 3002 → remove peer transports and send DPR (Disconnect-Cause DO_NOT_WANT_TO_TALK_TO_YOU, as in F1) to connected peers → wait within the bounded DPA and teardown budgets → stop. Drain before transport removal so an early DPA cannot close a peer connection before its in-flight answers complete.
+
+The drain duration is the cold bootstrap setting `drain_timeout_ms` (default
+30000 ms, range 1000..300000 ms), not mutable F10 operational JSON. A real
+`Type=notify` systemd stop test covers peers both acknowledging and not
+acknowledging DPA. The F7 lab independently verifies shutdown/drain/DPR in
+addition to upgrade and rollback.
 
 Backup set: operational configuration with version history and last-known-good, bootstrap configuration, certificates and private keys, topology-hiding keys or mapping table. Not backed up: runtime session, affinity, binding and duplicate state.
 
@@ -1180,10 +1186,17 @@ Increment specifications are kept in separate files, one per refined feature, an
 
 | Feature                        | Specification                             | Status                                                             |
 | ------------------------------ | ----------------------------------------- | ------------------------------------------------------------------ |
-| F1 — Peer connectivity         | [docs/increments/F1.md](increments/F1.md) | Implemented locally; local acceptance and external TCP F1 cases passed |
-| F2 — Project governance and CI | [docs/increments/F2.md](increments/F2.md) | Specified, clarified and planned; implementation setup in progress |
-
-The next file to write is F3 (S6a/S6d relay routing), refined while F2 is being implemented.
+| F1 — Peer connectivity         | [docs/increments/F1.md](increments/F1.md)   | Implemented locally; local acceptance and external TCP F1 cases passed |
+| F2 — Project governance and CI | [docs/increments/F2.md](increments/F2.md)   | In progress; acceptance gates open                                 |
+| F3 — S6a/S6d relay routing     | [docs/increments/F3.md](increments/F3.md)   | Implemented locally; acceptance verified                          |
+| F4 — Structured logging       | [docs/increments/F4.md](increments/F4.md)   | Implemented locally; local acceptance verified                     |
+| F5 — Alarm management          | [docs/increments/F5.md](increments/F5.md)   | In progress; acceptance gates open                                 |
+| F6 — Routing model             | [docs/increments/F6.md](increments/F6.md)   | Implemented locally; acceptance verified                          |
+| F7 — Interoperability lab      | [docs/increments/F7.md](increments/F7.md)   | Runbook/scripts drafted; external MME/HSS pass pending             |
+| F8 — SCTP transport            | [docs/increments/F8.md](increments/F8.md)   | Implemented locally; privileged validation passed; interop pending |
+| F9 — TLS identity              | [docs/increments/F9.md](increments/F9.md)   | Not started                                                       |
+| F10 — Runtime configuration    | [docs/increments/F10.md](increments/F10.md) | In progress; acceptance gates open                                 |
+| F11 — Operational lifecycle   | [docs/increments/F11.md](increments/F11.md) | Implementation in progress; F10/F7 acceptance gates open           |
 
 ## 10. Diameter interfaces
 

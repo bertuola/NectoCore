@@ -22,22 +22,38 @@ checks from the repository root in this order:
 
 <!-- example: manual; reason: full acceptance sequence is contributor-operated and currently has fail-closed gates -->
 ```sh
-scripts/check_otp.escript
+escript scripts/check_otp.escript
 rebar3 fmt --check
 rebar3 compile
 rebar3 xref
-rebar3 dialyzer
+rebar3 dialyzer --base-plt-location "${REBAR_BASE_DIR:-_build}/isolated-plt"
 escript scripts/check_coverage.escript begin
 rebar3 eunit --cover
 rebar3 ct --cover
 escript scripts/check_coverage.escript check
 rebar3 cover --min_coverage=80
-escript scripts/dependencies.escript check
-escript scripts/dependencies.escript audit --output _build/dependency-audit.json
+rebar3 release
+release_dir="${REBAR_BASE_DIR:-_build}/default/rel/opendsc"
+otp_source="$HOME/.kerl/archives/OTP-29.1.2.tar.gz"
+escript scripts/dependencies.escript check --profile default \
+  --release-dir "$release_dir" --otp-source "$otp_source"
+escript scripts/dependencies.escript check --profile test \
+  --release-dir "$release_dir" --otp-source "$otp_source"
+escript scripts/dependencies.escript audit --profile default \
+  --release-dir "$release_dir" --otp-source "$otp_source" \
+  --output _build/dependency-audit-default.json
+escript scripts/dependencies.escript audit --profile test \
+  --release-dir "$release_dir" --otp-source "$otp_source" \
+  --output _build/dependency-audit-test.json
 escript scripts/gen_catalogues.escript --check
 escript scripts/check_readme.escript --check
 rebar3 ex_doc --ex_doc scripts/ex_doc_strict.escript
 ```
+
+The complete dependency checks and audits require the Linux release and the
+pinned OTP source archive produced by the strict toolchain setup. Omitting
+either input is an error; the separate `release` command emits only a partial
+release diagnostic and is not a substitute for these checks.
 
 For coverage evidence, run EUnit and Common Test in the same newly resolved
 `REBAR_BASE_DIR`. Start the coverage marker before either suite; the checker
@@ -126,12 +142,12 @@ that serialized main-only job. Use the script's local fixture controls for forma
 regressions; synthetic metadata is not evidence of an accepted build or live
 publication.
 
-F2 is not yet accepted. T007 remains open for complete shipped/tool/source
-inventory evidence, and T010 remains fail-closed while authoritative fixes for
-the observed Ubuntu glibc advisories are unavailable. The full CI workflow,
-coverage freshness contracts, hosted settings, and release gates are also
-pending. Consult the [F2 evidence log](https://github.com/bertuola/OpenDSC/blob/main/specs/002-governance-ci/quickstart.md)
-before interpreting a focused local test as full acceptance.
+F2 is not yet accepted. T007's complete inventory proof is recorded in the
+[F2 evidence log](https://github.com/bertuola/OpenDSC/blob/main/specs/002-governance-ci/quickstart.md);
+T010 remains fail-closed because the latest complete all-group audit reports
+unresolved active advisories. The full CI workflow, coverage freshness
+contracts, hosted settings, and release gates are also pending. Consult the F2
+evidence log before interpreting a focused local test as full acceptance.
 
 ## Bounded F1 input fuzzing
 

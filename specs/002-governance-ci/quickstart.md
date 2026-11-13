@@ -2550,6 +2550,16 @@ coverage command was run in this pass because it would alter shared build
 state; therefore local site/artifact revision verification remains open under
 T052, and no hosted settings or T074 evidence is claimed.
 
+Local T052 recheck (2026-11-13): on pinned OTP 29.1.2/rebar3 3.28.0,
+`scripts/gen_catalogues.escript --check`, `scripts/check_readme.escript
+--check`, and strict ExDoc all passed; `doc/index.html` exists. A local ExDoc
+build does not create `doc/build-metadata.txt`; the workflow creates it only
+after fresh main-branch coverage succeeds. The checked-out revision was
+`535acbb2eedfb3aef94dda757971f201e2dc99b3` in a dirty, unaccepted worktree,
+so no accepted-main revision metadata or hosted evidence was created. T052
+remains open for a valid workflow artifact's revision verification; T074
+remains open for hosted settings, deployment, and live-site checks.
+
 ## 7. Release v0.1.0
 
 Only after accepted F2 is on protected main, a maintainer may create/push `v0.1.0` according to the agreed release procedure. This guide deliberately does not tag the current working tree automatically.
@@ -3515,6 +3525,17 @@ controlled red/green workflow matrix. Only OTP 29.1.2 is installed on this
 host; T023 remains open until the newer-runtime and fork IPv4/IPv6 criteria
 are observed.
 
+### T023 focused pinned rerun (2026-11-13)
+
+At checked-out revision `535acbb2eedfb3aef94dda757971f201e2dc99b3` in a dirty
+worktree, OTP 29.1.2/rebar3 3.28.0, `ERL_FLAGS="+S 1:1 +A 0"`, and
+`REBAR_BASE_DIR=_build/coverage-focused`, `rebar3 eunit
+--module=opendsc_quality_tests` passed 2/2 and
+`rebar3 ct --suite test/diameter/opendsc_compat_SUITE --case
+inbound_ipv4,inbound_ipv6` passed 2/2. Only the pinned OTP is installed;
+newer-29 execution and fork-runner IPv4/IPv6 evidence remain unavailable.
+These focused local results do not complete T023.
+
 ### Pages artifact validator checkout regression (2026-11-05)
 
 The `pages-artifact` job now checks out `${{ github.sha }}` with the pinned
@@ -4108,3 +4129,328 @@ per-subcase child exit/restoration evidence at the current revision, a current
 N11 mutation/replay, or an observed workflow artifact. GitHub API reads in this
 session returned 404, so local test output is not represented as a hosted
 artifact.
+
+### Update-toolchain preflight (2026-11-13)
+
+The update planner now verifies the exact OTP pin with
+`scripts/check_otp.escript` and requires `.tool-versions`, the rebar version in
+`config/tooling.lock`, and the running `rebar3 --version` to agree before it
+requests update metadata. It also verifies the selected rebar3 executable and,
+on Windows, its launcher against the locked SHA-256 values before invoking
+rebar3. The local Linux resolver executable matched the locked digest.
+Contract tests cover matching pins, each pin/runtime mismatch, tampered or
+malformed executable digests, and malformed resolver output; a script-order
+assertion verifies the preflight precedes metadata requests.
+
+| Command | Result |
+|---|---|
+| `ERL_FLAGS="+S 1:1 +A 0" rebar3 fmt --check` | Passed; all matched Erlang files use erlfmt style. |
+| `ERL_FLAGS="+S 1:1 +A 0" rebar3 eunit --module=opendsc_update_tests` | Passed; 14 tests, 0 failures. |
+
+No update command, branch, lock, commit, push, or pull request was run. T055
+remains open: exact OTP release and supplemental package/native closure
+regeneration is still unavailable, and no real proposal or complete inventory
+audit is claimed.
+
+### T007 fixture-output scope labeling (2026-11-13)
+
+The paired `--lock`/`--resolved` path is a synthetic reconciliation fixture,
+not evidence that the full release/tool inventory is complete. `check` and
+`sbom` now label fixture success explicitly, and fixture CycloneDX metadata
+records `opendsc:inventory-scope=resolved-fixture` and
+`opendsc:complete-release=false`. The production completeness barrier remains
+unchanged.
+
+`rebar3 fmt --check` passed for `scripts/dependencies.escript` and
+`test/governance/opendsc_tooling_tests.erl`. The focused
+`rebar3 eunit --generator opendsc_tooling_tests:inventory_test_` passed
+(1 test, 0 failures), including assertions for fixture-only CLI output and
+metadata. This does not close T007: full shipped-source attribution and the
+actual production completeness/schema checks remain open.
+
+### T007 pinned Linux validator and production-gate recheck (2026-11-13)
+
+With the SDK archive explicitly authorized, .NET SDK 10.0.403 was fetched
+from the pinned `validator-build.config` URL and its SHA-512 verified as
+`b7b3d8461cf98b07d2552ce9199702fa3ad010ac2671a5f8cd5136f7534e50f6855ba7bbb02b11494563f1d04156276a31cda1103b900e5eecd0d9473dc7b9c5`.
+The reviewed `scripts/build_validator.escript` built CycloneDX CLI 0.33.1
+from its locked source revision and package lock in the scoped
+`_build/f2-t007-clean/validator-work`; candidate SHA-256
+`d6787a10464b32c2c6a7d02ce0242b3505c8af6ba05cd91457b6640d9a1b7274`
+matches the Linux asset in `config/tooling.lock`. The candidate was promoted
+only into the ignored scoped build tools directory.
+
+Actual `check --profile default` and `check --profile test` runs generated and
+reconciled both native profiles, then exited 2 at the existing completeness
+barrier for release/tool attribution and integration. The corresponding
+`sbom` runs for both profiles passed official CycloneDX schema validation,
+then exited 2 at that same barrier; neither incomplete output file was
+created. This closes the missing-validator execution blocker, not T007:
+complete native/shipping attribution, build-toolchain/source provenance, and
+full inventory integration/proof remain open.
+
+### T007 runtime-release integration continuation
+
+The release join now reconciles locked runtime-package components against the
+actual release applications, preserves their resolved identities and
+dependencies, and records the shipped artifact file count and manifest digest.
+The pinned OTP release application set now includes `crypto`; its shipped
+shared objects are included in the native ELF requirements, with interpreter-
+less shared objects and the exact locked RUNPATHs represented explicitly. The
+root-file lock was also updated for the three generated launcher scripts
+present in the inspected release; the actual release diagnostic passed root
+membership and digest verification after that update.
+
+The host package logs show that `unattended-upgrade` changed `libc6` from
+2.39-0ubuntu8.9 to 2.39-0ubuntu8.12 on 2026-11-13 at 06:06 UTC. Per explicit
+approval, `config/tooling.lock` now pins the installed binary/source package
+version and the current `libc.so.6`, `libm.so.6`, and loader SHA-256 values.
+The focused `opendsc_release_inventory_tests` run then passed (6 tests,
+0 failures). The previous OSV evidence was for 2.39-0ubuntu8.9; it does not
+establish the advisory status of 2.39-0ubuntu8.12, so this change does not
+close T010.
+
+After refreshing the approved ASN.1, crypto, os_mon, and ERTS file locks, the
+actual Linux `release` diagnostic passes CycloneDX schema validation and writes
+the 61-component partial inventory. This supersedes the earlier ASN.1 lock
+mismatch; the diagnostic still explicitly does not claim release/tool
+completeness.
+
+The actual default and test `check`/`sbom` commands now reconcile the same
+128-component joined graph (12 shipped components) and both native profile
+intermediates. The `check` commands exit 2 at the intended completeness
+barrier. Both `sbom` commands validate their candidate JSON BOMs, then exit 2
+at that barrier without publishing output. A mismatch in shared Hex package
+group membership and release-added OTP/ERTS dependency edges was found and
+fixed; the focused release inventory suite passes (6 tests, 0 failures),
+`rebar3 fmt --check` passes, and `git diff --check` is clean.
+
+T007 remains open: complete native/shipping attribution, build-toolchain and
+source provenance, and full inventory integration/proof are still incomplete.
+The updated `libc6` pin also has no fresh advisory evidence for version
+2.39-0ubuntu8.12, so this does not close T010.
+
+### T007 deterministic Linux release root (2026-11-13)
+
+The generated backup CLI escript embedded ZIP member timestamps, so fresh
+release builds changed the locked root digest even when their member contents
+were unchanged. `scripts/build_backup_cli.sh` now runs
+`scripts/normalize_backup_escript.escript` after `mix escript.build`. The
+normalizer canonicalizes archive timestamps, verifies the archive contents,
+and preserves the executable mode. Its regression creates two escripts with
+different member timestamps and verifies byte-identical normalized output,
+unchanged member contents, and executable modes.
+
+Two independent pinned release builds produced identical hashes and modes for
+all 19 files in `otp_release.root_manifest`. The reviewed manifest digest in
+`config/tooling.lock` is now
+`bb39ebdb065175646d300fa7651fa87651eb2ecfe9daef9b2894b682b3306780`.
+The actual Linux release diagnostic passed root membership, digest, and
+CycloneDX schema validation and emitted 61 components with
+`opendsc:complete-release=false`; this is explicitly a partial inventory.
+
+| Command | Result |
+|---|---|
+| `PATH=/home/opendsc/otp/29.1.2/bin:$PATH ERL_FLAGS="+S 1:1 +A 0" REBAR_BASE_DIR=_build/f2-t007-clean rebar3 fmt --check` | Passed. |
+| `PATH=/home/opendsc/otp/29.1.2/bin:$PATH ERL_FLAGS="+S 1:1 +A 0" REBAR_BASE_DIR=_build/f2-t007-clean rebar3 eunit --module=opendsc_release_inventory_tests` | Passed; 7 tests, 0 failures. |
+| `git diff --check` | Passed. |
+| `escript scripts/dependencies.escript check --profile default|test --release-dir _build/f2-t007-clean/default/rel/opendsc --otp-source /home/opendsc/.kerl/archives/OTP-29.1.2.tar.gz` | Each profile reconciled 128 components (12 shipped), then exited 2 at the unchanged completeness barrier. |
+| Matching `sbom --profile default|test` commands with the same release inputs | Both candidate JSON BOMs passed schema validation, then exited 2 at the completeness barrier; neither requested output file was created. |
+
+T007 remains open for complete native/shipping attribution,
+build-toolchain/source provenance, and full inventory integration/proof. No
+complete release inventory or releasable SBOM is claimed.
+
+### T007 fixture-scope regression recheck (2026-11-13)
+
+At revision `535acbb2eedfb3aef94dda757971f201e2dc99b3`, the focused
+`ERL_FLAGS="+S 1:1 +A 0" rebar3 eunit --generator
+opendsc_tooling_tests:inventory_test_` run passed (1 test, 0 failures) with
+the strict OTP 29.1.2 pin and rebar3 3.28.0. This verifies that synthetic
+resolved fixtures remain explicitly labeled as incomplete; it does not
+change the production inventory barrier or close T007/T010.
+
+### T007 shipped project source attribution (2026-11-13)
+
+Release inventory construction now attributes the shipped `opendsc` component
+and release-root file component to the canonical GitHub repository and exact
+40-character commit from the checkout's `origin`. It accepts HTTPS and SSH
+GitHub remotes, rejects unsupported origins, malformed revisions, and any
+tracked or untracked worktree changes before making that attribution. The
+CycloneDX component properties retain the repository and revision alongside
+the release-file integrity evidence.
+
+The focused `rebar3 eunit --module=opendsc_release_inventory_tests` run passed
+(8 tests, 0 failures), including clean/dirty worktree, remote normalization,
+invalid source identity, and BOM property cases. `rebar3 fmt --check` also
+passed. This adds source identity, not an authenticated source-to-binary build
+attestation; the complete-inventory barrier and remaining toolchain/native
+provenance gaps remain in place, so T007 is still open.
+
+### T007 evidence-based completeness gate (working tree)
+
+The unconditional production blocker has been replaced with a fail-closed
+readiness check for `check`, `sbom`, and `audit`. Non-fixture calls require a
+real `--release-dir` and `--otp-source`; the joined graph must validate all
+four dependency groups, reconcile nonempty default/test profile identities,
+include native-system evidence and source-attributed shipped OpenDSC/release
+root/ERTS components, and preserve matching project/root repository and
+revision. Production CycloneDX output is marked `complete-release=true` only
+after this gate; synthetic fixtures and the standalone partial `release`
+diagnostic remain `false`. CI and tagged-release jobs now build the release
+before passing these inputs to checks and audits.
+
+Focused validation passed:
+
+| Command | Result |
+|---|---|
+| `rebar3 eunit --module=opendsc_release_inventory_tests` | 9 tests, 0 failures; covers passing/incomplete graph gates and fixture-vs-production completeness metadata. |
+| `rebar3 eunit --generator opendsc_tooling_tests:inventory_test_` | 1 test, 0 failures. |
+| `rebar3 eunit --generator opendsc_tooling_tests:sbom_test_` | 1 test, 0 failures. |
+| `rebar3 fmt --check` and scoped `git diff --check` | Passed. |
+
+An isolated clean-copy integration attempt successfully compiled the pinned
+default/test dependencies, built the pinned validator, and assembled a Linux
+release. Its first complete-inventory `check` stopped earlier at
+`Release root file digest differs from lock`: the copy intentionally included
+the existing uncommitted F11 `config/sys.config` changes, while the reviewed
+root digest in `config/tooling.lock` must remain untouched until that F11 state
+is integrated. Per maintainer direction, no lock update was made. Consequently
+the complete production `check`/`sbom` path has not yet passed end-to-end and
+T007 remains unchecked; rerun after the F11 release-root inputs are finalized.
+The full tooling module also remains unverified in a clean resolved build
+directory.
+
+### T007 complete production inventory proof (2026-11-13)
+
+This later result supersedes the earlier root-digest deferral above. Following
+the explicit authorization to reconcile the current F11-inclusive release,
+`config/tooling.lock`'s `otp_release.root_manifest.sha256` was updated from
+`bb39ebdb065175646d300fa7651fa87651eb2ecfe9daef9b2894b682b3306780` to
+`9380d6b2daf33b396bbae22f89ab0d8427ec8bc0117a15749c0b97976be090f3`.
+No other lock entry was changed for this reconciliation.
+
+The proof used a clean isolated copy of the current source, OTP 29.1.2 / ERTS
+17.1.1 from `/home/opendsc/otp/29.1.2/bin`, rebar3 3.28.0, and the locked OTP
+source archive at `/home/opendsc/.kerl/archives/OTP-29.1.2.tar.gz`. It compiled
+the default and test profiles, built the Linux release and pinned validator,
+then ran `dependencies.escript check` and `sbom` with the paired release
+directory and OTP-source inputs for both profiles:
+
+| Command/result | Evidence |
+|---|---|
+| `check --profile default` and `check --profile test` with `--release-dir` and `--otp-source` | Both passed the complete readiness gate; each reconciled 128 components, including 12 shipped components. |
+| Matching `sbom --profile default` and `sbom --profile test` commands with `--output` | Both generated 128-component CycloneDX BOMs; the pinned official schema validator accepted each, and each reports `opendsc:inventory-scope=complete-release-tool` and `opendsc:complete-release=true`. |
+| Independent release build in a separate build directory and partial `release` inventory check | Reproduced the root-manifest digest and passed root membership/digest validation. |
+| `rebar3 eunit --module=opendsc_release_inventory_tests` | 9 tests, 0 failures. |
+| `rebar3 eunit --generator opendsc_tooling_tests:inventory_test_` and `sbom_test_` | 1 test, 0 failures for each selector. |
+| `rebar3 fmt --check` and scoped `git diff --check` | Passed. |
+
+The temporary proof checkout used a synthetic local Git revision only to verify
+that the OpenDSC and release-root BOM source properties agree with the built
+release. It is not an accepted upstream revision or release. T007 is complete
+on the graph, paired-profile checks, provenance properties, reproducible root
+manifest, and schema-valid SBOM criteria; this does not claim an authenticated
+build attestation or close T010. T010's supported advisory identities and
+advisory outcome are updated in the following all-group audit record; no clean
+audit is claimed.
+
+### T010 ExDoc source identities and complete all-group audit (2026-11-13)
+
+The three locked ExDoc assets now have explicit audit identities. The eight
+bundled Hex applications carry canonical `pkg:hex/<name>@<version>` identities.
+The `elixir`, `eex`, and `logger` applications carry the canonical
+`elixir-lang/elixir` repository and exact revisions for 1.16.2
+(`41f6ee3f2e605f7066b23d96362e3b0c620c565b`) and 1.19.5
+(`d33fd8e413fe98e0e54dde7ef94fadb272b1ef67`). `documentation_lock/1` validates
+the identity metadata for every base/overridden version; `bundles/2` attaches
+the Hex PURL or Git source revision to each generated component. The
+unsupported-identity preflight remains fail-closed.
+The focused `opendsc_dependency_tests` selector passed (2 tests, 0 failures);
+`rebar3 fmt --check` and `git diff --check` also passed.
+
+On the pinned OTP 29.1.2 / ERTS 17.1.1 and rebar3 3.28.0, a clean temporary
+source snapshot (`0990f49e8215a0c73830e46bd4762bce0046e69d`) passed the
+release-input `check` for both default and test profiles. Both `sbom`
+commands passed the pinned CycloneDX schema validator and emitted 128-component
+BOMs with `complete-release=true` and 12 shipped components. The all-group
+`audit --profile default` completed with scanner status `success`, checked all
+128 identities across build/documentation/runtime/test, and returned **exit
+1 / `outcome=vulnerable`**. This is a valid vulnerable result, not a clean
+audit or service/tool failure. A raw JSON report was generated in the temporary
+session workspace; its findings are summarized below. The snapshot revision is
+synthetic validation evidence, not an accepted upstream revision.
+
+The report contains 16 vulnerable inventory references, 11 unique PURLs, and
+23 unique advisory IDs:
+
+| Identity | Advisory IDs |
+|---|---|
+| Elixir 1.19.5 Git revision (documentation) | CVE-2026-109821, CVE-2026-115274, CVE-2026-75758, EEF-CVE-2026-115274, EEF-CVE-2026-75758 |
+| `Microsoft.NETCore.App.Runtime.linux-x64` 10.0.14 (build) | GHSA-3g4v-f5gv-c7xf |
+| Ubuntu `libacl1` 2.3.2-1build1.1 | UBUNTU-CVE-2026-54369, UBUNTU-CVE-2026-54370 |
+| Ubuntu `liblz4-1` 1.9.4-1build1.1 | UBUNTU-CVE-2025-62813 |
+| Ubuntu `libsystemd0` and `libnss-systemd` 255.4-1ubuntu8.18 | UBUNTU-CVE-2026-40228 |
+| Ubuntu `libssl3t64` 3.0.13-0ubuntu3.16 | UBUNTU-CVE-2026-107496, UBUNTU-CVE-2026-88822, UBUNTU-CVE-2026-88823, UBUNTU-CVE-2026-95691, UBUNTU-CVE-2026-95692 |
+| Ubuntu `libc6` 2.39-0ubuntu8.12 | UBUNTU-CVE-2016-20013, UBUNTU-CVE-2026-100290, UBUNTU-CVE-2026-115819 |
+| Ubuntu `coreutils` 9.4-3ubuntu6.3 | UBUNTU-CVE-2016-2781 |
+| Ubuntu `dash` 0.5.12-6ubuntu5 | UBUNTU-CVE-2026-102473, UBUNTU-CVE-2026-102474 |
+| Ubuntu `bsdutils` 1:2.39.3-9ubuntu6.6 | UBUNTU-CVE-2026-76642, UBUNTU-CVE-2026-78410 |
+
+`apt-cache policy` showed the installed versions are also the current
+candidates for the affected Ubuntu packages; no package pin was changed.
+No findings were filtered or suppressed. T010 remains unchecked because the
+F2 plan requires a clean all-group scan; the implementation has now reached
+the full scan, but upstream fixes or authoritative applicability resolution
+are still required before clean audit/F2 readiness can be claimed.
+
+### T010 fresh audit and advisory dispositions (2026-11-13)
+
+The date was corrected from 2026-11-14 after checking the session execution
+record: the scan ran on 2026-11-13. Its temporary raw-report workspace was
+removed after the results were recorded, so this date is supported by session
+history rather than a retained raw report.
+
+The OSV response for Ubuntu `liblz4-1` 1.9.4-1build1.1 contains
+`UBUNTU-CVE-2025-62813` with `withdrawn=2025-10-30T05:25:20Z`. Canonical's
+[retired tracker record](https://git.launchpad.net/ubuntu-cve-tracker/plain/retired/CVE-2025-62813)
+says the CNA withdrew the candidate because it was not a security issue and
+marks Noble `not-affected`. The audit now validates OSV withdrawal timestamps,
+retains withdrawn records in the report, and excludes them from active finding
+counts. It does not use a local ID filter or ignore list. The focused live
+regression failed before this change (counted the withdrawn record as
+vulnerable) and passed afterward.
+
+On OTP 29.1.2 / ERTS 17.1.1 and rebar3 3.28.0, clean synthetic source revision
+`59a66c92f48d2f400a572e205d298a1e9805ad46` passed complete default and test
+`check` runs, each covering 128 components and 12 shipped components. Both
+profiles passed the schema-validated native inventory stage. The fresh
+all-group default audit checked all 128 identities across
+build/documentation/runtime/test, completed with scanner status `success`, and
+returned **exit 1 / `outcome=vulnerable`**. Its inventory digest is
+`7a8a836b3c0b6c166011213fb273938c00e46e24b5500aca74cdcab19fabd8e4`. The
+report has 16 component references with OSV records: 15 have active findings
+(48 returned active advisory occurrences, 22 distinct IDs across 10 PURLs);
+the remaining record is the withdrawn LZ4 CVE retained for traceability.
+This is not a clean result.
+
+Authoritative remediation/applicability review:
+
+| Inventory | Current authoritative evidence | T010 consequence |
+|---|---|---|
+| ExDoc Elixir 1.19.5 | Elixir [1.19.7](https://github.com/elixir-lang/elixir/releases/tag/v1.19.7) fixes CVE-2026-109821 and CVE-2026-115274; the [OSV CVE-2026-75758 record](https://api.osv.dev/v1/vulns/CVE-2026-75758) marks 1.19.6 as fixed. The actual bundled ExDoc assets still contain 1.19.5. | Do not change only the source revision; update and verify actual bundled assets and their lock evidence first. |
+| .NET validator runtime 10.0.14 | Microsoft marks the runtime affected by [CVE-2026-109475](https://github.com/dotnet/announcements/issues/500). The official .NET [10.0.15 update](https://support.microsoft.com/en-us/servicing/dotnet/net-10/2026/net-10-0-update-november-10-2026) and [10.0 downloads](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) publish SDK 10.0.404 with the fixed runtime. | The lock remains SDK 10.0.403/runtime 10.0.14. Rebuild the validator and regenerate its source/native closure locks before adopting the fix. |
+| Ubuntu `libacl1` | [CVE-2026-54369](https://ubuntu.com/security/CVE-2026-54369) and [CVE-2026-54370](https://ubuntu.com/security/CVE-2026-54370) are `Ignored` for Noble because the backport is too intrusive, not `Not affected`. | Both remain unresolved findings. |
+| Ubuntu `libsystemd0` / `libnss-systemd` | Canonical's [CVE-2026-40228 tracker entry](https://git.launchpad.net/ubuntu-cve-tracker/plain/active/CVE-2026-40228) says there is no upstream fix and Noble is `deferred`. | Remains unresolved. |
+| Ubuntu `libssl3t64` | Canonical lists Noble `needs-triage` for [CVE-2026-107496](https://git.launchpad.net/ubuntu-cve-tracker/plain/active/CVE-2026-107496), [CVE-2026-88822](https://git.launchpad.net/ubuntu-cve-tracker/plain/active/CVE-2026-88822), [CVE-2026-88823](https://git.launchpad.net/ubuntu-cve-tracker/plain/active/CVE-2026-88823), [CVE-2026-95691](https://git.launchpad.net/ubuntu-cve-tracker/plain/active/CVE-2026-95691), and [CVE-2026-95692](https://git.launchpad.net/ubuntu-cve-tracker/plain/active/CVE-2026-95692). | No applicability or fixed-version outcome is available. |
+| Ubuntu `libc6` | Noble is `needs-evaluation` for [CVE-2026-100290](https://ubuntu.com/security/CVE-2026-100290) and [CVE-2026-115819](https://ubuntu.com/security/CVE-2026-115819); [CVE-2016-20013](https://ubuntu.com/security/CVE-2016-20013) is `Ignored`. | These are not clean applicability findings. |
+| Ubuntu `coreutils` | [CVE-2016-2781](https://ubuntu.com/security/CVE-2016-2781) is `Ignored`; Canonical says no viable solution exists. | Remains unresolved. |
+| Ubuntu `dash` | [CVE-2026-102473](https://ubuntu.com/security/CVE-2026-102473) and [CVE-2026-102474](https://ubuntu.com/security/CVE-2026-102474) are `Vulnerable, fix deferred`; Canonical reports no upstream fix. | Remains unresolved. |
+| Ubuntu `bsdutils` / util-linux | [CVE-2026-76642](https://ubuntu.com/security/CVE-2026-76642) is `Vulnerable` on Noble; upstream fixed 2.42.3-1 but Canonical lists the Noble update as `needed`. [CVE-2026-78410](https://ubuntu.com/security/CVE-2026-78410) is `Needs evaluation`. | Both remain unresolved. |
+
+`apt-cache policy` confirms the installed and candidate versions still match for
+the inventoried Ubuntu packages. `Ignored`, `deferred`, `needed`, and
+`needs-evaluation`/`needs-triage` are not treated as `not-affected`. The Elixir
+and .NET fixed releases are valid candidates, but they have not been integrated
+into the exact locked assets; the active Ubuntu findings independently keep
+T010 open. No lock pin or active finding was waived.

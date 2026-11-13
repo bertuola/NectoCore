@@ -154,8 +154,59 @@ supplemental_tooling_pins_are_validated_and_merged_test() ->
         )
     ).
 
+rebar_resolver_must_match_exact_toolchain_pins_test() ->
+    VersionOutput = <<"rebar 3.28.0 on Erlang/OTP 29 Erts 17.1.1\n">>,
+    ?assertEqual(
+        ok,
+        update_logic_check_rebar_version(<<"3.28.0">>, <<"3.28.0">>, VersionOutput)
+    ),
+    ?assertMatch(
+        {error, _},
+        update_logic_check_rebar_version(<<"3.28.1">>, <<"3.28.0">>, VersionOutput)
+    ),
+    ?assertMatch(
+        {error, _},
+        update_logic_check_rebar_version(<<"3.28.0">>, <<"3.28.1">>, VersionOutput)
+    ),
+    ?assertMatch(
+        {error, _},
+        update_logic_check_rebar_version(<<"3.28.0">>, <<"3.28.0">>,
+            <<"rebar 3.29.0 on Erlang/OTP 29 Erts 17.1.1\n">>)
+    ),
+    ?assertMatch(
+        {error, _},
+        update_logic_check_rebar_version(<<"latest">>, <<"3.28.0">>, VersionOutput)
+    ),
+    ?assertMatch(
+        {error, _},
+        update_logic_check_rebar_version(<<"3.28.0">>, <<"3.28.0">>, <<"unexpected output\n">>)
+    ).
+
+rebar_resolver_must_match_locked_executable_digest_test() ->
+    Executable = <<"reviewed rebar3 executable">>,
+    Digest = string:lowercase(binary:encode_hex(crypto:hash(sha256, Executable))),
+    ?assertEqual(ok, update_logic_check_rebar_asset(Digest, Executable)),
+    ?assertMatch(
+        {error, _},
+        update_logic_check_rebar_asset(Digest, <<"different executable">>)
+    ),
+    ?assertMatch(
+        {error, _},
+        update_logic_check_rebar_asset(<<"not-a-sha256">>, Executable)
+    ).
+
 proposal_execution_preserves_review_boundary_test() ->
     {ok, Script} = file:read_file("scripts/check_updates.escript"),
+    {ToolchainPreflight, _} = binary:match(
+        Script, <<"require_update_toolchain(Pins, ToolingLock)">>
+    ),
+    {MetadataRequest, _} = binary:match(Script, <<"OtpReleases = otp_releases()">>),
+    ?assert(ToolchainPreflight < MetadataRequest),
+    ?assertNotEqual(
+        nomatch, binary:match(Script, <<"scripts/check_otp.escript">>)
+    ),
+    ?assertNotEqual(nomatch, binary:match(Script, <<"verify_rebar_executable(RebarLock)">>)),
+    ?assertNotEqual(nomatch, binary:match(Script, <<"run_command(rebar3, [\"--version\"])">>)),
     {Preflight, _} = binary:match(
         Script, <<"case update_logic_proposal_readiness(Update, SupplementalNames)">>
     ),

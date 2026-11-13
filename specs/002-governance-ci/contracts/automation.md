@@ -49,11 +49,11 @@ All commands below fail nonzero with actionable diagnostics on invalid/missing i
 | `escript scripts/gen_catalogues.escript` | Deterministically regenerate committed event catalogue |
 | `escript scripts/gen_catalogues.escript --check` | Compare expected catalogue bytes without rewriting; fail for missing/untracked/stale output |
 | `escript scripts/check_readme.escript` | Parse complete feature tables; fail on missing/duplicate IDs or differing statuses |
-| `escript scripts/dependencies.escript check` | Validate complete application/test/tooling inventory against resolved packages and committed lock data |
-| `escript scripts/dependencies.escript audit --output <file>` | Audit the same complete inventory and write a JSON result; exit 0 only for a successful scan with no findings |
-| `escript scripts/dependencies.escript sbom --output <file>` | Write complete CycloneDX release inventory and validate component/group/shipping reconciliation |
+| `escript scripts/dependencies.escript check --profile <default\|test> --release-dir <directory> --otp-source <archive>` | Validate the complete application/test/tooling/release inventory against resolved packages, native profile SBOMs, the Linux release and pinned OTP source archive |
+| `escript scripts/dependencies.escript audit --profile <default\|test> --release-dir <directory> --otp-source <archive> --output <file>` | Audit the same complete inventory and write a JSON result; exit 0 only for a successful scan with no findings |
+| `escript scripts/dependencies.escript sbom --profile <default\|test> --release-dir <directory> --otp-source <archive> --output <file>` | Write the complete CycloneDX release/tool inventory and validate component/group/shipping reconciliation |
 | `escript scripts/dependencies.escript tools --output <file>` | Inspect the pinned host-platform validator binary and write a schema-validated, explicitly tool-only CycloneDX sub-inventory; never substitutes for the complete check/audit/release inventory |
-| `escript scripts/dependencies.escript release --release-dir <directory> --otp-source <archive> --output <file>` | On native Linux with the strict OTP pin, reconcile shipped OpenDSC/OTP applications and ERTS against resolved artifacts and the pinned OTP source archive; write an explicitly partial component inventory, not a complete release BOM or audit |
+| `escript scripts/dependencies.escript release --release-dir <directory> --otp-source <archive> --output <file>` | On native Linux with the strict OTP pin, write a schema-validated partial release-component diagnostic; it does not replace complete `check`, `sbom`, or `audit` commands |
 | `escript scripts/build_validator.escript --sdk-archive <file> --work <new directory> --runtime win-x64\|linux-x64` | Build a native validator candidate from the pinned SDK archive, source revision, reviewed XML-package patch and native locked NuGet closure; emit candidate SHA-256 and build provenance, never silently install or promote it |
 
 Dependency command exit categories: 0 clean/valid, 1 vulnerability or inventory drift, 2 invalid input/service/tool error. Service errors are surfaced without dropping findings. JSON reports record every checked package and unknown/unsupported components explicitly.
@@ -76,8 +76,11 @@ cannot produce a partial success-shaped scan. The tooling lock fixes provider
 attributed by source revision and SHA-256. It uses pinned OTP's native JSON,
 `inets`, `ssl` and `public_key`, not an external scanner/runtime/package.
 The retired `--scanner` executable override is rejected, not silently ignored.
-No ignore configuration, advisory filtering, call analysis or applicability
-waiver is supported; ambient `osv-scanner.toml` files have no effect.
+No ignore configuration, local advisory filtering, call analysis or
+applicability waiver is supported; ambient `osv-scanner.toml` files have no
+effect. OSV records with a valid `withdrawn` timestamp remain in the package
+report for traceability but do not count as active findings; invalid
+withdrawal timestamps fail the audit.
 No vulnerable dependency is restored or executed.
 
 The transport verifies the peer and HTTPS hostname against the platform CA

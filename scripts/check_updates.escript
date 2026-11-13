@@ -84,6 +84,7 @@ check_and_propose() ->
         _ ->
             fail(1, ".tool-versions and config/tooling.lock OTP pins disagree", [])
     end,
+    require_update_toolchain(Pins, ToolingLock),
     OtpReleases = otp_releases(),
     HexReleases = [{Name, hex_releases(Name)} || {Name, _} <- PackagePins],
     Fixture = #{
@@ -115,6 +116,61 @@ check_and_propose() ->
             fail(1, "available updates are blocked; no candidate has safe exact lock regeneration", []);
         {Update, _} ->
             propose(Update, SupplementalNames)
+    end.
+
+require_update_toolchain(Pins, ToolingLock) ->
+    require_success(run_command(escript, ["scripts/check_otp.escript"]), "pinned OTP verification"),
+    RebarLock = case maps:get(rebar, ToolingLock, undefined) of
+        #{version := Version, sha256 := _, windows_launcher_sha256 := _} = Lock
+                when is_list(Version) ->
+            Lock;
+        _ ->
+            fail(1, "invalid rebar3 executable lock in config/tooling.lock", [])
+    end,
+    verify_rebar_executable(RebarLock),
+    RebarVersion = list_to_binary(maps:get(version, RebarLock)),
+    RuntimeVersion = case run_command(rebar3, ["--version"]) of
+        {0, Output} -> Output;
+        {Status, _} -> fail(1, "cannot inspect rebar3 version (exit status ~B)", [Status])
+    end,
+    case update_logic_check_rebar_version(
+        maps:get(<<"rebar">>, Pins),
+        RebarVersion,
+        RuntimeVersion
+    ) of
+        ok -> ok;
+        {error, Message} -> fail(1, Message)
+    end.
+
+verify_rebar_executable(RebarLock) ->
+    Launcher = case os:find_executable("rebar3") of
+        false -> fail(1, "required command is unavailable: rebar3", []);
+        Path -> Path
+    end,
+    {Executable, ExpectedLauncherDigest} = case
+        string:lowercase(filename:extension(Launcher))
+    of
+        ".cmd" ->
+            {
+                filename:rootname(Launcher),
+                list_to_binary(maps:get(windows_launcher_sha256, RebarLock))
+            };
+        ".bat" ->
+            fail(1, "unsupported rebar3 launcher: ~ts", [Launcher]);
+        _ ->
+            {Launcher, undefined}
+    end,
+    case ExpectedLauncherDigest of
+        undefined -> ok;
+        _ -> verify_executable_digest(Launcher, ExpectedLauncherDigest)
+    end,
+    verify_executable_digest(Executable, list_to_binary(maps:get(sha256, RebarLock))).
+
+verify_executable_digest(Path, ExpectedDigest) ->
+    {ok, Bytes} = read_file(Path),
+    case update_logic_check_rebar_asset(ExpectedDigest, Bytes) of
+        ok -> ok;
+        {error, Message} -> fail(1, "~ts: ~ts", [Message, Path])
     end.
 
 planned_updates(Fixture, Proposals) ->
@@ -161,8 +217,13 @@ read_pins(Path) ->
     Pins = lists:foldl(
         fun(Line, Acc) ->
             case string:lexemes(string:trim(Line), " \t\r") of
-                [Name, Version] when Name =:= <<"erlang">>; Name =:= <<"rebar">> ->
-                    Acc#{Name => Version};
+                [Name, Version] when
+                    Name =:= <<"erlang">>; Name =:= <<"rebar">>; Name =:= <<"elixir">>
+                ->
+                    case maps:is_key(Name, Acc) of
+                        true -> fail(1, "duplicate exact toolchain pin in ~ts", [Path]);
+                        false -> Acc#{Name => Version}
+                    end;
                 [] -> Acc;
                 _ -> fail(1, "invalid exact toolchain pin in ~ts", [Path])
             end
@@ -171,8 +232,8 @@ read_pins(Path) ->
         Lines
     ),
     case lists:sort(maps:keys(Pins)) of
-        [<<"erlang">>, <<"rebar">>] -> Pins;
-        _ -> fail(1, "toolchain pins must contain erlang and rebar", [])
+        [<<"elixir">>, <<"erlang">>, <<"rebar">>] -> Pins;
+        _ -> fail(1, "toolchain pins must contain erlang, rebar, and elixir", [])
     end.
 
 consult_lock(Path) ->

@@ -7,8 +7,9 @@ first value for a duplicate object key; the peer-file oracle verifies that a
 duplicate top-level `peers` key with a non-list first value fails as
 `invalid_structure`. No new protocol validation is introduced.
 
-The suite runs 1,000 generated peer-file trials and 100 admission trials
-**per family**, then replays every policy row deterministically. Peer-file cases carry
+The suite runs 1,000 generated peer-file trials, 1,000 SCTP peer/parameter-set
+trials and 100 admission trials **per family**, then replays every policy row
+deterministically. Peer-file cases carry
 only a policy tag and an integer 0–8: at most three peers, eight nested arrays,
 256-byte identities and 32 whitespace bytes. Admission cases contain a tag,
 0–3 shared-address decoys and two booleans. Each trial opens at most three
@@ -30,6 +31,7 @@ In an Erlang shell with test and dependency ebins on its code path:
 
 ```erlang
 opendsc_fuzz_SUITE:replay_peer_file([{unknown, 0}], "test/fixtures/fuzz").
+opendsc_fuzz_SUITE:replay_sctp_peer_fields([{invalid_transport, 0}], "test/fixtures/fuzz").
 opendsc_fuzz_SUITE:replay_admission(inet, [{host, 0, false, false}], "test/fixtures/fuzz").
 opendsc_fuzz_SUITE:replay_admission(inet6, [{source, 0, false, true}], "test/fixtures/fuzz").
 ```

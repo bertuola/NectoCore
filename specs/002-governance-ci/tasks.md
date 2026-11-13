@@ -16,7 +16,7 @@ from this F2 worktree and must preserve the accepted F1 behavior. F2's required
 quality evidence still applies to F3 changes; focused local validation is
 required while hosted required checks are not yet established.
 
-| Open F2 tasks | F3-start effect | Gates that remain |
+| Open F2 tasks (2026-11-05 snapshot) | F3-start effect | Gates that remained |
 |---|---|---|
 | T007, T010 | Do not block F3 design or isolated implementation. | Keep inventory/audit fail-closed; block F2 acceptance and release readiness until complete source mapping and advisory outcomes are truthful. The seven Noble glibc findings remain unresolved. |
 | T016, T017, T023 | Do not block F3 design or isolated implementation. | Keep the format-only history, newer-runtime, and fork-runner evidence open for F2 acceptance. Do not claim F2's required formatting history exists. |
@@ -24,10 +24,15 @@ required while hosted required checks are not yet established.
 | T068, T069 | Do not block starting F3 work. | Keep the complete negative-evidence matrix and fresh complete F2 baseline open; F3 work must use available focused checks and may not claim these gates passed. |
 | T071-T076 | Do not block F3 design or isolated implementation. | Keep hosted protection, smoke-PR, accepted-main merge, live Pages, v0.1.0 release, and post-release evidence gates open. F2 acceptance/release and integration to main remain governed by the roadmap dependency on F2. |
 
-Thus all 18 currently open tasks (T007, T010, T016, T017, T023, T031, T048,
+At that snapshot all 18 open tasks (T007, T010, T016, T017, T023, T031, T048,
 T052, T055, T060, T068, T069, and T071-T076) are nonblocking only for F3
-work-in-progress. None is marked complete, and this note does not authorize
-merging F3 to main before the project-governance dependency is met.
+work-in-progress. None had been marked complete, and this note did not
+authorize merging F3 to main before the project-governance dependency is met.
+
+**Update (2026-11-13)**: T007 has since been completed with production
+default/test checks and schema-validated complete SBOMs; see the acceptance
+record in `quickstart.md`. T010 and the other listed hosted/acceptance tasks
+remain open.
 
 ## Format and paths
 
@@ -48,27 +53,35 @@ merging F3 to main before the project-governance dependency is met.
 
 ## Phase 2: Shared Prerequisites and Acceptance Gates
 
-**Purpose**: Freeze shared tooling and interfaces before dependent integration. T007/T010 remain hard inventory/readiness acceptance gates, but do not block independently implementable documentation, policy, fuzz, coverage, update, or release-verification work. Preserve fail-closed behavior whenever a dependent command requires incomplete inventory/audit acceptance.
+**Purpose**: Freeze shared tooling and interfaces before dependent integration. T007's complete inventory/check/SBOM criterion is closed. T010 remains open because the complete all-group audit reports real advisories; its audit identity mapping and execution path are now exercised end to end. Neither blocks independently implementable documentation, policy, fuzz, coverage, update, or release-verification work. Preserve fail-closed behavior whenever a dependent command requires incomplete inventory/audit acceptance.
 
 - [X] T004 Write failing pin/lock/inventory contract tests in `test\opendsc_tooling_tests.erl` and synthetic data under `test\fixtures\tooling`: reject missing/duplicate/malformed pins, unresolved graph edges, versions inconsistent with the approved lock for a resolution context, incompatible metadata for the same component identity, absent integrity, stale resolved artifacts, plugin-transitive drift, and bundled-asset tampering; preserve separately approved `(source, name, version)` identities across profiles/tool bundles, and exercise isolated `REBAR_BASE_DIR` and non-default profiles.
 - [X] T005 Create `.tool-versions` and update `scripts\check_otp.escript` using the rules "One exact stable OTP version, initially 29.1.2", "One exact rebar3 version, initially 3.28.0", and "Explicit build-only mode allowing stable OTP 29.x; never changes the shipping pin"; "Reject missing, duplicate, malformed, or unsupported-major entries." Required/release execution explicitly disables compatibility mode.
 - [X] T006 Select exact supported erlfmt, PropEr and rebar3_sbom releases/digests and the approved audit provider; pin existing rebar3_ex_doc 0.3.0 in `rebar.config`, `rebar.lock`, `config\tooling.lock`, and `rebar.config.script`; apply exact test/plugin/transitive constraints before resolution, freeze bundled ExDoc components/assets, and restore dependencies only after manifest changes. The initial external scanner pin is superseded by the explicitly approved source-attributed native OTP OSV v1 provider. Root application locking alone is not sufficient.
-- [ ] T007 Implement shared graph reconciliation and `check`/`sbom` commands in `scripts\dependencies.escript`, using stable 0.8.0's native `rebar3 sbom -o <file>` default/test XML intermediates, narrow XML-to-CycloneDX-JSON normalization, and `config\tooling.lock`; reject unsupported XML/DTD/entity constructs; enforce `name, version`: "Exact package identity; no floating version in accepted inventories"; `source`: "Hex package, exact Git revision, bundled tool asset, or OTP/toolchain component"; `integrity`: "Available package checksum or source/asset digest; missing required integrity is an error"; `purl`: "Canonical package URL where supported, including `pkg:hex/<name>@<version>` for Hex"; `groups`: "Nonempty subset of runtime, build, documentation, test; groups are not exclusive"; `shipped`: "True only when the component is actually included in the release"; `dependencies`: "References to other components; all references must resolve"; `evidence`: "Source manifest/lock/profile and resolved artifact identifying the component". Preserve identity `(source, name, version)` and validate complete CycloneDX schema/graph output rather than accepting JSON syntax alone.
+- [X] T007 Implement shared graph reconciliation and `check`/`sbom` commands in `scripts\dependencies.escript`, using stable 0.8.0's native `rebar3 sbom -o <file>` default/test XML intermediates, narrow XML-to-CycloneDX-JSON normalization, and `config\tooling.lock`; reject unsupported XML/DTD/entity constructs; enforce `name, version`: "Exact package identity; no floating version in accepted inventories"; `source`: "Hex package, exact Git revision, bundled tool asset, or OTP/toolchain component"; `integrity`: "Available package checksum or source/asset digest; missing required integrity is an error"; `purl`: "Canonical package URL where supported, including `pkg:hex/<name>@<version>` for Hex"; `groups`: "Nonempty subset of runtime, build, documentation, test; groups are not exclusive"; `shipped`: "True only when the component is actually included in the release"; `dependencies`: "References to other components; all references must resolve"; `evidence`: "Source manifest/lock/profile and resolved artifact identifying the component". Preserve identity `(source, name, version)` and validate complete CycloneDX schema/graph output rather than accepting JSON syntax alone.
 - [X] T008 Prove two independent clean build/cache resolutions produce identical graph identities/checksums/bundled metadata and that changed plugin-transitive/bundled inputs fail T004 in `specs\002-governance-ci\quickstart.md`; use explicitly scoped temporary directories, not broad build-tree deletion.
 - [X] T009 Write audit contract tests in `test\opendsc_dependency_tests.erl` and `test\fixtures\audit`: a real known-affected Hex identity through the selected SBOM path, a clean complete inventory, unsupported identities, missing locks, service interruption, scanner errors, and an empty runtime group with nonempty tooling groups; use inert vulnerable inventory data, never execute a vulnerable package.
 - [ ] T010 Implement and prove `audit` in `scripts\dependencies.escript` with the approved native OTP OSV v1 HTTPS provider over the reconciled/schema-validated CycloneDX graph; validate every response/page without advisory filtering and normalize exits to 0 clean/valid, 1 vulnerability/drift, 2 invalid input/service/tool error. Reports include "source revision, inventory digest, checked package identities, advisory identifiers/affected versions, service/tool status, and outcome (`clean`, `vulnerable`, or `error`)", plus provider/protocol/source attribution; "Unsupported source identity, missing lock data, or service failure produces `error`, never `clean`." Record the real Hex advisory match and successful all-group scan in `specs\002-governance-ci\quickstart.md`.
 
 T007-T010 consolidated progress: the audit command/reporting path and
-end-to-end contracts now cover the real pinned Hex scanner, known affected
-hackney identity, clean tooling-only fixture, refused service, missing/tampered
-scanner assets, ambient advisory-ignore suppression, malformed/omitted/contradictory scanner results,
-native drift and error-report replacement. Fixture and non-fixture reports
-remain distinct. T008's independent resolution proof and T009's audit
-contract tests are complete; see the consolidated milestone in
-`quickstart.md`. T007 remains open for complete shipped/tool
-embedded/source inventories. T010 remains open pending a truthful supported
-advisory policy for every shipped identity and a successful actual all-group
-scan. Do not remove the readiness barrier or create an overlapping convergence phase.
+end-to-end contracts cover the real pinned Hex scanner, known affected hackney
+identity, clean tooling-only fixture, refused service, missing/tampered scanner
+assets, ambient advisory-ignore suppression, malformed/omitted/contradictory
+scanner results, native drift and error-report replacement. Fixture and
+non-fixture reports remain distinct. T008's independent resolution proof and
+T009's audit contract tests are complete; see `quickstart.md`. T007 is complete:
+the paired-release-input gate validates the joined graph, profile
+reconciliation, shipped attribution, native-system evidence, and CycloneDX
+output; production default/test checks and complete SBOMs passed. Fixture and
+partial release diagnostics remain explicitly incomplete. T010 now maps all
+128 identities and completes the actual all-group scan, but remains open
+because the valid scan outcome is `vulnerable` (exit 1), not `clean`. Preserve
+all findings; do not weaken the readiness gate or create an overlapping
+convergence phase.
+
+The following build-runtime and integration entries are chronological
+checkpoint evidence. Their incomplete/open-status wording describes the
+snapshot when recorded; the current T007/T010 status is summarized above.
 
 Current build-runtime evidence: the installed Linux OTP closure now has 20
 application nodes plus separate ERTS/preloaded files, whole-file integrity pins,
@@ -267,9 +280,10 @@ contracts, execution witnesses, exact skip/missing results and a bounded owned
 worker on both platforms. See the current quickstart evidence. The broader
 documentation closure tasks and whole-project ExDoc acceptance remain open:
 missing pages/public documentation and operative-example inventory are
-separate work. T007/T010 still prevent whole-foundation acceptance.
+separate work. T010 still prevents whole-foundation acceptance; T007's
+inventory/check/SBOM criterion is complete.
 
-**Checkpoint**: Shared APIs and the strict documentation foundation are available to dependent work. T007/T010 remain open until complete inventory/source accounting and the supported all-group audit satisfy their acceptance criteria; their open status is not a blanket prerequisite for independent story implementation.
+**Checkpoint**: Shared APIs and the strict documentation foundation are available to dependent work. T007's complete inventory/source-accounting criterion is closed; T010's supported all-group audit remains open. Neither status is a blanket prerequisite for independent story implementation.
 
 ## Phase 3: US1 - Merge Only Verified Changes (P1, Core MVP)
 
@@ -419,7 +433,7 @@ separate work. T007/T010 still prevent whole-foundation acceptance.
 ```text
 Setup T001-T003
   -> Shared contracts/tool bootstrap T004-T006
-       -> Inventory/audit implementation and acceptance T007-T010 (hard readiness gate)
+       -> Inventory implementation T007 (complete); audit acceptance T010 (hard readiness gate)
        -> Strict documentation executable T011-T012
   -> Story implementation proceeds when its direct prerequisites are met:
        US1 T013-T024; US2 T025-T031; US3 T032-T052;
@@ -441,7 +455,7 @@ Execute tasks in dependency order, not merely numerical order. Keep T065 after T
 - T013-T015 form one test batch. T016 may implement and locally validate formatting after formatter bootstrapping; the separate hosted merge/history requirement remains in T017 and is a final acceptance dependency, not a prerequisite for other local edits. T018 follows T013; T019 follows T015/T018; T020 follows T014. T021 follows T018 and the T020 checker interface; it wires, but does not claim successful, coverage/inventory gates. T022 follows T021; T023 retains actual runtime/fork execution and acceptance evidence.
 - T025 precedes T026-T030, which form a separate-file parallel batch; T031 joins them. No license/policy test is considered complete until its real document exists.
 - T032-T034 form an independent test batch. T035 precedes T036/T046; T037 precedes T038, which passes only T034's event/catalogue group; T047 implements T034's README/status group, and T049 joins both. T039-T043 may run together after T036/T038 and T024, with different page ownership. T044 inventories those pages; T045/T046 implement execution/completeness checks against the currently available content, not a complete-page success claim. T047 follows US2 entry links; T065 then creates the threat model and refreshes T044's inventory. T048, T049, and T050 require T065; T049 reruns T045/T046 over the complete current inventory. T050/T051 follow T049 and the US1 workflow; T052 follows publication implementation.
-- T053/T054 form an independent test batch. T055 follows T053 and the exact resolver inputs it updates; T007/T010 readiness remains required for clean inventory/audit acceptance, not for unrelated planner implementation. T056's workflow/policy configuration is independently implementable against the T055 interface. T057/T058 follow T054 and the actual US1/US3 validation commands; T059/T060 join US4 mechanisms, with T060 retaining real proposal and supported complete-audit acceptance. The complete release workflow's normal CT automatically includes US5 after that suite lands; do not tag early.
+- T053/T054 form an independent test batch. T055 follows T053 and the exact resolver inputs it updates; T010 audit readiness remains required for clean audit acceptance, not for unrelated planner implementation. T056's workflow/policy configuration is independently implementable against the T055 interface. T057/T058 follow T054 and the actual US1/US3 validation commands; T059/T060 join US4 mechanisms, with T060 retaining real proposal and supported complete-audit acceptance. The complete release workflow's normal CT automatically includes US5 after that suite lands; do not tag early.
 - T065 is an early documentation-only slice after T047 and before T048, independent of the later fuzz-suite implementation. T061 precedes T062/T063; those share one suite and are sequential. T064 joins them; T066 follows T064/T065 and reconciles threat-model evidence with measured results. US3's inventory/doc final success requires T065; no missing page is silently skipped.
 - US3/US4/US5 can develop independently of hosted core CI but serialize changes to `rebar.config`, `.github\workflows\ci.yml`, `docs\development\testing.md`, `README.md`, and the evidence quickstart. US4 T059 adds an ExDoc extra after US3 T048. T066 must reconcile the full current doc inventory.
 - T067-T070 reconcile all local criteria and evidence; incomplete inventory, advisory findings, and unavailable hosted outcomes remain explicitly open rather than blocking independent work. T071 requires actual check registration; T072 requires active matching protection. T073 requires green fresh checks and all pre-merge evidence. T074/T075 require accepted main; T075 must wait for live Pages. T076 is necessarily post-tag. These hosted/release tasks require maintainer authorization and must not be simulated locally.
@@ -520,7 +534,7 @@ Tasks T001-T076 above are the sole canonical task checklist. The appended T077-T
 | F06 - event catalogue | T034, T037-T038, T049; FR-021 | Preserve F1 event names, levels, fields and privacy; prove deterministic generation and non-rewriting rejection for missing, untracked and stale output. | Local catalogue checks; integrated docs/run acceptance remains in T067-T070. |
 | F07 - generated-input fuzzing | T061-T064, T066; FR-016, SC-007 | Run at least 1,000 peer-file trials and 100 admission trials per IP family; retain exact F1 diagnostics/privacy/isolation, minimized mutation replays and cleanup evidence. | Keep normal required CI integration and measured evidence; never turn unsupported family or skipped execution into success. |
 | F08 - threat model | T047, T065-T066; FR-025 | Keep the substantive current-scope model, refreshed inventory and evidence reconciliation; describe residual risks without claiming deferred protections. | Documentation can be implemented independently; measured fuzz evidence joins at T066. |
-| F09 - inventory and audit | T004-T010, T055-T060, T067-T070; FR-008, FR-012, FR-026 | Complete source/tool/native/shipped identity and integrity accounting; preserve independent clean-resolution and real affected-Hex controls; run truthful all-group audit with normalized errors. | T007/T010 remain hard readiness/release acceptance gates. The user-selected glibc findings stay visible and fail closed; no filter, suppression, or clean claim. These gates do not block unrelated local implementation. |
+| F09 - inventory and audit | T004-T010, T055-T060, T067-T070; FR-008, FR-012, FR-026 | Complete source/tool/native/shipped identity and integrity accounting; preserve independent clean-resolution and real affected-Hex controls; run truthful all-group audit with normalized errors. | T007 inventory/check/SBOM is complete. T010 remains a hard audit/release-readiness gate; the user-selected glibc findings stay visible and fail closed, with no filter, suppression, or clean claim. This gate does not block unrelated local implementation. |
 | F10 - formatting history | T016-T017; FR-014 | Validate behavior-preserving formatting and F1 locally; keep the formatting-only history unit isolated. | Only a maintainer can authorize/merge the separate PR and supply the surviving hash; leave that gate open until real evidence exists, without blocking independent local work. |
 | F11 - fresh combined coverage | T014, T020, T023, T066, T069; FR-010, SC-002 | Require fresh EUnit/CT exports, all handwritten core modules, nonempty instrumentation, justified exclusions and exact 80% threshold/negative control. | Run one bounded final sequence, not overlapping suites; preserve the threshold and do not infer acceptance from historical percentages or a partial marker. |
 | F12 - nominal identifiers | T015, T019; FR-015 | Demonstrate a production-path Dialyzer confusion failure and valid typed signatures while preserving runtime binaries and validation/admission order. | Local focused static-analysis proof; standalone declarations are insufficient. |
@@ -535,8 +549,12 @@ Tasks T001-T076 above are the sole canonical task checklist. The appended T077-T
 
 ## Revised Execution Order and CPU-Aware Validation
 
-1. Complete local tasks by their direct dependencies, not by requiring the whole T007/T010 foundation to pass first. In particular, continue policy, documentation, fuzz, coverage, update and release-verification implementation where its own inputs exist. Keep the readiness barrier active for inventory/audit-dependent acceptance.
+1. Complete local tasks by their direct dependencies, not by requiring T010 to pass first. T007's evidence-based inventory gate is complete; continue policy, documentation, fuzz, coverage, update and release-verification implementation where inputs exist, while retaining the separate audit gate.
 2. Maintain the explicit documentation order T047 -> T065 -> T048, and serialize edits to shared files. Treat T017 and T031, T071-T076 as maintainer/hosted gates; prepare local code and evidence without fabricating a merge, setting, proposal, deployment or release.
 3. On this host, execute at most one CPU-intensive build/test/coverage command at a time. Prefer bounded focused selectors, constrain Erlang workers where supported, preserve test timetraps and exact acceptance thresholds, and allow slow high-CPU processes their documented timeout before judging them hung. Record the command and result in `quickstart.md`; reserve the full combined baseline for one deliberate, fresh final run after local work is ready.
 4. Before a long validation, inspect for an existing owned run. Do not start a duplicate. Stop only a process started by this session, using its specific PID and the project-safe termination path; do not kill unrelated processes or reduce required fuzz/coverage work to make the run cheaper.
-5. Update only the owning canonical checkbox when its complete acceptance criterion has evidence. Keep T007/T010, all hosted gates, and any unsupported identities/findings accurately open; represent T051 as locally passed with its production-deployment limitation. The matrix is a navigation aid, not a second completion checklist.
+5. Update only the owning canonical checkbox when its complete acceptance criterion has evidence. T007 is closed; keep T010, hosted gates, and unsupported audit identities/findings accurately open. Represent T051 as locally passed with its production-deployment limitation. The matrix is a navigation aid, not a second completion checklist.
+
+## Phase 9: Convergence
+
+- [X] T273 Reconcile the future-dated 2026-11-14 T010 audit/advisory record in `specs\002-governance-ci\quickstart.md` against its actual run timestamp and raw report; correct the date, or rerun and re-record from a verified pinned snapshot if provenance is unavailable, retaining all active findings and the no-suppression policy, per T067/SC-001 (contradicts). Corrected the mirrored quickstart and closeout-plan dates to 2026-11-13 based on the session execution record; the temporary raw-report workspace was not retained.

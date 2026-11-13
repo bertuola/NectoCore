@@ -21,6 +21,128 @@ release_configuration_modes_test_() ->
             []
     end.
 
+backup_escript_normalization_test_() ->
+    case os:type() of
+        {unix, linux} ->
+            {timeout, 30, fun backup_escript_normalization_contract/0};
+        _ ->
+            []
+    end.
+
+release_configuration_applications_test_() ->
+    fun release_configuration_applications_contract/0.
+
+backup_escript_normalization_contract() ->
+    Root = filename:absname(
+        filename:join([
+            base_dir(),
+            "backup-escript-tests",
+            os:getpid() ++ "-" ++ integer_to_list(erlang:unique_integer([positive]))
+        ])
+    ),
+    First = filename:join(Root, "first.escript"),
+    Second = filename:join(Root, "second.escript"),
+    try
+        ok = filelib:ensure_dir(First),
+        write_backup_escript(First, {{2025, 1, 2}, {3, 4, 6}}),
+        write_backup_escript(Second, {{2026, 6, 7}, {8, 9, 10}}),
+        {ok, OriginalFirst} = file:read_file(First),
+        {ok, OriginalSecond} = file:read_file(Second),
+        ?assertNotEqual(OriginalFirst, OriginalSecond),
+        Script = filename:absname("scripts/normalize_backup_escript.escript"),
+        Escript = os:find_executable("escript"),
+        lists:foreach(
+            fun(Path) ->
+                Port = open_port(
+                    {spawn_executable, Escript},
+                    [binary, exit_status, use_stdio, stderr_to_stdout, {args, [Script, Path]}]
+                ),
+                ?assertMatch({0, _}, collect_mode_normalizer(Port, <<>>))
+            end,
+            [First, Second]
+        ),
+        {ok, NormalizedFirst} = file:read_file(First),
+        ?assertEqual({ok, NormalizedFirst}, file:read_file(Second)),
+        {ok, Sections} = escript:extract(First, []),
+        {archive, Archive} = lists:keyfind(archive, 1, Sections),
+        ?assertEqual(
+            {ok, [{"opendsc_backup_cli/ebin/example.beam", <<"deterministic backup module">>}]},
+            zip:extract(Archive, [memory])
+        ),
+        {ok, #file_info{mode = FirstMode}} = file:read_file_info(First),
+        {ok, #file_info{mode = SecondMode}} = file:read_file_info(Second),
+        ?assertEqual(8#755, FirstMode band 8#777),
+        ?assertEqual(8#755, SecondMode band 8#777)
+    after
+        remove_owned(Root)
+    end.
+
+write_backup_escript(Path, Timestamp) ->
+    Content = <<"deterministic backup module">>,
+    Info = #file_info{
+        size = byte_size(Content),
+        type = regular,
+        mode = 8#100644,
+        mtime = Timestamp,
+        atime = Timestamp,
+        ctime = Timestamp
+    },
+    {ok, Bytes} = escript:create(binary, [
+        shebang,
+        {archive, [{"opendsc_backup_cli/ebin/example.beam", Content, Info}], [memory]}
+    ]),
+    ok = file:write_file(Path, Bytes),
+    ok = file:change_mode(Path, 8#755).
+
+release_configuration_applications_contract() ->
+    BuildApps = [
+        {crypto, "5.10", lists:duplicate(64, $a)},
+        {kernel, "11.0.4", lists:duplicate(64, $b)}
+    ],
+    Otp = #{
+        applications => [{crypto, "5.10"}, {kernel, "11.0.4"}],
+        build_runtime => #{applications => BuildApps}
+    },
+    RuntimePackages = [#{name => systemd}, #{name => telemetry}],
+    release_subject(fun(_) ->
+        ?assertEqual(
+            ok,
+            opendsc_release_inventory_subject:release_configuration_applications(
+                [crypto, kernel, systemd, telemetry],
+                [opendsc],
+                Otp,
+                RuntimePackages
+            )
+        ),
+        ?assertThrow(
+            {dependency_error, 1, _},
+            opendsc_release_inventory_subject:release_configuration_applications(
+                [crypto, kernel, systemd, telemetry],
+                [opendsc],
+                Otp,
+                [#{name => systemd}]
+            )
+        ),
+        ?assertThrow(
+            {dependency_error, 1, _},
+            opendsc_release_inventory_subject:release_configuration_applications(
+                [crypto, kernel, systemd, telemetry],
+                [opendsc],
+                Otp#{applications => [{kernel, "11.0.4"}]},
+                RuntimePackages
+            )
+        ),
+        ?assertThrow(
+            {dependency_error, 1, _},
+            opendsc_release_inventory_subject:release_configuration_applications(
+                [crypto, kernel, unsupported],
+                [opendsc],
+                Otp,
+                RuntimePackages
+            )
+        )
+    end).
+
 release_otp_provenance_test_() ->
     case os:type() of
         {unix, linux} ->
@@ -28,6 +150,223 @@ release_otp_provenance_test_() ->
         _ ->
             []
     end.
+
+project_source_test_() ->
+    {timeout, 30, fun() -> release_subject(fun project_source_contract/1) end}.
+
+complete_inventory_test_() ->
+    {timeout, 30, fun() -> release_subject(fun complete_inventory_contract/1) end}.
+
+project_source_contract(Root) ->
+    Source = filename:join(Root, "project-source"),
+    ok = file:make_dir(Source),
+    Git = fun(Args) ->
+        {0, Output} = opendsc_release_inventory_subject:capture_tool(
+            os:find_executable("git"),
+            [
+                "-c",
+                "user.name=OpenDSC test",
+                "-c",
+                "user.email=test@example.invalid",
+                "-c",
+                "core.autocrlf=false",
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "core.hooksPath=" ++ filename:join(Root, "no-hooks"),
+                "-C",
+                Source
+                | Args
+            ]
+        ),
+        string:trim(Output)
+    end,
+    _ = Git(["init"]),
+    _ = Git(["remote", "add", "origin", "git@github.com:bertuola/OpenDSC.git"]),
+    write(Source, "source.txt", <<"committed source">>),
+    _ = Git(["add", "--", "source.txt"]),
+    _ = Git(["commit", "-m", "fixture source"]),
+    Revision = Git(["rev-parse", "HEAD"]),
+    Expected = #{
+        source_repository => <<"https://github.com/bertuola/OpenDSC.git">>,
+        source_revision => Revision
+    },
+    ?assertEqual(Expected, opendsc_release_inventory_subject:project_source(Source)),
+    write(Source, "source.txt", <<"modified source">>),
+    ?assertThrow(
+        {dependency_error, 2, _},
+        opendsc_release_inventory_subject:project_source(Source)
+    ),
+    _ = Git(["checkout", "--", "source.txt"]),
+    write(Source, "untracked.txt", <<"untracked source">>),
+    ?assertThrow(
+        {dependency_error, 2, _},
+        opendsc_release_inventory_subject:project_source(Source)
+    ),
+    ok = file:delete(filename:join(Source, "untracked.txt")),
+    ?assertEqual(Expected, opendsc_release_inventory_subject:project_source(Source)),
+    _ = Git(["remote", "set-url", "origin", "https://example.invalid/OpenDSC.git"]),
+    ?assertThrow(
+        {dependency_error, 2, _},
+        opendsc_release_inventory_subject:project_source(Source)
+    ).
+
+complete_inventory_contract(_Root) ->
+    Graph = complete_inventory_graph(),
+    Options = #{
+        profile => test,
+        release_dir => "/fixture/release",
+        otp_source => "/fixture/otp.tar.gz"
+    },
+    ?assertEqual(
+        ok,
+        opendsc_release_inventory_subject:require_complete_inventory(Graph, Options)
+    ),
+    ?assertThrow(
+        {dependency_error, 2, _},
+        opendsc_release_inventory_subject:require_complete_inventory(
+            Graph,
+            maps:remove(otp_source, Options)
+        )
+    ),
+    ?assertThrow(
+        {dependency_error, 1, _},
+        opendsc_release_inventory_subject:require_complete_inventory(
+            Graph#{components => [
+                C
+             || C <- maps:get(components, Graph),
+                maps:get(name, C) =/= <<"release-root-files">>
+            ]},
+            Options
+        )
+    ),
+    ?assertThrow(
+        {dependency_error, 1, _},
+        opendsc_release_inventory_subject:require_complete_inventory(
+            Graph#{native_profiles => #{}},
+            Options
+        )
+    ),
+    ?assertEqual(
+        ok,
+        opendsc_release_inventory_subject:require_complete_inventory(
+            #{},
+            #{resolved => fixture}
+        )
+    ),
+    Bom = opendsc_release_inventory_subject:complete_release_bom(
+        #{<<"metadata">> => #{<<"component">> => #{<<"name">> => <<"opendsc">>}}},
+        Options
+    ),
+    Properties = maps:get(<<"properties">>, maps:get(<<"metadata">>, Bom)),
+    ?assert(lists:member(
+        #{
+            <<"name">> => <<"opendsc:complete-release">>,
+            <<"value">> => <<"true">>
+        },
+        Properties
+    )),
+    FixtureBom = opendsc_release_inventory_subject:complete_release_bom(
+        #{
+            <<"metadata">> => #{
+                <<"properties">> => [
+                    #{
+                        <<"name">> => <<"opendsc:complete-release">>,
+                        <<"value">> => <<"false">>
+                    }
+                ]
+            }
+        },
+        #{resolved => fixture}
+    ),
+    ?assert(lists:member(
+        #{
+            <<"name">> => <<"opendsc:complete-release">>,
+            <<"value">> => <<"false">>
+        },
+        maps:get(<<"properties">>, maps:get(<<"metadata">>, FixtureBom))
+    )).
+
+complete_inventory_graph() ->
+    Components = [
+        project_component(<<"opendsc">>),
+        project_component(<<"release-root-files">>),
+        #{
+            source => {bundled, <<"otp:29.1.2">>},
+            name => <<"erts">>,
+            version => <<"17.1.1">>,
+            source_version => <<"29.1.2">>,
+            source_digest => list_to_binary(lists:duplicate(64, $b)),
+            integrity => test_integrity(),
+            groups => [runtime],
+            shipped => true,
+            dependencies => [],
+            evidence => <<"fixture">>
+        },
+        #{
+            source => {bundled, <<"system:ubuntu:24.04:amd64">>},
+            ecosystem => deb,
+            name => <<"libc6">>,
+            version => <<"2.39-0ubuntu8.4">>,
+            purl => opendsc_release_inventory_subject:native_package_purl(
+                "libc6",
+                "2.39-0ubuntu8.4"
+            ),
+            integrity => test_integrity(),
+            groups => [runtime],
+            shipped => true,
+            dependencies => [],
+            evidence => <<"fixture">>
+        },
+        hex_component(<<"runtime-lib">>, runtime),
+        hex_component(<<"build-tool">>, build),
+        hex_component(<<"documentation-tool">>, documentation),
+        hex_component(<<"test-lib">>, test)
+    ],
+    Runtime = find_component(<<"runtime-lib">>, Components),
+    Test = find_component(<<"test-lib">>, Components),
+    #{
+        profile => test,
+        components => Components,
+        native => #{<<"pkg:deb/ubuntu/libc6@2.39-0ubuntu8.4">> => #{}},
+        native_profiles => #{
+            default => [opendsc_release_inventory_subject:identity(Runtime)],
+            test => [opendsc_release_inventory_subject:identity(Test)]
+        }
+    }.
+
+project_component(Name) ->
+    #{
+        source => {bundled, <<"release:opendsc">>},
+        name => Name,
+        version => <<"0.1.0">>,
+        source_repository => <<"https://github.com/bertuola/OpenDSC.git">>,
+        source_revision => list_to_binary(lists:duplicate(40, $a)),
+        integrity => test_integrity(),
+        groups => [runtime],
+        shipped => true,
+        dependencies => [],
+        evidence => <<"fixture">>
+    }.
+
+hex_component(Name, Group) ->
+    #{
+        source => hex,
+        name => Name,
+        version => <<"1.0.0">>,
+        integrity => test_integrity(),
+        groups => [Group],
+        shipped => false,
+        dependencies => [],
+        evidence => <<"fixture">>
+    }.
+
+test_integrity() ->
+    <<"sha256:", (list_to_binary(lists:duplicate(64, $a)))/binary>>.
+
+find_component(Name, Components) ->
+    [Component] = [C || C <- Components, maps:get(name, C) =:= Name],
+    Component.
 
 release_otp_provenance_contract(Root) ->
     Release = filename:join(Root, "provenance-release"),
@@ -119,10 +458,15 @@ release_subject(Contract) ->
         [_Header, Body] = binary:split(Script, <<"\n">>),
         Subject = binary:replace(Body, <<"-mode(compile).">>, <<
             "-module(opendsc_release_inventory_subject).\n"
-            "-export([release_inventory/5, release_lock/1, options/1, bom/2, validate_graph/2, "
-            "join_release/2, release_root/4, release_files/2, release_configuration_inputs/3, "
-            "elf_requirements/1, elf_requirements/2, release_native_requirements/2, capture_tool/2, "
-            "native_library_closure/2, native_system_inventory/2, build_otp_inventory/4, "
+            "-export([release_lock/1, options/1, bom/2, validate_graph/2, "
+            "release_inventory/7, release_configuration_applications/4, "
+            "join_release/2, release_root/5, project_source/1, "
+            "release_files/2, release_configuration_inputs/3, "
+            "require_complete_inventory/2, complete_release_bom/2, identity/1, "
+            "native_package_purl/2, "
+            "elf_requirements/1, elf_requirements/2, release_native_requirements/3, capture_tool/2, "
+            "native_library_closure/2, native_system_inventory/2, reconcile_profile/2, "
+            "build_otp_inventory/4, "
             "native_runpath_resolution/2, native_nss_backends/1, native_launcher_commands/1])."
         >>),
         ok = file:write_file(Source, Subject),
@@ -229,10 +573,16 @@ native_closure_contract(Root) ->
                     ])
                 )
             },
+            RuntimeSystem = maps:get(native_system, Otp),
+            BuildSystem = maps:get(native_system, maps:get(build_runtime, Otp)),
+            CombinedSystem = RuntimeSystem#{
+                packages => maps:get(packages, RuntimeSystem) ++ maps:get(packages, BuildSystem),
+                libraries => maps:get(libraries, RuntimeSystem) ++ maps:get(libraries, BuildSystem)
+            },
             Cs = opendsc_release_inventory_subject:native_system_inventory(
-                maps:get(native_system, Otp), Inputs
+                CombinedSystem, Inputs
             ),
-            ?assertEqual(5, length(Cs)),
+            ?assertEqual(6, length(Cs)),
             BuildNative = #{
                 native_requirements_manifest => iolist_to_binary(
                     json:encode([
@@ -245,7 +595,7 @@ native_closure_contract(Root) ->
                 )
             },
             Shared = opendsc_release_inventory_subject:native_system_inventory(
-                maps:get(native_system, Otp), Inputs#{build_components => [BuildNative]}
+                CombinedSystem, Inputs#{build_components => [BuildNative]}
             ),
             [Libc] = [C || C <- Shared, maps:get(name, C) =:= <<"libc6">>],
             ?assertEqual([build, documentation, runtime, test], maps:get(groups, Libc)),
@@ -282,9 +632,15 @@ native_closure_contract(Root) ->
             ),
             ?assertEqual(6, length(AllSystem)),
             [OpenSSL] = [C || C <- AllSystem, maps:get(name, C) =:= <<"libssl3t64">>],
-            ?assertEqual([build, documentation, test], maps:get(groups, OpenSSL)),
+            ?assertEqual([build, documentation, runtime, test], maps:get(groups, OpenSSL)),
             ?assertEqual(
-                [{{bundled, <<"system:ubuntu:24.04:amd64">>}, <<"libc6">>, <<"2.39-0ubuntu8.9">>}],
+                [
+                    {
+                        {bundled, <<"system:ubuntu:24.04:amd64">>},
+                        <<"libc6">>,
+                        <<"2.39-0ubuntu8.12">>
+                    }
+                ],
                 maps:get(dependencies, OpenSSL)
             ),
             provider_contract(Combined, Inputs#{build_components => [CryptoNative]}),
@@ -309,7 +665,7 @@ native_closure_contract(Root) ->
             Bom = opendsc_release_inventory_subject:bom(
                 #{profile => test, components => Cs, native => #{}}, #{}
             ),
-            ?assertEqual(5, length(maps:get(<<"components">>, Bom))),
+            ?assertEqual(6, length(maps:get(<<"components">>, Bom))),
             ?assertEqual(
                 [
                     <<"pkg:deb/ubuntu/zlib1g@1%3A1.3.dfsg-3.1ubuntu2.3?arch=amd64&distro=ubuntu-24.04">>
@@ -328,7 +684,7 @@ native_closure_contract(Root) ->
                 end,
                 maps:get(<<"components">>, Bom)
             ),
-            System = maps:get(native_system, Otp),
+            System = CombinedSystem,
             [First | Rest] = maps:get(libraries, System),
             [Package | OtherPackages] = maps:get(packages, System),
             lists:foreach(
@@ -452,7 +808,7 @@ provider_contract(System, Inputs) ->
             Files
         )
     ),
-    ?assertEqual([build, documentation, test], maps:get(groups, OpenSSL)),
+    ?assertEqual([build, documentation, runtime, test], maps:get(groups, OpenSSL)),
     Loading = json:decode(maps:get(native_loading_manifest, OpenSSL)),
     ?assertEqual(<<"/etc/ssl/openssl.cnf">>, maps:get(<<"configuration">>, Loading)),
     ?assertEqual(<<"reviewed-openssl-legacy-provider">>, maps:get(<<"scope">>, Loading)),
@@ -750,7 +1106,9 @@ elf_contract(Root) ->
         interpreter => "/lib64/ld-linux-x86-64.so.2",
         files => [{File, ["libc.so.6"]}]
     },
-    Run = fun() -> opendsc_release_inventory_subject:release_native_requirements(Release, Pin) end,
+    Run = fun() ->
+        opendsc_release_inventory_subject:release_native_requirements(Release, Pin, [])
+    end,
     Props = Run(),
     ?assertEqual(<<"elf-dynamic-declarations">>, maps:get(native_requirements_scope, Props)),
     [Entry] = json:decode(maps:get(native_requirements_manifest, Props)),
@@ -799,14 +1157,14 @@ elf_contract(Root) ->
     ?assertThrow(
         {dependency_error, 2, _},
         opendsc_release_inventory_subject:release_native_requirements(
-            Release, Pin#{files => [{"../escape", ["libc.so.6"]}]}
+            Release, Pin#{files => [{"../escape", ["libc.so.6"]}]}, []
         )
     ),
     lists:foreach(
         fun(Bad) ->
             ?assertThrow(
                 {dependency_error, 2, _},
-                opendsc_release_inventory_subject:release_native_requirements(Release, Bad)
+                opendsc_release_inventory_subject:release_native_requirements(Release, Bad, [])
             )
         end,
         [
@@ -821,7 +1179,7 @@ elf_contract(Root) ->
     ?assertThrow(
         {dependency_error, 2, _},
         opendsc_release_inventory_subject:release_native_requirements(
-            Release, Pin#{files => [{File, ["libc.so.6"]}, {File, ["libc.so.6"]}]}
+            Release, Pin#{files => [{File, ["libc.so.6"]}, {File, ["libc.so.6"]}]}, []
         )
     ),
     ?assertEqual(Props, Run()),
@@ -832,14 +1190,22 @@ elf_contract(Root) ->
 
 native_elf_reference_contract() ->
     {ok, [Lock]} = file:consult("config/tooling.lock"),
-    Pin = maps:get(native_requirements, maps:get(otp_release, Lock)),
+    Otp = maps:get(otp_release, Lock),
+    Pin = maps:get(native_requirements, Otp),
+    Interpreterless = maps:get(interpreterless, Pin, []),
+    Runpaths = maps:from_list([
+        {Path, list_to_binary(Runpath)}
+     || {Path, Runpath} <- maps:get(runpaths, maps:get(build_runtime, Otp), [])
+    ]),
     Tool = os:find_executable("readelf"),
     ?assert(is_list(Tool)),
     lists:foreach(
         fun({Path, Expected}) ->
             File = filename:join(code:root_dir(), Path),
             {ok, Bytes} = file:read_file(File),
-            Parsed = opendsc_release_inventory_subject:elf_requirements(Bytes),
+            Parsed = opendsc_release_inventory_subject:elf_requirements(
+                Bytes, maps:get(Path, Runpaths, undefined)
+            ),
             {0, Output} = opendsc_release_inventory_subject:capture_tool(
                 Tool,
                 ["-W", "-d", "-l", File]
@@ -849,17 +1215,32 @@ native_elf_reference_contract() ->
                 "\\(NEEDED\\)[^\\r\\n]*\\[([^\\]]+)\\]",
                 [global, {capture, [1], binary}]
             ),
-            {match, [Interpreter]} = re:run(
-                Output,
-                "Requesting program interpreter: ([^\\]]+)\\]",
-                [{capture, [1], binary}]
-            ),
+            Interpreter =
+                case
+                    re:run(
+                        Output,
+                        "Requesting program interpreter: ([^\\]]+)\\]",
+                        [{capture, [1], binary}]
+                    )
+                of
+                    {match, [Value]} -> Value;
+                    nomatch -> <<>>
+                end,
             ?assertEqual(lists:sort([N || [N] <- Libraries]), maps:get(needed, Parsed)),
             ?assertEqual(Interpreter, maps:get(interpreter, Parsed)),
+            case maps:find(Path, Runpaths) of
+                {ok, ExpectedRunpath} -> ?assertEqual(ExpectedRunpath, maps:get(runpath, Parsed));
+                error -> ?assertNot(maps:is_key(runpath, Parsed))
+            end,
             ?assertEqual(
                 lists:sort([list_to_binary(N) || N <- Expected]), maps:get(needed, Parsed)
             ),
-            ?assertEqual(list_to_binary(maps:get(interpreter, Pin)), Interpreter)
+            ExpectedInterpreter =
+                case lists:member(Path, Interpreterless) of
+                    true -> <<>>;
+                    false -> list_to_binary(maps:get(interpreter, Pin))
+                end,
+            ?assertEqual(ExpectedInterpreter, Interpreter)
         end,
         maps:get(files, Pin)
     ).
@@ -1112,8 +1493,14 @@ contracts(Root) ->
     RelBytes = rel("17.1.1", Entries),
     ok = filelib:ensure_dir(Rel),
     ok = file:write_file(Rel, RelBytes),
+    ProjectSource = #{
+        source_repository => <<"https://github.com/bertuola/OpenDSC.git">>,
+        source_revision => binary:copy(<<"a">>, 40)
+    },
     Run = fun() ->
-        opendsc_release_inventory_subject:release_inventory(Release, Archive, Lock, Otp, App)
+        opendsc_release_inventory_subject:release_inventory(
+            Release, Archive, Lock, Otp, App, [], ProjectSource
+        )
     end,
     Graph = Run(),
     lists:foreach(
@@ -1121,7 +1508,13 @@ contracts(Root) ->
             ?assertThrow(
                 {dependency_error, 1, _},
                 opendsc_release_inventory_subject:release_inventory(
-                    Release, Archive, Lock#{source_relocations => Relocations}, Otp, App
+                    Release,
+                    Archive,
+                    Lock#{source_relocations => Relocations},
+                    Otp,
+                    App,
+                    [],
+                    ProjectSource
                 )
             )
         end,
@@ -1148,6 +1541,12 @@ contracts(Root) ->
         [<<"erts">>, <<"kernel">>, <<"opendsc">>, <<"stdlib">>],
         lists:sort([maps:get(name, C) || C <- Cs])
     ),
+    [OpenDSC] = [C || C <- Cs, maps:get(name, C) =:= <<"opendsc">>],
+    ?assertEqual(
+        <<"https://github.com/bertuola/OpenDSC.git">>,
+        maps:get(source_repository, OpenDSC)
+    ),
+    ?assertEqual(binary:copy(<<"a">>, 40), maps:get(source_revision, OpenDSC)),
     [Kernel] = [C || C <- Cs, maps:get(name, C) =:= <<"kernel">>],
     ?assertEqual(2, length(maps:get(dependencies, Kernel))),
     ?assertEqual(list_to_binary(digest(ArchiveBytes)), maps:get(source_digest, Kernel)),
@@ -1344,6 +1743,93 @@ join_contract(Release) ->
     ?assertEqual(4, length([C || C <- maps:get(components, Joined), maps:get(shipped, C)])),
     ?assertEqual(ok, opendsc_release_inventory_subject:validate_graph(Joined, default)),
     [Kernel] = [C || C <- maps:get(components, Release), maps:get(name, C) =:= <<"kernel">>],
+    KernelId = {maps:get(source, Kernel), maps:get(name, Kernel), maps:get(version, Kernel)},
+    Runtime = #{
+        source => hex,
+        name => <<"telemetry">>,
+        version => <<"1.4.2">>,
+        integrity => <<"sha256:", (binary:copy(<<"a">>, 64))/binary>>,
+        groups => [runtime, test],
+        shipped => false,
+        dependencies => [],
+        evidence => <<"resolved telemetry artifact">>
+    },
+    ShippedRuntime = Runtime#{
+        groups => [runtime],
+        shipped => true,
+        dependencies => [KernelId],
+        artifact_file_count => <<"2">>,
+        artifact_manifest_digest => binary:copy(<<"b">>, 64),
+        evidence => <<"release telemetry artifact">>
+    },
+    ReleaseWithRuntime = Release#{
+        components => maps:get(components, Release) ++ [ShippedRuntime]
+    },
+    RuntimeBase = Base#{components => [Tool, Runtime]},
+    MergedRuntime = opendsc_release_inventory_subject:join_release(
+        RuntimeBase, ReleaseWithRuntime
+    ),
+    [MergedTelemetry] = [
+        C
+     || C <- maps:get(components, MergedRuntime),
+        maps:get(source, C) =:= hex
+    ],
+    ?assertEqual(true, maps:get(shipped, MergedTelemetry)),
+    ?assertEqual([runtime, test], maps:get(groups, MergedTelemetry)),
+    ?assertEqual([KernelId], maps:get(dependencies, MergedTelemetry)),
+    ?assertEqual(<<"2">>, maps:get(artifact_file_count, MergedTelemetry)),
+    HexDependency = {hex, <<"enough">>, <<"0.1.0">>},
+    OtpDependency = {
+        {bundled, <<"otp:29.1.2">>},
+        <<"erts">>,
+        <<"17.1.1">>
+    },
+    ?assertEqual(
+        ok,
+        opendsc_release_inventory_subject:reconcile_profile(
+            [
+                #{
+                    name => <<"telemetry">>,
+                    purl => <<"pkg:hex/telemetry@1.4.2">>,
+                    integrity => maps:get(integrity, Runtime),
+                    dependencies => [<<"pkg:hex/enough@0.1.0">>]
+                }
+            ],
+            [Runtime#{dependencies => [HexDependency, OtpDependency]}]
+        )
+    ),
+    Bom = opendsc_release_inventory_subject:bom(
+        MergedRuntime#{native => #{}}, #{resolved => fixture}
+    ),
+    [BomTelemetry] = [
+        C
+     || C <- maps:get(<<"components">>, Bom),
+        maps:get(<<"name">>, C) =:= <<"telemetry">>
+    ],
+    TelemetryProperties = maps:from_list([
+        {maps:get(<<"name">>, P), maps:get(<<"value">>, P)}
+     || P <- maps:get(<<"properties">>, BomTelemetry)
+    ]),
+    ?assertEqual(
+        maps:get(artifact_manifest_digest, MergedTelemetry),
+        maps:get(<<"opendsc:artifact_manifest_digest">>, TelemetryProperties)
+    ),
+    ?assertThrow(
+        {dependency_error, 1, _},
+        opendsc_release_inventory_subject:join_release(Base, ReleaseWithRuntime)
+    ),
+    ?assertThrow(
+        {dependency_error, 1, _},
+        opendsc_release_inventory_subject:join_release(
+            RuntimeBase,
+            ReleaseWithRuntime#{
+                components => [
+                    ShippedRuntime#{groups => [runtime, documentation]}
+                    | tl(maps:get(components, ReleaseWithRuntime))
+                ]
+            }
+        )
+    ),
     BuildKernel = Kernel#{
         source => {bundled, <<"toolchain:otp:linux-amd64:29.1.2">>},
         groups => [build, documentation, test],
@@ -1435,14 +1921,20 @@ root_contract(Release, Graph) ->
         files => [binary_to_list(P) || {P, _, _} <- Files],
         sha256 => digest(term_to_binary(Files))
     },
+    [Project] = [
+        C || C <- maps:get(components, Graph), maps:get(name, C) =:= <<"opendsc">>
+    ],
+    ProjectSource = maps:with([source_repository, source_revision], Project),
     Run = fun() ->
         opendsc_release_inventory_subject:release_root(
-            Release, "0.1.0", Pin, maps:get(components, Graph)
+            Release, "0.1.0", Pin, maps:get(components, Graph), ProjectSource
         )
     end,
     C = Run(),
     ?assertEqual(<<"release-root-files">>, maps:get(name, C)),
     ?assertEqual(<<"reviewed-generated-files">>, maps:get(attribution_scope, C)),
+    ?assertEqual(maps:get(source_repository, Project), maps:get(source_repository, C)),
+    ?assertEqual(maps:get(source_revision, Project), maps:get(source_revision, C)),
     ?assertEqual(true, maps:get(shipped, C)),
     ?assertEqual(4, length(maps:get(dependencies, C))),
     ?assertEqual(integer_to_binary(length(Files)), maps:get(artifact_file_count, C)),
@@ -1454,11 +1946,56 @@ root_contract(Release, Graph) ->
      || B <- maps:get(<<"components">>, Bom),
         maps:get(<<"name">>, B) =:= <<"release-root-files">>
     ],
+    [OpenDSCBom] = [
+        B
+     || B <- maps:get(<<"components">>, Bom),
+        maps:get(<<"name">>, B) =:= <<"opendsc">>
+    ],
     ?assertNot(maps:is_key(<<"purl">>, RootBom)),
+    ?assertEqual(
+        maps:get(source_repository, Project),
+        proplists:get_value(
+            <<"opendsc:source_repository">>,
+            [
+                {maps:get(<<"name">>, P), maps:get(<<"value">>, P)}
+             || P <- maps:get(<<"properties">>, OpenDSCBom)
+            ]
+        )
+    ),
+    ?assertEqual(
+        maps:get(source_revision, Project),
+        proplists:get_value(
+            <<"opendsc:source_revision">>,
+            [
+                {maps:get(<<"name">>, P), maps:get(<<"value">>, P)}
+             || P <- maps:get(<<"properties">>, OpenDSCBom)
+            ]
+        )
+    ),
     ?assertEqual(
         <<"reviewed-generated-files">>,
         proplists:get_value(
             <<"opendsc:attribution_scope">>,
+            [
+                {maps:get(<<"name">>, P), maps:get(<<"value">>, P)}
+             || P <- maps:get(<<"properties">>, RootBom)
+            ]
+        )
+    ),
+    ?assertEqual(
+        maps:get(source_repository, C),
+        proplists:get_value(
+            <<"opendsc:source_repository">>,
+            [
+                {maps:get(<<"name">>, P), maps:get(<<"value">>, P)}
+             || P <- maps:get(<<"properties">>, RootBom)
+            ]
+        )
+    ),
+    ?assertEqual(
+        maps:get(source_revision, C),
+        proplists:get_value(
+            <<"opendsc:source_revision">>,
             [
                 {maps:get(<<"name">>, P), maps:get(<<"value">>, P)}
              || P <- maps:get(<<"properties">>, RootBom)
@@ -1490,12 +2027,20 @@ root_contract(Release, Graph) ->
     ?assertThrow(
         {dependency_error, 2, _},
         opendsc_release_inventory_subject:release_root(
-            Release, "0.1.0", Pin#{files => ["../escape"]}, []
+            Release, "0.1.0", Pin#{files => ["../escape"]}, [], ProjectSource
         )
     ),
     ?assertThrow(
         {dependency_error, 2, _},
-        opendsc_release_inventory_subject:release_root(Release, "0.1.0", #{}, [])
+        opendsc_release_inventory_subject:release_root(
+            Release, "0.1.0", #{}, [], ProjectSource
+        )
+    ),
+    ?assertThrow(
+        {dependency_error, 2, _},
+        opendsc_release_inventory_subject:release_root(
+            Release, "0.1.0", Pin, [], ProjectSource#{source_revision => <<"bad">>}
+        )
     ),
     ?assertEqual(C, Run()),
     case os:type() of
@@ -1698,8 +2243,14 @@ release_configuration_modes_contract(Root) ->
         files => [binary_to_list(P) || {P, _, _} <- Files],
         sha256 => digest(term_to_binary(Files))
     },
+    ProjectSource = #{
+        source_repository => <<"https://github.com/bertuola/OpenDSC.git">>,
+        source_revision => binary:copy(<<"a">>, 40)
+    },
     Run = fun() ->
-        opendsc_release_inventory_subject:release_root(Release, "0.1.0", Pin, [])
+        opendsc_release_inventory_subject:release_root(
+            Release, "0.1.0", Pin, [], ProjectSource
+        )
     end,
     Component = Run(),
     ?assertEqual(<<"release-root-files">>, maps:get(name, Component)),

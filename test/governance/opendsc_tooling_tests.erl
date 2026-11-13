@@ -8,7 +8,7 @@ toolchain_test_() ->
 
 toolchain() ->
     Actual = actual_otp(),
-    Valid = <<"erlang ", Actual/binary, "\nrebar 3.28.0\n">>,
+    Valid = <<"erlang ", Actual/binary, "\nrebar 3.28.0\nelixir 1.20.5-otp-29\n">>,
     with_file(Valid, fun(Path) ->
         ?assertMatch({0, _}, guard(Path, strict)),
         ?assertMatch({0, _}, guard(Path, compatibility))
@@ -19,12 +19,13 @@ toolchain() ->
         <<"rebar 3.28.0\n">>,
         <<Valid/binary, "erlang 29.1.2\n">>,
         <<Valid/binary, "rebar 3.28.0\n">>,
-        <<"erlang latest\nrebar 3.28.0\n">>,
-        <<"erlang 29.1\nrebar 3.28.0\n">>,
-        <<"erlang 29.1.2-rc1\nrebar 3.28.0\n">>,
-        <<"erlang 30.0.0\nrebar 3.28.0\n">>,
-        <<"erlang 29.1.2\nrebar 4.0.0\n">>,
-        <<"erlang 29.1.2\nrebar latest\n">>,
+        <<"erlang latest\nrebar 3.28.0\nelixir 1.20.5-otp-29\n">>,
+        <<"erlang 29.1\nrebar 3.28.0\nelixir 1.20.5-otp-29\n">>,
+        <<"erlang 29.1.2-rc1\nrebar 3.28.0\nelixir 1.20.5-otp-29\n">>,
+        <<"erlang 30.0.0\nrebar 3.28.0\nelixir 1.20.5-otp-29\n">>,
+        <<"erlang 29.1.2\nrebar 4.0.0\nelixir 1.20.5-otp-29\n">>,
+        <<"erlang 29.1.2\nrebar latest\nelixir 1.20.5-otp-29\n">>,
+        <<"erlang 29.1.2\nrebar 3.28.0\nelixir 1.19.9-otp-29\n">>,
         <<Valid/binary, "unexpected value\n">>
     ],
     lists:foreach(
@@ -35,11 +36,11 @@ toolchain() ->
         end,
         Invalid
     ),
-    with_file(<<"erlang 29.0.0\nrebar 3.28.0\n">>, fun(Path) ->
+    with_file(<<"erlang 29.0.0\nrebar 3.28.0\nelixir 1.20.5-otp-29\n">>, fun(Path) ->
         ?assertMatch({1, _}, guard(Path, strict)),
         ?assertMatch({0, _}, guard(Path, compatibility))
     end),
-    with_file(<<"erlang 29.999999.0\nrebar 3.28.0\n">>, fun(Path) ->
+    with_file(<<"erlang 29.999999.0\nrebar 3.28.0\nelixir 1.20.5-otp-29\n">>, fun(Path) ->
         ?assertMatch({1, _}, guard(Path, strict)),
         ?assertMatch({1, _}, guard(Path, compatibility))
     end),
@@ -328,7 +329,7 @@ tooling_context(Transitive) ->
                 end,
                 Check(Status, Diagnostic),
                 case {Status, Diagnostic} of
-                    {2, <<"complete release/tool inventory is not yet implemented">>} ->
+                    {2, <<"Complete release/tool inventory requires --release-dir and --otp-source">>} ->
                         lists:foreach(
                             fun({Dir, SourceName}) ->
                                 with_preserved_file(
@@ -387,13 +388,13 @@ tooling_context(Transitive) ->
             true ->
                 [
                     {"2.0.0", [proper], 2,
-                        <<"complete release/tool inventory is not yet implemented">>}
+                        <<"Complete release/tool inventory requires --release-dir and --otp-source">>}
                 ];
             false ->
                 [
-                    {"1.0.0", [], 2, <<"complete release/tool inventory is not yet implemented">>},
+                    {"1.0.0", [], 2, <<"Complete release/tool inventory requires --release-dir and --otp-source">>},
                     {"2.0.0", [proper], 2,
-                        <<"complete release/tool inventory is not yet implemented">>},
+                        <<"Complete release/tool inventory requires --release-dir and --otp-source">>},
                     {"1.0.0", [proper], 1, <<"Incompatible metadata across resolution contexts">>},
                     {"2.0.0", [jsone], 2, <<"Invalid locked dependency references">>}
                 ]
@@ -455,7 +456,13 @@ inventory() ->
     ],
     with_terms(Valid, fun(Lock) ->
         with_terms(Valid, fun(Resolved) ->
-            ?assertMatch({0, _}, inventory_check(Lock, Resolved, "test"))
+            {0, Output} = inventory_check(Lock, Resolved, "test"),
+            ?assertNotEqual(
+                nomatch, binary:match(Output, <<"Fixture dependency inventory structurally valid">>)
+            ),
+            ?assertNotEqual(
+                nomatch, binary:match(Output, <<"not a complete release/tool inventory">>)
+            )
         end),
         lists:foreach(
             fun({Name, Resolved}) ->
@@ -729,7 +736,14 @@ bundle_metadata() ->
                             version_overrides => #{}
                         }
                     ],
-                    components => [#{name => fixture, version => "1.0.0", dependencies => []}]
+                    components => [
+                        #{
+                            name => fixture,
+                            version => "1.0.0",
+                            ecosystem => hex,
+                            dependencies => []
+                        }
+                    ]
                 },
                 with_inventory_root(
                     Lock#{packages => [], documentation => BundleDoc},
@@ -991,10 +1005,30 @@ sbom() ->
         with_file(Empty, fun(Runtime) ->
             with_file(<<>>, fun(Output) ->
                 with_file(XML, fun(Test) ->
-                    ?assertMatch({0, _}, sbom_run(Lock, Runtime, Test, Output)),
+                    {0, FixtureMessage} = sbom_run(Lock, Runtime, Test, Output),
+                    ?assertNotEqual(
+                        nomatch,
+                        binary:match(FixtureMessage, <<"Fixture CycloneDX inventory written">>)
+                    ),
+                    ?assertNotEqual(
+                        nomatch,
+                        binary:match(FixtureMessage, <<"not a complete release/tool inventory">>)
+                    ),
                     {ok, Encoded} = file:read_file(Output),
                     Bom = json:decode(Encoded),
                     ?assertEqual(<<"CycloneDX">>, maps:get(<<"bomFormat">>, Bom)),
+                    MetadataProperties = maps:from_list([
+                        {maps:get(<<"name">>, P), maps:get(<<"value">>, P)}
+                     || P <- maps:get(<<"properties">>, maps:get(<<"metadata">>, Bom))
+                    ]),
+                    ?assertEqual(
+                        <<"resolved-fixture">>,
+                        maps:get(<<"opendsc:inventory-scope">>, MetadataProperties)
+                    ),
+                    ?assertEqual(
+                        <<"false">>,
+                        maps:get(<<"opendsc:complete-release">>, MetadataProperties)
+                    ),
                     ?assertEqual(3, length(maps:get(<<"components">>, Bom))),
                     ?assertEqual(3, length(maps:get(<<"dependencies">>, Bom))),
                     concurrent_sbom(Lock, Runtime, Test, Output)
@@ -1469,7 +1503,7 @@ native_snapshot_checks(Lock, Files, Native) ->
                     ["default", "test"]
                 )
             end,
-            Ready = <<"complete release/tool inventory is not yet implemented">>,
+            Ready = <<"Complete release/tool inventory requires --release-dir and --otp-source">>,
             Check(2, Ready),
             lists:foreach(
                 fun(Profile) ->
@@ -1683,7 +1717,7 @@ native_test_context_checks(Lock, Files, Native) ->
                     end,
                     Check(Status, Diagnostic),
                     case {Status, Diagnostic} of
-                        {2, <<"complete release/tool inventory is not yet implemented">>} ->
+                        {2, <<"Complete release/tool inventory requires --release-dir and --otp-source">>} ->
                             with_preserved_file(
                                 filename:join(Root, "test.xml"),
                                 OldTestXML,
@@ -1728,8 +1762,8 @@ native_test_context_checks(Lock, Files, Native) ->
             end)
         end,
         [
-            {"1.0.0", [], 2, <<"complete release/tool inventory is not yet implemented">>},
-            {"2.0.0", [proper], 2, <<"complete release/tool inventory is not yet implemented">>},
+            {"1.0.0", [], 2, <<"Complete release/tool inventory requires --release-dir and --otp-source">>},
+            {"2.0.0", [proper], 2, <<"Complete release/tool inventory requires --release-dir and --otp-source">>},
             {"1.0.0", [proper], 1, <<"Incompatible metadata across resolution contexts">>},
             {"2.0.0", [jsone], 2, <<"Invalid locked dependency references">>}
         ]
@@ -1856,8 +1890,8 @@ native_context_checks(Lock, Files, Native) ->
             end)
         end,
         [
-            {"1.0.0", [], 2, <<"complete release/tool inventory is not yet implemented">>},
-            {"2.0.0", [jsone], 2, <<"complete release/tool inventory is not yet implemented">>},
+            {"1.0.0", [], 2, <<"Complete release/tool inventory requires --release-dir and --otp-source">>},
+            {"2.0.0", [jsone], 2, <<"Complete release/tool inventory requires --release-dir and --otp-source">>},
             {"1.0.0", [jsone], 1, <<"Incompatible metadata across resolution contexts">>}
         ]
     ).
@@ -1963,7 +1997,7 @@ profiles() ->
     {2, Details} = native_check(Base, [], ["--profile", "default"]),
     ?assertNotEqual(
         nomatch,
-        binary:match(Details, <<"complete release/tool inventory is not yet implemented">>)
+        binary:match(Details, <<"Complete release/tool inventory requires --release-dir and --otp-source">>)
     ),
     ?assertNotEqual(
         nomatch,
@@ -2129,7 +2163,7 @@ profile_snapshot_checks(Lock, Files) ->
         end,
         lists:foreach(
             fun(Profile) ->
-                Check(Profile, 2, <<"complete release/tool inventory is not yet implemented">>)
+                Check(Profile, 2, <<"Complete release/tool inventory requires --release-dir and --otp-source">>)
             end,
             ["default", "test"]
         ),
@@ -2200,7 +2234,7 @@ profile_snapshot_checks(Lock, Files) ->
         ),
         lists:foreach(
             fun(Profile) ->
-                Check(Profile, 2, <<"complete release/tool inventory is not yet implemented">>)
+                Check(Profile, 2, <<"Complete release/tool inventory requires --release-dir and --otp-source">>)
             end,
             ["default", "test"]
         )
@@ -2235,7 +2269,7 @@ native_isolation() ->
                         nomatch,
                         binary:match(
                             Details,
-                            <<"complete release/tool inventory is not yet implemented">>
+                            <<"Complete release/tool inventory requires --release-dir and --otp-source">>
                         )
                     ),
                     {match, [Workspace]} = re:run(

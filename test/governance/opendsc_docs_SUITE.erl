@@ -602,6 +602,13 @@ configuration_readers(_Config) ->
                     <<"opendsc_app reads the operational file top-level peers list, not a route candidate pool.">>
             },
             #{
+                parameter => schema_version,
+                module => opendsc_backup,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_backup validates the authenticated archive schema version, not the peer-file schema version.">>
+            },
+            #{
                 parameter => <<"routes[].peers[].priority">>,
                 module => opendsc_diameter_cb,
                 classification => context_key_collision,
@@ -621,6 +628,20 @@ configuration_readers(_Config) ->
                 classification => helper_argument,
                 evidence =>
                     <<"route_required receives the literal peer_id key and peer_identifier validates the exact retained-peer reference.">>
+            },
+            #{
+                parameter => drain_timeout_ms,
+                module => opendsc_app,
+                classification => helper_argument,
+                evidence =>
+                    <<"opendsc_app passes the validated cold bootstrap drain timeout into the supervised service tree.">>
+            },
+            #{
+                parameter => drain_timeout_ms,
+                module => opendsc_lifecycle,
+                classification => helper_argument,
+                evidence =>
+                    <<"opendsc_lifecycle receives the validated cold bootstrap drain timeout from the service startup path.">>
             }
         ],
         Classifications
@@ -1177,6 +1198,7 @@ validate_schema(Schema, Modules) when is_list(Schema) ->
             listen_address,
             listen_device,
             listen_port,
+            drain_timeout_ms,
             legacy_inbound_listener_map,
             origin_host,
             origin_realm,

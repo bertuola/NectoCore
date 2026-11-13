@@ -125,9 +125,23 @@ claimed as original-build provenance.
 The Linux release hook now normalizes generated configuration modes to the
 reviewed Git mode and clears the launcher's inherited `LD_LIBRARY_PATH`; a
 fresh pinned release and partial inventory validate the resulting root digest.
-Output remains explicitly incomplete; authenticated relx generation
-provenance, remaining native-library/tool-source/build attribution and
-supported advisory coverage are still required before T007/T010 acceptance.
+The standalone `release` command remains explicitly partial. The production
+`check`, `sbom`, and `audit` paths now use an evidence-based readiness gate:
+they require both the built Linux release and pinned OTP source archive, then
+validate the joined graph, all four dependency groups, native default/test
+profile reconciliation, shipped source-attributed release components, and
+pinned native-system evidence before accepting the inventory. Only a
+gate-passing production BOM is marked `complete-release=true`; fixture and
+partial diagnostic BOMs remain false. CI and tagged-release jobs build the
+release before invoking these commands. A clean isolated Linux checkout on the
+pinned OTP 29.1.2 toolchain has now passed production `check` for both profiles
+and generated schema-validated 128-component default/test BOMs, each with
+12 shipped components and `complete-release=true`. Two independent release
+builds reproduce the updated `otp_release.root_manifest` digest
+`9380d6b2daf33b396bbae22f89ab0d8427ec8bc0117a15749c0b97976be090f3`, which
+includes the current F11 configuration. T007 is complete. Signed build
+attestations remain out of scope under the F2 refinement; T010 advisory
+coverage and hosted release acceptance remain separate requirements.
 
 The `tools` diagnostic also binds its verified validator asset to the
 digest-pinned build recipe and native NuGet lock. It reconciles embedded

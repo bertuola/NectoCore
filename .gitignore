@@ -158,3 +158,12 @@ $RECYCLE.BIN/
 config/local.config
 config/local.secret.exs
 test/fixtures/s6a/generated/
+
+# ============================================================
+# F7 interoperability lab (real identifiers and captures stay local)
+# ============================================================
+
+interop.local.env
+interop-evidence/
+*.pcap
+*.pcapng

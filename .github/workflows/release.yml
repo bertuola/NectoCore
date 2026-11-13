@@ -88,16 +88,28 @@ jobs:
       - name: Resolve release test dependencies
         run: rebar3 as test compile
 
+      - name: Build the release on the pinned Linux toolchain
+        run: rebar3 release
+
       - name: Check default dependency inventory
-        run: escript scripts/dependencies.escript check --profile default
+        run: |
+          escript scripts/dependencies.escript check --profile default \
+            --release-dir "${REBAR_BASE_DIR:-_build}/default/rel/opendsc" \
+            --otp-source "$HOME/.kerl/archives/OTP-29.1.2.tar.gz"
 
       - name: Check test dependency inventory
-        run: escript scripts/dependencies.escript check --profile test
+        run: |
+          escript scripts/dependencies.escript check --profile test \
+            --release-dir "${REBAR_BASE_DIR:-_build}/default/rel/opendsc" \
+            --otp-source "$HOME/.kerl/archives/OTP-29.1.2.tar.gz"
 
       - name: Audit default dependency inventory
         run: |
           report="$RUNNER_TEMP/release-audit-default.json"
-          if escript scripts/dependencies.escript audit --profile default --output "$report"; then
+          if escript scripts/dependencies.escript audit --profile default \
+            --release-dir "${REBAR_BASE_DIR:-_build}/default/rel/opendsc" \
+            --otp-source "$HOME/.kerl/archives/OTP-29.1.2.tar.gz" \
+            --output "$report"; then
             cat "$report"
           else
             status=$?
@@ -108,16 +120,16 @@ jobs:
       - name: Audit test dependency inventory
         run: |
           report="$RUNNER_TEMP/release-audit-test.json"
-          if escript scripts/dependencies.escript audit --profile test --output "$report"; then
+          if escript scripts/dependencies.escript audit --profile test \
+            --release-dir "${REBAR_BASE_DIR:-_build}/default/rel/opendsc" \
+            --otp-source "$HOME/.kerl/archives/OTP-29.1.2.tar.gz" \
+            --output "$report"; then
             cat "$report"
           else
             status=$?
             if [[ -f "$report" ]]; then cat "$report"; fi
             exit "$status"
           fi
-
-      - name: Build the release on the pinned Linux toolchain
-        run: rebar3 release
 
       - name: Generate the complete release CycloneDX inventory
         run: |

@@ -1,7 +1,11 @@
 #{format => 1,
   runtime_packages => [
     #{name => telemetry, version => "1.4.2",
-      checksum => "928f6495066506077862c0d1646609eed891a4326bee3126ba54b60af61febb1"}
+      checksum => "928f6495066506077862c0d1646609eed891a4326bee3126ba54b60af61febb1"},
+    #{name => systemd, version => "0.6.2",
+      checksum => "5062b911800c1ab05157c7bf9a9fbe23dd24c58891c87fd12d2e3ed8fc1708b8"},
+    #{name => enough, version => "0.1.0",
+      checksum => "0460c7abda5f5e0ea592b12bc6976b8a5c4b96e42f332059cd396525374bf9a1"}
   ],
   rebar => #{
     version => "3.28.0",
@@ -54,17 +58,17 @@
     ],
     build_runtime => #{
       applications => [
-        {asn1, "5.5.2", "5ed952a91fb6fd627266a5a0a268d406ecedc5f8f1e10b1f323c44ee74976f39"},
+        {asn1, "5.5.2", "d5a5db2dca07e60aed954e192eb68677591834ad609e1ff88b37a77d91566fe4"},
         {common_test, "1.31.2", "4855d810defebc4b3cd47af5654b6b40226bb9c7a1c5101870d170b83a436a11"},
         {compiler, "10.0.7", "6d916bdc8ccc315d3cda534af0da79452aa9a5d77e79f8057d5c56b722236ba5"},
-        {crypto, "5.10", "a0490b89bfad5c52f4261649d8daac337a4dd2051eaef014420d4985f2bd1fe5"},
+        {crypto, "5.10", "cbcb10041f7698ab4a434bfcff045f01ca2acf0038fbacb37f787e82489c81c9"},
         {dialyzer, "6.0.4", "35878b9d8d28aebd7352c776f5b9efdce5973c50b68aa4346ee53810297799d8"},
         {diameter, "2.7.2", "d100da272e86ea5ca48f318ae3aaa581fe37fb8338a277dd4b6ed0c6854e0351"},
         {edoc, "1.5", "7d3a8eb6c209d4b7fc7e8b6c9745e9440b19b205d76dfac40c4555cd1f79350f"},
         {eunit, "2.11", "9756271875f10c00d39358f925007b810b0360954d64e78a88aee3970ccd23eb"},
         {inets, "9.8.1", "f67dad042408fa36df0a96d18bc34c7daf2662edd4dd29888a2b4ed8f952fb17"},
         {kernel, "11.0.4", "f0f1d1488581997064c4dc5924cf6ad69b98c5c6e0886d00087022bf52a96180"},
-        {os_mon, "2.12", "678eb2e41dd7b9f84ee183fa37d0efd26c691f8478e995c1055e2d94310d614d"},
+        {os_mon, "2.12", "4e4ff6375aef9006febaa7c0b9dc41db649514a2a999c1bced82d91a111b0c74"},
         {parsetools, "2.8", "e2296c8105821d8971fa458c1bdb968869fb22711ec3a1217335a13accced9d3"},
         {public_key, "1.21.8", "7467a7233ac6761cd8ce7df02aee7ef9d8886b901828f1f5652cf20f7ad5ec76"},
         {sasl, "4.4", "4f9218ea796b684f39bef8c14f7c2bca4b3a05b76858971eff0e512d2b061c97"},
@@ -75,7 +79,7 @@
         {syntax_tools, "4.1.1", "e5894a72c87714ed3b13819eea4076047f586f2871c7e66276740c28875b586b"},
         {tools, "4.2.3", "4e7d24af83c5606d2b4f3024f2d7534ccf33e0ebfed1471028a60720cb5289b5"}
       ],
-      erts_sha256 => "b8af50873c36013f4ed47226edc3576ffbc781d3ca46be67be0f55fb15bff64c",
+      erts_sha256 => "0b3797a477ad3eeccef8385485868181fed577a472d8ede1dc64900daa5c0353",
       native_system => #{
         openssl_provider => #{
           path => "/usr/lib/x86_64-linux-gnu/ossl-modules/legacy.so",
@@ -291,8 +295,8 @@
     native_system => #{
       distribution => "ubuntu", release => "24.04", architecture => "amd64",
       packages => [
-        #{name => "libc6", version => "2.39-0ubuntu8.9",
-          source_package => "glibc", source_version => "2.39-0ubuntu8.9"},
+        #{name => "libc6", version => "2.39-0ubuntu8.12",
+          source_package => "glibc", source_version => "2.39-0ubuntu8.12"},
         #{name => "libgcc-s1", version => "14.2.0-4ubuntu2~24.04.1",
           source_package => "gcc-14", source_version => "14.2.0-4ubuntu2~24.04.1"},
         #{name => "libstdc++6", version => "14.2.0-4ubuntu2~24.04.1",
@@ -305,15 +309,15 @@
       libraries => [
         #{name => "libc.so.6", package => "libc6",
           path => "/usr/lib/x86_64-linux-gnu/libc.so.6",
-          sha256 => "3a15d66867d83762c7f2f1e37359cb8f6c5743edb369c65285cb0b1c4f7498bf",
+          sha256 => "755a371e86cc9f564ab54f66140747700fb0a103f698f659f2060f707897e09a",
           needed => ["ld-linux-x86-64.so.2"]},
         #{name => "libm.so.6", package => "libc6",
           path => "/usr/lib/x86_64-linux-gnu/libm.so.6",
-          sha256 => "fce00b6f25f459cf4ae0b7fae4257909a1a8a86f9149e7c029a5d617baf1ccd0",
+          sha256 => "5dcc4d25466e29ca390ed6fabb371c69b65dff6fa4e91c34561057a020d6994a",
           needed => ["libc.so.6", "ld-linux-x86-64.so.2"]},
         #{name => "ld-linux-x86-64.so.2", package => "libc6",
           path => "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
-          sha256 => "c20a2dc8917c755f02b94049356320fe1f62ac7d9f8994731f807d9df39302da",
+          sha256 => "5fc0940888e9d2e1a00e66d6b1a559c36364ee867683652e1074fa576952cc3f",
           needed => []},
         #{name => "libgcc_s.so.1", package => "libgcc-s1",
           path => "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1",
@@ -335,6 +339,11 @@
     },
     native_requirements => #{
       interpreter => "/lib64/ld-linux-x86-64.so.2",
+      interpreterless => [
+        "lib/crypto-5.10/priv/lib/crypto.so",
+        "lib/crypto-5.10/priv/lib/otp_test_engine.so",
+        "lib/crypto-5.10/priv/lib/crypto_callback.so"
+      ],
       files => [
         {"erts-17.1.1/bin/beam.smp", [
           "libtinfo.so.6", "libz.so.1", "libstdc++.so.6", "libm.so.6",
@@ -352,15 +361,20 @@
         {"erts-17.1.1/bin/run_erl", ["libc.so.6"]},
         {"erts-17.1.1/bin/to_erl", ["libc.so.6"]},
         {"erts-17.1.1/bin/typer", ["libm.so.6", "libc.so.6"]},
+        {"lib/crypto-5.10/priv/lib/crypto.so", ["libcrypto.so.3", "libc.so.6"]},
+        {"lib/crypto-5.10/priv/lib/otp_test_engine.so", ["libcrypto.so.3", "libc.so.6"]},
+        {"lib/crypto-5.10/priv/lib/crypto_callback.so", ["libc.so.6"]},
         {"lib/os_mon-2.12/priv/bin/cpu_sup", ["libc.so.6"]},
         {"lib/os_mon-2.12/priv/bin/memsup", ["libc.so.6"]}
       ]
     },
     root_manifest => #{
-      sha256 => "2e5e9fdd26787c2c303da4ebb435e922263f82a5f6a39d6d02542567c47a63b3",
+      sha256 => "73c44c08c8195a4c7db5cfb83f586d66bf99afcd48b0ae1874c3898f31de2b8d",
       files => [
-        "bin/install_upgrade.escript", "bin/no_dot_erlang.boot", "bin/nodetool",
-        "bin/opendsc", "bin/opendsc-0.1.0", "config/otp-version", "config/peers.json",
+        "bin/install-opendsc-disk-sampler", "bin/install_upgrade.escript",
+        "bin/no_dot_erlang.boot", "bin/nodetool",
+        "bin/opendsc", "bin/opendsc-0.1.0", "bin/opendsc-backup",
+        "bin/opendsc-disk-sampler", "config/otp-version", "config/peers.json",
         "releases/0.1.0/no_dot_erlang.boot", "releases/0.1.0/opendsc.rel",
         "releases/0.1.0/start.boot", "releases/0.1.0/start.script",
         "releases/0.1.0/start_clean.boot", "releases/0.1.0/sys.config",
@@ -368,7 +382,8 @@
       ]
     },
     applications => [
-      {kernel, "11.0.4"}, {stdlib, "8.1.1"}, {diameter, "2.7.2"},
+      {kernel, "11.0.4"}, {stdlib, "8.1.1"}, {crypto, "5.10"},
+      {diameter, "2.7.2"},
       {sasl, "4.4"}, {os_mon, "2.12"}
     ],
     erts_files => [
@@ -415,22 +430,41 @@
       }
     ],
     components => [
-      #{name => ex_doc, version => "0.40.3",
+      #{name => ex_doc, version => "0.40.3", ecosystem => hex,
         dependencies => [elixir, eex, earmark_parser, makeup_elixir,
                          makeup_erlang, makeup_c, makeup_html]},
-      #{name => earmark_parser, version => "1.4.44", dependencies => [elixir]},
-      #{name => nimble_parsec, version => "1.4.2", dependencies => [elixir]},
-      #{name => makeup, version => "1.2.1",
+      #{name => earmark_parser, version => "1.4.44", ecosystem => hex,
+        dependencies => [elixir]},
+      #{name => nimble_parsec, version => "1.4.2", ecosystem => hex,
+        dependencies => [elixir]},
+      #{name => makeup, version => "1.2.1", ecosystem => hex,
         dependencies => [elixir, eex, nimble_parsec]},
-      #{name => makeup_elixir, version => "1.0.1",
+      #{name => makeup_elixir, version => "1.0.1", ecosystem => hex,
         dependencies => [elixir, makeup, nimble_parsec]},
-      #{name => makeup_erlang, version => "1.1.0",
+      #{name => makeup_erlang, version => "1.1.0", ecosystem => hex,
         dependencies => [elixir, logger, makeup]},
-      #{name => makeup_html, version => "0.2.0", dependencies => [elixir, makeup]},
-      #{name => makeup_c, version => "0.1.1", dependencies => [elixir, makeup]},
-      #{name => elixir, version => "1.19.5", dependencies => []},
-      #{name => eex, version => "1.19.5", dependencies => [elixir]},
-      #{name => logger, version => "1.19.5", dependencies => [elixir]}
+      #{name => makeup_html, version => "0.2.0", ecosystem => hex,
+        dependencies => [elixir, makeup]},
+      #{name => makeup_c, version => "0.1.1", ecosystem => hex,
+        dependencies => [elixir, makeup]},
+      #{name => elixir, version => "1.19.5", dependencies => [],
+        source_repository => "https://github.com/elixir-lang/elixir.git",
+        source_revisions => #{
+          "1.16.2" => "41f6ee3f2e605f7066b23d96362e3b0c620c565b",
+          "1.19.5" => "d33fd8e413fe98e0e54dde7ef94fadb272b1ef67"
+        }},
+      #{name => eex, version => "1.19.5", dependencies => [elixir],
+        source_repository => "https://github.com/elixir-lang/elixir.git",
+        source_revisions => #{
+          "1.16.2" => "41f6ee3f2e605f7066b23d96362e3b0c620c565b",
+          "1.19.5" => "d33fd8e413fe98e0e54dde7ef94fadb272b1ef67"
+        }},
+      #{name => logger, version => "1.19.5", dependencies => [elixir],
+        source_repository => "https://github.com/elixir-lang/elixir.git",
+        source_revisions => #{
+          "1.16.2" => "41f6ee3f2e605f7066b23d96362e3b0c620c565b",
+          "1.19.5" => "d33fd8e413fe98e0e54dde7ef94fadb272b1ef67"
+        }}
     ]
   },
   validator => #{

@@ -5,18 +5,33 @@ runtime_pin_test() ->
     {ok, [Tooling]} = file:consult("config/tooling.lock"),
     {ok, Config} = file:consult("rebar.config"),
     Pins = maps:get(runtime_packages, Tooling),
-    ?assertEqual([{telemetry, "1.4.2"}], proplists:get_value(deps, Config)),
+    ExpectedDeps = [{maps:get(name, Pin), maps:get(version, Pin)} || Pin <- Pins],
+    ?assertEqual(ExpectedDeps, proplists:get_value(deps, Config)),
     {ok, [{"1.2.0", Entries}, Attributes]} = file:consult("rebar.lock"),
-    ?assertEqual([{<<"telemetry">>, {pkg, <<"telemetry">>, <<"1.4.2">>}, 0}], Entries),
+    ExpectedEntries = [
+        {
+            atom_to_binary(Name),
+            {pkg, atom_to_binary(Name), list_to_binary(Version)},
+            0
+        }
+     || {Name, Version} <- ExpectedDeps
+    ],
+    ?assertEqual(lists:sort(ExpectedEntries), lists:sort(Entries)),
     Hashes = maps:from_list(proplists:get_value(pkg_hash_ext, Attributes)),
-    ?assertEqual(
-        [{maps:get(name, P), maps:get(version, P), maps:get(checksum, P)} || P <- Pins],
-        [{telemetry, "1.4.2", binary_to_list(string:lowercase(maps:get(<<"telemetry">>, Hashes)))}]
-    ),
+    ExpectedHashes = [
+        {Name, Version, maps:get(checksum, Pin)}
+     || Pin = #{name := Name, version := Version} <- Pins
+    ],
+    ActualHashes = [
+        {Name, Version, binary_to_list(string:lowercase(maps:get(atom_to_binary(Name), Hashes)))}
+     || {Name, Version} <- ExpectedDeps
+    ],
+    ?assertEqual(lists:sort(ExpectedHashes), lists:sort(ActualHashes)),
     {ok, [{application, opendsc, App}]} = file:consult("src/opendsc.app.src"),
     Apps = proplists:get_value(applications, App),
     ?assert(lists:member(crypto, Apps)),
-    ?assert(lists:member(telemetry, Apps)).
+    ?assert(lists:member(telemetry, Apps)),
+    ?assert(lists:member(systemd, Apps)).
 
 audit_test_() ->
     {timeout, 360, fun audit/0}.
@@ -99,6 +114,35 @@ audit() ->
             Cases
         ),
         Args = args(GraphPath, RuntimePath, TestPath, ReportPath),
+        Lz4 = #{
+            source => {bundled, <<"system:ubuntu:24.04:amd64">>},
+            ecosystem => deb,
+            name => <<"liblz4-1">>,
+            version => <<"1.9.4-1build1.1">>,
+            purl =>
+                <<"pkg:deb/ubuntu/liblz4-1@1.9.4-1build1.1?arch=amd64&distro=ubuntu-24.04">>,
+            source_package => <<"lz4">>,
+            source_version => <<"1.9.4-1build1.1">>,
+            integrity => <<"sha256:", (binary:copy(<<"1">>, 64))/binary>>,
+            groups => [build],
+            shipped => false,
+            dependencies => [],
+            evidence => <<"withdrawn OSV advisory regression">>
+        },
+        write_graph(GraphPath, Lz4),
+        ok = file:write_file(RuntimePath, xml([])),
+        ok = file:write_file(TestPath, xml([])),
+        {Lz4Status, _} = run(Args),
+        ?assertEqual(0, Lz4Status),
+        {ok, Lz4Bytes} = file:read_file(ReportPath),
+        Lz4Report = json:decode(Lz4Bytes),
+        ?assertEqual(<<"clean">>, maps:get(<<"outcome">>, Lz4Report)),
+        [Lz4Checked] = maps:get(<<"checked_packages">>, Lz4Report),
+        Lz4Advisories = maps:get(<<"vulnerabilities">>, Lz4Checked),
+        ?assertEqual(
+            [],
+            [V || V <- Lz4Advisories, not maps:is_key(<<"withdrawn">>, V)]
+        ),
         GitSource = #{
             source => {bundled, <<"otp:29.1.2">>},
             name => <<"otp-source">>,
@@ -131,6 +175,29 @@ audit() ->
             maps:get(<<"advisory_query">>, GitChecked)
         ),
         ?assertEqual(<<"success">>, maps:get(<<"scanner_status">>, GitReport)),
+        BundledHexPurl = <<"pkg:hex/ex_doc@0.40.3">>,
+        BundledHex = (component("ex_doc", "0.40.3", [documentation]))#{
+            source => {bundled, <<"priv/ex_doc_otp_28">>},
+            ecosystem => hex,
+            purl => BundledHexPurl
+        },
+        write_graph(GraphPath, BundledHex),
+        {BundledHexStatus, _} = run(Args),
+        ?assert(lists:member(BundledHexStatus, [0, 1])),
+        {ok, BundledHexBytes} = file:read_file(ReportPath),
+        BundledHexReport = json:decode(BundledHexBytes),
+        [BundledHexChecked] = maps:get(<<"checked_packages">>, BundledHexReport),
+        ?assertEqual(
+            BundledHexPurl,
+            maps:get(<<"purl">>, maps:get(<<"package">>, BundledHexChecked))
+        ),
+        ?assertEqual(
+            #{<<"package">> => #{<<"purl">> => BundledHexPurl}},
+            maps:get(<<"advisory_query">>, BundledHexChecked)
+        ),
+        write_graph(GraphPath, BundledHex#{purl => <<"pkg:hex/other@0.40.3">>}),
+        {1, _} = run(Args),
+        assert_error(ReportPath),
         DotnetRevision = <<"5a2162bea6845eabc1fc721624a43568c65db3b1">>,
         DotnetSdk = (component("dotnet-sdk", "10.0.403", [build]))#{
             source => {bundled, <<"validator-build:linux_amd64">>},
@@ -178,6 +245,8 @@ audit() ->
         ok = file:write_file(RuntimePath, xml([component("proper", "1.5.0", [runtime])])),
         {1, _} = run(Args),
         assert_error(ReportPath),
+        ok = file:write_file(RuntimePath, xml([])),
+        ok = file:write_file(TestPath, xml([])),
         write_graph(GraphPath, (component("unsupported", "1.0.0", [build]))#{source => toolchain}),
         {2, _} = run(Args),
         assert_error(ReportPath),
@@ -196,16 +265,14 @@ audit() ->
             [
                 {
                     <<"opendsc">>,
-                    (component("opendsc", "0.1.0", [runtime]))#{
-                        source => {bundled, <<"release:opendsc">>},
-                        shipped => true
+                    (component("opendsc", "0.1.0", [build]))#{
+                        source => {bundled, <<"release:opendsc">>}
                     }
                 },
                 {
                     <<"release-root-files">>,
-                    (component("release-root-files", "0.1.0", [runtime]))#{
-                        source => {bundled, <<"release:opendsc">>},
-                        shipped => true
+                    (component("release-root-files", "0.1.0", [build]))#{
+                        source => {bundled, <<"release:opendsc">>}
                     }
                 }
             ]
@@ -215,7 +282,11 @@ audit() ->
         {2, ReadinessOutput} = run(["audit", "--output", ReportPath]),
         assert_error(ReportPath),
         ?assertNotEqual(
-            nomatch, binary:match(ReadinessOutput, <<"complete release/tool inventory">>)
+            nomatch,
+            binary:match(
+                ReadinessOutput,
+                <<"Complete release/tool inventory requires --release-dir and --otp-source">>
+            )
         ),
         {ok, ReadinessBytes} = file:read_file(ReportPath),
         Readiness = json:decode(ReadinessBytes),

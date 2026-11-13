@@ -76,6 +76,53 @@ update_logic_tooling_pin(_) ->
 update_logic_merge_package_pins(PinLists) when is_list(PinLists) ->
     update_logic_merge_package_pins(PinLists, #{}).
 
+update_logic_check_rebar_version(Pinned, Locked, Output)
+        when is_binary(Pinned), is_binary(Locked), is_binary(Output) ->
+    case
+        {
+            update_logic_version_tuple(Pinned),
+            update_logic_version_tuple(Locked),
+            update_logic_rebar_output_version(Output)
+        }
+    of
+        {{ok, _}, {ok, _}, {ok, Actual}} when Pinned =:= Locked, Pinned =:= Actual ->
+            ok;
+        {{ok, _}, {ok, _}, {ok, _}} when Pinned =/= Locked ->
+            {error, <<".tool-versions and config/tooling.lock rebar pins disagree">>};
+        {{ok, _}, {ok, _}, {ok, _}} ->
+            {error, <<"running rebar3 version does not match the exact rebar pin">>};
+        _ ->
+            {error, <<"invalid exact rebar pin or rebar3 version output">>}
+    end;
+update_logic_check_rebar_version(_, _, _) ->
+    {error, <<"invalid exact rebar pin or rebar3 version output">>}.
+
+update_logic_check_rebar_asset(Expected, Bytes)
+        when is_binary(Expected), is_binary(Bytes) ->
+    case re:run(Expected, <<"^[0-9a-f]{64}$">>, [{capture, none}]) of
+        match ->
+            Actual = string:lowercase(binary:encode_hex(crypto:hash(sha256, Bytes))),
+            case Actual =:= Expected of
+                true -> ok;
+                false -> {error, <<"rebar3 executable digest does not match config/tooling.lock">>}
+            end;
+        nomatch ->
+            {error, <<"invalid rebar3 executable digest in config/tooling.lock">>}
+    end;
+update_logic_check_rebar_asset(_, _) ->
+    {error, <<"invalid rebar3 executable digest input">>}.
+
+update_logic_rebar_output_version(Output) ->
+    case string:lexemes(string:trim(Output), " \t\r\n") of
+        [<<"rebar">>, Version, <<"on">>, <<"Erlang/OTP">> | _] ->
+            case update_logic_version_tuple(Version) of
+                {ok, _} -> {ok, Version};
+                error -> error
+            end;
+        _ ->
+            error
+    end.
+
 update_logic_merge_package_pins([], Pins) ->
     {ok, lists:sort(maps:to_list(Pins))};
 update_logic_merge_package_pins([Pins | Rest], Acc) when is_list(Pins) ->
