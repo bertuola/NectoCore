@@ -93,6 +93,23 @@ event_preservation_and_privacy_test() ->
         )
     end).
 
+sctp_parameter_event_contract_test() ->
+    Params = opendsc_sctp_params:default(),
+    Fields = Params#{sctp_parameter_set => <<"default">>, path_count => 2},
+    lists:foreach(
+        fun(Name) ->
+            {ok, Definition} = opendsc_log_events:lookup(Name),
+            ?assertEqual(
+                lists:sort(maps:keys(Fields)),
+                lists:sort([Key || {Key, _} <- maps:get(fields, Definition)])
+            ),
+            Event = opendsc_log:event(Name, Fields),
+            ?assertEqual(Fields, maps:get(details, Event))
+        end,
+        [<<"diameter.sctp.association_up">>, <<"diameter.sctp.parameters_inconsistent">>]
+    ),
+    ?assertEqual(warning, opendsc_log_events:level(<<"diameter.sctp.association_down">>, #{})).
+
 configuration_event_fields_and_outcomes_test() ->
     with_capture(fun() ->
         lists:foreach(
@@ -129,6 +146,122 @@ configuration_event_fields_and_outcomes_test() ->
             opendsc_log_events:level(<<"config.apply_failed">>, #{outcome => restoration_failed})
         )
     end).
+
+required_lifecycle_event_contract_test() ->
+    Expected = [
+        {<<"node.starting">>, [phase, outcome]},
+        {<<"node.ready">>, [phase, outcome]},
+        {<<"node.shutdown_started">>, [phase, outcome]},
+        {<<"node.peer_disconnect_sent">>, [phase, outcome, disconnect_cause]},
+        {<<"node.drain_completed">>, [phase, outcome]},
+        {<<"node.backup_created">>, [phase, outcome]},
+        {<<"node.restore_completed">>, [phase, outcome]},
+        {<<"node.upgrade_started">>, [phase, outcome, from_version, to_version]},
+        {<<"node.upgrade_completed">>, [phase, outcome, from_version, to_version]},
+        {<<"node.rollback_performed">>, [phase, outcome, from_version, to_version]}
+    ],
+    ?assertEqual(
+        Expected,
+        [
+            {Name, [Field || {Field, _Meaning} <- maps:get(fields, Definition)]}
+         || {Name, Definition} <- [
+                {Name, lookup_event(Name)}
+             || {Name, _Fields} <- Expected
+            ]
+        ]
+    ),
+    ?assertEqual(info, opendsc_log_events:level(<<"node.drain_completed">>, #{outcome => drained})),
+    ?assertEqual(
+        warning,
+        opendsc_log_events:level(<<"node.drain_completed">>, #{outcome => deadline_expired})
+    ),
+    ?assertEqual(
+        error,
+        opendsc_log_events:level(<<"node.drain_completed">>, #{outcome => disconnect_failed})
+    ),
+    ?assertEqual(
+        info,
+        opendsc_log_events:level(<<"node.upgrade_completed">>, #{outcome => succeeded})
+    ),
+    ?assertEqual(
+        error,
+        opendsc_log_events:level(<<"node.rollback_performed">>, #{outcome => failed})
+    ).
+
+lifecycle_event_values_are_bounded_test() ->
+    Cases = [
+        {<<"node.starting">>, #{phase => starting, outcome => started}},
+        {<<"node.ready">>, #{phase => ready, outcome => ready}},
+        {<<"node.shutdown_started">>, #{phase => quiescing, outcome => started}},
+        {<<"node.peer_disconnect_sent">>, #{
+            phase => disconnecting, outcome => sent, disconnect_cause => 2
+        }},
+        {<<"node.drain_completed">>, #{phase => complete, outcome => drained}},
+        {<<"node.backup_created">>, #{phase => backup, outcome => created}},
+        {<<"node.restore_completed">>, #{phase => restore, outcome => committed}},
+        {<<"node.upgrade_started">>, #{
+            phase => upgrade,
+            outcome => started,
+            from_version => <<"0.1.0">>,
+            to_version => <<"0.2.0">>
+        }},
+        {<<"node.upgrade_completed">>, #{
+            phase => upgrade,
+            outcome => succeeded,
+            from_version => <<"0.1.0">>,
+            to_version => <<"0.2.0">>
+        }},
+        {<<"node.rollback_performed">>, #{
+            phase => rollback,
+            outcome => succeeded,
+            from_version => <<"0.2.0">>,
+            to_version => <<"0.1.0">>
+        }}
+    ],
+    with_capture(fun() ->
+        lists:foreach(
+            fun({Name, Fields}) ->
+                ok = opendsc_log:emit(Name, Fields),
+                {Event, _Bytes} = receive_log_event(Name),
+                maps:foreach(
+                    fun(Field, Value) ->
+                        ?assertEqual(json_value(Value), event_field(Field, Event))
+                    end,
+                    Fields
+                )
+            end,
+            Cases
+        ),
+        Marker = <<"unbounded-lifecycle-value-secret-payload">>,
+        ok = opendsc_log:emit(<<"node.starting">>, #{phase => Marker, outcome => Marker}),
+        {Event, Bytes} = receive_log_event(<<"node.starting">>),
+        ?assertEqual(nomatch, binary:match(Bytes, Marker)),
+        Details = maps:get(<<"details">>, Event),
+        ?assertEqual(false, maps:is_key(<<"phase">>, Details)),
+        ?assertEqual(false, maps:is_key(<<"outcome">>, Details)),
+        ok = opendsc_log:emit(<<"node.drain_completed">>, #{
+            phase => complete,
+            outcome => unexpected
+        }),
+        {DrainEvent, DrainBytes} = receive_log_event(<<"node.drain_completed">>),
+        ?assertEqual(nomatch, binary:match(DrainBytes, atom_to_binary(unexpected))),
+        ?assertEqual(<<"complete">>, event_field(phase, DrainEvent)),
+        ?assertEqual(
+            false,
+            maps:is_key(<<"outcome">>, maps:get(<<"details">>, DrainEvent))
+        ),
+        ok = opendsc_log:emit(<<"node.peer_disconnect_sent">>, #{
+            phase => disconnecting,
+            outcome => sent,
+            disconnect_cause => 3
+        }),
+        {PeerEvent, _PeerBytes} = receive_log_event(<<"node.peer_disconnect_sent">>),
+        ?assertEqual(null, event_field(disconnect_cause, PeerEvent))
+    end).
+
+lookup_event(Name) ->
+    {ok, Definition} = opendsc_log_events:lookup(Name),
+    Definition.
 
 configuration_events_reject_unbounded_fields_test() ->
     Marker = <<"synthetic-config-raw-path-document-value-exception">>,
@@ -264,10 +397,21 @@ expected_events() ->
         <<"config.peers_loaded">>,
         <<"config.sctp_parameter_set_invalid">>,
         <<"config.snapshot_invalid">>,
+        <<"node.starting">>,
+        <<"node.ready">>,
+        <<"node.shutdown_started">>,
+        <<"node.peer_disconnect_sent">>,
+        <<"node.drain_completed">>,
+        <<"node.backup_created">>,
+        <<"node.restore_completed">>,
+        <<"node.upgrade_started">>,
+        <<"node.upgrade_completed">>,
+        <<"node.rollback_performed">>,
         <<"diameter.sctp.association_up">>,
         <<"diameter.sctp.association_down">>,
         <<"diameter.sctp.path_down">>,
         <<"diameter.sctp.path_up">>,
+        <<"diameter.sctp.path_ignored">>,
         <<"diameter.sctp.parameters_inconsistent">>,
         <<"config.route_invalid">>,
         <<"config.routes_loaded">>,
@@ -312,7 +456,7 @@ source_event_names(Contents) ->
     case
         re:run(
             Contents,
-            <<"<<\"((?:alarm|config|diameter)\\.[a-zA-Z0-9_.]+)\">>">>,
+            <<"<<\"((?:alarm|config|diameter|node)\\.[a-zA-Z0-9_.]+)\">>">>,
             [global, {capture, [1], binary}]
         )
     of

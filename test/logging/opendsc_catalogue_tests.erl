@@ -60,7 +60,7 @@ current_increment_status_test() ->
     {ok, Readme} = file:read_file("README.md"),
     Rows = parse_feature_table(Readme, <<"## Status">>, 3),
     ?assertEqual(
-        <<"Implemented locally; local acceptance complete (T051 passed)">>,
+        <<"Implemented locally; local acceptance and external TCP F1 cases passed">>,
         proplists:get_value(<<"F1">>, Rows)
     ),
     ?assertEqual(<<"In progress; acceptance gates open">>, proplists:get_value(<<"F2">>, Rows)),

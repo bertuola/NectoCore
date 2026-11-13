@@ -7,7 +7,7 @@ alarm_supervisor_child_is_platform_gated_test() ->
     ChildIds = [maps:get(id, Child) || Child <- Children],
     case os:type() of
         {unix, linux} ->
-            ?assertEqual([config_guard, config, registry, alarm, service], ChildIds),
+            ?assertEqual([lifecycle, config_guard, config, registry, alarm, service], ChildIds),
             ?assertMatch(
                 [
                     #{
@@ -17,7 +17,7 @@ alarm_supervisor_child_is_platform_gated_test() ->
                 AlarmChildren
             );
         _ ->
-            ?assertEqual([config_guard, config, registry, service], ChildIds),
+            ?assertEqual([lifecycle, config_guard, config, registry, service], ChildIds),
             ?assertEqual([], AlarmChildren)
     end.
 

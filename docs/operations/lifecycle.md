@@ -83,9 +83,71 @@ dependencies such as `diameter`, `sasl`, and `os_mon` are not stopped by
 mutations and disarms the guard only after effects are terminal; pending
 persistence is not turned into durable success by stopping.
 
-## Future operational lifecycle
+## F11 managed lifecycle
 
-F11 owns systemd readiness/notification, liveness, graceful request draining,
-backup/restore, and upgrade/rollback procedures. F15 owns management APIs; F17
-owns metrics and other observability interfaces. None of those
-capabilities is implied by the F1 lifecycle described here.
+Linux releases include `config/systemd/opendsc.service` with `Type=notify`.
+The application reports systemd readiness only after the configuration
+snapshot is committed and required local Diameter services and listeners are
+operational. `opendsc:status/0` exposes distinct liveness and readiness;
+readiness does not depend on remote peer connectivity and becomes false as
+soon as shutdown begins. This is a trusted local Erlang API, not an HTTP or
+remote management endpoint.
+
+On managed stop, OpenDSC first refuses new connections and application
+requests, then drains admitted requests for `drain_timeout_ms` before removing
+peer transports. That cold bootstrap setting defaults to 30000 ms and accepts
+1000..300000 ms. Requests still pending at the deadline receive 3002; answers
+already delivered are preserved. The service then sends the cause-2 DPR and
+waits using the existing bounded DPA and teardown budgets. Set systemd
+`TimeoutStopSec` above the configured drain duration plus the documented
+peer-disconnect and teardown budgets; the packaged unit uses 360 seconds as
+its default.
+
+## Protected backup and restore
+
+The release-local `bin/opendsc-backup` CLI supports `create`, `verify`, and
+`restore`. Online create connects to the configured node using Erlang
+distribution restricted to literal IPv4 loopback; the node authenticates the
+operator through its distribution cookie, and the CLI sends the key-file path
+so the core reads and validates the credential locally. Offline create
+captures durable state only. The online persistence wait is fixed at 30
+seconds and is not configurable. Both modes use the F10 snapshot boundary,
+bounded authenticated encryption, and publish no artifact on failure.
+
+Provision a service-account-owned 32-byte random key file with mode `0600`
+and an output directory owned by the service account with mode `0700`. Store
+the directory outside the release and repository roots; published artifacts
+have mode `0600`. The archive contains the durable operational configuration,
+retained history, last-known-good copy, bootstrap, and explicitly mapped
+external certificate/key files. It excludes runtime peer, transaction and
+in-flight request state. Pass each external mapping as
+`--external external/ARCHIVE_NAME=/absolute/source/path` on create and the
+corresponding destination mapping on restore. Keep those mappings available
+for rollback.
+
+Restore is supported only while the application is stopped. It authenticates
+and validates the complete archive before publishing a recoverable set of
+files; interrupted publication is recovered from its journal. `verify`
+authenticates and validates an archive without extracting or publishing it.
+See the release-local CLI help and F11 [validation quickstart](https://github.com/bertuola/OpenDSC/blob/main/specs/011-operational-lifecycle/quickstart.md)
+for exact command options.
+
+## Release upgrade and rollback
+
+Install each release into an immutable versioned directory and point the
+stable `current` symlink at the active release. Before migration, the operator
+workflow makes and verifies an online backup, then records release versions,
+backup/key paths, service unit, and external-file mappings in a private
+mode-`0600` state file under a service-account-owned mode-`0700` directory.
+The migration executable receives the old release, new release, and verified
+backup path. The workflow starts the new release and reports success only
+after systemd reports it active. Migration or startup failure triggers
+automatic restoration of the previous release and backup; the explicit
+rollback subcommand uses the same recorded state.
+
+Run `bash scripts/interop/f11-lifecycle.sh upgrade CURRENT_LINK NEW_RELEASE STATE_FILE BACKUP_FILE KEY_FILE MIGRATOR [UNIT]` as root or the service account. Add repeated `--external ARCHIVE_PATH=LOCAL_PATH` arguments when the backup contains external files. Run `bash scripts/interop/f11-lifecycle.sh rollback CURRENT_LINK STATE_FILE` to restore the previous release and matching configuration. The procedure does not perform hot code upgrade.
+
+F11 implementation and local synthetic release-workflow tests are present.
+Independent F7 shutdown and release rollback interoperability evidence and F10
+acceptance remain open; this page does not claim those gates have passed. F15
+owns management APIs and F17 owns metrics and other observability interfaces.

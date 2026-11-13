@@ -1,7 +1,8 @@
 # Deployment
 
-**Status:** F1 supports a plain OTP release; operating-system service
-integration is not implemented. F11 completes this page.
+**Status:** The release includes the F11 Linux systemd unit and lifecycle
+integration. F10 acceptance and independent F7 shutdown/upgrade interoperability
+remain open; do not infer general production readiness from local evidence.
 
 ## Supported platform policy
 
@@ -25,9 +26,9 @@ release in the foreground with its `bin/opendsc foreground` command. The F1
 application stops its peer activity within a bounded shutdown path and sends
 the configured stop disconnect cause to connected peers.
 
-This is not a systemd unit or a production deployment recipe. The project is a
+The foreground command remains useful for development. The project is a
 learning project and is not intended for production networks. Use the
-[configuration reference](configuration.md) for the current startup settings.
+[configuration reference](configuration.md) for startup settings.
 
 ## F5 alarm management
 
@@ -86,8 +87,45 @@ OpenDSC identity. Its managed service owns its subprocesses in a cgroup. The
 runtime does not claim bounded termination during an uninterruptible kernel
 wait. No persistent user unit was installed during development validation.
 
-## Deferred to F11
+## F11 systemd lifecycle
 
-F11 will document the delivered service-manager integration, readiness and
-drain behavior, backup/restore, upgrades, and rollback. Those capabilities must
-not be inferred from this page or from the current foreground release command.
+Linux releases include `config/systemd/opendsc.service`, packaged with the
+release and configured for `Type=notify`, `NotifyAccess=main`, and watchdog
+notifications. Install the release under `/opt/opendsc`, provision the
+`opendsc` account and its protected state directories, and point
+`/opt/opendsc/current` at an immutable versioned release directory. Review the
+unit before enabling it; its defaults include `WatchdogSec=30s` and
+`TimeoutStopSec=360s`. The stop timeout must remain longer than the configured
+drain maximum plus peer-disconnect and teardown budgets. Configure
+`drain_timeout_ms` in the release application environment; it defaults to
+30000 ms and is bounded to 1000..300000 ms.
+
+The node sends `READY=1` only after committed configuration and required local
+services/listeners are operational. Readiness does not depend on remote peer
+connectivity. During stop, the node becomes unready, refuses new work, drains
+requests, fails only deadline-pending requests with 3002, then performs
+cause-2 DPR/DPA teardown. `opendsc:status/0` is a local core interface, not a
+network health endpoint.
+
+Backup credentials and artifacts are service-account owned. The key file
+contains exactly 32 random bytes with mode `0600`; the output directory has
+mode `0700` and resides outside both the release and repository; artifacts
+have mode `0600`. The release-local `opendsc-backup` CLI creates online or
+offline archives, verifies them without extraction, and restores them while
+the application is stopped. Online backup waits no more than a fixed,
+non-configurable 30 seconds for durable F10 state. Explicitly map external
+certificate/key files with repeated `--external` options and preserve those
+mappings for rollback. See [application lifecycle](operations/lifecycle.md)
+and the [F11 validation quickstart](https://github.com/bertuola/OpenDSC/blob/main/specs/011-operational-lifecycle/quickstart.md).
+
+Side-by-side upgrade and rollback use `scripts/interop/f11-lifecycle.sh`.
+Keep release directories immutable and retain the prior release until
+acceptance. The procedure records the verified backup and release versions in
+a private state file, runs the supplied migration executable, waits for systemd
+readiness, and restores the previous release/configuration on migration or
+startup failure. Exercise this procedure only on a disposable node until the
+F7 independent interoperability result and F10 acceptance are recorded.
+
+The delivered unit and local tests are not evidence of a real systemd-host
+acceptance run or independent Diameter interoperability. F11 remains gated on
+the F7 shutdown/upgrade lab scenarios and the F10 snapshot/restore boundary.

@@ -12,6 +12,7 @@
     "| tw_ms | bootstrap | Integer (ms) | 30000 | 6000 or greater | cold | startup failure |\n",
     "| capx_timeout_ms | bootstrap | Positive integer (ms) | 5000 | Greater than zero | cold | startup failure |\n",
     "| dpa_timeout_ms | bootstrap | Positive integer (ms) | 2000 | Greater than zero | cold | startup failure |\n",
+    "| drain_timeout_ms | bootstrap | Integer (ms) | 30000 | 1000 through 300000 | cold | startup failure |\n",
     "| peers[].listener_id | peer_file | Nonempty string | required inbound | Required inbound, forbidden outbound; compatible exclusive bootstrap catalogue reference | warm | document rejection |\n",
     "| peers[].id | peer_file | Nonempty string | required | Unique within the file; duplicates and unknown fields reject the complete document | warm | document rejection |\n",
     "| peers[].direction | peer_file | Enum | required | inbound or outbound; unknown JSON fields reject the complete document | warm | document rejection |\n",
@@ -28,7 +29,14 @@
 -include_lib("diameter/include/diameter.hrl").
 %% OTP 29.1.2 incorrectly types the repeated Supported-Vendor-Id capability as scalar.
 -dialyzer({no_return, [init_service/4]}).
--export([start_link/0, start_link/2, start_link/3, stop/0, shutdown_budget/1]).
+-export([
+    start_link/0,
+    start_link/2,
+    start_link/3,
+    stop/0,
+    prepare_shutdown/0,
+    shutdown_budget/1
+]).
 -export([
     add_peer/4,
     remove_peer/2,
@@ -104,10 +112,11 @@ start_link(C, Peers, PeerRevisions) ->
         OtherResult ->
             OtherResult
     end.
-%% S=1000ms, J=1000ms, outer teardown allowance=1000ms.
--doc "Return the complete bounded teardown budget derived from dpa_timeout_ms. Introduced in 0.1.0.".
+%% Includes the configured request drain, DPA wait, and fixed cleanup allowance.
+-doc "Return the complete bounded shutdown budget derived from drain_timeout_ms and dpa_timeout_ms. Introduced in 0.1.0.".
 -spec shutdown_budget(opendsc_config:config()) -> pos_integer().
-shutdown_budget(C) -> maps:get(dpa_timeout_ms, C) + 3000.
+shutdown_budget(C) ->
+    maps:get(drain_timeout_ms, C, 30000) + maps:get(dpa_timeout_ms, C) + 3000.
 
 -doc """
 Return inconsistent SCTP peer conditions without changing alarms.
@@ -174,12 +183,44 @@ test_transport(Controller) when is_pid(Controller) ->
 -doc "Request graceful Diameter shutdown within the established deadline; return ok or the shutdown error. Repeated calls after completion return the recorded result. Introduced in 0.1.0.".
 stop() ->
     try
-        Deadline = gen_server:call(?MODULE, shutdown_deadline),
-        gen_server:call(?MODULE, stop, remaining(Deadline))
+        case prepare_shutdown() of
+            ok ->
+                Deadline = gen_server:call(?MODULE, shutdown_deadline),
+                gen_server:call(?MODULE, stop, remaining(Deadline));
+            {error, _} = Error ->
+                Error
+        end
     catch
         exit:Reason ->
             opendsc_log:emit(<<"diameter.integration.error">>, #{reason => shutdown_failed}),
             {error, Reason}
+    end.
+
+-doc "Withdraw readiness, notify systemd, fence registry admission, and emit the bounded shutdown-start event. Repeated calls are idempotent. Introduced in 0.1.0.".
+-spec prepare_shutdown() -> ok | {error, term()}.
+prepare_shutdown() ->
+    case whereis(opendsc_lifecycle) of
+        undefined ->
+            {error, lifecycle_unavailable};
+        _ ->
+            case opendsc_lifecycle:status() of
+                #{phase := Phase} when Phase =:= starting; Phase =:= ready ->
+                    ok = opendsc_lifecycle:mark_stopping(),
+                    ok = opendsc_systemd:stopping(),
+                    ok = opendsc_registry:stopping(),
+                    opendsc_log:emit(<<"node.shutdown_started">>, #{
+                        phase => quiescing,
+                        outcome => started
+                    }),
+                    ok;
+                #{phase := stopping} ->
+                    ok = opendsc_registry:stopping(),
+                    ok;
+                #{phase := stopped} ->
+                    ok;
+                {error, Reason} ->
+                    {error, {lifecycle_unavailable, Reason}}
+            end
     end.
 -doc "Initialize the gen_server, stop any previous Diameter service, then start only assigned inbound endpoints and configured outbound transports with registered peer revisions. Returns the OTP init result. Introduced in 0.1.0.".
 -spec init(
@@ -315,7 +356,7 @@ handle_call(stop, From, S) ->
     ok = opendsc_registry:stopping(),
     Parent = self(),
     {Pid, M} = spawn_monitor(fun() ->
-        Result = stop_and_join(Deadline),
+        Result = managed_shutdown(maps:get(config, Updated), Deadline),
         Parent ! {stop_result, self(), Result}
     end),
     Timer = erlang:send_after(remaining(Deadline), self(), stop_budget_exhausted),
@@ -354,19 +395,38 @@ peer_action(Deadline, S, Action) ->
 -doc "Ignore unsupported asynchronous casts without changing service state. This is the gen_server callback. Introduced in 0.1.0.".
 handle_cast(_, S) -> {noreply, S}.
 -doc "Process shutdown-worker results and Diameter service events; return updated state while preserving the bounded cleanup deadline. This is the gen_server callback. Introduced in 0.1.0.".
-handle_info({stop_result, Pid, Result}, #{worker := {Pid, M}, timer := T, waiters := Ws} = S) ->
+handle_info(
+    {stop_result, Pid, {DrainOutcome, Result}},
+    #{worker := {Pid, M}, timer := T, waiters := Ws} = S
+) ->
     _ = erlang:cancel_timer(T),
     erlang:demonitor(M, [flush]),
     case Result of
         ok -> ok;
         {error, _} -> force_cleanup(maps:get(deadline, S) + 900)
     end,
+    FinalOutcome =
+        case Result of
+            ok -> DrainOutcome;
+            _ -> teardown_failed
+        end,
+    ok = opendsc_lifecycle:finish_shutdown(FinalOutcome),
+    opendsc_log:emit(<<"node.drain_completed">>, #{
+        phase =>
+            case FinalOutcome of
+                drained -> complete;
+                deadline_expired -> complete;
+                _ -> failed
+            end,
+        outcome => FinalOutcome
+    }),
     lists:foreach(fun(F) -> gen_server:reply(F, Result) end, Ws),
     {noreply, maps:remove(worker, S#{stopped => true, result => Result, waiters => []})};
 handle_info({'DOWN', M, process, Pid, R}, #{worker := {Pid, M}, timer := T, waiters := Ws} = S) ->
     _ = erlang:cancel_timer(T),
     opendsc_log:emit(<<"diameter.integration.error">>, #{reason => shutdown_worker_failed}),
     force_cleanup(maps:get(deadline, S) + 900),
+    record_shutdown_failure(teardown_failed),
     lists:foreach(fun(F) -> gen_server:reply(F, {error, R}) end, Ws),
     {noreply, maps:remove(worker, S#{stopped => true, result => {error, R}, waiters => []})};
 handle_info(stop_budget_exhausted, #{stopped := false, worker := {Pid, M}, waiters := Ws} = S) ->
@@ -374,6 +434,7 @@ handle_info(stop_budget_exhausted, #{stopped := false, worker := {Pid, M}, waite
     exit(Pid, kill),
     erlang:demonitor(M, [flush]),
     force_cleanup(maps:get(deadline, S) + 900),
+    record_shutdown_failure(teardown_failed),
     lists:foreach(fun(F) -> gen_server:reply(F, {error, shutdown_budget_exhausted}) end, Ws),
     {noreply,
         maps:remove(worker, S#{
@@ -476,6 +537,17 @@ force_cleanup(Deadline) ->
                 #{reason => shutdown_cleanup_timeout}
             )
     end.
+record_shutdown_failure(Outcome) ->
+    case opendsc_lifecycle:finish_shutdown(Outcome) of
+        ok ->
+            ok;
+        {error, _Reason} ->
+            opendsc_log:emit(
+                <<"diameter.integration.error">>,
+                #{reason => shutdown_lifecycle_update_failed}
+            )
+    end,
+    opendsc_log:emit(<<"node.drain_completed">>, #{phase => failed, outcome => Outcome}).
 await_worker(Tag, Pid, M, Deadline) ->
     receive
         {Tag, Pid, Result} ->
@@ -505,6 +577,75 @@ stop_and_join(Deadline) ->
             end;
         {error, _} = Error ->
             Error
+    end.
+
+managed_shutdown(Config, Deadline) ->
+    DrainOutcome = drain_requests(Config, Deadline),
+    StopResult = stop_and_join(Deadline),
+    {shutdown_outcome(DrainOutcome, StopResult), StopResult}.
+
+shutdown_outcome(_DrainOutcome, {error, _}) ->
+    teardown_failed;
+shutdown_outcome(deadline_expired, ok) ->
+    deadline_expired;
+shutdown_outcome(drained, ok) ->
+    case opendsc_lifecycle:drain_status() of
+        #{peer_disconnects := Disconnects} ->
+            case
+                lists:any(
+                    fun(#{dpa := Dpa, terminal := Terminal}) ->
+                        Dpa =:= timeout orelse Terminal =:= timeout
+                    end,
+                    Disconnects
+                )
+            of
+                true -> disconnect_failed;
+                false -> drained
+            end;
+        _ ->
+            drained
+    end;
+shutdown_outcome(teardown_failed, ok) ->
+    teardown_failed.
+
+drain_requests(Config, Deadline) ->
+    case opendsc_lifecycle:begin_drain(
+        maps:get(drain_timeout_ms, Config, 30000), Deadline
+    ) of
+        {ok, OperationId, _DrainDeadline} ->
+            ok = opendsc_systemd:status(draining),
+            case opendsc_lifecycle:await_drain(OperationId) of
+                {ok, drained} ->
+                    drained;
+                {ok, deadline_expired, _Pending} ->
+                    case await_pending_responses(Deadline) of
+                        ok -> deadline_expired;
+                        {error, _} -> teardown_failed
+                    end;
+                {error, _Reason} ->
+                    opendsc_log:emit(<<"diameter.integration.error">>, #{
+                        reason => shutdown_failed
+                    }),
+                    teardown_failed
+            end;
+        {error, _Reason} ->
+            teardown_failed
+    end.
+
+await_pending_responses(Deadline) ->
+    case opendsc_lifecycle:drain_status() of
+        #{in_flight := 0} ->
+            ok;
+        #{in_flight := _} ->
+            case erlang:monotonic_time(millisecond) < Deadline of
+                true ->
+                    timer:sleep(min(10, remaining(Deadline))),
+                    await_pending_responses(Deadline);
+                false ->
+                    {error, pending_request_response_timeout}
+            end;
+        _ ->
+            {error, pending_request_response_timeout}
     end.
 
 stop_diameter() ->
@@ -732,12 +873,17 @@ check_transport_availability(Peers) ->
         end,
         Peers
     ),
-    case RequiresSctp andalso not opendsc_sctp_params:available() of
-        true ->
-            opendsc_log:emit(<<"diameter.integration.error">>, #{reason => sctp_unavailable}),
-            {error, transport_unavailable};
+    case RequiresSctp of
         false ->
-            ok
+            ok;
+        true ->
+            case opendsc_sctp_params:availability() of
+                ok ->
+                    ok;
+                {error, Reason} ->
+                    opendsc_log:emit(<<"diameter.integration.error">>, #{reason => Reason}),
+                    {error, transport_unavailable}
+            end
     end.
 
 inbound_transports(Peers, C, PeerRevisions, ChangeId) ->

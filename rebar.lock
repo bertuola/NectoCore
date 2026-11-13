@@ -1,8 +1,14 @@
 {"1.2.0",
-[{<<"telemetry">>,{pkg,<<"telemetry">>,<<"1.4.2">>},0}]}.
+[{<<"enough">>,{pkg,<<"enough">>,<<"0.1.0">>},0},
+ {<<"systemd">>,{pkg,<<"systemd">>,<<"0.6.2">>},0},
+ {<<"telemetry">>,{pkg,<<"telemetry">>,<<"1.4.2">>},0}]}.
 [
 {pkg_hash,[
+ {<<"enough">>, <<"0254710C52D324E2DADDE54CB56FBB80A792C2EB285669B8379EFD0752BF89F0">>},
+ {<<"systemd">>, <<"AAA24F1E3E6CB978C45369768B1ABD766A0DBFF637ED61254CA64797BCEC9963">>},
  {<<"telemetry">>, <<"A0CB522801DFFB1C49FE6E30561BADFFC7B6D0E180DB1300DF759FAA22062855">>}]},
 {pkg_hash_ext,[
+ {<<"enough">>, <<"0460C7ABDA5F5E0EA592B12BC6976B8A5C4B96E42F332059CD396525374BF9A1">>},
+ {<<"systemd">>, <<"5062B911800C1AB05157C7BF9A9FBE23DD24C58891C87FD12D2E3ED8FC1708B8">>},
  {<<"telemetry">>, <<"928F6495066506077862C0D1646609EED891A4326BEE3126BA54B60AF61FEBB1">>}]}
 ].

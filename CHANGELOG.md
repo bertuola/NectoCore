@@ -11,6 +11,21 @@ increment is planned to increase the minor version.
 
 ### Added
 
+- F11 operational lifecycle implementation in progress: local liveness and
+  readiness API, `Type=notify` systemd unit, bounded request draining,
+  protected backup/restore CLI, and operator-driven release upgrade/rollback.
+  Real systemd-host, independent F7 interoperability, F10 snapshot, and final
+  acceptance gates remain open. See the
+  [lifecycle guide](docs/operations/lifecycle.md); F11 acceptance is not claimed.
+- F10 runtime configuration work in progress: a serialized, version-checked
+  local Erlang API, immutable request snapshots, warm peer reconciliation,
+  protected history and startup recovery. Focused configuration and SCTP
+  tests pass; independent interoperability, generated warm traces and full
+  acceptance remain open. No remote management interface is added.
+- F7 interoperability runbook, reusable report template, placeholder external
+  MME/HSS report, and Linux configuration/capture/log-collection helpers. The
+  external-peer pass and sign-off have not been completed; single-homed SCTP
+  verification awaits F8 validation.
 - F8 SCTP transport (in progress): single-homed and multihomed associations through
   `diameter_sctp`, SCTP listeners, per-peer device/VRF binding, SCTP parameter
   sets, path-state polling with `sctp_path_down` and `sctp_parameters_inconsistent`
@@ -40,7 +55,8 @@ increment is planned to increase the minor version.
   routes, wildcard/default routing, priority/weighted pools and distinct-peer
   T-flag retries. Connection failure always permits retry; per-route timeout
   and E-bit/exact-base-Result-Code retries are opt-in. No production 3GPP
-  dictionaries, new alarms, transaction store or runtime reload are added.
+  dictionaries, new alarms, transaction store or runtime reload were added
+  by F6; the later F10 runtime API remains in progress.
   Selection/failover events and diagnostics never include AVP values or
   predicate literals. Full feature and repository acceptance remain pending.
 
@@ -50,6 +66,9 @@ increment is planned to increase the minor version.
   release assets and feature parity are no longer required; existing
   compatibility behavior and historical Windows validation are retained.
   Linux feature, service/reboot, interoperability and release gates remain open.
+- F10 uses dedicated inbound listener endpoints and whole-document validation.
+  Existing shared-endpoint deployments require coordinated cold migration and
+  compatible remote endpoint changes; invalid entries are not silently dropped.
 - F6 route timeouts default to 1000 ms per peer attempt (100..5000 ms),
   including legacy F3 single-peer routes, replacing their 5000 ms default.
   There is no separate total request deadline. Result-Code retry exhaustion

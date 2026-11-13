@@ -259,6 +259,36 @@ handle_request(
     {Owner, #diameter_caps{origin_host = {Local, _}} = Caps},
     Routes
 ) ->
+    RequestRef = make_ref(),
+    case opendsc_lifecycle:admit_request(RequestRef) of
+        ok ->
+            try
+                Result =
+                    handle_admitted_request(
+                        Packet, Service, Owner, Caps, H, Errors, Local, Routes, RequestRef
+                    ),
+                case opendsc_lifecycle:complete_request(RequestRef, answer) of
+                    ok ->
+                        Result;
+                    {error, deadline_expired} ->
+                        ok = opendsc_lifecycle:complete_request(RequestRef, error),
+                        request_answer(Packet, Caps, 3002);
+                    {error, _Reason} ->
+                        opendsc_log:emit(<<"diameter.integration.error">>, #{
+                            reason => shutdown_failed
+                        }),
+                        request_answer(Packet, Caps, 3002)
+                end
+            catch
+                Class:Reason:Stack ->
+                    _ = opendsc_lifecycle:complete_request(RequestRef, error),
+                    erlang:raise(Class, Reason, Stack)
+            end;
+        {error, _Reason} ->
+            reject(Packet, Caps, Owner, 3002, ingress_not_admitted, #{})
+    end.
+
+handle_admitted_request(Packet, Service, Owner, Caps, H, Errors, Local, Routes, RequestRef) ->
     Protocol = [error_code(E) || E <- Errors, error_code(E) =/= 3001],
     case Protocol of
         [Code | _] ->
@@ -275,7 +305,7 @@ handle_request(
                     case ingress_allowed(Owner, Revisions) of
                         true ->
                             route_request(
-                                Packet, Service, Caps, Owner, H, Local, Plan, Revisions
+                                Packet, Service, Caps, Owner, H, Local, Plan, Revisions, RequestRef
                             );
                         false ->
                             reject(Packet, Caps, Owner, 3002, ingress_not_admitted, #{})
@@ -308,7 +338,7 @@ route_peer(Owner, PeerId, Revisions) ->
         error -> false
     end.
 
-route_request(Packet, Service, Caps, Owner, H, Local, Routes, Revisions) ->
+route_request(Packet, Service, Caps, Owner, H, Local, Routes, Revisions, RequestRef) ->
     case opendsc_routing:envelope(Packet) of
         {error, Code, Avp} ->
             invalid(Packet#diameter_packet{errors = [{Code, Avp}]}, Caps, Owner, Code);
@@ -322,7 +352,8 @@ route_request(Packet, Service, Caps, Owner, H, Local, Routes, Revisions) ->
                 )
             of
                 {error, Code, Reason} -> reject(Packet, Caps, Owner, Code, Reason, #{});
-                {ok, Attempts} -> forward(Packet, Service, Caps, Owner, Attempts, Revisions)
+                {ok, Attempts} ->
+                    forward(Packet, Service, Caps, Owner, Attempts, Revisions, RequestRef)
             end
     end.
 
@@ -368,12 +399,14 @@ forward(
     #diameter_caps{origin_host = {_, Sender}} = Caps,
     Owner,
     Attempts,
-    Revisions
+    Revisions,
+    RequestRef
 ) ->
     Ingress = opendsc_registry:routing_context(Owner),
     Context = #{
         ingress => Owner,
         revisions => Revisions,
+        request_ref => RequestRef,
         fields => maps:merge(Ingress, opendsc_routing:context(Packet))
     },
     RouteRecord = #diameter_avp{data = {diameter_gen_base_rfc6733, 'Route-Record', Sender}},
@@ -472,11 +505,20 @@ attempt(Service, Request, [Pool | Rest], Context, Tried, First, Trigger) ->
                     [] -> Request;
                     _ -> mark_retry(Request)
                 end,
-            Result = diameter:call(Service, base, WireRequest, [
-                {peer, PeerOwner},
-                {extra, [#{}, C]},
-                {timeout, maps:get(timeout_ms, Pool, 1000)}
-            ]),
+            Result =
+                case attempt_timeout(Pool, maps:get(request_ref, Context)) of
+                    {ok, Timeout} ->
+                        diameter_call(
+                            Service,
+                            WireRequest,
+                            PeerOwner,
+                            C,
+                            Timeout,
+                            maps:get(request_ref, Context)
+                        );
+                    deadline_expired ->
+                        {error, timeout}
+                end,
             case retry_trigger(Result, Pool) of
                 none ->
                     Final =
@@ -507,6 +549,74 @@ attempt(Service, Request, [Pool | Rest], Context, Tried, First, Trigger) ->
                         NextTrigger
                     )
             end
+    end.
+
+attempt_timeout(Pool, RequestRef) ->
+    Configured = maps:get(timeout_ms, Pool, 1000),
+    case active_attempt_deadline(RequestRef, erlang:monotonic_time(millisecond) + Configured) of
+        {ok, Deadline} ->
+            Remaining = Deadline - erlang:monotonic_time(millisecond),
+            case Remaining > 0 of
+                true -> {ok, Remaining};
+                false -> deadline_expired
+            end;
+        {error, _Reason} ->
+            deadline_expired
+    end.
+
+diameter_call(Service, Request, Peer, Context, Timeout, RequestRef) ->
+    Parent = self(),
+    {Pid, Monitor} = spawn_monitor(fun() ->
+        Result = diameter:call(Service, base, Request, [
+            {peer, Peer},
+            {extra, [#{}, Context]},
+            {timeout, Timeout}
+        ]),
+        Parent ! {diameter_call_result, self(), Result}
+    end),
+    Deadline = erlang:monotonic_time(millisecond) + Timeout,
+    await_diameter_call(Pid, Monitor, RequestRef, Deadline).
+
+await_diameter_call(Pid, Monitor, RequestRef, Deadline) ->
+    case active_attempt_deadline(RequestRef, Deadline) of
+        {ok, ActiveDeadline} ->
+            Remaining = ActiveDeadline - erlang:monotonic_time(millisecond),
+            case Remaining > 0 of
+                false ->
+                    cancel_diameter_call(Pid, Monitor);
+                true ->
+                    receive
+                        {diameter_call_result, Pid, Result} ->
+                            erlang:demonitor(Monitor, [flush]),
+                            Result;
+                        {'DOWN', Monitor, process, Pid, Reason} ->
+                            {error, {diameter_call_failed, Reason}}
+                    after min(10, Remaining) ->
+                        await_diameter_call(Pid, Monitor, RequestRef, ActiveDeadline)
+                    end
+            end;
+        {error, _Reason} ->
+            cancel_diameter_call(Pid, Monitor)
+    end.
+
+cancel_diameter_call(Pid, Monitor) ->
+    exit(Pid, kill),
+    erlang:demonitor(Monitor, [flush]),
+    {error, timeout}.
+
+active_attempt_deadline(RequestRef, AttemptDeadline) ->
+    case opendsc_lifecycle:drain_status() of
+        none ->
+            {ok, AttemptDeadline};
+        #{deadline := DrainDeadline} ->
+            case opendsc_lifecycle:request_deadline(RequestRef) of
+                {ok, RequestDeadline} ->
+                    {ok, min(AttemptDeadline, min(DrainDeadline, RequestDeadline))};
+                {error, _Reason} = Error ->
+                    Error
+            end;
+        {error, _Reason} = Error ->
+            Error
     end.
 
 exhausted(#diameter_packet{} = Answer) -> Answer;

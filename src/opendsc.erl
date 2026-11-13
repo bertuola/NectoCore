@@ -4,7 +4,11 @@
     "## Configuration\n\n",
     "This module reads no configuration.\n"
 >>.
--export([start/0, stop/0]).
+-export([start/0, stop/0, status/0]).
+-export_type([readiness_reason/0]).
+
+-doc "Finite readiness reason codes exposed by `status/0`; values never contain operator paths or payloads. Introduced in 0.1.0.".
+-type readiness_reason() :: startup_in_progress | shutting_down | startup_failed.
 
 -doc "Start OpenDSC and its OTP dependencies, returning only after configuration startup enables dispatch; repeated start is idempotent. Introduced in 0.1.0.".
 -spec start() -> ok | {error, term()}.
@@ -73,4 +77,21 @@ stop_application() ->
             Error;
         ok ->
             ok
+    end.
+
+-doc "Return the local liveness, readiness, lifecycle phase, and bounded readiness reason codes. Returns `{error, not_started}` when the lifecycle owner is unavailable. Introduced in 0.1.0.".
+-spec status() ->
+    {ok, #{
+        liveness := alive,
+        readiness := ready | not_ready,
+        phase := starting | ready | stopping | stopped,
+        reasons := [readiness_reason()]
+    }}
+    | {error, not_started}.
+status() ->
+    case opendsc_lifecycle:status() of
+        {error, not_started} ->
+            {error, not_started};
+        Status ->
+            {ok, maps:with([liveness, readiness, phase, reasons], Status)}
     end.

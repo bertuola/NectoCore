@@ -17,6 +17,7 @@ Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for
 | `alarm_type` | `details.alarm_type` | Registered alarm type. | `operational` |
 | `application_id` | `msg.application_id` | Diameter application identifier. | `protocol_metadata` |
 | `applications` | `peer.applications` | Diameter application identifiers associated with the connection. | `operational` |
+| `assoc_max_retrans` | `details.assoc_max_retrans` | Resolved maximum retransmissions per association. | `operational` |
 | `attempt` | `connection.reconnect_attempt` | Observed retry attempt number, when known. | `operational` |
 | `authentication_material` | `details.authentication_material` | Never emitted; authentication material is prohibited. | `never_log` |
 | `bound_device` | `transport.bind_device` | Linux interface or VRF device the socket is bound to, when configured. | `operational` |
@@ -31,10 +32,12 @@ Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for
 | `destination_realm` | `msg.destination_realm` | Configured realm whose route is unavailable. | `network_identity` |
 | `details` | `details` | Allowlisted event-specific fields. | `operational` |
 | `direction` | `peer.direction` | Inbound or outbound connection direction, when known. | `operational` |
-| `disconnect_cause` | `reason.disconnect_cause` | DPR Disconnect-Cause value. | `operational` |
+| `disconnect_cause` | `reason.disconnect_cause` | Sent DPR Disconnect-Cause value. | `operational` |
 | `end_to_end_id` | `msg.end_to_end_id` | Incoming End-to-End Identifier. | `protocol_metadata` |
 | `event` | `event` | Stable structured event name. | `operational` |
 | `field` | `details.field` | Invalid field name, when known. | `operational` |
+| `from_version` | `details.from_version` | Previous or currently active release SemVer. | `operational` |
+| `heartbeat_ms` | `details.heartbeat_ms` | Resolved heartbeat interval in milliseconds. | `operational` |
 | `hop_by_hop_id` | `msg.hop_by_hop_id` | Incoming Hop-by-Hop Identifier. | `protocol_metadata` |
 | `identity_source` | `peer.identity_source` | Origin of the peer identity values, such as CER, CEA, or configuration. | `operational` |
 | `impact` | `impact` | Operational impact context object. | `operational` |
@@ -58,6 +61,8 @@ Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for
 | `outcome` | `details.outcome` | Restoration result: rolled_back or restoration_failed. | `operational` |
 | `packet` | `details.packet` | Never emitted; packet data is prohibited. | `never_log` |
 | `path` | `details.path` | Configured peer-file path. | `operational` |
+| `path_count` | `details.path_count` | Configured number of remote paths, one or two. | `operational` |
+| `path_max_retrans` | `details.path_max_retrans` | Resolved maximum retransmissions per path. | `operational` |
 | `payload` | `details.payload` | Never emitted; message payload is prohibited. | `never_log` |
 | `peer` | `peer` | Peer identity and capability context object. | `operational` |
 | `peer_id` | `peer.id` | Configured peer identifier, when associated. | `configured_identifier` |
@@ -81,8 +86,13 @@ Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for
 | `rollback_source` | `details.rollback_source` | Retained source version for an explicit rollback, when applicable. | `operational` |
 | `route_peer_id` | `msg.route_peer_id` | Configured target peer id, when resolved. | `configured_identifier` |
 | `route_tier` | `details.route_tier` | Selected routing tier: direct, exact, wildcard or default. | `operational` |
+| `rto_initial_ms` | `details.rto_initial_ms` | Resolved initial retransmission timeout in milliseconds. | `operational` |
+| `rto_max_ms` | `details.rto_max_ms` | Resolved maximum retransmission timeout in milliseconds. | `operational` |
+| `rto_min_ms` | `details.rto_min_ms` | Resolved minimum retransmission timeout in milliseconds. | `operational` |
+| `sack_delay_ms` | `details.sack_delay_ms` | Resolved SACK delay in milliseconds. | `operational` |
 | `scheduling_anchor` | `connection.scheduling_anchor` | Null when OTP's timer-rearm anchor is unavailable. | `operational` |
 | `sctp_local_addresses` | `transport.local_addresses` | Every local address of a multihomed SCTP association, when available. | `operational` |
+| `sctp_parameter_set` | `details.sctp_parameter_set` | Configured SCTP parameter-set name; default when omitted. | `operational` |
 | `sctp_remote_addresses` | `transport.remote_addresses` | Every remote address of a multihomed SCTP association, when available. | `operational` |
 | `service` | `service` | OpenDSC service identity. | `operational` |
 | `session_id` | `details.session_id` | Never emitted; raw Session-Id is prohibited. | `never_log` |
@@ -95,6 +105,7 @@ Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for
 | `target_schema_version` | `details.target_schema_version` | Current output schema version. | `operational` |
 | `timer_kind` | `connection.timer_kind` | OTP timer responsible for the retry. | `operational` |
 | `timing_kind` | `connection.timing_kind` | Exact or bounded timing classification. | `operational` |
+| `to_version` | `details.to_version` | Target or resulting release SemVer. | `operational` |
 | `transport` | `transport` | Observed transport endpoint context object. | `operational` |
 | `transport_protocol` | `transport.protocol` | Transport protocol. | `operational` |
 | `ts` | `ts` | RFC 3339 UTC event timestamp with six fractional digits. | `operational` |
@@ -412,6 +423,143 @@ A prepared configuration snapshot failed version, content, or routing validation
 | --- | --- | --- | --- |
 | `reason` | `reason` | Bounded snapshot validation failure category. | `operational` |
 
+### `node.starting`
+
+OpenDSC began startup.
+
+**Trigger:** OpenDSC began startup.
+
+**Level:** `info`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `outcome` | `details.outcome` | Bounded lifecycle operation outcome. | `operational` |
+| `phase` | `details.phase` | Bounded lifecycle phase. | `operational` |
+
+### `node.ready`
+
+OpenDSC completed configuration and local service startup and is ready.
+
+**Trigger:** OpenDSC completed configuration and local service startup and is ready.
+
+**Level:** `info`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `outcome` | `details.outcome` | Bounded lifecycle operation outcome. | `operational` |
+| `phase` | `details.phase` | Bounded lifecycle phase. | `operational` |
+
+### `node.shutdown_started`
+
+Managed shutdown began and readiness was withdrawn.
+
+**Trigger:** Managed shutdown began and readiness was withdrawn.
+
+**Level:** `info`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `outcome` | `details.outcome` | Bounded lifecycle operation outcome. | `operational` |
+| `phase` | `details.phase` | Bounded lifecycle phase. | `operational` |
+
+### `node.peer_disconnect_sent`
+
+A cause-2 DPR was sent to a connected peer during shutdown.
+
+**Trigger:** A cause-2 DPR was sent to a connected peer during shutdown.
+
+**Level:** `info`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `disconnect_cause` | `reason.disconnect_cause` | Sent DPR Disconnect-Cause value. | `operational` |
+| `outcome` | `details.outcome` | Bounded lifecycle operation outcome. | `operational` |
+| `phase` | `details.phase` | Bounded lifecycle phase. | `operational` |
+
+### `node.drain_completed`
+
+Request draining and bounded shutdown completed with a terminal outcome.
+
+**Trigger:** Request draining and bounded shutdown completed with a terminal outcome.
+
+**Level:** `info` when `new_state=okay`; `warning` otherwise
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `outcome` | `details.outcome` | Bounded lifecycle operation outcome. | `operational` |
+| `phase` | `details.phase` | Bounded lifecycle phase. | `operational` |
+
+### `node.backup_created`
+
+A backup artifact was published after all contents were validated.
+
+**Trigger:** A backup artifact was published after all contents were validated.
+
+**Level:** `info`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `outcome` | `details.outcome` | Bounded lifecycle operation outcome. | `operational` |
+| `phase` | `details.phase` | Bounded lifecycle phase. | `operational` |
+
+### `node.restore_completed`
+
+A verified backup restore was committed.
+
+**Trigger:** A verified backup restore was committed.
+
+**Level:** `info`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `outcome` | `details.outcome` | Bounded lifecycle operation outcome. | `operational` |
+| `phase` | `details.phase` | Bounded lifecycle phase. | `operational` |
+
+### `node.upgrade_started`
+
+A release upgrade was requested and started.
+
+**Trigger:** A release upgrade was requested and started.
+
+**Level:** `info`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `from_version` | `details.from_version` | Previous or currently active release SemVer. | `operational` |
+| `outcome` | `details.outcome` | Bounded lifecycle operation outcome. | `operational` |
+| `phase` | `details.phase` | Bounded lifecycle phase. | `operational` |
+| `to_version` | `details.to_version` | Target or resulting release SemVer. | `operational` |
+
+### `node.upgrade_completed`
+
+A release upgrade finished with a success or failure outcome.
+
+**Trigger:** A release upgrade finished with a success or failure outcome.
+
+**Level:** `info` when `new_state=okay`; `warning` otherwise
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `from_version` | `details.from_version` | Previous or currently active release SemVer. | `operational` |
+| `outcome` | `details.outcome` | Bounded lifecycle operation outcome. | `operational` |
+| `phase` | `details.phase` | Bounded lifecycle phase. | `operational` |
+| `to_version` | `details.to_version` | Target or resulting release SemVer. | `operational` |
+
+### `node.rollback_performed`
+
+A release rollback finished with a success or failure outcome.
+
+**Trigger:** A release rollback finished with a success or failure outcome.
+
+**Level:** `info` when `new_state=okay`; `warning` otherwise
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `from_version` | `details.from_version` | Previous or currently active release SemVer. | `operational` |
+| `outcome` | `details.outcome` | Bounded lifecycle operation outcome. | `operational` |
+| `phase` | `details.phase` | Bounded lifecycle phase. | `operational` |
+| `to_version` | `details.to_version` | Target or resulting release SemVer. | `operational` |
+
 ### `diameter.sctp.association_up`
 
 An SCTP association was established; the transport fields carry every local and remote address and the bound device.
@@ -420,7 +568,17 @@ An SCTP association was established; the transport fields carry every local and 
 
 **Level:** `info`
 
-No event-specific fields.
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `assoc_max_retrans` | `details.assoc_max_retrans` | Resolved maximum retransmissions per association. | `operational` |
+| `heartbeat_ms` | `details.heartbeat_ms` | Resolved heartbeat interval in milliseconds. | `operational` |
+| `path_count` | `details.path_count` | Configured number of remote paths, one or two. | `operational` |
+| `path_max_retrans` | `details.path_max_retrans` | Resolved maximum retransmissions per path. | `operational` |
+| `rto_initial_ms` | `details.rto_initial_ms` | Resolved initial retransmission timeout in milliseconds. | `operational` |
+| `rto_max_ms` | `details.rto_max_ms` | Resolved maximum retransmission timeout in milliseconds. | `operational` |
+| `rto_min_ms` | `details.rto_min_ms` | Resolved minimum retransmission timeout in milliseconds. | `operational` |
+| `sack_delay_ms` | `details.sack_delay_ms` | Resolved SACK delay in milliseconds. | `operational` |
+| `sctp_parameter_set` | `details.sctp_parameter_set` | Configured SCTP parameter-set name; default when omitted. | `operational` |
 
 ### `diameter.sctp.association_down`
 
@@ -428,7 +586,7 @@ An SCTP association ended; the reason field carries the cause.
 
 **Trigger:** An SCTP association ended; the reason field carries the cause.
 
-**Level:** `info`
+**Level:** `warning`
 
 No event-specific fields.
 
@@ -452,6 +610,16 @@ An SCTP path of an established association became active again; remote_address n
 
 No event-specific fields.
 
+### `diameter.sctp.path_ignored`
+
+A path observation was ignored because its peer, transport, generation or address was not eligible; repeated identical rejection reasons are suppressed.
+
+**Trigger:** A path observation was ignored because its peer, transport, generation or address was not eligible; repeated identical rejection reasons are suppressed.
+
+**Level:** `debug`
+
+No event-specific fields.
+
 ### `diameter.sctp.parameters_inconsistent`
 
 A peer's SCTP parameter set has association maximum retransmissions above the sum of the path maximum retransmissions.
@@ -460,7 +628,17 @@ A peer's SCTP parameter set has association maximum retransmissions above the su
 
 **Level:** `warning`
 
-No event-specific fields.
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `assoc_max_retrans` | `details.assoc_max_retrans` | Resolved maximum retransmissions per association. | `operational` |
+| `heartbeat_ms` | `details.heartbeat_ms` | Resolved heartbeat interval in milliseconds. | `operational` |
+| `path_count` | `details.path_count` | Configured number of remote paths, one or two. | `operational` |
+| `path_max_retrans` | `details.path_max_retrans` | Resolved maximum retransmissions per path. | `operational` |
+| `rto_initial_ms` | `details.rto_initial_ms` | Resolved initial retransmission timeout in milliseconds. | `operational` |
+| `rto_max_ms` | `details.rto_max_ms` | Resolved maximum retransmission timeout in milliseconds. | `operational` |
+| `rto_min_ms` | `details.rto_min_ms` | Resolved minimum retransmission timeout in milliseconds. | `operational` |
+| `sack_delay_ms` | `details.sack_delay_ms` | Resolved SACK delay in milliseconds. | `operational` |
+| `sctp_parameter_set` | `details.sctp_parameter_set` | Configured SCTP parameter-set name; default when omitted. | `operational` |
 
 ### `config.route_invalid`
 

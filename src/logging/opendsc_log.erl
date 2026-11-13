@@ -23,7 +23,7 @@ configure() ->
 -spec event(binary(), map()) -> map().
 event(Name, Fields) ->
     Registered = maps:with(opendsc_log_events:allowed_fields(), Fields),
-    Allowed = configuration_event_fields(Name, Registered),
+    Allowed = event_fields(Name, Registered),
     #{
         '$opendsc_normalized' => normalization_token(),
         event => Name,
@@ -224,6 +224,88 @@ configuration_event_fields(Name, Fields) when
     maps:filter(fun valid_configuration_field/2, Fields);
 configuration_event_fields(_, Fields) ->
     Fields.
+
+event_fields(Name, Fields) ->
+    configuration_event_fields(Name, lifecycle_event_fields(Name, Fields)).
+
+lifecycle_event_fields(Name, Fields) when
+    Name =:= <<"node.starting">>;
+    Name =:= <<"node.ready">>;
+    Name =:= <<"node.shutdown_started">>;
+    Name =:= <<"node.peer_disconnect_sent">>;
+    Name =:= <<"node.drain_completed">>;
+    Name =:= <<"node.backup_created">>;
+    Name =:= <<"node.restore_completed">>;
+    Name =:= <<"node.upgrade_started">>;
+    Name =:= <<"node.upgrade_completed">>;
+    Name =:= <<"node.rollback_performed">>
+->
+    maps:filter(fun(Field, Value) -> valid_lifecycle_field(Name, Field, Value) end, Fields);
+lifecycle_event_fields(_, Fields) ->
+    Fields.
+
+valid_lifecycle_field(<<"node.peer_disconnect_sent">>, disconnect_cause, 2) ->
+    true;
+valid_lifecycle_field(Name, Field, Value) when
+    (Field =:= from_version orelse Field =:= to_version),
+    (Name =:= <<"node.upgrade_started">> orelse
+        Name =:= <<"node.upgrade_completed">> orelse
+        Name =:= <<"node.rollback_performed">>)
+->
+    valid_release_version(Value);
+valid_lifecycle_field(Name, phase, Value) ->
+    lists:member(Value, lifecycle_phases(Name));
+valid_lifecycle_field(Name, outcome, Value) ->
+    lists:member(Value, lifecycle_outcomes(Name));
+valid_lifecycle_field(_, _, _) ->
+    false.
+
+valid_release_version(Version) when is_binary(Version), byte_size(Version) =< 32 ->
+    re:run(Version, "^[0-9]+\\.[0-9]+\\.[0-9]+$", [{capture, none}]) =:= match;
+valid_release_version(_) ->
+    false.
+
+lifecycle_phases(<<"node.starting">>) ->
+    [starting];
+lifecycle_phases(<<"node.ready">>) ->
+    [ready];
+lifecycle_phases(<<"node.shutdown_started">>) ->
+    [quiescing];
+lifecycle_phases(<<"node.peer_disconnect_sent">>) ->
+    [disconnecting];
+lifecycle_phases(<<"node.drain_completed">>) ->
+    [complete, failed];
+lifecycle_phases(<<"node.backup_created">>) ->
+    [backup];
+lifecycle_phases(<<"node.restore_completed">>) ->
+    [restore];
+lifecycle_phases(<<"node.upgrade_started">>) ->
+    [upgrade];
+lifecycle_phases(<<"node.upgrade_completed">>) ->
+    [upgrade];
+lifecycle_phases(<<"node.rollback_performed">>) ->
+    [rollback].
+
+lifecycle_outcomes(<<"node.starting">>) ->
+    [started];
+lifecycle_outcomes(<<"node.ready">>) ->
+    [ready];
+lifecycle_outcomes(<<"node.shutdown_started">>) ->
+    [started];
+lifecycle_outcomes(<<"node.peer_disconnect_sent">>) ->
+    [sent];
+lifecycle_outcomes(<<"node.drain_completed">>) ->
+    [drained, deadline_expired, disconnect_failed, teardown_failed];
+lifecycle_outcomes(<<"node.backup_created">>) ->
+    [created];
+lifecycle_outcomes(<<"node.restore_completed">>) ->
+    [committed];
+lifecycle_outcomes(<<"node.upgrade_started">>) ->
+    [started];
+lifecycle_outcomes(<<"node.upgrade_completed">>) ->
+    [succeeded, failed];
+lifecycle_outcomes(<<"node.rollback_performed">>) ->
+    [succeeded, failed].
 
 valid_configuration_field(version, Value) ->
     is_positive_integer(Value);

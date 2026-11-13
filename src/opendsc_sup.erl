@@ -17,6 +17,10 @@ start_link(Bootstrap, Store) ->
 init({Bootstrap, Store}) ->
     Budget = opendsc_service:shutdown_budget(Bootstrap),
     CoreChildren = [
+        #{
+            id => lifecycle,
+            start => {opendsc_lifecycle, start_link, []}
+        },
         #{id => config_guard, start => {opendsc_config_guard, start_link, [Budget]}},
         #{
             id => config,

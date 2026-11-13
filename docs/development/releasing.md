@@ -83,3 +83,26 @@ Never move or recreate a tag to conceal a failed build or inventory. Correct
 the source on a new accepted main revision, then use a new appropriate version
 tag. Do not start the first release while T007/T010 remain open or while the
 required hosted acceptance evidence is absent.
+
+## F11 side-by-side upgrade and rollback
+
+F11 uses immutable versioned release directories and a stable `current`
+symlink; it does not hot-upgrade Erlang code. Install and provision the new
+release before invoking the lifecycle script. Keep the prior directory and
+the systemd unit available until the upgrade has passed its operational and
+interoperability gates.
+
+Run `bash scripts/interop/f11-lifecycle.sh upgrade CURRENT_LINK NEW_RELEASE STATE_FILE BACKUP_FILE KEY_FILE MIGRATOR [UNIT]` as root or the configured service account. `MIGRATOR` must be an executable that accepts the old release path, new release path, and verified pre-upgrade backup path, in that order. It runs with the service-account identity. The script creates and verifies an online backup from the old release, writes a private release-state record, stops the unit, atomically switches the symlink, invokes migration, starts the service, and checks systemd readiness before reporting success. Migration or startup failure triggers restoration of the previous release and backup; the failure remains visible.
+
+The state directory must already be a real mode-`0700` directory owned by the service account. The backup must be a new path in a mode-`0700` service-account-owned directory outside release and repository roots. The backup credential must be service-account-owned, mode `0600`, and exactly 32 random bytes. The release state file is published atomically with mode `0600`; do not edit or reuse it. Keep it until the upgrade is accepted or rollback is complete.
+
+For certificates and keys outside the standard backup roots, pass each mapping as a repeated `--external external/ARCHIVE_NAME=/absolute/path` argument after the optional systemd unit. The archive name must be unique and under `external/`; use the same local paths during rollback. The script stores these mappings in its private state file and reuses them to restore.
+
+After a successful upgrade, run `bash scripts/interop/f11-lifecycle.sh rollback CURRENT_LINK STATE_FILE` to stop the unit, return the active symlink to the recorded release, restore the verified backup, and start the old release. Preserve the backup and state file until exact release/configuration comparison completes. Never run this procedure on a production service without an approved migration and a tested recovery path.
+
+The script has local Common Test coverage for migration failure, startup
+failure, successful readiness, external mapping preservation, and rollback to
+the original configuration fixture. It has not been run against the F7
+independent peer or a production-like systemd host. Record those results in
+[`docs/interop/f11-lifecycle.md`](../interop/f11-lifecycle.md); do not infer
+acceptance from the synthetic tests.

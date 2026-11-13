@@ -1,0 +1,24 @@
+[Unit]
+Description=OpenDSC Diameter Signalling Controller
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+NotifyAccess=main
+User=opendsc
+Group=opendsc
+UMask=0077
+StateDirectory=opendsc
+StateDirectoryMode=0700
+ExecStart=/opt/opendsc/current/bin/opendsc foreground
+Restart=on-failure
+RestartSec=2s
+WatchdogSec=30s
+TimeoutStartSec=120s
+# Override in a drop-in when drain_timeout_ms + dpa_timeout_ms + 3000ms exceeds this.
+TimeoutStopSec=360s
+KillSignal=SIGTERM
+
+[Install]
+WantedBy=multi-user.target

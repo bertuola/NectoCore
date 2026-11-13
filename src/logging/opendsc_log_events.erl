@@ -88,7 +88,8 @@ events() ->
                 {version, <<"New committed configuration version.">>},
                 {changes, <<"Bounded counts of added, removed and changed peers/routes.">>},
                 {persisted, <<"Whether required durable publication completed.">>},
-                {rollback_source, <<"Retained source version for an explicit rollback, when applicable.">>}
+                {rollback_source,
+                    <<"Retained source version for an explicit rollback, when applicable.">>}
             ]
         ),
         definition(
@@ -197,15 +198,75 @@ events() ->
             [{reason, <<"Bounded snapshot validation failure category.">>}]
         ),
         definition(
+            <<"node.starting">>,
+            <<"OpenDSC began startup.">>,
+            info,
+            lifecycle_fields()
+        ),
+        definition(
+            <<"node.ready">>,
+            <<"OpenDSC completed configuration and local service startup and is ready.">>,
+            info,
+            lifecycle_fields()
+        ),
+        definition(
+            <<"node.shutdown_started">>,
+            <<"Managed shutdown began and readiness was withdrawn.">>,
+            info,
+            lifecycle_fields()
+        ),
+        definition(
+            <<"node.peer_disconnect_sent">>,
+            <<"A cause-2 DPR was sent to a connected peer during shutdown.">>,
+            info,
+            lifecycle_fields() ++ [{disconnect_cause, <<"Sent DPR Disconnect-Cause value.">>}]
+        ),
+        definition(
+            <<"node.drain_completed">>,
+            <<"Request draining and bounded shutdown completed with a terminal outcome.">>,
+            conditional,
+            lifecycle_fields()
+        ),
+        definition(
+            <<"node.backup_created">>,
+            <<"A backup artifact was published after all contents were validated.">>,
+            info,
+            lifecycle_fields()
+        ),
+        definition(
+            <<"node.restore_completed">>,
+            <<"A verified backup restore was committed.">>,
+            info,
+            lifecycle_fields()
+        ),
+        definition(
+            <<"node.upgrade_started">>,
+            <<"A release upgrade was requested and started.">>,
+            info,
+            release_lifecycle_fields()
+        ),
+        definition(
+            <<"node.upgrade_completed">>,
+            <<"A release upgrade finished with a success or failure outcome.">>,
+            conditional,
+            release_lifecycle_fields()
+        ),
+        definition(
+            <<"node.rollback_performed">>,
+            <<"A release rollback finished with a success or failure outcome.">>,
+            conditional,
+            release_lifecycle_fields()
+        ),
+        definition(
             <<"diameter.sctp.association_up">>,
             <<"An SCTP association was established; the transport fields carry every local and remote address and the bound device.">>,
             info,
-            []
+            sctp_parameter_fields()
         ),
         definition(
             <<"diameter.sctp.association_down">>,
             <<"An SCTP association ended; the reason field carries the cause.">>,
-            info,
+            warning,
             []
         ),
         definition(
@@ -221,10 +282,16 @@ events() ->
             []
         ),
         definition(
+            <<"diameter.sctp.path_ignored">>,
+            <<"A path observation was ignored because its peer, transport, generation or address was not eligible; repeated identical rejection reasons are suppressed.">>,
+            debug,
+            []
+        ),
+        definition(
             <<"diameter.sctp.parameters_inconsistent">>,
             <<"A peer's SCTP parameter set has association maximum retransmissions above the sum of the path maximum retransmissions.">>,
             warning,
-            []
+            sctp_parameter_fields()
         ),
         definition(
             <<"config.route_invalid">>,
@@ -452,7 +519,8 @@ common_field_definitions() ->
         {local_port, <<"Actual local socket port, when available.">>},
         {remote_address, <<"Actual remote socket address, when available.">>},
         {remote_port, <<"Actual remote socket port, when available.">>},
-        {sctp_local_addresses, <<"Every local address of a multihomed SCTP association, when available.">>},
+        {sctp_local_addresses,
+            <<"Every local address of a multihomed SCTP association, when available.">>},
         {sctp_remote_addresses,
             <<"Every remote address of a multihomed SCTP association, when available.">>},
         {bound_device, <<"Linux interface or VRF device the socket is bound to, when configured.">>}
@@ -691,6 +759,8 @@ allowed_fields() ->
                 pending,
                 source_schema_version,
                 target_schema_version,
+                from_version,
+                to_version,
                 route_peer_id,
                 route_tier,
                 priority,
@@ -701,6 +771,15 @@ allowed_fields() ->
                 destination_realm,
                 transport_protocol,
                 reason_detail,
+                sctp_parameter_set,
+                heartbeat_ms,
+                path_max_retrans,
+                assoc_max_retrans,
+                rto_initial_ms,
+                rto_min_ms,
+                rto_max_ms,
+                sack_delay_ms,
+                path_count,
                 realms_without_route,
                 alarm_type,
                 alarm_object_kind,
@@ -742,6 +821,15 @@ level(<<"config.peers_file_read_failed">>, _) -> error;
 level(<<"config.persistence_failed">>, _) -> error;
 level(<<"config.apply_failed">>, #{outcome := restoration_failed}) -> error;
 level(<<"config.apply_failed">>, _) -> warning;
+level(<<"node.drain_completed">>, #{outcome := drained}) -> info;
+level(<<"node.drain_completed">>, #{outcome := deadline_expired}) -> warning;
+level(<<"node.drain_completed">>, #{outcome := disconnect_failed}) -> error;
+level(<<"node.drain_completed">>, #{outcome := teardown_failed}) -> error;
+level(<<"node.drain_completed">>, _) -> warning;
+level(<<"node.upgrade_completed">>, #{outcome := succeeded}) -> info;
+level(<<"node.upgrade_completed">>, _) -> error;
+level(<<"node.rollback_performed">>, #{outcome := succeeded}) -> info;
+level(<<"node.rollback_performed">>, _) -> error;
 level(<<"config.rejected">>, _) -> warning;
 level(<<"config.loaded_last_known_good">>, _) -> warning;
 level(<<"diameter.integration.error">>, _) -> error;
@@ -760,8 +848,9 @@ level(<<"config.sctp_parameter_set_invalid">>, _) -> warning;
 level(<<"diameter.sctp.association_up">>, _) -> info;
 level(<<"diameter.sctp.path_down">>, _) -> warning;
 level(<<"diameter.sctp.path_up">>, _) -> info;
+level(<<"diameter.sctp.path_ignored">>, _) -> debug;
 level(<<"diameter.sctp.parameters_inconsistent">>, _) -> warning;
-level(<<"diameter.sctp.association_down">>, _) -> info;
+level(<<"diameter.sctp.association_down">>, _) -> warning;
 level(_, _) -> info.
 
 definition(Name, Description, Level, Fields) ->
@@ -772,6 +861,32 @@ definition(Name, Description, Level, Fields) ->
         level => Level,
         fields => Fields
     }.
+
+lifecycle_fields() ->
+    [
+        {phase, <<"Bounded lifecycle phase.">>},
+        {outcome, <<"Bounded lifecycle operation outcome.">>}
+    ].
+
+release_lifecycle_fields() ->
+    lifecycle_fields() ++
+        [
+            {from_version, <<"Previous or currently active release SemVer.">>},
+            {to_version, <<"Target or resulting release SemVer.">>}
+        ].
+
+sctp_parameter_fields() ->
+    [
+        {sctp_parameter_set, <<"Configured SCTP parameter-set name; default when omitted.">>},
+        {heartbeat_ms, <<"Resolved heartbeat interval in milliseconds.">>},
+        {path_max_retrans, <<"Resolved maximum retransmissions per path.">>},
+        {assoc_max_retrans, <<"Resolved maximum retransmissions per association.">>},
+        {rto_initial_ms, <<"Resolved initial retransmission timeout in milliseconds.">>},
+        {rto_min_ms, <<"Resolved minimum retransmission timeout in milliseconds.">>},
+        {rto_max_ms, <<"Resolved maximum retransmission timeout in milliseconds.">>},
+        {sack_delay_ms, <<"Resolved SACK delay in milliseconds.">>},
+        {path_count, <<"Configured number of remote paths, one or two.">>}
+    ].
 
 alarm_fields() ->
     [

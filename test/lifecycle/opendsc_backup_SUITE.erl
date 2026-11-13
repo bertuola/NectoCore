@@ -1,0 +1,462 @@
+-module(opendsc_backup_SUITE).
+-include_lib("common_test/include/ct.hrl").
+-include_lib("stdlib/include/assert.hrl").
+-include_lib("kernel/include/file.hrl").
+
+-export([
+    suite/0,
+    all/0,
+    offline_restore_preserves_modes_and_excludes_runtime/1,
+    offline_backup_rejects_unsafe_inputs/1,
+    tampered_restore_is_atomic/1,
+    backup_rejects_unsafe_permissions_and_repository_destinations/1,
+    source_mutation_prevents_artifact_publication/1,
+    source_replacement_prevents_artifact_publication/1,
+    online_backup_uses_authenticated_loopback_rpc_without_sending_key_bytes/1
+]).
+
+suite() -> [{timetrap, {seconds, 60}}].
+
+all() ->
+    [
+        offline_restore_preserves_modes_and_excludes_runtime,
+        offline_backup_rejects_unsafe_inputs,
+        tampered_restore_is_atomic,
+        backup_rejects_unsafe_permissions_and_repository_destinations,
+        source_mutation_prevents_artifact_publication,
+        source_replacement_prevents_artifact_publication,
+        online_backup_uses_authenticated_loopback_rpc_without_sending_key_bytes
+    ].
+
+offline_restore_preserves_modes_and_excludes_runtime(_Config) ->
+    opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
+        Options = Fixture#{release_root => code:lib_dir(opendsc)},
+        prepare_durable_snapshot(Options),
+        Directory = maps:get(directory, Fixture),
+        Bootstrap = filename:join(Directory, "sys.config"),
+        KeyFile = filename:join(Directory, "backup.key"),
+        Output = filename:join(Directory, "backup.odsc"),
+        Certificate = filename:join(Directory, "server.pem"),
+        RuntimeState = filename:join(Directory, "runtime-state.json"),
+        ok = file:write_file(Bootstrap, <<"{opendsc,[]}.\n">>, [exclusive]),
+        ok = file:change_mode(Bootstrap, 8#640),
+        ok = write_private(KeyFile, crypto:strong_rand_bytes(32)),
+        ok = file:write_file(Certificate, <<"certificate">>, [exclusive]),
+        ok = file:change_mode(Certificate, 8#640),
+        ok = file:write_file(RuntimeState, <<"transient">>, [exclusive]),
+        External = [#{path => Certificate, relative_path => <<"external/server.pem">>}],
+        BackupOptions = Options#{
+            mode => offline,
+            bootstrap_file => Bootstrap,
+            key_file => KeyFile,
+            output => Output,
+            external_files => External
+        },
+        {ok, #{backup_id := BackupId}} = opendsc_backup:create(BackupOptions),
+        {ok, ArtifactInfo} = file:read_link_info(Output),
+        ?assertEqual(8#600, ArtifactInfo#file_info.mode band 8#777),
+        ?assertEqual(1, ArtifactInfo#file_info.links),
+        {ok, KeyInfo} = file:read_link_info(KeyFile),
+        {ok, DirectoryInfo} = file:read_link_info(Directory),
+        ?assertEqual(8#600, KeyInfo#file_info.mode band 8#777),
+        ?assertEqual(8#700, DirectoryInfo#file_info.mode band 8#777),
+        ?assertEqual(KeyInfo#file_info.uid, ArtifactInfo#file_info.uid),
+        ?assertEqual(KeyInfo#file_info.uid, DirectoryInfo#file_info.uid),
+        Artifact = read_file(Output),
+        Plaintext = opendsc_backup:decrypt_payload(Artifact, read_file(KeyFile)),
+        {ok, Archive} = erl_tar:extract({binary, Plaintext}, [memory]),
+        ?assertEqual(false, lists:keymember("runtime-state.json", 1, Archive)),
+        ?assertEqual(true, lists:keymember("external/server.pem", 1, Archive)),
+        ok = file:write_file(Bootstrap, <<"changed">>),
+        ok = file:write_file(Certificate, <<"changed">>),
+        {ok, #{backup_id := BackupId}} = opendsc_backup:restore(
+            BackupOptions#{input => Output}
+        ),
+        ?assertEqual(<<"{opendsc,[]}.\n">>, read_file(Bootstrap)),
+        ?assertEqual(<<"certificate">>, read_file(Certificate)),
+        {ok, BootstrapInfo} = file:read_link_info(Bootstrap),
+        {ok, CertificateInfo} = file:read_link_info(Certificate),
+        ?assertEqual(8#640, BootstrapInfo#file_info.mode band 8#777),
+        ?assertEqual(8#640, CertificateInfo#file_info.mode band 8#777)
+    end).
+
+offline_backup_rejects_unsafe_inputs(_Config) ->
+    opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
+        Options = Fixture#{release_root => code:lib_dir(opendsc)},
+        prepare_durable_snapshot(Options),
+        Directory = maps:get(directory, Fixture),
+        Bootstrap = filename:join(Directory, "sys.config"),
+        KeyFile = filename:join(Directory, "backup.key"),
+        Output = filename:join(Directory, "backup.odsc"),
+        Certificate = filename:join(Directory, "oversized.pem"),
+        ok = file:write_file(Bootstrap, <<"{opendsc,[]}.\n">>, [exclusive]),
+        ok = write_private(KeyFile, crypto:strong_rand_bytes(31)),
+        BaseOptions = Options#{
+            mode => offline,
+            bootstrap_file => Bootstrap,
+            key_file => KeyFile,
+            output => Output,
+            external_files => []
+        },
+        ?assertEqual({error, invalid_key_file}, opendsc_backup:create(BaseOptions)),
+        ?assertEqual({error, enoent}, file:read_link_info(Output)),
+        ok = file:delete(KeyFile),
+        ok = write_private(KeyFile, crypto:strong_rand_bytes(33)),
+        ?assertEqual({error, source_too_large}, opendsc_backup:create(BaseOptions)),
+        ?assertEqual({error, enoent}, file:read_link_info(Output)),
+        ok = file:delete(KeyFile),
+        ok = write_private(KeyFile, crypto:strong_rand_bytes(32)),
+        ok = file:write_file(Certificate, binary:copy(<<"x">>, 1048577), [exclusive]),
+        ?assertEqual(
+            {error, source_too_large},
+            opendsc_backup:create(BaseOptions#{
+                external_files => [
+                    #{path => Certificate, relative_path => <<"external/oversized.pem">>}
+                ]
+            })
+        ),
+        ?assertEqual({error, enoent}, file:read_link_info(Output)),
+        OversizedBootstrap = filename:join(Directory, "oversized.sys.config"),
+        ok = file:write_file(OversizedBootstrap, binary:copy(<<"x">>, 1048577), [exclusive]),
+        ?assertEqual(
+            {error, source_too_large},
+            opendsc_backup:create(BaseOptions#{
+                bootstrap_file => OversizedBootstrap,
+                external_files => []
+            })
+        ),
+        ?assertEqual({error, enoent}, file:read_link_info(Output)),
+        UnsafeDirectory = filename:join(
+            code:lib_dir(opendsc),
+            ".backup-test-" ++ binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(8)))
+        ),
+        ok = file:make_dir(UnsafeDirectory),
+        ok = file:change_mode(UnsafeDirectory, 8#700),
+        try
+            ReleaseOutput = filename:join(UnsafeDirectory, "backup.odsc"),
+            ?assertEqual(
+                {error, invalid_output_path},
+                opendsc_backup:create(BaseOptions#{output => ReleaseOutput})
+            )
+        after
+            ok = file:del_dir(UnsafeDirectory)
+        end
+    end).
+
+tampered_restore_is_atomic(_Config) ->
+    opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
+        Options = Fixture#{release_root => code:lib_dir(opendsc)},
+        prepare_durable_snapshot(Options),
+        Directory = maps:get(directory, Fixture),
+        Bootstrap = filename:join(Directory, "sys.config"),
+        KeyFile = filename:join(Directory, "backup.key"),
+        Output = filename:join(Directory, "backup.odsc"),
+        ok = file:write_file(Bootstrap, <<"{opendsc,[]}.\n">>, [exclusive]),
+        ok = write_private(KeyFile, crypto:strong_rand_bytes(32)),
+        BackupOptions = Options#{
+            mode => offline,
+            bootstrap_file => Bootstrap,
+            key_file => KeyFile,
+            output => Output,
+            external_files => []
+        },
+        {ok, _} = opendsc_backup:create(BackupOptions),
+        ok = file:write_file(maps:get(peers_file, Fixture), <<"preserve this">>),
+        BeforeRestore = read_file(maps:get(peers_file, Fixture)),
+        {ok, Artifact} = file:read_file(Output),
+        ok = file:write_file(Output, flip_byte(Artifact, byte_size(Artifact) - 1)),
+        ?assertMatch(
+            {error, invalid_authentication},
+            opendsc_backup:restore(BackupOptions#{input => Output})
+        ),
+        ?assertEqual(BeforeRestore, read_file(maps:get(peers_file, Fixture)))
+    end).
+
+backup_rejects_unsafe_permissions_and_repository_destinations(_Config) ->
+    opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
+        Options = Fixture#{release_root => code:lib_dir(opendsc)},
+        prepare_durable_snapshot(Options),
+        Directory = maps:get(directory, Fixture),
+        Bootstrap = filename:join(Directory, "sys.config"),
+        KeyFile = filename:join(Directory, "backup.key"),
+        ok = file:write_file(Bootstrap, <<"{opendsc,[]}.\n">>, [exclusive]),
+        ok = write_private(KeyFile, crypto:strong_rand_bytes(32)),
+        BaseOptions = Options#{
+            mode => offline,
+            bootstrap_file => Bootstrap,
+            key_file => KeyFile,
+            external_files => []
+        },
+        BadKeyModeOutput = filename:join(Directory, "bad-key-mode.odsc"),
+        ok = file:change_mode(KeyFile, 8#640),
+        ?assertEqual(
+            {error, invalid_key_file},
+            opendsc_backup:create(BaseOptions#{output => BadKeyModeOutput})
+        ),
+        ok = file:change_mode(KeyFile, 8#600),
+        BadOutputDirectory = filename:join(Directory, "bad-output-mode"),
+        ok = file:make_dir(BadOutputDirectory),
+        ok = file:change_mode(BadOutputDirectory, 8#750),
+        ?assertEqual(
+            {error, invalid_output_directory},
+            opendsc_backup:create(BaseOptions#{
+                output => filename:join(BadOutputDirectory, "backup.odsc")
+            })
+        ),
+        RepositoryRoot = opendsc_config_test_support:repository_root(),
+        RepositoryDirectory = filename:join(
+            RepositoryRoot,
+            ".backup-test-" ++ binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(8)))
+        ),
+        ok = file:make_dir(RepositoryDirectory),
+        ok = file:change_mode(RepositoryDirectory, 8#700),
+        try
+            ?assertEqual(
+                {error, invalid_output_path},
+                opendsc_backup:create(BaseOptions#{
+                    output => filename:join(RepositoryDirectory, "backup.odsc")
+                })
+            )
+        after
+            ok = file:del_dir(RepositoryDirectory)
+        end
+    end).
+
+source_mutation_prevents_artifact_publication(_Config) ->
+    opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
+        Options = Fixture#{release_root => code:lib_dir(opendsc)},
+        prepare_durable_snapshot(Options),
+        Directory = maps:get(directory, Fixture),
+        Bootstrap = filename:join(Directory, "sys.config"),
+        KeyFile = filename:join(Directory, "backup.key"),
+        Output = filename:join(Directory, "backup.odsc"),
+        ok = file:write_file(Bootstrap, <<"{opendsc,[]}.\n">>, [exclusive]),
+        ok = write_private(KeyFile, crypto:strong_rand_bytes(32)),
+        Hook = fun
+            (source_revalidation, SourcePath) when SourcePath =:= Bootstrap ->
+                ok = file:write_file(SourcePath, <<"changed">>),
+                continue;
+            (_, _) ->
+                continue
+        end,
+        Result = opendsc_backup:with_io_test_hook(Hook, fun() ->
+            opendsc_backup:create(
+                Options#{
+                    mode => offline,
+                    bootstrap_file => Bootstrap,
+                    key_file => KeyFile,
+                    output => Output,
+                    external_files => []
+                }
+            )
+        end),
+        ?assertEqual({error, source_changed}, Result),
+        ?assertEqual({error, enoent}, file:read_link_info(Output))
+    end).
+
+source_replacement_prevents_artifact_publication(_Config) ->
+    opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
+        Options = Fixture#{release_root => code:lib_dir(opendsc)},
+        prepare_durable_snapshot(Options),
+        Directory = maps:get(directory, Fixture),
+        Bootstrap = filename:join(Directory, "sys.config"),
+        Replacement = filename:join(Directory, "replacement.sys.config"),
+        KeyFile = filename:join(Directory, "backup.key"),
+        Output = filename:join(Directory, "backup.odsc"),
+        ok = file:write_file(Bootstrap, <<"{opendsc,[]}.\n">>, [exclusive]),
+        ok = write_private(KeyFile, crypto:strong_rand_bytes(32)),
+        Hook = fun
+            (source_revalidation, SourcePath) when SourcePath =:= Bootstrap ->
+                {ok, OriginalInfo} = file:read_link_info(SourcePath),
+                ok = file:write_file(Replacement, read_file(SourcePath), [exclusive]),
+                ok = file:change_mode(Replacement, OriginalInfo#file_info.mode band 8#777),
+                ok = file:delete(SourcePath),
+                ok = file:rename(Replacement, SourcePath),
+                continue;
+            (_, _) ->
+                continue
+        end,
+        Result = opendsc_backup:with_io_test_hook(Hook, fun() ->
+            opendsc_backup:create(
+                Options#{
+                    mode => offline,
+                    bootstrap_file => Bootstrap,
+                    key_file => KeyFile,
+                    output => Output,
+                    external_files => []
+                }
+            )
+        end),
+        ?assertEqual({error, source_changed}, Result),
+        ?assertEqual({error, enoent}, file:read_link_info(Output))
+    end).
+
+online_backup_uses_authenticated_loopback_rpc_without_sending_key_bytes(_Config) ->
+    opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
+        Directory = maps:get(directory, Fixture),
+        Home = filename:join(Directory, "home"),
+        ReleaseRoot = filename:join(Directory, "release"),
+        Bootstrap = filename:join(Directory, "sys.config"),
+        Peers = filename:join(Directory, "peers.json"),
+        State = filename:join(Directory, "config-state"),
+        KeyFile = filename:join(Directory, "backup.key"),
+        Output = filename:join(Directory, "backup.odsc"),
+        CookieFile = filename:join(Home, ".erlang.cookie"),
+        CliPath = filename:join([repository_root(), "_build", "cli", "opendsc-backup"]),
+        StubPath = filename:join([
+            repository_root(), "test", "fixtures", "f11", "online_rpc", "opendsc_backup.erl"
+        ]),
+        Secret = <<"F11-KEY-BYTES-MUST-STAY-LOCAL!!!">>,
+        Cookie = binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(16))),
+        ok = file:make_dir(Home),
+        ok = filelib:ensure_dir(filename:join([ReleaseRoot, "lib", "opendsc", "ebin", "placeholder"])),
+        ok = file:write_file(Bootstrap, <<"{opendsc,[]}.\n">>, [exclusive]),
+        ok = file:write_file(Peers, <<"{}">>, [exclusive]),
+        ok = write_private(KeyFile, Secret),
+        ok = file:write_file(CookieFile, Cookie, [exclusive]),
+        ok = file:change_mode(CookieFile, 8#400),
+        {ok, KeyInfo} = file:read_link_info(KeyFile),
+        {ok, DirectoryInfo} = file:read_link_info(Directory),
+        ?assertEqual(8#600, KeyInfo#file_info.mode band 8#777),
+        ?assertEqual(8#700, DirectoryInfo#file_info.mode band 8#777),
+        ?assertEqual(KeyInfo#file_info.uid, DirectoryInfo#file_info.uid),
+        {ok, opendsc_backup, StubBeam} = compile:file(StubPath, [binary, report_errors]),
+        PeerName = list_to_atom(
+            "opendsc_backup_" ++ integer_to_list(erlang:unique_integer([positive]))
+        ),
+        PeerNode = atom_to_list(PeerName) ++ "@127.0.0.1",
+        {ok, Peer, _Node} = peer:start_link(#{
+            name => PeerName,
+            host => "127.0.0.1",
+            longnames => true,
+            connection => standard_io,
+            args => ["-setcookie", Cookie]
+        }),
+        try
+            ?assertEqual(
+                {module, opendsc_backup},
+                peer:call(Peer, code, load_binary, [opendsc_backup, StubPath, StubBeam])
+            ),
+            {0, _OutputText} = run_online_cli(
+                CliPath, Home, ReleaseRoot, Bootstrap, Peers, State, KeyFile, Output, PeerNode
+            ),
+            Options = peer:call(Peer, opendsc_backup, last_options, []),
+            ?assertEqual(KeyFile, maps:get(key_file, Options)),
+            ?assertEqual(
+                lists:sort([
+                    bootstrap_file,
+                    config_state_dir,
+                    external_files,
+                    key_file,
+                    mode,
+                    output,
+                    peers_file,
+                    release_root
+                ]),
+                lists:sort(maps:keys(Options))
+            ),
+            ?assertEqual(nomatch, binary:match(term_to_binary(Options), Secret)),
+            WrongCookieHome = filename:join(Directory, "wrong-cookie-home"),
+            ok = file:make_dir(WrongCookieHome),
+            ok = file:write_file(filename:join(WrongCookieHome, ".erlang.cookie"), "incorrect"),
+            ok = file:change_mode(filename:join(WrongCookieHome, ".erlang.cookie"), 8#400),
+            {Status, _FailureText} = run_online_cli(
+                CliPath,
+                WrongCookieHome,
+                ReleaseRoot,
+                Bootstrap,
+                Peers,
+                State,
+                KeyFile,
+                filename:join(Directory, "must-not-exist.odsc"),
+                PeerNode
+            ),
+            ?assertNotEqual(0, Status),
+            ?assertMatch(
+                {2, _},
+                run_online_cli(
+                    CliPath,
+                    Home,
+                    ReleaseRoot,
+                    Bootstrap,
+                    Peers,
+                    State,
+                    KeyFile,
+                    filename:join(Directory, "non-loopback.odsc"),
+                    "opendsc@example.com"
+                )
+            )
+        after
+            ok = peer:stop(Peer)
+        end
+    end).
+
+prepare_durable_snapshot(Options) ->
+    {ok, Store0} = opendsc_config_store:prepare(Options),
+    {ok, Operational, []} = opendsc_config:decode_operational(
+        json:encode(opendsc_config_test_support:document([]))
+    ),
+    {ok, Document} = opendsc_config_store:document(1, Operational),
+    {ok, Store1} = opendsc_config_store:publish(Store0, Document, [Document]),
+    {ok, _Store2} = opendsc_config_store:promote(Store1, Document).
+
+write_private(Path, Bytes) ->
+    {ok, Handle} = file:open(Path, [write, raw, binary, exclusive]),
+    try
+        ok = file:change_mode(Path, 8#600),
+        ok = file:write(Handle, Bytes)
+    after
+        ok = file:close(Handle)
+    end.
+
+read_file(Path) ->
+    {ok, Bytes} = file:read_file(Path),
+    Bytes.
+
+flip_byte(Binary, Offset) ->
+    <<Before:Offset/binary, Byte, After/binary>> = Binary,
+    <<Before/binary, (Byte bxor 1), After/binary>>.
+
+repository_root() ->
+    opendsc_config_test_support:repository_root().
+
+run_online_cli(CliPath, Home, ReleaseRoot, Bootstrap, Peers, State, KeyFile, Output, Node) ->
+    Args = [
+        "create",
+        "--mode",
+        "online",
+        "--node",
+        Node,
+        "--output",
+        Output,
+        "--key-file",
+        KeyFile,
+        "--release-root",
+        ReleaseRoot,
+        "--bootstrap-file",
+        Bootstrap,
+        "--peers-file",
+        Peers,
+        "--config-state-dir",
+        State
+    ],
+    Port = open_port({spawn_executable, CliPath}, [
+        binary,
+        exit_status,
+        use_stdio,
+        stderr_to_stdout,
+        {args, Args},
+        {env, [{"HOME", Home}]}
+    ]),
+    collect_port(Port, <<>>).
+
+collect_port(Port, Output) ->
+    receive
+        {Port, {data, Data}} ->
+            collect_port(Port, <<Output/binary, Data/binary>>);
+        {Port, {exit_status, Status}} ->
+            {Status, Output}
+    after 30000 ->
+        true = erlang:port_close(Port),
+        {timeout, Output}
+    end.
