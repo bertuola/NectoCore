@@ -27,7 +27,7 @@ The roadmap builds the routing agent (DRA) first and adds the edge (DEA) functio
 
 | ID  | Feature                                          | Status                                                         |
 | --- | ------------------------------------------------ | -------------------------------------------------------------- |
-| F1  | Peer connectivity (DRA foundation)               | Implemented locally; local acceptance complete (T051 passed) |
+| F1  | Peer connectivity (DRA foundation)               | Implemented locally; local acceptance and external TCP F1 cases passed |
 | F2  | Project governance and CI                        | In progress; acceptance gates open                             |
 | F3  | S6a/S6d relay routing                            | Implemented locally; F3 acceptance verified                     |
 | F4  | Structured logging completion                    | Implemented locally; F4 local acceptance verified                |
@@ -58,8 +58,12 @@ The full roadmap, with dependencies and the Spec Kit commands for each feature, 
 ## Capabilities
 
 Nothing is released yet. F1 local acceptance, including T051, passed on Linux
-with OTP 29.1.2 using an isolated F5 history path; this does not establish
-production deployment acceptance. The Windows interactive shell startup and
+with OTP 29.1.2 using an isolated F5 history path. A later configured-path release
+smoke and all five F1 TCP interoperability cases passed against external peers
+using a release built from the uncommitted worktree. This does not establish
+production deployment acceptance; the startup alarm-sampling error remains
+unexplained. See the [interop evidence](docs/interop/mme-hss.md#packaged-tcp-two-peer-wire-evidence-on-2026-11-13).
+The Windows interactive shell startup and
 2026-11-06 inbound loopback CER/CEA handshake (2001 DIAMETER_SUCCESS) are also
 user-verified. See the [measured T051 validation](https://github.com/bertuola/OpenDSC/blob/main/specs/001-peer-connectivity/quickstart.md#t051-shell-and-plain-release-validation).
 It delivers peer connectivity:
@@ -99,7 +103,8 @@ It delivers peer connectivity:
 - F5 alarm management is implemented locally, with Linux persistent-history and
   sampler-service preflight; acceptance gates remain open. F5 is explicitly
   disabled on Windows, where alarms are not available.
-- Tested only against the project's own test peers; independent interoperability testing starts with F7.
+- External MME/HSS testing verified F1 TCP cases; the full F7 pass has not been
+  completed or signed off. See [interop status](docs/interop/README.md).
 
 ## Requirements
 

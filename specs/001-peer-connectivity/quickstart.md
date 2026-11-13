@@ -3,8 +3,12 @@
 Implementation and local acceptance, including T051, are complete. T051 passed on
 2026-11-09 on Linux with OTP 29.1.2 in the shell and plain release. Its temporary
 test configuration redirected only the F5 history path to private storage because
-the default `/var/lib/opendsc` path is unavailable on the test host. This does not
-establish production deployment acceptance. Windows interactive shell startup and
+the default `/var/lib/opendsc` path was unavailable during that run. A subsequent
+configured-path release smoke and all five external TCP F1 cases passed on
+2026-11-13; see the [interop report](../../docs/interop/mme-hss.md#packaged-tcp-two-peer-wire-evidence-on-2026-11-13).
+The release was built from an uncommitted worktree, and startup alarm sampling
+reported an unresolved error. This does not establish production deployment
+acceptance. Windows interactive shell startup and
 the supplied 2026-11-06 inbound loopback CER/CEA handshake are also user-verified.
 F1 is not tagged/released.
 
@@ -341,3 +345,35 @@ from aggregating a focused suite with old unit data.
 Only wholly completed tasks are checked in [tasks.md](tasks.md). No extension hook
 file is registered. T051 is complete; F1 has not been tagged or released, and
 production deployment acceptance remains open.
+
+### Production-path attempt on 2026-11-13
+
+On Linux with OTP 29.1.2 and rebar3 3.28.0, compile, test compile and release
+assembly passed. The five focused peer cases listed above passed, but Common
+Test could not export coverage because `_build/test/cover/ct.coverdata` was
+owned by root. The release's `sys.config` matched the working-tree
+`config/sys.config` byte-for-byte; that working tree contained uncommitted changes.
+
+The history directory `/var/lib/opendsc` and configuration state directory
+`/var/lib/opendsc/config` were provisioned as `opendsc:opendsc`, mode `0700`.
+A transient sampler using the bundled launcher and configured history path
+reached active/running with the required systemd properties, then was stopped
+after the attempt. The foreground release did **not** start: it reported
+`config.bootstrap_invalid` for `peers_file`, reason `inaccessible`, because
+`/etc/opendsc` was absent. The configured peer document must be provisioned
+before rerunning. This is not a production-path acceptance pass; no shell,
+listener, history persistence or release lifecycle result was established.
+
+After `/etc/opendsc/peers.json` was provisioned from `config/peers.json` with
+mode `0600`, a second foreground release run used the same working-tree
+`sys.config` and the configured paths without overrides. A transient sampler
+for `/var/lib/opendsc/alarm-history.bin` was active with the required systemd
+properties. The release returned `pong`, reported ready, listened on
+`127.0.0.1:3868`, and created the history file as `opendsc:opendsc`, mode
+`0600`. The configured loopback peer exchanged CER/CEA with result 2001.
+`opendsc:stop()` closed the listener while Diameter, SASL and os_mon remained
+running; `opendsc:start()` restored readiness and the listener. The release
+then stopped successfully and the transient sampler was stopped. The history
+file remained present. This is a local configured-path release smoke, not
+persistent sampler, reboot, independent interoperability, or production
+deployment acceptance.

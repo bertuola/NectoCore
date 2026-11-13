@@ -437,7 +437,7 @@ The order is DRA first, DEA second: F1–F11 build the routing agent inside the 
 
 | ID  | Feature                                                                                                                                   | Main specs                                 | Depends on | Status                                                         |
 | --- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ | ---------- | -------------------------------------------------------------- |
-| F1  | Peer connectivity: TCP connections, capabilities exchange as a relay, admission, watchdog, disconnect, lifecycle logging (DRA foundation) | RFC 6733, RFC 3539                         | —          | Implemented locally; local acceptance complete (T051 passed) |
+| F1  | Peer connectivity: TCP connections, capabilities exchange as a relay, admission, watchdog, disconnect, lifecycle logging (DRA foundation) | RFC 6733, RFC 3539                         | —          | Implemented locally; local acceptance and external TCP F1 cases passed |
 | F2  | Project governance and CI; back-fills F1 documentation                                                                                    | —                                          | F1         | In progress; acceptance gates open                             |
 | F3  | S6a/S6d relay routing: realm routes, Route-Record, loop detection                                                                         | RFC 6733 §6.1, TS 29.272                   | F2 sequencing retained; user-approved F3 feature acceptance is independent of unfinished complete F2 inventory/provenance/audit work; main-integration/release gates unchanged | Implemented locally; F3 acceptance verified |
 | F4  | Structured logging completion (routing events, masking, catalogue)                                                                        | RFC 3339                                   | F3         | Implemented locally; F4 local acceptance verified               |
@@ -464,8 +464,12 @@ The order is DRA first, DEA second: F1–F11 build the routing agent inside the 
 | F25 | DOIC overload control                                                                                                                     | RFC 7683, RFC 8581                         | F12        | Not started                                                    |
 
 F1 implementation and local acceptance, including T051, passed on 2026-11-09 using
-Linux OTP 29.1.2 shell and plain-release runs with an isolated F5 history path. F1 has
-not been tagged or released; production deployment acceptance remains open.
+Linux OTP 29.1.2 shell and plain-release runs with an isolated F5 history path.
+On 2026-11-13, a configured-path release smoke and the five F1 TCP cases against
+external MME/HSS peers passed using a release built from the uncommitted worktree.
+See the [interop report](interop/mme-hss.md#packaged-tcp-two-peer-wire-evidence-on-2026-11-13).
+F1 has not been tagged or released; production deployment acceptance remains open,
+including investigation of the startup alarm-sampling error.
 
 Deferred, not implemented at this stage (their earlier specify and plan texts are kept in section 8 under Deferred features):
 
@@ -1176,7 +1180,7 @@ Increment specifications are kept in separate files, one per refined feature, an
 
 | Feature                        | Specification                             | Status                                                             |
 | ------------------------------ | ----------------------------------------- | ------------------------------------------------------------------ |
-| F1 — Peer connectivity         | [docs/increments/F1.md](increments/F1.md) | Ready for `/speckit-specify`                                       |
+| F1 — Peer connectivity         | [docs/increments/F1.md](increments/F1.md) | Implemented locally; local acceptance and external TCP F1 cases passed |
 | F2 — Project governance and CI | [docs/increments/F2.md](increments/F2.md) | Specified, clarified and planned; implementation setup in progress |
 
 The next file to write is F3 (S6a/S6d relay routing), refined while F2 is being implemented.

@@ -1,11 +1,11 @@
 # Interoperability
 
-**Status:** Independent interoperability testing is not implemented. F7
-completes this guide and records the lab results.
+**Status:** All five F1 TCP cases passed against a packaged dirty-worktree
+release using external MME and HSS peers. The full F7 pass remains incomplete
+and unsigned. See the [report](mme-hss.md) for the recorded evidence.
 
-F1 has been exercised against the project's own test peers. No independent
-Diameter implementation has been used to verify this release. Do not treat
-project-owned test peers as independent interoperability evidence.
+Project-owned test peers are not independent interoperability evidence.
+Captures and real network identifiers are not committed.
 
 From F7, each feature that changes a Diameter application, transport, or
 routing behavior will be checked against at least one independent
