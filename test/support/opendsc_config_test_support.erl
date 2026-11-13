@@ -8,8 +8,25 @@
     catalogue/1,
     write_document/2,
     with_alarm_stub/1,
-    alarm_submissions/0
+    alarm_submissions/0,
+    repository_root/0
 ]).
+
+-doc "Find the repository root containing the active test build.".
+repository_root() ->
+    find_repository_root(filename:absname(code:lib_dir(opendsc))).
+
+find_repository_root(Directory) ->
+    case filelib:is_regular(filename:join(Directory, "rebar.config")) of
+        true ->
+            Directory;
+        false ->
+            Parent = filename:dirname(Directory),
+            case Parent =:= Directory of
+                true -> error(repository_root_not_found);
+                false -> find_repository_root(Parent)
+            end
+    end.
 
 -doc "Run a callback with a registered stand-in for the alarm service that accepts and records every submission.".
 with_alarm_stub(Fun) ->

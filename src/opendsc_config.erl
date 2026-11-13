@@ -9,7 +9,9 @@ document. Inbound definitions need an explicit cold listener catalogue: use
 the context-aware variants. Context-free calls never infer endpoints from
 peers or application environment. Startup loads a validated primary, seed or
 last-known-good snapshot. Runtime apply, history inspection, export and
-rollback are serialized through the manager.
+rollback are serialized through the manager. Live backup uses the manager's
+durable-generation snapshot API; callers never read its storage or runtime
+state directly.
 
 ## Configuration
 
@@ -24,6 +26,14 @@ to `opendsc_config_schema:schema/0`.
 | legacy_inbound_listener_map | bootstrap | Peer-ID to endpoint-ID map | #{} | Nonempty binary keys/values with valid catalogue references; schema-1 import only | cold | startup failure |
 | peers[].listener_id | peer_file | Nonempty string | required inbound | Required inbound, forbidden outbound; compatible exclusive bootstrap catalogue reference | warm | document rejection |
 | peers[].transport | peer_file | Enum | tcp | tcp or sctp | warm | document rejection |
+| peers[].direction | peer_file | Enum | required | inbound or outbound; unknown JSON fields reject the complete document | warm | document rejection |
+| peers[].address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1; exactly one of address or addresses | warm | document rejection |
+| peers[].port | peer_file | Integer | required | Outbound only, 1 through 65535; forbidden for inbound peers | warm | document rejection |
+| peers[].local_address | peer_file | Literal IP address | required | Required for every peer, inbound or outbound; exactly one of local_address or local_addresses; family must match address | warm | document rejection |
+| peers[].addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with address; count must equal local_addresses | warm | document rejection |
+| peers[].local_addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with local_address; inbound addresses must be listener addresses | warm | document rejection |
+| peers[].bind_device | peer_file | Linux interface or VRF device name | optional | 1 to 15 bytes, no slash or whitespace; binds every socket of the peer to the device | warm | document rejection |
+| peers[].sctp_parameters | peer_file | Nonempty string | optional | SCTP peers only; name of a sctp_parameter_sets entry or default; omitted selects the built-in default set | warm | document rejection |
 """.
 
 -behaviour(gen_server).
@@ -47,6 +57,7 @@ to `opendsc_config_schema:schema/0`.
     commit_boot/0,
     confirm_start/0,
     prepare_stop/0,
+    backup_snapshot/0,
     init/1,
     handle_call/3,
     handle_cast/2,
@@ -66,7 +77,7 @@ to `opendsc_config_schema:schema/0`.
     schema/0
 ]).
 -ifdef(TEST).
--export([test_hook/1]).
+-export([test_hook/1, backup_snapshot_test/1]).
 -endif.
 -export_type([
     listener/0,
@@ -79,6 +90,7 @@ to `opendsc_config_schema:schema/0`.
     route/0,
     operational/0,
     prepared_snapshot/0,
+    backup_snapshot/0,
     inverse_intent/0
 ]).
 
@@ -183,6 +195,13 @@ to `opendsc_config_schema:schema/0`.
     routing := map(),
     peer_revisions := #{peer_id() => peer_revision()}
 }.
+-doc "One F10 durable generation and its canonical primary, retained history, and last-known-good documents for live backup. Introduced in 0.1.0.".
+-type backup_snapshot() :: #{
+    generation := pos_integer(),
+    primary := binary(),
+    history := [binary()],
+    last_known_good := binary()
+}.
 -doc "Recorded inverse for a completed transport action. Removal carries its exact Ref; restoration carries complete effective options. Introduced in 0.1.0. Unreleased F10 addition.".
 -type inverse_intent() ::
     #{
@@ -204,6 +223,8 @@ to `opendsc_config_schema:schema/0`.
 
 -define(SNAPSHOT_KEY, {opendsc, config}).
 -define(HOT_APPLY_DEADLINE_MS, 5000).
+-define(BACKUP_PERSISTENCE_WAIT_MS, 30000).
+-define(BACKUP_PERSISTENCE_POLL_MS, 25).
 -define(TEST_HOOK_KEY, {?MODULE, test_hook}).
 
 -doc "Start the locally registered configuration authority with validated bootstrap, durable-store and recovered-source context. Introduced in 0.1.0. Unreleased F10 addition.".
@@ -315,6 +336,60 @@ prepare_stop() ->
     gen_server:call(?MODULE, prepare_stop, 10000).
 
 -doc """
+Wait up to a fixed 30 seconds for active configuration and required history
+to become durable, then return one manager-pinned generation with its primary,
+retained history, and last-known-good documents. The returned binaries remain
+an immutable snapshot if a later apply changes the active configuration.
+Introduced in 0.1.0.
+""".
+-spec backup_snapshot() ->
+    {ok, backup_snapshot()}
+    | {error, not_ready | persistence_pending | persistence_timeout | snapshot_unavailable}.
+backup_snapshot() ->
+    await_backup_snapshot(?BACKUP_PERSISTENCE_WAIT_MS).
+
+-ifdef(TEST).
+-doc "Test-only bounded wait override for exercising persistence timeout behavior. Introduced in 0.1.0.".
+-spec backup_snapshot_test(non_neg_integer()) ->
+    {ok, backup_snapshot()}
+    | {error, not_ready | persistence_pending | persistence_timeout | snapshot_unavailable}.
+backup_snapshot_test(Timeout) when is_integer(Timeout), Timeout >= 0 ->
+    await_backup_snapshot(Timeout).
+-endif.
+
+await_backup_snapshot(Timeout) ->
+    Deadline = erlang:monotonic_time(millisecond) + Timeout,
+    await_backup_snapshot_until(Deadline).
+
+await_backup_snapshot_until(Deadline) ->
+    Remaining = Deadline - erlang:monotonic_time(millisecond),
+    case Remaining =< 0 of
+        true ->
+            {error, persistence_timeout};
+        false ->
+            case backup_manager_call(Remaining) of
+                {error, persistence_pending} ->
+                    timer:sleep(min(?BACKUP_PERSISTENCE_POLL_MS, Remaining)),
+                    await_backup_snapshot_until(Deadline);
+                Reply ->
+                    Reply
+            end
+    end.
+
+backup_manager_call(Timeout) ->
+    try gen_server:call(?MODULE, backup_snapshot, Timeout) of
+        Reply ->
+            Reply
+    catch
+        exit:{timeout, _} ->
+            {error, persistence_timeout};
+        exit:{noproc, _} ->
+            {error, not_ready};
+        exit:{normal, _} ->
+            {error, not_ready}
+    end.
+
+-doc """
 Compile a validated operational document into one immutable snapshot. The
 reserved version is not active until a later manager commit. Unchanged peer
 definitions retain their revisions; changed and new definitions receive fresh
@@ -414,6 +489,8 @@ handle_call(status, _From, #{active_snapshot := undefined} = State) ->
     {reply, {error, not_ready}, State};
 handle_call(status, _From, State) ->
     {reply, {ok, manager_status(State)}, State};
+handle_call(backup_snapshot, _From, State) ->
+    {reply, backup_snapshot_result(State), State};
 handle_call(runtime_config, _From, State) ->
     case maps:get(active_snapshot, State, undefined) of
         undefined ->
@@ -2231,10 +2308,14 @@ reconcile_sctp_alarms(Previous, Snapshot, State) ->
                         true ->
                             ok;
                         false ->
-                            opendsc_log:emit(<<"diameter.sctp.parameters_inconsistent">>, #{
-                                peer_id => Id,
-                                reason => sctp_parameters_inconsistent
-                            })
+                            #{operational := #{peers := Peers}} = Snapshot,
+                            [Peer] = [P || #{id := PeerId} = P <- Peers, PeerId =:= Id],
+                            opendsc_log:emit(
+                                <<"diameter.sctp.parameters_inconsistent">>,
+                                (sctp_parameter_context(Peer, Acc))#{
+                                    reason => sctp_parameters_inconsistent
+                                }
+                            )
                     end,
                     request_alarm(Acc, Key, raise)
             end
@@ -2247,6 +2328,38 @@ inconsistent_sctp_peers(undefined) ->
     #{};
 inconsistent_sctp_peers(#{operational := #{peers := Peers}}) ->
     opendsc_service:sctp_parameter_conditions(Peers).
+
+sctp_parameter_context(Peer, #{bootstrap := Bootstrap}) ->
+    Direction = maps:get(direction, Peer),
+    Role =
+        case Direction of
+            inbound -> responder;
+            outbound -> initiator
+        end,
+    Parameters = opendsc_sctp_params:event_fields(
+        maps:get(sctp_params, Peer),
+        maps:get(sctp_parameters, Peer, <<"default">>),
+        length(maps:get(addresses, Peer))
+    ),
+    maps:merge(Parameters, #{
+        origin_host => maps:get(origin_host, Bootstrap),
+        origin_realm => maps:get(origin_realm, Bootstrap),
+        peer_id => maps:get(id, Peer),
+        peer_origin_host => maps:get(origin_host, Peer),
+        peer_origin_realm => maps:get(origin_realm, Peer),
+        configured_origin_host => maps:get(origin_host, Peer),
+        configured_origin_realm => maps:get(origin_realm, Peer),
+        identity_source => configuration,
+        direction => Direction,
+        role => Role,
+        transport_protocol => sctp,
+        local_address => maps:get(local_address, Peer),
+        remote_address => maps:get(address, Peer),
+        remote_port => maps:get(port, Peer, null),
+        sctp_local_addresses => maps:get(local_addresses, Peer),
+        sctp_remote_addresses => maps:get(addresses, Peer),
+        bound_device => maps:get(bind_device, Peer, null)
+    }).
 
 request_alarm(State, Type, Action) ->
     State1 = watch_alarm_service(State),
@@ -2493,6 +2606,44 @@ history_summary(State) ->
      || Document <- history_documents(State)
     ],
     {ok, #{versions => Versions, last_known_good => Recovery}}.
+
+backup_snapshot_result(#{confirmed := false}) ->
+    {error, not_ready};
+backup_snapshot_result(#{outcome := restoration_failed}) ->
+    {error, not_ready};
+backup_snapshot_result(State) ->
+    Active = maps:get(active_snapshot, State, undefined),
+    case {Active, maps:get(pending, State, []), maps:get(persisted_version, State, undefined)} of
+        {#{version := Version}, [], Version} ->
+            load_backup_snapshot(Version, State);
+        {undefined, _, _} ->
+            {error, not_ready};
+        _ ->
+            {error, persistence_pending}
+    end.
+
+load_backup_snapshot(Version, State) ->
+    case opendsc_config_store:load_primary(maps:get(store, State)) of
+        {ok, #{<<"version">> := Version} = Primary, History} ->
+            case load_known_last_known_good(State) of
+                {ok, LastKnownGood} ->
+                    {ok, #{
+                        generation => Version,
+                        primary => opendsc_config_store:canonical(Primary),
+                        history => [
+                            opendsc_config_store:canonical(Document)
+                         || Document <- History
+                        ],
+                        last_known_good => opendsc_config_store:canonical(LastKnownGood)
+                    }};
+                {error, _} ->
+                    {error, snapshot_unavailable}
+            end;
+        {ok, _, _} ->
+            {error, snapshot_unavailable};
+        {error, _} ->
+            {error, snapshot_unavailable}
+    end.
 
 rollback_change(_Expected, _Target, #{confirmed := false} = State) ->
     {{error, not_ready}, State};

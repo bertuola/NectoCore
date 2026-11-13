@@ -6,7 +6,7 @@
 
 **Created**: 2026-11-10
 
-**Status**: Planned with approved inbound topology redesign; not implemented
+**Status**: Core implementation tasks complete; independent interoperability and ordered acceptance remain open; F10 is not accepted or deployable
 
 **Input**: User description: "Allow operational configuration (peers, routing
 table, and later policies and backends) to be changed at run time without

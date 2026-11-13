@@ -10,12 +10,224 @@ sctp_routing_context_retains_actual_multihomed_addresses_test() ->
             Tcp, synthetic_socket, Locals, 3868, Remotes, 3869, <<"loopback">>
         ),
         Context = opendsc_registry:routing_context(Owner),
+        ?assertEqual(Context, opendsc_registry:transport_context(Tcp)),
         ?assertEqual(Locals, maps:get(sctp_local_addresses, Context)),
         ?assertEqual(Remotes, maps:get(sctp_remote_addresses, Context)),
         ?assertEqual(<<"loopback">>, maps:get(bound_device, Context)),
         ?assertNot(maps:is_key(socket, Context)),
         ?assertNot(maps:is_key(tcp, Context))
     end).
+
+sctp_endpoint_refresh_and_closed_owner_test() ->
+    with_registry([sctp_outbound_peer()], fun(Owner, Tcp, _) ->
+        associate(Owner, Tcp, connect, sctp_outbound_peer(), {127, 0, 0, 1}),
+        _ = logs([]),
+        Record = fun() ->
+            opendsc_registry:sctp_endpoints(
+                Tcp, synthetic_socket, [{127, 0, 0, 1}], 3868, [{127, 0, 0, 2}], 3869, undefined
+            )
+        end,
+        ok = Record(),
+        ok = Record(),
+        ?assertEqual(
+            [<<"diameter.sctp.association_up">>],
+            [Name || #{<<"event">> := Name} <- logs([]), Name =:= <<"diameter.sctp.association_up">>]
+        ),
+        Monitor = monitor(process, Owner),
+        exit(Owner, kill),
+        receive {'DOWN', Monitor, process, Owner, killed} -> ok after 1000 -> error(owner_alive) end,
+        ?assertEqual({error, closed_owner}, Record()),
+        ?assertEqual(
+            [],
+            [Name || #{<<"event">> := Name} <- logs([]), Name =:= <<"diameter.sctp.association_up">>]
+        )
+    end).
+
+sctp_path_alarm_submission_failure_remains_retryable_test() ->
+    Out = sctp_outbound_peer(),
+    with_registry([Out], fun(Owner, Tcp, _) ->
+        Remote = {127, 0, 0, 2},
+        associate(Owner, Tcp, connect, Out, {127, 0, 0, 1}),
+        ok = opendsc_registry:sctp_endpoints(
+            Tcp, synthetic_socket, [{127, 0, 0, 1}], 3868, [Remote], 3869, undefined
+        ),
+        ok = opendsc_registry:admit(Owner, <<"in.example.net">>, <<"example.net">>),
+        ok = opendsc_registry:peer_up(Owner),
+        _ = logs([]),
+        States = opendsc_sctp_transport:path_transition(Tcp, Remote, false, #{}),
+        ?assertMatch(#{Remote := {false, pending}}, States),
+        ?assertEqual(
+            [<<"diameter.sctp.path_down">>],
+            [Name || #{<<"event">> := Name} <- logs([]), Name =:= <<"diameter.sctp.path_down">>]
+        ),
+        ?assertEqual(States, opendsc_sctp_transport:path_transition(Tcp, Remote, false, States)),
+        ?assertEqual(
+            [],
+            [Name || #{<<"event">> := Name} <- logs([]), Name =:= <<"diameter.sctp.path_down">>]
+        ),
+        ?assertMatch(
+            #{Remote := {true, undefined}},
+            opendsc_sctp_transport:path_transition(Tcp, Remote, true, States)
+        )
+    end).
+
+sctp_path_observations_require_live_peer_test() ->
+    Out = sctp_outbound_peer(),
+    with_registry([Out], fun(Owner, Tcp, _) ->
+        Remote = {127, 0, 0, 2},
+        associate(Owner, Tcp, connect, Out, {127, 0, 0, 1}),
+        ok = opendsc_registry:sctp_endpoints(
+            Tcp, synthetic_socket, [{127, 0, 0, 1}], 3868, [Remote], 3869, undefined
+        ),
+        _ = logs([]),
+        ?assertMatch({ignore, path_peer_not_up, _}, opendsc_registry:path_context(Tcp, Remote)),
+        Pending = opendsc_sctp_transport:path_transition(Tcp, Remote, false, #{}),
+        ?assertMatch(#{Remote := {ignored, undefined, path_peer_not_up}}, Pending),
+        ?assertEqual(
+            [<<"diameter.sctp.path_ignored">>],
+            [Name || #{<<"event">> := Name} <- logs([]), is_path_event(Name)]
+        ),
+        ?assertEqual(3010, opendsc_registry:admit(Owner, <<"wrong.example.net">>, <<"example.net">>)),
+        ?assertMatch({ignore, path_peer_not_up, _}, opendsc_registry:path_context(Tcp, Remote)),
+        ok = opendsc_registry:admit(Owner, <<"in.example.net">>, <<"example.net">>),
+        ok = opendsc_registry:peer_up(Owner),
+        ?assertMatch({ok, _}, opendsc_registry:path_context(Tcp, Remote)),
+        ?assertMatch({ok, _}, opendsc_registry:path_context(Owner, Remote)),
+        ?assertMatch(
+            {ignore, path_address_unknown, _},
+            opendsc_registry:path_context(Tcp, {127, 0, 0, 3})
+        ),
+        _ = logs([]),
+        Down = opendsc_sctp_transport:path_transition(Tcp, Remote, false, Pending),
+        ?assertMatch(#{Remote := {false, pending}}, Down),
+        ?assertEqual(
+            [<<"diameter.sctp.path_down">>],
+            [Name || #{<<"event">> := Name} <- logs([]), is_path_event(Name)]
+        ),
+        Monitor = monitor(process, Owner),
+        exit(Owner, kill),
+        receive {'DOWN', Monitor, process, Owner, killed} -> ok after 1000 -> error(owner_alive) end,
+        ?assertMatch({ignore, path_owner_closed, _}, opendsc_registry:path_context(Tcp, Remote)),
+        _ = logs([]),
+        Closed = opendsc_sctp_transport:path_transition(Tcp, Remote, true, Down),
+        ?assertMatch(#{Remote := {ignored, {false, undefined}, path_owner_closed}}, Closed),
+        ?assertEqual(
+            [<<"diameter.sctp.path_ignored">>],
+            [Name || #{<<"event">> := Name} <- logs([]), is_path_event(Name)]
+        )
+    end).
+
+is_path_event(<<"diameter.sctp.path_", _/binary>>) -> true;
+is_path_event(_) -> false.
+
+sctp_outbound_peer() ->
+    (peer())#{
+        direction => outbound,
+        transport => sctp,
+        address => {127, 0, 0, 2},
+        addresses => [{127, 0, 0, 2}],
+        local_address => {127, 0, 0, 1},
+        local_addresses => [{127, 0, 0, 1}],
+        port => 3869
+    }.
+
+sctp_path_alarm_recovery_test_() ->
+    case os:type() of
+        {unix, linux} -> {timeout, 10, fun sctp_path_alarm_recovery/0};
+        _ -> []
+    end.
+
+sctp_path_alarm_recovery() ->
+    {ok, _} = application:ensure_all_started(sasl),
+    Out = sctp_outbound_peer(),
+    {ok, Sup} = opendsc_alarm_sup:start_test_link(
+        #{
+            alarm_history_limit => 10,
+            environment_discovery => false,
+            environment_disk_discovery => false
+        },
+        [Out]
+    ),
+    try
+        with_registry([Out], fun(Owner, Tcp, _) ->
+            Remote = {127, 0, 0, 2},
+            associate(Owner, Tcp, connect, Out, {127, 0, 0, 1}),
+            ok = opendsc_registry:sctp_endpoints(
+                Tcp, synthetic_socket, [{127, 0, 0, 1}], 3868, [Remote], 3869, undefined
+            ),
+            ok = opendsc_registry:admit(Owner, <<"in.example.net">>, <<"example.net">>),
+            ok = opendsc_registry:peer_up(Owner),
+            Down = opendsc_sctp_transport:path_transition(Tcp, Remote, false, #{}),
+            wait_for_alarm(sctp_path_down, 100),
+            Manager = whereis(opendsc_alarm),
+            Monitor = monitor(process, Manager),
+            exit(whereis(opendsc_alarm_store), kill),
+            receive
+                {'DOWN', Monitor, process, Manager, _} -> ok
+            after 2000 -> error(alarm_manager_restart_timeout)
+            end,
+            _ = supervisor:which_children(Sup),
+            ?assertEqual([], opendsc_alarm:active()),
+            Rebuilt = opendsc_sctp_transport:path_transition(Tcp, Remote, false, Down),
+            wait_for_alarm(sctp_path_down, 100),
+            _ = logs([]),
+            NewManager = whereis(opendsc_alarm),
+            true = unregister(opendsc_alarm),
+            {Cleaner, CleanerMonitor} = spawn_monitor(fun() ->
+                opendsc_sctp_transport:clear_all(Rebuilt)
+            end),
+            try
+                _ = await_log_event(<<"diameter.integration.error">>, 1000),
+                ?assert(is_process_alive(Cleaner)),
+                ?assertMatch([_], opendsc_alarm_store:active())
+            after
+                true = register(opendsc_alarm, NewManager)
+            end,
+            receive
+                {'DOWN', CleanerMonitor, process, Cleaner, normal} -> ok
+            after 2000 -> error(path_alarm_cleanup_retry_timeout)
+            end,
+            wait_for_alarm_clear(sctp_path_down, 100),
+            _ = opendsc_sctp_transport:path_transition(Tcp, Remote, false, Rebuilt),
+            wait_for_alarm(sctp_path_down, 100),
+            _ = logs([]),
+            true = unregister(opendsc_alarm),
+            Up =
+                try
+                    ?assertEqual(
+                        Rebuilt,
+                        opendsc_sctp_transport:path_transition(Tcp, Remote, false, Rebuilt)
+                    ),
+                    Next = opendsc_sctp_transport:path_transition(Tcp, Remote, true, Rebuilt),
+                    ?assertMatch(#{Remote := {true, _}}, Next),
+                    ?assertEqual(
+                        [<<"diameter.sctp.path_up">>],
+                        [
+                            Name
+                         || #{<<"event">> := Name} <- logs([]),
+                            Name =:= <<"diameter.sctp.path_up">>
+                        ]
+                    ),
+                    Next
+                after
+                    true = register(opendsc_alarm, NewManager)
+                end,
+            _ = opendsc_sctp_transport:path_transition(Tcp, Remote, true, Up),
+            wait_for_alarm_clear(sctp_path_down, 100),
+            ?assertEqual(
+                [],
+                [Name || #{<<"event">> := Name} <- logs([]), Name =:= <<"diameter.sctp.path_up">>]
+            )
+        end)
+    after
+        unlink(Sup),
+        MonitorSup = monitor(process, Sup),
+        exit(Sup, shutdown),
+        receive
+            {'DOWN', MonitorSup, process, Sup, _} -> ok
+        after 2000 -> error(alarm_supervisor_stop_timeout)
+        end
+    end.
 
 connect_start_result_is_ref_scoped_and_remote_failure_is_not_local_test() ->
     Out = (peer())#{id => <<"out">>, direction => outbound},
@@ -89,16 +301,18 @@ dedicated_endpoint_has_one_expected_identity_test() ->
 
 wildcard_listener_matches_observed_local_address_test_() ->
     [
-        ?_test(assert_wildcard_listener(Transport, Wildcard, Locals, Remote, OtherRemote, WrongFamily))
+        ?_test(
+            assert_wildcard_listener(Transport, Wildcard, Locals, Remote, OtherRemote, WrongFamily)
+        )
      || {Transport, Wildcard, Locals, Remote, OtherRemote, WrongFamily} <- [
             {tcp, {0, 0, 0, 0}, [{127, 0, 0, 1}], {127, 0, 0, 2}, {127, 0, 0, 3},
                 {0, 0, 0, 0, 0, 0, 0, 1}},
-            {tcp, {0, 0, 0, 0, 0, 0, 0, 0}, [{0, 0, 0, 0, 0, 0, 0, 1}],
-                {0, 0, 0, 0, 0, 0, 0, 1}, {0, 0, 0, 0, 0, 0, 0, 2}, {127, 0, 0, 1}},
-            {sctp, {0, 0, 0, 0}, [{127, 0, 0, 1}, {127, 0, 0, 4}], {127, 0, 0, 2},
-                {127, 0, 0, 3}, {0, 0, 0, 0, 0, 0, 0, 1}},
-            {sctp, {0, 0, 0, 0, 0, 0, 0, 0}, [{0, 0, 0, 0, 0, 0, 0, 1}],
-                {0, 0, 0, 0, 0, 0, 0, 1}, {0, 0, 0, 0, 0, 0, 0, 2}, {127, 0, 0, 1}}
+            {tcp, {0, 0, 0, 0, 0, 0, 0, 0}, [{0, 0, 0, 0, 0, 0, 0, 1}], {0, 0, 0, 0, 0, 0, 0, 1},
+                {0, 0, 0, 0, 0, 0, 0, 2}, {127, 0, 0, 1}},
+            {sctp, {0, 0, 0, 0}, [{127, 0, 0, 1}, {127, 0, 0, 4}], {127, 0, 0, 2}, {127, 0, 0, 3},
+                {0, 0, 0, 0, 0, 0, 0, 1}},
+            {sctp, {0, 0, 0, 0, 0, 0, 0, 0}, [{0, 0, 0, 0, 0, 0, 0, 1}], {0, 0, 0, 0, 0, 0, 0, 1},
+                {0, 0, 0, 0, 0, 0, 0, 2}, {127, 0, 0, 1}}
         ]
     ].
 
@@ -126,7 +340,9 @@ assert_wildcard_listener(Transport, Wildcard, Locals, Remote, OtherRemote, Wrong
         observe_wildcard_path(Transport, Other, Locals, 3868, OtherRemote),
         ?assertEqual(3010, opendsc_registry:admit(Other, <<"in.example.net">>, <<"example.net">>)),
         observe_wildcard_path(Transport, Other, Locals, 3868, Remote),
-        ?assertEqual(3010, opendsc_registry:admit(Other, <<"wrong.example.net">>, <<"example.net">>)),
+        ?assertEqual(
+            3010, opendsc_registry:admit(Other, <<"wrong.example.net">>, <<"example.net">>)
+        ),
         ok = opendsc_registry:begin_owner(Owner, Ref, accept, Metadata),
         ok = opendsc_registry:attach(Owner, Tcp),
         observe_wildcard_path(Transport, Tcp, Locals, 3868, Remote),
@@ -497,6 +713,9 @@ tcp_admission_rejects_observed_listener_device_mismatch_test() ->
             Event
          || #{<<"event">> := <<"diameter.peer.admission_rejected">>} = Event <- logs([])
         ],
+        ?assertEqual(
+            <<"tcp">>, opendsc_log_test_helpers:field(Rejected, <<"transport_protocol">>)
+        ),
         ?assertEqual(
             <<"vrf-b">>, opendsc_log_test_helpers:field(Rejected, <<"bound_device">>)
         )

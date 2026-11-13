@@ -61,6 +61,7 @@ state directory or point either setting into the release tree.
 | tw_ms | bootstrap | Integer (ms) | 30000 | 6000 or greater | cold | startup failure |
 | capx_timeout_ms | bootstrap | Positive integer (ms) | 5000 | Greater than zero | cold | startup failure |
 | dpa_timeout_ms | bootstrap | Positive integer (ms) | 2000 | Greater than zero | cold | startup failure |
+| drain_timeout_ms | bootstrap | Integer (ms) | 30000 | 1000 through 300000 | cold | startup failure |
 | alarm_startup_grace_ms | bootstrap | Integer (ms) | 60000 | 0 through 86400000 | cold | startup failure |
 | alarm_raise_debounce_ms | bootstrap | Integer (ms) | 30000 | 0 through 86400000 | cold | startup failure |
 | alarm_clear_debounce_ms | bootstrap | Integer (ms) | 30000 | 0 through 86400000 | cold | startup failure |
@@ -71,9 +72,13 @@ state directory or point either setting into the release tree.
 | alarm_memory_clear_threshold | bootstrap | Number | 0.6 | 0 through 1 and less than the os_mon raise threshold | cold | startup failure |
 | alarm_disk_clear_threshold | bootstrap | Number | 0.7 | 0 through 1 and less than the os_mon raise threshold | cold | startup failure |
 
-All timers are global. The listener's family is independent of outbound peers.
+The timers above are global. Listener and outbound address families are independent.
 Use literal addresses, not DNS names. DiameterIdentity comparisons are
 case-insensitive; logs retain configured and received spelling separately.
+`drain_timeout_ms` controls only the bounded request drain during managed
+shutdown. It is read from the release application environment, is not part of
+the F10 operational JSON, and requires a restart to change. The online backup
+persistence wait is a separate fixed 30-second ceiling and is not configurable.
 On Linux, `alarm_history_path` is required by F5 startup. Configure an absolute
 file path outside the release, and provision its parent directory for the
 OpenDSC effective user with mode `0700` before starting the application. The
@@ -499,3 +504,79 @@ All socket operations delegate to gen_tcp/inet with original ownership and frami
 Do not upgrade the OTP patch without rerunning compatibility and acceptance tests.
 The remaining release gates and measured evidence are in
 [the validation guide](https://github.com/bertuola/OpenDSC/blob/main/specs/001-peer-connectivity/quickstart.md).
+
+## SCTP options, defaults and migration
+
+SCTP uses OTP `diameter_sctp` for the association, framing, capabilities,
+watchdog and transaction timers (RFC 6733 section 2.1). OpenDSC explicitly sets
+the following per-peer values; omitted named-set keys inherit `default`.
+
+| JSON parameter | Default | Tested `tuned` example | Allowed values | OTP option field |
+|---|---|---|---|---|
+| heartbeat_ms | 30000 | 1000 | 1-3600000 ms | sctp_peer_addr_params.hbinterval |
+| path_max_retrans | 5 | 3 | 1-20 | sctp_peer_addr_params.pathmaxrxt |
+| assoc_max_retrans | 5 | 3 | 1-40 | sctp_associnfo.asocmaxrxt |
+| rto_initial_ms | 3000 | 500 | 1-3600000 ms | sctp_rtoinfo.initial |
+| rto_min_ms | 1000 | 100 | 1-3600000 ms | sctp_rtoinfo.min |
+| rto_max_ms | 60000 | 1000 | 1-3600000 ms | sctp_rtoinfo.max |
+| sack_delay_ms | 200 | 100 | 1-500 ms | sctp_peer_addr_params.sackdelay |
+
+RTO values must satisfy min <= initial <= max. The defaults follow the
+RFC 9260 recommended profile (section 16) except association retransmissions: the project
+uses 5 rather than 10 so the built-in set remains consistent for a single
+path as well as two paths. If association retransmissions exceed path
+retransmissions times the configured path count, startup continues with a
+warning event and `sctp_parameters_inconsistent` processing-error alarm.
+Changing the set or path count reevaluates that condition.
+
+SCTP sockets explicitly enable `hb_enable` and `sackdelay_enable`, applying
+path parameters through the wildcard address `{{0,0,0,0},0}` before connect
+or listen. Accepted associations inherit their listener's peer-selected
+values. `parameter_values_readback` in `opendsc_sctp_SUITE` verifies all seven
+kernel values and event metadata for both directions with the default and
+the `tuned` example above. Kernels can clamp options; validation bounds alone
+are not evidence of applied values.
+
+| Other explicit transport option | Fixed behavior |
+|---|---|
+| unordered | true; packet loss does not impose ordered-stream delivery on later messages |
+| sender / packet | false / raw; retain the received association ID and restore Diameter stream metadata before delegating to OTP |
+| ip / inet or inet6 | Every configured local address and its common address family |
+| raddr / rport | Every configured remote address and the outbound peer port |
+| port | Configured inbound listener port; outbound source port remains ephemeral |
+| bind_to_device | Peer/listener device, when configured; no device option when absent |
+
+Stream counts and stream selection are not configurable in OpenDSC.
+Negotiation uses the pinned OTP/kernel defaults; OpenDSC does not force a
+fixed negotiated count or replace OTP's stream handling. SACK frequency is
+not exposed because OTP provides no per-association option for it.
+
+Path observation polls association-specific kernel state every second.
+Flaps shorter than the interval can be missed. The two-second event/alarm
+bound starts when the kernel reports inactive/active, not at the physical
+fault or repair; heartbeat, RTO and retransmission limits govern the separate
+physical-to-kernel delay. The default 30-second heartbeat does not promise
+two-second physical outage detection. Path alarms bypass startup grace and
+debounce, are reasserted after alarm-store restart, and clear on path recovery
+or association closure. See [ADR-0009](adr/0009-f8-sctp-transport.md).
+
+Device binding is Linux-only; unsupported platforms reject bound peer and
+listener settings explicitly, while unbound TCP remains supported. Linux
+before 5.7 requires `CAP_NET_RAW` for `SO_BINDTODEVICE`; later kernels and
+host policy can still impose restrictions. Network-namespace/VRF setup
+requires root or the appropriate administrative capabilities. Do not make
+BEAM setuid or weaken system-wide permissions to run the tests.
+
+The security minimum within the OTP 29 line is 29.0.2 for the SCTP
+ERROR/ABORT parsing fix (CVE-2026-49759); this project still requires **exact
+OTP 29.1.2**, rebar3 3.28.0, an SCTP-enabled build and Linux SCTP support.
+The minimum is not permission to relax the exact toolchain pin.
+
+F8 supersedes F1's optional outbound/forbidden inbound `local_address` rule:
+add an explicit local side to every peer, matching its actual listener or
+outbound bind. TCP uses scalar addresses; SCTP may use either scalars or
+equal-length one/two-address arrays, never both forms for one side. Current
+schema-2 inbound peers also need their exclusive `listener_id`. With F10,
+invalid entries reject the whole document; the old skip-invalid-entry policy
+is historical, not a current migration fallback. Coordinate listener,
+address and remote endpoint changes before activating migrated peers.

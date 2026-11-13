@@ -15,6 +15,7 @@ The caller serializes all writers; this module owns no live configuration.
 -include_lib("kernel/include/file.hrl").
 -export([
     prepare/1,
+    prepare_read_only/1,
     document/2,
     canonical/1,
     canonical_operational/1,
@@ -44,7 +45,12 @@ prepare(#{peers_file := Primary, config_state_dir := StateDir, release_root := R
     ),
     case validate_paths(Primary, StateDir, Versions, Lkg, StateProbe, Release) of
         ok ->
-            case ensure_versions_directory(Versions, StateDir, Release) of
+            VersionsResult =
+                case maps:get(read_only, Options, false) of
+                    true -> validate_existing_versions_directory(Versions, Release);
+                    false -> ensure_versions_directory(Versions, StateDir, Release)
+                end,
+            case VersionsResult of
                 ok ->
                     capture_context(Options, Primary, StateDir, Versions, Lkg, Release);
                 {error, _} = Error ->
@@ -54,6 +60,18 @@ prepare(#{peers_file := Primary, config_state_dir := StateDir, release_root := R
             Error
     end;
 prepare(_) ->
+    {error, #{reason => invalid_options}}.
+
+-doc """
+Prepare a read-only durable-store view for an offline backup without creating
+directories or changing managed files. The returned context supports only the
+store's read operations.
+Introduced in 0.1.0.
+""".
+-spec prepare_read_only(map()) -> {ok, map()} | {error, map()}.
+prepare_read_only(Options) when is_map(Options) ->
+    prepare(Options#{read_only => true});
+prepare_read_only(_) ->
     {error, #{reason => invalid_options}}.
 
 -doc "Create a versioned stored document from validated normalized operational contents. Introduced in 0.1.0. Unreleased F10 addition.".
@@ -378,6 +396,16 @@ ensure_versions_directory(Versions, StateDir, Release) ->
             end;
         {error, eexist} ->
             validate_directory(Versions, Release);
+        {error, Reason} ->
+            {error, #{reason => Reason}}
+    end.
+
+validate_existing_versions_directory(Versions, Release) ->
+    case file:read_link_info(Versions) of
+        {ok, #file_info{type = directory}} ->
+            validate_directory(Versions, Release);
+        {ok, _} ->
+            {error, #{reason => invalid_versions_directory}};
         {error, Reason} ->
             {error, #{reason => Reason}}
     end.

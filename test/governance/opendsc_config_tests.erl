@@ -2472,9 +2472,25 @@ startup_falls_back_when_sctp_is_unavailable_test_() ->
      || Source <- [seed, primary]
     ].
 
+startup_falls_back_when_sctp_runtime_is_unpatched_test_() ->
+    [
+        {atom_to_list(Source), fun() ->
+            ok = opendsc_sctp_params:test_runtime({"29", {ok, <<"29.0.1">>}}),
+            try
+                startup_falls_back_when_sctp_is_unavailable(Source, true)
+            after
+                ok = opendsc_sctp_params:test_runtime(undefined)
+            end
+        end}
+     || Source <- [seed, primary]
+    ].
+
 startup_falls_back_when_sctp_is_unavailable(Source) ->
+    startup_falls_back_when_sctp_is_unavailable(Source, false).
+
+startup_falls_back_when_sctp_is_unavailable(Source, SocketAvailable) ->
     PreviousTrap = process_flag(trap_exit, true),
-    ok = opendsc_sctp_params:test_availability(false),
+    ok = opendsc_sctp_params:test_availability(SocketAvailable),
     try
         Prepare = fun(Fixture, Bootstrap, Options) ->
             prepare_sctp_primary(Source, Fixture, Bootstrap, Options)

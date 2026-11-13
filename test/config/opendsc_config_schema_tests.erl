@@ -612,6 +612,58 @@ endpoint_compatibility_and_cold_catalogue_test() ->
         )
     end).
 
+drain_timeout_bootstrap_default_and_range_test() ->
+    opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
+        Base = bootstrap(Fixture),
+        {ok, Default} = opendsc_config:bootstrap(Base),
+        ?assertEqual(30000, maps:get(drain_timeout_ms, Default)),
+        lists:foreach(
+            fun(Timeout) ->
+                {ok, Config} = opendsc_config:bootstrap(Base#{drain_timeout_ms => Timeout}),
+                ?assertEqual(Timeout, maps:get(drain_timeout_ms, Config))
+            end,
+            [1000, 300000]
+        ),
+        lists:foreach(
+            fun(Timeout) ->
+                ?assertMatch(
+                    {error, _},
+                    opendsc_config:bootstrap(Base#{drain_timeout_ms => Timeout})
+                )
+            end,
+            [0, 999, 300001, -1, <<"30000">>]
+        ),
+        ?assertMatch({ok, _, []}, opendsc_config_schema:decode_operational(document(), context())),
+        ?assertMatch(
+            {error, _},
+            opendsc_config_schema:decode_operational(
+                (document())#{<<"drain_timeout_ms">> => 1000}, context()
+            )
+        )
+    end).
+
+device_bindings_require_linux_test() ->
+    lists:foreach(
+        fun(Key) ->
+            ?assertEqual(
+                <<"vrf-a">>,
+                opendsc_config_schema:device_name(
+                    <<"vrf-a">>, Key, {unix, linux}
+                )
+            ),
+            lists:foreach(
+                fun(Platform) ->
+                    ?assertThrow(
+                        {invalid, Key, unsupported_platform},
+                        opendsc_config_schema:device_name(<<"vrf-a">>, Key, Platform)
+                    )
+                end,
+                [{win32, nt}, {unix, darwin}]
+            )
+        end,
+        [listen_device, tcp_listeners, sctp_listeners, bind_device]
+    ).
+
 runtime_metadata_asserts_base_not_edited_contents_test() ->
     Digest = binary:encode_hex(crypto:hash(sha256, <<"synthetic committed version">>), lowercase),
     Metadata = #{

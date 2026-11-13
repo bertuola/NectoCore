@@ -1011,7 +1011,9 @@ child_case(queued_action_deadline, Fixture) ->
         relay(A, B)
     end);
 child_case(late_start_result, Fixture) ->
-    with_runtime(Fixture, #{dpa_timeout_ms => 1000}, fun(Ports, Before, A, B) ->
+    with_runtime(Fixture, #{dpa_timeout_ms => 1000, drain_timeout_ms => 1000}, fun(
+        Ports, Before, A, B
+    ) ->
         Stable = listener_ref(Ports, b),
         ?assertEqual(
             {error, action_deadline_expired},
@@ -1019,8 +1021,6 @@ child_case(late_start_result, Fixture) ->
         ),
         ?assertEqual(Stable, listener_ref(Ports, b)),
         relay(A, B),
-        [Owner] = opendsc_registry:routing_owners(<<"a">>),
-        Revision = maps:get(<<"a">>, maps:get(peer_revisions, Before)),
         {ok, Controller} = opendsc_config_fault_transport:plan([{delay, pass}]),
         ok = opendsc_service:test_transport(Controller),
         Parent = self(),
@@ -1034,7 +1034,9 @@ child_case(late_start_result, Fixture) ->
         end),
         Budget =
             opendsc_service:shutdown_budget(
-                (runtime_environment(Fixture))#{dpa_timeout_ms => 1000}
+                (runtime_environment(Fixture))#{
+                    dpa_timeout_ms => 1000, drain_timeout_ms => 1000
+                }
             ),
         Started = now_ms(),
         _ = apply_async(Before, document([a, b, c])),
@@ -1049,7 +1051,7 @@ child_case(late_start_result, Fixture) ->
         Released = opendsc_config_fault_transport:release(Controller),
         ?assert(Released =:= ok orelse Released =:= {error, no_delayed_start}),
         receive
-            restoration_failed -> observe_fence(Owner, <<"a">>, Revision, A, B)
+            restoration_failed -> observe_dispatch_fence(A, B)
         after 6000 -> error(node_did_not_fail_closed)
         end,
         await_fatal()
@@ -2037,7 +2039,13 @@ start(Environment, Fixture) ->
     configure(Environment),
     {ok, _} = application:ensure_all_started(opendsc),
     ?assert(lists:keymember(opendsc, 1, application:which_applications())),
-    await(fun() -> filelib:is_regular(maps:get(last_known_good, Fixture)) end).
+    await(fun() -> filelib:is_regular(maps:get(last_known_good, Fixture)) end),
+    await(fun() ->
+        case opendsc:status() of
+            {ok, #{phase := ready, readiness := ready, reasons := []}} -> true;
+            _ -> false
+        end
+    end).
 
 configure(Environment) ->
     case application:load(opendsc) of
@@ -2472,6 +2480,9 @@ observe_fence(Owner, Id, Revision, Source, Target) ->
         end,
         now_ms() + 15000
     ),
+    observe_dispatch_fence(Source, Target).
+
+observe_dispatch_fence(Source, Target) ->
     Sent = gen_tcp:send(Source, request(29, <<"target.example.net">>)),
     ?assert(Sent =:= ok orelse Sent =:= {error, closed}),
     no_application_forward(Target, now_ms() + 100),

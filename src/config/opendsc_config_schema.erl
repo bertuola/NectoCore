@@ -25,6 +25,7 @@
     "| tw_ms | bootstrap | Integer (ms) | 30000 | 6000 or greater | cold | startup failure |\n",
     "| capx_timeout_ms | bootstrap | Positive integer (ms) | 5000 | Greater than zero | cold | startup failure |\n",
     "| dpa_timeout_ms | bootstrap | Positive integer (ms) | 2000 | Greater than zero | cold | startup failure |\n",
+    "| drain_timeout_ms | bootstrap | Integer (ms) | 30000 | 1000 through 300000 | cold | startup failure |\n",
     "| alarm_startup_grace_ms | bootstrap | Integer (ms) | 60000 | 0 through 86400000 | cold | startup failure |\n",
     "| alarm_raise_debounce_ms | bootstrap | Integer (ms) | 30000 | 0 through 86400000 | cold | startup failure |\n",
     "| alarm_clear_debounce_ms | bootstrap | Integer (ms) | 30000 | 0 through 86400000 | cold | startup failure |\n",
@@ -93,6 +94,7 @@
     tw_ms := pos_integer(),
     capx_timeout_ms := pos_integer(),
     dpa_timeout_ms := pos_integer(),
+    drain_timeout_ms := 1000..300000,
     alarm_startup_grace_ms := non_neg_integer(),
     alarm_raise_debounce_ms := non_neg_integer(),
     alarm_clear_debounce_ms := non_neg_integer(),
@@ -167,6 +169,9 @@
     identity_realm/1,
     schema/0
 ]).
+-ifdef(TEST).
+-export([device_name/3]).
+-endif.
 
 -doc "Return authoritative bootstrap and operational peer/route metadata. Introduced in 0.1.0. F6 extends the unreleased route shape with Application-Id, AVP rules, pools and retry policy.".
 -spec schema() -> [map()].
@@ -202,7 +207,7 @@ schema() ->
             none,
             required,
             <<"Nonempty path without NUL; unreadable or invalid sources fail explicitly">>,
-            [opendsc_config, opendsc_config_store]
+            [opendsc_backup, opendsc_config, opendsc_config_store]
         ),
         bootstrap_schema(
             config_state_dir,
@@ -210,7 +215,7 @@ schema() ->
             none,
             required,
             <<"Private absolute directory outside release artifacts; no NUL">>,
-            [opendsc_config, opendsc_config_store]
+            [opendsc_backup, opendsc_config, opendsc_config_store]
         ),
         manager_reader(
             bootstrap_schema(
@@ -339,6 +344,14 @@ schema() ->
             [opendsc_config, opendsc_diameter_cb, opendsc_registry, opendsc_service]
         ),
         bootstrap_schema(
+            drain_timeout_ms,
+            <<"Integer">>,
+            <<"ms">>,
+            30000,
+            <<"1000 through 300000">>,
+            [opendsc_app, opendsc_lifecycle, opendsc_service]
+        ),
+        bootstrap_schema(
             alarm_startup_grace_ms,
             <<"Integer">>,
             <<"ms">>,
@@ -416,7 +429,14 @@ schema() ->
             none,
             required,
             <<"Unique within the file; duplicates and unknown fields reject the complete document">>,
-            [opendsc_alarm_sup, opendsc_config, opendsc_registry, opendsc_routing, opendsc_service]
+            [
+                opendsc_alarm_store,
+                opendsc_alarm_sup,
+                opendsc_config,
+                opendsc_registry,
+                opendsc_routing,
+                opendsc_service
+            ]
         ),
         peer_schema(
             <<"peers[].origin_host">>,
@@ -434,53 +454,66 @@ schema() ->
             <<"Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot">>,
             [opendsc_config, opendsc_registry]
         ),
-        peer_schema(
-            <<"peers[].direction">>,
-            <<"Enum">>,
-            none,
-            required,
-            <<"inbound or outbound; unknown JSON fields reject the complete document">>,
-            [opendsc_config, opendsc_registry, opendsc_service]
+        manager_reader(
+            peer_schema(
+                <<"peers[].direction">>,
+                <<"Enum">>,
+                none,
+                required,
+                <<"inbound or outbound; unknown JSON fields reject the complete document">>,
+                [opendsc_config, opendsc_registry, opendsc_sctp_transport, opendsc_service]
+            )
         ),
-        peer_schema(
-            <<"peers[].address">>,
-            <<"Literal IP address">>,
-            none,
-            required,
-            <<"IPv4 or IPv6 accepted by inet:parse_address/1; exactly one of address or addresses">>,
-            [opendsc_config, opendsc_registry, opendsc_service]
+        manager_reader(
+            peer_schema(
+                <<"peers[].address">>,
+                <<"Literal IP address">>,
+                none,
+                required,
+                <<"IPv4 or IPv6 accepted by inet:parse_address/1; exactly one of address or addresses">>,
+                [opendsc_config, opendsc_registry, opendsc_service]
+            )
         ),
-        peer_schema(
-            <<"peers[].port">>,
-            <<"Integer">>,
-            none,
-            required,
-            <<"Outbound only, 1 through 65535; forbidden for inbound peers">>,
-            [opendsc_config, opendsc_registry, opendsc_service]
+        manager_reader(
+            peer_schema(
+                <<"peers[].port">>,
+                <<"Integer">>,
+                none,
+                required,
+                <<"Outbound only, 1 through 65535; forbidden for inbound peers">>,
+                [opendsc_config, opendsc_registry, opendsc_sctp_transport, opendsc_service]
+            )
         ),
-        peer_schema(
-            <<"peers[].local_address">>,
-            <<"Literal IP address">>,
-            none,
-            required,
-            <<"Required for every peer, inbound or outbound; exactly one of local_address or local_addresses; family must match address">>,
-            [opendsc_config, opendsc_registry, opendsc_service]
+        manager_reader(
+            peer_schema(
+                <<"peers[].local_address">>,
+                <<"Literal IP address">>,
+                none,
+                required,
+                <<"Required for every peer, inbound or outbound; exactly one of local_address or local_addresses; family must match address">>,
+                [opendsc_config, opendsc_registry, opendsc_service]
+            )
         ),
-        peer_schema(
-            <<"peers[].addresses">>,
-            <<"Array of literal IP addresses">>,
-            none,
-            none,
-            <<"SCTP only; one or two distinct addresses of one family; exclusive with address; count must equal local_addresses">>,
-            [opendsc_config, opendsc_registry, opendsc_service]
+        manager_reader(
+            peer_schema(
+                <<"peers[].addresses">>,
+                <<"Array of literal IP addresses">>,
+                none,
+                none,
+                <<"SCTP only; one or two distinct addresses of one family; exclusive with address; count must equal local_addresses">>,
+                [opendsc_alarm_store, opendsc_config, opendsc_registry, opendsc_sctp_transport,
+                    opendsc_service]
+            )
         ),
-        peer_schema(
-            <<"peers[].local_addresses">>,
-            <<"Array of literal IP addresses">>,
-            none,
-            none,
-            <<"SCTP only; one or two distinct addresses of one family; exclusive with local_address; inbound addresses must be listener addresses">>,
-            [opendsc_config, opendsc_registry, opendsc_service]
+        manager_reader(
+            peer_schema(
+                <<"peers[].local_addresses">>,
+                <<"Array of literal IP addresses">>,
+                none,
+                none,
+                <<"SCTP only; one or two distinct addresses of one family; exclusive with local_address; inbound addresses must be listener addresses">>,
+                [opendsc_config, opendsc_registry, opendsc_service]
+            )
         ),
         manager_reader(
             peer_schema(
@@ -489,24 +522,34 @@ schema() ->
                 none,
                 tcp,
                 <<"tcp or sctp">>,
-                [opendsc_config, opendsc_config_store, opendsc_registry, opendsc_service]
+                [
+                    opendsc_alarm_store,
+                    opendsc_config,
+                    opendsc_config_store,
+                    opendsc_registry,
+                    opendsc_service
+                ]
             )
         ),
-        peer_schema(
-            <<"peers[].bind_device">>,
-            <<"Linux interface or VRF device name">>,
-            none,
-            optional,
-            <<"1 to 15 bytes, no slash or whitespace; binds every socket of the peer to the device">>,
-            [opendsc_config, opendsc_service]
+        manager_reader(
+            peer_schema(
+                <<"peers[].bind_device">>,
+                <<"Linux interface or VRF device name">>,
+                none,
+                optional,
+                <<"1 to 15 bytes, no slash or whitespace; binds every socket of the peer to the device">>,
+                [opendsc_config, opendsc_service]
+            )
         ),
-        peer_schema(
-            <<"peers[].sctp_parameters">>,
-            <<"Nonempty string">>,
-            none,
-            optional,
-            <<"SCTP peers only; name of a sctp_parameter_sets entry or default; omitted selects the built-in default set">>,
-            [opendsc_config]
+        manager_reader(
+            peer_schema(
+                <<"peers[].sctp_parameters">>,
+                <<"Nonempty string">>,
+                none,
+                optional,
+                <<"SCTP peers only; name of a sctp_parameter_sets entry or default; omitted selects the built-in default set">>,
+                [opendsc_config, opendsc_registry]
+            )
         ),
         peer_schema(
             sctp_parameter_sets,
@@ -706,6 +749,7 @@ bootstrap(Input) when is_map(Input) ->
         tw_ms => 30000,
         capx_timeout_ms => 5000,
         dpa_timeout_ms => 2000,
+        drain_timeout_ms => 30000,
         config_history_limit => 10,
         config_persist_retry_ms => 5000,
         alarm_startup_grace_ms => 60000,
@@ -739,6 +783,9 @@ bootstrap(Input) when is_map(Input) ->
             tw_ms => integer(required(tw_ms, C), tw_ms, 6000, infinity),
             capx_timeout_ms => positive(required(capx_timeout_ms, C), capx_timeout_ms),
             dpa_timeout_ms => positive(required(dpa_timeout_ms, C), dpa_timeout_ms),
+            drain_timeout_ms => integer(
+                required(drain_timeout_ms, C), drain_timeout_ms, 1000, 300000
+            ),
             alarm_startup_grace_ms => integer(
                 required(alarm_startup_grace_ms, C), alarm_startup_grace_ms, 0, 86400000
             ),
@@ -1810,15 +1857,24 @@ device(E, P) ->
     end.
 
 -spec device_name(term(), atom()) -> binary().
-device_name(D, K) when is_binary(D), byte_size(D) >= 1, byte_size(D) =< 15 ->
+device_name(D, K) ->
+    device_name(D, K, os:type()).
+
+-ifdef(TEST).
+-doc "Test-build-only: validate a device name against an explicit target OS; runtime validation always uses os:type/0. Introduced in 0.1.0.".
+-endif.
+-spec device_name(term(), atom(), {atom(), atom()}) -> binary().
+device_name(D, K, {unix, linux}) when is_binary(D), byte_size(D) >= 1, byte_size(D) =< 15 ->
     ensure(
         re:run(D, <<"[/\\s\\x00]">>, [{capture, none}]) =:= nomatch,
         K,
         invalid_device
     ),
     D;
-device_name(_, K) ->
-    invalid(K, invalid_device).
+device_name(_, K, {unix, linux}) ->
+    invalid(K, invalid_device);
+device_name(_, K, _) ->
+    invalid(K, unsupported_platform).
 
 sctp_parameters(E, Transport, Sets, P) ->
     case {maps:find(<<"sctp_parameters">>, E), Transport} of

@@ -143,3 +143,134 @@ manager_rejects_invalid_known_version_digest_test() ->
         after 0 -> ok
         end
     end.
+
+backup_snapshot_pins_one_durable_generation_test() ->
+    with_backup_manager(fun(_Fixture) ->
+        {ok, Before} = opendsc_config:backup_snapshot(),
+        ?assertEqual(1, maps:get(generation, Before)),
+        ?assertMatch(
+            {ok, #{outcome := applied, version := 2, persisted := true}},
+            opendsc_config:apply(1, backup_document())
+        ),
+        {ok, Captured} = opendsc_config:backup_snapshot(),
+        ?assertEqual(2, maps:get(generation, Captured)),
+        Primary = json:decode(maps:get(primary, Captured)),
+        ?assertEqual(2, maps:get(<<"version">>, Primary)),
+        HistoryVersions = [
+            maps:get(<<"version">>, json:decode(Document))
+         || Document <- maps:get(history, Captured)
+        ],
+        ?assertEqual([1, 2], lists:sort(HistoryVersions)),
+        ?assertEqual(1, maps:get(generation, Before)),
+        ?assertNotEqual(maps:get(primary, Before), maps:get(primary, Captured))
+    end).
+
+backup_snapshot_waits_for_pending_persistence_test() ->
+    with_backup_manager(fun(_Fixture) ->
+        Flag = atomics:new(1, []),
+        atomics:put(Flag, 1, 1),
+        Hook = fun
+            ({primary, sync}, _) ->
+                case atomics:get(Flag, 1) of
+                    1 -> {return, {error, eio}};
+                    _ -> continue
+                end;
+            (_, _) ->
+                continue
+        end,
+        opendsc_config_store:with_io_test_hook(Hook, fun() ->
+            ?assertMatch(
+                {ok, #{outcome := applied, version := 2, persisted := false}},
+                opendsc_config:apply(1, backup_document())
+            ),
+            Parent = self(),
+            Worker = spawn(fun() ->
+                Parent ! {backup_snapshot, self(), opendsc_config:backup_snapshot()}
+            end),
+            receive
+                {backup_snapshot, Worker, _Result} -> error(snapshot_returned_before_persistence)
+            after 40 ->
+                ok
+            end,
+            atomics:put(Flag, 1, 0),
+            receive
+                {backup_snapshot, Worker, {ok, #{generation := 2}}} -> ok;
+                {backup_snapshot, Worker, Other} -> error({unexpected_backup_snapshot, Other})
+            after 1000 ->
+                error(backup_snapshot_did_not_resume_after_persistence)
+            end
+        end)
+    end).
+
+backup_snapshot_timeout_returns_no_artifact_test() ->
+    with_backup_manager(fun(#{directory := Directory}) ->
+        Flag = atomics:new(1, []),
+        atomics:put(Flag, 1, 1),
+        Hook = fun
+            ({primary, sync}, _) ->
+                case atomics:get(Flag, 1) of
+                    1 -> {return, {error, eio}};
+                    _ -> continue
+                end;
+            (_, _) ->
+                continue
+        end,
+        opendsc_config_store:with_io_test_hook(Hook, fun() ->
+            ?assertMatch(
+                {ok, #{outcome := applied, version := 2, persisted := false}},
+                opendsc_config:apply(1, backup_document())
+            ),
+            ?assertEqual([], backup_artifacts(Directory)),
+            ?assertEqual(
+                {error, persistence_timeout},
+                opendsc_config:backup_snapshot_test(30)
+            ),
+            ?assertEqual([], backup_artifacts(Directory))
+        end)
+    end).
+
+with_backup_manager(Fun) ->
+    opendsc_config_test_support:with_alarm_stub(fun() ->
+        opendsc_config_test_support:with_fixture("/tmp", fun(#{directory := Directory} = Fixture) ->
+            Primary = maps:get(peers_file, Fixture),
+            StateDir = maps:get(config_state_dir, Fixture),
+            ReleaseRoot = filename:join(Directory, "release"),
+            ok = file:make_dir(ReleaseRoot),
+            ok = opendsc_config_test_support:write_document(Fixture, backup_document()),
+            {ok, Bootstrap} = opendsc_config:bootstrap(#{
+                origin_host => <<"opendsc.example.net">>,
+                origin_realm => <<"example.net">>,
+                listen_address => <<"127.0.0.1">>,
+                peers_file => Primary,
+                config_state_dir => StateDir,
+                config_persist_retry_ms => 20
+            }),
+            {ok, Store} = opendsc_config_store:prepare(#{
+                peers_file => Primary,
+                config_state_dir => StateDir,
+                release_root => ReleaseRoot
+            }),
+            {ok, Pid} = opendsc_config:start_link(#{bootstrap => Bootstrap, store => Store}),
+            try
+                ok = opendsc_config:commit_boot(),
+                {ok, _} = opendsc_config:confirm_start(),
+                Fun(Fixture)
+            after
+                ok = gen_server:stop(Pid)
+            end
+        end)
+    end).
+
+backup_document() ->
+    #{<<"schema_version">> => 2, <<"peers">> => [], <<"routes">> => []}.
+
+file_names(Directory) ->
+    {ok, Names} = file:list_dir(Directory),
+    Names.
+
+backup_artifacts(Directory) ->
+    [
+        Name
+     || Name <- file_names(Directory),
+        filename:extension(Name) =:= ".bak"
+    ].

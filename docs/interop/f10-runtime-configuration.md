@@ -44,3 +44,10 @@ private configuration must not be added to the repository. See the
 [interop runbook](runbook.md) for the required wire/log pass criteria and the
 [F10 quickstart](https://github.com/bertuola/OpenDSC/blob/main/specs/010-runtime-configuration/quickstart.md) for the
 ordered acceptance evidence.
+
+On 2026-11-12, a fresh private schema-2 TCP seed with explicit listener
+assignments passed bootstrap, operational-document validation (two peers, one
+route, zero skipped entries and compiler diagnostics), and secure-path
+validation. A bounded source-tree launch request was denied by the execution
+environment; noninteractive sudo was also unavailable. No process, traffic or
+capture resulted, so these checks do not change the partial results above.

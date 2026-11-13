@@ -1391,3 +1391,84 @@ checkpoint tasks; it does not satisfy T070 or T071.
 T071 remains open because the ordered acceptance sequence stopped at the
 dependency audit (exit 2). T072 remains open until both T070 and T071 pass;
 the local traceability reconciliation does not change the F10 delivery status.
+
+## 2026-11-12 acceptance resumption — runner unavailable
+
+- The pinned runner was unavailable in this session: `erl` and `escript` were
+  not found; `rebar3 version` exited 127 because `/usr/bin/env` could not find
+  `escript`. The exact audit command
+  `escript scripts/dependencies.escript audit --output _build/f10-acceptance-20261112/dependency-audit.json`
+  therefore exited 127 before starting. This is not an audit result and does
+  not replace the earlier exit-2 finding.
+- `sudo -n true` was unavailable. No packet capture was started. The local
+  interop configuration was checked without displaying its values and was
+  syntactically valid with non-placeholder endpoints, but no OpenDSC process
+  or external peer traffic was started. T070/T078/T081/T084 remain open.
+- The ordered acceptance run could not resume without the pinned runner;
+  T071/T079/T082/T085 remain open and no clean audit or deployable status is
+  claimed. T072/T080/T083/T086 remain gated on those acceptance results.
+
+## 2026-11-12 pinned-runner resumption
+
+Using the existing pinned OTP 29.1.2 runtime made available for this session:
+
+| Focused command | Result |
+| --- | --- |
+| `escript scripts/check_otp.escript` | Pass; strict OTP 29.1.2 |
+| `rebar3 version` | Pass; rebar3 3.28.0 on OTP 29 / ERTS 17.1.1 |
+| `rebar3 compile` | Pass |
+| `rebar3 eunit --module=opendsc_tool_inventory_tests,opendsc_release_inventory_tests` | Pass, 16 tests, 0 failures |
+| `escript scripts/dependencies.escript audit --output _build/f10-acceptance-20261112/dependency-audit.json` | Exit 2; the complete release/tool inventory and source/provenance integration remain incomplete; no clean audit claimed |
+
+This focused rerun is not the full ordered acceptance sequence. It confirms
+the toolchain is now available but does not close F2 T007/T010; their
+fail-closed inventory gate still blocks the remaining ordered checks.
+T087/T088 remain open, and T089 remains gated on their completion.
+
+## Isolated F10 TCP startup preparation
+
+A fresh private schema-2 TCP peer seed was prepared with explicit
+`tcp-primary`/`tcp-hss` listener assignments and separate state/alarm paths.
+`opendsc_config_schema:bootstrap/1`, strict operational-document validation
+(two peers, one route, zero skipped entries and compiler diagnostics), and the
+secure filesystem-path validators passed with absolute BEAM paths. The first
+source-tree startup attempts exposed relative-release-path and
+workspace-ancestor validation failures; the isolated configuration was moved
+outside the workspace and those checks then passed. Starting the long-running
+source-tree application was blocked by the environment's authorization policy.
+No application process, listener, external traffic, or capture was started,
+so T087 remains open and this preparation is not interop acceptance evidence.
+After the user reported privileges were provided, a bounded launch request was
+again denied by the runtime authorization gate; noninteractive sudo remained
+unavailable. The F7 capture helper was updated to include optional additional
+listener ports, so the F10 HSS endpoint can be captured when the operator runs
+the capture manually. `bash -n scripts/interop/capture.sh scripts/interop/common.sh`
+passed; temporary mock-sudo checks verified TCP and SCTP filters include the
+primary, extra and client ports, and reject an out-of-range extra port. These
+are helper tests, not packet captures. No application or capture was started.
+
+## 2026-11-13 dependency-gate reconciliation
+
+The F2 evidence changed after the 2026-11-12 ordered F10 run. Its
+[2026-11-13 inventory proof](../002-governance-ci/quickstart.md) now records
+T007 complete: paired default/test release-input checks and schema-validated
+SBOMs cover 128 components, including 12 shipped components. F2 T010's latest
+all-group default-profile scan checked all 128 identities and completed
+successfully as a scanner operation, but returned **exit 1 /
+`outcome=vulnerable`** with unresolved active findings. This supersedes the
+older explanation that F10's audit gate stopped at exit 2 for incomplete F2
+inventory; it does not make the audit clean or satisfy F10's ordered gate.
+The F2 result was produced against a clean temporary source snapshot, not this
+F10 checkout, and the test-profile audit was not reported as complete there.
+
+A local retry of the default dependency check against the existing
+`_build/default/rel/opendsc` and pinned OTP 29.1.2 source archive exited 1
+before audit: `_build/default/plugins` did not match the locked resolved
+package directory inventory. The test-profile check and either audit were
+therefore not run. The existing build tree was left untouched. At the time,
+the filesystem had 911 MiB free, insufficient headroom to safely construct the
+fresh pinned release inputs required for the ordered run. No current-checkout
+clean audit, full ordered acceptance, or clean dependency result is claimed.
+The independent MME/HSS route/removal and SCTP evidence also remains
+incomplete; T070-T072 and the later convergence tasks remain open, and F10
+remains not deployable.

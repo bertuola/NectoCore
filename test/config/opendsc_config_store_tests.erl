@@ -60,6 +60,33 @@ external_seed_load_does_not_modify_primary_test() ->
         ?assertEqual(Primary, bytes(maps:get(peers_file, Fixture)))
     end).
 
+read_only_prepare_does_not_create_versions_directory_test() ->
+    opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
+        Versions = filename:join(maps:get(config_state_dir, Fixture), "versions"),
+        ?assertMatch(
+            {error, _},
+            opendsc_config_store:prepare_read_only(options(Fixture))
+        ),
+        ?assertEqual({error, enoent}, file:read_link_info(Versions))
+    end).
+
+read_only_prepare_leaves_existing_store_unchanged_test() ->
+    fixture(fun(Fixture, _Store) ->
+        Versions = filename:join(maps:get(config_state_dir, Fixture), "versions"),
+        BeforePrimary = bytes(maps:get(peers_file, Fixture)),
+        {ok, BeforeEntries} = file:list_dir(Versions),
+        {ok, BeforeInfo} = file:read_link_info(Versions),
+        ?assertMatch(
+            {ok, _},
+            opendsc_config_store:prepare_read_only(options(Fixture))
+        ),
+        ?assertEqual(BeforePrimary, bytes(maps:get(peers_file, Fixture))),
+        ?assertEqual({ok, BeforeEntries}, file:list_dir(Versions)),
+        {ok, AfterInfo} = file:read_link_info(Versions),
+        ?assertEqual(BeforeInfo#file_info.mode, AfterInfo#file_info.mode),
+        ?assertEqual(BeforeInfo#file_info.mtime, AfterInfo#file_info.mtime)
+    end).
+
 legacy_last_known_good_requires_its_original_digest_test() ->
     fixture(fun(Fixture, _Store) ->
         Path = maps:get(last_known_good, Fixture),

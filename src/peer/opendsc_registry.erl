@@ -21,6 +21,7 @@
     "| peers[].addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with address; count must equal local_addresses | warm | document rejection |\n",
     "| peers[].local_addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with local_address; inbound addresses must be listener addresses | warm | document rejection |\n",
     "| peers[].transport | peer_file | Enum | tcp | tcp or sctp | warm | document rejection |\n",
+    "| peers[].sctp_parameters | peer_file | Nonempty string | optional | SCTP peers only; name of a sctp_parameter_sets entry or default; omitted selects the built-in default set | warm | document rejection |\n",
     "| routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | hot | document rejection |\n",
     "| routes[].realm | peer_file | Diameter identity | required | Case-insensitive realm key; same Application-Id may have distinct ordered match expressions | hot | document rejection |\n",
     "| routes[].peer_id | peer_file | Nonempty string | optional | Legacy alternative to peers; exact id of a retained valid peer | hot | document rejection |\n",
@@ -52,7 +53,15 @@
     close_owned/0,
     await_terminal/1
 ]).
--export([routing_peer/2, routing_peer/3, routing_owners/1, routing_context/1, routing_event/3]).
+-export([
+    routing_peer/2,
+    routing_peer/3,
+    routing_owners/1,
+    routing_context/1,
+    transport_context/1,
+    path_context/2,
+    routing_event/3
+]).
 -export([stage_peer/3, abort_change/1, retire_transport/1, retire_transport/2, await_transport/2]).
 -export([prepare_listener/0, listener_result/1, await_listener/0]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2, code_change/3]).
@@ -87,7 +96,7 @@ endpoints(Tcp, Socket, Local, LPort, Remote, RPort) ->
 -spec connect_start_failed(pid(), term()) -> ok | {error, unknown_connect_owner}.
 connect_start_failed(Owner, Reason) ->
     gen_server:call(?MODULE, {connect_start_failed, Owner, Reason}).
--doc "Record the actual local and remote address sets of an SCTP association for its transport process. Returns ok. Introduced in 0.1.0.".
+-doc "Record actual SCTP address sets for a live registered transport; refreshes do not repeat association-up events. Returns ok or {error, closed_owner}. Introduced in 0.1.0.".
 sctp_endpoints(Pid, Socket, Locals, LPort, Remotes, RPort, Device) ->
     gen_server:call(
         ?MODULE, {sctp_endpoints, Pid, Socket, Locals, LPort, Remotes, RPort, Device}
@@ -126,6 +135,14 @@ routing_owners(Id) -> gen_server:call(?MODULE, {routing_owners, Id}).
 -doc "Snapshot only allowlisted ingress diagnostics for request-local late-failure observations; never return connectivity or payload state. Introduced in 0.1.0. Unreleased F3 addition.".
 -spec routing_context(diameter:peer_ref()) -> map().
 routing_context(Owner) -> gen_server:call(?MODULE, {routing_context, Owner}).
+-doc "Snapshot only allowlisted diagnostics for a registered transport process, including its admitted peer identity; never return connectivity or payload state. Introduced in 0.1.0.".
+-spec transport_context(pid()) -> map().
+transport_context(Transport) -> gen_server:call(?MODULE, {transport_context, Transport}).
+-doc "Check an SCTP path for a registered transport or its owner against serialized admission, liveness, generation and observed-address state, returning only allowlisted context. Introduced in 0.1.0.".
+-spec path_context(pid(), inet:ip_address()) ->
+    {ok, map()} | {ignore, atom(), map()}.
+path_context(Transport, Address) ->
+    gen_server:call(?MODULE, {path_context, Transport, Address}).
 -doc "Emit a routing observation with the actual ingress connection context and safe message fields. Introduced in 0.1.0. Unreleased F3 addition.".
 -spec routing_event(diameter:peer_ref(), binary(), map()) -> ok.
 routing_event(Owner, Event, Fields) ->
@@ -281,12 +298,24 @@ handle_call({routing_event, Owner, Event, Fields}, _, S) ->
     {reply, ok, S};
 handle_call({routing_context, Owner}, _, S) ->
     C = lookup(maps:get(table, S), {owner, Owner}),
-    Context =
-        case C of
-            #{transport := sctp} -> sctp_log_fields(C);
-            _ -> C
+    {reply, diagnostic_context(C), S};
+handle_call({transport_context, Transport}, _, S) ->
+    C = lookup(maps:get(table, S), {tcp, Transport}),
+    {reply, diagnostic_context(C), S};
+handle_call({path_context, Transport, Address}, _, S) ->
+    T = maps:get(table, S),
+    C =
+        case lookup(T, {tcp, Transport}) of
+            Empty when map_size(Empty) =:= 0 -> lookup(T, {owner, Transport});
+            Registered -> Registered
         end,
-    {reply, maps:with(opendsc_log_events:common_fields(), Context), S};
+    Context = diagnostic_context(unadmitted_log_context(C)),
+    Reply =
+        case path_status(C, maps:get(tcp, C, Transport), Address, S) of
+            live -> {ok, Context};
+            Reason -> {ignore, Reason, Context}
+        end,
+    {reply, Reply, S};
 handle_call({await_terminal, _}, _, #{monitors := Ms, service_active := false} = S) when
     map_size(Ms) =:= 0
 ->
@@ -467,6 +496,7 @@ handle_call({endpoints, Tcp, Socket, Local, LPort, Remote, RPort}, _, S) ->
     C = Base#{
         tcp => Tcp,
         socket => Socket,
+        transport_protocol => tcp,
         local_address => Local,
         local_port => LPort,
         remote_address => Remote,
@@ -480,27 +510,18 @@ handle_call({endpoints, Tcp, Socket, Local, LPort, Remote, RPort}, _, S) ->
     end,
     {reply, ok, monitor_pid(Tcp, S)};
 handle_call({sctp_endpoints, Pid, Socket, Locals, LPort, Remotes, RPort, Device}, _, S) ->
-    T = maps:get(table, S),
-    C = (lookup(T, {tcp, Pid}))#{
-        tcp => Pid,
-        socket => Socket,
-        transport => sctp,
-        transport_protocol => sctp,
-        local_address => hd(Locals),
-        local_addresses => Locals,
-        local_port => LPort,
-        remote_address => hd(Remotes),
-        remote_addresses => Remotes,
-        remote_port => RPort,
-        bound_device => Device
-    },
-    true = ets:insert(T, {{tcp, Pid}, C}),
-    case maps:find(owner, C) of
-        {ok, Owner} -> true = ets:insert(T, {{owner, Owner}, C});
-        error -> ok
-    end,
-    opendsc_log:emit(<<"diameter.sctp.association_up">>, sctp_log_fields(C)),
-    {reply, ok, monitor_pid(Pid, S)};
+    Existing = lookup(maps:get(table, S), {tcp, Pid}),
+    case Existing of
+        #{owner := Owner} when is_pid(Owner) ->
+            case is_process_alive(Owner) andalso is_process_alive(Pid) of
+                true ->
+                    record_sctp_endpoints(Pid, Socket, Locals, LPort, Remotes, RPort, Device, Existing, S);
+                false ->
+                    {reply, {error, closed_owner}, S}
+            end;
+        _ ->
+            {reply, {error, closed_owner}, S}
+    end;
 handle_call({admit, _, _, _}, _, #{stopping := true} = S) ->
     {reply, discard, S};
 handle_call({admit, Owner, Host, Realm}, _, S) ->
@@ -583,7 +604,20 @@ handle_call({disconnect, Tcp, Direction, Request, Hop, End, Cause}, _, S) ->
                             <<"diameter.peer.dpr_sent">>,
                             C#{disconnect_cause => Cause}
                         ),
-                        C#{outgoing_dpr => {Hop, End, erlang:monotonic_time(millisecond)}}
+                        case {Cause, opendsc_lifecycle:drain_status()} of
+                            {2, #{phase := disconnecting}} ->
+                                opendsc_log:emit(<<"node.peer_disconnect_sent">>, #{
+                                    phase => disconnecting,
+                                    outcome => sent,
+                                    disconnect_cause => 2
+                                });
+                            _ ->
+                                ok
+                        end,
+                        C#{
+                            outgoing_dpr => {Hop, End, erlang:monotonic_time(millisecond)},
+                            outgoing_disconnect_cause => Cause
+                        }
                 end;
             {recv, true} ->
                 opendsc_log:emit(<<"diameter.peer.dpr_received">>, C#{disconnect_cause => Cause}),
@@ -1039,17 +1073,57 @@ complete_disconnect(
     } = C,
     S
 ) ->
-    case maps:get(dpa_received, C, false) orelse maps:get(dpa_timeout_logged, C, false) of
-        true ->
-            C;
-        false ->
-            opendsc_log:emit(
-                <<"diameter.peer.dpa_timeout">>,
-                C#{deadline_ms => maps:get(dpa_timeout_ms, maps:get(config, S), 2000)}
-            ),
-            C#{dpa_timeout_logged => true}
-    end;
+    Updated =
+        case maps:get(dpa_received, C, false) orelse maps:get(dpa_timeout_logged, C, false) of
+            true ->
+                C;
+            false ->
+                opendsc_log:emit(
+                    <<"diameter.peer.dpa_timeout">>,
+                    C#{deadline_ms => maps:get(dpa_timeout_ms, maps:get(config, S), 2000)}
+                ),
+                C#{dpa_timeout_logged => true}
+        end,
+    record_shutdown_disconnect(Updated);
 complete_disconnect(C, _) ->
+    record_shutdown_disconnect(C).
+
+record_shutdown_disconnect(
+    #{
+        outgoing_disconnect_cause := 2,
+        outgoing_dpr := {_, _, _},
+        tcp_terminated := true
+    } = C
+) ->
+    case {maps:get(shutdown_disconnect_recorded, C, false), opendsc_lifecycle:drain_status()} of
+        {true, _} ->
+            C;
+        {false, #{phase := disconnecting}} ->
+            Dpa =
+                case maps:get(dpa_received, C, false) of
+                    true -> received;
+                    false -> timeout
+                end,
+            case
+                opendsc_lifecycle:record_peer_disconnect(#{
+                    cause => 2,
+                    dpr_sent => true,
+                    dpa => Dpa,
+                    terminal => joined
+                })
+            of
+                ok ->
+                    C#{shutdown_disconnect_recorded => true};
+                {error, _Reason} ->
+                    opendsc_log:emit(<<"diameter.integration.error">>, #{
+                        reason => shutdown_failed
+                    }),
+                    C
+            end;
+        _ ->
+            C
+    end;
+record_shutdown_disconnect(C) ->
     C.
 
 finish_join(#{monitors := Ms, terminal_waiter := {From, Timer}} = S) when
@@ -1482,18 +1556,87 @@ matches(P, H, R, C) ->
             opendsc_config:identity_host(H) andalso
         opendsc_config:identity_realm(maps:get(origin_realm, P)) =:=
             opendsc_config:identity_realm(R).
+record_sctp_endpoints(Pid, Socket, Locals, LPort, Remotes, RPort, Device, Existing, S) ->
+    T = maps:get(table, S),
+    C = Existing#{
+        tcp => Pid,
+        socket => Socket,
+        transport => sctp,
+        transport_protocol => sctp,
+        local_address => hd(Locals),
+        local_addresses => Locals,
+        local_port => LPort,
+        remote_address => hd(Remotes),
+        remote_addresses => Remotes,
+        remote_port => RPort,
+        bound_device => Device
+    },
+    true = ets:insert(T, {{tcp, Pid}, C}),
+    case maps:find(owner, C) of
+        {ok, Owner} -> true = ets:insert(T, {{owner, Owner}, C});
+        error -> ok
+    end,
+    case maps:get(socket, Existing, undefined) =:= Socket andalso
+        maps:get(transport, Existing, undefined) =:= sctp
+    of
+        true -> ok;
+        false -> opendsc_log:emit(<<"diameter.sctp.association_up">>, sctp_log_fields(C))
+    end,
+    {reply, ok, monitor_pid(Pid, S)}.
+
 sctp_down(Pid, Reason, #{transport := sctp, tcp := Pid} = C) ->
     opendsc_log:emit(
         <<"diameter.sctp.association_down">>, (sctp_log_fields(C))#{reason => down_reason(Reason)}
     );
 sctp_down(_, _, _) ->
     ok.
+path_status(#{transport := sctp, owner := Owner, tcp := Transport} = C, Transport, Address, S) when
+    is_pid(Owner)
+->
+    Closed =
+        not is_process_alive(Owner) orelse not is_process_alive(Transport) orelse
+            maps:get(tcp_terminated, C, false) orelse maps:is_key(terminal_at, C),
+    case {Closed, generation_retiring(C, S)} of
+        {true, _} ->
+            path_owner_closed;
+        {_, true} ->
+            path_owner_retired;
+        {false, false} ->
+            Up =
+                not maps:get(stopping, S) andalso maps:get(admission_accepted, C, false) andalso
+                    maps:get(admitted, C, false) andalso maps:get(up_reported, C, false),
+            case {Up, lists:member(Address, maps:get(remote_addresses, C, []))} of
+                {false, _} -> path_peer_not_up;
+                {true, false} -> path_address_unknown;
+                {true, true} -> live
+            end
+    end;
+path_status(_, _, _, _) ->
+    path_owner_unknown.
 sctp_log_fields(C) ->
-    C#{
+    Parameters =
+        case C of
+            #{peer := #{sctp_params := Params} = Peer} ->
+                opendsc_sctp_params:event_fields(
+                    Params,
+                    maps:get(sctp_parameters, Peer, <<"default">>),
+                    length(maps:get(addresses, Peer))
+                );
+            _ ->
+                #{}
+        end,
+    (maps:merge(C, Parameters))#{
         sctp_local_addresses => maps:get(local_addresses, C, null),
         sctp_remote_addresses => maps:get(remote_addresses, C, null),
         bound_device => maps:get(bound_device, C, null)
     }.
+diagnostic_context(C) ->
+    Context =
+        case C of
+            #{transport := sctp} -> sctp_log_fields(C);
+            _ -> C
+        end,
+    maps:with(opendsc_log_events:common_fields(), Context).
 down_reason({shutdown, R}) when is_atom(R) -> R;
 down_reason(R) when is_atom(R) -> R;
 down_reason(_) -> transport_down.
