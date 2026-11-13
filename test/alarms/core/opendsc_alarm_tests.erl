@@ -85,6 +85,45 @@ reject_unconfigured_peer_test() ->
         ?assertEqual([], opendsc_alarm:active())
     end).
 
+sctp_path_alarm_uses_configured_peer_and_remote_address_test() ->
+    with_manager(fun() ->
+        Previous = persistent_term:get({opendsc, config}, undefined),
+        Peer = #{
+            id => <<"peer/one">>,
+            transport => sctp,
+            addresses => [{127, 0, 0, 2}]
+        },
+        Object = {peer, <<"peer/one/127.0.0.2">>},
+        try
+            persistent_term:put({opendsc, config}, #{
+                peer_revisions => #{<<"peer/one">> => one},
+                operational => #{peers => [Peer]}
+            }),
+            ok = opendsc_alarm:raise(sctp_path_down, Object, minor, #{reason => sctp_path_down}),
+            ?assertMatch([#{key := {sctp_path_down, Object}}], await_active(1)),
+            ?assertEqual(
+                {error, invalid_alarm},
+                opendsc_alarm:raise(
+                    sctp_path_down, {peer, <<"peer/one/127.0.0.3">>}, minor, #{}
+                )
+            ),
+            ?assertEqual(
+                {error, invalid_alarm},
+                opendsc_alarm:raise(sctp_path_down, {peer, <<"unknown/127.0.0.2">>}, minor, #{})
+            ),
+            persistent_term:put({opendsc, config}, #{
+                peer_revisions => #{}, operational => #{peers => []}
+            }),
+            ok = opendsc_alarm:clear(sctp_path_down, Object),
+            ?assertEqual([], await_active(0))
+        after
+            case Previous of
+                undefined -> persistent_term:erase({opendsc, config});
+                _ -> persistent_term:put({opendsc, config}, Previous)
+            end
+        end
+    end).
+
 condition_transitions_are_fenced_by_committed_version_test() ->
     with_manager(fun() ->
         Key = {peer_down, {peer, <<"peer-1">>}},

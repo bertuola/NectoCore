@@ -55,8 +55,8 @@ catalogue() ->
         catalogue_entry(
             sctp_path_down,
             <<"Configured peer and remote SCTP address">>,
-            <<"An SCTP path of an established association is no longer active">>,
-            <<"The path is active again">>,
+            <<"An SCTP path of a live association is inactive, including at connect time">>,
+            <<"The path becomes active or its association closes">>,
             <<"Check the network path to the remote address">>
         ),
         catalogue_entry(
@@ -108,7 +108,10 @@ lookup(sctp_path_down) ->
     definition(minor, communicationsAlarm, sctp_path_down, <<"SCTP path down">>);
 lookup(sctp_parameters_inconsistent) ->
     definition(
-        warning, communicationsAlarm, sctp_parameters_inconsistent, <<"SCTP parameters inconsistent">>
+        warning,
+        processingErrorAlarm,
+        sctp_parameters_inconsistent,
+        <<"SCTP parameters inconsistent">>
     );
 lookup(memory_high) ->
     definition(major, environmentalAlarm, memory_high, <<"Memory high">>);

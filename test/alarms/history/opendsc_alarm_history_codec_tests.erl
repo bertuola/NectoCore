@@ -23,6 +23,47 @@ round_trip_historical_alarm_test() ->
     ?assertEqual(<<"Memory high">>, maps:get(<<"specific_problem">>, Stored)),
     ?assertEqual({ok, 42, Record}, opendsc_alarm_history_codec:decode(Json)).
 
+sctp_alarm_reasons_round_trip_test() ->
+    lists:foreach(
+        fun({Type, Object, Severity, EventType}) ->
+            {ok, Definition} = opendsc_alarm_defs:lookup(Type),
+            ?assertEqual(EventType, maps:get(event_type, Definition)),
+            Record = #{
+                transition => raised,
+                alarm => Definition#{
+                    key => {Type, Object},
+                    severity => Severity,
+                    details => #{reason => Type},
+                    first_raised => 100,
+                    last_changed => 100,
+                    cleared_at => undefined
+                }
+            },
+            {ok, Json} = opendsc_alarm_history_codec:encode(1, Record),
+            ?assertEqual({ok, 1, Record}, opendsc_alarm_history_codec:decode(Json))
+        end,
+        [
+            {sctp_path_down, {peer, <<"peer-1/127.0.0.2">>}, minor, communicationsAlarm},
+            {sctp_parameters_inconsistent, {peer, <<"peer-1">>}, warning, processingErrorAlarm}
+        ]
+    ).
+
+legacy_sctp_consistency_classification_round_trip_test() ->
+    {ok, Definition} = opendsc_alarm_defs:lookup(sctp_parameters_inconsistent),
+    Record = #{
+        transition => raised,
+        alarm => Definition#{
+            key => {sctp_parameters_inconsistent, {peer, <<"peer-1">>}},
+            event_type => communicationsAlarm,
+            details => #{reason => sctp_parameters_inconsistent},
+            first_raised => 100,
+            last_changed => 100,
+            cleared_at => undefined
+        }
+    },
+    {ok, Json} = opendsc_alarm_history_codec:encode(1, Record),
+    ?assertEqual({ok, 1, Record}, opendsc_alarm_history_codec:decode(Json)).
+
 corrupt_and_unrecognized_json_is_rejected_test() ->
     lists:foreach(
         fun(Json) ->

@@ -8,7 +8,10 @@
     "| alarm_history_disk_limit | bootstrap | Integer | 100000 | 1 through 1000000 and at least alarm_history_limit | cold | startup failure |\n",
     "| alarm_history_path | bootstrap | Absolute filesystem path | required | Private Linux path outside the release | cold | startup failure |\n",
     "| alarm_memory_clear_threshold | bootstrap | Number | 0.6 | 0 through 1 and less than the os_mon raise threshold | cold | startup failure |\n",
-    "| alarm_disk_clear_threshold | bootstrap | Number | 0.7 | 0 through 1 and less than the os_mon raise threshold | cold | startup failure |\n"
+    "| alarm_disk_clear_threshold | bootstrap | Number | 0.7 | 0 through 1 and less than the os_mon raise threshold | cold | startup failure |\n",
+    "| peers[].id | peer_file | Nonempty string | required | Unique within the file; duplicates and unknown fields reject the complete document | warm | document rejection |\n",
+    "| peers[].addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with address; count must equal local_addresses | warm | document rejection |\n",
+    "| peers[].transport | peer_file | Enum | tcp | tcp or sctp | warm | document rejection |\n"
 >>.
 -behaviour(gen_server).
 -define(HISTORY_IO_TIMEOUT, 300000).
@@ -1086,6 +1089,37 @@ valid_submission(Type, Object, Severity, {clear_alarm, {opendsc_alarm, Type, Obj
 valid_submission(Type, Object, Severity, _, State) ->
     valid_alarm(Type, Object, Severity, State).
 
+configured_object(sctp_path_down, {peer, Object}, State) ->
+    case binary:matches(Object, <<"/">>) of
+        [] ->
+            false;
+        Matches ->
+            {Position, _} = lists:last(Matches),
+            PeerId = binary:part(Object, 0, Position),
+            Address = binary:part(Object, Position + 1, byte_size(Object) - Position - 1),
+            case inet:parse_strict_address(binary_to_list(Address)) of
+                {ok, Remote} ->
+                    case configuration_snapshot(State) of
+                        #{peer_revisions := Revisions, operational := #{peers := Peers}} ->
+                            maps:is_key(PeerId, Revisions) andalso
+                                lists:any(
+                                    fun
+                                        (#{id := Id, transport := sctp, addresses := Addresses}) ->
+                                            Id =:= PeerId andalso lists:member(Remote, Addresses);
+                                        (_) ->
+                                            false
+                                    end,
+                                    Peers
+                                );
+                        undefined ->
+                            lists:member(PeerId, maps:get(peers, State));
+                        _ ->
+                            false
+                    end;
+                {error, _} ->
+                    false
+            end
+    end;
 configured_object(_, {peer, Id}, State) ->
     case configuration_snapshot(State) of
         #{peer_revisions := PeerRevisions} ->

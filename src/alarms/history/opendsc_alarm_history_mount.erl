@@ -87,7 +87,7 @@ parse_line(Line) ->
                         }
                     of
                         {true, true, true, {ok, Root}, {ok, Point}} ->
-                            case valid_path(Root) andalso valid_path(Point) of
+                            case valid_mount_root(Fs, Root) andalso valid_path(Point) of
                                 true -> {ok, #{device => Device, root => Root, point => Point}};
                                 false -> error
                             end;
@@ -100,6 +100,14 @@ parse_line(Line) ->
         _ ->
             error
     end.
+
+valid_mount_root(<<"nsfs">>, <<"net:[", Rest/binary>> = Root) when byte_size(Rest) > 0 ->
+    case binary:last(Rest) of
+        $] -> digits(binary:part(Rest, 0, byte_size(Rest) - 1));
+        _ -> valid_path(Root)
+    end;
+valid_mount_root(_, Root) ->
+    valid_path(Root).
 
 digits(<<>>) -> false;
 digits(Value) -> lists:all(fun(C) -> C >= $0 andalso C =< $9 end, binary_to_list(Value)).
@@ -137,7 +145,10 @@ check_mounts(History, Release, Mounts) ->
         under(History, Point) orelse under(Release, Point) orelse under(Point, Release)
     ],
     Points = [Point || #{point := Point} <- Relevant],
-    case length(Points) =:= length(lists:usort(Points)) of
+    case
+        length(Points) =:= length(lists:usort(Points)) andalso
+            lists:all(fun(#{root := Root}) -> valid_path(Root) end, Relevant)
+    of
         false ->
             {error, ambiguous_mount};
         true ->

@@ -51,6 +51,23 @@ escaped_mount_paths_test() ->
         opendsc_alarm_history_mount:check(<<"/srv/hist dir">>, <<"/opt/release">>, Info)
     ).
 
+unrelated_network_namespace_mount_test() ->
+    Info = <<
+        "10 1 8:1 / / rw - ext4 /dev/x rw\n",
+        "11 10 0:4 net:[4026533000] /run/netns/f8 rw - nsfs nsfs rw\n"
+    >>,
+    ?assertEqual(
+        ok, opendsc_alarm_history_mount:check(<<"/srv/history">>, <<"/opt/release">>, Info)
+    ),
+    ?assertEqual(
+        {error, ambiguous_mount},
+        opendsc_alarm_history_mount:check(<<"/run/netns/f8">>, <<"/opt/release">>, Info)
+    ),
+    ?assertEqual(
+        {error, ambiguous_mount},
+        opendsc_alarm_history_mount:check(<<"/srv/history">>, <<"/run/netns">>, Info)
+    ).
+
 ambiguous_or_malformed_topology_fails_closed_test() ->
     lists:foreach(
         fun(Info) ->

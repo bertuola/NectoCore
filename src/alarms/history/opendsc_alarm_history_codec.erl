@@ -204,7 +204,7 @@ validate(
             (Cleared =:= undefined orelse valid_time(Cleared))
     of
         true ->
-            {ok, Definition} = opendsc_alarm_defs:lookup(Type),
+            {ok, Definition} = historical_definition(Type, EventTypeBin),
             Alarm = Definition#{
                 key => {Type, Object},
                 severity => Severity,
@@ -234,12 +234,18 @@ valid_object(Type, Object, Severity) ->
     opendsc_alarm_defs:valid(Type, Object, Severity).
 
 valid_definition(Type, EventType, Cause, Problem) ->
-    case opendsc_alarm_defs:lookup(Type) of
+    case historical_definition(Type, EventType) of
         {ok, #{event_type := E, probable_cause := C, specific_problem := Problem}} ->
             EventType =:= atom_to_binary(E, utf8) andalso Cause =:= atom_to_binary(C, utf8);
         _ ->
             false
     end.
+
+historical_definition(sctp_parameters_inconsistent, <<"communicationsAlarm">>) ->
+    {ok, Definition} = opendsc_alarm_defs:lookup(sctp_parameters_inconsistent),
+    {ok, Definition#{event_type => communicationsAlarm}};
+historical_definition(Type, _) ->
+    opendsc_alarm_defs:lookup(Type).
 
 valid_time(Time) ->
     is_integer(Time) andalso Time >= 0 andalso Time =< 16#7FFFFFFFFFFFFFFF.
