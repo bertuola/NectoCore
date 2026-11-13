@@ -12,8 +12,9 @@ An Erlang/OTP learning project for Diameter routing and governance, following IE
 
 The current implementation extends the F1 peer foundation with F3 relay routing
 and the F6 routing model; F10 runtime configuration is in progress.
-F2, F10 and Linux/release acceptance gates remain open. The roadmap plans three
-roles, selectable per Diameter application and realm:
+F2 inventory checks pass, but its dependency audits report vulnerabilities.
+F2, F8, F10, and F11 feature-specific acceptance gates remain open. The roadmap
+plans three roles, selectable per Diameter application and realm:
 
 - **Relay agent**: F1 exchanges capabilities and maintains peers; F3 adds realm routes to an eligible admitted peer. F6 adds typed decoding only for configured AVP rules, without rewriting payloads. F10 adds a local runtime configuration API, pending acceptance.
 - **Proxy agent (DRA / DEA)**: planned screening, modification and rejection; GSMA IR.88 border functions and PCRF session binding are not implemented.
@@ -31,13 +32,13 @@ The roadmap builds the routing agent (DRA) first and adds the edge (DEA) functio
 | F2  | Project governance and CI                        | In progress; acceptance gates open                             |
 | F3  | S6a/S6d relay routing                            | Implemented locally; F3 acceptance verified                     |
 | F4  | Structured logging completion                    | Implemented locally; F4 local acceptance verified                |
-| F5  | Alarm management (SASL, os_mon)                  | In progress; acceptance gates open                              |
+| F5  | Alarm management (SASL, os_mon)                  | Implemented locally; Linux acceptance passed (T025)             |
 | F6  | Routing model (precedence, selection, failover)  | Implemented locally; F6 acceptance gates verified               |
-| F7  | Interoperability lab                             | On stand-by; F8 proceeds first                                 |
-| F8  | SCTP transport                                   | In progress (implementation)                                 |
+| F7  | Interoperability lab                             | Runbook/scripts drafted; external MME/HSS pass pending           |
+| F8  | SCTP transport                                   | Implemented locally; privileged validation passed; interop pending |
 | F9  | TLS over TCP with identity validation            | Not started                                                    |
 | F10 | Runtime configuration with rollback and recovery | In progress; acceptance gates open                             |
-| F11 | Operational lifecycle                            | Not started                                                    |
+| F11 | Operational lifecycle                            | In progress; acceptance gates open                             |
 | F12 | S6a proxy mode with screening and validation     | Not started                                                    |
 | F13 | Edge middleware with in-node backends            | Not started                                                    |
 | F14 | Topology hiding                                  | Not started                                                    |
@@ -55,6 +56,12 @@ The roadmap builds the routing agent (DRA) first and adds the edge (DEA) functio
 
 The full roadmap, with dependencies and the Spec Kit commands for each feature, is in [docs/project-plan.md](https://github.com/bertuola/OpenDSC/blob/main/docs/project-plan.md).
 
+**Dependency status (2026-11-13):** In a temporary clean snapshot on pinned
+OTP, default and test inventory checks passed (128 components, 12 shipped).
+Both OSV audits completed but returned `vulnerable`, with 11 affected component
+identities and 26 advisory references in each profile. F2 audit acceptance
+remains open; see the [F2 validation record](specs/002-governance-ci/quickstart.md).
+
 ## Capabilities
 
 Nothing is released yet. F1 local acceptance, including T051, passed on Linux
@@ -63,9 +70,9 @@ smoke and all five F1 TCP interoperability cases passed against external peers
 using a release built from the uncommitted worktree. This does not establish
 production deployment acceptance; the startup alarm-sampling error remains
 unexplained. See the [interop evidence](docs/interop/mme-hss.md#packaged-tcp-two-peer-wire-evidence-on-2026-11-13).
-The Windows interactive shell startup and
-2026-11-06 inbound loopback CER/CEA handshake (2001 DIAMETER_SUCCESS) are also
-user-verified. See the [measured T051 validation](https://github.com/bertuola/OpenDSC/blob/main/specs/001-peer-connectivity/quickstart.md#t051-shell-and-plain-release-validation).
+The Windows interactive shell startup and 2026-11-06 inbound loopback CER/CEA
+handshake (2001 DIAMETER_SUCCESS) are historical test evidence only, not
+Windows deployment support. See the [measured T051 validation](https://github.com/bertuola/OpenDSC/blob/main/specs/001-peer-connectivity/quickstart.md#t051-shell-and-plain-release-validation).
 It delivers peer connectivity:
 
 - Diameter peer connections over TCP, IPv4 or IPv6, each peer configured as inbound or outbound, with dedicated inbound listener endpoints (the primary defaults to port 3868).
@@ -78,9 +85,9 @@ It delivers peer connectivity:
   preservation, hashed-session routing events and bounded send-intent telemetry.
   S6a/S6d ULR/AIR are test scenarios, not local HSS behavior or payload screening.
   F3 full tests pass with fresh 89.52% combined core coverage (829/926 lines);
-  unfinished complete F2 inventory/provenance/audit work is tracked externally,
-  not as a F3 feature-acceptance prerequisite. F2 fail-closed checks and release
-  restrictions remain unchanged.
+  complete F2 inventory checks pass, but its OSV audits report vulnerabilities;
+  F2 acceptance remains open and is tracked separately from F3. F2 fail-closed
+  checks and release restrictions remain unchanged.
 
 ### Current limitations
 
@@ -94,17 +101,27 @@ It delivers peer connectivity:
   and [verification record](https://github.com/bertuola/OpenDSC/blob/main/specs/006-routing-model/quickstart.md).
   Local backend delivery remains deferred to F13. The F1 base
   callbacks still reject rather than route.
-- TCP only: no SCTP (F8) or TLS (F9).
+- F8 SCTP is implemented locally and privileged validation passed, but the
+  latest ordered acceptance attempt failed an EUnit native-closure check.
+  Ordered acceptance and independent F7 SCTP interoperability remain open.
+  TLS (F9) is not implemented.
 - Relay role only: no proxy behaviour, screening, topology hiding or middleware.
 - F10's in-node configuration API supports version-checked route/peer changes,
   rollback and recovery, but full validation and independent interoperability
   remain open. Bootstrap/listener-catalogue changes require restart; editing
   configuration files does not hot-reload the running node.
 - F5 alarm management is implemented locally, with Linux persistent-history and
-  sampler-service preflight; acceptance gates remain open. F5 is explicitly
-  disabled on Windows, where alarms are not available.
+  sampler-service preflight; pinned Linux acceptance passed locally (T025).
+  F5 is explicitly disabled on Windows, where alarms are not available.
+- F11 lifecycle implementation is in progress: local liveness/readiness,
+  systemd `Type=notify`, bounded request draining, protected backup/restore,
+  and release upgrade/rollback procedures are implemented. Real systemd-host,
+  independent F7 interoperability, F10 snapshot, and final acceptance gates
+  remain open. See the [lifecycle guide](docs/operations/lifecycle.md) and
+  [F11 validation record](specs/011-operational-lifecycle/quickstart.md).
 - External MME/HSS testing verified F1 TCP cases; the full F7 pass has not been
-  completed or signed off. See [interop status](docs/interop/README.md).
+  completed or signed off. F8 privileged validation has passed; independent
+  SCTP verification remains pending. See [interop status](docs/interop/README.md).
 
 ## Requirements
 
@@ -115,11 +132,11 @@ It delivers peer connectivity:
 - Linux is the only supported deployment target. Windows deployment, release
   artifacts and feature parity are not required. Existing Windows-compatible
   behavior and historical test evidence do not imply a support commitment.
-  Individual Linux, feature and release acceptance gates remain open.
-- Focused Linux runtime validation uses pinned OTP 29.1.2 in WSL, including
-  packaged startup with a transient sampler unit. Persistent-unit/reboot,
-  slow-storage, complete Linux and release acceptance remain open. General
-  application service lifecycle integration is planned for F11.
+  Other feature-specific Linux, hosted and release acceptance gates remain
+  open.
+- F5's Linux persistence, privacy, sampler-service, slow-storage and reboot
+  acceptance passed locally on pinned OTP 29.1.2 (T025). Production-deployment,
+  hosted and release acceptance remain open.
 
 From later features: Elixir 1.20.x, tested with 1.20.2 (F15), the `sctp` kernel module and `lksctp-tools` (F8).
 
@@ -127,8 +144,8 @@ From later features: Elixir 1.20.x, tested with 1.20.2 (F15), the `sctp` kernel 
 
 <!-- Confirm the paths against the repository. -->
 
-The following Windows PowerShell commands remain optional contributor
-instructions, not supported deployment or Linux acceptance procedures:
+These optional Windows PowerShell commands are for contributor checks only.
+They do not build supported deployment artifacts; build releases on Linux:
 
 <!-- example: manual; reason: full checkout and validation steps are contributor-operated instructions -->
 
@@ -146,13 +163,13 @@ rebar3 cover --verbose
 # Interactive shell with the application started
 rebar3 shell
 
-# Release
-rebar3 release
+# Windows release and deployment are unsupported.
+# Use the Linux release commands below.
 ```
 
-Do not deploy a Windows-built release on Linux. Build the Linux release on the
-Linux server or a Linux build host matching its architecture, then start it in
-the foreground. Stop the release from another terminal in the release directory:
+Build and deploy releases only on Linux. Use a Linux host matching the server's
+architecture, then start the release in the foreground. Stop it from another
+terminal in the release directory:
 
 <!-- example: manual; reason: foreground Linux release startup is an operator procedure, not an isolated smoke test -->
 
@@ -165,8 +182,10 @@ cd _build/default/rel/opendsc
 ./bin/opendsc stop
 ```
 
-The foreground command is not a systemd integration; managed service lifecycle
-support is planned for F11.
+The foreground command is not a systemd integration. F11 provides a
+`Type=notify` unit and local readiness/status API; real systemd-host,
+independent F7 interoperability, and F10 snapshot acceptance remain open.
+See the [lifecycle guide](docs/operations/lifecycle.md).
 
 ### Application lifecycle in Eshell
 
@@ -211,6 +230,7 @@ matching address; see `docs/configuration.md` for the full reference):
       "origin_realm": "epc.mnc001.mcc001.3gppnetwork.org",
       "direction": "outbound",
       "address": "10.0.1.20",
+      "local_address": "10.0.1.10",
       "port": 3868
     },
     {

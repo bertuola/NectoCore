@@ -178,6 +178,30 @@ Alarm management is disabled on this platform.
 | --- | --- | --- | --- |
 | `reason` | `reason` | Reason alarm management is disabled. | `operational` |
 
+### `alarm.disk_sampler.error`
+
+The disk sampler could not start or complete an operational action.
+
+**Trigger:** The disk sampler could not start or complete an operational action.
+
+**Level:** `error`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `reason` | `reason` | Bounded disk-sampler startup or service failure category. | `operational` |
+
+### `alarm.disk_sampler.request_rejected`
+
+The disk sampler rejected an invalid or unauthenticated request.
+
+**Trigger:** The disk sampler rejected an invalid or unauthenticated request.
+
+**Level:** `warning`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `reason` | `reason` | Bounded disk-sampler request rejection category. | `operational` |
+
 ### `alarm.raised`
 
 An alarm condition became active.

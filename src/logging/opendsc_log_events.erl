@@ -53,6 +53,18 @@ events() ->
             [{reason, <<"Reason alarm management is disabled.">>}]
         ),
         definition(
+            <<"alarm.disk_sampler.error">>,
+            <<"The disk sampler could not start or complete an operational action.">>,
+            error,
+            [{reason, <<"Bounded disk-sampler startup or service failure category.">>}]
+        ),
+        definition(
+            <<"alarm.disk_sampler.request_rejected">>,
+            <<"The disk sampler rejected an invalid or unauthenticated request.">>,
+            warning,
+            [{reason, <<"Bounded disk-sampler request rejection category.">>}]
+        ),
+        definition(
             <<"alarm.raised">>,
             <<"An alarm condition became active.">>,
             warning,
@@ -720,6 +732,8 @@ level(<<"diameter.routing.selected">>, _) -> debug;
 level(<<"diameter.routing.failover">>, _) -> info;
 level(<<"alarm.raised">>, _) -> warning;
 level(<<"alarm.changed">>, _) -> warning;
+level(<<"alarm.disk_sampler.error">>, _) -> error;
+level(<<"alarm.disk_sampler.request_rejected">>, _) -> warning;
 level(<<"diameter.routing.rejected">>, _) -> warning;
 level(<<"config.route_invalid">>, _) -> warning;
 level(<<"config.bootstrap_invalid">>, _) -> error;

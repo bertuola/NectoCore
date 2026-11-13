@@ -1,6 +1,51 @@
 -module(opendsc_log_tests).
 -include_lib("eunit/include/eunit.hrl").
 
+f4_configuration_is_idempotent_test() ->
+    {ok, OriginalHandler} = logger:get_handler_config(default),
+    OriginalPrimary = logger:get_primary_config(),
+    try
+        ?assertEqual(ok, opendsc_log:configure()),
+        ?assertEqual(ok, opendsc_log:configure()),
+        {ok, ConfiguredHandler} = logger:get_handler_config(default),
+        ?assertEqual(
+            {opendsc_json_formatter, #{}},
+            maps:get(formatter, ConfiguredHandler)
+        ),
+        ?assert(lists:keymember(opendsc_safety, 1, maps:get(filters, ConfiguredHandler, []))),
+        ?assertEqual(info, maps:get(level, logger:get_primary_config()))
+    after
+        {ok, CurrentHandler} = logger:get_handler_config(default),
+        restore_handler_filters(
+            maps:get(filters, OriginalHandler, []),
+            maps:get(filters, CurrentHandler, [])
+        ),
+        ok = logger:set_handler_config(
+            default, formatter, maps:get(formatter, OriginalHandler)
+        ),
+        ok = logger:set_primary_config(level, maps:get(level, OriginalPrimary))
+    end.
+
+restore_handler_filters(Original, Current) ->
+    lists:foreach(
+        fun({Id, _}) ->
+            case lists:keymember(Id, 1, Original) of
+                true -> ok;
+                false -> ok = logger:remove_handler_filter(default, Id)
+            end
+        end,
+        Current
+    ),
+    lists:foreach(
+        fun({Id, Filter}) ->
+            case lists:keymember(Id, 1, Current) of
+                true -> ok;
+                false -> ok = logger:add_handler_filter(default, Id, Filter)
+            end
+        end,
+        Original
+    ).
+
 format_test() ->
     Event = opendsc_log:event(
         <<"diameter.peer.admission_rejected">>,
@@ -97,7 +142,9 @@ event_levels_test() ->
         {<<"diameter.peer.dpr_received">>, info},
         {<<"diameter.peer.reconnect_scheduled">>, info},
         {<<"diameter.realm.unreachable">>, warning},
-        {<<"config.peers_loaded">>, info}
+        {<<"config.peers_loaded">>, info},
+        {<<"alarm.disk_sampler.error">>, error},
+        {<<"alarm.disk_sampler.request_rejected">>, warning}
     ],
     try
         lists:foreach(

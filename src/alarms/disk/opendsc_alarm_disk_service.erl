@@ -5,14 +5,38 @@
     "This module reads no configuration. The caller supplies the same validated history path used by OpenDSC.\n"
 >>.
 -include_lib("kernel/include/file.hrl").
--export([start/1]).
+-export([report_failure/1, start/1]).
 -ifdef(TEST).
 -export([request_timeout/3]).
 -endif.
 
+-doc "Report a bounded sampler startup failure through the F4 JSON event pipeline. Unknown reasons are collapsed to a stable startup-failure category. Introduced in F5 (unreleased).".
+-spec report_failure(term()) -> ok | {error, term()}.
+report_failure(Reason) ->
+    Category = startup_reason(Reason),
+    Name = <<"alarm.disk_sampler.error">>,
+    Fields = #{reason => Category},
+    write_failure_event(Name, Fields).
+
 -doc "Run the disk sampler only inside its expected systemd user-service cgroup. Introduced in F5 (unreleased).".
 -spec start(file:filename_all()) -> {error, term()}.
 start(History) ->
+    case opendsc_log:configure() of
+        ok ->
+            case logger:get_handler_config(default) of
+                {ok, Config} ->
+                    case opendsc_alarm_log:validate_stdout(Config) of
+                        ok -> start_history(History);
+                        {error, _} -> {error, unsupported_log_destination}
+                    end;
+                {error, Reason} ->
+                    {error, {log_handler_unavailable, Reason}}
+            end;
+        {error, Reason} ->
+            {error, {logger_configuration_failed, Reason}}
+    end.
+
+start_history(History) ->
     case opendsc_alarm_roots:validate_history(History) of
         {ok, Release} ->
             case opendsc_alarm_disk_lock:prepare(History, Release) of
@@ -106,10 +130,10 @@ remove_own_socket(Path, Inode, Device, Minor) ->
         {ok, #file_info{type = other, inode = Inode, major_device = Device, minor_device = Minor}} ->
             case file:delete(Path) of
                 ok -> ok;
-                {error, Reason} -> logger:error("Disk sampler socket cleanup failed: ~p", [Reason])
+                {error, _} -> log_error(socket_cleanup_failed)
             end;
         _ ->
-            logger:error("Disk sampler socket identity changed before cleanup")
+            log_error(socket_identity_changed)
     end.
 
 serve(Listener, Lock, Uid) ->
@@ -139,13 +163,13 @@ serve_client(Client, Lock, Uid) ->
                                 {error, _} = Error -> send_result(Client, Error)
                             end;
                         {error, _} ->
-                            logger:warning("Invalid disk sampler request")
+                            log_rejection(invalid_request)
                     end;
                 {error, _} ->
-                    logger:warning("Incomplete disk sampler request")
+                    log_rejection(incomplete_request)
             end;
         _ ->
-            logger:warning("Unauthenticated disk sampler client")
+            log_rejection(unauthenticated_client)
     end.
 
 -doc "Calculate remaining request time for deterministic tests. Introduced in F5 (unreleased).".
@@ -199,7 +223,7 @@ sample(Lock, Kind, Timeout) ->
 
 -spec fail_service() -> no_return().
 fail_service() ->
-    logger:error("Disk sampler worker did not terminate; restarting supervised service"),
+    log_error(worker_did_not_terminate),
     erlang:halt(1).
 
 send_result(Client, Result) ->
@@ -215,16 +239,46 @@ send_result(Client, Result) ->
                 Reason =:= unsafe_service_configuration
             ->
                 Result;
-            {error, Reason} ->
-                logger:error("Disk sampler command failed: ~p", [Reason]),
+            {error, _Reason} ->
+                log_error(command_failed),
                 {error, command_failed}
         end,
     case opendsc_alarm_disk_protocol:encode_response(Safe) of
         {ok, Header, Payload} ->
             case socket:send(Client, [Header, Payload], 1000) of
                 ok -> ok;
-                {error, _} -> logger:warning("Disk sampler client disconnected")
+                {error, _} -> log_rejection(client_disconnected)
             end;
         {error, _} ->
-            logger:error("Invalid disk sampler response")
+            log_error(invalid_response)
+    end.
+
+log_error(Reason) ->
+    opendsc_log:emit(<<"alarm.disk_sampler.error">>, #{reason => Reason}).
+
+log_rejection(Reason) ->
+    opendsc_log:emit(<<"alarm.disk_sampler.request_rejected">>, #{reason => Reason}).
+
+startup_reason(invalid_arguments) -> invalid_arguments;
+startup_reason(invalid_history_path) -> invalid_history_path;
+startup_reason(runtime_unavailable) -> runtime_unavailable;
+startup_reason(boot_unavailable) -> boot_unavailable;
+startup_reason(application_unavailable) -> application_unavailable;
+startup_reason(crypto_unavailable) -> crypto_unavailable;
+startup_reason(crypto_start_failed) -> crypto_start_failed;
+startup_reason(sampler_stopped) -> sampler_stopped;
+startup_reason(_) -> sampler_startup_failed.
+
+write_failure_event(Name, Fields) ->
+    Event = opendsc_log:event(Name, Fields),
+    LogEvent = #{
+        level => error,
+        msg => {report, Event},
+        meta => #{time => erlang:system_time(microsecond)}
+    },
+    case opendsc_log:safety_filter(LogEvent, undefined) of
+        stop ->
+            {error, unsafe_event};
+        _ ->
+            io:put_chars(user, opendsc_json_formatter:format(LogEvent, #{}))
     end.

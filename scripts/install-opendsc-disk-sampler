@@ -73,6 +73,8 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=simple
+StandardOutput=journal
+StandardError=journal
 ExecStart="$escaped_launcher" "$escaped_history"
 Restart=on-failure
 RestartSec=1s

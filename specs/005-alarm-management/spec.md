@@ -1,6 +1,6 @@
 # Feature Specification: F5 Alarm Management
 
-**Branch**: `main` | **Created**: 2026-11-07 | **Status**: Approved proposal; engineering verification in progress
+**Branch**: `main` | **Created**: 2026-11-07 | **Status**: Approved proposal; local Linux acceptance complete (T025 passed); production-deployment, hosted and release acceptance remain open
 
 **Input**: Approved F5 alarm-management proposal and user clarification.
 
@@ -56,9 +56,10 @@
 - Support durable, private history on Linux, including WSL, only. Reject
   unsupported Windows persistence explicitly; Windows isolated tests do not
   establish equivalent durability or private file access.
-- Linux is the primary application deployment target; Windows remains a
-  supported secondary target. On Windows, explicitly disable all F5 alarm
-  management for now and emit a clear diagnostic while allowing normal
+- Historical proposal wording (2026-11-07; superseded by the 2026-11-12
+  Linux-only deployment policy): Linux was the primary application target and
+  Windows a supported secondary target. Current policy disables all F5 alarm
+  management on Windows and emits a clear diagnostic while allowing normal
   application startup. Do not install F5 handlers, timers or environmental
   policy, or silently substitute volatile history.
 - Preserve historical node names as binaries in persistent query and

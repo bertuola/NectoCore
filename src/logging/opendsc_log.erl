@@ -4,7 +4,20 @@
     "## Configuration\n\n",
     "This module reads no configuration.\n"
 >>.
--export([event/2, emit/2, safety_filter/2, is_normalized/1]).
+-export([configure/0, event/2, emit/2, safety_filter/2, is_normalized/1]).
+
+-doc "Install the shared F4 JSON formatter, safety filter and primary log level on the default handler. Returns an explicit logger configuration error. Introduced in 0.1.0.".
+-spec configure() -> ok | {error, term()}.
+configure() ->
+    case logger:set_handler_config(default, formatter, {opendsc_json_formatter, #{}}) of
+        ok ->
+            case ensure_safety_filter() of
+                ok -> logger:set_primary_config(level, info);
+                {error, _} = Error -> Error
+            end;
+        {error, _} = Error ->
+            Error
+    end.
 
 -doc "Build the normalized nested event envelope from internal flat context, applying only registered fields and their sensitivity policy. Returns an internal normalized map. Introduced in 0.1.0.".
 -spec event(binary(), map()) -> map().
@@ -91,6 +104,26 @@ is_normalized(_) ->
 -spec emit(binary(), map()) -> ok.
 emit(Name, Fields) ->
     logger:log(opendsc_log_events:level(Name, Fields), event(Name, Fields)).
+
+ensure_safety_filter() ->
+    case logger:get_handler_config(default) of
+        {ok, Handler} ->
+            case lists:keyfind(opendsc_safety, 1, maps:get(filters, Handler, [])) of
+                false ->
+                    logger:add_handler_filter(
+                        default,
+                        opendsc_safety,
+                        {fun opendsc_log:safety_filter/2, undefined}
+                    );
+                {opendsc_safety, {Filter, _}} ->
+                    case Filter =:= fun opendsc_log:safety_filter/2 of
+                        true -> ok;
+                        false -> {error, conflicting_safety_filter}
+                    end
+            end;
+        {error, _} = Error ->
+            Error
+    end.
 
 -doc "Suppress logger reports whose map keys identify authentication material, subscriber profile, raw Session-Id, or payload data. Returns `stop` or the unchanged logger event. Introduced in 0.1.0.".
 -spec safety_filter(logger:log_event(), term()) -> logger:log_event() | stop.

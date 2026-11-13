@@ -66,14 +66,19 @@ deployments do not run the F5 sampler.
 Existing Windows compatibility behavior disables F5 with a diagnostic. No F5
 handlers, timers or environmental policy are installed, and durable history
 is not claimed. This behavior is unchanged, but Windows deployment is outside
-the supported platform contract. A pinned Linux release completed a full application
-startup and shutdown against a transient sampler unit with the required
-systemd properties; the runtime confirmed the F5 supervisor, store and manager
-were running. No persistent user unit was installed or enabled, so
-operator-provisioned persistent-unit and reboot acceptance remain open, as do
-overall feature acceptance and general Linux alarm-source acceptance. The
-project still does not provide an OpenDSC application service unit or general
-OS service integration.
+the supported platform contract. A pinned Linux release completed a full
+application startup and shutdown against a transient sampler unit; the runtime
+confirmed the F5 supervisor, store and manager were running. On 2026-11-13,
+local T025 acceptance also verified a separately installed per-history user
+unit and durable history across a full Ubuntu-24.04 WSL VM restart. The unit
+started in the user's systemd cgroup after the user manager/session started,
+with the required restart, kill-mode and stop-timeout settings. The private
+history record retained its checksum and reloaded; the focused persistence,
+privacy, capacity and fault selection passed 78/78 tests on pinned OTP 29.1.2.
+This is local feature acceptance; production-deployment, hosted and release
+acceptance remain open. WSL user lingering was not enabled, so startup before
+a user manager/session is not established. The project still does not provide an
+OpenDSC application service unit or general OS service integration.
 
 The sampler uses `/bin/df`, `/bin/sh`, GNU coreutils `timeout` and `head`,
 util-linux `flock`, and a working systemd user manager and user bus for the

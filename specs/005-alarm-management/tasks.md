@@ -4,12 +4,12 @@
 [research](research.md), [increment](../../docs/increments/F5.md).
 Test-first and serialized acceptance are mandatory.
 
-**Wiring status:** Linux F5 application wiring is present in code, but this
-does not satisfy or waive the pre-wiring acceptance order below. T025 remains
-open; do not mark the wiring accepted until its required persistence, privacy,
-platform, restart and fault checks have recorded evidence. Production startup
-continues to fail closed when history, lock or sampler prerequisites are
-missing or unsafe.
+**Wiring status:** Linux F5 application wiring is present, and T025's local
+Linux persistence, privacy, capacity, sampler-service, restart, slow-storage
+and fault checks passed on pinned OTP 29.1.2. See the acceptance evidence in
+[quickstart.md](quickstart.md). This records local feature acceptance, not
+production deployment or release acceptance. Production startup continues to
+fail closed when history, lock or sampler prerequisites are missing or unsafe.
 
 **Platform scope update (2026-11-12):** Linux is the only supported deployment
 target. Completed Windows tasks/results below remain historical compatibility
@@ -32,7 +32,7 @@ scope change does not complete T025 or any Linux/release gate. See the
 - [x] T022 Finalize the selected explicit absolute, release-external history path, versioned schema, privacy projection, durability/log ordering, permissions and failure recovery in the F5 specification, plan, data model, contract and increment.
 - [x] T023 Write failing tests for validated history path and independent persistent capacity (default 100000, at least the memory limit); bounded oldest-first compaction/load; durability and log ordering; bounded failure buffering, retries and diagnosed gaps; corruption, truncation, unreadable files and diagnostic behavior; and manager, owner and node restarts.
 - [x] T024 Implement the validated settings and OTP-only persistent history with bounded disk records and bounded loading, private storage, explicit durability and diagnosed recovery; never restore active alarms or acknowledgements.
-- [ ] T025 Verify Linux persistence and privacy on pinned OTP, including file-limit boundaries, persistent sampler service/system restart, slow-storage and fault cases, before accepting F5 application wiring. Windows deployment acceptance is no longer required; retain existing compatibility tests and diagnostics.
+- [x] T025 Verify Linux persistence and privacy on pinned OTP, including file-limit boundaries, persistent sampler service/system restart, slow-storage and fault cases, before accepting F5 application wiring. Local Linux acceptance passed on 2026-11-13; see [quickstart.md](quickstart.md). Windows deployment acceptance is no longer required; retain existing compatibility tests and diagnostics.
 - [x] T026 Write failing persistent-history query tests for exact filters, UTC range boundaries, deterministic sequence ordering, bounded pagination, invalid options and cursors, storage outages, recovery gaps on all filtered pages, bounded and explicitly truncated gap metadata, retention eviction and bounded-memory access.
 - [x] T027 Implement the documented `history_query/1` in-node API against persistent history while preserving `history(N)` compatibility.
 - [x] T028 Add bounded generated malformed-input tests for the history header, frame, JSON record and query decoders, including oversized, truncated and corrupt input, as required by Constitution XI.
@@ -93,3 +93,34 @@ The first independently testable slice is US1 after the foundation.
 ## Phase 7: Convergence
 
 - [x] T033 Classify the remaining full Common Test failures against a controlled baseline and fix any F5-caused compatibility or peer lifecycle regressions without weakening assertions per SC-004 (partial). All 11 failures reproduce on committed baseline `e49cd4d`; no F5-caused regression was found.
+
+## Phase 8: Convergence
+
+- [x] T034 Run the peer, routing and structured-logging regression suites on a clean pinned Linux build; resolve current failures without weakening assertions and record a green result per SC-004 (partial). Peer 77/78 passed with one expected Windows-only skip; routing 13/13 and logging/event EUnit 17/17 passed. The broader catalogue module's three cross-feature README/roadmap contract failures are recorded in `quickstart.md`.
+- [x] T035 Add Linux release-level acceptance using the bundled persistent sampler-unit installer and actual OpenDSC application startup; verify the F5 supervisor and authenticated sampler integration, record the result in `quickstart.md`, and reconcile the open integration status in `plan.md` per plan: persistent sampler application startup (partial). Local package startup passed; production deployment and hosted/release acceptance remain open.
+
+## Phase 9: Convergence
+
+- [X] T036 Reconcile current F5 acceptance and platform summaries in `spec.md`, `plan.md` and `quickstart.md` with FR-015 and the verified T025/T035 results; remove or date-label stale claims that T025 gates remain open or that no persistent unit/application startup was verified, and make the superseded Windows secondary-platform decision unmistakably historical. Preserve dated evidence and keep production-deployment, hosted and release acceptance open per T018/T021 and FR-015. Local T025/T035 acceptance is current; production-deployment, hosted and release acceptance remain open.
+- [X] T037 Resolve the three cross-feature README/roadmap catalogue-contract failures recorded by T034: align the exact F1 expectation in `test/logging/opendsc_catalogue_tests.erl` with the authoritative README status, reconcile the F10 status in `README.md` and `docs/project-plan.md` from canonical F10 artifacts, then pass `opendsc_catalogue_tests` and `scripts/check_readme.escript --check` without weakening assertions or disturbing existing F2 work per SC-004, T021 and Constitution XII. The catalogue suite and README/roadmap check passed.
+
+## Phase 10: Convergence
+
+- [X] T038 Reconcile residual F5 progress and acceptance prose in `plan.md` and `quickstart.md` with current T025/T035 evidence and FR-015: date or mark superseded statements that environmental recovery, application/bootstrap wiring, replay, packaged startup or overall acceptance remain incomplete, while preserving production-deployment, hosted and release acceptance as open gates per Constitution XII. Historical checkpoint notes are explicitly scoped; local T025/T035 acceptance is current, while production-deployment, hosted and release acceptance remain open.
+
+## Phase 11: Convergence
+
+- [x] T039 [CRITICAL] Emit standalone disk-sampler operational diagnostics, including launcher failures, as F4-compatible allowlisted JSON events per Constitution VIII; configure and test the `start_clean` service path for stable event fields, privacy filtering and journald-only output. Linux service/logging tests passed; the transient service directs stdout/stderr to journald. See [quickstart.md](quickstart.md).
+- [x] T040 Keep durable history encoding and decoding aligned with every alarm type and reason accepted by `opendsc_alarm_defs`; add round-trip and store-level tests so accepted transitions remain durable and do not degrade the history writer per FR-003. The accepted type/reason matrix and both configuration alarms passed codec/store tests; see [quickstart.md](quickstart.md).
+
+## Phase 12: Convergence
+
+- [x] T041 Verify the capacity-scaled history I/O and transition-log deadlines under representative slow Linux storage, including live-transition continuity, bounded retry behavior and recovery; record the test method and measured results in `quickstart.md` per plan: slow-storage acceptance (partial). Controlled sync-latency acceptance passed 18/18 on pinned Ubuntu-24.04 WSL/OTP 29.1.2 with ext4; see [quickstart.md](quickstart.md). This is not a physical storage benchmark.
+
+## Phase 13: Convergence
+
+- [x] T042 Verify the history I/O and transition-log deadlines with a reproducible representative slow-storage profile, not only a test-hook stall; measure latency and verify live-state continuity, bounded retries/gap recovery and durable reload, then record the environment and results in `quickstart.md` per plan: slow-storage acceptance (partial). The four-worker ext4 contention run and history suite passed 18/18 on pinned Ubuntu 24.04 WSL; see [quickstart.md](quickstart.md). This is not physical-storage or production-hardware qualification.
+
+## Phase 14: Convergence
+
+- [x] T043 Record the external blocker for remaining Linux production-deployment, hosted, and release acceptance of F5 persistent history and sampler integration per plan: Linux release/deployment acceptance (partial). No authorized production or hosted target or release deployment access was provided; see [quickstart.md](quickstart.md). These gates remain open.

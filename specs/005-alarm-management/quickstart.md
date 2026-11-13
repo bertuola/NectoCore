@@ -1,20 +1,20 @@
 # F5 verification guide
 
-Status: Linux application wiring is present behind fail-closed history and
-sampler preflight; Windows starts without F5. Implementation evidence is
-partial, and feature acceptance remains open. T025 remains unchecked: wiring
-presence does not waive its persistence, privacy, restart, fault and platform
-acceptance gate.
+Status: Linux application wiring and local T025 acceptance are complete on
+pinned OTP 29.1.2; evidence is recorded below. Windows starts without F5.
+Production-deployment, hosted and release acceptance remain open and separate.
 
 **Platform scope update (2026-11-12):** Linux-only deployment support
 supersedes earlier Windows acceptance requirements in this guide. Windows
 records below describe historical checks and unchanged compatibility
-behavior, not a remaining release blocker. T025's Linux persistence/privacy,
-persistent-service/reboot, slow-storage and fault gates remain open. See the
+behavior, not a remaining release blocker. Local T025 Linux acceptance and
+T035 packaged startup passed; production-deployment, hosted and release
+acceptance remain open. See the
 [platform policy](../../docs/deployment.md#supported-platform-policy).
 
-The validation records below predate the source-directory reorganization;
-their test results remain historical, while source paths in this guide refer
+Earlier validation records below predate the source-directory reorganization;
+the T025/T034/T035 acceptance records at the end were recorded later. Results
+remain scoped to their recorded dates, while source paths in this guide refer
 to the current layout.
 
 Use the pinned `.tool-versions` runtime and serialize expensive commands.
@@ -171,7 +171,13 @@ coverage have not been rerun. T021 remains sequenced behind T020, and T025
 remains open for Linux persistence/privacy, restart/fault, persistent-service
 and reboot acceptance.
 
-## Partial local evidence
+## Partial local evidence (historical checkpoints)
+
+The notes in this section record successive implementation and test
+checkpoints. Statements that wiring, recovery or local acceptance remained
+incomplete apply to those checkpoints and are superseded by the T025/T035
+results below; production-deployment, hosted and release acceptance remain
+open.
 
 After the Windows platform clarification, the isolated marker suite passed
 24 tests on Windows and 24 on pinned WSL OTP, with diagnostic logging enabled.
@@ -243,11 +249,13 @@ WSL OTP can open and sync a
 directory using `file:open/2` with `[read, raw, directory]`; the equivalent
 Windows probe returned `{error, eacces}`. The user selected Linux-only
 durable/private persistence, including WSL, with explicit unsupported-platform
-reporting on Windows. Windows remains a supported secondary application
-platform. A focused Windows Common Test starts the current application, checks
-that no F5 processes or handlers are installed and os_mon settings are
-unchanged, and verifies the explicit disabled diagnostic. The Linux startup
-preflight and overall feature acceptance remain separate gates.
+reporting on Windows. At this earlier validation point, Windows was still
+described as a supported secondary application platform; that wording was
+superseded by the 2026-11-12 Linux-only deployment policy above. A focused
+Windows Common Test starts the current application, checks that no F5
+processes or handlers are installed and os_mon settings are unchanged, and
+verifies the explicit disabled diagnostic. The Linux startup preflight and
+overall feature acceptance were then separate gates.
 Forty-six isolated history-helper tests pass on Windows and 51 on pinned
 WSL OTP:
 they cover bounded SHA-256 framing and streaming scans, a 1,000-record scan
@@ -524,7 +532,8 @@ adjustment therefore fails closed for queued requests.
 A separate 20-test WSL environmental-retry, supervisor and disk-snapshot
 selection passed, including retention and retry on service unavailability.
 
-This runtime check does not provide or install a persistent service unit.
+At this earlier validation checkpoint, this runtime check did not provide or
+install a persistent service unit.
 The relx release now packages both helper scripts with executable mode 0755.
 A built Linux release was smoke-tested under pinned WSL OTP 29.1.2: the
 bundled `start_clean` launcher validated an external private history directory,
@@ -534,11 +543,12 @@ smoke-tested with a mock `systemctl`: it generated the lock-path-derived unit
 with mode 0600 and was idempotent for an identical unit. No real user unit was
 installed or enabled during this check.
 
-The transient-unit application startup path is now verified below. The
-deterministic queued-request expiry test also passes, but the actual persistent
-user-unit lifecycle, reboot behavior, broader lifecycle validation and
-end-to-end alarm-source integration remain open. F5 Linux startup is wired
-behind its required history and sampler preflight.
+At that checkpoint, the transient-unit application startup path was verified,
+but the actual persistent user-unit lifecycle, reboot behavior, broader
+lifecycle validation and end-to-end alarm-source integration remained open.
+The later T025 and T035 records below supersede those local acceptance gates;
+production-deployment, hosted and release acceptance remain open. F5 Linux
+startup is wired behind its required history and sampler preflight.
 The isolated history, installation, replay, query and state-owner selection
 passed 128 tests on pinned WSL when run from a private Linux filesystem
 directory. A prior attempt from the Windows-mounted checkout failed path
@@ -546,9 +556,9 @@ validation because its Linux ancestor modes are world-writable. The affected
 Linux-only fixtures now create exclusive, randomly named private directories
 under `/tmp`; the same 128 tests passed when launched from the checkout.
 This is not persistence acceptance for the Windows-mounted checkout. The five
-affected test modules passed their four applicable Windows tests. System
-reboot, slow storage and packaged application integration remain separate
-gates.
+affected test modules passed their four applicable Windows tests. At that
+checkpoint, system reboot, slow storage and packaged application integration
+remained separate gates; see the later T025 and T035 records below.
 The isolated path, supervisor and environmental selection subsequently passed
 13 tests on pinned WSL OTP; the supervisor, environmental, marker and adapter
 selection passed 37 tests on Windows.
@@ -620,7 +630,13 @@ dependencies. In particular, prove that the fresh memory measurement used for
 clearing represents the same usage as the basic alarm measurement; see
 [research.md](research.md). Linux, hosted and release gates remain open.
 
-## Application supervision wiring
+## Application supervision wiring (historical implementation checkpoints)
+
+These records capture intermediate wiring and acceptance checks. Statements
+that persistent-service, reboot, slow-storage, alarm-source integration or
+overall local acceptance remained open describe the checkpoint at that time;
+the later T025/T035 records below establish current local acceptance. They do
+not close production-deployment, hosted or release acceptance.
 
 The Linux application supervisor now includes the production alarm supervisor
 after the registry and Diameter service. Bootstrap preserves the configured
@@ -709,8 +725,9 @@ use the test-only supervisor entry because they exercise state-owner recovery,
 not sampler-service preflight; production preflight remains covered separately.
 Separate-VM history and replay probes now inherit the test VM's application and
 dependency code paths. The changed modules passed `rebar3 as test compile` and
-their targeted formatter checks. Persistent-service/reboot, slow-storage and
-full F5 acceptance remain open.
+their targeted formatter checks. At this checkpoint, persistent-service/reboot,
+slow-storage and full F5 acceptance remained open; later T025/T035 records
+below document the completed local acceptance.
 
 On Windows with OTP 29.1.2 and rebar3 3.28.0, the focused EUnit selection
 passed 52 tests; `rebar3 eunit --module=opendsc_catalogue_tests` passed 9
@@ -737,14 +754,16 @@ count the combined run as passing. An exploratory WSL `rebar3 xref` using the
 shared Windows-mounted build directory reported valid OTP BIFs as undefined
 and is not counted as a Linux xref pass.
 
-Full EUnit/Common Test and fresh combined coverage remain open under T020;
-Spec Kit convergence remains open under T021. T025 also remains open: Linux
+At that earlier validation checkpoint, full EUnit/Common Test and fresh
+combined coverage remained open under T020; Spec Kit convergence remained open
+under T021. T025 also remained open: Linux
 persistent-history privacy, capacity boundaries, restart/fault and production
 sampler-service acceptance have not all been demonstrated together, and no
 persistent service was installed or enabled. The existing Linux wiring is not
-accepted as complete while these gates remain open. Windows startup without
-F5 remains the approved platform behavior. F1 T051, F2, hosted and release
-gates remain independent and open.
+accepted as complete at that checkpoint. Windows startup without F5 remains
+the approved platform behavior. F1 T051, F2, hosted and release gates remain
+independent and open. This earlier checkpoint is superseded by the T025
+acceptance documented below.
 
 ## Earlier local WSL validation (2026-11-09)
 
@@ -799,5 +818,209 @@ lines)**. `scripts/check_coverage.escript check` and
 
 T025 remains open: the tests exercise transient Linux systemd sampler behavior,
 but no persistent sampler unit was installed or enabled, no WSL/host reboot
-was performed, and Windows acceptance was not run on Windows. Persistent
-service/reboot, slow-storage and platform acceptance remain unverified.
+was performed. Persistent service/reboot and slow-storage acceptance remain
+unverified. Windows acceptance is not required under the Linux-only platform
+policy documented above.
+
+## Earlier Linux status recheck (2026-11-13; superseded by acceptance below)
+
+At this earlier checkpoint on pinned WSL OTP 29.1.2, the focused
+disk-discovery EUnit selection passed
+**5 tests with zero failures**:
+
+```sh
+rebar3 as test eunit --module=opendsc_alarm_disk_discovery_tests
+```
+
+This verifies fresh per-mount discovery and reconstruction, retry behavior,
+stale-snapshot handling and the transient sampler path; it does not establish
+persistent-unit, reboot or slow-storage acceptance.
+
+The current documentation Common Test run passed **7/9** cases:
+
+```sh
+rebar3 ct --dir=test/governance --suite=opendsc_docs_SUITE
+```
+
+The failures were `module_examples` (`missing_tests_mismatch` for F10 public
+API functions) and `guide_links` (a broken F10 link from
+`docs/interop/f10-runtime-configuration.md` to `runbook.md`); neither failure
+concerns the F5 documents changed in this recheck.
+
+The WSL user systemd manager is running, but no `opendsc-disk*` persistent unit
+is installed or enabled. No persistent service was installed and no WSL or
+host reboot was performed. T025 remains open for persistent service/reboot,
+slow-storage and remaining Linux fault/privacy acceptance. Windows acceptance
+is not required under the current Linux-only platform policy.
+
+This checkpoint is superseded by the completed T025 acceptance below.
+
+## Linux persistence and restart acceptance (2026-11-13)
+
+On Ubuntu-24.04 WSL with pinned OTP 29.1.2, a Linux release was assembled in a
+fresh WSL ext4 build base. Its embedded OTP provenance was `29.1.2`, and both
+`bin/opendsc-disk-sampler` and `bin/install-opendsc-disk-sampler` were executable
+mode `0755`. The pre-existing repository release directory was not changed.
+
+With the acceptance unit stopped to isolate service tests, the focused F5
+persistence/privacy EUnit selection passed **78 tests with zero failures**:
+
+```sh
+cd /mnt/d/workspace/OpenDSC
+env -u REBAR_BASE_DIR PATH="$HOME/.local/erlang/29.1.2/bin:$HOME/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" rebar3 as test eunit --module=opendsc_alarm_history_file_tests,opendsc_alarm_history_worker_tests,opendsc_alarm_store_history_tests,opendsc_alarm_history_replay_tests,opendsc_alarm_history_path_tests,opendsc_alarm_disk_lock_tests,opendsc_alarm_disk_cgroup_tests,opendsc_alarm_disk_service_tests,opendsc_alarm_disk_discovery_tests,opendsc_alarm_sup_tests
+```
+
+This selection covered bounded history capacity, private path validation,
+history worker failure/retry cases, sampler authentication and lifecycle,
+discovery, and supervisor preflight. An initial run from a separate custom
+`REBAR_BASE_DIR` was not counted: F5 test fixtures require the repository build
+root, and the active acceptance unit interfered with systemd service tests. The
+corrected run used the repository build root with the acceptance unit stopped.
+
+A temporary per-history sampler unit was installed from the pinned release.
+The unit was enabled and active in the user's systemd cgroup with
+`Restart=on-failure`, `KillMode=control-group`, and `TimeoutStopSec=250ms`.
+The private acceptance directory was mode `0700`; its lock and history files
+were owned by the user and mode `0600`. A synthetic raised `peer_down`
+transition was stored and reloaded after the store process restarted.
+
+`wsl --shutdown` restarted the WSL VM. Its boot ID changed from
+`24414e29-fa3a-47f7-b23e-371cf5aef968` to
+`074df5a8-597e-440e-96d2-35cb0e415da1`. After the user systemd manager started,
+the enabled sampler unit was active in its expected cgroup; the 471-byte
+history file retained the same SHA-256
+`bbc1518d1532ea5ce8c0e315b942b788a7a1e3b4ab2013c82f3e2142b3925de3`, and the
+raised transition reloaded successfully. The WSL user manager had
+`Linger=no`: this verifies unit startup with the user manager/session after
+restart, not startup before any user session. The acceptance unit and data were
+temporary test fixtures, not a production deployment.
+
+T025 passed for local Linux F5 acceptance on pinned OTP 29.1.2. This does not
+claim production/release acceptance, hosted acceptance, or general application
+service integration; F1, F2 and other feature gates remain independent.
+
+## Linux SC-004 regression suites (2026-11-13; T034)
+
+The peer, routing and structured-logging selections passed on a clean ext4 copy
+of the current worktree with strict pinned OTP 29.1.2 and rebar3 3.28.0:
+
+```sh
+rebar3 as test ct --suite=test/peer/opendsc_peer_SUITE
+rebar3 as test ct --suite=test/routing/opendsc_routing_SUITE
+rebar3 as test eunit --module=opendsc_log_tests,opendsc_events_tests
+```
+
+The peer suite passed **77/78**, with one expected Windows-only platform-gate
+skip and no failures. The routing suite passed **13/13** and the structured
+logging/event selections passed **17/17**. No assertions were weakened.
+
+A broader `opendsc_catalogue_tests` run completed 27 tests with three failures
+in `roadmap_coverage_test`, `current_increment_status_test` and
+`readme_check_contract`. These are cross-feature documentation contracts: the
+README F1 status differs from the T051 status expected by that test, and the
+README F10 status differs from `docs/project-plan.md`. The generated event and
+alarm catalogue checks passed. The F1 status discrepancy is recorded for
+separate documentation follow-up; the F10 mismatch overlaps existing F2 work
+and was left untouched. Neither affects the SC-004 peer, routing or
+structured-logging selections above.
+
+## Linux release-package startup acceptance (2026-11-13; T035)
+
+On Ubuntu-24.04 WSL, a fresh ext4 release build passed in strict OTP 29.1.2
+mode and embedded verified OTP provenance `29.1.2`. The bundled
+`bin/install-opendsc-disk-sampler` installed and enabled a per-user sampler
+unit for a private state directory outside the release. The service was active
+in its user cgroup with `Restart=on-failure`, `KillMode=control-group` and
+`TimeoutStopSec=250ms`; its state directory and lock were mode `0700` and
+`0600`, respectively.
+
+The actual packaged OpenDSC application started with isolated private
+configuration and answered `bin/opendsc ping` with `pong`. Its running release
+reported OpenDSC 0.1.0 and the `opendsc_alarm_sup` children `store`, `adapter`
+and `manager`. A direct
+`opendsc_alarm_disk_command:check_runtime/1` probe against the installed
+sampler returned `ok`, verifying the authenticated request path.
+
+The test application, exact per-user sampler unit and test data were stopped
+and removed afterward. No reboot was performed. T035 verifies local
+release-package startup and sampler integration only; it does not establish
+production deployment, hosted acceptance, production/release acceptance or a
+release tag.
+
+## Standalone sampler logging and history codec regressions (2026-11-13; T039/T040)
+
+On Ubuntu-24.04 WSL, focused EUnit selections passed on pinned OTP 29.1.2 from
+a native-filesystem scratch checkout:
+
+```sh
+rebar3 as test eunit --module=opendsc_alarm_disk_service_tests
+rebar3 as test eunit --module=opendsc_log_tests,opendsc_events_tests
+rebar3 as test eunit --module=opendsc_alarm_history_codec_tests,opendsc_alarm_store_codec_tests
+```
+
+The sampler service selection passed **13/13**, including structured JSON for
+pre-runtime launcher failures, synchronous F4-shaped startup diagnostics from
+an OTP `start_clean` process, privacy filtering, and transient service tests
+also run with `start_clean`. Logging and event tests passed **18/18**. History
+codec and store tests passed **8/8**, covering every accepted alarm type and
+reason plus durable persistence of both configuration alarm types.
+
+Targeted `erlfmt` checks passed for the changed Erlang modules, the generated
+log-event catalogue check passed, and the standalone launcher passed `sh -n`.
+The generated sampler unit explicitly sends both stdout and stderr to the
+systemd journal. These were transient tests only: no persistent sampler unit
+was installed and no reboot was performed. This closes T039/T040 locally; it
+does not change the separate production-deployment, hosted or release
+acceptance gates.
+
+## Controlled slow-sync acceptance (2026-11-13; T041)
+
+On Ubuntu-24.04 WSL with pinned OTP 29.1.2, `/tmp` was on ext4. The F5 history
+owner selection passed **18 tests with zero failures** in 156.230 seconds:
+
+```sh
+rebar3 as test eunit --module=opendsc_alarm_store_history_tests
+```
+
+The new slow-sync case held the history worker at its test-only `before_sync`
+hook until the transition log arrived. At the maximum disk limit of 1,000,000,
+the configured history I/O deadline remained 300,000 ms; the transition log
+arrived within the asserted 800–4,500 ms window, the live history remained
+queryable, and releasing the sync allowed the same transition ID to become
+durable without a duplicate log. The same selection includes the bounded
+outage queue, gap and recovery test.
+
+This is a deterministic sync-latency injection over ext4, not a benchmark or
+qualification of physical storage devices. No persistent sampler service was
+installed and no reboot was performed.
+
+## Reproducible slow-storage contention acceptance (2026-11-13; T042)
+
+On Ubuntu 24.04.5 WSL with pinned OTP 29 / ERTS 17.1.1, `/tmp` was on ext4
+(`/dev/sdd`). The repository profile
+`scripts/f5_slow_storage_profile.escript` ran concurrently with
+`opendsc_alarm_store_history_tests`, which passed **18/18** with zero failures
+in 148.272 seconds. The suite exercised durable history
+reload after owner restart, the sync-deadline/live-transition path, bounded
+outage recovery with the recorded gap, and retry after the injected sync was
+released.
+
+The profile ran four workers for 30 seconds; each repeatedly wrote and synced
+4 KiB blocks over a 2 MiB rolling extent. It recorded 15,300 syncs: p50
+**6.217 ms**, p95 **20.728 ms**, p99 **31.893 ms**, maximum **46.625 ms**.
+The profile's temporary files were removed after the run. The history test
+used existing `_build/test` BEAM artifacts; a fresh Linux compile was not run.
+This is a reproducible contention check on virtualized WSL ext4, not a
+physical-device benchmark or production-storage qualification. No persistent
+sampler service was installed and no reboot was performed.
+
+## Outstanding production, hosted and release acceptance (2026-11-13; T043)
+
+The remaining production-deployment, hosted and release acceptance could not
+be run in this session because no authorized production or hosted target or
+release deployment access was provided. The local Linux systemd user manager
+is available, but local service access does not authorize or establish those
+external gates. T025 and T035 provide local persistence/restart and packaged
+startup evidence only; they do not establish production deployment, hosted
+acceptance or release acceptance. No production service or remote workflow
+was changed. These gates remain open.

@@ -14,13 +14,7 @@
 start(_, _) ->
     {ok, OldHandler} = logger:get_handler_config(default),
     OldPrimary = logger:get_primary_config(),
-    ok = logger:set_handler_config(default, formatter, {opendsc_json_formatter, #{}}),
-    ok = logger:add_handler_filter(
-        default,
-        opendsc_safety,
-        {fun opendsc_log:safety_filter/2, undefined}
-    ),
-    ok = logger:set_primary_config(level, info),
+    ok = opendsc_log:configure(),
     State = #{
         logger => maps:get(formatter, OldHandler),
         filters => maps:get(filters, OldHandler, []),

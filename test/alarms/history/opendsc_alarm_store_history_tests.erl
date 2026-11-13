@@ -17,6 +17,7 @@ platform_test_() ->
                 {timeout, 60, fun separate_node_after_log_replay/0},
                 {timeout, 30, fun outage_retries_with_bounded_gap/0},
                 {timeout, 30, fun transition_log_waits_for_sync/0},
+                {timeout, 30, fun slow_storage_deadlines_preserve_transition/0},
                 {timeout, 30, fun timed_out_write_logs_once_and_recovers/0},
                 {timeout, 30, fun open_sync_failure_recovers/0},
                 {timeout, 30, fun corrupt_history_remains_intact/0},
@@ -806,6 +807,63 @@ transition_log_waits_for_sync() ->
                 ),
                 ?assertEqual(false, maps:get(<<"alarm_replayed">>, Details)),
                 ?assertEqual(none, receive_alarm_log_transition_event(Id, 100))
+            after
+                gen_server:stop(Store)
+            end
+        end)
+    end).
+
+slow_storage_deadlines_preserve_transition() ->
+    with_logging(fun() ->
+        with_directory(fun(Path, Release) ->
+            Parent = self(),
+            Count = atomics:new(1, []),
+            Hook = fun
+                (before_sync) ->
+                    case atomics:add_get(Count, 1, 1) of
+                        1 ->
+                            Parent ! {slow_sync_started, self()},
+                            receive
+                                continue ->
+                                    Parent ! {slow_sync_completed, self()},
+                                    ok
+                            end;
+                        _ ->
+                            ok
+                    end;
+                (_) ->
+                    ok
+            end,
+            Config = (maps:remove(io_timeout, config(Path, Release, Hook)))#{
+                alarm_history_disk_limit => 1000000
+            },
+            {ok, Store} = opendsc_alarm_store:start_link(Config),
+            try
+                [] = await_query(100, 0),
+                atomics:put(Count, 1, 0),
+                Started = erlang:monotonic_time(millisecond),
+                set_peer(Store, major),
+                [#{transition_id := Id}] = opendsc_alarm_store:history(1),
+                Worker =
+                    receive
+                        {slow_sync_started, Pid} -> Pid
+                    after 3000 ->
+                        error(no_slow_sync)
+                    end,
+                Log = receive_alarm_log_transition(Id, 5000),
+                LogDelay = erlang:monotonic_time(millisecond) - Started,
+                ?assertMatch(#{<<"event">> := <<"alarm.raised">>}, Log),
+                ?assert(LogDelay >= 800 andalso LogDelay < 4500),
+                ?assert(is_process_alive(Worker)),
+                #{persistence := #{io_timeout := 300000}} = sys:get_state(Store),
+                Worker ! continue,
+                receive
+                    {slow_sync_completed, Worker} -> ok
+                after 3000 ->
+                    error(slow_sync_did_not_recover)
+                end,
+                [#{transition_id := Id}] = await_query(300, 1),
+                ?assertEqual(none, receive_alarm_log_transition_event(Id, 200))
             after
                 gen_server:stop(Store)
             end

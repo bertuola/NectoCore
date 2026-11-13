@@ -130,3 +130,58 @@ versioned_transition_id_round_trip_test() ->
             Map#{<<"acknowledged">> => true}
         ]
     ).
+
+all_alarm_types_and_accepted_reasons_round_trip_test() ->
+    Types = [
+        {peer_down, {peer, <<"peer-1">>}},
+        {realm_unreachable, {realm, <<"example.net">>}},
+        {capabilities_exchange_failed, {peer, <<"peer-1">>}},
+        {duplicate_peer_connection, {peer, <<"peer-1">>}},
+        {memory_high, {node, <<"history@node">>}},
+        {disk_almost_full, {disk, <<"/data">>}},
+        {sctp_path_down, {peer, <<"peer-1">>}},
+        {sctp_parameters_inconsistent, {peer, <<"peer-1">>}},
+        {configuration_persistence_failed, {node, <<"history@node">>}},
+        {configuration_last_known_good, {node, <<"history@node">>}}
+    ],
+    Details = [
+        #{},
+        #{reason => watchdog_timeout},
+        #{reason => connection_closed},
+        #{reason => capabilities_timeout},
+        #{reason => capabilities_rejected},
+        #{reason => no_common_application},
+        #{reason => duplicate_connection},
+        #{reason => resource_high},
+        #{reason => sctp_path_down},
+        #{reason => sctp_parameters_inconsistent},
+        #{reason => persistence_failed},
+        #{reason => primary_unusable}
+    ],
+    lists:foreach(
+        fun({Type, Object}) ->
+            {ok, Definition} = opendsc_alarm_defs:lookup(Type),
+            lists:foreach(
+                fun(AlarmDetails) ->
+                    Record = #{
+                        transition => raised,
+                        alarm => #{
+                            key => {Type, Object},
+                            severity => maps:get(severity, Definition),
+                            event_type => maps:get(event_type, Definition),
+                            probable_cause => maps:get(probable_cause, Definition),
+                            specific_problem => maps:get(specific_problem, Definition),
+                            details => AlarmDetails,
+                            first_raised => 1,
+                            last_changed => 1,
+                            cleared_at => undefined
+                        }
+                    },
+                    {ok, Encoded} = opendsc_alarm_history_codec:encode(1, Record),
+                    ?assertEqual({ok, 1, Record}, opendsc_alarm_history_codec:decode(Encoded))
+                end,
+                Details
+            )
+        end,
+        Types
+    ).

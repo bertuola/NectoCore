@@ -222,6 +222,11 @@ validate(_) ->
 
 valid_object(memory_high, {node, Name} = Object, _) ->
     is_binary(Name) andalso opendsc_alarm_query:valid_filters(#{object => Object});
+valid_object(Type, {node, Name} = Object, _) when
+    Type =:= configuration_persistence_failed;
+    Type =:= configuration_last_known_good
+->
+    is_binary(Name) andalso opendsc_alarm_query:valid_filters(#{object => Object});
 valid_object(Type, {_, Id} = Object, Severity) when is_binary(Id) ->
     is_list(unicode:characters_to_list(Id)) andalso
         opendsc_alarm_defs:valid(Type, Object, Severity);
@@ -251,6 +256,8 @@ alarm_type(<<"capabilities_exchange_failed">>) -> capabilities_exchange_failed;
 alarm_type(<<"duplicate_peer_connection">>) -> duplicate_peer_connection;
 alarm_type(<<"sctp_path_down">>) -> sctp_path_down;
 alarm_type(<<"sctp_parameters_inconsistent">>) -> sctp_parameters_inconsistent;
+alarm_type(<<"configuration_persistence_failed">>) -> configuration_persistence_failed;
+alarm_type(<<"configuration_last_known_good">>) -> configuration_last_known_good;
 alarm_type(<<"memory_high">>) -> memory_high;
 alarm_type(<<"disk_almost_full">>) -> disk_almost_full;
 alarm_type(_) -> invalid.
@@ -275,4 +282,8 @@ details(<<"capabilities_rejected">>) -> #{reason => capabilities_rejected};
 details(<<"no_common_application">>) -> #{reason => no_common_application};
 details(<<"duplicate_connection">>) -> #{reason => duplicate_connection};
 details(<<"resource_high">>) -> #{reason => resource_high};
+details(<<"sctp_path_down">>) -> #{reason => sctp_path_down};
+details(<<"sctp_parameters_inconsistent">>) -> #{reason => sctp_parameters_inconsistent};
+details(<<"persistence_failed">>) -> #{reason => persistence_failed};
+details(<<"primary_unusable">>) -> #{reason => primary_unusable};
 details(_) -> invalid.
