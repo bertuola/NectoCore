@@ -445,7 +445,7 @@ The order is DRA first, DEA second: F1–F11 build the routing agent inside the 
 | F6  | Routing model: Destination-Host precedence, priority and weight, failover                                                                 | RFC 6733 §5.5, §6.1                        | F5         | Implemented locally; F6 acceptance gates verified               |
 | F7  | Interoperability lab; re-verifies F1–F6                                                                                                   | —                                          | F6         | Runbook/scripts drafted; external MME/HSS pass pending           |
 | F8  | SCTP transport, single-homed and multihomed                                                                                               | RFC 9260                                   | F6         | Implemented locally; privileged validation passed; interop pending |
-| F9  | TLS over TCP with identity validation                                                                                                     | RFC 6733 §13, RFC 8446, RFC 9325, RFC 9525 | F7         | Not started                                                    |
+| F9  | TLS over TCP with identity validation                                                                                                     | RFC 6733 §13, RFC 8446, RFC 9325, RFC 9525 | F7         | Blocked at T004: no supported public certificate/session-to-Diameter-owner handoff; production implementation not started |
 | F10 | Runtime configuration manager with rollback and recovery                                                                                  | RFC 8259                                   | F6         | In progress; acceptance gates open                             |
 | F11 | Operational lifecycle (readiness, graceful shutdown, backup, upgrade, rollback)                                                           | RFC 6733 §5.4                              | F10        | In progress; acceptance gates open                             |
 | F12 | S6a proxy mode with screening and validation (DEA)                                                                                        | IR.88, FS.19                               | F10        | Not started                                                    |
@@ -1194,7 +1194,7 @@ Increment specifications are kept in separate files, one per refined feature, an
 | F6 — Routing model             | [docs/increments/F6.md](increments/F6.md)   | Implemented locally; acceptance verified                          |
 | F7 — Interoperability lab      | [docs/increments/F7.md](increments/F7.md)   | Runbook/scripts drafted; external MME/HSS pass pending             |
 | F8 — SCTP transport            | [docs/increments/F8.md](increments/F8.md)   | Implemented locally; privileged validation passed; interop pending |
-| F9 — TLS identity              | [docs/increments/F9.md](increments/F9.md)   | Not started                                                       |
+| F9 — TLS identity              | [docs/increments/F9.md](increments/F9.md)   | Blocked at T004; production implementation not started             |
 | F10 — Runtime configuration    | [docs/increments/F10.md](increments/F10.md) | In progress; acceptance gates open                                 |
 | F11 — Operational lifecycle   | [docs/increments/F11.md](increments/F11.md) | Implementation in progress; F10/F7 acceptance gates open           |
 

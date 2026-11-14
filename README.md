@@ -36,7 +36,7 @@ The roadmap builds the routing agent (DRA) first and adds the edge (DEA) functio
 | F6  | Routing model (precedence, selection, failover)  | Implemented locally; F6 acceptance gates verified               |
 | F7  | Interoperability lab                             | Runbook/scripts drafted; external MME/HSS pass pending           |
 | F8  | SCTP transport                                   | Implemented locally; privileged validation passed; interop pending |
-| F9  | TLS over TCP with identity validation            | Not started                                                    |
+| F9  | TLS over TCP with identity validation            | Blocked at T004: no supported public certificate/session-to-Diameter-owner handoff; production implementation not started |
 | F10 | Runtime configuration with rollback and recovery | In progress; acceptance gates open                             |
 | F11 | Operational lifecycle                            | In progress; acceptance gates open                             |
 | F12 | S6a proxy mode with screening and validation     | Not started                                                    |
@@ -104,7 +104,10 @@ It delivers peer connectivity:
 - F8 SCTP is implemented locally and privileged validation passed, but the
   latest ordered acceptance attempt failed an EUnit native-closure check.
   Ordered acceptance and independent F7 SCTP interoperability remain open.
-  TLS (F9) is not implemented.
+  F9 TLS remains blocked at the public pre-admission certificate/session-to-
+  Diameter-owner handoff; no production TLS behavior is enabled. F9 is
+  Linux-only with no plaintext fallback for TLS-configured peers. See the
+  [F9 blocker and evidence gates](docs/increments/F9.md#acceptance-and-readiness).
 - Relay role only: no proxy behaviour, screening, topology hiding or middleware.
 - F10's in-node configuration API supports version-checked route/peer changes,
   rollback and recovery, but full validation and independent interoperability

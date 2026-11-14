@@ -2,8 +2,9 @@
 
 ## Status
 
-Blocked, 2026-11-10. This decision records a failed implementation gate,
-not approval of the proposed TLS integration or acceptance of F9.
+Blocked at T004 (reviewed 2026-11-14). This decision records a failed
+implementation gate and a required handoff contract, not approval of a
+specific TLS integration or acceptance of F9.
 
 ## Context
 
@@ -27,7 +28,9 @@ endpoints on this pinned implementation, either during the capabilities
 callback or after establishment. Knowing the callback pid and the test
 client's SSL socket is not an authenticated association to the server's
 exact peer owner. The passing `public_metadata_boundary` characterization
-asserts this limitation; it is not a feature-gate pass.
+asserts this limitation; it is not a feature-gate pass. T004 remains
+incomplete: neither a supported public handoff nor an approved, exact
+published OTP upgrade candidate has been demonstrated.
 
 ## Decision
 
@@ -42,10 +45,52 @@ fabricated metadata. Do not use global service shutdown or overlapping
 connections to bypass the separate rotation gate.
 
 A supported pre-admission evidence hook, or an explicitly revised and
-demonstrated public transport integration, must bind the authenticated
-leaf certificate and actual negotiated protocol/cipher/group to the exact
-Diameter owner. Only then can the simultaneous-peer identity and targeted
-rotation spikes authorize production implementation.
+demonstrated public transport integration, is the proposed resolution. It
+must preserve OTP Diameter ownership of framing, the peer FSM, CER/CEA and
+shutdown, while making a completed TLS session's evidence available before
+serialized Diameter admission. The handoff must unambiguously bind all of
+the following to the exact Diameter connection/owner, without private state,
+tracing, undocumented accessors, or reconstructed opaque sockets:
+
+- completed mutual authentication (not merely a `valid_peer` verification
+  callback), the authenticated leaf certificate, and usable local and remote
+  endpoints;
+- the actual negotiated protocol, cipher suite, and key-exchange group from
+  that same session; missing fields cannot be replaced with defaults or
+  `unknown`;
+- a connection/session identity that prevents evidence from being stale,
+  replayed, or associated with another simultaneous peer owner.
+
+The proposed admission rule is exact identity agreement: the leaf
+certificate's DNS subjectAltName must equal the configured Diameter identity
+case-insensitively; reject CN-only identities and wildcard SANs. Inbound CER
+Origin-Host and outbound CEA Origin-Host must each equal that same configured
+identity. SNI is not client identity evidence, and no peer becomes admitted
+or routing-eligible until the completed-session evidence and the applicable
+identity checks are bound to its exact owner.
+
+T004 is not passed by documenting this contract alone. A concrete,
+documented public interface must be demonstrated on the current pin or an
+identified, separately reviewed exact upgrade candidate. Preserve the
+recorded no-newer-published-OTP-29 result; an OpenSSL-only capability change,
+reporting-only fix, undocumented hook, or absence-characterization test does
+not unblock the gate. After the interface is demonstrated, the blocking
+spikes must positively prove simultaneous-owner binding, rejection of wrong
+SAN/CER/CEA identities before admission, and targeted credential/trust
+rotation with the required lifecycle and compensation behavior. Production
+TLS/story work remains stopped until the T004-T009 interface and integration
+gates pass, contract reconciliation (T010) is complete, and startup/dependency
+checks (T011) pass.
+
+F9 is Linux-only. For a TLS-configured peer, direct TLS starts before CER/CEA
+on TCP 5658 and has no plaintext fallback; TLS failure must not downgrade to
+plaintext. Existing plaintext-only peer configurations remain supported.
+Independent F7 interoperability and complete repository acceptance are
+separate F9 acceptance gates: implementation or local spike evidence does
+not satisfy them. F9 cannot be accepted until positive independent F7
+interoperability evidence and the required repository acceptance evidence
+are recorded, in addition to the owner, identity-rejection, and rotation
+evidence above.
 
 ## Consequences
 
