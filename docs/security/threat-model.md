@@ -136,6 +136,18 @@ screening. The F1 security and privacy constraints are also summarized in the
 
 - **F9** TLS remains blocked and is not enabled. TLS would not by itself
   establish application-level authorization or safe resource limits.
+- **F7 interop evidence** adds a local trust boundary around operator-supplied
+  vendor hooks, private peer configuration, capture collection, and evidence
+  publication. Hooks are invoked as argument vectors with bounded timeouts;
+  configuration and raw evidence are kept in owner-only ignored run
+  directories. The capture filter runs before persistence and rejects
+  unprovable framing. Sanitized logs reduce publication risk; the planned
+  current-run artifact allowlist is not yet implemented. These helpers do not
+  prove commercial peer independence, vendor authorization, physical network
+  isolation, or that a trusted runner is uncompromised. Do not expose vendor
+  credentials or lab access to untrusted revisions. The complete lab
+  lifecycle, trusted CI workflow, commercial runs, and evidence-publication
+  gate remain unaccepted.
 - **F12** owns the later Diameter message-screening policy informed by FS.19.
   F3's minimum envelope checks and opaque relay are not a substitute for that policy.
 - **F10** runtime configuration is implemented in part and remains

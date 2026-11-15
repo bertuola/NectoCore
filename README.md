@@ -34,7 +34,7 @@ The roadmap builds the routing agent (DRA) first and adds the edge (DEA) functio
 | F4  | Structured logging completion                    | Implemented locally; F4 local acceptance verified                |
 | F5  | Alarm management (SASL, os_mon)                  | Implemented locally; Linux acceptance passed (T025)             |
 | F6  | Routing model (precedence, selection, failover)  | Implemented locally; F6 acceptance gates verified               |
-| F7  | Interoperability lab                             | Runbook/scripts drafted; external MME/HSS pass pending           |
+| F7  | Interoperability lab                             | Local lifecycle and six-case subset implemented; full matrix, trusted CI, and commercial pass pending |
 | F8  | SCTP transport                                   | Implemented locally; privileged validation passed; interop pending |
 | F9  | TLS over TCP with identity validation            | Blocked at T004: no supported public certificate/session-to-Diameter-owner handoff; production implementation not started |
 | F10 | Runtime configuration with rollback and recovery | In progress; acceptance gates open                             |
@@ -69,7 +69,9 @@ with OTP 29.1.2 using an isolated F5 history path. A later configured-path relea
 smoke and all five F1 TCP interoperability cases passed against external peers
 using a release built from the uncommitted worktree. This does not establish
 production deployment acceptance; the startup alarm-sampling error remains
-unexplained. See the [interop evidence](docs/interop/mme-hss.md#packaged-tcp-two-peer-wire-evidence-on-2026-11-13).
+unexplained. These are historical partial observations, not the revised F7
+acceptance run; see the [canonical F7 status](docs/interop/F7.md) and
+[historical interop evidence](docs/interop/mme-hss.md#packaged-tcp-two-peer-wire-evidence-on-2026-11-13).
 The Windows interactive shell startup and 2026-11-06 inbound loopback CER/CEA
 handshake (2001 DIAMETER_SUCCESS) are historical test evidence only, not
 Windows deployment support. See the [measured T051 validation](https://github.com/bertuola/OpenDSC/blob/main/specs/001-peer-connectivity/quickstart.md#t051-shell-and-plain-release-validation).

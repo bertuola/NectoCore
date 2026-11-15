@@ -1,0 +1,173 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$root"
+umask 077
+mkdir -p interop-evidence
+tmp="$(mktemp -d "$root/interop-evidence/render-test.XXXXXXXX")"
+cleanup() {
+    rm -f -- "$tmp/config" "$tmp/bad-config" \
+        "$tmp/tcp/peers.json" "$tmp/tcp/sys.config" \
+        "$tmp/sctp/peers.json" "$tmp/sctp/sys.config" \
+        "$tmp/tcp/peers-mme-outbound.json" "$tmp/tcp/sys-mme-outbound.config" \
+        "$tmp/tcp/peers-hss-outbound.json" "$tmp/tcp/sys-hss-outbound.config" \
+        "$tmp/tcp/peers-mme-outbound-host-mismatch.json" \
+        "$tmp/tcp/sys-mme-outbound-host-mismatch.config" \
+        "$tmp/tcp/peers-mme-outbound-realm-mismatch.json" \
+        "$tmp/tcp/sys-mme-outbound-realm-mismatch.config"
+    rmdir "$tmp/tcp/state" "$tmp/tcp/state-mme-outbound" \
+        "$tmp/tcp/state-hss-outbound" "$tmp/tcp/state-mme-outbound-host-mismatch" \
+        "$tmp/tcp/state-mme-outbound-realm-mismatch" "$tmp/tcp" \
+        "$tmp/sctp/state" "$tmp/sctp" "$tmp" \
+        2>/dev/null || true
+}
+trap cleanup EXIT
+
+cat >"$tmp/config" <<'EOF'
+TRANSPORT=tcp
+DSC_HOST=dra.example.net
+DSC_REALM=example.net
+DSC_ADDR=192.0.2.10
+DSC_PORT=3868
+DSC_IFACE=lab0
+MME_HOST=mme.example.net
+MME_REALM=example.net
+MME_ADDR=192.0.2.20
+HSS_HOST=hss.example.net
+HSS_REALM=example.net
+HSS_ADDR=192.0.2.30
+HSS_PORT=3869
+HSS_ALT_HOST=hss-alt.example.net
+HSS_ALT_REALM=example.net
+HSS_ALT_ADDR=192.0.2.31
+HSS_ALT_PORT=3870
+MME_REMOTE_PORT=3901
+HSS_REMOTE_PORT=3902
+HSS_ALT_REMOTE_PORT=3903
+CLIENT_PORT=2001
+ALARM_HISTORY_PATH=/tmp/synthetic-alarm-history
+DSC_UNIT=opendsc
+EOF
+mkdir -m 700 "$tmp/tcp" "$tmp/sctp"
+export INTEROP_ENV="$tmp/config"
+
+for transport in tcp sctp; do
+    sed "s/^TRANSPORT=.*/TRANSPORT=$transport/" "$tmp/config" >"$tmp/bad-config"
+    INTEROP_ENV="$tmp/bad-config" bash scripts/interop/render-config.sh "$tmp/$transport"
+    [[ "$(stat -c '%a' "$tmp/$transport/peers.json")" == 600 ]]
+    [[ "$(stat -c '%a' "$tmp/$transport/sys.config")" == 600 ]]
+    [[ "$(stat -c '%a' "$tmp/$transport/state")" == 700 ]]
+    erl -noshell -pa _build/default/lib/opendsc/ebin -eval '
+        [Dir, Transport] = init:get_plain_arguments(),
+        {ok, [Settings]} = file:consult(filename:join(Dir, "sys.config")),
+        Bootstrap = maps:from_list(proplists:get_value(opendsc, Settings)),
+        {ok, Validated} = opendsc_config_schema:bootstrap(Bootstrap),
+        Context = (maps:with([listener_catalogue, legacy_inbound_listener_map], Validated))#{
+            source => seed
+        },
+        {ok, Data} = file:read_file(filename:join(Dir, "peers.json")),
+        {ok, Doc, _} = opendsc_config_schema:decode(Data, Context),
+        #{peers := Peers, routes := [Route]} = Doc,
+        3 = length(Peers),
+        [MME, HSS, Alternate] = Peers,
+        [<<"external-mme">>, <<"external-hss">>, <<"external-hss-alt">>] =
+            [maps:get(id, Peer) || Peer <- Peers],
+        [<<"192.0.2.20">>, <<"192.0.2.30">>, <<"192.0.2.31">>] =
+            [list_to_binary(inet:ntoa(maps:get(address, Peer))) || Peer <- Peers],
+        [Expected1, Expected2, Expected3] = case Transport of
+            "tcp" -> [<<"tcp-primary">>, <<"tcp-hss">>, <<"tcp-hss-alt">>];
+            "sctp" -> [<<"sctp-mme">>, <<"sctp-hss">>, <<"sctp-hss-alt">>]
+        end,
+        [Expected1, Expected2, Expected3] = [maps:get(listener_id, P) || P <- [MME, HSS, Alternate]],
+        Catalogue = maps:get(listener_catalogue, Validated),
+        [3868, 3869, 3870] = [maps:get(port, maps:get(Id, Catalogue)) ||
+                               Id <- [Expected1, Expected2, Expected3]],
+        TransportAtom = list_to_existing_atom(Transport),
+        [TransportAtom, TransportAtom, TransportAtom] =
+            [maps:get(transport, P) || P <- Peers],
+        #{peers := [#{peer_id := <<"external-hss">>, priority := 10},
+                    #{peer_id := <<"external-hss-alt">>, priority := 5}],
+          failover := #{on_timeout := true}} = Route,
+        true = maps:get(config_state_dir, Bootstrap) =:= filename:join(Dir, "state"),
+        true = maps:get(alarm_history_path, Bootstrap) =:=
+            filename:join([Dir, "state", "alarm-history.bin"]),
+        halt(0).
+    ' -extra "$tmp/$transport" "$transport"
+done
+
+for direction in mme-outbound hss-outbound mme-outbound-host-mismatch \
+    mme-outbound-realm-mismatch; do
+    INTEROP_ENV="$tmp/config" bash scripts/interop/render-config.sh "$tmp/tcp" "$direction"
+done
+for direction in mme-outbound hss-outbound; do
+    erl -noshell -pa _build/default/lib/opendsc/ebin -eval '
+        [Dir, Direction] = init:get_plain_arguments(),
+        Name = "peers-" ++ Direction ++ ".json",
+        {ok, [Settings]} = file:consult(filename:join(Dir, "sys-" ++ Direction ++ ".config")),
+        Bootstrap = maps:from_list(proplists:get_value(opendsc, Settings)),
+        {ok, Data} = file:read_file(filename:join(Dir, Name)),
+        Context = (maps:with([listener_catalogue, legacy_inbound_listener_map],
+            case opendsc_config_schema:bootstrap(Bootstrap) of
+                {ok, Validated} -> Validated;
+                {error, Reason} -> error(Reason)
+            end))#{source => seed},
+        {ok, #{peers := Peers}, _} = opendsc_config_schema:decode(Data, Context),
+        [MME, HSS, Alternate] = Peers,
+        case Direction of
+            "mme-outbound" ->
+                outbound = maps:get(direction, MME),
+                3901 = maps:get(port, MME),
+                false = maps:is_key(listener_id, MME),
+                inbound = maps:get(direction, HSS),
+                inbound = maps:get(direction, Alternate);
+            "mme-outbound-host-mismatch" ->
+                outbound = maps:get(direction, MME),
+                3901 = maps:get(port, MME),
+                <<"wrong-mme.example.net">> = maps:get(origin_host, MME),
+                <<"example.net">> = maps:get(origin_realm, MME);
+            "mme-outbound-realm-mismatch" ->
+                outbound = maps:get(direction, MME),
+                3901 = maps:get(port, MME),
+                <<"mme.example.net">> = maps:get(origin_host, MME),
+                <<"wrong-example.net">> = maps:get(origin_realm, MME);
+            "hss-outbound" ->
+                inbound = maps:get(direction, MME),
+                outbound = maps:get(direction, HSS),
+                outbound = maps:get(direction, Alternate),
+                [3902, 3903] = [maps:get(port, P) || P <- [HSS, Alternate]],
+                false = maps:is_key(listener_id, HSS),
+                false = maps:is_key(listener_id, Alternate)
+        end,
+        halt(0).
+    ' -extra "$tmp/tcp" "$direction"
+done
+[[ "$(stat -c '%a' "$tmp/tcp/peers-mme-outbound.json")" == 600 ]]
+[[ "$(stat -c '%a' "$tmp/tcp/sys-mme-outbound.config")" == 600 ]]
+[[ "$(stat -c '%a' "$tmp/tcp/state-mme-outbound")" == 700 ]]
+[[ "$(stat -c '%a' "$tmp/tcp/peers-mme-outbound-host-mismatch.json")" == 600 ]]
+[[ "$(stat -c '%a' "$tmp/tcp/state-mme-outbound-realm-mismatch")" == 700 ]]
+
+if INTEROP_ENV="$tmp/config" bash scripts/interop/render-config.sh "$tmp/tcp" >/dev/null 2>&1; then
+    printf 'Renderer reused an existing configuration\n' >&2
+    exit 1
+fi
+sed 's/^HSS_ALT_PORT=.*/HSS_ALT_PORT=3869/' "$tmp/config" >"$tmp/bad-config"
+mkdir -m 700 "$tmp/invalid"
+if INTEROP_ENV="$tmp/bad-config" bash scripts/interop/render-config.sh "$tmp/invalid" >/dev/null 2>&1; then
+    printf 'Renderer accepted duplicate listener ports\n' >&2
+    exit 1
+fi
+sed 's/^HSS_ALT_REALM=.*/HSS_ALT_REALM=other.example.net/' "$tmp/config" >"$tmp/bad-config"
+if INTEROP_ENV="$tmp/bad-config" bash scripts/interop/render-config.sh "$tmp/invalid" >/dev/null 2>&1; then
+    printf 'Renderer accepted an alternate HSS in another realm\n' >&2
+    exit 1
+fi
+sed '/^MME_REMOTE_PORT=/d' "$tmp/config" >"$tmp/bad-config"
+if INTEROP_ENV="$tmp/bad-config" \
+    bash scripts/interop/render-config.sh "$tmp/invalid" mme-outbound >/dev/null 2>&1; then
+    printf 'Renderer accepted an outbound profile without its remote port\n' >&2
+    exit 1
+fi
+rmdir "$tmp/invalid"
+printf 'Interop renderer checks passed\n'

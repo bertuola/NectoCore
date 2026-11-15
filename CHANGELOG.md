@@ -22,10 +22,11 @@ increment is planned to increase the minor version.
   protected history and startup recovery. Focused configuration and SCTP
   tests pass; independent interoperability, generated warm traces and full
   acceptance remain open. No remote management interface is added.
-- F7 interoperability runbook, reusable report template, placeholder external
-  MME/HSS report, and Linux configuration/capture/log-collection helpers. The
-  external-peer pass and sign-off have not been completed; single-homed SCTP
-  verification awaits F8 validation.
+- F7 placeholder-only canonical report, reusable report template, fail-closed
+  evidence foundations, local lifecycle, and six mandatory subset scenario
+  paths. Synthetic checks are not independent acceptance. The full scenario
+  matrix, trusted rootless CI, commercial MME/HSS pass, and sign-off remain
+  pending; single-homed SCTP verification awaits F8 validation.
 - F8 SCTP transport (in progress): single-homed and multihomed associations through
   `diameter_sctp`, SCTP listeners, per-peer device/VRF binding, SCTP parameter
   sets, path-state polling with `sctp_path_down` and `sctp_parameters_inconsistent`

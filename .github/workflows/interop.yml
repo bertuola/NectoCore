@@ -1,0 +1,81 @@
+name: F7 commercial interop
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  interop:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
+    name: F7 / commercial-rootless
+    runs-on: [self-hosted, linux, x64, opendsc-interop]
+    timeout-minutes: 45
+    environment: commercial-interop
+    steps:
+      - name: Check out trusted main revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Prepare private lab configuration
+        env:
+          OPENDSC_INTEROP_ENV: ${{ secrets.OPENDSC_INTEROP_ENV }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$OPENDSC_INTEROP_ENV" ]]; then
+            printf 'Commercial interop configuration is unavailable\n' >&2
+            exit 1
+          fi
+          install -m 600 /dev/null scripts/interop/interop.local.env
+          printf '%s\n' "$OPENDSC_INTEROP_ENV" >scripts/interop/interop.local.env
+          unset OPENDSC_INTEROP_ENV
+
+      - name: Run rootless commercial subset
+        id: lab
+        shell: bash
+        run: |
+          set -uo pipefail
+          log="$RUNNER_TEMP/interop-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.log"
+          set +e
+          make interop-ci 2>&1 | tee "$log"
+          status=${PIPESTATUS[0]}
+          set -e
+          review="$(sed -nE 's/^Sanitized report review: (.+)\/report-review\.md$/\1/p' "$log" | tail -n 1)"
+          if [[ -n "$review" ]]; then
+            case "$review" in
+              "$GITHUB_WORKSPACE"/interop-evidence/F7-*) ;;
+              *) printf 'Lab returned an out-of-workspace evidence path\n' >&2; exit 1 ;;
+            esac
+            printf 'run_dir=%s\n' "$review" >>"$GITHUB_OUTPUT"
+          fi
+          exit "$status"
+
+      - name: Stage current-run evidence
+        id: stage
+        if: ${{ always() && steps.lab.outputs.run_dir != '' }}
+        env:
+          RUN_DIR: ${{ steps.lab.outputs.run_dir }}
+        run: |
+          set -euo pipefail
+          case "$RUN_DIR" in
+            "$GITHUB_WORKSPACE"/interop-evidence/F7-*) ;;
+            *) printf 'Invalid current-run evidence path\n' >&2; exit 1 ;;
+          esac
+          printf 'staged_dir=%s/staged-artifacts\n' "$RUN_DIR" >>"$GITHUB_OUTPUT"
+          bash scripts/interop/stage-artifacts.sh "$RUN_DIR"
+
+      - name: Upload staged run evidence
+        if: ${{ always() && steps.stage.outputs.staged_dir != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: f7-interop-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.stage.outputs.staged_dir }}/
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Remove private lab configuration
+        if: ${{ always() }}
+        run: rm -f -- scripts/interop/interop.local.env

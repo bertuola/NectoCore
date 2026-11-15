@@ -93,6 +93,23 @@ jobs:
       - name: Check README and roadmap agreement
         run: escript scripts/check_readme.escript --check
 
+      - name: Check F7 interop harness contracts
+        run: |
+          bash test/governance/interop_foundation_tests.sh
+          bash test/governance/interop_render_tests.sh
+          bash test/governance/interop_capture_tests.sh
+          bash test/governance/interop_logs_tests.sh
+          bash test/governance/interop_results_tests.sh
+          bash test/governance/interop_local_tests.sh
+          bash test/governance/interop_ci_tests.sh
+          bash test/governance/interop_workflow_tests.sh
+          bash test/governance/interop_scenarios_tests.sh
+          python3 -B test/governance/interop_log_schema_tests.py
+          python3 -B test/governance/interop_capture_session_tests.py
+          python3 -B test/governance/interop_startup_tests.py
+          bash test/governance/interop_report_tests.sh
+          bash test/governance/interop_harness_ci_tests.sh
+
       - name: Build warning-fatal documentation site
         run: rebar3 ex_doc --ex_doc scripts/ex_doc_strict.escript
 
