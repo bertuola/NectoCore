@@ -54,10 +54,9 @@ are allowed to finish within a configured bound.
 **Why this priority**: Controlled shutdown protects peer state and avoids
 discarding work that can still complete safely.
 
-**Independent Test**: Use connected loopback peers and requests with both
+**Test**: Use connected local synthetic peers and requests with both
 prompt and delayed answers. Stop the node and verify peer disconnects, answer
-preservation, deadline handling, and bounded process termination. The F7 lab
-also verifies the shutdown exchange against an independent Diameter peer.
+preservation, deadline handling, and bounded process termination.
 
 **Acceptance Scenarios**:
 
@@ -281,8 +280,8 @@ not import runtime peer liveness, transaction state, or in-flight traffic.
 - **SC-002**: In shutdown tests, every connected peer receives the required
   cause-2 disconnect, 100% of requests answered before the drain deadline
   retain their answers, and every request still pending at the deadline
-  receives result code 3002. The shutdown/drain/DPR exchange is also verified
-  against an independent Diameter implementation in the F7 lab.
+  receives result code 3002.   The shutdown/drain/DPR exchange is verified with local synthetic Diameter
+  peers; optional external interoperability is not an acceptance requirement.
 - **SC-003**: Shutdown completes within the configured drain duration plus
   the documented peer-disconnect and teardown bounds.
 - **SC-004**: A restore test recovers 100% of backed-up operational

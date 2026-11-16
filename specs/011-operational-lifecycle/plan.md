@@ -66,8 +66,8 @@ chunk framing; backup rejects excess sources or sizes before publication.
 manifest validation, and error paths; loopback Common Test for service
 startup, readiness, drain, DPR/DPA and events; an isolated systemd smoke
 service for notification and bounded-stop behavior with DPA and no-DPA peers;
-F7 independent interoperability lab for shutdown/drain/DPR and
-upgrade/rollback. The combined handwritten-core coverage floor remains 80%.
+local synthetic peers for shutdown/drain/DPR and upgrade/rollback. External
+interoperability is optional. The combined handwritten-core coverage floor remains 80%.
 
 **Target Platform**: Linux systemd-managed releases. Windows remains usable
 for development and does not gain systemd integration.
@@ -104,17 +104,16 @@ bootstrap/key/certificate files. No new throughput or cluster-scale promise.
 | XIII: increment refinement before planning/implementation | Earlier F11 spec preceded increment refinement | F11 has now been re-refined; this spec, plan and task baseline is being reconciled from that increment. The earlier artifacts are superseded; this is not a waiver. |
 | XIV: pinned Linux OTP releases under systemd | Pass | Pass; systemd behavior is Linux-only and exact runtime pins remain |
 | XV-XVI: protected keys and privacy | Pass | Pass; high-entropy operator credential, authenticated archive, strict path/mode validation, no secret logging |
-| XVII: independent interoperability | F7 dependency | Independent peer verification of shutdown/drain/DPR and upgrade/rollback is required; neither lab result is claimed complete |
+| XVII: synthetic protocol verification | F7 dependency | Local synthetic peers verify shutdown/drain/DPR and upgrade/rollback; external interoperability is optional evidence |
 | XVIII: bounded DPR and request draining | Existing F1 behavior | Pass with drain-before-transport-removal ordering; preserves in-flight answers before DPA can close the connection |
 | XIX: pinned dependencies and audits | Pass | Pass only after the systemd dependency is pinned, inventoried, and audited |
 
 **Gate decision**: T020 tests the F10 snapshot contract and T023 adds the
-manager-owned snapshot API before T024-T026 implement backup/restore. F10's
-broader acceptance remains an external gate for F11 acceptance. F7 lab evidence
-also remains an external gate; neither gate is waived. The refined increment
-is the baseline for this reconciled spec/plan/task set, replacing the earlier
-draft. Implementation must retain both independent-peer gates: shutdown
-behavior and upgrade/rollback.
+manager-owned snapshot API before T024-T026 implement backup/restore. F10
+local acceptance remains a prerequisite for dependent F11 work. F7 external
+lab evidence is optional. The refined increment is the baseline for this
+reconciled spec/plan/task set, replacing the earlier draft. Local synthetic
+tests verify shutdown behavior and upgrade/rollback.
 
 ## Phase 0 - Research decisions
 
@@ -235,10 +234,9 @@ or independent peer/transaction store is introduced.
    injected file/publication errors, and interrupted restore recovery.
 4. A real Type=notify unit demonstrates systemd active state only after
    readiness and bounded stop under both DPA and no-DPA peers.
-5. The F7 interoperability lab verifies shutdown/drain/DPR against an
-   independent Diameter peer, then proves schema migration and exact release
-   plus configuration rollback. The results are recorded in
-   `docs/interop/f11-lifecycle.md`.
+5. Local synthetic peers verify shutdown/drain/DPR, then tests prove schema
+   migration and exact release plus configuration rollback. Optional external
+   results are recorded separately in `docs/interop/f11-lifecycle.md`.
 6. Run the repository's full ordered acceptance sequence, combined coverage
    gate, generated catalogue/README checks, dependency audit and strict ExDoc.
 

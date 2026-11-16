@@ -1,19 +1,20 @@
-# F7 Lab Data Model
+# Optional F7 External-Evidence Data Model
 
-F7 stores local and CI run evidence, not private peer configuration or
-subscriber data. Public Markdown documents record approved independent product
-and stack versions, use placeholders for real network identities, and contain
-only sanitized outcomes.
+This model applies only to optional external-peer evidence. Required F7
+acceptance uses local synthetic/loopback tests. External reports must be
+identified as optional or historical and must never be treated as a substitute
+for local acceptance or as evidence that synthetic tests prove
+interoperability.
 
 ## Entities
 
 | Entity | Fields | Constraints |
 |---|---|---|
-| Peer implementation | `product`, `vendor`, `role` (`MME` or `HSS`), `product_build`, `diameter_stack_version` | Record MME and HSS separately for every run. Do not infer version/build. A run cannot be accepted until actual versions are recorded in the feature report. |
-| Lab run | `run_id`, `feature`, `started_at_utc`, `completed_at_utc`, `tier` (`local` or `ci`), `transport`, `opendsc_version`, `commit`, `worktree_state`, `otp_version`, `rebar3_version`, `overall_status` | `run_id` is unique and never reused. `overall_status` is `running`, `passed`, `failed`, or `blocked`. Required tools and peer versions are captured before cases begin. |
+| Peer implementation | `product`, `vendor`, `role` (`MME` or `HSS`), `product_build`, `diameter_stack_version` | For optional external runs, record observed versions without inference. Missing external metadata blocks only that optional report. |
+| Lab run | `run_id`, `feature`, `started_at_utc`, `completed_at_utc`, `tier`, `transport`, `opendsc_version`, `commit`, `worktree_state`, `otp_version`, `rebar3_version`, `overall_status` | `run_id` is unique and never reused. Status and peer metadata describe the optional external run only. |
 | Scenario result | `case_id`, `status`, `started_at_utc`, `completed_at_utc`, `expected`, `observed`, `log_event_refs`, `capture_refs`, `block_reason` | Status is `passed`, `failed`, `blocked`, or `not_run`. A pass requires the contract's wire and OpenDSC evidence. A blocked or not-run case has a nonempty reason and cannot contribute to acceptance as passed. |
 | Capture artifact | `artifact_id`, `path_or_ci_uri`, `format`, `sha256`, `transport`, `capture_scope`, `snap_length`, `privacy_check` | Contains transport metadata and the Diameter common header only; contains no AVP payload. A failed/missing privacy check prevents use or upload. Local artifacts remain ignored; CI artifacts use synthetic identities and short retention. |
-| Private lab configuration | MME/HSS endpoint addresses and identities, OpenDSC addresses, transport, vendor hook paths, license references | Resides only in operator-owned ignored configuration or CI secrets. Never copy values into tracked reports, manifests, or logs. |
+| Private lab configuration | MME/HSS endpoint addresses and identities, OpenDSC addresses, transport, vendor hook paths, license references | Used only by the optional external profile; resides only in operator-owned ignored configuration or CI secrets. Never copy values into tracked reports, manifests, or logs. |
 
 ## Relationships
 
@@ -39,13 +40,11 @@ only sanitized outcomes.
 5. Captured bytes are truncated before AVP data. Any AVP bytes, private
    configuration, or sensitive marker in the capture/evidence pipeline
    invalidates the artifact.
-6. CI upload contains only allowlisted synthetic-data files and runs even
-   after test failure. A missing result or required capture fails the upload
-   gate.
+6. Optional external-workflow uploads contain only allowlisted synthetic-data
+   files. They do not gate ordinary CI or F7 acceptance.
 
 ## Scale
 
-One local run can repeat mapped cases over TCP and, after F8 readiness,
-single-homed SCTP. Each run uses a distinct directory; no automatic deletion
-or reuse of previous evidence is allowed. CI runs only the supported
-rootless subset over TCP.
+An optional external run can repeat mapped cases over TCP or SCTP when
+available. Each run uses a distinct directory; no automatic deletion or reuse
+of previous evidence is allowed. Ordinary CI runs local synthetic tests only.

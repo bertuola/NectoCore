@@ -1,5 +1,10 @@
 # Quickstart: F8 validation
 
+F8 acceptance uses local synthetic SCTP peers and the required repository
+gates. Dated references below to an independent F7 lab describe historical
+external-evidence plans; external interoperability is optional and does not
+block local acceptance.
+
 Prerequisites: SCTP-enabled OTP 29.1.2 and rebar3 3.28.0 on `PATH`.
 
 On 2026-11-16 the owner approved removal of `_build/f8-convergence`,
@@ -585,9 +590,10 @@ and no clean audit or release-ready SBOM is claimed.
 The current UID is **1000** and passwordless sudo is unavailable. Fresh
 privileged netns execution remains owner-operated; the earlier six-case pass
 is not acceptance of Phase 12. T053/T060 still require fresh ordered full
-acceptance and combined coverage; T054/T061 still require the independent F7
-lab. Local tests and runtime patch metadata do not establish independent
-interoperability or cryptographic runtime/source provenance.
+acceptance and combined coverage; external F7 lab runs are optional and do
+not gate F8. Local tests establish only the behaviors they exercise; runtime
+patch metadata does not establish cryptographic runtime/source provenance,
+and synthetic results do not establish independent interoperability.
 
 ### T053/T060 acceptance retry, 2026-11-13
 

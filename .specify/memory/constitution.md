@@ -203,13 +203,15 @@ retention keeps log storage policy consistent with the deployment environment. C
 retention is defined in F17. F1 decodes no application messages, so its logs cannot contain
 subscriber data.
 
-### XVII. Interoperability
+### XVII. Synthetic Protocol Verification
 
-Every feature that adds or changes a Diameter application, transport or routing behaviour is
-verified against at least one independent Diameter implementation in addition to the
-project's own test peers, and the result is recorded in the documentation. This applies from
-F7 (interoperability lab) onward; F7 re-verifies every earlier feature, which is verified
-only against the project's own test peers.
+Every feature that adds or changes Diameter application, transport or routing behaviour is
+verified with local synthetic or loopback Diameter peers and focused regression tests; these
+tests are the required acceptance basis. Independently implemented Diameter stacks are
+optional interoperability evidence only. Their absence does not block feature acceptance,
+and results from project-owned synthetic peers MUST NOT be described as proof of independent
+interoperability. F7 provides local synthetic test coverage and may retain external results
+as optional or historical evidence.
 
 ### XVIII. Operational Lifecycle
 
@@ -251,4 +253,8 @@ Compliance is reviewed at every gate: each increment specification (Principle XI
 implementation starts, and every pull request review verifies that the change respects them.
 Deviations are not merged; if a principle proves wrong or impractical, it is amended first.
 
-**Version**: 2.0.0 | **Ratified**: 2026-11-01 | **Last Amended**: 2026-11-06
+Amendment rationale (2026-11-16): replace mandatory independent-stack
+verification with reproducible local synthetic-peer testing as the required
+acceptance basis; retain external interoperability only as optional evidence.
+
+**Version**: 3.0.0 | **Ratified**: 2026-11-01 | **Last Amended**: 2026-11-16

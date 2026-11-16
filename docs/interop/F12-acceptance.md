@@ -30,9 +30,9 @@ validator EUnit tests, all 50 routing Common Tests, IPv4 and IPv6 SCTP
 3002 with E-bit set and 5003 with E-bit clear, including the required S6a
 Auth-Session-State. IPv6 SCTP
 rejects 516-byte messages and accepts 512-byte messages; TLS remains
-unsupported by the production service. This does not complete the ordered
-acceptance gate: independent-peer testing, remaining conditional validation,
-and dependency/audit failures remain outstanding. The repository-wide
+unsupported by the production service. This does not complete the ordered acceptance gate: remaining conditional
+validation and dependency/audit failures remain outstanding. Independent-peer
+testing is optional evidence and is not an F12 acceptance requirement. The repository-wide
 `git diff --check` also reports pre-existing trailing whitespace in the
 unrelated dirty `dia/ts29272_s6a_s13_r19.dia`; scoped checks of the changed
 files pass.
@@ -402,20 +402,24 @@ not claimed as passed.
   Loopback evidence covers the audit event, in-flight policy change and
   fail-closed post-removal validation with no forwarding or retry. This is
   not a general AVP-removal proof engine; all other paths remain rejected.
-- T037 remains open because no independent S6a/S6d peer was available; local
-  loopback tests are not interoperability evidence.
+- The optional external T037 evidence was not collected because no
+  independent S6a/S6d peer was available. This does not block F12 acceptance;
+  local loopback tests are the required synthetic protocol evidence and are
+  not proof of independent interoperability.
 - T038 remains open until the full ordered suite, fresh coverage threshold,
   dependency checks/audits, and documentation/release gates pass.
 - T049 remains open: the complete F10 configuration suite and routing-suite
   setup failures above must be resolved and the pinned-OTP acceptance sequence
   must pass before the 80% coverage gate can be claimed.
-- Inherited F7 interoperability and F10 acceptance gates remain open.
+- Local synthetic F7/F10 regression requirements and the remaining F12
+  validation/ordered gates remain open; external interoperability is optional.
 
 The local interop environment file was present, but `OPENDSC_INTEROP_PEER`
 was not configured and no independent peer was connected to the local Diameter
-listener. The external prerequisite for T037 is an independently implemented
-MME/HSS or S6a/S6d peer brought online and configured to establish a live
-connection to that listener; the independent implementation/version,
-supported transport, and synthetic test identities must then be recorded.
+listener. If optional T037 external evidence is later collected, it requires
+an independently implemented MME/HSS or S6a/S6d peer configured to connect to
+that listener; record the implementation/version, supported transport and
+synthetic test identities. This external setup is not an F12 acceptance
+prerequisite.
 
 No subscriber or production identifiers were used.

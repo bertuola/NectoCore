@@ -1,7 +1,13 @@
-# F7 Lab Quickstart
+# Optional F7 External-Interop Quickstart
 
-This is the planned validation guide; it is not evidence that independent
-peers or CI credentials are available. See [lab contract](contracts/lab.md),
+> This guide describes an opt-in external-peer profile only. It is not
+> required for F7, feature acceptance, or CI. Required F7 acceptance uses
+> local synthetic/loopback tests and repository governance checks. External
+> results are optional or historical; synthetic results do not prove
+> independent interoperability.
+
+This optional external-profile guide is not evidence that external peers or CI
+credentials are available. See [lab contract](contracts/lab.md),
 [scenario matrix](contracts/scenarios.md), and
 [evidence contract](contracts/evidence.md).
 
@@ -12,10 +18,9 @@ end-to-end matrix, including direction-specific F1 lifecycle cases, F6
 unavailable-pool/direct-host exception cases, F4 structured logging and F5
 alarm recovery. Each trigger needs a trusted `VENDOR_HOOK` that returns the
 exact sanitized observation described in the runbook; direction-specific
-cases also require the hook's configure operation. Cases that the independent
-peers or hook cannot perform remain explicitly blocked. The run stays
-non-passing until every required case and independent-run provenance gate is
-verified. The command writes a private `report-review.md`; it does not edit
+cases also require the hook's configure operation. This external profile is
+optional; unsupported external cases do not block F7 acceptance. The command
+writes a private `report-review.md`; it does not edit
 `docs/interop/F7.md`.
 
 Direction-specific F1 cases select validated `mme-outbound`,
@@ -27,7 +32,7 @@ operation. The lab starts capture before changing peers, restarts only its
 owned OpenDSC process, and waits for bounded node/peer evidence; missing
 configuration or hook support leaves the case blocked.
 
-## Prerequisites
+## Optional external-profile prerequisites
 
 - Linux development host with OTP 29.1.2 and rebar3 3.28.0 for OpenDSC.
 - Authorized, independently implemented MME/HSS peers, their pinned
@@ -55,11 +60,11 @@ configuration or hook support leaves the case blocked.
   proof of license compliance or peer independence.
 - For local capture, an approved packet-capture setup that persists
   only transport and Diameter common headers. Do not retain full AVP payloads.
-- For the CI subset, an authorized, pinned independent MME/HSS service that
-  runs without root, plus the runner's rootless isolated-network and
-  header-capture prerequisites.
+- For the optional external CI workflow only, an authorized, pinned
+  independent MME/HSS service that runs without root, plus the runner's
+  rootless isolated-network and header-capture prerequisites.
 
-## Planned full local lab
+## Optional external-peer lab
 
 The lifecycle is available for the supported subset. The full F1–F6 and
 end-to-end matrix is not complete; unsupported cases remain blocked, and no
@@ -102,23 +107,21 @@ Expected: no scenario passes from an operator confirmation alone; F6
 failover records T clear on the first attempt and T set on the alternate
 HSS retry, with End-to-End preserved and Hop-by-Hop allowed to change.
 
-## Rootless CI status
+## Optional manually dispatched external workflow
 
 The noninteractive rootless profile and current-run evidence staging are
 implemented. `.github/workflows/interop.yml` is limited to manual dispatch on
-`main` and selects the dedicated `opendsc-interop` self-hosted runner. Runner
-provisioning and the protected `commercial-interop` environment secret remain
-external setup prerequisites; CI acceptance is pending.
+`main` and selects the dedicated `opendsc-interop` self-hosted runner. Runner provisioning and the protected `commercial-interop` environment
+secret are external setup prerequisites. This workflow is optional and is not
+part of ordinary CI or F7 acceptance.
 
-The completed CI job will use the same authorized independent MME/HSS implementation and
-does not invoke `sudo`, modify host networking, or start a privileged
-container.
+If dispatched, this optional workflow uses an authorized external MME/HSS
+implementation and does not invoke `sudo`, modify host networking, or start a
+privileged container.
 
-The current `commercial-interop` workflow is not an Open5GS deployment hook.
-Do not pass evaluation binaries or images through that workflow as F7
-acceptance evidence. Local and CI must use the same pinned, fully supported
-deployment and trigger implementation; the Open5GS hook and trusted runner
-are not provisioned.
+The `commercial-interop` environment is used only by the optional external
+workflow, which is not an Open5GS deployment hook. Do not pass evaluation
+binaries or images through that workflow as F7 acceptance evidence.
 
 ```sh
 make interop-ci
@@ -138,10 +141,11 @@ Run the documentation governance test, the relevant interop workflow
 contract checks, and repository-wide formatting/docs checks. The current
 ordered acceptance sequence is maintained in
 [docs/development/testing.md](../../docs/development/testing.md). Record exact
-commands, runtime, exits, peer versions, run/artifact identifiers, and any
-external-service blocker in the feature result. Do not claim F7 acceptance
-until the independent local and rootless CI evidence and required repository
-gates pass.
+commands and outcomes for required local tests in the feature result. Record
+peer versions, run/artifact identifiers and external-service blockers only
+when the optional external workflow is run. Required F7 acceptance is based on
+local synthetic/loopback tests and repository gates. Do not describe those
+results as independent interoperability evidence.
 
 ## Privacy and cleanup
 

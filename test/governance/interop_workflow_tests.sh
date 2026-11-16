@@ -10,7 +10,9 @@ from pathlib import Path
 
 workflow = Path(".github/workflows/interop.yml").read_text(encoding="utf-8")
 if re.search(r"(?m)^\s*(pull_request|push):", workflow):
-    raise SystemExit("commercial interop must not run on pull requests or pushes")
+    raise SystemExit("optional external interop must not run on pull requests or pushes")
+if "name: F7 optional external interop" not in workflow:
+    raise SystemExit("external workflow must be labeled optional")
 if "workflow_dispatch:" not in workflow:
     raise SystemExit("commercial interop must be explicitly dispatched")
 for required in (

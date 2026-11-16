@@ -1,12 +1,19 @@
 # F7 Result and Capture Contract
 
+This contract governs optional external-peer run records and artifacts.
+Required F7 acceptance is established separately by local synthetic/loopback
+tests and repository governance checks. External evidence is optional or
+historical, and synthetic test results do not prove independent
+interoperability.
+
 ## Feature report
 
 The canonical report is `docs/interop/F7.md`. It contains:
 
-- Independent peer product/build, MME and HSS roles, and actual Diameter stack
-  versions. A run cannot be accepted if these versions are unavailable or
-  cannot be recorded.
+- For an optional external run, independent peer product/build, MME and HSS
+  roles, and actual Diameter stack versions when available. Missing external
+  metadata prevents that external report from claiming completeness; it does
+  not affect F7 acceptance.
 - OpenDSC version, commit, worktree state, OTP/rebar versions, transport,
   run id, and run time.
 - Per-scenario status, expected and observed message/Result-Code/flag

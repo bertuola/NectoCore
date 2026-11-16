@@ -1,5 +1,10 @@
 # <Feature> independent interoperability report
 
+This template records optional external interoperability evidence only; it
+does not define feature acceptance. Required protocol acceptance uses local
+synthetic/loopback tests and repository gates. Synthetic results must never be
+presented as proof of independent interoperability.
+
 **Status:** blocked / in progress / accepted
 **Scope:** Independent protocol scenarios for `<feature>`; repository-level
 governance checks are recorded in the repository acceptance results, not as

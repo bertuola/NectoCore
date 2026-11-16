@@ -1,23 +1,28 @@
-# External MME/HSS interoperability runbook
+# Optional External MME/HSS Interoperability Runbook
 
-> **F7 revision in progress:** The lifecycle, mandatory CI-subset, selected
-> inbound F1 lifecycle, F4/F5, end-to-end, and F6 local drivers are implemented,
-> but other F1 cases, trusted CI runner provisioning, and independent acceptance
-> are not. Do **not** use the historical
-> full-payload capture instructions below. `make interop` uses the
-> pre-persistence header-only capture path and leaves unsupported cases
-> blocked.
+> **Optional external profile only:** This runbook documents external peer
+> execution and is not required for F7, later feature acceptance, or ordinary
+> CI. Required acceptance uses local synthetic/loopback tests and repository
+> governance checks. Synthetic test results do not prove independent
+> interoperability.
 >
-> The commercial-only peer requirement has been replaced by independently
-> implemented peers. No simulator integration or independent acceptance run
-> has yet been verified; see `specs/007-interop-lab/tasks.md` Phase 11.
+> The lifecycle, selected
+> inbound F1 lifecycle, F4/F5, end-to-end, and F6 local drivers are implemented,
+> but this external-profile harness and some external cases remain incomplete.
+> Do **not** use the historical
+> full-payload capture instructions below. `make interop` uses the
+> pre-persistence header-only capture path; unsupported external cases do not
+> block local F7 acceptance.
+>
+> External interoperability results are optional or historical evidence and
+> must not be presented as necessary for acceptance.
 
 All hostnames, addresses and realms in this document are
 placeholders; real values live only in the gitignored
 `scripts/interop/interop.local.env`. Do not commit captures or real
 identifiers.
 
-## Current supported execution
+## Optional external-peer execution
 
 After creating and securing the private environment file, run `make interop`.
 The runner starts OpenDSC and a filtered capture, waits for startup
@@ -25,9 +30,9 @@ capabilities evidence, and invokes the vendor hook for the supported
 configured-peer capabilities, unknown-peer, ULR/ULA, AIR/AIA, route-precedence
 and failover cases, plus selected F1 lifecycle, F4 structured logging, F5
 alarm/recovery, F6 ineligible-pool/direct-host exception, and end-to-end cases.
-Other planned cases are recorded as blocked until their case-specific driver
-exists. A non-passing run is expected until all required cases and
-independent-run provenance are verified.
+Other planned external cases may be recorded as blocked until their
+case-specific driver exists. Results from this profile do not gate F7
+acceptance.
 
 The vendor hook is an operator-supplied executable outside the repository.
 `up RUN_ID`, `ready RUN_ID`, and `down RUN_ID` must complete within the

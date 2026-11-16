@@ -34,8 +34,8 @@ The roadmap builds the routing agent (DRA) first and adds the edge (DEA) functio
 | F4  | Structured logging completion                    | Implemented locally; F4 local acceptance verified                |
 | F5  | Alarm management (SASL, os_mon)                  | Implemented locally; Linux acceptance passed (T025)             |
 | F6  | Routing model (precedence, selection, failover)  | Implemented locally; F6 acceptance gates verified               |
-| F7  | Interoperability lab                             | Local lifecycle and six-case subset implemented; full matrix, trusted CI, and commercial pass pending |
-| F8  | SCTP transport                                   | Implemented locally; privileged validation passed; interop pending |
+| F7  | Interoperability lab                             | Local synthetic acceptance; focused rerun and repository gates pending; external interop optional |
+| F8  | SCTP transport                                   | Implemented locally; privileged validation passed; external interop optional |
 | F9  | TLS over TCP with identity validation            | Blocked at T004: no supported public certificate/session-to-Diameter-owner handoff; production implementation not started |
 | F10 | Runtime configuration with rollback and recovery | In progress; acceptance gates open                             |
 | F11 | Operational lifecycle                            | In progress; acceptance gates open                             |
@@ -69,8 +69,8 @@ with OTP 29.1.2 using an isolated F5 history path. A later configured-path relea
 smoke and all five F1 TCP interoperability cases passed against external peers
 using a release built from the uncommitted worktree. This does not establish
 production deployment acceptance; the startup alarm-sampling error remains
-unexplained. These are historical partial observations, not the revised F7
-acceptance run; see the [canonical F7 status](docs/interop/F7.md) and
+unexplained. These are historical external interoperability observations, not the local
+synthetic acceptance basis; see the [F7 status](docs/interop/F7.md) and
 [historical interop evidence](docs/interop/mme-hss.md#packaged-tcp-two-peer-wire-evidence-on-2026-11-13).
 The Windows interactive shell startup and 2026-11-06 inbound loopback CER/CEA
 handshake (2001 DIAMETER_SUCCESS) are historical test evidence only, not
@@ -105,7 +105,8 @@ It delivers peer connectivity:
   callbacks still reject rather than route.
 - F8 SCTP is implemented locally and privileged validation passed, but the
   latest ordered acceptance attempt failed an EUnit native-closure check.
-  Ordered acceptance and independent F7 SCTP interoperability remain open.
+  Ordered acceptance remains open; external F7 SCTP interoperability is
+  optional and unverified.
   F9 TLS remains blocked at the public pre-admission certificate/session-to-
   Diameter-owner handoff; no production TLS behavior is enabled. F9 is
   Linux-only with no plaintext fallback for TLS-configured peers. See the
@@ -115,8 +116,8 @@ It delivers peer connectivity:
   validation and proxy acceptance remain incomplete. Topology hiding and
   middleware are not implemented.
 - F10's in-node configuration API supports version-checked route/peer changes,
-  rollback and recovery, but full validation and independent interoperability
-  remain open. Bootstrap/listener-catalogue changes require restart; editing
+  rollback and recovery, but full validation and ordered acceptance remain
+  open. Bootstrap/listener-catalogue changes require restart; editing
   configuration files does not hot-reload the running node.
 - F5 alarm management is implemented locally, with Linux persistent-history and
   sampler-service preflight; pinned Linux acceptance passed locally (T025).
@@ -124,12 +125,13 @@ It delivers peer connectivity:
 - F11 lifecycle implementation is in progress: local liveness/readiness,
   systemd `Type=notify`, bounded request draining, protected backup/restore,
   and release upgrade/rollback procedures are implemented. Real systemd-host,
-  independent F7 interoperability, F10 snapshot, and final acceptance gates
-  remain open. See the [lifecycle guide](docs/operations/lifecycle.md) and
+  local synthetic regression, F10 snapshot, and final acceptance gates remain
+  open. External F7 interoperability is optional. See the [lifecycle guide](docs/operations/lifecycle.md) and
   [F11 validation record](https://github.com/bertuola/OpenDSC/blob/main/specs/011-operational-lifecycle/quickstart.md).
-- External MME/HSS testing verified F1 TCP cases; the full F7 pass has not been
-  completed or signed off. F8 privileged validation has passed; independent
-  SCTP verification remains pending. See [interop status](docs/interop/README.md).
+- Historical external MME/HSS testing verified F1 TCP cases; it is optional
+  evidence, not the F7 acceptance basis. F8 privileged validation has passed;
+  external SCTP interoperability is optional and unverified. See
+  [interop status](docs/interop/README.md).
 
 ## Requirements
 
@@ -192,7 +194,8 @@ cd _build/default/rel/opendsc
 
 The foreground command is not a systemd integration. F11 provides a
 `Type=notify` unit and local readiness/status API; real systemd-host,
-independent F7 interoperability, and F10 snapshot acceptance remain open.
+synthetic regression, and F10 snapshot acceptance remain open. External F7
+interoperability is optional.
 See the [lifecycle guide](docs/operations/lifecycle.md).
 
 ### Application lifecycle in Eshell

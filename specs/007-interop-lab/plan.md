@@ -2,53 +2,39 @@
 
 **Branch**: `007-interop-lab` | **Date**: 2026-11-14 | **Spec**: [spec.md](spec.md)
 
-**Input**: Independent MME and HSS using their own Diameter stack; run in an
-isolated lab, orchestrated by
-Make. Store feature results in `docs/interop/<feature>.md`. Run the subset
-that supports unprivileged execution in CI.
+**Input**: Required F7 acceptance uses local synthetic/loopback Diameter peers
+and governance tests. The external-peer Make profile and its reports are
+optional interoperability tooling; they are not required in CI or acceptance.
 
 ## Summary
 
-F7 will make independent interoperability runs repeatable against independently
-implemented MME and HSS peers, not project-owned peers. A root Makefile will
-provide one local entry point and coordinate peer deployment
-operations through an explicit operator configuration contract. Each run
-gets a fresh evidence directory and a sanitized run record for review, with
-peer and OpenDSC versions, case outcomes, and references to its header-only
-packet captures. Reviewed results are incorporated into the canonical feature
-report without overwriting earlier evidence.
-The existing MME/HSS report remains as historical evidence and is linked from
-the new `docs/interop/F7.md`.
-
-The CI job uses the same independent MME/HSS implementation for the
-rootless F1/F3/F6 subset. It does not replace unavailable peers with
-OpenDSC's own test peers or a different stack. Full payload pcaps are
-prohibited; capture files contain only transport and Diameter common headers,
-while AVP-level results are recorded separately in sanitized test results.
-Existing OpenDSC product code changes remain out of F7 scope except defects
-fixed and tested in their original feature.
+F7 makes the local synthetic/loopback test path explicit and runs its focused
+governance checks in ordinary CI. These tests are the required acceptance
+basis for the selected F1/F3/F6 behavior. External-peer orchestration, reports
+and captures remain available only as optional evidence; their absence never
+blocks acceptance. Synthetic tests must not be described as proof of
+independent interoperability. Historical external reports remain unchanged
+and clearly labeled. Product-code changes remain out of F7 scope except
+defects fixed and tested in their original feature.
 
 ## Technical Context
 
 **Language/Version**: Makefile, Bash, Erlang/OTP 29.1.2 and rebar3 3.28.0
 for existing OpenDSC startup and validation.
 
-**Primary Dependencies**: Independently implemented MME/HSS peers, including
-their authorized deployment and any license artifacts; existing
-`tcpdump`/capture support; no new Erlang dependency. The user selected
-Open5GS v2.8.0 for evaluation; it is not an accepted solution until its
-scenario and evidence support is verified.
+**Primary Dependencies**: Existing local synthetic/loopback peers and the
+repository's pinned test toolchain; no external peer, license, dedicated
+runner or new Erlang dependency is required. Existing external-peer tooling
+may still be used by operators on an opt-in basis.
 
 **Storage**: Gitignored `interop-evidence/<run-id>/` for private local
 configuration, header-only pcaps and logs. Public per-feature Markdown
 reports under `docs/interop/`. CI uploads synthetic-only result manifests,
 sanitized logs and verified header-only captures as short-retention artifacts.
 
-**Testing**: Shell syntax and Makefile contract checks; focused documentation
-inventory and runbook governance tests; rootless CI integration against
-independent MME/HSS for supported scenarios. Full local TCP and single-homed
-SCTP runs are operational acceptance, not substituted with project loopback
-tests.
+**Testing**: Focused local synthetic/loopback EUnit and Common Test scenarios,
+interop harness/governance tests, and documentation checks. No external
+Diameter stack participates in required CI or acceptance.
 
 **Target Platform**: Linux development host and Linux CI. Independent
 peers may run in containers, lab VMs, or an isolated deployment. CI uses unprivileged
@@ -62,43 +48,33 @@ no Diameter product behavior is added by F7.
 cleanup wait has a finite timeout and produces an explicit outcome.
 
 **Constraints**:
-- F1 inbound admission uses the actual configured source address; MME and
-  HSS endpoints must be distinct and address-stable, without NAT obscuring
-  the peer source. The current F10 schema requires an exclusive inbound
-  listener ID per peer: use one OpenDSC address and distinct listener ports
-  for the MME and each HSS, configured on the independent peers.
+- Local synthetic peer tests use the configured source identity/address and
+  F10's exclusive inbound listener assignments.
 - The operator supplies a dedicated interface and test-only IPv4 CIDR.
   Preflight checks address membership and direct routes on that interface,
   rejects its default route, and fails closed if inspection is unavailable.
   The operator remains responsible for ensuring physical isolation from
   production; route checks alone cannot prove it.
-- F6 failover needs primary and alternate eligible HSS endpoints. If the
-  independent lab lacks both, failover remains explicitly blocked.
-- Local full lab and CI use the same independent MME/HSS implementation.
-  Licensed peer binaries/images, VM disks, configuration and credentials are
-  never committed.
+- F6 failover behavior is exercised by local synthetic peers and fixtures.
+- External peer binaries/images, configuration and credentials are never
+  committed; external runs are opt-in only.
 - Capture is header-only: filtering occurs before packet bytes are persisted,
   and a separate verifier checks the persisted artifact before acceptance.
   Raw S6a AVPs can contain authentication and subscriber data; an unsafe or
   unverifiable frame must not be written to capture files.
-- CI is rootless. If the independent peer, its license, or the required
-  rootless networking/capture capability is unavailable, the job reports a
-  visible blocker/failure and never falls back to OpenDSC-owned peers.
-- Run the independent-peer job only on trusted revisions in its dedicated
-  isolated runner. Do not expose vendor access or credentials to fork or
-  otherwise untrusted pull-request code.
-- A user-confirmed/manual vendor action alone is not evidence of a passing
-  case; wire and OpenDSC outcomes must be observed.
+- CI runs the local synthetic test profile. The optional external workflow is
+  manual-only, isolated, and never a required check.
+- A user-confirmed/manual external action alone is not evidence of a passing
+  optional interoperability case; wire and OpenDSC outcomes must be observed.
 - Existing project formatter and documentation inventory rules apply. New
   public documentation is registered in `rebar.config` and the documentation
   inventory fixture.
 
-**Scale/Scope**: One bounded F7 run covers F1 peer lifecycle, F3 ULR/ULA and
-AIR/AIA, F6 routing and failover, the relevant F2/F4/F5 checks and the
-end-to-end flow. TCP is required; single-homed SCTP is in the local lab after
-F8 prerequisites. Optional independent SCTP multihoming/path failover is a
-separate local profile, not baseline acceptance. TLS/DTLS, performance, and
-full F1–F6 execution in CI are out of scope.
+**Scale/Scope**: Focused local tests cover selected F1 peer lifecycle, F3
+ULR/ULA and AIR/AIA, F6 routing/failover, relevant F4/F5 behavior and the
+end-to-end flow. Each feature's supported transports are verified in its own
+local tests. External SCTP multihoming/path failover remains optional.
+TLS/DTLS and performance are out of scope.
 
 The optional `make interop-sctp-multihoming` entry point uses
 `scripts/interop/multihoming.sh` and the existing authorization, runtime,
@@ -126,39 +102,30 @@ unchanged. Fixture tests exercise the oracle and failures without peers.
 | X, XII: specification, tests, documentation | Record each result in the feature-specific report, register docs, update README/changelog, and run docs governance tests. |
 | XI: test-first and coverage | No F7 product behavior; add focused harness/governance checks. Existing product defect fixes follow their owning feature's tests and gates. |
 | XIII, XIV: small increments and pinned runtime | Keep F7 documentation and helper scope bounded; record pinned OTP/rebar versions and tested OpenDSC revision/runtime in every run. |
-| XVII: independent interoperability | Independently implemented MME/HSS peers are required. OpenDSC-owned peers cannot satisfy this gate. |
-| XVIII, XIX: lifecycle and CI | Make orchestration must stop only processes it started and collect failure evidence. CI action pins follow repository policy; CI executes only the rootless independent subset. |
+| XVII: synthetic protocol verification | Local synthetic/loopback peers and focused regression tests are the acceptance basis. External interoperability is optional and synthetic results are not independent-interoperability evidence. |
+| XVIII, XIX: lifecycle and CI | Local tests run in ordinary CI. Optional external orchestration stops only owned processes and collects failure evidence; CI action pins follow repository policy. |
 
-No constitutional exception is proposed. If privacy-safe header capture or
-authorized rootless access to the independent stack cannot be established, the
-affected evidence remains blocked; do not weaken privacy or independence
-requirements to claim acceptance.
+The optional external profile retains its privacy and authorization safeguards.
+Its absence, unavailable peer, or missing capture capability does not affect
+the local acceptance gate.
 
 ## Phase 0: Research Decisions
 
 See [research.md](research.md). The design decisions are:
 
-1. Use independently implemented MME and HSS peers and record their product/build and
-   Diameter stack versions separately.
-2. Use Make targets as the local entry point. Vendor-specific container/VM
-   start, stop and trigger operations are explicit operator-supplied hooks;
-   manual checkpoints are allowed, but do not count as proof without observed
-   protocol evidence.
-3. Use a fresh run directory, bounded readiness checks, two HSS endpoints
-   for failover, and cleanup traps for lab-owned captures/services.
-4. Filter before persistence and persist only header-only captures. Store
-   AVP-level/result-code checks in sanitized scenario records; independently
-   verify no AVP bytes reach capture files.
-5. Require CI to use the same independent implementation under a rootless
-   configuration. Missing licenses, images, network namespace support or
-   capture capability fail visibly; no project-peer fallback.
-6. Store the canonical F7 report at `docs/interop/F7.md`, linking the
-   existing historical `docs/interop/mme-hss.md`.
+1. Use local synthetic/loopback peers and focused harness tests for required
+   acceptance; no external implementation is needed.
+2. Run the focused tests in ordinary CI and report their exact outcomes.
+3. Keep the existing external Make profile opt-in, with bounded hooks,
+   authorization and privacy protections.
+4. Label all external records optional/historical; do not treat synthetic
+   results as independent interoperability.
+5. Store historical and optional records in `docs/interop/` without
+   overwriting earlier evidence.
 
-The exact peer release and deployment identifiers must be pinned and
-recorded at run time, not guessed in source. CI enablement requires authorized
-access to that release. Verify scenario triggers and sanitized observations
-before selecting a candidate for acceptance.
+When an optional external run is performed, record its actual peer release
+and deployment identifiers. No external result is needed to select or pass
+the local acceptance path.
 
 ## Phase 1: Design and Contracts
 
@@ -175,14 +142,13 @@ scenario outcome, capture artifact and lifecycle state.
 - [Evidence contract](contracts/evidence.md): `docs/interop/F7.md`,
   gitignored run directories, header-only pcaps, sanitized result manifest,
   redaction, CI artifact allowlist and upload behavior.
-- [Scenario contract](contracts/scenarios.md): required local and rootless CI
-  cases, independent MME/HSS roles, two-HSS failover oracle and mapping to
-  the F1–F6 runbook.
+- [Scenario contract](contracts/scenarios.md): required local synthetic
+  cases and optional external MME/HSS scenarios, including two-HSS failover.
 
-### Validation guide
+### Optional external-profile guide
 
-[quickstart.md](quickstart.md) defines prerequisites, local and CI commands,
-expected case outcomes, privacy checks and documentation gates.
+[quickstart.md](quickstart.md) defines optional external-profile prerequisites
+and commands, plus pointers to required local tests and documentation gates.
 
 ## Project Structure
 
@@ -195,7 +161,8 @@ scripts/interop/
 ├── collect-logs.sh                      # existing journald collection
 ├── lab.sh                               # lifecycle, readiness, per-case driver
 └── interop.local.env.example            # placeholders and hook contract
-.github/workflows/ci.yml                 # isolated rootless independent job
+.github/workflows/ci.yml                 # local synthetic governance tests
+.github/workflows/interop.yml            # optional external-peer workflow
 docs/interop/
 ├── F7.md                                # canonical per-feature result record
 ├── mme-hss.md                           # historical detailed F7 evidence
@@ -214,7 +181,7 @@ README.md, CHANGELOG.md, docs/project-plan.md, docs/increments/F7.md
 ```
 
 **Structure Decision**: Extend existing F7 scripts, reports and governance
-patterns. Add one root Makefile and one dedicated CI job. Do not introduce a
+patterns. Add one root Makefile and a separate optional external workflow. Do not introduce a
 new project language, product-code module, vendor dependency, or second
 configuration authority.
 
@@ -222,20 +189,17 @@ configuration authority.
 
 | Risk | Mitigation |
 |---|---|
-| Vendor image/VM license or test automation unavailable in the developer lab or CI | Check access in preflight; report blocked, preserve independence, and do not claim a pass. |
+| Optional external peer, license or test automation unavailable | Keep external results not-run/blocked; required local acceptance remains unaffected. |
 | One HSS endpoint only, making failover impossible | Require primary and alternate eligible HSS endpoints; record F6 failover as blocked otherwise. |
-| Rootless CI cannot use the vendor image/network or scoped capture capability | Probe the real runner; fail visibly rather than use privileged services or substitute peers. |
+| Optional external workflow cannot use the vendor image/network or scoped capture capability | Probe the runner and fail visibly; do not make this a local acceptance gate. |
 | Header-only capture leaks AVP bytes due to variable framing or stream boundaries | Filter before persistence using verified framing and stream state; fail closed on unsupported or ambiguous traffic, independently verify stored artifacts, and never upload unverified files. |
 | MME/HSS reconnect, boot, license or alarm timing varies | Use bounded readiness and event-based checks; distinguish peer-not-ready from product failure. |
-| Peer trigger requires GUI or manual operation | Provide a documented manual checkpoint; record it only with independent wire and OpenDSC evidence. |
+| Optional external peer trigger requires GUI or manual operation | Provide a documented manual checkpoint; record only as external evidence. |
 | F7 report and historic evidence diverge | Make `F7.md` the status/summary record and link prior dated evidence without rewriting its results. |
 | CI evidence includes sensitive content or stale local files | Generate per-run directories; synthetic identities only; allowlist artifact files and run content/privacy checks before upload. |
 
 ## Constitution Check (Post-design)
 
-**PASS with explicit deployment prerequisites.** The design maintains the
-independent Diameter implementation requirement, uses existing
-OpenDSC lifecycle and configuration boundaries, and preserves privacy by
-excluding AVP payloads from pcaps. The F7 gate remains open until the
-independent lab/CI access is available, all required scenario evidence is
-recorded, and repository validation passes.
+**PASS.** Required acceptance is local synthetic/loopback tests and repository
+validation. The optional external profile preserves OpenDSC ownership and
+privacy boundaries; external lab/CI access is not an acceptance prerequisite.

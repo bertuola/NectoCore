@@ -10,6 +10,10 @@ Regenerated on 2026-11-10 after the reviewed-platform-upgrade clarification.
 before implementation and demonstrate their intended failure; an undefined
 module or missing tool is not a behavioral test failure.
 
+External Diameter interoperability is optional evidence. F9 acceptance uses
+local synthetic peers and repository gates; external lab access is not a
+prerequisite.
+
 **Inventory**: 48 tasks: 3 verified tasks complete, 45 open.
 T001-T002 retain their original text and completion markers. T003 was
 subsequently verified as test-only work; all remaining tasks are unchecked.
@@ -131,8 +135,8 @@ unrelated peers remain usable.
 - [ ] T030 [US2] Document complete SAN/configured/CER/CEA binding and no-CN/no-wildcard behavior in `docs/configuration.md`, regenerate `docs/operations/log-events.md`, run T024-T025/T028-T029 and US1 regressions, and record evidence in `specs/009-tls-identity/quickstart.md`.
 
 **Checkpoint**: US1 plus US2 is the usable transport/identity MVP, not full
-F9 acceptance. Rotation, alarms, independent interop and repository gates
-remain mandatory.
+F9 acceptance. Rotation, alarms, local synthetic tests and repository gates
+remain mandatory; external interoperability is optional.
 
 ## Phase 5: User Story 3 - Rotate Certificates Without Stopping the Node (P2)
 
@@ -164,17 +168,18 @@ the active set; unrecoverable compensation is explicit.
 - [ ] T041 [US3] Update `docs/configuration.md` with atomic file-rotation instructions, fixed timing/retry/failure/resumption behavior, inbound/outbound semantics and the future F10 warm-change boundary; regenerate `docs/operations/alarms.md` and `docs/operations/log-events.md`, run T031-T033/T039-T040 and prior story regressions, and record results/threshold evidence in `specs/009-tls-identity/quickstart.md`.
 
 **Checkpoint**: All stories pass their separate scenarios and regressions.
-No independent interoperability, audit or full-coverage waiver is implied.
+No optional external interoperability result, audit, or full-coverage waiver
+is implied.
 
 ## Phase 6: Polish and Cross-Cutting Acceptance
 
 - [ ] T042 [P] Update `docs/security/threat-model.md` and finalize `docs/adr/0010-f9-tls-identity.md` for the actually demonstrated public interface/build, exact SAN/CER/CEA binding, rotation/compensation failures, retained inbound trust, disabled resumption, privacy, Linux-only alarms and explicit absence of CRL/OCSP; record operator credential/trust-anchor controls without claiming individual-certificate revocation.
 - [ ] T043 [P] Update actual F9 capabilities, defaults, platform limits, links and annotated synthetic examples in `README.md`, `CHANGELOG.md`, and `docs/increments/F9.md`; preserve the F1 T051 waiver and validated status/coverage wording, and leave F9 unaccepted until T045/T047 pass.
-- [ ] T044 [P] Add F9 cases to `docs/interop/runbook.md` for independent inbound/outbound direct TLS, mutual authentication, SAN/exchanged-identity rejection, actual metadata, TLS 1.2 opt-in, default hybrid preference where available, classical-only fallback, rotation and plaintext regression; require the approved exact OTP build and a separately reviewed hybrid-capable backend, with implementation/version/topology and synthetic-only evidence.
-- [ ] T045 Execute T044 against an independent Diameter implementation and record exact local/remote versions, crypto backend/default capability, 5658 topology, actual protocol/cipher/group, hybrid and classical-fallback outcomes, identity rejection, lifecycle/rotation, timestamp and evidence in `docs/interop/runbook.md` and `specs/009-tls-identity/quickstart.md`; the current OpenSSL 3.0.13 backend's classical handshake is not hybrid-fallback evidence, and unavailable lab access or project-owned peers keep FR-011/SC-006 open.
+- [ ] T044 [P] Add optional external F9 cases to `docs/interop/runbook.md` for inbound/outbound direct TLS, mutual authentication, SAN/exchanged-identity rejection, TLS 1.2 opt-in, hybrid preference where available, classical-only fallback, rotation and plaintext regression; clearly distinguish external results from required local synthetic test evidence.
+- [ ] T045 (optional) If an external Diameter implementation is available, record its TLS version, cipher/group, identity and lifecycle observations in the interoperability report. This evidence supplements but does not gate local synthetic acceptance or repository checks.
 - [ ] T046 Align public API/configuration-reader documentation and annotated executable examples with `test/governance/opendsc_docs_SUITE.erl`, `test/fixtures/documentation-inventory.config`, and `rebar.config`; register any added guide, retain non-overlapping test roots, regenerate catalogues through `scripts/gen_catalogues.escript`, and run affected docs/governance checks.
 - [ ] T047 Run the exact approved-pin acceptance sequence from `docs/development/testing.md`: OTP check, formatting, warnings-as-errors compile, xref, Dialyzer, fresh coverage marker, EUnit/CT in the same isolated `REBAR_BASE_DIR`, coverage freshness and at least 80% handwritten core, dependency check/audit, generated catalogue/README checks and strict ExDoc; record revision/build versions, commands/statuses/coverage in `specs/009-tls-identity/quickstart.md`, retaining failing/unavailable audits and unrelated formatting failures as explicit open gates.
-- [ ] T048 Reconcile every FR-001-FR-014, SC-001-SC-009 and story acceptance scenario against actual test/independent evidence in `specs/009-tls-identity/quickstart.md`; update `specs/009-tls-identity/tasks.md`, `README.md`, and `docs/increments/F9.md` only for verified completion after T045/T047 pass, preserve the F1 T051 waiver, and never describe a failed spike, missing upgrade approval, unavailable lab/audit or inferred TLS metadata as accepted F9.
+- [ ] T048 Reconcile every FR-001-FR-014, SC-001-SC-009 and story acceptance scenario against actual local synthetic test evidence in `specs/009-tls-identity/quickstart.md`; update `specs/009-tls-identity/tasks.md`, `README.md`, and `docs/increments/F9.md` only for verified completion after required local checks and T047 pass, preserve the F1 T051 waiver, and never describe a failed spike, missing upgrade approval, unavailable audit or inferred TLS metadata as accepted F9. Optional external evidence is supplemental and does not gate this task.
 
 ## Dependencies and Execution Order
 
@@ -244,7 +249,8 @@ conflicting lab/loopback listeners concurrently. Serialize their evidence.
 ### Story completion graph
 
 `Setup -> supported integration/review/spike gate -> US1 (P1) -> US2 (P1)
--> US3 (P2) -> independent interop and repository acceptance`
+-> US3 (P2) -> local synthetic tests and repository acceptance; external
+interop is optional`
 
 Stories are separately testable validation increments, not independent code
 branches: they share transport, registry, service and callback modules.

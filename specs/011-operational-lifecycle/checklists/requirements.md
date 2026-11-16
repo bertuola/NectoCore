@@ -37,6 +37,7 @@
   30 seconds; finite size bounds for every source and archive byte/chunk limits
   must be established before implementation, consistent with AES-GCM usage.
 - Backup destination, artifact/key permissions, source-file stability, and
-  independent shutdown interoperability are explicit acceptance concerns.
+  local synthetic-peer shutdown scenarios are explicit acceptance concerns.
+  External interoperability is optional evidence.
 - F10 acceptance remains an explicit dependency; F11 does not imply it has
   passed.

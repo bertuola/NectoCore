@@ -1,9 +1,10 @@
 # F12 S6a/S6d Proxy Interoperability
 
-**Status:** Not run against an independent implementation. The local interop
-environment file was present, but `OPENDSC_INTEROP_PEER` was not configured
-and no independent S6a/S6d MME/HSS peer was connected to the local Diameter
-listener. Project-owned loopback peers are synthetic protocol tests, not
+**Optional external evidence:** Not run against an independent implementation.
+The local interop environment file was present, but `OPENDSC_INTEROP_PEER` was
+not configured and no independent S6a/S6d MME/HSS peer was connected to the
+local Diameter listener. This does not block F12 acceptance. Project-owned
+loopback peers are required synthetic protocol tests, not independent
 interoperability evidence.
 
 The local loopback coverage exercises authorized ULR/AIR proxy and relay
@@ -13,11 +14,9 @@ they do not establish interoperability with a vendor stack or prove behavior
 for an external transport.
 
 No external product/version, transport configuration, independent command
-matrix, peer logs, or synthetic-data exchange result is claimed. T037 remains
-open until an independently implemented MME/HSS or S6a/S6d peer is brought
-online and configured to establish a live connection to the OpenDSC listener.
-The test run must record the independent implementation and version, transport,
-command scenarios, and synthetic-data results.
+matrix, peer logs, or synthetic-data exchange result is claimed. T037 is
+optional external evidence; if run, record the independent implementation and
+version, transport, command scenarios, and synthetic-data results.
 
 Local tests now cover a deliberately narrow root-DRMP removal profile:
 vendor ID 0/code 301 is permitted only for supported S6a/S6d request commands

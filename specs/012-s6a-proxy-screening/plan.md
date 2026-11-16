@@ -30,7 +30,7 @@ one immutable `persistent_term` generation; registry-owned private ETS for
 live peer state. F11 backup/restore preserves configuration artifacts.
 
 **Testing**: EUnit, PropEr and Common Test on pinned OTP, synthetic loopback
-peers, whole-message audits, independent F7 interoperability and combined
+peers, whole-message audits, local synthetic F7 tests and combined
 handwritten-core coverage of at least 80%.
 
 **Target Platform**: Linux only, using TCP/TLS and SCTP where supported.
@@ -66,13 +66,13 @@ acceptance, not claims that the current project already meets them.
 | VII, XV | F10 single-authority, atomic schema-3 publication and fail-closed partner authorization in both directions, including old configuration migration and each alternate peer. |
 | VIII, IX, XVI | Allowlisted structured events with peer context and no payload values, including exception paths; no new alarms; no sensitive captures. |
 | X, XI, XII, XIII | Refined increment and specification; test-first unit, property, fuzz and loopback tests; combined coverage; documentation, threat model, ADR, catalogue and changelog updates. |
-| XIV, XVII, XVIII | Pinned runtime/release, recorded independent F7 interop, F11 drain/backup/restore/upgrade regression evidence. |
+| XIV, XVII, XVIII | Pinned runtime/release, recorded local synthetic F7 tests, F11 drain/backup/restore/upgrade regression evidence. |
 
 **Post-design gate: PARTIALLY PASSED.** The complete Release 19 dictionary
 inventory and deterministic generation are reviewed in
 [research.md](research.md); proxy/resend integration, semantic enum value
 domains, and error-answer details remain explicit verification gates. F7
-independent interoperability, F10 acceptance and the complete feature
+local synthetic protocol verification, F10 acceptance and the complete feature
 test/coverage sequence are also acceptance prerequisites. No known violation
 is waived.
 
@@ -194,11 +194,12 @@ and the documentation inventory.
    and update §9.6's single behavior table to distinguish S6a inspection from
    relay modifications. Update configuration, architecture, threat model,
    ADR, event catalogue, README and changelog; keep public API docs strict.
-2. Run focused EUnit/PropEr and real-peer Common Test, complete the F7
-   independent interoperability report using synthetic data, then run the
-   full ordered checks in `docs/development/testing.md` with a shared clean
-   coverage marker. Record tool versions, F10/F7 readiness and any blocked
-   scanner or transport; do not describe unavailable evidence as passing.
+2. Run focused EUnit/PropEr and local synthetic-peer Common Test, complete
+   the F7 local synthetic acceptance report, then run the full ordered checks
+   in `docs/development/testing.md` with a shared clean coverage marker.
+   Record tool versions, F10/F7 readiness and any blocked scanner or transport;
+   optional external evidence must be separately labeled and unavailable
+   evidence must not be described as passing.
 
 ## Complexity Tracking
 

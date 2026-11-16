@@ -28,14 +28,17 @@ if address.search(template) or not address.search("192.0.2.10"):
     raise SystemExit("report template contains an address instead of a placeholder")
 
 f7_report = f7_path.read_text(encoding="utf-8")
-if not re.search(r"^\*\*Status:\*\* blocked / not accepted$", f7_report, re.MULTILINE):
-    raise SystemExit("F7 status must remain blocked until acceptance evidence is recorded")
-if "authorized commercial MME/HSS environment is" not in f7_report:
-    raise SystemExit("F7 report does not record the operator-reported commercial lab availability")
-if "availability is an operational prerequisite, not interoperability" not in f7_report.casefold():
-    raise SystemExit("F7 report treats commercial lab availability as acceptance evidence")
-if not re.search(r"^- \[ \] T025 \[US1\]", tasks_path.read_text(encoding="utf-8"), re.MULTILINE):
-    raise SystemExit("T025 must remain incomplete until its commercial run and repeat are verified")
+if "local synthetic/loopback tests" not in f7_report.casefold():
+    raise SystemExit("F7 report does not identify local synthetic acceptance")
+if "optional or historical" not in f7_report.casefold():
+    raise SystemExit("F7 report does not distinguish external evidence from acceptance")
+if "synthetic test results must not be presented as proof" not in f7_report.casefold():
+    raise SystemExit("F7 report could misrepresent synthetic results as interoperability")
+tasks = tasks_path.read_text(encoding="utf-8")
+if not re.search(r"^- \[ \] T025 \[US1, optional\]", tasks, re.MULTILINE):
+    raise SystemExit("T025 must remain optional external evidence, not an acceptance gate")
+if "T044 depends on local synthetic tests and repository gates" not in tasks:
+    raise SystemExit("F7 sign-off must not depend on external peer runs")
 
 before = {}
 for path in (f7_path, historical_path):

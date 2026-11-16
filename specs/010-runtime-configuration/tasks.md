@@ -14,9 +14,17 @@ description: "Executable F10 runtime configuration implementation tasks"
 **Context**: Feature `010-runtime-configuration`; actual Git checkout `main`.
 No checkout, implementation, commit or deployment is performed by generation.
 
+**Policy update**: FR-022 and SC-012 are satisfied by local
+synthetic/loopback regression tests. Historical external-peer tasks (including
+T070-T072 and later convergence duplicates) are optional evidence and do not
+keep those criteria or F10 acceptance open.
+
 **Tests**: Required by the specification and constitution XI. Author assertions
 before the corresponding production paths; demonstrate the relevant failure
 before implementing the fix. Existing topology evidence is not manager acceptance.
+The former independent-peer acceptance requirement is superseded: local
+synthetic-peer regressions satisfy the interoperability verification policy;
+external F10 evidence is optional and does not gate acceptance.
 All checkboxes start unchecked: T001 verifies existing evidence rather than
 reimplementing the already passing spike.
 
@@ -230,9 +238,9 @@ interoperability and exact repository acceptance; no partial deployment claim.
 - [X] T067 [P] Update `docs/development/architecture.md`, `docs/architecture.md`, `docs/adr/0011-f10-dedicated-inbound-listeners.md`, `docs/security/threat-model.md` and `docs/operations/lifecycle.md` with actual owner/supervisor/guard lifetime, snapshot/revision gates, dedicated listener capacity/cold migration, protected state and fail-closed consequences; preserve F9 STOP and distinguish implemented evidence from proposed work. The startup listener-failure limitation and current focused evidence are explicit; documentation CT passes 9/9.
 - [X] T068 [P] Update `README.md`, `CHANGELOG.md` and `docs/increments/F10.md` with actual feature/configuration/migration status and evidence pointers, preserving README validator rules and the F1 T051 waiver; keep F10 acceptance pending until T070-T072 succeed and do not stage/revert unrelated F7 work. Reconciled 2026-11-12 (see the 2026-11-12 reconciliation run in `quickstart.md`): README, changelog and `docs/increments/F10.md` describe F10 as in progress with acceptance open, and `check_readme.escript --check` passes.
 - [X] T069 Regenerate and check `docs/operations/log-events.md` / `docs/operations/alarms.md` from `src/logging/opendsc_log_events.erl` / `src/alarms/opendsc_alarm_defs.erl` with `scripts/gen_catalogues.escript`; verify every seven-event outcome and both alarm raise/clear/operator actions, then run all documentation/privacy/negative-control checks including annotated examples and guide links. Reconciled 2026-11-12 (see the 2026-11-12 reconciliation run in `quickstart.md`): `gen_catalogues.escript --check` and the documentation suite pass.
-- [ ] T070 Verify runtime route activation and targeted graceful removal against at least one independent Diameter implementation and record exact versions/topology/commands/privacy-safe results in a new `docs/interop/f10-runtime-configuration.md`; register it in `rebar.config` and `test/fixtures/documentation-inventory.config`, cross-link `docs/interop/README.md`, and leave FR-022/SC-012 and this task open if the lab is unavailable, never substitute synthetic peers or waive SCTP. Reconciled 2026-11-12: the partial report is now created, registered and cross-linked; documentation CT passes 9/9, formatting passes, and strict ExDoc passes. TCP peers were admitted; removing HSS applied/persisted version 2, sent DPR, left MME connected without DPA timeout; re-add applied/persisted version 3 and HSS reconnected. The user reported successful ULR/ULA, but no correlated routing events were recorded. SCTP HSS admitted; MME SCTP, exact external build versions and runtime command transcript remain outstanding, so T070 stays open.
+- [ ] T070 (optional external evidence) Verify runtime route activation and targeted graceful removal against an independent Diameter implementation and record exact versions/topology/commands/privacy-safe results in `docs/interop/f10-runtime-configuration.md` if an external lab is available; register and cross-link the report when it exists. Missing external peers, SCTP, or correlated external observations do not block F10 acceptance and must not be used to replace required local synthetic tests. Reconciled 2026-11-12: the partial report is registered and cross-linked; TCP peers were admitted; removing HSS applied/persisted version 2, sent DPR, left MME connected without DPA timeout; re-add applied/persisted version 3 and HSS reconnected. The user reported successful ULR/ULA, but no correlated routing events were recorded. SCTP HSS admitted; MME SCTP, exact external build versions and runtime command transcript remain unverified. These are optional external-evidence gaps.
 - [ ] T071 Run the exact ordered acceptance sequence in `docs/development/testing.md` on pinned OTP/rebar3, using one freshly resolved run-specific `REBAR_BASE_DIR` for coverage begin, EUnit and CT, freshness check and combined handwritten-core coverage >=80%; include full formatting/compile/xref/Dialyzer, dependency check/audit, generated catalogue/README checks and strict ExDoc, serialize resource-heavy suites, and record commands/exits/coverage/external failures in `specs/010-runtime-configuration/quickstart.md` without broad `_build` deletion, stale exports, new exclusions or clean results from unavailable scanners. Reconciled 2026-11-12: the ordered run passed through dependency check with 81.70% combined coverage, then exited 2 at the then-incomplete inventory audit. On 2026-11-13 F2 T007 inventory was proven complete, but T010's latest all-group default scan exits 1 / vulnerable. The current-checkout retry fails dependency check because the existing `_build/default/plugins` inventory differs from the lock; no test-profile check or audit ran. See the 2026-11-13 quickstart reconciliation.
-- [ ] T072 Close the 22-FR/12-SC and 20-scenario traceability below against actual evidence in `specs/010-runtime-configuration/quickstart.md`, `docs/increments/F10.md` and `specs/010-runtime-configuration/tasks.md`; update final README/status wording only after every acceptance gate including independent interoperability passes, recheck affected documentation/README/catalogues, and report F10 not deployable with explicit open tasks whenever evidence or required services remain unavailable. Partial 2026-11-12 reconciliation is recorded in the quickstart and increment: FR-001-FR-021 have local evidence mapped to implementation/assertion tasks, all 12 SC and 20 story scenarios are mapped to checkpoint evidence; FR-022 is incomplete, and T070/T071 remain open, so T072 remains open.
+- [ ] T072 Close the 22-FR/12-SC and 20-scenario traceability below against actual local synthetic test evidence in `specs/010-runtime-configuration/quickstart.md`, `docs/increments/F10.md` and `specs/010-runtime-configuration/tasks.md`; update final README/status wording only after required local tests and ordered repository acceptance gates pass, recheck affected documentation/README/catalogues, and report F10 not deployable when required evidence or services remain unavailable. Optional independent interoperability does not gate completion. Partial 2026-11-12 reconciliation is recorded in the quickstart and increment: FR-001-FR-021 have local evidence mapped to implementation/assertion tasks, all 12 SC and 20 story scenarios are mapped to checkpoint evidence; FR-022's optional external evidence is incomplete, and T071 remains open.
 
 ## Dependencies and execution order
 
@@ -339,7 +347,7 @@ Do not parallelize production story edits to `src/opendsc_config.erl`,
 `test/config/opendsc_config_SUITE.erl`. There is no independent-worker
 assumption for the single configuration authority.
 
-## Traceability and independent acceptance
+## Traceability and local acceptance
 
 This table maps requirements to implementation **and assertions**; the task
 checkboxes are not substitutes for recorded test results.
@@ -384,8 +392,8 @@ checkboxes are not substitutes for recorded test results.
 Complete setup/foundation and US1, then stop to validate T028 as an **internal
 development MVP** from a valid primary. This is not a deployable F10 or an
 exception to peer/persistence/recovery obligations. Interim unsupported warm
-work must reject visibly; it cannot silently succeed. Do not advertise missing
-retries, fallback, rollback or independent interoperability as complete.
+work must reject visibly; it cannot silently succeed. Do not advertise missing retries, fallback, or rollback as complete; optional
+external interoperability must be labeled as evidence rather than acceptance.
 
 ### Incremental delivery
 
@@ -396,12 +404,12 @@ edits may use the parallel batches; shared authority and resource-heavy
 validation remain serialized. Stop and record a genuine unsupported public
 interface or failed feasibility gate instead of bypassing it.
 
-After all story checkpoints, finish cross-cutting documentation, actual
-independent interoperability and the complete ordered acceptance run.
-T072 is the only full-feature acceptance checkpoint. Unavailable lab/scanner
-or unresolved required evidence leaves the relevant tasks open and F10
-not deployable. This task-generation command neither starts implementation
-nor creates commits.
+After all story checkpoints, finish cross-cutting documentation and the
+complete ordered local acceptance run. External interoperability is optional.
+T072 is the full-feature acceptance checkpoint. Unavailable required
+scanners or unresolved required evidence leave the relevant tasks open and
+F10 not deployable. This task-generation command neither starts
+implementation nor creates commits.
 
 ## Phase 9: Convergence
 
@@ -418,30 +426,30 @@ be counted or scheduled separately. Open after reconciliation: T070-T072.
 ## Phase 10: Convergence
 
 - [X] T077 Resolve the strict ExDoc references to excluded F9/F10 specification artifacts by correcting links or making the referenced documentation available to ExDoc; require `rebar3 ex_doc --ex_doc scripts/ex_doc_strict.escript` to pass without unresolved links, per Constitution XII (partial; CRITICAL). The four affected documentation files now use canonical GitHub links; strict ExDoc passes on OTP 29.1.2/rebar3 3.28.0 (2026-11-12; see quickstart).
-- [ ] T078 Verify runtime route activation and targeted graceful peer removal against an independent Diameter implementation, and record implementation versions, topology, commands, observed outcomes and privacy-safe evidence in the interoperability report; synthetic peers do not satisfy this requirement, per FR-022 / SC-012 (missing). A source-tree run now exercised TCP route removal/re-add with external MME/HSS peers, but the reported ULR/ULA has no correlated F10 routing logs; MME SCTP and exact external implementation versions remain unverified. See the partial evidence in `quickstart.md`; no completion claim.
+- [ ] T078 (optional external evidence) Verify runtime route activation and targeted graceful peer removal against an independent Diameter implementation and record versions, topology, commands and privacy-safe observations if an external lab is available. Synthetic tests remain the required acceptance basis; external results supplement but do not gate F10. A source-tree run exercised TCP route removal/re-add with external MME/HSS peers, but the reported ULR/ULA has no correlated F10 routing logs; MME SCTP and exact external implementation versions remain unverified. See the partial evidence in `quickstart.md`; no interoperability claim.
 - [ ] T079 Resolve acceptance blockers and run the complete ordered acceptance sequence from `docs/development/testing.md` on pinned OTP 29.1.2/rebar3 3.28.0, including fresh combined coverage and threshold, dependency checks/audit and strict ExDoc; record every command, exit status, coverage result and unavailable external service in the quickstart, per plan: ordered acceptance (partial). The 2026-11-12 run passed through dependency check (EUnit 759/759, CT 203 passed/one Windows-only skip, combined coverage 81.70%, threshold passed), then stopped at the then-incomplete inventory audit. F2's 2026-11-13 evidence now closes T007 but its all-group default audit returns exit 1 / vulnerable. A current-checkout retry instead fails dependency check because the existing `_build/default/plugins` does not match the lock; no test-profile check or audit ran. See the 2026-11-13 quickstart reconciliation.
 - [ ] T080 Reconcile all 22 functional requirements, 12 buildable success criteria and 20 acceptance scenarios against recorded implementation and acceptance evidence; update final status only after T078-T079 gates are satisfied, per T072 (partial).
 
 ## Phase 11: Convergence
 
-- [ ] T081 Complete independent route-activation and graceful-removal verification, recording correlated routing evidence, exact external implementation versions, topology, commands and full SCTP MME/HSS results in `docs/interop/f10-runtime-configuration.md`, per FR-022 / SC-012 (partial).
+- [ ] T081 (optional external evidence) Complete independent route-activation and graceful-removal verification, recording correlated routing evidence, external implementation versions, topology, commands and SCTP observations in `docs/interop/f10-runtime-configuration.md` if available. This evidence does not gate local synthetic F10 acceptance (partial).
 - [ ] T082 Resolve F2-owned dependency readiness blockers (T007 inventory is complete; T010's valid all-group scan reports unresolved vulnerabilities), then rerun the complete ordered acceptance sequence from `docs/development/testing.md` on pinned OTP 29.1.2/rebar3 3.28.0 and record every result in `specs/010-runtime-configuration/quickstart.md`, per plan: ordered acceptance (partial).
-- [ ] T083 Finalize the 22-FR/12-SC/20-scenario traceability and update final feature-status wording only after T081 and T082 pass; record any remaining blocker and keep F10 not deployable otherwise, per T072 (partial).
+- [ ] T083 Finalize the 22-FR/12-SC/20-scenario traceability and update final feature-status wording after T082 and all required local acceptance gates pass; record any remaining blocker and keep F10 not deployable otherwise, per T072 (partial). Optional external evidence in T081 is not a prerequisite.
 
 ## Phase 12: Convergence
 
-- [ ] T084 Complete independent runtime route-activation and graceful peer-removal verification with correlated evidence, exact implementation versions, topology, commands and a successful SCTP MME/HSS peer pair in `docs/interop/f10-runtime-configuration.md`, per FR-022 / SC-012 (partial).
+- [ ] T084 (optional external evidence) If an external lab is available, record runtime route-activation and graceful peer-removal observations, versions, topology, commands and SCTP peer results in `docs/interop/f10-runtime-configuration.md`. This does not gate local synthetic F10 acceptance (not run).
 - [ ] T085 Resolve the remaining F2 T010 advisory blockers (F2 T007 inventory is complete; the latest valid all-group scan reports vulnerable), then run every remaining step of the ordered acceptance sequence and record command results in `specs/010-runtime-configuration/quickstart.md`, per plan: ordered acceptance / Constitution XIX (partial).
-- [ ] T086 Finalize the 22-FR/12-SC/20-scenario evidence reconciliation and F10 status only after T084 and T085 pass; retain explicit blockers and the not-deployable status otherwise, per T072 / SC-001-SC-012 (partial).
+- [ ] T086 Finalize the 22-FR/12-SC/20-scenario evidence reconciliation and F10 status only after required local evidence and T085 pass; retain explicit blockers and the not-deployable status otherwise, per T072 / SC-001-SC-012 (partial). Optional external evidence in T084 is not a prerequisite.
 
 ## Phase 13: Convergence
 
-- [ ] T087 Complete independent route-activation and graceful peer-removal acceptance with correlated ULR/ULA evidence, exact external implementation versions, topology, commands and a successful SCTP MME/HSS peer pair; update `docs/interop/f10-runtime-configuration.md` and keep the gate open unless all evidence is observed, per FR-022 / SC-012 (partial).
+- [ ] T087 (optional external evidence) If an external lab is available, record independent route-activation and graceful peer-removal observations with correlated ULR/ULA, implementation versions, topology, commands and SCTP peer results in `docs/interop/f10-runtime-configuration.md`. This does not gate local F10 acceptance (not run).
 - [ ] T088 Resolve remaining F2 T010 advisory blockers (F2 T007 inventory is complete; the latest valid all-group scan reports vulnerable), then run the full ordered acceptance sequence on pinned OTP 29.1.2/rebar3 3.28.0 and record commands, exits, coverage and blockers in `specs/010-runtime-configuration/quickstart.md`, per plan: ordered acceptance / Constitution XIX (partial).
-- [ ] T089 Finalize the FR/SC/scenario evidence reconciliation and F10 status only after T087 and T088 pass; retain the explicit not-deployable status otherwise and verify affected documentation/README/catalogues, per T072 / SC-001-SC-012 (partial).
+- [ ] T089 Finalize the FR/SC/scenario evidence reconciliation and F10 status only after required local evidence and T088 pass; retain the explicit not-deployable status otherwise and verify affected documentation/README/catalogues, per T072 / SC-001-SC-012 (partial). Optional external evidence in T087 is not a prerequisite.
 
 ## Phase 14: Convergence
 
-- [ ] T090 Complete independent runtime route-activation and graceful peer-removal acceptance with correlated ULR/ULA evidence, exact external implementation versions, topology, commands and a successful SCTP MME/HSS peer pair; update `docs/interop/f10-runtime-configuration.md`, per FR-022 / SC-012 (partial).
+- [ ] T090 (optional external evidence) If an external lab is available, record independent runtime route-activation and graceful peer-removal observations with correlated ULR/ULA, implementation versions, topology, commands and SCTP peer results in `docs/interop/f10-runtime-configuration.md`. This does not gate local F10 acceptance (not run).
 - [ ] T091 Resolve remaining F2 T010 advisory blockers (F2 T007 inventory is complete; the latest valid all-group scan reports vulnerable), then complete the ordered acceptance sequence on pinned OTP 29.1.2/rebar3 3.28.0 and record results in `specs/010-runtime-configuration/quickstart.md`, per plan: ordered acceptance / Constitution XIX (partial).
-- [ ] T092 Finalize the FR/SC/scenario evidence reconciliation and F10 status only after T090 and T091 pass; retain explicit blockers and the not-deployable status otherwise, per T072 / SC-001-SC-012 (partial).
+- [ ] T092 Finalize the FR/SC/scenario evidence reconciliation and F10 status only after required local evidence and T091 pass; retain explicit blockers and the not-deployable status otherwise, per T072 / SC-001-SC-012 (partial). Optional external evidence in T090 is not a prerequisite.

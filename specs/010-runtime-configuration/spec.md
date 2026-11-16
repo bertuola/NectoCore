@@ -6,7 +6,7 @@
 
 **Created**: 2026-11-10
 
-**Status**: Core implementation tasks complete; independent interoperability and ordered acceptance remain open; F10 is not accepted or deployable
+**Status**: Core implementation tasks complete; required local acceptance and ordered repository gates remain open; external interoperability is optional; F10 is not accepted or deployable
 
 **Input**: User description: "Allow operational configuration (peers, routing
 table, and later policies and backends) to be changed at run time without
@@ -330,8 +330,9 @@ identifiable history of the rollback.
   Recovery restores configuration and transport intent, not historical
   connection IDs, in-flight work or network-driven state.
 - **FR-022**: Runtime route activation and warm peer removal MUST be verified
-  against at least one independent Diameter implementation and recorded.
-  Unavailable interoperability MUST remain an open acceptance gate.
+  with local synthetic/loopback Diameter peers and recorded in regression
+  tests. External interoperability is optional evidence and is not an
+  acceptance gate.
 
 ### Configuration and change classes
 
@@ -443,9 +444,10 @@ weaken the existing admission or routing restrictions during transitions.
 - **SC-011**: Required configuration events and alarm transitions contain
   their defined version/outcome fields and zero secret/payload/raw-value
   markers in privacy tests.
-- **SC-012**: At least one independent peer implementation verifies runtime
-  route activation and graceful removal, with version, topology, outcome and
-  evidence recorded before F10 acceptance.
+- **SC-012**: Local synthetic/loopback peer tests verify runtime route
+  activation and graceful removal, with the outcome and regression evidence
+  recorded before F10 acceptance. Optional external results are recorded
+  separately and are not required.
 
 ## Assumptions
 

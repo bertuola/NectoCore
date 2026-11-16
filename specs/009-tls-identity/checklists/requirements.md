@@ -34,6 +34,6 @@
 - Rechecked after planning clarifications for automatic file-based rotation,
   direct-TLS port 5658, the current TLS recommendations, local certificate
   identity validation, the Linux-only TLS constraint, and the explicitly
-  deferred CRL/OCSP revocation check. All checklist items still pass;
-  independent interoperability and the OTP integration spike remain explicit
-  gates.
+  deferred CRL/OCSP revocation check. All checklist items still pass; local
+  synthetic tests and the OTP integration spike remain explicit gates.
+  Independent interoperability is optional evidence.

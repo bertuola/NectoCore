@@ -31,8 +31,10 @@
 
 ## Notes
 
-- The CI peer is explicitly independent of OpenDSC's own test peers; its
-  implementation and version must be pinned when planning the lab.
+- Local synthetic/loopback tests are the required acceptance basis; no
+  independent stack is required in CI.
+- External interoperability reports are optional and clearly distinguished
+  from local test results. Synthetic results are not independent-interoperability
+  evidence.
 - Captures containing real external identifiers remain local and
-  access-controlled; CI captures use synthetic identities and retained run
-  artifacts.
+  access-controlled.

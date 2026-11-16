@@ -81,7 +81,7 @@ Earlier profile-planning validation passed on the pinned runtime:
 | SHA-256 comparison of `spec.md` and `tasks.md` | Both byte-for-byte unchanged |
 
 These are documentation/capability checks, not new feature acceptance,
-coverage, independent interoperability or metadata-owner proof.
+coverage, optional external interoperability evidence or metadata-owner proof.
 
 ## T003 test-only fixture implementation: 2026-11-10
 
@@ -159,7 +159,7 @@ plaintext sessions and compensation under the unchanged deadlines.
 
 Record each candidate gate's command, status and privacy-safe evidence.
 Require full baseline repository acceptance before platform adoption, plus
-the F9 story/independent interoperability gates before feature acceptance.
+the F9 local synthetic test and repository gates before feature acceptance.
 The [qualification plan](plan.md#platform-qualification-and-adoption) defines
 the review boundary. A failed or unavailable candidate leaves implementation
 blocked; do not weaken the existing contracts or invent an upgrade target.
@@ -258,7 +258,8 @@ See [research.md](research.md) and
 
 T006 has a recorded **STOP** decision, not a passed integration gate.
 Simultaneous-owner identity binding, targeted rotation, full acceptance,
-coverage, dependency audit, and independent interoperability remain open.
+coverage and dependency audit remain open; external interoperability is
+optional and is not an acceptance gate.
 No production TLS behavior, application dependencies, or feature acceptance
 status was changed.
 
@@ -339,15 +340,15 @@ Expected: valid TLS peers complete the existing Diameter lifecycle; invalid
 identity or trust is rejected before application traffic; plaintext peers
 remain unchanged; reload uses new credentials without a node restart.
 
-## 3. Independent interoperability
+## 3. Optional external interoperability
 
-Use the F7 interoperability lab with at least one independent Diameter
-implementation. Add an F9 TLS case to
+Local synthetic TLS peers provide the required acceptance tests. If an
+external interoperability run is performed, use the optional F7 profile and
+add an F9 TLS case to
 [`docs/interop/runbook.md`](../../docs/interop/runbook.md) and record the
 implementation and version, local/remote configuration, TLS version and
 group, result, and privacy-safe evidence there. The interoperability
-requirement remains open until this succeeds; a project-owned synthetic peer
-is not independent evidence.
+result is optional and must be kept separate from local test evidence.
 
 Use an unchanged default-group local profile and an independent classical-only
 peer to prove secure fallback on a hybrid-capable backend. Also test a
@@ -365,6 +366,6 @@ catalogue and README checks, and strict ExDoc. Add no new test source roots
 without updating `rebar.config` individually.
 
 The final F9 evidence must include the pinned OTP version, exact commands and
-exit statuses, coverage result, interop result, and any remaining open
-acceptance gate. An unavailable independent peer or an unproven OTP
-integration spike is not a pass.
+exit statuses, coverage result, local synthetic interoperability result, and
+any remaining open acceptance gate. An unavailable independent peer is not
+an acceptance failure; an unproven OTP integration spike remains an open gate.

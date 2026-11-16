@@ -12,11 +12,10 @@
 
 ### Session 2026-11-10
 
-- F7 (interoperability lab) is on stand-by by owner decision; F8 proceeds
-  first. The project plan lists F7 as an F8 prerequisite; that ordering is
-  waived. F8 is implemented and locally accepted with the independent
-  SCTP verification (Principle XVII) recorded as an **open gate** ("interop
-  verification pending") until F7 resumes and records the result.
+- F7 external interoperability remains optional. F8 acceptance is based on
+  local synthetic SCTP tests and repository gates; no independent Diameter
+  stack or external run is required. Any external observations remain
+  optional evidence and are not inferred from synthetic results.
 - Inbound admission of a multihomed association is strict: every remote
   address of the association MUST be in the configured peer's address set,
   otherwise the association is rejected.
@@ -273,24 +272,27 @@ an SCTP peer and back.
 
 ---
 
-### User Story 6 - Verify SCTP against an independent implementation (Priority: P2)
+### User Story 6 - Verify SCTP with local synthetic peers (Priority: P2)
 
-The project owner runs the SCTP scenarios against an independent Diameter
-implementation in the F7 lab and records the result (Principle XVII).
+The local synthetic SCTP peers exercise capabilities, watchdog, relay and
+disconnect behavior. Optional external runs may supplement, but do not gate,
+this local acceptance evidence.
 
-**Why this priority**: Required for final acceptance, but F7 is on stand-by, so
-this is an open gate, not a precondition for local acceptance.
+**Why this priority**: Local verification is required; external
+interoperability is optional.
 
-**Independent Test**: Follow the F7 SCTP runbook once F7 exists.
+**Test**: Run the local SCTP Common Test suites on an SCTP-capable pinned OTP
+environment.
 
 **Acceptance Scenarios**:
 
-1. **Given** the F7 lab, **When** the independent implementation connects over
-   single-homed SCTP, **Then** capabilities exchange, watchdog, relay and
-   disconnect succeed and the result is recorded.
-2. **Given** the lab can provide two paths, **When** one is failed, **Then**
-   the association survives and the result is recorded; otherwise the report
-   states multihoming was not verified independently.
+1. **Given** local synthetic peers, **When** they connect over single-homed
+   SCTP, **Then** capabilities exchange, watchdog, relay and disconnect pass
+   the local assertions.
+2. **Given** the local multihoming test profile, **When** one path is failed,
+   **Then** the association survives; if the host lacks required SCTP
+   capabilities, report that environment-specific test as unavailable without
+   requiring an external peer.
 
 ### Edge Cases
 
@@ -577,10 +579,9 @@ this is an open gate, not a precondition for local acceptance.
   before F8 local acceptance. The same on-demand group MUST also cover device
   binding with at least two VRF devices (for TCP and SCTP): overlapping addresses
   on two VRFs, admission through the right listener only, and a missing device.
-- **FR-037**: SCTP MUST be verified against at least one independent Diameter
-  implementation in the F7 lab and the result recorded. Until then this gate
-  remains open and the README and project plan MUST state "interop verification
-  pending". F8's other acceptance gates are independent of it.
+- **FR-037**: SCTP MUST be verified with local synthetic/loopback Diameter
+  peers and the regression result recorded. External interoperability is
+  optional evidence and MUST NOT be a prerequisite for F8 acceptance.
 - **FR-038**: The `diameter_sctp` options MUST be checked against the OTP
   documentation, and every option set explicitly MUST be documented with its
   chosen value.
@@ -674,8 +675,8 @@ this is an open gate, not a precondition for local acceptance.
 - Loopback multihoming in the default run cannot fail a path; real path failure
   is covered by the on-demand network-namespace group.
 - No new remote management interface or REST surface is added.
-- F7 is on stand-by; F8 proceeds ahead of it by owner decision with the
-  interoperability gate (FR-037) open.
+- F7 external interoperability is optional; F8 acceptance proceeds through
+  local synthetic SCTP tests and repository gates.
 - Device binding needs the operating system's support (Linux) and possibly
   privileges, verified in the plan. Routing-table, VRF and interface creation
   remain operator responsibilities, not features of the node.

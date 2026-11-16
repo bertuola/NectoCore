@@ -4,19 +4,24 @@ description: "Implementation tasks for the F11 operational lifecycle"
 
 # Tasks: Operational Lifecycle
 
+F7 external-peer evidence is optional. Historical F7 interoperability tasks
+below do not block F11; local synthetic-peer tests are the required protocol
+verification basis.
+
 **Input**: Design documents from `specs/011-operational-lifecycle/`
 
 **Prerequisites**: `plan.md`, `spec.md`, `research.md`, `data-model.md`,
 `contracts/operations.md`, and `quickstart.md`
 
-**Tests**: Included because the specification requires independent startup,
-shutdown, backup/restore, and interoperability verification.
+**Tests**: Included because the specification requires separate startup,
+shutdown, backup/restore, and local synthetic-peer verification.
 
 **Organization**: Tasks are grouped by the four prioritized user stories.
 
 **Governance baseline**: `docs/increments/F11.md` was re-refined before this
 spec/plan/task reconciliation. This task list supersedes its earlier draft and
-must preserve the increment's readiness and independent-interoperability gates.
+must preserve the increment's readiness and local synthetic-peer verification
+requirements; external interoperability evidence is optional.
 
 ## Format
 
@@ -132,7 +137,7 @@ files.
 **Goal**: Install immutable releases side-by-side, migrate configuration,
 verify readiness, and restore the exact prior release/configuration on rollback.
 
-**Independent Test**: In the F7 interoperability lab, upgrade a disposable
+**Local synthetic test**: Using local peers, upgrade a disposable
 node through a supported schema migration, verify readiness, then roll back
 and compare the release identity and canonical configuration digest to the
 pre-upgrade values.
@@ -146,17 +151,16 @@ pre-upgrade values.
 - [X] T028 [US4] Add a local bounded release-event handoff in `src/lifecycle/opendsc_lifecycle.erl` for `node.upgrade_started`, `node.upgrade_completed`, and `node.rollback_performed`; accept only bounded phase/outcome/version data and no secrets or payloads.
 - [X] T029 [US4] Implement the operator upgrade/rollback workflow in `scripts/interop/f11-lifecycle.sh` and document it in `docs/development/releasing.md`; enforce these release-state constraints verbatim: `current_release` is "Stable active path points to one immutable version directory"; `previous_release` is "Retained until upgrade acceptance completes"; `pre_upgrade_backup` is a "Verified configuration/bootstrap/key set for rollback"; `migration_result` means "Configuration schema migration is explicit"; `readiness_result` means "Upgrade succeeds only after readiness"; `rollback_result` means "Success requires exact pre-upgrade release and configuration comparison". Create and verify the pre-upgrade backup, install immutable versioned releases, switch the active path, migrate schema, check readiness before success, and restore the matching release/configuration on rollback.
 
-**Checkpoint**: Upgrade and rollback events follow actual outcomes; acceptance
-remains gated on independent interoperability evidence.
+**Checkpoint**: Upgrade and rollback events follow actual outcomes; required
+protocol acceptance uses local synthetic-peer tests.
 
-## Phase 7: Independent interoperability acceptance
+## Phase 7: Local synthetic-peer regression tests
 
-**Purpose**: Verify the changed shutdown behavior and the release migration
-path against an independent Diameter implementation as required by Principle
-XVII.
+**Purpose**: Verify the changed shutdown behavior and release migration path
+with local synthetic Diameter peers. External interoperability is optional.
 
-- [ ] T030 [US2] Run the F7 shutdown interoperability scenario against an independent Diameter peer; verify drain-before-DPR ordering, preservation of pre-deadline answers, 3002 for deadline-pending requests, cause-2 DPR/DPA handling, and bounded teardown, then record peer/version and results in `docs/interop/f11-lifecycle.md`.
-- [ ] T031 [US4] Run the upgrade and rollback against the independent F7 interoperability peer, verify exact pre-upgrade release/configuration identity, and record versions, procedure, and results in `docs/interop/f11-lifecycle.md`.
+- [ ] T030 [US2] Run local synthetic-peer shutdown tests; verify drain-before-DPR ordering, preservation of pre-deadline answers, 3002 for deadline-pending requests, cause-2 DPR/DPA handling, and bounded teardown, then record the test result.
+- [ ] T031 [US4] Run local synthetic-peer upgrade and rollback tests; verify exact pre-upgrade release/configuration identity and record the procedure and result.
 
 ## Phase 8: Polish and cross-cutting concerns
 
@@ -178,17 +182,19 @@ the repository acceptance gates.
   lifecycle event emission.
 - **US1 (Phase 3)**: Depends on the shared event vocabulary and test profile.
 - **US2 (Phase 4)**: Depends on US1 lifecycle state/API and the foundational
-  event definitions; final independent-peer validation is T030.
+  event definitions; final local synthetic-peer validation is T030.
 - **US3 (Phase 5)**: Depends on the event vocabulary and F10's manager-owned
   snapshot contract. T020 tests that contract; T023 adds the API before
   T024-T026. T024 depends on T021a bounds, T021b security tests, and T023;
   T025 depends on T024; T026 depends on T024-T025 and T002a. F10's broader
-  acceptance remains an external F11 acceptance gate.
+  required local acceptance and ordered repository gates remain dependencies;
+  its external interoperability evidence is optional.
 - **US4 (Phase 6)**: Depends on US1 readiness and US3 backup/restore; final
-  independent-peer validation is T031.
-- **F7 acceptance (Phase 7)**: Depends on the shutdown implementation (T019)
-  and release workflow (T029); both lab results must be recorded before
-  feature acceptance.
+  local synthetic-peer validation is T031.
+- **F11 acceptance (Phase 7)**: Depends on the shutdown implementation (T019)
+  and release workflow (T029); local synthetic results from T030 and T031
+  must be recorded before feature acceptance. External interoperability is
+  optional evidence.
 - **Polish (Phase 8)**: Depends on implementation and the applicable
   acceptance gates; documentation status must not imply unverified acceptance.
 
@@ -197,13 +203,13 @@ the repository acceptance gates.
 - **US1 (P1)**: Starts after Setup and Foundational; no dependency on another
   user story.
 - **US2 (P1)**: Starts after US1 because shutdown shares lifecycle readiness,
-  status, and systemd control. Its F7 independent-peer shutdown acceptance is
+  status, and systemd control. Local synthetic-peer shutdown tests are
   completed at T030.
 - **US3 (P2)**: Can be developed after Foundational. T023 supplies the
-  F10-owned snapshot boundary needed by T024-T026; F10's broader acceptance
-  remains an external gate before F11 acceptance.
-- **US4 (P2)**: Release procedure can be developed after US1 and US3; final
-  acceptance requires the F7 independent peer and lab evidence at T031.
+  F10-owned snapshot boundary needed by T024-T026; F10's required local
+  acceptance remains a dependency before F11 acceptance.
+- **US4 (P2)**: Release procedure can be developed after US1 and US3; local
+  synthetic-peer upgrade/rollback tests are recorded at T031.
 
 ### Parallel opportunities
 
@@ -268,8 +274,8 @@ acceptance paths.
 2. Deliver and independently validate US1 startup readiness.
 3. Deliver and independently validate US2 bounded shutdown.
 4. Deliver US3 after the F10 snapshot boundary is available.
-5. Deliver US4, then record independent F7 shutdown and upgrade/rollback lab
-   evidence.
+5. Deliver US4, then record local synthetic-peer shutdown and
+   upgrade/rollback tests.
 6. Run Polish tasks and mark feature acceptance only when all required gates
    pass.
 
@@ -279,10 +285,10 @@ acceptance paths.
 - [X] T037 Keep the systemd watchdog healthy while bounded drain and peer teardown are progressing; add coverage for a drain lasting longer than the 5-second progress grace and for the configured maximum drain, per SC-003 and the plan's watchdog-health decision (partial).
 - [X] T038 Add an online backup Common Test that exercises authenticated loopback distribution RPC, confirms key bytes are never transmitted, and asserts service-account ownership and exact directory/artifact/key modes, per FR-008/FR-009 and US3/AC1 (partial).
 - [ ] T039 Run and record a real systemd-host `Type=notify` smoke test for readiness ordering and bounded stop with and without DPA, per SC-001 and plan validation gate 4 (missing). A systemd 255 user manager is present, but `opendsc.service` is not installed; an isolated transient release did not reach READY because the required F5 disk-sampler service was unavailable. A 2026-11-13 recheck found both system and user managers running but no OpenDSC or disk-sampler unit; inspection of user-level systemd paths was denied and not retried. No readiness or stop result is claimed.
-- [ ] T040 Run the F7 shutdown interoperability scenario against an independent Diameter peer and record peer/version, drain-before-DPR ordering, answer preservation, 3002 handling, cause-2 DPR/DPA, and bounded teardown, per FR-005/FR-006 and SC-002 (missing).
-- [ ] T041 Run the F7 upgrade and rollback against the independent peer; record versions, procedure, and exact pre-upgrade release/configuration comparison, per FR-011/FR-012 and SC-005 (missing).
-- [ ] T042 Complete and record the F10 acceptance gate for the manager-owned durable snapshot boundary, including pending-persistence success and timeout behavior, before accepting F11 online backup, per FR-008 and the plan's F10 gate (partial). `rebar3 eunit --module=opendsc_config_manager_tests` passes 9/9, including the pending-persistence wait and timeout/no-artifact cases; F10 acceptance remains open per its independent lab and ordered-acceptance gates.
-- [ ] T043 Resolve the failing governance/coverage checks, rerun the ordered acceptance sequence including the alarm-definition gate, and persist test and coverage outcomes without claiming blocked F10/F7 gates passed, per Constitution XI and T035 (partial). The latest isolated run passes format, compile, xref, Dialyzer with a project-local PLT, and release assembly; full EUnit passes 857/857, Common Test passes 267 tests with one platform skip, and fresh-marker coverage passes at 80.60% (7516/9325). The explicit alarm-definition gate passes 5/5, and catalogue, README, and strict ExDoc checks pass. A temporary unpublished clean source snapshot and the explicitly selected pinned OTP root allowed complete dependency checks to pass for both default and test profiles (128 components, 12 shipped); `config/tooling.lock`'s release-root digest was reconciled to the assembled release. Both OSV audits completed for 128 components but returned vulnerable, with the same 11 component identities and 26 advisory references in each profile; see `quickstart.md`. Thus T010 remains open. A validator rebuild attempt exhausted filesystem space during NuGet restore; the previously digest-verified validator binary was reused for the passing inventory checks. A focused EUnit/CT rerun in `REBAR_BASE_DIR=_build/f11-isolated` passed and exported coverage successfully, but does not replace the ordered acceptance sequence. Runtime authorization denied filesystem-space and user-level systemd-path inspection; neither was retried. T039 systemd-host, T040/T041 independent F7, and T042 broader F10 gates remain open. See `quickstart.md`.
+- [ ] T040 Run local synthetic-peer shutdown tests and record drain-before-DPR ordering, answer preservation, 3002 handling, cause-2 DPR/DPA, and bounded teardown, per FR-005/FR-006 and SC-002.
+- [ ] T041 Run local synthetic-peer upgrade and rollback tests; record the procedure and exact pre-upgrade release/configuration comparison, per FR-011/FR-012 and SC-005.
+- [ ] T042 Complete and record the required local F10 acceptance evidence for the manager-owned durable snapshot boundary, including pending-persistence success and timeout behavior, before accepting F11 online backup, per FR-008 and the plan's F10 gate (partial). `rebar3 eunit --module=opendsc_config_manager_tests` passes 9/9, including the pending-persistence wait and timeout/no-artifact cases; F10 acceptance remains open per its local synthetic and ordered repository-acceptance gates. External interoperability evidence is optional.
+- [ ] T043 Resolve the failing governance/coverage checks, rerun the ordered acceptance sequence including the alarm-definition gate, and persist test and coverage outcomes without claiming blocked F10/F7 gates passed, per Constitution XI and T035 (partial). The latest isolated run passes format, compile, xref, Dialyzer with a project-local PLT, and release assembly; full EUnit passes 857/857, Common Test passes 267 tests with one platform skip, and fresh-marker coverage passes at 80.60% (7516/9325). The explicit alarm-definition gate passes 5/5, and catalogue, README, and strict ExDoc checks pass. A temporary unpublished clean source snapshot and the explicitly selected pinned OTP root allowed complete dependency checks to pass for both default and test profiles (128 components, 12 shipped); `config/tooling.lock`'s release-root digest was reconciled to the assembled release. Both OSV audits completed for 128 components but returned vulnerable, with the same 11 component identities and 26 advisory references in each profile; see `quickstart.md`. Thus T010 remains open. A validator rebuild attempt exhausted filesystem space during NuGet restore; the previously digest-verified validator binary was reused for the passing inventory checks. A focused EUnit/CT rerun in `REBAR_BASE_DIR=_build/f11-isolated` passed and exported coverage successfully, but does not replace the ordered acceptance sequence. Runtime authorization denied filesystem-space and user-level systemd-path inspection; neither was retried. T039 systemd-host, T040/T041 local synthetic F7 test runs, and T042 broader F10 gates remain open. External interoperability remains optional. See `quickstart.md`.
 - [X] T044 **CRITICAL** Correct the stale F11 status in `README.md` and `docs/project-plan.md` to reflect implementation in progress with acceptance gates open, without claiming feature acceptance, per Constitution XII (contradicts).
 
 ## Phase 10: Convergence

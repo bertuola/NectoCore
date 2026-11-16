@@ -1,5 +1,8 @@
 # F9 Research: TLS over TCP with Identity Validation
 
+External interoperability references below are optional or historical; F9
+acceptance uses local synthetic-peer tests and repository gates.
+
 ## Decisions
 
 ### Direct-TLS Diameter transport
@@ -62,8 +65,9 @@ is rejected. Removing TLS 1.2 compatibility entirely is not selected because
 the spec allows a compatibility mode for existing Diameter deployments.
 Derive available suites through public OTP APIs and require a nonempty suite
 set for each enabled version before passing a combined list to SSL. Exact
-TLS 1.2 suite/group negotiation must be tested against OTP 29.1.2 and the
-independent Diameter implementation.
+TLS 1.2 suite/group negotiation must be tested against OTP 29.1.2 and local
+synthetic Diameter peers. Optional external observations may supplement, but
+do not gate, that verification.
 
 ### Credential references and rotation
 
@@ -363,8 +367,8 @@ issue, PR, installation or pin change was created by this planning pass.
 2. Prove adapter endpoint observation still works with direct TLS.
 3. Prove per-transport listener/outbound replacement, bounded DPR/DPA
    sequencing, inbound-session preservation, and rollback.
-4. Complete and record independent Diameter interoperability before F9
-   acceptance.
+4. Complete the required local synthetic verification and repository gates
+   before F9 acceptance. Independent Diameter interoperability is optional.
 
 ## Pinned-runtime spike results: 2026-11-10
 

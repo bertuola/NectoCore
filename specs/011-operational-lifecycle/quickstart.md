@@ -2,9 +2,11 @@
 
 This guide is the end-to-end validation plan for an F11 implementation. It
 requires the pinned OTP 29.1.2/rebar3 3.28.0 toolchain, Linux, and an isolated
-systemd test host. The F10 configuration manager and F7 interoperability lab
-must be available for their dependent scenarios; F11 does not imply either
-feature has passed its own acceptance gates.
+systemd test host. F10's local configuration acceptance and F11's local
+synthetic-peer tests are required; F7 external interoperability is optional.
+Older dated execution notes below may refer to independent F7 peers as open
+requirements; those references are historical and superseded by this policy.
+F11 does not imply F10 or systemd-host acceptance has passed.
 
 ## Build and focused tests
 
@@ -51,11 +53,10 @@ responses, including peers that acknowledge DPA and peers that do not.
 Expected events: startup/ready, shutdown-started, peer-disconnect-sent for
 open peers, and a drain outcome. No new alarm is created.
 
-The F7 interoperability lab also runs the shutdown sequence against an
-independent Diameter peer: hold an application request through the drain,
-verify a completed answer is preserved, verify deadline-pending requests
-receive 3002, then observe cause-2 DPR/DPA and bounded teardown. Record the
-independent implementation/version and outcome in
+Local synthetic peers run the shutdown sequence: hold an application request
+through the drain, verify a completed answer is preserved, verify
+deadline-pending requests receive 3002, then observe cause-2 DPR/DPA and
+bounded teardown. An external run may be recorded as optional evidence in
 `docs/interop/f11-lifecycle.md`.
 
 ## Backup and restore
@@ -110,8 +111,9 @@ bounded outcomes. Keep the report and independent-peer version in
 
 After focused scenarios pass, run the repository's ordered acceptance
 sequence from `docs/development/testing.md`, including the combined
-EUnit/Common Test coverage gate. Do not record F11 as accepted while F10 or
-the independent interoperability scenarios remain open.
+EUnit/Common Test coverage gate. Do not record F11 as accepted while F10,
+required local synthetic scenarios, or repository acceptance gates remain
+open. Optional external interoperability does not block acceptance.
 
 ## Acceptance evidence
 
@@ -143,15 +145,16 @@ stale contents in the original build directory. Generated-catalogue, README,
 and strict ExDoc checks passed. A prior systemd-host attempt did not reach READY
 because the required F5 disk-sampler service was unavailable; the service-start
 request was denied and was not retried. Dialyzer remains blocked by the missing
-OTP `erl_bif_types.beam`. F7 independent-peer and broader F10 acceptance remain
-open. These results do not constitute F11 acceptance.
+OTP `erl_bif_types.beam`. Optional external F7 evidence was not collected;
+broader F10 acceptance remains open. These results do not constitute F11
+acceptance.
 
 On 2026-11-13, pinned Elixir 1.20.5/OTP 29 CLI validation passed
 `mix format --check-formatted` and `mix test` (6 tests, 0 failures). The new
 invalid-command regression failed before the fix and passed afterward; the
 `parse/1` return type and diagnostic now both include `verify`. This focused
-local result does not close the independent F7, systemd-host, F10, coverage,
-or ordered-acceptance gates.
+local result does not close the optional external F7 evidence, systemd-host,
+F10, coverage, or ordered-acceptance gates.
 
 On 2026-11-13, `escript scripts/check_otp.escript` passed for the exact
 29.1.2 pin. A fresh `REBAR_BASE_DIR=_build/f11-acceptance-20261112 rebar3
@@ -214,7 +217,8 @@ the isolated base ran out of filesystem space during NuGet restore; the
 previously digest-verified validator binary was reused and its tool-asset
 inventory validated, but this is not a complete release inventory or audit.
 T039 remains open after the earlier denied service-start request (not retried),
-and independent F7 (T040/T041) and broader F10 (T042) acceptance remain open.
+and local synthetic test runs T040/T041 and broader F10 acceptance T042 remain
+open.
 These results do not constitute F11 acceptance; T043 remains open.
 
 On 2026-11-13, a focused rerun passed `rebar3 eunit
@@ -265,5 +269,5 @@ validator rebuild exhausted filesystem space during NuGet restore. Runtime
 authorization also denied inspection of filesystem-space details and
 user-level systemd paths; neither inspection was retried. The verified
 validator binary was reused for the successful inventory checks. T039 still
-requires an authorized systemd host with the F5 disk sampler, T040/T041 require
-the independent F7 Diameter peer, and T042 requires broader F10 acceptance.
+requires an authorized systemd host with the F5 disk sampler, T040/T041 are
+local synthetic test runs, and T042 requires broader F10 acceptance.

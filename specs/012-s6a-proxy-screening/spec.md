@@ -292,8 +292,9 @@ traffic, then roll back through the existing configuration authority.
 - **FR-010**: F12 MUST introduce no new alarms and MUST preserve existing
   alarm definitions and behavior.
 - **FR-011**: Acceptance MUST include role-change comparisons, generated
-  malformed input, negative assertions that forbidden peers receive nothing,
-  and a recorded test against an independent Diameter implementation.
+  malformed input, negative assertions that forbidden local synthetic peers
+  receive nothing, and regression evidence from local synthetic Diameter
+  tests. External interoperability is optional evidence.
 
 ### Configuration, Security and Standards
 
@@ -352,15 +353,16 @@ delivery or F15 management interfaces.
 - **SC-006**: All tested screening, spoofing, validation and modification
   events contain their required safe fields and no injected sensitive
   markers; the alarm catalogue remains unchanged.
-- **SC-007**: At least one independent Diameter implementation completes the
-  authorized proxy exchange and exercises screening and validation rejection,
-  with results recorded in the interoperability documentation.
+- **SC-007**: Local synthetic Diameter peers complete the authorized proxy
+  exchange and exercise screening and validation rejection, with outcomes
+  recorded in regression tests. Optional external interoperability results
+  are supplementary and are not an acceptance requirement.
 
 ## Assumptions
 
 - F10 supplies the configuration authority; its acceptance remains open and
-  is not implied by this specification. F7 supplies independent
-  interoperability facilities.
+  is not implied by this specification. F7's external interoperability
+  facilities are optional; local synthetic peers provide the required tests.
 - Existing admission, routing, failover and transport behavior remain in
   effect except for F12's explicit authorization and proxy additions.
 - Operators configure any necessary partner associations and policy before

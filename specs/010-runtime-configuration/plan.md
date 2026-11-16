@@ -80,7 +80,7 @@ catalogue; no hidden fixed slot count. Outbound additions need no listen slot.
 | VIII-IX, XV-XVI: bounded events, two major alarms, protected data | Required | Contracts specify definitions, failure/clear rules and privacy assertions |
 | X-XIII: refined increment, test-first, coverage and docs | Pass: increment/spec exist | Test-first sequence and documentation work explicit; no acceptance claimed |
 | XIV, XIX: exact runtime, governance and dependencies | Pass | Pins unchanged; no exception approved |
-| XVII: independent interoperability | Required | Open acceptance gate, not substituted with synthetic peers |
+| XVII: synthetic protocol verification | Required | Local synthetic-peer regressions verify runtime behavior; external evidence is optional |
 | XVIII: bounded cause-2 DPR, unaffected peers | Original shared topology failed | Topology-level DPR/DPA/no-DPA and unaffected-traffic proofs pass; production joins/fatal-stop proofs required |
 
 `B-INBOUND` is resolved by the approved alternate topology, not waived or
@@ -336,7 +336,7 @@ outcome-unknown, not cancellation or rejection; inspect status before retrying.
 | D | Author file/directory-sync, rename, crash-point, retention, fallback and stale-retry tests |
 | E | Implement schema/store/authority and integrate current-state supervision and startup confirmation |
 | F | Integrate public transport lifecycle only after A and C; integrate request pinning and revision gates |
-| G | Run complete regression, combined coverage, docs/audits and independent interoperability |
+| G | Run complete local regression, combined coverage, docs/audits and ordered repository acceptance; external interoperability is optional |
 
 The C/D tests are prerequisites, not tasks scheduled after compensation or
 persistence implementation. The PropEr property must exercise real F10
@@ -358,7 +358,7 @@ or a waived recovery case.
 | FR-013-FR-015 | SC-008 | Model/history, identical apply, rollback/source/version and retention tests |
 | FR-016-FR-018 | SC-009-SC-010 | Strict migration, startup confirmation, primary preservation and LKG tests |
 | FR-019-FR-020 | SC-011 | Generated definitions/catalogues, alarm lifecycle and marker-leakage tests |
-| FR-021-FR-022 | SC-003, SC-012 | Existing regressions and independent peer evidence |
+| FR-021-FR-022 | SC-003, SC-012 | Local synthetic-peer regressions; external evidence is optional |
 
 Follow the full ordered acceptance sequence in
 [testing.md](../../docs/development/testing.md), with one `REBAR_BASE_DIR` for

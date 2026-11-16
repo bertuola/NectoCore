@@ -1,8 +1,8 @@
 # F12 Validation Quickstart
 
 This is the intended validation procedure, not evidence that F12 is
-implemented or accepted. Use OTP 29.1.2 and rebar3 3.28.0. F10 acceptance and
-the F7 independent-peer lab remain separate gates. The implementation must
+implemented or accepted. Use OTP 29.1.2 and rebar3 3.28.0. F10 acceptance
+remains a separate gate; F7 external-peer evidence is optional. The implementation must
 provide the named F12 test modules and register any new test directory in
 `rebar.config` before these focused commands are runnable.
 
@@ -60,16 +60,19 @@ reach a forbidden target:
    appear in events or crash diagnostics. The exact alarm catalogue is
    unchanged.
 
-## Interoperability
+## Optional external interoperability
 
-Use the F7 runbook with an independent S6a/S6d-capable Diameter implementation,
+Local synthetic S6a/S6d peers are the required acceptance basis. If an
+external run is performed, use the optional F7 profile with an
+S6a/S6d-capable Diameter implementation,
 record its name/version, toolchain, configuration, commands and result in an
 F12 report under `docs/interop/`, and register the report as a documentation
 extra. Run authorized ULR and at least one other supported command, inbound
 authorization and spoofing rejection, malformed mandatory AVP handling, and
 answer validation. Capture only synthetic data under the project's privacy
 policy; do not capture authentication material or unmasked subscriber data.
-The lab does not replace the per-command local acceptance matrix.
+External results supplement but do not replace or gate the per-command local
+acceptance matrix.
 
 ## Full acceptance
 
@@ -77,6 +80,6 @@ Run the complete ordered sequence in
 [testing.md](../../docs/development/testing.md), including strict format,
 compile, xref and Dialyzer, a fresh shared-base EUnit/Common Test coverage
 marker and 80% handwritten-core threshold, release, dependency inventory and
-audit, generated catalogues, README and strict ExDoc. Document any unavailable
-tool, scanner, independent peer or F10 gate as a blocker, never as a pass.
+audit, generated catalogues, README and strict ExDoc. Document any unavailable tool, scanner or F10 gate as a blocker, never as a
+pass. Missing external peers are not an acceptance blocker.
 Record exact commands, versions and results with the F12 evidence.

@@ -174,8 +174,8 @@ Rollback is:
    release/configuration identity.
 
 Failures remain visible and do not claim upgrade or rollback success. The
-procedure is operator-driven and tested against an independent Diameter
-implementation. OTP hot code upgrade is a stretch goal, not an F11 contract.
+procedure is operator-driven and tested against local synthetic Diameter
+peers; external interoperability is optional evidence. OTP hot code upgrade is a stretch goal, not an F11 contract.
 
 ## Required structured events
 

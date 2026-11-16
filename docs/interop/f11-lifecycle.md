@@ -1,9 +1,10 @@
 # F11 lifecycle interoperability report
 
-**Status:** Not run. No independent peer, version, or lab result is claimed.
+**External evidence status:** Not run. No independent peer, version, or lab
+result is claimed. This optional report does not determine F11 acceptance.
 
-F11 acceptance requires two independent checks against the F7
-interoperability environment:
+F11 required acceptance uses local synthetic-peer tests. The following
+external-profile checks are optional:
 
 1. **Shutdown/drain:** Record the independent Diameter implementation and
    version. Verify that new work is refused after shutdown begins, an answer
@@ -18,9 +19,9 @@ interoperability environment:
 
 The local `opendsc_release_SUITE` exercises migration failure, startup
 failure, successful readiness, external-file mapping preservation, and
-rollback against synthetic systemd and CLI fixtures. It is not independent
-Diameter interoperability evidence. The systemd-host smoke test and F10
-acceptance also remain open.
+rollback against synthetic systemd and CLI fixtures. These tests are local
+acceptance evidence, not independent Diameter interoperability evidence. The
+systemd-host smoke test and F10 acceptance also remain open.
 
 | Scenario | Peer and version | Release/config identity | Result | Evidence |
 |---|---|---|---|---|

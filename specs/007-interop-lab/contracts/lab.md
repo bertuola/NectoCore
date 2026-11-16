@@ -1,10 +1,15 @@
 # F7 Local and CI Lab Contract
 
+Required F7 acceptance is established by local synthetic/loopback tests and
+ordinary repository CI. External-peer lifecycle and traffic generation below
+describe an optional profile only; they do not gate F7 or later feature
+acceptance. Synthetic results are not independent-interoperability evidence.
+
 ## Local entry point
 
-`make interop` runs the supported full local profile. The Makefile is the
-stable user entry point; independent-peer lifecycle and traffic-generation details
-remain in operator-supplied scripts or documented manual checkpoints. It
+`make interop` runs the optional external-peer profile. The Makefile is the
+stable user entry point; external-peer lifecycle and traffic-generation
+details remain in operator-supplied scripts or documented manual checkpoints. It
 must not encode vendor credentials, redistribute peer binaries, or call
 undocumented vendor APIs.
 
@@ -50,15 +55,15 @@ but the result passes only when independent wire and OpenDSC evidence is
 collected. The noninteractive CI profile cannot substitute these manual
 checkpoints.
 
-## CI entry point
+## Optional external CI entry point
 
-`make interop-ci` runs the non-root CI profile using the same independent
+`make interop-ci` runs the optional non-root external-peer profile using the same independent
 MME/HSS implementation. CI is noninteractive and must not invoke `sudo`,
 change host networking, or start a privileged container. Use unprivileged
 ports and a rootless isolated network supported by the actual runner and
 peer deployment.
 
-The CI job performs preflight and then the rootless cases in
+The optional CI job performs preflight and then the rootless cases in
 [scenarios.md](scenarios.md). It exits nonzero for failed cases, missing
 licensed peer artifacts, missing readiness, unsupported rootless networking,
 unsafe/missing capture, or absent result files. It does not silently skip a
@@ -68,7 +73,7 @@ The workflow is limited to trusted revisions and an isolated runner. It must
 not execute fork/untrusted pull-request code with credentials, licensed
 artifacts, or access to the lab network.
 
-## Exit and cleanup behavior
+## External-profile exit and cleanup behavior
 
 - `0`: all selected required scenarios passed and evidence checks succeeded.
 - nonzero: a scenario failed, preflight failed, cleanup/evidence collection

@@ -1,12 +1,13 @@
 # F7 interoperability lab: research and decisions
 
-## Revised independent-peer decision (2026-11-15)
+## Historical external-peer decision (2026-11-15; superseded 2026-11-16)
 
-The user approved replacing the commercial-only requirement with
-independently implemented MME and HSS peers. Local and CI runs still use the
-same pinned implementation, two eligible HSS endpoints and the existing
-capture, provenance, scenario and independent-repeat gates. OpenDSC-owned
-peers alone do not satisfy interoperability.
+The 2026-11-15 plan replaced the commercial-only requirement with
+independently implemented MME and HSS peers, still as mandatory local and CI
+evidence. The 2026-11-16 policy supersedes that plan: external runs are
+optional or historical, and local synthetic/loopback tests are the required
+acceptance basis. Synthetic results must not be presented as independent
+interoperability evidence.
 
 The user selected Open5GS for evaluation. The proposed source baseline is
 [v2.8.0](https://github.com/open5gs/open5gs/releases/tag/v2.8.0),

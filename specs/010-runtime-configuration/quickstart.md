@@ -1,5 +1,9 @@
 # F10 validation guide
 
+Required F10 acceptance uses local synthetic/loopback peer regressions and
+repository gates. External Diameter implementation/version observations below
+are optional or historical evidence and are not an acceptance requirement.
+
 ## Current state and prerequisites
 
 **F10 remains incomplete and not deployable.** The approved
@@ -482,11 +486,10 @@ The existing focused documentation checks are runnable now:
 rebar3 ct --suite=test/governance/opendsc_docs_SUITE --case=markdown_examples,guide_links
 ```
 
-Finally record route activation and graceful removal against at least one
-independent Diameter implementation, with actual versions, topology, observed
-events/alarms and privacy-safe evidence. Synthetic peers or a mock do not
-satisfy FR-022/SC-012. Until all production acceptance evidence is obtained,
-report F10 as not delivered.
+Record route activation and graceful removal from local synthetic/loopback
+peer tests as the required FR-022/SC-012 evidence. Any external run is
+optional and reported separately. F10 remains not deployable until all
+production acceptance evidence and repository gates are obtained.
 
 ## 2026-11-11 implementation checkpoint
 
@@ -984,7 +987,8 @@ rebar3 ct --suite=test/governance/opendsc_docs_SUITE
 ```
 
 These results do not complete the remaining US2 cases, recovery/rollback
-acceptance, formatting, independent interoperability, or full F10 acceptance.
+acceptance, formatting, optional external interoperability evidence, or full
+F10 acceptance.
 
 ## 2026-11-11 startup selection and legacy recovery
 
@@ -1172,8 +1176,8 @@ selectors passed **8/8**: `fallback_untouched`, `neither_source`,
 primary preservation, neither-source refusal, LKG promotion/fallback and
 recovery obligations, digest-verified schema migration, post-apply supervisor
 restart, and failed-start non-promotion. No SCTP platform failure was
-encountered on this pinned Linux runtime; independent interoperability remains
-open.
+encountered on this pinned Linux runtime; external interoperability is optional
+and no external interoperability result is claimed here.
 
 ## Rollback and recovery repair acceptance
 
@@ -1359,7 +1363,7 @@ files as read-only.
 | SC-009 | T050, T056, T058, T063; fallback, refusal, promotion and rollback-repair cases | Local evidence recorded |
 | SC-010 | T049, T052, T056; schema-1 migration, explicit endpoint mapping and whole-source rejection | Local evidence recorded |
 | SC-011 | T008, T015-T016, T069; event/alarm catalogue and privacy assertions | Local evidence recorded |
-| SC-012 | T070 and the partial report above | Incomplete; independent interoperability gate remains open |
+| SC-012 | Local synthetic-peer regression tests | Incomplete; required local evidence remains open; external evidence is optional |
 
 The 20 specification acceptance scenarios reconcile to the story checkpoints
 as follows. “Local evidence recorded” refers to the test results in the

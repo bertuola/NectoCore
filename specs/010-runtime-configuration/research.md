@@ -76,8 +76,9 @@ ports, owned sockets and checked cleanup; no existing node/service is stopped.
 
 This is a topology-level proof, not F10 acceptance: real manager admission
 races, duplicate/pending-owner joins, SCTP multihoming/parameters, compensation,
-fatal shutdown, persistence, PropEr and independent interoperability remain
-test-first implementation gates. F9 is independently blocked.
+fatal shutdown, persistence and PropEr remain test-first implementation gates.
+Local synthetic tests are the required protocol verification; independent
+interoperability is optional evidence. F9 is independently blocked.
 
 ## R2 - Public outbound lifecycle, asynchronous completion
 
@@ -272,7 +273,8 @@ alarm manager and privacy/negative-control patterns.
 **Rationale:** "Applied", "persisted", successful compensation and failed
 restoration are different outcomes. Primary-file recovery and persistence
 failure are different conditions. F10 cannot be accepted on synthetic peers
-alone; retain the independent implementation gate and exact full-test order.
+alone; retain local synthetic-peer regression coverage and the exact full-test
+order. External implementation results are optional evidence.
 
 **Alternatives considered:** Success-shaped fallback, raw exception/JSON
 logging, silent unsupported-platform alarm omission or skipping interop.

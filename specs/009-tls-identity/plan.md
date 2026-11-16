@@ -82,8 +82,8 @@ in memory. No certificate, key, session, or trust data is persisted by F9.
 **Testing**: EUnit for configuration, certificate validation, identity
 matching, reload decisions, event fields, and expiry transitions; Common Test
 with synthetic loopback Diameter peers for direct TLS, mutual authentication,
-reload, and plaintext regression; independent Diameter interoperability is a
-release acceptance gate. Run coverage with EUnit and Common Test in the same
+reload, and plaintext regression. External Diameter interoperability is
+optional evidence, not a release acceptance gate. Run coverage with EUnit and Common Test in the same
 `REBAR_BASE_DIR`, preserving the 80% handwritten-core threshold.
 
 **Target Platform**: Linux-only deployment and acceptance. The Windows design
@@ -169,9 +169,9 @@ are out of scope.
   exact DNS SANs, mandatory mutual certificate authentication, no CN or
   wildcard fallback, and privacy-safe event fields. CRL/OCSP checking remains
   an explicitly documented residual risk.
-- **XVII, interoperability**: Open acceptance gate, not a plan violation.
-  Record an independent Diameter implementation, version, result, and
-  evidence before F9 is accepted.
+- **XVII, synthetic protocol verification**: Local synthetic-peer tests are
+  the acceptance basis. Record external implementation/version/result only
+  when optional interoperability is performed.
 - **XVIII, lifecycle**: Pass only if outbound rotation uses bounded DPR/DPA
   reconnection and leaves established inbound sessions up. The public-API
   behavior must be demonstrated by the spike before implementation.
@@ -324,10 +324,11 @@ separately from actual session metadata.
 Adoption requires the separately reviewed platform change, exact pin/tooling
 updates where applicable, the repository's complete baseline acceptance
 sequence, and the passing F9 integration gates. Later F9 implementation still
-requires its own full acceptance and independent interoperability. A failed
-candidate stays rejected; it does not authorize weaker evidence or hidden
-fallbacks. No candidate installation, platform-change review or upgrade
-qualification has been performed by this planning pass.
+requires its own full acceptance using local synthetic peers and repository
+checks; independent interoperability is optional. A failed candidate stays
+rejected; it does not authorize weaker evidence or hidden fallbacks. No
+candidate installation, platform-change review or upgrade qualification has
+been performed by this planning pass.
 
 ### Risks and open acceptance gates
 

@@ -1,4 +1,4 @@
-name: F7 commercial interop
+name: F7 optional external interop
 
 on:
   workflow_dispatch:
@@ -9,7 +9,7 @@ permissions:
 jobs:
   interop:
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
-    name: F7 / commercial-rootless
+    name: F7 / optional-external-rootless
     runs-on: [self-hosted, linux, x64, opendsc-interop]
     timeout-minutes: 45
     environment: commercial-interop
@@ -26,14 +26,14 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -z "$OPENDSC_INTEROP_ENV" ]]; then
-            printf 'Commercial interop configuration is unavailable\n' >&2
+            printf 'Optional external interop configuration is unavailable\n' >&2
             exit 1
           fi
           install -m 600 /dev/null scripts/interop/interop.local.env
           printf '%s\n' "$OPENDSC_INTEROP_ENV" >scripts/interop/interop.local.env
           unset OPENDSC_INTEROP_ENV
 
-      - name: Run rootless commercial subset
+      - name: Run optional external subset
         id: lab
         shell: bash
         run: |

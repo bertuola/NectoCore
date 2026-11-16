@@ -164,9 +164,9 @@ certificate-reloaded event and applicable alarm transition.
   application payloads.
 - **FR-010**: The existing Diameter peer lifecycle and relay behavior MUST
   remain unchanged for TLS connections after successful authentication.
-- **FR-011**: TLS behavior MUST be verified against an independent Diameter
-  implementation, and the result MUST be recorded. An unavailable
-  interoperability run MUST remain an open acceptance gate.
+- **FR-011**: TLS behavior MUST be verified with local synthetic/loopback
+  Diameter peers and the regression result MUST be recorded. External
+  interoperability is optional evidence, not an acceptance gate.
 - **FR-012**: When a peer does not support the preferred key-exchange group,
   TLS MUST negotiate another mutually supported secure group when available;
   the TLS-established event MUST identify the negotiated group.
@@ -256,9 +256,9 @@ certificate-reloaded event and applicable alarm transition.
   active valid credentials unchanged.
 - **SC-005**: The certificate alarm reports the specified three severity
   thresholds and clears after successful replacement.
-- **SC-006**: An independent Diameter implementation completes the TLS
-  interoperability scenario, with implementation, version, outcome, and
-  evidence recorded before F9 is declared fully accepted.
+- **SC-006**: Local synthetic Diameter peers complete the TLS behavior
+  scenarios, with outcomes and regression evidence recorded before F9
+  acceptance. Optional external results are recorded separately.
 - **SC-007**: Required TLS events contain their defined peer/security fields
   while containing no private keys, subscriber identifiers, or application
   payloads.
