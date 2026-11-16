@@ -19,6 +19,8 @@ equal a configured listener's addresses and device.
 
 ## Listener
 `{addresses (1..2), port (default 3868), device (optional)}`, per transport.
+F10 listener IDs identify dedicated endpoints: an unassigned endpoint is an
+inactive spare, while a valid peer assignment activates it.
 
 ## Path state (runtime, per peer and remote address)
 `active | inactive | unconfirmed`. `active -> inactive` raises `sctp_path_down`

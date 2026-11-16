@@ -42,6 +42,10 @@ Post-design re-check: no new violations.
 
 - Peer entry gains `transport`; `peer_options/1` emits all `ip`/`raddr`
   entries, `{unordered, true}`, SCTP socket options and `bind_to_device`.
+- F10 owns dedicated inbound listener assignments: unassigned SCTP endpoints
+  remain inactive spares, and only configurations requiring SCTP peers need
+  SCTP availability. Warm assignment uses an existing spare and retains F10's
+  admission and atomic-update guarantees (owner decision, 2026-11-16).
 - A poller in the transport process reads per-address state each second.
 - The two-second event/alarm deadline starts at the kernel-reported path state
   change (owner clarification, 2026-11-12). Measure physical-to-kernel detection

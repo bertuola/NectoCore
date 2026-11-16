@@ -22,6 +22,8 @@
     inverse_failure/1,
     shutdown_during_warm/1,
     warm_api_changes/1,
+    warm_unavailable_sctp_spare/1,
+    warm_sctp_spare/1,
     warm_outbound_targeted/1,
     warm_snapshot_traces/1,
     same_id_retry/1,
@@ -75,6 +77,8 @@ all() ->
         inverse_failure,
         shutdown_during_warm,
         warm_api_changes,
+        warm_unavailable_sctp_spare,
+        warm_sctp_spare,
         warm_outbound_targeted,
         warm_snapshot_traces,
         same_id_retry,
@@ -115,6 +119,12 @@ warm_step_failures(C) ->
         [1, 2, 3]
     ).
 warm_api_changes(C) -> run(warm_api_changes, #{}, normal, C).
+warm_unavailable_sctp_spare(C) -> run(warm_unavailable_sctp_spare, #{}, normal, C).
+warm_sctp_spare(C) ->
+    case opendsc_sctp_params:availability() of
+        ok -> run(warm_sctp_spare, #{}, normal, C);
+        {error, Reason} -> {skip, {sctp_unavailable, Reason}}
+    end.
 warm_outbound_targeted(C) -> run(warm_outbound_targeted, #{}, normal, C).
 warm_snapshot_traces(C) -> run(warm_snapshot_traces, #{trace_seed => 41}, normal, C).
 same_id_retry(C) -> run(same_id_retry, #{}, normal, C).
@@ -413,6 +423,58 @@ child_case(warm_step_failures, #{fail_after := Index} = Fixture) ->
         ?assertEqual([a, b], installed(Ports)),
         with_peer(maps:get(a, Ports), a, fun(Restored) -> relay(Restored, B) end),
         reject_unrouted(B, b)
+    end);
+child_case(warm_unavailable_sctp_spare, Fixture) ->
+    SctpPort = maps:get(d, maps:get(ports, Fixture)),
+    Listener = #{id => <<"sctp-spare">>, addresses => [<<"127.0.0.1">>], port => SctpPort},
+    with_runtime(Fixture, #{sctp_listeners => [Listener]}, fun(Ports, Before, A, B) ->
+        StableRefs = transport_refs(listen),
+        ?assertEqual([a, b], installed(Ports)),
+        Conflict = (document([a, b, c, d]))#{
+            <<"peers">> => [peer(a), peer(b), sctp_spare_peer(c), sctp_spare_peer(d)]
+        },
+        ?assertMatch(
+            {error, #{outcome := rejected}},
+            opendsc_config:apply(maps:get(version, Before), Conflict)
+        ),
+        ?assertEqual(Before, snapshot()),
+        ?assertEqual(StableRefs, transport_refs(listen)),
+        ok = opendsc_sctp_params:test_availability(false),
+        try
+            Candidate = (document([a, b, c]))#{
+                <<"peers">> => [peer(a), peer(b), sctp_spare_peer(c)]
+            },
+            ?assertMatch(
+                {error, #{outcome := rolled_back}},
+                opendsc_config:apply(maps:get(version, Before), Candidate)
+            ),
+            ?assertEqual(Before, snapshot()),
+            ?assertEqual(StableRefs, transport_refs(listen)),
+            ?assertEqual([a, b], installed(Ports)),
+            relay(A, B)
+        after
+            ok = opendsc_sctp_params:test_availability(undefined)
+        end
+    end);
+child_case(warm_sctp_spare, Fixture) ->
+    SctpPort = maps:get(d, maps:get(ports, Fixture)),
+    Listener = #{id => <<"sctp-spare">>, addresses => [<<"127.0.0.1">>], port => SctpPort},
+    with_runtime(Fixture, #{sctp_listeners => [Listener]}, fun(Ports, Before, A, B) ->
+        StableA = listener_ref(Ports, a),
+        StableB = listener_ref(Ports, b),
+        ?assertEqual([a, b], installed(Ports)),
+        Candidate = (document([a, b, c]))#{
+            <<"peers">> => [peer(a), peer(b), sctp_spare_peer(c)]
+        },
+        {ok, #{outcome := applied}} =
+            opendsc_config:apply(maps:get(version, Before), Candidate),
+        ?assertEqual(StableA, listener_ref(Ports, a)),
+        ?assertEqual(StableB, listener_ref(Ports, b)),
+        ?assertEqual([a, b, d], installed(Ports)),
+        ?assertEqual(3010, sctp_cer_result(SctpPort, d)),
+        ?assertEqual(3010, wrong_endpoint_result(maps:get(a, Ports), c)),
+        ?assertEqual(2001, sctp_cer_result(SctpPort, c)),
+        relay(A, B)
     end);
 child_case(warm_api_changes, Fixture) ->
     with_runtime(Fixture, fun(Ports, Before, A, B) ->
@@ -2181,6 +2243,35 @@ peer(Id) ->
     Binary = atom_to_binary(Id),
     opendsc_config_test_support:inbound(Binary, Binary).
 
+sctp_spare_peer(Id) ->
+    (maps:without([<<"address">>, <<"local_address">>], peer(Id)))#{
+        <<"transport">> => <<"sctp">>,
+        <<"addresses">> => [<<"127.0.0.1">>],
+        <<"local_addresses">> => [<<"127.0.0.1">>],
+        <<"listener_id">> => <<"sctp-spare">>
+    }.
+
+sctp_cer_result(Port, Id) ->
+    {ok, Socket} = gen_sctp:open([{ip, ?IP}, {active, false}, binary]),
+    try
+        {ok, Assoc} = gen_sctp:connect(Socket, ?IP, Port, [{active, false}]),
+        ok = gen_sctp:send(Socket, Assoc, 0, cer(Id, ?IP)),
+        recv_sctp_cer_result(Socket, erlang:monotonic_time(millisecond) + 5000)
+    after
+        ok = gen_sctp:close(Socket)
+    end.
+
+recv_sctp_cer_result(Socket, Deadline) ->
+    case gen_sctp:recv(Socket, max(0, Deadline - erlang:monotonic_time(millisecond))) of
+        {ok, {_, _, _, Data}} when is_binary(Data) ->
+            #diameter_packet{msg = CEA} = diameter_codec:decode(diameter_gen_base_rfc6733, Data),
+            diameter_gen_base_rfc6733:'#get-'('Result-Code', CEA);
+        {ok, _} ->
+            recv_sctp_cer_result(Socket, Deadline);
+        Error ->
+            error({sctp_cea_failed, Error})
+    end.
+
 outbound_peer(Port) ->
     outbound_peer(<<"out">>, Port).
 
@@ -2551,9 +2642,12 @@ outbound_ref(Port) ->
     Ref.
 
 wrong_endpoint_result(Port) ->
+    wrong_endpoint_result(Port, d).
+
+wrong_endpoint_result(Port, Id) ->
     {ok, Socket} = connect(Port),
     try
-        ok = gen_tcp:send(Socket, cer(d)),
+        ok = gen_tcp:send(Socket, cer(Id)),
         {ok, #diameter_packet{msg = Message}} = opendsc_test_peer:recv(Socket, 2000),
         diameter_gen_base_rfc6733:'#get-'('Result-Code', Message)
     after

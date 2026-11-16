@@ -35,9 +35,9 @@
   and logged under the existing peer-file rule.
 - The inbound SCTP listener has its own bootstrap settings and is off unless
   configured.
-- When SCTP cannot be used (missing kernel support, unpatched OTP, Windows):
-  a configured SCTP listener fails startup explicitly; SCTP peer entries are
-  skipped and logged like invalid entries; TCP is unaffected.
+- The original unavailable-SCTP rule required a configured listener to fail
+  startup and invalid SCTP peer entries to be skipped. This is superseded by
+  F10 complete-document handling and the 2026-11-16 inactive-spare decision.
 - The "SCTP path down" alarm has no raise or clear debounce and no startup
   grace beyond the SCTP stack's own failure detection; flaps update the same
   alarm identity.
@@ -105,6 +105,14 @@
   Retain the existing parameter defaults, including the 30-second heartbeat.
   Acceptance measures physical-to-kernel detection separately and shares one
   two-second deadline between the corresponding event and alarm assertions.
+
+### Session 2026-11-16
+
+- Unassigned SCTP listener endpoints remain inactive spares, consistent with
+  F10's dedicated-listener and warm-update contract. Only an endpoint assigned
+  to an inbound peer is activated. An SCTP peer requires an eligible runtime
+  and kernel support; an inactive spare alone does not. This supersedes the
+  earlier requirement that every configured SCTP listener must start or fail.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -286,12 +294,13 @@ this is an open gate, not a precondition for local acceptance.
 
 ### Edge Cases
 
-- The `sctp` kernel module is not loaded: a configured SCTP listener fails
-  startup with a structured diagnostic naming the prerequisite; SCTP peer
-  entries are skipped and logged; TCP peers and listener are unaffected.
+- The `sctp` kernel module is not loaded: a configuration requiring an SCTP
+  peer is rejected with a structured diagnostic naming the prerequisite.
+  An unassigned SCTP listener remains inactive; F10's complete-document
+  rejection and startup recovery rules apply rather than skipping entries.
 - The OTP release lacks the SCTP ERROR/ABORT chunk parsing fix: SCTP is
-  refused (listener fails startup, peer entries skipped) with a diagnostic
-  naming the minimum patch level.
+  refused for configurations requiring an SCTP peer, with a diagnostic naming
+  the minimum patch level; an unassigned listener remains inactive.
 - Invalid entries are skipped and logged with field and reason: unsupported
   `transport`; a missing local or remote side on any peer; scalar and array
   form of one side together, or scalar on one side and array on the other;
@@ -327,9 +336,9 @@ this is an open gate, not a precondition for local acceptance.
 - An inbound connection arrives through a listener on a different device than
   the peer's `bind_device`: rejected, with an admission-rejected event naming
   the device.
-- A configured device does not exist or has no usable address when the node
-  starts or later disappears: listener startup fails; outbound peers log the
-  device and retry.
+- A configured device does not exist or has no usable address when an assigned
+  listener starts or later disappears: listener startup fails; outbound peers
+  log the device and retry. An unassigned endpoint is not activated.
 
 ## Requirements *(mandatory)*
 
@@ -398,7 +407,9 @@ this is an open gate, not a precondition for local acceptance.
   listeners, MAY be configured, each with its own addresses, port and optional
   device, so peers on different devices or VRFs can be served; the plan defines
   the setting shape. An SCTP listener MUST be off unless configured and MUST be
-  independent of TCP listeners. The TCP listener gains an optional
+  independent of TCP listeners. Under F10, each assigned inbound endpoint
+  serves at most one peer; an unassigned endpoint remains an inactive spare
+  until a valid warm assignment. The TCP listener gains an optional
   `listen_device` with the same meaning.
 - **FR-009**: Every new bootstrap and peer-file setting MUST be documented in
   the configuration reference with type, default, valid values, change class
@@ -439,14 +450,15 @@ this is an open gate, not a precondition for local acceptance.
 - **FR-017**: When SCTP cannot be used because the kernel support is missing or
   the OTP release lacks the fix for the SCTP ERROR/ABORT chunk parsing buffer
   overflow (fixed in OTP 29.0.2 and OTP 28.5.0.2; the project pins 29.1.2),
-  a configured SCTP listener
-  MUST fail node startup with a structured diagnostic naming the missing
-  prerequisite, and SCTP peer entries MUST be skipped and logged as invalid.
-  TCP MUST be unaffected. The minimum OTP patch level MUST be documented and
-  checked at startup, and SCTP MUST never run on an unpatched release.
+  a configuration requiring an SCTP peer MUST be rejected with a structured
+  diagnostic naming the missing prerequisite. F10 complete-document rejection
+  and startup recovery apply; an unassigned SCTP listener alone MUST remain
+  inactive and MUST NOT require SCTP availability. TCP MUST be unaffected.
+  The minimum OTP patch level MUST be documented and checked before SCTP use,
+  and SCTP MUST never run on an unpatched release.
 - **FR-018**: On Windows, SCTP is unsupported: SCTP listener settings and SCTP
-  peer entries MUST be rejected under FR-017's behaviour with an explicit
-  diagnostic, and the node MUST start normally for TCP. This defensive
+  peer entries MUST be rejected with an explicit diagnostic, and the node MUST
+  start normally for TCP. This defensive
   compatibility contract does not make Windows a supported platform or an
   acceptance target.
 

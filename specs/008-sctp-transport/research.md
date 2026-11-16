@@ -77,6 +77,10 @@ validation bounds; the kernel clamps further, so tests read the values back.
   default 3868, `device` optional).
 - **Rationale**: F1 settings keep working; several listeners per transport are
   possible; `ip` repeated per address matches `diameter_sctp`.
+- **F10 reconciliation (2026-11-16)**: The owner chose inactive unassigned
+  SCTP spares. A configured endpoint does not itself require an active
+  listener or SCTP availability; a peer assignment requires availability
+  and retains F10's exclusive endpoint and atomic warm-update guarantees.
 
 ## R8 Consistency event name
 

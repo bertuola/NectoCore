@@ -7,6 +7,11 @@
 | tcp_listeners | list of {addresses, port, device} | [] | extra TCP listeners |
 | sctp_listeners | list of {addresses, port, device} | [] | SCTP off when empty |
 
+F10 assigns each inbound peer one dedicated endpoint. Unassigned SCTP
+endpoints remain inactive spares and do not require SCTP availability until
+an SCTP peer is selected. Warm assignment must retain F10's admission and
+all-or-nothing update guarantees.
+
 ## Peer file
 ```json
 {

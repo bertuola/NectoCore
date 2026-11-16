@@ -9,7 +9,8 @@
     oversized_control_with_larger_limit/1,
     oversized_cea_is_not_admitted/1,
     failed_listener_start_releases_staged_generation/1,
-    unavailable_sctp_rejects_complete_startup/1
+    unavailable_sctp_rejects_complete_startup/1,
+    unassigned_sctp_spare_remains_inactive/1
 ]).
 
 -define(IP, {127, 0, 0, 1}).
@@ -22,7 +23,8 @@ all() ->
         oversized_control_with_larger_limit,
         oversized_cea_is_not_admitted,
         failed_listener_start_releases_staged_generation,
-        unavailable_sctp_rejects_complete_startup
+        unavailable_sctp_rejects_complete_startup,
+        unassigned_sctp_spare_remains_inactive
     ].
 
 init_per_suite(Config) ->
@@ -285,6 +287,46 @@ unavailable_sctp_rejects_complete_startup(_Config) ->
         assert_unavailable_start([Tcp, Outbound], TcpCatalogue, Port),
         assert_unavailable_start([Inbound], SctpCatalogue, Port),
         assert_tcp_start([Tcp], TcpCatalogue, Port)
+    after
+        ok = opendsc_sctp_params:test_availability(undefined)
+    end.
+
+unassigned_sctp_spare_remains_inactive(_Config) ->
+    Port = unused_port(),
+    Catalogue = #{
+        <<"tcp-listener">> => #{
+            id => <<"tcp-listener">>, transport => tcp, addresses => [?IP], port => Port
+        },
+        <<"sctp-spare">> => #{
+            id => <<"sctp-spare">>, transport => sctp, addresses => [?IP], port => Port
+        }
+    },
+    Tcp = inbound_peer(<<"tcp">>, <<"tcp-listener">>),
+    ok = opendsc_sctp_params:test_availability(false),
+    try
+        lists:foreach(
+            fun({Peers, Expected}) ->
+                Config = startup_config(Catalogue, Port),
+                {ok, Registry} = opendsc_registry:start_link({Config, Peers}),
+                try
+                    {ok, Service} = opendsc_service:start_link(Config, Peers),
+                    try
+                        ListenerRefs = maps:get(listener_refs, sys:get_state(Service)),
+                        ?assertEqual(Expected, lists:sort(maps:keys(ListenerRefs))),
+                        case Peers of
+                            [] -> ok;
+                            [_] -> ?assertEqual(2001, cer_result(Port, <<"tcp.example.net">>))
+                        end
+                    after
+                        ok = opendsc_service:stop(),
+                        ok = gen_server:stop(Service)
+                    end
+                after
+                    ok = gen_server:stop(Registry)
+                end
+            end,
+            [{[], []}, {[Tcp], [<<"tcp-listener">>]}]
+        )
     after
         ok = opendsc_sctp_params:test_availability(undefined)
     end.

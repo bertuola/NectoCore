@@ -2,6 +2,10 @@
 
 Prerequisites: SCTP-enabled OTP 29.1.2 and rebar3 3.28.0 on `PATH`.
 
+On 2026-11-16 the owner approved removal of `_build/f8-convergence`,
+`_build/f8-t053-20261115-r2` and `_build/f8-t053-20261115-r3`. References to
+logs in those directories below are historical paths, not retained artifacts.
+
 Phase 13 T063 focused validation: 67 registry EUnit tests and the two real
 SCTP lifecycle/admission and capabilities-deadline Common Test cases passed.
 Inbound association-up is delayed until admission, rejection, or pre-admission
@@ -12,12 +16,16 @@ formatting passed after adding F9 to the documentation extras. The requested
 documentation governance suite could not be run because permission was denied;
 T064 remains open pending that validation.
 
-Phase 13 T067 and Phase 14 T074 are blocked by a specification conflict: F8
-requires configured SCTP listeners to activate without assigned peers, while
-F10's dedicated-listener contract requires unassigned endpoints to remain
-spares without installed Diameter listen refs. The current service and its
-listener suite implement the F10 contract. Resolve the contract before changing
-listener activation; neither task is complete.
+On 2026-11-16 the owner resolved the T067/T074 conflict in favor of F10:
+unassigned SCTP endpoints remain inactive spares, with no SCTP availability
+requirement until an SCTP peer is selected. T077 records the decision;
+T067/T074's opposite requirement is superseded, not implemented. T084's
+listener suite passed 6/6 cases, including empty and TCP-only configurations
+with unavailable SCTP and an inactive spare. Two focused warm-configuration
+cases passed: a real loopback SCTP assignment accepted its configured identity
+and rejected wrong-endpoint identities; duplicate assignment and unavailable
+SCTP were rejected or rolled back without changing the active snapshot or
+existing TCP listeners. These tests are not full F8 acceptance.
 
 T069/T076 rejection-event regressions reproduced the missing diagnostics in
 two real SCTP cases. The subsequent combined registry and SCTP validation was
