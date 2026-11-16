@@ -13,9 +13,11 @@
     end_per_testcase/2,
     forwarding/1,
     s6a_forwarding/1,
+    s6a_command_pair_forwarding/1,
     vendor_specific_ingress/1,
     relay_ingress/1,
     malformed_s6a_live_inputs/1,
+    s6a_air_node_type/1,
     role_mapping_wire_audit/1,
     proxy_optional_drmp_removal/1,
     screening_spoofed_origin/1,
@@ -47,9 +49,11 @@ all() ->
     [
         forwarding,
         s6a_forwarding,
+        s6a_command_pair_forwarding,
         vendor_specific_ingress,
         relay_ingress,
         malformed_s6a_live_inputs,
+        s6a_air_node_type,
         role_mapping_wire_audit,
         proxy_optional_drmp_removal,
         screening_spoofed_origin,
@@ -211,9 +215,11 @@ init_per_testcase(TestCase, C) when
     TestCase =:= connection_failover;
     TestCase =:= forwarding;
     TestCase =:= s6a_forwarding;
+    TestCase =:= s6a_command_pair_forwarding;
     TestCase =:= vendor_specific_ingress;
     TestCase =:= relay_ingress;
     TestCase =:= malformed_s6a_live_inputs;
+    TestCase =:= s6a_air_node_type;
     TestCase =:= role_mapping_wire_audit;
     TestCase =:= proxy_optional_drmp_removal;
     TestCase =:= screening_spoofed_origin;
@@ -420,9 +426,11 @@ end_per_testcase(TestCase, _C) when
     TestCase =:= connection_failover;
     TestCase =:= forwarding;
     TestCase =:= s6a_forwarding;
+    TestCase =:= s6a_command_pair_forwarding;
     TestCase =:= vendor_specific_ingress;
     TestCase =:= relay_ingress;
     TestCase =:= malformed_s6a_live_inputs;
+    TestCase =:= s6a_air_node_type;
     TestCase =:= role_mapping_wire_audit;
     TestCase =:= proxy_optional_drmp_removal;
     TestCase =:= screening_spoofed_origin;
@@ -503,6 +511,22 @@ forwarding(C) ->
             ?assertEqual(Retransmit, FH#diameter_header.is_retransmitted),
             ?assertEqual([<<"mme.example.net">>], data(282, Forward)),
             ?assertEqual([<<"opaque-synthetic">>], data(9999, Forward)),
+            ReplyProxies =
+                case App of
+                    16777251 ->
+                        Extension = encode_avps([
+                            s6a_avp(1405, <<0:32>>),
+                            s6a_avp(1436, encode_avps([s6a_avp(1437, <<32:32>>)]))
+                        ]),
+                        [
+                            Proxy#diameter_avp{
+                                data = <<(Proxy#diameter_avp.data)/binary, Extension/binary>>
+                            }
+                         || Proxy <- opendsc_s6a_peer:values(284, Forward)
+                        ];
+                    _ ->
+                        opendsc_s6a_peer:values(284, Forward)
+                end,
             Answer = #diameter_packet{
                 header = FH#diameter_header{is_request = false, is_error = true},
                 avps =
@@ -511,7 +535,7 @@ forwarding(C) ->
                         avp(264, <<"hss.example.net">>),
                         avp(296, <<"home.example.net">>),
                         avp(268, <<3004:32>>)
-                    ] ++ opendsc_s6a_peer:values(284, Forward) ++
+                    ] ++ ReplyProxies ++
                         [
                             #diameter_avp{
                                 code = 9999,
@@ -523,7 +547,7 @@ forwarding(C) ->
             case App of
                 16777251 ->
                     DecodedAnswer = diameter_codec:decode(
-                        diameter_gen_base_rfc6733, encode(Answer)
+                        diameter_gen_relay, encode(Answer)
                     ),
                     ?assertEqual(ok, opendsc_s6a_validation:validate(DecodedAnswer, answer));
                 _ ->
@@ -536,6 +560,7 @@ forwarding(C) ->
             ?assertEqual(456, RH#diameter_header.end_to_end_id),
             ?assertEqual([<<3004:32>>], data(268, Returned)),
             ?assertEqual(true, RH#diameter_header.is_error),
+            ?assertEqual(data(284, Answer), data(284, Returned)),
             ?assertEqual([<<"opaque-synthetic">>], data(9999, Returned))
         end,
         [{16777251, 316, false}, {16777251, 318, true}, {999, 999, true}]
@@ -686,6 +711,174 @@ s6a_forwarding(C) ->
         C
     ).
 
+s6a_command_pair_forwarding(_C) ->
+    [MME, SGSN, HSS] = get(routing_sockets),
+    Snapshot = persistent_term:get({opendsc, config}),
+    Policies = maps:get(partner_policies, Snapshot),
+    Commands = maps:from_list([
+        {Code, true}
+     || {RequestCommand, AnswerCommand} <- s6a_command_pairs(),
+        Command <- [RequestCommand, AnswerCommand],
+        {Code, _Flags, _ApplicationId} <- [opendsc_s6a_r19:msg_header(Command)]
+    ]),
+    Applications = #{16777251 => true},
+    ExpandedPolicies = maps:map(
+        fun(_Id, Policy) ->
+            Policy#{
+                applications => maps:merge(
+                    maps:get(applications, Policy, #{}), Applications
+                ),
+                commands => maps:merge(maps:get(commands, Policy, #{}), Commands)
+            }
+        end,
+        Policies
+    ),
+    persistent_term:put({opendsc, config}, Snapshot#{partner_policies => ExpandedPolicies}),
+    try
+        lists:foreach(
+            fun({RequestCommand, AnswerCommand}) ->
+                {RequestCode, _RequestFlags, _ApplicationId} =
+                    opendsc_s6a_r19:msg_header(RequestCommand),
+                {AnswerCode, _AnswerFlags, _AnswerApplicationId} =
+                    opendsc_s6a_r19:msg_header(AnswerCommand),
+                Hop = 400 + RequestCode,
+                End = 500 + RequestCode,
+                Request = opendsc_s6a_peer:matrix_request(
+                    RequestCommand, <<"mme.example.net">>, Hop, End, false
+                ),
+                ?assertEqual([], Request#diameter_packet.errors),
+                ?assertEqual(ok, opendsc_s6a_validation:validate(Request, request)),
+                ok = peer_send(MME, opendsc_s6a_peer:encode_matrix(Request)),
+                {ok, Forward} = peer_recv(HSS, 2000),
+                ForwardHeader = Forward#diameter_packet.header,
+                ?assertEqual(RequestCode, ForwardHeader#diameter_header.cmd_code),
+                ?assertEqual(true, ForwardHeader#diameter_header.is_request),
+                ?assertNotEqual(Hop, ForwardHeader#diameter_header.hop_by_hop_id),
+                ?assertEqual(End, ForwardHeader#diameter_header.end_to_end_id),
+                assert_original_avps(Request, Forward),
+                Answer = opendsc_s6a_peer:matrix_answer(Forward, AnswerCommand, 2001),
+                ?assertEqual(ok, opendsc_s6a_validation:validate_answer(Answer, Forward)),
+                AnswerSignature = signature(Answer#diameter_packet.avps),
+                ok = peer_send(HSS, opendsc_s6a_peer:encode_matrix(Answer)),
+                {ok, Returned} = peer_recv(MME, 2000),
+                ReturnedHeader = Returned#diameter_packet.header,
+                ?assertEqual(AnswerCode, ReturnedHeader#diameter_header.cmd_code),
+                ?assertEqual(false, ReturnedHeader#diameter_header.is_request),
+                ?assertEqual(Hop, ReturnedHeader#diameter_header.hop_by_hop_id),
+                ?assertEqual(End, ReturnedHeader#diameter_header.end_to_end_id),
+                ?assertEqual(AnswerSignature, signature(Returned#diameter_packet.avps))
+            end,
+            s6a_command_pairs()
+        ),
+        assert_no_forwarded_request(SGSN, 100)
+    after
+        persistent_term:put({opendsc, config}, Snapshot)
+    end.
+
+s6a_command_pairs() ->
+    [
+        {'ULR', 'ULA'},
+        {'CLR', 'CLA'},
+        {'AIR', 'AIA'},
+        {'IDR', 'IDA'},
+        {'DSR', 'DSA'},
+        {'PUR', 'PUA'},
+        {'RSR', 'RSA'},
+        {'NOR', 'NOA'}
+    ].
+
+s6a_air_node_type(C) ->
+    [MME, SGSN, HSS] = ?config(sockets, C),
+    Snapshot = persistent_term:get({opendsc, config}),
+    {_, Peers} = get(f6_config),
+    TypedPeers = [
+        case Peer of
+            #{id := <<"mme.example.net">>} -> Peer#{s6a_node_type => mme};
+            _ -> Peer
+        end
+     || Peer <- Peers
+    ],
+    persistent_term:put({opendsc, config}, Snapshot#{operational => #{peers => TypedPeers}}),
+    try
+        Base = opendsc_s6a_peer:request(<<"mme.example.net">>, 318, 230, 330, false),
+        ok = peer_send(MME, opendsc_s6a_peer:encode(Base)),
+        {ok, Missing} = peer_recv(MME, 2000),
+        ?assertEqual([<<5005:32>>], data(268, Missing)),
+        ?assert(failed_avp_contains(Missing, 1408, 10415)),
+        ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+        Prohibited = Base#diameter_packet{
+            avps = Base#diameter_packet.avps ++ [s6a_avp(1409, <<>>)]
+        },
+        ok = peer_send(MME, opendsc_s6a_peer:encode(Prohibited)),
+        {ok, Rejected} = peer_recv(MME, 2000),
+        ?assertEqual([<<5008:32>>], data(268, Rejected)),
+        ?assert(failed_avp_contains(Rejected, 1409, 10415)),
+        ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+        Valid0 = replace(264, <<"MME.EXAMPLE.NET">>, Base),
+        Valid = Valid0#diameter_packet{
+            avps = Valid0#diameter_packet.avps ++ [s6a_avp(1408, <<>>)]
+        },
+        ok = peer_send(MME, opendsc_s6a_peer:encode(Valid)),
+        {ok, ValidForward} = peer_recv(HSS, 2000),
+        ok = peer_send(HSS, opendsc_s6a_peer:encode(opendsc_s6a_peer:answer(ValidForward))),
+        {ok, ValidAnswer} = peer_recv(MME, 2000),
+        ?assertEqual([<<2001:32>>], data(268, ValidAnswer)),
+        Relayed = replace(264, <<"other.example.net">>, Base),
+        ok = peer_send(MME, opendsc_s6a_peer:encode(Relayed)),
+        {ok, Forward} = peer_recv(HSS, 2000),
+        ok = peer_send(HSS, opendsc_s6a_peer:encode(opendsc_s6a_peer:answer(Forward))),
+        {ok, Answer} = peer_recv(MME, 2000),
+        ?assertEqual([<<2001:32>>], data(268, Answer)),
+        Current = persistent_term:get({opendsc, config}),
+        Policies = maps:get(partner_policies, Current),
+        MmePolicy = maps:get(<<"mme.example.net">>, Policies),
+        MappedPolicies = Policies#{
+            <<"mme.example.net">> => MmePolicy#{
+                origin_node_types => #{<<"other.example.net">> => sgsn}
+            }
+        },
+        persistent_term:put({opendsc, config}, Current#{partner_policies => MappedPolicies}),
+        ok = peer_send(MME, opendsc_s6a_peer:encode(Relayed)),
+        {ok, MappedError} = peer_recv(MME, 2000),
+        ?assertEqual([<<5005:32>>], data(268, MappedError)),
+        ?assert(failed_avp_contains(MappedError, 1409, 10415)),
+        ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+        ValidRelayed = Relayed#diameter_packet{
+            avps = Relayed#diameter_packet.avps ++ [s6a_avp(1409, <<>>)]
+        },
+        ok = peer_send(MME, opendsc_s6a_peer:encode(ValidRelayed)),
+        {ok, MappedForward} = peer_recv(HSS, 2000),
+        ok = peer_send(HSS, encode(opendsc_s6a_peer:answer(MappedForward))),
+        {ok, MappedAnswer} = peer_recv(MME, 2000),
+        ?assertEqual([<<2001:32>>], data(268, MappedAnswer)),
+        ok = peer_send(SGSN, opendsc_s6a_peer:encode(Relayed)),
+        {ok, OtherPartnerForward} = peer_recv(HSS, 2000),
+        ok = peer_send(HSS, encode(opendsc_s6a_peer:answer(OtherPartnerForward))),
+        {ok, OtherPartnerAnswer} = peer_recv(SGSN, 2000),
+        ?assertEqual([<<2001:32>>], data(268, OtherPartnerAnswer)),
+        Pur0 = replace(264, <<"mme.example.net">>, request(16777251, 321, 342, 342, false)),
+        Pur = Pur0#diameter_packet{
+            avps =
+                Pur0#diameter_packet.avps ++
+                    [
+                        avp(277, <<1:32>>), avp(1, <<"synthetic-user">>), s6a_avp(1635, <<2:32>>)
+                    ]
+        },
+        ok = peer_send(MME, encode(Pur)),
+        {ok, PurError} = peer_recv(MME, 2000),
+        ?assertEqual([<<5004:32>>], data(268, PurError)),
+        ?assert(failed_avp_contains(PurError, 1635, 10415)),
+        ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+        Ulr = opendsc_s6a_peer:request(<<"mme.example.net">>, 316, 343, 343, false),
+        ok = peer_send(MME, encode(replace_s6a(1405, <<(1 bsl 3):32>>, Ulr))),
+        {ok, UlrError} = peer_recv(MME, 2000),
+        ?assertEqual([<<5004:32>>], data(268, UlrError)),
+        ?assert(failed_avp_contains(UlrError, 1405, 10415)),
+        ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100))
+    after
+        persistent_term:put({opendsc, config}, Snapshot)
+    end.
+
 malformed_s6a_live_inputs(C) ->
     [MME, _SGSN, HSS] = ?config(sockets, C),
     Cases = [
@@ -756,6 +949,646 @@ malformed_s6a_live_inputs(C) ->
         true
     end),
     ?assert(proper:quickcheck(VersionProperty, [{numtests, 8}])),
+    lists:foreach(
+        fun({Code, Data}) ->
+            Child = encode_avps([s6a_avp(Code, Data)]),
+            Air = opendsc_s6a_peer:request(<<"mme.example.net">>, 318, 230, 330, false),
+            Conflict = Air#diameter_packet{
+                avps =
+                    Air#diameter_packet.avps ++
+                        [
+                            s6a_avp(1408, Child), s6a_avp(1409, Child)
+                        ]
+            },
+            ok = peer_send(MME, opendsc_s6a_peer:encode(Conflict)),
+            {ok, ConflictAnswer} = peer_recv(MME, 2000),
+            ?assertEqual([<<5004:32>>], data(268, ConflictAnswer)),
+            ?assert(failed_avp_contains(ConflictAnswer, 1409, 10415)),
+            ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100))
+        end,
+        [{1411, <<0:240>>}, {1412, <<0:32>>}]
+    ),
+    Apn = s6a_avp(
+        1430,
+        encode_avps([
+            s6a_avp(1423, <<1:32>>), s6a_avp(1456, <<0:32>>), avp(493, <<"synthetic">>)
+        ])
+    ),
+    Profile = s6a_avp(
+        1429,
+        encode_avps([
+            s6a_avp(1428, <<0:32>>), s6a_avp(1423, <<1:32>>), Apn
+        ])
+    ),
+    Subscription = s6a_avp(1400, encode_avps([Profile])),
+    Idr0 = request(16777251, 319, 231, 331, false),
+    Idr = Idr0#diameter_packet{
+        avps =
+            Idr0#diameter_packet.avps ++
+                [
+                    avp(277, <<1:32>>),
+                    avp(293, <<"hss.example.net">>),
+                    avp(1, <<"synthetic-user">>),
+                    Subscription
+                ]
+    },
+    ok = peer_send(MME, encode(Idr)),
+    {ok, IdrAnswer} = peer_recv(MME, 2000),
+    ?assertEqual([<<5005:32>>], data(268, IdrAnswer)),
+    ?assert(failed_avp_contains(IdrAnswer, 1431, 10415)),
+    ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+    BarredIdr = Idr0#diameter_packet{
+        avps =
+            Idr0#diameter_packet.avps ++
+                [
+                    avp(277, <<1:32>>),
+                    avp(293, <<"hss.example.net">>),
+                    avp(1, <<"synthetic-user">>),
+                    s6a_avp(1400, encode_avps([s6a_avp(1424, <<1:32>>)]))
+                ]
+    },
+    ok = peer_send(MME, encode(BarredIdr)),
+    {ok, BarredIdrAnswer} = peer_recv(MME, 2000),
+    ?assertEqual([<<5005:32>>], data(268, BarredIdrAnswer)),
+    ?assert(failed_avp_contains(BarredIdrAnswer, 1425, 10415)),
+    ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+    AllocationPriority = s6a_avp(1034, encode_avps([s6a_avp(1046, <<1:32>>)])),
+    Qos = s6a_avp(
+        1431,
+        encode_avps([
+            AllocationPriority, s6a_avp(1028, <<9:32>>)
+        ])
+    ),
+    Ambr = s6a_avp(
+        1435,
+        encode_avps([
+            s6a_avp(515, <<1:32>>), s6a_avp(516, <<1:32>>)
+        ])
+    ),
+    InvalidApn = s6a_avp(
+        1430,
+        encode_avps([
+            s6a_avp(1423, <<1:32>>),
+            s6a_avp(1456, <<0:32>>),
+            avp(493, <<"synthetic">>),
+            Qos,
+            Ambr,
+            s6a_avp(1682, <<1:32>>)
+        ])
+    ),
+    InvalidProfile = s6a_avp(
+        1429,
+        encode_avps([
+            s6a_avp(1428, <<0:32>>), s6a_avp(1423, <<1:32>>), InvalidApn
+        ])
+    ),
+    InvalidIdr = Idr0#diameter_packet{
+        avps =
+            Idr0#diameter_packet.avps ++
+                [
+                    avp(277, <<1:32>>),
+                    avp(293, <<"hss.example.net">>),
+                    avp(1, <<"synthetic-user">>),
+                    s6a_avp(1400, encode_avps([InvalidProfile]))
+                ]
+    },
+    ok = peer_send(MME, encode(InvalidIdr)),
+    {ok, InvalidIdrAnswer} = peer_recv(MME, 2000),
+    ?assertEqual([<<5004:32>>], data(268, InvalidIdrAnswer)),
+    ?assert(failed_avp_contains(InvalidIdrAnswer, 1682, 10415)),
+    ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+    InvalidCsg = s6a_avp(1436, encode_avps([s6a_avp(1437, <<1:32>>)])),
+    InvalidCsgIdr = replace_s6a(1400, encode_avps([InvalidCsg]), InvalidIdr),
+    ok = peer_send(MME, encode(InvalidCsgIdr)),
+    {ok, InvalidCsgAnswer} = peer_recv(MME, 2000),
+    ?assertEqual([<<5004:32>>], data(268, InvalidCsgAnswer)),
+    ?assert(failed_avp_contains(InvalidCsgAnswer, 1437, 10415)),
+    ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+    SpecificApn = s6a_avp(1472, encode_avps([avp(486, <<>>), avp(493, <<"internet">>)])),
+    lists:foreach(
+        fun({Name, Extra, Expected, FailedCode, Vendor}) ->
+            WildcardApn = s6a_avp(
+                1430,
+                encode_avps([
+                    s6a_avp(1423, <<1:32>>),
+                    s6a_avp(1456, <<0:32>>),
+                    avp(493, Name),
+                    Qos,
+                    Ambr
+                    | Extra
+                ])
+            ),
+            WildcardProfile = s6a_avp(
+                1429,
+                encode_avps([s6a_avp(1428, <<0:32>>), s6a_avp(1423, <<1:32>>), WildcardApn])
+            ),
+            WildcardIdr = replace_s6a(1400, encode_avps([WildcardProfile]), InvalidIdr),
+            ok = peer_send(MME, encode(WildcardIdr)),
+            {ok, WildcardAnswer} = peer_recv(MME, 2000),
+            ?assertEqual([<<Expected:32>>], data(268, WildcardAnswer)),
+            ?assert(failed_avp_contains(WildcardAnswer, FailedCode, Vendor)),
+            ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100))
+        end,
+        [
+            {<<"*">>, [], 5004, 493, undefined},
+            {<<"internet">>, [SpecificApn], 5008, 1472, 10415},
+            {<<"bad..name">>, [], 5004, 493, undefined}
+        ]
+    ),
+    DuplicateAddressApn = s6a_avp(
+        1430,
+        encode_avps([
+            s6a_avp(1423, <<1:32>>),
+            s6a_avp(1456, <<0:32>>),
+            avp(493, <<"synthetic">>),
+            Qos,
+            Ambr,
+            s6a_avp(848, <<1:16, 192, 0, 2, 1>>),
+            s6a_avp(848, <<1:16, 192, 0, 2, 2>>)
+        ])
+    ),
+    DuplicateAddressProfile = s6a_avp(
+        1429,
+        encode_avps([
+            s6a_avp(1428, <<0:32>>), s6a_avp(1423, <<1:32>>), DuplicateAddressApn
+        ])
+    ),
+    DuplicateAddressIdr = replace_s6a(1400, encode_avps([DuplicateAddressProfile]), InvalidIdr),
+    ok = peer_send(MME, encode(DuplicateAddressIdr)),
+    {ok, DuplicateAddressAnswer} = peer_recv(MME, 2000),
+    ?assertEqual([<<5004:32>>], data(268, DuplicateAddressAnswer)),
+    ?assert(failed_avp_contains(DuplicateAddressAnswer, 848, 10415)),
+    ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+    ZeroApn = s6a_avp(
+        1430,
+        encode_avps([
+            s6a_avp(1423, <<0:32>>),
+            s6a_avp(1456, <<0:32>>),
+            avp(493, <<"synthetic">>),
+            Qos,
+            Ambr
+        ])
+    ),
+    ZeroProfile = s6a_avp(
+        1429,
+        encode_avps([
+            s6a_avp(1428, <<0:32>>), s6a_avp(1423, <<1:32>>), ZeroApn
+        ])
+    ),
+    ZeroIdr = Idr0#diameter_packet{
+        avps =
+            Idr0#diameter_packet.avps ++
+                [
+                    avp(277, <<1:32>>),
+                    avp(293, <<"hss.example.net">>),
+                    avp(1, <<"synthetic-user">>),
+                    s6a_avp(1400, encode_avps([ZeroProfile]))
+                ]
+    },
+    ok = peer_send(MME, encode(ZeroIdr)),
+    {ok, ZeroIdrAnswer} = peer_recv(MME, 2000),
+    ?assertEqual([<<5004:32>>], data(268, ZeroIdrAnswer)),
+    ?assert(failed_avp_contains(ZeroIdrAnswer, 1423, 10415)),
+    ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+    DuplicateApns = [
+        s6a_avp(
+            1430,
+            encode_avps([
+                s6a_avp(1423, <<1:32>>),
+                s6a_avp(1456, <<0:32>>),
+                avp(493, Name),
+                Qos,
+                Ambr
+            ])
+        )
+     || Name <- [<<"synthetic-one">>, <<"synthetic-two">>]
+    ],
+    DuplicateProfile = s6a_avp(
+        1429,
+        encode_avps([s6a_avp(1428, <<0:32>>), s6a_avp(1423, <<1:32>>) | DuplicateApns])
+    ),
+    DuplicateIdr = replace_s6a(1400, encode_avps([DuplicateProfile]), ZeroIdr),
+    ok = peer_send(MME, encode(DuplicateIdr)),
+    {ok, DuplicateIdrAnswer} = peer_recv(MME, 2000),
+    ?assertEqual([<<5004:32>>], data(268, DuplicateIdrAnswer)),
+    ?assert(failed_avp_contains(DuplicateIdrAnswer, 1423, 10415)),
+    ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+    DuplicateServices = [
+        s6a_avp(
+            1430,
+            encode_avps([
+                s6a_avp(1423, <<Context:32>>),
+                s6a_avp(1456, <<0:32>>),
+                avp(493, Name),
+                Qos,
+                Ambr
+            ])
+        )
+     || {Context, Name} <- [{1, <<"synthetic">>}, {2, <<"SyNtHeTiC">>}]
+    ],
+    ServiceProfile = s6a_avp(
+        1429,
+        encode_avps([s6a_avp(1428, <<0:32>>), s6a_avp(1423, <<1:32>>) | DuplicateServices])
+    ),
+    ServiceIdr = replace_s6a(1400, encode_avps([ServiceProfile]), ZeroIdr),
+    ok = peer_send(MME, encode(ServiceIdr)),
+    {ok, ServiceIdrAnswer} = peer_recv(MME, 2000),
+    ?assertEqual([<<5004:32>>], data(268, ServiceIdrAnswer)),
+    ?assert(failed_avp_contains(ServiceIdrAnswer, 493, undefined)),
+    ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+    Scef = s6a_avp(3125, <<"scef.example.net">>),
+    Monitor = s6a_avp(3122, encode_avps([Scef, s6a_avp(3127, <<6:32>>)])),
+    MissingReference = s6a_avp(
+        3122,
+        encode_avps([Scef, s6a_avp(3127, <<6:32>>), s6a_avp(1684, <<"example.net">>)])
+    ),
+    ExcessReports = s6a_avp(
+        3122,
+        encode_avps([
+            Scef,
+            s6a_avp(3127, <<6:32>>),
+            s6a_avp(3124, <<1:32>>),
+            s6a_avp(1684, <<"example.net">>),
+            s6a_avp(3128, <<1:32>>)
+        ])
+    ),
+    Pattern = s6a_avp(3113, encode_avps([Scef])),
+    InvalidMonitorType = s6a_avp(
+        3122,
+        encode_avps([
+            Scef,
+            s6a_avp(3127, <<12:32>>),
+            s6a_avp(3124, <<1:32>>),
+            s6a_avp(1684, <<"example.net">>)
+        ])
+    ),
+    InvalidLocations = [
+        {
+            s6a_avp(
+                3122,
+                encode_avps([
+                    Scef,
+                    s6a_avp(3127, <<2:32>>),
+                    s6a_avp(3124, <<1:32>>),
+                    s6a_avp(1684, <<"example.net">>),
+                    s6a_avp(3135, encode_avps([s6a_avp(Code, <<Value:32>>)]))
+                ])
+            ),
+            5004,
+            Code
+        }
+     || {Code, Value} <- [{3136, 2}, {3137, 5}]
+    ],
+    InvalidReachability = s6a_avp(
+        3122,
+        encode_avps([
+            Scef,
+            s6a_avp(3127, <<1:32>>),
+            s6a_avp(3124, <<1:32>>),
+            s6a_avp(1684, <<"example.net">>),
+            s6a_avp(3129, encode_avps([s6a_avp(3132, <<1:32>>)]))
+        ])
+    ),
+    lists:foreach(
+        fun({Group, Expected, MissingCode}) ->
+            MonitoringIdr = replace_s6a(1400, encode_avps([Group]), ZeroIdr),
+            ok = peer_send(MME, encode(MonitoringIdr)),
+            {ok, MonitoringAnswer} = peer_recv(MME, 2000),
+            ?assertEqual([<<Expected:32>>], data(268, MonitoringAnswer)),
+            ?assert(failed_avp_contains(MonitoringAnswer, MissingCode, 10415)),
+            ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100))
+        end,
+        [
+            {Monitor, 5005, 1684},
+            {MissingReference, 5005, 3124},
+            {ExcessReports, 5004, 3128},
+            {Pattern, 5005, 3124},
+            {InvalidMonitorType, 5004, 3127},
+            {InvalidReachability, 5004, 3132}
+        ] ++ InvalidLocations
+    ),
+    Pdp = s6a_avp(
+        1469,
+        encode_avps([
+            s6a_avp(1423, <<1:32>>),
+            s6a_avp(1470, <<16#21>>),
+            s6a_avp(1404, <<0>>),
+            avp(493, <<"synthetic">>),
+            s6a_avp(1621, <<2:16, 0:128>>)
+        ])
+    ),
+    Gprs = s6a_avp(1467, encode_avps([s6a_avp(1468, <<0:32>>), Pdp])),
+    PdpIdr = Idr0#diameter_packet{
+        avps =
+            Idr0#diameter_packet.avps ++
+                [
+                    avp(277, <<1:32>>),
+                    avp(293, <<"hss.example.net">>),
+                    avp(1, <<"synthetic-user">>),
+                    s6a_avp(1400, encode_avps([Gprs]))
+                ]
+    },
+    ok = peer_send(MME, encode(PdpIdr)),
+    {ok, PdpError} = peer_recv(MME, 2000),
+    ?assertEqual([<<5008:32>>], data(268, PdpError)),
+    ?assert(failed_avp_contains(PdpError, 1621, 10415)),
+    ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+    InvalidExtTypePdp = s6a_avp(
+        1469,
+        encode_avps([
+            s6a_avp(1423, <<1:32>>),
+            s6a_avp(1470, <<16#21>>),
+            s6a_avp(1404, <<0>>),
+            avp(493, <<"synthetic">>),
+            s6a_avp(1620, <<16#21>>)
+        ])
+    ),
+    InvalidExtTypeGprs = s6a_avp(
+        1467, encode_avps([s6a_avp(1468, <<0:32>>), InvalidExtTypePdp])
+    ),
+    InvalidExtTypeIdr = replace_s6a(1400, encode_avps([InvalidExtTypeGprs]), PdpIdr),
+    ok = peer_send(MME, encode(InvalidExtTypeIdr)),
+    {ok, InvalidExtTypeAnswer} = peer_recv(MME, 2000),
+    ?assertEqual([<<5004:32>>], data(268, InvalidExtTypeAnswer)),
+    ?assert(failed_avp_contains(InvalidExtTypeAnswer, 1620, 10415)),
+    ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+    lists:foreach(
+        fun({Group, Job, Measurements, Extra, Result, FailedCode}) ->
+            Mdt = s6a_avp(
+                Group,
+                encode_avps([s6a_avp(1623, <<Job:32>>) | Measurements ++ Extra])
+            ),
+            Trace = s6a_avp(
+                1458,
+                encode_avps([
+                    s6a_avp(1459, <<0:48>>),
+                    s6a_avp(1462, <<0:32>>),
+                    s6a_avp(1463, <<0:8>>),
+                    s6a_avp(1465, <<0:8>>),
+                    s6a_avp(1452, <<1:16, 127, 0, 0, 1>>),
+                    Mdt
+                ])
+            ),
+            TraceIdr = Idr0#diameter_packet{
+                avps =
+                    Idr0#diameter_packet.avps ++
+                        [
+                            avp(277, <<1:32>>),
+                            avp(293, <<"hss.example.net">>),
+                            avp(1, <<"synthetic-user">>),
+                            s6a_avp(1400, encode_avps([Trace]))
+                        ]
+            },
+            ok = peer_send(MME, encode(TraceIdr)),
+            {ok, TraceError} = peer_recv(MME, 2000),
+            ?assertEqual([<<Result:32>>], data(268, TraceError)),
+            ?assert(failed_avp_contains(TraceError, FailedCode, 10415)),
+            ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100))
+        end,
+        [
+            {1720, 0, [s6a_avp(1625, <<(1 bsl 28):32>>)], [], 5005, 1723},
+            {1720, 0, [s6a_avp(1625, <<(1 bsl 29):32>>)], [], 5005, 1724},
+            {1720, 0, [s6a_avp(1625, <<(1 bsl 26):32>>)], [], 5005, 1722},
+            {1720, 0, [s6a_avp(1625, <<(1 bsl 27):32>>)], [], 5005, 1722},
+            {1720, 0, [s6a_avp(1625, <<(1 bsl 24):32>>)], [], 5005, 1626},
+            {1720, 0, [s6a_avp(1625, <<(1 bsl 24):32>>)], [s6a_avp(1626, <<(1 bsl 25):32>>)], 5005,
+                1629},
+            {1720, 0, [s6a_avp(1625, <<(1 bsl 25):32>>)], [s6a_avp(1629, <<128:32>>)], 5004, 1629},
+            {1720, 0, [s6a_avp(1625, <<(1 bsl 25):32>>)], [s6a_avp(1630, <<128:32>>)], 5004, 1630},
+            {1720, 0, [s6a_avp(1625, <<(1 bsl 25):32>>)], [s6a_avp(1721, <<128:32>>)], 5004, 1721},
+            {1622, 1, [], [], 5005, 1631},
+            {1622, 6, [], [s6a_avp(1631, <<0:32>>)], 5005, 1632},
+            {1622, 0, [], [], 5005, 1625},
+            {1622, 0, [s6a_avp(1625, <<(1 bsl 24):32>>)], [], 5005, 1626},
+            {1622, 0, [s6a_avp(1625, <<(1 bsl 24):32>>)], [s6a_avp(1626, <<(1 bsl 24):32>>)], 5005,
+                1627}
+        ]
+    ),
+    PatternSet = s6a_avp(
+        3114,
+        encode_avps([
+            s6a_avp(3115, <<1:32>>), s6a_avp(3116, <<5:32>>)
+        ])
+    ),
+    CommunicationPattern = s6a_avp(
+        3113,
+        encode_avps([
+            s6a_avp(3125, <<"scef.example.net">>), s6a_avp(3124, <<1:32>>), PatternSet
+        ])
+    ),
+    PatternIdr = Idr0#diameter_packet{
+        avps =
+            Idr0#diameter_packet.avps ++
+                [
+                    avp(277, <<1:32>>),
+                    avp(293, <<"hss.example.net">>),
+                    avp(1, <<"synthetic-user">>),
+                    s6a_avp(1400, encode_avps([CommunicationPattern]))
+                ]
+    },
+    ok = peer_send(MME, encode(PatternIdr)),
+    {ok, PatternAnswer} = peer_recv(MME, 2000),
+    ?assertEqual([<<5008:32>>], data(268, PatternAnswer)),
+    ?assert(failed_avp_contains(PatternAnswer, 3116, 10415)),
+    ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+    InvalidPatternSet = s6a_avp(3114, encode_avps([s6a_avp(3115, <<2:32>>)])),
+    InvalidPattern = s6a_avp(
+        3113,
+        encode_avps([
+            s6a_avp(3125, <<"scef.example.net">>), s6a_avp(3124, <<1:32>>), InvalidPatternSet
+        ])
+    ),
+    InvalidPatternIdr = Idr0#diameter_packet{
+        avps =
+            Idr0#diameter_packet.avps ++
+                [
+                    avp(277, <<1:32>>),
+                    avp(293, <<"hss.example.net">>),
+                    avp(1, <<"synthetic-user">>),
+                    s6a_avp(1400, encode_avps([InvalidPattern]))
+                ]
+    },
+    ok = peer_send(MME, encode(InvalidPatternIdr)),
+    {ok, InvalidPatternAnswer} = peer_recv(MME, 2000),
+    ?assertEqual([<<5004:32>>], data(268, InvalidPatternAnswer)),
+    ?assert(failed_avp_contains(InvalidPatternAnswer, 3115, 10415)),
+    ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+    InvalidTrafficSet = s6a_avp(3114, encode_avps([s6a_avp(3183, <<5:32>>)])),
+    InvalidTrafficPattern = s6a_avp(
+        3113,
+        encode_avps([
+            s6a_avp(3125, <<"scef.example.net">>), s6a_avp(3124, <<1:32>>), InvalidTrafficSet
+        ])
+    ),
+    InvalidTrafficIdr = replace_s6a(1400, encode_avps([InvalidTrafficPattern]), InvalidPatternIdr),
+    ok = peer_send(MME, encode(InvalidTrafficIdr)),
+    {ok, InvalidTrafficAnswer} = peer_recv(MME, 2000),
+    ?assertEqual([<<5004:32>>], data(268, InvalidTrafficAnswer)),
+    ?assert(failed_avp_contains(InvalidTrafficAnswer, 3183, 10415)),
+    ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+    InvalidBatterySet = s6a_avp(3114, encode_avps([s6a_avp(3185, <<3:32>>)])),
+    InvalidBatteryPattern = s6a_avp(
+        3113,
+        encode_avps([
+            s6a_avp(3125, <<"scef.example.net">>), s6a_avp(3124, <<1:32>>), InvalidBatterySet
+        ])
+    ),
+    InvalidBatteryIdr = replace_s6a(1400, encode_avps([InvalidBatteryPattern]), InvalidPatternIdr),
+    ok = peer_send(MME, encode(InvalidBatteryIdr)),
+    {ok, InvalidBatteryAnswer} = peer_recv(MME, 2000),
+    ?assertEqual([<<5004:32>>], data(268, InvalidBatteryAnswer)),
+    ?assert(failed_avp_contains(InvalidBatteryAnswer, 3185, 10415)),
+    ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+    StatefulUlr = opendsc_s6a_peer:request(<<"mme.example.net">>, 316, 232, 332, false),
+    ok = peer_send(MME, encode(replace(277, <<0:32>>, StatefulUlr))),
+    {ok, StatefulAnswer} = peer_recv(MME, 2000),
+    ?assertEqual([<<5004:32>>], data(268, StatefulAnswer)),
+    ?assert(failed_avp_contains(StatefulAnswer, 277, undefined)),
+    ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+    lists:foreach(
+        fun({Code, Mandatory}) ->
+            Ulr = opendsc_s6a_peer:request(<<"mme.example.net">>, 316, 235, 335, false),
+            InvalidUlr = Ulr#diameter_packet{
+                avps =
+                    Ulr#diameter_packet.avps ++
+                        [
+                            #diameter_avp{code = Code, data = <<1:32>>, is_mandatory = Mandatory}
+                        ]
+            },
+            ok = peer_send(MME, encode(InvalidUlr)),
+            {ok, Answer} = peer_recv(MME, 2000),
+            ?assertEqual([<<5008:32>>], data(268, Answer)),
+            ?assert(failed_avp_contains(Answer, Code, undefined)),
+            ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100))
+        end,
+        [{Code, Mandatory} || Code <- [27, 291], Mandatory <- [false, true]]
+    ),
+    Dsr0 = request(16777251, 320, 233, 333, false),
+    Dsr = Dsr0#diameter_packet{
+        avps =
+            Dsr0#diameter_packet.avps ++
+                [
+                    avp(277, <<1:32>>),
+                    avp(293, <<"hss.example.net">>),
+                    avp(1, <<"synthetic-user">>),
+                    s6a_avp(1421, <<(1 bsl 21):32>>)
+                ]
+    },
+    ok = peer_send(MME, encode(Dsr)),
+    {ok, DsrAnswer} = peer_recv(MME, 2000),
+    ?assertEqual([<<5005:32>>], data(268, DsrAnswer)),
+    ?assert(failed_avp_contains(DsrAnswer, 3125, 10415)),
+    ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+    DsrNoFlags = remove(1421, Dsr),
+    InvalidEdrx = DsrNoFlags#diameter_packet{
+        avps =
+            DsrNoFlags#diameter_packet.avps ++
+                [
+                    s6a_avp(1421, <<0:32>>),
+                    s6a_avp(1705, encode_avps([s6a_avp(1032, <<1004:32>>)]))
+                ]
+    },
+    ok = peer_send(MME, encode(InvalidEdrx)),
+    {ok, EdrxAnswer} = peer_recv(MME, 2000),
+    ?assertEqual([<<5004:32>>], data(268, EdrxAnswer)),
+    ?assert(failed_avp_contains(EdrxAnswer, 1705, 10415)),
+    ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+    InvalidExternal = DsrNoFlags#diameter_packet{
+        avps =
+            DsrNoFlags#diameter_packet.avps ++
+                [
+                    s6a_avp(1421, <<0:32>>),
+                    s6a_avp(3111, <<"synthetic@example.net">>)
+                ]
+    },
+    ok = peer_send(MME, encode(InvalidExternal)),
+    {ok, ExternalAnswer} = peer_recv(MME, 2000),
+    ?assertEqual([<<5004:32>>], data(268, ExternalAnswer)),
+    ?assert(failed_avp_contains(ExternalAnswer, 3111, 10415)),
+    ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+    Rsr0 = request(16777251, 322, 234, 334, false),
+    RsrBase = Rsr0#diameter_packet{
+        avps = Rsr0#diameter_packet.avps ++ [avp(277, <<1:32>>), avp(293, <<"hss.example.net">>)]
+    },
+    RsrCases = [
+        {[s6a_avp(1400, <<>>)], 1400},
+        {
+            [
+                s6a_avp(1670, <<"reset-1">>),
+                s6a_avp(1400, <<>>),
+                s6a_avp(1685, encode_avps([s6a_avp(1421, <<0:32>>)]))
+            ],
+            1685
+        }
+    ],
+    lists:foreach(
+        fun({Extra, FailedCode}) ->
+            InvalidRsr = RsrBase#diameter_packet{avps = RsrBase#diameter_packet.avps ++ Extra},
+            ok = peer_send(MME, encode(InvalidRsr)),
+            {ok, RsrAnswer} = peer_recv(MME, 2000),
+            ?assertEqual([<<5008:32>>], data(268, RsrAnswer)),
+            ?assert(failed_avp_contains(RsrAnswer, FailedCode, 10415)),
+            ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100))
+        end,
+        RsrCases
+    ),
+    Nor0 = request(16777251, 323, 236, 336, false),
+    NorBase = Nor0#diameter_packet{
+        avps =
+            Nor0#diameter_packet.avps ++
+                [avp(277, <<1:32>>), avp(293, <<"hss.example.net">>), avp(1, <<"synthetic-user">>)]
+    },
+    PdnStatus = s6a_avp(
+        3181,
+        encode_avps([
+            avp(493, <<"synthetic">>), s6a_avp(3182, <<1:32>>)
+        ])
+    ),
+    InvalidPdnType = s6a_avp(
+        3181,
+        encode_avps([
+            avp(493, <<"synthetic">>), s6a_avp(3182, <<0:32>>), s6a_avp(1456, <<3:32>>)
+        ])
+    ),
+    UndefinedPdnStatus = s6a_avp(
+        3181,
+        encode_avps([
+            avp(493, <<"synthetic">>), s6a_avp(3182, <<2:32>>)
+        ])
+    ),
+    ReportCases = [
+        {[s6a_avp(3127, <<1:32>>)], 5005, 3140},
+        {[s6a_avp(3127, <<10:32>>), PdnStatus], 5004, 3182},
+        {[s6a_avp(3127, <<10:32>>), InvalidPdnType], 5004, 1456},
+        {[s6a_avp(3127, <<4:32>>), UndefinedPdnStatus], 5004, 3182},
+        {[s6a_avp(3127, <<12:32>>)], 5004, 3127}
+    ],
+    lists:foreach(
+        fun({Members, Result, FailedCode}) ->
+            Report = s6a_avp(3123, encode_avps([s6a_avp(3124, <<1:32>>) | Members])),
+            InvalidNor = NorBase#diameter_packet{
+                avps = NorBase#diameter_packet.avps ++ [Report#diameter_avp{is_mandatory = false}]
+            },
+            ok = peer_send(MME, encode(InvalidNor)),
+            {ok, NorAnswer} = peer_recv(MME, 2000),
+            ?assertEqual([<<Result:32>>], data(268, NorAnswer)),
+            ?assert(failed_avp_contains(NorAnswer, FailedCode, 10415)),
+            ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100))
+        end,
+        ReportCases
+    ),
+    lists:foreach(
+        fun(Rat) ->
+            ULR = opendsc_s6a_peer:request(<<"mme.example.net">>, 316, Rat, Rat, false),
+            ok = peer_send(MME, encode(replace_s6a(1032, <<Rat:32>>, ULR))),
+            {ok, Forward} = peer_recv(HSS, 2000),
+            ?assertEqual([<<Rat:32>>], data_vendor(1032, 10415, Forward)),
+            ok = peer_send(HSS, opendsc_s6a_peer:encode(opendsc_s6a_peer:answer(Forward))),
+            {ok, Answer} = peer_recv(MME, 2000),
+            ?assertEqual([<<2001:32>>], data(268, Answer))
+        end,
+        [1005, 1031, 2003]
+    ),
     Request = opendsc_s6a_peer:request(<<"mme.example.net">>, 316, 228, 328, false),
     <<Prefix:4/binary, Flags:8, Rest/binary>> = opendsc_s6a_peer:encode(Request),
     assert_live_protocol_error(MME, HSS, <<Prefix/binary, (Flags bor 16#20):8, Rest/binary>>, 3008).
@@ -809,10 +1642,357 @@ malformed_s6a_answer_uncorrelated(_C) ->
 malformed_s6a_answer_no_retry(_C) ->
     [MME, _SGSN, HSS] = get(routing_sockets),
     Parent = self(),
+    OriginalSnapshot = persistent_term:get({opendsc, config}),
+    OriginalPolicies = maps:get(partner_policies, OriginalSnapshot),
+    TestPolicies = maps:map(
+        fun(_, Policy) ->
+            Policy#{commands => (maps:get(commands, Policy))#{319 => true}}
+        end,
+        OriginalPolicies
+    ),
+    persistent_term:put({opendsc, config}, OriginalSnapshot#{partner_policies => TestPolicies}),
     ok = opendsc_diameter_cb:test_attempt(fun(Tried, _Context) ->
         Parent ! {malformed_answer_attempt, Tried}
     end),
     try
+        ErrorRequest = opendsc_s6a_peer:request(<<"mme.example.net">>, 316, 239, 339, false),
+        ok = peer_send(MME, encode(ErrorRequest)),
+        {ok, ErrorForward} = peer_recv(HSS, 2000),
+        receive
+            {malformed_answer_attempt, []} -> ok
+        after 1000 ->
+            ct:fail(missing_error_answer_attempt)
+        end,
+        [ErrorSession] = data(263, ErrorForward),
+        DuplicateError = #diameter_packet{
+            header = (ErrorForward#diameter_packet.header)#diameter_header{
+                is_request = false, is_error = true
+            },
+            avps = [
+                avp(263, ErrorSession),
+                avp(264, <<"hss.example.net">>),
+                avp(296, <<"example.net">>),
+                avp(268, <<3004:32>>),
+                avp(268, <<3004:32>>)
+            ]
+        },
+        ok = peer_send(HSS, encode(DuplicateError)),
+        {ok, DuplicateErrorResult} = peer_recv(MME, 2000),
+        ?assertEqual([<<5012:32>>], data(268, DuplicateErrorResult)),
+        assert_validation_event(answer, 5009),
+        receive
+            {malformed_answer_attempt, ErrorRetry} -> ct:fail({unexpected_retry, ErrorRetry})
+        after 150 ->
+            ok
+        end,
+        ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+        GroupRequest = opendsc_s6a_peer:request(<<"mme.example.net">>, 316, 240, 340, false),
+        ok = peer_send(MME, encode(GroupRequest)),
+        {ok, GroupForward} = peer_recv(HSS, 2000),
+        receive
+            {malformed_answer_attempt, []} -> ok
+        after 1000 ->
+            ct:fail(missing_group_error_answer_attempt)
+        end,
+        [GroupSession] = data(263, GroupForward),
+        GroupError = #diameter_packet{
+            header = (GroupForward#diameter_packet.header)#diameter_header{
+                is_request = false, is_error = true
+            },
+            avps = [
+                avp(263, GroupSession),
+                avp(264, <<"hss.example.net">>),
+                avp(296, <<"example.net">>),
+                avp(268, <<3004:32>>),
+                avp(297, encode_avps([avp(266, <<10415:32>>)])),
+                s6a_avp(1405, <<0:32>>)
+            ]
+        },
+        ok = peer_send(HSS, encode(GroupError)),
+        {ok, GroupErrorResult} = peer_recv(MME, 2000),
+        ?assertEqual([<<5012:32>>], data(268, GroupErrorResult)),
+        assert_validation_event(answer, 5005),
+        receive
+            {malformed_answer_attempt, GroupRetry} -> ct:fail({unexpected_retry, GroupRetry})
+        after 150 ->
+            ok
+        end,
+        ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+        ProxyRequest = opendsc_s6a_peer:request(<<"mme.example.net">>, 316, 241, 341, false),
+        ok = peer_send(MME, encode(ProxyRequest)),
+        {ok, ProxyForward} = peer_recv(HSS, 2000),
+        receive
+            {malformed_answer_attempt, []} -> ok
+        after 1000 ->
+            ct:fail(missing_proxy_group_error_answer_attempt)
+        end,
+        [ProxySession] = data(263, ProxyForward),
+        InvalidProxy = avp(
+            284,
+            encode_avps([
+                avp(280, <<"proxy.example.net">>),
+                avp(33, <<"synthetic">>),
+                s6a_avp(1436, <<>>)
+            ])
+        ),
+        ProxyError = #diameter_packet{
+            header = (ProxyForward#diameter_packet.header)#diameter_header{
+                is_request = false, is_error = true
+            },
+            avps = [
+                avp(263, ProxySession),
+                avp(264, <<"hss.example.net">>),
+                avp(296, <<"example.net">>),
+                avp(268, <<3004:32>>),
+                InvalidProxy
+            ]
+        },
+        ok = peer_send(HSS, encode(ProxyError)),
+        {ok, ProxyErrorResult} = peer_recv(MME, 2000),
+        ?assertEqual([<<5012:32>>], data(268, ProxyErrorResult)),
+        assert_validation_event(answer, 5005),
+        receive
+            {malformed_answer_attempt, ProxyRetry} -> ct:fail({unexpected_retry, ProxyRetry})
+        after 150 ->
+            ok
+        end,
+        ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+        ExtensionRequest = opendsc_s6a_peer:request(<<"mme.example.net">>, 316, 242, 342, false),
+        ok = peer_send(MME, encode(ExtensionRequest)),
+        {ok, ExtensionForward} = peer_recv(HSS, 2000),
+        receive
+            {malformed_answer_attempt, []} -> ok
+        after 1000 ->
+            ct:fail(missing_extension_error_answer_attempt)
+        end,
+        [ExtensionSession] = data(263, ExtensionForward),
+        ExtensionError = #diameter_packet{
+            header = (ExtensionForward#diameter_packet.header)#diameter_header{
+                is_request = false, is_error = true
+            },
+            avps = [
+                avp(263, ExtensionSession),
+                avp(264, <<"hss.example.net">>),
+                avp(296, <<"example.net">>),
+                avp(268, <<3004:32>>),
+                s6a_avp(1405, <<1>>)
+            ]
+        },
+        ok = peer_send(HSS, encode(ExtensionError)),
+        {ok, ExtensionErrorResult} = peer_recv(MME, 2000),
+        ?assertEqual([<<5012:32>>], data(268, ExtensionErrorResult)),
+        assert_validation_event(answer, 5014),
+        receive
+            {malformed_answer_attempt, ExtensionRetry} ->
+                ct:fail({unexpected_retry, ExtensionRetry})
+        after 150 ->
+            ok
+        end,
+        ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+        Idr = request(16777251, 319, 237, 337, false),
+        IdrRequest = Idr#diameter_packet{
+            avps =
+                Idr#diameter_packet.avps ++
+                    [
+                        avp(277, <<1:32>>),
+                        avp(293, <<"hss.example.net">>),
+                        avp(1, <<"synthetic-user">>),
+                        s6a_avp(1400, <<>>)
+                    ]
+        },
+        ok = peer_send(MME, encode(IdrRequest)),
+        {ok, IdrForward} = peer_recv(HSS, 2000),
+        receive
+            {malformed_answer_attempt, []} -> ok
+        after 1000 ->
+            ct:fail(missing_monitoring_report_attempt)
+        end,
+        [IdrSession] = data(263, IdrForward),
+        MissingReachability = s6a_avp(
+            3123, encode_avps([s6a_avp(3124, <<1:32>>), s6a_avp(3127, <<1:32>>)])
+        ),
+        IdrAnswer = #diameter_packet{
+            header = (IdrForward#diameter_packet.header)#diameter_header{is_request = false},
+            avps = [
+                avp(263, IdrSession),
+                avp(277, <<1:32>>),
+                avp(268, <<2001:32>>),
+                avp(264, <<"hss.example.net">>),
+                avp(296, <<"example.net">>),
+                MissingReachability
+            ]
+        },
+        ok = peer_send(HSS, encode(IdrAnswer)),
+        {ok, IdrError} = peer_recv(MME, 2000),
+        ?assertEqual([<<5012:32>>], data(268, IdrError)),
+        assert_validation_event(answer, 5005),
+        receive
+            {malformed_answer_attempt, IdrRetry} -> ct:fail({unexpected_retry, IdrRetry})
+        after 150 ->
+            ok
+        end,
+        ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+        RequestedState = IdrRequest#diameter_packet{
+            header = (IdrRequest#diameter_packet.header)#diameter_header{
+                hop_by_hop_id = 243, end_to_end_id = 343
+            },
+            avps = IdrRequest#diameter_packet.avps ++ [s6a_avp(1490, <<4:32>>)]
+        },
+        ok = peer_send(MME, encode(RequestedState)),
+        {ok, StateForward} = peer_recv(HSS, 2000),
+        receive
+            {malformed_answer_attempt, []} -> ok
+        after 1000 ->
+            ct:fail(missing_requested_state_attempt)
+        end,
+        [StateSession] = data(263, StateForward),
+        StateAnswer = #diameter_packet{
+            header = (StateForward#diameter_packet.header)#diameter_header{is_request = false},
+            avps = [
+                avp(263, StateSession),
+                avp(277, <<1:32>>),
+                avp(268, <<2001:32>>),
+                avp(264, <<"hss.example.net">>),
+                avp(296, <<"example.net">>)
+            ]
+        },
+        ok = peer_send(HSS, encode(StateAnswer)),
+        {ok, StateError} = peer_recv(MME, 2000),
+        ?assertEqual([<<5012:32>>], data(268, StateError)),
+        assert_validation_event(answer, 5005),
+        receive
+            {malformed_answer_attempt, StateRetry} -> ct:fail({unexpected_retry, StateRetry})
+        after 150 ->
+            ok
+        end,
+        ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+        CurrentLocation0 = replace_s6a(1490, <<16:32>>, RequestedState),
+        CurrentLocationRequest = CurrentLocation0#diameter_packet{
+            header = (CurrentLocation0#diameter_packet.header)#diameter_header{
+                hop_by_hop_id = 244, end_to_end_id = 344
+            }
+        },
+        ok = peer_send(MME, encode(CurrentLocationRequest)),
+        {ok, CurrentLocationForward} = peer_recv(HSS, 2000),
+        receive
+            {malformed_answer_attempt, []} -> ok
+        after 1000 ->
+            ct:fail(missing_current_location_attempt)
+        end,
+        [CurrentSession] = data(263, CurrentLocationForward),
+        CurrentLocationAnswer = StateAnswer#diameter_packet{
+            header = (CurrentLocationForward#diameter_packet.header)#diameter_header{
+                is_request = false
+            },
+            avps = [
+                avp(263, CurrentSession),
+                avp(277, <<1:32>>),
+                avp(268, <<2001:32>>),
+                avp(264, <<"hss.example.net">>),
+                avp(296, <<"example.net">>)
+            ]
+        },
+        ok = peer_send(HSS, encode(CurrentLocationAnswer)),
+        {ok, CurrentLocationError} = peer_recv(MME, 2000),
+        ?assertEqual([<<5012:32>>], data(268, CurrentLocationError)),
+        assert_validation_event(answer, 5004),
+        receive
+            {malformed_answer_attempt, CurrentRetry} -> ct:fail({unexpected_retry, CurrentRetry})
+        after 150 ->
+            ok
+        end,
+        ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+        MonitoringConfiguration = s6a_avp(
+            3122,
+            encode_avps([
+                s6a_avp(3125, <<"scef.example.net">>),
+                s6a_avp(1684, <<"example.net">>),
+                s6a_avp(3124, <<1:32>>),
+                s6a_avp(3127, <<0:32>>)
+            ])
+        ),
+        Monitoring0 = replace_s6a(1400, encode_avps([MonitoringConfiguration]), IdrRequest),
+        MonitoringRequest = Monitoring0#diameter_packet{
+            header = (Monitoring0#diameter_packet.header)#diameter_header{
+                hop_by_hop_id = 245, end_to_end_id = 345
+            }
+        },
+        ok = peer_send(MME, encode(MonitoringRequest)),
+        {ok, MonitoringForward} = peer_recv(HSS, 2000),
+        receive
+            {malformed_answer_attempt, []} -> ok
+        after 1000 ->
+            ct:fail(missing_monitoring_status_attempt)
+        end,
+        [MonitoringSession] = data(263, MonitoringForward),
+        MonitoringAnswer = StateAnswer#diameter_packet{
+            header = (MonitoringForward#diameter_packet.header)#diameter_header{is_request = false},
+            avps = [
+                avp(263, MonitoringSession),
+                avp(277, <<1:32>>),
+                avp(268, <<2001:32>>),
+                avp(264, <<"hss.example.net">>),
+                avp(296, <<"example.net">>)
+            ]
+        },
+        ok = peer_send(HSS, encode(MonitoringAnswer)),
+        {ok, MonitoringError} = peer_recv(MME, 2000),
+        ?assertEqual([<<5012:32>>], data(268, MonitoringError)),
+        assert_validation_event(answer, 5005),
+        receive
+            {malformed_answer_attempt, MonitoringRetry} ->
+                ct:fail({unexpected_retry, MonitoringRetry})
+        after 150 ->
+            ok
+        end,
+        ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+        SecondConfiguration = s6a_avp(
+            3122,
+            encode_avps([
+                s6a_avp(3125, <<"scef.example.net">>),
+                s6a_avp(1684, <<"example.net">>),
+                s6a_avp(3124, <<2:32>>),
+                s6a_avp(3127, <<0:32>>)
+            ])
+        ),
+        TwoMonitors0 = replace_s6a(
+            1400, encode_avps([MonitoringConfiguration, SecondConfiguration]), MonitoringRequest
+        ),
+        TwoMonitors = TwoMonitors0#diameter_packet{
+            header = (TwoMonitors0#diameter_packet.header)#diameter_header{
+                hop_by_hop_id = 246, end_to_end_id = 346
+            }
+        },
+        ok = peer_send(MME, encode(TwoMonitors)),
+        {ok, TwoMonitorForward} = peer_recv(HSS, 2000),
+        receive
+            {malformed_answer_attempt, []} -> ok
+        after 1000 ->
+            ct:fail(missing_monitoring_reference_attempt)
+        end,
+        [TwoMonitorSession] = data(263, TwoMonitorForward),
+        PartialStatus = s6a_avp(3142, encode_avps([s6a_avp(3124, <<1:32>>)])),
+        PartialMonitoringAnswer = MonitoringAnswer#diameter_packet{
+            header = (TwoMonitorForward#diameter_packet.header)#diameter_header{is_request = false},
+            avps = [
+                avp(263, TwoMonitorSession),
+                avp(277, <<1:32>>),
+                avp(268, <<2001:32>>),
+                avp(264, <<"hss.example.net">>),
+                avp(296, <<"example.net">>),
+                PartialStatus
+            ]
+        },
+        ok = peer_send(HSS, encode(PartialMonitoringAnswer)),
+        {ok, PartialMonitoringError} = peer_recv(MME, 2000),
+        ?assertEqual([<<5012:32>>], data(268, PartialMonitoringError)),
+        assert_validation_event(answer, 5005),
+        receive
+            {malformed_answer_attempt, PartialRetry} -> ct:fail({unexpected_retry, PartialRetry})
+        after 150 ->
+            ok
+        end,
+        ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
         Request = opendsc_s6a_peer:request(<<"mme.example.net">>, 316, 223, 323, false),
         ok = peer_send(MME, opendsc_s6a_peer:encode(Request)),
         {ok, Forward} = peer_recv(HSS, 2000),
@@ -837,8 +2017,213 @@ malformed_s6a_answer_no_retry(_C) ->
         after 150 ->
             ok
         end,
-        ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100))
+        ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+        Next = opendsc_s6a_peer:request(<<"mme.example.net">>, 316, 224, 324, false),
+        ok = peer_send(MME, opendsc_s6a_peer:encode(Next)),
+        {ok, NextForward} = peer_recv(HSS, 2000),
+        receive
+            {malformed_answer_attempt, []} -> ok
+        after 1000 ->
+            ct:fail(missing_subscription_test_attempt)
+        end,
+        NextAnswer = opendsc_s6a_peer:answer(NextForward),
+        MissingStatus = NextAnswer#diameter_packet{
+            avps = NextAnswer#diameter_packet.avps ++ [s6a_avp(1400, <<>>)]
+        },
+        ok = peer_send(HSS, encode(MissingStatus)),
+        {ok, SubscriptionError} = peer_recv(MME, 2000),
+        ?assertEqual([<<5012:32>>], data(268, SubscriptionError)),
+        assert_validation_event(answer, 5005),
+        receive
+            {malformed_answer_attempt, Retried} -> ct:fail({unexpected_retry, Retried})
+        after 150 ->
+            ok
+        end,
+        ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+        BarringRequest = opendsc_s6a_peer:request(<<"mme.example.net">>, 316, 229, 329, false),
+        ok = peer_send(MME, encode(BarringRequest)),
+        {ok, BarringForward} = peer_recv(HSS, 2000),
+        receive
+            {malformed_answer_attempt, []} -> ok
+        after 1000 ->
+            ct:fail(missing_barring_attempt)
+        end,
+        BarringAnswer = opendsc_s6a_peer:answer(BarringForward),
+        BarredSubscription = s6a_avp(1400, encode_avps([s6a_avp(1424, <<1:32>>)])),
+        ok = peer_send(
+            HSS,
+            encode(BarringAnswer#diameter_packet{
+                avps = BarringAnswer#diameter_packet.avps ++ [BarredSubscription]
+            })
+        ),
+        {ok, BarringError} = peer_recv(MME, 2000),
+        ?assertEqual([<<5012:32>>], data(268, BarringError)),
+        assert_validation_event(answer, 5005),
+        receive
+            {malformed_answer_attempt, BarringRetry} -> ct:fail({unexpected_retry, BarringRetry})
+        after 150 ->
+            ok
+        end,
+        ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+        ApnRequest = opendsc_s6a_peer:request(<<"mme.example.net">>, 316, 228, 328, false),
+        ok = peer_send(MME, encode(ApnRequest)),
+        {ok, ApnForward} = peer_recv(HSS, 2000),
+        receive
+            {malformed_answer_attempt, []} -> ok
+        after 1000 ->
+            ct:fail(missing_apn_attempt)
+        end,
+        ApnAnswer = opendsc_s6a_peer:answer(ApnForward),
+        ApnAmbr = s6a_avp(1435, encode_avps([s6a_avp(515, <<1:32>>), s6a_avp(516, <<1:32>>)])),
+        ApnPriority = s6a_avp(1034, encode_avps([s6a_avp(1046, <<1:32>>)])),
+        ApnQos = s6a_avp(1431, encode_avps([ApnPriority, s6a_avp(1028, <<9:32>>)])),
+        ApnConfig = s6a_avp(
+            1430,
+            encode_avps([
+                s6a_avp(1423, <<1:32>>),
+                s6a_avp(1456, <<0:32>>),
+                avp(493, <<"synthetic">>),
+                ApnQos,
+                ApnAmbr
+            ])
+        ),
+        ApnProfile = s6a_avp(
+            1429,
+            encode_avps([s6a_avp(1428, <<0:32>>), s6a_avp(1423, <<2:32>>), ApnConfig])
+        ),
+        ApnSubscription = s6a_avp(
+            1400, encode_avps([s6a_avp(1424, <<0:32>>), ApnAmbr, ApnProfile])
+        ),
+        ok = peer_send(
+            HSS,
+            encode(ApnAnswer#diameter_packet{
+                avps = ApnAnswer#diameter_packet.avps ++ [ApnSubscription]
+            })
+        ),
+        {ok, ApnError} = peer_recv(MME, 2000),
+        ?assertEqual([<<5012:32>>], data(268, ApnError)),
+        assert_validation_event(answer, 5004),
+        receive
+            {malformed_answer_attempt, ApnRetry} -> ct:fail({unexpected_retry, ApnRetry})
+        after 150 ->
+            ok
+        end,
+        ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+        NoSkip = replace_s6a(
+            1405, <<2:32>>, opendsc_s6a_peer:request(<<"mme.example.net">>, 316, 225, 325, false)
+        ),
+        ok = peer_send(MME, encode(NoSkip)),
+        {ok, NoSkipForward} = peer_recv(HSS, 2000),
+        receive
+            {malformed_answer_attempt, []} -> ok
+        after 1000 ->
+            ct:fail(missing_no_skip_attempt)
+        end,
+        ok = peer_send(HSS, encode(opendsc_s6a_peer:answer(NoSkipForward))),
+        {ok, NoSubscriptionError} = peer_recv(MME, 2000),
+        ?assertEqual([<<5012:32>>], data(268, NoSubscriptionError)),
+        assert_validation_event(answer, 5005),
+        receive
+            {malformed_answer_attempt, Attempt} -> ct:fail({unexpected_retry, Attempt})
+        after 150 ->
+            ok
+        end,
+        ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+        lists:foreach(
+            fun({Code, Mandatory}) ->
+                LifetimeRequest = opendsc_s6a_peer:request(
+                    <<"mme.example.net">>, 316, 236 + Code, 336 + Code, false
+                ),
+                ok = peer_send(MME, encode(LifetimeRequest)),
+                {ok, LifetimeForward} = peer_recv(HSS, 2000),
+                receive
+                    {malformed_answer_attempt, []} -> ok
+                after 1000 ->
+                    ct:fail(missing_lifetime_attempt)
+                end,
+                LifetimeAnswer = opendsc_s6a_peer:answer(LifetimeForward),
+                InvalidLifetimeAnswer = LifetimeAnswer#diameter_packet{
+                    avps =
+                        LifetimeAnswer#diameter_packet.avps ++
+                            [
+                                #diameter_avp{
+                                    code = Code, data = <<1:32>>, is_mandatory = Mandatory
+                                }
+                            ]
+                },
+                ok = peer_send(HSS, encode(InvalidLifetimeAnswer)),
+                {ok, LifetimeError} = peer_recv(MME, 2000),
+                ?assertEqual([<<5012:32>>], data(268, LifetimeError)),
+                assert_validation_event(answer, 5008),
+                receive
+                    {malformed_answer_attempt, Unexpected} ->
+                        ct:fail({unexpected_retry, Unexpected})
+                after 150 ->
+                    ok
+                end,
+                ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100))
+            end,
+            [{Code, Mandatory} || Code <- [27, 291], Mandatory <- [false, true]]
+        ),
+        Valid = replace_s6a(
+            1405, <<2:32>>, opendsc_s6a_peer:request(<<"mme.example.net">>, 316, 226, 326, false)
+        ),
+        ok = peer_send(MME, encode(Valid)),
+        {ok, ValidForward} = peer_recv(HSS, 2000),
+        receive
+            {malformed_answer_attempt, []} -> ok
+        after 1000 ->
+            ct:fail(missing_valid_subscription_attempt)
+        end,
+        Answer = opendsc_s6a_peer:answer(ValidForward),
+        Subscription = s6a_avp(1400, encode_avps([s6a_avp(1424, <<0:32>>)])),
+        ok = peer_send(
+            HSS,
+            encode(Answer#diameter_packet{
+                avps = Answer#diameter_packet.avps ++ [Subscription]
+            })
+        ),
+        {ok, ValidAnswer} = peer_recv(MME, 2000),
+        ?assertEqual([<<2001:32>>], data(268, ValidAnswer)),
+        Snapshot = persistent_term:get({opendsc, config}),
+        {ok, ProxyRoles} = opendsc_roles:compile([
+            #{realm => <<"home.example.net">>, application_id => 16777251, role => proxy}
+        ]),
+        try
+            lists:foreach(
+                fun({Roles, Id}) ->
+                    persistent_term:put({opendsc, config}, Snapshot#{roles => Roles}),
+                    Air = opendsc_s6a_peer:request(<<"mme.example.net">>, 318, Id, Id, false),
+                    ok = peer_send(MME, encode(Air)),
+                    {ok, AirForward} = peer_recv(HSS, 2000),
+                    receive
+                        {malformed_answer_attempt, []} -> ok
+                    after 1000 ->
+                        ct:fail(missing_air_attempt)
+                    end,
+                    AirAnswer = opendsc_s6a_peer:answer(AirForward),
+                    [AuthInfo] = opendsc_s6a_peer:values(1413, AirAnswer),
+                    Vector = AuthInfo#diameter_avp.data,
+                    Invalid = replace_s6a(1413, <<Vector/binary, Vector/binary>>, AirAnswer),
+                    ok = peer_send(HSS, encode(Invalid)),
+                    {ok, AirError} = peer_recv(MME, 2000),
+                    ?assertEqual([<<5012:32>>], data(268, AirError)),
+                    assert_validation_event(answer, 5005),
+                    receive
+                        {malformed_answer_attempt, UnexpectedAir} ->
+                            ct:fail({unexpected_air_retry, UnexpectedAir})
+                    after 150 ->
+                        ok
+                    end,
+                    ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100))
+                end,
+                [{#{}, 340}, {ProxyRoles, 341}]
+            )
+        after
+            persistent_term:put({opendsc, config}, Snapshot)
+        end
     after
+        persistent_term:put({opendsc, config}, OriginalSnapshot),
         ok = opendsc_diameter_cb:test_attempt(undefined)
     end.
 
@@ -1024,7 +2409,31 @@ screening_spoofed_origin(_C) ->
     Request = opendsc_s6a_peer:request(<<"mme.example.net">>, 316, 227, 327, false),
     Spoofed = replace(296, <<"spoof.example.net">>, Request),
     ok = peer_send(MME, encode(Spoofed)),
-    assert_answer(MME, 5003),
+    {ok, Answer} = peer_recv(MME, 2000),
+    ?assertEqual([<<5003:32>>], data(268, Answer)),
+    ?assertEqual(ok, opendsc_s6a_validation:validate(Answer, answer)),
+    Snapshot = persistent_term:get({opendsc, config}),
+    Policies = maps:get(partner_policies, Snapshot),
+    IngressPolicy = maps:get(<<"mme.example.net">>, Policies),
+    persistent_term:put(
+        {opendsc, config},
+        Snapshot#{
+            partner_policies => Policies#{
+                <<"mme.example.net">> =>
+            IngressPolicy#{on_reject => {answer, 3002}}
+            }
+        }
+    ),
+    ProtocolError = replace(
+        296,
+        <<"spoof.example.net">>,
+        opendsc_s6a_peer:request(<<"mme.example.net">>, 316, 228, 328, false)
+    ),
+    ok = peer_send(MME, encode(ProtocolError)),
+    {ok, ProtocolAnswer} = peer_recv(MME, 2000),
+    ?assertEqual([<<3002:32>>], data(268, ProtocolAnswer)),
+    ?assertEqual(true, (ProtocolAnswer#diameter_packet.header)#diameter_header.is_error),
+    ?assertEqual(ok, opendsc_s6a_validation:validate(ProtocolAnswer, answer)),
     assert_no_forwarded_request(HSS, 100),
     assert_no_forwarded_request(SGSN, 100),
     {Logs, _} = drain_observations(),
@@ -2219,22 +3628,22 @@ request(App, Cmd, Hop, End, T) ->
         case {App, Cmd} of
             {16777251, 316} ->
                 [
-                    avp(277, <<0:32>>),
+                    avp(277, <<1:32>>),
                     avp(1, <<"synthetic-subscriber">>),
                     s6a_avp(1032, <<1004:32>>),
-                    s6a_avp(1405, <<0:32>>),
+                    s6a_avp(1405, <<22:32>>),
                     s6a_avp(1407, <<16#21, 16#F3, 16#54>>)
                 ];
             {16777251, 317} ->
                 [
-                    avp(277, <<0:32>>),
+                    avp(277, <<1:32>>),
                     s6a_avp(1420, <<0:32>>),
                     avp(293, <<"hss.example.net">>),
                     avp(1, <<"synthetic-subscriber">>)
                 ];
             {16777251, 318} ->
                 [
-                    avp(277, <<0:32>>),
+                    avp(277, <<1:32>>),
                     avp(1, <<"synthetic-subscriber">>),
                     s6a_avp(1407, <<16#21, 16#F3, 16#54>>)
                 ];
@@ -2312,6 +3721,7 @@ nested_avp_wire_contains(
 ) when Length >= 8 ->
     case {Flags band 128, Rest} of
         {128, <<VendorId:32, _/binary>>} -> true;
+        {0, _} when VendorId =:= undefined -> true;
         _ -> nested_avp_wire_next(Flags, Length, Rest, Code, VendorId)
     end;
 nested_avp_wire_contains(_, _, _) ->

@@ -325,11 +325,11 @@
   External-Identifier                               3111     UTF8String        V
   AESE-Communication-Pattern                        3113     Grouped           V
   Communication-Pattern-Set                         3114     Grouped           V
-  Periodic-Communication-Indicator                  3115     Enumerated       MV
+  Periodic-Communication-Indicator                  3115     Unsigned32       MV
   Communication-Duration-Time                       3116     Unsigned32       MV
   Periodic-Time                                     3117     Unsigned32       MV
   Scheduled-Communication-Time                      3118     Grouped          MV
-  Stationary-Indication                             3119     Enumerated       MV
+  Stationary-Indication                             3119     Unsigned32       MV
   AESE-Communication-Pattern-Config-Status          3120     Grouped          MV
   AESE-Error-Report                                 3121     Grouped          MV
   Monitoring-Event-Configuration                    3122     Grouped           V
@@ -337,7 +337,7 @@
   SCEF-Reference-ID                                 3124     Unsigned32        V
   SCEF-ID                                           3125     DiameterIdentity  V
   SCEF-Reference-ID-for-Deletion                    3126     Unsigned32        V
-  Monitoring-Type                                   3127     Enumerated        V
+  Monitoring-Type                                   3127     Unsigned32        V
   Maximum-Number-of-Reports                         3128     Unsigned32        V
   UE-Reachability-Configuration                     3129     Grouped           V
   Monitoring-Duration                               3130     Time              V
@@ -346,10 +346,10 @@
   Maximum-Latency                                   3133     Unsigned32       MV
   Maximum-Response-Time                             3134     Unsigned32        V
   Location-Information-Configuration                3135     Grouped           V
-  MONTE-Location-Type                               3136     Enumerated       MV
-  Accuracy                                          3137     Enumerated       MV
-  Roaming-Information                               3139     Enumerated       MV
-  Reachability-Information                          3140     Enumerated        V
+  MONTE-Location-Type                               3136     Unsigned32       MV
+  Accuracy                                          3137     Unsigned32       MV
+  Roaming-Information                               3139     Unsigned32       MV
+  Reachability-Information                          3140     Unsigned32        V
   Monitoring-Event-Config-Status                    3142     Grouped           V
   Supported-Services                                3143     Grouped           V
   Supported-Monitoring-Events                       3144     Unsigned64        V
@@ -357,12 +357,12 @@
   Service-Result-Code                               3147     Unsigned32       MV
   Reference-ID-Validity-Time                        3148     Time              V
   Service-Report                                    3152     Grouped          MV
-  Node-Type                                         3153     Enumerated       MV
+  Node-Type                                         3153     Unsigned32       MV
   S6t-HSS-Cause                                     3154     Unsigned32       MV
-  Loss-Of-Connectivity-Reason                       3162     Enumerated        V
+  Loss-Of-Connectivity-Reason                       3162     Unsigned32        V
   Group-Monitoring-Event-Report                     3165     Grouped           V
   Group-Monitoring-Event-Report-Item                3166     Grouped           V
-  Type-Of-External-Identifier                       3168     Enumerated        V
+  Type-Of-External-Identifier                       3168     Unsigned32        V
 
   MTC-Provider-Info	                                3178     Grouped           V
   MTC-Provider-ID                                   3179     UTF8String        V
@@ -541,7 +541,7 @@
       { User-Name }
     * [ AVP ]
       [ DRMP ]
-;      [ IDR-Flags ]
+      [ IDR-Flags ]
     * [ Proxy-Info ]
     * [ Reset-ID ]
     * [ Route-Record ]
@@ -1135,6 +1135,7 @@
 
   Monitoring-Event-Config-Status ::= <AVP Header: 3142 10415 >
       { SCEF-Reference-ID }
+      [ SCEF-Reference-ID-Ext ]
     * [ AVP ]
       [ SCEF-ID ]
     * [ Service-Report ]
@@ -1612,6 +1613,18 @@
   IAB_OPERATION_NOTALLOWED                             1
 
 
+@enum Trace-Depth
+  Minimum                                              0
+  Medium                                               1
+  Maximum                                              2
+  MinimumWithoutVendorSpecificExtension                3
+  MediumWithoutVendorSpecificExtension                 4
+  MaximumWithoutVendorSpecificExtension                5
+  MinimumOnlyVendorSpecificTraceRecord                 6
+  MediumOnlyVendorSpecificTraceRecord                  7
+  MaximumOnlyVendorSpecificTraceRecord                 8
+
+
 @enum Job-Type
   Immediate_MDT_only                                   0
   Logged_MDT_only                                      1
@@ -1728,12 +1741,6 @@
   ONLY_PACKET                                          2
 
 
-@enum Node-Type
-  HSS                                                  0
-  MME                                                  1
-  SGSN                                                 2
-
-
 @enum Non-IP-PDN-Type-Indicator
   FALSE                                                0
   TRUE                                                 1
@@ -1768,8 +1775,43 @@
 
 ; 3GPP TS 29.212 V19.1.0, clause 5.3.31.
 @enum RAT-Type
+  WLAN                                                0
+  VIRTUAL                                             1
+  TRUSTED_N3GA                                        2
+  WIRELINE                                            3
+  WIRELINE_CABLE                                      4
+  WIRELINE_BBF                                        5
   UTRAN                                            1000
+  GERAN                                            1001
+  GAN                                              1002
+  HSPA_EVOLUTION                                   1003
   EUTRAN                                           1004
+  EUTRAN_NB_IOT                                    1005
+  NR                                               1006
+  LTE_M                                            1007
+  NR_U                                             1008
+  EUTRAN_LEO                                       1011
+  EUTRAN_MEO                                       1012
+  EUTRAN_GEO                                       1013
+  EUTRAN_OTHERSAT                                  1014
+  EUTRAN_NB_IOT_LEO                                1021
+  EUTRAN_NB_IOT_MEO                                1022
+  EUTRAN_NB_IOT_GEO                                1023
+  EUTRAN_NB_IOT_OTHERSAT                           1024
+  LTE_M_LEO                                        1031
+  LTE_M_MEO                                        1032
+  LTE_M_GEO                                        1033
+  LTE_M_OTHERSAT                                   1034
+  NR_LEO                                           1035
+  NR_MEO                                           1036
+  NR_GEO                                           1037
+  NR_OTHERSAT                                      1038
+  NR_REDCAP                                        1039
+  NR_EREDCAP                                       1040
+  CDMA2000_1X                                      2000
+  HRPD                                             2001
+  UMB                                              2002
+  EHRPD                                            2003
 
 
 ; 3GPP TS 29.212 V19.1.0, clauses 5.3.46 and 5.3.47.

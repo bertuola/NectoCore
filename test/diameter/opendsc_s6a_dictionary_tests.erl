@@ -25,6 +25,9 @@ release_19_command_and_avp_headers_test() ->
         Module:avp_arity('APN-Configuration-Profile', 'Third-Context-Identifier')
     ),
     assert_reused_avp_headers(Module),
+    ?assertEqual({'Monitoring-Type', 'Unsigned32'}, Module:avp_name(3127, 10415)),
+    ?assertEqual({'MONTE-Location-Type', 'Unsigned32'}, Module:avp_name(3136, 10415)),
+    ?assertEqual({'Accuracy', 'Unsigned32'}, Module:avp_name(3137, 10415)),
     ?assertEqual({621, 0, undefined}, Module:avp_header('OC-Supported-Features')),
     ?assertEqual({623, 0, undefined}, Module:avp_header('OC-OLR')),
     ?assertEqual({622, 0, undefined}, rfc7683_oc:avp_header('OC-Feature-Vector')),
@@ -86,6 +89,33 @@ qos_enumerated_values_decode_test() ->
                     #diameter_packet{avps = DecodedAvps}
                 )
             ]
+        )
+    after
+        lists:foreach(fun application:stop/1, lists:reverse(Started))
+    end.
+
+monitoring_unsigned32_wire_decode_test() ->
+    {ok, Started} = application:ensure_all_started(diameter),
+    try
+        Request = opendsc_s6a_peer:request(316, 223, 323, false),
+        lists:foreach(
+            fun(Code) ->
+                Avp = #diameter_avp{
+                    code = Code,
+                    vendor_id = 10415,
+                    data = <<16#FFFFFFFF:32>>,
+                    is_mandatory = false
+                },
+                Wire = opendsc_s6a_peer:encode(
+                    Request#diameter_packet{avps = Request#diameter_packet.avps ++ [Avp]}
+                ),
+                #diameter_packet{errors = [], avps = Decoded} =
+                    diameter_codec:decode(opendsc_s6a_r19, Wire),
+                [DecodedAvp] = opendsc_s6a_peer:values(Code, #diameter_packet{avps = Decoded}),
+                ?assertEqual('Unsigned32', DecodedAvp#diameter_avp.type),
+                ?assertEqual(16#FFFFFFFF, DecodedAvp#diameter_avp.value)
+            end,
+            [3115, 3119, 3139, 3140, 3153, 3162, 3168]
         )
     after
         lists:foreach(fun application:stop/1, lists:reverse(Started))

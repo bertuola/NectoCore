@@ -4,6 +4,7 @@
     "## Configuration\n\n",
     "| Parameter | Source | Type | Default | Valid values | Change class | Effect |\n",
     "| --- | --- | --- | --- | --- | --- | --- |\n",
+    "| peers[].s6a_node_type | peer_file | Enum | optional | mme, sgsn, or combined for requests originated by this peer | warm | document rejection |\n",
     "| dpa_timeout_ms | bootstrap | Positive integer (ms) | 2000 | Greater than zero | cold | startup failure |\n",
     "| routes[].peer_id | peer_file | Nonempty string | optional | Legacy alternative to peers; exact id of a retained valid peer | hot | document rejection |\n",
     "| routes[].peers | peer_file | Array of candidates | required with peer id alternative | Nonempty; at most four named-route candidates; unique exact retained peer IDs | hot | document rejection |\n",
@@ -168,6 +169,11 @@ request_answer(
             [A | _] -> [{'Failed-AVP', [[{'AVP', [A]}]]}];
             [] -> []
         end,
+    ApplicationAvps =
+        case H#diameter_header.application_id of
+            16777251 -> [{'Auth-Session-State', 1}];
+            _ -> []
+        end,
     {reply, #diameter_packet{
         header = H#diameter_header{
             is_request = false,
@@ -180,7 +186,7 @@ request_answer(
             {'Origin-Host', Host},
             {'Origin-Realm', Realm},
             {'Result-Code', Result},
-            {'AVP', Copied}
+            {'AVP', ApplicationAvps ++ Copied}
             | Failed
         ]
     }}.
@@ -296,10 +302,12 @@ handle_request(
     end.
 
 handle_admitted_request(Packet, Service, Owner, Caps, H, Errors, Local, Routes, RequestRef) ->
-    case validate_s6a_request(Packet, H) of
+    Captured = captured_routes(Routes),
+    NodeType = request_node_type(Packet, Owner, Captured),
+    case validate_s6a_request(Packet, H, NodeType) of
         ok ->
             handle_validated_request(
-                Packet, Service, Owner, Caps, H, Errors, Local, Routes, RequestRef
+                Packet, Service, Owner, Caps, H, Errors, Local, Captured, RequestRef
             );
         {error, Code, FailedAvp} ->
             InvalidPacket = validation_error_packet(Packet, Code, FailedAvp),
@@ -307,7 +315,7 @@ handle_admitted_request(Packet, Service, Owner, Caps, H, Errors, Local, Routes, 
             request_answer(InvalidPacket, Caps, Code)
     end.
 
-handle_validated_request(Packet, Service, Owner, Caps, H, Errors, Local, Routes, RequestRef) ->
+handle_validated_request(Packet, Service, Owner, Caps, H, Errors, Local, Captured, RequestRef) ->
     Protocol = [error_code(E) || E <- Errors, error_code(E) =/= 3001],
     case Protocol of
         [Code | _] ->
@@ -324,7 +332,7 @@ handle_validated_request(Packet, Service, Owner, Caps, H, Errors, Local, Routes,
                         false ->
                             reject(Packet, Caps, Owner, 3002, no_application_route, #{});
                         true ->
-                            {Plan, Revisions, Roles, PartnerPolicies} = captured_routes(Routes),
+                            {Plan, Revisions, Roles, PartnerPolicies, _Peers} = Captured,
                             case ingress_allowed(Owner, Revisions) of
                                 true ->
                                     route_request(
@@ -349,15 +357,16 @@ handle_validated_request(Packet, Service, Owner, Caps, H, Errors, Local, Routes,
 
 validate_s6a_request(
     #diameter_packet{} = Packet,
-    #diameter_header{application_id = 16777251}
+    #diameter_header{application_id = 16777251},
+    NodeType
 ) ->
-    case opendsc_s6a_validation:validate(Packet, request) of
+    case opendsc_s6a_validation:validate(Packet, request, NodeType) of
         ok ->
             ok;
         {error, #{result_code := Code} = Error} ->
             {error, Code, maps:get(failed_avp, Error, undefined)}
     end;
-validate_s6a_request(_, _) ->
+validate_s6a_request(_, _, _) ->
     ok.
 
 validation_error_packet(Packet, Code, #diameter_avp{} = Avp) ->
@@ -395,10 +404,37 @@ captured_routes(Fallback) ->
             peer_revisions := Revisions,
             roles := Roles,
             partner_policies := PartnerPolicies
-        } ->
-            {Routing, Revisions, Roles, PartnerPolicies};
+        } = Snapshot ->
+            Peers = maps:get(peers, maps:get(operational, Snapshot, #{}), []),
+            {Routing, Revisions, Roles, PartnerPolicies, Peers};
         _ ->
-            {Fallback, undefined, #{}, #{}}
+            {Fallback, undefined, #{}, #{}, []}
+    end.
+
+request_node_type(Packet, Owner, {_, Revisions, _, Policies, Peers}) ->
+    PeerId = maps:get(peer_id, opendsc_registry:routing_context(Owner), undefined),
+    case {ingress_allowed(Owner, Revisions), opendsc_routing:envelope(Packet)} of
+        {true, {ok, #{origin := Origin}}} ->
+            case
+                [
+                    Type
+                 || #{id := Id, origin_host := Host, s6a_node_type := Type} <- Peers,
+                    Id =:= PeerId,
+                    opendsc_routing:identity_key(Host) =:= opendsc_routing:identity_key(Origin)
+                ]
+            of
+                [NodeType] ->
+                    NodeType;
+                [] ->
+                    Policy = maps:get(PeerId, Policies, #{}),
+                    maps:get(
+                        opendsc_routing:identity_key(Origin),
+                        maps:get(origin_node_types, Policy, #{}),
+                        unknown
+                    )
+            end;
+        _ ->
+            unknown
     end.
 
 %% A connection whose peer generation is not in the captured snapshot (for example a
@@ -885,7 +921,7 @@ attempt(Service, Request, [Pool | Rest], Context, Tried, First, Trigger) ->
                     deadline_expired ->
                         {error, timeout}
                 end,
-            Result = validate_s6a_answer(Result0, Context),
+            Result = validate_s6a_answer(Result0, Context, Request),
             case retry_trigger(Result, Pool) of
                 none ->
                     Final =
@@ -924,15 +960,17 @@ attempt(Service, Request, [Pool | Rest], Context, Tried, First, Trigger) ->
 
 validate_s6a_answer(
     #diameter_packet{} = Answer,
-    #{fields := #{application_id := 16777251}}
+    #{fields := #{application_id := 16777251}},
+    [#diameter_header{} = Header | Avps]
 ) ->
-    case opendsc_s6a_validation:validate(Answer, answer) of
+    Request = #diameter_packet{header = Header, avps = Avps},
+    case opendsc_s6a_validation:validate_answer(Answer, Request) of
         ok ->
             Answer;
         {error, #{result_code := Code} = Error} ->
             {error, {malformed_s6a_answer, Code, maps:get(failed_avp, Error, undefined)}}
     end;
-validate_s6a_answer(Result, _) ->
+validate_s6a_answer(Result, _, _) ->
     Result.
 
 attempt_timeout(Pool, RequestRef) ->

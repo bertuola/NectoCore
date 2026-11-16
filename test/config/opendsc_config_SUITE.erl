@@ -2453,7 +2453,7 @@ relay(Source, Target, TargetHost) ->
             data = <<"synthetic-private-session-marker">>
         },
         #diameter_avp{code = 268, is_mandatory = true, data = <<2001:32>>},
-        #diameter_avp{code = 277, is_mandatory = true, data = <<0:32>>},
+        #diameter_avp{code = 277, is_mandatory = true, data = <<1:32>>},
         #diameter_avp{code = 264, is_mandatory = true, data = TargetHost},
         #diameter_avp{code = 296, is_mandatory = true, data = <<"example.net">>}
     ]),

@@ -130,6 +130,7 @@ groups() ->
         {sctp_ipv6, [], [
             inbound_cer,
             outbound_cer,
+            sctp_incoming_maxlen,
             capabilities_deadlines,
             watchdog_suspect_recovery,
             watchdog_failure_reopen,
@@ -998,10 +999,13 @@ sctp_incoming_maxlen(Config) ->
     Previous = application:get_env(opendsc, incoming_maxlen),
     ok = application:set_env(opendsc, incoming_maxlen, 512),
     try
-        Mme = (inbound_peer([?REMOTE], [?LOCAL]))#{
+        {Local, Remote, _Family} = protocol_endpoints(Config),
+        LocalText = ip_text(Local),
+        RemoteText = ip_text(Remote),
+        Mme = (inbound_peer([RemoteText], [LocalText]))#{
             <<"id">> => <<"mme">>, <<"origin_host">> => <<"mme.example.net">>
         },
-        Hss = (inbound_peer([<<"127.0.0.3">>], [?LOCAL]))#{
+        Hss = (inbound_peer([RemoteText], [LocalText]))#{
             <<"id">> => <<"hss">>,
             <<"origin_host">> => <<"hss.example.net">>,
             <<"listener_id">> => <<"sctp2">>
@@ -1011,10 +1015,10 @@ sctp_incoming_maxlen(Config) ->
             <<"application_id">> => 16777251,
             <<"peer_id">> => <<"hss">>
         },
-        Port = start_opendsc(Config, [Mme, Hss], [?LOCAL], [Route]),
-        {SM, AM} = client({127, 0, 0, 2}, Port, <<"mme.example.net">>),
+        Port = start_opendsc(Config, [Mme, Hss], [LocalText], [Route]),
+        {SM, AM} = client(Remote, Local, Port, <<"mme.example.net">>),
         try
-            {SH, AH} = client({127, 0, 0, 3}, Port + 2, <<"hss.example.net">>),
+            {SH, AH} = client(Remote, Local, Port + 2, <<"hss.example.net">>),
             try
                 await_live_connections(2, erlang:monotonic_time(millisecond) + 5000),
                 await_dispatch_ready(erlang:monotonic_time(millisecond) + 5000),

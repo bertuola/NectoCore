@@ -2864,7 +2864,7 @@ valid_default_route(#{}) -> true;
 valid_default_route(_) -> false.
 
 valid_policy_data(Partners, Roles, Peers) ->
-    PeerIds = maps:from_keys([maps:get(id, Peer) || Peer <- Peers], true),
+    PeerIds = maps:from_list([{maps:get(id, Peer), Peer} || Peer <- Peers]),
     valid_roles(Roles) andalso
         valid_partners(Partners, PeerIds, #{}, #{}) andalso
         case opendsc_screening:compile_partners(Partners) of
@@ -2911,7 +2911,7 @@ valid_partners(
     SeenPartners,
     SeenPeers
 ) ->
-    lists:sort(maps:keys(Partner)) =:=
+    lists:sort(maps:keys(maps:without([origin_node_types], Partner))) =:=
         [
             applications,
             commands,
@@ -2937,6 +2937,9 @@ valid_partners(
         valid_realm_permissions(Destinations) andalso
         valid_integer_permissions(Applications, 16#FFFFFFFF) andalso
         valid_integer_permissions(Commands, 16#FFFFFF) andalso
+        valid_origin_node_types(
+            maps:get(origin_node_types, Partner, []), PeerIds, ConfiguredPeerIds
+        ) andalso
         valid_rejection_action(Action) andalso
         valid_removal_rules(RemovalRules, Applications, Commands) andalso
         valid_partners(
@@ -2946,6 +2949,41 @@ valid_partners(
             lists:foldl(fun(PeerId, Acc) -> Acc#{PeerId => true} end, SeenPeers, PeerIds)
         );
 valid_partners(_, _, _, _) ->
+    false.
+
+valid_origin_node_types(Entries, PeerIds, ConfiguredPeers) when is_list(Entries) ->
+    lists:all(
+        fun
+            (#{origin_host := Host, node_type := Type} = Entry) ->
+                lists:sort(maps:keys(Entry)) =:= [node_type, origin_host] andalso
+                    opendsc_config_schema:valid_identity(Host) andalso
+                    lists:member(Type, [mme, sgsn, combined]) andalso
+                    lists:all(
+                        fun(Id) ->
+                            case maps:get(Id, ConfiguredPeers) of
+                                #{origin_host := PeerHost, s6a_node_type := PeerType} ->
+                                    opendsc_routing:identity_key(Host) =/=
+                                        opendsc_routing:identity_key(PeerHost) orelse
+                                        Type =:= PeerType;
+                                _ ->
+                                    true
+                            end
+                        end,
+                        PeerIds
+                    );
+            (_) ->
+                false
+        end,
+        Entries
+    ) andalso
+        length(Entries) =:=
+            length(
+                lists:usort([
+                    opendsc_routing:identity_key(maps:get(origin_host, Entry))
+                 || Entry <- Entries
+                ])
+            );
+valid_origin_node_types(_, _, _) ->
     false.
 
 valid_realm_permissions(Realms) when is_list(Realms) ->

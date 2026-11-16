@@ -40,6 +40,7 @@
     "| peers[].origin_host | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot; duplicate hosts are case-insensitive | warm | document rejection |\n",
     "| peers[].origin_realm | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | warm | document rejection |\n",
     "| peers[].direction | peer_file | Enum | required | inbound or outbound; unknown JSON fields reject the complete document | warm | document rejection |\n",
+    "| peers[].s6a_node_type | peer_file | Enum | optional | mme, sgsn, or combined for requests originated by this peer | warm | document rejection |\n",
     "| peers[].address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1; exactly one of address or addresses | warm | document rejection |\n",
     "| peers[].port | peer_file | Integer | required | Outbound only, 1 through 65535; forbidden for inbound peers | warm | document rejection |\n",
     "| peers[].local_address | peer_file | Literal IP address | required | Required for every peer, inbound or outbound; exactly one of local_address or local_addresses; family must match address | warm | document rejection |\n",
@@ -116,6 +117,7 @@
     origin_host := host(),
     origin_realm := realm(),
     direction := inbound | outbound,
+    s6a_node_type => mme | sgsn | combined,
     listener_id => binary(),
     transport := tcp | sctp,
     address := inet:ip_address(),
@@ -477,6 +479,14 @@ schema() ->
                 [opendsc_config, opendsc_registry, opendsc_sctp_transport, opendsc_service]
             )
         ),
+        peer_schema(
+            <<"peers[].s6a_node_type">>,
+            <<"Enum">>,
+            none,
+            optional,
+            <<"mme, sgsn, or combined for requests originated by this peer">>,
+            [opendsc_config, opendsc_diameter_cb]
+        ),
         manager_reader(
             peer_schema(
                 <<"peers[].address">>,
@@ -514,8 +524,13 @@ schema() ->
                 none,
                 none,
                 <<"SCTP only; one or two distinct addresses of one family; exclusive with address; count must equal local_addresses">>,
-                [opendsc_alarm_store, opendsc_config, opendsc_registry, opendsc_sctp_transport,
-                    opendsc_service]
+                [
+                    opendsc_alarm_store,
+                    opendsc_config,
+                    opendsc_registry,
+                    opendsc_sctp_transport,
+                    opendsc_service
+                ]
             )
         ),
         manager_reader(
@@ -860,10 +875,13 @@ bootstrap(_) ->
     }}.
 
 -doc """
-Validate the structural portion of draft F12 partner and role candidates.
-This does not authorize publication: Result-Code semantics and removal proofs
-still require the F12 standards and dictionary gates. Nonempty removal rules
-are rejected until they can be proven safe. Introduced in 0.1.0.
+Validate F12 partner and role candidates against the supplied peer set.
+Returns normalized candidates when their structure and constraints are valid,
+or a bounded rejection. Removal rules are limited to root DRMP (vendor 0,
+code 301) for supported S6a/S6d request commands whose dictionary grammar
+marks it optional. This helper validates candidates; configuration
+publication and runtime authorization remain separate responsibilities.
+Introduced in 0.1.0.
 """.
 -spec validate_f12_candidates(term(), term(), [peer()]) -> {ok, map()} | {error, map()}.
 validate_f12_candidates(Partners, Roles, Peers) when
@@ -872,7 +890,7 @@ validate_f12_candidates(Partners, Roles, Peers) when
     try
         json_value(Partners),
         json_value(Roles),
-        PeerIds = maps:from_keys([maps:get(id, Peer) || Peer <- Peers], true),
+        PeerIds = maps:from_list([{maps:get(id, Peer), Peer} || Peer <- Peers]),
         NormalizedPartners = [f12_partner(Partner, PeerIds) || Partner <- Partners],
         unique_f12([maps:get(id, P) || P <- NormalizedPartners], partners, duplicate_id),
         unique_f12(
@@ -897,9 +915,15 @@ f12_partner(Partner, PeerIds) when is_map(Partner) ->
     f12_keys(
         Partner,
         [
-            <<"id">>, <<"peer_ids">>, <<"inbound_origin_realms">>,
-            <<"outbound_destination_realms">>, <<"applications">>, <<"commands">>,
-            <<"on_reject">>, <<"remove_avps">>
+            <<"id">>,
+            <<"peer_ids">>,
+            <<"inbound_origin_realms">>,
+            <<"outbound_destination_realms">>,
+            <<"applications">>,
+            <<"commands">>,
+            <<"on_reject">>,
+            <<"remove_avps">>,
+            <<"origin_node_types">>
         ],
         partners
     ),
@@ -927,6 +951,28 @@ f12_partner(Partner, PeerIds) when is_map(Partner) ->
         Applications,
         Commands
     ),
+    NodeTypes = f12_origin_node_types(maps:get(<<"origin_node_types">>, Partner, [])),
+    lists:foreach(
+        fun(Id) ->
+            case maps:get(Id, PeerIds) of
+                #{origin_host := Host, s6a_node_type := Type} ->
+                    lists:foreach(
+                        fun(#{origin_host := Origin, node_type := Mapped}) ->
+                            ensure(
+                                identity_host(Origin) =/= identity_host(Host) orelse
+                                    Mapped =:= Type,
+                                origin_node_types,
+                                conflicting_node_type
+                            )
+                        end,
+                        NodeTypes
+                    );
+                _ ->
+                    ok
+            end
+        end,
+        Ids
+    ),
     #{
         id => nonempty(required(<<"id">>, Partner), id),
         peer_ids => Ids,
@@ -935,10 +981,37 @@ f12_partner(Partner, PeerIds) when is_map(Partner) ->
         applications => Applications,
         commands => Commands,
         on_reject => f12_action(required(<<"on_reject">>, Partner)),
-        remove_avps => RemovalRules
+        remove_avps => RemovalRules,
+        origin_node_types => NodeTypes
     };
 f12_partner(_, _) ->
     invalid(partners, invalid_structure).
+
+f12_origin_node_types(Entries) when is_list(Entries) ->
+    Normalized = [
+        begin
+            ensure(is_map(Entry), origin_node_types, invalid_structure),
+            f12_keys(Entry, [<<"origin_host">>, <<"node_type">>], origin_node_types),
+            #{
+                origin_host => host_identity(required(<<"origin_host">>, Entry), origin_node_types),
+                node_type => s6a_node_type(required(<<"node_type">>, Entry), origin_node_types)
+            }
+        end
+     || Entry <- Entries
+    ],
+    unique_f12(
+        [identity_host(maps:get(origin_host, Entry)) || Entry <- Normalized],
+        origin_node_types,
+        duplicate_origin
+    ),
+    Normalized;
+f12_origin_node_types(_) ->
+    invalid(origin_node_types, invalid_structure).
+
+s6a_node_type(<<"mme">>, _) -> mme;
+s6a_node_type(<<"sgsn">>, _) -> sgsn;
+s6a_node_type(<<"combined">>, _) -> combined;
+s6a_node_type(_, Key) -> invalid(Key, invalid_node_type).
 
 f12_removal_rules(Rules, Applications, Commands) when is_list(Rules) ->
     Normalized = [f12_removal_rule(Rule) || Rule <- Rules],
@@ -1270,8 +1343,11 @@ decode(Data, Context) when is_map(Context) ->
         Root = json_object(Data),
         validate_root(Root, Context),
         Version = maps:get(<<"schema_version">>, Root, 1),
-        ensure(Version =:= 1 orelse Version =:= 2 orelse Version =:= 3,
-            schema_version, unsupported_schema),
+        ensure(
+            Version =:= 1 orelse Version =:= 2 orelse Version =:= 3,
+            schema_version,
+            unsupported_schema
+        ),
         ensure(
             Version =:= 3 orelse
                 (not maps:is_key(<<"partners">>, Root) andalso
@@ -1443,11 +1519,13 @@ validate_root(Root, Context) ->
     end.
 
 f12_candidates(3, Root, Peers) ->
-    case validate_f12_candidates(
-        maps:get(<<"partners">>, Root, []),
-        maps:get(<<"roles">>, Root, []),
-        Peers
-    ) of
+    case
+        validate_f12_candidates(
+            maps:get(<<"partners">>, Root, []),
+            maps:get(<<"roles">>, Root, []),
+            Peers
+        )
+    of
         {ok, #{partners := Partners, roles := Roles}} ->
             {Partners, Roles};
         {error, #{reasons := [#{field := Field, reason := Reason} | _]}} ->
@@ -1587,6 +1665,9 @@ safe_field(Key) ->
             <<"origin_host">> => origin_host,
             <<"origin_realm">> => origin_realm,
             <<"direction">> => direction,
+            <<"s6a_node_type">> => s6a_node_type,
+            <<"origin_node_types">> => origin_node_types,
+            <<"node_type">> => node_type,
             <<"address">> => address,
             <<"port">> => port,
             <<"local_address">> => local_address,
@@ -2040,6 +2121,7 @@ peer(E, Sets) when is_map(E) ->
         <<"origin_host">>,
         <<"origin_realm">>,
         <<"direction">>,
+        <<"s6a_node_type">>,
         <<"transport">>,
         <<"address">>,
         <<"addresses">>,
@@ -2101,7 +2183,12 @@ peer(E, Sets) when is_map(E) ->
         local_address => hd(Local),
         local_addresses => Local
     },
-    P1 = device(E, P),
+    P0 =
+        case maps:find(<<"s6a_node_type">>, E) of
+            {ok, NodeType} -> P#{s6a_node_type => s6a_node_type(NodeType, s6a_node_type)};
+            error -> P
+        end,
+    P1 = device(E, P0),
     P2 = sctp_parameters(E, Transport, Sets, P1),
     case Direction of
         inbound ->

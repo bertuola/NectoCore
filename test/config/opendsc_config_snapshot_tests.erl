@@ -103,6 +103,9 @@ policy_compilation_publishes_with_the_matching_generation_test() ->
             <<"applications">> => [16777251],
             <<"commands">> => [316],
             <<"on_reject">> => #{<<"action">> => <<"discard">>},
+            <<"origin_node_types">> => [
+                #{<<"origin_host">> => <<"Node.Origin.Example">>, <<"node_type">> => <<"sgsn">>}
+            ],
             <<"remove_avps">> => [RemovalRule]
         },
         Candidate = (doc([]))#{
@@ -123,6 +126,10 @@ policy_compilation_publishes_with_the_matching_generation_test() ->
             maps:get(roles, Snapshot)
         ),
         Policies = maps:get(partner_policies, Snapshot),
+        ?assertEqual(
+            #{<<"node.origin.example">> => sgsn},
+            maps:get(origin_node_types, maps:get(<<"out">>, Policies))
+        ),
         ?assertEqual(
             allow,
             opendsc_screening:check(
@@ -146,15 +153,29 @@ policy_compilation_publishes_with_the_matching_generation_test() ->
         ?assertEqual(Snapshot, persistent_term:get(?KEY)),
         Invalid = Candidate#{
             <<"partners">> => [
-                Partner#{<<"remove_avps">> => [
-                    RemovalRule#{<<"path">> => [#{<<"vendor_id">> => 0, <<"code">> => 263}]}
-                ]}
+                Partner#{
+                    <<"remove_avps">> => [
+                        RemovalRule#{<<"path">> => [#{<<"vendor_id">> => 0, <<"code">> => 263}]}
+                    ]
+                }
             ]
         },
         ?assertMatch(
             {error, #{outcome := rejected}},
             opendsc_config:apply(2, Invalid)
         ),
+        DuplicateOrigin = #{
+            <<"origin_host">> => <<"node.origin.example">>, <<"node_type">> => <<"mme">>
+        },
+        InvalidMapping = Candidate#{
+            <<"partners">> => [
+                Partner#{
+                    <<"origin_node_types">> =>
+                        maps:get(<<"origin_node_types">>, Partner) ++ [DuplicateOrigin]
+                }
+            ]
+        },
+        ?assertMatch({error, #{outcome := rejected}}, opendsc_config:apply(2, InvalidMapping)),
         ?assertEqual({error, {version_conflict, 2}}, opendsc_config:apply(1, Candidate)),
         ?assertEqual(Snapshot, persistent_term:get(?KEY)),
         ?assertMatch(

@@ -9,6 +9,288 @@ rebar3 3.28.0
 
 ## Latest acceptance update
 
+On 2026-11-16, the pinned full acceptance test run passed **964 EUnit tests**
+and **330 Common Tests** (one Windows-only skip) in the same isolated
+`REBAR_BASE_DIR`. The coverage freshness checker reported **81.58%**
+(8,668/10,625 handwritten executable lines), and
+`rebar3 cover --min_coverage=80` passed. The admission classification found
+by the full CT run was corrected: an outbound-only identity rejected by a
+configuration-managed dedicated endpoint now reports `identity_mismatch`,
+while the legacy shared-listener path retains `wrong_direction`.
+OTP, formatting, compile, xref, Dialyzer, release assembly, generated
+catalogues, README validation, and strict ExDoc passed. Dependency inventory
+checks and audits remain blocked because the dependency script requires a
+clean source worktree; this checkout contains pre-existing unrelated changes,
+which were preserved. T082 and overall F12 acceptance remain open.
+
+On 2026-11-16, screening-answer verification passed 86 focused schema and
+validator EUnit tests, all 50 routing Common Tests, IPv4 and IPv6 SCTP
+`incoming_maxlen` boundary cases. `rebar3 fmt --check`, `rebar3 xref`, and
+`rebar3 dialyzer` passed on OTP 29.1.2. The live rejection checks validate
+3002 with E-bit set and 5003 with E-bit clear, including the required S6a
+Auth-Session-State. IPv6 SCTP
+rejects 516-byte messages and accepts 512-byte messages; TLS remains
+unsupported by the production service. This does not complete the ordered
+acceptance gate: independent-peer testing, remaining conditional validation,
+and dependency/audit failures remain outstanding. The repository-wide
+`git diff --check` also reports pre-existing trailing whitespace in the
+unrelated dirty `dia/ts29272_s6a_s13_r19.dia`; scoped checks of the changed
+files pass.
+
+On 2026-11-16, Service-Selection syntax validation passed 60 validator and
+dictionary EUnit tests, a live malformed-request no-forward case, formatting,
+xref and Dialyzer on OTP 29.1.2. T024 and F12 acceptance remain open.
+
+On 2026-11-16, case-insensitive APN uniqueness validation passed 59 validator
+and dictionary EUnit tests, the live malformed-request no-forward case,
+formatting, xref and Dialyzer on OTP 29.1.2. T024 and F12 acceptance remain
+open.
+
+On 2026-11-16, wildcard APN conditions passed 59 validator and dictionary
+EUnit tests, the live malformed-request no-forward case, formatting, xref and
+Dialyzer on OTP 29.1.2. T024 and F12 acceptance remain open.
+
+On 2026-11-16, CSG-Id padding validation passed 58 validator and dictionary
+EUnit tests, live malformed-request no-forward and valid forwarding cases,
+formatting, xref and Dialyzer on OTP 29.1.2. T024 remains open.
+
+On 2026-11-16, APN static address validation began rejecting duplicate IP
+families while preserving valid IPv4/IPv6 pairs. The 57 validator and
+dictionary EUnit tests, live malformed-request no-forward case, formatting,
+xref and Dialyzer passed on OTP 29.1.2. T024 remains open.
+
+On 2026-11-16, shared MDT validation added logged-job interval/duration
+and immediate-job M1 reporting conditions without inferring the radio-access
+type. The 56 validator and dictionary EUnit tests, live malformed-request
+no-forward case, formatting, xref and Dialyzer passed on OTP 29.1.2.
+T024 and RAT-specific MDT conditions remain open.
+
+On 2026-11-16, immediate NR MDT validation added RRM-period, M1
+reporting-trigger and A2 threshold conditions and NR threshold ranges.
+The 55 validator and dictionary EUnit tests, live malformed-request
+no-forward case, formatting, xref and Dialyzer passed on OTP 29.1.2.
+Other conditional validation and T024 remain open.
+
+On 2026-11-16, IDA monitoring-status correlation was extended to distinguish
+SCEF identities and count distinct event pairs while allowing anonymous
+statuses. The 53 validator and dictionary EUnit tests, existing live
+malformed-answer no-retry case, formatting, xref and Dialyzer passed on
+OTP 29.1.2. Anonymous statuses cannot prove SCEF attribution, and T024 remains
+open.
+
+On 2026-11-16, successful IDAs were checked for statuses matching requested
+monitoring references, including extended and deletion IDs. The 52 validator
+and dictionary EUnit tests, live partial-answer no-retry case, formatting,
+xref and Dialyzer passed on OTP 29.1.2. SCEF identity and multiplicity
+correlation and broader T024 work remain open.
+
+On 2026-11-16, Monitoring-Event-Configuration validation began requiring
+at least one normal or deletion reference ID, including extended IDs.
+The 51 validator and dictionary EUnit tests, live malformed-request
+no-forward case, formatting, xref and Dialyzer passed on OTP 29.1.2.
+T024 remains open.
+
+On 2026-11-16, successful IDAs to monitoring-configuration requests were
+checked for a Monitoring-Event-Config-Status AVP, including raw relay
+requests. The 51 validator and dictionary EUnit tests, live malformed-answer
+no-retry case, formatting, xref and Dialyzer passed on OTP 29.1.2. Matching
+all statuses to requested events and the broader T024 work remain open.
+
+On 2026-11-16, a successful IDA to an IDR requesting current location without
+the required location-information flag was rejected. The 50 validator and
+dictionary EUnit tests, live malformed-answer no-retry case, formatting,
+xref and Dialyzer passed on OTP 29.1.2. T024 remains open.
+
+On 2026-11-16, the IDR dictionary grammar was corrected to admit IDR-Flags,
+and successful IDAs were checked for requested EPS user-state and location
+information. The 50 validator and dictionary EUnit tests, live
+malformed-answer no-retry case, formatting, xref and Dialyzer passed on OTP
+29.1.2. T024 and F12 acceptance remain open.
+
+On 2026-11-16, predecoded application answers with duplicate Result-Code or
+Experimental-Result AVPs were changed to return 5009 and identify the second
+offending AVP rather than crash or accept the duplicate. The 49 validator and
+dictionary EUnit tests, live malformed-answer no-retry case, formatting, xref
+and Dialyzer passed on OTP 29.1.2. T024 remains open.
+
+On 2026-11-16, generic-answer top-level known extensions gained
+dictionary-aware validation while unknown extensions remain preserved.
+The 48 validator and dictionary EUnit tests, live forwarding and
+malformed-answer no-retry cases, formatting, xref and Dialyzer passed on OTP
+29.1.2. T024 remains open.
+
+On 2026-11-16, known grouped S6a extensions in generic-answer Proxy-Info
+were checked with the application dictionary and existing semantic rules.
+The 48 validator and dictionary EUnit tests, live forwarding and
+malformed-answer no-retry cases, formatting, xref and Dialyzer passed on OTP
+29.1.2. T024 remains open.
+
+On 2026-11-16, generic answer validation was corrected to preserve known
+mandatory scalar S6a extensions within Proxy-Info, without masking unknown or
+malformed extensions. The 48 validator and dictionary EUnit tests, live
+forwarding and malformed-answer no-retry cases, formatting, xref and Dialyzer
+passed on OTP 29.1.2. Grouped extensions and broader T024 validation remain
+open.
+
+On 2026-11-16, Ext-PDP-Type validation was restricted to the IPv4v6 value
+required by TS 29.272 §7.3.75A and TS 29.060 §7.7.27. The 48 validator and
+dictionary EUnit tests and live malformed-request no-forward case passed;
+formatting, xref and Dialyzer passed on OTP 29.1.2. T024 remains open.
+
+On 2026-11-16, validation of a base-AVP projection of generic E-bit answers
+detected malformed Experimental-Result and Proxy-Info groups while retaining
+S6a extensions in the original packet. The 48 validator and dictionary EUnit
+tests and the live malformed-answer no-retry case passed; formatting, xref and
+Dialyzer passed on OTP 29.1.2. This is partial T024 evidence, not F12
+acceptance.
+
+On 2026-11-16, generic E-bit answer validation was corrected to require
+Result-Code and origin identifiers while permitting the optional
+Experimental-Result under RFC 6733 §7.2. Known S6a vendor extensions remain
+accepted. The 48 validator and dictionary EUnit tests, a focused
+malformed-answer no-retry routing case, formatting, xref and Dialyzer passed
+on OTP 29.1.2. Complete generic error-answer validation remains open; this is
+partial T024 evidence, not F12 acceptance.
+
+On 2026-11-16, Battery-Indicator flag validation passed 48 validator and
+dictionary EUnit tests and a live IDR no-forward case. Formatting, xref and
+Dialyzer passed on OTP 29.1.2. T024 remains open.
+
+On 2026-11-16, report Monitoring-Type, PDN status and traffic profile
+value checks, and predecoded missing Service-Selection handling passed 47
+validator and dictionary EUnit tests. A focused live routing case rejected
+invalid monitoring values without forwarding. Formatting, xref and Dialyzer
+passed on OTP 29.1.2. T024 remains open.
+
+On 2026-11-16, PDN report IP address and dual-stack conditions passed 44
+validator and dictionary EUnit tests, formatting, xref and Dialyzer on OTP
+29.1.2. IPv6 address and prefix cannot be distinguished by the Address AVP;
+prefix-specific lower-bit validation remains open. T024 remains open.
+
+On 2026-11-16, selected PDN status-report type and Non-IP dependencies
+passed 43 validator and dictionary EUnit tests and two focused live routing
+cases. An optional NOR extension with an invalid PDN type was not forwarded.
+Formatting, xref and Dialyzer passed on OTP 29.1.2. T024 remains open.
+
+On 2026-11-16, monitoring-report reachability and PDN status conditions passed
+42 validator and dictionary EUnit tests and two focused live routing cases.
+Malformed optional NOR extensions were not forwarded, and a malformed IDA was
+discarded without retry. Formatting, xref and Dialyzer passed on OTP 29.1.2;
+T024 and F12 acceptance remain open.
+
+On 2026-11-16, location-reporting type and accuracy validation passed 41
+validator and dictionary EUnit tests and the focused live malformed-input
+routing case. Invalid values were rejected without forwarding. Formatting,
+xref and Dialyzer passed on OTP 29.1.2. T024 remains open.
+
+On 2026-11-16, communication-pattern timing dependencies and the defined
+domains of the seven corrected monitoring AVPs and active Monitoring-Type
+passed 40 validator and
+dictionary EUnit tests and the focused live malformed-input routing case.
+Live IDRs reject an on-demand pattern with a duration and an undefined periodic
+indicator and an undefined active Monitoring-Type without forwarding.
+Deletion-only Monitoring-Type remains ignored. Formatting, xref and Dialyzer
+passed on OTP 29.1.2. T024 remains open.
+
+On 2026-11-16, the seven monitoring AVP dictionary type corrections and
+Node-Type domain validation passed 39 dictionary and validator EUnit tests,
+including decoded-wire unsigned representation checks. `rebar3 fmt --check`, `rebar3 xref` and
+`rebar3 dialyzer` passed on OTP 29.1.2. Monitoring value-domain validation,
+T024 and F12 acceptance remain open.
+
+On 2026-11-16, DSR External-Identifier withdrawal and RSR reset/subscription
+group conditions passed 33 validator EUnit tests and the focused live malformed
+input routing case on OTP 29.1.2. The live cases reject invalid DSR and RSR
+requests without forwarding. `rebar3 fmt --check`, `rebar3 xref` and
+`rebar3 dialyzer` passed. This is partial T024 evidence, not F12 acceptance.
+
+On 2026-11-16, exact duplicate APN service selection and monitoring-event
+checks passed 36 validator/dictionary EUnit tests and two focused routing
+cases on OTP 29.1.2. Live IDR cases reject malformed data without forwarding.
+Formatting, xref and Dialyzer passed; these are partial T024 evidence, not F12
+acceptance.
+
+On 2026-11-16, APN context checks passed 30 validator EUnit tests and two
+focused routing cases on OTP 29.1.2. An invalid IDR is not forwarded and an
+invalid ULA is discarded without retry; partial IDR updates remain supported.
+Formatting, xref and Dialyzer passed. This is partial T024 evidence, not F12
+acceptance.
+
+On 2026-11-16, Subscriber-Status barring dependencies passed 29 validator
+EUnit tests and two focused routing cases on OTP 29.1.2. The live cases
+reject an invalid IDR without forwarding and discard an invalid ULA without
+retry. Formatting, xref and Dialyzer passed. These are partial T024 evidence,
+not F12 acceptance.
+
+On 2026-11-16, partner-scoped Origin-Host node-type mapping passed 72
+schema, screening, snapshot and validator EUnit tests and two focused routing
+cases on OTP 29.1.2. The tests cover configuration rejection and round-trip,
+snapshot publication, partner isolation and live no-forward behavior.
+Formatting, xref and Dialyzer passed. Unmapped origins and immediate-use
+intent remain unvalidated; T024 and F12 acceptance remain open.
+
+On 2026-11-16, 28 validator EUnit tests and two routing cases passed on
+OTP 29.1.2. The added cases cover direct-origin ULR and PUR node-type flag
+restrictions, Item-Number in multiple authentication vectors, and malformed
+multi-vector answer containment without retry in relay and proxy modes.
+`rebar3 fmt --check`, `rebar3 xref` and `rebar3 dialyzer` passed. T024
+and full F12 acceptance remain open.
+
+On 2026-11-16, direct-origin AIR node-type checks passed 53 schema/validator
+EUnit tests and three focused routing cases, including no-forward rejection
+and a relayed-origin case. `rebar3 fmt --check`, `rebar3 xref` and
+`rebar3 dialyzer` passed. This is partial T024/T069 evidence: node-type
+conditions for unknown or relayed origins and immediate-use intent remain
+unvalidated.
+
+On 2026-11-16, session-lifetime AVP validation was tested on OTP 29.1.2:
+the focused validator, dictionary and optional-AVP EUnit modules passed 27
+tests; the malformed live request and answer routing cases passed two tests;
+and `rebar3 fmt --check` passed. The cases cover prohibited base
+Authorization-Lifetime and Session-Timeout AVPs on the command matrix,
+generic protocol-error answers, live request rejection and no forwarding, and
+malformed correlated answer rejection without retry. This is partial T024/T062
+evidence, not full conditional-validation or acceptance evidence.
+
+Further focused testing passed 29 validator, dictionary and optional-AVP
+EUnit tests and the same two live routing cases after adding the TS 32.422
+Trace-Depth enum and Collection-Period-M7-NR range checks. `rebar3 fmt
+--check`, `rebar3 xref` and `rebar3 dialyzer` also passed on the pinned
+runtime. These checks do not close the remaining standards-validation gates.
+
+After adding immediate-MDT NR measurement-list and M6/M7 collection-period
+conditions, the same focused EUnit modules passed 30 tests and the two live
+routing cases passed; `rebar3 fmt --check`, `rebar3 xref` and `rebar3
+dialyzer` passed. Live IDR cases verify a missing conditional M6 or M7 period
+receives 5005 and is not forwarded. Other conditional requirements remain
+open.
+
+Focused PDP-context checks passed 31 EUnit tests and the two live malformed
+request/answer routing cases. The new IDR case rejects an extended PDP
+address without its base address using 5008 and does not forward it.
+Formatting, xref and Dialyzer passed; other PDP semantics remain open.
+
+On 2026-11-16, focused conditional-validation work passed on OTP 29.1.2:
+`rebar3 eunit --module=opendsc_s6a_validation_tests,opendsc_s6a_dictionary_tests,opendsc_s6a_optional_avps_tests`
+passed 26 tests; `rebar3 ct --suite=test/routing/opendsc_routing_SUITE
+--case=malformed_s6a_live_inputs,malformed_s6a_answer_no_retry` passed two
+cases; `rebar3 fmt --check`, `rebar3 xref` and `rebar3 dialyzer` passed.
+These checks cover decoded AIR group conflicts, missing ULA Subscriber-Status,
+specified AMBR, QoS and APN configuration dependencies in ULA and IDR,
+ULA-Flags and PUA-Flags result-code constraints, and no-state session values
+across the command matrix, request-dependent ULA subscription data, and
+specified DSR monitoring-deletion and withdrawal-flag conditions.
+Live malformed IDR, ULR and DSR cases confirm protocol errors and no forwarding.
+The live missing-subscription ULA case is discarded without retry and ends the
+original request locally; a matching valid ULA is delivered.
+Six additional routing cases, nine TCP configuration cases and all 28 OTP
+proxy-spike cases pass with the corrected synthetic session-state fixtures.
+The previously failing TCP `restart_routes`, `hot_apply_routes` and
+`realm_unreachable` cases also pass in a focused rerun.
+They also cover the complete TS 29.212 Release 19 RAT-Type domain and live
+forwarding of three newly supported values.
+They do not establish the remaining conditional requirements or full acceptance.
+
 The later pinned-toolchain run supersedes the older full-suite snapshots below
 for current status. `rebar3 compile`, `rebar3 xref`, `rebar3 dialyzer`, and
 `rebar3 fmt --check` passed. The focused `opendsc_config_SUITE` and
@@ -64,8 +346,9 @@ acceptance gate.
 The latest full `opendsc_routing_SUITE` attempt reported 41 passed and 3
 skipped, with a nonzero command exit. `restart_routes`, `hot_apply_routes`,
 and `realm_unreachable` could not start the configuration manager from their
-schema-3 external seed (`invalid_primary`). The SCTP group was then run
-independently and all 17 cases passed.
+schema-3 external seed (`invalid_primary`) in that attempt; all three pass in
+the later focused rerun above. The SCTP group was then run independently and
+all 17 cases passed.
 
 ## Ordered acceptance attempt
 
@@ -97,11 +380,21 @@ not claimed as passed.
 
 ## Remaining gates
 
-- T024 remains incomplete: conditional AVP semantics and the full RAT-Type
-  and QoS-Class-Identifier domains are not validated from complete verified
-  standards evidence. DRMP values 0-15 are now included from the local RFC
-  7944 source and decoded by the production dictionary; this does not close
-  the remaining enum and conditional-semantic gates.
+- The focused S6a/S6d validation EUnit module passes 57 tests on OTP 29.1.2.
+  It covers every standardized and operator-specific QCI from TS 29.212
+  V19.1.0 §5.3.17, reserved/spare and out-of-range values, malformed wire
+  decode-error translation to 5014 with Failed-AVP, and recursive required /
+  duplicate singleton checks for predecoded grouped AVPs. The existing
+  missing-Service-Selection case still identifies AVP 493. `rebar3 fmt --check`
+  passes. The explicit T024 validator-core task is complete; broader T039/T051
+  conditional-validation scope remains open.
+- Broader Release 19 conditional AVP semantics and full F12 acceptance remain
+  open under T039/T044 and later convergence tasks. RAT-Type and
+  QoS-Class-Identifier domains are verified under T045; DRMP values 0-15 are
+  included from RFC 7944. No overall F12 acceptance claim is made.
+- TS 32.422 V19.7.0 §5.10.4 has RAT-specific Reporting-Trigger exclusions
+  that are deferred until the validator has reliable RAT context; the current
+  shared MDT group does not supply it.
 - T029-T033 now cover a deliberately narrow removal profile: root DRMP
   (vendor ID 0/code 301) for supported S6a/S6d request commands whose
   production grammar marks it optional. Schema tests reject required,

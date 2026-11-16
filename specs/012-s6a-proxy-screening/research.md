@@ -53,11 +53,12 @@ An exploratory comparison of all 16 command CCFs also found no direct
 field-name or bracket/repetition-marker differences after the two optional
 ULR fields were added. It separates S6a/S6d from alternate S7a/S7d command
 grammars, includes fields after `*[AVP]`, and normalizes whitespace in
-wrapped field names. The draft declares the `IDR-Flags` AVP type but keeps
-`IDR-Flags` commented out in the IDR command grammar, matching the Release 19
-CCF. This comparison is not a reviewed traceability matrix: it does not
-establish AVP flags, nested definitions, conditions, enum values or inherited
-AVPs.
+wrapped field names. **Correction:** TS 29.272 V19.6.0 §7.2.9 includes
+`[ IDR- Flags ]` in the IDR grammar; the earlier comparison missed this
+spacing and incorrectly treated the commented-out dictionary entry as
+matching. The entry is now enabled. This comparison is not a reviewed
+traceability matrix: it does not establish AVP flags, nested definitions,
+conditions, enum values or inherited AVPs.
 
 The grouped-AVP comparison also identified reachable definitions that were
 subsequently added to the working draft. In §7.3.2, Subscription-Data permits
@@ -201,6 +202,57 @@ Collection-Period-M7-NR to 1–60 minutes. These values and conditional
 requirements must be represented or validated in the production dictionary
 and validator, not inferred from AVP names.
 
+TS 29.272 V19.6.0 §7.3.67 references TS 32.422 V19.7.0 §5.3 for
+Trace-Depth; the latter defines values 0–8. The production dictionary now
+includes all nine values, fixing decoding of valid Trace-Data. TS 29.272
+§7.3.249 and TS 32.422 §5.10.35 specify Collection-Period-M7-NR values of
+1–60 minutes; recursive validation rejects values outside that range.
+Nested decoded-wire tests exercise both bounds and invalid values. The
+validator also enforces the measurement-list requirement for immediate MDT
+and the M6/M7 collection-period requirements for NR DL or UL measurements
+(TS 32.422 §§5.9a, 5.10.3 and 5.10.34–35). TS 29.272 §7.3.139 defines the
+most significant bit as bit 8 of the first octet; NR M6 DL/UL map to integer
+bits 28/19 and M7 DL/UL to bits 29/20. Decoded-wire cases cover the job types,
+both directions and simultaneous requirements; live IDRs missing either
+period receive 5005 and are not forwarded. Other TS 32.422 conditional
+requirements remain open.
+
+For immediate NR MDT, TS 32.422 §§5.10.3–6 and 5.10.30 require
+Collection-Period-RRM-NR for the M4 or M5 bits numbered 3 and 4 in the
+first measurement octet. M1 requires Reporting-Trigger; its periodic,
+event-A2 and event-A2-periodic bits are mutually exclusive. Periodic M1
+also requires Report-Interval and Report-Amount. TS 29.272 §§7.3.139–140
+define the most significant bit as bit 8 of the first octet; these rules
+therefore use integer bits 26/27 for M4/M5, bit 24 for M1, and bits
+24/25/28 for the respective trigger modes. Section 5.10.7 requires an A2
+threshold for either A2 trigger and defines NR RSRP, RSRQ and SINR values
+from 0 to 127. The validator accepts any of the three threshold AVPs and
+uses RSRP as the representative missing AVP when none is present; it
+checks each present NR threshold's range. Decoded-wire tests cover these
+conditions and combinations, while live IDRs with missing RRM periods,
+triggers or thresholds, or invalid thresholds, are rejected and not
+forwarded. Section 5.10.30 names bits 3 and 4 but does not expressly
+mention the separate UL M4/M5 bits in the measurement table; their
+treatment remains an open standards question.
+Other MDT conditional requirements remain open.
+
+For the separate `MDT-Configuration` AVP, TS 29.272 §7.3.136 references
+TS 32.422. Its §§5.9a and 5.10.8–9 require Logging-Interval and
+Logging-Duration for logged-only and logged-MBSFN jobs. For immediate MDT,
+§§5.10.3–6 require a measurement list, a reporting trigger for M1, and
+Report-Interval and Report-Amount for periodic M1. Those M1 and periodic
+bits occupy bit 1 of the first octet in both LTE and UMTS, corresponding to
+integer bit 24 under TS 29.272 §§7.3.139–140. Decoded-wire cases cover the
+logged and immediate job variants, and live malformed IDRs are rejected
+without forwarding. The validator does not infer a radio-access type from
+the shared MDT group; RAT-specific measurement, trigger and threshold
+conditions still require further treatment. TS 32.422 V19.7.0 §5.10.4
+defines LTE/NR mutual exclusion among Reporting-Trigger bits 1, 2 and 5, and
+prohibits combining UMTS bit 1 with bits 3 or 4. The shared MDT group does not
+provide an unambiguous RAT selector to this validator, so these checks are
+deferred rather than applying a union that could reject traffic based on an
+assumed RAT. Revisit when reliable RAT context is available.
+
 TS 29.212 Release 19 is now available as ETSI TS 129 212 V19.1.0 (2026-02):
 <https://www.etsi.org/deliver/etsi_ts/129200_129299/129212/19.01.00_60/ts_129212v190100p.pdf>.
 Clause 5.3.31 defines RAT-Type as Enumerated and includes UTRAN (1000) and
@@ -242,11 +294,322 @@ Re-Synchronization-Info in both requested authentication groups and prohibits
 Immediate-Response-Preferred in both groups. The validator rejects either
 conflicting pair with 5004 and identifies the second group in Failed-AVP;
 focused valid/invalid AIR cases exercise both constraints. Other AIR
-conditionality remains open: the standalone-MME and standalone-SGSN rules
-depend on the sender's node type, which is not represented in partner
-configuration, and the requirement for Immediate-Response-Preferred depends
-on whether vectors are needed for immediate use. The proxy must not infer
-either predicate from the AVPs alone.
+conditionality remains open: the standalone-MME and standalone-SGSN rules depend on the sender's node type.
+The optional peer `s6a_node_type` field supplies this context only when the
+admitted peer's configured Origin-Host matches the request's Origin-Host.
+For a directly originating standalone MME, Requested-EUTRAN-Authentication-Info
+is required and Requested-UTRAN-GERAN-Authentication-Info prohibited; a
+standalone SGSN has the inverse constraints. Relayed origins use an optional
+partner-scoped exact Origin-Host to node-type mapping, rather than inheriting
+the adjacent peer's type; unmapped origins remain unknown. The mapping is not
+an authentication mechanism. The requirement for Immediate-Response-Preferred
+depends on whether vectors are needed for immediate use; that predicate is
+not configured and remains open. The proxy must not infer it from AVPs alone.
+
+**Authentication-vector ordering:** TS 29.272 V19.6.0 §5.2.3.1.3
+requires Item-Number in each vector when an Authentication-Info group
+contains more than one E-UTRAN, UTRAN or GERAN vector. The validator
+checks the combined vector count and reports a missing Item-Number as 5005.
+Decoded-wire tests cover single, multiple and mixed vector types; live
+relay and proxy cases discard malformed correlated answers and do not retry.
+
+**Direct-origin node flags:** TS 29.272 V19.6.0 table 7.3.7/1 prohibits
+the GPRS-Subscription-Data-Indicator bit in a standalone MME's ULR; table
+7.3.149/1 prohibits an MME from setting the SGSN purge bit and an SGSN from
+setting the MME purge bit. With a trusted configured direct-origin node type,
+the validator rejects these flags with 5004. Relayed origins use the
+partner-scoped node-type mapping when present; undefined flag bits remain for
+the recipient to discard, as those tables specify.
+
+On 2026-11-16, wire-level regressions exposed that the AIR checks above lost
+decoded grouped children before inspecting them. They now inspect the decoded
+group and retain its original bytes in Failed-AVP; live loopback cases receive
+5004 without forwarding. TS 29.272 V19.6.0 §5.2.1.1.3 also requires
+Subscriber-Status whenever Subscription-Data is sent in a ULA. A missing
+Subscriber-Status now causes answer validation to fail with 5005; the
+correlated request receives the existing local 5012 without retry. This does
+not make Subscriber-Status mandatory in IDR, where its presence depends on
+subscriber state (§5.2.2.1.3). Both clauses require either
+Operator-Determined-Barring or HPLMN-ODB when Subscriber-Status is
+OPERATOR_DETERMINED_BARRING. In ULA the converse also applies: either
+barring AVP requires the barred status. The validator returns 5005 with an
+Operator-Determined-Barring example when neither alternative is present, and
+5004 for a barring AVP with SERVICE_GRANTED in ULA. IDR may contain barring
+data without Subscriber-Status because the current status is not observable.
+Decoded-wire tests cover both alternatives and the ULA/IDR distinction; live
+tests reject an invalid IDR without forwarding and discard an invalid ULA
+without retry. The same clauses require
+EPS-Subscribed-QoS-Profile and AMBR in each APN-Configuration under an
+APN-Configuration-Profile in both ULA and IDR, and AMBR in the enclosing
+ULA Subscription-Data when a profile is present. Validation checks these
+conditions and supplies minimally encoded grouped Failed-AVP examples for
+missing groups. Section 5.2.1.1.3 requires a ULA's APN profile to include
+the configuration identified by its default Context-Identifier; section
+7.3.35 prohibits zero and requires a unique Context-Identifier for each APN
+configuration in a subscription. The validator checks these conditions within
+the profile, but does not require the default
+configuration in every IDR: section 5.2.2.1.3 makes that requirement
+dependent on whether the default was changed, which is not observable from
+the message alone. Decoded-wire tests cover a default later in the list,
+missing default, zero or duplicate identifiers and partial IDR. Live tests
+verify no forwarding for zero and duplicate IDR identifiers and no retry for
+a malformed ULA. Section 7.3.35 also requires distinct Service-Selection
+values. TS 29.272 §7.3.36 and TS 23.003 Release 19 §9.1 specify APN
+labels and make their alphabetic case insignificant. The validator rejects
+case-equivalent duplicates with 5004 without changing the forwarded value.
+Decoded ULA and IDR tests cover exact and mixed-case duplicates; a live IDR
+with mixed-case duplicates is rejected without forwarding. Sections 5.2.1.1.3
+and 5.2.2.1.3 prohibit a wildcard default APN,
+and §7.3.82 permits Specific-APN-Info only in a wildcard APN configuration.
+Section 7.3.36 represents the wildcard as the single ASCII character `*`.
+The validator rejects a present default wildcard and Specific-APN-Info in an
+explicit APN; an IDR may still omit the default configuration when its
+context was not changed. Decoded ULA and IDR tests exercise both restrictions
+and partial IDR behavior. Live IDRs violating either rule are rejected without
+forwarding. Other APN conditions remain open.
+TS 29.272 §7.3.36 and TS 23.003 §§9.1–9.2.1 specify the text-form
+Service-Selection: the single wildcard `*`, or ASCII labels of letters,
+digits and internal hyphens, with a maximum encoded network-identifier
+length of 63 octets and the specified reserved prefixes and final label.
+Because text dots replace all but the first label-length octet, this limits
+the text form to 62 octets. Recursive validation checks these rules and
+preserves the contents of Failed-AVP, where an invalid value is expected.
+Decoded ULA, IDR and PDP-context tests cover syntax and boundaries; a live
+IDR with an invalid label is rejected without forwarding.
+Section 7.3.35 allows a static Served-Party-IP-Address to contain IPv4,
+IPv6, or both; two addresses therefore must have different families. The
+validator checks this for ULA and IDR APN configurations, reusing the
+address-family checks used for monitoring reports. Decoded-wire tests
+cover single and mixed-family addresses and duplicate-family rejection;
+a live IDR with two IPv4 addresses is rejected without forwarding. An
+IPv6 address is not distinguishable from a prefix in the Address AVP, so
+nonzero lower bits are not rejected without additional context.
+Tables 5.2.1.1.1/2 and 5.2.1.3.1/2 permit ULA-Flags and
+PUA-Flags respectively only when Result-Code is DIAMETER_SUCCESS; validation
+rejects them with a non-success or experimental result while retaining the
+missing-result error when neither result is present. Section 7.3.35 also
+prohibits PDN-GW-Allocation-Type without MIP6-Agent-Info, Non-IP-Data-Delivery-
+Mechanism without a true Non-IP-PDN-Type-Indicator, and SCEF-ID or SCEF-Realm
+unless that indicator and the SCEF-based delivery mechanism are both set.
+These APN-Configuration dependencies are checked in both ULA and IDR;
+decoded-wire cases cover the permitted and prohibited combinations, and a
+live IDR case verifies a 5004 response and no forwarding. Other
+subscription-data conditions remain open.
+
+**Monitoring configuration:** TS 29.272 V19.6.0 §7.3.193 requires at least
+one normal or deletion reference ID in AESE-Communication-Pattern. Section
+7.3.195 and TS 29.336 V19.1.0 §8.4.2 require a normal or deletion reference
+ID in Monitoring-Event-Configuration as well, including extended IDs.
+Decoded IDR and ULA cases cover all four alternatives and the missing-ID
+error; a live IDR without any reference is rejected without forwarding.
+Section 7.3.195 requires SCEF-Realm in Monitoring-Event-Configuration, prohibits
+Maximum-Number-of-Reports for active monitoring type 6, and limits it to one
+for active type 2 with last-known location. TS 29.336 V19.1.0 §8.4.16 defines
+last-known as the default when MONTE-Location-Type is absent. Monitoring-Type
+is ignored for deletion-only groups. The validator checks these cases,
+including all four AESE reference alternatives. Section 7.3.197 requires
+an included Reachability-Type to clear bit 0 and set bit 1; invalid values
+are rejected. The local dictionary had
+incorrectly declared Monitoring-Type and MONTE-Location-Type Enumerated;
+it also declared the nested Accuracy AVP Enumerated. TS 29.272 refers to
+TS 29.336 §§8.4.7, 8.4.16 and 8.4.17, which define all three as Unsigned32.
+Their dictionary types are corrected without changing their wire width or
+vendor flags. Decoded-wire and live IDR cases cover the missing
+realm/reference, invalid report counts, no forwarding, deletion-only behavior,
+and location default. Additional monitoring value domains remain open. TS 29.336 V19.1.0 §8.4.7 defines
+Monitoring-Type values 0–11; active configurations reject undefined values
+with 5004. Deletion-only configurations continue to ignore Monitoring-Type.
+Decoded-wire tests cover both cases, and a live IDR confirms that an invalid
+active type is not forwarded.
+TS 29.336 V19.1.0 table 8.4.1-1 also defines Periodic-Communication-Indicator
+(3115), Stationary-Indication (3119), Roaming-Information (3139),
+Reachability-Information (3140), Node-Type (3153),
+Loss-Of-Connectivity-Reason (3162) and Type-Of-External-Identifier (3168)
+as Unsigned32. The production dictionary now uses that type for all seven;
+the incompatible Node-Type enum declaration was removed. Decoded-wire tests
+exercise the unsigned representation of each AVP, but do not assert that
+every representable integer is a valid monitoring value. The validator
+independently checks the defined domains in §§8.4.19–20, 8.4.27, 8.4.31,
+8.4.48, 8.4.58 and 8.4.64: 0–1 for periodic, stationary, roaming,
+reachability and external-identifier type; 0–2 for Node-Type; and 0–5 for
+loss-of-connectivity reason. A live IDR with an undefined periodic indicator
+is rejected without forwarding. Other monitoring-report conditions require
+separate validation.
+
+TS 29.336 V19.1.0 §8.4.26 permits Communication-Duration-Time and
+Periodic-Time only when Periodic-Communication-Indicator is PERIODICALLY
+(0). The validator returns 5008 with the offending AVP when either is sent
+without that indicator value. Decoded-wire tests cover both fields with
+periodic, on-demand and absent indicators; a live IDR test confirms
+rejection without forwarding.
+
+TS 29.336 V19.1.0 §§8.4.16–17 define MONTE-Location-Type values 0–1
+and Accuracy values 0–4. The validator rejects other values with 5004,
+before applying the default last-known-location report-count condition.
+Decoded-wire tests cover the full defined domains and invalid boundaries;
+live IDRs with either invalid field are rejected without forwarding.
+
+TS 29.272 V19.6.0 §7.3.196 requires data reachability (1) in a
+UE_REACHABILITY monitoring report and CREATED (0) for each PDN report when
+Monitoring-Type is PDN_CONNECTIVITY_STATUS (10). The validator rejects
+missing or invalid reachability and non-CREATED PDN entries; an empty PDN
+list remains valid because TS 29.336 V19.1.0 §8.4.77 permits it when no
+requested APN is active. Decoded IDA tests cover valid and invalid cases;
+live malformed optional NOR extensions are not forwarded, and an invalid
+correlated IDA is discarded without retry.
+When present in a report, Monitoring-Type is checked against the 0–11
+domain in TS 29.336 §8.4.7. PDN-Connectivity-Status-Type and
+Traffic-Profile are checked against the respective 0–1 and 0–4 domains in
+§§8.4.78–79. Decoded IDA and IDR tests cover valid and invalid values;
+live IDR and optional NOR-extension cases reject undefined values without
+forwarding. A predecoded APN lacking Service-Selection returns a 5005
+Failed-AVP instead of crashing while constructing its UTF8String example.
+TS 29.336 §8.4.81 requires the replaceable and rechargeable bits to be
+clear when the no-battery bit is set. Conflicting Battery-Indicator values
+are rejected with 5004; undefined bits remain accepted for the recipient to
+discard. Decoded-wire and live IDR cases cover the constraint.
+
+RFC 6733 §7.2 requires Result-Code in an E-bit answer and permits an
+Experimental-Result alongside it. The validator accepts that combination
+for generic protocol errors, while a predecoded E-bit answer missing
+Result-Code receives 5005. It also checks the required Origin-Host and
+Origin-Realm on relay-decoded E-bit answers while retaining vendor-specific
+extensions. Ordinary S6a answers retain their Result-Code/Experimental-Result
+alternative. Complete generic error-answer grammar validation remains open;
+the base-only dictionary rejects known S6a mandatory extensions, so it
+cannot simply replace the relay decoding path. Instead the validator decodes
+an RFC 6733 §7.2 base-AVP projection with OTP's base dictionary, retaining
+the original answer and its extensions. Tests cover malformed nested
+Experimental-Result and Proxy-Info, valid repeatable Proxy-Info and Failed-AVP
+with a vendor AVP, and a live malformed grouped answer discarded without
+retry. Proxy-Info projections are validated separately with the application
+dictionary: a known, decoded scalar extension no longer fails solely because
+the inherited base group reports it as unsupported. Each extension is checked
+separately so one error cannot mask another. A live answer preserves two
+Proxy-Info groups with known mandatory scalar and grouped S6a extensions.
+Unknown mandatory extensions and malformed known extensions remain errors.
+Decoded-wire tests cover missing and malformed grouped members, unknown
+nested mandatory AVPs, and semantic checks for both optional and mandatory
+groups. A live malformed grouped extension is discarded without retry.
+Known top-level extensions are also projected individually through the
+application dictionary and checked for decoded value and grouped conditions.
+Tests cover malformed scalar and grouped extensions, an invalid battery
+indicator and preservation of unknown extensions; a live malformed scalar
+extension is discarded without retry. Other extension cases need further
+verification; this does not establish validation of every possible extension.
+
+For PDN-Connectivity-Status-Report, TS 29.336 V19.1.0 §8.4.77 prohibits
+IPv4_OR_IPv6 PDN-Type, requires an included Non-IP indicator to be TRUE
+with a delivery mechanism, and prohibits the Non-IP fields when PDN-Type is
+present. Decoded-wire tests cover valid and invalid combinations; a live
+optional NOR extension with the prohibited PDN type is not forwarded.
+An IP address requires PDN-Type; two addresses must be one IPv4 and one
+IPv6 with PDN-Type IPv4v6. Decoded IDA tests exercise both address orders
+and invalid combinations. Section 8.4.77 permits either an IPv6 address or
+a prefix, and requires zero lower 64 bits for a prefix; the Address AVP
+does not identify which interpretation applies. The validator therefore
+does not reject nonzero lower bits without additional context. Other report
+details remain open.
+
+**GPRS PDP contexts:** TS 29.272 V19.6.0 §§7.3.74–75 require PDP-Type
+to be IPv4 (0x21), IPv6 (0x57), or Non-IP (0x02); restrict an extended
+address to a context with a base address of the other address family;
+prohibit Ext-PDP-Type for Non-IP; and restrict the Non-IP delivery and
+SCEF-ID fields to their stated conditions. The validator checks these rules
+recursively in ULA and IDR. Prohibited AVPs produce 5008 with Failed-AVP;
+invalid types and equal address families produce 5004. Decoded-wire tests
+cover both address-family orders and invalid cases; a live IDR with an
+extended address but no base address receives 5008 and is not forwarded.
+Section 7.3.75A requires Ext-PDP-Type to contain IPv4v6, whose PDP Type
+Number is hexadecimal 8D in TS 29.060 Release 19 §7.7.27. The validator
+rejects other encodings with 5004, after applying the Non-IP prohibition.
+Decoded ULA and IDR tests cover valid and invalid encodings, and a live IDR
+with an invalid value is not forwarded. Other PDP conditions remain open.
+
+**CSG identifier:** TS 29.272 V19.6.0 §7.3.79 requires unused
+least-significant bits of CSG-Id to be zero. TS 23.003 Release 19 §4.7
+defines the identifier as 27 bits, leaving five padding bits in the
+Unsigned32 AVP. The validator rejects nonzero padding with 5004. Decoded
+ULA and IDR tests cover valid and invalid boundaries; a live IDR with invalid
+padding is rejected without forwarding. A valid grouped extension still
+forwards.
+
+**ULA and ULR correlation:** Table 5.2.1.1.1/2 requires Subscription-Data
+in a successful ULA unless the ULR explicitly requested skipping it; §7.3.7
+identifies that request as ULR-Flags bit 2 and allows the HSS to send updated
+data even when the bit is set. Answer validation now uses the corresponding
+forwarded request to enforce this condition. Focused tests cover success with
+and without the skip flag, permitted subscription data, error results, and
+missing-result precedence; the live path discards a violating answer without
+retry and terminates the original request locally.
+
+**IDA and IDR correlation:** TS 29.272 V19.6.0 table 5.2.2.1.1/2 and
+§§5.2.2.1.2 and 7.3.103 require EPS-User-State or
+EPS-Location-Information when the corresponding IDR-Flags bit is set and
+the operation succeeds. The validator checks successful correlated answers;
+error answers remain valid without these fields. Decoded-wire tests cover
+both bits and their combination; a live missing-state answer is discarded
+without retry. Section 5.2.2.1.2 requires DIAMETER_UNABLE_TO_COMPLY when
+Current Location Request is set without EPS Location Information Request.
+The validator rejects DIAMETER_SUCCESS in that case, while leaving other
+failure answers to their own validation; a live case confirms no retry.
+Table 5.2.2.1.1/2 also requires Monitoring-Event-Config-Status when the IDR
+includes a monitoring configuration. For successful IDAs, the validator
+checks the requested normal and deletion reference IDs against returned
+statuses, including when the forwarded request has raw relay AVPs; error
+answers are not required to contain them. TS 29.336 V19.1.0 §8.4.24
+defines the extended status reference and requires its 32-bit placeholder to
+be ignored when present; the dictionary and matching follow that rule.
+Decoded and relay-form tests cover multiple IDs and extended references, and
+a live partial-status answer is discarded without retry. Section 5.2.2.1.2
+identifies each monitoring event by the SCEF-ID and reference pair. The
+validator matches explicit status SCEF-IDs case-insensitively and counts
+distinct requested pairs. Because §8.4.24 makes status SCEF-ID optional,
+an anonymous status can cover one otherwise unmatched pair with the same
+reference; its actual SCEF cannot be established from the answer alone.
+Repeated requests for the same pair are treated as one event. Decoded and
+relay-form tests cover missing, mismatched, repeated and anonymous statuses.
+Other conditional IDA fields remain open, including
+conditions depending on information not observable in the request.
+
+**Session state:** TS 29.272 V19.6.0 §7.1.4 requires S6a/S6d requests
+and application answers to use Auth-Session-State NO_STATE_MAINTAINED (1).
+The validator rejects STATE_MAINTAINED (0), with a live ULR no-forward test.
+Protocol-error answers retain their RFC 6733 error grammar. Section 7.1.4
+also prohibits the base Authorization-Lifetime and Session-Timeout AVPs in
+requests and responses. The validator rejects either with
+DIAMETER_AVP_NOT_ALLOWED (5008) and the offending Failed-AVP, as required by
+RFC 6733 §7.1.5. Decoded-wire tests cover all eight command pairs and generic
+protocol-error answers; live ULR and ULA tests verify no forwarding or retry.
+Vendor-specific AVPs with the same codes are not mistaken for these base AVPs.
+Both M-bit forms are covered: the application dictionary reports a
+mandatory-form AVP as 5001, which is translated to 5008 for these two known,
+prohibited base AVPs.
+This does not claim that all remaining conditional requirements are complete.
+
+**Monitoring deletion:** TS 29.272 V19.6.0 §§7.2.11 and 7.3.25 require
+SCEF-ID when DSR-Flags bit 21 requests deletion of monitoring events.
+The validator returns 5005 with a missing SCEF-ID example; decoded-wire and
+live no-forward tests cover the condition. SCEF-ID is not rejected when that
+bit is clear because the cited requirement does not prohibit its presence.
+Table 5.2.2.2.1/1 and table 7.3.25/1 also constrain Trace-Reference,
+Context-Identifier, TS-Code, SS-Code, eDRX-Related-RAT and
+External-Identifier to their respective withdrawal flags, prohibit context
+identifier zero, and prohibit setting both context withdrawal bits. Focused
+decoded-wire cases exercise these rules;
+live testing confirms rejection and no forwarding of an eDRX group without
+its withdrawal flag and an External-Identifier without bit 26. Subscriber
+state and other contextual conditions cannot be inferred from the message
+alone.
+
+**Reset subscription conditions:** TS 29.272 V19.6.0 table 5.2.4.1.1/1
+permits Subscription-Data or Subscription-Data-Deletion only when Reset-ID
+is present and prohibits sending both. The validator returns 5008 with the
+offending group; decoded-wire and live no-forward tests cover these cases.
+Section 5.2.4.1.2 describes processing the data as if an IDR or DSR were
+received, but whether every command-specific IDR and DSR presence condition
+also applies to the groups carried in RSR remains an open standards question.
+Those additional conditions are not assumed here.
 
 The draft's inherited closure is identifiable from local dictionary sources:
 RFC 6733 base AVPs (including Proxy-Info's Proxy-Host/Proxy-State members),
@@ -569,6 +932,16 @@ standards or privacy. Unmatched answer handling must not invent correlation.
 [§7.5](https://www.rfc-editor.org/rfc/rfc6733.html#section-7.5),
 [OTP `diameter_app`](https://www.erlang.org/doc/apps/diameter/diameter_app.html).
 
+**Screening-answer verification:** TS 29.272 V19.6.0 §7.1.4 requires
+`Auth-Session-State = NO_STATE_MAINTAINED (1)` in S6a/S6d application
+answers. A live-wire 5003 rejection initially failed the production
+dictionary check with 5005 for missing AVP 277; the generated answer now
+includes the required AVP. The regression validates both an E-bit 3002
+protocol-error answer and an E-clear 5003 authorization-rejection answer
+with `opendsc_s6a_validation`. Schema checks accept those supported code
+classes and reject 4000/4999, which OTP's `{answer_message, Code}` cannot
+emit. RFC 6733 §§7.1.3–7.1.5 govern the Result-Code class and E-bit rules.
+
 ## R4. Transport hardening
 
 **Decision:** Add a cold bootstrap `incoming_maxlen` whose proposed default is
@@ -685,9 +1058,8 @@ re-decodes available packet bytes with that dictionary, checks supported
 command/header direction and proxiable-bit requirements, translates OTP
 decode errors, requires answer result information, and checks integer
 width/ranges. It is not a complete implementation of Release 19 conditional
-AVP semantics or all enumerated value domains. In particular, the complete
-RAT-Type domain remains incomplete; no claim of
-complete T024 validation is made.
+AVP semantics or all enumerated value domains. The later RAT-Type domain
+verification below closes that specific gap, not all of T024.
 
 **Rationale:** F10 requires whole-document validation and atomic publication;
 reading routing, role and authorization from separate generations introduces
@@ -707,10 +1079,9 @@ traffic violates the constitution's default-deny rule.
 The following are technical evidence gates, not waivers or claims of
 completion:
 
-1. Verify the complete RAT-Type value domain from the applicable TS 29.212
-   version before completing its semantic validation in T024. No complete
-   RAT-Type inventory is claimed; the QCI/pre-emption follow-up below closes
-   only the domains verified there.
+1. Complete remaining standards-backed conditional and enumerated-value
+   validation under the convergence tasks. T045 closes the verified
+   QCI/pre-emption and RAT-Type domains; T024's validator-core scope is complete.
 2. Verify proxy/resend can satisfy the exact F6 retry, F11 completion,
    malformed-answer, Proxy-Info and wire-preservation contracts on OTP
    29.1.2; otherwise reconcile the API choice before implementation.
@@ -741,9 +1112,59 @@ The production dictionary now implements those domains. A direct inventory
 comparison against the extracted official text verifies every standardized
 and operator-specific QCI without accepting spare/reserved values. The
 validator now checks the verified QCI domain instead of skipping it.
-Nested ULA wire regressions cover standard/operator-specific QCIs and both
-pre-emption states, including rejected reserved/spare and invalid values.
+Nested ULA wire regressions cover all standardized QCIs (1-9, 65-67, 69-76,
+79-80, and 82-85), every operator-specific QCI (128-254), and both
+pre-emption states. Reserved/spare gaps and out-of-range values are rejected.
 The focused suites pass (15 tests), and genuine independent TCP/SCTP relay
 reruns return AIR/ULR 2001 with zero-drop seals; see the F7 report.
-This supersedes earlier QCI-unverified notes only. Full RAT-Type semantics,
-other conditional validation and F12 acceptance remain open.
+This supersedes earlier QCI-unverified notes only. Other conditional validation
+and F12 acceptance remain open.
+
+## RAT-Type domain verification (2026-11-16)
+
+TS 29.272 V19.6.0 §7.3.13 refers to TS 29.212 for RAT-Type values.
+The retained ETSI TS 129 212 V19.1.0 copy identified above, §5.3.31,
+defines exactly 0–5, 1000–1008, 1011–1014, 1021–1024, 1031–1040
+and 2000–2003. The production dictionary lists these 37 values and the
+validator no longer exempts RAT-Type from enumeration membership checking.
+Focused wire tests exercise every defined value and representative gaps and
+boundaries; live loopback forwarding covers 1005, 1031 and 2003. The domain
+defined by TS 29.212 does not establish that each RAT is applicable in every
+S6a/S6d operational context; no context-dependent restriction is inferred.
+T045 and the T024 validator-core task are complete; broader
+conditional-validation tasks remain open.
+
+The focused `ula_nested_qos_enum_domains_test` now exercises the complete QCI
+domain above through decoded ULA wire packets, including every reserved gap
+from 0 through 255 and integer values outside the defined QCI value range.
+This closes the enumerated QCI membership test gap; broader conditional
+requirements remain tracked by the convergence tasks.
+
+## T024 validator core completion (2026-11-16)
+
+The explicit T024 scope is implemented: request and answer wire bytes are
+re-decoded with the production Release 19 dictionary (protocol-error answers
+use the base RFC 6733 dictionary), OTP decode errors are translated to
+protocol validation results, and integer widths/ranges are checked
+recursively. The validation matrix exercises valid and missing-required
+requests and answers for all eight supported command pairs. Focused cases
+also cover invalid nested integer values, reserved enumerated values,
+prohibited session-lifetime AVPs, and a malformed zero-length
+Auth-Session-State AVP that returns 5014 with Failed-AVP rather than crashing.
+`rebar3 eunit --module=opendsc_s6a_validation_tests` passes 56 tests on pinned
+OTP 29.1.2. T024 is complete; the broader Release 19 conditional semantics
+remain tracked by T039, T044, T051, T054, T058, T062 and T069.
+
+## Recursive grouped AVP membership check (2026-11-16)
+
+The predecoded-AVP validation path now walks recognized grouped AVPs using
+their production-dictionary arity. It returns 5005 with the missing required
+member as Failed-AVP and 5009 for a duplicate singleton member, recursively
+including groups nested below another grouped AVP. Focused cases cover a
+missing QoS-Class-Identifier and duplicate QoS-Class-Identifier in a nested
+EPS-Subscribed-QoS-Profile; the existing missing Service-Selection case still
+reports AVP 493. On pinned OTP 29.1.2,
+`rebar3 eunit --module=opendsc_s6a_validation_tests` passes 57 tests and
+`rebar3 fmt --check` passes. This closes only the predecoded required-member
+gap; standards-backed conditional predicates and overall T039/T051 scope
+remain open.

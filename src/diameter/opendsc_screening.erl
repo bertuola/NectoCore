@@ -22,7 +22,8 @@ This module reads no configuration. Callers supply validated policy data.
     applications := value_set(),
     commands := value_set(),
     on_reject := action(),
-    remove_avps := [map()]
+    remove_avps := [map()],
+    origin_node_types := #{binary() => mme | sgsn | combined}
 }.
 -doc "Immutable association of configured peer IDs to partner policies.".
 -type peer_policies() :: #{binary() => policy()}.
@@ -46,7 +47,11 @@ compile(#{id := Id, on_reject := Reject} = Partner) when is_binary(Id), byte_siz
         applications => integers(maps:get(applications, Partner, []), 16#FFFFFFFF),
         commands => integers(maps:get(commands, Partner, []), 16#FFFFFF),
         on_reject => action(Reject),
-        remove_avps => maps:get(remove_avps, Partner, [])
+        remove_avps => maps:get(remove_avps, Partner, []),
+        origin_node_types => maps:from_list([
+            {opendsc_routing:identity_key(Host), Type}
+         || #{origin_host := Host, node_type := Type} <- maps:get(origin_node_types, Partner, [])
+        ])
     }.
 
 -doc """

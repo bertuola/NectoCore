@@ -378,6 +378,27 @@ configuration_readers(_Config) ->
                     <<"opendsc_config validates normalized peer host identities, not the operational-file reader responsibility.">>
             },
             #{
+                parameter => <<"peers[].origin_host">>,
+                module => opendsc_diameter_cb,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_diameter_cb reads origin_host from request and peer context, not peer-file configuration.">>
+            },
+            #{
+                parameter => <<"peers[].origin_host">>,
+                module => opendsc_screening,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_screening reads origin_host from request context, not peer-file configuration.">>
+            },
+            #{
+                parameter => <<"peers[].s6a_node_type">>,
+                module => opendsc_config,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_config validates normalized partner node-type mappings against peer node types; peer-file field decoding is owned by opendsc_config_schema.">>
+            },
+            #{
                 parameter => <<"peers[].origin_realm">>,
                 module => opendsc_config,
                 classification => context_key_collision,
@@ -425,6 +446,20 @@ configuration_readers(_Config) ->
                 classification => context_key_collision,
                 evidence =>
                     <<"opendsc_log reads origin_host from an event context map; it does not read bootstrap configuration.">>
+            },
+            #{
+                parameter => origin_host,
+                module => opendsc_diameter_cb,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_diameter_cb reads origin_host from request and peer context, not bootstrap configuration.">>
+            },
+            #{
+                parameter => origin_host,
+                module => opendsc_screening,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_screening reads origin_host from request context, not bootstrap configuration.">>
             },
             #{
                 parameter => origin_realm,
@@ -1314,6 +1349,7 @@ validate_schema(Schema, Modules) when is_list(Schema) ->
             sctp_parameter_sets,
             <<"peers[].origin_host">>,
             <<"peers[].origin_realm">>,
+            <<"peers[].s6a_node_type">>,
             <<"peers[].port">>,
             routes,
             <<"routes[].realm">>,

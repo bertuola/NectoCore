@@ -1045,31 +1045,51 @@ Failover (RFC 6733 section 5.5.4): when a connection fails with requests pending
 
 Peer admission: CER Origin-Host and Origin-Realm must match a configured peer and the source address must be allowed for it; otherwise DIAMETER_UNKNOWN_PEER (3010). With TLS the certificate identity must also match (F9).
 
-Illustrative planned F12 routing and role entries (schema 3 is not yet implemented):
+Illustrative current schema-3 routing, role, and partner-policy fragment
+(peer definitions omitted):
 
+<!-- example: illustrative; reason: peer definitions are omitted from this schema-3 fragment -->
 ```json
 {
+  "schema_version": 3,
   "routes": [
     {
       "realm": "epc.mnc010.mcc262.3gppnetwork.org",
       "application_id": 16777251,
       "action": "relay",
       "peers": [
-        { "peer_id": "ipx-a", "priority": 10, "weight": 50 },
-        { "peer_id": "ipx-b", "priority": 10, "weight": 50 },
-        { "peer_id": "ipx-backup", "priority": 5, "weight": 100 }
+        { "peer_id": "ipx-a", "priority": 10, "weight": 50 }
       ]
     }
   ],
   "roles": [
     { "realm": "epc.mnc010.mcc262.3gppnetwork.org", "application_id": 16777251, "role": "proxy" }
   ],
-  "default_route": {
-    "action": "relay",
-    "peers": [{ "peer_id": "ipx-a", "priority": 1, "weight": 100 }]
-  }
+  "partners": [{
+    "id": "partner-a",
+    "peer_ids": ["ipx-a"],
+    "inbound_origin_realms": ["partner.example"],
+    "outbound_destination_realms": ["epc.mnc010.mcc262.3gppnetwork.org"],
+    "applications": [16777251],
+    "commands": [316],
+    "on_reject": { "action": "answer", "result_code": 5003 },
+    "remove_avps": [{
+      "application_id": 16777251,
+      "command_code": 316,
+      "path": [{ "vendor_id": 0, "code": 301 }],
+      "max_depth": 1
+    }]
+  }]
 }
 ```
+
+Schema 3 is current for managed configuration; schema-1/2 imports migrate
+with empty `roles` and `partners`, which grants no application permission.
+The only proven removal profile is the root DRMP AVP (vendor 0, code 301)
+for supported S6a/S6d request commands where Release 19 and the production
+dictionary mark it optional. Nested paths and all other removal candidates
+are rejected; this is distinct from screening answer/discard actions and
+does not implement F14 topology hiding.
 
 ### 9.6 Protocol behaviour by role
 

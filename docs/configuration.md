@@ -121,6 +121,7 @@ runtime candidates are rejected without changing the active version.
 | peers[].origin_host | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot; duplicate hosts are case-insensitive | warm | document rejection |
 | peers[].origin_realm | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | warm | document rejection |
 | peers[].direction | peer_file | Enum | required | inbound or outbound; unknown JSON fields reject the complete document | warm | document rejection |
+| peers[].s6a_node_type | peer_file | Enum | optional | mme, sgsn, or combined for requests originated by this peer | warm | document rejection |
 | peers[].address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1; exactly one of address or addresses | warm | document rejection |
 | peers[].port | peer_file | Integer | required | Outbound only, 1 through 65535; forbidden for inbound peers | warm | document rejection |
 | peers[].local_address | peer_file | Literal IP address | required | Required for every peer, inbound or outbound; exactly one of local_address or local_addresses; family must match address | warm | document rejection |
@@ -620,3 +621,15 @@ and applies only the proven DRMP removal profile in proxy mode. The F12 feature
 remains incomplete: conditional AVP semantics, full enum domains, broader
 removal proofs, independent interoperability, and full acceptance are still
 open gates.
+
+An optional peer `s6a_node_type` may be `mme`, `sgsn`, or `combined`.
+Only set it for the configured peer itself: OpenDSC uses it when the admitted
+peer's Origin-Host matches the request's Origin-Host, and does not apply it to
+requests relayed from another origin. Each partner can instead supply an
+`origin_node_types` array of objects with `origin_host` and `node_type`
+(`mme`, `sgsn`, or `combined`). Hosts are matched exactly, case-insensitively,
+within the admitted peer's partner policy; duplicates and conflicts with a
+direct peer's configured node type are rejected. This mapping does not
+authenticate the Origin-Host or grant authorization. Unmapped origins do not
+receive node-type dependent AIR, ULR or PUR validation. Immediate-use
+conditions remain unvalidated because sender intent cannot be inferred.

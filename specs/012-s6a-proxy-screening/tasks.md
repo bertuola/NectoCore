@@ -97,7 +97,7 @@ forwards, no malformed-answer retries, and node liveness.
 - [X] T021 [P] [US3] Add valid/invalid request and answer cases for every supported command in `test/diameter/opendsc_s6a_validation_tests.erl`.
 - [X] T022 [P] [US3] Add generated malformed header, grouped-AVP, and byte-stream properties in `test/governance/opendsc_fuzz_SUITE.erl`.
 - [X] T023 [P] [US3] Add correlated/uncorrelated malformed-answer, no-retry, late-answer, and F11 drain-race cases in `test/routing/opendsc_routing_SUITE.erl`.
-- [ ] T024 [US3] Implement dictionary-aware request/answer validation, OTP decode-error translation, and OTP 29 integer-range checks in `src/diameter/opendsc_s6a_validation.erl`.
+- [X] T024 [US3] Implement dictionary-aware request/answer validation, OTP decode-error translation, and OTP 29 integer-range checks in `src/diameter/opendsc_s6a_validation.erl`.
 - [X] T025 [US3] Integrate decode, validation, admission, screening, routing, and act stages with protocol-error precedence in `src/diameter/opendsc_diameter_cb.erl`.
 - [X] T026 [US3] Construct valid request error answers with required identifiers, Session-Id, ordered Proxy-Info, and Failed-AVP in `src/diameter/opendsc_diameter_cb.erl`.
 - [X] T027 [US3] Discard malformed correlated answers without retry or answering the answer, and terminate the original request with the researched local error when possible in `src/diameter/opendsc_diameter_cb.erl`.
@@ -212,7 +212,28 @@ Deliver each story behind the completed shared foundation and validate it agains
 
 - [X] T043 Resolve and document whether the production forwarding path must use OTP proxy/resend callbacks or the explicit `diameter:call/4` path, proving the selected approach preserves F6 retry and F11 drain behavior per plan: OTP callback integration (partial).
 - [ ] T044 Implement standards-verified conditional AVP requirement validation for supported S6a/S6d commands and add valid/invalid conditional cases per FR-005, US3/AC4, and SC-003 (partial).
-- [ ] T045 Verify complete RAT-Type and QoS-Class-Identifier enumerated domains from authoritative specifications, validate those domains, and add boundary/invalid-value tests per FR-005 and SC-003 (partial).
+  Partial progress: AIR mutual exclusion, ULA/IDR subscription and APN rules,
+  ULA/PUA success flags, request-dependent ULA subscription data, S6a/S6d
+  session-state values and prohibited lifetime AVPs, selected PDP context rules,
+  specified DSR monitoring and withdrawal conditions, RSR reset/subscription
+  group conditions, and NR measurement-list and M6/M7 collection-period
+  conditions are validated. Configured direct-origin
+  MME and SGSN node types enable AIR group and ULR/PUR flag checks;
+  Item-Number is required for multiple authentication vectors; configured
+  partner-scoped Origin-Host mappings cover relayed origins. ULA and IDR
+  Subscriber-Status barring dependencies, ULA default-APN presence and
+  nonzero, unique APN context identifiers are checked; exact duplicate APN
+  service selections and selected monitoring dependencies are rejected. Seven
+  monitoring AVPs use the specified Unsigned32 wire type and their defined
+  value domains are checked; active Monitoring-Type, location type and accuracy
+  values and periodic communication timing dependencies are checked.
+  Monitoring report reachability, PDN status and selected PDN type/Non-IP
+  conditions are checked; remaining report conditions are not yet fully
+  validated.
+  Immediate-use intent, unmapped origins, applicability of IDR/DSR conditions
+  to RSR data, and other conditions remain open. See `research.md` and
+  `docs/interop/F12-acceptance.md` for evidence.
+- [X] T045 Verify complete RAT-Type and QoS-Class-Identifier enumerated domains from authoritative specifications, validate those domains, and add boundary/invalid-value tests per FR-005 and SC-003. The production dictionary and focused wire tests cover the TS 29.212 V19.1.0 §5.3.31 RAT-Type and §5.3.17 QCI domains; see `research.md`.
 - [X] T046 Extend generated malformed header and encoding cases through the live Diameter listener, asserting node survival, no forwarding, and protocol-required 5011, 5014, and 3008 replies per US3/AC3 and SC-004.
 - [X] T047 Resolve the delegated `same_id_retry` failure and verify SCTP forwarding in an SCTP-enabled run; the retry case and all 17 SCTP routing-group cases pass per FR-006, US1/AC5, and plan: F6 preservation.
 - [ ] T048 Run authorized proxy, screening-rejection, and validation-rejection scenarios against an independent Diameter implementation and record reproducible evidence per FR-011 and SC-007 (missing).
@@ -240,3 +261,37 @@ Deliver each story behind the completed shared foundation and validate it agains
 - [ ] T058 Complete standards-backed Release 19 conditional and enumerated-value validation, including RAT-Type and QoS-Class-Identifier domains, and add focused valid/invalid tests per FR-005, US3/AC4, and SC-003 (partial).
 - [ ] T059 Resolve the remaining full-suite and dependency/tool-audit failures, then rerun and record the ordered pinned-OTP acceptance sequence and coverage per SC-005, plan: acceptance, and Constitution XI (partial).
 - [ ] T060 Run and record authorized proxy, screening-rejection, and validation-rejection scenarios against an independently implemented Diameter peer per FR-011, SC-007, and Constitution XVII (missing).
+
+## Phase 14: Convergence
+
+- [ ] T061 CRITICAL Run authorized proxy, screening-rejection, and validation-rejection scenarios against an independently implemented Diameter peer and record implementation, version, transport, synthetic results, and blockers in `docs/interop/F12-s6a-proxy.md` per FR-011, SC-007, and Constitution XVII (missing).
+- [ ] T062 Complete standards-backed Release 19 conditional and enumerated-value validation, including TS 29.272 §7.1.4's prohibited session-related AVPs, and add valid and invalid decoded-wire and no-forward tests in `src/diameter/opendsc_s6a_validation.erl` and relevant test suites per FR-005, US3/AC2-4, and SC-003 (partial).
+- [X] T063 Establish standards-valid screening rejection Result-Code and answer-AVP combinations; restrict unsupported configurations or construct compliant answers and add schema and live-wire tests in `src/config/opendsc_config_schema.erl`, `src/diameter/opendsc_diameter_cb.erl`, and relevant test suites per FR-004 and US2/AC4 (partial). Screening configuration rejects 4xxx codes; schema tests cover 3002/5003 acceptance and 4000/4999 rejection. Live-wire 3002 (E bit set) and 5003 answers validate against the S6a dictionary, including required Auth-Session-State.
+- [X] T064 Exercise valid authorized requests and corresponding answers for all eight supported S6a/S6d command pairs through the live proxy path, preserving forwarding semantics, in `test/routing/opendsc_routing_SUITE.erl` or an equivalent integration suite per US3/AC4 and SC-003; `s6a_command_pair_forwarding` passes on pinned OTP 29.1.2.
+- [ ] T065 Resolve the recorded full-suite and required dependency/tool-audit failures, then rerun the ordered pinned-OTP acceptance sequence and record results and combined coverage in `docs/interop/F12-acceptance.md` per SC-005, plan: acceptance, and Constitution XI (partial).
+- [X] T066 Verify configured `incoming_maxlen` boundary handling and binary decoding across applicable supported TLS and IPv6 transport paths, adding focused integration tests or recording explicit environment blockers per plan: resource hardening (partial). IPv4 and IPv6 SCTP integration cases verify 516-byte rejection, 512-byte acceptance, and binary capability values. TLS remains unsupported by the production service/configuration (`transport` is limited to TCP/SCTP); the separate TLS spike cannot exercise `incoming_maxlen`.
+- [X] T067 Correct the public `validate_f12_candidates/3` documentation and reconcile the schema-3 example/status in `docs/project-plan.md` §9.5 with the implemented configuration and proven removal profile per plan: documentation and Constitution XII (partial).
+
+## Phase 15: Convergence
+
+- [ ] T068 CRITICAL Run authorized proxy, screening-rejection, and validation-rejection scenarios against an independently implemented Diameter peer and record its implementation, version, transport, synthetic results, and blockers in `docs/interop/F12-s6a-proxy.md` per FR-011, SC-007, and Constitution XVII (missing).
+- [ ] T069 Resolve how standards-required AIR sender node type and other contextual predicates are supplied, then complete the remaining Release 19 conditional and value-domain validation with valid/invalid tests and no-forward assertions per FR-005, US3/AC2-4, and SC-003 (partial).
+- [X] T070 Establish standards-valid screening rejection Result-Code and required answer-AVP combinations; reject unsupported configurations or construct compliant answers, with schema and live-wire tests per FR-004 (partial). Screening configuration rejects 4xxx codes; schema tests cover 3002/5003 acceptance and 4000/4999 rejection. Live-wire 3002 (E bit set) and 5003 answers validate against the S6a dictionary, including required Auth-Session-State.
+- [X] T071 Exercise valid authorized requests and answers for all eight supported S6a/S6d command pairs through the live proxy path, preserving required forwarding semantics per US3/AC4 and SC-003; verified by `s6a_command_pair_forwarding` on pinned OTP 29.1.2.
+- [ ] T072 Resolve recorded full-suite and required dependency/tool-audit failures, then rerun the ordered pinned-OTP acceptance sequence and record results and combined coverage in `docs/interop/F12-acceptance.md` per plan: acceptance and Constitution XI (partial).
+- [X] T073 Verify configured `incoming_maxlen` boundaries and binary decoding across applicable supported TLS and IPv6 paths, adding focused integration tests or recording explicit environment blockers per plan: resource hardening (partial). IPv4 and IPv6 SCTP integration cases verify 516-byte rejection, 512-byte acceptance, and binary capability values. TLS remains unsupported by the production service/configuration (`transport` is limited to TCP/SCTP); the separate TLS spike cannot exercise `incoming_maxlen`.
+- [X] T074 Correct `validate_f12_candidates/3` documentation and reconcile the schema-3 example and status in `docs/project-plan.md` §9.5 with implemented behavior per plan: documentation and Constitution XII (partial).
+
+## Phase 16: Convergence
+
+- [ ] T075 CRITICAL Run and record authorized proxy, screening-rejection, and validation-rejection scenarios against an independent Diameter implementation per FR-011, SC-007, and Constitution XVII (missing).
+- [ ] T076 Resolve the remaining standards-backed conditional validation gaps, including AIR immediate-use and RAT/context-dependent predicates, with valid/invalid tests and no-forward assertions per FR-005, US3/AC2-4, and SC-003 (partial).
+- [X] T077 Establish standards-valid screening Result-Code and answer-AVP combinations; constrain configuration and add schema/live-wire coverage per FR-004 and US2/AC1,3 (partial). Screening configuration rejects 4xxx codes; schema tests cover 3002/5003 acceptance and 4000/4999 rejection. Live-wire 3002 (E bit set) and 5003 answers validate against the S6a dictionary, including required Auth-Session-State; the full routing suite passes.
+- [ ] T078 Resolve full-suite and dependency/audit failures, then complete and record the pinned ordered acceptance sequence and coverage gate per SC-005, plan: acceptance, and Constitution XI (partial).
+- [X] T079 Verify `incoming_maxlen` boundary and binary-decoding behavior across supported TLS and IPv6 paths, or record explicit environment blockers per plan: resource hardening (partial). IPv4 and IPv6 SCTP integration cases verify 516-byte rejection, 512-byte acceptance, and binary capability values. TLS remains unsupported by the production service/configuration (`transport` is limited to TCP/SCTP); the separate TLS spike cannot exercise `incoming_maxlen`.
+
+## Phase 17: Convergence
+
+- [ ] T080 CRITICAL Run and record an authorized S6a/S6d proxy, screening-rejection, and validation-rejection exchange with an independent Diameter implementation, including its actual version, transport, and synthetic results per FR-011, SC-007, and Constitution XVII (missing).
+- [ ] T081 Establish trusted context for AIR immediate-use and RAT-specific conditional validation; implement only standards-verified predicates and add valid/invalid no-forward tests per FR-005, US3/AC2-4, and SC-003 (partial).
+- [ ] T082 CRITICAL Resolve the recorded full-suite and dependency/tool-audit failures, rerun EUnit and Common Test on the pinned OTP in one coverage base, achieve the 80% coverage gate, and record the ordered acceptance results per SC-005, plan: acceptance, and Constitution XI (partial). Pinned full run now passes 964 EUnit and 330 CT tests (one Windows-only skip), with 81.58% combined coverage; static checks, release assembly, catalogues, README, and strict ExDoc pass. Dependency checks/audits still refuse the pre-existing dirty source worktree, so T082 remains open.

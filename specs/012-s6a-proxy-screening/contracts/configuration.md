@@ -57,6 +57,13 @@ formed. Inbound policy checks Origin-Realm; outgoing candidate eligibility
 checks the separate Destination-Realm list; both check application and
 command. All checks use the request's captured generation.
 
+An optional partner `origin_node_types` array maps exact Origin-Host values
+to `mme`, `sgsn`, or `combined` node types for node-specific validation.
+Duplicate case-insensitive hosts and conflicts with a directly connected
+peer's configured `s6a_node_type` are rejected. This mapping is scoped to the
+admitted peer's partner, does not authenticate Origin-Host, and does not
+authorize traffic. Unmapped origins retain unknown node type.
+
 An optional AVP removal names an exact S6a/S6d command and an ordered
 vendor-ID/code path to the target, with an explicit bounded maximum depth.
 It removes all occurrences of the target at that path, only on proxied
