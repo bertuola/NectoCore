@@ -15,6 +15,8 @@
     User-Name
     Result-Code
     Proxy-Info
+    Proxy-Host
+    Proxy-State
     Route-Record
     Failed-AVP
 
@@ -28,12 +30,52 @@
     XRES               1448 OctetString MV
     AUTN               1449 OctetString MV
     KASME              1450 OctetString MV
+    3GPP-Charging-Characteristics 13 UTF8String V
+    ProSe-Subscription-Data 3701 Grouped V
+    ProSe-Permission   3702 Unsigned32 MV
+    ProSe-Allowed-PLMN 3703 Grouped MV
+    ProSe-Direct-Allowed 3704 Unsigned32 MV
+    Job-Type           1623 Enumerated V
+    Area-Scope         1624 Grouped V
+    Authorized-Discovery-Range 3708 Unsigned32 MV
+    SF-ULR-Timestamp   1729 Time V
+    SF-Provisional-Indication 1730 Enumerated V
 
 @enum RAT-Type
     EUTRAN 1004
     UTRAN 1000
 
+@enum SF-Provisional-Indication
+    PROVISIONAL_ULR 0
+
+@enum Job-Type
+    IMMEDIATE_MDT_ONLY 0
+    LOGGED_MDT_ONLY 1
+    TRACE_ONLY 2
+    IMMEDIATE_MDT_AND_TRACE 3
+    RLF_REPORT_ONLY 4
+    RCEF_REPORT_ONLY 5
+    LOGGED_MBSFN_MDT 6
+    5GC_UE_LEVEL_MEASUREMENTS_ONLY 7
+    TRACE_AND_5GC_UE_LEVEL_MEASUREMENTS 8
+    IMMEDIATE_MDT_AND_5GC_UE_LEVEL_MEASUREMENTS 9
+    TRACE_AND_IMMEDIATE_MDT_AND_5GC_UE_LEVEL_MEASUREMENTS 10
+    RRC_REPORT 11
+    IMMEDIATE_MDT_AND_LOGGED_MDT 12
+
 @grouped
+    Area-Scope ::= < AVP Header: 1624 10415 >
+        *[ AVP ]
+    ProSe-Subscription-Data ::= < AVP Header: 3701 10415 >
+        { ProSe-Permission }
+        *[ ProSe-Allowed-PLMN ]
+        [ 3GPP-Charging-Characteristics ]
+        *[ AVP ]
+    ProSe-Allowed-PLMN ::= < AVP Header: 3703 10415 >
+        [ Visited-PLMN-Id ]
+        [ Authorized-Discovery-Range ]
+        [ ProSe-Direct-Allowed ]
+        *[ AVP ]
     Authentication-Info ::= < AVP Header: 1413 10415 >
         *[ E-UTRAN-Vector ]
         *[ AVP ]
@@ -56,6 +98,8 @@
         { ULR-Flags }
         { Visited-PLMN-Id }
         [ Destination-Host ]
+        [ SF-ULR-Timestamp ]
+        [ SF-Provisional-Indication ]
       * [ Proxy-Info ]
       * [ Route-Record ]
       * [ AVP ]

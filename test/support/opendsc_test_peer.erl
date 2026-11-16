@@ -3,6 +3,7 @@
 -export([
     packet/1,
     recv/2,
+    recv/3,
     cer/3,
     answer/3,
     peer_up/3,
@@ -34,13 +35,15 @@ answer(#diameter_header{} = H, Name, Fields) ->
         msg = [Name | Fields]
     }).
 recv(Socket, Timeout) ->
+    recv(Socket, Timeout, diameter_gen_base_rfc6733).
+recv(Socket, Timeout, Dictionary) ->
     case gen_tcp:recv(Socket, 4, Timeout) of
         {ok, <<V:8, Len:24>>} when Len >= 20 ->
             case gen_tcp:recv(Socket, Len - 4, Timeout) of
                 {ok, Rest} ->
                     {ok,
                         diameter_codec:decode(
-                            diameter_gen_base_rfc6733, <<V:8, Len:24, Rest/binary>>
+                            Dictionary, <<V:8, Len:24, Rest/binary>>
                         )};
                 Error ->
                     Error

@@ -3,7 +3,7 @@
 ## Local entry point
 
 `make interop` runs the supported full local profile. The Makefile is the
-stable user entry point; vendor lifecycle and traffic-generation details
+stable user entry point; independent-peer lifecycle and traffic-generation details
 remain in operator-supplied scripts or documented manual checkpoints. It
 must not encode vendor credentials, redistribute peer binaries, or call
 undocumented vendor APIs.
@@ -13,11 +13,11 @@ The local profile:
 1. Validates private configuration, ignored paths, peer endpoints, runtime
    versions, evidence permissions, required network isolation, and capture
    capability.
-2. Starts only the configured commercial EPC components or pauses for the
+2. Starts only the configured independent peer components or pauses for the
    operator to configure and start the MME/HSS, then confirms that the
    operator-managed peers are ready. Already-running peers remain
    operator-owned and are not stopped by the lab.
-3. Starts OpenDSC and waits for both commercial MME/HSS peers using bounded,
+3. Starts OpenDSC and waits for the independent MME/HSS peers using bounded,
    observable readiness checks.
 4. Runs each case or presents an explicit manual trigger; starts capture
    before case traffic; records observed outcomes.
@@ -33,18 +33,18 @@ Required operator configuration is kept in an ignored file or secure
 environment. It includes the selected container/VM profile, MME and HSS
 addresses/identities, primary and alternate HSS endpoints, OpenDSC endpoint,
 transport, distinct OpenDSC listener ports for each inbound peer,
-vendor-provided lifecycle/trigger hook paths, and license references. Secrets
+peer lifecycle/trigger hook paths, and applicable license references. Secrets
 and real network identities are never printed or copied into tracked files.
 
 Hooks use an executable file path and documented arguments (for example
 `up`, `ready`, `configure <case-id> <peer-profile>`,
 `trigger <case-id>`, `down`); commands are invoked as argument vectors, not
 evaluated shell strings. For a direction-specific case, `configure` prepares
-the commercial peer without starting traffic; OpenDSC capture is then started,
+the independent peer without starting traffic; OpenDSC capture is then started,
 the lab restarts only its own OpenDSC process under the selected peer
 configuration, and the case trigger follows the bounded node/peer readiness
 checks. A missing or unsuccessful configure operation blocks the case.
-Operator-managed commercial peers are never stopped by the lab. If automation
+Operator-managed independent peers are never stopped by the lab. If automation
 is absent, a local operator can configure peers and perform a manual trigger,
 but the result passes only when independent wire and OpenDSC evidence is
 collected. The noninteractive CI profile cannot substitute these manual
@@ -52,11 +52,11 @@ checkpoints.
 
 ## CI entry point
 
-`make interop-ci` runs the non-root CI profile using the same commercial EPC
+`make interop-ci` runs the non-root CI profile using the same independent
 MME/HSS implementation. CI is noninteractive and must not invoke `sudo`,
 change host networking, or start a privileged container. Use unprivileged
 ports and a rootless isolated network supported by the actual runner and
-vendor image.
+peer deployment.
 
 The CI job performs preflight and then the rootless cases in
 [scenarios.md](scenarios.md). It exits nonzero for failed cases, missing
@@ -65,8 +65,8 @@ unsafe/missing capture, or absent result files. It does not silently skip a
 required scenario or substitute project-owned peers.
 
 The workflow is limited to trusted revisions and an isolated runner. It must
-not execute fork/untrusted pull-request code with vendor credentials, licensed
-artifacts, or access to the commercial network.
+not execute fork/untrusted pull-request code with credentials, licensed
+artifacts, or access to the lab network.
 
 ## Exit and cleanup behavior
 
@@ -98,9 +98,12 @@ inspection or unsupported addressing blocks the run. These checks do not
 prove physical isolation: the operator must also ensure the network is not
 bridged or routed to production.
 
-Preflight requires an explicit operator confirmation of vendor authorization
+Preflight requires an explicit operator confirmation of peer authorization
 and synthetic data; it does not independently verify a vendor license or
 prove that a peer is independent. Those claims and peer readiness must be
 established by the authorized lab and scenario evidence before acceptance.
+The existing `VENDOR_LICENSE_REF` field may identify an applicable
+open-source license rather than a commercial license; it is an operator
+reference, not proof of license compliance or peer independence.
 The private configuration file and evidence parent must be owner-only; their
 parent directories must not be writable by other users.

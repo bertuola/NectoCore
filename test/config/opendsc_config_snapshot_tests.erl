@@ -71,6 +71,102 @@ captured_reference_survives_later_commits_test() ->
         ?assertNotEqual(maps:get(routing, Captured), maps:get(routing, persistent_term:get(?KEY)))
     end).
 
+peer_revisions_are_stable_for_unchanged_definitions_test() ->
+    {ok, Operational, _} = opendsc_config_schema:decode(doc([]), #{}),
+    {ok, First} = opendsc_config:prepare_snapshot(1, Operational, #{}, undefined),
+    {ok, Same} = opendsc_config:prepare_snapshot(2, Operational, #{}, First),
+    Peer = hd(maps:get(peers, Operational)),
+    ChangedOperational = Operational#{peers => [Peer#{port => 3870}]},
+    {ok, Changed} = opendsc_config:prepare_snapshot(3, ChangedOperational, #{}, Same),
+    ?assertEqual(
+        maps:get(<<"out">>, maps:get(peer_revisions, First)),
+        maps:get(<<"out">>, maps:get(peer_revisions, Same))
+    ),
+    ?assertNotEqual(
+        maps:get(<<"out">>, maps:get(peer_revisions, Same)),
+        maps:get(<<"out">>, maps:get(peer_revisions, Changed))
+    ).
+
+policy_compilation_publishes_with_the_matching_generation_test() ->
+    with_manager(fun() ->
+        RemovalRule = #{
+            <<"application_id">> => 16777251,
+            <<"command_code">> => 316,
+            <<"max_depth">> => 1,
+            <<"path">> => [#{<<"vendor_id">> => 0, <<"code">> => 301}]
+        },
+        Partner = #{
+            <<"id">> => <<"partner-a">>,
+            <<"peer_ids">> => [<<"out">>],
+            <<"inbound_origin_realms">> => [<<"origin.example">>],
+            <<"outbound_destination_realms">> => [<<"home.example.net">>],
+            <<"applications">> => [16777251],
+            <<"commands">> => [316],
+            <<"on_reject">> => #{<<"action">> => <<"discard">>},
+            <<"remove_avps">> => [RemovalRule]
+        },
+        Candidate = (doc([]))#{
+            <<"schema_version">> => 3,
+            <<"partners">> => [Partner],
+            <<"roles">> => [
+                #{
+                    <<"realm">> => <<"home.example.net">>,
+                    <<"application_id">> => 16777251,
+                    <<"role">> => <<"proxy">>
+                }
+            ]
+        },
+        ?assertMatch({ok, #{outcome := applied, version := 2}}, opendsc_config:apply(1, Candidate)),
+        {ok, Snapshot} = opendsc_config:snapshot(),
+        ?assertEqual(
+            #{{<<"home.example.net">>, 16777251} => proxy},
+            maps:get(roles, Snapshot)
+        ),
+        Policies = maps:get(partner_policies, Snapshot),
+        ?assertEqual(
+            allow,
+            opendsc_screening:check(
+                outbound,
+                <<"HOME.EXAMPLE.NET">>,
+                16777251,
+                316,
+                maps:get(<<"out">>, Policies)
+            )
+        ),
+        ?assertMatch(
+            [
+                #{
+                    application_id := 16777251,
+                    command_code := 316,
+                    path := [#{vendor_id := 0, code := 301}]
+                }
+            ],
+            maps:get(remove_avps, maps:get(<<"out">>, Policies))
+        ),
+        ?assertEqual(Snapshot, persistent_term:get(?KEY)),
+        Invalid = Candidate#{
+            <<"partners">> => [
+                Partner#{<<"remove_avps">> => [
+                    RemovalRule#{<<"path">> => [#{<<"vendor_id">> => 0, <<"code">> => 263}]}
+                ]}
+            ]
+        },
+        ?assertMatch(
+            {error, #{outcome := rejected}},
+            opendsc_config:apply(2, Invalid)
+        ),
+        ?assertEqual({error, {version_conflict, 2}}, opendsc_config:apply(1, Candidate)),
+        ?assertEqual(Snapshot, persistent_term:get(?KEY)),
+        ?assertMatch(
+            {ok, #{version := 3, rollback_source := 1}},
+            opendsc_config:rollback(2, 1)
+        ),
+        {ok, RolledBack} = opendsc_config:snapshot(),
+        ?assertEqual(3, maps:get(version, RolledBack)),
+        ?assertEqual(#{}, maps:get(roles, RolledBack)),
+        ?assertEqual(#{}, maps:get(partner_policies, RolledBack))
+    end).
+
 replay_trace_matches_versions_test() ->
     with_manager(fun() ->
         Trace = [{apply, [<<"a.example.net">>]}, invalid, {apply, [<<"b.example.net">>]}, stale],

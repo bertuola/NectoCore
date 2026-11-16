@@ -43,9 +43,11 @@ registered_manager_uses_redacted_status_callback_test() ->
 
 manager_rejects_version_content_alias_test() ->
     Operational = #{
-        schema_version => 2,
+        schema_version => 3,
         peers => [],
         routes => [],
+        partners => [],
+        roles => [],
         sctp_parameter_sets => #{}
     },
     {ok, Snapshot} = opendsc_config:prepare_snapshot(9, Operational, #{}, undefined),
@@ -71,9 +73,11 @@ manager_rejects_version_content_alias_test() ->
 
 manager_accepts_matching_version_content_test() ->
     Operational = #{
-        schema_version => 2,
+        schema_version => 3,
         peers => [],
         routes => [],
+        partners => [],
+        roles => [],
         sctp_parameter_sets => #{}
     },
     {ok, Snapshot} = opendsc_config:prepare_snapshot(9, Operational, #{}, undefined),
@@ -96,9 +100,11 @@ manager_accepts_matching_version_content_test() ->
 
 manager_high_water_includes_known_history_test() ->
     Operational = #{
-        schema_version => 2,
+        schema_version => 3,
         peers => [],
         routes => [],
+        partners => [],
+        roles => [],
         sctp_parameter_sets => #{}
     },
     {ok, Snapshot} = opendsc_config:prepare_snapshot(5, Operational, #{}, undefined),

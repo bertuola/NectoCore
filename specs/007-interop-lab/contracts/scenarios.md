@@ -1,6 +1,6 @@
 # F7 Independent Scenario Contract
 
-The commercial EPC's MME and HSS are the independent endpoints. Cases use
+Independently implemented MME and HSS peers are the endpoints. Cases use
 their own Diameter implementation. The full local profile runs TCP and, when
 F8 prerequisites hold, single-homed SCTP. CI runs only the supported,
 non-root TCP subset. Each case must record expected and observed behavior,
@@ -10,7 +10,7 @@ OpenDSC event/alarm/routing references, and a verified header-only capture.
 
 | Group | Minimum wire behavior | Pass evidence |
 |---|---|---|
-| F1 capabilities/admission | Configured peers exchange CER/CEA successfully with required identities and capabilities; duplicate/direction cases from F1 are included where the commercial stack can drive them. | Captured command, flags, and correlation header; result manifest with observed CEA code and privacy-safe peer event. |
+| F1 capabilities/admission | Configured peers exchange CER/CEA successfully with required identities and capabilities; duplicate/direction cases from F1 are included where the independent stack can drive them. | Captured command, flags, and correlation header; result manifest with observed CEA code and privacy-safe peer event. |
 | F1 watchdog/disconnect | DWR/DWA remains healthy; DPR/DPA closes the selected peer without disrupting the other connected peer. | Captured command/flags/correlation; peer-up/watchdog/DPR/down events and bounded close outcome. |
 | F1 unknown source | A source not configured for admission sends CER; OpenDSC responds with CEA 3010 and closes without peer-up. | Capture and `diameter.peer.admission_rejected` reason; no successful peer admission. |
 | F3 ULR/ULA | MME's ULR is relayed to the HSS and ULA is returned to the MME. | Header capture plus sanitized test observation of Result-Code/End-to-End correlation and routing events. |
@@ -22,7 +22,7 @@ OpenDSC event/alarm/routing references, and a verified header-only capture.
 
 ## CI subset
 
-CI includes the scenarios in the table that the commercial EPC images can run
+CI includes the scenarios in the table that the independent peers can run
 without root, at minimum:
 
 - F1 configured-peer establishment, watchdog/disconnect when supported, and
@@ -48,7 +48,7 @@ run its build, test, documentation, and workflow checks in the repository
 acceptance sequence rather than recording it as a passed lab scenario with no wire capture. These
 coverage checks do not replace case evidence or feature-report validation.
 F4 scenario validation and event binding are implemented, as are strict
-per-case peer/configuration snapshots. Independent commercial-run provenance,
+per-case peer/configuration snapshots. Independent-run provenance,
 full scenario-driver coverage, and final report acceptance remain gated; an
 overall passing result is unavailable until those gates and all required
 independent cases pass.
@@ -57,6 +57,6 @@ independent cases pass.
 
 Each result is `passed`, `failed`, `blocked`, or `not_run`. `passed` requires
 all applicable wire, OpenDSC and evidence assertions. `blocked` includes
-missing commercial test capability, licenses, runner support or capture
+missing independent-peer capability, licenses, runner support or capture
 verification. Never infer a T flag, CEA code, or HSS delivery from logs alone
 when the case requires capture evidence.

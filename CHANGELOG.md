@@ -11,6 +11,11 @@ increment is planned to increase the minor version.
 
 ### Added
 
+- F12 screening and role-selection work in progress: schema-3 partner policies,
+  callback screening, and independent realm/Application-Id role selection are
+  implemented locally. The production S6a/S6d dictionary remains unregistered
+  pending decode and standards-value gates; proxy validation and acceptance
+  are incomplete.
 - F11 operational lifecycle implementation in progress: local liveness and
   readiness API, `Type=notify` systemd unit, bounded request draining,
   protected backup/restore CLI, and operator-driven release upgrade/rollback.

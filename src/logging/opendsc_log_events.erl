@@ -444,6 +444,47 @@ events() ->
             ]
         ),
         definition(
+            <<"diameter.screening.rejected">>,
+            <<"A request was rejected by a partner screening rule.">>,
+            warning,
+            [
+                {partner_id, <<"Configured partner identifier, when available.">>},
+                {screening_rule, <<"Bounded screening rule category.">>},
+                {screening_action, <<"Configured answer or discard action.">>}
+            ]
+        ),
+        definition(
+            <<"diameter.screening.spoofed">>,
+            <<"A request origin realm did not match its connection partner.">>,
+            warning,
+            [
+                {partner_id, <<"Configured partner identifier.">>},
+                {screening_rule, <<"Bounded origin-realm screening category.">>}
+            ]
+        ),
+        definition(
+            <<"diameter.validation.failed">>,
+            <<"A request, answer or modified request failed validation.">>,
+            warning,
+            [
+                {validation_stage, <<"Bounded request, answer or modification stage.">>},
+                {result_code, <<"Diameter error code, when available.">>},
+                {avp_code, <<"Offending AVP code, when available.">>},
+                {avp_vendor_id, <<"Offending AVP vendor identifier, when available.">>}
+            ]
+        ),
+        definition(
+            <<"diameter.policy.modified">>,
+            <<"A configured proxy policy removed an AVP.">>,
+            debug,
+            [
+                {partner_id, <<"Configured partner identifier.">>},
+                {rule_index, <<"Configured removal rule's one-based index.">>},
+                {avp_code, <<"Removed AVP code.">>},
+                {avp_vendor_id, <<"Removed AVP vendor identifier, when applicable.">>}
+            ]
+        ),
+        definition(
             <<"diameter.routing.failover">>,
             <<"An alternate eligible peer attempt started after connection failure, opt-in timeout or configured E-bit base Result-Code; not a delivery guarantee.">>,
             info,
@@ -628,6 +669,7 @@ sensitivity(session_id) -> never_log;
 sensitivity(imsi_mnc_digits) -> never_log;
 sensitivity(msisdn_country_code_length) -> never_log;
 sensitivity(peer_id) -> configured_identifier;
+sensitivity(partner_id) -> configured_identifier;
 sensitivity(alarm_object_id) -> configured_identifier;
 sensitivity(route_peer_id) -> configured_identifier;
 sensitivity(session_id_hash) -> derived_correlation;
@@ -645,6 +687,8 @@ sensitivity(application_id) -> protocol_metadata;
 sensitivity(hop_by_hop_id) -> protocol_metadata;
 sensitivity(end_to_end_id) -> protocol_metadata;
 sensitivity(result_code) -> protocol_metadata;
+sensitivity(avp_code) -> protocol_metadata;
+sensitivity(avp_vendor_id) -> protocol_metadata;
 sensitivity(_) -> operational.
 
 field_meaning(ts) ->
@@ -762,6 +806,13 @@ allowed_fields() ->
                 from_version,
                 to_version,
                 route_peer_id,
+                partner_id,
+                screening_rule,
+                screening_action,
+                validation_stage,
+                rule_index,
+                avp_code,
+                avp_vendor_id,
                 route_tier,
                 priority,
                 session_id_hash,
@@ -808,6 +859,10 @@ allowed_fields() ->
 -spec level(binary(), map()) -> error | warning | info | debug.
 level(<<"diameter.routing.forwarded">>, _) -> debug;
 level(<<"diameter.routing.selected">>, _) -> debug;
+level(<<"diameter.policy.modified">>, _) -> debug;
+level(<<"diameter.screening.rejected">>, _) -> warning;
+level(<<"diameter.screening.spoofed">>, _) -> warning;
+level(<<"diameter.validation.failed">>, _) -> warning;
 level(<<"diameter.routing.failover">>, _) -> info;
 level(<<"alarm.raised">>, _) -> warning;
 level(<<"alarm.changed">>, _) -> warning;

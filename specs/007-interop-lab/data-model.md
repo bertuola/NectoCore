@@ -1,7 +1,7 @@
 # F7 Lab Data Model
 
-F7 stores local and CI run evidence, not commercial peer configuration or
-subscriber data. Public Markdown documents record approved commercial product
+F7 stores local and CI run evidence, not private peer configuration or
+subscriber data. Public Markdown documents record approved independent product
 and stack versions, use placeholders for real network identities, and contain
 only sanitized outcomes.
 

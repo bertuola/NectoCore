@@ -46,6 +46,7 @@ envelope_test() ->
     Packet = request(),
     {ok, E} = opendsc_routing:envelope(Packet),
     ?assertEqual(<<"home.example.net">>, maps:get(realm, E)),
+    ?assertEqual(<<"example.net">>, maps:get(origin_realm, E)),
     Safe = opendsc_routing:context(Packet),
     ?assertEqual(64, byte_size(maps:get(session_id_hash, Safe))),
     ?assertEqual(nomatch, binary:match(term_to_binary(Safe), <<"private-session">>)),

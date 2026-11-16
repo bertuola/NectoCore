@@ -33,13 +33,13 @@ link to captures.
 ### User Story 2 - Run the independent subset in CI (Priority: P1)
 
 The project team runs a bounded interoperability subset in CI so protocol
-regressions are detected against the MME and HSS from the commercial EPC
-core without requiring root privileges.
+regressions are detected against independently implemented MME and HSS
+peers without requiring root privileges.
 
 **Why this priority**: Repeatable independent evidence on changes prevents
 the integration check from being deferred to infrequent manual lab runs.
 
-**Independent Test**: Run the CI subset using the commercial MME and HSS
+**Independent Test**: Run the CI subset using the independent MME and HSS
 instances and verify that result artifacts show the required scenarios and
 outcomes.
 
@@ -81,15 +81,15 @@ verify that its implementation, scenario, outcome, and capture are recorded.
   the blocked scenario and do not report the independent-interoperability
   acceptance as passed.
 - CI is triggered from an untrusted pull request or cannot access an
-  authorized commercial test system: do not expose vendor credentials or run
-  untrusted code on the commercial lab; keep the independent CI run pending.
+  authorized independent test system: do not expose credentials or run
+  untrusted code on the lab; keep the independent CI run pending.
 - A capture contains real identifiers or other sensitive values: keep it in
   an access-controlled local or CI artifact and do not commit it.
-- The CI runner cannot start the authorized commercial EPC peers as
+- The CI runner cannot start the authorized independent peers as
   unprivileged services: mark the independent CI scenarios blocked; do not
   replace them with OpenDSC-owned peers.
-- SCTP multihoming is requested: out of scope; F7 verifies single-homed SCTP
-  only and the report records multihoming and path failover as not verified.
+- SCTP multihoming is requested: use the explicitly optional local profile;
+  absent independent path-failover evidence remains not verified, not a pass.
 - Real hostnames, IPs or realms appear in captured evidence: they MUST NOT be
   committed; the report uses placeholders.
 
@@ -112,14 +112,28 @@ verify that its implementation, scenario, outcome, and capture are recorded.
 - Q: How should local lab execution and per-feature results be organized? -> A: Orchestrate the commercial MME/HSS containers or lab VMs with a Makefile, and store each feature's result with versions and capture-file references at `docs/interop/<feature>.md`; CI runs only scenarios that do not require root.
 - Q: How should F7 accommodate F10's exclusive inbound listener assignments? -> A: Use one OpenDSC address with a separate listener port for the MME and for each HSS endpoint. Configure each commercial peer to connect to its assigned port; preserve TCP and single-homed SCTP passes.
 
+### Session 2026-11-15
+
+- Q: May independently implemented MME and HSS simulators replace the
+  commercial EPC requirement? -> A: Yes. Use independently implemented,
+  version-pinned peers, including two eligible HSS endpoints; project-owned
+  peers alone cannot satisfy interoperability. The required scenarios,
+  evidence, independent repeat and local/CI acceptance gates remain in force.
+  This supersedes the commercial-only choice above.
+- Q: Should SCTP multihoming be available as an option? -> A: Yes, include
+  independent MME/HSS interoperability with primary-path failure and recovery,
+  not just association establishment or synthetic F8 tests. Keep it separate
+  from required TCP/single-homed runs. This supersedes the exclusion above.
+
 ## Test Setup
 
 - **Peers under test**: the available external MME (S6a client) and HSS
   (S6a server). Record the implementation and build of each independently.
-- **Independent peers**: the MME and HSS from the commercial EPC core,
-  identified by product/build and their own Diameter stack version.
+- **Independent peers**: independently implemented MME and HSS peers,
+  identified by product/build and their own Diameter stack version. An
+  open-source simulator or an authorized commercial EPC may be used.
 - **Failover endpoints**: two eligible HSS peer endpoints (primary and
-  alternate) are required; they may be instances of the same commercial
+  alternate) are required; they may be instances of the same independent
   implementation.
 - **Topology**: external MME -> OpenDSC (relay) -> external HSS for S6a
   flows. The independent peer also supports the configured connection
@@ -130,11 +144,12 @@ verify that its implementation, scenario, outcome, and capture are recorded.
 - **Deployment**: OpenDSC runs on Linux and can reach both external peers;
   their hosting platforms are not prescribed.
 - **Transport**: two passes over the same cases: TCP, then single-homed SCTP
-  (one address per side, `transport` `sctp`). No TLS/DTLS, no multihoming.
+  (one address per side, `transport` `sctp`). No TLS/DTLS. Optional multihoming
+  uses two addresses per endpoint on two dedicated isolated interfaces/CIDRs.
 - **Capture**: Capture traffic at the OpenDSC host and associate each capture
   with its run record. Windows runbook steps are not required.
-- **Execution**: a Makefile orchestrates the local run using the commercial
-  EPC's provided container or lab-VM images. CI runs only the supported
+- **Execution**: a Makefile orchestrates the local run using the selected
+  independent peer deployment. CI runs only the supported
   non-root scenario subset using those independent MME/HSS implementations
   on a dedicated, isolated runner with authorized peer access.
 - **Capture contents**: capture files retain transport and Diameter common
@@ -209,11 +224,11 @@ result, expected OpenDSC log/alarm/routing behavior, and a pass/fail field.
   reviewer, date, and overall result. The project owner signs off; executor
   and reviewer may be the same person.
 - **FR-005:** The report MUST record single-homed SCTP results separately from
-  TCP, and MUST record SCTP multihoming/path failover and TLS/DTLS as not
-  verified and deferred. Cases are repeated for SCTP only where the behavior
-  is transport-visible (connection, relay, peer drop and recovery).
+  TCP. Optional SCTP multihoming/path failover MUST be reported separately;
+  it remains not verified without genuine evidence. TLS/DTLS remain deferred.
+  Baseline SCTP repeats transport-visible connection, relay and recovery cases.
 - **FR-006:** F7 MUST deliver a repeatable runbook so the pass can be redone
-  when the commercial EPC implementation changes. It MUST contain the
+  when the independent peer implementation changes. It MUST contain the
   per-feature cases (AS-07), end-to-end scenario (AS-08), and the single
   documented Makefile command that starts the supported local lab run.
 - **FR-007:** F7 MUST deliver a reusable report template and runbook section
@@ -224,8 +239,8 @@ result, expected OpenDSC log/alarm/routing behavior, and a pass/fail field.
 
 ### Helper scripts
 
-- **FR-009:** F7 MUST provide Makefile orchestration for the commercial EPC
-  MME and HSS running as containers or lab VMs on the development host, and
+- **FR-009:** F7 MUST provide Makefile orchestration for independent MME and
+  HSS peers running on the development host or an isolated lab, and
   for capturing traffic, preparing OpenDSC and peer configuration, and
   collecting logs. The orchestration MUST be started by one documented
   command.
@@ -265,20 +280,32 @@ result, expected OpenDSC log/alarm/routing behavior, and a pass/fail field.
   interoperability lab and collecting its scenario results and capture
   files.
 - **FR-019:** CI MUST run the F1, F3 and F6 scenarios that can be executed
-  without root against the commercial EPC's independent MME and HSS on a
+  without root against independent MME and HSS peers on a
   dedicated isolated runner. The subset MUST include ULR/ULA and AIR/AIA,
   unknown-peer rejection, and F6 failover retransmission with the T flag
   using primary and alternate HSS endpoints. It MUST NOT run untrusted
-  pull-request code with vendor credentials or access to the commercial lab.
+  pull-request code with credentials or access to the lab.
 - **FR-020:** CI MUST retain each subset run's result record and
   header-only packet-capture evidence as artifacts, including on failure.
 - **FR-021:** Capture files MUST contain transport and Diameter common headers
   only and MUST omit AVP payloads. Result-Code and AVP-level outcomes MUST be
   recorded separately in sanitized result data.
+- **FR-022:** Provide an opt-in local independent MME/HSS SCTP multihoming
+  profile with two isolated networks and two addresses for OpenDSC, the MME,
+  primary HSS and alternate HSS. Verify successful ULR/ULA and AIR/AIA on
+  primary, secondary and recovered primary paths for each association.
+  Require peer-up address observations, ordered primary path-down/path-up,
+  stable SCTP verification tags and ports, correlated exchanges and T clear
+  (RFC 4960 section 6.4; RFC 6733 sections 2.1.1 and 5.5.4). Reconnection or
+  Diameter peer retry is not path failover. Use bounded operator hooks and
+  always attempt owned-resource cleanup after startup is attempted. Schema
+  validate endpoint observations before persistence and require independent
+  capture verification, zero-drop session seals and hash-bound log collection.
+  Supplementary results MUST NOT satisfy baseline F7 or CI acceptance.
 
 ### Configuration, observability and privacy
 
-F7 introduces lab-only configuration for the local/CI profile, commercial
+F7 introduces lab-only configuration for the local/CI profile, independent
 MME and primary/alternate HSS endpoints and identities, OpenDSC endpoint,
 transport, isolated network and capture interface, vendor lifecycle and
 scenario hook paths, license references, and bounded timeouts. Actual values
@@ -300,7 +327,7 @@ the runbook and focused checks exercise these failure paths.
 
 ## Non-Goals
 
-1. No SCTP multihoming, SCTP path failover, or TLS/DTLS verification (deferred).
+1. No TLS/DTLS verification or required multihoming execution in baseline/CI.
 2. No OpenDSC product-code changes in F7, except defects fixed under their
    original feature's scope.
 3. No requirement to run the complete local MME/HSS scenario set in CI; CI
@@ -327,10 +354,10 @@ the runbook and focused checks exercise these failure paths.
 - **SC-006:** Repository-required quality gates pass before F7 is marked
   accepted.
 - **SC-007:** One Makefile command produces a sanitized run record for review
-  with commercial MME/HSS versions, scenario outcomes, and references to local
+  with independent MME/HSS versions, scenario outcomes, and references to local
   capture files; the reviewed record is incorporated into the canonical
   feature report.
-- **SC-008:** The CI subset passes without root against the commercial MME and
+- **SC-008:** The CI subset passes without root against the independent MME and
   HSS for the required F1 peer, S6a relay, unknown-peer, and F6 T-flag
   failover cases, retaining associated result and capture artifacts.
 
@@ -339,20 +366,20 @@ the runbook and focused checks exercise these failure paths.
 - The external MME and HSS are available and can connect to OpenDSC over TCP
   and single-homed SCTP.
 - F8 implements SCTP; F7 verifies its single-homed association against
-  external peers. F8 must be sufficiently complete for this pass. TLS/DTLS and
-  multihoming interop remain deferred.
+  external peers. F8 must be sufficiently complete for this pass. TLS/DTLS
+  remain deferred; optional multihoming requires a capable independent hook.
 - Linux is the only supported deployment target, under the
   [platform policy](../../docs/deployment.md#supported-platform-policy).
 - Reports for later features append to the F7 template; F7 only produces this
   external MME/HSS baseline.
-- The commercial EPC vendor supplies authorized, version-pinned container
-  images or lab-VM images for the local pass and CI subset. These artifacts
-  and any required licensing credentials are supplied outside the repository.
-  CI does not substitute OpenDSC test peers or a different Diameter stack.
-- The commercial EPC test environment exposes two eligible HSS endpoints
+- The selected independent implementation is version-pinned and authorized
+  for use; any required licensing credentials remain outside the repository.
+  Local and CI runs use the same implementation. CI does not substitute
+  OpenDSC test peers or a different Diameter stack.
+- The independent test environment exposes two eligible HSS endpoints
   for F6 failover. If it does not, that acceptance case remains blocked.
 - CI runs only trusted revisions in a dedicated isolated non-root runner
-  provisioned with the licensed commercial MME/HSS and required rootless
+  provisioned with the independent MME/HSS and required rootless
   networking/capture support.
 - CI captures use synthetic identities and are retained as run artifacts.
   Real external-peer captures remain local and access-controlled; neither is

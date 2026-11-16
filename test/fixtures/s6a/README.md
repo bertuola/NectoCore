@@ -16,6 +16,10 @@ not authorize, interpret, or validate application payloads in OpenDSC.
 | S6a/S6d application id 16777251 | 7.1.8 | Application identifier only |
 | ULR / ULA command 316 | 7.2.3 / 7.2.4 | Mandatory and common AVPs needed by fixtures |
 | AIR / AIA command 318 | 7.2.5 / 7.2.6 | Mandatory and common AVPs needed by fixtures |
+| Job-Type 1623 / Area-Scope 1624 | 7.3.137 / 7.3.138; 32.422 §5.9a / §5.10.2 | Wire-ID and Job-Type enum regression only; Area-Scope follows the project decision to use 1624 |
+| Authorized-Discovery-Range 3708 | 29.344 §6.3.13; project mapping | Test-only Vendor-Id 10415 / Unsigned32 M,V codec case |
+| SF-ULR-Timestamp 1729 | 7.2.3, 7.3.254 | Optional ULR Time AVP |
+| SF-Provisional-Indication 1730 | 7.2.3, 7.3.255 | Optional ULR Enumerated AVP |
 | Authentication-Info 1413 | 7.3.17 | Grouped E-UTRAN vector only |
 | E-UTRAN-Vector 1414 | 7.3.18 | Required RAND, XRES, AUTN and KASME members |
 | RAND 1447, XRES 1448, AUTN 1449, KASME 1450 | 7.3.53–7.3.56 | Synthetic octet-string payloads only |
@@ -23,6 +27,8 @@ not authorize, interpret, or validate application payloads in OpenDSC.
 The fixture includes only the ULR/ULA and AIR/AIA subset needed for loopback
 relay tests, plus an opaque unknown AVP. Its synthetic username and vector
 bytes are test markers, not subscriber credentials or cryptographic vectors.
+It imports the base Proxy-Host and Proxy-State members so grouped Proxy-Info
+can be decoded as well as encoded.
 The grouped Authentication-Info contains one E-UTRAN-Vector with the four
 required octet-string members. No complete S6a/S6d dictionary, conformance
 suite, application policy or production feature is implied.

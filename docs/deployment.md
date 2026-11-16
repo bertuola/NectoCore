@@ -14,8 +14,9 @@ and cross-platform feature parity are not acceptance requirements.
 This policy supersedes earlier secondary-platform support wording in feature
 artifacts. Historical Windows validation records and existing compatibility
 code or defensive unsupported-platform diagnostics are retained; they do not
-establish supported deployment or replace Linux evidence. Optional Windows
-development checks are not release blockers. Linux feature, interoperability,
+establish supported deployment or replace Linux evidence. Windows is not a
+target for deployment or platform acceptance; compatibility checks are
+non-target diagnostics, not release gates. Linux feature, interoperability,
 service/reboot and release gates still require their own evidence; narrowing
 platform scope does not complete any of them.
 

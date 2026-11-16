@@ -104,7 +104,7 @@ def filter_packet(packet, streams):
         if packet[chunk] != 0:
             return bytes(clean), False
         require(chunk_length >= 36 and packet[chunk + 1] & 3 == 3 and
-                packet[chunk + 1] & 0xF0 == 0 and u32(packet, chunk + 12) == 46,
+                packet[chunk + 1] & 0xF0 == 0 and u32(packet, chunk + 12) in (0, 46),
                 "unsupported SCTP DATA framing")
         payload = packet[chunk + 16:chunk + chunk_length]
         header, _ = diameter_header(payload)

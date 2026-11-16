@@ -1,0 +1,2054 @@
+;;
+;; 3GPP TS 29.272, S6a and S6d Interfaces based on the Diameter Protocol
+;;
+
+@id 16777251
+@vendor 10415 3GPP
+
+@name opendsc_s6a_r19
+@prefix opendsc_s6a_r19
+
+
+;; ============================================================================
+
+@inherits diameter_gen_base_rfc6733
+  Acct-Application-Id
+  Auth-Application-Id
+  Auth-Session-State
+  Destination-Host
+  Destination-Realm
+  Failed-AVP
+  Origin-Host
+  Origin-Realm	
+  Proxy-Info
+  Proxy-Host
+  Proxy-State
+  Result-Code
+  Route-Record
+  Session-Id
+  User-Name
+  Vendor-Id
+  Vendor-Specific-Application-Id
+
+@inherits rfc7683_oc
+  OC-Supported-Features
+  OC-OLR
+
+@inherits rfc8583
+  Load
+
+@inherits rfc4004_mip
+  MIP-Home-Agent-Address
+  MIP-Home-Agent-Host
+  
+
+;; ============================================================================
+
+@avp_types
+
+  3GPP-Charging-Characteristics                       13     UTF8String        V
+
+  Digest-Realm                                       104     UTF8String       M
+  Digest-Algorithm                                   111     UTF8String       M
+
+  MIP6-Home-Link-Prefix                              125     OctetString      -
+  MIP6-Agent-Info                                    486     Grouped          -
+
+  Experimental-Result                                297     Grouped          M
+  Experimental-Result-Code                           298     Unsigned32       M
+
+  DRMP                                               301     Enumerated        -
+
+  Service-Selection                                  493     UTF8String       M
+  Max-Requested-Bandwidth-DL                         515     Unsigned32       MV
+  Max-Requested-Bandwidth-UL                         516     Unsigned32       MV
+
+  Time-Of-Day-Start                                  561     Unsigned32        -
+  Time-Of-Day-End                                    562     Unsigned32        -
+  Day-Of-Week-Mask                                   563     Unsigned32        -
+
+  Extended-Max-Requested-BW-DL                       560     Unsigned32        V
+  Extended-Max-Requested-BW-UL                       561     Unsigned32        V
+  Visited-Network-Identifier                         600     OctetString       V
+  Confidentiality-Key                                625     OctetString      MV
+  Integrity-Key                                      626     OctetString      MV
+  Supported-Features                                 628     Grouped           V
+  Feature-List-ID                                    629     Unsigned32        V
+  Feature-List                                       630     Unsigned32        V
+  MSISDN                                             701     OctetString      MV
+  Served-Party-IP-Address                            848     Address          MV
+  Charged-Party                                      857     UTF8String        V
+  Bearer-Usage                                      1000     Enumerated       MV
+  QoS-Class-Identifier                              1028     Enumerated       MV
+  RAT-Type                                          1032     Enumerated       MV
+  Allocation-Retention-Priority                     1034     Grouped           V
+  Priority-Level                                    1046     Unsigned32        V
+  Pre-emption-Capability                            1047     Enumerated        V
+  Pre-emption-Vulnerability                         1048     Enumerated        V
+
+  PDP-Address                                       1227     Address          MV
+
+  Subscription-Data                                 1400     Grouped          MV
+  Terminal-Information                              1401     Grouped          MV
+  IMEI                                              1402     UTF8String       MV
+  Software-Version                                  1403     UTF8String       MV
+  QoS-Subscribed                                    1404     OctetString      MV
+  ULR-Flags                                         1405     Unsigned32       MV
+  ULA-Flags                                         1406     Unsigned32       MV
+  Visited-PLMN-Id                                   1407     OctetString      MV
+  Requested-EUTRAN-Authentication-Info              1408     Grouped          MV
+  Requested-UTRAN-GERAN-Authentication-Info         1409     Grouped          MV
+  Number-Of-Requested-Vectors                       1410     Unsigned32       MV
+  Re-Synchronization-Info                           1411     OctetString      MV
+  Immediate-Response-Preferred                      1412     Unsigned32       MV
+  Authentication-Info                               1413     Grouped          MV
+  E-UTRAN-Vector                                    1414     Grouped          MV
+  UTRAN-Vector                                      1415     Grouped          MV
+  GERAN-Vector                                      1416     Grouped          MV
+  Network-Access-Mode                               1417     Enumerated       MV
+  HPLMN-ODB                                         1418     Unsigned32       MV
+  Item-Number                                       1419     Unsigned32       MV
+  Cancellation-Type                                 1420     Enumerated       MV
+  DSR-Flags                                         1421     Unsigned32       MV
+  DSA-Flags                                         1422     Unsigned32       MV
+  Context-Identifier                                1423     Unsigned32       MV
+  Subscriber-Status                                 1424     Enumerated       MV
+  Operator-Determined-Barring                       1425     Unsigned32       MV
+  Access-Restriction-Data                           1426     Unsigned32       MV
+  APN-OI-Replacement                                1427     UTF8String       MV
+  All-APN-Configurations-Included-Indicator         1428     Enumerated       MV
+  APN-Configuration-Profile                         1429     Grouped          MV
+  APN-Configuration                                 1430     Grouped          MV
+  EPS-Subscribed-QoS-Profile                        1431     Grouped          MV
+  VPLMN-Dynamic-Address-Allowed                     1432     Enumerated       MV
+  STN-SR                                            1433     OctetString      MV
+  Alert-Reason                                      1434     Enumerated       MV
+  AMBR                                              1435     Grouped          MV
+  CSG-Subscription-Data                             1436     Grouped          MV
+  CSG-Id                                            1437     Unsigned32       MV
+  PDN-GW-Allocation-Type                            1438     Enumerated       MV
+  Expiration-Date                                   1439     Time             MV
+  RAT-Frequency-Selection-Priority-ID               1440     Unsigned32       MV
+  IDA-Flags                                         1441     Unsigned32       MV
+  PUA-Flags                                         1442     Unsigned32       MV
+  NOR-Flags                                         1443     Unsigned32       MV
+  User-Id                                           1444     UTF8String        V
+  Equipment-Status                                  1445     Enumerated       MV
+  Regional-Subscription-Zone-Code                   1446     OctetString      MV
+  RAND                                              1447     OctetString      MV
+  XRES                                              1448     OctetString      MV
+  AUTN                                              1449     OctetString      MV
+  KASME                                             1450     OctetString      MV
+  Trace-Collection-Entity                           1452     Address          MV
+  Kc                                                1453     OctetString      MV
+  SRES                                              1454     OctetString      MV
+  PDN-Type                                          1456     Enumerated       MV
+  Roaming-Restricted-Due-To-Unsupported-Feature     1457     Enumerated       MV
+  Trace-Data                                        1458     Grouped          MV
+  Trace-Reference                                   1459     OctetString      MV
+  Trace-Depth                                       1462     Enumerated       MV
+  Trace-NE-Type-List                                1463     OctetString      MV
+  Trace-Interface-List                              1464     OctetString      MV
+  Trace-Event-List                                  1465     OctetString      MV
+  OMC-Id                                            1466     OctetString      MV
+  GPRS-Subscription-Data                            1467     Grouped          MV
+  Complete-Data-List-Included-Indicator             1468     Enumerated       MV
+  PDP-Context                                       1469     Grouped          MV
+  PDP-Type                                          1470     OctetString      MV
+  3GPP2-MEID                                        1471     OctetString      MV
+  Specific-APN-Info                                 1472     Grouped          MV
+  LCS-Info                                          1473     Grouped          MV
+  GMLC-Number                                       1474     OctetString      MV
+  LCS-PrivacyException                              1475     Grouped          MV
+  SS-Code                                           1476     OctetString      MV
+  SS-Status                                         1477     OctetString      MV
+  Notification-To-UE-User                           1478     Enumerated       MV
+  External-Client                                   1479     Grouped          MV
+  Client-Identity                                   1480     OctetString      MV
+  GMLC-Restriction                                  1481     Enumerated       MV
+  PLMN-Client                                       1482     Enumerated       MV
+  Service-Type                                      1483     Grouped          MV
+  ServiceTypeIdentity                               1484     Unsigned32       MV
+  MO-LR                                             1485     Grouped          MV
+  Teleservice-List                                  1486     Grouped          MV
+  TS-Code                                           1487     OctetString      MV
+  Call-Barring-Info                                 1488     Grouped          MV
+  SGSN-Number                                       1489     OctetString      MV
+  IDR-Flags                                         1490     Unsigned32       MV
+  ICS-Indicator                                     1491     Enumerated        V
+  IMS-Voice-Over-PS-Sessions-Supported              1492     Enumerated        V
+  Homogeneous-Support-of-IMS-Voice-Over-PS-Sessions 1493     Enumerated	       V
+  Last-UE-Activity-Time                             1494     Time              V
+  EPS-User-State                                    1495     Grouped           V
+  EPS-Location-Information                          1496     Grouped           V
+  MME-User-State                                    1497     Grouped           V
+  SGSN-User-State                                   1498     Grouped           V
+  User-State                                        1499     Enumerated        V
+  
+  Emergency-Services	                            1538     Unsigned32        V
+  
+  MME-Location-Information                          1600     Grouped           V
+  SGSN-Location-Information                         1601     Grouped           V
+  E-UTRAN-Cell-Global-Identity                      1602     OctetString       V
+  Tracking-Area-Identity                            1603     OctetString       V
+  Cell-Global-Identity                              1604     OctetString       V
+  Routing-Area-Identity                             1605     OctetString       V
+  Location-Area-Identity                            1606     OctetString       V
+  Service-Area-Identity                             1607     OctetString       V
+  Geographical-Information                          1608     OctetString       V
+  Geodetic-Information                              1609     OctetString       V
+  Current-Location-Retrieved                        1610     Enumerated        V
+  Age-Of-Location-Information                       1611     Unsigned32        V
+  Active-APN                                        1612     Grouped           V
+  SIPTO-Permission                                  1613     Enumerated        V
+  Error-Diagnostic                                  1614     Enumerated        V
+  UE-SRVCC-Capability                               1615     Enumerated        V
+  MPS-Priority                                      1616     Unsigned32        V
+  VPLMN-LIPA-Allowed                                1617     Enumerated        V
+  LIPA-Permission                                   1618     Enumerated        V
+  Subscribed-Periodic-RAU-TAU-Timer                 1619     Unsigned32        V
+  Ext-PDP-Type                                      1620     OctetString       V
+  Ext-PDP-Address                                   1621     Address           V
+  MDT-Configuration                                 1622     Grouped           V
+  Job-Type                                          1623     Enumerated        V
+  Area-Scope                                        1624     Grouped           V
+  List-Of-Measurements                              1625     Unsigned32        V
+  Reporting-Trigger                                 1626     Unsigned32        V
+  Report-Interval                                   1627     Enumerated        V
+  Report-Amount                                     1628     Enumerated        V
+  Event-Threshold-RSRP                              1629     Unsigned32        V
+  Event-Threshold-RSRQ                              1630     Unsigned32        V
+  Logging-Interval                                  1631     Enumerated        V
+  Logging-Duration                                  1632     Enumerated        V
+  Relay-Node-Indicator                              1633     Enumerated        V
+  MDT-User-Consent                                  1634     Enumerated        V
+  PUR-Flags                                         1635     Unsigned32        V
+  Subscribed-VSRVCC                                 1636     Enumerated        V
+  Equivalent-PLMN-List                              1637     Grouped           V
+  CLR-Flags                                         1638     Unsigned32        V
+  UVR-Flags                                         1639     Unsigned32       MV
+  UVA-Flags                                         1640     Unsigned32       MV
+  VPLMN-CSG-Subscription-Data                       1641     Grouped          MV
+  Time-Zone                                         1642     UTF8String        V
+  A-MSISDN                                          1643     OctetString       V
+  MME-Number-for-MT-SMS                             1645     OctetString       V
+  SMS-Register-Request                              1648     Enumerated        V
+  Local-Time-Zone                                   1649     Grouped           V
+  Daylight-Saving-Time                              1650     Enumerated        V
+  Subscription-Data-Flags                           1654     Unsigned32        V
+  Measurement-Period-LTE                            1655     Enumerated        V
+  Measurement-Period-UMTS                           1656     Enumerated        V
+  Collection-Period-RRM-LTE                         1657     Enumerated        V
+  Collection-Period-RRM-UMTS                        1658     Enumerated        V
+  Positioning-Method                                1659     OctetString       V
+  Measurement-Quantity                              1660     OctetString       V
+  Event-Threshold-Event-1F                          1661     Integer32         V
+  Event-Threshold-Event-1I                          1662     Integer32         V
+  Restoration-Priority                              1663     Unsigned32        V
+  SGs-MME-Identity                                  1664     UTF8String        V
+  SIPTO-Local-Network-Permission                    1665     Unsigned32        V
+  Coupled-Node-Diameter-ID                          1666     DiameterIdentity  V
+  WLAN-offloadability                               1667     Grouped           V
+  WLAN-offloadability-EUTRAN                        1668     Unsigned32        V
+  WLAN-offloadability-UTRAN                         1669     Unsigned32        V
+  Reset-ID                                          1670     OctetString       V
+  MDT-Allowed-PLMN-Id                               1671     OctetString       V
+  Adjacent-PLMNs                                    1672     Grouped           V
+  Adjacent-Access-Restriction-Data                  1673     Grouped           V
+  DL-Buffering-Suggested-Packet-Count               1674     Integer32         V
+  IMSI-Group-Id                                     1675     Grouped           V
+  Group-Service-Id                                  1676     Unsigned32        V
+  Group-PLMN-Id                                     1677     OctetString       V
+  Local-Group-Id                                    1678     OctetString       V
+  AIR-Flags                                         1679     Unsigned32        V
+  UE-Usage-Type                                     1680     Unsigned32        V
+  Non-IP-PDN-Type-Indicator                         1681     Enumerated        V
+  Non-IP-Data-Delivery-Mechanism                    1682     Unsigned32        V
+  Additional-Context-Identifier                     1683     Unsigned32        V
+  SCEF-Realm                                        1684     DiameterIdentity  V
+  Subscription-Data-Deletion                        1685     Grouped           V
+  Preferred-Data-Mode                               1686     Unsigned32        V
+  Emergency-Info                                    1687     Grouped           V
+  V2X-Subscription-Data                             1688     Grouped           V
+  V2X-Permission                                    1689     Unsigned32        V
+  PDN-Connection-Continuity                         1690     Unsigned32        V
+  eDRX-Cycle-Length                                 1691     Grouped           V
+  eDRX-Cycle-Length-Value                           1692     OctetString       V
+  UE-PC5-AMBR                                       1693     Unsigned32        V
+  MBSFN-Area                                        1694     Grouped           V
+  MBSFN-Area-ID                                     1695     Unsigned32        V
+  Carrier-Frequency                                 1696     Unsigned32        V
+  RDS-Indicator                                     1697     Enumerated        V
+  Service-Gap-Time                                  1698     Unsigned32        V
+  Aerial-UE-Subscription-Information                1699     Unsigned32        V
+  Broadcast-Location-Assistance-Data-Types          1700     Unsigned64        V
+  Paging-Time-Window                                1701     Grouped           V
+  Operation-Mode                                    1702     Unsigned32        V
+  Paging-Time-Window-Length                         1703     OctetString       V
+  Core-Network-Restrictions                         1704     Unsigned32        V
+  eDRX-Related-RAT                                  1705     Grouped           V
+  Interworking-5GS-Indicator                        1706     Enumerated        V
+  Ethernet-PDN-Type-Indicator                       1707     Enumerated        V
+  Subscribed-ARPI                                  1708     Unsigned32        V
+  IAB-Operation-Permission                        1709     Enumerated        V
+  V2X-Subscription-Data-Nr                        1710     Grouped           V
+  UE-PC5-QoS                                       1711     Grouped           V
+  PC5-QoS-Flow                                     1712     Grouped           V
+  5QI                                              1713     Integer32         V
+  PC5-Flow-Bitrates                                1714     Grouped           V
+  Guaranteed-Flow-Bitrates                        1715     Integer32         V
+  Maximum-Flow-Bitrates                           1716     Integer32         V
+  PC5-Range                                        1717     Integer32         V
+  PC5-Link-AMBR                                    1718     Integer32         V
+  Third-Context-Identifier                        1719     Unsigned32        V
+  MDT-Configuration-NR                            1720     Grouped           V
+  Event-Threshold-SINR                            1721     Unsigned32        V
+  Collection-Period-RRM-NR                        1722     Enumerated        V
+  Collection-Period-M6-NR                         1723     Enumerated        V
+  Collection-Period-M7-NR                         1724     Unsigned32        V
+  Sensor-Measurement                              1725     Enumerated        V
+  NR-Cell-Global-Identity                           1726     OctetString       V
+  Trace-Reporting-Consumer-Uri                    1727     DiameterURI       V
+  PLMN-RAT-Usage-Control                           1728     Unsigned32        V
+  SF-ULR-Timestamp                                 1729     Time              V
+  SF-Provisional-Indication                       1730     Enumerated        V
+
+  CSG-Access-Mode                                   2317     Enumerated       MV
+  CSG-Membership-Indication                         2318     Enumerated       MV
+  User-CSG-Information                              2319     Grouped           V
+
+  LMSI                                              2400     OctetString      MV
+  LCS-Capabilities-Sets                             2404     Unsigned32       MV
+  GMLC-Address                                      2405     Address           V
+  
+  User-Identifier                                   3102     Grouped          MV
+  External-Identifier                               3111     UTF8String        V
+  AESE-Communication-Pattern                        3113     Grouped           V
+  Communication-Pattern-Set                         3114     Grouped           V
+  Periodic-Communication-Indicator                  3115     Enumerated       MV
+  Communication-Duration-Time                       3116     Unsigned32       MV
+  Periodic-Time                                     3117     Unsigned32       MV
+  Scheduled-Communication-Time                      3118     Grouped          MV
+  Stationary-Indication                             3119     Enumerated       MV
+  AESE-Communication-Pattern-Config-Status          3120     Grouped          MV
+  AESE-Error-Report                                 3121     Grouped          MV
+  Monitoring-Event-Configuration                    3122     Grouped           V
+  Monitoring-Event-Report                           3123     Grouped           V
+  SCEF-Reference-ID                                 3124     Unsigned32        V
+  SCEF-ID                                           3125     DiameterIdentity  V
+  SCEF-Reference-ID-for-Deletion                    3126     Unsigned32        V
+  Monitoring-Type                                   3127     Enumerated        V
+  Maximum-Number-of-Reports                         3128     Unsigned32        V
+  UE-Reachability-Configuration                     3129     Grouped           V
+  Monitoring-Duration                               3130     Time              V
+  Maximum-Detection-Time                            3131     Unsigned32       MV
+  Reachability-Type                                 3132     Unsigned32        V
+  Maximum-Latency                                   3133     Unsigned32       MV
+  Maximum-Response-Time                             3134     Unsigned32        V
+  Location-Information-Configuration                3135     Grouped           V
+  MONTE-Location-Type                               3136     Enumerated       MV
+  Accuracy                                          3137     Enumerated       MV
+  Roaming-Information                               3139     Enumerated       MV
+  Reachability-Information                          3140     Enumerated        V
+  Monitoring-Event-Config-Status                    3142     Grouped           V
+  Supported-Services                                3143     Grouped           V
+  Supported-Monitoring-Events                       3144     Unsigned64        V
+  Service-Result                                    3146     Grouped          MV
+  Service-Result-Code                               3147     Unsigned32       MV
+  Reference-ID-Validity-Time                        3148     Time              V
+  Service-Report                                    3152     Grouped          MV
+  Node-Type                                         3153     Enumerated       MV
+  S6t-HSS-Cause                                     3154     Unsigned32       MV
+  Loss-Of-Connectivity-Reason                       3162     Enumerated        V
+  Group-Monitoring-Event-Report                     3165     Grouped           V
+  Group-Monitoring-Event-Report-Item                3166     Grouped           V
+  Type-Of-External-Identifier                       3168     Enumerated        V
+
+  MTC-Provider-Info	                                3178     Grouped           V
+  MTC-Provider-ID                                   3179     UTF8String        V
+  PDN-Connectivity-Status-Configuration             3180     Grouped           V
+  PDN-Connectivity-Status-Report                    3181     Grouped           V
+  PDN-Connectivity-Status-Type                      3182     Unsigned32        V
+  Traffic-Profile                                  3183     Unsigned32        V
+  Battery-Indicator                                3185     Unsigned32        V
+  SCEF-Reference-ID-Ext                            3186     Unsigned64        V
+  SCEF-Reference-ID-for-Deletion-Ext               3187     Unsigned64        V
+  
+  Maximum-UE-Availability-Time                      3329     Time              V
+  Maximum-Retransmission-Time                       3330     Time              V
+  Requested-Retransmission-Time                     3331     Time              V
+
+  ProSe-Subscription-Data                           3701     Grouped           V
+  ProSe-Permission                                  3702     Unsigned32        MV
+  ProSe-Allowed-PLMN                                3703     Grouped           MV
+  ProSe-Direct-Allowed                              3704     Unsigned32        MV
+  Authorized-Discovery-Range                        3708     Unsigned32        MV
+  
+  eNodeB-ID                                         4008     OctetString       V
+  Extended-eNodeB-ID                                4013     OctetString       V
+
+  Idle-Status-Indication                            4322     Grouped           V
+  Idle-Status-Timestamp                             4323     Time              V
+  Active-Time                                       4324     Unsigned32        V
+  Reachability-Cause                                4325     Unsigned32        V
+  
+;; =============================================================================
+
+@messages
+
+  ULR ::= < Diameter Header: 316, REQ, PXY >
+      < Session-Id >
+      { Auth-Session-State }
+      { Destination-Realm }
+      { Origin-Host }
+      { Origin-Realm }
+      { RAT-Type }
+      { ULR-Flags }
+      { User-Name }
+      { Visited-PLMN-Id }
+    * [ Active-APN ]
+      [ Adjacent-PLMNs ]
+    * [ AVP ]
+      [ Coupled-Node-Diameter-ID ]
+      [ Destination-Host ]
+      [ DRMP ]
+      [ Equivalent-PLMN-List ]
+      [ GMLC-Address ]
+      [ Homogeneous-Support-of-IMS-Voice-Over-PS-Sessions ] 
+      [ MME-Number-for-MT-SMS ]
+      [ OC-Supported-Features ]
+	* [ Proxy-Info ]
+    * [ Route-Record ]
+      [ SMS-Register-Request ]
+      [ SGs-MME-Identity ]
+      [ SGSN-Number ] 
+    * [ Supported-Features ]
+      [ Supported-Services ]
+      [ Terminal-Information ]
+      [ UE-SRVCC-Capability ]
+      [ Vendor-Specific-Application-Id ]
+      [ SF-ULR-Timestamp ]
+      [ SF-Provisional-Indication ]
+
+  ULA ::= < Diameter Header: 316, PXY >
+      < Session-Id >
+      { Auth-Session-State }
+      { Origin-Host }
+      { Origin-Realm }
+    * [ AVP ]
+      [ DRMP ]
+      [ Error-Diagnostic ]
+      [ Experimental-Result ] 
+      [ Failed-AVP ]
+    * [ Load ]
+      [ OC-OLR ]
+      [ OC-Supported-Features ]
+	* [ Proxy-Info ]
+    * [ Reset-ID ]
+      [ Result-Code ]
+    * [ Route-Record ]
+      [ Subscription-Data ]
+    * [ Supported-Features ]
+      [ Vendor-Specific-Application-Id ]
+      [ ULA-Flags ]
+
+
+  AIR ::= < Diameter Header: 318, REQ, PXY >
+      < Session-Id >
+      { Auth-Session-State }
+      { Destination-Realm }
+      { Origin-Host }
+      { Origin-Realm }
+      { User-Name }
+      { Visited-PLMN-Id }
+    * [ AVP ]
+      [ AIR-Flags ]
+      [ Destination-Host ]
+      [ DRMP ] 
+      [ OC-Supported-Features ]
+    * [ Proxy-Info ]
+      [ Requested-EUTRAN-Authentication-Info ]
+      [ Requested-UTRAN-GERAN-Authentication-Info ]
+    * [ Route-Record ]
+    * [ Supported-Features]
+      [ Vendor-Specific-Application-Id ]
+
+
+  AIA ::= < Diameter Header: 318, PXY >
+      < Session-Id >
+      { Auth-Session-State }
+      { Origin-Host }
+      { Origin-Realm }
+      [ Authentication-Info ]
+    * [ AVP ]
+      [ DRMP ]
+      [ Error-Diagnostic ] 
+      [ Experimental-Result ] 
+      [ Failed-AVP ]
+    * [ Load ]
+      [ OC-OLR ]
+      [ OC-Supported-Features ]
+    * [ Proxy-Info ]
+    * [ Route-Record ]
+      [ Result-Code ]
+    * [ Supported-Features]
+      [ UE-Usage-Type ]
+      [ Vendor-Specific-Application-Id ]
+
+
+  CLR ::= < Diameter Header: 317, REQ, PXY >
+      < Session-Id >
+      { Auth-Session-State }
+      { Cancellation-Type }
+      { Destination-Host }
+      { Destination-Realm }
+      { Origin-Host }
+      { Origin-Realm }
+      { User-Name }
+    * [ AVP ]
+      [ CLR-Flags ]
+      [ DRMP ]
+    * [ Proxy-Info ]
+    * [ Route-Record ]
+    * [ Supported-Features ]
+      [ Vendor-Specific-Application-Id ]
+
+
+  CLA ::= < Diameter Header: 317, PXY >
+      < Session-Id >
+      { Auth-Session-State }
+      { Origin-Host }
+      { Origin-Realm }
+      [ DRMP ] 
+    * [ AVP ]
+      [ Experimental-Result ] 
+      [ Failed-AVP ]
+    * [ Proxy-Info ]
+      [ Result-Code ]
+    * [ Route-Record ]
+    * [ Supported-Features ]
+      [ Vendor-Specific-Application-Id ]
+
+
+  IDR ::= < Diameter Header: 319, REQ, PXY >
+      < Session-Id >
+      { Auth-Session-State }
+      { Destination-Host }
+      { Destination-Realm }
+      { Origin-Host }
+      { Origin-Realm }
+      { Subscription-Data}
+      { User-Name }
+    * [ AVP ]
+      [ DRMP ]
+;      [ IDR-Flags ]
+    * [ Proxy-Info ]
+    * [ Reset-ID ]
+    * [ Route-Record ]
+    * [ Supported-Features]
+      [ Vendor-Specific-Application-Id ]
+
+
+  IDA ::= < Diameter Header: 319, PXY >
+      < Session-Id >
+      { Auth-Session-State }
+      { Origin-Host }
+      { Origin-Realm }
+    * [ AVP ]
+      [ DRMP ]
+      [ EPS-Location-Information ]
+      [ EPS-User-State ]
+      [ Experimental-Result ]
+      [ Failed-AVP ]
+      [ IDA-Flags ]
+      [ IMS-Voice-Over-PS-Sessions-Supported ]
+      [ Last-UE-Activity-Time ]
+      [ Local-Time-Zone ]
+    * [ Monitoring-Event-Report ]
+    * [ Monitoring-Event-Config-Status ]
+    * [ Proxy-Info ]
+      [ RAT-Type ]
+      [ Result-Code ]
+    * [ Route-Record ]
+    * [ Supported-Features ]
+      [ Supported-Services ]
+      [ Vendor-Specific-Application-Id ]
+
+  DSR ::= < Diameter Header: 320, REQ, PXY >
+      < Session-Id >
+      { Auth-Session-State }
+      { DSR-Flags }
+      { Destination-Host }
+      { Destination-Realm }
+      { Origin-Host }
+      { Origin-Realm }
+      { User-Name }
+    * [ AVP ]
+    * [ Context-Identifier ]
+      [ DRMP ]
+      [ eDRX-Related-RAT ]
+    * [ External-Identifier ]
+    * [ Proxy-Info ]
+    * [ Route-Record ]
+      [ SCEF-ID ]
+    * [ Supported-Features ]
+      [ Trace-Reference ]
+    * [ TS-Code ]
+    * [ SS-Code ]
+      [ Vendor-Specific-Application-Id ]
+
+
+  DSA ::= < Diameter Header: 320, PXY >
+      < Session-Id >
+      { Auth-Session-State }
+      { Origin-Host }
+      { Origin-Realm }
+    * [ AVP ]
+      [ DRMP ]
+      [ DSA-Flags ]
+      [ Experimental-Result ]
+      [ Failed-AVP ]
+    * [ Proxy-Info ]
+      [ Result-Code ]
+    * [ Route-Record ]
+    * [ Supported-Features ]
+      [ Vendor-Specific-Application-Id ]
+
+  PUR ::= < Diameter Header: 321, REQ, PXY >
+      < Session-Id >
+      { Auth-Session-State }
+      { Destination-Realm }
+      { Origin-Host }
+      { Origin-Realm }
+      { User-Name }
+    * [ AVP ]
+      [ Destination-Host ]
+      [ DRMP ]
+      [ EPS-Location-Information ]
+      [ OC-Supported-Features ]
+    * [ Proxy-Info ]
+      [ PUR-Flags ]
+    * [ Route-Record ]
+    * [ Supported-Features ]
+      [ Vendor-Specific-Application-Id ]
+
+
+  PUA ::= < Diameter Header: 321, PXY >
+      < Session-Id >
+      { Auth-Session-State }
+      { Origin-Host }
+      { Origin-Realm }
+    * [ AVP ]
+      [ DRMP ]
+      [ Experimental-Result ] 
+      [ Failed-AVP ]
+    * [ Load ]
+      [ OC-OLR ]
+      [ OC-Supported-Features ]
+    * [ Proxy-Info ]
+      [ PUA-Flags ]
+      [ Result-Code ]
+    * [ Route-Record ]
+    * [ Supported-Features ]
+      [ Vendor-Specific-Application-Id ]
+
+
+  RSR ::= < Diameter Header: 322, REQ, PXY >
+      < Session-Id >
+      { Auth-Session-State }
+      { Destination-Host }
+      { Destination-Realm }
+      { Origin-Host }
+      { Origin-Realm }
+    * [ AVP ]
+      [ DRMP ]
+    * [ Supported-Features ]
+    * [ Proxy-Info ]
+    * [ Reset-ID ]
+    * [ Route-Record ]
+      [ Subscription-Data ]
+      [ Subscription-Data-Deletion ]
+    * [ User-Id ]
+      [ Vendor-Specific-Application-Id ]
+
+
+  RSA ::= < Diameter Header: 322, PXY >
+      < Session-Id >
+      { Auth-Session-State }
+      { Origin-Host }
+      { Origin-Realm }
+    * [ AVP ]
+      [ DRMP ]
+      [ Experimental-Result ]
+      [ Failed-AVP ]
+    * [ Proxy-Info ]
+      [ Result-Code ]
+    * [ Route-Record ]
+    * [ Supported-Features ]
+      [ Vendor-Specific-Application-Id ]
+
+
+  NOR ::= < Diameter Header: 323, REQ, PXY >
+      < Session-Id >
+      { Auth-Session-State }
+      { Destination-Realm }
+      { Origin-Host }
+      { Origin-Realm }
+      { User-Name }
+      [ Alert-Reason ]
+    * [ AVP ]
+      [ Context-Identifier ]
+      [ Destination-Host ]
+      [ DRMP ]
+      [ Emergency-Services ]
+      [ Homogeneous-Support-of-IMS-Voice-Over-PS-Sessions ]
+      [ Maximum-UE-Availability-Time ]
+    * [ Monitoring-Event-Config-Status ]
+      [ MIP6-Agent-Info ] 
+      [ NOR-Flags ]
+      [ OC-Supported-Features ]
+    * [ Proxy-Info ]
+    * [ Route-Record ]
+      [ Service-Selection ]
+    * [ Supported-Features ]
+      [ UE-SRVCC-Capability ]
+      [ Terminal-Information ]
+      [ Vendor-Specific-Application-Id ]
+      [ Visited-Network-Identifier ]
+
+
+  NOA ::= < Diameter Header: 323, PXY >
+      < Session-Id >
+      { Auth-Session-State }
+      { Origin-Host }
+      { Origin-Realm }
+    * [ AVP ]
+      [ DRMP ]
+      [ Experimental-Result ] 
+      [ Failed-AVP ]
+    * [ Load ]
+      [ OC-OLR ]
+      [ OC-Supported-Features ]
+    * [ Proxy-Info ]
+      [ Result-Code ]
+    * [ Route-Record ]
+    * [ Supported-Features ]
+      [ Vendor-Specific-Application-Id ]
+
+
+@grouped
+
+;  Access-Network-Charging-Identifier ::= < AVP Header: 502 10415 >
+;      { Access-Network-Charging-Identifier-Value}
+;    * [ Flows ]
+
+;  Acceptable-Service-Info ::= < AVP Header: 526 >
+;    * [ AVP ]
+;    * [ Media-Component-Description]
+;      [ Max-Requested-Bandwidth-DL ]
+;      [ Max-Requested-Bandwidth-UL ]
+ 
+
+  Active-APN ::= < AVP Header: 1612 10415 >
+      { Context-Identifier }
+    * [ AVP ]
+      [ MIP6-Agent-Info ]
+      [ Service-Selection ]
+    * [ Specific-APN-Info ]
+      [ Visited-Network-Identifier ]
+
+
+  Adjacent-Access-Restriction-Data ::= < AVP Header: 1673 10415 >
+      { Access-Restriction-Data }
+      { Visited-PLMN-Id }
+    * [ AVP ]
+
+
+  Adjacent-PLMNs ::= < AVP Header: 1672 10415 >
+   1* { Visited-PLMN-Id }
+    * [ AVP ]
+
+
+  AESE-Communication-Pattern ::= < AVP Header: 3113 10415 >
+      { SCEF-ID }
+      [ SCEF-Reference-ID ]
+      [ SCEF-Reference-ID-Ext ]
+    * [ SCEF-Reference-ID-for-Deletion ]
+    * [ SCEF-Reference-ID-for-Deletion-Ext ]
+    * [ Communication-Pattern-Set ]
+      [ MTC-Provider-Info ]
+    * [ AVP ]
+
+
+  AESE-Communication-Pattern-Config-Status ::= <AVP Header: 3120 >
+      { SCEF-Reference-ID }
+      [ AESE-Error-Report ]
+    * [ AVP ]
+      [ SCEF-ID ]
+
+
+  AESE-Error-Report ::= <AVP Header: 3121 >
+    * [ AVP ]
+      [ Service-Result ]
+
+
+  Allocation-Retention-Priority ::= < AVP Header: 1034 10415 >
+      { Priority-Level }
+      [ Pre-emption-Capability ]
+      [ Pre-emption-Vulnerability ]
+
+
+  AMBR ::= < AVP Header: 1435 10415 >
+      { Max-Requested-Bandwidth-DL }
+      { Max-Requested-Bandwidth-UL }
+    * [ AVP ]
+      [ Extended-Max-Requested-BW-DL ]
+      [ Extended-Max-Requested-BW-UL ]
+
+
+  APN-Configuration ::= < AVP Header: 1430 10415 >
+      { Context-Identifier } 
+      { PDN-Type }
+      { Service-Selection}
+      [ 3GPP-Charging-Characteristics ]
+      [ AMBR ]
+      [ APN-OI-Replacement ] 
+    * [ AVP ]
+      [ EPS-Subscribed-QoS-Profile ]	  
+      [ Interworking-5GS-Indicator ]
+      [ Ethernet-PDN-Type-Indicator ]
+      [ LIPA-Permission ]
+      [ MIP6-Agent-Info ]	  
+      [ Non-IP-Data-Delivery-Mechanism ]
+      [ Non-IP-PDN-Type-Indicator ]
+      [ PDN-Connection-Continuity ]
+      [ PDN-GW-Allocation-Type ]
+      [ Preferred-Data-Mode ]
+      [ RDS-Indicator ]
+      [ Restoration-Priority ]
+      [ SCEF-ID ]
+      [ SCEF-Realm ]
+   *2 [ Served-Party-IP-Address ]
+      [ SIPTO-Local-Network-Permission ]
+      [ SIPTO-Permission ]
+    * [ Specific-APN-Info ] 
+      [ Visited-Network-Identifier ]
+      [ VPLMN-Dynamic-Address-Allowed ]
+      [ WLAN-offloadability ] 
+
+
+  APN-Configuration-Profile ::= < AVP Header: 1429 10415 >
+      { All-APN-Configurations-Included-Indicator }
+   1* { APN-Configuration }
+      { Context-Identifier }
+    * [ AVP ]
+      [ Additional-Context-Identifier ]
+    [ Third-Context-Identifier ]
+
+
+  Area-Scope ::= < AVP Header: 1624 10415 >
+    * [ Cell-Global-Identity ]
+    * [ E-UTRAN-Cell-Global-Identity ]
+    * [ Routing-Area-Identity ]
+    * [ Location-Area-Identity ]
+    * [ Tracking-Area-Identity ]
+    * [ NR-Cell-Global-Identity ]
+    * [ AVP ]
+
+
+  Authentication-Info ::= < AVP Header: 1413 10415 >
+    * [ AVP ]
+    * [ E-UTRAN-Vector ] 
+    * [ GERAN-Vector ]
+    * [ UTRAN-Vector ]
+
+
+  Call-Barring-Info ::= < AVP Header: 1488 10415 >
+      { SS-Code }
+      { SS-Status }
+    * [ AVP ]
+
+
+;  Charging-Rule-Install ::= < AVP Header: 1001 10415 >
+;    * [ AVP ]
+;      [ Bearer-Identifier ]
+;      [ Charging-Correlation-Indicator ]
+;    * [ Charging-Rule-Base-Name ]
+;    * [ Charging-Rule-Definition ]
+;    * [ Charging-Rule-Name ]
+;      [ Resource-Allocation-Notification ]
+;      [ Rule-Activation-Time ]
+;      [ Rule-Deactivation-Time ]
+
+
+  Communication-Pattern-Set ::= < AVP Header: 3114 10415 >
+      [ Periodic-Communication-Indicator ]
+      [ Communication-Duration-Time ]
+      [ Periodic-Time ]
+    * [ Scheduled-Communication-Time ]
+      [ Stationary-Indication ]
+      [ Reference-ID-Validity-Time ]
+      [ Traffic-Profile ]
+      [ Battery-Indicator ]
+    * [ AVP ]
+
+
+  CSG-Subscription-Data ::= < AVP Header: 1436 10415 >
+      { CSG-Id }
+    * [ AVP ]
+      [ Expiration-Date ] 
+    * [ Service-Selection ]
+      [ Visited-PLMN-Id ]
+
+
+  eDRX-Cycle-Length ::= < AVP Header: 1691 10415 >
+      { RAT-Type }
+      { eDRX-Cycle-Length-Value }
+    * [ AVP ]
+
+
+  eDRX-Related-RAT ::= < AVP Header: 1705 10415 >
+   1* { RAT-Type }
+    * [ AVP ]
+	
+
+  Emergency-Info ::= < AVP Header: 1687 10415 >
+    * [ AVP ]
+      [ MIP6-Agent-Info ]
+
+
+  EPS-Location-Information ::= < AVP Header: 1496 10415 >
+    * [ AVP ]
+      [ MME-Location-Information ]
+      [ SGSN-Location-Information ]
+
+
+  EPS-Subscribed-QoS-Profile ::= < AVP Header: 1431 10415 >
+      { Allocation-Retention-Priority }
+      { QoS-Class-Identifier }
+    * [ AVP ]
+
+
+  EPS-User-State ::= < AVP Header:1495 10415 >
+    * [ AVP ]
+      [ MME-User-State ]
+      [ SGSN-User-State ]
+
+
+  Equivalent-PLMN-List ::= < AVP Header: 1637 10415 >
+   1* { Visited-PLMN-Id }
+    * [ AVP ]
+	
+
+  Experimental-Result ::= < AVP Header: 297 >
+      { Vendor-Id }
+      { Experimental-Result-Code }
+
+  External-Client ::= < AVP Header: 1479 10415 >
+      { Client-Identity }
+    * [ AVP ]
+      [ GMLC-Restriction ]
+      [ Notification-To-UE-User ]
+
+
+  E-UTRAN-Vector ::= < AVP Header: 1414 10415 >
+      { AUTN }
+      { KASME }
+      { RAND }
+      { XRES }
+    * [ AVP ]
+      [ Item-Number ]
+
+
+  GERAN-Vector ::= < AVP Header: 1416 10415 >
+      { Kc }
+      { RAND }
+      { SRES }
+    * [ AVP ]
+      [ Item-Number ]
+
+
+  GPRS-Subscription-Data ::= < AVP Header: 1467 10415 >
+      { Complete-Data-List-Included-Indicator }
+ 1*50 { PDP-Context }
+    * [ AVP ]
+
+
+  Group-Monitoring-Event-Report::= <AVP Header: 3165 >
+      { SCEF-Reference-ID }
+    * [ AVP ]
+    * [ Group-Monitoring-Event-Report-Item ]
+      [ SCEF-ID ]
+
+  Group-Monitoring-Event-Report-Item::= <AVP Header: 3166 >
+      { User-Identifier }
+    * [ AVP ]
+      [ EPS-Location-Information ]
+      [ Maximum-UE-Availability-Time ]
+      [ Monitoring-Type ]
+      [ Reachability-Information ]
+      [ Roaming-Information ]
+      [ S6t-HSS-Cause ]
+    * [ Service-Report ]
+      [ Visited-PLMN-Id ]
+
+
+  Idle-Status-Indication ::= <AVP Header: 4322 10415>
+      [ Active-Time ]
+    * [ AVP ]
+      [ DL-Buffering-Suggested-Packet-Count ]
+      [ eDRX-Cycle-Length ]
+      [ Idle-Status-Timestamp ] 
+      [ Subscribed-Periodic-RAU-TAU-Timer ]
+
+
+  IMSI-Group-Id ::= < AVP Header: 1675 10415 >
+      { Group-Service-Id } 
+      { Group-PLMN-Id }
+      { Local-Group-Id }
+    * [ AVP ]
+
+
+  LCS-Info ::= < AVP Header: 1473 10415 >
+    * [ AVP ]
+    * [ GMLC-Number]
+    * [ LCS-PrivacyException ]
+    * [ MO-LR ]
+
+
+  LCS-PrivacyException ::= < AVP Header: 1475 10415 >
+      { SS-Code }
+      { SS-Status }
+    * [ AVP ]
+    * [ External-Client ]
+      [ Notification-To-UE-User ]
+    * [ PLMN-Client ]
+    * [ Service-Type ]
+
+
+  Local-Time-Zone ::= < AVP Header: 1649 10415 >
+      { Daylight-Saving-Time }
+      { Time-Zone }
+    * [ AVP ]
+
+
+  Location-Information-Configuration::= <AVP Header: 3135 10415>
+      [ Accuracy ]
+    * [ AVP ]
+      [ MONTE-Location-Type ]
+
+
+  MBSFN-Area ::= < AVP Header: 1694 10415 >
+    * [ AVP ]
+      [ Carrier-Frequency ]
+      [ MBSFN-Area-ID ]
+
+
+  MDT-Configuration ::= < AVP Header: 1622 10415 >
+      { Job-Type }
+      [ Area-Scope ] 
+    * [ AVP ]
+      [ Collection-Period-RRM-LTE ]
+      [ Collection-Period-RRM-UMTS ]
+      [ Event-Threshold-Event-1F ]
+      [ Event-Threshold-Event-1I ]
+      [ Event-Threshold-RSRP ]
+      [ Event-Threshold-RSRQ ]
+      [ List-Of-Measurements ]
+      [ Logging-Duration ]
+      [ Logging-Interval ]
+    * [ MBSFN-Area ]
+    * [ MDT-Allowed-PLMN-Id ]	  
+      [ Measurement-Period-LTE ]
+      [ Measurement-Period-UMTS ]
+      [ Measurement-Quantity] 
+      [ Positioning-Method ]
+      [ Reporting-Trigger ]
+      [ Report-Interval ] 
+      [ Report-Amount ]
+
+
+  MIP6-Agent-Info ::= < AVP Header: 486 >
+    * [ AVP ]
+   *2 [ MIP-Home-Agent-Address ]
+      [ MIP-Home-Agent-Host ]
+      [ MIP6-Home-Link-Prefix ]
+
+
+  MME-Location-Information ::= < AVP Header: 1600 10415 >
+      [ Age-Of-Location-Information ] 
+    * [ AVP ]
+      [ Current-Location-Retrieved ]
+      [ E-UTRAN-Cell-Global-Identity ]
+      [ eNodeB-ID ]
+      [ Extended-eNodeB-ID ]
+      [ Geodetic-Information ]	  
+      [ Geographical-Information ] 
+      [ Tracking-Area-Identity ]
+      [ User-CSG-Information ] 
+
+
+  MME-User-State ::= < AVP Header: 1497 10415 >
+    * [ AVP ]
+      [ User-State ]
+
+
+  MO-LR ::= < AVP Header: 1485 10415 >
+      { SS-Code }
+      { SS-Status }
+    * [ AVP ]
+	
+
+  Monitoring-Event-Configuration ::= < AVP Header: 3122 10415 >
+      { SCEF-ID }
+      { Monitoring-Type }
+      [ SCEF-Reference-ID ]
+      [ SCEF-Reference-ID-Ext ]
+    * [ SCEF-Reference-ID-for-Deletion ]
+    * [ SCEF-Reference-ID-for-Deletion-Ext ]
+      [ Maximum-Number-of-Reports ] 
+      [ Monitoring-Duration ]
+      [ Charged-Party ]
+      [ UE-Reachability-Configuration ]
+      [ Location-Information-Configuration ]
+      [ SCEF-Realm ]
+      [ External-Identifier ]
+      [ MTC-Provider-Info ]
+      [ PDN-Connectivity-Status-Configuration ]
+    * [ AVP ]
+
+
+  Monitoring-Event-Report::= < AVP Header: 3123 10415 >
+      { SCEF-Reference-ID }
+      [ SCEF-Reference-ID-Ext ]
+      [ SCEF-ID ]
+      [ Reachability-Information ]
+      [ Reachability-Cause ]
+      [ EPS-Location-Information ]
+      [ Monitoring-Type ]
+      [ Loss-Of-Connectivity-Reason ]
+      [ Idle-Status-Indication ]
+      [ Maximum-UE-Availability-Time ]
+    * [ PDN-Connectivity-Status-Report ]
+    * [ AVP ]
+
+
+  Monitoring-Event-Config-Status ::= <AVP Header: 3142 10415 >
+      { SCEF-Reference-ID }
+    * [ AVP ]
+      [ SCEF-ID ]
+    * [ Service-Report ]
+  
+
+  MTC-Provider-Info ::= <AVP Header: 3178 10415 >
+    * [ AVP ]
+      [ MTC-Provider-ID ]
+
+
+
+  Paging-Time-Window ::= < AVP Header: 1701 10415 >
+      { Operation-Mode }
+      { Paging-Time-Window-Length }
+    * [ AVP ]
+
+
+  PDP-Context ::= < AVP Header: 1469 10415 >
+      { Context-Identifier } 
+      { PDP-Type }
+      { QoS-Subscribed }
+      { Service-Selection }	  
+      [ 3GPP-Charging-Characteristics ]
+      [ AMBR ] 
+      [ APN-OI-Replacement ]
+    * [ AVP ]
+      [ Ext-PDP-Address ]	
+      [ Ext-PDP-Type ]	
+      [ LIPA-Permission ]
+      [ Non-IP-Data-Delivery-Mechanism ]
+      [ PDP-Address ]
+      [ Restoration-Priority ]
+      [ SCEF-ID ]
+      [ SIPTO-Local-Network-Permission ]
+      [ SIPTO-Permission ]
+      [ VPLMN-Dynamic-Address-Allowed ]
+
+  PDN-Connectivity-Status-Configuration ::= < AVP Header: 3180 10415 >
+      [ Service-Selection ]
+    * [ AVP ]
+
+  PDN-Connectivity-Status-Report ::= < AVP Header: 3181 10415 >
+      { Service-Selection }
+      { PDN-Connectivity-Status-Type }
+      [ PDN-Type ]
+      [ Non-IP-PDN-Type-Indicator ]
+      [ Non-IP-Data-Delivery-Mechanism ]
+   *2 [ Served-Party-IP-Address ]
+    * [ AVP ]
+
+  PC5-Flow-Bitrates ::= < AVP Header: 1714 10415 >
+      [ Guaranteed-Flow-Bitrates ]
+      [ Maximum-Flow-Bitrates ]
+
+  PC5-QoS-Flow ::= < AVP Header: 1712 10415 >
+      { 5QI }
+      [ PC5-Flow-Bitrates ]
+      [ PC5-Range ]
+    * [ AVP ]
+
+  UE-PC5-QoS ::= < AVP Header: 1711 10415 >
+   1* { PC5-QoS-Flow }
+      [ PC5-Link-AMBR ]
+    * [ AVP ]
+
+
+  ProSe-Subscription-Data ::= < AVP Header: 3701 10415 >
+      { ProSe-Permission }
+    * [ ProSe-Allowed-PLMN ]
+      [ 3GPP-Charging-Characteristics ]
+    * [ AVP ]
+
+
+  ProSe-Allowed-PLMN ::= < AVP Header: 3703 10415 >
+      [ Visited-PLMN-Id ]
+      [ Authorized-Discovery-Range ]
+      [ ProSe-Direct-Allowed ]
+    * [ AVP ]
+
+
+  Requested-EUTRAN-Authentication-Info ::= < AVP Header: 1408 10415 >
+    * [ AVP ]
+      [ Immediate-Response-Preferred ]
+      [ Number-Of-Requested-Vectors ]
+      [ Re-Synchronization-Info ]
+
+
+  Requested-UTRAN-GERAN-Authentication-Info ::= < AVP Header: 1409 10415 >
+    * [ AVP ]
+      [ Immediate-Response-Preferred ]
+      [ Number-Of-Requested-Vectors ]
+      [ Re-Synchronization-Info ]
+
+
+;  Routing-Rule-Remove ::= < AVP Header: 1075 10415 >
+;	* [ AVP ]
+;	* [ Routing-Rule-Identifier ]
+	
+
+;  Server-Capabilities ::= <AVP Header: 603 10415 >
+; 	* [ Mandatory-Capability ]
+; 	* [ Optional-Capability ]
+; 	* [ Server-Name ]
+; 	* [ AVP ]
+
+  Scheduled-Communication-Time ::= <AVP Header: 3118 10415 >
+    * [ AVP ]
+      [ Day-Of-Week-Mask ]
+      [ Time-Of-Day-End ]
+      [ Time-Of-Day-Start ]
+
+
+  Service-Report ::= <AVP Header: 3152 10415 >
+    * [ AVP ]
+      [ Node-Type ]
+      [ Service-Result ]
+
+
+  Service-Result ::= <AVP Header: 3146 10415 >
+    * [ AVP ]
+      [ Service-Result-Code ]
+      [ Vendor-Id ]
+   
+   
+  Service-Type ::= < AVP Header: 1483 10415 >
+      { ServiceTypeIdentity }
+    * [ AVP ]
+      [ GMLC-Restriction ]
+      [ Notification-To-UE-User ]
+
+
+  SGSN-Location-Information ::= < AVP Header: 1601 10415 >
+      [ Age-Of-Location-Information ]
+    * [ AVP ]
+      [ Cell-Global-Identity ]
+      [ Current-Location-Retrieved ]
+      [ Geodetic-Information ]
+      [ Geographical-Information ]
+      [ Location-Area-Identity ]
+      [ Routing-Area-Identity ]
+      [ Service-Area-Identity ]
+      [ User-CSG-Information ]
+
+
+  Specific-APN-Info ::= < AVP Header: 1472 10415 >
+      { MIP6-Agent-Info }
+      { Service-Selection }
+    * [ AVP ]
+      [ Visited-Network-Identifier ]
+
+
+  SGSN-User-State ::= < AVP Header: 1498 10415 >
+    * [ AVP ]
+      [ User-State ]
+
+
+  Subscription-Data ::= < AVP Header: 1400 10415 >
+      [ Subscriber-Status ]
+      [ MSISDN ]
+      [ A-MSISDN ]
+      [ STN-SR ]
+      [ ICS-Indicator ]
+      [ Network-Access-Mode ]
+      [ Operator-Determined-Barring ]
+      [ HPLMN-ODB ]
+   *10 [ Regional-Subscription-Zone-Code ]
+      [ Access-Restriction-Data ]
+      [ APN-OI-Replacement ]
+      [ LCS-Info ]
+      [ Teleservice-List ]
+    * [ Call-Barring-Info ]
+      [ 3GPP-Charging-Characteristics ]
+      [ AMBR ]
+      [ APN-Configuration-Profile ]
+      [ RAT-Frequency-Selection-Priority-ID ]
+      [ Trace-Data ]
+      [ GPRS-Subscription-Data ]
+    * [ CSG-Subscription-Data ]
+      [ Roaming-Restricted-Due-To-Unsupported-Feature ]
+      [ Subscribed-Periodic-RAU-TAU-Timer ]
+      [ MPS-Priority ]
+      [ VPLMN-LIPA-Allowed ]
+      [ Relay-Node-Indicator ]
+      [ MDT-User-Consent ]
+      [ Subscribed-VSRVCC ]
+      [ ProSe-Subscription-Data ]
+      [ Subscription-Data-Flags ]
+    * [ Adjacent-Access-Restriction-Data ]
+      [ DL-Buffering-Suggested-Packet-Count ]
+    * [ IMSI-Group-Id ]
+      [ UE-Usage-Type ]
+    * [ AESE-Communication-Pattern ]
+    * [ Monitoring-Event-Configuration ]
+      [ Emergency-Info ]
+      [ V2X-Subscription-Data ]
+      [ V2X-Subscription-Data-Nr ]
+    * [ eDRX-Cycle-Length ]
+      [ External-Identifier ]
+      [ Active-Time ]
+      [ Service-Gap-Time ]
+      [ Broadcast-Location-Assistance-Data-Types ]
+      [ Aerial-UE-Subscription-Information ]
+      [ Core-Network-Restrictions ]
+    * [ Paging-Time-Window ]
+      [ Subscribed-ARPI ]
+      [ IAB-Operation-Permission ]
+      [ PLMN-RAT-Usage-Control ]
+    * [ AVP ]
+
+
+  Subscription-Data-Deletion ::= < AVP Header: 1685 10415 >
+      { DSR-Flags }
+    * [ AVP ]
+    * [ Context-Identifier ]
+      [ SCEF-ID ]
+    * [ SS-Code ]
+      [ Trace-Reference ]
+    * [ TS-Code ]
+
+
+  Supported-Features ::=  < AVP Header: 628 10415 >
+      { Feature-List }
+      { Feature-List-ID }
+      { Vendor-Id }
+    * [ AVP ]
+  
+
+  Supported-Services ::= < AVP Header: 3143 10415 >
+    * [ AVP ]
+      [ Supported-Monitoring-Events ]
+
+
+;  TDF-Information::= < AVP Header: 1087 >
+;	  [ TDF-Destination-Host ]
+;	  [ TDF-Destination-Realm ]
+;	  [ TDF-IP-Address ]
+
+  Teleservice-List ::= < AVP Header: 1486 10415 >
+   1* { TS-Code }
+    * [ AVP ]
+	
+
+  Terminal-Information ::= < AVP Header: 1401 10415 >
+      [ 3GPP2-MEID ]
+    * [ AVP ]
+      [ IMEI ] 
+      [ Software-Version ]
+
+
+  Trace-Data ::= < AVP Header: 1458 10415 >
+      { Trace-Reference }
+      { Trace-Depth }
+      { Trace-NE-Type-List }
+      { Trace-Event-List }
+      { Trace-Collection-Entity }
+      [ Trace-Interface-List ]
+      [ OMC-Id ]
+      [ MDT-Configuration ]
+      [ MDT-Configuration-NR ]
+      [ Trace-Reporting-Consumer-Uri ]
+    * [ AVP ]
+
+
+  UE-Reachability-Configuration ::= < AVP Header: 3129 10415 >
+    * [ AVP ]
+      [ Maximum-Response-Time ]
+      [ Reachability-Type ] 
+
+
+  User-CSG-Information ::= <AVP Header: 2319 10415 >
+       { CSG-Id }
+       { CSG-Access-Mode }
+       [ CSG-Membership-Indication ]
+
+
+  User-Identifier ::= <AVP Header: 3102 >
+    * [ AVP ]
+      [ External-Identifier ]
+      [ LMSI ]
+      [ MSISDN ]
+      [ Type-Of-External-Identifier ]
+      [ User-Name ]
+
+  UTRAN-Vector ::= < AVP Header: 1415 10415 >
+      { AUTN }
+      { Confidentiality-Key }
+      { Integrity-Key }
+      { RAND }
+      { XRES }
+    * [ AVP ]
+      [ Item-Number ]
+
+
+  VPLMN-CSG-Subscription-Data ::= < AVP Header: 1641 10415 >
+      { CSG-Id }
+    * [ AVP ]
+      [ Expiration-Date ]
+
+
+  V2X-Subscription-Data ::= < AVP Header: 1688 10415 >
+    * [ AVP ]
+      [ UE-PC5-AMBR ]
+      [ V2X-Permission ]
+
+  V2X-Subscription-Data-Nr ::= < AVP Header: 1710 10415 >
+      [ V2X-Permission ]
+      [ UE-PC5-AMBR ]
+      [ UE-PC5-QoS ]
+    * [ AVP ]
+
+  MDT-Configuration-NR ::= < AVP Header: 1720 10415 >
+      { Job-Type }
+      [ Area-Scope ]
+      [ List-Of-Measurements ]
+      [ Reporting-Trigger ]
+      [ Report-Interval ]
+      [ Report-Amount ]
+      [ Event-Threshold-RSRP ]
+      [ Event-Threshold-RSRQ ]
+      [ Event-Threshold-SINR ]
+      [ Collection-Period-RRM-NR ]
+      [ Collection-Period-M6-NR ]
+      [ Collection-Period-M7-NR ]
+      [ Positioning-Method ]
+    * [ Sensor-Measurement ]
+    * [ MDT-Allowed-PLMN-Id ]
+    * [ AVP ]
+
+
+  WLAN-offloadability ::= < AVP Header: 1667>
+    * [ AVP ]
+      [ WLAN-offloadability-EUTRAN ]
+      [ WLAN-offloadability-UTRAN ]
+
+
+;; ===========================================================================
+
+
+@enum Alert-Reason
+  UE_PRESENT                                           0
+  UE_MEMORY_AVAILABLE                                  1
+
+
+@enum All-APN-Configurations-Included-Indicator        
+  All_APN_CONFIGURATIONS_INCLUDED                      0
+  MODIFIED_ADDED_APN_CONFIGURATIONS_INCLUDED           1
+
+
+@enum Cancellation-Type                                
+  MME_UPDATE_PROCEDURE                                 0
+  SGSN_UPDATE_PROCEDURE                                1
+  SUBSCRIPTION_WITHDRAWAL                              2
+  UPDATE_PROCEDURE_IWF                                 3
+  INITIAL_ATTACH_PROCEDURE                             4
+
+
+@enum CSG-Access-Mode
+ CLOSED_MODE                                           0
+ HYBRID_MODE                                           1
+
+
+@enum CSG-Membership-Indication
+ NOT_CSG_MEMBER                                        0
+ CSG_MEMBER                                            1
+ 
+
+@enum Collection-Period-RRM-LTE
+  1024ms                                               0
+  1280ms                                               1
+  2048ms                                               2
+  2560ms                                               3
+  5120ms                                               4
+  10240ms                                              5
+  1min                                                 6
+
+
+@enum Collection-Period-RRM-UMTS
+  250ms                                                0
+  500ms                                                1
+  1000ms                                               2
+  2000ms                                               3
+  3000ms                                               4
+  4000ms                                               5
+  6000ms                                               6
+  8000ms                                               7
+  12000ms                                              8
+  16000ms                                              9
+  20000ms                                             10
+  24000ms                                             11
+  28000ms                                             12
+  32000ms                                             13
+  64000ms                                             14
+
+
+@enum Complete-Data-List-Included-Indicator            
+  All_PDP_CONTEXTS_INCLUDED                            0
+  MODIFIED_ADDED_PDP_CONTEXTS_INCLUDED                 1
+
+
+@enum Current-Location-Retrieved
+  ACTIVE-LOCATION-RETRIEVAL                            0
+
+
+@enum DRMP
+  PRIORITY_0                                           0
+  PRIORITY_1                                           1
+  PRIORITY_2                                           2
+  PRIORITY_3                                           3
+  PRIORITY_4                                           4
+  PRIORITY_5                                           5
+  PRIORITY_6                                           6
+  PRIORITY_7                                           7
+  PRIORITY_8                                           8
+  PRIORITY_9                                           9
+  PRIORITY_10                                         10
+  PRIORITY_11                                         11
+  PRIORITY_12                                         12
+  PRIORITY_13                                         13
+  PRIORITY_14                                         14
+  PRIORITY_15                                         15
+
+
+@enum Daylight-Saving-Time
+  NO_ADJUSTMENT                                        0
+  PLUS_ONE_HOUR_ADJUSTMENT                             1
+  PLUS_TWO_HOURS_ADJUSTMENT                            2
+
+
+@enum Equipment-Status                                 
+  WHITELISTED                                          0
+  BLACKLISTED                                          1
+  GREYLISTED                                           2
+
+
+@enum Error-Diagnostic
+  GPRS_DATA_SUBSCRIBED                                 0
+  NO_GPRS_DATA_SUBSCRIBED                              1
+  ODB_ALL_APN                                          2
+  ODB_HPLMN_APN                                        3
+  ODB_VPLMN_APN                                        4
+
+  
+@enum GMLC-Restriction
+  GMLC_LIST                                            0
+  HOME_COUNTRY                                         1
+
+
+@enum Homogeneous-Support-of-IMS-Voice-Over-PS-Sessions
+  NOT_SUPPORTED                                        0
+  SUPPORTED                                            1
+
+
+@enum ICS-Indicator
+  FALSE                                                0
+  TRUE                                                 1
+
+
+@enum IMS-Voice-Over-PS-Sessions-Supported
+  NOT_SUPPORTED                                        0
+  SUPPORTED                                            1
+
+
+@enum Interworking-5GS-Indicator
+  NOT-SUBSCRIBED                                       0
+  SUBSCRIBED                                           1
+
+
+@enum Ethernet-PDN-Type-Indicator
+  FALSE                                                0
+  TRUE                                                 1
+
+
+@enum IAB-Operation-Permission
+  IAB_OPERATION_ALLOWED                                0
+  IAB_OPERATION_NOTALLOWED                             1
+
+
+@enum Job-Type
+  Immediate_MDT_only                                   0
+  Logged_MDT_only                                      1
+  Trace_only                                           2
+  Immediate_MDT_and_Trace                              3
+  RLF_reports_only                                     4
+  RCEF_reports_only                                    5
+  Logged_MBSFN_MDT                                     6
+  5GC_UE_Level_Measurements_only                       7
+  Trace_and_5GC_UE_Level_Measurements                  8
+  Immediate_MDT_and_5GC_UE_Level_Measurements          9
+  Trace_and_Immediate_MDT_and_5GC_UE_Level_Measurements 10
+  RRC_report                                           11
+  Immediate_MDT_and_Logged_MDT                         12
+
+
+@enum Collection-Period-RRM-NR
+  1024ms                                               0
+  2048ms                                               1
+  5120ms                                               2
+  10240ms                                              3
+  60000ms                                              4
+
+
+@enum Collection-Period-M6-NR
+  120ms                                                0
+  240ms                                                1
+  480ms                                                2
+  640ms                                                3
+  1024ms                                               4
+  2048ms                                               5
+  5120ms                                               6
+  10240ms                                              7
+  20480ms                                              8
+  40960ms                                              9
+  1min                                                10
+  6min                                                11
+  12min                                               12
+  30min                                               13
+
+
+@enum Sensor-Measurement
+  BAROMETRIC_PRESSURE                                  0
+  UE_SPEED                                             1
+  UE_ORIENTATION                                       2
+
+
+@enum SF-Provisional-Indication
+  PROVISIONAL_ULR                                      0
+
+
+@enum LIPA-Permission
+  LIPA_PROHIBITED                                      0
+  LIPA_ONLY                                            1
+  LIPA_CONDITIONAL                                     2
+
+
+@enum Logging-Duration
+  600sec                                               0
+  1200sec                                              1
+  2400sec                                              2
+  3600sec                                              3
+  5400sec                                              4
+  7200sec                                              5
+
+
+@enum Logging-Interval
+  1_28                                                 0
+  2_56                                                 1
+  5_12                                                 2
+  10_24                                                3
+  20_48                                                4
+  30_72                                                5
+  40_96                                                6
+  61_44                                                7
+
+
+@enum Measurement-Period-LTE
+  1024ms                                               0
+  1280ms                                               1
+  2048ms                                               2
+  2560ms                                               3
+  5120ms                                               4
+  10240ms                                              5
+  1min                                                 6
+
+
+@enum Measurement-Period-UMTS
+  250ms                                                0
+  500ms                                                1
+  1000ms                                               2
+  2000ms                                               3
+  3000ms                                               4
+  4000ms                                               5
+  6000ms                                               6
+  8000ms                                               7
+  12000ms                                              8
+  16000ms                                              9
+  20000ms                                             10
+  24000ms                                             11
+  28000ms                                             12
+  32000ms                                             13
+  64000ms                                             14
+
+
+@enum MDT-User-Consent
+  CONSENT_NOT_GIVEN                                    0
+  CONSENT_GIVEN                                        1
+
+
+@enum Network-Access-Mode                              
+  PACKET_AND_CIRCUIT                                   0
+  Reserved                                             1
+  ONLY_PACKET                                          2
+
+
+@enum Node-Type
+  HSS                                                  0
+  MME                                                  1
+  SGSN                                                 2
+
+
+@enum Non-IP-PDN-Type-Indicator
+  FALSE                                                0
+  TRUE                                                 1
+
+
+@enum Notification-To-UE-User
+  NOTIFY_LOCATION_ALLOWED                              0
+  NOTIFYANDVERIFY_LOCATION_ALLOWED_IF_NO_RESPONSE      1
+  NOTIFYANDVERIFY_LOCATION_NOT_ALLOWED_IF_NO_RESPONSE  2
+  LOCATION_NOT_ALLOWED                                 3
+
+
+@enum PLMN-Client
+  BROADCAST_SERVICE                                    0
+  O_AND_M_HPLMN                                        1
+  O_AND_M_VPLMN                                        2
+  ANONYMOUS_LOCATION                                   3
+  TARGET_UE_SUBSCRIBED_SERVICE                         4
+
+
+@enum PDN-GW-Allocation-Type
+  STATIC                                               0
+  DYNAMIC                                              1
+
+ 
+@enum PDN-Type                                         
+  IPv4                                                 0
+  IPv6                                                 1
+  IPv4v6                                               2
+  IPv4_OR_IPv6                                         3
+
+
+; 3GPP TS 29.212 V19.1.0, clause 5.3.31.
+@enum RAT-Type
+  UTRAN                                            1000
+  EUTRAN                                           1004
+
+
+; 3GPP TS 29.212 V19.1.0, clauses 5.3.46 and 5.3.47.
+@enum Pre-emption-Capability
+  PRE-EMPTION_CAPABILITY_ENABLED                         0
+  PRE-EMPTION_CAPABILITY_DISABLED                        1
+
+@enum Pre-emption-Vulnerability
+  PRE-EMPTION_VULNERABILITY_ENABLED                      0
+  PRE-EMPTION_VULNERABILITY_DISABLED                     1
+
+; 3GPP TS 29.212 V19.1.0, clause 5.3.17.
+; Operator-specific values are 128-254; spare and reserved values are excluded.
+@enum QoS-Class-Identifier
+  QCI_1                                                 1
+  QCI_2                                                 2
+  QCI_3                                                 3
+  QCI_4                                                 4
+  QCI_5                                                 5
+  QCI_6                                                 6
+  QCI_7                                                 7
+  QCI_8                                                 8
+  QCI_9                                                 9
+  QCI_65                                               65
+  QCI_66                                               66
+  QCI_67                                               67
+  QCI_69                                               69
+  QCI_70                                               70
+  QCI_71                                               71
+  QCI_72                                               72
+  QCI_73                                               73
+  QCI_74                                               74
+  QCI_75                                               75
+  QCI_76                                               76
+  QCI_79                                               79
+  QCI_80                                               80
+  QCI_82                                               82
+  QCI_83                                               83
+  QCI_84                                               84
+  QCI_85                                               85
+  QCI_OPERATOR_128                                    128
+  QCI_OPERATOR_129                                    129
+  QCI_OPERATOR_130                                    130
+  QCI_OPERATOR_131                                    131
+  QCI_OPERATOR_132                                    132
+  QCI_OPERATOR_133                                    133
+  QCI_OPERATOR_134                                    134
+  QCI_OPERATOR_135                                    135
+  QCI_OPERATOR_136                                    136
+  QCI_OPERATOR_137                                    137
+  QCI_OPERATOR_138                                    138
+  QCI_OPERATOR_139                                    139
+  QCI_OPERATOR_140                                    140
+  QCI_OPERATOR_141                                    141
+  QCI_OPERATOR_142                                    142
+  QCI_OPERATOR_143                                    143
+  QCI_OPERATOR_144                                    144
+  QCI_OPERATOR_145                                    145
+  QCI_OPERATOR_146                                    146
+  QCI_OPERATOR_147                                    147
+  QCI_OPERATOR_148                                    148
+  QCI_OPERATOR_149                                    149
+  QCI_OPERATOR_150                                    150
+  QCI_OPERATOR_151                                    151
+  QCI_OPERATOR_152                                    152
+  QCI_OPERATOR_153                                    153
+  QCI_OPERATOR_154                                    154
+  QCI_OPERATOR_155                                    155
+  QCI_OPERATOR_156                                    156
+  QCI_OPERATOR_157                                    157
+  QCI_OPERATOR_158                                    158
+  QCI_OPERATOR_159                                    159
+  QCI_OPERATOR_160                                    160
+  QCI_OPERATOR_161                                    161
+  QCI_OPERATOR_162                                    162
+  QCI_OPERATOR_163                                    163
+  QCI_OPERATOR_164                                    164
+  QCI_OPERATOR_165                                    165
+  QCI_OPERATOR_166                                    166
+  QCI_OPERATOR_167                                    167
+  QCI_OPERATOR_168                                    168
+  QCI_OPERATOR_169                                    169
+  QCI_OPERATOR_170                                    170
+  QCI_OPERATOR_171                                    171
+  QCI_OPERATOR_172                                    172
+  QCI_OPERATOR_173                                    173
+  QCI_OPERATOR_174                                    174
+  QCI_OPERATOR_175                                    175
+  QCI_OPERATOR_176                                    176
+  QCI_OPERATOR_177                                    177
+  QCI_OPERATOR_178                                    178
+  QCI_OPERATOR_179                                    179
+  QCI_OPERATOR_180                                    180
+  QCI_OPERATOR_181                                    181
+  QCI_OPERATOR_182                                    182
+  QCI_OPERATOR_183                                    183
+  QCI_OPERATOR_184                                    184
+  QCI_OPERATOR_185                                    185
+  QCI_OPERATOR_186                                    186
+  QCI_OPERATOR_187                                    187
+  QCI_OPERATOR_188                                    188
+  QCI_OPERATOR_189                                    189
+  QCI_OPERATOR_190                                    190
+  QCI_OPERATOR_191                                    191
+  QCI_OPERATOR_192                                    192
+  QCI_OPERATOR_193                                    193
+  QCI_OPERATOR_194                                    194
+  QCI_OPERATOR_195                                    195
+  QCI_OPERATOR_196                                    196
+  QCI_OPERATOR_197                                    197
+  QCI_OPERATOR_198                                    198
+  QCI_OPERATOR_199                                    199
+  QCI_OPERATOR_200                                    200
+  QCI_OPERATOR_201                                    201
+  QCI_OPERATOR_202                                    202
+  QCI_OPERATOR_203                                    203
+  QCI_OPERATOR_204                                    204
+  QCI_OPERATOR_205                                    205
+  QCI_OPERATOR_206                                    206
+  QCI_OPERATOR_207                                    207
+  QCI_OPERATOR_208                                    208
+  QCI_OPERATOR_209                                    209
+  QCI_OPERATOR_210                                    210
+  QCI_OPERATOR_211                                    211
+  QCI_OPERATOR_212                                    212
+  QCI_OPERATOR_213                                    213
+  QCI_OPERATOR_214                                    214
+  QCI_OPERATOR_215                                    215
+  QCI_OPERATOR_216                                    216
+  QCI_OPERATOR_217                                    217
+  QCI_OPERATOR_218                                    218
+  QCI_OPERATOR_219                                    219
+  QCI_OPERATOR_220                                    220
+  QCI_OPERATOR_221                                    221
+  QCI_OPERATOR_222                                    222
+  QCI_OPERATOR_223                                    223
+  QCI_OPERATOR_224                                    224
+  QCI_OPERATOR_225                                    225
+  QCI_OPERATOR_226                                    226
+  QCI_OPERATOR_227                                    227
+  QCI_OPERATOR_228                                    228
+  QCI_OPERATOR_229                                    229
+  QCI_OPERATOR_230                                    230
+  QCI_OPERATOR_231                                    231
+  QCI_OPERATOR_232                                    232
+  QCI_OPERATOR_233                                    233
+  QCI_OPERATOR_234                                    234
+  QCI_OPERATOR_235                                    235
+  QCI_OPERATOR_236                                    236
+  QCI_OPERATOR_237                                    237
+  QCI_OPERATOR_238                                    238
+  QCI_OPERATOR_239                                    239
+  QCI_OPERATOR_240                                    240
+  QCI_OPERATOR_241                                    241
+  QCI_OPERATOR_242                                    242
+  QCI_OPERATOR_243                                    243
+  QCI_OPERATOR_244                                    244
+  QCI_OPERATOR_245                                    245
+  QCI_OPERATOR_246                                    246
+  QCI_OPERATOR_247                                    247
+  QCI_OPERATOR_248                                    248
+  QCI_OPERATOR_249                                    249
+  QCI_OPERATOR_250                                    250
+  QCI_OPERATOR_251                                    251
+  QCI_OPERATOR_252                                    252
+  QCI_OPERATOR_253                                    253
+  QCI_OPERATOR_254                                    254
+ 
+
+@enum RDS-Indicator
+  DISABLED                                             0
+  ENABLED                                              1
+
+
+@enum Relay-Node-Indicator
+  NOT_RELAY_NODE                                       0
+  RELAY_NODE                                           1
+
+
+@enum Report-Amount
+  a1                                                   0
+  a2                                                   1
+  a4                                                   2
+  a8                                                   3
+  a16                                                  4
+  a32                                                  5
+  a64                                                  6
+  infinity                                             7
+
+
+@enum Report-Interval
+  250_ms                                               0
+  500_ms                                               1
+  1000_ms                                              2
+  2000_ms                                              3
+  3000_ms                                              4
+  4000_ms                                              5
+  6000_ms                                              6
+  8000_ms                                              7
+  12000_ms                                             8
+  16000_ms                                             9
+  20000_ms                                            10
+  24000_ms                                            11
+  28000_ms                                            12
+  32000_ms                                            13
+  64000_ms                                            14
+  120_ms                                              15
+  240_ms                                              16
+  480_ms                                              17
+  640_ms                                              18
+  1024_ms                                             19
+  2048_ms                                             20
+  5120_ms                                             21
+  10240_ms                                            22
+  1_min                                               23
+  6_min                                               24
+  12_min                                              25
+  30_min                                              26
+  60_min                                              27
+
+
+@enum Roaming-Restricted-Due-To-Unsupported-Feature 
+  Roaming-Restricted-Due-To-Unsupported-Feature        0
+
+
+@enum SIPTO-Permission
+  SIPTO_above_RAN_ALLOWED                              0
+  SIPTO_above_RAN_NOTALLOWED                           1
+
+
+@enum SMS-Register-Request
+  SMS_REGISTRATION_REQUIRED                            0 
+  SMS_REGISTRATION_NOT_PREFERRED                       1
+  NO_PREFERENCE                                        2
+
+
+@enum Subscribed-VSRVCC
+  VSRVCC_SUBSCRIBED                                    0
+
+
+@enum Subscriber-Status                                
+  SERVICE_GRANTED                                      0
+  OPERATOR_DETERMINED_BARRING                          1 
+
+
+@enum UE-SRVCC-Capability
+  UE-SRVCC-NOT-SUPPORTED                               0
+  UE-SRVCC-SUPPORTED                                   1
+
+
+@enum User-State
+  DETACHED                                             0
+  ATTACHED_NOT_REACHABLE_FOR_PAGING                    1
+  ATTACHED_REACHABLE_FOR_PAGING                        2
+  CONNECTED_NOT_REACHABLE_FOR_PAGING                   3
+  CONNECTED_REACHABLE_FOR_PAGING                       4
+  RESERVED                                             5
+
+
+@enum VPLMN-Dynamic-Address-Allowed                    
+  NOTALLOWED                                           0
+  ALLOWED                                              1
+
+@enum VPLMN-LIPA-Allowed
+  LIPA_NOTALLOWED                                      0
+  LIPA_ALLOWED                                         1
+
+
+;; ===========================================================================
+
+@define Result-Code
+
+  DIAMETER_AUTHENTICATION_DATA_UNAVAILABLE          4181
+  DIAMETER_ERROR_CAMEL_SUBSCRIPTION_PRESENT         4182
+
+  DIAMETER_ERROR_USER_UNKNOWN                       5001
+  DIAMETER_ERROR_ROAMING_NOT_ALLOWED                5004
+  DIAMETER_ERROR_UNKNOWN_EPS_SUBSCRIPTION           5420
+  DIAMETER_ERROR_RAT_NOT_ALLOWED                    5421
+  DIAMETER_ERROR_EQUIPMENT_UNKNOWN                  5422
+  DIAMETER_ERROR_UNKOWN_SERVING_NODE                5423
+

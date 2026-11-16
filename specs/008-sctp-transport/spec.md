@@ -98,6 +98,14 @@
   alarm and event MUST appear within 2 s of the path failing (recommended
   option accepted by default, as the owner was unavailable).
 
+### Session 2026-11-12
+
+- The two-second path-event/alarm bound starts when the kernel reports the
+  path inactive or active, not when the physical fault or repair occurs.
+  Retain the existing parameter defaults, including the 30-second heartbeat.
+  Acceptance measures physical-to-kernel detection separately and shares one
+  two-second deadline between the corresponding event and alarm assertions.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Run a Diameter peer over single-homed SCTP (Priority: P1)
@@ -430,14 +438,17 @@ this is an open gate, not a precondition for local acceptance.
 
 - **FR-017**: When SCTP cannot be used because the kernel support is missing or
   the OTP release lacks the fix for the SCTP ERROR/ABORT chunk parsing buffer
-  overflow (in the OTP 29 baseline and OTP 28.5.0.2), a configured SCTP listener
+  overflow (fixed in OTP 29.0.2 and OTP 28.5.0.2; the project pins 29.1.2),
+  a configured SCTP listener
   MUST fail node startup with a structured diagnostic naming the missing
   prerequisite, and SCTP peer entries MUST be skipped and logged as invalid.
   TCP MUST be unaffected. The minimum OTP patch level MUST be documented and
   checked at startup, and SCTP MUST never run on an unpatched release.
 - **FR-018**: On Windows, SCTP is unsupported: SCTP listener settings and SCTP
   peer entries MUST be rejected under FR-017's behaviour with an explicit
-  diagnostic, and the node MUST start normally for TCP.
+  diagnostic, and the node MUST start normally for TCP. This defensive
+  compatibility contract does not make Windows a supported platform or an
+  acceptance target.
 
 #### SCTP parameter sets
 
@@ -514,7 +525,9 @@ this is an open gate, not a precondition for local acceptance.
   does not suffice, by an OpenDSC wrapper over the SCTP transport that receives
   the notifications; only if that is not feasible MAY periodic association status
   polling be used, with its detection delay documented (polling every 1 s;
-  path-down alarm and event within 2 s of the failure). OTP MUST NOT be forked
+  path-down/up event and alarm change within 2 s of the kernel reporting the
+  corresponding inactive/active state; physical-to-kernel detection measured
+  separately). OTP MUST NOT be forked
   or patched. The gap analysis and the decision MUST be recorded in the plan and
   in an architecture decision record (FR-034).
 
@@ -604,9 +617,11 @@ this is an open gate, not a precondition for local acceptance.
 - **SC-003**: Every association up/down and path down/up transition appears as
   exactly one log event naming all addresses or the affected remote address.
 - **SC-004**: `sctp_path_down` is active for exactly the interval in which a path
-  of a live association is unavailable (allowing a detection delay of at most
-  2 s, polling every 1 s), and no path alarm remains after the association
-  closes.
+  of a live association is reported inactive by the kernel (allowing at most
+  2 s from the kernel state change for the matching event and alarm change,
+  polling every 1 s), and no path alarm remains after the association closes.
+  Physical-to-kernel detection delay is measured separately and depends on
+  configured SCTP timers; it is not included in this two-second bound.
 - **SC-005**: Every peer entry lacking an explicit local or remote side is
   skipped with a logged reason while all other peers start normally; a
   migrated F1-style peer file (local addresses added) behaves as before F8.

@@ -1,0 +1,16 @@
+diff --git a/tests/attach/simple-test.c b/tests/attach/simple-test.c
+--- a/tests/attach/simple-test.c
++++ b/tests/attach/simple-test.c
+@@ -20,4 +20,5 @@
+ #include "test-common.h"
++#include "ulr-gate.h"
+ 
+ static void test1_func(abts_case *tc, void *data)
+ {
+@@ -136,5 +137,6 @@ static void test1_func(abts_case *tc, void *data)
+     tests1ap_recv(test_ue, recvbuf);
+ 
+     /* Send Security mode complete */
++    ogs_assert(f7_wait_ulr_gate(5000) == OGS_OK);
+     test_ue->mobile_identity_imeisv_presence = true;
+     emmbuf = testemm_build_security_mode_complete(test_ue);

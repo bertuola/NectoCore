@@ -1,0 +1,67 @@
+#!/usr/bin/env escript
+-mode(compile).
+
+main([]) ->
+    {ok, Started} = application:ensure_all_started(diameter),
+    try
+        Out = filename:join(["generated", "s6a_r19"]),
+        ok = filelib:ensure_dir(filename:join(Out, "owner")),
+        load_inherited_dictionaries(Out),
+        case diameter_make:codec(
+            filename:join(["dia", "ts29272_s6a_s13_r19.dia"]),
+            [{outdir, Out}]
+        ) of
+            ok ->
+                ok;
+            Error ->
+                io:format(standard_error, "S6a/S6d dictionary generation failed: ~tp~n", [
+                    Error
+                ]),
+                halt(1)
+        end
+    after
+        lists:foreach(fun application:stop/1, lists:reverse(Started))
+    end.
+
+load_inherited_dictionaries(Out) ->
+    Files = [
+        "dia/rfc7683_oc.dia",
+        "dia/rfc8583.dia",
+        "dia/rfc4004_mip.dia"
+    ],
+    lists:foreach(
+        fun(File) ->
+            case diameter_make:codec(File, [{outdir, Out}]) of
+                ok ->
+                    load_generated_dictionary(File, Out);
+                Error ->
+                    io:format(standard_error, "Inherited dictionary generation failed (~ts): ~tp~n", [
+                        File, Error
+                    ]),
+                    halt(1)
+            end
+        end,
+        Files
+    ).
+
+load_generated_dictionary(File, Out) ->
+    ModuleName = filename:basename(File, ".dia"),
+    Module = list_to_atom(ModuleName),
+    ErlPath = filename:join(Out, ModuleName ++ ".erl"),
+    case compile:file(ErlPath, [binary]) of
+        {ok, Module, Binary} ->
+            case code:load_binary(Module, ErlPath, Binary) of
+                {module, Module} ->
+                    ok;
+                Error ->
+                    io:format(standard_error, "Inherited dictionary load failed (~ts): ~tp~n", [
+                        ModuleName, Error
+                    ]),
+                    halt(1)
+            end;
+        Error ->
+            io:format(standard_error, "Inherited dictionary compile failed (~ts): ~tp~n", [
+                ModuleName, Error
+            ]),
+            halt(1)
+    end.

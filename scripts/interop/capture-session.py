@@ -14,12 +14,40 @@ import threading
 import time
 
 import results
+from capture_rootless import PID_PREFIX, RootlessCapture
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 ID = re.compile(r"capture-[0-9]{2,3}\Z")
 INTERFACE = re.compile(r"[A-Za-z0-9_.:-]{1,15}\Z")
 READY_TIMEOUT = 15
 STOP_TIMEOUT = 10
+FILTER_REASONS = frozenset({
+    "invalid Diameter common header",
+    "invalid Diameter message length",
+    "discontinuous TCP stream",
+    "unanchored TCP stream",
+    "incomplete TCP Diameter message",
+    "truncated SCTP header",
+    "truncated SCTP chunk header",
+    "invalid SCTP chunk length",
+    "invalid SCTP control flags",
+    "multiple SCTP DATA chunks",
+    "unsupported SCTP DATA framing",
+    "invalid SCTP Diameter length",
+    "unsupported SCTP chunk type",
+    "capture contains no Diameter headers",
+})
+
+
+def filter_error(process):
+    diagnostic = process.stderr.read(257)
+    match = re.fullmatch(rb"Capture filter refused input: ([A-Za-z -]{1,160})\n", diagnostic)
+    message = "capture privacy filter failed"
+    if match is not None:
+        reason = match.group(1).decode("ascii")
+        if reason in FILTER_REASONS:
+            message += ": " + reason
+    return ValueError(message)
 
 
 def timestamp(ceil=False):
@@ -37,7 +65,29 @@ def exclusive(path, data):
         os.fsync(stream.fileno())
 
 
+def cleanup_processes(tcpdump, filtering, ready_path):
+    failures = []
+    for name, process in (("tcpdump", tcpdump), ("privacy filter", filtering)):
+        if process is not None:
+            try:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait(timeout=STOP_TIMEOUT)
+            except (OSError, subprocess.SubprocessError) as exc:
+                failures.append(f"{name} pid {process.pid}: {exc}")
+    if ready_path is not None:
+        try:
+            os.unlink(ready_path)
+        except OSError as exc:
+            failures.append(f"readiness marker: {exc}")
+    if failures:
+        raise ValueError("capture cleanup failed: " + "; ".join(failures))
+
+
 def run(args):
+    rootless = args[:1] == ["--podman-rootless"]
+    if rootless:
+        args = args[1:]
     if not 9 <= len(args) <= 12:
         raise ValueError("expected run, artifact, interface, address, transport, three to six ports and timeout")
     run_dir, artifact, interface, address, transport, *port_arguments = args
@@ -90,8 +140,18 @@ def run(args):
             if len(line) > 4096 or not line.endswith(b"\n"):
                 diagnostics["invalid"] = True
                 continue
+            if rootless and line.startswith(PID_PREFIX):
+                match = re.fullmatch(re.escape(PID_PREFIX) + rb"([1-9][0-9]*)\n", line)
+                try:
+                    if match is None:
+                        raise ValueError("invalid rootless capture process announcement")
+                    tcpdump.authorize(int(match.group(1)))
+                except (ValueError, OSError):
+                    diagnostics["invalid"] = True
+                continue
             if b"listening on " in line:
-                if diagnostics["ready_at"] is not None:
+                if diagnostics["ready_at"] is not None or (
+                        rootless and tcpdump.pidfd is None):
                     diagnostics["invalid"] = True
                 else:
                     diagnostics["ready_at"] = timestamp(ceil=True)
@@ -111,49 +171,72 @@ def run(args):
         with os.fdopen(fd, "wb") as output:
             port_filter = " or ".join(f"port {port}" for port in numeric_ports)
             expression = f"{transport} and host {address} and ({port_filter})"
-            tcpdump = subprocess.Popen(
-                ["tcpdump", "-n", "-i", interface, "-s", "0", "-U", "-w", "-", expression],
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            )
+            arguments = ["-n", "-i", interface, "-s", "0", "-U", "-w", "-", expression]
+            if rootless:
+                tcpdump = RootlessCapture(arguments)
+            else:
+                tcpdump = subprocess.Popen(
+                    ["tcpdump", *arguments], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                )
             filtering = subprocess.Popen(
                 [sys.executable, "-B", os.path.join(ROOT, "filter-pcapng.py")],
-                stdin=tcpdump.stdout, stdout=output, stderr=subprocess.DEVNULL,
+                stdin=tcpdump.stdout, stdout=output, stderr=subprocess.PIPE,
             )
             tcpdump.stdout.close()
             reader = threading.Thread(target=read_diagnostics, args=(tcpdump.stderr,), daemon=True)
             reader.start()
             deadline = time.monotonic() + READY_TIMEOUT
             while not ready.wait(0.05):
-                if (requested["signal"] is not None or tcpdump.poll() is not None or
-                        filtering.poll() is not None or time.monotonic() >= deadline):
+                if filtering.poll() is not None:
+                    raise filter_error(filtering)
+                if (diagnostics["invalid"] or requested["signal"] is not None or tcpdump.poll() is not None or
+                        time.monotonic() >= deadline):
                     raise ValueError("capture did not become ready")
-            if requested["signal"] is not None or tcpdump.poll() is not None or filtering.poll() is not None:
+            if filtering.poll() is not None:
+                raise filter_error(filtering)
+            if (diagnostics["invalid"] or requested["signal"] is not None or
+                    tcpdump.poll() is not None):
                 raise ValueError("capture stopped before readiness")
             exclusive(ready_path, b"ready\n")
             ready_created = True
             deadline = time.monotonic() + int(duration)
             while requested["signal"] is None:
-                if tcpdump.poll() is not None or filtering.poll() is not None:
+                if filtering.poll() is not None:
+                    raise filter_error(filtering)
+                if tcpdump.poll() is not None:
                     raise ValueError("capture stopped unexpectedly")
                 if time.monotonic() >= deadline:
                     raise ValueError("capture deadline exceeded")
                 time.sleep(0.05)
             if requested["signal"] != signal.SIGINT:
                 raise ValueError("capture interrupted")
-            if tcpdump.poll() is not None or filtering.poll() is not None:
+            if filtering.poll() is not None:
+                raise filter_error(filtering)
+            if tcpdump.poll() is not None:
                 raise ValueError("capture stopped before requested end")
             tcpdump.send_signal(signal.SIGINT)
             if tcpdump.wait(timeout=STOP_TIMEOUT) != 0:
                 raise ValueError("capture command failed")
             if filtering.wait(timeout=STOP_TIMEOUT) != 0:
-                raise ValueError("capture privacy filter failed")
+                raise filter_error(filtering)
             reader.join(timeout=STOP_TIMEOUT)
-            if (reader.is_alive() or diagnostics["invalid"] or diagnostics["drops"] != [0] or
-                    diagnostics["interface_drops"] not in ([], [0]) or
-                    len(diagnostics["captured"]) != 1 or
-                    diagnostics["captured"] != diagnostics["received"] or
-                    diagnostics["ready_at"] >= requested["end"]):
-                raise ValueError("capture completeness could not be established")
+            reason = None
+            if reader.is_alive() or diagnostics["invalid"]:
+                reason = "incomplete capture diagnostics"
+            elif len(diagnostics["drops"]) != 1:
+                reason = "missing kernel statistics"
+            elif diagnostics["drops"] != [0]:
+                reason = "kernel packet drops"
+            elif diagnostics["interface_drops"] not in ([], [0]):
+                reason = "invalid interface drop statistics"
+            elif len(diagnostics["captured"]) != 1 or len(diagnostics["received"]) != 1:
+                reason = "missing packet statistics"
+            elif diagnostics["captured"] != diagnostics["received"]:
+                reason = "unprocessed packets"
+            elif diagnostics["ready_at"] >= requested["end"]:
+                reason = "empty capture window"
+            if reason is not None:
+                raise ValueError("capture completeness could not be established: " + reason)
             output.flush()
             os.fsync(output.fileno())
         verify = subprocess.run(
@@ -171,12 +254,18 @@ def run(args):
         }
         exclusive(marker, (json.dumps(metadata, sort_keys=True) + "\n").encode())
     finally:
-        for process in (tcpdump, filtering):
-            if process is not None and process.poll() is None:
-                process.kill()
-                process.wait(timeout=STOP_TIMEOUT)
-        if ready_created:
-            os.unlink(ready_path)
+        original_error = sys.exc_info()[1]
+        try:
+            cleanup_processes(tcpdump, filtering, ready_path if ready_created else None)
+        except ValueError as cleanup_error:
+            if original_error is not None:
+                raise ValueError(f"{original_error}; {cleanup_error}") from cleanup_error
+            raise
+        finally:
+            if rootless and tcpdump is not None:
+                tcpdump.close()
+            if filtering is not None:
+                filtering.stderr.close()
 
 
 def main():

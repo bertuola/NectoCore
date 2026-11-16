@@ -93,6 +93,61 @@ event_preservation_and_privacy_test() ->
         )
     end).
 
+screening_event_privacy_and_fields_test() ->
+    Secret = <<"synthetic-sensitive-avp-value">>,
+    lists:foreach(
+        fun({Name, Fields, Expected}) ->
+            {ok, _} = opendsc_log_events:lookup(Name),
+            Event = opendsc_log:event(Name, Fields#{
+                packet => Secret,
+                payload => Secret,
+                session_id => Secret,
+                destination_realm => Secret,
+                reason_detail => Secret,
+                peer_id => <<"peer-a">>,
+                peer_origin_host => <<"peer.example.net">>
+            }),
+            ?assertEqual(nomatch, binary:match(term_to_binary(Event), Secret)),
+            ?assertEqual(<<"peer-a">>, maps:get(id, maps:get(peer, Event))),
+            ?assertEqual(<<"peer.example.net">>, maps:get(origin_host, maps:get(peer, Event))),
+            Details = maps:get(details, Event),
+            maps:foreach(fun(Key, Value) -> ?assertEqual(Value, maps:get(Key, Details)) end, Expected)
+        end,
+        [
+            {<<"diameter.screening.rejected">>,
+                #{partner_id => <<"partner-a">>, screening_rule => origin_realm, screening_action => answer},
+                #{partner_id => <<"partner-a">>, screening_rule => origin_realm, screening_action => answer}},
+            {<<"diameter.screening.spoofed">>,
+                #{partner_id => <<"partner-a">>, screening_rule => origin_realm},
+                #{partner_id => <<"partner-a">>, screening_rule => origin_realm}},
+            {<<"diameter.validation.failed">>,
+                #{validation_stage => request, avp_code => 1405, avp_vendor_id => 10415},
+                #{validation_stage => request, avp_code => 1405, avp_vendor_id => 10415}},
+            {<<"diameter.policy.modified">>,
+                #{partner_id => <<"partner-a">>, rule_index => 1, avp_code => 1405, avp_vendor_id => 10415},
+                #{partner_id => <<"partner-a">>, rule_index => 1, avp_code => 1405, avp_vendor_id => 10415}}
+        ]
+    ),
+    ?assertEqual(debug, opendsc_log_events:level(<<"diameter.policy.modified">>, #{})),
+    Invalid = opendsc_log:event(<<"diameter.validation.failed">>, #{
+        validation_stage => Secret, avp_code => Secret, avp_vendor_id => -1, result_code => Secret
+    }),
+    ?assertEqual(nomatch, binary:match(term_to_binary(Invalid), Secret)),
+    ?assertEqual(#{}, maps:get(details, Invalid)),
+    lists:foreach(
+        fun({Name, Fields}) ->
+            Event = opendsc_log:event(Name, Fields),
+            ?assertEqual(nomatch, binary:match(term_to_binary(Event), Secret)),
+            ?assertEqual(#{}, maps:get(details, Event))
+        end,
+        [
+            {<<"diameter.screening.rejected">>,
+                #{screening_rule => Secret, screening_action => Secret}},
+            {<<"diameter.policy.modified">>,
+                #{rule_index => Secret, avp_code => -1, avp_vendor_id => 16#100000000}}
+        ]
+    ).
+
 sctp_parameter_event_contract_test() ->
     Params = opendsc_sctp_params:default(),
     Fields = Params#{sctp_parameter_set => <<"default">>, path_count => 2},
@@ -430,6 +485,10 @@ expected_events() ->
         <<"diameter.realm.unreachable">>,
         <<"diameter.request.invalid">>,
         <<"diameter.request.rejected">>,
+        <<"diameter.screening.rejected">>,
+        <<"diameter.screening.spoofed">>,
+        <<"diameter.validation.failed">>,
+        <<"diameter.policy.modified">>,
         <<"diameter.routing.failover">>,
         <<"diameter.routing.forwarded">>,
         <<"diameter.routing.rejected">>,

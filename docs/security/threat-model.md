@@ -5,8 +5,9 @@
 This model covers F1 TCP peer connectivity, F3 relay routing, F4 structured
 logging, the locally implemented F5 alarm subsystem, the F6 routing
 implementation with focused OTP 29.1.2 verification, F10 configuration work
-in progress, and the F11 local lifecycle, backup and release workflow.
-F10, Linux/release and independent interoperability acceptance remain open.
+in progress, the F11 local lifecycle, backup and release workflow, and the
+implemented portions of F12 partner screening and independent role selection.
+F10, F12, Linux/release and independent interoperability acceptance remain open.
 It is an engineering threat model, not a penetration-test report,
 a certification, or a claim of conformance to GSMA FS.19. FS.19
 interconnect screening concerns inform the threat themes below; F1 does not
@@ -42,14 +43,14 @@ in-node API.
 | Threat theme (informed by FS.19) | Current controls and evidence | Residual risk |
 |---|---|---|
 | Unauthorized peer or identity impersonation | Inbound admission requires the configured Origin-Host, Origin-Realm, and observed TCP source address to match one complete inbound peer entry. Outbound CEA identity is checked against its configured peer. Duplicate inbound connections do not displace an admitted peer. See [admission code](https://github.com/bertuola/OpenDSC/blob/main/src/peer/opendsc_registry.erl) and [peer integration tests](https://github.com/bertuola/OpenDSC/blob/main/test/peer/opendsc_peer_SUITE.erl). | Diameter identities and source addresses are not cryptographic credentials. A host able to spoof or control traffic from an allowed address, or compromise an allowed peer, may impersonate it. Shared addresses are allowed when the full identity match is distinct. There is no TLS channel or certificate validation in F1. |
-| Malformed or policy-inappropriate signaling | OTP Diameter performs framing/decoding. F1 admission remains unchanged. F3 validates the minimum base routing envelope; F6 adds route precedence and filters own/source/visited targets against admitted, watchdog-usable, application-eligible peers. Protocol errors retain precedence. See the [request boundary](../development/event-processing.md) and routing tests. | Relaying expands the forwarding trust boundary. Opaque payloads may contain malicious or unauthorized application data; no subscriber, command or application-specific mandatory-AVP screening is implemented. Decoding consumes resources before rejection. FS.19 screening remains deferred. F6 acceptance has not yet been verified. |
+| Malformed or policy-inappropriate signaling | OTP Diameter owns framing and decoding. F3 validates the minimum base routing envelope; F6 retains route precedence and filters own/source/visited targets against admitted, watchdog-usable, application-eligible peers. F12 screens every request by ingress partner, exact Origin-Realm, Application-Id and command, and filters each outbound candidate by Destination-Realm, Application-Id and command; role selection is independent of route selection. Focused loopback tests cover spoofing, unauthorized initial/failover peers, and direct-host proxy/default-route relay selection. | The production S6a/S6d dictionary is not registered, and dictionary-aware request/answer validation is incomplete. A generated missing-RAT-Type path can raise `badarg`; RAT-Type enum values and a Proxy-Info decode failure remain unresolved. Safe AVP-removal proof and F7 interoperability are also open. Do not treat focused screening tests as complete protocol validation or F12 acceptance. |
 | Configuration tampering or parser input abuse | F10 validates complete candidates and startup sources through one schema; invalid entries, duplicate keys/identities and unresolved references reject the whole document. Stored versions use canonical digests, protected permissions and checked filesystem identities. Diagnostics omit raw documents and paths. See the [configuration reference](../configuration.md). | Digests detect corruption and inconsistent version content, not deliberate rewriting by a trusted owner. The operator must protect both the primary and state directories; same-UID or privileged actors remain within the trust boundary. The complete file is decoded in memory and aggregate file-size, peer-count and concurrency limits are not claimed. |
 | Unauthorized or inconsistent runtime change | The core manager serializes writes against an expected active version. Requests capture one committed snapshot and compare peer definition revisions with registry-owned live admission; candidate-only and retired generations are denied. Dedicated inbound endpoints isolate removal, and an independent guard fences uncertain restoration. | The Erlang API trusts in-node callers and has no management authentication, authorization or audit identity. Wrong configuration by an authorized caller remains possible. Fatal fencing sacrifices availability when effects cannot be proven. Warm negative controls, independent interoperability and complete F10 acceptance are still open. |
 | Lost, stale or unavailable configuration state | The manager separates active and acknowledged durable versions, retains last-known-good independently, and retries required persistence. Fallback does not automatically repair the primary; protected file replacement and digest checks detect common corruption/identity mismatches. | A successful apply can remain unpersisted and be lost after restart. A listener bind failure after source selection does not retry recovery. Same-UID/privileged replacement races and storage failure are not excluded. Alarm-support failure handling and the full storage/recovery fault matrix remain acceptance gates; do not treat an unavailable alarm as proof of healthy persistence. |
 | Backup disclosure, substitution or partial release rollback | F11 archives use authenticated encryption, bounded source/archive sizes, an operator key file with exactly 32 bytes and mode `0600`, a service-account-owned mode-`0700` destination, and mode-`0600` artifacts. The core validates source identity/metadata and archive members, stages restore with a recovery journal, and excludes runtime peer/session state. The release script verifies a pre-upgrade backup, keeps release versions side-by-side, stores rollback state privately, and starts the new release only after migration and readiness. | The operator must protect key, artifact, state directories, release ownership and external-file mappings. The workflow and CLI trust the local service account and Erlang distribution cookie; loopback binding does not protect against a compromised local account. A malicious/incorrect migration executable can corrupt state. Real systemd-host behavior, F10 snapshot acceptance and independent F7 rollback comparison remain open; the workflow is not a substitute for those checks. |
 | Resource exhaustion and connection churn | Capabilities exchange has a configured deadline (5 seconds by default); watchdog and reconnect behavior use bounded protocol timers; stop uses a shared bounded DPA shutdown budget. Startup and peer validation failures are explicit. | F1 has no application-level connection-rate limit, concurrent-connection cap, or per-source quota. Reachable clients can consume TCP, Diameter, scheduler, and memory resources before timeout or rejection. Timer bounds do not constitute denial-of-service protection. |
 | Information disclosure or log injection | Events use one nested registry/allowlist, declared sensitivity classes and a Logger safety filter. IMSI/MSISDN/IP values are partially masked; missing prefix metadata omits the value. Authentication and subscriber-profile material, raw Session-Id, arbitrary report payloads and non-report strings are not serialized. F3 continues to record only SHA-256 Session-Id hashes and safe routing context. Telemetry uses configured peer ids and bounded application/command categories. See the [event catalogue](../operations/log-events.md) and [event processing guide](../development/event-processing.md). | Hashes allow correlation and are not anonymity or credentials. Validated network identities remain untrusted data. Restrict log access and host-managed journald retention; the application adds no rotating-file sink or retention policy. No centralized access control, trace/exporter or Linux deployment acceptance is claimed. |
-| Alarm-history disclosure, tampering or loss | F5 stores bounded transition history in an explicitly configured Linux path outside the release, validates mount aliases, uses private file/directory permissions and exposes filtered history only through the in-node API. Durable records omit operator identity and acknowledgement state; logs hash disk mount identities and do not include raw paths. | The operator must exclusively control the directory under the OpenDSC OS identity and keep privileged mount topology fixed. OTP cannot prevent a same-UID or privileged actor from racing file operations. History queries expose managed-object identities to authorized in-node callers. Windows F5 is disabled. Local Linux persistence, privacy, sampler-service/reboot, slow-storage and fault acceptance passed T025 on pinned OTP 29.1.2; production-deployment, hosted and release acceptance remain open. |
+| Alarm-history disclosure, tampering or loss | F5 stores bounded transition history in an explicitly configured Linux path outside the release, validates mount aliases, uses private file/directory permissions and exposes filtered history only through the in-node API. Durable records omit operator identity and acknowledgement state; logs hash disk mount identities and do not include raw paths. | The operator must exclusively control the directory under the OpenDSC OS identity and keep privileged mount topology fixed. OTP cannot prevent a same-UID or privileged actor from racing file operations. History queries expose managed-object identities to authorized in-node callers. The legacy Windows compatibility path disables F5; Windows is not supported. Local Linux persistence, privacy, sampler-service/reboot, slow-storage and fault acceptance passed T025 on pinned OTP 29.1.2; production-deployment, hosted and release acceptance remain open. |
 
 ## F8 SCTP and device-binding boundary
 
@@ -112,6 +113,13 @@ There is no duplicate cache, session affinity or resource-exhaustion guarantee.
 Focused loopback tests exercise F6 failover and privacy; full feature, load and
 deployment acceptance are not implied.
 
+F12's current callback checks compiled partner policy and selects a role from
+the captured F10 generation without changing destination precedence. This is
+not yet complete S6a/S6d application validation: the production dictionary
+remains unregistered, enum domains need authoritative references, and
+nonempty removal rules remain rejected. See [ADR-0013](../adr/0013-f12-s6a-screening-proxy.md)
+and the F12 research record at `specs/012-s6a-proxy-screening/research.md`.
+
 AVP rules require a supported dictionary for their exact Application-Id; F6
 adds no production 3GPP dictionaries. Unsupported/ambiguous selectors and
 invalid literals reject the complete F10 candidate. Expressions are limited to 32 nodes,
@@ -134,8 +142,6 @@ screening. The F1 security and privacy constraints are also summarized in the
 
 ## Deferred boundaries
 
-- **F9** TLS remains blocked and is not enabled. TLS would not by itself
-  establish application-level authorization or safe resource limits.
 - **F7 interop evidence** adds a local trust boundary around operator-supplied
   vendor hooks, private peer configuration, capture collection, and evidence
   publication. Hooks are invoked as argument vectors with bounded timeouts;
@@ -148,8 +154,13 @@ screening. The F1 security and privacy constraints are also summarized in the
   credentials or lab access to untrusted revisions. The complete lab
   lifecycle, trusted CI workflow, commercial runs, and evidence-publication
   gate remain unaccepted.
-- **F12** owns the later Diameter message-screening policy informed by FS.19.
-  F3's minimum envelope checks and opaque relay are not a substitute for that policy.
+- **F9** TLS remains blocked and is not enabled. TLS would not by itself
+  establish application-level authorization or safe resource limits.
+- **F12** implements partner screening and independent role selection in
+  part. Production S6a/S6d dictionary decoding, full request/answer validation,
+  proven modifications and independent interoperability remain open. F3's
+  minimum envelope checks and opaque relay are not a substitute for those
+  protections.
 - **F10** runtime configuration is implemented in part and remains
   unaccepted. Bootstrap listener capacity is cold; explicit updates do not
   watch files or add a remote management interface.

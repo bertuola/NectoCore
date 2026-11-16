@@ -118,7 +118,7 @@ def main(source, expected_transport=None):
                 chunk = index + 12
                 ensure(size == chunk + 36 and frame[chunk] == 0 and
                        frame[chunk + 1] & 3 == 3 and frame[chunk + 1] & 0xF0 == 0 and
-                       dword(frame, chunk + 12) == 46,
+                       dword(frame, chunk + 12) in (0, 46),
                        "unsafe SCTP DATA")
                 chunk_length = word(frame, chunk + 2)
                 ensure(chunk_length >= 36 and chunk + ((chunk_length + 3) & ~3) == wire_end,

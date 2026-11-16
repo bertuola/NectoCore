@@ -17,7 +17,7 @@ F2, F8, F10, and F11 feature-specific acceptance gates remain open. The roadmap
 plans three roles, selectable per Diameter application and realm:
 
 - **Relay agent**: F1 exchanges capabilities and maintains peers; F3 adds realm routes to an eligible admitted peer. F6 adds typed decoding only for configured AVP rules, without rewriting payloads. F10 adds a local runtime configuration API, pending acceptance.
-- **Proxy agent (DRA / DEA)**: planned screening, modification and rejection; GSMA IR.88 border functions and PCRF session binding are not implemented.
+- **Proxy agent (DRA / DEA)**: F12 screening and independent role-selection work is in progress; production S6a/S6d validation and proxy operation are not enabled. GSMA IR.88 border functions and PCRF session binding are not implemented.
 - **Edge middleware**: planned Diameter termination for backend applications; no HSS, PCRF or OCS backend is implemented.
 
 Planned interfaces, in implementation order: S6a/S6d, S13/S13', Cx/Dx, Sh/Dh, SLg, SLh, Gy/Ro and Gx/Rx/S9. SWx/S6b/SWm and SWd are not implemented.
@@ -39,7 +39,7 @@ The roadmap builds the routing agent (DRA) first and adds the edge (DEA) functio
 | F9  | TLS over TCP with identity validation            | Blocked at T004: no supported public certificate/session-to-Diameter-owner handoff; production implementation not started |
 | F10 | Runtime configuration with rollback and recovery | In progress; acceptance gates open                             |
 | F11 | Operational lifecycle                            | In progress; acceptance gates open                             |
-| F12 | S6a proxy mode with screening and validation     | Not started                                                    |
+| F12 | S6a proxy mode with screening and validation     | In progress; production dictionary and validation gates open   |
 | F13 | Edge middleware with in-node backends            | Not started                                                    |
 | F14 | Topology hiding                                  | Not started                                                    |
 | F15 | Management API and CLI                           | Not started                                                    |
@@ -60,7 +60,7 @@ The full roadmap, with dependencies and the Spec Kit commands for each feature, 
 OTP, default and test inventory checks passed (128 components, 12 shipped).
 Both OSV audits completed but returned `vulnerable`, with 11 affected component
 identities and 26 advisory references in each profile. F2 audit acceptance
-remains open; see the [F2 validation record](specs/002-governance-ci/quickstart.md).
+remains open; see the [F2 validation record](https://github.com/bertuola/OpenDSC/blob/main/specs/002-governance-ci/quickstart.md).
 
 ## Capabilities
 
@@ -110,7 +110,10 @@ It delivers peer connectivity:
   Diameter-owner handoff; no production TLS behavior is enabled. F9 is
   Linux-only with no plaintext fallback for TLS-configured peers. See the
   [F9 blocker and evidence gates](docs/increments/F9.md#acceptance-and-readiness).
-- Relay role only: no proxy behaviour, screening, topology hiding or middleware.
+- F12 has partial request-screening and independent role-selection code, but
+  the production S6a/S6d dictionary is not registered and dictionary-aware
+  validation and proxy acceptance remain incomplete. Topology hiding and
+  middleware are not implemented.
 - F10's in-node configuration API supports version-checked route/peer changes,
   rollback and recovery, but full validation and independent interoperability
   remain open. Bootstrap/listener-catalogue changes require restart; editing
@@ -123,7 +126,7 @@ It delivers peer connectivity:
   and release upgrade/rollback procedures are implemented. Real systemd-host,
   independent F7 interoperability, F10 snapshot, and final acceptance gates
   remain open. See the [lifecycle guide](docs/operations/lifecycle.md) and
-  [F11 validation record](specs/011-operational-lifecycle/quickstart.md).
+  [F11 validation record](https://github.com/bertuola/OpenDSC/blob/main/specs/011-operational-lifecycle/quickstart.md).
 - External MME/HSS testing verified F1 TCP cases; the full F7 pass has not been
   completed or signed off. F8 privileged validation has passed; independent
   SCTP verification remains pending. See [interop status](docs/interop/README.md).

@@ -4,7 +4,7 @@
 
 The canonical report is `docs/interop/F7.md`. It contains:
 
-- Commercial EPC product/build, MME and HSS roles, and actual Diameter stack
+- Independent peer product/build, MME and HSS roles, and actual Diameter stack
   versions. A run cannot be accepted if these versions are unavailable or
   cannot be recorded.
 - OpenDSC version, commit, worktree state, OTP/rebar versions, transport,
@@ -110,7 +110,16 @@ and unknown AVPs, must not be present in persisted capture files.
 For the live pcapng format, TCP packet bytes stop at the transport header.
 SCTP retains the DATA chunk header or, for supported control chunks, only the
 four-byte chunk header; control bodies, including cookies and addresses, are
-removed. Multiple chunks in one packet are rejected.
+removed. The live pcapng filter supports bundled control chunks and at most
+one complete DATA chunk per packet. It retains only the ordered, compacted
+chunk headers; the declared original chunk lengths preserve their wire
+offsets for independent verification. Multiple DATA chunks, unknown chunk
+types and incomplete chunk boundaries are rejected. The legacy pcap filter
+continues to reject bundled chunks.
+Complete, unfragmented cleartext SCTP DATA may use PPID 46 or the
+unspecified PPID 0 described in RFC 6733 section 2.1.1. Both require the
+same valid Diameter common header and matching message/chunk length before
+any bytes are persisted. Encrypted PPID 47 and other PPIDs are rejected.
 An unanchored, payload-free TCP reset is retained only when the reverse
 connection's SYN was captured; it does not anchor later TCP payload.
 Each packet's `opendsc-diameter-header-v1` comment records observed
@@ -120,6 +129,9 @@ observed headers even when a TCP packet coalesces messages, without inserting
 synthetic packets or retaining intervening AVPs. The independent verifier
 reconstructs the stream boundaries from packet metadata and these comments.
 Ordinary packet dissectors will not display the comment bytes as TCP payload.
+For SCTP, the offset is relative to byte 16 of the first original chunk;
+control chunks preceding DATA contribute their full original padded lengths.
+This keeps an unbundled DATA header at offset zero.
 
 The capture pipeline filters packet bytes **before persistence**. It tracks
 the framing and message boundaries needed to retain only transport metadata
@@ -179,3 +191,44 @@ authorizes overall F7 acceptance.
   run/artifact identifier. A missing capture is not a pass.
 - Run a content/privacy scan before any evidence is copied to documentation
   or uploaded as a CI artifact.
+
+## Optional SCTP multihoming supplement
+
+`multihoming-result.json` is a private supplementary record, never a baseline
+`run-result.json`, CI artifact or canonical F7 acceptance claim. It always
+contains `profile: optional-sctp-multihoming` and `f7_acceptance: false`.
+Success requires all three roles (MME, HSS, HSS_ALT), each with command codes
+316 and 318 in phases primary, secondary and recovered. Endpoint observations
+contain only phase, command code, End-to-End identifier and Result-Code;
+2001 is required. The source attestation is `independent-mme-hss`, not proof
+of independent provenance or overall F7 acceptance.
+
+The two header-only pcapng files are `capture-90.pcapng` and
+`capture-91.pcapng`, sealed by the existing capture-session implementation.
+Each matching request/answer pair must have the expected address direction,
+Application-Id 16777251, correlated Hop-by-Hop/End-to-End identifiers, T clear,
+fixed ports and stable nonzero SCTP verification tags across all three
+phases. Verification tags come from the independently verified SCTP common
+header; they are not inferred from configuration or endpoint claims.
+Duplicate observed exchanges, reconnection, missing address observations,
+missing primary path-down/path-up transitions, unsuccessful endpoint results,
+unverified frames and unsealed/nonzero-drop captures cannot pass.
+
+Reuse `collect-logs.sh` for hash-bound private raw/sanitized logs and interval
+receipts; capture and collection intervals must cover the observation.
+Selected peer-up and path events receive the existing full-envelope and
+bounded-detail schema audit. As with the F4 baseline, this is a selected-event
+audit, not a blanket privacy or completeness proof for the private journal.
+
+## Optional rootless capture backend
+
+The leading `--podman-rootless` capture-session flag changes only execution
+and signal control. The host-side controller authorizes the owned child by
+pidfd identity, caller UID and process ancestry before permitting capture.
+All existing readiness, privacy verification, normal-SIGINT, interval,
+packet-count and zero-drop requirements still apply. Authorization failure
+or unsuccessful cleanup is an error, never a completeness seal.
+
+A seal from this backend does not attest the trusted CI host-UID boundary,
+independent build provenance, endpoint Result-Codes or scenario acceptance.
+Direct peer probes remain evaluation-only even with genuine session seals.

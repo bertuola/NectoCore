@@ -147,6 +147,15 @@ $RECYCLE.BIN/
 *.old
 
 # ============================================================
+# Python
+# ============================================================
+
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# ============================================================
 # Environment / Secrets
 # ============================================================
 
@@ -158,6 +167,7 @@ $RECYCLE.BIN/
 config/local.config
 config/local.secret.exs
 test/fixtures/s6a/generated/
+/generated/s6a_r19/
 
 # ============================================================
 # F7 interoperability lab (real identifiers and captures stay local)

@@ -1424,7 +1424,8 @@ valid_snapshot(Generation, Primary, LastKnownGood, History) ->
     LkgVersion = maps:get(<<"version">>, LastKnownGood, undefined),
     HistoryVersions = [maps:get(version, File) || File <- History],
     case
-        Version =:= Generation andalso is_integer(SchemaVersion) andalso SchemaVersion > 0 andalso
+        Version =:= Generation andalso
+            (SchemaVersion =:= 1 orelse SchemaVersion =:= 2 orelse SchemaVersion =:= 3) andalso
             is_integer(LkgVersion) andalso LkgVersion > 0 andalso
             lists:member(Generation, HistoryVersions) andalso
             length(HistoryVersions) =:= length(lists:usort(HistoryVersions))
@@ -2121,7 +2122,7 @@ validate_manifest(#{
     is_binary(CreatedAt),
     is_binary(ReleaseVersion),
     is_integer(SchemaVersion),
-    SchemaVersion > 0,
+    (SchemaVersion =:= 1 orelse SchemaVersion =:= 2 orelse SchemaVersion =:= 3),
     is_integer(Generation),
     Generation > 0,
     is_list(Files),

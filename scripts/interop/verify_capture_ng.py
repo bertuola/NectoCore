@@ -66,11 +66,14 @@ def fragments_from_options(data):
 def record_header(headers, frame, ip, transport, header, timestamp, timestamp_us):
     if headers is not None:
         ensure(len(headers) < 100000, "too many Diameter headers")
-        headers.append({
+        observed = {
             "src": frame[ip + 12:ip + 16], "dst": frame[ip + 16:ip + 20],
             "src_port": u16(frame, transport), "dst_port": u16(frame, transport + 2),
             "header": header, "timestamp": timestamp, "timestamp_us": timestamp_us,
-        })
+        }
+        if frame[ip + 9] == 132:
+            observed["sctp_verification_tag"] = u32(frame, transport + 4)
+        headers.append(observed)
 
 
 def verify_packet(frame, original, fragments, streams, expected_transport=None, headers=None,
@@ -144,29 +147,37 @@ def verify_packet(frame, original, fragments, streams, expected_transport=None, 
         return complete
     if frame[ip + 9] == 132:
         ensure(size >= start + 12 and wire_end >= start + 16, "invalid SCTP header")
-        if size == start + 12:
-            ensure(not fragments, "unexpected SCTP control metadata")
-            return 0
         chunk = start + 12
-        if size == chunk + 4:
-            ensure(frame[chunk] in (1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 14),
-                   "unsupported SCTP control metadata")
-            permitted_flags = 1 if frame[chunk] in (6, 14) else 0
+        wire_chunk = chunk
+        complete = 0
+        while chunk < size:
+            ensure(chunk + 4 <= size, "truncated SCTP chunk metadata")
             length = u16(frame, chunk + 2)
-            ensure(frame[chunk + 1] & ~permitted_flags == 0 and length >= 4 and
-                   chunk + ((length + 3) & ~3) == wire_end and not fragments,
-                   "invalid SCTP control metadata")
-            return 0
-        ensure(size == chunk + 16 and frame[chunk] == 0 and frame[chunk + 1] & 3 == 3 and
-               frame[chunk + 1] & 0xF0 == 0 and u32(frame, chunk + 12) == 46,
-               "unsafe SCTP DATA header")
-        length = u16(frame, chunk + 2)
-        ensure(length >= 36 and chunk + ((length + 3) & ~3) == wire_end and
-               len(fragments) == 1 and fragments[0][0] == 0 and
-               diameter_length(fragments[0][1]) == length - 16,
-               "invalid SCTP Diameter framing")
-        record_header(headers, frame, ip, start, fragments[0][1], timestamp, timestamp_us)
-        return 1
+            padded = (length + 3) & ~3
+            ensure(length >= 4 and wire_chunk + padded <= wire_end,
+                   "invalid SCTP chunk length")
+            if frame[chunk] == 0:
+                ensure(complete == 0 and chunk + 16 <= size and
+                       frame[chunk + 1] & 3 == 3 and frame[chunk + 1] & 0xF0 == 0 and
+                       u32(frame, chunk + 12) in (0, 46), "unsafe SCTP DATA header")
+                ensure(length >= 36 and len(fragments) == 1 and
+                       fragments[0][0] == wire_chunk - start - 12 and
+                       diameter_length(fragments[0][1]) == length - 16,
+                       "invalid SCTP Diameter framing")
+                record_header(headers, frame, ip, start, fragments[0][1], timestamp, timestamp_us)
+                complete = 1
+                chunk += 16
+            else:
+                ensure(frame[chunk] in (1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 14),
+                       "unsupported SCTP control metadata")
+                permitted_flags = 1 if frame[chunk] in (6, 14) else 0
+                ensure(frame[chunk + 1] & ~permitted_flags == 0,
+                       "invalid SCTP control metadata")
+                chunk += 4
+            wire_chunk += padded
+        ensure(wire_chunk == wire_end and (complete == 1 or not fragments),
+               "incomplete SCTP chunk metadata")
+        return complete
     raise VerificationError("unsupported transport")
 
 

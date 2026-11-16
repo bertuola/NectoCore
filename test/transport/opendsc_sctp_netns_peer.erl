@@ -4,10 +4,13 @@
 -export([
     start/2,
     start/3,
+    start/4,
     start_tcp/2,
     start_tcp/3,
     connect_inbound/5,
+    connect_tcp_inbound/5,
     probe/0,
+    status/0,
     stop/0
 ]).
 
@@ -15,9 +18,12 @@ start(Addresses, Device) ->
     start(Addresses, Device, <<"out.example.net">>).
 
 start(Addresses, Device, Host) ->
+    start(Addresses, Device, Host, []).
+
+start(Addresses, Device, Host, SocketOptions) ->
     Parent = self(),
     Ref = make_ref(),
-    Pid = spawn(fun() -> listen(Parent, Ref, Addresses, Device, Host) end),
+    Pid = spawn(fun() -> listen(Parent, Ref, Addresses, Device, Host, SocketOptions) end),
     receive
         {Ref, {ok, Port}} -> {ok, Port};
         {Ref, Error} -> Error
@@ -55,19 +61,85 @@ connect_inbound(LocalAddress, Device, RemoteAddress, Port, Host) ->
         {error, association_start_timeout}
     end.
 
+connect_tcp_inbound(LocalAddress, Device, RemoteAddress, Port, Host) ->
+    Parent = self(),
+    Ref = make_ref(),
+    Pid = spawn(fun() ->
+        tcp_inbound_worker(Parent, Ref, LocalAddress, Device, RemoteAddress, Port, Host)
+    end),
+    receive
+        {Ref, Result} -> Result
+    after 10000 ->
+        exit(Pid, kill),
+        {error, connection_start_timeout}
+    end.
+
+tcp_inbound_worker(Parent, Ref, LocalAddress, Device, RemoteAddress, Port, Host) ->
+    case
+        gen_tcp:connect(
+            RemoteAddress,
+            Port,
+            [binary, {active, false}, {ip, LocalAddress}] ++ device_options(Device),
+            5000
+        )
+    of
+        {ok, Socket} ->
+            ok = gen_tcp:send(
+                Socket,
+                opendsc_test_peer:cer(Host, <<"example.net">>, LocalAddress)
+            ),
+            case tcp_inbound_cea(Socket) of
+                ok ->
+                    true = register(?MODULE, self()),
+                    Parent ! {Ref, ok},
+                    tcp_loop(undefined, Socket, undefined, Host);
+                Error ->
+                    gen_tcp:close(Socket),
+                    Parent ! {Ref, Error}
+            end;
+        Error ->
+            Parent ! {Ref, Error}
+    end.
+
+tcp_inbound_cea(Socket) ->
+    case opendsc_test_peer:recv(Socket, 5000) of
+        {ok, #diameter_packet{
+            header = #diameter_header{cmd_code = 257, is_request = false}, msg = Msg
+        }} ->
+            case diameter_gen_base_rfc6733:'#get-'('Result-Code', Msg) of
+                2001 -> ok;
+                Code -> {error, {cea_result_code, Code}}
+            end;
+        {ok, _} ->
+            {error, unexpected_cea};
+        Error ->
+            Error
+    end.
+
 probe() ->
     request({probe, self(), make_ref()}).
+
+status() ->
+    request({status, self(), make_ref()}).
 
 stop() ->
     request({stop, self(), make_ref()}).
 
-request({probe, _, Ref} = Message) ->
+request({Kind, _, Ref} = Message) when Kind =:= probe; Kind =:= status ->
     case whereis(?MODULE) of
         undefined ->
             {error, not_started};
         Pid ->
             Pid ! Message,
-            receive {Ref, Result} -> Result after 5000 -> {error, probe_timeout} end
+            receive
+                {Ref, Result} -> Result
+            after 5000 ->
+                {error,
+                    case Kind of
+                        probe -> probe_timeout;
+                        status -> status_timeout
+                    end}
+            end
     end;
 request({stop, _, Ref} = Message) ->
     case whereis(?MODULE) of
@@ -75,20 +147,30 @@ request({stop, _, Ref} = Message) ->
             ok;
         Pid ->
             Pid ! Message,
-            receive {Ref, Result} -> Result after 5000 -> {error, stop_timeout} end
+            receive
+                {Ref, Result} -> Result
+            after 5000 -> {error, stop_timeout}
+            end
     end.
 
-listen(Parent, Ref, Addresses, Device, Host) ->
-    Opts = [{ip, Address} || Address <- Addresses] ++
-        [{port, 0}, {active, false}, binary, {bind_to_device, Device}],
+listen(Parent, Ref, Addresses, Device, Host, SocketOptions) ->
+    Opts =
+        [{ip, Address} || Address <- Addresses] ++
+            [{port, 0}, {active, false}, binary] ++ device_options(Device),
     case gen_sctp:open(Opts) of
         {ok, Socket} ->
-            case gen_sctp:listen(Socket, true) of
+            case inet:setopts(Socket, proplists:delete(unordered, SocketOptions)) of
                 ok ->
-                    {ok, Port} = inet:port(Socket),
-                    true = register(?MODULE, self()),
-                    Parent ! {Ref, {ok, Port}},
-                    loop(Socket, undefined, undefined, Addresses, Host);
+                    case gen_sctp:listen(Socket, true) of
+                        ok ->
+                            {ok, Port} = inet:port(Socket),
+                            true = register(?MODULE, self()),
+                            Parent ! {Ref, {ok, Port}},
+                            loop(Socket, undefined, undefined, Addresses, Host);
+                        Error ->
+                            gen_sctp:close(Socket),
+                            Parent ! {Ref, Error}
+                    end;
                 Error ->
                     gen_sctp:close(Socket),
                     Parent ! {Ref, Error}
@@ -98,13 +180,15 @@ listen(Parent, Ref, Addresses, Device, Host) ->
     end.
 
 listen_tcp(Parent, Ref, Address, Device, Host) ->
-    case gen_tcp:listen(0, [
-        binary,
-        {ip, Address},
-        {active, false},
-        {reuseaddr, true},
-        {bind_to_device, Device}
-    ]) of
+    case
+        gen_tcp:listen(0, [
+            binary,
+            {ip, Address},
+            {active, false},
+            {reuseaddr, true},
+            {bind_to_device, Device}
+        ])
+    of
         {ok, Listener} ->
             {ok, {_, Port}} = inet:sockname(Listener),
             true = register(?MODULE, self()),
@@ -115,13 +199,15 @@ listen_tcp(Parent, Ref, Address, Device, Host) ->
     end.
 
 connect_inbound_worker(Parent, Ref, LocalAddress, Device, RemoteAddress, Port, Host) ->
-    case gen_sctp:open([
-        {ip, LocalAddress},
-        {port, 0},
-        {active, false},
-        binary,
-        {bind_to_device, Device}
-    ]) of
+    case
+        gen_sctp:open([
+            {ip, LocalAddress},
+            {port, 0},
+            {active, false},
+            binary,
+            {bind_to_device, Device}
+        ])
+    of
         {ok, Socket} ->
             case gen_sctp:connect(Socket, RemoteAddress, Port, [{active, false}]) of
                 {ok, #sctp_assoc_change{assoc_id = Assoc}} ->
@@ -187,7 +273,7 @@ tcp_loop(Listener, Socket, Pending, Host) ->
     receive
         {stop, From, Ref} ->
             close_tcp_socket(Socket),
-            ok = gen_tcp:close(Listener),
+            close_tcp_socket(Listener),
             unregister(?MODULE),
             From ! {Ref, ok};
         {probe, From, Ref} when Socket =:= undefined ->
@@ -207,6 +293,9 @@ tcp_loop(Listener, Socket, Pending, Host) ->
         tcp_receive(Listener, Socket, Pending, Host)
     end.
 
+tcp_receive(undefined, undefined, Pending, _Host) ->
+    fail_pending(Pending, closed),
+    unregister(?MODULE);
 tcp_receive(Listener, undefined, Pending, Host) ->
     case gen_tcp:accept(Listener, 100) of
         {ok, Socket} ->
@@ -219,7 +308,7 @@ tcp_receive(Listener, undefined, Pending, Host) ->
                         {'Host-IP-Address', [{198, 18, 0, 2}]},
                         {'Vendor-Id', 10415},
                         {'Product-Name', <<"netns-tcp-test">>},
-                        {'Auth-Application-Id', [16#FFFFFFFF]}
+                        {'Auth-Application-Id', [16777251]}
                     ]),
                     ok = gen_tcp:send(Socket, Cea),
                     tcp_loop(Listener, Socket, Pending, Host);
@@ -265,8 +354,19 @@ tcp_handle_packet(Listener, Socket, Header, Pending, Host) ->
 close_tcp_socket(undefined) -> ok;
 close_tcp_socket(Socket) -> ok = gen_tcp:close(Socket).
 
+device_options(undefined) -> [];
+device_options(Device) when is_binary(Device) -> [{bind_to_device, Device}].
+
 loop(Socket, Assoc, Pending, Addresses, Host) ->
     receive
+        {status, From, Ref} ->
+            Count =
+                case get(relayed_requests) of
+                    undefined -> 0;
+                    N -> N
+                end,
+            From ! {Ref, #{socket => Socket, association => Assoc, relayed_requests => Count}},
+            loop(Socket, Assoc, Pending, Addresses, Host);
         {stop, From, Ref} ->
             ok = gen_sctp:close(Socket),
             unregister(?MODULE),
@@ -292,10 +392,12 @@ receive_sctp(Socket, Assoc, Pending, Addresses, Host) ->
     case gen_sctp:recv(Socket, 100) of
         {ok, {_, _, _, #sctp_assoc_change{state = comm_up, assoc_id = AssocId}}} ->
             loop(Socket, AssocId, Pending, Addresses, Host);
-        {ok, {_, _, AssocId, #sctp_assoc_change{state = comm_lost}}} when AssocId =:= Assoc ->
+        {ok, {_, _, _, #sctp_assoc_change{state = comm_lost, assoc_id = Assoc}}} ->
             fail_pending(Pending, association_lost),
             loop(Socket, undefined, undefined, Addresses, Host);
-        {ok, {_, _, AssocId, Data}} when is_binary(Data), AssocId =:= Assoc ->
+        {ok, {_, _, Ancillary, Data}} when is_binary(Data) ->
+            [#sctp_sndrcvinfo{assoc_id = Assoc}] =
+                [Info || #sctp_sndrcvinfo{} = Info <- Ancillary],
             Packet = diameter_codec:decode(diameter_gen_base_rfc6733, Data),
             handle_packet(Socket, Assoc, Packet, Pending, Addresses, Host);
         {error, timeout} ->
@@ -307,7 +409,9 @@ receive_sctp(Socket, Assoc, Pending, Addresses, Host) ->
             loop(Socket, Assoc, Pending, Addresses, Host)
     end.
 
-handle_packet(Socket, Assoc, #diameter_packet{header = Header}, Pending, Addresses, Host) ->
+handle_packet(
+    Socket, Assoc, #diameter_packet{header = Header, avps = Avps}, Pending, Addresses, Host
+) ->
     case {Header#diameter_header.cmd_code, Header#diameter_header.is_request, Pending} of
         {257, true, _} ->
             Answer = opendsc_test_peer:answer(Header, 'CEA', [
@@ -317,7 +421,7 @@ handle_packet(Socket, Assoc, #diameter_packet{header = Header}, Pending, Address
                 {'Host-IP-Address', Addresses},
                 {'Vendor-Id', 10415},
                 {'Product-Name', <<"netns-test">>},
-                {'Auth-Application-Id', [16#FFFFFFFF]}
+                {'Auth-Application-Id', [16777251]}
             ]),
             ok = gen_sctp:send(Socket, Assoc, 0, Answer),
             loop(Socket, Assoc, Pending, Addresses, Host);
@@ -332,6 +436,18 @@ handle_packet(Socket, Assoc, #diameter_packet{header = Header}, Pending, Address
         {280, false, {From, Ref}} ->
             From ! {Ref, ok},
             loop(Socket, Assoc, undefined, Addresses, Host);
+        {316, true, _} ->
+            Answer = opendsc_s6a_peer:encode(
+                opendsc_s6a_peer:answer(#diameter_packet{header = Header, avps = Avps})
+            ),
+            ok = gen_sctp:send(Socket, Assoc, 0, Answer),
+            Count =
+                case get(relayed_requests) of
+                    undefined -> 0;
+                    N -> N
+                end,
+            put(relayed_requests, Count + 1),
+            loop(Socket, Assoc, Pending, Addresses, Host);
         _ ->
             loop(Socket, Assoc, Pending, Addresses, Host)
     end.

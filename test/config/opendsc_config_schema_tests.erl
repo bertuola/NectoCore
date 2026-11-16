@@ -19,6 +19,182 @@ file_and_api_share_validation_test() ->
         ?assertMatch({error, _}, opendsc_config_schema:read(Path, context()))
     end).
 
+f12_policy_candidate_validation_test() ->
+    {ok, #{peers := Peers}, _} = opendsc_config_schema:decode(document(), context()),
+    ?assertEqual(
+        {'DRMP', {0, 1}},
+        lists:keyfind('DRMP', 1, opendsc_s6a_r19:avp_arity('ULR'))
+    ),
+    Partner = #{
+        <<"id">> => <<"partner-a">>,
+        <<"peer_ids">> => [<<"in">>],
+        <<"inbound_origin_realms">> => [<<"Partner.Example">>],
+        <<"outbound_destination_realms">> => [<<"home.example">>],
+        <<"applications">> => [16777251],
+        <<"commands">> => [316],
+        <<"on_reject">> => #{<<"action">> => <<"answer">>, <<"result_code">> => 5003},
+        <<"remove_avps">> => []
+    },
+    Role = #{
+        <<"realm">> => <<"home.example">>,
+        <<"application_id">> => 16777251,
+        <<"role">> => <<"proxy">>
+    },
+    {ok, #{partners := [Normalized], roles := [NormalizedRole]}} =
+        opendsc_config_schema:validate_f12_candidates([Partner], [Role], Peers),
+    ?assertMatch(#{id := <<"partner-a">>, peer_ids := [<<"in">>]}, Normalized),
+    RemovalRule = #{
+        <<"application_id">> => 16777251,
+        <<"command_code">> => 316,
+        <<"max_depth">> => 1,
+        <<"path">> => [#{<<"vendor_id">> => 0, <<"code">> => 301}]
+    },
+    {ok, #{partners := [WithRemoval]}} = opendsc_config_schema:validate_f12_candidates(
+        [Partner#{<<"remove_avps">> => [RemovalRule]}], [], Peers
+    ),
+    ?assertMatch(
+        [
+            #{
+                application_id := 16777251,
+                command_code := 316,
+                max_depth := 1,
+                path := [#{vendor_id := 0, code := 301}]
+            }
+        ],
+        maps:get(remove_avps, WithRemoval)
+    ),
+    Policy = opendsc_screening:compile(Normalized),
+    ?assertEqual(allow, opendsc_screening:check(inbound, <<"partner.example">>, 16777251, 316, Policy)),
+    {ok, CompiledRoles} = opendsc_roles:compile([NormalizedRole]),
+    ?assertEqual(proxy, opendsc_roles:select(<<"HOME.EXAMPLE">>, 16777251, CompiledRoles)),
+    {ok, #{partners := [DenyAll]}} =
+        opendsc_config_schema:validate_f12_candidates(
+            [maps:without([
+                <<"inbound_origin_realms">>, <<"outbound_destination_realms">>,
+                <<"applications">>, <<"commands">>
+            ], Partner)], [], Peers
+        ),
+    ?assertMatch(
+        {deny, origin_realm, _},
+        opendsc_screening:check(inbound, <<"partner.example">>, 16777251, 316, opendsc_screening:compile(DenyAll))
+    ),
+    {ok, #{partners := [Discard]}} = opendsc_config_schema:validate_f12_candidates(
+        [Partner#{<<"on_reject">> => #{<<"action">> => <<"discard">>}}], [], Peers
+    ),
+    ?assertMatch(
+        {deny, application, discard},
+        opendsc_screening:check(inbound, <<"partner.example">>, 0, 316, opendsc_screening:compile(Discard))
+    ),
+    lists:foreach(
+        fun({Partners, Roles}) ->
+            ?assertMatch({error, _}, opendsc_config_schema:validate_f12_candidates(Partners, Roles, Peers))
+        end,
+        [
+            {[Partner, Partner], []},
+            {[Partner, Partner#{<<"id">> => <<"partner-b">>}], []},
+            {[Partner#{<<"peer_ids">> => [<<"missing">>]}], []},
+            {[Partner#{<<"peer_ids">> => [<<"in">>, <<"in">>]}], []},
+            {[Partner#{<<"inbound_origin_realms">> => [<<"X.EXAMPLE">>, <<"x.example">>]}], []},
+            {[Partner#{<<"inbound_origin_realms">> => [<<"bad realm">>]}], []},
+            {[Partner#{<<"applications">> => [16#100000000]}], []},
+            {[Partner#{<<"commands">> => [-1]}], []},
+            {[Partner#{<<"on_reject">> => #{<<"action">> => <<"answer">>, <<"result_code">> => 2001}}], []},
+            {[Partner#{<<"on_reject">> => #{<<"action">> => <<"discard">>, <<"result_code">> => 5003}}], []},
+            {[Partner#{<<"remove_avps">> => [#{}]}], []},
+            {[Partner#{<<"remove_avps">> => [RemovalRule, RemovalRule]}], []},
+            {[
+                Partner#{<<"remove_avps">> => [
+                    RemovalRule,
+                    RemovalRule#{<<"max_depth">> => 2}
+                ]}
+            ], []},
+            {[
+                Partner#{<<"remove_avps">> => [
+                    RemovalRule#{<<"path">> => [#{<<"vendor_id">> => 0, <<"code">> => 263}]}
+                ]}
+            ], []},
+            {[
+                Partner#{<<"remove_avps">> => [
+                    RemovalRule#{<<"path">> => [#{<<"vendor_id">> => 0, <<"code">> => 284}]}
+                ]}
+            ], []},
+            {[
+                Partner#{<<"remove_avps">> => [
+                    RemovalRule,
+                    RemovalRule#{<<"path">> => [#{<<"vendor_id">> => 0, <<"code">> => 263}]}
+                ]}
+            ], []},
+            {[
+                Partner#{<<"remove_avps">> => [
+                    RemovalRule#{<<"path">> => [#{<<"vendor_id">> => 10415, <<"code">> => 1028}]}
+                ]}
+            ], []},
+            {[
+                Partner#{<<"remove_avps">> => [
+                    RemovalRule#{
+                        <<"max_depth">> => 2,
+                        <<"path">> => [
+                            #{<<"vendor_id">> => 0, <<"code">> => 263},
+                            #{<<"vendor_id">> => 0, <<"code">> => 301}
+                        ]
+                    }
+                ]}
+            ], []},
+            {[Partner#{<<"remove_avps">> => [RemovalRule#{<<"application_id">> => 0}]}], []},
+            {[Partner#{<<"remove_avps">> => [RemovalRule#{<<"command_code">> => 318}]}], []},
+            {[Partner#{<<"remove_avps">> => [RemovalRule#{<<"max_depth">> => 0}]}], []},
+            {[Partner#{<<"unknown">> => <<"sensitive-marker">>}], []},
+            {[], [Role, Role#{<<"realm">> => <<"HOME.EXAMPLE">>}]},
+            {[], [Role#{<<"application_id">> => 42}]},
+            {[], [Role#{<<"role">> => <<"redirect">>}]}
+        ]
+    ),
+    {error, Diagnostic} = opendsc_config_schema:validate_f12_candidates(
+        [Partner#{<<"unknown">> => <<"sensitive-marker">>}], [], Peers
+    ),
+    ?assertEqual(nomatch, binary:match(term_to_binary(Diagnostic), <<"sensitive-marker">>)).
+
+schema3_operational_decodes_partner_and_role_test() ->
+    Partner = #{
+        <<"id">> => <<"partner-a">>,
+        <<"peer_ids">> => [<<"in">>],
+        <<"inbound_origin_realms">> => [<<"partner.example">>],
+        <<"outbound_destination_realms">> => [<<"home.example.net">>],
+        <<"applications">> => [16777251],
+        <<"commands">> => [316],
+        <<"on_reject">> => #{<<"action">> => <<"answer">>, <<"result_code">> => 5003},
+        <<"remove_avps">> => []
+    },
+    Role = #{
+        <<"realm">> => <<"home.example.net">>,
+        <<"application_id">> => 16777251,
+        <<"role">> => <<"proxy">>
+    },
+    Candidate = (document())#{
+        <<"schema_version">> => 3,
+        <<"partners">> => [Partner],
+        <<"roles">> => [Role]
+    },
+    ?assertMatch(
+        {ok,
+            #{
+                schema_version := 3,
+                partners := [#{id := <<"partner-a">>}],
+                roles := [#{realm := <<"home.example.net">>, role := proxy}]
+            },
+            #{source_schema := 3, migrated := false}},
+        opendsc_config_schema:decode(Candidate, context())
+    ).
+
+schema2_migrates_to_schema3_with_deny_default_policy_test() ->
+    Candidate = (document())#{<<"schema_version">> => 2},
+    ?assertMatch(
+        {ok,
+            #{schema_version := 3, partners := [], roles := []},
+            #{source_schema := 2, migrated := true}},
+        opendsc_config_schema:decode(Candidate, context())
+    ).
+
 contextless_inbound_requires_catalogue_test() ->
     Legacy = #{<<"peers">> => [maps:remove(<<"listener_id">>, peer())]},
     ?assertMatch({error, _}, opendsc_config:decode(json:encode(Legacy))),
@@ -63,7 +239,10 @@ unknown_fields_and_future_features_test() ->
             Good#{<<"tls">> => #{}},
             Good#{<<"policies">> => []},
             Good#{<<"backends">> => []},
-            Good#{<<"schema_version">> => 3},
+            Good#{
+                <<"schema_version">> => 3,
+                <<"partners">> => [#{<<"id">> => <<"partner-a">>}]
+            },
             Good#{peers => []},
             Good#{<<"peers">> => self()},
             Good#{<<"peers">> => [(peer())#{<<"direction">> => inbound}]},
@@ -138,7 +317,7 @@ legacy_migration_requires_unique_exclusive_assignment_test() ->
             ?assertMatch(
                 {ok,
                     #{
-                        schema_version := 2,
+                        schema_version := 3,
                         peers := [#{id := <<"in">>, listener_id := <<"tcp-primary">>}],
                         routes := [#{peers := [#{peer_id := <<"in">>}]}]
                     },
@@ -261,11 +440,11 @@ legacy_migration_preserves_transport_and_routes_test() ->
                 Outbound
             ]
         },
-        {ok, Expected, #{source_schema := 2, migrated := false}} =
+        {ok, Expected, #{source_schema := 2, migrated := true}} =
             opendsc_config_schema:decode(CurrentDocument, Context),
         ?assertMatch(
             #{
-                schema_version := 2,
+                schema_version := 3,
                 peers := [
                     #{
                         id := <<"tcp4">>,
@@ -319,7 +498,7 @@ legacy_migration_preserves_transport_and_routes_test() ->
         ),
         OtherImport = Context#{legacy_inbound_listener_map => #{<<"tcp4">> => <<"tcp-primary">>}},
         ?assertMatch(
-            {ok, Expected, #{source_schema := 2, migrated := false}},
+            {ok, Expected, #{source_schema := 2, migrated := true}},
             opendsc_config_schema:decode(CurrentDocument, OtherImport)
         )
     end).
@@ -612,6 +791,26 @@ endpoint_compatibility_and_cold_catalogue_test() ->
         )
     end).
 
+incoming_maxlen_bootstrap_default_and_range_test() ->
+    opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
+        Base = bootstrap(Fixture),
+        {ok, Default} = opendsc_config:bootstrap(Base),
+        ?assertEqual(4194304, maps:get(incoming_maxlen, Default)),
+        lists:foreach(
+            fun(Length) ->
+                {ok, Config} = opendsc_config:bootstrap(Base#{incoming_maxlen => Length}),
+                ?assertEqual(Length, maps:get(incoming_maxlen, Config))
+            end,
+            [20, 16777215]
+        ),
+        lists:foreach(
+            fun(Length) ->
+                ?assertMatch({error, _}, opendsc_config:bootstrap(Base#{incoming_maxlen => Length}))
+            end,
+            [19, 16777216, -1, <<"4096">>]
+        )
+    end).
+
 drain_timeout_bootstrap_default_and_range_test() ->
     opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
         Base = bootstrap(Fixture),
@@ -753,7 +952,15 @@ prepared_snapshot_captures_complete_configuration_test() ->
         {ok, Operational, _} = opendsc_config_schema:decode(document(), context()),
         {ok, Snapshot} = opendsc_config:prepare_snapshot(7, Operational, Bootstrap, undefined),
         ?assertEqual(
-            [operational, peer_revisions, routing, schema_version, version],
+            [
+                operational,
+                partner_policies,
+                peer_revisions,
+                roles,
+                routing,
+                schema_version,
+                version
+            ],
             lists:sort(maps:keys(Snapshot))
         ),
         ?assertEqual(2, maps:get(schema_version, Snapshot)),

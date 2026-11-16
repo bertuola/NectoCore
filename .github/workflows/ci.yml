@@ -107,6 +107,8 @@ jobs:
           python3 -B test/governance/interop_log_schema_tests.py
           python3 -B test/governance/interop_capture_session_tests.py
           python3 -B test/governance/interop_startup_tests.py
+          python3 -B test/governance/interop_open5gs_trigger_tests.py
+          python3 -B test/governance/interop_multihoming_tests.py
           bash test/governance/interop_report_tests.sh
           bash test/governance/interop_harness_ci_tests.sh
 

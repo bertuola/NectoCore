@@ -42,10 +42,13 @@ if [[ -e "$peers_path" || -L "$peers_path" ||
 fi
 
 TRANSPORT= DSC_HOST= DSC_REALM= DSC_ADDR= DSC_PORT=
+SCTP_MULTIHOMING=disabled DSC_SECONDARY_ADDR= MME_SECONDARY_ADDR=
+HSS_SECONDARY_ADDR= HSS_ALT_SECONDARY_ADDR=
 MME_HOST= MME_REALM= MME_ADDR= HSS_HOST= HSS_REALM= HSS_ADDR= HSS_PORT=
 HSS_ALT_HOST= HSS_ALT_REALM= HSS_ALT_ADDR= HSS_ALT_PORT=
 MME_REMOTE_PORT= HSS_REMOTE_PORT= HSS_ALT_REMOTE_PORT=
 interop_read_config "$ENV_FILE"
+interop_validate_multihoming_addresses
 if [[ "$TRANSPORT" != tcp && "$TRANSPORT" != sctp ]]; then
     printf 'Invalid lab transport\n' >&2
     exit 1
@@ -116,6 +119,9 @@ else
     hss_listener=sctp-hss
     alternate_listener=sctp-hss-alt
     sctp_listeners="[#{id => <<\"sctp-mme\">>, addresses => [<<\"$DSC_ADDR\">>], port => $DSC_PORT}, #{id => <<\"sctp-hss\">>, addresses => [<<\"$DSC_ADDR\">>], port => $HSS_PORT}, #{id => <<\"sctp-hss-alt\">>, addresses => [<<\"$DSC_ADDR\">>], port => $HSS_ALT_PORT}]"
+    if [[ "$SCTP_MULTIHOMING" == enabled ]]; then
+        sctp_listeners="[#{id => <<\"sctp-mme\">>, addresses => [<<\"$DSC_ADDR\">>, <<\"$DSC_SECONDARY_ADDR\">>], port => $DSC_PORT}, #{id => <<\"sctp-hss\">>, addresses => [<<\"$DSC_ADDR\">>, <<\"$DSC_SECONDARY_ADDR\">>], port => $HSS_PORT}, #{id => <<\"sctp-hss-alt\">>, addresses => [<<\"$DSC_ADDR\">>, <<\"$DSC_SECONDARY_ADDR\">>], port => $HSS_ALT_PORT}]"
+    fi
 fi
 
 mme_peer="{\"id\": \"external-mme\", \"origin_host\": \"$MME_HOST\", \"origin_realm\": \"$MME_REALM\",
@@ -163,15 +169,46 @@ case "$profile" in
         ;;
 esac
 
+if [[ "$SCTP_MULTIHOMING" == enabled ]]; then
+    multihomed_peer() {
+        python3 -B - "$1" "$2" "$DSC_SECONDARY_ADDR" <<'PY'
+import json
+import sys
+peer = json.loads(sys.argv[1])
+peer["addresses"] = [peer.pop("address"), sys.argv[2]]
+peer["local_addresses"] = [peer.pop("local_address"), sys.argv[3]]
+print(json.dumps(peer))
+PY
+    }
+    mme_peer="$(multihomed_peer "$mme_peer" "$MME_SECONDARY_ADDR")"
+    hss_peer="$(multihomed_peer "$hss_peer" "$HSS_SECONDARY_ADDR")"
+    alternate_peer="$(multihomed_peer "$alternate_peer" "$HSS_ALT_SECONDARY_ADDR")"
+fi
+
 mkdir -m 700 -- "$state_path"
 set -o noclobber
 cat >"$peers_path" <<EOF
 {
-  "schema_version": 2,
+  "schema_version": 3,
+  "roles": [],
   "peers": [
     $mme_peer,
     $hss_peer,
     $alternate_peer
+  ],
+  "partners": [
+    {"id": "external-mme", "peer_ids": ["external-mme"],
+     "inbound_origin_realms": ["$MME_REALM"], "outbound_destination_realms": ["$MME_REALM"],
+     "applications": [16777251], "commands": [316, 318],
+     "on_reject": {"action": "answer", "result_code": 5003}},
+    {"id": "external-hss", "peer_ids": ["external-hss"],
+     "inbound_origin_realms": ["$HSS_REALM"], "outbound_destination_realms": ["$HSS_REALM"],
+     "applications": [16777251], "commands": [316, 318],
+     "on_reject": {"action": "answer", "result_code": 5003}},
+    {"id": "external-hss-alt", "peer_ids": ["external-hss-alt"],
+     "inbound_origin_realms": ["$HSS_ALT_REALM"], "outbound_destination_realms": ["$HSS_ALT_REALM"],
+     "applications": [16777251], "commands": [316, 318],
+     "on_reject": {"action": "answer", "result_code": 5003}}
   ],
   "routes": [{
     "realm": "$HSS_REALM", "application_id": 16777251, "action": "relay",

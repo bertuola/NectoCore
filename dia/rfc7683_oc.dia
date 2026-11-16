@@ -3,7 +3,7 @@
 ;;
 
 @name   'rfc7683_oc'
-@vendor 13019 ETSI
+@vendor 0 IETF
 
 ;@prefix 'rfc7683_oc'
 ;@inherits diameter_gen_base_rfc6733
@@ -14,9 +14,9 @@
 
 @avp_types
 
-  OC-Supported-Features   621     Grouped         MV
+  OC-Supported-Features   621     Grouped         -
   OC-Feature-Vector       622     Unsigned64      -
-  OC-OLR                  623     Grouped         MV
+  OC-OLR                  623     Grouped         -
   OC-Sequence-Number      624     Unsigned64      -
   OC-Validity-Duration    625     Unsigned32      -
   OC-Report-Type          626     Enumerated      -

@@ -14,8 +14,9 @@ Deployment and release acceptance require Linux evidence only, under the
 [supported platform policy](../deployment.md#supported-platform-policy).
 Earlier Windows/secondary-platform acceptance requirements are superseded,
 not marked passed. Retain dated Windows results and existing compatibility
-tests/diagnostics; optional Windows checks do not block Linux acceptance and
-cannot replace it. All other feature and release gates remain unchanged.
+tests/diagnostics as historical or defensive evidence only; they are not
+target-platform acceptance and cannot replace Linux evidence. All other
+feature and release gates remain unchanged.
 
 Use the repository-pinned OTP 29.1.2 and rebar3 3.28.0. Run the required local
 checks from the repository root in this order:

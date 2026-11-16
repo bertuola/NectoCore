@@ -2,16 +2,16 @@
 
 **Branch**: `007-interop-lab` | **Date**: 2026-11-14 | **Spec**: [spec.md](spec.md)
 
-**Input**: Commercial EPC MME and HSS using their own Diameter stack; run as
-vendor-provided containers or lab VMs on a development host, orchestrated by
+**Input**: Independent MME and HSS using their own Diameter stack; run in an
+isolated lab, orchestrated by
 Make. Store feature results in `docs/interop/<feature>.md`. Run the subset
 that supports unprivileged execution in CI.
 
 ## Summary
 
-F7 will make independent interoperability runs repeatable against the MME and
-HSS of the commercial EPC, not project-owned peers. A root Makefile will
-provide one local entry point and coordinate vendor-provided container or VM
+F7 will make independent interoperability runs repeatable against independently
+implemented MME and HSS peers, not project-owned peers. A root Makefile will
+provide one local entry point and coordinate peer deployment
 operations through an explicit operator configuration contract. Each run
 gets a fresh evidence directory and a sanitized run record for review, with
 peer and OpenDSC versions, case outcomes, and references to its header-only
@@ -20,8 +20,8 @@ report without overwriting earlier evidence.
 The existing MME/HSS report remains as historical evidence and is linked from
 the new `docs/interop/F7.md`.
 
-The CI job uses the same commercial EPC MME/HSS implementation for the
-rootless F1/F3/F6 subset. It does not replace unavailable licensed peers with
+The CI job uses the same independent MME/HSS implementation for the
+rootless F1/F3/F6 subset. It does not replace unavailable peers with
 OpenDSC's own test peers or a different stack. Full payload pcaps are
 prohibited; capture files contain only transport and Diameter common headers,
 while AVP-level results are recorded separately in sanitized test results.
@@ -33,9 +33,11 @@ fixed and tested in their original feature.
 **Language/Version**: Makefile, Bash, Erlang/OTP 29.1.2 and rebar3 3.28.0
 for existing OpenDSC startup and validation.
 
-**Primary Dependencies**: Commercial EPC vendor MME/HSS containers or lab
-VMs and authorized license artifacts, provided outside the repository;
-existing `tcpdump`/capture support; no new Erlang dependency.
+**Primary Dependencies**: Independently implemented MME/HSS peers, including
+their authorized deployment and any license artifacts; existing
+`tcpdump`/capture support; no new Erlang dependency. The user selected
+Open5GS v2.8.0 for evaluation; it is not an accepted solution until its
+scenario and evidence support is verified.
 
 **Storage**: Gitignored `interop-evidence/<run-id>/` for private local
 configuration, header-only pcaps and logs. Public per-feature Markdown
@@ -44,12 +46,12 @@ sanitized logs and verified header-only captures as short-retention artifacts.
 
 **Testing**: Shell syntax and Makefile contract checks; focused documentation
 inventory and runbook governance tests; rootless CI integration against
-commercial MME/HSS for supported scenarios. Full local TCP and single-homed
+independent MME/HSS for supported scenarios. Full local TCP and single-homed
 SCTP runs are operational acceptance, not substituted with project loopback
 tests.
 
-**Target Platform**: Linux development host and Linux CI. Local commercial
-peers may run in vendor-provided containers or lab VMs. CI uses unprivileged
+**Target Platform**: Linux development host and Linux CI. Independent
+peers may run in containers, lab VMs, or an isolated deployment. CI uses unprivileged
 ports and isolated user-owned networking; no `sudo`, host-network changes,
 or privileged container.
 
@@ -64,25 +66,25 @@ cleanup wait has a finite timeout and produces an explicit outcome.
   HSS endpoints must be distinct and address-stable, without NAT obscuring
   the peer source. The current F10 schema requires an exclusive inbound
   listener ID per peer: use one OpenDSC address and distinct listener ports
-  for the MME and each HSS, configured on the commercial peers.
+  for the MME and each HSS, configured on the independent peers.
 - The operator supplies a dedicated interface and test-only IPv4 CIDR.
   Preflight checks address membership and direct routes on that interface,
   rejects its default route, and fails closed if inspection is unavailable.
   The operator remains responsible for ensuring physical isolation from
   production; route checks alone cannot prove it.
 - F6 failover needs primary and alternate eligible HSS endpoints. If the
-  commercial lab lacks both, failover remains explicitly blocked.
-- Local full lab and CI use the same commercial EPC's MME/HSS implementation.
+  independent lab lacks both, failover remains explicitly blocked.
+- Local full lab and CI use the same independent MME/HSS implementation.
   Licensed peer binaries/images, VM disks, configuration and credentials are
   never committed.
 - Capture is header-only: filtering occurs before packet bytes are persisted,
   and a separate verifier checks the persisted artifact before acceptance.
   Raw S6a AVPs can contain authentication and subscriber data; an unsafe or
   unverifiable frame must not be written to capture files.
-- CI is rootless. If the commercial peer, its license, or the required
+- CI is rootless. If the independent peer, its license, or the required
   rootless networking/capture capability is unavailable, the job reports a
   visible blocker/failure and never falls back to OpenDSC-owned peers.
-- Run the commercial EPC job only on trusted revisions in its dedicated
+- Run the independent-peer job only on trusted revisions in its dedicated
   isolated runner. Do not expose vendor access or credentials to fork or
   otherwise untrusted pull-request code.
 - A user-confirmed/manual vendor action alone is not evidence of a passing
@@ -94,8 +96,23 @@ cleanup wait has a finite timeout and produces an explicit outcome.
 **Scale/Scope**: One bounded F7 run covers F1 peer lifecycle, F3 ULR/ULA and
 AIR/AIA, F6 routing and failover, the relevant F2/F4/F5 checks and the
 end-to-end flow. TCP is required; single-homed SCTP is in the local lab after
-F8 prerequisites. TLS/DTLS, SCTP multihoming/path failover, performance, and
+F8 prerequisites. Optional independent SCTP multihoming/path failover is a
+separate local profile, not baseline acceptance. TLS/DTLS, performance, and
 full F1–F6 execution in CI are out of scope.
+
+The optional `make interop-sctp-multihoming` entry point uses
+`scripts/interop/multihoming.sh` and the existing authorization, runtime,
+network and timeout helpers. Both dedicated interfaces must have direct
+routes and no default route; eight distinct endpoint addresses are required.
+`render-config.sh` uses F8/F10 listener and peer address arrays, leaving the
+default single-address profile unchanged. An independent operator hook owns
+deployment and reversible path interruption inside the isolated lab; the
+wrapper never changes host networking. `multihoming.py` validates endpoint
+observations in memory before writing them, verifies both captures and their
+session seals, audits selected raw path/peer events and checks stable SCTP
+verification tags across ULR/AIR exchanges. Results remain private and
+supplementary, with `f7_acceptance: false`; baseline staging/reporting is
+unchanged. Fixture tests exercise the oracle and failures without peers.
 
 ## Constitution Check
 
@@ -109,11 +126,11 @@ full F1–F6 execution in CI are out of scope.
 | X, XII: specification, tests, documentation | Record each result in the feature-specific report, register docs, update README/changelog, and run docs governance tests. |
 | XI: test-first and coverage | No F7 product behavior; add focused harness/governance checks. Existing product defect fixes follow their owning feature's tests and gates. |
 | XIII, XIV: small increments and pinned runtime | Keep F7 documentation and helper scope bounded; record pinned OTP/rebar versions and tested OpenDSC revision/runtime in every run. |
-| XVII: independent interoperability | Commercial EPC MME/HSS are required. OpenDSC-owned peers cannot satisfy this gate. |
+| XVII: independent interoperability | Independently implemented MME/HSS peers are required. OpenDSC-owned peers cannot satisfy this gate. |
 | XVIII, XIX: lifecycle and CI | Make orchestration must stop only processes it started and collect failure evidence. CI action pins follow repository policy; CI executes only the rootless independent subset. |
 
 No constitutional exception is proposed. If privacy-safe header capture or
-authorized rootless access to the commercial stack cannot be established, the
+authorized rootless access to the independent stack cannot be established, the
 affected evidence remains blocked; do not weaken privacy or independence
 requirements to claim acceptance.
 
@@ -121,7 +138,7 @@ requirements to claim acceptance.
 
 See [research.md](research.md). The design decisions are:
 
-1. Use the commercial EPC's MME and HSS and record their product/build and
+1. Use independently implemented MME and HSS peers and record their product/build and
    Diameter stack versions separately.
 2. Use Make targets as the local entry point. Vendor-specific container/VM
    start, stop and trigger operations are explicit operator-supplied hooks;
@@ -132,15 +149,16 @@ See [research.md](research.md). The design decisions are:
 4. Filter before persistence and persist only header-only captures. Store
    AVP-level/result-code checks in sanitized scenario records; independently
    verify no AVP bytes reach capture files.
-5. Require CI to use the same commercial implementation under a rootless
+5. Require CI to use the same independent implementation under a rootless
    configuration. Missing licenses, images, network namespace support or
    capture capability fail visibly; no project-peer fallback.
 6. Store the canonical F7 report at `docs/interop/F7.md`, linking the
    existing historical `docs/interop/mme-hss.md`.
 
-The exact vendor release and image/VM identifiers are supplied by the
-authorized lab environment and recorded at run time, not guessed in source.
-CI enablement requires authorized access to that pinned release.
+The exact peer release and deployment identifiers must be pinned and
+recorded at run time, not guessed in source. CI enablement requires authorized
+access to that release. Verify scenario triggers and sanitized observations
+before selecting a candidate for acceptance.
 
 ## Phase 1: Design and Contracts
 
@@ -216,8 +234,8 @@ configuration authority.
 ## Constitution Check (Post-design)
 
 **PASS with explicit deployment prerequisites.** The design maintains the
-independent commercial Diameter implementation requirement, uses existing
+independent Diameter implementation requirement, uses existing
 OpenDSC lifecycle and configuration boundaries, and preserves privacy by
 excluding AVP payloads from pcaps. The F7 gate remains open until the
-commercial EPC lab/CI access is available, all required scenario evidence is
+independent lab/CI access is available, all required scenario evidence is
 recorded, and repository validation passes.

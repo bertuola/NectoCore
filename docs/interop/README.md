@@ -12,6 +12,10 @@ and remaining cases.
 - [F10 runtime-configuration report](f10-runtime-configuration.md): partial
   TCP/SCTP peer and targeted-removal evidence; route correlation and full SCTP
   acceptance remain outstanding.
+- [F12 S6a/S6d proxy report](F12-s6a-proxy.md): independent interoperability
+  remains blocked because no external S6a/S6d peer was available.
+- [F12 acceptance evidence](F12-acceptance.md): focused checks, ordered
+  acceptance blockers, and remaining gates.
 - [F7 runbook](runbook.md): current supported subset and vendor-hook contract,
   with the historical F1–F6 procedure explicitly marked non-executable.
 - [Template](template.md): reusable per-feature result and runbook case

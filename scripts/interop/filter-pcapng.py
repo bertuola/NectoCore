@@ -113,22 +113,29 @@ def parse_packet(packet, streams):
         require(end >= start + 16, "truncated SCTP header")
         clean.extend(packet[start:start + 12])
         chunk = start + 12
-        length = u16(packet, chunk + 2)
-        require(length >= 4 and chunk + ((length + 3) & ~3) == end,
-                "unsupported SCTP chunks")
-        if packet[chunk] == 0:
-            require(length >= 36 and packet[chunk + 1] & 3 == 3 and
-                    packet[chunk + 1] & 0xF0 == 0 and u32(packet, chunk + 12) == 46,
-                    "unsupported SCTP DATA framing")
-            header = packet[chunk + 16:chunk + 36]
-            require(header_length(header) == length - 16, "invalid SCTP Diameter length")
-            clean.extend(packet[chunk:chunk + 16])
-            fragments.append([0, header.hex()])
-            completed = 1
-        elif packet[chunk] in (1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 14):
-            permitted_flags = 1 if packet[chunk] in (6, 14) else 0
-            require(packet[chunk + 1] & ~permitted_flags == 0, "invalid SCTP control flags")
-            clean.extend(packet[chunk:chunk + 4])
+        while chunk < end:
+            require(chunk + 4 <= end, "truncated SCTP chunk header")
+            length = u16(packet, chunk + 2)
+            padded = (length + 3) & ~3
+            require(length >= 4 and chunk + padded <= end, "invalid SCTP chunk length")
+            if packet[chunk] == 0:
+                require(completed == 0, "multiple SCTP DATA chunks")
+                require(length >= 36 and packet[chunk + 1] & 3 == 3 and
+                        packet[chunk + 1] & 0xF0 == 0 and
+                        u32(packet, chunk + 12) in (0, 46),
+                        "unsupported SCTP DATA framing")
+                header = packet[chunk + 16:chunk + 36]
+                require(header_length(header) == length - 16, "invalid SCTP Diameter length")
+                clean.extend(packet[chunk:chunk + 16])
+                fragments.append([chunk - start - 12, header.hex()])
+                completed = 1
+            elif packet[chunk] in (1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 14):
+                permitted_flags = 1 if packet[chunk] in (6, 14) else 0
+                require(packet[chunk + 1] & ~permitted_flags == 0, "invalid SCTP control flags")
+                clean.extend(packet[chunk:chunk + 4])
+            else:
+                raise CaptureError("unsupported SCTP chunk type")
+            chunk += padded
     else:
         raise CaptureError("unsupported transport")
     return bytes(clean), fragments, completed

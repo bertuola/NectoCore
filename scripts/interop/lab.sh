@@ -280,7 +280,7 @@ interop_start_node() {
     (
         cd "$REPO_ROOT"
         exec rebar3 shell --config "$run_dir/$sys_config" --apps opendsc \
-            --eval 'receive after infinity -> ok end.'
+            --eval 'ok = logger:set_primary_config(level, debug), receive after infinity -> ok end.'
     ) >>"$run_dir/opendsc.console.log" 2>>"$run_dir/opendsc.launch.stderr" </dev/null &
     node_pid=$!
     interop_register_process "$node_pid"

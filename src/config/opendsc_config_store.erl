@@ -76,11 +76,11 @@ prepare_read_only(_) ->
 
 -doc "Create a versioned stored document from validated normalized operational contents. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec document(pos_integer(), map()) -> {ok, map()} | {error, map()}.
-document(Version, #{schema_version := 2, peers := Peers, routes := Routes} = Operational) when
+document(Version, #{schema_version := 3, peers := Peers, routes := Routes} = Operational) when
     is_integer(Version), Version > 0, is_list(Peers), is_list(Routes)
 ->
     JsonOperational = operational_json(Operational),
-    Content = JsonOperational#{<<"schema_version">> => 2, <<"version">> => Version},
+    Content = JsonOperational#{<<"schema_version">> => 3, <<"version">> => Version},
     Document = Content#{
         <<"sha256">> => digest(Content)
     },
@@ -799,15 +799,33 @@ valid_operational_document(Document) ->
         <<"peers">>,
         <<"routes">>,
         <<"default_route">>,
-        <<"sctp_parameter_sets">>
+        <<"sctp_parameter_sets">>,
+        <<"partners">>,
+        <<"roles">>
     ],
+    SchemaVersion = maps:get(<<"schema_version">>, Document, 1),
+    F12FieldsValid =
+        case SchemaVersion of
+            3 ->
+                valid_object_list(maps:get(<<"partners">>, Document, invalid)) andalso
+                    valid_object_list(maps:get(<<"roles">>, Document, invalid));
+            _ ->
+                not maps:is_key(<<"partners">>, Document) andalso
+                    not maps:is_key(<<"roles">>, Document)
+        end,
     lists:all(fun(Key) -> lists:member(Key, Allowed) end, maps:keys(Document)) andalso
         lists:all(fun json_object/1, [Document]) andalso
-        lists:member(maps:get(<<"schema_version">>, Document, 1), [1, 2]) andalso
+        lists:member(SchemaVersion, [1, 2, 3]) andalso
         is_list(maps:get(<<"peers">>, Document, invalid)) andalso
         lists:all(fun is_map/1, maps:get(<<"peers">>, Document, [])) andalso
         is_list(maps:get(<<"routes">>, Document, [])) andalso
-        is_map(maps:get(<<"sctp_parameter_sets">>, Document, #{})).
+        is_map(maps:get(<<"sctp_parameter_sets">>, Document, #{})) andalso
+        F12FieldsValid.
+
+valid_object_list(Values) when is_list(Values) ->
+    lists:all(fun is_map/1, Values);
+valid_object_list(_) ->
+    false.
 
 json_object(Value) when is_map(Value) ->
     lists:all(
@@ -833,7 +851,7 @@ stored_document(Document) ->
     Content = maps:without([<<"history">>, <<"sha256">>], Document),
     case
         valid_operational_document(Document) andalso
-            maps:get(<<"schema_version">>, Document, undefined) =:= 2 andalso
+            maps:get(<<"schema_version">>, Document, undefined) =:= 3 andalso
             is_integer(Version) andalso Version > 0 andalso
             valid_digest(Digest) andalso Digest =:= digest(Content) andalso
             valid_manifest_optional(Document, Version, Digest)
@@ -850,7 +868,7 @@ valid_legacy_managed(Document) ->
     Digest = maps:get(<<"sha256">>, Document, invalid),
     Content = maps:without([<<"history">>, <<"sha256">>], Document),
     valid_operational_document(Document) andalso
-        maps:get(<<"schema_version">>, Document, 1) =:= 1 andalso
+        lists:member(maps:get(<<"schema_version">>, Document, 1), [1, 2]) andalso
         is_integer(Version) andalso Version > 0 andalso
         valid_digest(Digest) andalso Digest =:= digest(Content) andalso
         valid_manifest_optional(Document, Version, Digest).
@@ -860,7 +878,7 @@ valid_legacy_recovery(Document) ->
     Digest = maps:get(<<"sha256">>, Document, invalid),
     Content = maps:without([<<"history">>, <<"sha256">>], Document),
     valid_operational_document(Document) andalso
-        maps:get(<<"schema_version">>, Document, 1) =:= 1 andalso
+        lists:member(maps:get(<<"schema_version">>, Document, 1), [1, 2]) andalso
         is_integer(Version) andalso Version > 0 andalso
         valid_digest(Digest) andalso Digest =:= digest(Content).
 

@@ -9,7 +9,8 @@
     sctp_peer_fields/1,
     admission_ipv4/1,
     admission_ipv6/1,
-    startup_policy/1
+    startup_policy/1,
+    malformed_s6a_inputs/1
 ]).
 -export([init_per_testcase/2, end_per_testcase/2]).
 -export([replay_peer_file/2, replay_sctp_peer_fields/2, replay_admission/3]).
@@ -26,7 +27,8 @@ all() ->
         peer_file,
         sctp_peer_fields,
         admission_ipv4,
-        admission_ipv6
+        admission_ipv6,
+        malformed_s6a_inputs
     ].
 
 init_per_testcase(TestCase, Config) ->
@@ -248,6 +250,98 @@ bad_device_value(N) ->
 
 admission_ipv4(Config) -> admission(Config, inet).
 admission_ipv6(Config) -> admission(Config, inet6).
+
+malformed_s6a_inputs(_) ->
+    {ok, Started} = application:ensure_all_started(diameter),
+    try
+        run_property(malformed_header_property(), 100, malformed_s6a_header),
+        run_property(malformed_group_property(), 100, malformed_s6a_group),
+        run_property(byte_stream_property(), 100, malformed_s6a_bytes),
+        run_property(enumerated_value_property(), 100, malformed_s6a_enum)
+    after
+        lists:foreach(fun application:stop/1, lists:reverse(Started))
+    end.
+
+malformed_header_property() ->
+    proper:forall(
+        proper_types:integer(0, 19),
+        fun(Size) ->
+            malformed_s6a_result(binary:copy(<<0>>, Size))
+        end
+    ).
+
+malformed_group_property() ->
+    proper:forall(
+        proper_types:tuple([
+            proper_types:integer(1, 7),
+            proper_types:vector(7, proper_types:integer(0, 255))
+        ]),
+        fun({Size, Bytes}) ->
+            Payload = binary:part(list_to_binary(Bytes), 0, Size),
+            malformed_s6a_result(grouped_avp_wire(Payload))
+        end
+    ).
+
+byte_stream_property() ->
+    proper:forall(
+        proper_types:vector(64, proper_types:integer(0, 255)),
+        fun(Bytes) -> malformed_s6a_result(list_to_binary(Bytes)) end
+    ).
+
+enumerated_value_property() ->
+    proper:forall(proper_types:integer(2, 16#FFFFFFFF), fun(Value) ->
+        Packet = #diameter_packet{
+            header = #diameter_header{
+                application_id = 16777251,
+                cmd_code = 316,
+                is_request = true,
+                is_proxiable = true
+            },
+            avps = [
+                #diameter_avp{
+                    code = 277,
+                    type = 'Enumerated',
+                    data = <<Value:32>>,
+                    value = Value
+                }
+            ]
+        },
+        case opendsc_s6a_validation:validate(Packet, request) of
+            {error, #{result_code := 5004, failed_avp := #diameter_avp{code = 277}}} ->
+                true;
+            _ ->
+                false
+        end
+    end).
+
+grouped_avp_wire(Payload) ->
+    AvpLength = 8 + byte_size(Payload),
+    PaddingLength = (4 - AvpLength rem 4) rem 4,
+    MessageLength = 20 + AvpLength + PaddingLength,
+    <<
+        1:8,
+        MessageLength:24,
+        316:24,
+        16#C0:8,
+        16777251:32,
+        1:32,
+        1:32,
+        284:32,
+        16#40:8,
+        AvpLength:24,
+        Payload/binary,
+        0:(PaddingLength * 8)
+    >>.
+
+malformed_s6a_result(Wire) ->
+    case opendsc_s6a_validation:validate(#diameter_packet{bin = Wire}, request) of
+        {error, #{result_code := Code}} when Code >= 3000, Code =< 5999 ->
+            true;
+        Other ->
+            ct:pal("Unexpected S6a validator result: ~p", [Other]),
+            false
+    end.
+
 admission(Config, Family) ->
     ct:timetrap({seconds, 600}),
     with_context(context_file(Config), fun(Context) ->

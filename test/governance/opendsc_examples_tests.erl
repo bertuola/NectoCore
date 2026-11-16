@@ -211,7 +211,11 @@ documentation_inventory_contract() ->
         {error, {already_loaded, opendsc}} -> ok
     end,
     {ok, ApplicationModules} = application:get_key(opendsc, modules),
-    ?assertEqual(lists:sort(ApplicationModules), lists:sort(ModuleNames)),
+    GeneratedDictionaries = [etsi, opendsc_s6a_r19, rfc4004_mip, rfc7683_oc, rfc8583],
+    ?assertEqual(
+        lists:sort([Module || Module <- ApplicationModules, not lists:member(Module, GeneratedDictionaries)]),
+        lists:sort(ModuleNames)
+    ),
     lists:foreach(fun validate_module_entry/1, ModuleDoctests),
     lists:foreach(
         fun(Path) -> ?assert(filelib:is_regular(binary_to_list(Path))) end,

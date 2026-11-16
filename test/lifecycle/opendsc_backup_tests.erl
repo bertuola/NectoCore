@@ -573,6 +573,10 @@ manifest_rejects_unsafe_paths_and_modes_test() ->
     ?assertEqual(
         {error, invalid_manifest},
         opendsc_backup:validate_manifest(Manifest#{format_version => 2})
+    ),
+    ?assertEqual(
+        {error, invalid_manifest},
+        opendsc_backup:validate_manifest(Manifest#{schema_version => 4})
     ).
 
 manifest_requires_complete_allowlisted_file_set_test() ->

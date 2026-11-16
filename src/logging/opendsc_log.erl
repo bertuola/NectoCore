@@ -226,7 +226,50 @@ configuration_event_fields(_, Fields) ->
     Fields.
 
 event_fields(Name, Fields) ->
-    configuration_event_fields(Name, lifecycle_event_fields(Name, Fields)).
+    policy_event_fields(Name, configuration_event_fields(Name, lifecycle_event_fields(Name, Fields))).
+
+policy_event_fields(Name, Fields) when
+    Name =:= <<"diameter.screening.rejected">>;
+    Name =:= <<"diameter.screening.spoofed">>;
+    Name =:= <<"diameter.validation.failed">>;
+    Name =:= <<"diameter.policy.modified">>
+->
+    EventFields = policy_fields(Name),
+    maps:filter(
+        fun(Field, Value) ->
+            lists:member(Field, opendsc_log_events:common_fields()) orelse
+                (lists:member(Field, EventFields) andalso valid_policy_field(Field, Value))
+        end,
+        Fields
+    );
+policy_event_fields(_, Fields) ->
+    Fields.
+
+policy_fields(<<"diameter.screening.rejected">>) ->
+    [partner_id, screening_rule, screening_action];
+policy_fields(<<"diameter.screening.spoofed">>) ->
+    [partner_id, screening_rule];
+policy_fields(<<"diameter.validation.failed">>) ->
+    [validation_stage, result_code, avp_code, avp_vendor_id];
+policy_fields(<<"diameter.policy.modified">>) ->
+    [partner_id, rule_index, avp_code, avp_vendor_id].
+
+valid_policy_field(partner_id, Value) ->
+    is_binary(Value) andalso byte_size(Value) > 0;
+valid_policy_field(screening_rule, Value) ->
+    lists:member(Value, [missing_policy, origin_realm, destination_realm, application, command]);
+valid_policy_field(screening_action, Value) ->
+    lists:member(Value, [answer, discard]);
+valid_policy_field(validation_stage, Value) ->
+    lists:member(Value, [request, answer, modified_request]);
+valid_policy_field(result_code, Value) ->
+    is_integer(Value, 3000, 3999) orelse is_integer(Value, 5000, 5999);
+valid_policy_field(Field, Value) when Field =:= avp_code; Field =:= avp_vendor_id ->
+    is_integer(Value, 0, 16#FFFFFFFF);
+valid_policy_field(rule_index, Value) ->
+    is_integer(Value) andalso Value > 0;
+valid_policy_field(_, _) ->
+    false.
 
 lifecycle_event_fields(Name, Fields) when
     Name =:= <<"node.starting">>;

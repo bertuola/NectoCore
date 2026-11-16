@@ -28,6 +28,8 @@ EVENT_LEVELS = {
     "diameter.peer.admission_rejected": "warning",
     "diameter.routing.selected": "debug",
     "diameter.routing.forwarded": "debug",
+    "diameter.sctp.path_down": "warning",
+    "diameter.sctp.path_up": "info",
 }
 LIST_FIELDS = {
     ("peer", "applications"),

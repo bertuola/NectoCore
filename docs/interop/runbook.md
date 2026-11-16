@@ -2,11 +2,15 @@
 
 > **F7 revision in progress:** The lifecycle, mandatory CI-subset, selected
 > inbound F1 lifecycle, F4/F5, end-to-end, and F6 local drivers are implemented,
-> but other F1 cases, trusted CI runner provisioning, and commercial acceptance
+> but other F1 cases, trusted CI runner provisioning, and independent acceptance
 > are not. Do **not** use the historical
 > full-payload capture instructions below. `make interop` uses the
 > pre-persistence header-only capture path and leaves unsupported cases
 > blocked.
+>
+> The commercial-only peer requirement has been replaced by independently
+> implemented peers. No simulator integration or independent acceptance run
+> has yet been verified; see `specs/007-interop-lab/tasks.md` Phase 11.
 
 All hostnames, addresses and realms in this document are
 placeholders; real values live only in the gitignored
@@ -72,7 +76,7 @@ mismatch profiles where required. `MME_REMOTE_PORT`, `HSS_REMOTE_PORT`, and
 `HSS_ALT_REMOTE_PORT` in the private environment file are the actual remote
 Diameter listener ports, distinct from OpenDSC's inbound listener ports.
 Before each direction-specific case, capture starts, the `configure` hook
-prepares the commercial peer, and the lab restarts only its owned OpenDSC
+prepares the independent peer, and the lab restarts only its owned OpenDSC
 process under the selected profile, waiting for bounded readiness evidence.
 Missing remote ports or a missing/failed configure hook block the case.
 
@@ -90,9 +94,9 @@ The external MME and HSS connect **to** OpenDSC, which listens and relays S6a
 
 Run supported cases over **TCP** first. Repeat transport-visible peer,
 relay, disconnect, and failover cases over **single-homed SCTP** only when
-F8, the commercial peers, and the fail-closed capture path support them.
-Record TCP and SCTP as separate runs. SCTP multihoming/path failover and
-TLS/DTLS are deferred and must remain not verified.
+F8, the independent peers, and the fail-closed capture path support them.
+Record TCP and SCTP as separate runs. Multihoming uses the optional supplement;
+TLS/DTLS remain deferred. Unexecuted transport combinations are not verified.
 
 Inbound peers cannot configure a remote port, so OpenDSC admits them by
 identity and actual source address. `CLIENT_PORT` (example 2001) is a capture
@@ -115,7 +119,7 @@ expectation only; configure each peer with its assigned OpenDSC listener.
    OpenDSC address on their distinct listener ports. Confirm the test network
    is isolated and use synthetic subscriber/authentication data only.
 3. For the local profile, run `make interop`. For the CI subset, the trusted
-   runner entry point is `make interop-ci`; commercial CI execution remains
+   runner entry point is `make interop-ci`; independent CI execution remains
    pending until its isolated runner and environment secret are configured.
 4. The runner performs preflight, starts capture before OpenDSC/vendor
    traffic, waits for peer-up evidence, runs supported noninteractive hooks,
@@ -372,4 +376,162 @@ unsupported or unavailable cases as blocked, never passed or silently skipped.
 F2 governance is not a wire scenario: run its repository checks in the
 ordinary CI/acceptance pipeline. For TCP and single-homed SCTP, record a
 separate result per transport and mark unsupported combinations blocked.
-TLS/DTLS and SCTP multihoming/path failover remain deferred.
+TLS/DTLS remain deferred; optional SCTP multihoming is described below.
+
+## Optional independent SCTP multihoming and path failover
+
+This is supplementary local interoperability, not an alternative F7 baseline
+or synthetic F8 regression. The selected pinned independent MME and both HSS
+instances must support multihomed SCTP and controlled path failure/recovery.
+An absent capable deployment/hook leaves the option **not verified**.
+
+Use a separate ignored, owner-only configuration, retaining all the normal
+authorization, observed peer metadata and bounded timeouts. Set
+`SCTP_MULTIHOMING=enabled`, `TRANSPORT=sctp`, and `LAB_PROFILE=local`.
+Configure `LAB_SECONDARY_CIDR`, `DSC_SECONDARY_IFACE`, `DSC_SECONDARY_ADDR`,
+`MME_SECONDARY_ADDR`, `HSS_SECONDARY_ADDR` and `HSS_ALT_SECONDARY_ADDR`.
+For example the second test-only network may be `198.51.100.0/24`, with
+addresses `.10`, `.20`, `.30` and `.31` respectively. Both interfaces must
+already exist in the execution namespace, have their configured local
+address, use direct isolated routes and carry no default route. All eight
+addresses must be distinct and CIDRs non-overlapping. The wrapper creates no interfaces or host routes.
+
+Run `INTEROP_ENV=/absolute/path/to/private.env make interop-sctp-multihoming`.
+Do not use the enabled configuration with `make interop` or `make interop-ci`.
+The hook must be executable and configured as `VENDOR_HOOK`. Each invocation
+receives an operation and run ID, plus `INTEROP_RUN_ID` and the fresh private
+`INTEROP_RUN_DIR` in its environment:
+
+- `multihoming-up RUN_ID`: start privacy-filtered, zero-drop capture sessions
+  for both interfaces before Diameter traffic; use capture IDs `capture-90`
+  and `capture-91`. Start independent peers and OpenDSC using the rendered
+  `sys.config`/`peers.json` with dual-address listeners and peer admission.
+- `multihoming-ready RUN_ID`: confirm actual application and association
+  readiness for the MME and both HSS instances, not just process existence.
+- `multihoming-trigger RUN_ID`: exercise each association with successful
+  ULR/ULA and AIR/AIA on primary, secondary and recovered primary paths.
+  Interrupt only the primary path inside the owned isolated deployment,
+  never disconnect/recreate the association or stop a peer. Wait for kernel
+  primary path-down before secondary traffic, restore the path and wait for
+  path-up before recovered traffic. Keep both interfaces/capture processes
+  up so path interruption does not invalidate capture completeness.
+- `multihoming-down RUN_ID`: restore all owned path controls, stop owned
+  peers/OpenDSC, normally interrupt and seal both capture sessions and collect
+  the full bounded private OpenDSC log interval using `collect-logs.sh`.
+  This operation must be idempotent and clean up partial startup too.
+
+All calls are bounded by the existing readiness/case/cleanup timeouts.
+Startup is considered attempted before the up hook is called, so failure
+still invokes down. Hook diagnostics are discarded rather than publishing
+possibly sensitive peer output; failures are recorded with bounded reason
+codes. Use private, payload-free diagnostic events, disable upstream
+subscriber/debug logging and core dumps, and keep database state ephemeral.
+
+Trigger stdout must be exactly one allowlisted JSON observation, no banners
+or raw peer messages: `source` is `independent-mme-hss`, `started_at_utc` and
+`completed_at_utc` are increasing UTC timestamps, and `cases` contains exactly
+one record for each `role` MME/HSS/HSS_ALT. Each record has six `exchanges`,
+with fields `phase` (primary/secondary/recovered), `command_code` (316/318),
+`end_to_end_id` and `result_code`. Observe Result-Code 2001 at the independent
+endpoint; never emit AVPs or authentication/subscriber material. The declared
+interval must include initial peer-up and all exchanges/path transitions.
+End both capture/log intervals at least one second after its declared end.
+
+The validator independently verifies both sealed captures, address pairs,
+request/answer correlation, stable ports and nonzero SCTP verification tags,
+T clear and ordered path events. Reconnection, duplicate observations,
+missing seals, nonzero drops or mismatched log hashes fail closed. The private
+`F7-MH-*` directory contains a `multihoming-result.json` with
+`f7_acceptance: false`, even when supplementary evidence passes. Keep this
+record and both pcaps private; the ordinary CI staging path does not publish
+them. Only a genuine independent run establishes optional interoperability;
+fixture tests and the earlier direct single-homed Open5GS probes do not.
+
+## Rootless capture-session controller
+
+An operator hook may invoke `python3 -B scripts/interop/capture-session.py`
+with the optional leading `--podman-rootless` argument, followed by the
+existing run directory, capture ID, interface, local address, transport,
+three to six ports and timeout arguments. The interface must belong to the
+owned isolated Podman rootless network namespace. Without the flag, the
+existing native capture behavior is unchanged. The standard lab and CI
+wrappers do not automatically select this backend.
+
+The controller requires a non-root Linux caller, pidfd support and rootless
+Podman. It authorizes the announced child against its PID, caller UID and
+owned-process ancestry before allowing tcpdump to execute. Signals target
+that pinned child from outside the Podman confinement profile. Tcpdump uses
+namespace UID 0 (`-Z root`), mapped to the unprivileged caller, not host root.
+The privacy filter, independent verifier and normal-SIGINT, zero-drop
+completeness seal remain mandatory; failed authorization, interruption,
+timeouts or dropped packets cannot seal a capture.
+
+This establishes owned-process control, not a trusted initial-host-namespace
+UID boundary. Keep the CI preflight fail-closed until that boundary and the
+independent deployment are verified. Direct sealed Open5GS TCP/SCTP probes
+are evaluation evidence only. The initial exploratory carrier failed at
+authenticated disk supervision; subsequent owned carriers reached readiness
+and relay without weakening that boundary. Production-hook integration and
+environmental sampling health remain unverified. Do not disable F5 or weaken
+its ownership/cgroup checks to proceed.
+
+## Required routing event levels
+
+The lab enables debug logging on its owned OpenDSC node after application
+startup, and repeats this after every owned configuration restart.
+`diameter.routing.selected` and `diameter.routing.forwarded` are debug-level
+events required by the scenario oracles. F4 startup installs the normal info
+level, so a kernel debug setting alone does not enable these observations.
+The lab applies `logger:set_primary_config(level, debug)` after application
+startup; production defaults are unchanged.
+
+The existing payload-free formatter and safety filters remain installed.
+Debug logging does not authorize subscriber values, AVP payloads or unsafe
+capture bytes. Independent-peer message-dump extensions remain disabled.
+
+## Optional native ULR evaluation barrier
+
+The pinned Open5GS fixture builder accepts `--ulr-gate` to publish a separate
+`attach-s6a-ulr-gate` binary, leaving `attach-s6a` unchanged. The optional
+patch pauses the native NAS driver immediately before Security Mode Complete;
+the independent MME has already completed AIR, but has not yet sent ULR.
+It emits the fixed `F7_TRIGGER_ULR_READY` marker and accepts only a one-byte
+`C` on stdin within 5000ms. Invalid input, timeout or controller closure
+fail-stop. It does not implement Diameter or inspect/output AVPs.
+
+An evaluation controller must preserve interactive stdin, allow the upstream
+fixture's fixed five-second initialization wait, and separately bound marker
+readiness and release. Confirm independently observed AIR success before
+pausing the owned primary HSS, release the driver, then induce connection
+loss only after primary ULR forwarding. Captured primary ULR must precede
+loss and captured closure must precede the alternate retry; require
+`connection_failure`, initial T clear, retry T set, retained identifiers and
+successful independent ULR results, per RFC 6733 section 5.5.4. AIR retry
+followed by direct-alternate ULR does not satisfy this proof.
+
+TCP and single-homed SCTP evaluations are recorded in `F7.md` and the research
+artifact. The session controller is not the production operator hook, and
+these records do not prove AVP preservation, reproducible provenance, trusted
+CI or F7 acceptance. Missing matching build dependencies remain explicit
+errors; do not install shared-host packages without authorization.
+
+## Open5GS v2.8.0 evaluation boundary
+
+The selected evaluation source is Open5GS commit
+`157f611a530e292e40ec50f9d23f0ef5d4fcd6a6` (AGPL-3.0); the runtime image
+used by the direct probes is
+`docker.io/gradiant/open5gs@sha256:012d47b034b3ace4fd2fa41e861cd2453bead9a50b12bb60f31c2c1be2209bdb`.
+Review and satisfy the license obligations before using or distributing
+modified binaries or images; `VENDOR_LICENSE_REF=AGPL-3.0` is a reference,
+not a compliance determination.
+
+The pinned MME/HSS probes and patched S6a trigger are evaluation-only. They
+do not implement the complete F1-F6 case matrix or the executable
+`VENDOR_HOOK` lifecycle (`up`, `ready`, `configure`, `trigger`, `down`), and
+must not be installed as though they do. The current CI workflow expects a
+separately provisioned authorized peer deployment and protected secret; it
+does not deploy this image. A future hook must pin and verify the same peer
+source/image and trigger implementation locally and in CI, support the
+required sanitized observation contract, and clean up only resources it
+owns. Until then, Open5GS evaluation captures are not F7 acceptance or CI
+evidence.

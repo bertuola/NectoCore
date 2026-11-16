@@ -22,6 +22,9 @@ state changes cannot be observed by event.
   emits `diameter.sctp.path_down` and `diameter.sctp.path_up`, and raises or
   clears the `sctp_path_down` alarm on `active` to `inactive` transitions.
   A path flap shorter than one second can be missed; the interval is documented.
+  The two-second event/alarm bound starts at the kernel-reported path state
+  change, not the physical fault or repair (owner clarification, 2026-11-12).
+  Physical-to-kernel detection depends on SCTP timers and is measured separately.
 - Every peer carries explicit local and remote addresses (one address for TCP,
   one or two for SCTP) and an optional Linux `bind_device` for interface or VRF
   binding. This is a breaking change from F1 peer files.

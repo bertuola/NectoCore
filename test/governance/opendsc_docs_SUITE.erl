@@ -76,12 +76,12 @@ end_per_suite(Config) ->
 
 source_inventory(_Config) ->
     load_application(),
-    {ok, ApplicationModules} = application:get_key(opendsc, modules),
+    ApplicationModules = source_application_modules(),
     SourceModules = lists:sort([
         list_to_atom(filename:basename(Path, ".erl"))
      || Path <- source_files()
     ]),
-    ?assertEqual(SourceModules, lists:sort(ApplicationModules)),
+    ?assertEqual(SourceModules, ApplicationModules),
     lists:foreach(
         fun(Module) ->
             ?assertNotEqual(non_existing, code:which(Module))
@@ -91,7 +91,7 @@ source_inventory(_Config) ->
 
 public_api_docs(_Config) ->
     load_application(),
-    {ok, Modules} = application:get_key(opendsc, modules),
+    Modules = source_application_modules(),
     Missing = lists:append([missing_api_docs(Module) || Module <- Modules]),
     case Missing of
         [] ->
@@ -103,7 +103,7 @@ public_api_docs(_Config) ->
 configuration_docs(_Config) ->
     load_application(),
     Schema = configuration_schema(),
-    {ok, Modules} = application:get_key(opendsc, modules),
+    Modules = source_application_modules(),
     validate_schema(Schema, Modules),
     lists:foreach(
         fun(Module) ->
@@ -261,7 +261,7 @@ configuration_readers(_Config) ->
     Schema = configuration_schema(),
     Inventory = documentation_inventory(),
     Classifications = maps:get(reader_classifications, Inventory),
-    {ok, Modules} = application:get_key(opendsc, modules),
+    Modules = source_application_modules(),
     ModuleReads = maps:from_list([{Module, module_field_reads(Module)} || Module <- Modules]),
     lists:foreach(
         fun(Entry) ->
@@ -336,6 +336,41 @@ configuration_readers(_Config) ->
                     <<"opendsc_config validates peer IDs in normalized snapshots, not the listener or route schema fields.">>
             },
             #{
+                parameter => <<"peers[].id">>,
+                module => opendsc_screening,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_screening reads partner IDs, not peer IDs.">>
+            },
+            #{
+                parameter => <<"routes[].action">>,
+                module => opendsc_screening,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_screening reads partner rejection actions, not route actions.">>
+            },
+            #{
+                parameter => <<"routes[].realm">>,
+                module => opendsc_roles,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_roles reads role mapping realms, not route realms.">>
+            },
+            #{
+                parameter => <<"routes[].application_id">>,
+                module => opendsc_roles,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_roles reads role mapping application IDs, not route application IDs.">>
+            },
+            #{
+                parameter => <<"routes[].application_id">>,
+                module => opendsc_config,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_config reads role mapping application IDs in the normalized snapshot, not route application IDs.">>
+            },
+            #{
                 parameter => <<"peers[].origin_host">>,
                 module => opendsc_config,
                 classification => context_key_collision,
@@ -399,6 +434,13 @@ configuration_readers(_Config) ->
                     <<"opendsc_log reads origin_realm from an event context map; it does not read bootstrap configuration.">>
             },
             #{
+                parameter => origin_realm,
+                module => opendsc_diameter_cb,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_diameter_cb reads origin_realm from the inbound request envelope for screening, not bootstrap configuration.">>
+            },
+            #{
                 parameter => schema_version,
                 module => opendsc_config,
                 classification => context_key_collision,
@@ -448,6 +490,13 @@ configuration_readers(_Config) ->
                     <<"opendsc_config compiles the hot, already normalized route realm rather than decoding route fields.">>
             },
             #{
+                parameter => <<"routes[].realm">>,
+                module => opendsc_diameter_cb,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_diameter_cb reads realm from the inbound request envelope for role selection and screening, not route configuration.">>
+            },
+            #{
                 parameter => <<"routes[].peers">>,
                 module => opendsc_config,
                 classification => context_key_collision,
@@ -490,6 +539,20 @@ configuration_readers(_Config) ->
                     <<"opendsc_log reads vendor_id from event context; it does not read bootstrap configuration.">>
             },
             #{
+                parameter => vendor_id,
+                module => opendsc_config,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_config reads vendor_id from operational AVP selectors; it does not read bootstrap vendor_id directly.">>
+            },
+            #{
+                parameter => vendor_id,
+                module => opendsc_diameter_cb,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_diameter_cb reads vendor_id from peer capabilities and AVP headers, not bootstrap vendor_id.">>
+            },
+            #{
                 parameter => <<"peers[].origin_host">>,
                 module => opendsc_log,
                 classification => context_key_collision,
@@ -502,6 +565,20 @@ configuration_readers(_Config) ->
                 classification => context_key_collision,
                 evidence =>
                     <<"opendsc_log reads exchanged/configured identity fields from event context, not peer-file configuration.">>
+            },
+            #{
+                parameter => <<"peers[].origin_realm">>,
+                module => opendsc_diameter_cb,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_diameter_cb reads origin_realm from the inbound request envelope for screening, not peer-file configuration.">>
+            },
+            #{
+                parameter => <<"peers[].id">>,
+                module => opendsc_diameter_cb,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_diameter_cb reads policy id from request-local partner policy context, not peer-file configuration.">>
             },
             #{
                 parameter => <<"routes[].peer_id">>,
@@ -649,7 +726,7 @@ configuration_readers(_Config) ->
 
 module_examples(_Config) ->
     load_application(),
-    {ok, Modules} = application:get_key(opendsc, modules),
+    Modules = source_application_modules(),
     Inventory = documentation_inventory(),
     Entries = maps:get(module_doctests, Inventory),
     ?assertEqual(
@@ -918,6 +995,15 @@ source_files() ->
         fun(Path, Acc) -> [Path | Acc] end,
         []
     ).
+
+source_application_modules() ->
+    {ok, ApplicationModules} = application:get_key(opendsc, modules),
+    GeneratedDictionaries = [etsi, opendsc_s6a_r19, rfc4004_mip, rfc7683_oc, rfc8583],
+    lists:sort([
+        Module
+     || Module <- ApplicationModules,
+        not lists:member(Module, GeneratedDictionaries)
+    ]).
 
 source_file(Module) ->
     Matches = [
@@ -1199,6 +1285,7 @@ validate_schema(Schema, Modules) when is_list(Schema) ->
             listen_device,
             listen_port,
             drain_timeout_ms,
+            incoming_maxlen,
             legacy_inbound_listener_map,
             origin_host,
             origin_realm,

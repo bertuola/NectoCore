@@ -20,6 +20,8 @@ Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for
 | `assoc_max_retrans` | `details.assoc_max_retrans` | Resolved maximum retransmissions per association. | `operational` |
 | `attempt` | `connection.reconnect_attempt` | Observed retry attempt number, when known. | `operational` |
 | `authentication_material` | `details.authentication_material` | Never emitted; authentication material is prohibited. | `never_log` |
+| `avp_code` | `details.avp_code` | Offending AVP code, when available. | `protocol_metadata` |
+| `avp_vendor_id` | `details.avp_vendor_id` | Offending AVP vendor identifier, when available. | `protocol_metadata` |
 | `bound_device` | `transport.bind_device` | Linux interface or VRF device the socket is bound to, when configured. | `operational` |
 | `changes` | `details.changes` | Bounded counts of added, removed and changed peers/routes. | `operational` |
 | `command_code` | `msg.command_code` | Diameter command code. | `protocol_metadata` |
@@ -60,6 +62,7 @@ Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for
 | `origin_realm` | `local.origin_realm` | Configured local Diameter Origin-Realm. | `network_identity` |
 | `outcome` | `details.outcome` | Restoration result: rolled_back or restoration_failed. | `operational` |
 | `packet` | `details.packet` | Never emitted; packet data is prohibited. | `never_log` |
+| `partner_id` | `details.partner_id` | Configured partner identifier, when available. | `configured_identifier` |
 | `path` | `details.path` | Configured peer-file path. | `operational` |
 | `path_count` | `details.path_count` | Configured number of remote paths, one or two. | `operational` |
 | `path_max_retrans` | `details.path_max_retrans` | Resolved maximum retransmissions per path. | `operational` |
@@ -89,8 +92,11 @@ Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for
 | `rto_initial_ms` | `details.rto_initial_ms` | Resolved initial retransmission timeout in milliseconds. | `operational` |
 | `rto_max_ms` | `details.rto_max_ms` | Resolved maximum retransmission timeout in milliseconds. | `operational` |
 | `rto_min_ms` | `details.rto_min_ms` | Resolved minimum retransmission timeout in milliseconds. | `operational` |
+| `rule_index` | `details.rule_index` | Configured removal rule's one-based index. | `operational` |
 | `sack_delay_ms` | `details.sack_delay_ms` | Resolved SACK delay in milliseconds. | `operational` |
 | `scheduling_anchor` | `connection.scheduling_anchor` | Null when OTP's timer-rearm anchor is unavailable. | `operational` |
+| `screening_action` | `details.screening_action` | Configured answer or discard action. | `operational` |
+| `screening_rule` | `details.screening_rule` | Bounded screening rule category. | `operational` |
 | `sctp_local_addresses` | `transport.local_addresses` | Every local address of a multihomed SCTP association, when available. | `operational` |
 | `sctp_parameter_set` | `details.sctp_parameter_set` | Configured SCTP parameter-set name; default when omitted. | `operational` |
 | `sctp_remote_addresses` | `transport.remote_addresses` | Every remote address of a multihomed SCTP association, when available. | `operational` |
@@ -112,6 +118,7 @@ Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for
 | `ue_ipv4` | `details.ue_ipv4` | Partially masked UE IPv4 address. | `ue_ipv4` |
 | `ue_ipv6` | `details.ue_ipv6` | Partially masked UE IPv6 address. | `ue_ipv6` |
 | `uptime_ms` | `connection.uptime_ms` | Connection uptime in milliseconds, when known. | `operational` |
+| `validation_stage` | `details.validation_stage` | Bounded request, answer or modification stage. | `operational` |
 | `vendor_id` | `peer.vendor_id` | Configured local Vendor-Id. | `operational` |
 | `version` | `details.version` | New committed configuration version. | `operational` |
 
@@ -867,6 +874,63 @@ A valid application request was rejected because F1 does not route application t
 | `application_id` | `msg.application_id` | Diameter application identifier. | `protocol_metadata` |
 | `command_code` | `msg.command_code` | Diameter command code. | `protocol_metadata` |
 | `result_code` | `msg.result_code` | Returned Diameter result code. | `protocol_metadata` |
+
+### `diameter.screening.rejected`
+
+A request was rejected by a partner screening rule.
+
+**Trigger:** A request was rejected by a partner screening rule.
+
+**Level:** `warning`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `partner_id` | `details.partner_id` | Configured partner identifier, when available. | `configured_identifier` |
+| `screening_action` | `details.screening_action` | Configured answer or discard action. | `operational` |
+| `screening_rule` | `details.screening_rule` | Bounded screening rule category. | `operational` |
+
+### `diameter.screening.spoofed`
+
+A request origin realm did not match its connection partner.
+
+**Trigger:** A request origin realm did not match its connection partner.
+
+**Level:** `warning`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `partner_id` | `details.partner_id` | Configured partner identifier. | `configured_identifier` |
+| `screening_rule` | `details.screening_rule` | Bounded origin-realm screening category. | `operational` |
+
+### `diameter.validation.failed`
+
+A request, answer or modified request failed validation.
+
+**Trigger:** A request, answer or modified request failed validation.
+
+**Level:** `warning`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `avp_code` | `details.avp_code` | Offending AVP code, when available. | `protocol_metadata` |
+| `avp_vendor_id` | `details.avp_vendor_id` | Offending AVP vendor identifier, when available. | `protocol_metadata` |
+| `result_code` | `msg.result_code` | Diameter error code, when available. | `protocol_metadata` |
+| `validation_stage` | `details.validation_stage` | Bounded request, answer or modification stage. | `operational` |
+
+### `diameter.policy.modified`
+
+A configured proxy policy removed an AVP.
+
+**Trigger:** A configured proxy policy removed an AVP.
+
+**Level:** `debug`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `avp_code` | `details.avp_code` | Removed AVP code. | `protocol_metadata` |
+| `avp_vendor_id` | `details.avp_vendor_id` | Removed AVP vendor identifier, when applicable. | `protocol_metadata` |
+| `partner_id` | `details.partner_id` | Configured partner identifier. | `configured_identifier` |
+| `rule_index` | `details.rule_index` | Configured removal rule's one-based index. | `operational` |
 
 ### `diameter.routing.failover`
 

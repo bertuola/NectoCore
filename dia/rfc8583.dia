@@ -3,7 +3,7 @@
 ;;
 
 @name   'rfc8583'
-@vendor 13019 ETSI
+@vendor 0 IETF
 
 ;; ===========================================================================
 
@@ -12,6 +12,7 @@
   Load                    650     Grouped          -
   Load-Type               651     Enumerated       - 
   Load-Value              652     Unsigned64       -
+  ;; SourceID is defined by RFC 8581.
   SourceID                649     DiameterIdentity -
 
 ;; ===========================================================================

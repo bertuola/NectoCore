@@ -10,6 +10,9 @@ cleanup() {
     rm -f -- "$tmp/config" "$tmp/bad-config" \
         "$tmp/tcp/peers.json" "$tmp/tcp/sys.config" \
         "$tmp/sctp/peers.json" "$tmp/sctp/sys.config" \
+        "$tmp/mh-config" "$tmp/mh/peers.json" "$tmp/mh/sys.config" \
+        "$tmp/mh/peers-mme-outbound.json" "$tmp/mh/sys-mme-outbound.config" \
+        "$tmp/mh/peers-hss-outbound.json" "$tmp/mh/sys-hss-outbound.config" \
         "$tmp/tcp/peers-mme-outbound.json" "$tmp/tcp/sys-mme-outbound.config" \
         "$tmp/tcp/peers-hss-outbound.json" "$tmp/tcp/sys-hss-outbound.config" \
         "$tmp/tcp/peers-mme-outbound-host-mismatch.json" \
@@ -19,7 +22,8 @@ cleanup() {
     rmdir "$tmp/tcp/state" "$tmp/tcp/state-mme-outbound" \
         "$tmp/tcp/state-hss-outbound" "$tmp/tcp/state-mme-outbound-host-mismatch" \
         "$tmp/tcp/state-mme-outbound-realm-mismatch" "$tmp/tcp" \
-        "$tmp/sctp/state" "$tmp/sctp" "$tmp" \
+        "$tmp/sctp/state" "$tmp/sctp" "$tmp/mh/state" \
+        "$tmp/mh/state-mme-outbound" "$tmp/mh/state-hss-outbound" "$tmp/mh" "$tmp" \
         2>/dev/null || true
 }
 trap cleanup EXIT
@@ -35,11 +39,11 @@ MME_HOST=mme.example.net
 MME_REALM=example.net
 MME_ADDR=192.0.2.20
 HSS_HOST=hss.example.net
-HSS_REALM=example.net
+HSS_REALM=home.example.net
 HSS_ADDR=192.0.2.30
 HSS_PORT=3869
 HSS_ALT_HOST=hss-alt.example.net
-HSS_ALT_REALM=example.net
+HSS_ALT_REALM=home.example.net
 HSS_ALT_ADDR=192.0.2.31
 HSS_ALT_PORT=3870
 MME_REMOTE_PORT=3901
@@ -67,8 +71,25 @@ for transport in tcp sctp; do
             source => seed
         },
         {ok, Data} = file:read_file(filename:join(Dir, "peers.json")),
+        ok = opendsc_config_store:verify(json:decode(Data), seed),
         {ok, Doc, _} = opendsc_config_schema:decode(Data, Context),
         #{peers := Peers, routes := [Route]} = Doc,
+        #{schema_version := 3, partners := [MMEPolicy, HSSPolicy, AlternatePolicy]} = Doc,
+        [<<"external-mme">>, <<"external-hss">>, <<"external-hss-alt">>] =
+            [maps:get(id, Policy) || Policy <- [MMEPolicy, HSSPolicy, AlternatePolicy]],
+        lists:foreach(fun(Policy) ->
+            Id = maps:get(id, Policy),
+            [Id] = maps:get(peer_ids, Policy),
+            [16777251] = maps:get(applications, Policy),
+            [316, 318] = maps:get(commands, Policy),
+            #{action := answer, result_code := 5003} = maps:get(on_reject, Policy)
+        end, [MMEPolicy, HSSPolicy, AlternatePolicy]),
+        [<<"example.net">>] = maps:get(inbound_origin_realms, MMEPolicy),
+        [<<"example.net">>] = maps:get(outbound_destination_realms, MMEPolicy),
+        lists:foreach(fun(Policy) ->
+            [<<"home.example.net">>] = maps:get(inbound_origin_realms, Policy),
+            [<<"home.example.net">>] = maps:get(outbound_destination_realms, Policy)
+        end, [HSSPolicy, AlternatePolicy]),
         3 = length(Peers),
         [MME, HSS, Alternate] = Peers,
         [<<"external-mme">>, <<"external-hss">>, <<"external-hss-alt">>] =
@@ -94,6 +115,40 @@ for transport in tcp sctp; do
             filename:join([Dir, "state", "alarm-history.bin"]),
         halt(0).
     ' -extra "$tmp/$transport" "$transport"
+done
+
+sed 's/^TRANSPORT=.*/TRANSPORT=sctp/' "$tmp/config" >"$tmp/mh-config"
+cat >>"$tmp/mh-config" <<'EOF'
+SCTP_MULTIHOMING=enabled
+DSC_SECONDARY_ADDR=198.51.100.10
+MME_SECONDARY_ADDR=198.51.100.20
+HSS_SECONDARY_ADDR=198.51.100.30
+HSS_ALT_SECONDARY_ADDR=198.51.100.31
+EOF
+mkdir -m 700 "$tmp/mh"
+for direction in inbound mme-outbound hss-outbound; do
+    INTEROP_ENV="$tmp/mh-config" bash scripts/interop/render-config.sh "$tmp/mh" "$direction"
+    erl -noshell -pa _build/default/lib/opendsc/ebin -eval '
+        [Dir, Direction] = init:get_plain_arguments(),
+        Suffix = case Direction of "inbound" -> ""; _ -> "-" ++ Direction end,
+        {ok, [Settings]} = file:consult(filename:join(Dir, "sys" ++ Suffix ++ ".config")),
+        {ok, Bootstrap} = opendsc_config_schema:bootstrap(
+            maps:from_list(proplists:get_value(opendsc, Settings))),
+        Catalogue = maps:get(listener_catalogue, Bootstrap),
+        [[{192,0,2,10}, {198,51,100,10}], [{192,0,2,10}, {198,51,100,10}],
+         [{192,0,2,10}, {198,51,100,10}]] =
+            [maps:get(addresses, maps:get(Id, Catalogue)) ||
+             Id <- [<<"sctp-mme">>, <<"sctp-hss">>, <<"sctp-hss-alt">>]],
+        {ok, Raw} = file:read_file(filename:join(Dir, "peers" ++ Suffix ++ ".json")),
+        {ok, #{peers := Peers}, _} = opendsc_config_schema:decode(
+            Raw, (maps:with([listener_catalogue, legacy_inbound_listener_map], Bootstrap))#{
+                source => seed}),
+        [[{192,0,2,20}, {198,51,100,20}], [{192,0,2,30}, {198,51,100,30}],
+         [{192,0,2,31}, {198,51,100,31}]] = [maps:get(addresses, P) || P <- Peers],
+        [[{192,0,2,10}, {198,51,100,10}], [{192,0,2,10}, {198,51,100,10}],
+         [{192,0,2,10}, {198,51,100,10}]] = [maps:get(local_addresses, P) || P <- Peers],
+        halt(0).
+    ' -extra "$tmp/mh" "$direction"
 done
 
 for direction in mme-outbound hss-outbound mme-outbound-host-mismatch \
@@ -154,6 +209,16 @@ if INTEROP_ENV="$tmp/config" bash scripts/interop/render-config.sh "$tmp/tcp" >/
 fi
 sed 's/^HSS_ALT_PORT=.*/HSS_ALT_PORT=3869/' "$tmp/config" >"$tmp/bad-config"
 mkdir -m 700 "$tmp/invalid"
+for mutation in 's/^TRANSPORT=.*/TRANSPORT=tcp/' \
+    '/^HSS_SECONDARY_ADDR=/d' 's/^HSS_SECONDARY_ADDR=.*/HSS_SECONDARY_ADDR=192.0.2.30/'; do
+    sed "$mutation" "$tmp/mh-config" >"$tmp/bad-config"
+    if INTEROP_ENV="$tmp/bad-config" bash scripts/interop/render-config.sh "$tmp/invalid" \
+        >/dev/null 2>&1; then
+        printf 'Renderer accepted invalid multihoming configuration\n' >&2
+        exit 1
+    fi
+done
+sed 's/^HSS_ALT_PORT=.*/HSS_ALT_PORT=3869/' "$tmp/config" >"$tmp/bad-config"
 if INTEROP_ENV="$tmp/bad-config" bash scripts/interop/render-config.sh "$tmp/invalid" >/dev/null 2>&1; then
     printf 'Renderer accepted duplicate listener ports\n' >&2
     exit 1

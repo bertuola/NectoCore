@@ -23,7 +23,13 @@ outside="$(mktemp -d "${TMPDIR:-/tmp}/opendsc-interop-outside.XXXXXXXX")"
 owned_pid=
 other_pid=
 readiness_pid=
+mh_runs=()
 cleanup() {
+    for run in "${mh_runs[@]}"; do
+        rm -f -- "$run/peers.json" "$run/sys.config" "$run/multihoming-result.json" \
+            "$run/.multihoming-observation.json"
+        rmdir "$run/state" "$run" 2>/dev/null || true
+    done
     if [[ -n "$readiness_pid" ]]; then
         kill "$readiness_pid" 2>/dev/null || true
         wait "$readiness_pid" 2>/dev/null || true
@@ -38,7 +44,8 @@ cleanup() {
     fi
     rm -f -- "$tmp/config" "$tmp/invalid" "$tmp/legacy.env" "$tmp/hook" "$tmp/escape" "$tmp/injected" \
         "$tmp/readiness.log" "$tmp/readiness-link" "$tmp/readiness-hardlink" \
-        "$tmp/bin/ip" "$tmp/bin/escript" "$tmp/bin/rebar3"
+        "$tmp/bin/ip" "$tmp/bin/escript" "$tmp/bin/rebar3" \
+        "$tmp/mh-config" "$tmp/mh-hook" "$tmp/mh-calls" "$tmp/mh-output"
     rmdir "$tmp/bin" 2>/dev/null || true
     rmdir "$tmp/run" 2>/dev/null || true
     rmdir "$tmp/insecure" 2>/dev/null || true
@@ -93,6 +100,15 @@ cat >"$tmp/bin/ip" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 case "$*" in
+    '-o -4 address show dev lab1')
+        [[ "${IP_TEST_MODE:-}" != secondary_missing ]] || exit 1
+        printf '3: lab1    inet 198.51.100.10/24 scope global lab1\n'
+        ;;
+    '-o -4 route show table all default dev lab1')
+        if [[ "${IP_TEST_MODE:-}" == secondary_default ]]; then
+            printf 'default via 198.51.100.1 dev lab1\n'
+        fi
+        ;;
     '-o -4 address show dev lab0')
         if [[ "${IP_TEST_MODE:-}" == no_local ]]; then
             printf '2: lab0    inet 192.0.2.11/24 scope global lab0\n'
@@ -106,6 +122,14 @@ case "$*" in
         fi
         ;;
     '-o -4 route get '*)
+        if [[ "$5" == 198.51.100.* ]]; then
+            if [[ "${IP_TEST_MODE:-}" == secondary_gateway ]]; then
+                printf '%s via 198.51.100.1 dev lab1 src 198.51.100.10\n' "$5"
+            else
+                printf '%s dev lab1 src 198.51.100.10\n' "$5"
+            fi
+            exit 0
+        fi
         if [[ "${IP_TEST_MODE:-}" == gateway ]]; then
             printf '%s via 192.0.2.1 dev lab0 src 192.0.2.10\n' "$5"
         elif [[ "${IP_TEST_MODE:-}" == wrong_interface ]]; then
@@ -145,6 +169,13 @@ for IP_TEST_MODE in default gateway wrong_interface no_local; do
     fi
 done
 unset IP_TEST_MODE
+interop_validate_disjoint_networks 192.0.2.0/24 198.51.100.0/24 ||
+    fail 'disjoint multihoming networks rejected'
+for secondary in 192.0.2.0/25 192.0.0.0/16; do
+    if interop_validate_disjoint_networks 192.0.2.0/24 "$secondary" 2>/dev/null; then
+        fail 'overlapping multihoming networks accepted'
+    fi
+done
 
 cat >"$tmp/bin/escript" <<'EOF'
 #!/usr/bin/env bash
@@ -246,6 +277,72 @@ CLEANUP_TIMEOUT=30
 EOF
 chmod 600 "$tmp/config"
 interop_preflight "$tmp/config" local "$tmp" || fail 'valid manual preflight rejected'
+sed 's/^TRANSPORT=.*/TRANSPORT=sctp/' "$tmp/config" >"$tmp/mh-config"
+cat >>"$tmp/mh-config" <<EOF
+SCTP_MULTIHOMING=enabled
+LAB_SECONDARY_CIDR=198.51.100.0/24
+DSC_SECONDARY_IFACE=lab1
+DSC_SECONDARY_ADDR=198.51.100.10
+MME_SECONDARY_ADDR=198.51.100.20
+HSS_SECONDARY_ADDR=198.51.100.30
+HSS_ALT_SECONDARY_ADDR=198.51.100.31
+VENDOR_HOOK=$root/$tmp/mh-hook
+EOF
+cat >"$tmp/mh-hook" <<'EOF'
+#!/usr/bin/env bash
+set -eu
+printf '%s %s\n' "$INTEROP_RUN_DIR" "$1" >>"$MH_TEST_CALLS"
+case "$1" in
+    multihoming-up) [[ "$MH_TEST_MODE" != fail_up ]] ;;
+    multihoming-ready) exit 0 ;;
+    multihoming-trigger) printf '{"payload":"DO-NOT-PERSIST"}\n' ;;
+    multihoming-down) [[ "$MH_TEST_MODE" != fail_down ]] ;;
+    *) exit 1 ;;
+esac
+EOF
+chmod 600 "$tmp/mh-config"
+chmod 700 "$tmp/mh-hook"
+INTEROP_MULTIHOMING_REQUESTED=1 interop_preflight "$tmp/mh-config" local "$tmp" ||
+    fail 'isolated optional multihoming preflight rejected'
+if interop_preflight "$tmp/mh-config" local "$tmp" 2>/dev/null; then
+    fail 'baseline run accepted enabled multihoming'
+fi
+for mutation in 's/^DSC_SECONDARY_IFACE=.*/DSC_SECONDARY_IFACE=lab0/' \
+    's/^LAB_SECONDARY_CIDR=.*/LAB_SECONDARY_CIDR=192.0.2.0\/24/' \
+    's/^TRANSPORT=.*/TRANSPORT=tcp/' '/^MME_SECONDARY_ADDR=/d' \
+    's/^LAB_PROFILE=.*/LAB_PROFILE=ci/'; do
+    sed "$mutation" "$tmp/mh-config" >"$tmp/invalid"
+    if INTEROP_MULTIHOMING_REQUESTED=1 interop_preflight "$tmp/invalid" local "$tmp" \
+        2>/dev/null; then
+        fail 'unsafe optional multihoming profile accepted'
+    fi
+done
+for IP_TEST_MODE in secondary_missing secondary_default secondary_gateway; do
+    export IP_TEST_MODE
+    if INTEROP_MULTIHOMING_REQUESTED=1 interop_preflight "$tmp/mh-config" local "$tmp" \
+        2>/dev/null; then
+        fail 'unsafe secondary network accepted'
+    fi
+done
+unset IP_TEST_MODE
+for MH_TEST_MODE in fail_up bad_observation fail_down; do
+    export MH_TEST_MODE
+    : >"$tmp/mh-calls"
+    MH_TEST_CALLS="$root/$tmp/mh-calls" INTEROP_ENV="$root/$tmp/mh-config" \
+        bash scripts/interop/multihoming.sh >"$tmp/mh-output" 2>&1 && fail 'fake hook reported success'
+    run="$(awk 'NR == 1 {print $1}' "$tmp/mh-calls")"
+    [[ "$run" == "$root/interop-evidence/F7-MH-"* ]] || fail 'optional run did not start'
+    mh_runs+=("$run")
+    grep -q ' multihoming-down$' "$tmp/mh-calls" || fail 'failed startup skipped cleanup'
+    [[ ! -e "$run/.multihoming-observation.json" ]] || fail 'unsafe hook output was persisted'
+    if grep -q 'DO-NOT-PERSIST' "$run/multihoming-result.json" "$tmp/mh-output"; then
+        fail 'raw hook output escaped its schema gate'
+    fi
+    if [[ "$MH_TEST_MODE" == fail_down ]]; then
+        grep -q '"reason": "cleanup_failed"' "$run/multihoming-result.json" ||
+            fail 'cleanup failure was not reported explicitly'
+    fi
+done
 sed 's/^MME_DIAMETER_STACK_VERSION=.*/MME_DIAMETER_STACK_VERSION=unknown/' \
     "$tmp/config" >"$tmp/invalid"
 if interop_preflight "$tmp/invalid" local "$tmp" 2>/dev/null; then
@@ -259,6 +356,20 @@ sed 's/^HSS_PRODUCT_BUILD=.*/HSS_PRODUCT_BUILD=/' "$tmp/config" >"$tmp/invalid"
 if interop_preflight "$tmp/invalid" local "$tmp" 2>/dev/null; then
     fail 'missing peer build metadata accepted'
 fi
+for build in '192.0.2.30' 'build-192.0.2.30'; do
+    sed "s/^HSS_PRODUCT_BUILD=.*/HSS_PRODUCT_BUILD=$build/" "$tmp/config" >"$tmp/invalid"
+    chmod 600 "$tmp/invalid"
+    if error="$(interop_preflight "$tmp/invalid" local "$tmp" 2>&1)"; then
+        fail 'address-shaped peer metadata accepted by preflight'
+    fi
+    [[ "$error" == 'Peer metadata must not contain IPv4-shaped values, including four-component versions' ]] ||
+        fail 'address-shaped peer metadata did not report the privacy restriction'
+done
+for build in '1.2.3' '1.2.3.4a'; do
+    sed "s/^HSS_PRODUCT_BUILD=.*/HSS_PRODUCT_BUILD=$build/" "$tmp/config" >"$tmp/invalid"
+    interop_preflight "$tmp/invalid" local "$tmp" ||
+        fail 'non-address-shaped peer build rejected'
+done
 sed 's/^HSS_ALT_DIAMETER_STACK_VERSION=.*/HSS_ALT_DIAMETER_STACK_VERSION=unknown/' \
     "$tmp/config" >"$tmp/invalid"
 if interop_preflight "$tmp/invalid" local "$tmp" 2>/dev/null; then

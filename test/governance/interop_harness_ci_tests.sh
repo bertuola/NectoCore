@@ -25,6 +25,8 @@ required = (
     "interop_log_schema_tests.py",
     "interop_capture_session_tests.py",
     "interop_startup_tests.py",
+    "interop_open5gs_trigger_tests.py",
+    "interop_multihoming_tests.py",
     "interop_report_tests.sh",
 )
 missing = [name for name in required if name not in section]

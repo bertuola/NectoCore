@@ -12,6 +12,7 @@
     "| tw_ms | bootstrap | Integer (ms) | 30000 | 6000 or greater | cold | startup failure |\n",
     "| capx_timeout_ms | bootstrap | Positive integer (ms) | 5000 | Greater than zero | cold | startup failure |\n",
     "| dpa_timeout_ms | bootstrap | Positive integer (ms) | 2000 | Greater than zero | cold | startup failure |\n",
+    "| incoming_maxlen | bootstrap | Integer (bytes) | 4194304 | 20 through 16777215 | cold | startup failure |\n",
     "| drain_timeout_ms | bootstrap | Integer (ms) | 30000 | 1000 through 300000 | cold | startup failure |\n",
     "| peers[].listener_id | peer_file | Nonempty string | required inbound | Required inbound, forbidden outbound; compatible exclusive bootstrap catalogue reference | warm | document rejection |\n",
     "| peers[].id | peer_file | Nonempty string | required | Unique within the file; duplicates and unknown fields reject the complete document | warm | document rejection |\n",
@@ -271,8 +272,10 @@ init_service(C, Peers, PeerRevisions, ChangeId) ->
         {'Vendor-Id', maps:get(vendor_id, C)},
         {'Product-Name', <<"OpenDSC">>},
         {'Supported-Vendor-Id', [10415]},
-        {'Auth-Application-Id', [16#FFFFFFFF]},
+        {'Auth-Application-Id', [16777251, 16#FFFFFFFF]},
         {restrict_connections, false},
+        {string_decode, false},
+        {incoming_maxlen, maps:get(incoming_maxlen, C, 4194304)},
         {monitor, self()},
         {application, [
             {alias, relay},
@@ -281,6 +284,16 @@ init_service(C, Peers, PeerRevisions, ChangeId) ->
                 opendsc_diameter_cb,
                 Routes
             ]},
+            {request_errors, callback}
+        ]},
+        {application, [
+            {alias, s6a},
+            {dictionary, opendsc_s6a_r19},
+            {module, [
+                opendsc_diameter_cb,
+                Routes
+            ]},
+            {answer_errors, callback},
             {request_errors, callback}
         ]},
         {application, [

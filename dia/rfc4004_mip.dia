@@ -210,6 +210,7 @@
 
 @grouped
 
+   ;; RFC 5447, Section 4.2.3, redefines MIP-Home-Agent-Host as Grouped.
    MIP-MN-AAA-Auth ::= < AVP Header: 322 >
 
            { MIP-MN-AAA-SPI }

@@ -43,6 +43,82 @@ sctp_endpoint_refresh_and_closed_owner_test() ->
         )
     end).
 
+sctp_inbound_association_event_after_admission_test() ->
+    Peer = (sctp_outbound_peer())#{direction => inbound},
+    with_registry([Peer], fun(Owner, Tcp, _) ->
+        associate(Owner, Tcp, accept, Peer, {127, 0, 0, 1}),
+        ok = opendsc_registry:sctp_endpoints(
+            Tcp, synthetic_socket, [{127, 0, 0, 1}], 3868, [{127, 0, 0, 2}], 3869, undefined
+        ),
+        ?assertEqual([], association_events(logs([]))),
+        ok = opendsc_registry:admit(Owner, <<"in.example.net">>, <<"example.net">>),
+        [Event] = association_events(logs([])),
+        ?assertEqual(<<"diameter.sctp.association_up">>, maps:get(<<"event">>, Event)),
+        PeerContext = maps:get(<<"peer">>, Event),
+        ?assertEqual(<<"in">>, maps:get(<<"id">>, PeerContext)),
+        ?assertEqual(<<"in.example.net">>, maps:get(<<"origin_host">>, PeerContext)),
+        ?assertEqual(<<"example.net">>, maps:get(<<"origin_realm">>, PeerContext)),
+        ?assertEqual(<<"cer">>, maps:get(<<"identity_source">>, PeerContext)),
+        ok = opendsc_registry:sctp_endpoints(
+            Tcp, synthetic_socket, [{127, 0, 0, 1}], 3868, [{127, 0, 0, 2}], 3869, undefined
+        ),
+        ?assertEqual([], association_events(logs([])))
+    end).
+
+sctp_unadmitted_association_events_are_anonymous_test() ->
+    Peer = (sctp_outbound_peer())#{direction => inbound},
+    lists:foreach(
+        fun(Attempt) ->
+            with_registry([Peer], fun(Owner, Tcp, _) ->
+                associate(Owner, Tcp, accept, Peer, {127, 0, 0, 1}),
+                ok = opendsc_registry:sctp_endpoints(
+                    Tcp, synthetic_socket, [{127, 0, 0, 1}], 3868,
+                    [{127, 0, 0, 2}], 3869, undefined
+                ),
+                ?assertEqual([], association_events(logs([]))),
+                RejectedEvents = case Attempt of
+                    rejected ->
+                        ?assertEqual(
+                            3010,
+                            opendsc_registry:admit(Owner, <<"wrong.example.net">>, <<"example.net">>)
+                        ),
+                        Captured = association_events(logs([])),
+                        ?assertEqual(
+                            [<<"diameter.sctp.association_up">>],
+                            [maps:get(<<"event">>, E) || E <- Captured]
+                        ),
+                        Captured;
+                    silent ->
+                        []
+                end,
+                exit(Tcp, kill),
+                await_dead(Tcp),
+                Events = RejectedEvents ++ association_events(logs([])),
+                ?assertEqual(
+                    [<<"diameter.sctp.association_up">>, <<"diameter.sctp.association_down">>],
+                    [maps:get(<<"event">>, E) || E <- Events]
+                ),
+                lists:foreach(
+                    fun(E) ->
+                        Context = maps:get(<<"peer">>, E),
+                        ?assertEqual(null, maps:get(<<"id">>, Context)),
+                        ?assertEqual(null, maps:get(<<"configured_origin_host">>, Context))
+                    end,
+                    Events
+                )
+            end)
+        end,
+        [rejected, silent]
+    ).
+
+association_events(Events) ->
+    [
+        E
+     || #{<<"event">> := Name} = E <- Events,
+        Name =:= <<"diameter.sctp.association_up">> orelse
+            Name =:= <<"diameter.sctp.association_down">>
+    ].
+
 sctp_path_alarm_submission_failure_remains_retryable_test() ->
     Out = sctp_outbound_peer(),
     with_registry([Out], fun(Owner, Tcp, _) ->
@@ -297,6 +373,85 @@ dedicated_endpoint_has_one_expected_identity_test() ->
         ?assertEqual(3010, opendsc_registry:admit(Other, <<"in.example.net">>, <<"example.net">>)),
         ?assert(opendsc_registry:routing_peer(Owner, <<"in">>, 1)),
         ?assertNot(opendsc_registry:routing_peer(Other, <<"in">>, 1))
+    end).
+
+managed_listener_rejection_classification_test_() ->
+    [
+        ?_test(assert_managed_listener_rejection(Transport, Direction, Host, Reason, Retiring))
+     || Transport <- [tcp, sctp],
+        {Direction, Host, Reason, Retiring} <- [
+            {outbound, <<"out.example.net">>, <<"wrong_direction">>, false},
+            {outbound, <<"wrong.example.net">>, <<"unknown_address">>, false},
+            {inbound, <<"out.example.net">>, <<"unknown_address">>, false},
+            {outbound, <<"out.example.net">>, <<"unknown_address">>, true}
+        ]
+    ].
+
+assert_managed_listener_rejection(Transport, Direction, Host, Reason, Retiring) ->
+    In = (configuration_peer(<<"in">>, <<"primary">>))#{
+        transport => Transport,
+        address => {127, 0, 0, 2},
+        addresses => [{127, 0, 0, 2}]
+    },
+    Other0 = In#{
+        id => <<"out">>,
+        origin_host => <<"out.example.net">>,
+        direction => Direction,
+        address => {127, 0, 0, 3},
+        addresses => [{127, 0, 0, 3}],
+        listener_id => <<"spare">>
+    },
+    Other =
+        case Direction of
+            outbound -> maps:remove(listener_id, Other0#{port => 3999});
+            inbound -> Other0
+        end,
+    Catalogue = opendsc_config_test_support:catalogue([
+        {<<"primary">>, Transport, [{127, 0, 0, 1}], 3868},
+        {<<"spare">>, Transport, [{127, 0, 0, 1}], 3869}
+    ]),
+    Config = #{tc_ms => 1000, tw_ms => 6000, listener_catalogue => Catalogue},
+    with_registry_config(Config, [In, Other], fun(Owner, Tcp, _) ->
+        {ok, Metadata} = opendsc_registry:stage_peer(make_ref(), In, 1),
+        Ref = make_ref(),
+        ok = opendsc_registry:begin_owner(Owner, Ref, accept, Metadata),
+        ok = opendsc_registry:attach(Owner, Tcp),
+        observe_wildcard_path(Transport, Tcp, [{127, 0, 0, 1}], 3868, {127, 0, 0, 3}),
+        case Retiring of
+            true -> ok = opendsc_registry:retire_transport(Ref);
+            false -> ok
+        end,
+        ?assertEqual(3010, opendsc_registry:admit(Owner, Host, <<"example.net">>)),
+        ?assertNot(opendsc_registry:routing_peer(Owner, <<"in">>, 1)),
+        ?assertNot(opendsc_registry:routing_peer(Owner, <<"out">>, 1)),
+        [Rejected] = [
+            Event
+         || #{<<"event">> := <<"diameter.peer.admission_rejected">>} = Event <- logs([])
+        ],
+        ?assertEqual(Reason, opendsc_log_test_helpers:field(Rejected, <<"reason">>)),
+        case Reason of
+            <<"wrong_direction">> ->
+                ?assertEqual(<<"out">>, opendsc_log_test_helpers:field(Rejected, <<"peer_id">>)),
+                ?assertEqual(
+                    <<"out.example.net">>,
+                    opendsc_log_test_helpers:field(Rejected, <<"configured_origin_host">>)
+                );
+            _ ->
+                ok
+        end,
+        observe_wildcard_path(Transport, Tcp, [{127, 0, 0, 1}], 3868, {127, 0, 0, 2}),
+        case Retiring of
+            false ->
+                ?assertEqual(
+                    ok, opendsc_registry:admit(Owner, <<"in.example.net">>, <<"example.net">>)
+                ),
+                ?assert(opendsc_registry:routing_peer(Owner, <<"in">>, 1));
+            true ->
+                ?assertEqual(
+                    3010, opendsc_registry:admit(Owner, <<"in.example.net">>, <<"example.net">>)
+                ),
+                ?assertNot(opendsc_registry:routing_peer(Owner, <<"in">>, 1))
+        end
     end).
 
 wildcard_listener_matches_observed_local_address_test_() ->

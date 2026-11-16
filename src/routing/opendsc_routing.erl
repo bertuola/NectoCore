@@ -36,8 +36,14 @@ the packet AVPs.
     route/3,
     context/1,
     values/2,
-    header/1
+    header/1,
+    identity_key/1
 ]).
+
+-doc "Normalize ASCII Diameter identity bytes for case-insensitive exact matching. Introduced in 0.1.0. Unreleased F12 addition.".
+-spec identity_key(binary()) -> binary().
+identity_key(Identity) when is_binary(Identity) ->
+    ascii_lower(Identity).
 
 -doc """
 Build the built-in RFC 6733 dictionary descriptors used by the pure routing
@@ -345,11 +351,18 @@ weighted([Peer | Rest], Draw) ->
 envelope(#diameter_packet{avps = Avps}) ->
     try
         Origin = singleton(264, Avps, true),
-        _ = singleton(296, Avps, true),
+        OriginRealm = singleton(296, Avps, true),
         Realm = singleton(283, Avps, true),
         Host = singleton(293, Avps, false),
         Records = [identity(A) || A <- values(282, Avps)],
-        {ok, #{realm => Realm, host => Host, origin => Origin, records => Records, avps => Avps}}
+        {ok, #{
+            realm => Realm,
+            origin_realm => OriginRealm,
+            host => Host,
+            origin => Origin,
+            records => Records,
+            avps => Avps
+        }}
     catch
         throw:{protocol, Code, Avp} -> {error, Code, Avp}
     end.

@@ -2,6 +2,50 @@
 -include_lib("eunit/include/eunit.hrl").
 -include_lib("kernel/include/inet_sctp.hrl").
 
+runtime_provenance_test() ->
+    ?assertEqual(ok, opendsc_sctp_params:runtime_eligible("29", {ok, <<"29.1.2\n">>})),
+    lists:foreach(
+        fun({Release, Version}) ->
+            ?assertEqual(
+                {error, sctp_requires_otp_29_1_2},
+                opendsc_sctp_params:runtime_eligible(Release, Version)
+            )
+        end,
+        [
+            {"29", {ok, <<"29.0.1">>}},
+            {"29", {ok, <<"29.0.2">>}},
+            {"29", {ok, <<"29.1.3">>}},
+            {"28", {ok, <<"29.1.2">>}},
+            {"29", {ok, <<"unverified">>}},
+            {"29", {ok, <<255>>}},
+            {"29", {error, enoent}}
+        ]
+    ).
+
+unpatched_runtime_cannot_be_overridden_by_socket_availability_test() ->
+    ok = opendsc_sctp_params:test_availability(true),
+    ok = opendsc_sctp_params:test_runtime({"29", {ok, <<"29.0.1">>}}),
+    try
+        ?assertEqual(
+            {error, sctp_requires_otp_29_1_2}, opendsc_sctp_params:availability()
+        ),
+        ?assertNot(opendsc_sctp_params:available()),
+        ?assertEqual(
+            {error, sctp_requires_otp_29_1_2},
+            opendsc_sctp_transport:start({connect, make_ref()}, undefined, [])
+        ),
+        ?assertEqual(
+            {error, transport_unavailable},
+            opendsc_service:check_transport_availability([#{transport => sctp}])
+        ),
+        ?assertEqual(
+            ok, opendsc_service:check_transport_availability([#{transport => tcp}])
+        )
+    after
+        ok = opendsc_sctp_params:test_runtime(undefined),
+        ok = opendsc_sctp_params:test_availability(undefined)
+    end.
+
 defaults_and_overrides_test() ->
     {ok, Default} = opendsc_sctp_params:validate(#{}),
     ?assertEqual(opendsc_sctp_params:default(), Default),

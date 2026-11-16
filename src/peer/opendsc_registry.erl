@@ -541,8 +541,21 @@ handle_call({admit, Owner, Host, Realm}, _, S) ->
                 [P] ->
                     reserve(P, Owner, Tcp, C, S);
                 [] ->
+                    %% Current outbound identities enrich rejection diagnostics only;
+                    %% the endpoint generation still controls admission.
+                    RejectionMatches =
+                        case {Matches, generation_retiring(C, S)} of
+                            {[], false} ->
+                                [
+                                    P
+                                 || #{direction := outbound} = P <- maps:get(peers, S),
+                                    matches(P, Host, Realm, C)
+                                ];
+                            _ ->
+                                Matches
+                        end,
                     Reason =
-                        case Matches of
+                        case RejectionMatches of
                             [_ | _] ->
                                 wrong_direction;
                             [] ->
@@ -557,14 +570,16 @@ handle_call({admit, Owner, Host, Realm}, _, S) ->
                                 end
                         end,
                     Known =
-                        case Matches of
+                        case RejectionMatches of
                             [Matched] ->
                                 peer_context(C, Matched);
                             [] ->
                                 case [P || P <- CandidatePeers, known_address(P, C)] of
                                     [Matched] -> peer_context(C, Matched);
                                     _ -> C
-                                end
+                                end;
+                            _ ->
+                                C
                         end,
                     reject(3010, Reason, Host, Realm, Known, S)
             end;
@@ -1558,7 +1573,7 @@ matches(P, H, R, C) ->
             opendsc_config:identity_realm(R).
 record_sctp_endpoints(Pid, Socket, Locals, LPort, Remotes, RPort, Device, Existing, S) ->
     T = maps:get(table, S),
-    C = Existing#{
+    C0 = Existing#{
         tcp => Pid,
         socket => Socket,
         transport => sctp,
@@ -1571,25 +1586,55 @@ record_sctp_endpoints(Pid, Socket, Locals, LPort, Remotes, RPort, Device, Existi
         remote_port => RPort,
         bound_device => Device
     },
+    C =
+        case maps:get(socket, Existing, undefined) =:= Socket andalso
+            maps:get(transport, Existing, undefined) =:= sctp
+        of
+            true -> C0;
+            false -> maybe_report_sctp_up(C0#{sctp_up_reported => false})
+        end,
     true = ets:insert(T, {{tcp, Pid}, C}),
     case maps:find(owner, C) of
         {ok, Owner} -> true = ets:insert(T, {{owner, Owner}, C});
         error -> ok
     end,
-    case maps:get(socket, Existing, undefined) =:= Socket andalso
-        maps:get(transport, Existing, undefined) =:= sctp
-    of
-        true -> ok;
-        false -> opendsc_log:emit(<<"diameter.sctp.association_up">>, sctp_log_fields(C))
-    end,
     {reply, ok, monitor_pid(Pid, S)}.
 
 sctp_down(Pid, Reason, #{transport := sctp, tcp := Pid} = C) ->
+    Context =
+        case maps:get(admission_accepted, C, false) orelse maps:get(type, C) =:= connect of
+            true -> C;
+            false -> unadmitted_association_context(C)
+        end,
+    case maps:get(sctp_up_reported, C, false) of
+        true -> ok;
+        false -> opendsc_log:emit(<<"diameter.sctp.association_up">>, sctp_log_fields(Context))
+    end,
     opendsc_log:emit(
-        <<"diameter.sctp.association_down">>, (sctp_log_fields(C))#{reason => down_reason(Reason)}
+        <<"diameter.sctp.association_down">>,
+        (sctp_log_fields(Context))#{reason => down_reason(Reason)}
     );
 sctp_down(_, _, _) ->
     ok.
+
+maybe_report_sctp_up(#{transport := sctp, sctp_up_reported := false} = C) ->
+    case maps:get(type, C) =:= connect orelse maps:get(admission_accepted, C, false) of
+        true ->
+            opendsc_log:emit(<<"diameter.sctp.association_up">>, sctp_log_fields(C)),
+            C#{sctp_up_reported => true};
+        false ->
+            C
+    end;
+maybe_report_sctp_up(C) ->
+    C.
+
+unadmitted_association_context(C) ->
+    maps:without(
+        [peer_id, peer_origin_host, peer_origin_realm, configured_origin_host,
+            configured_origin_realm, identity_source],
+        C
+    ).
+
 path_status(#{transport := sctp, owner := Owner, tcp := Transport} = C, Transport, Address, S) when
     is_pid(Owner)
 ->
@@ -1727,12 +1772,13 @@ reserve(P, Owner, Tcp, C, #{reservations := Rs} = S) ->
                     reserve(P, Owner, Tcp, C, S#{reservations => maps:remove(Id, Rs)})
             end;
         error ->
-            save(maps:get(table, S), (peer_context(C, P))#{
+            Accepted = (peer_context(C, P))#{
                 identity_source => cer,
                 admission_accepted => true,
                 peer_origin_host => maps:get(peer_origin_host, C),
                 peer_origin_realm => maps:get(peer_origin_realm, C)
-            }),
+            },
+            save(maps:get(table, S), maybe_report_sctp_up(Accepted)),
             {reply, ok, S#{reservations => Rs#{Id => #{owner => Owner, tcp => Tcp}}}}
     end.
 
@@ -1860,7 +1906,23 @@ reject(Result, Reason, H, R, C, S) ->
             role => Role
         }
     ),
+    report_rejected_sctp(C, S),
     {reply, Result, S}.
+
+report_rejected_sctp(#{type := accept, owner := Owner}, S) ->
+    T = maps:get(table, S),
+    case lookup(T, {owner, Owner}) of
+        #{transport := sctp, sctp_up_reported := false} = Existing ->
+            opendsc_log:emit(
+                <<"diameter.sctp.association_up">>,
+                sctp_log_fields(unadmitted_association_context(Existing))
+            ),
+            save(T, Existing#{sctp_up_reported => true});
+        _ ->
+            ok
+    end;
+report_rejected_sctp(_, _) ->
+    ok.
 
 %% An accepted connection inherits its endpoint generation's peer_id for
 %% revision gating. Until a configured peer is matched, that is an endpoint

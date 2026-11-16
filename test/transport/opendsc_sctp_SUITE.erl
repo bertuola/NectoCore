@@ -5,6 +5,7 @@
 -include_lib("kernel/include/inet_sctp.hrl").
 -export([
     all/0,
+    suite/0,
     groups/0,
     init_per_suite/1,
     end_per_suite/1,
@@ -22,6 +23,8 @@
     wrong_remote_rejected/1,
     extra_remote_rejected/1,
     sctp_relay/1,
+    sctp_incoming_maxlen/1,
+    sctp_oversized_cea/1,
     sctp_hot_apply_routes/1,
     sctp_unsupported_application/1,
     sctp_destination_host_selection/1,
@@ -36,12 +39,27 @@
     parameter_alarm_added_and_removed/1,
     parameter_alarm_transport_change/1,
     parameter_alarm_at_startup/1,
+    parameter_values_readback/1,
+    lifecycle_admission/1,
+    rejected_outbound_identity/1,
+    concurrent_sctp_stop/1,
+    capabilities_deadlines/1,
+    watchdog_suspect_recovery/1,
+    watchdog_failure_reopen/1,
+    outbound_dpr_reconnect/1,
+    inbound_dpr_disconnect/1,
+    rejected_local_address/1,
+    netns_fixture_application_relay/1,
+    tcp_netns_fixture_inbound/1,
+    netns_wrong_sctp_listener/1,
+    netns_wrong_tcp_listener/1,
     parameter_alarm_delivery_retry/1,
     parameter_alarm_store_restart/1,
     tcp_inbound_cer/1,
     tcp_outbound_cer/1,
     tcp_wrong_remote_rejected/1,
     tcp_missing_bind_device/1,
+    sctp_peer_fixture/1,
     netns_path_down_up/1,
     netns_vrf_bindings/1,
     netns_vrf_inbound_admission/1,
@@ -52,21 +70,25 @@
 -define(REMOTE, <<"127.0.0.2">>).
 
 all() ->
-    Groups = [{group, tcp}, {group, sctp}],
+    Groups = [{group, tcp}, {group, sctp}, {group, sctp_ipv6}],
     case os:getenv("OPENDSC_RUN_NETNS") of
         "1" -> Groups ++ [{group, netns}];
         _ -> Groups
     end.
+
+suite() -> [{timetrap, {seconds, 90}}].
 
 groups() ->
     [
         {tcp, [], [
             tcp_inbound_cer,
             tcp_outbound_cer,
+            tcp_netns_fixture_inbound,
             tcp_wrong_remote_rejected,
             tcp_missing_bind_device
         ]},
         {sctp, [], [
+            sctp_peer_fixture,
             inbound_cer,
             missing_bind_device,
             wildcard_inbound,
@@ -75,6 +97,8 @@ groups() ->
             wrong_remote_rejected,
             extra_remote_rejected,
             sctp_relay,
+            sctp_incoming_maxlen,
+            sctp_oversized_cea,
             sctp_hot_apply_routes,
             sctp_unsupported_application,
             sctp_destination_host_selection,
@@ -89,13 +113,35 @@ groups() ->
             parameter_alarm_added_and_removed,
             parameter_alarm_transport_change,
             parameter_alarm_at_startup,
+            parameter_values_readback,
+            lifecycle_admission,
+            rejected_outbound_identity,
+            concurrent_sctp_stop,
+            capabilities_deadlines,
+            watchdog_suspect_recovery,
+            watchdog_failure_reopen,
+            outbound_dpr_reconnect,
+            inbound_dpr_disconnect,
+            rejected_local_address,
+            netns_fixture_application_relay,
             parameter_alarm_delivery_retry,
             parameter_alarm_store_restart
+        ]},
+        {sctp_ipv6, [], [
+            inbound_cer,
+            outbound_cer,
+            capabilities_deadlines,
+            watchdog_suspect_recovery,
+            watchdog_failure_reopen,
+            outbound_dpr_reconnect,
+            inbound_dpr_disconnect
         ]},
         {netns, [], [
             netns_path_down_up,
             netns_vrf_bindings,
             netns_vrf_inbound_admission,
+            netns_wrong_sctp_listener,
+            netns_wrong_tcp_listener,
             netns_missing_bind_device
         ]}
     ].
@@ -108,6 +154,11 @@ init_per_group(sctp, Config) ->
     case {os:type(), opendsc_sctp_params:available()} of
         {{unix, linux}, true} -> Config;
         _ -> {skip, "SCTP is not available on this host"}
+    end;
+init_per_group(sctp_ipv6, Config) ->
+    case init_per_group(sctp, Config) of
+        {skip, _} = Skip -> Skip;
+        Ready -> [{ip_family, inet6} | Ready]
     end;
 init_per_group(netns, Config) ->
     case {os:type(), opendsc_sctp_params:available()} of
@@ -127,17 +178,20 @@ init_per_group(_, Config) ->
     Config.
 
 end_per_group(netns, Config) ->
-    cleanup_netns(Config);
+    case cleanup_netns(Config) of
+        ok -> ok;
+        {error, Errors} -> ct:fail({netns_cleanup_failed, Errors})
+    end;
 end_per_group(_, _) ->
     ok.
 
 setup_netns(IpPath, Config) ->
-    Suffix = integer_to_list(erlang:unique_integer([positive]), 16),
+    Suffix = integer_to_list(erlang:system_time(microsecond), 36),
     Netns = "opendsc-f8-" ++ Suffix,
     LocalVrf = "f8vl" ++ Suffix,
     LocalVrf2 = "f8v2" ++ Suffix,
     RemoteVrf = "f8vr" ++ Suffix,
-    RemoteVrf2 = "f8r2" ++ Suffix,
+    RemoteVrf2 = "f8v2r" ++ Suffix,
     LocalIf0 = "f8l0" ++ Suffix,
     LocalIf1 = "f8l1" ++ Suffix,
     LocalIf2 = "f8l2" ++ Suffix,
@@ -161,6 +215,7 @@ setup_netns(IpPath, Config) ->
     ],
     Commands = [
         ["netns", "add", Netns],
+        netns_ip(IpPath, Netns, ["link", "set", "lo", "up"]),
         ["link", "add", LocalIf0, "type", "veth", "peer", "name", RemoteIf0],
         ["link", "set", RemoteIf0, "netns", Netns],
         ["link", "add", LocalIf1, "type", "veth", "peer", "name", RemoteIf1],
@@ -199,9 +254,15 @@ setup_netns(IpPath, Config) ->
     case run_ip_commands(IpPath, Commands) of
         ok ->
             NetnsConfig ++ Config;
-        {error, Reason} ->
-            cleanup_netns(NetnsConfig),
-            ct:fail({netns_setup_failed, Reason})
+        {error, {Command, Reason}} ->
+            case cleanup_netns(NetnsConfig) of
+                ok ->
+                    ct:fail({netns_setup_failed, Command, Reason});
+                {error, CleanupErrors} ->
+                    ct:fail(
+                        {netns_setup_failed, Command, Reason, {cleanup_failed, CleanupErrors}}
+                    )
+            end
     end.
 
 netns_ip(IpPath, Netns, Args) ->
@@ -212,7 +273,7 @@ run_ip_commands(_, []) ->
 run_ip_commands(IpPath, [Args | Rest]) ->
     case run_ip(IpPath, Args) of
         ok -> run_ip_commands(IpPath, Rest);
-        Error -> Error
+        {error, Reason} -> {error, {Args, Reason}}
     end.
 
 run_ip(IpPath, Args) ->
@@ -240,24 +301,55 @@ cleanup_netns(Config) ->
         undefined ->
             ok;
         IpPath ->
-            cleanup_netns_commands(IpPath, [
-                ["netns", "del", proplists:get_value(netns_name, Config)],
-                ["link", "del", proplists:get_value(netns_local_if0, Config)],
-                ["link", "del", proplists:get_value(netns_local_if1, Config)],
-                ["link", "del", proplists:get_value(netns_local_if2, Config)],
-                ["link", "del", proplists:get_value(netns_local_vrf, Config)],
-                ["link", "del", proplists:get_value(netns_local_vrf2, Config)]
-            ])
+            cleanup_netns_commands(
+                IpPath,
+                [
+                    ["netns", "del", proplists:get_value(netns_name, Config)],
+                    ["link", "del", proplists:get_value(netns_local_if0, Config)],
+                    ["link", "del", proplists:get_value(netns_local_if1, Config)],
+                    ["link", "del", proplists:get_value(netns_local_if2, Config)],
+                    ["link", "del", proplists:get_value(netns_local_vrf, Config)],
+                    ["link", "del", proplists:get_value(netns_local_vrf2, Config)]
+                ],
+                []
+            )
     end.
 
-cleanup_netns_commands(_, []) ->
+cleanup_netns_commands(_, [], []) ->
     ok;
-cleanup_netns_commands(IpPath, [Command | Rest]) ->
+cleanup_netns_commands(_, [], Errors) ->
+    {error, lists:reverse(Errors)};
+cleanup_netns_commands(IpPath, [Command | Rest], Errors) ->
+    case cleanup_ip(IpPath, Command) of
+        ok ->
+            cleanup_netns_commands(IpPath, Rest, Errors);
+        {error, Error} ->
+            cleanup_netns_commands(IpPath, Rest, [{Command, Error} | Errors])
+    end.
+
+cleanup_ip(IpPath, ["link", "del", _] = Command) ->
     case run_ip(IpPath, Command) of
         ok ->
-            cleanup_netns_commands(IpPath, Rest);
+            ok;
+        {error, {ip_failed, 1, Output}} = Error ->
+            case binary:match(Output, <<"Cannot find device">>) of
+                nomatch -> {error, Error};
+                _ -> ok
+            end;
         Error ->
-            ct:fail({netns_cleanup_failed, Command, Error})
+            {error, Error}
+    end;
+cleanup_ip(IpPath, ["netns", "del", _] = Command) ->
+    case run_ip(IpPath, Command) of
+        ok ->
+            ok;
+        {error, {ip_failed, 1, Output}} = Error ->
+            case binary:match(Output, <<"No such file or directory">>) of
+                nomatch -> {error, Error};
+                _ -> ok
+            end;
+        Error ->
+            {error, Error}
     end.
 
 init_per_testcase(_, C) ->
@@ -266,14 +358,17 @@ init_per_testcase(_, C) ->
 end_per_testcase(_, C) ->
     ok = opendsc_config:test_hook(undefined),
     opendsc:stop(),
+    cleanup_state_fixture(),
+    opendsc_alarm_disk_test_support:stop_ct_service(proplists:get_value(ct_service, C)).
+
+cleanup_state_fixture() ->
     case erase(sctp_state_root) of
         undefined ->
             ok;
         Root ->
             _ = file:del_dir_r(Root),
             ok
-    end,
-    opendsc_alarm_disk_test_support:stop_ct_service(proplists:get_value(ct_service, C)).
+    end.
 
 tcp_inbound_cer(Config) ->
     Peer = #{
@@ -428,7 +523,9 @@ parameter_alarm_added_and_removed(Config) ->
     ?assertEqual(
         {error, invalid_alarm},
         opendsc_alarm:raise(
-            sctp_parameters_inconsistent, {peer, <<"in">>}, warning,
+            sctp_parameters_inconsistent,
+            {peer, <<"in">>},
+            warning,
             #{reason => sctp_parameters_inconsistent}
         )
     ).
@@ -454,8 +551,29 @@ parameter_alarm_transport_change(Config) ->
 
 parameter_alarm_at_startup(Config) ->
     In = (inbound_peer([?REMOTE], [?LOCAL]))#{<<"sctp_parameters">> => <<"inconsistent">>},
-    start_opendsc(Config, [In], [?LOCAL], [], inconsistent_sets()),
-    ?assert(parameter_alarm(<<"in">>)).
+    ok = logger:add_handler(
+        opendsc_sctp_parameters_capture,
+        opendsc_capture_handler,
+        #{level => all, config => #{owner => self()}}
+    ),
+    try
+        start_opendsc(Config, [In], [?LOCAL], [], inconsistent_sets()),
+        ?assert(parameter_alarm(<<"in">>)),
+        Event = await_json_event(
+            <<"diameter.sctp.parameters_inconsistent">>,
+            erlang:monotonic_time(millisecond) + 2000
+        ),
+        PeerContext = maps:get(<<"peer">>, Event),
+        ?assertEqual(<<"in.example.net">>, maps:get(<<"configured_origin_host">>, PeerContext)),
+        ?assertEqual(<<"inbound">>, maps:get(<<"direction">>, PeerContext)),
+        Details = maps:get(<<"details">>, Event),
+        ?assertEqual(<<"inconsistent">>, maps:get(<<"sctp_parameter_set">>, Details)),
+        ?assertEqual(10, maps:get(<<"assoc_max_retrans">>, Details)),
+        ?assertEqual(3, maps:get(<<"path_max_retrans">>, Details)),
+        ?assertEqual(1, maps:get(<<"path_count">>, Details))
+    after
+        ok = logger:remove_handler(opendsc_sctp_parameters_capture)
+    end.
 
 parameter_alarm_delivery_retry(Config) ->
     _ = application:load(opendsc),
@@ -637,12 +755,12 @@ held_alarm_apply(Version, Document, Decision, ExpectedAlarm) ->
     end.
 
 inbound_cer(Config) ->
-    Port = start_opendsc(Config, [inbound_peer([?REMOTE], [?LOCAL])], [?LOCAL]),
-    {ok, S} = gen_sctp:open([{ip, {127, 0, 0, 2}}, {active, false}, binary]),
-    {ok, Assoc} = gen_sctp:connect(S, {127, 0, 0, 1}, Port, [{active, false}]),
-    ok = gen_sctp:send(S, Assoc, 0, cer()),
-    ?assertEqual(2001, result_code(recv(S))),
-    gen_sctp:close(S).
+    {Local, Remote, _} = protocol_endpoints(Config),
+    Port = start_opendsc(
+        Config, [inbound_peer([ip_text(Remote)], [ip_text(Local)])], [ip_text(Local)]
+    ),
+    {Socket, _} = client(Remote, Local, Port, <<"in.example.net">>),
+    gen_sctp:close(Socket).
 
 wildcard_inbound(Config) ->
     Port = start_opendsc(
@@ -876,6 +994,108 @@ multihomed_client(Addresses, Port, Host) ->
     ?assertEqual(2001, result_code(recv(Socket))),
     {Socket, Assoc#sctp_assoc_change.assoc_id}.
 
+sctp_incoming_maxlen(Config) ->
+    Previous = application:get_env(opendsc, incoming_maxlen),
+    ok = application:set_env(opendsc, incoming_maxlen, 512),
+    try
+        Mme = (inbound_peer([?REMOTE], [?LOCAL]))#{
+            <<"id">> => <<"mme">>, <<"origin_host">> => <<"mme.example.net">>
+        },
+        Hss = (inbound_peer([<<"127.0.0.3">>], [?LOCAL]))#{
+            <<"id">> => <<"hss">>,
+            <<"origin_host">> => <<"hss.example.net">>,
+            <<"listener_id">> => <<"sctp2">>
+        },
+        Route = #{
+            <<"realm">> => <<"home.example.net">>,
+            <<"application_id">> => 16777251,
+            <<"peer_id">> => <<"hss">>
+        },
+        Port = start_opendsc(Config, [Mme, Hss], [?LOCAL], [Route]),
+        {SM, AM} = client({127, 0, 0, 2}, Port, <<"mme.example.net">>),
+        try
+            {SH, AH} = client({127, 0, 0, 3}, Port + 2, <<"hss.example.net">>),
+            try
+                await_live_connections(2, erlang:monotonic_time(millisecond) + 5000),
+                await_dispatch_ready(erlang:monotonic_time(millisecond) + 5000),
+                lists:foreach(
+                    fun(Connection) ->
+                        Caps = proplists:get_value(caps, Connection),
+                        {_, Host} = proplists:get_value(origin_host, Caps),
+                        {_, Realm} = proplists:get_value(origin_realm, Caps),
+                        {_, Product} = proplists:get_value(product_name, Caps),
+                        ?assert(is_binary(Host) andalso is_binary(Realm) andalso is_binary(Product))
+                    end,
+                    diameter:service_info(opendsc, connections)
+                ),
+                ok = gen_sctp:send(SM, AM, 0, sized_relay_request(516, 123, 456)),
+                ?assertEqual({error, timeout}, recv_on(SH, AH, erlang:monotonic_time(millisecond) + 500)),
+                ?assertEqual({error, timeout}, recv_on(SM, AM, erlang:monotonic_time(millisecond) + 200)),
+                ok = gen_sctp:send(SM, AM, 0, sized_relay_request(512, 124, 457)),
+                {ok, #diameter_packet{header = Header}} = recv_relay_request(SH, AH),
+                ?assertEqual(457, Header#diameter_header.end_to_end_id)
+            after
+                ok = gen_sctp:close(SH)
+            end
+        after
+            ok = gen_sctp:close(SM)
+        end
+    after
+        case Previous of
+            {ok, Value} -> application:set_env(opendsc, incoming_maxlen, Value);
+            undefined -> application:unset_env(opendsc, incoming_maxlen)
+        end
+    end.
+
+sized_relay_request(Size, Hop, End) ->
+    sized_packet(relay_request(Hop, End), Size).
+
+sized_packet(<<1, _Length:24, Body/binary>>, Size) ->
+    ExtraSize = Size - 4 - byte_size(Body),
+    true = ExtraSize >= 8 andalso ExtraSize rem 4 =:= 0,
+    DataSize = ExtraSize - 8,
+    <<1, Size:24, Body/binary, 9999:32, 0:8, ExtraSize:24, 0:(DataSize * 8)>>.
+
+sctp_oversized_cea(Config) ->
+    Previous = application:get_env(opendsc, incoming_maxlen),
+    ok = application:set_env(opendsc, incoming_maxlen, 512),
+    try
+        {Local, Remote, Family} = protocol_endpoints(Config),
+        {ok, Listener} = gen_sctp:open([
+            Family, {ip, Remote}, {port, 0}, {active, false}, binary
+        ]),
+        try
+            ok = gen_sctp:listen(Listener, true),
+            {ok, Port} = inet:port(Listener),
+            Peer = (outbound_peer(Port))#{
+                <<"addresses">> => [ip_text(Remote)],
+                <<"local_addresses">> => [ip_text(Local)]
+            },
+            start_opendsc(Config, [Peer], []),
+            {ok, First} = accept(Listener),
+            {ok, #diameter_packet{header = FirstHeader}} = recv_on(Listener, First),
+            ok = gen_sctp:send(
+                Listener, First, 0, sized_packet(cea(FirstHeader, <<"out.example.net">>, Remote), 516)
+            ),
+            await_sctp_closed(Listener, First, erlang:monotonic_time(millisecond) + 3000),
+            ?assertEqual([], opendsc_registry:routing_owners(<<"out">>)),
+            {ok, Second} = accept(Listener),
+            {ok, #diameter_packet{header = SecondHeader}} = recv_on(Listener, Second),
+            ok = gen_sctp:send(
+                Listener, Second, 0, sized_packet(cea(SecondHeader, <<"out.example.net">>, Remote), 512)
+            ),
+            await_live_connections(1, erlang:monotonic_time(millisecond) + 5000),
+            ?assertMatch([_], opendsc_registry:routing_owners(<<"out">>))
+        after
+            gen_sctp:close(Listener)
+        end
+    after
+        case Previous of
+            {ok, Value} -> application:set_env(opendsc, incoming_maxlen, Value);
+            undefined -> application:unset_env(opendsc, incoming_maxlen)
+        end
+    end.
+
 sctp_relay(Config) ->
     Mme = (inbound_peer([?REMOTE], [?LOCAL]))#{
         <<"id">> => <<"mme">>, <<"origin_host">> => <<"mme.example.net">>
@@ -900,11 +1120,9 @@ sctp_relay(Config) ->
     ?assertEqual(316, FH#diameter_header.cmd_code),
     ?assertNotEqual(123, FH#diameter_header.hop_by_hop_id),
     ?assertEqual(456, FH#diameter_header.end_to_end_id),
-    Answer = Forward#diameter_packet{
-        header = FH#diameter_header{is_request = false},
-        avps = Forward#diameter_packet.avps ++ [avp(268, <<2001:32>>)]
-    },
-    ok = gen_sctp:send(SH, AH, 0, encode(Answer)),
+    ok = gen_sctp:send(
+        SH, AH, 0, opendsc_s6a_peer:encode(opendsc_s6a_peer:answer(Forward))
+    ),
     {ok, #diameter_packet{header = RH}} = recv_on(SM, AM),
     ?assertEqual(123, RH#diameter_header.hop_by_hop_id),
     ?assertEqual(456, RH#diameter_header.end_to_end_id),
@@ -942,20 +1160,23 @@ sctp_hot_apply_routes(Config) ->
         ?assertEqual({error, timeout}, gen_sctp:recv(SH, 100)),
         {ok, #{version := Version}} = opendsc_config:snapshot(),
         Document = #{
-            <<"schema_version">> => 2,
+            <<"schema_version">> => 3,
             <<"peers">> => [Mme, Hss],
-            <<"routes">> => [Route]
+            <<"routes">> => [Route],
+            <<"partners">> => test_partners([Mme, Hss]),
+            <<"roles">> => []
         },
         {ok, _} = opendsc_config:apply(Version, Document),
         await_dispatch_ready(erlang:monotonic_time(millisecond) + 5000),
         ok = gen_sctp:send(SM, AM, 0, relay_request(567, 678)),
         {ok, #diameter_packet{header = ForwardHeader} = Forward} = recv_relay_request(SH, AH),
         ?assertEqual(316, ForwardHeader#diameter_header.cmd_code),
-        Answer = Forward#diameter_packet{
-            header = ForwardHeader#diameter_header{is_request = false},
-            avps = Forward#diameter_packet.avps ++ [avp(268, <<2001:32>>)]
-        },
-        ok = gen_sctp:send(SH, AH, 0, encode(Answer)),
+        ok = gen_sctp:send(
+            SH,
+            AH,
+            0,
+            opendsc_s6a_peer:encode(opendsc_s6a_peer:answer(Forward))
+        ),
         {ok, #diameter_packet{header = ReplyHeader}} = recv_on(SM, AM),
         ?assertEqual(567, ReplyHeader#diameter_header.hop_by_hop_id),
         ?assertEqual(678, ReplyHeader#diameter_header.end_to_end_id),
@@ -1009,32 +1230,16 @@ sctp_destination_host_selection(Config) ->
     try
         await_live_connections(2, erlang:monotonic_time(millisecond) + 5000),
         await_dispatch_ready(erlang:monotonic_time(millisecond) + 5000),
-        Request = encode(#diameter_packet{
-            header = #diameter_header{
-                version = 1,
-                cmd_code = 316,
-                application_id = 16777251,
-                hop_by_hop_id = 321,
-                end_to_end_id = 654,
-                is_request = true,
-                is_proxiable = true
-            },
-            avps = [
-                avp(263, <<"synthetic-session">>),
-                avp(264, <<"origin.example.net">>),
-                avp(296, <<"example.net">>),
-                avp(283, <<"home.example.net">>),
-                avp(293, <<"hss.example.net">>)
-            ]
-        }),
-        ok = gen_sctp:send(SM, AM, 0, Request),
+        Request = opendsc_s6a_peer:request(<<"mme.example.net">>, 316, 321, 654, false),
+        DirectRequest = Request#diameter_packet{
+            avps = Request#diameter_packet.avps ++ [avp(293, <<"hss.example.net">>)]
+        },
+        ok = gen_sctp:send(SM, AM, 0, opendsc_s6a_peer:encode(DirectRequest)),
         {ok, #diameter_packet{header = FH} = Forward} = recv_relay_request(SH, AH),
         ?assertEqual(654, FH#diameter_header.end_to_end_id),
-        Answer = Forward#diameter_packet{
-            header = FH#diameter_header{is_request = false},
-            avps = Forward#diameter_packet.avps ++ [avp(268, <<2001:32>>)]
-        },
-        ok = gen_sctp:send(SH, AH, 0, encode(Answer)),
+        ok = gen_sctp:send(
+            SH, AH, 0, opendsc_s6a_peer:encode(opendsc_s6a_peer:answer(Forward))
+        ),
         {ok, #diameter_packet{header = RH}} = recv_on(SM, AM),
         ?assertEqual(321, RH#diameter_header.hop_by_hop_id),
         ?assertEqual(654, RH#diameter_header.end_to_end_id),
@@ -1065,26 +1270,30 @@ sctp_concurrent_relay(Config) ->
         ok = gen_sctp:send(SM, AM, 0, relay_request(1002, 2002)),
         {ok, Forward1} = recv_relay_request(SH, AH),
         {ok, Forward2} = recv_relay_request(SH, AH),
-        ?assertEqual([2001, 2002], lists:sort([
-            (Forward1#diameter_packet.header)#diameter_header.end_to_end_id,
-            (Forward2#diameter_packet.header)#diameter_header.end_to_end_id
-        ])),
-        Answer = fun(Forward) ->
-            Header = Forward#diameter_packet.header,
-            Forward#diameter_packet{
-                header = Header#diameter_header{is_request = false},
-                avps = Forward#diameter_packet.avps ++ [avp(268, <<2001:32>>)]
-            }
-        end,
-        ok = gen_sctp:send(SH, AH, 0, encode(Answer(Forward2))),
-        ok = gen_sctp:send(SH, AH, 0, encode(Answer(Forward1))),
+        ?assertEqual(
+            [2001, 2002],
+            lists:sort([
+                (Forward1#diameter_packet.header)#diameter_header.end_to_end_id,
+                (Forward2#diameter_packet.header)#diameter_header.end_to_end_id
+            ])
+        ),
+        ok = gen_sctp:send(
+            SH, AH, 0, opendsc_s6a_peer:encode(opendsc_s6a_peer:answer(Forward2))
+        ),
+        ok = gen_sctp:send(
+            SH, AH, 0, opendsc_s6a_peer:encode(opendsc_s6a_peer:answer(Forward1))
+        ),
         {ok, Reply1} = recv_on(SM, AM),
         {ok, Reply2} = recv_on(SM, AM),
         Replies = lists:sort([
-            {(Reply1#diameter_packet.header)#diameter_header.hop_by_hop_id,
-                (Reply1#diameter_packet.header)#diameter_header.end_to_end_id},
-            {(Reply2#diameter_packet.header)#diameter_header.hop_by_hop_id,
-                (Reply2#diameter_packet.header)#diameter_header.end_to_end_id}
+            {
+                (Reply1#diameter_packet.header)#diameter_header.hop_by_hop_id,
+                (Reply1#diameter_packet.header)#diameter_header.end_to_end_id
+            },
+            {
+                (Reply2#diameter_packet.header)#diameter_header.hop_by_hop_id,
+                (Reply2#diameter_packet.header)#diameter_header.end_to_end_id
+            }
         ]),
         ?assertEqual([{1001, 2001}, {1002, 2002}], Replies)
     after
@@ -1120,9 +1329,7 @@ mixed_tcp_to_sctp_relay(Config) ->
     try
         ok = gen_tcp:send(
             SM,
-            opendsc_test_peer:cer(
-                <<"mme.example.net">>, <<"example.net">>, {127, 0, 0, 2}
-            )
+            s6a_cer(<<"mme.example.net">>, <<"example.net">>, {127, 0, 0, 2})
         ),
         {ok, #diameter_packet{msg = CEA}} = opendsc_test_peer:recv(SM, 2000),
         ?assertEqual(2001, result_code(CEA)),
@@ -1132,11 +1339,9 @@ mixed_tcp_to_sctp_relay(Config) ->
         {ok, #diameter_packet{header = FH} = Forward} = recv_relay_request(SH, AH),
         ?assertEqual(316, FH#diameter_header.cmd_code),
         ?assertEqual(456, FH#diameter_header.end_to_end_id),
-        Answer = Forward#diameter_packet{
-            header = FH#diameter_header{is_request = false},
-            avps = Forward#diameter_packet.avps ++ [avp(268, <<2001:32>>)]
-        },
-        ok = gen_sctp:send(SH, AH, 0, encode(Answer)),
+        ok = gen_sctp:send(
+            SH, AH, 0, opendsc_s6a_peer:encode(opendsc_s6a_peer:answer(Forward))
+        ),
         {ok, #diameter_packet{header = RH, avps = ReplyAvps}} =
             opendsc_test_peer:recv(SM, 2000),
         ?assertEqual(123, RH#diameter_header.hop_by_hop_id),
@@ -1144,7 +1349,10 @@ mixed_tcp_to_sctp_relay(Config) ->
         ?assertEqual(false, RH#diameter_header.is_request),
         ?assert(
             lists:any(
-                fun(#diameter_avp{code = 268, data = <<2001:32>>}) -> true; (_) -> false end,
+                fun
+                    (#diameter_avp{code = 268, data = <<2001:32>>}) -> true;
+                    (_) -> false
+                end,
                 ReplyAvps
             )
         )
@@ -1178,17 +1386,16 @@ mixed_sctp_to_tcp_relay(Config) ->
         ok = gen_sctp:send(SM, AM, 0, relay_request(123, 456)),
         {ok, #diameter_packet{header = FH} = Forward} = opendsc_test_peer:recv(SH, 2000),
         ?assertEqual(316, FH#diameter_header.cmd_code),
-        Answer = Forward#diameter_packet{
-            header = FH#diameter_header{is_request = false},
-            avps = Forward#diameter_packet.avps ++ [avp(268, <<2001:32>>)]
-        },
-        ok = gen_tcp:send(SH, encode(Answer)),
+        ok = gen_tcp:send(SH, opendsc_s6a_peer:encode(opendsc_s6a_peer:answer(Forward))),
         {ok, #diameter_packet{header = RH, avps = ReplyAvps}} = recv_on(SM, AM),
         ?assertEqual(123, RH#diameter_header.hop_by_hop_id),
         ?assertEqual(456, RH#diameter_header.end_to_end_id),
         ?assert(
             lists:any(
-                fun(#diameter_avp{code = 268, data = <<2001:32>>}) -> true; (_) -> false end,
+                fun
+                    (#diameter_avp{code = 268, data = <<2001:32>>}) -> true;
+                    (_) -> false
+                end,
                 ReplyAvps
             )
         )
@@ -1241,21 +1448,20 @@ sctp_timeout_failover(Config) ->
             opendsc_test_peer:recv(Fallback, 2000),
         ?assertEqual(316, RetryHeader#diameter_header.cmd_code),
         ?assert(RetryHeader#diameter_header.is_retransmitted),
-        Answer = Retry#diameter_packet{
-            header = RetryHeader#diameter_header{is_request = false},
-            avps = Retry#diameter_packet.avps ++ [avp(268, <<2001:32>>)]
-        },
-        ok = gen_tcp:send(Fallback, encode(Answer)),
+        ok = gen_tcp:send(
+            Fallback, opendsc_s6a_peer:encode(opendsc_s6a_peer:answer(Retry))
+        ),
         {ok, #diameter_packet{header = ReplyHeader, avps = ReplyAvps}} =
             opendsc_test_peer:recv(MME, 2000),
         ?assertEqual(123, ReplyHeader#diameter_header.hop_by_hop_id),
         ?assertEqual(456, ReplyHeader#diameter_header.end_to_end_id),
         ?assert(
             lists:any(
-                fun(#diameter_avp{code = 268, data = <<2001:32>>}) ->
-                    true;
-                   (_) ->
-                    false
+                fun
+                    (#diameter_avp{code = 268, data = <<2001:32>>}) ->
+                        true;
+                    (_) ->
+                        false
                 end,
                 ReplyAvps
             )
@@ -1308,18 +1514,19 @@ sctp_connection_failover(Config) ->
             recv_relay_request(SS, AS),
         ?assertEqual(316, RetryHeader#diameter_header.cmd_code),
         ?assert(RetryHeader#diameter_header.is_retransmitted),
-        Answer = Retry#diameter_packet{
-            header = RetryHeader#diameter_header{is_request = false},
-            avps = Retry#diameter_packet.avps ++ [avp(268, <<2001:32>>)]
-        },
-        ok = gen_sctp:send(SS, AS, 0, encode(Answer)),
+        ok = gen_sctp:send(
+            SS, AS, 0, opendsc_s6a_peer:encode(opendsc_s6a_peer:answer(Retry))
+        ),
         {ok, #diameter_packet{header = ReplyHeader, avps = ReplyAvps}} =
             opendsc_test_peer:recv(MME, 2000),
         ?assertEqual(789, ReplyHeader#diameter_header.hop_by_hop_id),
         ?assertEqual(987, ReplyHeader#diameter_header.end_to_end_id),
         ?assert(
             lists:any(
-                fun(#diameter_avp{code = 268, data = <<2001:32>>}) -> true; (_) -> false end,
+                fun
+                    (#diameter_avp{code = 268, data = <<2001:32>>}) -> true;
+                    (_) -> false
+                end,
                 ReplyAvps
             )
         )
@@ -1368,26 +1575,24 @@ sctp_result_code_failover(Config) ->
         ok = gen_tcp:send(MME, relay_request(321, 654)),
         {ok, #diameter_packet{header = FirstHeader} = First} = recv_relay_request(SH, AH),
         ?assertEqual(316, FirstHeader#diameter_header.cmd_code),
-        ErrorAnswer = First#diameter_packet{
-            header = FirstHeader#diameter_header{is_request = false, is_error = true},
-            avps = First#diameter_packet.avps ++ [avp(268, <<3004:32>>)]
-        },
-        ok = gen_sctp:send(SH, AH, 0, encode(ErrorAnswer)),
+        ErrorAnswer = opendsc_s6a_peer:answer(First, 3004),
+        ok = gen_sctp:send(SH, AH, 0, opendsc_s6a_peer:encode(ErrorAnswer)),
         {ok, #diameter_packet{header = RetryHeader} = Retry} = recv_relay_request(SS, AS),
         ?assertEqual(316, RetryHeader#diameter_header.cmd_code),
         ?assert(RetryHeader#diameter_header.is_retransmitted),
-        Answer = Retry#diameter_packet{
-            header = RetryHeader#diameter_header{is_request = false},
-            avps = Retry#diameter_packet.avps ++ [avp(268, <<2001:32>>)]
-        },
-        ok = gen_sctp:send(SS, AS, 0, encode(Answer)),
+        ok = gen_sctp:send(
+            SS, AS, 0, opendsc_s6a_peer:encode(opendsc_s6a_peer:answer(Retry))
+        ),
         {ok, #diameter_packet{header = ReplyHeader, avps = ReplyAvps}} =
             opendsc_test_peer:recv(MME, 2000),
         ?assertEqual(321, ReplyHeader#diameter_header.hop_by_hop_id),
         ?assertEqual(654, ReplyHeader#diameter_header.end_to_end_id),
         ?assert(
             lists:any(
-                fun(#diameter_avp{code = 268, data = <<2001:32>>}) -> true; (_) -> false end,
+                fun
+                    (#diameter_avp{code = 268, data = <<2001:32>>}) -> true;
+                    (_) -> false
+                end,
                 ReplyAvps
             )
         )
@@ -1404,21 +1609,38 @@ tcp_client(Ip, Port, Host) ->
         [binary, {active, false}, {ip, Ip}],
         5000
     ),
-    ok = gen_tcp:send(Socket, opendsc_test_peer:cer(Host, <<"example.net">>, Ip)),
+    ok = gen_tcp:send(Socket, s6a_cer(Host, <<"example.net">>, Ip)),
     case opendsc_test_peer:recv(Socket, 5000) of
         {ok, #diameter_packet{msg = Answer}} ->
             case result_code(Answer) of
-                2001 -> {ok, Socket};
-                Code -> gen_tcp:close(Socket), {error, {cea_result_code, Code}}
+                2001 ->
+                    {ok, Socket};
+                Code ->
+                    gen_tcp:close(Socket),
+                    {error, {cea_result_code, Code}}
             end;
         Error ->
             gen_tcp:close(Socket),
             Error
     end.
 
+s6a_cer(Host, Realm, Address) ->
+    opendsc_test_peer:packet([
+        'CER',
+        {'Origin-Host', Host},
+        {'Origin-Realm', Realm},
+        {'Host-IP-Address', [Address]},
+        {'Vendor-Id', 10415},
+        {'Product-Name', <<"test">>},
+        {'Auth-Application-Id', [16777251]}
+    ]).
+
 client(Ip, Port, Host) ->
-    {ok, S} = gen_sctp:open([{ip, Ip}, {active, false}, binary]),
-    {ok, Assoc} = gen_sctp:connect(S, {127, 0, 0, 1}, Port, [{active, false}]),
+    client(Ip, {127, 0, 0, 1}, Port, Host).
+
+client(Ip, Target, Port, Host) ->
+    {ok, S} = gen_sctp:open([ip_family(Ip), {ip, Ip}, {active, false}, binary]),
+    {ok, Assoc} = gen_sctp:connect(S, Target, Port, [{active, false}]),
     CER = [
         'CER',
         {'Origin-Host', Host},
@@ -1435,6 +1657,10 @@ client(Ip, Port, Host) ->
 relay_request(Hop, End) ->
     relay_request(16777251, Hop, End).
 
+relay_request(16777251, Hop, End) ->
+    opendsc_s6a_peer:encode(
+        opendsc_s6a_peer:request(316, Hop, End, false)
+    );
 relay_request(ApplicationId, Hop, End) ->
     encode(#diameter_packet{
         header = #diameter_header{
@@ -1463,15 +1689,915 @@ encode(#diameter_packet{header = H, avps = As}) ->
     Bin.
 
 outbound_cer(Config) ->
-    {ok, L} = gen_sctp:open([{ip, {127, 0, 0, 2}}, {port, 0}, {active, false}, binary]),
+    {Local, Remote, Family} = protocol_endpoints(Config),
+    {ok, L} = gen_sctp:open([Family, {ip, Remote}, {port, 0}, {active, false}, binary]),
     ok = gen_sctp:listen(L, true),
     {ok, Port} = inet:port(L),
-    Peer = outbound_peer(Port),
+    Peer = (outbound_peer(Port))#{
+        <<"addresses">> => [ip_text(Remote)],
+        <<"local_addresses">> => [ip_text(Local)]
+    },
     start_opendsc(Config, [Peer], []),
     {ok, Assoc} = accept(L),
     {ok, #diameter_packet{header = H}} = recv_on(L, Assoc),
-    ok = gen_sctp:send(L, Assoc, 0, cea(H)),
+    ok = gen_sctp:send(L, Assoc, 0, cea(H, <<"out.example.net">>, Remote)),
+    await_live_connections(1, erlang:monotonic_time(millisecond) + 5000),
+    [Owner] = opendsc_registry:routing_owners(maps:get(<<"id">>, Peer)),
+    Context = opendsc_registry:routing_context(Owner),
+    ?assertEqual([Local], maps:get(sctp_local_addresses, Context)),
+    ?assertEqual([Remote], maps:get(sctp_remote_addresses, Context)),
     gen_sctp:close(L).
+
+capabilities_deadlines(Config) ->
+    {Local, Remote, Family} = protocol_endpoints(Config),
+    with_admission_capture(fun() ->
+        Port = start_opendsc(
+            Config, [inbound_peer([ip_text(Remote)], [ip_text(Local)])], [ip_text(Local)]
+        ),
+        {ok, Socket} = gen_sctp:open([Family, {ip, Remote}, {active, false}, binary]),
+        try
+            {ok, Assoc} = gen_sctp:connect(Socket, Local, Port, []),
+            Start = erlang:monotonic_time(millisecond),
+            await_sctp_closed(Socket, Assoc#sctp_assoc_change.assoc_id, Start + 2500),
+            Elapsed = erlang:monotonic_time(millisecond) - Start,
+            ?assert(Elapsed >= 900 andalso Elapsed < 2000),
+            Timeout = await_json_event(<<"diameter.peer.capx_timeout">>, Start + 3000),
+            opendsc_peer_SUITE:assert_capx_context(Timeout, <<"inbound">>, Local, Remote),
+            ?assertEqual(null, opendsc_log_test_helpers:field(Timeout, <<"peer_id">>)),
+            ?assertEqual(null, opendsc_log_test_helpers:field(Timeout, <<"peer_origin_host">>)),
+            Up = await_json_event(<<"diameter.sctp.association_up">>, Start + 3000),
+            Down = await_json_event(<<"diameter.sctp.association_down">>, Start + 3000),
+            assert_anonymous_association(Up),
+            assert_anonymous_association(Down)
+        after
+            gen_sctp:close(Socket)
+        end
+    end),
+    cleanup_state_fixture(),
+    with_admission_capture(fun() ->
+        {ok, Listener} = gen_sctp:open([Family, {ip, Remote}, {active, false}, binary]),
+        try
+            ok = gen_sctp:listen(Listener, true),
+            {ok, RemotePort} = inet:port(Listener),
+            Peer = (outbound_peer(RemotePort))#{
+                <<"addresses">> => [ip_text(Remote)],
+                <<"local_addresses">> => [ip_text(Local)]
+            },
+            start_opendsc(Config, [Peer], []),
+            {ok, Assoc} = accept(Listener),
+            Start = erlang:monotonic_time(millisecond),
+            {ok, #diameter_packet{header = #diameter_header{cmd_code = 257}}} =
+                recv_on(Listener, Assoc),
+            await_sctp_closed(Listener, Assoc, Start + 2500),
+            ?assert(erlang:monotonic_time(millisecond) - Start >= 900),
+            Timeout = await_json_event(<<"diameter.peer.capx_timeout">>, Start + 3000),
+            opendsc_peer_SUITE:assert_capx_context(Timeout, <<"outbound">>, Local, Remote),
+            ?assertEqual(<<"out">>, opendsc_log_test_helpers:field(Timeout, <<"peer_id">>)),
+            ?assertEqual(
+                <<"configuration">>, opendsc_log_test_helpers:field(Timeout, <<"identity_source">>)
+            )
+        after
+            gen_sctp:close(Listener)
+        end
+    end).
+
+watchdog_suspect_recovery(Config) ->
+    {Local, Remote, _} = protocol_endpoints(Config),
+    with_admission_capture(fun() ->
+        Port = start_opendsc(
+            Config, [inbound_peer([ip_text(Remote)], [ip_text(Local)])], [ip_text(Local)]
+        ),
+        {Socket, Assoc} = client(Remote, Local, Port, <<"in.example.net">>),
+        try
+            Up = await_json_event(
+                <<"diameter.peer.up">>, erlang:monotonic_time(millisecond) + 2000
+            ),
+            {Header, DwrAt} = protocol_watchdog(Socket, Assoc),
+            opendsc_peer_SUITE:watchdog_interval(
+                DwrAt - opendsc_log_test_helpers:timestamp_us(Up) div 1000
+            ),
+            Suspect = protocol_watchdog_event(<<"suspect">>),
+            ?assertEqual(
+                <<"okay">>, opendsc_log_test_helpers:field(Suspect, <<"previous_state">>)
+            ),
+            opendsc_peer_SUITE:watchdog_interval(
+                opendsc_log_test_helpers:timestamp_us(Suspect) div 1000 - DwrAt
+            ),
+            [Owner] = opendsc_registry:routing_owners(<<"in">>),
+            ?assertMatch(
+                {ignore, path_peer_not_up, _}, opendsc_registry:path_context(Owner, Remote)
+            ),
+            answer_protocol_watchdog(Socket, Assoc, Header, <<"in.example.net">>),
+            RecoveryUp = await_json_event(
+                <<"diameter.peer.up">>, erlang:monotonic_time(millisecond) + 2000
+            ),
+            ?assertEqual(
+                <<"suspect">>, opendsc_log_test_helpers:field(RecoveryUp, <<"previous_state">>)
+            ),
+            Recovered = protocol_watchdog_event(<<"okay">>),
+            ?assertEqual(
+                <<"suspect">>, opendsc_log_test_helpers:field(Recovered, <<"previous_state">>)
+            ),
+            ?assertMatch({ok, _}, opendsc_registry:path_context(Owner, Remote)),
+            watchdog(Socket, Assoc, <<"in.example.net">>),
+            ?assertNot(lists:member(<<"diameter.peer.down">>, flush_events())),
+            ?assertNot(path_alarm(<<"in/", (ip_text(Remote))/binary>>))
+        after
+            gen_sctp:close(Socket)
+        end
+    end).
+
+watchdog_failure_reopen(Config) ->
+    with_protocol_outbound(Config, fun(Socket, Assoc, Remote) ->
+        Up = await_json_event(
+            <<"diameter.peer.up">>, erlang:monotonic_time(millisecond) + 2000
+        ),
+        {_, DwrAt} = protocol_watchdog(Socket, Assoc),
+        opendsc_peer_SUITE:watchdog_interval(
+            DwrAt - opendsc_log_test_helpers:timestamp_us(Up) div 1000
+        ),
+        Suspect = protocol_watchdog_event(<<"suspect">>),
+        ?assertEqual(<<"okay">>, opendsc_log_test_helpers:field(Suspect, <<"previous_state">>)),
+        SuspectAt = opendsc_log_test_helpers:timestamp_us(Suspect) div 1000,
+        opendsc_peer_SUITE:watchdog_interval(SuspectAt - DwrAt),
+        DownState = protocol_watchdog_event(<<"down">>),
+        ?assertEqual(
+            <<"suspect">>, opendsc_log_test_helpers:field(DownState, <<"previous_state">>)
+        ),
+        opendsc_peer_SUITE:watchdog_interval(
+            opendsc_log_test_helpers:timestamp_us(DownState) div 1000 - SuspectAt
+        ),
+        await_sctp_closed(Socket, Assoc, erlang:monotonic_time(millisecond) + 1000),
+        Retry = await_json_event(
+            <<"diameter.peer.reconnect_scheduled">>, erlang:monotonic_time(millisecond) + 1000
+        ),
+        ?assertEqual(<<"tw">>, opendsc_log_test_helpers:field(Retry, <<"timer_kind">>)),
+        ?assertEqual(4000, opendsc_log_test_helpers:field(Retry, <<"delay_min_ms">>)),
+        ?assertEqual(8000, opendsc_log_test_helpers:field(Retry, <<"delay_max_ms">>)),
+        Down = await_json_event(
+            <<"diameter.peer.down">>, erlang:monotonic_time(millisecond) + 1000
+        ),
+        opendsc_peer_SUITE:assert_silent_down([Down], <<"out">>),
+        await_protocol_alarms(true, erlang:monotonic_time(millisecond) + 2000),
+        Start = opendsc_log_test_helpers:field(Retry, <<"observed_at_ms">>),
+        {ok, Again} = accept(Socket, erlang:monotonic_time(millisecond) + 10000),
+        opendsc_peer_SUITE:watchdog_interval(erlang:monotonic_time(millisecond) - Start),
+        {ok, #diameter_packet{header = Header}} = recv_on(Socket, Again),
+        ok = gen_sctp:send(Socket, Again, 0, cea(Header, <<"out.example.net">>, Remote)),
+        Reopen = protocol_watchdog_event(<<"reopen">>),
+        ?assertEqual(<<"down">>, opendsc_log_test_helpers:field(Reopen, <<"previous_state">>)),
+        ?assertEqual(2, opendsc_log_test_helpers:field(Reopen, <<"attempt">>)),
+        lists:foreach(
+            fun(_) ->
+                {Watchdog, _} = protocol_watchdog(Socket, Again),
+                answer_protocol_watchdog(Socket, Again, Watchdog, <<"out.example.net">>),
+                ?assertNot(lists:member(<<"diameter.peer.up">>, flush_events()))
+            end,
+            [1, 2]
+        ),
+        {Last, _} = protocol_watchdog(Socket, Again),
+        answer_protocol_watchdog(Socket, Again, Last, <<"out.example.net">>),
+        Recovered = await_json_event(
+            <<"diameter.peer.up">>, erlang:monotonic_time(millisecond) + 2000
+        ),
+        ?assertEqual(<<"reopen">>, opendsc_log_test_helpers:field(Recovered, <<"previous_state">>)),
+        [Owner] = opendsc_registry:routing_owners(<<"out">>),
+        ?assertMatch({ok, _}, opendsc_registry:path_context(Owner, Remote)),
+        await_protocol_alarms(false, erlang:monotonic_time(millisecond) + 5000),
+        History = opendsc_alarm:history(100),
+        ?assert(is_list(History)),
+        lists:foreach(
+            fun(Key) ->
+                Transitions = [
+                    Transition
+                 || #{transition := Transition, alarm := #{key := K}} <- History, K =:= Key
+                ],
+                ?assert(lists:suffix([raised, cleared], Transitions))
+            end,
+            [{peer_down, {peer, <<"out">>}}, {realm_unreachable, {realm, <<"example.net">>}}]
+        )
+    end).
+
+await_protocol_alarms(Expected, Deadline) ->
+    Alarms = opendsc_alarm:active(),
+    ?assert(is_list(Alarms)),
+    Keys = [{peer_down, {peer, <<"out">>}}, {realm_unreachable, {realm, <<"example.net">>}}],
+    Matches = lists:all(
+        fun(Key) ->
+            lists:any(fun(#{key := K}) -> K =:= Key end, Alarms) =:= Expected
+        end,
+        Keys
+    ),
+    case {Matches, erlang:monotonic_time(millisecond) < Deadline} of
+        {true, _} -> ok;
+        {false, true} ->
+            timer:sleep(50),
+            await_protocol_alarms(Expected, Deadline);
+        {false, false} -> ct:fail({protocol_alarm_timeout, Expected, Alarms})
+    end.
+
+inbound_dpr_disconnect(Config) ->
+    {Local, Remote, _} = protocol_endpoints(Config),
+    lists:foreach(
+        fun(Cause) ->
+            with_admission_capture(fun() ->
+                Port = start_opendsc(
+                    Config, [inbound_peer([ip_text(Remote)], [ip_text(Local)])], [ip_text(Local)]
+                ),
+                {Socket, Assoc} = client(Remote, Local, Port, <<"in.example.net">>),
+                try
+                    ok = gen_sctp:send(Socket, Assoc, 0, opendsc_test_peer:packet([
+                        'DPR',
+                        {'Origin-Host', <<"in.example.net">>},
+                        {'Origin-Realm', <<"example.net">>},
+                        {'Disconnect-Cause', Cause}
+                    ])),
+                    {ok, #diameter_packet{msg = DPA}} = recv_on(Socket, Assoc),
+                    ?assertEqual(2001, result_code(DPA)),
+                    ok = gen_sctp:eof(Socket, #sctp_assoc_change{assoc_id = Assoc}),
+                    await_sctp_closed(Socket, Assoc, erlang:monotonic_time(millisecond) + 6000),
+                    Received = await_json_event(
+                        <<"diameter.peer.dpr_received">>, erlang:monotonic_time(millisecond) + 1000
+                    ),
+                    ?assertEqual(
+                        Cause, opendsc_log_test_helpers:field(Received, <<"disconnect_cause">>)
+                    ),
+                    Events = flush_events(),
+                    ?assertNot(lists:member(<<"diameter.peer.dpa_timeout">>, Events)),
+                    ?assertNot(lists:member(<<"diameter.peer.reconnect_scheduled">>, Events))
+                after
+                    gen_sctp:close(Socket)
+                end
+            end),
+            cleanup_state_fixture()
+        end,
+        [0, 1, 2]
+    ).
+
+outbound_dpr_reconnect(Config) ->
+    lists:foreach(
+        fun(Cause) ->
+            with_protocol_outbound(Config, fun(Socket, Assoc, Remote) ->
+                ok = gen_sctp:send(
+                    Socket, Assoc, 0,
+                    opendsc_test_peer:packet([
+                        'DPR',
+                        {'Origin-Host', <<"out.example.net">>},
+                        {'Origin-Realm', <<"example.net">>},
+                        {'Disconnect-Cause', Cause}
+                    ])
+                ),
+                {ok, #diameter_packet{msg = DPA}} = recv_on(Socket, Assoc),
+                ?assertEqual(2001, result_code(DPA)),
+                ok = gen_sctp:eof(Socket, #sctp_assoc_change{assoc_id = Assoc}),
+                await_sctp_closed(Socket, Assoc, erlang:monotonic_time(millisecond) + 2000),
+                Received = await_json_event(
+                    <<"diameter.peer.dpr_received">>, erlang:monotonic_time(millisecond) + 1000
+                ),
+                ?assertEqual(Cause, opendsc_log_test_helpers:field(Received, <<"disconnect_cause">>)),
+                Retry = await_json_event(
+                    <<"diameter.peer.reconnect_scheduled">>, erlang:monotonic_time(millisecond) + 1000
+                ),
+                ?assertEqual(<<"tc">>, opendsc_log_test_helpers:field(Retry, <<"timer_kind">>)),
+                Start = erlang:monotonic_time(millisecond),
+                {ok, Again} = accept(Socket, Start + 2500),
+                Elapsed = erlang:monotonic_time(millisecond) - Start,
+                ?assert(Elapsed >= 800 andalso Elapsed < 2000),
+                {ok, #diameter_packet{header = Header}} = recv_on(Socket, Again),
+                ok = gen_sctp:send(Socket, Again, 0, cea(Header, <<"out.example.net">>, Remote)),
+                await_live_connections(1, erlang:monotonic_time(millisecond) + 2000),
+                ?assertNot(lists:member(<<"diameter.peer.dpa_timeout">>, flush_events()))
+            end),
+            cleanup_state_fixture()
+        end,
+        [0, 1, 2]
+    ).
+
+with_protocol_outbound(Config, Fun) ->
+    {Local, Remote, Family} = protocol_endpoints(Config),
+    with_admission_capture(fun() ->
+        {ok, Socket} = gen_sctp:open([Family, {ip, Remote}, {active, false}, binary]),
+        try
+            ok = gen_sctp:listen(Socket, true),
+            {ok, Port} = inet:port(Socket),
+            Peer = (outbound_peer(Port))#{
+                <<"addresses">> => [ip_text(Remote)],
+                <<"local_addresses">> => [ip_text(Local)]
+            },
+            Route = #{<<"realm">> => <<"example.net">>, <<"peer_id">> => <<"out">>},
+            start_opendsc(Config, [Peer], [], [Route]),
+            {ok, Assoc} = accept(Socket),
+            {ok, #diameter_packet{header = Header}} = recv_on(Socket, Assoc),
+            ok = gen_sctp:send(Socket, Assoc, 0, cea(Header, <<"out.example.net">>, Remote)),
+            await_live_connections(1, erlang:monotonic_time(millisecond) + 2000),
+            Fun(Socket, Assoc, Remote)
+        after
+            gen_sctp:close(Socket)
+        end
+    end).
+
+protocol_endpoints(Config) ->
+    case proplists:get_value(ip_family, Config, inet) of
+        inet6 -> {{0, 0, 0, 0, 0, 0, 0, 1}, {0, 0, 0, 0, 0, 0, 0, 1}, inet6};
+        inet -> {{127, 0, 0, 1}, {127, 0, 0, 2}, inet}
+    end.
+
+ip_family(Address) when tuple_size(Address) =:= 8 -> inet6;
+ip_family(Address) when tuple_size(Address) =:= 4 -> inet.
+
+ip_text(Address) -> list_to_binary(inet:ntoa(Address)).
+
+protocol_watchdog(Socket, Assoc) ->
+    {ok, #diameter_packet{header = Header}} = recv_on(
+        Socket, Assoc, erlang:monotonic_time(millisecond) + 9000
+    ),
+    ?assertEqual(280, Header#diameter_header.cmd_code),
+    ?assertEqual(true, Header#diameter_header.is_request),
+    {Header, erlang:system_time(millisecond)}.
+
+answer_protocol_watchdog(Socket, Assoc, Header, Host) ->
+    ok = gen_sctp:send(
+        Socket, Assoc, 0,
+        opendsc_test_peer:answer(Header, 'DWA', [
+            {'Result-Code', 2001}, {'Origin-Host', Host}, {'Origin-Realm', <<"example.net">>}
+        ])
+    ).
+
+protocol_watchdog_event(State) ->
+    protocol_watchdog_event(State, erlang:monotonic_time(millisecond) + 10000).
+
+protocol_watchdog_event(State, Deadline) ->
+    Log = await_json_event(<<"diameter.peer.watchdog">>, Deadline),
+    case opendsc_log_test_helpers:field(Log, <<"new_state">>) of
+        State -> Log;
+        _ -> protocol_watchdog_event(State, Deadline)
+    end.
+
+sctp_peer_fixture(_) ->
+    {ok, _} = application:ensure_all_started(diameter),
+    {ok, Peer, _} = peer:start_link(#{
+        connection => standard_io,
+        args => test_peer_args(filename:dirname(code:which(opendsc_sctp_netns_peer)))
+    }),
+    {ok, Socket} = gen_sctp:open([{ip, {127, 0, 0, 1}}, {active, false}, binary]),
+    try
+        {ok, _} = peer:call(Peer, application, ensure_all_started, [diameter]),
+        {ok, Port} = peer:call(
+            Peer, opendsc_sctp_netns_peer, start, [[{127, 0, 0, 2}], <<>>]
+        ),
+        {ok, #sctp_assoc_change{assoc_id = Assoc}} =
+            gen_sctp:connect(Socket, {127, 0, 0, 2}, Port, []),
+        ok = gen_sctp:send(Socket, Assoc, 0, cer()),
+        {ok, #diameter_packet{header = Header, msg = Answer}} = recv_on(Socket, Assoc),
+        ?assertEqual(257, Header#diameter_header.cmd_code),
+        ?assertEqual(false, Header#diameter_header.is_request),
+        ?assertEqual(2001, result_code(Answer)),
+        ok = gen_sctp:send(
+            Socket,
+            Assoc,
+            0,
+            opendsc_test_peer:packet([
+                'DWR',
+                {'Origin-Host', <<"in.example.net">>},
+                {'Origin-Realm', <<"example.net">>}
+            ])
+        ),
+        {ok, #diameter_packet{header = WatchdogHeader, msg = WatchdogAnswer}} =
+            recv_on(Socket, Assoc),
+        ?assertEqual(280, WatchdogHeader#diameter_header.cmd_code),
+        ?assertEqual(false, WatchdogHeader#diameter_header.is_request),
+        ?assertEqual(2001, result_code(WatchdogAnswer)),
+        netns_relay_batch(Socket, Assoc, 1000)
+    after
+        gen_sctp:close(Socket),
+        peer:stop(Peer)
+    end.
+
+parameter_values_readback(Config) ->
+    Params = (opendsc_sctp_params:default())#{
+        heartbeat_ms => 1000,
+        path_max_retrans => 3,
+        assoc_max_retrans => 3,
+        rto_initial_ms => 500,
+        rto_min_ms => 100,
+        rto_max_ms => 1000,
+        sack_delay_ms => 100
+    },
+    Sets = #{
+        <<"tuned">> => maps:from_list([
+            {atom_to_binary(Key), Value}
+         || {Key, Value} <- maps:to_list(Params)
+        ])
+    },
+    ok = logger:add_handler(
+        opendsc_sctp_readback_capture,
+        opendsc_capture_handler,
+        #{level => all, config => #{owner => self()}}
+    ),
+    try
+        lists:foreach(
+            fun({Direction, Name, Expected}) ->
+                parameter_readback_trial(Config, Direction, Name, Sets, Expected)
+            end,
+            [
+                {Direction, Name, Expected}
+             || Direction <- [inbound, outbound],
+                {Name, Expected} <- [
+                    {<<"default">>, opendsc_sctp_params:default()}, {<<"tuned">>, Params}
+                ]
+            ]
+        )
+    after
+        ok = logger:remove_handler(opendsc_sctp_readback_capture)
+    end.
+
+lifecycle_admission(Config) ->
+    with_admission_capture(fun() ->
+        Port = start_opendsc(Config, [inbound_peer([?REMOTE], [?LOCAL])], [?LOCAL]),
+        {Winner, WinnerAssoc} = client({127, 0, 0, 2}, Port, <<"in.example.net">>),
+        Up = await_json_event(
+            <<"diameter.sctp.association_up">>, erlang:monotonic_time(millisecond) + 2000
+        ),
+        ?assertEqual(<<"in">>, opendsc_log_test_helpers:field(Up, <<"peer_id">>)),
+        ?assertEqual(
+            <<"in.example.net">>, opendsc_log_test_helpers:field(Up, <<"peer_origin_host">>)
+        ),
+        ?assertEqual(<<"cer">>, opendsc_log_test_helpers:field(Up, <<"identity_source">>)),
+        await_live_connections(1, erlang:monotonic_time(millisecond) + 2000),
+        Owners = opendsc_registry:routing_owners(<<"in">>),
+        try
+            {ok, Other} = gen_sctp:open([{ip, {127, 0, 0, 2}}, {active, false}, binary]),
+            try
+                {ok, Assoc} = gen_sctp:connect(Other, {127, 0, 0, 1}, Port, []),
+                ok = gen_sctp:send(Other, Assoc, 0, cer()),
+                await_sctp_closed(
+                    Other,
+                    Assoc#sctp_assoc_change.assoc_id,
+                    erlang:monotonic_time(millisecond) + 2000
+                ),
+                Rejected = await_json_event(
+                    <<"diameter.peer.admission_rejected">>,
+                    erlang:monotonic_time(millisecond) + 2000
+                ),
+                ?assertEqual(
+                    <<"duplicate_connection">>,
+                    opendsc_log_test_helpers:field(Rejected, <<"reason">>)
+                ),
+                DuplicateUp = await_json_event(
+                    <<"diameter.sctp.association_up">>,
+                    erlang:monotonic_time(millisecond) + 2000
+                ),
+                assert_anonymous_association(DuplicateUp),
+                await_duplicate_alarm(erlang:monotonic_time(millisecond) + 2000)
+            after
+                gen_sctp:close(Other)
+            end,
+            {ok, Wrong} = gen_sctp:open([{ip, {127, 0, 0, 2}}, {active, false}, binary]),
+            try
+                {ok, WrongAssoc} = gen_sctp:connect(Wrong, {127, 0, 0, 1}, Port, []),
+                ok = gen_sctp:send(
+                    Wrong,
+                    WrongAssoc,
+                    0,
+                    opendsc_test_peer:cer(
+                        <<"wrong.example.net">>, <<"example.net">>, {127, 0, 0, 2}
+                    )
+                ),
+                ?assertEqual(3010, result_code(recv(Wrong))),
+                Rejection = await_json_event(
+                    <<"diameter.peer.admission_rejected">>,
+                    erlang:monotonic_time(millisecond) + 2000
+                ),
+                ?assertEqual(
+                    <<"identity_mismatch">>,
+                    opendsc_log_test_helpers:field(Rejection, <<"reason">>)
+                ),
+                WrongUp = await_json_event(
+                    <<"diameter.sctp.association_up">>,
+                    erlang:monotonic_time(millisecond) + 2000
+                ),
+                assert_anonymous_association(WrongUp)
+            after
+                gen_sctp:close(Wrong)
+            end,
+            ?assertEqual(Owners, opendsc_registry:routing_owners(<<"in">>)),
+            await_live_connections(1, erlang:monotonic_time(millisecond) + 2000),
+            watchdog(Winner, WinnerAssoc, <<"in.example.net">>)
+        after
+            gen_sctp:close(Winner)
+        end
+    end).
+
+assert_anonymous_association(Event) ->
+    ?assertEqual(null, opendsc_log_test_helpers:field(Event, <<"peer_id">>)),
+    ?assertEqual(null, opendsc_log_test_helpers:field(Event, <<"peer_origin_host">>)),
+    ?assertEqual(null, opendsc_log_test_helpers:field(Event, <<"identity_source">>)).
+
+rejected_outbound_identity(Config) ->
+    with_admission_capture(fun() ->
+        {ok, Socket} = gen_sctp:open([{ip, {127, 0, 0, 2}}, {active, false}, binary]),
+        try
+            ok = gen_sctp:listen(Socket, true),
+            {ok, Port} = inet:port(Socket),
+            start_opendsc(Config, [outbound_peer(Port)], []),
+            {ok, Assoc} = accept(Socket),
+            {ok, #diameter_packet{header = Header}} = recv_on(Socket, Assoc),
+            ok = gen_sctp:send(Socket, Assoc, 0, cea(Header, <<"wrong.example.net">>)),
+            Rejected = await_json_event(
+                <<"diameter.peer.admission_rejected">>,
+                erlang:monotonic_time(millisecond) + 2000
+            ),
+            ?assertEqual(
+                <<"identity_mismatch">>,
+                opendsc_log_test_helpers:field(Rejected, <<"reason">>)
+            ),
+            await_sctp_closed(Socket, Assoc, erlang:monotonic_time(millisecond) + 2000),
+            await_live_connections(0, erlang:monotonic_time(millisecond) + 2000),
+            ?assertEqual([], opendsc_registry:routing_owners(<<"out">>))
+        after
+            gen_sctp:close(Socket)
+        end
+    end).
+
+concurrent_sctp_stop(Config) ->
+    Peer = inbound_peer([?REMOTE], [?LOCAL]),
+    Second = Peer#{
+        <<"id">> => <<"second">>,
+        <<"origin_host">> => <<"second.example.net">>,
+        <<"listener_id">> => <<"sctp2">>
+    },
+    Port = start_opendsc(Config, [Peer, Second], [?LOCAL]),
+    {FirstSocket, FirstAssoc} = client({127, 0, 0, 2}, Port, <<"in.example.net">>),
+    {SecondSocket, SecondAssoc} = client(
+        {127, 0, 0, 2}, Port + 2, <<"second.example.net">>
+    ),
+    try
+        await_live_connections(2, erlang:monotonic_time(millisecond) + 2000),
+        Parent = self(),
+        Ref = make_ref(),
+        Start = erlang:monotonic_time(millisecond),
+        [spawn(fun() -> Parent ! {Ref, opendsc:stop()} end) || _ <- lists:seq(1, 5)],
+        {ok, #diameter_packet{header = Header, msg = FirstDpr}} =
+            recv_on(FirstSocket, FirstAssoc),
+        {ok, #diameter_packet{msg = SecondDpr}} = recv_on(SecondSocket, SecondAssoc),
+        ?assert(erlang:monotonic_time(millisecond) < Start + 200),
+        ?assertEqual(2, diameter_gen_base_rfc6733:'#get-'('Disconnect-Cause', FirstDpr)),
+        ?assertEqual(2, diameter_gen_base_rfc6733:'#get-'('Disconnect-Cause', SecondDpr)),
+        ok = gen_sctp:send(
+            FirstSocket,
+            FirstAssoc,
+            0,
+            opendsc_test_peer:answer(
+                Header, 'DPA', [
+                    {'Result-Code', 2001},
+                    {'Origin-Host', <<"in.example.net">>},
+                    {'Origin-Realm', <<"example.net">>}
+                ]
+            )
+        ),
+        lists:foreach(
+            fun(_) ->
+                Remaining = max(0, Start + 2000 - erlang:monotonic_time(millisecond)),
+                receive
+                    {Ref, Result} -> ?assertEqual(ok, Result)
+                after Remaining -> ct:fail(concurrent_sctp_stop_timeout)
+                end
+            end,
+            lists:seq(1, 5)
+        ),
+        ?assert(erlang:monotonic_time(millisecond) >= Start + 200),
+        await_live_connections(0, Start + 2000)
+    after
+        gen_sctp:close(FirstSocket),
+        gen_sctp:close(SecondSocket)
+    end.
+
+rejected_local_address(Config) ->
+    with_admission_capture(fun() ->
+        Extra = [
+            {extra_sctp_listener, #{
+                id => <<"unassigned">>,
+                addresses => [<<"127.0.0.3">>],
+                port_offset => 2
+            }}
+            | Config
+        ],
+        Peer = inbound_peer([?REMOTE], [?LOCAL]),
+        OtherPeer = (inbound_peer([?REMOTE], [<<"127.0.0.3">>]))#{
+            <<"id">> => <<"other">>,
+            <<"origin_host">> => <<"other.example.net">>,
+            <<"listener_id">> => <<"unassigned">>
+        },
+        Port = start_opendsc(Extra, [Peer, OtherPeer], [?LOCAL]),
+        {Winner, WinnerAssoc} = client({127, 0, 0, 2}, Port, <<"in.example.net">>),
+        try
+            await_live_connections(1, erlang:monotonic_time(millisecond) + 2000),
+            Owners = opendsc_registry:routing_owners(<<"in">>),
+            {ok, Wrong} = gen_sctp:open([{ip, {127, 0, 0, 2}}, {active, false}, binary]),
+            try
+                {ok, Assoc} = gen_sctp:connect(Wrong, {127, 0, 0, 3}, Port + 2, []),
+                ok = gen_sctp:send(Wrong, Assoc, 0, cer()),
+                ?assertEqual(3010, result_code(recv(Wrong))),
+                Rejected = await_json_event(
+                    <<"diameter.peer.admission_rejected">>,
+                    erlang:monotonic_time(millisecond) + 2000
+                ),
+                ?assertEqual(
+                    <<"127.0.0.3">>,
+                    opendsc_log_test_helpers:field(Rejected, <<"local_address">>)
+                ),
+                ?assertEqual(
+                    <<"identity_mismatch">>,
+                    opendsc_log_test_helpers:field(Rejected, <<"reason">>)
+                ),
+                ?assertEqual(Owners, opendsc_registry:routing_owners(<<"in">>)),
+                await_live_connections(1, erlang:monotonic_time(millisecond) + 2000),
+                watchdog(Winner, WinnerAssoc, <<"in.example.net">>)
+            after
+                gen_sctp:close(Wrong)
+            end
+        after
+            gen_sctp:close(Winner)
+        end
+    end).
+
+with_admission_capture(Fun) ->
+    Timers = [
+        {alarm_startup_grace_ms, 0},
+        {alarm_raise_debounce_ms, 0},
+        {alarm_clear_debounce_ms, 100}
+    ],
+    Keys = [Key || {Key, _} <- Timers],
+    Previous = [{Key, application:get_env(opendsc, Key)} || Key <- Keys],
+    lists:foreach(fun({Key, Value}) -> ok = application:set_env(opendsc, Key, Value) end, Timers),
+    ok = logger:add_handler(
+        opendsc_sctp_admission_capture,
+        opendsc_capture_handler,
+        #{level => all, config => #{owner => self()}}
+    ),
+    try
+        Fun()
+    after
+        opendsc:stop(),
+        ok = logger:remove_handler(opendsc_sctp_admission_capture),
+        lists:foreach(
+            fun
+                ({Key, {ok, Value}}) -> ok = application:set_env(opendsc, Key, Value);
+                ({Key, undefined}) -> ok = application:unset_env(opendsc, Key)
+            end,
+            Previous
+        )
+    end.
+
+await_duplicate_alarm(Deadline) ->
+    case
+        lists:any(
+            fun
+                (#{key := {duplicate_peer_connection, {peer, <<"in">>}}, severity := minor}) ->
+                    true;
+                (_) ->
+                    false
+            end,
+            opendsc_alarm:active()
+        )
+    of
+        true ->
+            ok;
+        false ->
+            case Deadline - erlang:monotonic_time(millisecond) of
+                Remaining when Remaining > 0 ->
+                    timer:sleep(min(20, Remaining)),
+                    await_duplicate_alarm(Deadline);
+                _ ->
+                    ct:fail(duplicate_sctp_alarm_missing)
+            end
+    end.
+
+await_sctp_closed(Socket, Assoc, Deadline) ->
+    Remaining = Deadline - erlang:monotonic_time(millisecond),
+    if
+        Remaining =< 0 ->
+            ct:fail(sctp_association_not_closed);
+        true ->
+            case gen_sctp:recv(Socket, Remaining) of
+                {ok, {_, _, _, #sctp_shutdown_event{assoc_id = Assoc}}} ->
+                    ok;
+                {ok, {_, _, _, #sctp_assoc_change{assoc_id = Assoc, state = State}}} when
+                    State =:= comm_lost; State =:= shutdown_comp
+                ->
+                    ok;
+                {ok, {_, _, _, Data}} when is_binary(Data) ->
+                    ct:fail(unexpected_packet_on_rejected_association);
+                {ok, _} ->
+                    await_sctp_closed(Socket, Assoc, Deadline);
+                {error, Reason} when Reason =:= closed; Reason =:= econnreset -> ok;
+                Error ->
+                    ct:fail({sctp_close_failed, Error})
+            end
+    end.
+
+parameter_readback_trial(Config, Direction, Name, Sets, Expected) ->
+    {ok, Socket} = gen_sctp:open([{ip, {127, 0, 0, 2}}, {active, false}, binary]),
+    try
+        Id =
+            case Direction of
+                inbound ->
+                    Peer = (inbound_peer([?REMOTE], [?LOCAL]))#{<<"sctp_parameters">> => Name},
+                    Port = start_opendsc(Config, [Peer], [?LOCAL], [], Sets),
+                    {ok, Assoc} = gen_sctp:connect(Socket, {127, 0, 0, 1}, Port, []),
+                    ok = gen_sctp:send(Socket, Assoc, 0, cer()),
+                    ?assertEqual(2001, result_code(recv(Socket))),
+                    <<"in">>;
+                outbound ->
+                    ok = gen_sctp:listen(Socket, true),
+                    {ok, Port} = inet:port(Socket),
+                    Peer = (outbound_peer(Port))#{<<"sctp_parameters">> => Name},
+                    start_opendsc(Config, [Peer], [], [], Sets),
+                    {ok, Assoc} = accept(Socket),
+                    {ok, #diameter_packet{header = Header}} = recv_on(Socket, Assoc),
+                    ok = gen_sctp:send(Socket, Assoc, 0, cea(Header)),
+                    <<"out">>
+            end,
+        await_live_connections(1, erlang:monotonic_time(millisecond) + 5000),
+        [Owner] = opendsc_registry:routing_owners(Id),
+        {ServerSocket, ServerAssoc} = association_socket(Owner),
+        ?assertEqual(Expected, readback_parameters(ServerSocket, ServerAssoc)),
+        Event = await_json_event(
+            <<"diameter.sctp.association_up">>, erlang:monotonic_time(millisecond) + 2000
+        ),
+        Details = maps:get(<<"details">>, Event),
+        ExpectedFields = maps:from_list([
+            {atom_to_binary(Key), Value}
+         || {Key, Value} <- maps:to_list(
+                Expected#{sctp_parameter_set => Name, path_count => 1}
+            )
+        ]),
+        ?assertEqual(ExpectedFields, maps:with(maps:keys(ExpectedFields), Details))
+    after
+        gen_sctp:close(Socket),
+        opendsc:stop(),
+        cleanup_state_fixture()
+    end.
+
+association_socket(Owner) ->
+    {dictionary, OwnerInfo} = process_info(Owner, dictionary),
+    {_, {Transport, _}} = lists:keyfind({diameter_peer_fsm, start}, 1, OwnerInfo),
+    {dictionary, TransportInfo} = process_info(Transport, dictionary),
+    {_, {Socket, Assoc}} = lists:keyfind(opendsc_sctp_endpoints, 1, TransportInfo),
+    {Socket, Assoc}.
+
+readback_parameters(Socket, Assoc) ->
+    {ok, [{_, Rto}]} = inet:getopts(Socket, [
+        {sctp_rtoinfo, #sctp_rtoinfo{assoc_id = Assoc}}
+    ]),
+    {ok, [{_, Association}]} = inet:getopts(Socket, [
+        {sctp_associnfo, #sctp_assocparams{assoc_id = Assoc}}
+    ]),
+    {ok, [Remote | _]} = inet:peernames(Socket, Assoc),
+    {ok, [{_, Path}]} = inet:getopts(Socket, [
+        {sctp_peer_addr_params, #sctp_paddrparams{assoc_id = Assoc, address = Remote}}
+    ]),
+    #{
+        heartbeat_ms => Path#sctp_paddrparams.hbinterval,
+        path_max_retrans => Path#sctp_paddrparams.pathmaxrxt,
+        assoc_max_retrans => Association#sctp_assocparams.asocmaxrxt,
+        rto_initial_ms => Rto#sctp_rtoinfo.initial,
+        rto_min_ms => Rto#sctp_rtoinfo.min,
+        rto_max_ms => Rto#sctp_rtoinfo.max,
+        sack_delay_ms => Path#sctp_paddrparams.sackdelay
+    }.
+
+netns_fixture_application_relay(Config) ->
+    {ok, Expected} = opendsc_sctp_params:validate(netns_fast_parameters()),
+    {ok, RemotePort} = opendsc_sctp_netns_peer:start(
+        [{127, 0, 0, 2}],
+        undefined,
+        <<"out.example.net">>,
+        netns_peer_options(Expected)
+    ),
+    try
+        Route = #{<<"realm">> => <<"home.example.net">>, <<"peer_id">> => <<"out">>},
+        Port = start_opendsc(
+            Config,
+            [inbound_peer([?REMOTE], [?LOCAL]), outbound_peer(RemotePort)],
+            [?LOCAL],
+            [Route]
+        ),
+        {Socket, Assoc} = client({127, 0, 0, 2}, Port, <<"in.example.net">>),
+        try
+            await_live_connections(2, erlang:monotonic_time(millisecond) + 5000),
+            netns_relay_batch(Socket, Assoc, 1000),
+            #{socket := RemoteSocket, association := RemoteAssoc, relayed_requests := 10} =
+                opendsc_sctp_netns_peer:status(),
+            ?assertEqual(Expected, readback_parameters(RemoteSocket, RemoteAssoc))
+        after
+            gen_sctp:close(Socket)
+        end
+    after
+        opendsc_sctp_netns_peer:stop()
+    end.
+
+tcp_netns_fixture_inbound(Config) ->
+    Peer = #{
+        <<"id">> => <<"in">>,
+        <<"origin_host">> => <<"in.example.net">>,
+        <<"origin_realm">> => <<"example.net">>,
+        <<"direction">> => <<"inbound">>,
+        <<"transport">> => <<"tcp">>,
+        <<"address">> => ?REMOTE,
+        <<"local_address">> => ?LOCAL,
+        <<"listener_id">> => <<"tcp-primary">>
+    },
+    WrongPeer = Peer#{
+        <<"id">> => <<"wrong">>,
+        <<"origin_host">> => <<"wrong.example.net">>,
+        <<"listener_id">> => <<"tcp-wrong">>
+    },
+    Extra = [
+        {extra_tcp_listener, #{
+            id => <<"tcp-wrong">>,
+            addresses => [?LOCAL],
+            port_offset => 4
+        }}
+        | Config
+    ],
+    Port = start_opendsc(Extra, [Peer, WrongPeer], []),
+    try
+        ?assertEqual(
+            ok,
+            opendsc_sctp_netns_peer:connect_tcp_inbound(
+                {127, 0, 0, 2}, undefined, {127, 0, 0, 1}, Port + 1, <<"in.example.net">>
+            )
+        ),
+        await_live_connections(1, erlang:monotonic_time(millisecond) + 2000),
+        Owners = opendsc_registry:routing_owners(<<"in">>),
+        {ok, WrongSocket} = gen_tcp:connect(
+            {127, 0, 0, 1}, Port + 4, [binary, {active, false}, {ip, {127, 0, 0, 2}}], 2000
+        ),
+        try
+            ok = gen_tcp:send(
+                WrongSocket,
+                opendsc_test_peer:cer(<<"in.example.net">>, <<"example.net">>, {127, 0, 0, 2})
+            ),
+            {ok, #diameter_packet{msg = WrongCea}} = opendsc_test_peer:recv(WrongSocket, 2000),
+            ?assertEqual(3010, result_code(WrongCea)),
+            ?assertEqual(Owners, opendsc_registry:routing_owners(<<"in">>)),
+            ?assertEqual([], opendsc_registry:routing_owners(<<"wrong">>))
+        after
+            gen_tcp:close(WrongSocket)
+        end,
+        ?assertEqual(ok, opendsc_sctp_netns_peer:probe())
+    after
+        opendsc_sctp_netns_peer:stop()
+    end.
+
+netns_relay_batch(Socket, Assoc, Base) ->
+    Expected = [{Hop, Hop + 10000} || Hop <- lists:seq(Base, Base + 9)],
+    lists:foreach(
+        fun({Hop, End}) ->
+            ok = gen_sctp:send(Socket, Assoc, 0, relay_request(Hop, End))
+        end,
+        Expected
+    ),
+    Deadline = erlang:monotonic_time(millisecond) + 5000,
+    Received = [netns_relay_answer(Socket, Assoc, Deadline) || _ <- Expected],
+    ?assert(erlang:monotonic_time(millisecond) < Deadline),
+    ?assertEqual(Expected, lists:sort(Received)).
+
+netns_relay_answer(Socket, Assoc, Deadline) ->
+    ?assert(erlang:monotonic_time(millisecond) < Deadline),
+    {ok, #diameter_packet{header = Header, avps = Avps}} = recv_on(Socket, Assoc),
+    case {Header#diameter_header.cmd_code, Header#diameter_header.is_request} of
+        {316, false} ->
+            ?assertEqual(false, Header#diameter_header.is_error),
+            ?assertEqual(16777251, Header#diameter_header.application_id),
+            ?assert(
+                lists:any(
+                    fun
+                        (#diameter_avp{code = 268, data = <<2001:32>>}) -> true;
+                        (_) -> false
+                    end,
+                    Avps
+                )
+            ),
+            {Header#diameter_header.hop_by_hop_id, Header#diameter_header.end_to_end_id};
+        {280, true} ->
+            ok = gen_sctp:send(
+                Socket,
+                Assoc,
+                0,
+                opendsc_test_peer:answer(
+                    Header, 'DWA', [
+                        {'Result-Code', 2001},
+                        {'Origin-Host', <<"in.example.net">>},
+                        {'Origin-Realm', <<"example.net">>}
+                    ]
+                )
+            ),
+            netns_relay_answer(Socket, Assoc, Deadline);
+        Other ->
+            ct:fail({unexpected_relay_packet, Other})
+    end.
 
 netns_path_down_up(Config) ->
     Netns = proplists:get_value(netns_name, Config),
@@ -1490,14 +2616,8 @@ netns_path_down_up(Config) ->
         <<"bind_device">> => list_to_binary(LocalVrf),
         <<"sctp_parameters">> => <<"fast">>
     },
-    Fast = #{
-        <<"heartbeat_ms">> => 100,
-        <<"path_max_retrans">> => 1,
-        <<"assoc_max_retrans">> => 2,
-        <<"rto_initial_ms">> => 100,
-        <<"rto_min_ms">> => 100,
-        <<"rto_max_ms">> => 200
-    },
+    Fast = netns_fast_parameters(),
+    {ok, RemoteParams} = opendsc_sctp_params:validate(Fast),
     PeerErl = filename:join([code:root_dir(), "bin", "erl"]),
     PeerTestDir = filename:dirname(code:which(opendsc_sctp_netns_peer)),
     {ok, RemotePeer, _} = start_netns_peer(
@@ -1507,6 +2627,8 @@ netns_path_down_up(Config) ->
     IpPath = proplists:get_value(netns_ip, Config),
     LocalIf0 = proplists:get_value(netns_local_if0, Config),
     LocalIf1 = proplists:get_value(netns_local_if1, Config),
+    {ok, RootSocket} = gen_sctp:open([{ip, {127, 0, 0, 2}}, {active, false}, binary]),
+    Collector = spawn_link(fun() -> collect_path_events([]) end),
     try
         ok = logger:set_primary_config(level, all),
         ok = logger:add_handler(
@@ -1514,49 +2636,264 @@ netns_path_down_up(Config) ->
             opendsc_capture_handler,
             #{level => all, config => #{owner => self()}}
         ),
+        ok = logger:add_handler(
+            opendsc_sctp_path_all_capture,
+            opendsc_capture_handler,
+            #{level => all, config => #{owner => Collector}}
+        ),
         {ok, Port} = peer:call(
             RemotePeer, opendsc_sctp_netns_peer, start, [
                 [{198, 18, 0, 2}, {198, 18, 0, 6}],
-                list_to_binary(RemoteVrf)
+                list_to_binary(RemoteVrf),
+                <<"out.example.net">>,
+                netns_peer_options(RemoteParams)
             ]
         ),
+        InitialFailure = erlang:monotonic_time(millisecond),
         ok = run_ip(IpPath, ["link", "set", "dev", LocalIf1, "down"]),
-        start_opendsc(Config, [PeerOpts#{<<"port">> => Port}], [], [], #{<<"fast">> => Fast}),
-        await_live_connections(1, erlang:monotonic_time(millisecond) + 5000),
+        Route = #{<<"realm">> => <<"home.example.net">>, <<"peer_id">> => <<"netns">>},
+        RootPort = start_opendsc(
+            Config,
+            [PeerOpts#{<<"port">> => Port}, inbound_peer([?REMOTE], [?LOCAL])],
+            [?LOCAL],
+            [Route],
+            #{<<"fast">> => Fast}
+        ),
+        {ok, RootChange} = gen_sctp:connect(RootSocket, {127, 0, 0, 1}, RootPort, []),
+        RootAssoc = RootChange#sctp_assoc_change.assoc_id,
+        ok = gen_sctp:send(
+            RootSocket,
+            RootAssoc,
+            0,
+            s6a_cer(<<"in.example.net">>, <<"example.net">>, {127, 0, 0, 2})
+        ),
+        ?assertEqual(2001, result_code(recv(RootSocket))),
+        await_live_connections(2, erlang:monotonic_time(millisecond) + 5000),
+        [OriginalOwner] = opendsc_registry:routing_owners(<<"netns">>),
+        OriginalSocket = association_socket(OriginalOwner),
+        {ServerSocket, ServerAssoc} = OriginalSocket,
         await_netns_probe(RemotePeer, erlang:monotonic_time(millisecond) + 5000),
+        #{association := RemoteAssoc} = peer:call(
+            RemotePeer, opendsc_sctp_netns_peer, status, []
+        ),
         ?assertNot(path_alarm(<<"netns/198.18.0.2">>)),
-        await_path_alarm(<<"netns/198.18.0.6">>, true, 3000),
-        ?assert(lists:member(<<"diameter.sctp.path_down">>, flush_events())),
+        await_kernel_transition(
+            ServerSocket, ServerAssoc, {{198, 18, 0, 6}, Port}, unconfirmed, InitialFailure
+        ),
+        netns_relay_batch(RootSocket, RootAssoc, 1000),
+        assert_no_peer_failure_alarms(),
         ?assertEqual(ok, peer:call(RemotePeer, opendsc_sctp_netns_peer, probe, [])),
+        Recovery = erlang:monotonic_time(millisecond),
         ok = run_ip(IpPath, ["link", "set", "dev", LocalIf1, "up"]),
-        await_path_alarm(<<"netns/198.18.0.6">>, false, 8000),
-        ?assert(lists:member(<<"diameter.sctp.path_up">>, flush_events())),
+        await_kernel_transition(
+            ServerSocket, ServerAssoc, {{198, 18, 0, 6}, Port}, active, Recovery
+        ),
+        netns_relay_batch(RootSocket, RootAssoc, 2000),
         _ = flush_events(),
+        Failure = erlang:monotonic_time(millisecond),
         ok = run_ip(IpPath, ["link", "set", "dev", LocalIf1, "down"]),
-        try
-            await_path_alarm(<<"netns/198.18.0.6">>, true, 3000),
-            ?assert(lists:member(<<"diameter.sctp.path_down">>, flush_events())),
-            ?assertEqual(ok, peer:call(RemotePeer, opendsc_sctp_netns_peer, probe, []))
-        after
-            ok = run_ip(IpPath, ["link", "set", "dev", LocalIf1, "up"])
-        end,
-        await_path_alarm(<<"netns/198.18.0.6">>, false, 8000),
-        ?assert(lists:member(<<"diameter.sctp.path_up">>, flush_events())),
+        await_kernel_transition(
+            ServerSocket, ServerAssoc, {{198, 18, 0, 6}, Port}, inactive, Failure
+        ),
+        netns_relay_batch(RootSocket, RootAssoc, 3000),
+        assert_no_peer_failure_alarms(),
+        ?assertEqual(ok, peer:call(RemotePeer, opendsc_sctp_netns_peer, probe, [])),
+        SecondRecovery = erlang:monotonic_time(millisecond),
+        ok = run_ip(IpPath, ["link", "set", "dev", LocalIf1, "up"]),
+        await_kernel_transition(
+            ServerSocket,
+            ServerAssoc,
+            {{198, 18, 0, 6}, Port},
+            active,
+            SecondRecovery
+        ),
+        netns_relay_batch(RootSocket, RootAssoc, 4000),
+        {ok, [{_, #sctp_status{primary = #sctp_paddrinfo{address = Primary}}}]} =
+            inet:getopts(ServerSocket, [{sctp_status, #sctp_status{assoc_id = ServerAssoc}}]),
+        PrimaryIf =
+            case Primary of
+                {{198, 18, 0, 2}, _} -> LocalIf0;
+                {{198, 18, 0, 6}, _} -> LocalIf1
+            end,
+        PrimaryFailure = erlang:monotonic_time(millisecond),
+        ok = run_ip(IpPath, ["link", "set", "dev", PrimaryIf, "down"]),
+        await_kernel_transition(ServerSocket, ServerAssoc, Primary, inactive, PrimaryFailure),
+        netns_relay_batch(RootSocket, RootAssoc, 5000),
+        assert_no_peer_failure_alarms(),
+        PrimaryRecovery = erlang:monotonic_time(millisecond),
+        ok = run_ip(IpPath, ["link", "set", "dev", PrimaryIf, "up"]),
+        await_kernel_transition(
+            ServerSocket, ServerAssoc, Primary, active, PrimaryRecovery
+        ),
+        netns_relay_batch(RootSocket, RootAssoc, 6000),
+        ?assertEqual([OriginalOwner], opendsc_registry:routing_owners(<<"netns">>)),
+        ?assertEqual(OriginalSocket, association_socket(OriginalOwner)),
+        ?assertMatch(
+            #{association := RemoteAssoc, relayed_requests := 60},
+            peer:call(RemotePeer, opendsc_sctp_netns_peer, status, [])
+        ),
+        assert_no_peer_failure_alarms(),
+        Events = path_events(Collector),
+        ?assertEqual([], [
+            E
+         || E <- Events,
+            lists:member(E, [
+                <<"diameter.peer.down">>,
+                <<"diameter.sctp.association_down">>,
+                <<"diameter.peer.reconnect_scheduled">>
+            ])
+        ]),
+        ?assertEqual(2, length([E || E <- Events, E =:= <<"diameter.sctp.association_up">>])),
+        ?assertEqual(3, length([E || E <- Events, E =:= <<"diameter.sctp.path_down">>])),
+        ?assertEqual(3, length([E || E <- Events, E =:= <<"diameter.sctp.path_up">>])),
         ?assertEqual(ok, peer:call(RemotePeer, opendsc_sctp_netns_peer, probe, [])),
         ok = run_ip(IpPath, ["link", "set", "dev", LocalIf0, "down"]),
         ok = run_ip(IpPath, ["link", "set", "dev", LocalIf1, "down"]),
-        await_path_alarm(<<"netns/198.18.0.2">>, true, 3000),
-        await_path_alarm(<<"netns/198.18.0.6">>, true, 3000),
-        ?assertEqual(ok, peer:call(RemotePeer, opendsc_sctp_netns_peer, stop, [])),
+        LossDeadline = erlang:monotonic_time(millisecond) + 8000,
+        await_live_connections(1, LossDeadline),
+        await_routing_owners(<<"netns">>, [], LossDeadline),
+        ?assertEqual([], opendsc_registry:routing_owners(<<"netns">>)),
+        _ = await_json_event(
+            <<"diameter.sctp.association_down">>, erlang:monotonic_time(millisecond) + 3000
+        ),
         await_path_alarm(<<"netns/198.18.0.2">>, false, 8000),
-        await_path_alarm(<<"netns/198.18.0.6">>, false, 8000)
+        await_path_alarm(<<"netns/198.18.0.6">>, false, 8000),
+        await_path_history(<<"netns/198.18.0.6">>, erlang:monotonic_time(millisecond) + 5000)
     after
+        gen_sctp:close(RootSocket),
+        Collector ! stop,
         _ = run_ip(IpPath, ["link", "set", "dev", LocalIf0, "up"]),
         _ = run_ip(IpPath, ["link", "set", "dev", LocalIf1, "up"]),
         _ = peer:call(RemotePeer, opendsc_sctp_netns_peer, stop, []),
         peer:stop(RemotePeer),
         _ = logger:remove_handler(opendsc_sctp_path_capture),
+        _ = logger:remove_handler(opendsc_sctp_path_all_capture),
         ok = logger:set_primary_config(level, maps:get(level, Old))
+    end.
+
+assert_no_peer_failure_alarms() ->
+    ?assertNot(
+        lists:any(
+            fun
+                (#{key := {Type, _}}) when Type =:= peer_down; Type =:= realm_unreachable ->
+                    true;
+                (_) ->
+                    false
+            end,
+            opendsc_alarm:active()
+        )
+    ).
+
+await_kernel_transition(Socket, Assoc, {Address, _} = Remote, State, PhysicalStart) ->
+    Active = State =:= active,
+    KernelAt = await_kernel_path(
+        Socket, Assoc, Remote, State, PhysicalStart + 10000
+    ),
+    ct:pal(
+        "SCTP path ~p state=~p: physical-to-kernel detection ~p ms",
+        [Address, State, KernelAt - PhysicalStart]
+    ),
+    Deadline = KernelAt + 2000,
+    Object = <<"netns/", (list_to_binary(inet:ntoa(Address)))/binary>>,
+    await_path_alarm(Object, not Active, Deadline, 2000),
+    Event =
+        case Active of
+            true -> <<"diameter.sctp.path_up">>;
+            false -> <<"diameter.sctp.path_down">>
+        end,
+    Log = await_json_event(Event, Deadline),
+    ?assertEqual(
+        list_to_binary(inet:ntoa(Address)),
+        opendsc_log_test_helpers:field(Log, <<"remote_address">>)
+    ),
+    ?assert(erlang:monotonic_time(millisecond) < Deadline).
+
+await_kernel_path(Socket, Assoc, Remote, Expected, Deadline) ->
+    {ok, [{_, #sctp_paddrinfo{state = State}}]} = inet:getopts(Socket, [
+        {sctp_get_peer_addr_info, #sctp_paddrinfo{assoc_id = Assoc, address = Remote}}
+    ]),
+    Now = erlang:monotonic_time(millisecond),
+    case State of
+        Expected ->
+            Now;
+        _ when Now < Deadline ->
+            timer:sleep(min(20, Deadline - Now)),
+            await_kernel_path(Socket, Assoc, Remote, Expected, Deadline);
+        _ ->
+            ct:fail({kernel_path_state_timeout, Remote, State, Expected})
+    end.
+
+netns_fast_parameters() ->
+    #{
+        <<"heartbeat_ms">> => 100,
+        <<"rto_initial_ms">> => 100,
+        <<"rto_min_ms">> => 100,
+        <<"rto_max_ms">> => 200
+    }.
+
+netns_peer_options(Params) ->
+    %% unordered is handled by diameter_sctp, not gen_sctp:open/1.
+    lists:keydelete(unordered, 1, opendsc_sctp_params:socket_options(Params, undefined)).
+
+await_bound_listeners(Protocol, Expected, Deadline) ->
+    Driver =
+        case Protocol of
+            tcp -> "tcp_inet";
+            sctp -> "sctp_inet"
+        end,
+    Actual = [
+        {Port, observed_listener_device(Socket)}
+     || Socket <- erlang:ports(),
+        erlang:port_info(Socket, name) =:= {name, Driver},
+        #{states := States} <- [inet:info(Socket)],
+        lists:member(listen, States),
+        {ok, {{198, 18, 0, 1}, Port}} <- [inet:sockname(Socket)]
+    ],
+    Now = erlang:monotonic_time(millisecond),
+    case ordsets:is_subset(lists:usort(Expected), lists:usort(Actual)) of
+        true ->
+            ok;
+        false when Now < Deadline ->
+            timer:sleep(min(20, Deadline - Now)),
+            await_bound_listeners(Protocol, Expected, Deadline);
+        false ->
+            ct:fail({listener_binding_timeout, Protocol, Expected, Actual})
+    end.
+
+observed_listener_device(Socket) ->
+    {ok, [{bind_to_device, Device}]} = inet:getopts(Socket, [bind_to_device]),
+    Device.
+
+await_routing_owners(Id, Expected, Deadline) ->
+    Owners = opendsc_registry:routing_owners(Id),
+    Now = erlang:monotonic_time(millisecond),
+    case Owners of
+        Expected ->
+            ok;
+        _ when Now < Deadline ->
+            timer:sleep(min(20, Deadline - Now)),
+            await_routing_owners(Id, Expected, Deadline);
+        _ ->
+            ct:fail({routing_owners_timeout, Id, Expected, Owners})
+    end.
+
+collect_path_events(Events) ->
+    receive
+        {json_log, Bin} ->
+            collect_path_events([maps:get(<<"event">>, json:decode(Bin)) | Events]);
+        {read, From, Ref} ->
+            From ! {Ref, Events},
+            collect_path_events(Events);
+        stop ->
+            ok
+    end.
+
+path_events(Collector) ->
+    Ref = make_ref(),
+    Collector ! {read, self(), Ref},
+    receive
+        {Ref, Events} -> Events
+    after 1000 -> ct:fail(path_event_capture_timeout)
     end.
 
 netns_vrf_bindings(Config) ->
@@ -1671,7 +3008,8 @@ netns_vrf_inbound_admission(Config) ->
         await_live_connections(1, erlang:monotonic_time(millisecond) + 5000),
         [Owner] = opendsc_registry:routing_owners(<<"vrf-inbound">>),
         Context = opendsc_registry:routing_context(Owner),
-        ?assertEqual(sctp, maps:get(protocol, Context)),
+        ?assertEqual([{198, 18, 0, 1}], maps:get(sctp_local_addresses, Context)),
+        ?assertEqual([{198, 18, 0, 2}], maps:get(sctp_remote_addresses, Context)),
         ?assertEqual(LocalVrf, maps:get(bound_device, Context))
     after
         _ = peer:call(RemotePeerNode, opendsc_sctp_netns_peer, stop, []),
@@ -1683,15 +3021,193 @@ netns_missing_bind_device(Config) ->
     ok = opendsc:stop(),
     missing_bind_device(Config, sctp).
 
-start_netns_peer(Name, Netns, PeerErl, PeerTestDir) ->
-    peer:start_link(#{
-        name => Name,
-        connection => standard_io,
-        exec => os:find_executable("ip"),
-        post_process_args => fun(["-sname", PeerName | Args]) ->
-            ["netns", "exec", Netns, PeerErl, "-sname", PeerName, "-pa", PeerTestDir | Args]
+netns_wrong_sctp_listener(Config) ->
+    netns_wrong_listener(Config, sctp).
+
+netns_wrong_tcp_listener(Config) ->
+    netns_wrong_listener(Config, tcp).
+
+netns_wrong_listener(Config, Protocol) ->
+    with_admission_capture(fun() ->
+        Netns = proplists:get_value(netns_name, Config),
+        LocalVrf = list_to_binary(proplists:get_value(netns_local_vrf, Config)),
+        WrongLocalVrf = list_to_binary(proplists:get_value(netns_local_vrf2, Config)),
+        RemoteVrf = list_to_binary(proplists:get_value(netns_remote_vrf, Config)),
+        WrongRemoteVrf = list_to_binary(proplists:get_value(netns_remote_vrf2, Config)),
+        PeerErl = filename:join([code:root_dir(), "bin", "erl"]),
+        PeerTestDir = filename:dirname(code:which(opendsc_sctp_netns_peer)),
+        {ok, GoodNode, _} = start_netns_peer(
+            vrf_listener_good, Netns, PeerErl, PeerTestDir
+        ),
+        {ok, WrongNode, _} = start_netns_peer(
+            vrf_listener_wrong, Netns, PeerErl, PeerTestDir
+        ),
+        Transport = atom_to_binary(Protocol),
+        MakePeer = fun(Id, Host, Device) ->
+            #{
+                <<"id">> => Id,
+                <<"origin_host">> => Host,
+                <<"origin_realm">> => <<"example.net">>,
+                <<"direction">> => <<"inbound">>,
+                <<"transport">> => Transport,
+                <<"address">> => <<"198.18.0.2">>,
+                <<"local_address">> => <<"198.18.0.1">>,
+                <<"bind_device">> => Device,
+                <<"listener_id">> => Id
+            }
+        end,
+        %% Only assigned listeners start; the placeholder owns the forbidden endpoint.
+        Peers = [
+            MakePeer(<<"right">>, <<"right.example.net">>, LocalVrf),
+            MakePeer(<<"wrong">>, <<"wrong.example.net">>, WrongLocalVrf)
+        ],
+        try
+            {GoodPort, WrongPort, Connect} =
+                case Protocol of
+                    sctp ->
+                        Port = start_opendsc(
+                            Config,
+                            Peers,
+                            [<<"198.18.0.1">>],
+                            [],
+                            #{},
+                            [{<<"right">>, LocalVrf}, {<<"wrong">>, WrongLocalVrf}]
+                        ),
+                        {Port, Port + 2, connect_inbound};
+                    tcp ->
+                        Extra = [
+                            {extra_tcp_listener, #{
+                                id => <<"right">>,
+                                addresses => [<<"198.18.0.1">>],
+                                port_offset => 2,
+                                device => LocalVrf
+                            }},
+                            {extra_tcp_listener, #{
+                                id => <<"wrong">>,
+                                addresses => [<<"198.18.0.1">>],
+                                port_offset => 4,
+                                device => WrongLocalVrf
+                            }}
+                            | Config
+                        ],
+                        Port = start_opendsc(Extra, Peers, []),
+                        {Port + 2, Port + 4, connect_tcp_inbound}
+                end,
+            await_bound_listeners(
+                Protocol,
+                [{GoodPort, LocalVrf}, {WrongPort, WrongLocalVrf}],
+                erlang:monotonic_time(millisecond) + 3000
+            ),
+            ?assertEqual(
+                ok,
+                peer:call(
+                    GoodNode,
+                    opendsc_sctp_netns_peer,
+                    Connect,
+                    [
+                        {198, 18, 0, 2},
+                        RemoteVrf,
+                        {198, 18, 0, 1},
+                        GoodPort,
+                        <<"right.example.net">>
+                    ],
+                    15000
+                )
+            ),
+            await_live_connections(1, erlang:monotonic_time(millisecond) + 5000),
+            Owners = opendsc_registry:routing_owners(<<"right">>),
+            ?assertMatch([_], Owners),
+            await_bound_listeners(
+                Protocol,
+                [{GoodPort, LocalVrf}, {WrongPort, WrongLocalVrf}],
+                erlang:monotonic_time(millisecond) + 3000
+            ),
+            ?assertEqual(
+                {error, {cea_result_code, 3010}},
+                peer:call(
+                    WrongNode,
+                    opendsc_sctp_netns_peer,
+                    Connect,
+                    [
+                        {198, 18, 0, 2},
+                        WrongRemoteVrf,
+                        {198, 18, 0, 1},
+                        WrongPort,
+                        <<"right.example.net">>
+                    ],
+                    15000
+                )
+            ),
+            Rejected = await_json_event(
+                <<"diameter.peer.admission_rejected">>,
+                erlang:monotonic_time(millisecond) + 2000
+            ),
+            ?assertEqual(
+                <<"identity_mismatch">>,
+                opendsc_log_test_helpers:field(Rejected, <<"reason">>)
+            ),
+            ?assertEqual(
+                <<"right.example.net">>,
+                opendsc_log_test_helpers:field(Rejected, <<"peer_origin_host">>)
+            ),
+            ?assertEqual(
+                <<"example.net">>,
+                opendsc_log_test_helpers:field(Rejected, <<"peer_origin_realm">>)
+            ),
+            ?assertEqual(
+                <<"cer">>,
+                opendsc_log_test_helpers:field(Rejected, <<"identity_source">>)
+            ),
+            ?assertEqual(
+                Transport,
+                opendsc_log_test_helpers:field(Rejected, <<"transport_protocol">>)
+            ),
+            ?assertEqual(
+                WrongLocalVrf,
+                opendsc_log_test_helpers:field(Rejected, <<"bound_device">>)
+            ),
+            ?assertEqual(
+                <<"198.18.0.1">>,
+                opendsc_log_test_helpers:field(Rejected, <<"local_address">>)
+            ),
+            ?assertEqual(
+                <<"198.18.0.2">>,
+                opendsc_log_test_helpers:field(Rejected, <<"remote_address">>)
+            ),
+            ?assertEqual(Owners, opendsc_registry:routing_owners(<<"right">>)),
+            ?assertEqual([], opendsc_registry:routing_owners(<<"wrong">>)),
+            await_live_connections(1, erlang:monotonic_time(millisecond) + 2000),
+            ?assertEqual(ok, peer:call(GoodNode, opendsc_sctp_netns_peer, probe, []))
+        after
+            peer:call(GoodNode, opendsc_sctp_netns_peer, stop, []),
+            peer:call(WrongNode, opendsc_sctp_netns_peer, stop, []),
+            peer:stop(GoodNode),
+            peer:stop(WrongNode)
         end
-    }).
+    end).
+
+start_netns_peer(Name, Netns, PeerErl, PeerTestDir) ->
+    {ok, Peer, _} =
+        Result = peer:start_link(#{
+            name => Name,
+            connection => standard_io,
+            exec => os:find_executable("ip"),
+            post_process_args => fun(["-sname", PeerName | Args]) ->
+                ["netns", "exec", Netns, PeerErl, "-sname", PeerName] ++
+                    test_peer_args(PeerTestDir) ++ Args
+            end
+        }),
+    {ok, _} = peer:call(Peer, application, ensure_all_started, [diameter]),
+    Result.
+
+test_peer_args(PeerTestDir) ->
+    [
+        "-pa",
+        PeerTestDir,
+        filename:dirname(code:which(opendsc_test_peer)),
+        filename:join(code:lib_dir(opendsc), "ebin"),
+        filename:dirname(code:which(opendsc_s6a))
+    ].
 
 await_netns_probe(Peer, Deadline) ->
     case peer:call(Peer, opendsc_sctp_netns_peer, probe, []) of
@@ -1713,18 +3229,19 @@ missing_bind_device(Config, Transport) ->
     Device = <<"f8-no-device">>,
     Port = reserve_test_port(Transport =:= sctp),
     AddressFields =
-            case Transport of
-                tcp ->
-                    #{<<"address">> => ?REMOTE, <<"local_address">> => ?LOCAL};
-                sctp ->
-                    #{<<"addresses">> => [?REMOTE], <<"local_addresses">> => [?LOCAL]}
-            end,
+        case Transport of
+            tcp ->
+                #{<<"address">> => ?REMOTE, <<"local_address">> => ?LOCAL};
+            sctp ->
+                #{<<"addresses">> => [?REMOTE], <<"local_addresses">> => [?LOCAL]}
+        end,
     ExpectedReason =
-            case Transport of
-                tcp -> <<"badarg">>;
-                sctp -> <<"sctp_connect_start_failed">>
-            end,
-    Peer = maps:merge(#{
+        case Transport of
+            tcp -> <<"badarg">>;
+            sctp -> <<"sctp_connect_start_failed">>
+        end,
+    Peer = maps:merge(
+        #{
             <<"id">> => <<"missing-device">>,
             <<"origin_host">> => <<"missing-device.example.net">>,
             <<"origin_realm">> => <<"example.net">>,
@@ -1732,51 +3249,53 @@ missing_bind_device(Config, Transport) ->
             <<"transport">> => atom_to_binary(Transport),
             <<"port">> => Port,
             <<"bind_device">> => Device
-    }, AddressFields),
+        },
+        AddressFields
+    ),
     Handler = opendsc_sctp_missing_device_capture,
     PreviousLogger = logger:get_primary_config(),
     ok = logger:set_primary_config(level, all),
     ok = logger:add_handler(
-            Handler,
-            opendsc_capture_handler,
-            #{level => all, config => #{owner => self()}}
+        Handler,
+        opendsc_capture_handler,
+        #{level => all, config => #{owner => self()}}
     ),
     try
-            _ = start_opendsc(Config, [Peer], []),
-            Failure = await_json_event(
-                <<"diameter.peer.connect_failed">>, erlang:monotonic_time(millisecond) + 5000
-            ),
-            ?assertEqual(
-                <<"missing-device">>, opendsc_log_test_helpers:field(Failure, <<"peer_id">>)
-            ),
-            ?assertEqual(ExpectedReason, opendsc_log_test_helpers:field(Failure, <<"reason">>)),
-            ?assertEqual(Device, opendsc_log_test_helpers:field(Failure, <<"bound_device">>)),
-            _ = await_json_event(
-                <<"diameter.peer.reconnect_scheduled">>, erlang:monotonic_time(millisecond) + 5000
-            ),
-            {ok, #{operational := #{peers := [#{id := <<"missing-device">>}]}}} =
-                opendsc_config:snapshot()
+        _ = start_opendsc(Config, [Peer], []),
+        Failure = await_json_event(
+            <<"diameter.peer.connect_failed">>, erlang:monotonic_time(millisecond) + 5000
+        ),
+        ?assertEqual(
+            <<"missing-device">>, opendsc_log_test_helpers:field(Failure, <<"peer_id">>)
+        ),
+        ?assertEqual(ExpectedReason, opendsc_log_test_helpers:field(Failure, <<"reason">>)),
+        ?assertEqual(Device, opendsc_log_test_helpers:field(Failure, <<"bound_device">>)),
+        _ = await_json_event(
+            <<"diameter.peer.reconnect_scheduled">>, erlang:monotonic_time(millisecond) + 5000
+        ),
+        {ok, #{operational := #{peers := [#{id := <<"missing-device">>}]}}} =
+            opendsc_config:snapshot()
     after
-            ok = logger:remove_handler(Handler),
-            ok = logger:set_primary_config(level, maps:get(level, PreviousLogger))
+        ok = logger:remove_handler(Handler),
+        ok = logger:set_primary_config(level, maps:get(level, PreviousLogger))
     end.
 
 await_json_event(Event, Deadline) ->
     Remaining = Deadline - erlang:monotonic_time(millisecond),
     if
-            Remaining =< 0 ->
-                ct:fail({missing_log_event, Event});
-            true ->
-                receive
-                    {json_log, Bin} ->
-                        Log = json:decode(Bin),
-                        case maps:get(<<"event">>, Log) of
-                            Event -> Log;
-                            _ -> await_json_event(Event, Deadline)
-                        end
-                after Remaining ->
-                    ct:fail({missing_log_event, Event})
-                end
+        Remaining =< 0 ->
+            ct:fail({missing_log_event, Event});
+        true ->
+            receive
+                {json_log, Bin} ->
+                    Log = json:decode(Bin),
+                    case maps:get(<<"event">>, Log) of
+                        Event -> Log;
+                        _ -> await_json_event(Event, Deadline)
+                    end
+            after Remaining ->
+                ct:fail({missing_log_event, Event})
+            end
     end.
 
 path_alarm(Object) ->
@@ -1812,6 +3331,41 @@ await_path_alarm(Object, Expected, Deadline, Timeout) ->
             end
     end.
 
+await_path_history(Object, Deadline) ->
+    Result = opendsc_alarm:history_query(#{
+        from => 0,
+        until => 16#7FFFFFFFFFFFFFFF,
+        limit => 100,
+        filters => #{type => sctp_path_down}
+    }),
+    Complete =
+        case Result of
+            {ok, #{items := Items}} ->
+                Transitions = [
+                    Transition
+                 || #{transition := Transition, alarm := #{key := {sctp_path_down, {peer, Id}}}} <-
+                        Items,
+                    Id =:= Object
+                ],
+                lists:member(raised, Transitions) andalso lists:member(cleared, Transitions);
+            {error, history_unavailable} ->
+                false;
+            Other ->
+                ct:fail({path_history_query_failed, Other})
+        end,
+    case Complete of
+        true ->
+            ok;
+        false ->
+            case erlang:monotonic_time(millisecond) < Deadline of
+                true ->
+                    timer:sleep(50),
+                    await_path_history(Object, Deadline);
+                false ->
+                    ct:fail({path_history_not_durable, Object, Result})
+            end
+    end.
+
 flush_events() ->
     receive
         {json_log, Bin} ->
@@ -1828,9 +3382,11 @@ start_opendsc(Config, Peers, Listeners, Routes) ->
 start_opendsc(_Config, Peers, Listeners, Routes, ParameterSets) ->
     start_opendsc(_Config, Peers, Listeners, Routes, ParameterSets, []).
 
-start_opendsc(_Config, Peers, Listeners, Routes, ParameterSets, SctpListenerDevices) ->
+start_opendsc(Config, Peers, Listeners, Routes, ParameterSets, SctpListenerDevices) ->
     _ = application:load(opendsc),
-    StateRoot = "/tmp/opendsc-sctp-state-" ++ integer_to_list(erlang:unique_integer([positive])),
+    StateRoot =
+        "/tmp/opendsc-sctp-state-" ++
+            binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(16))),
     ok = file:make_dir(StateRoot),
     ok = file:change_mode(StateRoot, 8#700),
     StateDir = filename:join(StateRoot, "state"),
@@ -1841,9 +3397,11 @@ start_opendsc(_Config, Peers, Listeners, Routes, ParameterSets, SctpListenerDevi
     ok = file:write_file(
         File,
         json:encode(#{
-            <<"schema_version">> => 2,
+            <<"schema_version">> => 3,
             <<"peers">> => Peers,
             <<"routes">> => Routes,
+            <<"partners">> => test_partners(Peers),
+            <<"roles">> => [],
             <<"sctp_parameter_sets">> => ParameterSets
         })
     ),
@@ -1853,7 +3411,7 @@ start_opendsc(_Config, Peers, Listeners, Routes, ParameterSets, SctpListenerDevi
         Listeners =/= [] orelse
             lists:any(fun(Peer) -> maps:get(<<"transport">>, Peer) =:= <<"sctp">> end, Peers),
     Port = reserve_test_port(SctpRequired),
-    SctpListeners =
+    SctpListeners0 =
         case SctpListenerDevices of
             [] ->
                 [#{id => <<"sctp1">>, addresses => Listeners, port => Port} || Listeners =/= []] ++
@@ -1872,6 +3430,7 @@ start_opendsc(_Config, Peers, Listeners, Routes, ParameterSets, SctpListenerDevi
                  || {{Id, Device}, Index} <- lists:zip(Devices, lists:seq(0, length(Devices) - 1))
                 ]
         end,
+    SctpListeners = SctpListeners0 ++ extra_listeners(Config, extra_sctp_listener, Port),
     lists:foreach(
         fun({K, V}) -> ok = application:set_env(opendsc, K, V) end,
         [
@@ -1884,7 +3443,7 @@ start_opendsc(_Config, Peers, Listeners, Routes, ParameterSets, SctpListenerDevi
                 [
                     #{id => <<"tcp-backup">>, addresses => [?LOCAL], port => Port + 3}
                  || lists:member(<<"tcp-backup">>, ListenerIds)
-                ]},
+                ] ++ extra_listeners(Config, extra_tcp_listener, Port)},
             {peers_file, File},
             {config_state_dir, StateDir},
             {vendor_id, 10415},
@@ -1896,6 +3455,27 @@ start_opendsc(_Config, Peers, Listeners, Routes, ParameterSets, SctpListenerDevi
     ),
     ?assertEqual(ok, opendsc:start()),
     Port.
+
+test_partners(Peers) ->
+    [
+        #{
+            <<"id">> => PeerId,
+            <<"peer_ids">> => [PeerId],
+            <<"inbound_origin_realms">> => [<<"example.net">>],
+            <<"outbound_destination_realms">> => [<<"home.example.net">>],
+            <<"applications">> => [16777251, 999],
+            <<"commands">> => [316],
+            <<"on_reject">> => #{<<"action">> => <<"answer">>, <<"result_code">> => 3002}
+        }
+     || Peer <- Peers,
+        PeerId <- [maps:get(<<"id">>, Peer)]
+    ].
+
+extra_listeners(Config, Key, Port) ->
+    [
+        (maps:remove(port_offset, Extra))#{port => Port + maps:get(port_offset, Extra)}
+     || {K, Extra} <- Config, K =:= Key
+    ].
 
 reserve_test_port(true) ->
     {ok, Probe} = gen_sctp:open([{ip, {127, 0, 0, 1}}, {port, 0}]),
@@ -1936,14 +3516,20 @@ cer() ->
     opendsc_test_peer:cer(<<"in.example.net">>, <<"example.net">>, {127, 0, 0, 2}).
 
 cea(H) ->
+    cea(H, <<"out.example.net">>).
+
+cea(H, Host) ->
+    cea(H, Host, {127, 0, 0, 2}).
+
+cea(H, Host, Address) ->
     opendsc_test_peer:answer(
         H,
         'CEA',
         [
             {'Result-Code', 2001},
-            {'Origin-Host', <<"out.example.net">>},
+            {'Origin-Host', Host},
             {'Origin-Realm', <<"example.net">>},
-            {'Host-IP-Address', [{127, 0, 0, 2}]},
+            {'Host-IP-Address', [Address]},
             {'Vendor-Id', 10415},
             {'Product-Name', <<"test">>},
             {'Auth-Application-Id', [16#FFFFFFFF]}
@@ -1951,18 +3537,24 @@ cea(H) ->
     ).
 
 accept(L) ->
-    case gen_sctp:recv(L, 5000) of
+    accept(L, erlang:monotonic_time(millisecond) + 5000).
+
+accept(L, Deadline) ->
+    case gen_sctp:recv(L, max(0, Deadline - erlang:monotonic_time(millisecond))) of
         {ok, {_, _, _, #sctp_assoc_change{state = comm_up, assoc_id = Id}}} -> {ok, Id};
-        {ok, _} -> accept(L);
+        {ok, _} -> accept(L, Deadline);
         Error -> Error
     end.
 
 recv_on(S, Assoc) ->
-    case gen_sctp:recv(S, 5000) of
+    recv_on(S, Assoc, erlang:monotonic_time(millisecond) + 5000).
+
+recv_on(S, Assoc, Deadline) ->
+    case gen_sctp:recv(S, max(0, Deadline - erlang:monotonic_time(millisecond))) of
         {ok, {_, _, _, Data}} when is_binary(Data) ->
             {ok, diameter_codec:decode(diameter_gen_base_rfc6733, Data)};
         {ok, _} ->
-            recv_on(S, Assoc);
+            recv_on(S, Assoc, Deadline);
         Error ->
             Error
     end.
@@ -1982,7 +3574,7 @@ await_live_connections(Count, Deadline) ->
      || Connection <- Connections,
         {_, _, okay} <- [proplists:get_value(watchdog, Connection, {undefined, undefined, down})]
     ],
-    case length(Live) >= Count of
+    case length(Live) =:= Count of
         true ->
             ok;
         false ->

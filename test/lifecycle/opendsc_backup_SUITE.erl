@@ -7,6 +7,7 @@
     suite/0,
     all/0,
     offline_restore_preserves_modes_and_excludes_runtime/1,
+    legacy_schema2_backup_restores_bytes_for_startup_migration/1,
     offline_backup_rejects_unsafe_inputs/1,
     tampered_restore_is_atomic/1,
     backup_rejects_unsafe_permissions_and_repository_destinations/1,
@@ -20,6 +21,7 @@ suite() -> [{timetrap, {seconds, 60}}].
 all() ->
     [
         offline_restore_preserves_modes_and_excludes_runtime,
+        legacy_schema2_backup_restores_bytes_for_startup_migration,
         offline_backup_rejects_unsafe_inputs,
         tampered_restore_is_atomic,
         backup_rejects_unsafe_permissions_and_repository_destinations,
@@ -65,6 +67,12 @@ offline_restore_preserves_modes_and_excludes_runtime(_Config) ->
         Artifact = read_file(Output),
         Plaintext = opendsc_backup:decrypt_payload(Artifact, read_file(KeyFile)),
         {ok, Archive} = erl_tar:extract({binary, Plaintext}, [memory]),
+        Manifest = json:decode(proplists:get_value("manifest.json", Archive)),
+        ?assertEqual(3, maps:get(<<"schema_version">>, Manifest)),
+        Primary = json:decode(proplists:get_value("config/peers.json", Archive)),
+        ?assertEqual(3, maps:get(<<"schema_version">>, Primary)),
+        ?assert(maps:is_key(<<"partners">>, Primary)),
+        ?assert(maps:is_key(<<"roles">>, Primary)),
         ?assertEqual(false, lists:keymember("runtime-state.json", 1, Archive)),
         ?assertEqual(true, lists:keymember("external/server.pem", 1, Archive)),
         ok = file:write_file(Bootstrap, <<"changed">>),
@@ -78,6 +86,47 @@ offline_restore_preserves_modes_and_excludes_runtime(_Config) ->
         {ok, CertificateInfo} = file:read_link_info(Certificate),
         ?assertEqual(8#640, BootstrapInfo#file_info.mode band 8#777),
         ?assertEqual(8#640, CertificateInfo#file_info.mode band 8#777)
+    end).
+
+legacy_schema2_backup_restores_bytes_for_startup_migration(_Config) ->
+    opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
+        Options = Fixture#{release_root => code:lib_dir(opendsc)},
+        prepare_durable_snapshot(Options),
+        Directory = maps:get(directory, Fixture),
+        Bootstrap = filename:join(Directory, "sys.config"),
+        KeyFile = filename:join(Directory, "backup.key"),
+        Output = filename:join(Directory, "legacy.odsc"),
+        Primary = schema2_document(1),
+        PrimaryBytes = opendsc_config_store:canonical(
+            Primary#{<<"history">> => [history_entry(Primary)]}
+        ),
+        VersionBytes = opendsc_config_store:canonical(Primary),
+        LkgBytes = VersionBytes,
+        ok = file:write_file(maps:get(peers_file, Fixture), PrimaryBytes),
+        ok = file:write_file(version_path(Fixture, 1), VersionBytes),
+        ok = file:write_file(maps:get(last_known_good, Fixture), LkgBytes),
+        ok = file:write_file(Bootstrap, <<"{opendsc,[]}.\n">>, [exclusive]),
+        ok = write_private(KeyFile, crypto:strong_rand_bytes(32)),
+        BackupOptions = Options#{
+            mode => offline,
+            bootstrap_file => Bootstrap,
+            key_file => KeyFile,
+            output => Output,
+            external_files => []
+        },
+        {ok, _} = opendsc_backup:create(BackupOptions),
+        Artifact = read_file(Output),
+        Plaintext = opendsc_backup:decrypt_payload(Artifact, read_file(KeyFile)),
+        {ok, Archive} = erl_tar:extract({binary, Plaintext}, [memory]),
+        Manifest = json:decode(proplists:get_value("manifest.json", Archive)),
+        ?assertEqual(2, maps:get(<<"schema_version">>, Manifest)),
+        ok = file:write_file(maps:get(peers_file, Fixture), <<"changed">>),
+        ok = file:write_file(version_path(Fixture, 1), <<"changed">>),
+        ok = file:write_file(maps:get(last_known_good, Fixture), <<"changed">>),
+        {ok, _} = opendsc_backup:restore(BackupOptions#{input => Output}),
+        ?assertEqual(PrimaryBytes, read_file(maps:get(peers_file, Fixture))),
+        ?assertEqual(VersionBytes, read_file(version_path(Fixture, 1))),
+        ?assertEqual(LkgBytes, read_file(maps:get(last_known_good, Fixture)))
     end).
 
 offline_backup_rejects_unsafe_inputs(_Config) ->
@@ -399,6 +448,24 @@ prepare_durable_snapshot(Options) ->
     {ok, Document} = opendsc_config_store:document(1, Operational),
     {ok, Store1} = opendsc_config_store:publish(Store0, Document, [Document]),
     {ok, _Store2} = opendsc_config_store:promote(Store1, Document).
+
+schema2_document(Version) ->
+    Content = #{
+        <<"schema_version">> => 2,
+        <<"version">> => Version,
+        <<"peers">> => [],
+        <<"routes">> => []
+    },
+    Digest = binary:encode_hex(
+        crypto:hash(sha256, opendsc_config_store:canonical(Content)), lowercase
+    ),
+    Content#{<<"sha256">> => Digest}.
+
+history_entry(#{<<"version">> := Version, <<"sha256">> := Digest}) ->
+    #{<<"version">> => Version, <<"sha256">> => Digest}.
+
+version_path(#{config_state_dir := State}, Version) ->
+    filename:join([State, "versions", integer_to_list(Version) ++ ".json"]).
 
 write_private(Path, Bytes) ->
     {ok, Handle} = file:open(Path, [write, raw, binary, exclusive]),

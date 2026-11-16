@@ -57,10 +57,36 @@ elif case == "vlan":
                for packet in [syn, frame(diameter, 6, options=True)]]
 elif case == "sctp":
     packets = [frame(diameter, 132, options=True)]
+elif case in ("sctp_unspecified", "sctp_encrypted", "sctp_other_ppid",
+              "sctp_unspecified_bad_length", "sctp_unspecified_fragmented"):
+    packet = bytearray(frame(diameter, 132))
+    chunk = 14 + 20 + 12
+    ppid = {"sctp_encrypted": 47, "sctp_other_ppid": 17}.get(case, 0)
+    struct.pack_into("!I", packet, chunk + 12, ppid)
+    if case == "sctp_unspecified_bad_length":
+        packet[chunk + 16 + 3] ^= 4
+    if case == "sctp_unspecified_fragmented":
+        packet[chunk + 1] = 2
+    packets = [bytes(packet)]
 elif case == "sctp_control":
     control = bytearray(frame(diameter, 132))
     control[14 + 20 + 12] = 1
     packets = [bytes(control), frame(diameter, 132)]
+elif case in ("sctp_bundled", "sctp_control_first", "sctp_bad_bundle",
+              "sctp_multiple_data", "sctp_unknown_chunk"):
+    packet = bytearray(frame(diameter, 132))
+    data_chunk = bytes(packet[14 + 20 + 12:])
+    body = sentinel + bytes((-len(sentinel)) % 4)
+    control = b"\x03\x00" + struct.pack("!H", 4 + len(body)) + body
+    if case == "sctp_bad_bundle":
+        control = b"\x03\x00\xff\xff" + body
+    if case == "sctp_unknown_chunk":
+        control = b"\xff" + control[1:]
+    chunks = (control + data_chunk if case == "sctp_control_first"
+              else data_chunk + (data_chunk if case == "sctp_multiple_data" else control))
+    packet = packet[:14 + 20 + 12] + chunks
+    struct.pack_into("!H", packet, 14 + 2, len(packet) - 14)
+    packets = [bytes(packet)]
 elif case == "segmented":
     packets = [syn, frame(diameter[:12], 6),
                frame(diameter[12:], 6, sequence=113)]
@@ -149,7 +175,7 @@ if payload != expected:
 PY
 }
 
-for case in tcp sctp sctp_control vlan segmented_body segmented coalesced; do
+for case in tcp sctp sctp_unspecified sctp_control vlan segmented_body segmented coalesced; do
     if generate "$case" | INTEROP_ENV="$root/$tmp/config" \
         bash scripts/interop/capture.sh filter >"$tmp/safe.pcap"; then
         check_no_payload "$tmp/safe.pcap"
@@ -206,7 +232,8 @@ if generate tcp_plain | bash scripts/interop/verify-capture.sh /dev/stdin >/dev/
     exit 1
 fi
 
-for case in tcp sctp vlan segmented_body segmented coalesced; do
+for case in tcp sctp sctp_unspecified sctp_bundled sctp_control_first \
+    vlan segmented_body segmented coalesced; do
     generate "$case" | bash scripts/interop/capture.sh filter-ng >"$tmp/safe.pcapng"
     check_no_payload "$tmp/safe.pcapng"
     bash scripts/interop/verify-capture.sh "$tmp/safe.pcapng"
@@ -234,6 +261,30 @@ while position < len(data):
         for offset, fragment in meta["fragments"]:
             assert isinstance(offset, int)
             headers.extend(bytes.fromhex(fragment))
+        if sys.argv[2] == "sctp_control_first":
+            sys.path.insert(0, "scripts/interop")
+            import verify_capture_ng
+            frame = data[position + 28:position + 28 + captured]
+            original = struct.unpack_from("<I", data, position + 24)[0]
+            fragments = [[offset, bytes.fromhex(fragment)]
+                         for offset, fragment in meta["fragments"]]
+            assert verify_capture_ng.verify_packet(frame, original, fragments, {}) == 1
+            chunk = 14 + 20 + 12
+            forged_length = bytearray(frame)
+            struct.pack_into("!H", forged_length, chunk + 2, 4)
+            encrypted = bytearray(frame)
+            struct.pack_into("!I", encrypted, chunk + 4 + 12, 47)
+            leaked = frame[:chunk + 4] + b"PRIVATE-AVP-SENTINEL" + frame[chunk + 4:]
+            for unsafe, metadata in (
+                (forged_length, fragments), (encrypted, fragments), (leaked, fragments),
+                (frame, [[0, fragments[0][1]]]),
+            ):
+                try:
+                    verify_capture_ng.verify_packet(unsafe, original, metadata, {})
+                except verify_capture_ng.VerificationError:
+                    pass
+                else:
+                    raise SystemExit("Verifier accepted unsafe bundled SCTP metadata")
     position += length
 assert position == len(data)
 sentinel = b"PRIVATE-AVP-SENTINEL-0123456789"
@@ -276,7 +327,9 @@ if bash scripts/interop/verify-capture.sh "$tmp/tampered.pcapng" >/dev/null 2>&1
     printf 'Verifier accepted a forged header offset\n' >&2
     exit 1
 fi
-for case in incomplete unanchored fragmented_ip fragmented_sctp malformed; do
+for case in incomplete unanchored fragmented_ip fragmented_sctp malformed \
+    sctp_encrypted sctp_other_ppid sctp_unspecified_bad_length sctp_unspecified_fragmented \
+    sctp_bad_bundle sctp_multiple_data sctp_unknown_chunk; do
     if generate "$case" | bash scripts/interop/capture.sh filter-ng >"$tmp/safe.pcapng"; then
         printf 'Unsafe %s pcapng was accepted\n' "$case" >&2
         exit 1

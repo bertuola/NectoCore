@@ -1,6 +1,6 @@
 -module(opendsc_diameter_cb).
 -moduledoc <<
-    "Diameter callbacks for connection admission, teardown, and startup realm relay routing.\n\n",
+    "Diameter callbacks for connection admission, teardown, policy screening, role selection, and startup realm relay routing.\n\n",
     "## Configuration\n\n",
     "| Parameter | Source | Type | Default | Valid values | Change class | Effect |\n",
     "| --- | --- | --- | --- | --- | --- | --- |\n",
@@ -78,17 +78,19 @@ attempt_gate(_Tried, _Context) -> continue.
 
 -doc "Admit only the configured peer identity and synchronously observed socket source; return the registry's admission result. Introduced in 0.1.0.".
 -spec capabilities(term(), #diameter_caps{}) -> ok | discard | 3010.
-capabilities(_Ref, #diameter_caps{
-    origin_host = {_, Host},
-    origin_realm = {_, Realm},
-    vendor_id = {_, Vendor},
-    product_name = {_, Product},
-    auth_application_id = {_, Apps}
-}) ->
+capabilities(
+    _Ref,
+    #diameter_caps{
+        origin_host = {_, Host},
+        origin_realm = {_, Realm},
+        vendor_id = {_, Vendor},
+        product_name = {_, Product}
+    } = Caps
+) ->
     ok = opendsc_registry:metadata(self(), #{
         vendor_id => Vendor,
         product_name => iolist_to_binary(Product),
-        applications => Apps
+        applications => remote_applications(Caps)
     }),
     opendsc_registry:admit(
         self(),
@@ -169,7 +171,7 @@ request_answer(
     {reply, #diameter_packet{
         header = H#diameter_header{
             is_request = false,
-            is_error = true,
+            is_error = result_code_error_bit(Result),
             is_retransmitted = false
         },
         errors = false,
@@ -182,6 +184,11 @@ request_answer(
             | Failed
         ]
     }}.
+
+result_code_error_bit(Code) when Code >= 3000, Code < 4000 ->
+    true;
+result_code_error_bit(_) ->
+    false.
 
 avp_header([A | _]) -> A;
 avp_header(A) -> A.
@@ -289,6 +296,18 @@ handle_request(
     end.
 
 handle_admitted_request(Packet, Service, Owner, Caps, H, Errors, Local, Routes, RequestRef) ->
+    case validate_s6a_request(Packet, H) of
+        ok ->
+            handle_validated_request(
+                Packet, Service, Owner, Caps, H, Errors, Local, Routes, RequestRef
+            );
+        {error, Code, FailedAvp} ->
+            InvalidPacket = validation_error_packet(Packet, Code, FailedAvp),
+            emit_validation_failure(Owner, request, Code, FailedAvp),
+            request_answer(InvalidPacket, Caps, Code)
+    end.
+
+handle_validated_request(Packet, Service, Owner, Caps, H, Errors, Local, Routes, RequestRef) ->
     Protocol = [error_code(E) || E <- Errors, error_code(E) =/= 3001],
     case Protocol of
         [Code | _] ->
@@ -301,23 +320,85 @@ handle_admitted_request(Packet, Service, Owner, Caps, H, Errors, Local, Routes, 
                 false ->
                     reject(Packet, Caps, Owner, 3002, no_application_route, #{});
                 true ->
-                    {Plan, Revisions} = captured_routes(Routes),
-                    case ingress_allowed(Owner, Revisions) of
-                        true ->
-                            route_request(
-                                Packet, Service, Caps, Owner, H, Local, Plan, Revisions, RequestRef
-                            );
+                    case ingress_supports_application(Owner, H#diameter_header.application_id) of
                         false ->
-                            reject(Packet, Caps, Owner, 3002, ingress_not_admitted, #{})
+                            reject(Packet, Caps, Owner, 3002, no_application_route, #{});
+                        true ->
+                            {Plan, Revisions, Roles, PartnerPolicies} = captured_routes(Routes),
+                            case ingress_allowed(Owner, Revisions) of
+                                true ->
+                                    route_request(
+                                        Packet,
+                                        Service,
+                                        Caps,
+                                        Owner,
+                                        H,
+                                        Local,
+                                        Plan,
+                                        Roles,
+                                        Revisions,
+                                        PartnerPolicies,
+                                        RequestRef
+                                    );
+                                false ->
+                                    reject(Packet, Caps, Owner, 3002, ingress_not_admitted, #{})
+                            end
                     end
             end
     end.
 
+validate_s6a_request(
+    #diameter_packet{} = Packet,
+    #diameter_header{application_id = 16777251}
+) ->
+    case opendsc_s6a_validation:validate(Packet, request) of
+        ok ->
+            ok;
+        {error, #{result_code := Code} = Error} ->
+            {error, Code, maps:get(failed_avp, Error, undefined)}
+    end;
+validate_s6a_request(_, _) ->
+    ok.
+
+validation_error_packet(Packet, Code, #diameter_avp{} = Avp) ->
+    Packet#diameter_packet{errors = [{Code, Avp}]};
+validation_error_packet(Packet, Code, _) ->
+    Packet#diameter_packet{errors = [Code]}.
+
+emit_validation_failure(Owner, Stage, Code, #diameter_avp{code = AvpCode} = Avp) ->
+    Fields0 = #{
+        validation_stage => Stage,
+        result_code => Code,
+        avp_code => AvpCode
+    },
+    Fields =
+        case Avp#diameter_avp.vendor_id of
+            VendorId when is_integer(VendorId) -> Fields0#{avp_vendor_id => VendorId};
+            _ -> Fields0
+        end,
+    ok = opendsc_registry:routing_event(Owner, <<"diameter.validation.failed">>, Fields);
+emit_validation_failure(Owner, Stage, Code, _) ->
+    ok = opendsc_registry:routing_event(Owner, <<"diameter.validation.failed">>, #{
+        validation_stage => Stage,
+        result_code => Code
+    }).
+
+ingress_supports_application(Owner, ApplicationId) ->
+    Context = opendsc_registry:routing_context(Owner),
+    supports_application(maps:get(applications, Context, []), ApplicationId).
+
 %% One snapshot read per request; every retry attempt reuses it.
 captured_routes(Fallback) ->
     case persistent_term:get({opendsc, config}, undefined) of
-        #{routing := Routing, peer_revisions := Revisions} -> {Routing, Revisions};
-        _ -> {Fallback, undefined}
+        #{
+            routing := Routing,
+            peer_revisions := Revisions,
+            roles := Roles,
+            partner_policies := PartnerPolicies
+        } ->
+            {Routing, Revisions, Roles, PartnerPolicies};
+        _ ->
+            {Fallback, undefined, #{}, #{}}
     end.
 
 %% A connection whose peer generation is not in the captured snapshot (for example a
@@ -338,24 +419,190 @@ route_peer(Owner, PeerId, Revisions) ->
         error -> false
     end.
 
-route_request(Packet, Service, Caps, Owner, H, Local, Routes, Revisions, RequestRef) ->
+route_request(
+    Packet,
+    Service,
+    Caps,
+    Owner,
+    H,
+    Local,
+    Routes,
+    Roles,
+    Revisions,
+    PartnerPolicies,
+    RequestRef
+) ->
     case opendsc_routing:envelope(Packet) of
         {error, Code, Avp} ->
             invalid(Packet#diameter_packet{errors = [{Code, Avp}]}, Caps, Owner, Code);
         {ok, Envelope} ->
+            Role = opendsc_roles:select(
+                maps:get(realm, Envelope),
+                H#diameter_header.application_id,
+                Roles
+            ),
+            PeerId = maps:get(peer_id, opendsc_registry:routing_context(Owner), undefined),
+            Policy = maps:get(PeerId, PartnerPolicies, undefined),
             case
-                opendsc_routing:attempt_plan(
-                    Envelope,
+                opendsc_screening:check(
+                    inbound,
+                    maps:get(origin_realm, Envelope),
                     H#diameter_header.application_id,
-                    Routes,
-                    iolist_to_binary(Local)
+                    H#diameter_header.cmd_code,
+                    Policy
                 )
             of
-                {error, Code, Reason} -> reject(Packet, Caps, Owner, Code, Reason, #{});
-                {ok, Attempts} ->
-                    forward(Packet, Service, Caps, Owner, Attempts, Revisions, RequestRef)
+                allow ->
+                    case
+                        opendsc_routing:attempt_plan(
+                            Envelope,
+                            H#diameter_header.application_id,
+                            Routes,
+                            iolist_to_binary(Local)
+                        )
+                    of
+                        {error, Code, Reason} ->
+                            reject(Packet, Caps, Owner, Code, Reason, #{});
+                        {ok, Attempts} ->
+                            {Eligible, Denied} = screen_attempts(
+                                Attempts,
+                                Envelope,
+                                H#diameter_header.application_id,
+                                H#diameter_header.cmd_code,
+                                PartnerPolicies
+                            ),
+                            lists:foreach(
+                                fun({Rule, PartnerId}) ->
+                                    emit_screening_event(
+                                        <<"diameter.screening.rejected">>,
+                                        Packet,
+                                        Owner,
+                                        PartnerId,
+                                        Rule,
+                                        discard
+                                    )
+                                end,
+                                Denied
+                            ),
+                            case {has_candidates(Attempts), has_candidates(Eligible)} of
+                                {true, false} ->
+                                    reject(
+                                        Packet,
+                                        Caps,
+                                        Owner,
+                                        3003,
+                                        partner_screening_denied,
+                                        #{}
+                                    );
+                                _ ->
+                                    forward(
+                                        Packet,
+                                        Service,
+                                        Caps,
+                                        Owner,
+                                        Eligible,
+                                        Role,
+                                        Policy,
+                                        Revisions,
+                                        RequestRef
+                                    )
+                            end
+                    end;
+                {deny, Rule, Action} ->
+                    screening_reject(Packet, Caps, Owner, Policy, Rule, Action)
             end
     end.
+
+screen_attempts(Attempts, Envelope, ApplicationId, Command, PartnerPolicies) ->
+    {Filtered, Denied} = lists:mapfoldl(
+        fun(Attempt, Seen) ->
+            {Peers, NextSeen} = lists:foldl(
+                fun(Candidate, {Allowed, Blocked}) ->
+                    PeerId = maps:get(peer_id, Candidate),
+                    Policy = maps:get(PeerId, PartnerPolicies, undefined),
+                    case
+                        opendsc_screening:check(
+                            outbound,
+                            maps:get(realm, Envelope),
+                            ApplicationId,
+                            Command,
+                            Policy
+                        )
+                    of
+                        allow ->
+                            {[Candidate | Allowed], Blocked};
+                        {deny, Rule, _Action} ->
+                            DeniedPeer = {Rule, policy_id(Policy)},
+                            {Allowed, [DeniedPeer | Blocked]}
+                    end
+                end,
+                {[], Seen},
+                maps:get(peers, Attempt)
+            ),
+            {Attempt#{peers => lists:reverse(Peers)}, NextSeen}
+        end,
+        [],
+        Attempts
+    ),
+    {Filtered, lists:usort(Denied)}.
+
+policy_id(#{id := Id}) ->
+    Id;
+policy_id(_) ->
+    undefined.
+
+has_candidates(Attempts) ->
+    lists:any(fun(Attempt) -> maps:get(peers, Attempt) =/= [] end, Attempts).
+
+screening_reject(Packet, Caps, Owner, Policy, Rule, Action) ->
+    Response =
+        case Action of
+            {answer, Code} ->
+                fun() -> request_answer(Packet, Caps, Code) end;
+            discard ->
+                fun() -> discard end
+        end,
+    PartnerId = policy_id(Policy),
+    emit_screening_event(
+        <<"diameter.screening.rejected">>,
+        Packet,
+        Owner,
+        PartnerId,
+        Rule,
+        action_name(Action)
+    ),
+    case Rule of
+        origin_realm ->
+            emit_screening_event(
+                <<"diameter.screening.spoofed">>,
+                Packet,
+                Owner,
+                PartnerId,
+                Rule,
+                undefined
+            );
+        _ ->
+            ok
+    end,
+    Response().
+
+emit_screening_event(Event, Packet, Owner, PartnerId, Rule, Action) ->
+    Fields0 = (opendsc_routing:context(Packet))#{screening_rule => Rule},
+    Fields1 =
+        case PartnerId of
+            Id when is_binary(Id), byte_size(Id) > 0 -> Fields0#{partner_id => Id};
+            _ -> Fields0
+        end,
+    Fields =
+        case Action of
+            answer -> Fields1#{screening_action => answer};
+            discard -> Fields1#{screening_action => discard};
+            undefined -> Fields1
+        end,
+    opendsc_registry:routing_event(Owner, Event, Fields).
+
+action_name({answer, _}) -> answer;
+action_name(discard) -> discard.
 
 dispatch_allowed() ->
     case whereis(opendsc_config_guard) of
@@ -399,24 +646,143 @@ forward(
     #diameter_caps{origin_host = {_, Sender}} = Caps,
     Owner,
     Attempts,
+    Role,
+    Policy,
     Revisions,
     RequestRef
 ) ->
     Ingress = opendsc_registry:routing_context(Owner),
     Context = #{
         ingress => Owner,
+        role => Role,
         revisions => Revisions,
         request_ref => RequestRef,
         fields => maps:merge(Ingress, opendsc_routing:context(Packet))
     },
     RouteRecord = #diameter_avp{data = {diameter_gen_base_rfc6733, 'Route-Record', Sender}},
-    %% OTP assigns a fresh hop id and correlates the call; no relay-local table.
-    Request = [H#diameter_header{hop_by_hop_id = undefined} | Avps ++ [RouteRecord]],
-    %% Public diameter:call refuses relay aliases. The existing base alias is
-    %% only a raw header/AVP carrier; explicit peers retain OTP liveness checks.
-    {Result, Fields} = attempt(Service, Request, Attempts, Context, [], none, none),
-    forward_result(Result, Packet, Caps, Owner, Fields).
+    case apply_proxy_removals(Avps, Policy, Role, H) of
+        {ok, ModifiedAvps, Removed} ->
+            case validate_modified_request(Packet, H, ModifiedAvps, RouteRecord, Removed) of
+                ok ->
+                    emit_removal_events(Packet, Owner, Policy, Removed),
+                    %% OTP assigns a fresh hop id and correlates the call; no relay-local table.
+                    Request = [
+                        H#diameter_header{hop_by_hop_id = undefined}
+                        | ModifiedAvps ++ [RouteRecord]
+                    ],
+                    %% Public diameter:call refuses relay aliases. The existing base alias is
+                    %% only a raw header/AVP carrier; explicit peers retain OTP liveness checks.
+                    {Result, Fields} = attempt(
+                        Service, Request, Attempts, Context, [], none, none
+                    ),
+                    forward_result(Result, Packet, Caps, Owner, Fields);
+                {error, #{result_code := Code} = Error} ->
+                    emit_validation_failure(
+                        Owner,
+                        modified_request,
+                        Code,
+                        maps:get(failed_avp, Error, undefined)
+                    ),
+                    request_answer(Packet, Caps, 5012)
+            end;
+        {error, _Reason} ->
+            emit_validation_failure(Owner, modified_request, 5004, undefined),
+            request_answer(Packet, Caps, 5012)
+    end.
 
+apply_proxy_removals(Avps, _Policy, relay, _Header) ->
+    {ok, Avps, []};
+apply_proxy_removals(Avps, Policy, proxy, Header) ->
+    Rules = maps:get(remove_avps, Policy, []),
+    Matching = [
+        {Index, Rule}
+     || {Rule, Index} <- lists:zip(Rules, lists:seq(1, length(Rules))),
+        maps:get(application_id, Rule, undefined) =:= Header#diameter_header.application_id,
+        maps:get(command_code, Rule, undefined) =:= Header#diameter_header.cmd_code
+    ],
+    apply_removal_rules(Avps, Matching, []).
+
+apply_removal_rules(Avps, [], Removed) ->
+    {ok, Avps, lists:reverse(Removed)};
+apply_removal_rules(Avps, [{Index, Rule} | Rest], Removed) ->
+    case maps:get(path, Rule, undefined) of
+        [#{vendor_id := VendorId, code := Code}] when
+            is_integer(VendorId, 0, 16#FFFFFFFF),
+            is_integer(Code, 0, 16#FFFFFFFF)
+        ->
+            WireVendor =
+                case VendorId of
+                    0 -> undefined;
+                    _ -> VendorId
+                end,
+            {Kept, Count} = lists:foldl(
+                fun(Entry, {Acc, N}) ->
+                    Avp = opendsc_routing:header(Entry),
+                    case
+                        Avp#diameter_avp.code =:= Code andalso
+                            Avp#diameter_avp.vendor_id =:= WireVendor
+                    of
+                        true -> {Acc, N + 1};
+                        false -> {[Entry | Acc], N}
+                    end
+                end,
+                {[], 0},
+                Avps
+            ),
+            NextRemoved =
+                case Count of
+                    0 -> Removed;
+                    _ -> [{Index, VendorId, Code} | Removed]
+                end,
+            apply_removal_rules(lists:reverse(Kept), Rest, NextRemoved);
+        _ ->
+            {error, invalid_removal_rule}
+    end.
+
+validate_modified_request(_Packet, _Header, _Avps, _RouteRecord, []) ->
+    ok;
+validate_modified_request(Packet, Header, Avps, RouteRecord, _Removed) ->
+    Candidate = [Header | Avps ++ [RouteRecord]],
+    try diameter_codec:encode(opendsc_s6a_r19, Candidate) of
+        #diameter_packet{bin = Bin} when is_binary(Bin) ->
+            opendsc_s6a_validation:validate(
+                Packet#diameter_packet{avps = Avps, bin = Bin},
+                request
+            )
+    catch
+        error:badarg ->
+            {error, #{result_code => 5004}}
+    end.
+
+emit_removal_events(_Packet, _Owner, _Policy, []) ->
+    ok;
+emit_removal_events(Packet, Owner, Policy, Removed) ->
+    PartnerId = maps:get(id, Policy, undefined),
+    lists:foreach(
+        fun({RuleIndex, _VendorId, Code}) ->
+            Fields0 = (opendsc_routing:context(Packet))#{
+                rule_index => RuleIndex,
+                avp_code => Code
+            },
+            Fields =
+                case PartnerId of
+                    Id when is_binary(Id), byte_size(Id) > 0 -> Fields0#{partner_id => Id};
+                    _ -> Fields0
+                end,
+            ok = opendsc_registry:routing_event(Owner, <<"diameter.policy.modified">>, Fields)
+        end,
+        Removed
+    ).
+
+forward_result(
+    {error, {malformed_s6a_answer, Code, FailedAvp}},
+    #diameter_packet{} = Packet,
+    Caps,
+    Owner,
+    _Fields
+) ->
+    emit_validation_failure(Owner, answer, Code, FailedAvp),
+    request_answer(Packet, Caps, 5012);
 forward_result(Result, #diameter_packet{header = H} = Packet, Caps, Owner, Fields) ->
     case Result of
         #diameter_packet{header = AH, avps = Avps} ->
@@ -505,7 +871,7 @@ attempt(Service, Request, [Pool | Rest], Context, Tried, First, Trigger) ->
                     [] -> Request;
                     _ -> mark_retry(Request)
                 end,
-            Result =
+            Result0 =
                 case attempt_timeout(Pool, maps:get(request_ref, Context)) of
                     {ok, Timeout} ->
                         diameter_call(
@@ -519,12 +885,17 @@ attempt(Service, Request, [Pool | Rest], Context, Tried, First, Trigger) ->
                     deadline_expired ->
                         {error, timeout}
                 end,
+            Result = validate_s6a_answer(Result0, Context),
             case retry_trigger(Result, Pool) of
                 none ->
                     Final =
-                        case {Result, First} of
-                            {{error, _}, #diameter_packet{}} -> exhausted(First);
-                            _ -> Result
+                        case Result of
+                            {error, {malformed_s6a_answer, _, _}} ->
+                                Result;
+                            {error, _} when is_record(First, diameter_packet) ->
+                                exhausted(First);
+                            _ ->
+                                Result
                         end,
                     {Final, Fields};
                 NextTrigger ->
@@ -550,6 +921,19 @@ attempt(Service, Request, [Pool | Rest], Context, Tried, First, Trigger) ->
                     )
             end
     end.
+
+validate_s6a_answer(
+    #diameter_packet{} = Answer,
+    #{fields := #{application_id := 16777251}}
+) ->
+    case opendsc_s6a_validation:validate(Answer, answer) of
+        ok ->
+            Answer;
+        {error, #{result_code := Code} = Error} ->
+            {error, {malformed_s6a_answer, Code, maps:get(failed_avp, Error, undefined)}}
+    end;
+validate_s6a_answer(Result, _) ->
+    Result.
 
 attempt_timeout(Pool, RequestRef) ->
     Configured = maps:get(timeout_ms, Pool, 1000),
@@ -658,30 +1042,34 @@ retry_trigger(#diameter_packet{header = #diameter_header{is_error = true}, avps 
 retry_trigger(_, _) ->
     none.
 
-supports(
+supports(Caps, App) ->
+    supports_application(remote_applications(Caps), App).
+
+remote_applications(
     #diameter_caps{
         auth_application_id = {_, Auth},
         acct_application_id = {_, Acct},
         vendor_specific_application_id = {_, Vendor}
-    },
-    App
+    }
 ) ->
-    Apps =
-        Auth ++ Acct ++
-            lists:flatmap(
-                fun
-                    (Group) when is_list(Group) ->
-                        lists:append([
-                            Ids
-                         || {K, Ids} <- Group,
-                            K =:= 'Auth-Application-Id' orelse K =:= 'Acct-Application-Id'
-                        ]);
-                    (Group) when is_tuple(Group) ->
-                        [_Name, _Vendor | Ids] = tuple_to_list(Group),
-                        lists:append(Ids)
-                end,
-                Vendor
-            ),
+    Auth ++ Acct ++
+        lists:flatmap(
+            fun
+                (Group) when is_list(Group) ->
+                    lists:append([
+                        Ids
+                     || {K, Ids} <- Group,
+                        K =:= 'Auth-Application-Id' orelse K =:= 'Acct-Application-Id'
+                    ]);
+                (Group) when is_tuple(Group) ->
+                    [_Name, _Vendor | Ids] = tuple_to_list(Group),
+                    lists:append(Ids)
+            end,
+            Vendor
+        ).
+
+%% RFC 6733 section 2.4: relay capability covers every application.
+supports_application(Apps, App) ->
     lists:member(App, Apps) orelse lists:member(16#FFFFFFFF, Apps).
 
 forwarded(#{ingress := Owner} = Context, TargetOwner) ->

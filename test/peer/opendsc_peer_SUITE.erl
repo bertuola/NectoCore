@@ -54,6 +54,7 @@
 ]).
 -export([groups/0, init_per_group/2, end_per_group/2]).
 -export([child_case/2]).
+-export([assert_capx_context/4, watchdog_interval/1, assert_silent_down/2]).
 
 all() ->
     [
@@ -865,52 +866,62 @@ application_request(Config) ->
             <<280:32, 16#40:8, (8 + byte_size(ProxyHost)):24, ProxyHost/binary, 0:ProxyHostPad,
                 33:32, 16#40:8, (8 + byte_size(Payload)):24, Payload/binary, 0:Padding>>,
         Proxy = <<284:32, 16#40:8, (8 + byte_size(Group)):24, Group/binary>>,
+        ValidRequest = opendsc_s6a_peer:request(<<"in.example.net">>, 316, 123, 456, false),
+        ValidAvps = [
+            case opendsc_routing:header(Entry) of
+                #diameter_avp{code = 263} = SessionId -> SessionId#diameter_avp{data = Payload};
+                AvpHeader -> AvpHeader
+            end
+         || Entry <- ValidRequest#diameter_packet.avps,
+            not lists:member((opendsc_routing:header(Entry))#diameter_avp.code, [284, 9999])
+        ],
+        <<_:20/binary, ValidBody/binary>> = opendsc_s6a_peer:encode(
+            ValidRequest#diameter_packet{avps = ValidAvps}
+        ),
         lists:foreach(
             fun(ProxyBytes) ->
                 lists:foreach(
                     fun({Version, Flags, Result}) ->
+                        Body =
+                            case Result of
+                                3008 -> ValidBody;
+                                5011 -> ValidBody;
+                                _ -> Avp
+                            end,
                         Request =
-                            <<Version:8, (20 + byte_size(Avp) + byte_size(ProxyBytes)):24, Flags:8,
-                                316:24, 16777251:32, 123:32, 456:32, Avp/binary,
+                            <<Version:8, (20 + byte_size(Body) + byte_size(ProxyBytes)):24, Flags:8,
+                                316:24, 16777251:32, 123:32, 456:32, Body/binary,
                                 ProxyBytes/binary>>,
                         ok = gen_tcp:send(S, Request),
-                        {ok, #diameter_packet{header = H, msg = Answer}} = opendsc_test_peer:recv(
-                            S, 2000
+                        {ok, #diameter_packet{header = H, avps = AnswerAvps}} =
+                            opendsc_test_peer:recv(S, 2000, diameter_gen_relay),
+                        ?assertEqual(
+                            [<<Result:32>>],
+                            [A#diameter_avp.data || A <- opendsc_routing:values(268, AnswerAvps)]
                         ),
-                        ?assertEqual(true, H#diameter_header.is_error),
+                        ?assertEqual(
+                            {Version, Flags, Result >= 3000 andalso Result < 4000},
+                            {Version, Flags, H#diameter_header.is_error}
+                        ),
                         ?assertEqual(false, H#diameter_header.is_request),
                         ?assertEqual(false, H#diameter_header.is_retransmitted),
                         ?assertEqual(123, H#diameter_header.hop_by_hop_id),
                         ?assertEqual(456, H#diameter_header.end_to_end_id),
                         ?assertEqual(
-                            Result, diameter_gen_base_rfc6733:'#get-'('Result-Code', Answer)
-                        ),
-                        ?assertEqual(
-                            [binary_to_list(Payload)],
-                            diameter_gen_base_rfc6733:'#get-'('Session-Id', Answer)
+                            [Payload],
+                            [A#diameter_avp.data || A <- opendsc_routing:values(263, AnswerAvps)]
                         ),
                         case ProxyBytes of
                             <<>> ->
-                                ?assertEqual(
-                                    [], diameter_gen_base_rfc6733:'#get-'('Proxy-Info', Answer)
-                                );
+                                ?assertEqual([], opendsc_routing:values(284, AnswerAvps));
                             _ ->
-                                [ProxyInfo] = diameter_gen_base_rfc6733:'#get-'(
-                                    'Proxy-Info', Answer
-                                ),
-                                ?assertEqual(
-                                    binary_to_list(ProxyHost),
-                                    diameter_gen_base_rfc6733:'#get-'('Proxy-Host', ProxyInfo)
-                                ),
-                                ?assertEqual(
-                                    binary_to_list(Payload),
-                                    diameter_gen_base_rfc6733:'#get-'('Proxy-State', ProxyInfo)
-                                )
+                                [ProxyInfo] = opendsc_routing:values(284, AnswerAvps),
+                                ?assertEqual(Group, ProxyInfo#diameter_avp.data)
                         end
                     end,
                     [
                         {1, 16#C0, 5005},
-                        {1, 16#80, 3002},
+                        {1, 16#80, 3008},
                         {1, 16#D0, 5005},
                         {1, 16#E0, 3008},
                         {1, 16#A0, 3008},
@@ -923,9 +934,9 @@ application_request(Config) ->
         Logs = collect_logs([]),
         Rejected = [L || #{<<"event">> := <<"diameter.routing.rejected">>} = L <- Logs],
         Invalid = [L || #{<<"event">> := <<"diameter.request.invalid">>} = L <- Logs],
-        ?assertEqual(2, length(Rejected)),
+        ?assertEqual(0, length(Rejected)),
         ?assertEqual(
-            [5005, 5005, 3008, 3008, 5011, 5005, 5005, 3008, 3008, 5011],
+            [3008, 5011, 3008, 5011],
             [opendsc_log_test_helpers:field(L, <<"result_code">>) || L <- Invalid]
         ),
         lists:foreach(
@@ -1428,7 +1439,10 @@ check_capabilities(Msg, Address, Vendor) ->
     ?assertEqual(Vendor, Get('Vendor-Id')),
     ?assertEqual([10415], Get('Supported-Vendor-Id')),
     ?assertEqual("OpenDSC", Get('Product-Name')),
-    ?assertEqual([16#FFFFFFFF], Get('Auth-Application-Id')),
+    ?assertEqual(
+        lists:sort([16#FFFFFFFF, 16777251]),
+        lists:sort(Get('Auth-Application-Id'))
+    ),
     lists:foreach(
         fun(Key) -> ?assertEqual([], Get(Key)) end,
         [
@@ -1893,6 +1907,8 @@ capabilities_timeout(Config) ->
         opendsc:stop()
     end.
 assert_capx_context(Timeout, Direction, Address) ->
+    assert_capx_context(Timeout, Direction, Address, Address).
+assert_capx_context(Timeout, Direction, Local, Remote) ->
     ?assertEqual(Direction, opendsc_log_test_helpers:field(Timeout, <<"direction">>)),
     ?assertEqual(1000, opendsc_log_test_helpers:field(Timeout, <<"deadline_ms">>)),
     ?assertEqual(<<"warning">>, maps:get(<<"level">>, Timeout)),
@@ -1901,11 +1917,11 @@ assert_capx_context(Timeout, Direction, Address) ->
     ),
     ?assertEqual(<<"example.net">>, opendsc_log_test_helpers:field(Timeout, <<"origin_realm">>)),
     ?assertEqual(
-        list_to_binary(inet:ntoa(Address)),
+        list_to_binary(inet:ntoa(Local)),
         opendsc_log_test_helpers:field(Timeout, <<"local_address">>)
     ),
     ?assertEqual(
-        list_to_binary(inet:ntoa(Address)),
+        list_to_binary(inet:ntoa(Remote)),
         opendsc_log_test_helpers:field(Timeout, <<"remote_address">>)
     ),
     ?assert(is_integer(opendsc_log_test_helpers:field(Timeout, <<"local_port">>))),

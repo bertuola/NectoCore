@@ -21,7 +21,8 @@ extends them with typed AVP rules, peer pools and per-route retry policies.
 F6 focused checks pass; full acceptance remains open.
 F5 alarms run on
 Linux only and require the persistent history and sampler-service setup below;
-Windows application startup explicitly disables F5.
+the legacy Windows compatibility path explicitly disables F5, but Windows is
+not a supported application or deployment target.
 
 ## Bootstrap
 
@@ -61,6 +62,7 @@ state directory or point either setting into the release tree.
 | tw_ms | bootstrap | Integer (ms) | 30000 | 6000 or greater | cold | startup failure |
 | capx_timeout_ms | bootstrap | Positive integer (ms) | 5000 | Greater than zero | cold | startup failure |
 | dpa_timeout_ms | bootstrap | Positive integer (ms) | 2000 | Greater than zero | cold | startup failure |
+| incoming_maxlen | bootstrap | Integer (bytes) | 4194304 | 20 through 16777215 | cold | startup failure |
 | drain_timeout_ms | bootstrap | Integer (ms) | 30000 | 1000 through 300000 | cold | startup failure |
 | alarm_startup_grace_ms | bootstrap | Integer (ms) | 60000 | 0 through 86400000 | cold | startup failure |
 | alarm_raise_debounce_ms | bootstrap | Integer (ms) | 30000 | 0 through 86400000 | cold | startup failure |
@@ -75,6 +77,10 @@ state directory or point either setting into the release tree.
 The timers above are global. Listener and outbound address families are independent.
 Use literal addresses, not DNS names. DiameterIdentity comparisons are
 case-insensitive; logs retain configured and received spelling separately.
+`incoming_maxlen` limits complete incoming Diameter messages across transports;
+oversized messages are discarded by OTP Diameter. Its 4 MiB default is an
+operational choice, not a protocol maximum. The service keeps decoded string
+AVPs as binaries to avoid excessive copying.
 `drain_timeout_ms` controls only the bounded request drain during managed
 shutdown. It is read from the release application environment, is not part of
 the F10 operational JSON, and requires a restart to change. The online backup
@@ -94,11 +100,11 @@ an open acceptance item.
 ## Peer file
 
 The root is a JSON object containing a required `peers` array.
-`schema_version` is 2 for current documents; absent or 1 imports legacy data.
+`schema_version` is 3 for managed current documents; absent or 1/2 imports legacy data.
 The optional sibling `routes` array defaults to `[]`; `default_route` is optional.
 Unknown fields, duplicate JSON keys, non-whitespace trailing data, invalid
-entries and unresolved references reject the complete document. Policies,
-backends and TLS are not accepted extension blobs.
+entries and unresolved references reject the complete document. Schema 3
+recognizes `partners` and `roles`; other policy, backend and TLS fields reject.
 See [the peer example](../config/peers.json).
 
 Bootstrap settings and listener catalogue capacity are cold. Peer definitions
@@ -109,7 +115,7 @@ runtime candidates are rejected without changing the active version.
 
 | Parameter | Source | Type | Default | Valid values | Change class | Effect |
 |---|---|---|---|---|---|---|
-| schema_version | peer_file | Integer | 1 | Absent or 1 imports legacy configuration; 2 is current; other versions reject | format metadata | document rejection |
+| schema_version | peer_file | Integer | 1 | Absent or 1/2 imports legacy configuration; 3 is current; other versions reject | format metadata | document rejection |
 | peers[].listener_id | peer_file | Nonempty string | required inbound | Required inbound, forbidden outbound; compatible exclusive bootstrap catalogue reference | warm | document rejection |
 | peers[].id | peer_file | Nonempty string | required | Unique within the file; duplicates and unknown fields reject the complete document | warm | document rejection |
 | peers[].origin_host | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot; duplicate hosts are case-insensitive | warm | document rejection |
@@ -140,13 +146,13 @@ claims it. Shared or ambiguous legacy assignments require explicit cold
 migration and coordinated remote endpoint changes. Schema-2 documents retain
 resolved `listener_id` values and ignore import mappings.
 
-A schema-1 last-known-good must have a valid version and digest. Migration
-assigns a new version and attempts schema-2 promotion after successful startup;
+A schema-1/2 last-known-good must have a valid version and digest. Migration
+assigns a new version and attempts schema-3 promotion after successful startup;
 fallback never rewrites primary. `config.migrated` records conversions without
 implying activation. Managed schema-1 primaries and their referenced history
 are also digest-validated and migrated together during startup. The cold
 listener map is applied independently to each schema-1 source; successful
-startup publishes schema-2 current and retained history at new versions above
+startup publishes schema-3 current and retained history at new versions above
 the managed versions. Remote endpoint changes still require coordinated cold
 migration; this is not a warm conversion.
 
@@ -269,7 +275,7 @@ service. Never place subscriber data in examples or log predicate literals.
 <!-- example: illustrative; reason: synthetic startup route shape; does not replace the inbound-only shipped peer file -->
 ```json
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "peers": [
     {"id": "test-hss", "origin_host": "hss.example.net",
      "origin_realm": "example.net", "direction": "outbound",
@@ -576,7 +582,41 @@ F8 supersedes F1's optional outbound/forbidden inbound `local_address` rule:
 add an explicit local side to every peer, matching its actual listener or
 outbound bind. TCP uses scalar addresses; SCTP may use either scalars or
 equal-length one/two-address arrays, never both forms for one side. Current
-schema-2 inbound peers also need their exclusive `listener_id`. With F10,
+schema-3 inbound peers also need their exclusive `listener_id`. With F10,
 invalid entries reject the whole document; the old skip-invalid-entry policy
 is historical, not a current migration fallback. Coordinate listener,
 address and remote endpoint changes before activating migrated peers.
+
+## Schema 3 policy foundation (F12, incomplete)
+
+Schema 3 adds optional `roles` and `partners` arrays; both default to empty.
+The current configuration decoder migrates schema 1 and 2 into schema 3 with
+empty arrays. The managed store writes schema 3, while retained legacy history
+and last-known-good bytes and digests are preserved until a migrated version
+is published. Bootstrap settings, including `incoming_maxlen`, remain separate
+from this operational JSON.
+
+A role entry has `realm`, unsigned 32-bit `application_id`, and `role`
+(`relay` or `proxy`). Realm/application keys are unique after case-insensitive
+Diameter identity normalization. Proxy is currently accepted only for S6a/S6d
+Application-Id 16777251; an absent mapping defaults to relay.
+
+A partner entry has a unique `id`, `peer_ids`, separate
+`inbound_origin_realms` and `outbound_destination_realms`, `applications`,
+`commands`, `on_reject`, and `remove_avps`. A configured peer may belong to
+only one partner. Realm matching is exact and case-insensitive; applications
+are unsigned 32-bit values and commands are unsigned 24-bit values. Empty
+allowlists grant no permission. `on_reject` is `{"action":"discard"}` or
+`{"action":"answer","result_code":N}`; the decoder currently bounds N to
+3xxx or 5xxx, but that syntactic check does not resolve standards-valid answer
+semantics. The only currently supported removal is the root-level DRMP AVP
+(vendor ID 0, code 301) for an allowlisted S6a/S6d request command. Its
+command grammar marks it optional; nested paths and other AVPs are rejected.
+Removing DRMP deliberately removes explicit message-priority signaling.
+
+The request path consumes the captured policy generation for ingress and
+egress screening, selects relay or proxy behavior independently of routing,
+and applies only the proven DRMP removal profile in proxy mode. The F12 feature
+remains incomplete: conditional AVP semantics, full enum domains, broader
+removal proofs, independent interoperability, and full acceptance are still
+open gates.

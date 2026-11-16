@@ -14,7 +14,7 @@
     "| config_history_limit | bootstrap | Positive integer | 10 | Greater than zero | cold | startup failure |\n",
     "| config_persist_retry_ms | bootstrap | Integer (ms) | 5000 | 1 through 3600000 | cold | startup failure |\n",
     "| legacy_inbound_listener_map | bootstrap | Peer-ID to endpoint-ID map | #{} | Nonempty binary keys/values with valid catalogue references; schema-1 import only | cold | startup failure |\n",
-    "| schema_version | peer_file | Integer | 1 | Absent or 1 imports legacy configuration; 2 is current; other versions reject | format metadata | document rejection |\n",
+    "| schema_version | peer_file | Integer | 1 | Absent or 1, 2 imports existing configuration; 3 is current; other versions reject | format metadata | document rejection |\n",
     "| peers[].listener_id | peer_file | Nonempty string | required inbound | Required inbound, forbidden outbound; compatible exclusive bootstrap catalogue reference | warm | document rejection |\n",
     "| listen_port | bootstrap | Integer | 3868 | 1 through 65535 | cold | startup failure |\n",
     "| listen_device | bootstrap | Linux interface or VRF device name | optional | 1 to 15 bytes, no slash or whitespace; binds the TCP listener to the device (SO_BINDTODEVICE) | cold | startup failure |\n",
@@ -25,6 +25,7 @@
     "| tw_ms | bootstrap | Integer (ms) | 30000 | 6000 or greater | cold | startup failure |\n",
     "| capx_timeout_ms | bootstrap | Positive integer (ms) | 5000 | Greater than zero | cold | startup failure |\n",
     "| dpa_timeout_ms | bootstrap | Positive integer (ms) | 2000 | Greater than zero | cold | startup failure |\n",
+    "| incoming_maxlen | bootstrap | Integer (bytes) | 4194304 | 20 through 16777215 | cold | startup failure |\n",
     "| drain_timeout_ms | bootstrap | Integer (ms) | 30000 | 1000 through 300000 | cold | startup failure |\n",
     "| alarm_startup_grace_ms | bootstrap | Integer (ms) | 60000 | 0 through 86400000 | cold | startup failure |\n",
     "| alarm_raise_debounce_ms | bootstrap | Integer (ms) | 30000 | 0 through 86400000 | cold | startup failure |\n",
@@ -94,6 +95,7 @@
     tw_ms := pos_integer(),
     capx_timeout_ms := pos_integer(),
     dpa_timeout_ms := pos_integer(),
+    incoming_maxlen := 20..16777215,
     drain_timeout_ms := 1000..300000,
     alarm_startup_grace_ms := non_neg_integer(),
     alarm_raise_debounce_ms := non_neg_integer(),
@@ -137,9 +139,11 @@
 }.
 -doc "Coherently decoded startup peers and routes. Introduced in 0.1.0. Unreleased F10 addition.".
 -type operational() :: #{
-    schema_version := 2,
+    schema_version := 3,
     peers := [peer()],
     routes := [route()],
+    partners := [map()],
+    roles := [map()],
     default_route => map(),
     sctp_parameter_sets := map()
 }.
@@ -161,6 +165,7 @@
     read_peers/2,
     decode_operational/2,
     read_operational/2,
+    validate_f12_candidates/3,
     valid_identity/1,
     identity/1,
     diameter_host/1,
@@ -253,7 +258,7 @@ schema() ->
             <<"Integer">>,
             none,
             1,
-            <<"Absent or 1 imports legacy configuration; 2 is current; other versions reject">>,
+            <<"Absent or 1, 2 imports existing configuration; 3 is current; other versions reject">>,
             format_metadata,
             document_rejection,
             [opendsc_config]
@@ -342,6 +347,14 @@ schema() ->
             2000,
             <<"Greater than zero">>,
             [opendsc_config, opendsc_diameter_cb, opendsc_registry, opendsc_service]
+        ),
+        bootstrap_schema(
+            incoming_maxlen,
+            <<"Integer">>,
+            <<"bytes">>,
+            4194304,
+            <<"20 through 16777215">>,
+            [opendsc_service]
         ),
         bootstrap_schema(
             drain_timeout_ms,
@@ -749,6 +762,7 @@ bootstrap(Input) when is_map(Input) ->
         tw_ms => 30000,
         capx_timeout_ms => 5000,
         dpa_timeout_ms => 2000,
+        incoming_maxlen => 4194304,
         drain_timeout_ms => 30000,
         config_history_limit => 10,
         config_persist_retry_ms => 5000,
@@ -783,6 +797,9 @@ bootstrap(Input) when is_map(Input) ->
             tw_ms => integer(required(tw_ms, C), tw_ms, 6000, infinity),
             capx_timeout_ms => positive(required(capx_timeout_ms, C), capx_timeout_ms),
             dpa_timeout_ms => positive(required(dpa_timeout_ms, C), dpa_timeout_ms),
+            incoming_maxlen => integer(
+                required(incoming_maxlen, C), incoming_maxlen, 20, 16777215
+            ),
             drain_timeout_ms => integer(
                 required(drain_timeout_ms, C), drain_timeout_ms, 1000, 300000
             ),
@@ -841,6 +858,246 @@ bootstrap(_) ->
     {error, #{
         event => <<"config.bootstrap_invalid">>, setting => bootstrap, reason => invalid_type
     }}.
+
+-doc """
+Validate the structural portion of draft F12 partner and role candidates.
+This does not authorize publication: Result-Code semantics and removal proofs
+still require the F12 standards and dictionary gates. Nonempty removal rules
+are rejected until they can be proven safe. Introduced in 0.1.0.
+""".
+-spec validate_f12_candidates(term(), term(), [peer()]) -> {ok, map()} | {error, map()}.
+validate_f12_candidates(Partners, Roles, Peers) when
+    is_list(Partners), is_list(Roles), is_list(Peers)
+->
+    try
+        json_value(Partners),
+        json_value(Roles),
+        PeerIds = maps:from_keys([maps:get(id, Peer) || Peer <- Peers], true),
+        NormalizedPartners = [f12_partner(Partner, PeerIds) || Partner <- Partners],
+        unique_f12([maps:get(id, P) || P <- NormalizedPartners], partners, duplicate_id),
+        unique_f12(
+            lists:append([maps:get(peer_ids, P) || P <- NormalizedPartners]),
+            partners,
+            duplicate_peer
+        ),
+        NormalizedRoles = [f12_role(Role) || Role <- Roles],
+        case opendsc_roles:compile(NormalizedRoles) of
+            {ok, _} -> ok;
+            {error, RoleReason} -> invalid(roles, RoleReason)
+        end,
+        {ok, #{partners => NormalizedPartners, roles => NormalizedRoles}}
+    catch
+        throw:{invalid, Key, Reason} ->
+            rejection([#{field => safe_field(Key), reason => Reason}])
+    end;
+validate_f12_candidates(_, _, _) ->
+    rejection([#{field => document, reason => invalid_structure}]).
+
+f12_partner(Partner, PeerIds) when is_map(Partner) ->
+    f12_keys(
+        Partner,
+        [
+            <<"id">>, <<"peer_ids">>, <<"inbound_origin_realms">>,
+            <<"outbound_destination_realms">>, <<"applications">>, <<"commands">>,
+            <<"on_reject">>, <<"remove_avps">>
+        ],
+        partners
+    ),
+    Ids = f12_list(maps:get(<<"peer_ids">>, Partner, []), peer_ids, fun peer_identifier_value/1),
+    lists:foreach(
+        fun(Id) -> ensure(maps:is_key(Id, PeerIds), peer_ids, unknown_peer) end,
+        Ids
+    ),
+    Origins = f12_realms(maps:get(<<"inbound_origin_realms">>, Partner, []), inbound_origin_realms),
+    Destinations = f12_realms(
+        maps:get(<<"outbound_destination_realms">>, Partner, []), outbound_destination_realms
+    ),
+    Applications = f12_list(
+        maps:get(<<"applications">>, Partner, []),
+        applications,
+        fun(Value) -> integer(Value, applications, 0, 16#FFFFFFFF) end
+    ),
+    Commands = f12_list(
+        maps:get(<<"commands">>, Partner, []),
+        commands,
+        fun(Value) -> integer(Value, commands, 0, 16#FFFFFF) end
+    ),
+    RemovalRules = f12_removal_rules(
+        maps:get(<<"remove_avps">>, Partner, []),
+        Applications,
+        Commands
+    ),
+    #{
+        id => nonempty(required(<<"id">>, Partner), id),
+        peer_ids => Ids,
+        inbound_origin_realms => Origins,
+        outbound_destination_realms => Destinations,
+        applications => Applications,
+        commands => Commands,
+        on_reject => f12_action(required(<<"on_reject">>, Partner)),
+        remove_avps => RemovalRules
+    };
+f12_partner(_, _) ->
+    invalid(partners, invalid_structure).
+
+f12_removal_rules(Rules, Applications, Commands) when is_list(Rules) ->
+    Normalized = [f12_removal_rule(Rule) || Rule <- Rules],
+    unique_f12(Normalized, remove_avps, duplicate_value),
+    unique_f12(
+        [
+            {maps:get(application_id, Rule), maps:get(command_code, Rule), maps:get(path, Rule)}
+         || Rule <- Normalized
+        ],
+        remove_avps,
+        duplicate_path
+    ),
+    lists:foreach(
+        fun(#{application_id := ApplicationId, command_code := CommandCode}) ->
+            ensure(
+                lists:member(ApplicationId, Applications),
+                remove_avps,
+                application_not_allowed
+            ),
+            ensure(lists:member(CommandCode, Commands), remove_avps, command_not_allowed)
+        end,
+        Normalized
+    ),
+    Normalized;
+f12_removal_rules(_, _, _) ->
+    invalid(remove_avps, invalid_structure).
+
+f12_removal_rule(Rule) when is_map(Rule) ->
+    f12_keys(
+        Rule,
+        [<<"application_id">>, <<"command_code">>, <<"max_depth">>, <<"path">>],
+        remove_avps
+    ),
+    ApplicationId = integer(
+        required(<<"application_id">>, Rule),
+        remove_avps,
+        0,
+        16#FFFFFFFF
+    ),
+    CommandCode = integer(required(<<"command_code">>, Rule), remove_avps, 0, 16#FFFFFF),
+    MaxDepth = integer(required(<<"max_depth">>, Rule), remove_avps, 1, 8),
+    Path = f12_list(
+        required(<<"path">>, Rule),
+        remove_avps,
+        fun f12_removal_path_segment/1
+    ),
+    ensure(length(Path) =< MaxDepth, remove_avps, path_exceeds_max_depth),
+    ensure(
+        ApplicationId =:= 16777251 andalso
+            CommandCode >= 316 andalso CommandCode =< 323 andalso
+            Path =:= [#{vendor_id => 0, code => 301}] andalso
+            removable_drmp_command(CommandCode),
+        remove_avps,
+        unproven_removal
+    ),
+    #{
+        application_id => ApplicationId,
+        command_code => CommandCode,
+        max_depth => MaxDepth,
+        path => Path
+    };
+f12_removal_rule(_) ->
+    invalid(remove_avps, invalid_structure).
+
+f12_removal_path_segment(Segment) when is_map(Segment) ->
+    f12_keys(Segment, [<<"vendor_id">>, <<"code">>], remove_avps),
+    #{
+        vendor_id => integer(required(<<"vendor_id">>, Segment), remove_avps, 0, 16#FFFFFFFF),
+        code => integer(required(<<"code">>, Segment), remove_avps, 0, 16#FFFFFFFF)
+    };
+f12_removal_path_segment(_) ->
+    invalid(remove_avps, invalid_structure).
+
+removable_drmp_command(316) ->
+    optional_drmp('ULR');
+removable_drmp_command(317) ->
+    optional_drmp('CLR');
+removable_drmp_command(318) ->
+    optional_drmp('AIR');
+removable_drmp_command(319) ->
+    optional_drmp('IDR');
+removable_drmp_command(320) ->
+    optional_drmp('DSR');
+removable_drmp_command(321) ->
+    optional_drmp('PUR');
+removable_drmp_command(322) ->
+    optional_drmp('RSR');
+removable_drmp_command(323) ->
+    optional_drmp('NOR');
+removable_drmp_command(_) ->
+    false.
+
+optional_drmp(Command) ->
+    Dictionary = opendsc_s6a_r19,
+    case {Dictionary:avp_header('DRMP'), Dictionary:avp_arity(Command)} of
+        {{301, _Flags, undefined}, Arity} ->
+            lists:keyfind('DRMP', 1, Arity) =:= {'DRMP', {0, 1}};
+        _ ->
+            false
+    end.
+
+peer_identifier_value(Value) ->
+    peer_identifier(Value, peer_ids).
+
+f12_role(Role) when is_map(Role) ->
+    f12_keys(Role, [<<"realm">>, <<"application_id">>, <<"role">>], roles),
+    Selected =
+        case required(<<"role">>, Role) of
+            <<"relay">> -> relay;
+            <<"proxy">> -> proxy;
+            _ -> invalid(roles, invalid_role)
+        end,
+    #{
+        realm => realm_identity(required(<<"realm">>, Role), realm),
+        application_id => integer(
+            required(<<"application_id">>, Role), application_id, 0, 16#FFFFFFFF
+        ),
+        role => Selected
+    };
+f12_role(_) ->
+    invalid(roles, invalid_structure).
+
+f12_action(Action) when is_map(Action) ->
+    case required(<<"action">>, Action) of
+        <<"discard">> ->
+            f12_keys(Action, [<<"action">>], on_reject),
+            #{action => discard};
+        <<"answer">> ->
+            f12_keys(Action, [<<"action">>, <<"result_code">>], on_reject),
+            Code = required(<<"result_code">>, Action),
+            ensure(
+                is_integer(Code, 3000, 3999) orelse is_integer(Code, 5000, 5999),
+                on_reject,
+                invalid_result_code
+            ),
+            #{action => answer, result_code => Code};
+        _ ->
+            invalid(on_reject, invalid_action)
+    end;
+f12_action(_) ->
+    invalid(on_reject, invalid_structure).
+
+f12_keys(Map, Allowed, Key) ->
+    ensure(maps:keys(Map) -- Allowed =:= [], Key, unknown_field).
+
+f12_list(Values, Key, Normalize) when is_list(Values) ->
+    Normalized = [Normalize(Value) || Value <- Values],
+    unique_f12(Normalized, Key, duplicate_value),
+    Normalized;
+f12_list(_, Key, _) ->
+    invalid(Key, invalid_structure).
+
+f12_realms(Values, Key) ->
+    Realms = f12_list(Values, Key, fun(Value) -> realm_identity(Value, Key) end),
+    unique_f12([identity_realm(Realm) || Realm <- Realms], Key, duplicate_value),
+    Realms.
+
+unique_f12(Values, Key, Reason) ->
+    ensure(length(Values) =:= length(lists:usort(Values)), Key, Reason).
 
 listeners(L, Key, Transport) when is_list(L) ->
     [
@@ -1013,7 +1270,15 @@ decode(Data, Context) when is_map(Context) ->
         Root = json_object(Data),
         validate_root(Root, Context),
         Version = maps:get(<<"schema_version">>, Root, 1),
-        ensure(Version =:= 1 orelse Version =:= 2, schema_version, unsupported_schema),
+        ensure(Version =:= 1 orelse Version =:= 2 orelse Version =:= 3,
+            schema_version, unsupported_schema),
+        ensure(
+            Version =:= 3 orelse
+                (not maps:is_key(<<"partners">>, Root) andalso
+                    not maps:is_key(<<"roles">>, Root)),
+            schema_version,
+            unsupported_schema
+        ),
         Peers = required(<<"peers">>, Root),
         Routes = maps:get(<<"routes">>, Root, []),
         ensure(is_list(Peers) andalso is_list(Routes), document, invalid_structure),
@@ -1031,10 +1296,13 @@ decode(Data, Context) when is_map(Context) ->
             [] ->
                 BoundPeers = bind_peers(Ps, Version, Context),
                 Metadata = metadata(Root, Context),
+                {Partners, Roles} = f12_candidates(Version, Root, BoundPeers),
                 Operational = #{
-                    schema_version => 2,
+                    schema_version => 3,
                     peers => BoundPeers,
                     routes => Rs,
+                    partners => Partners,
+                    roles => Roles,
                     sctp_parameter_sets => maps:map(fun(_, {ok, Params}) -> Params end, Sets)
                 },
                 Complete =
@@ -1042,7 +1310,7 @@ decode(Data, Context) when is_map(Context) ->
                         undefined -> Operational;
                         _ -> Operational#{default_route => Default}
                     end,
-                {ok, Complete, Metadata#{source_schema => Version, migrated => Version =:= 1}};
+                {ok, Complete, Metadata#{source_schema => Version, migrated => Version =/= 3}};
             _ ->
                 rejection([maps:with([index, field, reason], D) || D <- Diagnostics])
         end
@@ -1146,6 +1414,8 @@ validate_root(Root, Context) ->
         <<"routes">>,
         <<"default_route">>,
         <<"sctp_parameter_sets">>,
+        <<"partners">>,
+        <<"roles">>,
         <<"version">>,
         <<"history">>,
         <<"sha256">>
@@ -1172,13 +1442,30 @@ validate_root(Root, Context) ->
         error -> ok
     end.
 
+f12_candidates(3, Root, Peers) ->
+    case validate_f12_candidates(
+        maps:get(<<"partners">>, Root, []),
+        maps:get(<<"roles">>, Root, []),
+        Peers
+    ) of
+        {ok, #{partners := Partners, roles := Roles}} ->
+            {Partners, Roles};
+        {error, #{reasons := [#{field := Field, reason := Reason} | _]}} ->
+            invalid(Field, Reason);
+        {error, _} ->
+            invalid(document, invalid_f12_configuration)
+    end;
+f12_candidates(_, _, _) ->
+    {[], []}.
+
 bind_peers(Peers, Version, Context) ->
     Catalogue = maps:get(listener_catalogue, Context, #{}),
     ensure(is_map(Catalogue), listener_catalogue, invalid_type),
     Legacy =
         case Version of
             1 -> legacy_map(maps:get(legacy_inbound_listener_map, Context, #{}), Catalogue);
-            2 -> #{}
+            2 -> #{};
+            3 -> #{}
         end,
     {Bound, _} = lists:mapfoldl(
         fun
@@ -1188,9 +1475,9 @@ bind_peers(Peers, Version, Context) ->
                 ensure(map_size(Catalogue) > 0, listener_id, catalogue_required),
                 EndpointId =
                     case {Version, maps:find(listener_id, P)} of
-                        {2, {ok, Ref}} ->
+                        {V, {ok, Ref}} when V =:= 2 orelse V =:= 3 ->
                             Ref;
-                        {2, error} ->
+                        {V, error} when V =:= 2 orelse V =:= 3 ->
                             invalid(listener_id, missing_field);
                         {1, {ok, _}} ->
                             invalid(listener_id, requires_schema_2);

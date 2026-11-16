@@ -712,35 +712,38 @@ apply_queued_callers_conflict_on_active_version_test() ->
         Pid = whereis(opendsc_config),
         ok = sys:suspend(Pid),
         Parent = self(),
-        First = spawn_apply_caller(
-            Parent,
-            first,
-            1,
-            runtime_document([
-                runtime_route(<<"first.example.net">>)
-            ])
-        ),
-        receive
-            {apply_caller_ready, first} -> ok
-        after 1000 -> error(first_caller_not_ready)
-        end,
-        Second = spawn_apply_caller(
-            Parent,
-            second,
-            1,
-            runtime_document([
-                runtime_route(<<"second.example.net">>)
-            ])
-        ),
-        receive
-            {apply_caller_ready, second} -> ok
-        after 1000 -> error(second_caller_not_ready)
-        end,
-        try
-            ?assert(wait_for_queue(Pid, 2, 1000))
-        after
-            ok = sys:resume(Pid)
-        end,
+        {First, Second} =
+            try
+                FirstCaller = spawn_apply_caller(
+                    Parent,
+                    first,
+                    1,
+                    runtime_document([
+                        runtime_route(<<"first.example.net">>)
+                    ])
+                ),
+                receive
+                    {apply_caller_ready, first} -> ok
+                after 1000 -> error(first_caller_not_ready)
+                end,
+                ?assert(wait_for_queue(Pid, 1, 1000)),
+                SecondCaller = spawn_apply_caller(
+                    Parent,
+                    second,
+                    1,
+                    runtime_document([
+                        runtime_route(<<"second.example.net">>)
+                    ])
+                ),
+                receive
+                    {apply_caller_ready, second} -> ok
+                after 1000 -> error(second_caller_not_ready)
+                end,
+                ?assert(wait_for_queue(Pid, 2, 1000)),
+                {FirstCaller, SecondCaller}
+            after
+                ok = sys:resume(Pid)
+            end,
         FirstResult = receive_apply_result(first, First),
         SecondResult = receive_apply_result(second, Second),
         ?assertMatch({ok, #{outcome := applied, version := 2}}, FirstResult),
@@ -2062,7 +2065,7 @@ legacy_seed_migration_records_assigned_version_test() ->
             {ok, Bytes} = file:read_file(Primary),
             ?assertMatch(
                 #{
-                    <<"schema_version">> := 2,
+                    <<"schema_version">> := 3,
                     <<"version">> := 2,
                     <<"peers">> := [
                         #{<<"id">> := <<"legacy">>, <<"listener_id">> := <<"tcp-primary">>}
@@ -2074,9 +2077,14 @@ legacy_seed_migration_records_assigned_version_test() ->
         ?assertEqual(
             [
                 #{
+                    <<"version">> => 1,
+                    <<"source_schema_version">> => 2,
+                    <<"target_schema_version">> => 3
+                },
+                #{
                     <<"version">> => 2,
                     <<"source_schema_version">> => 1,
-                    <<"target_schema_version">> => 2
+                    <<"target_schema_version">> => 3
                 }
             ],
             migration_events(captured_config_logs())
@@ -2100,14 +2108,24 @@ legacy_runtime_migration_records_conversion_before_apply_test() ->
                     #{
                         <<"version">> => 2,
                         <<"source_schema_version">> => 1,
-                        <<"target_schema_version">> => 2
+                        <<"target_schema_version">> => 3
+                    },
+                    #{
+                        <<"version">> => 3,
+                        <<"source_schema_version">> => 2,
+                        <<"target_schema_version">> => 3
                     }
                 ],
                 migration_events(Events)
             ),
             Names = [Name || #{<<"event">> := Name} <- Events],
             ?assertEqual(
-                [<<"config.migrated">>, <<"config.applied">>, <<"config.applied">>],
+                [
+                    <<"config.migrated">>,
+                    <<"config.applied">>,
+                    <<"config.migrated">>,
+                    <<"config.applied">>
+                ],
                 [
                     Name
                  || Name <- Names, lists:member(Name, [<<"config.migrated">>, <<"config.applied">>])
@@ -2129,7 +2147,7 @@ legacy_conversion_does_not_imply_activation_test() ->
             ),
             Events = captured_config_logs(),
             ?assertEqual(
-                [#{<<"source_schema_version">> => 1, <<"target_schema_version">> => 2}],
+                [#{<<"source_schema_version">> => 1, <<"target_schema_version">> => 3}],
                 migration_events(Events)
             ),
             ?assertEqual([], event_versions(<<"config.applied">>, Events)),
@@ -2187,7 +2205,7 @@ legacy_last_known_good_migrates_under_new_version() ->
                     ?assertMatch(
                         #{
                             <<"version">> := 6,
-                            <<"schema_version">> := 2,
+                            <<"schema_version">> := 3,
                             <<"peers">> := [
                                 #{<<"id">> := <<"legacy">>, <<"listener_id">> := <<"spare">>}
                             ]
@@ -2243,9 +2261,14 @@ legacy_last_known_good_migrates_under_new_version() ->
         ?assertEqual(
             [
                 #{
+                    <<"version">> => 1,
+                    <<"source_schema_version">> => 2,
+                    <<"target_schema_version">> => 3
+                },
+                #{
                     <<"version">> => 6,
                     <<"source_schema_version">> => 1,
-                    <<"target_schema_version">> => 2
+                    <<"target_schema_version">> => 3
                 }
             ],
             migration_events(Events)
@@ -2330,7 +2353,7 @@ legacy_recovery_promotion_retry_keeps_newer_primary() ->
                     {ok, LegacyExport} = opendsc_config:export(5),
                     ?assertMatch(
                         #{
-                            <<"schema_version">> := 2,
+                            <<"schema_version">> := 3,
                             <<"peers">> := [
                                 #{<<"id">> := <<"legacy">>, <<"listener_id">> := <<"spare">>}
                             ]
@@ -4807,7 +4830,7 @@ apply_export_strips_managed_base_metadata_test() ->
         ),
         {ok, Export} = opendsc_config:export(Version),
         Exported = json:decode(Export),
-        ?assertEqual(2, maps:get(<<"schema_version">>, Exported)),
+        ?assertEqual(3, maps:get(<<"schema_version">>, Exported)),
         ?assertNot(maps:is_key(<<"version">>, Exported)),
         ?assertNot(maps:is_key(<<"history">>, Exported)),
         ?assertNot(maps:is_key(<<"sha256">>, Exported)),
@@ -4817,7 +4840,14 @@ apply_export_strips_managed_base_metadata_test() ->
             [],
             maps:keys(
                 maps:without(
-                    [<<"schema_version">>, <<"peers">>, <<"routes">>, <<"sctp_parameter_sets">>],
+                    [
+                        <<"schema_version">>,
+                        <<"peers">>,
+                        <<"routes">>,
+                        <<"sctp_parameter_sets">>,
+                        <<"partners">>,
+                        <<"roles">>
+                    ],
                     Exported
                 )
             )

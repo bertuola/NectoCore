@@ -43,6 +43,9 @@ Post-design re-check: no new violations.
 - Peer entry gains `transport`; `peer_options/1` emits all `ip`/`raddr`
   entries, `{unordered, true}`, SCTP socket options and `bind_to_device`.
 - A poller in the transport process reads per-address state each second.
+- The two-second event/alarm deadline starts at the kernel-reported path state
+  change (owner clarification, 2026-11-12). Measure physical-to-kernel detection
+  separately; retain the existing default timers.
 - Risks: polling resolution (R2); no SACK frequency (R3); breaking F1 change
   touches fixtures and tests; `bind_to_device` privileges (R5); SCTP
   unavailable locally.

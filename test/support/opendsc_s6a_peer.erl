@@ -1,6 +1,6 @@
 -module(opendsc_s6a_peer).
 -include_lib("diameter/include/diameter.hrl").
--export([request/4, request/5, answer/1, encode/1, decode/1, values/2, auth_vector/0]).
+-export([request/4, request/5, answer/1, answer/2, encode/1, decode/1, values/2, auth_vector/0]).
 
 -define(APP_ID, 16777251).
 -define(VENDOR, 10415).
@@ -34,22 +34,30 @@ request(OriginHost, Command, Hop, End, Retransmitted)
         ] ++ command_avps(Command) ++ [
             proxy_info(<<"proxy-a.example.net">>, <<"proxy-state-a">>),
             proxy_info(<<"proxy-b.example.net">>, <<"proxy-state-b">>),
-            s6a_avp(9999, <<"opaque-private-marker">>)
+            optional_s6a_avp(9999, <<"opaque-private-marker">>)
         ]
     }.
 
-answer(#diameter_packet{header = H, avps = RequestAvps}) ->
+answer(Packet) ->
+    answer(Packet, 2001).
+
+answer(#diameter_packet{header = H, avps = RequestAvps}, ResultCode) ->
+    IsError = ResultCode >= 3000 andalso ResultCode < 5000,
     #diameter_packet{
-        header = H#diameter_header{is_request = false, is_error = false,
-            is_retransmitted = false},
-        avps = [base_avp(263, ?SESSION), base_avp(268, <<2001:32>>),
-            base_avp(277, <<0:32>>), base_avp(264, <<"hss.example.net">>),
-            base_avp(296, <<"home.example.net">>)] ++
-            case H#diameter_header.cmd_code of
-                318 -> [auth_vector()];
-                316 -> []
-            end ++
-            [base_avp(9998, <<"opaque-answer-marker">>)] ++
+        header = H#diameter_header{is_request = false,
+            is_error = IsError, is_retransmitted = false},
+        avps = [base_avp(263, ?SESSION), base_avp(268, <<ResultCode:32>>)] ++
+            case IsError of
+                true -> [];
+                false ->
+                    [base_avp(277, <<0:32>>)] ++
+                        case H#diameter_header.cmd_code of
+                            318 -> [auth_vector()];
+                            316 -> []
+                        end
+            end ++ [base_avp(264, <<"hss.example.net">>),
+                base_avp(296, <<"home.example.net">>)] ++
+            [optional_base_avp(9998, <<"opaque-answer-marker">>)] ++
             values(284, #diameter_packet{avps = RequestAvps})
     }.
 
@@ -83,12 +91,23 @@ command_avps(318) ->
 base_avp(Code, Data) ->
     #diameter_avp{code = Code, data = Data, is_mandatory = true}.
 
+optional_base_avp(Code, Data) ->
+    #diameter_avp{code = Code, data = Data, is_mandatory = false}.
+
 s6a_avp(Code, Data) ->
     #diameter_avp{
         code = Code,
         vendor_id = ?VENDOR,
         data = Data,
         is_mandatory = true
+    }.
+
+optional_s6a_avp(Code, Data) ->
+    #diameter_avp{
+        code = Code,
+        vendor_id = ?VENDOR,
+        data = Data,
+        is_mandatory = false
     }.
 
 proxy_info(Host, State) ->

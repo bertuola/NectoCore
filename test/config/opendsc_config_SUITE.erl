@@ -524,9 +524,7 @@ child_case(warm_api_changes, Fixture) ->
                 with_peer(maps:get(c, Ports), c, fun(C) ->
                     with_peer(maps:get(d, Ports), d, fun(D) ->
                         BeforePairRemove = snapshot(),
-                        RemovePair = #{
-                            <<"schema_version">> => 2,
-                            <<"peers">> => [peer(c), peer(d)],
+                        RemovePair = (document([c, d]))#{
                             <<"routes">> => [
                                 #{
                                     <<"realm">> => <<"target.example.net">>,
@@ -581,11 +579,22 @@ child_case(warm_outbound_targeted, Fixture) ->
                 Host2 = <<Id2/binary, ".example.net">>,
                 Out1 = outbound_peer(Id1, Port1),
                 Out2 = outbound_peer(Id2, Port2),
-                Candidate = (document([a, b]))#{
+                Base = document([a, b]),
+                Candidate = Base#{
                     <<"peers">> => [peer(a), peer(b), Out1, Out2],
                     <<"routes">> => [
                         #{<<"realm">> => <<"target.example.net">>, <<"peer_id">> => Id1}
-                    ]
+                    ],
+                    <<"partners">> => [
+                        Partner#{
+                            <<"outbound_destination_realms">> =>
+                                lists:usort(
+                                    maps:get(<<"outbound_destination_realms">>, Partner) ++
+                                        [Host1, Host2]
+                                )
+                        }
+                     || Partner <- maps:get(<<"partners">>, Base)
+                    ] ++ [screening_partner_binary(Id1), screening_partner_binary(Id2)]
                 },
                 {ok, #{version := Added}} =
                     opendsc_config:apply(maps:get(version, Before), Candidate),
@@ -610,7 +619,12 @@ child_case(warm_outbound_targeted, Fixture) ->
                         relay(A, S2, Host2),
                         BeforeRemove = snapshot(),
                         RemoveFirst = RoutedToSecond#{
-                            <<"peers">> => [peer(a), peer(b), Out2]
+                            <<"peers">> => [peer(a), peer(b), Out2],
+                            <<"partners">> => [
+                                Partner
+                             || Partner <- maps:get(<<"partners">>, RoutedToSecond),
+                                maps:get(<<"id">>, Partner) =/= Id1
+                            ]
                         },
                         Worker = apply_async(BeforeRemove, RemoveFirst),
                         Header = receive_dpr(S1),
@@ -1212,9 +1226,12 @@ child_case(
         end)
     end);
 child_case(same_id_retry, Fixture) ->
-    with_runtime(Fixture, fun(Ports, Before, A, B) ->
+    with_runtime_without_initial_relay(Fixture, fun(Ports, Before, A, B) ->
+        {ok, #{version := BaselineVersion}} =
+            opendsc_config:apply(maps:get(version, Before), screened_document([a, b])),
+        relay(A, B),
         {ok, #{version := Version}} = opendsc_config:apply(
-            maps:get(version, Before), retry_document()
+            BaselineVersion, retry_document()
         ),
         with_peer(maps:get(c, Ports), c, fun(C) ->
             Parent = self(),
@@ -1242,7 +1259,7 @@ child_case(same_id_retry, Fixture) ->
                 end,
             OldRevision = maps:get(<<"b">>, maps:get(revisions, Captured)),
             Replacement = (peer(b))#{<<"listener_id">> => <<"d">>},
-            NewDocument = (document([a, b, c]))#{
+            NewDocument = (screened_document([a, b, c]))#{
                 <<"peers">> => [peer(a), Replacement, peer(c)]
             },
             Worker = apply_async(#{version => Version}, NewDocument),
@@ -1619,10 +1636,10 @@ child_case(startup_legacy_managed_primary, Fixture) ->
             <<"b">> => <<"b">>,
             <<"unused-peer">> => <<"d">>
         },
-        [Current, Older] = [
-            legacy_stored_document(Version, Ids, RoutePeer)
-         || {Version, Ids, RoutePeer} <- [{5, [a, b], <<"b">>}, {4, [a], <<"a">>}]
-        ],
+        Current = legacy_stored_document(5, [a, b], <<"b">>, 2),
+        Older = legacy_stored_document(4, [a], <<"a">>, 1),
+        CurrentBytes = opendsc_config_store:canonical(Current),
+        OlderBytes = opendsc_config_store:canonical(Older),
         Primary = Current#{
             <<"history">> => [
                 maps:with([<<"version">>, <<"sha256">>], Current),
@@ -1641,6 +1658,8 @@ child_case(startup_legacy_managed_primary, Fixture) ->
             end,
             [Current, Older]
         ),
+        ?assertEqual(CurrentBytes, bytes(filename:join(VersionsDir, "5.json"))),
+        ?assertEqual(OlderBytes, bytes(filename:join(VersionsDir, "4.json"))),
         ok = file:write_file(
             maps:get(peers_file, Fixture), opendsc_config_store:canonical(Primary)
         ),
@@ -1663,15 +1682,27 @@ child_case(startup_legacy_managed_primary, Fixture) ->
             [Version, Version - 1],
             [maps:get(version, Entry) || Entry <- maps:get(versions, History)]
         ),
-        #{<<"schema_version">> := 2, <<"history">> := Manifest} =
+        #{<<"schema_version">> := 3, <<"history">> := Manifest} =
             json:decode(bytes(maps:get(peers_file, Fixture))),
         ?assertEqual(
             [Version, Version - 1],
             [maps:get(<<"version">>, Entry) || Entry <- Manifest]
         ),
+        lists:foreach(
+            fun(#{<<"version">> := RetainedVersion, <<"sha256">> := Digest}) ->
+                RetainedPath = filename:join(
+                    VersionsDir, integer_to_list(RetainedVersion) ++ ".json"
+                ),
+                RetainedDocument = json:decode(bytes(RetainedPath)),
+                ?assertEqual(3, maps:get(<<"schema_version">>, RetainedDocument)),
+                ?assertEqual(Digest, maps:get(<<"sha256">>, RetainedDocument)),
+                ?assertEqual(ok, opendsc_config_store:verify(RetainedDocument, stored))
+            end,
+            Manifest
+        ),
         {ok, CurrentExport} = opendsc_config:export(Version),
         #{
-            <<"schema_version">> := 2,
+            <<"schema_version">> := 3,
             <<"peers">> := CurrentPeers,
             <<"routes">> := [#{<<"peers">> := [#{<<"peer_id">> := <<"b">>}]}]
         } =
@@ -1685,17 +1716,38 @@ child_case(startup_legacy_managed_primary, Fixture) ->
         ),
         {ok, OlderExport} = opendsc_config:export(Version - 1),
         #{
-            <<"schema_version">> := 2,
+            <<"schema_version">> := 3,
             <<"peers">> := [OlderPeer],
             <<"routes">> := [#{<<"peers">> := [#{<<"peer_id">> := <<"a">>}]}]
         } = json:decode(OlderExport),
         ?assertEqual(<<"a">>, maps:get(<<"id">>, OlderPeer)),
+        ?assertEqual(
+            #{available => true, version => Version},
+            maps:get(last_known_good, History)
+        ),
         Events = logs(),
         ?assertEqual([Version], config_event_versions(<<"config.migrated">>, Events)),
         ?assertEqual([], config_event_versions(<<"config.applied">>, Events)),
         [Migrated] = [Event || #{<<"event">> := <<"config.migrated">>} = Event <- Events],
-        ?assertEqual(1, opendsc_log_test_helpers:field(Migrated, <<"source_schema_version">>)),
-        ?assertEqual(2, opendsc_log_test_helpers:field(Migrated, <<"target_schema_version">>))
+        ?assertEqual(2, opendsc_log_test_helpers:field(Migrated, <<"source_schema_version">>)),
+        ?assertEqual(3, opendsc_log_test_helpers:field(Migrated, <<"target_schema_version">>)),
+        OlderContent = maps:without(
+            [<<"version">>, <<"sha256">>, <<"history">>], json:decode(OlderExport)
+        ),
+        {ok, #{
+            version := RolledBackVersion,
+            persisted := true,
+            rollback_source := SourceVersion
+        }} = opendsc_config:rollback(Version, Version - 1),
+        ?assertEqual(Version - 1, SourceVersion),
+        ?assert(RolledBackVersion > Version),
+        {ok, RolledBackExport} = opendsc_config:export(RolledBackVersion),
+        ?assertEqual(
+            OlderContent,
+            maps:without(
+                [<<"version">>, <<"sha256">>, <<"history">>], json:decode(RolledBackExport)
+            )
+        )
     end);
 child_case(registry_restart_after_apply, Fixture) ->
     with_runtime(Fixture, fun(Ports, Before, A, B) ->
@@ -1936,7 +1988,7 @@ warm_trace({same_id, _Index}, Ports, A, B) ->
     relay(A, B).
 
 retry_document() ->
-    (document([a, b, c]))#{
+    (screened_document([a, b, c]))#{
         <<"routes">> => [
             #{
                 <<"realm">> => <<"target.example.net">>,
@@ -1964,13 +2016,31 @@ with_runtime(Fixture, Fun) ->
 with_runtime(Fixture, Overrides, Fun) ->
     Ports = maps:get(ports, Fixture),
     Environment = maps:merge(runtime_environment(Fixture), Overrides),
-    Seed = document(maps:get(initial_peers, Fixture, [a, b])),
+    InitialPeers = maps:get(initial_peers, Fixture, [a, b]),
+    Seed = seed_document(InitialPeers),
     ok = opendsc_config_test_support:write_document(Fixture, Seed),
+    start(Environment, Fixture),
+    {ok, SeedSnapshot} = opendsc_config:snapshot(),
+    {ok, #{persisted := true}} =
+        opendsc_config:apply(maps:get(version, SeedSnapshot), document(InitialPeers)),
+    ok = application:stop(opendsc),
     start(Environment, Fixture),
     Before = snapshot(),
     with_peer(maps:get(a, Ports), a, fun(A) ->
         with_peer(maps:get(b, Ports), b, fun(B) ->
             relay(A, B),
+            Fun(Ports, Before, A, B)
+        end)
+    end).
+
+with_runtime_without_initial_relay(Fixture, Fun) ->
+    Ports = maps:get(ports, Fixture),
+    Seed = seed_document(maps:get(initial_peers, Fixture, [a, b])),
+    ok = opendsc_config_test_support:write_document(Fixture, Seed),
+    start(runtime_environment(Fixture), Fixture),
+    Before = snapshot(),
+    with_peer(maps:get(a, Ports), a, fun(A) ->
+        with_peer(maps:get(b, Ports), b, fun(B) ->
             Fun(Ports, Before, A, B)
         end)
     end).
@@ -2070,11 +2140,39 @@ snapshot() ->
 
 document(Ids) ->
     (opendsc_config_test_support:document([peer(Id) || Id <- Ids]))#{
+        <<"schema_version">> => 3,
+        <<"routes">> => [
+            #{
+                <<"realm">> => <<"target.example.net">>, <<"peer_id">> => <<"b">>
+            }
+        ],
+        <<"partners">> => [screening_partner(Id) || Id <- Ids]
+    }.
+
+seed_document(Ids) ->
+    (opendsc_config_test_support:document([peer(Id) || Id <- Ids]))#{
         <<"routes">> => [
             #{
                 <<"realm">> => <<"target.example.net">>, <<"peer_id">> => <<"b">>
             }
         ]
+    }.
+
+screened_document(Ids) ->
+    document(Ids).
+
+screening_partner(Id) ->
+    screening_partner_binary(atom_to_binary(Id)).
+
+screening_partner_binary(Id) ->
+    #{
+        <<"id">> => Id,
+        <<"peer_ids">> => [Id],
+        <<"inbound_origin_realms">> => [<<"example.net">>],
+        <<"outbound_destination_realms">> => [<<"target.example.net">>],
+        <<"applications">> => [16777251],
+        <<"commands">> => [316],
+        <<"on_reject">> => #{<<"action">> => <<"answer">>, <<"result_code">> => 3003}
     }.
 
 peer(a) ->
@@ -2102,20 +2200,31 @@ changed_document(Index) ->
     Base = document([a, b]),
     Base#{
         <<"routes">> => maps:get(<<"routes">>, Base) ++
-            [
-                #{<<"realm">> => changed_realm(Index), <<"peer_id">> => <<"b">>}
-            ]
+            [#{<<"realm">> => changed_realm(Index), <<"peer_id">> => <<"b">>}],
+        <<"partners">> => [
+            Partner#{
+                <<"outbound_destination_realms">> =>
+                    lists:usort(
+                        maps:get(<<"outbound_destination_realms">>, Partner) ++
+                            [changed_realm(Index)]
+                    )
+            }
+         || Partner <- maps:get(<<"partners">>, Base)
+        ]
     }.
 
 changed_realm(Index) ->
     <<"changed-", (integer_to_binary(Index))/binary, ".example.net">>.
 
-legacy_stored_document(Version, Ids, RoutePeer) ->
+legacy_stored_document(Version, Ids, RoutePeer, SchemaVersion) ->
     Content = #{
-        <<"schema_version">> => 1,
+        <<"schema_version">> => SchemaVersion,
         <<"version">> => Version,
         <<"peers">> => [
-            maps:remove(<<"listener_id">>, peer(Id))
+            case SchemaVersion of
+                1 -> maps:remove(<<"listener_id">>, peer(Id));
+                2 -> peer(Id)
+            end
          || Id <- Ids
         ],
         <<"routes">> => [#{<<"realm">> => <<"target.example.net">>, <<"peer_id">> => RoutePeer}]
@@ -2226,7 +2335,15 @@ cer(Id) ->
 
 cer(Id, Address) ->
     Host = maps:get(<<"origin_host">>, peer(Id)),
-    opendsc_test_peer:cer(Host, <<"example.net">>, Address).
+    opendsc_test_peer:packet([
+        'CER',
+        {'Origin-Host', Host},
+        {'Origin-Realm', <<"example.net">>},
+        {'Host-IP-Address', [Address]},
+        {'Vendor-Id', 10415},
+        {'Product-Name', <<"test">>},
+        {'Auth-Application-Id', [16#FFFFFFFF, 16777251]}
+    ]).
 
 relay(Source, Target) ->
     relay(Source, Target, <<"b.example.net">>).
@@ -2239,7 +2356,13 @@ relay(Source, Target, TargetHost) ->
     ?assertEqual(316, Header#diameter_header.cmd_code),
     #diameter_packet{bin = Answer} = diameter_codec:encode(diameter_gen_relay, [
         Header#diameter_header{is_request = false},
+        #diameter_avp{
+            code = 263,
+            is_mandatory = true,
+            data = <<"synthetic-private-session-marker">>
+        },
         #diameter_avp{code = 268, is_mandatory = true, data = <<2001:32>>},
+        #diameter_avp{code = 277, is_mandatory = true, data = <<0:32>>},
         #diameter_avp{code = 264, is_mandatory = true, data = TargetHost},
         #diameter_avp{code = 296, is_mandatory = true, data = <<"example.net">>}
     ]),
@@ -2269,19 +2392,18 @@ reject_realm(Source, Realm, Codes) ->
     ?assert(lists:member(diameter_gen_base_rfc6733:'#get-'('Result-Code', Message), Codes)).
 
 request(Hop, Realm) ->
+    #diameter_packet{header = Header, avps = Avps} =
+        opendsc_s6a_peer:request(<<"a.example.net">>, 316, Hop, Hop, false),
+    UpdatedAvps = [
+        case Avp of
+            #diameter_avp{code = 283} -> Avp#diameter_avp{data = Realm};
+            _ -> Avp
+        end
+     || Avp <- Avps
+    ],
     #diameter_packet{bin = Bin} = diameter_codec:encode(diameter_gen_relay, [
-        #diameter_header{
-            version = 1,
-            cmd_code = 316,
-            application_id = 16777251,
-            hop_by_hop_id = Hop,
-            end_to_end_id = Hop,
-            is_request = true,
-            is_proxiable = true
-        },
-        #diameter_avp{code = 264, is_mandatory = true, data = <<"a.example.net">>},
-        #diameter_avp{code = 296, is_mandatory = true, data = <<"example.net">>},
-        #diameter_avp{code = 283, is_mandatory = true, data = Realm}
+        Header
+        | UpdatedAvps
     ]),
     Bin.
 

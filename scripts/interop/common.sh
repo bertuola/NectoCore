@@ -311,6 +311,13 @@ interop_read_config() {
             TEST_DATA) TEST_DATA="$value" ;;
             LAB_AUTHORIZATION) LAB_AUTHORIZATION="$value" ;;
             TRANSPORT) TRANSPORT="$value" ;;
+            SCTP_MULTIHOMING) SCTP_MULTIHOMING="$value" ;;
+            LAB_SECONDARY_CIDR) LAB_SECONDARY_CIDR="$value" ;;
+            DSC_SECONDARY_IFACE) DSC_SECONDARY_IFACE="$value" ;;
+            DSC_SECONDARY_ADDR) DSC_SECONDARY_ADDR="$value" ;;
+            MME_SECONDARY_ADDR) MME_SECONDARY_ADDR="$value" ;;
+            HSS_SECONDARY_ADDR) HSS_SECONDARY_ADDR="$value" ;;
+            HSS_ALT_SECONDARY_ADDR) HSS_ALT_SECONDARY_ADDR="$value" ;;
             DSC_HOST) DSC_HOST="$value" ;;
             DSC_REALM) DSC_REALM="$value" ;;
             DSC_ADDR) DSC_ADDR="$value" ;;
@@ -415,6 +422,44 @@ interop_validate_id_list() {
     done
 }
 
+interop_validate_multihoming_addresses() {
+    local address previous
+    local -a values=()
+    case "${SCTP_MULTIHOMING:-disabled}" in
+        disabled) return 0 ;;
+        enabled) ;;
+        *) printf 'SCTP_MULTIHOMING must be disabled or enabled\n' >&2; return 1 ;;
+    esac
+    if [[ "$TRANSPORT" != sctp ]]; then
+        printf 'Multihoming requires SCTP\n' >&2
+        return 1
+    fi
+    for address in "$DSC_ADDR" "$MME_ADDR" "$HSS_ADDR" "$HSS_ALT_ADDR" \
+        "${DSC_SECONDARY_ADDR:-}" "${MME_SECONDARY_ADDR:-}" \
+        "${HSS_SECONDARY_ADDR:-}" "${HSS_ALT_SECONDARY_ADDR:-}"; do
+        interop_parse_ipv4 "$address" || return 1
+        for previous in "${values[@]}"; do
+            if ((INTEROP_IPV4_VALUE == previous)); then
+                printf 'Multihoming addresses must be distinct\n' >&2
+                return 1
+            fi
+        done
+        values+=("$INTEROP_IPV4_VALUE")
+    done
+}
+
+interop_validate_disjoint_networks() {
+    if ! python3 -B - "$1" "$2" <<'PY'
+import ipaddress
+import sys
+sys.exit(1 if ipaddress.ip_network(sys.argv[1]).overlaps(ipaddress.ip_network(sys.argv[2])) else 0)
+PY
+    then
+        printf 'Optional multihoming requires two valid non-overlapping CIDRs\n' >&2
+        return 1
+    fi
+}
+
 interop_preflight() {
     local config profile evidence_parent resolved owner mode identity host previous port
     local peer_metadata normalized observed_identity timer_value
@@ -444,6 +489,8 @@ interop_preflight() {
     local ALARM_HISTORY_PATH= DSC_UNIT= VENDOR_LICENSE_REF=
     local MME_REMOTE_PORT= HSS_REMOTE_PORT= HSS_ALT_REMOTE_PORT= TC_MS= TW_MS=
     local READINESS_TIMEOUT= CASE_TIMEOUT= CLEANUP_TIMEOUT= VENDOR_HOOK=
+    local SCTP_MULTIHOMING=disabled LAB_SECONDARY_CIDR= DSC_SECONDARY_IFACE=
+    local DSC_SECONDARY_ADDR= MME_SECONDARY_ADDR= HSS_SECONDARY_ADDR= HSS_ALT_SECONDARY_ADDR=
     config="$1"
     profile="$2"
     evidence_parent="$3"
@@ -486,6 +533,10 @@ interop_preflight() {
               "$normalized" == record_actual_value ||
               "$normalized" =~ (^|[^a-z0-9])[a-z][a-z0-9-]*\.[a-z][a-z0-9.-]*([^a-z0-9]|$) ]]; then
             printf 'Actual MME, primary HSS and alternate HSS product and Diameter versions are required\n' >&2
+            return 1
+        fi
+        if [[ "$normalized" =~ (^|[^a-z0-9])([0-9]{1,3}\.){3}[0-9]{1,3}([^a-z0-9]|$) ]]; then
+            printf 'Peer metadata must not contain IPv4-shaped values, including four-component versions\n' >&2
             return 1
         fi
     done
@@ -587,6 +638,19 @@ interop_preflight() {
     fi
     interop_validate_network "$DSC_IFACE" "$LAB_CIDR" "$DSC_ADDR" "$MME_ADDR" \
         "$HSS_ADDR" "$HSS_ALT_ADDR" || return 1
+    interop_validate_multihoming_addresses || return 1
+    if [[ "$SCTP_MULTIHOMING" == enabled ]]; then
+        if [[ "$profile" != local || "${INTEROP_MULTIHOMING_REQUESTED:-}" != 1 ||
+            -z "$VENDOR_HOOK" || "$DSC_SECONDARY_IFACE" == "$DSC_IFACE" ||
+            "$LAB_SECONDARY_CIDR" == "$LAB_CIDR" ]]; then
+            printf 'Use the optional local multihoming target with two isolated interfaces and a peer hook\n' >&2
+            return 1
+        fi
+        interop_validate_network "$DSC_SECONDARY_IFACE" "$LAB_SECONDARY_CIDR" \
+            "$DSC_SECONDARY_ADDR" "$MME_SECONDARY_ADDR" "$HSS_SECONDARY_ADDR" \
+            "$HSS_ALT_SECONDARY_ADDR" || return 1
+        interop_validate_disjoint_networks "$LAB_CIDR" "$LAB_SECONDARY_CIDR" || return 1
+    fi
     interop_validate_runtime || return 1
 }
 

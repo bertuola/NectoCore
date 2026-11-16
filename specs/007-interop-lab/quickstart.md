@@ -1,6 +1,6 @@
 # F7 Lab Quickstart
 
-This is the planned validation guide; it is not evidence that commercial
+This is the planned validation guide; it is not evidence that independent
 peers or CI credentials are available. See [lab contract](contracts/lab.md),
 [scenario matrix](contracts/scenarios.md), and
 [evidence contract](contracts/evidence.md).
@@ -12,7 +12,7 @@ end-to-end matrix, including direction-specific F1 lifecycle cases, F6
 unavailable-pool/direct-host exception cases, F4 structured logging and F5
 alarm recovery. Each trigger needs a trusted `VENDOR_HOOK` that returns the
 exact sanitized observation described in the runbook; direction-specific
-cases also require the hook's configure operation. Cases that the commercial
+cases also require the hook's configure operation. Cases that the independent
 peers or hook cannot perform remain explicitly blocked. The run stays
 non-passing until every required case and independent-run provenance gate is
 verified. The command writes a private `report-review.md`; it does not edit
@@ -30,13 +30,18 @@ configuration or hook support leaves the case blocked.
 ## Prerequisites
 
 - Linux development host with OTP 29.1.2 and rebar3 3.28.0 for OpenDSC.
-- Authorized commercial EPC MME/HSS containers or lab VMs, their supported
-  Diameter stack versions, and vendor-required license access.
+- Authorized, independently implemented MME/HSS peers, their pinned
+  Diameter stack versions, and any required license access. Open5GS v2.8.0
+  was selected for evaluation at source commit
+  `157f611a530e292e40ec50f9d23f0ef5d4fcd6a6` and runtime image digest
+  `sha256:012d47b034b3ace4fd2fa41e861cd2453bead9a50b12bb60f31c2c1be2209bdb`;
+  the source is AGPL-3.0. It is not yet a full-matrix deployment or acceptance
+  hook. Direct probes do not satisfy the F7 run requirements.
 - Distinct, stable test addresses for OpenDSC, the MME, and at least two
   eligible HSS endpoints (primary and alternate). Use an isolated test
   network; do not route test traffic to production.
 - Three distinct listener ports on the OpenDSC address, one for each inbound
-  peer, and corresponding commercial-peer configuration.
+  peer, and corresponding independent-peer configuration.
 - A dedicated test interface and test-only IPv4 CIDR configured privately.
   The local address and peers must belong to that CIDR, peer routes must be
   direct through that interface, and the interface must have no default
@@ -45,11 +50,12 @@ configuration or hook support leaves the case blocked.
   credentials.
 - Actual MME and HSS vendor, product, product-build, and Diameter stack
   versions and a non-placeholder `VENDOR_LICENSE_REF` recorded in the private
-  environment file; missing values block preflight. The reference identifies
-  vendor-approved access and is not proof that the license is valid.
+  environment file; missing values block preflight. For an open-source peer
+  the reference can identify its applicable license. The reference is not
+  proof of license compliance or peer independence.
 - For local capture, an approved packet-capture setup that persists
   only transport and Diameter common headers. Do not retain full AVP payloads.
-- For the CI subset, an authorized, pinned commercial MME/HSS service that
+- For the CI subset, an authorized, pinned independent MME/HSS service that
   runs without root, plus the runner's rootless isolated-network and
   header-capture prerequisites.
 
@@ -57,7 +63,7 @@ configuration or hook support leaves the case blocked.
 
 The lifecycle is available for the supported subset. The full F1–F6 and
 end-to-end matrix is not complete; unsupported cases remain blocked, and no
-commercial acceptance is implied.
+independent acceptance is implied.
 
 1. Use the existing ignored local environment file if present; do not
    overwrite it. Otherwise copy the example to the ignored path. Fill any
@@ -69,7 +75,7 @@ commercial acceptance is implied.
    create `interop-evidence/` with `mkdir -m 700 interop-evidence` or set its
    existing mode with `chmod 700 interop-evidence`. Preflight rejects group-
    or world-accessible configuration and evidence paths.
-2. Verify the vendor-provided container or VM configuration has a separate
+2. Verify the independent peer deployment has a separate
    fixed source address for every MME/HSS endpoint and no production route.
 3. Run:
 
@@ -87,7 +93,7 @@ commercial acceptance is implied.
    The command collects logs and stops only resources it started, including
    when a case fails.
 6. Review sanitized results and update `docs/interop/F7.md` with placeholders,
-   commercial MME/HSS product and stack versions, OpenDSC revision/runtime,
+   independent MME/HSS product and stack versions, OpenDSC revision/runtime,
    scenario outcomes, capture references, blockers, and sign-off status.
    Keep actual capture files in the ignored evidence directory.
 7. Repeat for single-homed SCTP after verifying kernel and F8 readiness.
@@ -104,9 +110,15 @@ implemented. `.github/workflows/interop.yml` is limited to manual dispatch on
 provisioning and the protected `commercial-interop` environment secret remain
 external setup prerequisites; CI acceptance is pending.
 
-The completed CI job will use the same authorized commercial MME/HSS implementation and
+The completed CI job will use the same authorized independent MME/HSS implementation and
 does not invoke `sudo`, modify host networking, or start a privileged
 container.
+
+The current `commercial-interop` workflow is not an Open5GS deployment hook.
+Do not pass evaluation binaries or images through that workflow as F7
+acceptance evidence. Local and CI must use the same pinned, fully supported
+deployment and trigger implementation; the Open5GS hook and trusted runner
+are not provisioned.
 
 ```sh
 make interop-ci
@@ -128,7 +140,7 @@ ordered acceptance sequence is maintained in
 [docs/development/testing.md](../../docs/development/testing.md). Record exact
 commands, runtime, exits, peer versions, run/artifact identifiers, and any
 external-service blocker in the feature result. Do not claim F7 acceptance
-until the commercial local and rootless CI evidence and required repository
+until the independent local and rootless CI evidence and required repository
 gates pass.
 
 ## Privacy and cleanup

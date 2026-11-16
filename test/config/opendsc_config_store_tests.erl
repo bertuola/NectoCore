@@ -47,7 +47,7 @@ seed_and_stored_metadata_are_distinct_test() ->
             maps:remove(<<"sha256">>, Document),
             Document#{<<"sha256">> => <<"invalid">>},
             Document#{<<"version">> => 0},
-            Document#{<<"schema_version">> => 3},
+            Document#{<<"schema_version">> => 2},
             Document#{<<"peers">> => [null]}
         ]
     ).
@@ -119,6 +119,32 @@ legacy_last_known_good_requires_its_original_digest_test() ->
             end,
             Bad
         )
+    end).
+
+schema2_history_and_last_known_good_preserve_original_bytes_test() ->
+    opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
+        {ok, _InitialStore} = opendsc_config_store:prepare(options(Fixture)),
+        Current = schema2_document(2),
+        Older = legacy_document(1, true),
+        Manifest = [entry(Current), entry(Older)],
+        Primary = Current#{<<"history">> => Manifest},
+        PrimaryBytes = opendsc_config_store:canonical(Primary),
+        CurrentBytes = opendsc_config_store:canonical(Current),
+        OlderBytes = opendsc_config_store:canonical(Older),
+        ok = file:write_file(maps:get(peers_file, Fixture), PrimaryBytes),
+        Versions = filename:join(maps:get(config_state_dir, Fixture), "versions"),
+        ok = write_private(version_path(Fixture, 2), CurrentBytes),
+        ok = write_private(version_path(Fixture, 1), OlderBytes),
+        Lkg = schema2_document(2),
+        LkgBytes = opendsc_config_store:canonical(Lkg),
+        ok = write_private(maps:get(last_known_good, Fixture), LkgBytes),
+        {ok, Store} = opendsc_config_store:prepare(options(Fixture)),
+        ?assertEqual({ok, Primary, [Current, Older]}, opendsc_config_store:load_primary(Store)),
+        ?assertEqual({ok, Lkg}, opendsc_config_store:load_last_known_good(Store)),
+        ?assertEqual(PrimaryBytes, bytes(maps:get(peers_file, Fixture))),
+        ?assertEqual(CurrentBytes, bytes(filename:join(Versions, "2.json"))),
+        ?assertEqual(OlderBytes, bytes(filename:join(Versions, "1.json"))),
+        ?assertEqual(LkgBytes, bytes(maps:get(last_known_good, Fixture)))
     end).
 
 publication_and_independent_lkg_test() ->
@@ -648,9 +674,18 @@ document(Version, Peers) ->
         json:encode(opendsc_config_test_support:document(Peers))
     ),
     {ok, Document} = opendsc_config_store:document(
-        Version, Operational#{schema_version => 2, sctp_parameter_sets => #{}}
+        Version, Operational#{schema_version => 3, sctp_parameter_sets => #{}}
     ),
     Document.
+
+schema2_document(Version) ->
+    Content = #{
+        <<"schema_version">> => 2,
+        <<"version">> => Version,
+        <<"peers">> => [],
+        <<"routes">> => []
+    },
+    Content#{<<"sha256">> => digest(Content)}.
 
 legacy_document(Version, ExplicitSchema) ->
     Base = #{<<"version">> => Version, <<"peers">> => [], <<"routes">> => []},
@@ -663,6 +698,11 @@ legacy_document(Version, ExplicitSchema) ->
         crypto:hash(sha256, opendsc_config_store:canonical(Content)), lowercase
     ),
     Content#{<<"sha256">> => Digest}.
+
+digest(Content) ->
+    binary:encode_hex(
+        crypto:hash(sha256, opendsc_config_store:canonical(Content)), lowercase
+    ).
 
 outbound() ->
     #{

@@ -50,6 +50,24 @@ case "$*" in
         ;;
     compile) exit 0 ;;
     shell*)
+        if [[ "${INTEROP_TEST_LOG_GATE_ONLY:-}" == true ]]; then
+            while (($#)); do
+                if [[ "$1" == --eval ]]; then
+                    prelude="${2%%receive after infinity*}"
+                    break
+                fi
+                shift
+            done
+            ERL_CRASH_DUMP=/dev/null erl -noshell -pa "$INTEROP_TEST_EBIN" -eval "
+                ok = opendsc_log:configure(),
+                $prelude
+                lists:foreach(fun(Name) ->
+                    true = logger:allow(opendsc_log_events:level(Name, #{}), opendsc_log)
+                end, [<<\"diameter.routing.selected\">>, <<\"diameter.routing.forwarded\">>]),
+                halt().
+            "
+            exit $?
+        fi
         printf '{"event":"diameter.peer.up"}\n{"event":"diameter.peer.up"}\n'
         printf '%s\n' "$$" >"$INTEROP_TEST_NODE_PID"
         exec sleep 30
@@ -63,6 +81,10 @@ cat >"$fixture/bin/tcpdump" <<'EOF'
 printf 'tcpdump version 4.99.5\n'
 EOF
 chmod 700 "$fixture/bin/"*
+export INTEROP_TEST_EBIN="$root/_build/default/lib/opendsc/ebin"
+node_evaluation="$(sed -n "s/.*--eval '\\(.*\\)'/\\1/p" "$fixture/scripts/interop/lab.sh")"
+[[ -n "$node_evaluation" ]]
+INTEROP_TEST_LOG_GATE_ONLY=true "$fixture/bin/rebar3" shell --eval "$node_evaluation"
 git -C "$fixture" add .gitignore .tool-versions Makefile bin scripts/interop src/opendsc.app.src
 git -C "$fixture" -c user.name="Interop fixture" -c user.email="interop-fixture@example.invalid" \
     commit -q -m "Create local lab fixture"

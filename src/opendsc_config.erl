@@ -193,6 +193,8 @@ to `opendsc_config_schema:schema/0`.
     version := pos_integer(),
     operational := operational(),
     routing := map(),
+    roles := opendsc_roles:roles(),
+    partner_policies := opendsc_screening:peer_policies(),
     peer_revisions := #{peer_id() => peer_revision()}
 }.
 -doc "One F10 durable generation and its canonical primary, retained history, and last-known-good documents for live backup. Introduced in 0.1.0.".
@@ -810,7 +812,14 @@ startup_from_primary(Bootstrap, Store, Context, Primary, History, Known, Recover
             of
                 true ->
                     startup_from_migrated_primary(
-                        Bootstrap, Store, Context, Primary, History, Known, Recovery
+                        Bootstrap,
+                        Store,
+                        Context,
+                        Primary,
+                        History,
+                        Known,
+                        Recovery,
+                        maps:get(source_schema, Metadata)
                     );
                 false ->
                     Version = maps:get(<<"version">>, Primary),
@@ -836,7 +845,9 @@ startup_from_primary(Bootstrap, Store, Context, Primary, History, Known, Recover
             startup_from_recovery(Bootstrap, Store, Context, Reason, Known, Recovery)
     end.
 
-startup_from_migrated_primary(Bootstrap, Store, Context, Primary, History, Known, Recovery) ->
+startup_from_migrated_primary(
+    Bootstrap, Store, Context, Primary, History, Known, Recovery, SourceSchema
+) ->
     PrimaryVersion = maps:get(<<"version">>, Primary),
     Sources = [
         Primary
@@ -855,7 +866,7 @@ startup_from_migrated_primary(Bootstrap, Store, Context, Primary, History, Known
                     case prepare_startup_snapshot(Version, Operational, Bootstrap) of
                         {ok, Snapshot} ->
                             report_migration(
-                                #{migrated => true, source_schema => 1}, Version
+                                #{migrated => true, source_schema => SourceSchema}, Version
                             ),
                             {ok, State0} = manager_state(
                                 Version,
@@ -903,7 +914,7 @@ migrated_documents([{Operational, _Source} | Rest], [Version | Versions], Acc) -
     end.
 
 is_legacy_managed_document(Document) ->
-    maps:get(<<"schema_version">>, Document, 1) =:= 1.
+    lists:member(maps:get(<<"schema_version">>, Document, 1), [1, 2]).
 
 record_startup_publication_obligations(State, History) ->
     Store0 = maps:get(store, State),
@@ -1098,7 +1109,7 @@ prepared_version({ok, _}, Version) -> Version;
 prepared_version({error, _}, _Version) -> undefined.
 
 report_migration(#{migrated := true, source_schema := Source}, Version) ->
-    Fields = #{source_schema_version => Source, target_schema_version => 2},
+    Fields = #{source_schema_version => Source, target_schema_version => 3},
     EventFields =
         case Version of
             undefined -> Fields;
@@ -2556,7 +2567,7 @@ export_content(Stored, State) ->
                 {error, _} ->
                     {error, unavailable_version}
             end;
-        2 ->
+        Version when Version =:= 2; Version =:= 3 ->
             {ok,
                 opendsc_config_store:canonical(
                     maps:without([<<"version">>, <<"sha256">>, <<"history">>], Stored)
@@ -2757,6 +2768,8 @@ legacy_recovery_usable(Document, State) ->
                 {error, _} -> false
             end;
         2 ->
+            true;
+        3 ->
             true
     end.
 
@@ -2784,6 +2797,8 @@ history_documents(State) ->
 
 prepare_valid_snapshot(Version, Operational, Bootstrap, Previous) ->
     Peers = maps:get(peers, Operational),
+    {ok, Roles} = opendsc_roles:compile(maps:get(roles, Operational)),
+    {ok, PartnerPolicies} = opendsc_screening:compile_partners(maps:get(partners, Operational)),
     Dictionaries = maps:get(application_dictionaries, Bootstrap, #{
         0 => opendsc_routing:base_dictionary()
     }),
@@ -2800,6 +2815,8 @@ prepare_valid_snapshot(Version, Operational, Bootstrap, Previous) ->
                 version => Version,
                 operational => Operational,
                 routing => Routing,
+                roles => Roles,
+                partner_policies => PartnerPolicies,
                 peer_revisions => peer_revisions(Peers, Previous)
             }};
         Diagnostics ->
@@ -2815,12 +2832,14 @@ prepare_valid_snapshot(Version, Operational, Bootstrap, Previous) ->
 
 valid_operational(
     #{
-        schema_version := 2,
+        schema_version := 3,
         peers := Peers,
         routes := Routes,
+        partners := Partners,
+        roles := Roles,
         sctp_parameter_sets := ParameterSets
     } = Operational
-) when is_list(Peers), is_list(Routes), is_map(ParameterSets) ->
+) when is_list(Peers), is_list(Routes), is_list(Partners), is_list(Roles), is_map(ParameterSets) ->
     lists:all(
         fun
             (#{id := Id, origin_host := Host}) -> is_binary(Id) andalso is_binary(Host);
@@ -2835,13 +2854,146 @@ valid_operational(
             end,
             Routes
         ) andalso
-        valid_default_route(maps:get(default_route, Operational, undefined));
+        valid_default_route(maps:get(default_route, Operational, undefined)) andalso
+        valid_policy_data(Partners, Roles, Peers);
 valid_operational(_) ->
     false.
 
 valid_default_route(undefined) -> true;
 valid_default_route(#{}) -> true;
 valid_default_route(_) -> false.
+
+valid_policy_data(Partners, Roles, Peers) ->
+    PeerIds = maps:from_keys([maps:get(id, Peer) || Peer <- Peers], true),
+    valid_roles(Roles) andalso
+        valid_partners(Partners, PeerIds, #{}, #{}) andalso
+        case opendsc_screening:compile_partners(Partners) of
+            {ok, _} -> true;
+            {error, _} -> false
+        end.
+
+valid_roles(Roles) ->
+    lists:all(
+        fun
+            (#{realm := Realm, application_id := App, role := Role} = Mapping) ->
+                lists:sort(maps:keys(Mapping)) =:=
+                    [application_id, realm, role] andalso
+                    opendsc_config_schema:valid_identity(Realm) andalso
+                    is_integer(App, 0, 16#FFFFFFFF) andalso
+                    (Role =:= relay orelse (Role =:= proxy andalso App =:= 16777251));
+            (_) ->
+                false
+        end,
+        Roles
+    ) andalso
+        case opendsc_roles:compile(Roles) of
+            {ok, _} -> true;
+            {error, _} -> false
+        end.
+
+valid_partners([], _, _, _) ->
+    true;
+valid_partners(
+    [
+        #{
+            id := Id,
+            peer_ids := PeerIds,
+            inbound_origin_realms := Origins,
+            outbound_destination_realms := Destinations,
+            applications := Applications,
+            commands := Commands,
+            on_reject := Action,
+            remove_avps := RemovalRules
+        } = Partner
+        | Rest
+    ],
+    ConfiguredPeerIds,
+    SeenPartners,
+    SeenPeers
+) ->
+    lists:sort(maps:keys(Partner)) =:=
+        [
+            applications,
+            commands,
+            id,
+            inbound_origin_realms,
+            on_reject,
+            outbound_destination_realms,
+            peer_ids,
+            remove_avps
+        ] andalso
+        is_binary(Id) andalso byte_size(Id) > 0 andalso
+        not maps:is_key(Id, SeenPartners) andalso
+        is_list(PeerIds) andalso
+        length(PeerIds) =:= length(lists:usort(PeerIds)) andalso
+        lists:all(
+            fun(PeerId) ->
+                is_binary(PeerId) andalso maps:is_key(PeerId, ConfiguredPeerIds) andalso
+                    not maps:is_key(PeerId, SeenPeers)
+            end,
+            PeerIds
+        ) andalso
+        valid_realm_permissions(Origins) andalso
+        valid_realm_permissions(Destinations) andalso
+        valid_integer_permissions(Applications, 16#FFFFFFFF) andalso
+        valid_integer_permissions(Commands, 16#FFFFFF) andalso
+        valid_rejection_action(Action) andalso
+        valid_removal_rules(RemovalRules, Applications, Commands) andalso
+        valid_partners(
+            Rest,
+            ConfiguredPeerIds,
+            SeenPartners#{Id => true},
+            lists:foldl(fun(PeerId, Acc) -> Acc#{PeerId => true} end, SeenPeers, PeerIds)
+        );
+valid_partners(_, _, _, _) ->
+    false.
+
+valid_realm_permissions(Realms) when is_list(Realms) ->
+    lists:all(fun opendsc_config_schema:valid_identity/1, Realms) andalso
+        length(Realms) =:=
+            length(lists:usort([opendsc_routing:identity_key(Realm) || Realm <- Realms]));
+valid_realm_permissions(_) ->
+    false.
+
+valid_integer_permissions(Values, Max) when is_list(Values) ->
+    lists:all(fun(Value) -> is_integer(Value, 0, Max) end, Values) andalso
+        length(Values) =:= length(lists:usort(Values));
+valid_integer_permissions(_, _) ->
+    false.
+
+valid_rejection_action(#{action := discard} = Action) ->
+    maps:keys(Action) =:= [action];
+valid_rejection_action(#{action := answer, result_code := Code} = Action) ->
+    lists:sort(maps:keys(Action)) =:= [action, result_code] andalso
+        (is_integer(Code, 3000, 3999) orelse is_integer(Code, 5000, 5999));
+valid_rejection_action(_) ->
+    false.
+
+valid_removal_rules(Rules, Applications, Commands) when is_list(Rules) ->
+    length(Rules) =:= length(lists:usort(Rules)) andalso
+        lists:all(
+            fun
+                (
+                    #{
+                        application_id := 16777251,
+                        command_code := CommandCode,
+                        max_depth := MaxDepth,
+                        path := [#{vendor_id := 0, code := 301}]
+                    } = Rule
+                ) ->
+                    lists:sort(maps:keys(Rule)) =:=
+                        [application_id, command_code, max_depth, path] andalso
+                        is_integer(CommandCode, 316, 323) andalso
+                        is_integer(MaxDepth, 1, 8) andalso
+                        lists:member(16777251, Applications) andalso
+                        lists:member(CommandCode, Commands);
+                (_) ->
+                    false
+            end,
+            Rules
+        );
+valid_removal_rules(_, _, _) ->
+    false.
 
 valid_previous(undefined) ->
     true;
@@ -2851,14 +3003,29 @@ valid_previous(
         version := Version,
         operational := Operational,
         routing := Routing,
+        roles := Roles,
+        partner_policies := PartnerPolicies,
         peer_revisions := Revisions
     } = Previous
 ) when is_integer(Version), Version > 0, is_map(Routing), is_map(Revisions) ->
     Peers = maps:get(peers, Operational, []),
     lists:sort(maps:keys(Previous)) =:=
-        [operational, peer_revisions, routing, schema_version, version] andalso
+        [
+            operational,
+            partner_policies,
+            peer_revisions,
+            roles,
+            routing,
+            schema_version,
+            version
+        ] andalso
         valid_operational(Operational) andalso
         maps:get(diagnostics, Routing, invalid) =:= [] andalso
+        {ok, Roles} =:= opendsc_roles:compile(maps:get(roles, Operational)) andalso
+        {ok, PartnerPolicies} =:=
+            opendsc_screening:compile_partners(
+                maps:get(partners, Operational)
+            ) andalso
         maps:size(Revisions) =:= length(Peers) andalso
         lists:all(
             fun

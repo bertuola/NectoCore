@@ -13,7 +13,20 @@
     end_per_testcase/2,
     forwarding/1,
     s6a_forwarding/1,
+    vendor_specific_ingress/1,
+    relay_ingress/1,
+    malformed_s6a_live_inputs/1,
+    role_mapping_wire_audit/1,
+    proxy_optional_drmp_removal/1,
+    screening_spoofed_origin/1,
+    screening_denies_egress_peer/1,
+    screening_denies_egress_failover_peer/1,
+    screening_discards_unauthorized_command/1,
+    screening_denies_non_s6a_request/1,
+    screening_denies_missing_policy/1,
     failures/1,
+    malformed_s6a_answer_uncorrelated/1,
+    malformed_s6a_answer_no_retry/1,
     concurrent/1,
     realm_unreachable/1,
     restart_routes/1,
@@ -34,7 +47,20 @@ all() ->
     [
         forwarding,
         s6a_forwarding,
+        vendor_specific_ingress,
+        relay_ingress,
+        malformed_s6a_live_inputs,
+        role_mapping_wire_audit,
+        proxy_optional_drmp_removal,
+        screening_spoofed_origin,
+        screening_denies_egress_peer,
+        screening_denies_egress_failover_peer,
+        screening_discards_unauthorized_command,
+        screening_denies_non_s6a_request,
+        screening_denies_missing_policy,
         failures,
+        malformed_s6a_answer_uncorrelated,
+        malformed_s6a_answer_no_retry,
         concurrent,
         restart_routes,
         hot_apply_routes,
@@ -52,10 +78,29 @@ all() ->
     ].
 
 groups() ->
-    [{sctp, [], [
-        forwarding, s6a_forwarding, failures, concurrent, watchdog_suspect,
-        avp_selection, timeout_failover, result_code_failover, connection_failover
-    ]}].
+    [
+        {sctp, [], [
+            forwarding,
+            s6a_forwarding,
+            vendor_specific_ingress,
+            relay_ingress,
+            role_mapping_wire_audit,
+            proxy_optional_drmp_removal,
+            screening_spoofed_origin,
+            screening_denies_egress_peer,
+            screening_denies_egress_failover_peer,
+            screening_discards_unauthorized_command,
+            screening_denies_non_s6a_request,
+            screening_denies_missing_policy,
+            failures,
+            concurrent,
+            watchdog_suspect,
+            avp_selection,
+            timeout_failover,
+            result_code_failover,
+            connection_failover
+        ]}
+    ].
 
 init_per_group(sctp, C) ->
     case opendsc_sctp_params:available() of
@@ -68,7 +113,8 @@ end_per_group(_, _) -> ok.
 start_f5_test_runtime() ->
     _ = application:load(opendsc),
     Root = filename:join(
-        "/tmp", "opendsc-routing-" ++ integer_to_list(erlang:unique_integer([positive]))
+        "/tmp",
+        "opendsc-routing-" ++ binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(16)))
     ),
     ok = file:make_dir(Root),
     try
@@ -165,7 +211,20 @@ init_per_testcase(TestCase, C) when
     TestCase =:= connection_failover;
     TestCase =:= forwarding;
     TestCase =:= s6a_forwarding;
+    TestCase =:= vendor_specific_ingress;
+    TestCase =:= relay_ingress;
+    TestCase =:= malformed_s6a_live_inputs;
+    TestCase =:= role_mapping_wire_audit;
+    TestCase =:= proxy_optional_drmp_removal;
+    TestCase =:= screening_spoofed_origin;
+    TestCase =:= screening_denies_egress_peer;
+    TestCase =:= screening_denies_egress_failover_peer;
+    TestCase =:= screening_discards_unauthorized_command;
+    TestCase =:= screening_denies_non_s6a_request;
+    TestCase =:= screening_denies_missing_policy;
     TestCase =:= failures;
+    TestCase =:= malformed_s6a_answer_uncorrelated;
+    TestCase =:= malformed_s6a_answer_no_retry;
     TestCase =:= concurrent;
     TestCase =:= watchdog_suspect;
     TestCase =:= drain_preserves_answer_before_deadline;
@@ -194,7 +253,8 @@ init_per_testcase(TestCase, C) ->
     Ports = maps:from_list([{H, free_port()} || H <- Hosts]),
     Port = free_port(),
     StateRoot =
-        "/tmp/opendsc-routing-state-" ++ integer_to_list(erlang:unique_integer([positive])),
+        "/tmp/opendsc-routing-state-" ++
+            binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(16))),
     ok = file:make_dir(StateRoot),
     ok = file:change_mode(StateRoot, 8#700),
     StateDir = filename:join(StateRoot, "state"),
@@ -213,15 +273,32 @@ init_per_testcase(TestCase, C) ->
         }
      || H <- Hosts
     ],
-    ok = file:write_file(
-        File,
-        json:encode(#{
-            schema_version => 2,
-            peers => Peers,
-            routes =>
-                [#{realm => <<"home.example.net">>, peer_id => <<"hss.example.net">>}]
-        })
-    ),
+    ManagedDocument = #{
+        <<"schema_version">> => 3,
+        <<"peers">> => Peers,
+        <<"partners">> => [
+            #{
+                <<"id">> => H,
+                <<"peer_ids">> => [H],
+                <<"inbound_origin_realms">> => [<<"example.net">>],
+                <<"outbound_destination_realms">> => [<<"home.example.net">>],
+                <<"applications">> => [16777251, 999],
+                <<"commands">> => [316, 318, 999],
+                <<"on_reject">> => #{
+                    <<"action">> => <<"answer">>,
+                    <<"result_code">> => 5003
+                },
+                <<"remove_avps">> => []
+            }
+         || H <- Hosts
+        ],
+        <<"routes">> =>
+            [#{<<"realm">> => <<"home.example.net">>, <<"peer_id">> => <<"hss.example.net">>}]
+    },
+    SeedDocument = (maps:without([<<"schema_version">>, <<"partners">>], ManagedDocument))#{
+        <<"schema_version">> => 2
+    },
+    ok = file:write_file(File, json:encode(SeedDocument)),
     ok = file:change_mode(File, 8#600),
     F5Environment =
         case os:type() of
@@ -287,6 +364,10 @@ init_per_testcase(TestCase, C) ->
             error({routing_application_start_failed, StartError})
     end,
     ok = await_config_ready(100),
+    {ok, SeedSnapshot} = opendsc_config:snapshot(),
+    {ok, #{version := 2}} =
+        opendsc_config:apply(maps:get(version, SeedSnapshot), ManagedDocument),
+    ok = await_config_ready(100),
     {ok, StartedHandler} = logger:get_handler_config(default),
     true = lists:keymember(opendsc_safety, 1, maps:get(filters, StartedHandler, [])),
     ok = logger:set_primary_config(level, all),
@@ -339,7 +420,20 @@ end_per_testcase(TestCase, _C) when
     TestCase =:= connection_failover;
     TestCase =:= forwarding;
     TestCase =:= s6a_forwarding;
+    TestCase =:= vendor_specific_ingress;
+    TestCase =:= relay_ingress;
+    TestCase =:= malformed_s6a_live_inputs;
+    TestCase =:= role_mapping_wire_audit;
+    TestCase =:= proxy_optional_drmp_removal;
+    TestCase =:= screening_spoofed_origin;
+    TestCase =:= screening_denies_egress_peer;
+    TestCase =:= screening_denies_egress_failover_peer;
+    TestCase =:= screening_discards_unauthorized_command;
+    TestCase =:= screening_denies_non_s6a_request;
+    TestCase =:= screening_denies_missing_policy;
     TestCase =:= failures;
+    TestCase =:= malformed_s6a_answer_uncorrelated;
+    TestCase =:= malformed_s6a_answer_no_retry;
     TestCase =:= concurrent;
     TestCase =:= watchdog_suspect;
     TestCase =:= drain_preserves_answer_before_deadline;
@@ -403,23 +497,44 @@ forwarding(C) ->
             ok = peer_send(MME, encode(P)),
             {ok, Forward} = peer_recv(HSS, 2000),
             FH = Forward#diameter_packet.header,
+            ?assertEqual(App, FH#diameter_header.application_id),
             ?assertNotEqual(123, FH#diameter_header.hop_by_hop_id),
             ?assertEqual(456, FH#diameter_header.end_to_end_id),
             ?assertEqual(Retransmit, FH#diameter_header.is_retransmitted),
             ?assertEqual([<<"mme.example.net">>], data(282, Forward)),
             ?assertEqual([<<"opaque-synthetic">>], data(9999, Forward)),
-            Answer = Forward#diameter_packet{
-                header = FH#diameter_header{
-                    is_request = false, is_error = true
-                },
+            Answer = #diameter_packet{
+                header = FH#diameter_header{is_request = false, is_error = true},
                 avps =
-                    [avp(268, <<3004:32>>) | Forward#diameter_packet.avps]
+                    [
+                        avp(263, <<"synthetic-session">>),
+                        avp(264, <<"hss.example.net">>),
+                        avp(296, <<"home.example.net">>),
+                        avp(268, <<3004:32>>)
+                    ] ++ opendsc_s6a_peer:values(284, Forward) ++
+                        [
+                            #diameter_avp{
+                                code = 9999,
+                                data = <<"opaque-synthetic">>,
+                                is_mandatory = false
+                            }
+                        ]
             },
+            case App of
+                16777251 ->
+                    DecodedAnswer = diameter_codec:decode(
+                        diameter_gen_base_rfc6733, encode(Answer)
+                    ),
+                    ?assertEqual(ok, opendsc_s6a_validation:validate(DecodedAnswer, answer));
+                _ ->
+                    ok
+            end,
             ok = peer_send(HSS, encode(Answer)),
             {ok, Returned} = peer_recv(MME, 2000),
             RH = Returned#diameter_packet.header,
             ?assertEqual(123, RH#diameter_header.hop_by_hop_id),
             ?assertEqual(456, RH#diameter_header.end_to_end_id),
+            ?assertEqual([<<3004:32>>], data(268, Returned)),
             ?assertEqual(true, RH#diameter_header.is_error),
             ?assertEqual([<<"opaque-synthetic">>], data(9999, Returned))
         end,
@@ -434,23 +549,19 @@ forwarding(C) ->
 
 drain_preserves_answer_before_deadline(C) ->
     [MME, SGSN, HSS] = get(routing_sockets),
-    Request = request(16777251, 316, 123, 456, false),
-    ok = peer_send(MME, encode(Request)),
+    Request = opendsc_s6a_peer:request(<<"mme.example.net">>, 316, 123, 456, false),
+    ok = peer_send(MME, opendsc_s6a_peer:encode(Request)),
     {ok, Forward} = peer_recv(HSS, 2000),
     Parent = self(),
     _ = spawn(fun() -> Parent ! {drain_stopped, opendsc_service:stop()} end),
     ok = await_drain_phase(40),
     assert_new_connection_refused(?config(routing_port, C)),
-    NewRequest = request(16777251, 316, 987, 789, false),
-    ok = peer_send(MME, encode(NewRequest)),
+    NewRequest = opendsc_s6a_peer:request(<<"mme.example.net">>, 316, 987, 789, false),
+    ok = peer_send(MME, opendsc_s6a_peer:encode(NewRequest)),
     assert_answer(MME, 3002),
     ?assertEqual({error, timeout}, peer_raw_recv(HSS, 4, 100)),
-    Header = Forward#diameter_packet.header,
-    Answer = Forward#diameter_packet{
-        header = Header#diameter_header{is_request = false, is_error = false},
-        avps = [avp(268, <<2001:32>>) | Forward#diameter_packet.avps]
-    },
-    ok = peer_send(HSS, encode(Answer)),
+    Answer = opendsc_s6a_peer:answer(Forward),
+    ok = peer_send(HSS, opendsc_s6a_peer:encode(Answer)),
     {ok, Returned} = peer_recv(MME, 2000),
     ?assertEqual([<<2001:32>>], data(268, Returned)),
     reply_to_dpr(MME, <<"mme.example.net">>),
@@ -464,14 +575,17 @@ drain_preserves_answer_before_deadline(C) ->
 
 drain_deadline_answers_pending_with_3002(_C) ->
     [MME, SGSN, HSS] = get(routing_sockets),
-    Request = request(16777251, 316, 321, 654, false),
-    ok = peer_send(MME, encode(Request)),
-    {ok, _Forward} = peer_recv(HSS, 2000),
+    Request = opendsc_s6a_peer:request(<<"mme.example.net">>, 316, 321, 654, false),
+    ok = peer_send(MME, opendsc_s6a_peer:encode(Request)),
+    {ok, Forward} = peer_recv(HSS, 2000),
     Parent = self(),
     _ = spawn(fun() -> Parent ! {drain_stopped, opendsc_service:stop()} end),
     ok = await_drain_phase(40),
     assert_answer(MME, 3002),
+    LateMalformed = remove(264, opendsc_s6a_peer:answer(Forward)),
+    ok = peer_send(HSS, opendsc_s6a_peer:encode(LateMalformed)),
     reply_to_dpr(MME, <<"mme.example.net">>),
+    ?assertEqual({error, closed}, peer_raw_recv(MME, 0, 100)),
     reply_to_dpr(SGSN, <<"sgsn.example.net">>),
     reply_to_dpr(HSS, <<"hss.example.net">>),
     receive
@@ -496,6 +610,10 @@ drain_no_dpa_is_bounded(_C) ->
         ct:fail(drain_stop_timeout_without_dpa)
     end.
 
+vendor_specific_ingress(C) -> s6a_forwarding(C).
+
+relay_ingress(C) -> s6a_forwarding(C).
+
 s6a_forwarding(C) ->
     [MME, SGSN, HSS] = ?config(sockets, C),
     lists:foreach(
@@ -518,6 +636,10 @@ s6a_forwarding(C) ->
             ?assertEqual(T, FH#diameter_header.is_retransmitted),
             assert_original_avps(Request, Forward),
             ?assertEqual([Host], data(282, Forward)),
+            ?assertEqual(
+                [<<"opaque-private-marker">>],
+                data_vendor(9999, 10415, Forward)
+            ),
             Answer = opendsc_s6a_peer:answer(Forward),
             ExpectedAnswer = signature(Answer#diameter_packet.avps),
             AnswerWire = opendsc_s6a_peer:encode(Answer),
@@ -534,6 +656,7 @@ s6a_forwarding(C) ->
             ?assertEqual(false, RH#diameter_header.is_request),
             ?assertEqual(false, RH#diameter_header.is_retransmitted),
             ?assertEqual(ExpectedAnswer, signature(Returned#diameter_packet.avps)),
+            ?assertEqual([<<"opaque-answer-marker">>], data(9998, Returned)),
             case Command of
                 318 ->
                     [AuthInfoAVP] = opendsc_s6a_peer:values(1413, Returned),
@@ -563,6 +686,447 @@ s6a_forwarding(C) ->
         C
     ).
 
+malformed_s6a_live_inputs(C) ->
+    [MME, _SGSN, HSS] = ?config(sockets, C),
+    Cases = [
+        {316, 1032, missing},
+        {316, 1405, missing},
+        {316, 1407, missing},
+        {318, 1407, missing},
+        {316, 1032, invalid_enum}
+    ],
+    Property = proper:forall(proper_types:elements(Cases), fun({Command, Code, Kind}) ->
+        Id = erlang:unique_integer([positive]) band 16#FFFFFFFF,
+        Request = opendsc_s6a_peer:request(<<"mme.example.net">>, Command, Id, Id, false),
+        Malformed =
+            case Kind of
+                missing ->
+                    remove(Code, Request);
+                invalid_enum ->
+                    replace_s6a(Code, <<9999:32>>, Request)
+            end,
+        ok = peer_send(MME, opendsc_s6a_peer:encode(Malformed)),
+        {ok, Answer} = peer_recv(MME, 2000),
+        ExpectedCode =
+            case Kind of
+                missing -> 5005;
+                invalid_enum -> 5004
+            end,
+        Checks = [
+            data(268, Answer) =:= [<<ExpectedCode:32>>],
+            (Answer#diameter_packet.header)#diameter_header.is_error =:= false,
+            failed_avp_contains(Answer, Code, 10415),
+            peer_raw_recv(HSS, 0, 100) =:= {error, timeout}
+        ],
+        Service = whereis(opendsc_service),
+        Result =
+            lists:all(fun(Check) -> Check end, Checks) andalso
+                is_pid(Service) andalso is_process_alive(Service),
+        case Result of
+            true ->
+                true;
+            false ->
+                ct:pal("malformed case ~p failed checks ~p (service ~p)", [
+                    {Command, Code, Kind},
+                    Checks,
+                    Service
+                ]),
+                false
+        end
+    end),
+    ?assert(proper:quickcheck(Property, [{numtests, 24}])),
+    AvpLengthProperty = proper:forall(proper_types:integer(0, 7), fun(Length) ->
+        Request = opendsc_s6a_peer:request(<<"mme.example.net">>, 316, 227, 327, false),
+        Wire = opendsc_s6a_peer:encode(Request),
+        <<Header:20/binary, Code:32, Flags:8, _Length:24, Rest/binary>> = Wire,
+        MalformedWire = <<Header/binary, Code:32, Flags:8, Length:24, Rest/binary>>,
+        assert_live_protocol_error(MME, HSS, MalformedWire, 5014),
+        true
+    end),
+    ?assert(proper:quickcheck(AvpLengthProperty, [{numtests, 8}])),
+    VersionProperty = proper:forall(proper_types:integer(0, 254), fun(Value) ->
+        Version =
+            case Value of
+                0 -> 0;
+                _ -> Value + 1
+            end,
+        Request = opendsc_s6a_peer:request(<<"mme.example.net">>, 316, 227, 327, false),
+        <<_Version:8, Rest/binary>> = opendsc_s6a_peer:encode(Request),
+        assert_live_protocol_error(MME, HSS, <<Version:8, Rest/binary>>, 5011),
+        true
+    end),
+    ?assert(proper:quickcheck(VersionProperty, [{numtests, 8}])),
+    Request = opendsc_s6a_peer:request(<<"mme.example.net">>, 316, 228, 328, false),
+    <<Prefix:4/binary, Flags:8, Rest/binary>> = opendsc_s6a_peer:encode(Request),
+    assert_live_protocol_error(MME, HSS, <<Prefix/binary, (Flags bor 16#20):8, Rest/binary>>, 3008).
+
+assert_live_protocol_error(MME, HSS, Wire, ExpectedCode) ->
+    ok = peer_send(MME, Wire),
+    {ok, Answer} = peer_recv(MME, 2000),
+    ?assertEqual([<<ExpectedCode:32>>], data(268, Answer)),
+    ?assertEqual(
+        ExpectedCode div 1000 =:= 3, (Answer#diameter_packet.header)#diameter_header.is_error
+    ),
+    ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+    Service = whereis(opendsc_service),
+    ?assert(is_pid(Service) andalso is_process_alive(Service)).
+
+replace_s6a(Code, Data, #diameter_packet{avps = Avps} = Packet) ->
+    Packet#diameter_packet{
+        avps =
+            [
+                Avp
+             || Avp <- Avps,
+                not (Avp#diameter_avp.code =:= Code andalso Avp#diameter_avp.vendor_id =:= 10415)
+            ] ++ [s6a_avp(Code, Data)]
+    }.
+
+malformed_s6a_answer_uncorrelated(_C) ->
+    [MME, _SGSN, HSS] = get(routing_sockets),
+    Request = opendsc_s6a_peer:request(<<"mme.example.net">>, 316, 219, 319, false),
+    ok = peer_send(MME, opendsc_s6a_peer:encode(Request)),
+    {ok, Forward} = peer_recv(HSS, 2000),
+    Answer = opendsc_s6a_peer:answer(Forward),
+    Header = Answer#diameter_packet.header,
+    Uncorrelated = remove(
+        264,
+        Answer#diameter_packet{
+            header = Header#diameter_header{
+                hop_by_hop_id = Header#diameter_header.hop_by_hop_id bxor 1
+            }
+        }
+    ),
+    ok = peer_send(HSS, opendsc_s6a_peer:encode(Uncorrelated)),
+    ?assertEqual({error, timeout}, peer_raw_recv(MME, 0, 100)),
+    ok = peer_send(HSS, opendsc_s6a_peer:encode(Answer)),
+    {ok, Returned} = peer_recv(MME, 2000),
+    ?assertEqual([<<2001:32>>], data(268, Returned)),
+    ?assertEqual(
+        219,
+        (Returned#diameter_packet.header)#diameter_header.hop_by_hop_id
+    ).
+
+malformed_s6a_answer_no_retry(_C) ->
+    [MME, _SGSN, HSS] = get(routing_sockets),
+    Parent = self(),
+    ok = opendsc_diameter_cb:test_attempt(fun(Tried, _Context) ->
+        Parent ! {malformed_answer_attempt, Tried}
+    end),
+    try
+        Request = opendsc_s6a_peer:request(<<"mme.example.net">>, 316, 223, 323, false),
+        ok = peer_send(MME, opendsc_s6a_peer:encode(Request)),
+        {ok, Forward} = peer_recv(HSS, 2000),
+        receive
+            {malformed_answer_attempt, []} -> ok
+        after 1000 ->
+            ct:fail(missing_initial_attempt)
+        end,
+        MalformedAnswer = remove(264, opendsc_s6a_peer:answer(Forward)),
+        ok = peer_send(HSS, opendsc_s6a_peer:encode(MalformedAnswer)),
+        {ok, LocalError} = peer_recv(MME, 2000),
+        ?assertEqual([<<5012:32>>], data(268, LocalError)),
+        ?assertEqual(false, (LocalError#diameter_packet.header)#diameter_header.is_error),
+        ?assertEqual(data(263, Request), data(263, LocalError)),
+        ?assertEqual(data(284, Request), data(284, LocalError)),
+        ok = peer_send(HSS, opendsc_s6a_peer:encode(MalformedAnswer)),
+        ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+        ?assertEqual({error, timeout}, peer_raw_recv(MME, 0, 100)),
+        assert_validation_event(answer, 5005),
+        receive
+            {malformed_answer_attempt, Tried} -> ct:fail({unexpected_retry, Tried})
+        after 150 ->
+            ok
+        end,
+        ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100))
+    after
+        ok = opendsc_diameter_cb:test_attempt(undefined)
+    end.
+
+role_mapping_wire_audit(C) ->
+    [MME, SGSN, HSS] = get(routing_sockets),
+    Snapshot = persistent_term:get({opendsc, config}),
+    {ok, ProxyRoles} = opendsc_roles:compile([
+        #{realm => <<"home.example.net">>, application_id => 16777251, role => proxy}
+    ]),
+    persistent_term:put({opendsc, config}, Snapshot#{roles => ProxyRoles}),
+    Parent = self(),
+    ok = opendsc_diameter_cb:test_attempt(fun(_Tried, Context) ->
+        Parent ! {f12_selected_role, maps:get(role, Context, undefined)}
+    end),
+    try
+        Request0 = opendsc_s6a_peer:request(<<"mme.example.net">>, 316, 223, 323, false),
+        Request = Request0#diameter_packet{
+            avps =
+                Request0#diameter_packet.avps ++
+                    [
+                        #diameter_avp{
+                            code = 293,
+                            data = <<"hss.example.net">>,
+                            is_mandatory = true
+                        }
+                    ]
+        },
+        ok = peer_send(MME, opendsc_s6a_peer:encode(Request)),
+        {ok, Forward} = peer_recv(HSS, 1000),
+        receive
+            {f12_selected_role, proxy} -> ok
+        after 1000 ->
+            ct:fail(proxy_role_not_selected)
+        end,
+        assert_original_avps(Request, Forward),
+        ?assertEqual([<<"hss.example.net">>], data(293, Forward)),
+        ?assertEqual(<<"synthetic-private-session-marker">>, hd(data(263, Forward))),
+        Answer = opendsc_s6a_peer:answer(Forward),
+        Expected = signature(Answer#diameter_packet.avps),
+        ok = peer_send(HSS, opendsc_s6a_peer:encode(Answer)),
+        {ok, Returned} = peer_recv(MME, 1000),
+        ?assertEqual(Expected, signature(Returned#diameter_packet.avps)),
+        assert_no_forwarded_request(SGSN, 50),
+        [MME1, SGSN1, HSS1] = configure(
+            C,
+            [],
+            route([<<"hss.example.net">>], #{}),
+            #{}
+        ),
+        {ok, RelayRoles} = opendsc_roles:compile([
+            #{realm => <<"other.example.net">>, application_id => 16777251, role => relay}
+        ]),
+        CurrentSnapshot = persistent_term:get({opendsc, config}),
+        persistent_term:put({opendsc, config}, CurrentSnapshot#{roles => RelayRoles}),
+        RelayRequest0 = opendsc_s6a_peer:request(<<"mme.example.net">>, 316, 224, 324, true),
+        RelayRequest = replace(
+            283,
+            <<"other.example.net">>,
+            RelayRequest0
+        ),
+        ok = peer_send(MME1, opendsc_s6a_peer:encode(RelayRequest)),
+        {ok, RelayForward} = peer_recv(HSS1, 1000),
+        receive
+            {f12_selected_role, relay} -> ok
+        after 1000 ->
+            ct:fail(relay_role_not_selected)
+        end,
+        assert_original_avps(RelayRequest, RelayForward),
+        ?assertEqual(true, (RelayForward#diameter_packet.header)#diameter_header.is_retransmitted),
+        RelayAnswer = opendsc_s6a_peer:answer(RelayForward),
+        ok = peer_send(HSS1, opendsc_s6a_peer:encode(RelayAnswer)),
+        {ok, RelayReturned} = peer_recv(MME1, 1000),
+        ?assertEqual(
+            signature(RelayAnswer#diameter_packet.avps),
+            signature(RelayReturned#diameter_packet.avps)
+        ),
+        assert_no_forwarded_request(SGSN1, 50)
+    after
+        ok = opendsc_diameter_cb:test_attempt(undefined)
+    end.
+
+proxy_optional_drmp_removal(C) ->
+    [MME, SGSN, HSS] = ?config(sockets, C),
+    RemovalRule = #{
+        application_id => 16777251,
+        command_code => 316,
+        max_depth => 1,
+        path => [#{vendor_id => 0, code => 301}]
+    },
+    {ok, Roles} = opendsc_roles:compile([
+        #{realm => <<"home.example.net">>, application_id => 16777251, role => proxy}
+    ]),
+    Snapshot = persistent_term:get({opendsc, config}),
+    Policies = maps:get(partner_policies, Snapshot),
+    IngressPolicy = maps:get(<<"mme.example.net">>, Policies),
+    WithRemovalPolicy = IngressPolicy#{remove_avps => [RemovalRule]},
+    persistent_term:put(
+        {opendsc, config},
+        Snapshot#{
+            roles => Roles,
+            partner_policies => Policies#{
+                <<"mme.example.net">> =>
+                    WithRemovalPolicy
+            }
+        }
+    ),
+    Request = with_drmp(request(16777251, 316, 223, 323, false)),
+    ok = peer_send(MME, encode(Request)),
+    {ok, Forward} = peer_recv(HSS, 2000),
+    ?assertEqual([], data(301, Forward)),
+    ?assertEqual([<<"mme.example.net">>], data(282, Forward)),
+    {Logs, _Telemetry} = drain_observations(),
+    LogText = iolist_to_binary(Logs),
+    ?assertNotEqual(nomatch, binary:match(LogText, <<"diameter.policy.modified">>)),
+    ?assertNotEqual(nomatch, binary:match(LogText, <<"avp_code">>)),
+    ?assertNotEqual(nomatch, binary:match(LogText, <<"301">>)),
+    ?assertEqual(nomatch, binary:match(LogText, <<"opaque-private-marker">>)),
+    NoRemovalPolicy = WithRemovalPolicy#{remove_avps => []},
+    persistent_term:put(
+        {opendsc, config},
+        Snapshot#{
+            roles => Roles,
+            partner_policies => Policies#{
+                <<"mme.example.net">> =>
+                    NoRemovalPolicy
+            }
+        }
+    ),
+    Answer = opendsc_s6a_peer:answer(Forward),
+    ExpectedAnswer = signature(Answer#diameter_packet.avps),
+    ok = peer_send(HSS, opendsc_s6a_peer:encode(Answer)),
+    {ok, Returned} = peer_recv(MME, 2000),
+    ?assertEqual(ExpectedAnswer, signature(Returned#diameter_packet.avps)),
+    Next = with_drmp(request(16777251, 316, 224, 324, false)),
+    ok = peer_send(MME, encode(Next)),
+    {ok, NextForward} = peer_recv(HSS, 2000),
+    ?assertEqual([<<0:32>>], data(301, NextForward)),
+    NextAnswer = opendsc_s6a_peer:answer(NextForward),
+    ExpectedNextAnswer = signature(NextAnswer#diameter_packet.avps),
+    ok = peer_send(HSS, opendsc_s6a_peer:encode(NextAnswer)),
+    {ok, NextReturned} = peer_recv(MME, 2000),
+    ?assertEqual(ExpectedNextAnswer, signature(NextReturned#diameter_packet.avps)),
+    assert_no_forwarded_request(SGSN, 50),
+    SnapshotAfterApply = persistent_term:get({opendsc, config}),
+    PoliciesAfterApply = maps:get(partner_policies, SnapshotAfterApply),
+    InvalidRule = #{
+        application_id => 16777251,
+        command_code => 316,
+        max_depth => 1,
+        path => [#{vendor_id => 0, code => 263}]
+    },
+    persistent_term:put(
+        {opendsc, config},
+        SnapshotAfterApply#{
+            partner_policies => PoliciesAfterApply#{
+                <<"mme.example.net">> =>
+                    IngressPolicy#{remove_avps => [InvalidRule]}
+            }
+        }
+    ),
+    Parent = self(),
+    ok = opendsc_diameter_cb:test_attempt(fun(Tried, _Context) ->
+        Parent ! {invalid_removal_attempt, Tried}
+    end),
+    try
+        InvalidRequest = with_drmp(request(16777251, 316, 225, 325, false)),
+        ok = peer_send(MME, encode(InvalidRequest)),
+        {ok, LocalError} = peer_recv(MME, 2000),
+        ?assertEqual([<<5012:32>>], data(268, LocalError)),
+        assert_no_forwarded_request(HSS, 100),
+        assert_validation_event(modified_request, 5005),
+        receive
+            {invalid_removal_attempt, Tried} -> ct:fail({unexpected_attempt, Tried})
+        after 100 ->
+            ok
+        end
+    after
+        ok = opendsc_diameter_cb:test_attempt(undefined)
+    end.
+
+screening_spoofed_origin(_C) ->
+    [MME, SGSN, HSS] = get(routing_sockets),
+    Request = opendsc_s6a_peer:request(<<"mme.example.net">>, 316, 227, 327, false),
+    Spoofed = replace(296, <<"spoof.example.net">>, Request),
+    ok = peer_send(MME, encode(Spoofed)),
+    assert_answer(MME, 5003),
+    assert_no_forwarded_request(HSS, 100),
+    assert_no_forwarded_request(SGSN, 100),
+    {Logs, _} = drain_observations(),
+    LogText = iolist_to_binary(Logs),
+    ?assertNotEqual(nomatch, binary:match(LogText, <<"diameter.screening.spoofed">>)),
+    ?assertNotEqual(nomatch, binary:match(LogText, <<"origin_realm">>)),
+    ?assertEqual(nomatch, binary:match(LogText, <<"spoof.example.net">>)).
+
+screening_denies_egress_peer(_C) ->
+    [MME, SGSN, HSS] = get(routing_sockets),
+    {_, Peers} = get(f6_config),
+    Snapshot = persistent_term:get({opendsc, config}),
+    persistent_term:put(
+        {opendsc, config},
+        Snapshot#{partner_policies => test_partner_policies(Peers, [<<"hss.example.net">>])}
+    ),
+    ok = peer_send(MME, encode(request(16777251, 316, 228, 328, false))),
+    assert_answer(MME, 3003),
+    assert_no_forwarded_request(HSS, 100),
+    assert_no_forwarded_request(SGSN, 100),
+    {Logs, _} = drain_observations(),
+    ?assertNotEqual(
+        nomatch,
+        binary:match(iolist_to_binary(Logs), <<"diameter.screening.rejected">>)
+    ).
+
+screening_denies_egress_failover_peer(C) ->
+    Route = route(
+        [<<"hss.example.net">>, <<"sgsn.example.net">>],
+        #{timeout_ms => 120, failover => #{on_timeout => true, result_codes => []}}
+    ),
+    [MME, SGSN, HSS] = configure(C, [Route], undefined, #{}),
+    {_, Peers} = get(f6_config),
+    Snapshot = persistent_term:get({opendsc, config}),
+    persistent_term:put(
+        {opendsc, config},
+        Snapshot#{partner_policies => test_partner_policies(Peers, [<<"sgsn.example.net">>])}
+    ),
+    ok = peer_send(MME, encode(request(999, 999, 230, 330, false))),
+    {ok, _} = peer_recv(HSS, 1000),
+    assert_answer(MME, 3002),
+    assert_no_forwarded_request(SGSN, 100),
+    assert_no_forwarded_request(HSS, 100).
+
+screening_discards_unauthorized_command(_C) ->
+    [MME, SGSN, HSS] = get(routing_sockets),
+    Snapshot = persistent_term:get({opendsc, config}),
+    Policies = maps:get(partner_policies, Snapshot),
+    IngressPolicy = maps:get(<<"mme.example.net">>, Policies),
+    persistent_term:put(
+        {opendsc, config},
+        Snapshot#{
+            partner_policies => Policies#{
+                <<"mme.example.net">> =>
+                    IngressPolicy#{on_reject => discard}
+            }
+        }
+    ),
+    ok = peer_send(MME, encode(request(16777251, 317, 229, 329, false))),
+    ?assertEqual({error, timeout}, peer_raw_recv(MME, 0, 100)),
+    assert_no_forwarded_request(HSS, 100),
+    assert_no_forwarded_request(SGSN, 100),
+    {Logs, _} = drain_observations(),
+    ?assertNotEqual(
+        nomatch,
+        binary:match(iolist_to_binary(Logs), <<"screening_action\":\"discard">>)
+    ).
+
+screening_denies_non_s6a_request(_C) ->
+    [MME, SGSN, HSS] = get(routing_sockets),
+    Snapshot = persistent_term:get({opendsc, config}),
+    Policies = maps:get(partner_policies, Snapshot),
+    IngressPolicy = maps:get(<<"mme.example.net">>, Policies),
+    persistent_term:put(
+        {opendsc, config},
+        Snapshot#{
+            partner_policies => Policies#{
+                <<"mme.example.net">> =>
+                    IngressPolicy#{applications => #{16777251 => true}}
+            }
+        }
+    ),
+    ok = peer_send(MME, encode(request(999, 999, 231, 331, false))),
+    assert_answer(MME, 5003),
+    assert_no_forwarded_request(HSS, 100),
+    assert_no_forwarded_request(SGSN, 100).
+
+screening_denies_missing_policy(_C) ->
+    [MME, SGSN, HSS] = get(routing_sockets),
+    Snapshot = persistent_term:get({opendsc, config}),
+    Policies = maps:remove(<<"mme.example.net">>, maps:get(partner_policies, Snapshot)),
+    persistent_term:put({opendsc, config}, Snapshot#{partner_policies => Policies}),
+    ok = peer_send(MME, encode(request(16777251, 316, 232, 332, false))),
+    assert_answer(MME, 5003),
+    assert_no_forwarded_request(HSS, 100),
+    assert_no_forwarded_request(SGSN, 100),
+    {Logs, _} = drain_observations(),
+    ?assertNotEqual(
+        nomatch,
+        binary:match(iolist_to_binary(Logs), <<"missing_policy">>)
+    ).
+
 failures(C) ->
     [MME, _, HSS] = ?config(sockets, C),
     P = request(16777251, 316, 10, 20, true),
@@ -589,10 +1153,50 @@ failures(C) ->
                         is_proxiable = false
                     }
                 },
-                3002
+                3008
             }
         ]
     ),
+    MissingRat = P#diameter_packet{
+        avps = [
+            Avp
+         || Avp <- P#diameter_packet.avps,
+            not (Avp#diameter_avp.code =:= 1032 andalso
+                Avp#diameter_avp.vendor_id =:= 10415)
+        ]
+    },
+    ok = peer_send(MME, encode(MissingRat)),
+    {ok, MissingRatAnswer} = peer_recv(MME, 2000),
+    ?assertEqual([<<5005:32>>], data(268, MissingRatAnswer)),
+    ?assertNotEqual([], data(279, MissingRatAnswer)),
+    ?assertEqual(false, (MissingRatAnswer#diameter_packet.header)#diameter_header.is_error),
+    ?assert(
+        failed_avp_contains(MissingRatAnswer, 1032, 10415),
+        opendsc_routing:values(279, MissingRatAnswer#diameter_packet.avps)
+    ),
+    ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+    SpoofedMissingRat = replace(296, <<"spoof.example">>, MissingRat),
+    ok = peer_send(MME, encode(SpoofedMissingRat)),
+    {ok, PrecedenceAnswer} = peer_recv(MME, 2000),
+    ?assertEqual([<<5005:32>>], data(268, PrecedenceAnswer)),
+    ?assert(failed_avp_contains(PrecedenceAnswer, 1032, 10415)),
+    ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+    InvalidRat = P#diameter_packet{
+        avps = [
+            case Avp of
+                #diameter_avp{code = 1032, vendor_id = 10415} ->
+                    Avp#diameter_avp{data = <<9999:32>>};
+                _ ->
+                    Avp
+            end
+         || Avp <- P#diameter_packet.avps
+        ]
+    },
+    ok = peer_send(MME, encode(InvalidRat)),
+    {ok, InvalidRatAnswer} = peer_recv(MME, 2000),
+    ?assertEqual([<<5004:32>>], data(268, InvalidRatAnswer)),
+    ?assertEqual(false, (InvalidRatAnswer#diameter_packet.header)#diameter_header.is_error),
+    ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
     Unsupported = P#diameter_packet{
         header = (P#diameter_packet.header)#diameter_header{
             application_id = 1234
@@ -631,7 +1235,7 @@ failures(C) ->
     ?assertEqual([<<3002:32>>], data(268, Unavailable)),
     ?assertEqual(data(284, P), data(284, Unavailable)),
     ?assertEqual(false, (Unavailable#diameter_packet.header)#diameter_header.is_retransmitted),
-    assert_private_logs(10, 3, 2, C).
+    assert_private_logs(9, 1, 2, C).
 
 concurrent(C) ->
     [MME, SGSN, HSS] = ?config(sockets, C),
@@ -673,9 +1277,10 @@ concurrent(C) ->
 
 hot_apply_routes(C) ->
     [MME, SGSN, HSS] = ?config(sockets, C),
-    {ok, Original} = opendsc_config:export(1),
+    {ok, #{version := Current}} = opendsc_config:snapshot(),
+    {ok, Original} = opendsc_config:export(Current),
     NoRoutes = (json:decode(Original))#{<<"routes">> => []},
-    ?assertMatch({ok, #{version := 2}}, opendsc_config:apply(1, NoRoutes)),
+    {ok, #{version := NoRoutesVersion}} = opendsc_config:apply(Current, NoRoutes),
     %% No route: relay failure 3003, never delivered to any configured peer.
     assert_rejected(MME, request(16777251, 316, 81, 82, false), 3003),
     assert_no_forwarded_request(HSS, 100),
@@ -684,11 +1289,13 @@ hot_apply_routes(C) ->
     Invalid = (json:decode(Original))#{
         <<"routes">> => [#{<<"realm">> => <<"home.example.net">>, <<"peer_id">> => <<"nope">>}]
     },
-    ?assertMatch({error, #{outcome := rejected}}, opendsc_config:apply(2, Invalid)),
+    ?assertMatch({error, #{outcome := rejected}}, opendsc_config:apply(NoRoutesVersion, Invalid)),
     assert_rejected(MME, request(16777251, 316, 83, 84, false), 3003),
     assert_no_forwarded_request(HSS, 100),
     %% Restoring the original document routes the next request to the HSS.
-    ?assertMatch({ok, #{version := 3}}, opendsc_config:apply(2, json:decode(Original))),
+    {ok, #{version := RestoredVersion}} =
+        opendsc_config:apply(NoRoutesVersion, json:decode(Original)),
+    ?assertEqual(NoRoutesVersion + 1, RestoredVersion),
     P = request(16777251, 316, 85, 86, false),
     ok = peer_send(MME, encode(P)),
     {ok, Forward} = peer_recv(HSS, 2000),
@@ -697,8 +1304,8 @@ hot_apply_routes(C) ->
 
 restart_routes(C) ->
     [MME, SGSN, HSS] = ?config(sockets, C),
-    {ok, #{version := 1}} = opendsc_config:snapshot(),
-    {ok, Original} = opendsc_config:export(1),
+    {ok, #{version := Current}} = opendsc_config:snapshot(),
+    {ok, Original} = opendsc_config:export(Current),
     Updated = (json:decode(Original))#{
         <<"routes">> =>
             [
@@ -714,7 +1321,8 @@ restart_routes(C) ->
     ?assertEqual([<<"mme.example.net">>], data(282, BeforeApply)),
     ?assertEqual({error, timeout}, peer_raw_recv(SGSN, 0, 100)),
     answer_request(HSS, MME, BeforeApply, 71, 72),
-    ?assertMatch({ok, #{outcome := applied, version := 2}}, opendsc_config:apply(1, Updated)),
+    {ok, #{outcome := applied, version := UpdatedVersion}} =
+        opendsc_config:apply(Current, Updated),
     %% The first request after acknowledgement already uses the new route.
     P1 = request(16777251, 316, 75, 76, false),
     ok = peer_send(MME, encode(P1)),
@@ -733,7 +1341,7 @@ restart_routes(C) ->
     ],
     put(routing_sockets, NewSockets),
     [NewMME, NewSGSN, NewHSS] = NewSockets,
-    ?assertMatch({ok, #{version := 2}}, opendsc_config:snapshot()),
+    ?assertMatch({ok, #{version := UpdatedVersion}}, opendsc_config:snapshot()),
     P2 = request(16777251, 316, 73, 74, false),
     ok = peer_send(NewMME, encode(P2)),
     {ok, AfterRestart} = peer_recv(NewSGSN, 2000),
@@ -1169,7 +1777,11 @@ init_runtime_test(TestCase, C) ->
         listen_port => Port,
         listener_catalogue =>
             #{
-                H => #{transport => Transport, addresses => [{127, 0, 0, 1}], port => maps:get(H, Ports)}
+                H => #{
+                    transport => Transport,
+                    addresses => [{127, 0, 0, 1}],
+                    port => maps:get(H, Ports)
+                }
              || H <- Hosts
             },
         vendor_id => 10415,
@@ -1223,7 +1835,13 @@ init_runtime_test(TestCase, C) ->
         self()
     ),
     put(f6_config, {Config, Peers}),
-    Sockets = [connect(Ports, H, [16777251, 999]) || H <- Hosts],
+    PeerApps =
+        case TestCase of
+            vendor_specific_ingress -> vendor_specific;
+            relay_ingress -> relay;
+            _ -> [16777251, 999]
+        end,
+    Sockets = [connect(Ports, H, PeerApps) || H <- Hosts],
     put(routing_sockets, Sockets),
     ok = opendsc_lifecycle:mark_ready(),
     put(routing_lifecycle, Lifecycle),
@@ -1268,14 +1886,42 @@ tcp_free_port() ->
 start_service(Config, Peers) ->
     Revisions = maps:from_list([{maps:get(id, Peer), make_ref()} || Peer <- Peers]),
     Result = opendsc_service:start_link(Config, Peers, Revisions),
+    {ok, Roles} = opendsc_roles:compile([]),
     Routing = opendsc_routing:compile(
         maps:get(routes, Config, []),
         Peers,
         maps:get(default_route, Config, undefined),
         maps:get(application_dictionaries, Config, #{0 => opendsc_routing:base_dictionary()})
     ),
-    persistent_term:put({opendsc, config}, #{routing => Routing, peer_revisions => Revisions}),
+    persistent_term:put(
+        {opendsc, config},
+        #{
+            routing => Routing,
+            peer_revisions => Revisions,
+            roles => Roles,
+            partner_policies => test_partner_policies(Peers, [])
+        }
+    ),
     Result.
+
+test_partner_policies(Peers, DeniedOutboundPeerIds) ->
+    {ok, Policies} = opendsc_screening:compile_partners([
+        #{
+            id => maps:get(id, Peer),
+            peer_ids => [maps:get(id, Peer)],
+            inbound_origin_realms => [<<"example.net">>],
+            outbound_destination_realms =>
+                case lists:member(maps:get(id, Peer), DeniedOutboundPeerIds) of
+                    true -> [];
+                    false -> [<<"home.example.net">>, <<"other.example.net">>]
+                end,
+            applications => [16777251, 999],
+            commands => [316, 318, 999],
+            on_reject => #{action => answer, result_code => 5003}
+        }
+     || Peer <- Peers
+    ]),
+    Policies.
 
 send_and_answer(Source, Target, P) ->
     ok = peer_send(Source, encode(P)),
@@ -1484,26 +2130,41 @@ connect(Ports, Host, Apps) when is_map(Ports) ->
     connect(maps:get(Host, Ports), Host, Apps);
 connect(Port, Host, Apps) ->
     {ok, S} = peer_open(Port),
-    CER = [
-        'CER',
-        {'Origin-Host', Host},
-        {'Origin-Realm', <<"example.net">>},
-        {'Host-IP-Address', [{127, 0, 0, 1}]},
-        {'Vendor-Id', 10415},
-        {'Product-Name', <<"test">>},
-        {'Auth-Application-Id', Apps}
-    ],
+    CER =
+        [
+            'CER',
+            {'Origin-Host', Host},
+            {'Origin-Realm', <<"example.net">>},
+            {'Host-IP-Address', [{127, 0, 0, 1}]},
+            {'Vendor-Id', 10415},
+            {'Product-Name', <<"test">>}
+        ] ++ capability_fields(Apps),
     ok = peer_send(S, opendsc_test_peer:packet(CER)),
     {ok, #diameter_packet{msg = CEA}} = peer_recv(S, 2000),
     ?assertEqual(2001, diameter_gen_base_rfc6733:'#get-'('Result-Code', CEA)),
     S.
+
+capability_fields(vendor_specific) ->
+    [
+        {'Acct-Application-Id', [999]},
+        {'Vendor-Specific-Application-Id', [
+            [
+                {'Vendor-Id', 10415}, {'Auth-Application-Id', [16777251]}
+            ]
+        ]}
+    ];
+capability_fields(relay) ->
+    [{'Auth-Application-Id', [16#FFFFFFFF]}];
+capability_fields(Apps) when is_list(Apps) ->
+    [{'Auth-Application-Id', Apps}].
 
 peer_open(Port) ->
     case get(test_transport) of
         sctp ->
             {ok, Socket} = gen_sctp:open([{ip, {127, 0, 0, 1}}, binary, {active, false}]),
             case gen_sctp:connect(Socket, {127, 0, 0, 1}, Port, [], 1000) of
-                {ok, #sctp_assoc_change{assoc_id = Assoc}} -> {ok, {sctp, Socket, Assoc}};
+                {ok, #sctp_assoc_change{assoc_id = Assoc}} ->
+                    {ok, {sctp, Socket, Assoc}};
                 Error ->
                     gen_sctp:close(Socket),
                     Error
@@ -1539,18 +2200,47 @@ peer_raw_recv(Socket, Length, Timeout) ->
 sctp_recv(Socket, Assoc, Deadline) ->
     case gen_sctp:recv(Socket, max(0, Deadline - erlang:monotonic_time(millisecond))) of
         {ok, {_, _, _, Binary}} when is_binary(Binary) -> {ok, Binary};
-        {ok, {_, _, _, #sctp_shutdown_event{assoc_id = Assoc}}} -> {error, closed};
+        {ok, {_, _, _, #sctp_shutdown_event{assoc_id = Assoc}}} ->
+            {error, closed};
         {ok, {_, _, _, #sctp_assoc_change{assoc_id = Assoc, state = State}}} when
             State =:= comm_lost; State =:= shutdown_comp
         ->
             {error, closed};
-        {ok, _} -> sctp_recv(Socket, Assoc, Deadline);
-        Error -> Error
+        {ok, _} ->
+            sctp_recv(Socket, Assoc, Deadline);
+        Error ->
+            Error
     end.
 
 request(App, Cmd, Hop, End, T) ->
     ProxyA = encode_avps([avp(280, <<"proxy-a.example.net">>), avp(33, <<"proxy-state-a">>)]),
     ProxyB = encode_avps([avp(280, <<"proxy-b.example.net">>), avp(33, <<"proxy-state-b">>)]),
+    ApplicationAvps =
+        case {App, Cmd} of
+            {16777251, 316} ->
+                [
+                    avp(277, <<0:32>>),
+                    avp(1, <<"synthetic-subscriber">>),
+                    s6a_avp(1032, <<1004:32>>),
+                    s6a_avp(1405, <<0:32>>),
+                    s6a_avp(1407, <<16#21, 16#F3, 16#54>>)
+                ];
+            {16777251, 317} ->
+                [
+                    avp(277, <<0:32>>),
+                    s6a_avp(1420, <<0:32>>),
+                    avp(293, <<"hss.example.net">>),
+                    avp(1, <<"synthetic-subscriber">>)
+                ];
+            {16777251, 318} ->
+                [
+                    avp(277, <<0:32>>),
+                    avp(1, <<"synthetic-subscriber">>),
+                    s6a_avp(1407, <<16#21, 16#F3, 16#54>>)
+                ];
+            _ ->
+                []
+        end,
     #diameter_packet{
         header = #diameter_header{
             version = 1,
@@ -1563,18 +2253,115 @@ request(App, Cmd, Hop, End, T) ->
             is_error = false,
             is_retransmitted = T
         },
-        avps = [
-            avp(263, <<"synthetic-session">>),
-            avp(264, <<"origin.example.net">>),
-            avp(296, <<"example.net">>),
-            avp(283, <<"home.example.net">>),
-            avp(284, ProxyA),
-            avp(284, ProxyB),
-            avp(9999, <<"opaque-synthetic">>)
-        ]
+        avps =
+            [
+                avp(263, <<"synthetic-session">>),
+                avp(264, <<"origin.example.net">>),
+                avp(296, <<"example.net">>),
+                avp(283, <<"home.example.net">>)
+            ] ++
+                ApplicationAvps ++
+                [
+                    avp(284, ProxyA),
+                    avp(284, ProxyB),
+                    #diameter_avp{
+                        code = 9999,
+                        data = <<"opaque-synthetic">>,
+                        is_mandatory = false
+                    }
+                ]
+    }.
+with_drmp(#diameter_packet{avps = Avps} = Packet) ->
+    Packet#diameter_packet{
+        avps =
+            Avps ++
+                [
+                    #diameter_avp{code = 301, data = <<0:32>>, is_mandatory = false}
+                ]
     }.
 avp(Code, Data) -> #diameter_avp{code = Code, data = Data, is_mandatory = true}.
+s6a_avp(Code, Data) ->
+    #diameter_avp{
+        code = Code,
+        vendor_id = 10415,
+        data = Data,
+        is_mandatory = true
+    }.
 data(Code, P) -> [A#diameter_avp.data || A <- opendsc_routing:values(Code, P#diameter_packet.avps)].
+failed_avp_contains(Packet, Code, VendorId) ->
+    lists:any(
+        fun(Entry) -> nested_avp_contains(Entry, Code, VendorId) end,
+        opendsc_routing:values(279, Packet#diameter_packet.avps)
+    ).
+nested_avp_contains(#diameter_avp{code = Code, vendor_id = VendorId}, Code, VendorId) ->
+    true;
+nested_avp_contains(#diameter_avp{data = Data}, Code, VendorId) when is_binary(Data) ->
+    nested_avp_wire_contains(Data, Code, VendorId);
+nested_avp_contains(#diameter_avp{value = Value}, Code, VendorId) ->
+    nested_avp_contains(Value, Code, VendorId);
+nested_avp_contains(List, Code, VendorId) when is_list(List) ->
+    lists:any(fun(Item) -> nested_avp_contains(Item, Code, VendorId) end, List);
+nested_avp_contains(Tuple, Code, VendorId) when is_tuple(Tuple) ->
+    nested_avp_contains(tuple_to_list(Tuple), Code, VendorId);
+nested_avp_contains(_, _, _) ->
+    false.
+nested_avp_wire_contains(
+    <<Code:32, Flags:8, Length:24, Rest/binary>>,
+    Code,
+    VendorId
+) when Length >= 8 ->
+    case {Flags band 128, Rest} of
+        {128, <<VendorId:32, _/binary>>} -> true;
+        _ -> nested_avp_wire_next(Flags, Length, Rest, Code, VendorId)
+    end;
+nested_avp_wire_contains(_, _, _) ->
+    false.
+nested_avp_wire_next(Flags, Length, Rest, Code, VendorId) ->
+    PaddedLength = (Length + 3) band bnot (3),
+    HeaderLength =
+        case Flags band 128 of
+            128 -> 12;
+            _ -> 8
+        end,
+    Skip = PaddedLength - HeaderLength,
+    case byte_size(Rest) >= Skip of
+        true ->
+            nested_avp_wire_contains(
+                binary:part(Rest, Skip, byte_size(Rest) - Skip), Code, VendorId
+            );
+        false ->
+            false
+    end.
+assert_validation_event(Stage, Code) ->
+    {Logs, _Telemetry} = drain_observations(),
+    Events = [json:decode(Log) || Log <- Logs],
+    [Event] = [
+        E
+     || E <- Events,
+        maps:get(<<"event">>, E, undefined) =:= <<"diameter.validation.failed">>
+    ],
+    ?assertEqual(
+        atom_to_binary(Stage, utf8), opendsc_log_test_helpers:field(Event, <<"validation_stage">>)
+    ),
+    ?assertEqual(Code, opendsc_log_test_helpers:field(Event, <<"result_code">>)),
+    ?assertEqual(null, opendsc_log_test_helpers:field(Event, <<"destination_realm">>)),
+    ?assertEqual(null, opendsc_log_test_helpers:field(Event, <<"session_id_hash">>)),
+    ?assertEqual(
+        [],
+        [
+            Marker
+         || Marker <- privacy_markers(),
+            binary:match(iolist_to_binary(Logs), Marker) =/= nomatch
+        ]
+    ).
+data_vendor(Code, VendorId, P) ->
+    [
+        A#diameter_avp.data
+     || Entry <- P#diameter_packet.avps,
+        A <- [opendsc_routing:header(Entry)],
+        A#diameter_avp.code =:= Code,
+        A#diameter_avp.vendor_id =:= VendorId
+    ].
 replace(Code, Data, P) -> add(Code, Data, remove(Code, P)).
 with_ids(#diameter_packet{header = Header} = Packet, Hop, End) ->
     Packet#diameter_packet{
@@ -1696,16 +2483,23 @@ assert_routing_observations(ExpectedCount, ExpectedLabels, ExpectedTargets, _Con
     ok.
 
 answer_request(Target, Source, Forward, OriginalHop, OriginalEnd) ->
-    H = Forward#diameter_packet.header,
-    Answer = Forward#diameter_packet{
-        header = H#diameter_header{
-            is_request = false,
-            is_error = false,
-            is_retransmitted = false
-        },
-        avps = [avp(268, <<2001:32>>) | Forward#diameter_packet.avps]
-    },
-    ok = peer_send(Target, encode(Answer)),
+    Answer =
+        case Forward#diameter_packet.header of
+            #diameter_header{application_id = 16777251, cmd_code = Command} when
+                Command =:= 316; Command =:= 318
+            ->
+                opendsc_s6a_peer:encode(opendsc_s6a_peer:answer(Forward));
+            H ->
+                encode(Forward#diameter_packet{
+                    header = H#diameter_header{
+                        is_request = false,
+                        is_error = false,
+                        is_retransmitted = false
+                    },
+                    avps = [avp(268, <<2001:32>>) | Forward#diameter_packet.avps]
+                })
+        end,
+    ok = peer_send(Target, Answer),
     {ok, Returned} = peer_recv(Source, 2000),
     RH = Returned#diameter_packet.header,
     ?assertEqual(OriginalHop, RH#diameter_header.hop_by_hop_id),
@@ -1801,6 +2595,25 @@ assert_private_logs(ExpectedRejections, ExpectedInvalid, ExpectedSends, _Config)
             ?assertEqual(null, opendsc_log_test_helpers:field(E, <<"destination_realm">>))
         end,
         Invalid
+    ),
+    ValidationFailures = [
+        E
+     || E <- Events,
+        maps:get(<<"event">>, E, undefined) =:= <<"diameter.validation.failed">>
+    ],
+    lists:foreach(
+        fun(E) ->
+            ?assert(
+                lists:member(
+                    opendsc_log_test_helpers:field(E, <<"validation_stage">>),
+                    [<<"request">>, <<"answer">>, <<"modified_request">>]
+                )
+            ),
+            ?assert(is_integer(opendsc_log_test_helpers:field(E, <<"result_code">>))),
+            ?assertEqual(null, opendsc_log_test_helpers:field(E, <<"destination_realm">>)),
+            ?assertEqual(null, opendsc_log_test_helpers:field(E, <<"session_id_hash">>))
+        end,
+        ValidationFailures
     ),
     ok.
 
