@@ -12,9 +12,10 @@
     "| capx_timeout_ms | bootstrap | Positive integer (ms) | 5000 | Greater than zero | cold | startup failure |\n",
     "| dpa_timeout_ms | bootstrap | Positive integer (ms) | 2000 | Greater than zero | cold | startup failure |\n",
     "| peers[].id | peer_file | Nonempty string | required | Unique within the file; duplicates and unknown fields reject the complete document | warm | document rejection |\n",
-    "| peers[].origin_host | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot; duplicate hosts are case-insensitive | warm | document rejection |\n",
-    "| peers[].origin_realm | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | warm | document rejection |\n",
+    "| peers[].diameter_host | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot; duplicate hosts are case-insensitive | warm | document rejection |\n",
+    "| peers[].diameter_realm | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | warm | document rejection |\n",
     "| peers[].direction | peer_file | Enum | required | inbound or outbound; unknown JSON fields reject the complete document | warm | document rejection |\n",
+    "| peers[].enabled | peer_file | Boolean | true | true enables the peer; false retires outbound attempts and inbound admission; OTP retires active transports | warm | document rejection |\n",
     "| peers[].address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1; exactly one of address or addresses | warm | document rejection |\n",
     "| peers[].port | peer_file | Integer | required | Outbound only, 1 through 65535; forbidden for inbound peers | warm | document rejection |\n",
     "| peers[].local_address | peer_file | Literal IP address | required | Required for every peer, inbound or outbound; exactly one of local_address or local_addresses; family must match address | warm | document rejection |\n",
@@ -58,6 +59,7 @@
     routing_peer/3,
     routing_owners/1,
     routing_context/1,
+    peer_snapshot/3,
     transport_context/1,
     path_context/2,
     routing_event/3
@@ -135,6 +137,44 @@ routing_owners(Id) -> gen_server:call(?MODULE, {routing_owners, Id}).
 -doc "Snapshot only allowlisted ingress diagnostics for request-local late-failure observations; never return connectivity or payload state. Introduced in 0.1.0. Unreleased F3 addition.".
 -spec routing_context(diameter:peer_ref()) -> map().
 routing_context(Owner) -> gen_server:call(?MODULE, {routing_context, Owner}).
+-doc """
+Join validated configured peers/revisions with serialized registry observations
+and a trusted `opendsc_service:peer_connections/0` result. Only allowlisted
+configuration, an administrative state and an observed state are returned,
+never owners, sockets or capabilities. A disabled configured peer is always
+reported as disconnected regardless of stale owner observations.
+Connected requires current admission, revision, up observation and public
+Diameter liveness. Retiring owners are closing; other tracked owners are
+connecting, including watchdog recovery; absent/terminal owners are
+disconnected. An inbound acceptor waiting for a socket is not a connection.
+The caller must fence configuration/service-owner changes
+around this query, as `opendsc:peers/0` does. Stopping is explicitly not ready.
+Introduced in 0.1.0. F15 addition.
+""".
+-spec peer_snapshot([opendsc_config:peer()], map(), #{pid() => true}) ->
+    {ok, [
+        #{
+            configured := map(),
+            administrative_state := enabled | disabled,
+            state := connected | disconnected | connecting | closing
+        }
+    ]}
+    | {error, invalid_request | not_ready}.
+peer_snapshot(Peers, Revisions, Live) when is_list(Peers), is_map(Revisions), is_map(Live) ->
+    case
+        lists:all(
+            fun
+                (#{id := Id}) -> is_binary(Id) andalso maps:is_key(Id, Revisions);
+                (_) -> false
+            end,
+            Peers
+        )
+    of
+        true -> gen_server:call(?MODULE, {peer_snapshot, Peers, Revisions, Live});
+        false -> {error, invalid_request}
+    end;
+peer_snapshot(_, _, _) ->
+    {error, invalid_request}.
 -doc "Snapshot only allowlisted diagnostics for a registered transport process, including its admitted peer identity; never return connectivity or payload state. Introduced in 0.1.0.".
 -spec transport_context(pid()) -> map().
 transport_context(Transport) -> gen_server:call(?MODULE, {transport_context, Transport}).
@@ -233,6 +273,62 @@ init(Peers) ->
 -doc "Handle registry requests, serialize connection/admission state, and return the corresponding reply or deferred waiter state. This is the gen_server callback. Introduced in 0.1.0.".
 handle_call(stopping, _, S) ->
     {reply, ok, S#{stopping => true}};
+handle_call({peer_snapshot, _, _, _}, _, #{stopping := true} = S) ->
+    {reply, {error, not_ready}, S};
+handle_call({peer_snapshot, Peers, Revisions, Live}, _, S) ->
+    ByPeer = lists:foldl(
+        fun
+            ({{owner, Owner}, #{peer_id := Id, peer_revision := Revision} = Connection}, Acc) ->
+                case
+                    is_process_alive(Owner) andalso maps:find(Id, Revisions) =:= {ok, Revision} andalso
+                        maps:get(lifecycle, Connection, undefined) =/= terminal andalso
+                        (maps:get(type, Connection) =:= connect orelse
+                            maps:is_key(socket, Connection))
+                of
+                    true ->
+                        maps:update_with(
+                            Id,
+                            fun(Owners) -> [{Owner, Connection} | Owners] end,
+                            [{Owner, Connection}],
+                            Acc
+                        );
+                    false ->
+                        Acc
+                end;
+            (_, Acc) ->
+                Acc
+        end,
+        #{},
+        ets:tab2list(maps:get(table, S))
+    ),
+    Fields = [
+        id,
+        origin_host,
+        origin_realm,
+        direction,
+        enabled,
+        transport,
+        address,
+        addresses,
+        local_address,
+        local_addresses,
+        port,
+        listener_id,
+        bind_device,
+        sctp_parameters,
+        local_identity,
+        s6a_node_type
+    ],
+    Views = [
+        #{
+            configured => maps:with(Fields, Peer),
+            administrative_state => peer_administrative_state(Peer),
+            state =>
+                peer_observed_state(Peer, maps:get(maps:get(id, Peer), ByPeer, []), Live, S)
+        }
+     || Peer <- Peers
+    ],
+    {reply, {ok, Views}, S};
 handle_call({routing_peer, Owner, PeerId}, _, S) ->
     C = lookup(maps:get(table, S), {owner, Owner}),
     Eligible =
@@ -515,7 +611,9 @@ handle_call({sctp_endpoints, Pid, Socket, Locals, LPort, Remotes, RPort, Device}
         #{owner := Owner} when is_pid(Owner) ->
             case is_process_alive(Owner) andalso is_process_alive(Pid) of
                 true ->
-                    record_sctp_endpoints(Pid, Socket, Locals, LPort, Remotes, RPort, Device, Existing, S);
+                    record_sctp_endpoints(
+                        Pid, Socket, Locals, LPort, Remotes, RPort, Device, Existing, S
+                    );
                 false ->
                     {reply, {error, closed_owner}, S}
             end;
@@ -1338,11 +1436,46 @@ bind_transport_generation(Ref, Generation, S) ->
 
 admission_peers(#{change_id := _} = C, S) ->
     case generation_retiring(C, S) of
-        true -> [];
-        false -> [maps:get(peer, C)]
+        true ->
+            [];
+        false ->
+            case maps:get(enabled, maps:get(peer, C), true) of
+                true -> [maps:get(peer, C)];
+                false -> []
+            end
     end;
 admission_peers(_, S) ->
-    maps:get(peers, S).
+    [Peer || Peer <- maps:get(peers, S), maps:get(enabled, Peer, true)].
+
+peer_administrative_state(#{enabled := false}) ->
+    disabled;
+peer_administrative_state(_) ->
+    enabled.
+
+peer_observed_state(#{enabled := false}, _, _, _) ->
+    disconnected;
+peer_observed_state(_, Owners, Live, S) ->
+    peer_view_state(Owners, Live, S).
+
+peer_view_state([], _, _) ->
+    disconnected;
+peer_view_state(Owners, Live, S) ->
+    Connected = lists:any(
+        fun({Owner, C}) ->
+            maps:get(Owner, Live, false) =:= true andalso maps:get(condition_up, C, false) =:= true andalso
+                generation_eligible(C, maps:get(peer_id, C), maps:get(peer_revision, C), S)
+        end,
+        Owners
+    ),
+    case Connected of
+        true ->
+            connected;
+        false ->
+            case lists:any(fun({_, C}) -> generation_retiring(C, S) end, Owners) of
+                true -> closing;
+                false -> connecting
+            end
+    end.
 
 generation_eligible(C, PeerId, Revision, S) ->
     ChangeId = maps:get(change_id, C, undefined),
@@ -1589,8 +1722,9 @@ record_sctp_endpoints(Pid, Socket, Locals, LPort, Remotes, RPort, Device, Existi
         bound_device => Device
     },
     C =
-        case maps:get(socket, Existing, undefined) =:= Socket andalso
-            maps:get(transport, Existing, undefined) =:= sctp
+        case
+            maps:get(socket, Existing, undefined) =:= Socket andalso
+                maps:get(transport, Existing, undefined) =:= sctp
         of
             true -> C0;
             false -> maybe_report_sctp_up(C0#{sctp_up_reported => false})
@@ -1632,8 +1766,14 @@ maybe_report_sctp_up(C) ->
 
 unadmitted_association_context(C) ->
     maps:without(
-        [peer_id, peer_origin_host, peer_origin_realm, configured_origin_host,
-            configured_origin_realm, identity_source],
+        [
+            peer_id,
+            peer_origin_host,
+            peer_origin_realm,
+            configured_origin_host,
+            configured_origin_realm,
+            identity_source
+        ],
         C
     ).
 

@@ -217,7 +217,7 @@ application is insufficient and leaves the fatal-stop gate ERROR.
 Update `config/sys.config` and the `config/peers.json` example seed during
 T020 startup integration, not only test fixtures. Declare the required
 private `config_state_dir` and operator-owned operational-file placement
-outside release artifacts, and provide a valid schema-2 seed with compatible
+outside release artifacts, and provide a valid schema-6 seed with compatible
 dedicated listener references. Document initial provisioning in
 `docs/configuration.md` with that change; T066 completes the reference.
 T009 authors the startup smoke test before implementation. At T020 it must
@@ -305,7 +305,7 @@ New endpoint addresses/ports/IDs are cold; assignments to already declared
 endpoints are warm. Bootstrap may provision as many spares as needed. Legacy
 shared endpoints require explicit mappings and coordinated remote endpoint
 changes at cold migration; no transparent conversion or shared-ref fallback.
-The normalized schema-2 document persists the resulting references.
+The normalized schema-6 document persists the resulting references.
 
 ### Persistence, retries and recovery
 

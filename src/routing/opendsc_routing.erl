@@ -10,7 +10,7 @@ the packet AVPs.
 | Parameter | Source | Type | Default | Valid values | Change class | Effect |
 | --- | --- | --- | --- | --- | --- | --- |
 | peers[].id | peer_file | Nonempty string | required | Unique within the file; duplicates and unknown fields reject the complete document | warm | document rejection |
-| peers[].origin_host | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot; duplicate hosts are case-insensitive | warm | document rejection |
+| peers[].diameter_host | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot; duplicate hosts are case-insensitive | warm | document rejection |
 | routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | hot | document rejection |
 | routes[].realm | peer_file | Diameter identity | required | Case-insensitive realm key; same Application-Id may have distinct ordered match expressions | hot | document rejection |
 | routes[].peer_id | peer_file | Nonempty string | optional | Legacy alternative to peers; exact id of a retained valid peer | hot | document rejection |

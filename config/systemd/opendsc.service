@@ -1,6 +1,8 @@
 [Unit]
 Description=OpenDSC Diameter Signalling Controller
 After=network-online.target
+After=systemd-journald@opendsc-audit.service opendsc-audit-sync.socket
+Requires=systemd-journald@opendsc-audit.service opendsc-audit-sync.socket
 Wants=network-online.target
 
 [Service]

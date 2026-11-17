@@ -1,8 +1,9 @@
 # F10 data model
 
-**Status:** Approved dedicated-endpoint design; topology spike passes, manager
-not implemented. [Research R1](research.md#r1-shared-inbound-removal-is-a-hard-stop)
-records resolution of the original shared-listener blocker.
+**Status:** Approved dedicated-endpoint design; the core manager and warm
+transport pipeline are implemented, but F10 acceptance remains incomplete.
+[Research R1](research.md#r1-shared-inbound-removal-is-a-hard-stop) records
+resolution of the original shared-listener blocker.
 
 ## Operational document
 
@@ -10,9 +11,12 @@ Binary JSON keys; one strict schema module handles file and API inputs.
 
 | Field | Constraints |
 | --- | --- |
-| `schema_version` | Integer 2 for current output; absent on legacy input means 1 |
+| `schema_version` | Integer 6 for current output; absent on legacy input means 1; schemas 1-5 use the legacy peer keys |
+| `peers[].diameter_host` | Required in schema 6; configured remote Diameter host identity |
+| `peers[].diameter_realm` | Required in schema 6; configured remote Diameter realm identity |
 | `version` | Optional on external seed/candidate; positive manager-owned applied version on stored output |
 | `peers` | Existing required array; unique exact IDs and case-insensitive Diameter identities |
+| `peers[].enabled` | Optional Boolean, default true; retained across versions and rollback; false disables the configured peer without removing its definition |
 | `peers[].listener_id` | Required inbound, forbidden outbound; compatible catalogue reference, exclusive across candidate |
 | `routes` | Existing array, default []; order and F6 expression/pool semantics preserved |
 | `default_route` | Existing optional route; omit when absent, not a silently accepted arbitrary value |
@@ -20,7 +24,9 @@ Binary JSON keys; one strict schema module handles file and API inputs.
 | `history` | Manager-owned primary manifest; optional on seeds/exported version documents |
 | `sha256` | Manager-owned canonical version-content digest; required on generated stored documents |
 
-Unknown fields anywhere, duplicate JSON object keys, duplicate configured
+Schemas 1-5 use `peers[].origin_host` and `peers[].origin_realm`; migration
+maps those identities unchanged to the schema-6 names. Schema 6 rejects the
+legacy peer keys. Unknown fields anywhere, duplicate JSON object keys, duplicate configured
 identities/routes, invalid entries, unsupported features and unresolved
 references reject the complete candidate. Existing configured values,
 defaults, address-family and listener compatibility rules remain authoritative.
@@ -49,7 +55,7 @@ rewriting by a trusted host owner.
 
 | Field | Meaning / owner |
 | --- | --- |
-| `schema_version` | 2 |
+| `schema_version` | 6 |
 | `version` | Reserved next applied version; visible only on commit |
 | `operational` | Complete normalized peer/route/parameter-set contents |
 | `routing` | Output of the existing pure compiler, with zero diagnostics |
@@ -60,6 +66,14 @@ transport refs, process IDs, connectivity, persistence retries, alarms or
 request/session/subscriber data in this snapshot. No mutation after capture.
 Unchanged peer definitions retain their revision. A changed definition uses
 a new revision even when its ID is reused.
+
+Disabling a peer is a warm change: retire its active OTP Diameter transport,
+prevent outbound reconnect attempts, and remove its peer-specific inbound
+transport/admission. The peer remains in the operational document and snapshot
+with `enabled => false`. Re-enabling restores the configured transport behavior.
+The public peer view keeps `administrative_state` distinct from observed live
+state and reports a disabled peer as disconnected. OTP remains responsible for
+connection shutdown and DPR/DPA.
 
 ## Listener catalogue and desired assignment
 

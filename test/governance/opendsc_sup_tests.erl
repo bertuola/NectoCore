@@ -17,7 +17,8 @@ alarm_supervisor_child_is_platform_gated_test() ->
                     registry,
                     alarm,
                     backend_health,
-                    service
+                    service,
+                    audit
                 ],
                 ChildIds
             ),

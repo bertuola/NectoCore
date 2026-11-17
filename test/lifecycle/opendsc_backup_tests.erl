@@ -20,7 +20,8 @@ offline_snapshot_reads_one_durable_generation_test() ->
         ?assertEqual(1, maps:get(generation, Snapshot)),
         ?assertMatch(#{<<"version">> := 1}, json:decode(maps:get(primary, Snapshot))),
         ?assertMatch([#{<<"version">> := 1}], [
-            json:decode(History) || History <- maps:get(history, Snapshot)
+            json:decode(History)
+         || History <- maps:get(history, Snapshot)
         ]),
         ?assertMatch(
             #{<<"version">> := 1},
@@ -59,6 +60,54 @@ schema3_backup_preserves_original_configuration_bytes_test() ->
         ?assertEqual(PrimaryBytes, read_private(maps:get(peers_file, Fixture))),
         ?assertEqual(VersionBytes, read_private(Versions)),
         ?assertEqual(LkgBytes, read_private(Lkg))
+    end).
+
+schema5_encrypted_restore_preserves_credential_authority_test() ->
+    opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
+        Options = Fixture#{release_root => code:lib_dir(opendsc)},
+        {ok, Operational, []} = opendsc_config:decode_operational(
+            json:encode(opendsc_config_test_support:document([]))
+        ),
+        {ok, Users, #{token := Secret}} = opendsc_config_credentials:mutate(
+            {create_token, <<"admin">>, administrator}, []
+        ),
+        Authority = Operational#{schema_version => 6, management_users => Users},
+        prepare_operational_snapshot(Options, Authority),
+        Bootstrap = filename:join(maps:get(directory, Fixture), "sys.config"),
+        KeyFile = filename:join(maps:get(directory, Fixture), "backup.key"),
+        Output = filename:join(maps:get(directory, Fixture), "management.odsc"),
+        ok = file:write_file(Bootstrap, <<"{opendsc,[]}.\n">>, [exclusive]),
+        ok = write_private(KeyFile, crypto:strong_rand_bytes(32)),
+        BackupOptions = Options#{
+            mode => offline,
+            bootstrap_file => Bootstrap,
+            key_file => KeyFile,
+            output => Output,
+            external_files => []
+        },
+        {ok, Expected} = opendsc_backup:offline_snapshot(Options),
+        {ok, _} = opendsc_backup:create(BackupOptions),
+        {ok, Metadata} = opendsc_backup:verify(#{input => Output, key_file => KeyFile}),
+        Digest = binary:encode_hex(crypto:hash(sha256, Secret), lowercase),
+        lists:foreach(
+            fun(Bytes) ->
+                ?assertEqual(nomatch, binary:match(Bytes, Secret)),
+                ?assertEqual(nomatch, binary:match(Bytes, Digest))
+            end,
+            [read_private(Output), term_to_binary(Metadata)]
+        ),
+        ok = file:write_file(maps:get(peers_file, Fixture), <<"corrupt destination">>),
+        ?assertMatch({ok, _}, opendsc_backup:restore(BackupOptions#{input => Output})),
+        Restored = read_private(maps:get(peers_file, Fixture)),
+        ?assertEqual(maps:get(primary, Expected), Restored),
+        {ok, #{management_users := RestoredUsers}, _} = opendsc_config_schema:decode(
+            Restored, #{source => stored}
+        ),
+        ?assertEqual(Users, RestoredUsers),
+        ?assertMatch(
+            {ok, #{user_id := <<"admin">>, role := administrator}},
+            opendsc_config_credentials:authenticate(Secret, RestoredUsers)
+        )
     end).
 
 offline_snapshot_surfaces_injected_store_read_failure_test() ->
@@ -115,9 +164,10 @@ offline_backup_publishes_private_encrypted_artifact_test() ->
             <<"config/peers.json">>
         ],
         ManifestFiles = maps:get(<<"files">>, Manifest),
-        ?assertEqual(ExpectedPaths, lists:sort([
-            maps:get(<<"relative_path">>, File) || File <- ManifestFiles
-        ])),
+        ?assertEqual(
+            ExpectedPaths,
+            lists:sort([maps:get(<<"relative_path">>, File) || File <- ManifestFiles])
+        ),
         lists:foreach(
             fun(File) ->
                 Name = binary_to_list(maps:get(<<"relative_path">>, File)),
@@ -292,9 +342,12 @@ offline_restore_replaces_complete_configuration_set_test() ->
             )
         ),
         ?assertEqual(<<"{opendsc,[]}.\n">>, read_private(Bootstrap)),
-        ?assertEqual({error, enoent}, file:read_link_info(
-            filename:join(maps:get(config_state_dir, Fixture), ".restore-journal.json")
-        ))
+        ?assertEqual(
+            {error, enoent},
+            file:read_link_info(
+                filename:join(maps:get(config_state_dir, Fixture), ".restore-journal.json")
+            )
+        )
     end).
 
 restore_rejects_tampered_archive_without_changing_destinations_test() ->
@@ -369,9 +422,11 @@ interrupted_restore_is_rolled_back_before_startup_test() ->
             (_, _) -> continue
         end,
         {Worker, Monitor} = spawn_monitor(fun() ->
-            Parent ! {restore_result, self(), opendsc_backup:with_io_test_hook(Hook, fun() ->
-                opendsc_backup:restore(BackupOptions#{input => Output})
-            end)}
+            Parent !
+                {restore_result, self(),
+                    opendsc_backup:with_io_test_hook(Hook, fun() ->
+                        opendsc_backup:restore(BackupOptions#{input => Output})
+                    end)}
         end),
         receive
             {restore_result, Worker, Result} -> error({restore_returned, Result});
@@ -406,10 +461,13 @@ restore_recovery_rejects_malformed_journal_test() ->
     end).
 
 prepare_durable_snapshot(Options) ->
-    {ok, Store0} = opendsc_config_store:prepare(Options),
     {ok, Operational, []} = opendsc_config:decode_operational(
         json:encode(opendsc_config_test_support:document([]))
     ),
+    prepare_operational_snapshot(Options, Operational).
+
+prepare_operational_snapshot(Options, Operational) ->
+    {ok, Store0} = opendsc_config_store:prepare(Options),
     {ok, Document} = opendsc_config_store:document(1, Operational),
     {ok, Store1} = opendsc_config_store:publish(Store0, Document, [Document]),
     {ok, _Store2} = opendsc_config_store:promote(Store1, Document).
@@ -609,7 +667,7 @@ manifest_rejects_unsafe_paths_and_modes_test() ->
     ),
     ?assertEqual(
         {error, invalid_manifest},
-        opendsc_backup:validate_manifest(Manifest#{schema_version => 5})
+        opendsc_backup:validate_manifest(Manifest#{schema_version => 7})
     ).
 
 manifest_requires_complete_allowlisted_file_set_test() ->

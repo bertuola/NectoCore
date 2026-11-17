@@ -1,0 +1,40 @@
+# F15 Data Model
+
+## Management configuration
+
+F10 remains the sole owner of the operational document and version history. Candidate updates use the manager's documented validation and expected-version API; the management layer never publishes JSON or treats an uncommitted candidate as active.
+
+| Entity | Fields | Rules and relationships |
+|---|---|---|
+| Management user | `user_id`, `role`, token collection, enabled state | User IDs are unique. Roles are `viewer`, `operator`, or `administrator`. Preserve at least one enabled administrator. |
+| Access token | `token_id`, `token_digest`, creation/revocation metadata | High-entropy opaque secret generated once; store only a one-way digest. A token belongs to one user. Raw value is delivered once over TLS to the authenticated administrator at issuance/rotation; the CLI writes it exclusively to a new mode-0600 file, never stdout. Never exported, logged, or audited. |
+| Role | role name and allowed operation set | Viewer reads; operator additionally acknowledges alarms, rolls back, and performs masked capture actions; administrator performs configuration, restore, token/key, unmasked-capture, and audit-history operations. Server authorization is authoritative for both interfaces. |
+| Configuration version | version identifier, creation metadata, operational document, change class/result | Owned and retained by F10. Rollback submits the selected content as a new F10 change. Cold changes are not presented as active. An operator rollback cannot change users, roles, enabled states, or credential records; F10 checks the effective change and authorization atomically with application. |
+| Peer view | configured peer identity and `enabled` flag, `administrative_state`, allowlisted live status | `enabled` is manager-owned configuration, defaults true, and is distinct from live connectivity. A disabled peer remains configured and is reported disconnected. Combines an F10 snapshot with a serialized registry/public Diameter snapshot. No private ETS or protocol payload is exposed. |
+| Alarm view | active/history fields and acknowledgement state | Read/ack operations delegate to the core alarm manager. F15 adds no alarm definitions. |
+| Backup view | backup identifier, metadata, result | Backup/restore delegate to F11 APIs; F15 does not copy files or claim partial success. |
+| Capture operation | capture ID, actor, masked state, lifecycle result | Operator may start/stop only masked capture; administrator may request unmasked capture. The actual engine is owned by F17 and unavailable results remain explicit. |
+| Audit event | event ID, operation ID, timestamp, actor ID, role, operation, applicable configuration version, result | A synchronized intent precedes each privileged action; a synchronized outcome follows it. A failed result write leaves an explicit pending operation for reconciliation and never yields a success response. No token, key, subscriber data, or payload fields. Retention is independently configured by the host. History is administrator-only and paginated. |
+| Management operation | operation ID, REST route, CLI command, required role, core API, result/error mapping, audit requirement | Every documented operation has one row in the contract inventory and the same effective behavior through REST and CLI. |
+| Health state | liveness, readiness, lifecycle phase, bounded reason codes | Direct projection of the documented core status API; liveness and readiness remain distinct. |
+
+## State and validation rules
+
+- Authorization headers are limited to 4096 bytes and exactly one bearer credential. Generated opaque tokens have 43 Base64URL characters; verification queries current F10 authority and caches no role/revocation state.
+- A mutation requires a current expected configuration version. REST uses `If-Match`; the CLI sends the same version as an HTTP precondition. A stale version returns a conflict problem and does not apply.
+- Peer enable/disable is an administrator-only, versioned and audited F10 configuration change. Disabling retires active peer transports through OTP, blocks outbound reconnect and peer-specific inbound admission; it does not remove the peer definition. Re-enabling restores its configured transport behavior.
+- Full configuration candidates are validated and persisted only by F10. The management adapter may construct a candidate from the manager-owned snapshot but cannot write the store directly.
+- A cold change returns restart-required and the manager's resulting configuration version; it is not represented as a runtime-applied value.
+- Token creation/rotation/revocation and role changes are themselves versioned F10 operations and audited. Raw token values never appear in audit history.
+- Credential-changing rollback requires administrator authorization, including restoration of historical roles or revoked tokens; operator denial leaves the active version unchanged. The check is manager-serialized, not an adapter precheck followed by an unguarded rollback.
+- Authorization is evaluated before invoking a protected core operation. Denials emit the bounded authorization-denied event and do not disclose protected resource existence.
+- Audit records for unauthenticated denials use explicit null actor/role values, never identities claimed by request payloads. Operation/result fields use bounded server-owned categories.
+- Audit event write failure is explicit; a privileged operation is not returned as successful unless its audit result is durably accepted by the configured audit stream. A startup/request reconciliation path resolves pending operation IDs against core operation/version history where possible.
+- Audit-history queries are bounded and omit secrets and application data. Audit retention is separate from configuration history and follows the named journald namespace's host policy.
+- Common HTTP preparation reads on the HTTP process with bounded bytes/depth/deadline. Empty input is distinct from JSON null; bodyless operations reject representations and JSON operations require an object. Input errors are deferred through authentication, role, precondition and audit checks, never used to bypass them. Duplicate decoded object keys are invalid, including escaped duplicates. Built-in JSON numeric limits remain in force.
+- F10 rejection problems preserve core-owned symbolic field/reason labels and optional nonnegative indexes, not rejected values or arbitrary diagnostic fields. The complete reasons list shares the response byte budget; excess is an explicit failure with outcome/correlation, never a partial list.
+- Concrete bootstrap types/defaults, body/result/depth/page/time limits, management identifier bounds, and required host retention controls are specified in `spec.md` under Introduced Configuration. The adapter limits do not alter F10's core input contract.
+- Cold listener settings and explicitly supplied typed environment overrides are validated before TLS/prerequisite checks or binding. The endpoint exposes only public bounds to handlers, never TLS paths or provider context; controller defaults cannot increase those bounds.
+- F10's `management_status/0` exposes only the current version and provisioning Boolean. Production auditing reads its validated core-owned cold `audit_timeout_ms` once; only a successfully recovered owner's PID-bound immutable budget is published, never pending transaction state. Stale/recovering owners fail closed, and adapter deadlines cannot increase that budget.
+- Management-only readiness rechecks current authority/audit availability independently of the unchanged core liveness/readiness projection and remote-peer state.
+- `management/openapi.json` and `contracts/management.openapi.json` contain the same bounded management projections. Only existing or explicitly proposed supported core operations have success schemas. F14/F17 operations with no documented provider return explicit unavailable problems and have no fictional successful schema; provider-owned success contracts must be added before enabling those capabilities.

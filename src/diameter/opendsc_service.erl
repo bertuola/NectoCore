@@ -5,7 +5,7 @@
     "## Configuration\n\n",
     "| Parameter | Source | Type | Default | Valid values | Change class | Effect |\n",
     "| --- | --- | --- | --- | --- | --- | --- |\n",
-    "| backends | peer_file | Array of backend bindings | [] on migration | Schema 4 only; all entries validate atomically | cold | document rejection |\n",
+    "| backends | peer_file | Array of backend bindings | [] on migration | Schema 4 and later; each binding names one existing backend module, local identity, application IDs and bounded callback/duplicate policy | cold | document rejection |\n",
     "| origin_host | bootstrap | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | startup failure |\n",
     "| origin_realm | bootstrap | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | startup failure |\n",
     "| application_modules | bootstrap | Application-Id to OTP alias/dictionary map | S6a | Each entry has a unique atom alias and a loaded release dictionary module exporting msg_header/1 and msg_name/2; every backend Application-Id must be mapped | cold | startup failure |\n",
@@ -20,6 +20,7 @@
     "| peers[].local_identity | peer_file | Diameter identity | primary identity | Existing primary or backend-hosted identity; changing an existing peer assignment is cold | warm/cold | document rejection |\n",
     "| peers[].id | peer_file | Nonempty string | required | Unique within the file; duplicates and unknown fields reject the complete document | warm | document rejection |\n",
     "| peers[].direction | peer_file | Enum | required | inbound or outbound; unknown JSON fields reject the complete document | warm | document rejection |\n",
+    "| peers[].enabled | peer_file | Boolean | true | true enables the peer; false retires outbound attempts and inbound admission; OTP retires active transports | warm | document rejection |\n",
     "| peers[].address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1; exactly one of address or addresses | warm | document rejection |\n",
     "| peers[].port | peer_file | Integer | required | Outbound only, 1 through 65535; forbidden for inbound peers | warm | document rejection |\n",
     "| peers[].local_address | peer_file | Literal IP address | required | Required for every peer, inbound or outbound; exactly one of local_address or local_addresses; family must match address | warm | document rejection |\n",
@@ -38,6 +39,7 @@
     start_link/2,
     start_link/3,
     service_for_identity/1,
+    peer_connections/0,
     stop/0,
     prepare_shutdown/0,
     shutdown_budget/1
@@ -90,11 +92,17 @@ validate_backends(
                 ok -> validate_backends(Rest, ApplicationModules);
                 {error, Reason} -> {error, {invalid_backend, Id, Reason}}
             end;
-        {error, Reason} -> {error, {invalid_backend, Id, Reason}}
+        {error, Reason} ->
+            {error, {invalid_backend, Id, Reason}}
     end.
 
 validate_backend_applications(Applications, ApplicationModules) ->
-    case [Application || Application <- Applications, not maps:is_key(Application, ApplicationModules)] of
+    case
+        [
+            Application
+         || Application <- Applications, not maps:is_key(Application, ApplicationModules)
+        ]
+    of
         [Application | _] -> {error, {unsupported_application, Application}};
         [] -> ok
     end.
@@ -117,17 +125,21 @@ hosted_service_specs(Config, Backends) ->
             Key = opendsc_routing:identity_key(Identity),
             case maps:find(Key, Acc) of
                 {ok, Existing} ->
-                    Acc#{Key := Existing#{
-                        applications := lists:usort(
-                            maps:get(applications, Existing) ++ Applications
-                        )
-                    }};
+                    Acc#{
+                        Key := Existing#{
+                            applications := lists:usort(
+                                maps:get(applications, Existing) ++ Applications
+                            )
+                        }
+                    };
                 error ->
-                    Acc#{Key => #{
-                        identity => Identity,
-                        applications => lists:usort(Applications),
-                        primary => false
-                    }}
+                    Acc#{
+                        Key => #{
+                            identity => Identity,
+                            applications => lists:usort(Applications),
+                            primary => false
+                        }
+                    }
             end
         end,
         Initial,
@@ -261,6 +273,11 @@ service_for_identity(Identity) when is_binary(Identity) ->
     gen_server:call(?MODULE, {service_for_identity, Identity});
 service_for_identity(_) ->
     {error, invalid_local_identity}.
+
+-doc "Return only peer-owner PIDs with an okay public OTP Diameter watchdog across this owner's active services. Missing or stopping services return an explicit error, never an empty disconnected fallback. Trusted registry-query input only; no capabilities or protocol payloads are returned. Introduced in 0.1.0. F15 addition.".
+-spec peer_connections() -> {ok, #{pid() => true}} | {error, unavailable}.
+peer_connections() ->
+    gen_server:call(?MODULE, peer_connections).
 
 %% Includes the configured request drain, DPA wait, and fixed cleanup allowance.
 -doc "Return the complete bounded shutdown budget derived from drain_timeout_ms and dpa_timeout_ms. Introduced in 0.1.0.".
@@ -498,24 +515,26 @@ service_applications(#{service := opendsc}, Config, Routes, Backends) ->
             [opendsc_diameter_cb, CallbackState],
             [{request_errors, callback}]
         )
-    ] ++ application_options(Config, CallbackState) ++ [
-        application_option(
-            base,
-            diameter_gen_base_rfc6733,
-            opendsc_diameter_cb,
-            [{answer_errors, callback}, {request_errors, callback}]
-        )
-    ];
+    ] ++ application_options(Config, CallbackState) ++
+        [
+            application_option(
+                base,
+                diameter_gen_base_rfc6733,
+                opendsc_diameter_cb,
+                [{answer_errors, callback}, {request_errors, callback}]
+            )
+        ];
 service_applications(_Spec, Config, Routes, Backends) ->
     CallbackState = callback_state(Config, Routes, Backends),
-    application_options(Config, CallbackState) ++ [
-        application_option(
-            base,
-            diameter_gen_base_rfc6733,
-            opendsc_diameter_cb,
-            [{answer_errors, callback}, {request_errors, callback}]
-        )
-    ].
+    application_options(Config, CallbackState) ++
+        [
+            application_option(
+                base,
+                diameter_gen_base_rfc6733,
+                opendsc_diameter_cb,
+                [{answer_errors, callback}, {request_errors, callback}]
+            )
+        ].
 
 callback_state(Config, Routes, Backends) ->
     #{
@@ -565,6 +584,36 @@ cleanup_startup(C, ChangeId) ->
     end.
 
 -doc "Handle bounded stop requests and reject unsupported calls with an error reply. This is the gen_server callback. Introduced in 0.1.0.".
+handle_call(
+    peer_connections, _, #{stopping := false, stopped := false, services := Services} = S
+) when
+    map_size(Services) > 0
+->
+    Result = lists:foldl(
+        fun
+            (Service, {ok, Live}) ->
+                case diameter:service_info(Service, connections) of
+                    undefined ->
+                        {error, unavailable};
+                    Connections when is_list(Connections) ->
+                        Owners = maps:from_list([
+                            {Owner, true}
+                         || Connection <- Connections,
+                            {Owner, _} <- [proplists:get_value(peer, Connection)],
+                            is_pid(Owner),
+                            {_, _, okay} <- [proplists:get_value(watchdog, Connection)]
+                        ]),
+                        {ok, maps:merge(Live, Owners)}
+                end;
+            (_, {error, _} = Error) ->
+                Error
+        end,
+        {ok, #{}},
+        lists:usort(maps:values(Services))
+    ),
+    {reply, Result, S};
+handle_call(peer_connections, _, S) ->
+    {reply, {error, unavailable}, S};
 handle_call(stop, _, #{stopped := true, result := Result} = S) ->
     {reply, Result, S};
 handle_call(
@@ -908,7 +957,8 @@ stop_services([Name | Rest]) ->
             _ -> diameter:stop_service(Name)
         end,
     case Result of
-        ok -> stop_services(Rest);
+        ok ->
+            stop_services(Rest);
         {error, Reason} ->
             opendsc_log:emit(
                 <<"diameter.integration.error">>, #{reason => service_stop_failed}
@@ -921,7 +971,8 @@ remove_owned_transports([]) ->
 remove_owned_transports([Name | Rest]) ->
     Result = diameter:remove_transport(Name, true),
     case Result of
-        ok -> remove_owned_transports(Rest);
+        ok ->
+            remove_owned_transports(Rest);
         {error, Reason} ->
             opendsc_log:emit(
                 <<"diameter.integration.error">>, #{reason => transport_removal_failed}
@@ -1025,6 +1076,14 @@ start_transport(Module, Config) -> {Module, Config}.
 -endif.
 
 do_add_peer(
+    #{enabled := false},
+    _Revision,
+    _ChangeId,
+    _Deadline,
+    S
+) ->
+    {{ok, []}, S};
+do_add_peer(
     Peer,
     Revision,
     ChangeId,
@@ -1125,15 +1184,18 @@ refresh_listeners(S) ->
     }.
 
 transport_plan(C, Peers, PeerRevisions, ChangeId, Services) ->
+    ActivePeers = [Peer || Peer <- Peers, maps:get(enabled, Peer, true)],
     case missing_peer_revisions(Peers, PeerRevisions) of
         [] ->
-            case check_transport_availability(Peers) of
+            case check_transport_availability(ActivePeers) of
                 ok ->
-                    case inbound_transports(Peers, C, PeerRevisions, ChangeId, Services) of
+                    case inbound_transports(ActivePeers, C, PeerRevisions, ChangeId, Services) of
                         {ok, Inbound} ->
-                            case outbound_transports(
-                                Peers, C, PeerRevisions, ChangeId, Services
-                            ) of
+                            case
+                                outbound_transports(
+                                    ActivePeers, C, PeerRevisions, ChangeId, Services
+                                )
+                            of
                                 {ok, Outbound} -> {ok, Inbound ++ Outbound};
                                 {error, _} = Error -> Error
                             end;

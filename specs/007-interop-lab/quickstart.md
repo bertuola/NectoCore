@@ -179,3 +179,26 @@ results as independent interoperability evidence.
 - Preserve failed evidence for diagnosis; never recursively delete broad
   build or workspace directories. Stop only the named resources started by
   this run.
+
+## Additional local verification (2026-11-17)
+
+The ordered pinned run passed OTP 29.1.2 validation, formatting, compile,
+xref and Dialyzer, then failed at EUnit: 1,046 tests, 10 failures. One failure
+was alarm-disk discovery (`noproc`), eight were tooling/dependency inventory
+assertions including `_build/default/lib/src`, and one was an audit
+status-redaction assertion. Full CT, coverage, release, dependency checks and
+audits were not reached in that sequence.
+
+Focused loopback and documentation suites passed: peer CT (77 passed, one
+Windows-only case skipped), routing CT (50 passed), synthetic HSS CT (6
+passed), and docs CT (9 passed). All F7 harness/governance checks passed after
+restoring the optional T025 task. These results do not clear the ordered
+acceptance gate; T043/T044 and owner sign-off remain open. T060 remains
+blocked on an authorized clean source worktree and build-artifact provenance.
+
+After that successful focused run, the docs CT rerun failed 2 of 9 cases
+(`source_inventory` and `module_examples`) because of an inconsistent
+`opendsc_audit_command` source/module inventory in the concurrently changing
+F15 worktree. The report/harness checks, catalogue check, README check and
+`git diff --check` passed; strict ExDoc was not reached in that rerun. No F15
+files were changed.

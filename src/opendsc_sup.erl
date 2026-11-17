@@ -49,7 +49,12 @@ init({Bootstrap, Store}) ->
                             type => supervisor
                         },
                         #{id => backend_health, start => {opendsc_backend_health, start_link, []}},
-                        ServiceChild
+                        ServiceChild,
+                        #{
+                            id => audit,
+                            start => {opendsc_audit_sup, start_link, []},
+                            type => supervisor
+                        }
                     ];
             _ ->
                 CoreChildren ++ [ServiceChild]

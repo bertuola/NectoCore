@@ -109,12 +109,16 @@ Application-Id and aliases must be unique.
 ## Peer file
 
 The root is a JSON object containing a required `peers` array.
-`schema_version` is 4 for managed current documents; absent or 1/2/3 imports legacy data.
+`schema_version` 6 is the current format and uses `diameter_host` and
+`diameter_realm` for peer identities. Absent or versions 1-5 import legacy
+peer fields (`origin_host` and `origin_realm`) and normalize them to version 6.
+Version 5 may contain F15 authority; version 6 preserves it when present.
 The optional sibling `routes` array defaults to `[]`; `default_route` is optional.
 Unknown fields, duplicate JSON keys, non-whitespace trailing data, invalid
 entries and unresolved references reject the complete document. Schema 3
 recognizes `partners` and `roles`; schema 4 adds the optional `backends` array.
-TLS fields remain unsupported.
+Schema 5 requires `management_users`; schema 6 uses the renamed peer identity
+fields and preserves authority when present. TLS fields remain unsupported.
 See [the peer example](../config/peers.json).
 
 Bootstrap settings and listener catalogue capacity are cold. Peer definitions
@@ -126,8 +130,8 @@ rejected without changing the active version.
 
 | Parameter | Source | Type | Default | Valid values | Change class | Effect |
 |---|---|---|---|---|---|---|
-| schema_version | peer_file | Integer | 1 | Absent or 1/2/3 imports legacy configuration; 4 is current; other versions reject | format metadata | document rejection |
-| backends | peer_file | Array | [] | Schema 4; each binding names one existing backend module, local identity, application IDs and bounded callback/duplicate policy | cold | document rejection |
+| schema_version | peer_file | Integer | 1 | Absent or 1-5 imports legacy peer identity fields into 6; 5 adds credential authority; 6 uses diameter_host/diameter_realm; other versions reject | format metadata | document rejection |
+| backends | peer_file | Array | [] | Schema 4 and later; each binding names one existing backend module, local identity, application IDs and bounded callback/duplicate policy | cold | document rejection |
 | backends[].module | peer_file | Module name | required | Resolved only to an existing atom; module must implement `opendsc_backend` | cold | hosted service startup failure |
 | backends[].local_identity | peer_file | Diameter identity | required | Must not conflict with a different identity's application ownership | cold | document rejection |
 | backends[].applications | peer_file | Application-Id array | required | Nonempty, unique supported application IDs; conflicts reject the candidate | cold | document rejection |
@@ -140,9 +144,10 @@ rejected without changing the active version.
 | backends[].alarm_window_ms | peer_file | Integer (ms) | 60000 | 1 through 86400000; rolling window for both thresholds | hot | document rejection |
 | peers[].listener_id | peer_file | Nonempty string | required inbound | Required inbound, forbidden outbound; compatible exclusive bootstrap catalogue reference | warm | document rejection |
 | peers[].id | peer_file | Nonempty string | required | Unique within the file; duplicates and unknown fields reject the complete document | warm | document rejection |
-| peers[].origin_host | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot; duplicate hosts are case-insensitive | warm | document rejection |
-| peers[].origin_realm | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | warm | document rejection |
+| peers[].diameter_host | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot; duplicate hosts are case-insensitive | warm | document rejection |
+| peers[].diameter_realm | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | warm | document rejection |
 | peers[].direction | peer_file | Enum | required | inbound or outbound; unknown JSON fields reject the complete document | warm | document rejection |
+| peers[].enabled | peer_file | Boolean | true | true enables the peer; false retires outbound attempts and inbound admission; OTP retires active transports | warm | document rejection |
 | peers[].s6a_node_type | peer_file | Enum | optional | mme, sgsn, or combined for requests originated by this peer | warm | document rejection |
 | peers[].address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1; exactly one of address or addresses | warm | document rejection |
 | peers[].port | peer_file | Integer | required | Outbound only, 1 through 65535; forbidden for inbound peers | warm | document rejection |
@@ -184,6 +189,24 @@ means the field may remain absent, with the behavior described below.
   `local_port` field. Outbound `port` is the **remote destination port**, is
   required and has no default; inbound peers must omit it.
 
+`peers[].enabled` is an optional per-peer administrative setting. Omitting it
+preserves legacy behavior and normalizes to `true`; it is valid across supported
+operational schema versions and does not require a schema-version bump. An
+enabled peer follows its configured direction and existing reconnect/admission
+policy. Disabling a peer is a warm F10 change: it retires the peer's active
+OTP Diameter transport, prevents outbound reconnect attempts and removes that
+peer's dedicated inbound transport so it cannot be newly admitted. OTP owns the
+existing connection shutdown (including DPR/DPA where applicable); OpenDSC
+does not implement a second peer state machine. Re-enabling recreates the
+configured transport and resumes normal connection/admission behavior.
+
+The public `opendsc:peers/0` view returns `administrative_state` (`enabled` or
+`disabled`) separately from observed `state`. A disabled peer is reported as
+disconnected, not as connected/connecting/closing. Peer configuration writes,
+including this flag, require a current F10 version and administrator authority
+through the management operation. No direct service or peer-FSM command is an
+alternative configuration path.
+
 Peer IDs are exact and unique; Origin-Host duplicates are case-insensitive.
 Shared remote IP addresses remain allowed, but inbound peers require distinct
 compatible catalogue endpoints. An inbound peer's `bind_device` must match the
@@ -199,13 +222,13 @@ claims it. Shared or ambiguous legacy assignments require explicit cold
 migration and coordinated remote endpoint changes. Schema-2 documents retain
 resolved `listener_id` values and ignore import mappings.
 
-A schema-1/2/3 last-known-good must have a valid version and digest. Migration
-assigns a new version and attempts schema-4 promotion after successful startup;
-fallback never rewrites primary. `config.migrated` records conversions without
-implying activation. Managed schema-1 primaries and their referenced history
+A schema-1 through schema-5 last-known-good must have a valid version and
+digest. Migration assigns a new version and attempts schema-6 promotion after
+successful startup; fallback never rewrites primary. `config.migrated` records
+conversions without implying activation. Managed schema-1 primaries and their referenced history
 are also digest-validated and migrated together during startup. The cold
 listener map is applied independently to each schema-1 source; successful
-startup publishes schema-4 current and retained history at new versions above
+startup publishes schema-6 current and retained history at new versions above
 the managed versions. Remote endpoint changes still require coordinated cold
 migration; this is not a warm conversion.
 
@@ -328,15 +351,18 @@ service. Never place subscriber data in examples or log predicate literals.
 <!-- example: illustrative; reason: synthetic startup route shape; does not replace the inbound-only shipped peer file -->
 ```json
 {
-  "schema_version": 3,
+  "schema_version": 6,
   "peers": [
-    {"id": "test-hss", "origin_host": "hss.example.net",
-     "origin_realm": "example.net", "direction": "outbound", "transport": "tcp",
+    {"id": "test-hss", "diameter_host": "hss.example.net",
+     "diameter_realm": "example.net", "direction": "outbound",
      "address": "127.0.0.1", "local_address": "127.0.0.1", "port": 13869},
-    {"id": "test-hss-backup", "origin_host": "hss-backup.example.net",
-     "origin_realm": "example.net", "direction": "outbound", "transport": "tcp",
+    {"id": "test-hss-backup", "diameter_host": "hss-backup.example.net",
+     "diameter_realm": "example.net", "direction": "outbound",
      "address": "127.0.0.1", "local_address": "127.0.0.1", "port": 13870}
   ],
+  "roles": [],
+  "partners": [],
+  "backends": [],
   "routes": [{
     "realm": "home.example.net",
     "application_id": 16777251,
@@ -643,11 +669,11 @@ address and remote endpoint changes before activating migrated peers.
 ## Schema 3 policy foundation (F12, incomplete)
 
 Schema 3 adds optional `roles` and `partners` arrays; both default to empty.
-The current configuration decoder migrates schema 1 and 2 into schema 3 with
-empty arrays. The managed store writes schema 3, while retained legacy history
-and last-known-good bytes and digests are preserved until a migrated version
-is published. Bootstrap settings, including `incoming_maxlen`, remain separate
-from this operational JSON.
+This section records the schema-3 policy format introduced by F12. Schema 6 is
+the current operational format; schemas 1-5 migrate to it, preserving their
+policy data and converting legacy peer identity keys as documented above.
+Bootstrap settings, including `incoming_maxlen`, remain separate from this
+operational JSON.
 
 A role entry has `realm`, unsigned 32-bit `application_id`, and `role`
 (`relay` or `proxy`). Realm/application keys are unique after case-insensitive
@@ -685,3 +711,173 @@ direct peer's configured node type are rejected. This mapping does not
 authenticate the Origin-Host or grant authorization. Unmapped origins do not
 receive node-type dependent AIR, ULR or PUR validation. Immediate-use
 conditions remain unvalidated because sender intent cannot be inferred.
+
+## Management credential authority (F15, incomplete)
+
+F10 owns management identities, authorization roles and token digests.
+This foundation does not enable a management listener: TLS, HTTP authorization
+and synchronized audit remain separate required startup gates.
+
+| Parameter | Source | Type/default | Validation | Change class |
+|---|---|---|---|---|
+| management_users | Operational schema 5 required; schema 6 optional | Array; empty before provisioning | Unique user IDs; nonempty authority retains an enabled administrator with an active token | hot |
+| user_id | Each user | UTF-8 string | 1-128 bytes, no ASCII control characters | hot |
+| role | Each user | Required enum | viewer, operator, administrator; unrelated to Diameter relay/proxy roles | hot |
+| enabled | Each user | Required boolean | Disabled users cannot authenticate or authorize cached identities | hot |
+| tokens | Each user | Required array | Globally unique token IDs and digests; each token has exactly one owner | hot |
+| token_id | Each token | UTF-8 string | 1-128 bytes, no ASCII control characters; generated IDs are random | hot |
+| token_digest | Each token | Required string | Lowercase, 64-character SHA-256 digest; no raw credential is persisted | hot |
+| created_at, revoked_at | Each token | Unix seconds; revocation optional | Nonnegative integers; revocation cannot predate creation; a revoked token cannot authenticate | hot |
+
+Schemas 1-3 predate the schema-4 backend array. Schema-4 contents and
+historical hashes are not rewritten simply by installing F15. Schema 5 adds
+required credential authority. Schema 6 renames peer identities to
+`diameter_host` and `diameter_realm`, while retaining management authority
+when present. Schemas 1-4 reject `management_users`; schema 5 requires it and
+schema 6 preserves it when present.
+Provisioned authority cannot be cleared, disabled or demoted to remove its
+final active administrator, including through complete candidate replacement
+or rollback.
+
+`opendsc_config:provision_administrator/2` is a trusted **local** bootstrap
+operation, not a REST operation. It requires the current configuration version
+and a user ID, succeeds only while authority is empty, generates a 256-bit
+opaque token and returns it exactly once. Invoke it only from a trusted local
+bootstrap program using a protected output channel that saves the token to a
+new, exclusively created mode-0600 file; do not invoke it interactively, print
+its result, or place tokens in shell arguments, command history or logs.
+Preserve the returned `persisted` flag and inspect F10 status after a timeout
+instead of blindly retrying. No unauthenticated bootstrap REST route,
+default credential or recoverable server-side secret exists.
+
+`authenticate/1` returns user ID, token ID and current role, never a digest.
+`management_users/0` returns versioned user identities/roles/enabled states,
+without token records; its management endpoint must require administrator
+authorization. `update/3` accepts only trusted in-process authenticated identity
+context, never client-supplied actor fields. The manager rechecks current role,
+enabled state and revocation atomically rather than trusting a cached role.
+Its documented credential operations create, rotate, revoke, change roles or
+enabled states. Administrator resource replacements preserve all unedited
+fields and private credentials without an export/reapply round trip.
+
+Rotation atomically revokes the previous credential and generates a new token.
+Only one-way digests, token IDs and timestamps enter version history. Except
+for trusted local first provisioning, the management boundary must deliver
+issuance/rotation secrets only once over authenticated administrator TLS after
+the required audit barriers; the CLI must save them exclusively to a new
+mode-0600 file, never stdout or stderr. No listener or such delivery path is
+enabled by the credential foundation alone.
+
+`rollback/3` performs role-aware rollback inside F10. An operator can roll back
+only when normalized credential authority is unchanged; restoration of users,
+roles, enabled states, digests or revocation requires a current administrator.
+Revoked tokens and cached roles do not authorize a rollback. Trusted local
+`rollback/2` is retained; both forms preserve the administrator invariant.
+
+Configuration exports, public runtime snapshots, supervised-child views and
+process-status diagnostics omit all credential authority. Schema-5 exports
+are therefore **redacted views, not complete replacement candidates**.
+Use manager-owned updates for online edits, not a redacted export passed to
+`apply/2`.
+
+Encrypted F11 backups deliberately preserve the complete private authority,
+including history, digests, roles and revocations, so a schema-6 restore restores
+access exactly as of the selected backup. F10 contributes no raw tokens;
+operators must retain protected token files outside the backup sources. Backup metadata
+and encrypted artifact bytes disclose neither tokens nor digests. Treat restore
+as an administrator authority change: it can revive formerly revoked tokens
+and roles, so rotate affected credentials after recovery if necessary.
+Existing F11 restore remains offline-only; this foundation does not introduce
+an online restore bypass. A pre-provisioning/legacy backup contains no management
+authority: keep the listener disabled and securely provision a new first
+administrator before enabling access. It must not be used as an online update
+to clear an already-provisioned authority.
+
+### F15 cold management listener bootstrap
+
+The separately built `opendsc_management` application defaults to `enabled:
+false`. Its `Bootstrap` validator accepts only the settings below; unknown
+or duplicate keys, invalid types/ranges and inconsistent page sizes fail
+explicitly. Settings are cold and require management restart. Operational
+documents and credential changes still go only through F10.
+
+| Management release setting | Default | Constraint / optional environment override |
+|---|---|---|
+| `enabled` | `false` | Boolean; `OPENDSC_MANAGEMENT_ENABLED` accepts only `true` or `false` |
+| `bind_address`, `port` | `127.0.0.1`, `8443` | Literal IPv4/IPv6; 1-65535; `OPENDSC_MANAGEMENT_BIND_ADDRESS`, `OPENDSC_MANAGEMENT_PORT` |
+| `certfile`, `keyfile` | required when enabled | `OPENDSC_MANAGEMENT_CERTFILE`, `OPENDSC_MANAGEMENT_KEYFILE` |
+| `request_max_bytes`, `response_max_bytes` | 1048576 | 1-1048576; `OPENDSC_MANAGEMENT_REQUEST_MAX_BYTES`, `OPENDSC_MANAGEMENT_RESPONSE_MAX_BYTES` |
+| `json_max_depth`, `identifier_max_bytes` | 32, 128 | 1-32 and 1-128; `OPENDSC_MANAGEMENT_JSON_MAX_DEPTH`, `OPENDSC_MANAGEMENT_IDENTIFIER_MAX_BYTES` |
+| `page_size`, `page_max_size` | 50, 100 | 1 <= size <= maximum <= 100; `OPENDSC_MANAGEMENT_PAGE_SIZE`, `OPENDSC_MANAGEMENT_PAGE_MAX_SIZE` |
+| `core_timeout_ms` | 5000 | 100-300000; `OPENDSC_MANAGEMENT_CORE_TIMEOUT_MS` |
+
+`management/config/runtime.exs` parses only supplied environment overrides,
+leaving absent values to release configuration and the documented defaults.
+Invalid numeric/boolean syntax fails without reflecting the supplied value.
+The release must include that runtime configuration provider before these
+overrides can be used; staging it remains part of F15 release integration.
+Do not pass bearer tokens through these settings.
+
+Certificate/key paths must be nonempty UTF-8 of at most 4096 bytes without NUL.
+Install material in protected operator-owned directories. PEM files must be
+regular, single-link, non-symlink files no larger than 65536 bytes; the private
+key must have no group/other permissions. The leaf must be currently valid
+and match the unencrypted key. The listener serves only TLS 1.3, never a
+plaintext port. Clients must verify their CA trust and the server hostname.
+
+Before binding, startup checks F10's credential-free `management_status/0`
+(current version and provisioned state), activates only the fixed native
+audit service, and verifies a synchronized readable journal. Missing authority,
+unprovisioned access, audit failure, timeout, invalid TLS and bind failure
+prevent listener startup. Resource routes remain closed pending their separate
+foundation/implementation gates; an enabled component currently returns the
+fixed foundation-not-ready problem for every path.
+
+The Erlang core owns release setting `audit_timeout_ms` (default 5000,
+integer 100-300000); it is not an `opendsc_management` setting or environment
+override. Invalid values prevent core startup and native audit activation/admission. Startup
+recovery uses this budget, and it caps caller-requested transaction/history
+deadlines, including queue time, without restarting an in-progress deadline.
+Production audit startup reads it from F10's validated runtime bootstrap once.
+Only a recovered owner's PID-bound immutable budget is published; stale or
+recovering owners cannot expose a usable value. Change it through core release
+configuration and restart the core.
+
+Management's in-process `OpenDSC.Management.Application.readiness/0` reports
+management availability and rechecks current credential/audit prerequisites
+under its cold core-call deadline. It does not change `opendsc:status/0`,
+F11/systemd readiness, or require any remote peer to be connected. Common HTTP
+body/output/core-call helpers inherit endpoint limits; controllers may tighten
+but cannot raise them. Resource-specific identifier/page checks must use the
+installed cold settings when their handlers are implemented.
+
+### F15 trusted peer observations
+
+The public Erlang `opendsc:peers/0` returns
+`{ok, #{version => Version, items => Views}}`. Each view contains only
+allowlisted normalized peer configuration under `configured` and an observed
+`state`. It includes configured peers without connections; it does not expose
+owner PIDs, sockets, capabilities, credentials or protocol payloads.
+
+`connected` requires a living current-revision owner, registry admission and an
+up observation, plus an okay watchdog observed through OTP Diameter's public
+service API. A retiring current-revision connection is `closing`; other tracked
+current-revision connections, including watchdog recovery, are `connecting`.
+Absent, terminal or dead owners are `disconnected`. An inbound listener's idle
+acceptor is not a connection. OTP Diameter still owns all protocol decisions.
+
+The registry serializes the join through `opendsc_registry:peer_snapshot/3`;
+`opendsc_service:peer_connections/0` supplies the public live-owner observation
+without calling the registry. Collection verifies configuration version and
+configuration/registry/service owner identities before returning. A changed
+version or owner yields `{error, configuration_changed}`; absent authority is
+`not_started`, stopping registry state is `not_ready`, and missing services,
+missing registry or failed owner calls are `unavailable`. These failures are
+never replaced by an apparently disconnected peer list.
+
+This is a version-bound observation, not an atomic network-state snapshot or
+connection reservation. Each public owner call has its normal bounded timeout;
+adapters must also bound the complete collection. This trusted local API does
+not authenticate callers. REST authentication, JSON address projection,
+pagination and CLI delivery remain separate pending resource work; no peer HTTP
+route is enabled by this API.

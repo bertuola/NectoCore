@@ -25,16 +25,20 @@ the same peer.
 <!-- example: illustrative; reason: proposed operational shape, not shipped configuration -->
 ```json
 {
+  "schema_version": 6,
   "peers": [
     {
       "id": "test-hss",
-      "origin_host": "hss.example.net",
-      "origin_realm": "example.net",
+      "diameter_host": "hss.example.net",
+      "diameter_realm": "example.net",
       "direction": "outbound",
       "address": "127.0.0.1",
       "port": 13869
     }
   ],
+  "roles": [],
+  "partners": [],
+  "backends": [],
   "routes": [
     {"realm": "home.example.net", "peer_id": "test-hss"}
   ]

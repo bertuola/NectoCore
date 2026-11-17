@@ -28,6 +28,7 @@ do not apply changes or replace the version-checked mutation APIs below.
 | `history/0` | Newest N version summaries, persistence progress and separate LKG availability |
 | `export/1` | Protected canonical document for an available applied version; no live state or secrets |
 | `apply/2` | `apply(ExpectedVersion, Document)`; complete document replacement, not an implicit patch |
+| `update/3` | `update(ExpectedVersion, Operation, Actor)`; manager-owned operation with candidate validation and actor authorization. `{set_peer_enabled, PeerId, Boolean}` changes one peer's persisted administrative state without removing its configuration |
 | `rollback/2` | `rollback(ExpectedVersion, TargetVersion)`; revalidate retained contents/resources and apply as a new version |
 
 `ExpectedVersion` is positive and mandatory. `Document` accepts JSON binary or
@@ -57,6 +58,14 @@ Reassignment to a declared endpoint is warm; unknown/conflicting references
 reject before effects. New endpoint definitions remain cold/restart-required.
 Outbound additions need no inbound slot. Unknown incoming peers are not
 automatically discovered or trusted.
+
+The manager-authorized `update/3` operation `{set_peer_enabled, PeerId,
+Boolean}` is version checked and persisted as a normal warm configuration
+change. Disabling retains the peer definition, prevents new outbound attempts
+and peer-specific inbound admission, and retires active transports using the
+OTP Diameter service. Re-enabling restores normal configured behavior. Invalid
+peer IDs and non-Boolean values are rejected before effects. The peer view
+reports administrative state separately from observed connectivity.
 
 Successful apply returns `{ok, #{outcome => applied, version => NewVersion,
 persisted => Boolean}}`, with optional rollback-source version. `false`

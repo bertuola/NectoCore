@@ -1478,3 +1478,18 @@ clean audit, full ordered acceptance, or clean dependency result is claimed.
 The independent MME/HSS route/removal and SCTP evidence also remains
 incomplete; T070-T072 and the later convergence tasks remain open, and F10
 remains not deployable.
+
+## Peer administrative enable/disable
+
+F10 peer administrative state is implemented and task-recorded as T093/T094.
+Test-first regressions covered optional/default-enabled schema normalization,
+administrator-only manager updates with expected-version fencing, distinct
+administrative/live peer-view state, and connected inbound disable/re-enable.
+The focused EUnit selection passes 159 tests. The targeted
+`management_peer_views` Common Test case passes and observes OTP-owned DPR with
+disconnect cause 2, DPA completion, socket retirement, and successful
+re-acceptance after re-enable. Exported versions retain the Boolean state, and
+rollback restores the prior disabled state. A disabled-outbound Common Test
+case also confirms no connection reaches a synthetic listener. Full ordered
+F10 acceptance remains blocked by
+the dependency-audit/inventory and resource constraints recorded above.

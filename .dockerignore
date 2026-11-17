@@ -1,0 +1,13 @@
+.git
+.env
+.env.*
+!.env.example
+interop.local.env
+interop-evidence/
+*.pcap
+*.pcapng
+*.log
+__pycache__/
+*.py[cod]
+_build/
+deps/

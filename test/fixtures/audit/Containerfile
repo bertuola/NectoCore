@@ -1,0 +1,19 @@
+FROM docker.io/library/ubuntu@sha256:73b999393d07f2bf65a40373778a44dc9a6d54ad7718d29247d8ff9413c4d6a8
+
+RUN apt-get update -qq \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        systemd=255.4-1ubuntu8.18 \
+        systemd-sysv=255.4-1ubuntu8.18 \
+        dbus=1.14.10-4ubuntu4.1 \
+        netcat-openbsd=1.226-1ubuntu2 \
+    && apt-get clean
+
+COPY --from=audit-units journald@opendsc-audit.conf /etc/systemd/journald@opendsc-audit.conf
+COPY --from=audit-units opendsc-audit-sync.socket opendsc-audit-sync@.service /etc/systemd/system/
+COPY --from=audit-units systemd-journald@opendsc-audit.service.d/10-opendsc.conf /etc/systemd/system/systemd-journald@opendsc-audit.service.d/10-opendsc.conf
+COPY journald@opendsc-audit.conf /etc/systemd/journald@opendsc-audit.conf.d/99-proof.conf
+RUN addgroup --gid 2000 opendsc
+
+ENV container=podman
+STOPSIGNAL SIGRTMIN+3
+CMD ["/sbin/init"]

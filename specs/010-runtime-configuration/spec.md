@@ -108,6 +108,12 @@ and verify compensation with the old version still request-visible.
    peer referring to it is added, **Then** its transport is established
    without restart and other peers remain usable. Unknown or multiply assigned
    endpoint references reject the whole candidate without side effects.
+6. **Given** a configured peer, **When** an administrator disables it through
+   the version-checked manager operation, **Then** the peer remains in the
+   committed configuration with `enabled` false, its active transport is
+   retired by OTP, and no new outbound connection or peer-specific inbound
+   admission is allowed; its public view reports administrative state disabled
+   and live state disconnected. Re-enabling restores normal behavior.
 
 ### User Story 3 - Keep service active through persistence failure (Priority: P1)
 
@@ -297,9 +303,11 @@ identifiable history of the rollback.
   explicitly without changing the current version.
 - **FR-016**: Operational documents MUST carry an integer `schema_version`;
   JSON object/number syntax follows RFC 8259 sections 4 and 6.
-  Unversioned pre-F10 files mean schema 1; F10's current
-  schema is 2. Supported older inputs MUST migrate before current-schema
-  validation without silently dropping entries or changing peer identities/routes.
+  Unversioned pre-F10 files mean schema 1; the current schema is 6.
+  Supported schemas 1-5 MUST migrate before current-schema validation without
+  silently dropping entries or changing peer identities/routes. Schema 6 MUST
+  use `diameter_host` and `diameter_realm` for peer identities; migration from
+  older schemas MUST preserve those identity values exactly.
   The approved topology migration is explicit: retain peer identities/routes,
   resolve each legacy inbound peer to a unique dedicated bootstrap endpoint,
   and require remote endpoint changes where peers previously shared one.
@@ -342,9 +350,10 @@ identifiable history of the rollback.
 | `config_state_dir` | Required private absolute directory outside release artifacts; no NUL | Cold |
 | `config_history_limit` | Positive integer; default 10, including active | Cold |
 | `config_persist_retry_ms` | Integer milliseconds; default 5000, range 1-3600000; no overlapping retries | Cold |
-| `schema_version` | Current 2; absent means legacy 1; unsupported values rejected | Format metadata |
+| `schema_version` | Current 6; absent means legacy 1; schemas 1-5 migrate; unsupported values rejected | Format metadata |
 | Applied version | Positive manager-assigned number, not operator-assigned | Managed metadata |
 | `peers` | Existing peer field constraints/defaults; whole-candidate validation | Warm |
+| `peers[].enabled` | Optional Boolean; absent defaults to true; false retains the peer definition but disables its active transport and admission | Warm |
 | `peers[].listener_id` | Required for schema-2 inbound peers; references one compatible, exclusively assigned bootstrap endpoint; forbidden for outbound | Warm |
 | Listener IDs | Primary TCP: `tcp-primary`; additional listener `id`: nonempty string, unique across transports; legacy defaults `tcp-N` / `sctp-N` in list order | Cold |
 | `legacy_inbound_listener_map` | Optional peer-ID to listener-ID bootstrap map, default empty; explicit legacy import assignments | Cold |

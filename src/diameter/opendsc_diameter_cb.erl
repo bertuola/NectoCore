@@ -4,7 +4,7 @@
     "## Configuration\n\n",
     "| Parameter | Source | Type | Default | Valid values | Change class | Effect |\n",
     "| --- | --- | --- | --- | --- | --- | --- |\n",
-    "| backends | peer_file | Array of backend bindings | [] on migration | Schema 4 only; all entries validate atomically | cold | document rejection |\n",
+    "| backends | peer_file | Array of backend bindings | [] on migration | Schema 4 and later; each binding names one existing backend module, local identity, application IDs and bounded callback/duplicate policy | cold | document rejection |\n",
     "| application_modules | bootstrap | Application-Id to OTP alias/dictionary map | S6a | Each entry has a unique atom alias and a loaded release dictionary module exporting msg_header/1 and msg_name/2; every backend Application-Id must be mapped | cold | startup failure |\n",
     "| peers[].local_identity | peer_file | Diameter identity | primary identity | Existing primary or backend-hosted identity; changing an existing peer assignment is cold | warm/cold | document rejection |\n",
     "| peers[].s6a_node_type | peer_file | Enum | optional | mme, sgsn, or combined for requests originated by this peer | warm | document rejection |\n",
@@ -300,10 +300,11 @@ handle_error(Reason, _, _, _, _, _) -> {error, Reason}.
 handle_request(
     #diameter_packet{header = H, errors = Errors} = Packet,
     Service,
-    {Owner, #diameter_caps{
-        origin_host = {Local, _},
-        origin_realm = {LocalRealm, _}
-    } = Caps},
+    {Owner,
+        #diameter_caps{
+            origin_host = {Local, _},
+            origin_realm = {LocalRealm, _}
+        } = Caps},
     CallbackState
 ) ->
     RequestRef = make_ref(),
@@ -481,15 +482,22 @@ captured_routes(Fallback) ->
                         application_modules, State, default_application_modules()
                     ),
                     Routes = Routes0#{application_modules => ApplicationModules},
-                    {Routes, undefined, #{}, #{}, [], backend_bindings(
-                        Backends,
-                        ApplicationModules
-                    )};
+                    {Routes, undefined, #{}, #{}, [],
+                        backend_bindings(
+                            Backends,
+                            ApplicationModules
+                        )};
                 Routes ->
                     case Routes of
                         RoutesMap when is_map(RoutesMap) ->
-                            {RoutesMap#{application_modules => default_application_modules()},
-                                undefined, #{}, #{}, [], []};
+                            {
+                                RoutesMap#{application_modules => default_application_modules()},
+                                undefined,
+                                #{},
+                                #{},
+                                [],
+                                []
+                            };
                         _ ->
                             {Routes, undefined, #{}, #{}, [], []}
                     end
@@ -582,13 +590,15 @@ route_request(
                 )
             of
                 allow ->
-                    case local_backend_for_request(
-                        Backends,
-                        Envelope,
-                        iolist_to_binary(Local),
-                        iolist_to_binary(LocalRealm),
-                        H#diameter_header.application_id
-                    ) of
+                    case
+                        local_backend_for_request(
+                            Backends,
+                            Envelope,
+                            iolist_to_binary(Local),
+                            iolist_to_binary(LocalRealm),
+                            H#diameter_header.application_id
+                        )
+                    of
                         {ok, Backend} ->
                             invoke_local_backend(
                                 Packet,
@@ -601,73 +611,77 @@ route_request(
                             );
                         none ->
                             case
-                        opendsc_routing:attempt_plan(
-                            Envelope,
-                            H#diameter_header.application_id,
-                            Routes,
-                            iolist_to_binary(Local)
-                        )
-                    of
-                        {error, Code, Reason} ->
-                            reject(Packet, Caps, Owner, Code, Reason, #{});
-                        {ok, Attempts} ->
-                            {Eligible, Denied} = screen_attempts(
-                                Attempts,
-                                Envelope,
-                                H#diameter_header.application_id,
-                                H#diameter_header.cmd_code,
-                                PartnerPolicies
-                            ),
-                            lists:foreach(
-                                fun({Rule, PartnerId}) ->
-                                    emit_screening_event(
-                                        <<"diameter.screening.rejected">>,
-                                        Packet,
-                                        Owner,
-                                        PartnerId,
-                                        Rule,
-                                        discard
-                                    )
-                                end,
-                                Denied
-                            ),
-                            case {has_candidates(Attempts), has_candidates(Eligible)} of
-                                {true, false} ->
-                                    reject(
-                                        Packet,
-                                        Caps,
-                                        Owner,
-                                        3003,
-                                        partner_screening_denied,
-                                        #{}
-                                    );
-                                _ ->
-                                    case route_application(H#diameter_header.application_id, Routes) of
-                                        {ok, Application, Dictionary} ->
-                                            forward(
+                                opendsc_routing:attempt_plan(
+                                    Envelope,
+                                    H#diameter_header.application_id,
+                                    Routes,
+                                    iolist_to_binary(Local)
+                                )
+                            of
+                                {error, Code, Reason} ->
+                                    reject(Packet, Caps, Owner, Code, Reason, #{});
+                                {ok, Attempts} ->
+                                    {Eligible, Denied} = screen_attempts(
+                                        Attempts,
+                                        Envelope,
+                                        H#diameter_header.application_id,
+                                        H#diameter_header.cmd_code,
+                                        PartnerPolicies
+                                    ),
+                                    lists:foreach(
+                                        fun({Rule, PartnerId}) ->
+                                            emit_screening_event(
+                                                <<"diameter.screening.rejected">>,
                                                 Packet,
-                                                Service,
-                                                Caps,
                                                 Owner,
-                                                Eligible,
-                                                Role,
-                                                Policy,
-                                                Revisions,
-                                                Application,
-                                                Dictionary,
-                                                RequestRef
-                                            );
-                                        error ->
+                                                PartnerId,
+                                                Rule,
+                                                discard
+                                            )
+                                        end,
+                                        Denied
+                                    ),
+                                    case {has_candidates(Attempts), has_candidates(Eligible)} of
+                                        {true, false} ->
                                             reject(
                                                 Packet,
                                                 Caps,
                                                 Owner,
-                                                3002,
-                                                no_application_route,
+                                                3003,
+                                                partner_screening_denied,
                                                 #{}
-                                            )
+                                            );
+                                        _ ->
+                                            case
+                                                route_application(
+                                                    H#diameter_header.application_id, Routes
+                                                )
+                                            of
+                                                {ok, Application, Dictionary} ->
+                                                    forward(
+                                                        Packet,
+                                                        Service,
+                                                        Caps,
+                                                        Owner,
+                                                        Eligible,
+                                                        Role,
+                                                        Policy,
+                                                        Revisions,
+                                                        Application,
+                                                        Dictionary,
+                                                        RequestRef
+                                                    );
+                                                error ->
+                                                    reject(
+                                                        Packet,
+                                                        Caps,
+                                                        Owner,
+                                                        3002,
+                                                        no_application_route,
+                                                        #{}
+                                                    )
+                                            end
                                     end
-                            end
                             end
                     end;
                 {deny, Rule, Action} ->
@@ -681,17 +695,20 @@ route_application(ApplicationId, Routes) ->
     case maps:find(ApplicationId, maps:get(application_modules, Routes, #{})) of
         {ok, #{alias := Application, dictionary := Dictionary}} ->
             {ok, Application, Dictionary};
-        error -> error
+        error ->
+            error
     end.
 
 local_backend(Backends, LocalIdentity, ApplicationId) ->
-    case [
-        Backend
-     || #{local_identity := Identity, applications := Applications} = Backend <- Backends,
-        opendsc_routing:identity_key(Identity) =:=
-            opendsc_routing:identity_key(LocalIdentity),
-        lists:member(ApplicationId, Applications)
-    ] of
+    case
+        [
+            Backend
+         || #{local_identity := Identity, applications := Applications} = Backend <- Backends,
+            opendsc_routing:identity_key(Identity) =:=
+                opendsc_routing:identity_key(LocalIdentity),
+            lists:member(ApplicationId, Applications)
+        ]
+    of
         [Backend] -> {ok, Backend};
         [] -> none;
         _ -> none
@@ -700,8 +717,7 @@ local_backend(Backends, LocalIdentity, ApplicationId) ->
 local_backend_for_request(Backends, Envelope, LocalIdentity, LocalRealm, ApplicationId) ->
     case maps:get(host, Envelope) of
         undefined ->
-            case string:lowercase(maps:get(realm, Envelope)) =:= string:lowercase(LocalRealm)
-            of
+            case string:lowercase(maps:get(realm, Envelope)) =:= string:lowercase(LocalRealm) of
                 true -> local_backend(Backends, LocalIdentity, ApplicationId);
                 false -> none
             end;
@@ -762,14 +778,16 @@ dispatch_with_duplicate_handling(
     case opendsc_backend_store:claim(OriginKey, EndToEnd, self(), Now, Ttl) of
         {claimed, Token} ->
             Reply = invoke_backend(Packet, ApplicationId, Backend, LocalRealm),
-            case opendsc_backend_store:complete(
-                OriginKey,
-                EndToEnd,
-                Token,
-                Reply,
-                erlang:monotonic_time(millisecond),
-                Ttl
-            ) of
+            case
+                opendsc_backend_store:complete(
+                    OriginKey,
+                    EndToEnd,
+                    Token,
+                    Reply,
+                    erlang:monotonic_time(millisecond),
+                    Ttl
+                )
+            of
                 {ok, Waiters} ->
                     lists:foreach(
                         fun(Waiter) -> Waiter ! {opendsc_backend_duplicate_reply, Reply} end,
@@ -1271,9 +1289,9 @@ attempt(Service, Request, [Pool | Rest], Context, Tried, First, Trigger) ->
                 none ->
                     Final =
                         case Result of
-                        {error, {malformed_s6a_answer, _, _}} ->
-                            Result;
-                        {error, {malformed_application_answer, _}} ->
+                            {error, {malformed_s6a_answer, _, _}} ->
+                                Result;
+                            {error, {malformed_application_answer, _}} ->
                                 Result;
                             {error, _} when is_record(First, diameter_packet) ->
                                 exhausted(First);
@@ -1317,16 +1335,26 @@ attempt(Service, Request, [Pool | Rest], Context, Tried, First, Trigger) ->
     module()
 ) ->
     #diameter_packet{} | {error, term()}.
-backend_request(Service, LocalIdentity, RequestRef, #diameter_packet{
-    header = Header,
-    avps = Avps
-} = Packet, Timeout, Application, Dictionary) ->
+backend_request(
+    Service,
+    LocalIdentity,
+    RequestRef,
+    #diameter_packet{
+        header = Header,
+        avps = Avps
+    } = Packet,
+    Timeout,
+    Application,
+    Dictionary
+) ->
     {Routes, Revisions, _Roles, PartnerPolicies, Peers, _Backends} = captured_routes(undefined),
     case opendsc_routing:envelope(Packet) of
         {ok, Envelope} ->
-            case opendsc_routing:attempt_plan(
-                Envelope, Header#diameter_header.application_id, Routes, LocalIdentity
-            ) of
+            case
+                opendsc_routing:attempt_plan(
+                    Envelope, Header#diameter_header.application_id, Routes, LocalIdentity
+                )
+            of
                 {ok, Attempts} ->
                     Eligible = outbound_attempts(
                         Attempts,
@@ -1375,19 +1403,21 @@ backend_request(Service, LocalIdentity, RequestRef, #diameter_packet{
 outbound_attempts(Attempts, Peers, PartnerPolicies, LocalIdentity, Realm, ApplicationId, Command) ->
     lists:map(
         fun(Attempt) ->
-            Attempt#{peers => [
-                Candidate
-             || Candidate <- maps:get(peers, Attempt),
-                outbound_candidate_allowed(
-                    Candidate,
-                    Peers,
-                    PartnerPolicies,
-                    LocalIdentity,
-                    Realm,
-                    ApplicationId,
-                    Command
-                )
-            ]}
+            Attempt#{
+                peers => [
+                    Candidate
+                 || Candidate <- maps:get(peers, Attempt),
+                    outbound_candidate_allowed(
+                        Candidate,
+                        Peers,
+                        PartnerPolicies,
+                        LocalIdentity,
+                        Realm,
+                        ApplicationId,
+                        Command
+                    )
+                ]
+            }
         end,
         Attempts
     ).
@@ -1426,11 +1456,13 @@ validate_application_answer(
     #{fields := #{application_id := ApplicationId}} = Context,
     Request
 ) ->
-    case {
-        ApplicationId,
-        (Answer#diameter_packet.header)#diameter_header.is_error,
-        maps:get(application_dictionary, Context, undefined)
-    } of
+    case
+        {
+            ApplicationId,
+            (Answer#diameter_packet.header)#diameter_header.is_error,
+            maps:get(application_dictionary, Context, undefined)
+        }
+    of
         {16777251, _, _} ->
             validate_s6a_answer(Answer, Request);
         {_OtherId, true, _} ->
@@ -1474,9 +1506,11 @@ attempt_timeout(Pool, Context) ->
         maps:get(timeout_ms, Pool, 1000),
         maps:get(request_timeout_ms, Context, maps:get(timeout_ms, Pool, 1000))
     ),
-    case active_attempt_deadline(
-        maps:get(request_ref, Context), erlang:monotonic_time(millisecond) + Configured
-    ) of
+    case
+        active_attempt_deadline(
+            maps:get(request_ref, Context), erlang:monotonic_time(millisecond) + Configured
+        )
+    of
         {ok, Deadline} ->
             Remaining = Deadline - erlang:monotonic_time(millisecond),
             case Remaining > 0 of

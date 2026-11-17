@@ -9,7 +9,10 @@ The caller serializes all writers; this module owns no live configuration.
 | --- | --- | --- | --- | --- | --- | --- |
 | peers_file | bootstrap | Nonempty filesystem path | required | Nonempty path without NUL; unreadable or invalid sources fail explicitly | cold | startup failure |
 | config_state_dir | bootstrap | Absolute filesystem path | required | Private absolute directory outside release artifacts; no NUL | cold | startup failure |
-| backends | peer_file | Array of backend bindings | [] on migration | Schema 4 only; all entries validate atomically | cold | document rejection |
+| backends | peer_file | Array of backend bindings | [] on migration | Schema 4 and later; each binding names one existing backend module, local identity, application IDs and bounded callback/duplicate policy | cold | document rejection |
+| management_users | peer_file | Array of credential records | [] | Schema 5 required; schema 6 optional; unique IDs/digests, explicit roles, retain an enabled administrator | hot | document rejection |
+| peers[].diameter_host | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot; duplicate hosts are case-insensitive | warm | document rejection |
+| peers[].diameter_realm | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | warm | document rejection |
 | peers[].transport | peer_file | Enum | tcp | tcp or sctp | warm | document rejection |
 | routes[].application_id | peer_file | Unsigned integer or wildcard | any | Omitted means any; otherwise 0 through 4294967295 | hot | document rejection |
 """.
@@ -77,11 +80,15 @@ prepare_read_only(_) ->
 
 -doc "Create a versioned stored document from validated normalized operational contents. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec document(pos_integer(), map()) -> {ok, map()} | {error, map()}.
-document(Version, #{schema_version := 4, peers := Peers, routes := Routes} = Operational) when
-    is_integer(Version), Version > 0, is_list(Peers), is_list(Routes)
+document(Version, #{schema_version := Schema, peers := Peers, routes := Routes} = Operational) when
+    is_integer(Version),
+    Version > 0,
+    is_list(Peers),
+    is_list(Routes),
+    (Schema =:= 6)
 ->
     JsonOperational = operational_json(Operational),
-    Content = JsonOperational#{<<"schema_version">> => 4, <<"version">> => Version},
+    Content = JsonOperational#{<<"version">> => Version},
     Document = Content#{
         <<"sha256">> => digest(Content)
     },
@@ -724,9 +731,16 @@ operational_json(Operational) ->
 %% Keep only the address form the schema accepts so stored versions decode
 %% and re-apply unchanged.
 stored_peer(#{transport := sctp} = Peer) ->
-    maps:without([sctp_params, address, local_address], Peer);
+    stored_peer_identity(maps:without([sctp_params, address, local_address], Peer));
 stored_peer(Peer) ->
-    maps:without([sctp_params, addresses, local_addresses], Peer).
+    stored_peer_identity(maps:without([sctp_params, addresses, local_addresses], Peer)).
+
+stored_peer_identity(Peer) ->
+    WithoutOriginKeys = maps:without([origin_host, origin_realm], Peer),
+    WithoutOriginKeys#{
+        diameter_host => maps:get(origin_host, Peer),
+        diameter_realm => maps:get(origin_realm, Peer)
+    }.
 
 stored_route(#{application_id := any} = Route) ->
     maps:remove(application_id, Route);
@@ -806,7 +820,8 @@ valid_operational_document(Document) ->
         <<"sctp_parameter_sets">>,
         <<"partners">>,
         <<"roles">>,
-        <<"backends">>
+        <<"backends">>,
+        <<"management_users">>
     ],
     SchemaVersion = maps:get(<<"schema_version">>, Document, 1),
     F12FieldsValid =
@@ -820,18 +835,43 @@ valid_operational_document(Document) ->
         end,
     F13FieldsValid =
         case SchemaVersion of
-            4 -> valid_object_list(maps:get(<<"backends">>, Document, invalid));
+            V when V >= 4 -> valid_object_list(maps:get(<<"backends">>, Document, invalid));
             _ -> not maps:is_key(<<"backends">>, Document)
+        end,
+    F15FieldsValid =
+        case SchemaVersion of
+            5 ->
+                case
+                    opendsc_config_credentials:decode(
+                        maps:get(<<"management_users">>, Document, invalid)
+                    )
+                of
+                    {ok, _} -> true;
+                    {error, _} -> false
+                end;
+            6 ->
+                case maps:find(<<"management_users">>, Document) of
+                    error ->
+                        true;
+                    {ok, Users} ->
+                        case opendsc_config_credentials:decode(Users) of
+                            {ok, _} -> true;
+                            {error, _} -> false
+                        end
+                end;
+            _ ->
+                not maps:is_key(<<"management_users">>, Document)
         end,
     lists:all(fun(Key) -> lists:member(Key, Allowed) end, maps:keys(Document)) andalso
         lists:all(fun json_object/1, [Document]) andalso
-        lists:member(SchemaVersion, [1, 2, 3, 4]) andalso
+        lists:member(SchemaVersion, [1, 2, 3, 4, 5, 6]) andalso
         is_list(maps:get(<<"peers">>, Document, invalid)) andalso
         lists:all(fun is_map/1, maps:get(<<"peers">>, Document, [])) andalso
         is_list(maps:get(<<"routes">>, Document, [])) andalso
         is_map(maps:get(<<"sctp_parameter_sets">>, Document, #{})) andalso
         F12FieldsValid andalso
-        F13FieldsValid.
+        F13FieldsValid andalso
+        F15FieldsValid.
 
 valid_object_list(Values) when is_list(Values) ->
     lists:all(fun is_map/1, Values);
@@ -862,7 +902,7 @@ stored_document(Document) ->
     Content = maps:without([<<"history">>, <<"sha256">>], Document),
     case
         valid_operational_document(Document) andalso
-            maps:get(<<"schema_version">>, Document, undefined) =:= 4 andalso
+            lists:member(maps:get(<<"schema_version">>, Document, undefined), [4, 5, 6]) andalso
             is_integer(Version) andalso Version > 0 andalso
             valid_digest(Digest) andalso Digest =:= digest(Content) andalso
             valid_manifest_optional(Document, Version, Digest)

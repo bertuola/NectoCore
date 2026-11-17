@@ -1,0 +1,14 @@
+[Unit]
+Description=OpenDSC bounded audit synchronization socket
+
+[Socket]
+ListenStream=/run/opendsc-audit-sync.sock
+SocketUser=root
+SocketGroup=opendsc
+SocketMode=0660
+Accept=yes
+MaxConnections=8
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

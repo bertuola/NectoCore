@@ -19,7 +19,8 @@ start(_, _) ->
     State = #{
         logger => maps:get(formatter, OldHandler),
         filters => maps:get(filters, OldHandler, []),
-        level => maps:get(level, OldPrimary)
+        level => maps:get(level, OldPrimary),
+        audit_handler => logger:get_handler_config(opendsc_audit)
     },
     ok = opendsc_systemd:starting(),
     ok = opendsc_log:emit(<<"node.starting">>, #{phase => starting, outcome => started}),
@@ -171,8 +172,12 @@ prep_stop(State) ->
                     {managed_shutdown_failed, PreparationError, ConfigError, ServiceError}
             }
     end.
--doc "OTP application stop/1 callback: restore the default logger formatter and primary level captured by start/2. Returns ok on success. Introduced in 0.1.0.".
-stop(#{logger := Formatter, filters := Filters, level := Level}) ->
+-doc "OTP application stop/1 callback: restore the previous default formatter, filters and level, removing only a newly installed native audit handler. Conflicting audit-handler replacement fails explicitly. Returns ok on success. Introduced in 0.1.0.".
+stop(#{logger := Formatter, filters := Filters, level := Level} = State) ->
+    case maps:find(audit_handler, State) of
+        {ok, PreviousAudit} -> ok = opendsc_audit_handler:restore(PreviousAudit);
+        error -> ok
+    end,
     ok = logger:remove_handler_filter(default, opendsc_safety),
     restore_filters(Filters),
     ok = logger:set_handler_config(default, formatter, Formatter),

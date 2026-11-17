@@ -799,7 +799,7 @@ Example peer entry:
     {
       "id": "ipx-partner-a",
       "description": "Roaming partner A via IPX",
-      "origin_host": "dea01.epc.mnc001.mcc001.3gppnetwork.org",
+      "diameter_host": "dea01.epc.mnc001.mcc001.3gppnetwork.org",
       "realm": "epc.mnc001.mcc001.3gppnetwork.org",
       "transport": "sctp",
       "addresses": ["10.10.1.10", "10.10.2.10"],
@@ -1052,7 +1052,7 @@ Failover (RFC 6733 section 5.5.4): when a connection fails with requests pending
 
 Peer admission: CER Origin-Host and Origin-Realm must match a configured peer and the source address must be allowed for it; otherwise DIAMETER_UNKNOWN_PEER (3010). With TLS the certificate identity must also match (F9).
 
-Illustrative current schema-3 routing, role, and partner-policy fragment
+Illustrative legacy schema-3 routing, role, and partner-policy fragment
 (peer definitions omitted):
 
 <!-- example: illustrative; reason: peer definitions are omitted from this schema-3 fragment -->
@@ -1090,13 +1090,14 @@ Illustrative current schema-3 routing, role, and partner-policy fragment
 }
 ```
 
-Schema 3 is current for managed configuration; schema-1/2 imports migrate
-with empty `roles` and `partners`, which grants no application permission.
-The only proven removal profile is the root DRMP AVP (vendor 0, code 301)
-for supported S6a/S6d request commands where Release 19 and the production
-dictionary mark it optional. Nested paths and all other removal candidates
-are rejected; this is distinct from screening answer/discard actions and
-does not implement F14 topology hiding.
+Schema 3 introduced these policy fields. Schema 6 is current for managed
+configuration; schema-1/2 imports migrate with empty `roles` and `partners`,
+which grants no application permission, while later schema migrations retain
+the configured policies. The only proven removal profile is the root DRMP AVP
+(vendor 0, code 301) for supported S6a/S6d request commands where Release 19
+and the production dictionary mark it optional. Nested paths and all other
+removal candidates are rejected; this is distinct from screening
+answer/discard actions and does not implement F14 topology hiding.
 
 ### 9.6 Protocol behaviour by role
 

@@ -1,0 +1,8 @@
+/_build/
+/deps/
+/cover/
+/doc/
+/tmp/
+/opendsc-management
+/erl_crash.dump
+/.elixir_ls/

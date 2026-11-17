@@ -10,6 +10,8 @@
     windows_f5_disabled/1,
     invalid_bootstrap/1,
     configured_inbound/1,
+    management_peer_views/1,
+    disabled_outbound_peer/1,
     silent_stop/1,
     long_silent_stop/1,
     application_request/1,
@@ -62,6 +64,8 @@ all() ->
         windows_f5_disabled,
         invalid_bootstrap,
         configured_inbound,
+        management_peer_views,
+        disabled_outbound_peer,
         silent_stop,
         long_silent_stop,
         application_request,
@@ -107,6 +111,8 @@ groups() ->
     [
         {ipv6_lifecycle, [], [
             configured_inbound,
+            management_peer_views,
+            disabled_outbound_peer,
             unreachable_outbound,
             occupied_listener,
             capabilities_timeout,
@@ -427,8 +433,8 @@ child_case(direct_stop, #{directory := Root, environment := Environment} = Fixtu
     Result = gen_server:stop(Sup, normal, maps:get(stop_timeout, Fixture)),
     Apps = application:which_applications(),
     erlang:display(
-        {direct_stop, Result, erlang:monotonic_time(millisecond) - Start,
-            whereis(opendsc_registry), diameter:service_info(opendsc, transport),
+        {direct_stop, Result, erlang:monotonic_time(millisecond) - Start, whereis(opendsc_registry),
+            diameter:service_info(opendsc, transport),
             lists:all(fun(App) -> lists:keymember(App, 1, Apps) end, [diameter, sasl, os_mon])}
     ),
     timer:sleep(infinity).
@@ -2028,6 +2034,203 @@ collect_logs(Acc) ->
         {json_log, Bin} -> collect_logs([json:decode(Bin) | Acc])
     after 100 -> lists:reverse(Acc)
     end.
+management_peer_views(Config) ->
+    setup(Config, [peer(<<"in.example.net">>, Config)]),
+    ?assertEqual({error, not_started}, opendsc:peers()),
+    ok = opendsc:start(),
+    {ok, Port} = application:get_env(opendsc, listen_port),
+    try
+        {ok, #{
+            version := Version,
+            items := [
+                #{
+                    configured := Configured,
+                    administrative_state := enabled,
+                    state := disconnected
+                }
+            ]
+        }} = opendsc:peers(),
+        ?assertEqual(<<"in.example.net">>, maps:get(id, Configured)),
+        Socket = connect(Port, <<"in.example.net">>),
+        try
+            await_peer_view(connected),
+            {ok, #{token := AdminToken}} =
+                opendsc_config:provision_administrator(Version, <<"peer-admin">>),
+            {ok, Admin} = opendsc_config:authenticate(AdminToken),
+            {ok, #{version := DisabledVersion}} = opendsc_config:update(
+                Version + 1, {set_peer_enabled, <<"in.example.net">>, false}, Admin
+            ),
+            await_peer_administrative_state(disabled),
+            assert_peer_enabled_in_export(DisabledVersion, false),
+            {ok, #diameter_packet{header = DprHeader, msg = Dpr}} =
+                opendsc_test_peer:recv(Socket, 2000),
+            ?assertEqual(2, diameter_gen_base_rfc6733:'#get-'('Disconnect-Cause', Dpr)),
+            ok = gen_tcp:send(
+                Socket,
+                opendsc_test_peer:answer(DprHeader, 'DPA', [
+                    {'Result-Code', 2001},
+                    {'Origin-Host', <<"in.example.net">>},
+                    {'Origin-Realm', <<"example.net">>}
+                ])
+            ),
+            ?assertEqual({error, closed}, gen_tcp:recv(Socket, 0, 1000)),
+            {ok, #{version := EnabledVersion}} = opendsc_config:update(
+                DisabledVersion,
+                {set_peer_enabled, <<"in.example.net">>, true},
+                Admin
+            ),
+            await_peer_administrative_state(enabled),
+            assert_peer_enabled_in_export(EnabledVersion, true),
+            ReconnectedSocket = connect(Port, <<"in.example.net">>),
+            try
+                await_peer_view(connected)
+            after
+                gen_tcp:close(ReconnectedSocket)
+            end,
+            Registry = whereis(opendsc_registry),
+            Parent = self(),
+            Permit = make_ref(),
+            Gate = fun
+                (armed, {in, {'$gen_call', {Caller, _}, {peer_snapshot, _, _, _}}}, _) ->
+                    Parent ! {peer_query_ready, self(), Caller},
+                    receive
+                        {continue_peer_query, Permit} -> done
+                    after 5000 -> done
+                    end;
+                (State, _, _) ->
+                    State
+            end,
+            ok = sys:install(Registry, {Gate, armed}),
+            {Query, Monitor} = spawn_monitor(fun() ->
+                Parent ! {peer_query, self(), opendsc:peers()}
+            end),
+            try
+                receive
+                    {peer_query_ready, Registry, Query} -> ok
+                after 2000 -> ct:fail(peer_query_not_observed)
+                end,
+                ?assertMatch(
+                    {ok, #{version := V}} when V =:= EnabledVersion + 1,
+                    opendsc_config:update(
+                        EnabledVersion,
+                        {replace, #{
+                            <<"routes">> => [
+                                #{
+                                    <<"realm">> => <<"example.net">>,
+                                    <<"peer_id">> => <<"in.example.net">>
+                                }
+                            ]
+                        }},
+                        Admin
+                    )
+                ),
+                Registry ! {continue_peer_query, Permit},
+                receive
+                    {peer_query, Query, Result} ->
+                        ?assertEqual({error, configuration_changed}, Result)
+                after 5000 -> ct:fail(peer_query_did_not_return)
+                end,
+                receive
+                    {'DOWN', Monitor, process, Query, normal} -> ok
+                after 1000 -> ct:fail(peer_query_did_not_stop)
+                end
+            after
+                Registry ! {continue_peer_query, Permit},
+                ok = sys:remove(Registry, Gate),
+                demonitor(Monitor, [flush]),
+                exit(Query, kill)
+            end,
+            {ok, #{version := NewVersion}} = opendsc:peers(),
+            ?assertEqual(EnabledVersion + 1, NewVersion),
+            {ok, #{version := RollbackVersion, persisted := true}} =
+                opendsc_config:rollback(NewVersion, DisabledVersion, Admin),
+            await_peer_administrative_state(disabled),
+            assert_peer_enabled_in_export(RollbackVersion, false),
+            {ok, #{version := RollbackVersion}} = opendsc:peers()
+        after
+            gen_tcp:close(Socket)
+        end,
+        await_peer_view(disconnected),
+        Sup = whereis(opendsc_sup),
+        ok = sys:suspend(Sup),
+        try
+            RegistryPid = whereis(opendsc_registry),
+            RegistryMonitor = monitor(process, RegistryPid),
+            exit(RegistryPid, kill),
+            receive
+                {'DOWN', RegistryMonitor, process, RegistryPid, killed} -> ok
+            after 1000 -> ct:fail(registry_did_not_stop)
+            end,
+            ?assertEqual({error, unavailable}, opendsc:peers())
+        after
+            ok = sys:resume(Sup)
+        end,
+        await_peer_view(disconnected),
+        ok = diameter:stop_service(opendsc),
+        ?assertEqual({error, unavailable}, opendsc:peers())
+    after
+        opendsc:stop()
+    end.
+
+await_peer_view(State) ->
+    await_peer_view(State, erlang:monotonic_time(millisecond) + 5000).
+
+await_peer_view(State, Deadline) ->
+    case opendsc:peers() of
+        {ok, #{items := [#{state := State}]}} ->
+            ok;
+        Other ->
+            case Deadline > erlang:monotonic_time(millisecond) of
+                true ->
+                    timer:sleep(10),
+                    await_peer_view(State, Deadline);
+                false ->
+                    ct:fail({peer_view_not_observed, State, Other})
+            end
+    end.
+disabled_outbound_peer(Config) ->
+    {Address, Family} = endpoint(Config),
+    {ok, Listener} = gen_tcp:listen(0, [Family, {ip, Address}, {active, false}]),
+    {ok, {_, Port}} = inet:sockname(Listener),
+    Peer = (outbound_peer(Address, Port))#{<<"enabled">> => false},
+    try
+        setup(Config, [Peer]),
+        ok = opendsc:start(),
+        ?assertEqual({error, timeout}, gen_tcp:accept(Listener, 1000)),
+        {ok, #{items := Items}} = opendsc:peers(),
+        ?assertMatch(
+            [#{administrative_state := disabled, state := disconnected}],
+            [
+                Item
+             || #{configured := #{id := <<"out.example.net">>}} = Item <- Items
+            ]
+        )
+    after
+        gen_tcp:close(Listener)
+    end.
+
+await_peer_administrative_state(State) ->
+    await_peer_administrative_state(State, erlang:monotonic_time(millisecond) + 5000).
+
+await_peer_administrative_state(State, Deadline) ->
+    case opendsc:peers() of
+        {ok, #{items := [#{administrative_state := State}]}} ->
+            ok;
+        Other ->
+            case Deadline > erlang:monotonic_time(millisecond) of
+                true ->
+                    timer:sleep(10),
+                    await_peer_administrative_state(State, Deadline);
+                false ->
+                    ct:fail({peer_administrative_state_not_observed, State, Other})
+            end
+    end.
+assert_peer_enabled_in_export(Version, Enabled) ->
+    {ok, Export} = opendsc_config:export(Version),
+    Document = json:decode(Export),
+    [Peer] = maps:get(<<"peers">>, Document),
+    ?assertEqual(Enabled, maps:get(<<"enabled">>, Peer)).
+
 configured_inbound(Config) ->
     Peer = #{
         <<"id">> => <<"in">>,

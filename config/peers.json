@@ -1,14 +1,17 @@
 {
-  "schema_version": 2,
+  "schema_version": 6,
   "peers": [
     {
       "id": "loopback-in",
-      "origin_host": "in.example.net",
-      "origin_realm": "example.net",
+      "diameter_host": "in.example.net",
+      "diameter_realm": "example.net",
       "direction": "inbound",
       "address": "127.0.0.1",
       "local_address": "127.0.0.1",
       "listener_id": "tcp-primary"
     }
-  ]
+  ],
+  "roles": [],
+  "partners": [],
+  "backends": []
 }

@@ -234,12 +234,12 @@ matching address; see `docs/configuration.md` for the full reference):
 
 ```json
 {
-  "schema_version": 2,
+  "schema_version": 6,
   "peers": [
     {
       "id": "hss-1",
-      "origin_host": "hss01.epc.mnc001.mcc001.3gppnetwork.org",
-      "origin_realm": "epc.mnc001.mcc001.3gppnetwork.org",
+      "diameter_host": "hss01.epc.mnc001.mcc001.3gppnetwork.org",
+      "diameter_realm": "epc.mnc001.mcc001.3gppnetwork.org",
       "direction": "outbound",
       "address": "10.0.1.20",
       "local_address": "10.0.1.10",
@@ -247,14 +247,17 @@ matching address; see `docs/configuration.md` for the full reference):
     },
     {
       "id": "mme-1",
-      "origin_host": "mme01.epc.mnc001.mcc001.3gppnetwork.org",
-      "origin_realm": "epc.mnc001.mcc001.3gppnetwork.org",
+      "diameter_host": "mme01.epc.mnc001.mcc001.3gppnetwork.org",
+      "diameter_realm": "epc.mnc001.mcc001.3gppnetwork.org",
       "direction": "inbound",
       "address": "2001:db8:10::31",
       "local_address": "2001:db8:10::10",
       "listener_id": "mme-listener"
     }
   ],
+  "roles": [],
+  "partners": [],
+  "backends": [],
   "routes": [
     {"realm": "epc.mnc001.mcc001.3gppnetwork.org", "peer_id": "hss-1"}
   ]

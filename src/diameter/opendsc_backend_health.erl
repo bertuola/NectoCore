@@ -7,7 +7,7 @@ Track per-backend failures and timeouts in each backend's rolling window.
 
 | Parameter | Source | Type | Default | Valid values | Change class | Effect |
 | --- | --- | --- | --- | --- | --- | --- |
-| backends | peer_file | Array of backend bindings | [] on migration | Schema 4 only; all entries validate atomically | cold | document rejection |
+| backends | peer_file | Array of backend bindings | [] on migration | Schema 4 and later; each binding names one existing backend module, local identity, application IDs and bounded callback/duplicate policy | cold | document rejection |
 | backends[].alarm_raise_count | peer_file | Positive integer | 5 | 1 through 100000; failure or timeout count that raises the alarm | hot | document rejection |
 | backends[].alarm_clear_count | peer_file | Positive integer | 2 | 1 through 99999 and below alarm_raise_count; clear when recent count is lower | hot | document rejection |
 | backends[].alarm_window_ms | peer_file | Integer (ms) | 60000 | 1 through 86400000; rolling window for both thresholds | hot | document rejection |
@@ -88,13 +88,19 @@ handle_call({record, BackendId, Outcome, Thresholds}, _From, State) when
             Events = [Now | prune(maps:get(events, Current), Now, Thresholds)],
             case transition(Events, maps:get(active, Current), Now, Thresholds) of
                 {raise, _} ->
-                    transition_alarm(BackendId, raise, Events, Current#{thresholds := Thresholds}, State);
+                    transition_alarm(
+                        BackendId, raise, Events, Current#{thresholds := Thresholds}, State
+                    );
                 {clear, _} ->
-                    transition_alarm(BackendId, clear, Events, Current#{thresholds := Thresholds}, State);
+                    transition_alarm(
+                        BackendId, clear, Events, Current#{thresholds := Thresholds}, State
+                    );
                 {none, Filtered} ->
-                    {reply, ok, State#{BackendId => Current#{
-                        events := Filtered, thresholds := Thresholds
-                    }}}
+                    {reply, ok, State#{
+                        BackendId => Current#{
+                            events := Filtered, thresholds := Thresholds
+                        }
+                    }}
             end
     end;
 handle_call(_Request, _From, State) ->
@@ -122,14 +128,16 @@ handle_info(tick, State) ->
             case transition(Events, maps:get(active, Current), Now, Thresholds) of
                 {clear, _} ->
                     case alarm_transition(BackendId, clear) of
-                        ok -> put_if_needed(BackendId, Events, false, Thresholds, Acc);
+                        ok ->
+                            put_if_needed(BackendId, Events, false, Thresholds, Acc);
                         {error, Reason} ->
                             log_transition_error(Reason),
                             put_if_needed(BackendId, Events, true, Thresholds, Acc)
                     end;
                 {raise, _} ->
                     case alarm_transition(BackendId, raise) of
-                        ok -> put_if_needed(BackendId, Events, true, Thresholds, Acc);
+                        ok ->
+                            put_if_needed(BackendId, Events, true, Thresholds, Acc);
                         {error, Reason} ->
                             log_transition_error(Reason),
                             put_if_needed(BackendId, Events, false, Thresholds, Acc)
@@ -220,9 +228,11 @@ transition_alarm(BackendId, Action, Events, Current, State) ->
     case alarm_transition(BackendId, Action) of
         ok ->
             Active = Action =:= raise,
-            {reply, ok, State#{BackendId => Current#{
-                events := Events, active := Active
-            }}};
+            {reply, ok, State#{
+                BackendId => Current#{
+                    events := Events, active := Active
+                }
+            }};
         {error, Reason} ->
             log_transition_error(Reason),
             {reply, {error, Reason}, State#{BackendId => Current#{events := Events}}}
@@ -241,9 +251,11 @@ alarm_transition(BackendId, clear) ->
 put_if_needed(_BackendId, [], false, _Thresholds, Acc) ->
     Acc;
 put_if_needed(BackendId, Events, Active, Thresholds, Acc) ->
-    Acc#{BackendId => #{
-        events => Events, active => Active, thresholds => Thresholds
-    }}.
+    Acc#{
+        BackendId => #{
+            events => Events, active => Active, thresholds => Thresholds
+        }
+    }.
 
 schedule_tick() ->
     _ = erlang:send_after(1000, self(), tick),

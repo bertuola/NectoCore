@@ -591,6 +591,36 @@ events() ->
             <<"An eligible peer was selected with tier and priority; no AVP values or configured predicate literals are emitted.">>,
             debug,
             routing_fields()
+        ),
+        definition(
+            <<"management.request">>,
+            <<"A management request completed or failed; no request payload is emitted.">>,
+            info,
+            management_fields()
+        ),
+        definition(
+            <<"authorization.denied">>,
+            <<"Management authorization denied an operation before its effect.">>,
+            warning,
+            management_fields()
+        ),
+        definition(
+            <<"audit.intent">>,
+            <<"A privileged management operation requested durable admission; publication alone does not confirm synchronization.">>,
+            info,
+            management_fields()
+        ),
+        definition(
+            <<"audit.outcome">>,
+            <<"A privileged management operation recorded its bounded result; publication alone does not confirm synchronization.">>,
+            info,
+            management_fields()
+        ),
+        definition(
+            <<"audit.reconciled">>,
+            <<"A pending management audit operation was reconciled or explicitly remains unresolved.">>,
+            info,
+            management_fields()
         )
     ].
 
@@ -746,9 +776,12 @@ sensitivity(msisdn_country_code_length) -> never_log;
 sensitivity(peer_id) -> configured_identifier;
 sensitivity(partner_id) -> configured_identifier;
 sensitivity(backend_id) -> configured_identifier;
+sensitivity(actor_id) -> configured_identifier;
 sensitivity(alarm_object_id) -> configured_identifier;
 sensitivity(route_peer_id) -> configured_identifier;
 sensitivity(session_id_hash) -> derived_correlation;
+sensitivity(operation_id) -> derived_correlation;
+sensitivity(event_id) -> derived_correlation;
 sensitivity(origin_host) -> network_identity;
 sensitivity(origin_realm) -> network_identity;
 sensitivity(peer_origin_host) -> network_identity;
@@ -847,6 +880,12 @@ allowed_fields() ->
         common_fields() ++
             [
                 backend_id,
+                actor_id,
+                actor_role,
+                operation,
+                result,
+                operation_id,
+                event_id,
                 result_class,
                 reason,
                 previous_state,
@@ -944,6 +983,7 @@ level(<<"diameter.validation.failed">>, _) -> warning;
 level(<<"diameter.routing.failover">>, _) -> info;
 level(<<"alarm.raised">>, _) -> warning;
 level(<<"alarm.changed">>, _) -> warning;
+level(<<"authorization.denied">>, _) -> warning;
 level(<<"alarm.disk_sampler.error">>, _) -> error;
 level(<<"alarm.disk_sampler.request_rejected">>, _) -> warning;
 level(<<"diameter.routing.rejected">>, _) -> warning;
@@ -994,6 +1034,23 @@ definition(Name, Description, Level, Fields) ->
         level => Level,
         fields => Fields
     }.
+
+management_fields() ->
+    [
+        {actor_id,
+            <<"Authenticated user ID, or null when no identity is authenticated; at most 128 UTF-8 bytes without ASCII controls.">>},
+        {actor_role,
+            <<"Current viewer, operator or administrator role; null for an unauthenticated actor.">>},
+        {operation,
+            <<"Reviewed management operation ID, or unknown_operation; never a request URI or argument.">>},
+        {result, <<"Bounded success, failed, denied, uncertain or pending result.">>},
+        {operation_id,
+            <<"Random 32-character lowercase hexadecimal operation correlation ID; not a credential.">>},
+        {event_id,
+            <<"Random 32-character lowercase hexadecimal event ID used for journal receipt confirmation.">>},
+        {version, <<"Applicable positive F10 configuration version, or null when unavailable.">>},
+        {reason, <<"Bounded management failure or reconciliation category.">>}
+    ].
 
 lifecycle_fields() ->
     [

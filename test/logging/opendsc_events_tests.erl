@@ -110,6 +110,119 @@ backend_event_privacy_test() ->
     ?assertEqual(backend_crashed, maps:get(category, maps:get(reason, Event))),
     ?assertEqual(null, maps:get(imsi, Details)).
 
+management_event_fields_and_privacy_test() ->
+    Secret = <<"synthetic-management\ncredential-and-avp">>,
+    Fields = #{
+        actor_id => <<"alice">>,
+        actor_role => administrator,
+        operation => <<"createToken">>,
+        result => pending,
+        operation_id => binary:copy(<<"a">>, 32),
+        event_id => binary:copy(<<"b">>, 32),
+        version => 7
+    },
+    lists:foreach(
+        fun(Name) ->
+            {ok, _} = opendsc_log_events:lookup(Name),
+            Event = opendsc_log:event(Name, Fields#{
+                token => Secret,
+                token_digest => Secret,
+                key => Secret,
+                payload => Secret,
+                packet => Secret,
+                peer_id => Secret,
+                reason_detail => Secret,
+                origin_host => Secret,
+                role => Secret
+            }),
+            Bytes = iolist_to_binary(
+                opendsc_json_formatter:format(
+                    #{level => info, msg => {report, Event}, meta => #{time => 0}}, #{}
+                )
+            ),
+            ?assertEqual(nomatch, binary:match(Bytes, Secret)),
+            Details = maps:get(details, Event),
+            ?assertEqual(Fields, Details),
+            ?assertEqual(null, maps:get(id, maps:get(peer, Event))),
+            ?assertEqual(null, maps:get(origin_host, maps:get(local, Event)))
+        end,
+        management_events()
+    ),
+    ?assertEqual(warning, opendsc_log_events:level(<<"authorization.denied">>, #{})).
+
+management_fields_do_not_bleed_into_other_events_test() ->
+    Secret = <<"synthetic-reserved-management-secret">>,
+    Fields = maps:from_list([
+        {Field, Secret}
+     || Field <- [actor_id, actor_role, operation, result, operation_id, event_id]
+    ]),
+    lists:foreach(
+        fun(Name) ->
+            Event = opendsc_log:event(Name, Fields),
+            ?assertEqual(nomatch, binary:match(term_to_binary(Event), Secret))
+        end,
+        [<<"backend.failed">>, <<"diameter.integration.error">>, <<"unknown.synthetic">>]
+    ).
+
+management_identifier_bounds_test() ->
+    lists:foreach(
+        fun({Field, Valid, Invalid}) ->
+            Event = opendsc_log:event(<<"audit.intent">>, #{Field => Valid}),
+            ?assertEqual(Valid, maps:get(Field, maps:get(details, Event))),
+            lists:foreach(
+                fun(Value) ->
+                    Rejected = opendsc_log:event(<<"audit.intent">>, #{Field => Value}),
+                    ?assertEqual(#{}, maps:get(details, Rejected))
+                end,
+                Invalid
+            )
+        end,
+        [
+            {actor_id, binary:copy(<<195, 169>>, 64), [
+                <<>>, binary:copy(<<"a">>, 129), <<255>>, <<"alice", 0>>, <<"alice", 127>>
+            ]},
+            {operation_id, binary:copy(<<"a">>, 32), [
+                binary:copy(<<"a">>, 31), binary:copy(<<"a">>, 33), binary:copy(<<"A">>, 32)
+            ]},
+            {event_id, binary:copy(<<"f">>, 32), [
+                binary:copy(<<"f">>, 31), binary:copy(<<"f">>, 33), binary:copy(<<"g">>, 32)
+            ]}
+        ]
+    ).
+
+management_malformed_fields_test_() ->
+    {timeout, 30, fun() ->
+        rand:seed(exsplus, {1515, 17, 29}),
+        Secret = <<"synthetic-management\nmalformed-secret">>,
+        Fields = [actor_id, actor_role, operation, result, operation_id, event_id, version, reason],
+        lists:foreach(
+            fun(_) ->
+                Bad =
+                    case rand:uniform(4) of
+                        1 -> Secret;
+                        2 -> #{payload => Secret};
+                        3 -> {invalid, Secret};
+                        4 -> [Secret]
+                    end,
+                Input = maps:from_list([{Field, Bad} || Field <- Fields]),
+                Event = opendsc_log:event(<<"audit.intent">>, Input),
+                ?assertEqual(nomatch, binary:match(term_to_binary(Event), Secret)),
+                ?assertEqual(#{}, maps:get(details, Event)),
+                ?assertEqual(null, maps:get(category, maps:get(reason, Event)))
+            end,
+            lists:seq(1, 1000)
+        )
+    end}.
+
+management_events() ->
+    [
+        <<"management.request">>,
+        <<"authorization.denied">>,
+        <<"audit.intent">>,
+        <<"audit.outcome">>,
+        <<"audit.reconciled">>
+    ].
+
 screening_event_privacy_and_fields_test() ->
     Secret = <<"synthetic-sensitive-avp-value">>,
     lists:foreach(
@@ -128,21 +241,43 @@ screening_event_privacy_and_fields_test() ->
             ?assertEqual(<<"peer-a">>, maps:get(id, maps:get(peer, Event))),
             ?assertEqual(<<"peer.example.net">>, maps:get(origin_host, maps:get(peer, Event))),
             Details = maps:get(details, Event),
-            maps:foreach(fun(Key, Value) -> ?assertEqual(Value, maps:get(Key, Details)) end, Expected)
+            maps:foreach(
+                fun(Key, Value) -> ?assertEqual(Value, maps:get(Key, Details)) end, Expected
+            )
         end,
         [
             {<<"diameter.screening.rejected">>,
-                #{partner_id => <<"partner-a">>, screening_rule => origin_realm, screening_action => answer},
-                #{partner_id => <<"partner-a">>, screening_rule => origin_realm, screening_action => answer}},
+                #{
+                    partner_id => <<"partner-a">>,
+                    screening_rule => origin_realm,
+                    screening_action => answer
+                },
+                #{
+                    partner_id => <<"partner-a">>,
+                    screening_rule => origin_realm,
+                    screening_action => answer
+                }},
             {<<"diameter.screening.spoofed">>,
-                #{partner_id => <<"partner-a">>, screening_rule => origin_realm},
-                #{partner_id => <<"partner-a">>, screening_rule => origin_realm}},
+                #{partner_id => <<"partner-a">>, screening_rule => origin_realm}, #{
+                    partner_id => <<"partner-a">>, screening_rule => origin_realm
+                }},
             {<<"diameter.validation.failed">>,
-                #{validation_stage => request, avp_code => 1405, avp_vendor_id => 10415},
-                #{validation_stage => request, avp_code => 1405, avp_vendor_id => 10415}},
+                #{validation_stage => request, avp_code => 1405, avp_vendor_id => 10415}, #{
+                    validation_stage => request, avp_code => 1405, avp_vendor_id => 10415
+                }},
             {<<"diameter.policy.modified">>,
-                #{partner_id => <<"partner-a">>, rule_index => 1, avp_code => 1405, avp_vendor_id => 10415},
-                #{partner_id => <<"partner-a">>, rule_index => 1, avp_code => 1405, avp_vendor_id => 10415}}
+                #{
+                    partner_id => <<"partner-a">>,
+                    rule_index => 1,
+                    avp_code => 1405,
+                    avp_vendor_id => 10415
+                },
+                #{
+                    partner_id => <<"partner-a">>,
+                    rule_index => 1,
+                    avp_code => 1405,
+                    avp_vendor_id => 10415
+                }}
         ]
     ),
     ?assertEqual(debug, opendsc_log_events:level(<<"diameter.policy.modified">>, #{})),
@@ -158,10 +293,12 @@ screening_event_privacy_and_fields_test() ->
             ?assertEqual(#{}, maps:get(details, Event))
         end,
         [
-            {<<"diameter.screening.rejected">>,
-                #{screening_rule => Secret, screening_action => Secret}},
-            {<<"diameter.policy.modified">>,
-                #{rule_index => Secret, avp_code => -1, avp_vendor_id => 16#100000000}}
+            {<<"diameter.screening.rejected">>, #{
+                screening_rule => Secret, screening_action => Secret
+            }},
+            {<<"diameter.policy.modified">>, #{
+                rule_index => Secret, avp_code => -1, avp_vendor_id => 16#100000000
+            }}
         ]
     ).
 
@@ -519,6 +656,7 @@ expected_events() ->
         <<"diameter.routing.forwarded">>,
         <<"diameter.routing.rejected">>,
         <<"diameter.routing.selected">>
+        | management_events()
     ].
 
 source_event_names() ->
@@ -541,7 +679,7 @@ source_event_names(Contents) ->
     case
         re:run(
             Contents,
-            <<"<<\"((?:alarm|backend|config|diameter|node)\\.[a-zA-Z0-9_.]+)\">>">>,
+            <<"<<\"((?:alarm|backend|config|diameter|node|management|authorization|audit)\\.[a-zA-Z0-9_.]+)\">>">>,
             [global, {capture, [1], binary}]
         )
     of

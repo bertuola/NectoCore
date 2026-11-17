@@ -226,7 +226,102 @@ configuration_event_fields(_, Fields) ->
     Fields.
 
 event_fields(Name, Fields) ->
-    policy_event_fields(Name, configuration_event_fields(Name, lifecycle_event_fields(Name, Fields))).
+    management_event_fields(
+        Name,
+        policy_event_fields(
+            Name, configuration_event_fields(Name, lifecycle_event_fields(Name, Fields))
+        )
+    ).
+
+management_event_fields(Name, Fields) when
+    Name =:= <<"management.request">>;
+    Name =:= <<"authorization.denied">>;
+    Name =:= <<"audit.intent">>;
+    Name =:= <<"audit.outcome">>;
+    Name =:= <<"audit.reconciled">>
+->
+    maps:filter(fun valid_management_field/2, Fields);
+management_event_fields(_, Fields) ->
+    maps:without([actor_id, actor_role, operation, result, operation_id, event_id], Fields).
+
+valid_management_field(actor_id, null) ->
+    true;
+valid_management_field(actor_id, Value) when
+    is_binary(Value), byte_size(Value) > 0, byte_size(Value) =< 128
+->
+    unicode:characters_to_binary(Value, utf8, utf8) =:= Value andalso
+        lists:all(fun(C) -> C >= 32 andalso C =/= 127 end, binary_to_list(Value));
+valid_management_field(actor_role, Value) ->
+    lists:member(Value, [viewer, operator, administrator, null]);
+valid_management_field(operation, Value) ->
+    lists:member(Value, management_operations());
+valid_management_field(result, Value) ->
+    lists:member(Value, [success, failed, denied, uncertain, pending]);
+valid_management_field(Field, Value) when Field =:= operation_id; Field =:= event_id ->
+    is_binary(Value) andalso byte_size(Value) =:= 32 andalso
+        lists:all(
+            fun(C) -> (C >= $0 andalso C =< $9) orelse (C >= $a andalso C =< $f) end,
+            binary_to_list(Value)
+        );
+valid_management_field(version, Value) ->
+    Value =:= null orelse (is_integer(Value) andalso Value > 0);
+valid_management_field(reason, Value) ->
+    lists:member(Value, [
+        authentication_failed,
+        forbidden,
+        core_failure,
+        core_timeout,
+        audit_failure,
+        audit_timeout,
+        invalid_request,
+        unsupported,
+        restart_required,
+        stale_version,
+        unavailable,
+        reconciliation_pending,
+        unresolved
+    ]);
+valid_management_field(_, _) ->
+    false.
+
+management_operations() ->
+    [
+        <<"getLiveness">>,
+        <<"getReadiness">>,
+        <<"listPeers">>,
+        <<"addPeer">>,
+        <<"removePeer">>,
+        <<"setPeerAdministrativeState">>,
+        <<"getRoutes">>,
+        <<"replaceRoutes">>,
+        <<"getScreeningPolicies">>,
+        <<"replaceScreeningPolicies">>,
+        <<"getTopologyHidingPolicies">>,
+        <<"replaceTopologyHidingPolicies">>,
+        <<"getBackendBindings">>,
+        <<"replaceBackendBindings">>,
+        <<"listConfigurationVersions">>,
+        <<"getConfigurationVersion">>,
+        <<"rollbackConfiguration">>,
+        <<"listActiveAlarms">>,
+        <<"listAlarmHistory">>,
+        <<"acknowledgeAlarm">>,
+        <<"listBackups">>,
+        <<"createBackup">>,
+        <<"getBackup">>,
+        <<"restoreBackup">>,
+        <<"startCapture">>,
+        <<"stopCapture">>,
+        <<"createToken">>,
+        <<"revokeToken">>,
+        <<"rotateToken">>,
+        <<"listManagementUsers">>,
+        <<"changeUserRole">>,
+        <<"listKeyMetadata">>,
+        <<"rotateKey">>,
+        <<"listAuditHistory">>,
+        unknown_operation
+    ].
 
 policy_event_fields(Name, Fields) when
     Name =:= <<"diameter.screening.rejected">>;

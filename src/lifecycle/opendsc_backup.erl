@@ -1426,7 +1426,7 @@ valid_snapshot(Generation, Primary, LastKnownGood, History) ->
     case
         Version =:= Generation andalso
             (SchemaVersion =:= 1 orelse SchemaVersion =:= 2 orelse SchemaVersion =:= 3 orelse
-                SchemaVersion =:= 4) andalso
+                SchemaVersion =:= 4 orelse SchemaVersion =:= 5 orelse SchemaVersion =:= 6) andalso
             is_integer(LkgVersion) andalso LkgVersion > 0 andalso
             lists:member(Generation, HistoryVersions) andalso
             length(HistoryVersions) =:= length(lists:usort(HistoryVersions))
@@ -2124,7 +2124,7 @@ validate_manifest(#{
     is_binary(ReleaseVersion),
     is_integer(SchemaVersion),
     (SchemaVersion =:= 1 orelse SchemaVersion =:= 2 orelse SchemaVersion =:= 3 orelse
-        SchemaVersion =:= 4),
+        SchemaVersion =:= 4 orelse SchemaVersion =:= 5 orelse SchemaVersion =:= 6),
     is_integer(Generation),
     Generation > 0,
     is_list(Files),

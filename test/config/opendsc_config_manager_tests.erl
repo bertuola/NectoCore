@@ -1,6 +1,47 @@
 -module(opendsc_config_manager_tests).
 -include_lib("eunit/include/eunit.hrl").
 
+management_startup_status_is_authoritative_and_credential_free_test() ->
+    with_manager(backup_document(), fun(_Fixture) ->
+        ?assertEqual(
+            {ok, #{version => 1, provisioned => false}}, opendsc_config:management_status()
+        ),
+        {ok, #{token := Secret}} = opendsc_config:provision_administrator(1, <<"admin">>),
+        ?assertEqual(
+            {ok, #{version => 2, provisioned => true}}, opendsc_config:management_status()
+        ),
+        ?assertEqual(
+            nomatch, binary:match(term_to_binary(opendsc_config:management_status()), Secret)
+        )
+    end),
+    ?assertEqual({error, not_ready}, opendsc_config:management_status()).
+
+peer_administrative_update_is_admin_authorized_and_validated_test() ->
+    with_backup_manager(fun(_Fixture) ->
+        {ok, #{token := AdminToken}} =
+            opendsc_config:provision_administrator(1, <<"admin">>),
+        {ok, Admin} = opendsc_config:authenticate(AdminToken),
+        {ok, #{token := ViewerToken}} =
+            opendsc_config:update(2, {create_token, <<"viewer">>, viewer}, Admin),
+        {ok, Viewer} = opendsc_config:authenticate(ViewerToken),
+        ?assertEqual(
+            {error, authorization_denied},
+            opendsc_config:update(3, {set_peer_enabled, <<"missing">>, false}, Viewer)
+        ),
+        ?assertMatch(
+            {error, #{reasons := [#{field := peer, reason := unknown_peer}]}},
+            opendsc_config:update(3, {set_peer_enabled, <<"missing">>, false}, Admin)
+        ),
+        ?assertMatch(
+            {error, #{reasons := [#{field := peer, reason := invalid_type}]}},
+            opendsc_config:update(3, {set_peer_enabled, <<"missing">>, disabled}, Admin)
+        ),
+        ?assertMatch(
+            {error, {version_conflict, 3}},
+            opendsc_config:update(2, {set_peer_enabled, <<"missing">>, true}, Admin)
+        )
+    end).
+
 format_status_redacts_attempt_content_test() ->
     Marker = <<"synthetic-config-status-marker">>,
     Status = #{
@@ -43,7 +84,7 @@ registered_manager_uses_redacted_status_callback_test() ->
 
 manager_rejects_version_content_alias_test() ->
     Operational = #{
-        schema_version => 4,
+        schema_version => 6,
         backends => [],
         peers => [],
         routes => [],
@@ -51,7 +92,9 @@ manager_rejects_version_content_alias_test() ->
         roles => [],
         sctp_parameter_sets => #{}
     },
-    {ok, Snapshot} = opendsc_config:prepare_snapshot(9, Operational, default_bootstrap(), undefined),
+    {ok, Snapshot} = opendsc_config:prepare_snapshot(
+        9, Operational, default_bootstrap(), undefined
+    ),
     PreviousTrap = process_flag(trap_exit, true),
     try
         ?assertEqual(
@@ -74,7 +117,7 @@ manager_rejects_version_content_alias_test() ->
 
 manager_accepts_matching_version_content_test() ->
     Operational = #{
-        schema_version => 4,
+        schema_version => 6,
         backends => [],
         peers => [],
         routes => [],
@@ -82,7 +125,9 @@ manager_accepts_matching_version_content_test() ->
         roles => [],
         sctp_parameter_sets => #{}
     },
-    {ok, Snapshot} = opendsc_config:prepare_snapshot(9, Operational, default_bootstrap(), undefined),
+    {ok, Snapshot} = opendsc_config:prepare_snapshot(
+        9, Operational, default_bootstrap(), undefined
+    ),
     {ok, Document} = opendsc_config_store:document(9, Operational),
     Digest = maps:get(<<"sha256">>, Document),
     {ok, Pid} = opendsc_config:start_link(#{
@@ -149,7 +194,7 @@ schema3_startup_migrates_in_memory_without_rewriting_history_test() ->
             try
                 ok = opendsc_config:commit_boot(),
                 {ok, _} = opendsc_config:confirm_start(),
-                {ok, #{operational := #{schema_version := 4}}} = opendsc_config:snapshot(),
+                {ok, #{operational := #{schema_version := 6}}} = opendsc_config:snapshot(),
                 ?assertEqual(PrimaryBytes, file_bytes(PrimaryPath)),
                 ?assertEqual(VersionBytes, file_bytes(filename:join(VersionsDir, "1.json"))),
                 ?assertEqual(LkgBytes, file_bytes(maps:get(last_known_good, Fixture)))
@@ -161,7 +206,7 @@ schema3_startup_migrates_in_memory_without_rewriting_history_test() ->
 
 manager_high_water_includes_known_history_test() ->
     Operational = #{
-        schema_version => 4,
+        schema_version => 6,
         backends => [],
         peers => [],
         routes => [],
@@ -169,7 +214,9 @@ manager_high_water_includes_known_history_test() ->
         roles => [],
         sctp_parameter_sets => #{}
     },
-    {ok, Snapshot} = opendsc_config:prepare_snapshot(5, Operational, default_bootstrap(), undefined),
+    {ok, Snapshot} = opendsc_config:prepare_snapshot(
+        5, Operational, default_bootstrap(), undefined
+    ),
     {ok, Document} = opendsc_config_store:document(5, Operational),
     SnapshotDigest = maps:get(<<"sha256">>, Document),
     {ok, Pid} = opendsc_config:start_link(#{
@@ -361,6 +408,245 @@ backup_snapshot_timeout_returns_no_artifact_test() ->
         end)
     end).
 
+management_credentials_lifecycle_test() ->
+    with_backup_manager(fun(_Fixture) ->
+        {ok, Provisioned} = opendsc_config:provision_administrator(1, <<"admin">>),
+        ?assertMatch(#{version := 2, persisted := true}, Provisioned),
+        #{token := Secret, token_id := TokenId} = Provisioned,
+        ?assertEqual(43, byte_size(Secret)),
+        {ok, Admin} = opendsc_config:authenticate(Secret),
+        ?assertMatch(#{user_id := <<"admin">>, role := administrator, token_id := TokenId}, Admin),
+        ?assertEqual(
+            {error, already_provisioned}, opendsc_config:provision_administrator(2, <<"x">>)
+        ),
+        ?assertEqual({error, authentication_failed}, opendsc_config:authenticate(<<"bad">>)),
+        lists:foreach(
+            fun(Operation) ->
+                ?assertMatch(
+                    {error, #{reasons := [#{reason := administrator_required}]}},
+                    opendsc_config:update(2, Operation, Admin)
+                )
+            end,
+            [{set_role, <<"admin">>, viewer}, {set_enabled, <<"admin">>, false}]
+        ),
+        ?assertMatch(
+            {error, #{reasons := [#{reason := administrator_required}]}},
+            opendsc_config:update(2, {revoke_token, TokenId}, Admin)
+        ),
+        ?assertMatch(
+            {error, #{reasons := [#{reason := administrator_required}]}},
+            opendsc_config:apply(2, backup_document())
+        ),
+        {ok, Rotated} = opendsc_config:update(2, {rotate_token, TokenId}, Admin),
+        ?assertMatch(#{version := 3, persisted := true}, Rotated),
+        NewSecret = maps:get(token, Rotated),
+        ?assertNotEqual(Secret, NewSecret),
+        ?assertEqual({error, authentication_failed}, opendsc_config:authenticate(Secret)),
+        {ok, CurrentAdmin} = opendsc_config:authenticate(NewSecret),
+        ?assertMatch(
+            {error, #{reasons := [#{reason := invalid_resource}]}},
+            opendsc_config:update(3, {replace, #{<<"management_users">> => []}}, CurrentAdmin)
+        ),
+        ?assertEqual(
+            {error, authorization_denied},
+            opendsc_config:update(3, {create_token, <<"viewer">>, viewer}, Admin)
+        ),
+        {ok, ViewerToken} = opendsc_config:update(
+            3, {create_token, <<"viewer">>, viewer}, CurrentAdmin
+        ),
+        {ok, Viewer} = opendsc_config:authenticate(maps:get(token, ViewerToken)),
+        ?assertEqual(
+            {error, authorization_denied},
+            opendsc_config:update(4, {set_role, <<"viewer">>, administrator}, Viewer)
+        ),
+        {ok, #{version := 5}} = opendsc_config:update(
+            4, {set_enabled, <<"viewer">>, false}, CurrentAdmin
+        ),
+        ?assertEqual(
+            {error, authentication_failed},
+            opendsc_config:authenticate(maps:get(token, ViewerToken))
+        ),
+        {ok, #{version := 6}} = opendsc_config:update(
+            5, {replace, management_resource_change()}, CurrentAdmin
+        ),
+        ?assertMatch({ok, #{role := administrator}}, opendsc_config:authenticate(NewSecret)),
+        ?assertMatch(
+            {error, {version_conflict, 6}},
+            opendsc_config:update(5, {create_token, <<"late">>, viewer}, CurrentAdmin)
+        ),
+        {ok, Users} = opendsc_config:management_users(),
+        ?assertMatch(#{version := 6, users := [#{user_id := <<"admin">>}, _]}, Users),
+        {ok, Export} = opendsc_config:export(6),
+        Digest = binary:encode_hex(crypto:hash(sha256, NewSecret), lowercase),
+        {ok, Snapshot} = opendsc_config:snapshot(),
+        {ok, Config, Operational, _} = opendsc_config:runtime_config(),
+        Diagnostic = term_to_binary({
+            Users,
+            sys:get_status(opendsc_config),
+            Snapshot,
+            Config,
+            Operational,
+            gen_server:call(opendsc_config, snapshot)
+        }),
+        lists:foreach(
+            fun(Bytes) ->
+                ?assertEqual(nomatch, binary:match(Bytes, NewSecret)),
+                ?assertEqual(nomatch, binary:match(Bytes, Digest))
+            end,
+            [Export, Diagnostic]
+        ),
+        {ok, #{version := 7}} = opendsc_config:update(
+            6, {revoke_token, maps:get(token_id, ViewerToken)}, CurrentAdmin
+        ),
+        {ok, #{version := 8}} = opendsc_config:update(
+            7, {set_enabled, <<"viewer">>, true}, CurrentAdmin
+        ),
+        ?assertEqual(
+            {error, authentication_failed},
+            opendsc_config:authenticate(maps:get(token, ViewerToken))
+        )
+    end).
+
+management_rollback_authority_is_current_and_atomic_test() ->
+    with_backup_manager(fun(_) ->
+        {ok, #{token := Secret}} = opendsc_config:provision_administrator(1, <<"admin">>),
+        {ok, Admin} = opendsc_config:authenticate(Secret),
+        {ok, #{token := OperatorSecret}} = opendsc_config:update(
+            2, {create_token, <<"operator">>, operator}, Admin
+        ),
+        {ok, Operator} = opendsc_config:authenticate(OperatorSecret),
+        {ok, #{version := 4}} = opendsc_config:update(
+            3, {replace, management_resource_change()}, Admin
+        ),
+        ?assertMatch({ok, #{version := 5}}, opendsc_config:rollback(4, 3, Operator)),
+        ?assertEqual({error, authorization_denied}, opendsc_config:rollback(5, 2, Operator)),
+        ?assertMatch({ok, #{version := 6}}, opendsc_config:rollback(5, 2, Admin)),
+        ?assertEqual({error, authentication_failed}, opendsc_config:authenticate(OperatorSecret)),
+        ?assertEqual({error, authorization_denied}, opendsc_config:rollback(6, 3, Operator)),
+        ?assertMatch({ok, #{version := 7}}, opendsc_config:rollback(6, 3, Admin)),
+        ?assertMatch({ok, #{role := operator}}, opendsc_config:authenticate(OperatorSecret)),
+        {ok, #{version := 8}} = opendsc_config:update(
+            7, {set_role, <<"operator">>, viewer}, Admin
+        ),
+        ?assertMatch({ok, #{role := viewer}}, opendsc_config:authenticate(OperatorSecret)),
+        ?assertEqual(
+            {error, authorization_denied},
+            opendsc_config:rollback(8, 3, Operator#{role => administrator})
+        )
+    end).
+
+management_concurrent_mutations_use_one_expected_version_test() ->
+    with_backup_manager(fun(_) ->
+        {ok, #{token := Secret}} = opendsc_config:provision_administrator(1, <<"admin">>),
+        {ok, Admin} = opendsc_config:authenticate(Secret),
+        Parent = self(),
+        lists:foreach(
+            fun(UserId) ->
+                spawn(fun() ->
+                    Result = opendsc_config:update(2, {create_token, UserId, viewer}, Admin),
+                    Safe =
+                        case Result of
+                            {ok, Created} -> {ok, maps:without([token], Created)};
+                            Error -> Error
+                        end,
+                    Parent ! {created, Safe}
+                end)
+            end,
+            [<<"first">>, <<"second">>]
+        ),
+        Results = [
+            receive
+                {created, Result} -> Result
+            after 2000 -> error(mutation_timeout)
+            end
+         || _ <- [1, 2]
+        ],
+        ?assertEqual(1, length([ok || {ok, #{version := 3}} <- Results])),
+        ?assertEqual(1, length([conflict || {error, {version_conflict, 3}} <- Results])),
+        {ok, #{users := Users}} = opendsc_config:management_users(),
+        ?assertEqual(2, length(Users))
+    end).
+
+management_authentication_timeout_redacts_bearer_test_() ->
+    {timeout, 15, fun() ->
+        with_backup_manager(fun(_) ->
+            Pid = whereis(opendsc_config),
+            Marker = binary:copy(<<"s">>, 43),
+            Parent = self(),
+            ok = sys:suspend(Pid),
+            Worker = spawn(fun() ->
+                Result =
+                    try
+                        opendsc_config:authenticate(Marker)
+                    catch
+                        exit:Reason -> {exit, Reason}
+                    end,
+                Parent ! {authentication_result, self(), Result}
+            end),
+            try
+                receive
+                    {authentication_result, Worker, Result} ->
+                        ?assertEqual(nomatch, binary:match(term_to_binary(Result), Marker)),
+                        ?assertEqual({error, not_ready}, Result)
+                after 7000 ->
+                    error(authentication_timeout_not_bounded)
+                end
+            after
+                ok = sys:resume(Pid)
+            end
+        end)
+    end}.
+
+management_credentials_survive_restart_and_backup_test() ->
+    with_backup_manager(fun(#{manager_bootstrap := Bootstrap} = Fixture) ->
+        {ok, #{token := Secret}} = opendsc_config:provision_administrator(1, <<"admin">>),
+        {ok, Backup} = opendsc_config:backup_snapshot(),
+        Primary = json:decode(maps:get(primary, Backup)),
+        ?assertMatch(#{<<"schema_version">> := 6, <<"management_users">> := [_]}, Primary),
+        ?assertEqual(nomatch, binary:match(term_to_binary(Backup), Secret)),
+        ok = gen_server:stop(opendsc_config),
+        {ok, Store} = opendsc_config_store:prepare(#{
+            peers_file => maps:get(peers_file, Fixture),
+            config_state_dir => maps:get(config_state_dir, Fixture),
+            release_root => filename:join(maps:get(directory, Fixture), "release")
+        }),
+        {ok, Pid} = opendsc_config:start_link(#{bootstrap => Bootstrap, store => Store}),
+        try
+            ok = opendsc_config:commit_boot(),
+            {ok, _} = opendsc_config:confirm_start(),
+            ?assertMatch({ok, #{role := administrator}}, opendsc_config:authenticate(Secret))
+        after
+            ok = gen_server:stop(Pid)
+        end,
+        ok = file:write_file(maps:get(peers_file, Fixture), <<"corrupt primary">>),
+        {ok, RecoveryStore} = opendsc_config_store:prepare(#{
+            peers_file => maps:get(peers_file, Fixture),
+            config_state_dir => maps:get(config_state_dir, Fixture),
+            release_root => filename:join(maps:get(directory, Fixture), "release")
+        }),
+        {ok, RecoveryPid} = opendsc_config:start_link(#{
+            bootstrap => Bootstrap, store => RecoveryStore
+        }),
+        try
+            ok = opendsc_config:commit_boot(),
+            {ok, _} = opendsc_config:confirm_start(),
+            ?assertMatch({ok, #{role := administrator}}, opendsc_config:authenticate(Secret))
+        after
+            ok = gen_server:stop(RecoveryPid)
+        end
+    end).
+
+management_resource_change() ->
+    #{
+        <<"roles">> => [
+            #{
+                <<"realm">> => <<"example.net">>,
+                <<"application_id">> => 16777251,
+                <<"role">> => <<"relay">>
+            }
+        ]
+    }.
+
 with_backup_manager(Fun) ->
     with_manager(backup_document(), Fun).
 
@@ -389,9 +675,12 @@ with_manager(Document, Fun) ->
             try
                 ok = opendsc_config:commit_boot(),
                 {ok, _} = opendsc_config:confirm_start(),
-                Fun(Fixture)
+                Fun(Fixture#{manager_bootstrap => Bootstrap})
             after
-                ok = gen_server:stop(Pid)
+                case is_process_alive(Pid) of
+                    true -> ok = gen_server:stop(Pid);
+                    false -> ok
+                end
             end
         end)
     end).

@@ -1,10 +1,10 @@
 -module(opendsc).
 -moduledoc <<
-    "Public lifecycle and outbound-request API. Peer state is available only through structured logs.\n\n",
+    "Public lifecycle, peer-view, audit-history and outbound-request API.\n\n",
     "## Configuration\n\n",
     "| Parameter | Source | Type | Default | Valid values | Change class | Effect |\n",
     "| --- | --- | --- | --- | --- | --- | --- |\n",
-    "| backends | peer_file | Array of backend bindings | [] on migration | Schema 4 only; all entries validate atomically | cold | document rejection |\n",
+    "| backends | peer_file | Array of backend bindings | [] on migration | Schema 4 and later; each binding names one existing backend module, local identity, application IDs and bounded callback/duplicate policy | cold | document rejection |\n",
     "| origin_realm | bootstrap | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | startup failure |\n",
     "| peers[].local_identity | peer_file | Diameter identity | primary identity | Existing primary or backend-hosted identity; changing an existing peer assignment is cold | warm/cold | document rejection |\n",
     "| application_modules | bootstrap | Application-Id to OTP alias/dictionary map | S6a | Each entry has a unique atom alias and a loaded release dictionary module exporting msg_header/1 and msg_name/2; every backend Application-Id must be mapped | cold | startup failure |\n",
@@ -14,7 +14,7 @@
 -include_lib("diameter/include/diameter.hrl").
 %% Diameter map-format messages are intentionally improper lists with a map tail.
 -dialyzer({nowarn_function, diameter_message/2}).
--export([start/0, stop/0, status/0, request/5]).
+-export([start/0, stop/0, status/0, request/5, audit_history/1, peers/0]).
 -export_type([readiness_reason/0]).
 -export_type([request_options/0, request_result/0]).
 
@@ -110,6 +110,76 @@ status() ->
         Status ->
             {ok, maps:with([liveness, readiness, phase, reasons], Status)}
     end.
+
+-doc """
+Return all configured peers with allowlisted configuration and observed live
+state under one F10 version. The configured view includes its persisted
+`enabled` flag and a separate `administrative_state`; disabled peers always
+have observed `disconnected` state. Registry state is serialized and connected
+status also requires public OTP Diameter liveness for the current peer revision.
+Configuration or owner changes during collection return `configuration_changed`;
+missing services/registry return `unavailable`, never fabricated disconnected
+peers. This is an observation, not a connection reservation. Each public owner
+call has its normal bounded timeout; adapters must also bound their whole call.
+No token, socket, owner PID, capability or protocol payload is exposed.
+Introduced in 0.1.0. F15 addition.
+""".
+-spec peers() ->
+    {ok, #{version := pos_integer(), items := [map()]}}
+    | {error, not_started | not_ready | unavailable | configuration_changed}.
+peers() ->
+    case peer_view_sources() of
+        {undefined, _, _} ->
+            {error, not_started};
+        {Config, Registry, Service} = Sources when
+            is_pid(Config), is_pid(Registry), is_pid(Service)
+        ->
+            try
+                collect_peer_views(Sources)
+            catch
+                exit:{_, {gen_server, call, _}} -> {error, unavailable}
+            end;
+        _ ->
+            {error, unavailable}
+    end.
+
+peer_view_sources() ->
+    {whereis(opendsc_config), whereis(opendsc_registry), whereis(opendsc_service)}.
+
+collect_peer_views(Sources) ->
+    case opendsc_config:snapshot() of
+        {ok, #{version := Version, operational := #{peers := Peers}, peer_revisions := Revisions}} ->
+            case opendsc_service:peer_connections() of
+                {ok, Live} ->
+                    case opendsc_registry:peer_snapshot(Peers, Revisions, Live) of
+                        {ok, Views} ->
+                            case {peer_view_sources(), opendsc_config:snapshot()} of
+                                {Sources, {ok, #{version := Version}}} ->
+                                    {ok, #{version => Version, items => Views}};
+                                _ ->
+                                    {error, configuration_changed}
+                            end;
+                        {error, _} = Error ->
+                            Error
+                    end;
+                {error, _} = Error ->
+                    Error
+            end;
+        {error, _} = Error ->
+            Error
+    end.
+
+-doc """
+Read the dedicated persistent audit journal with bounded `limit`, opaque
+`cursor` and `timeout` options documented by `opendsc_audit:history/1`.
+Unavailable, unreadable, corrupt or unsynchronized stores fail explicitly.
+This trusted local API does not authenticate tokens; REST/CLI callers require
+administrator authorization and synchronized auditing of the history read.
+Introduced in 0.1.0. F15 addition.
+""".
+-spec audit_history(term()) -> {ok, map()} | {error, atom()}.
+audit_history(Options) ->
+    opendsc_audit:history(Options).
 
 -doc """
 Originate a synchronous request through the selected hosted identity's

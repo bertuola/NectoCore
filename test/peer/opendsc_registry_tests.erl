@@ -1,6 +1,127 @@
 -module(opendsc_registry_tests).
 -include_lib("eunit/include/eunit.hrl").
 
+management_peer_snapshot_requires_admission_revision_and_public_liveness_test() ->
+    Peer = (configuration_peer(<<"in">>, <<"tcp-primary">>))#{enabled => true},
+    with_configuration_registry([Peer], fun(Owner, Tcp, _) ->
+        Revisions = #{<<"in">> => 1},
+        Query = fun(Live) -> opendsc_registry:peer_snapshot([Peer], Revisions, Live) end,
+        ?assertMatch({ok, [#{state := disconnected}]}, Query(#{})),
+        {ok, Metadata} = opendsc_registry:stage_peer(make_ref(), Peer, 1),
+        Ref = make_ref(),
+        ok = opendsc_registry:begin_owner(Owner, Ref, accept, Metadata),
+        ?assertMatch({ok, [#{state := disconnected}]}, Query(#{})),
+        ok = opendsc_registry:attach(Owner, Tcp),
+        ok = opendsc_registry:endpoints(Tcp, socket, {127, 0, 0, 1}, 3868, {127, 0, 0, 1}, 40000),
+        ?assertMatch({ok, [#{state := connecting}]}, Query(#{Owner => true})),
+        ok = opendsc_registry:admit(Owner, <<"in.example.net">>, <<"example.net">>),
+        ok = opendsc_registry:peer_up(Owner),
+        ?assertMatch({ok, [#{state := connecting}]}, Query(#{})),
+        ?assertEqual(
+            {ok, [
+                #{
+                    configured => Peer#{enabled => true},
+                    administrative_state => enabled,
+                    state => connected
+                }
+            ]},
+            Query(#{Owner => true})
+        ),
+        ?assertMatch(
+            {ok, [#{state := disconnected}]},
+            opendsc_registry:peer_snapshot([Peer], #{<<"in">> => 2}, #{Owner => true})
+        ),
+        ok = opendsc_registry:service_event({peer_down, Owner}),
+        ?assertMatch({ok, [#{state := connecting}]}, Query(#{Owner => true})),
+        RefDown = monitor(process, Owner),
+        exit(Owner, kill),
+        receive
+            {'DOWN', RefDown, process, Owner, killed} -> ok
+        after 1000 -> error(peer_owner_did_not_stop)
+        end,
+        ?assertMatch({ok, [#{state := disconnected}]}, Query(#{Owner => true}))
+    end).
+
+management_peer_snapshot_omits_connection_and_unknown_configuration_fields_test() ->
+    Peer = (configuration_peer(<<"in">>, <<"tcp-primary">>))#{enabled => true},
+    with_configuration_registry([Peer], fun(Owner, Tcp, _) ->
+        {ok, Metadata} = opendsc_registry:stage_peer(make_ref(), Peer, 1),
+        Ref = make_ref(),
+        configuration_associate(Owner, Tcp, Ref, Metadata, 3868),
+        ok = opendsc_registry:admit(Owner, <<"in.example.net">>, <<"example.net">>),
+        ok = opendsc_registry:peer_up(Owner),
+        Supplied = Peer#{payload => <<"synthetic-private-payload">>, socket => socket},
+        ?assertEqual(
+            {ok, [
+                #{
+                    configured => Peer#{enabled => true},
+                    administrative_state => enabled,
+                    state => connected
+                }
+            ]},
+            opendsc_registry:peer_snapshot([Supplied], #{<<"in">> => 1}, #{Owner => true})
+        ),
+        ok = opendsc_registry:retire_transport(Ref),
+        ?assertMatch(
+            {ok, [#{state := closing}]},
+            opendsc_registry:peer_snapshot([Peer], #{<<"in">> => 1}, #{Owner => true})
+        ),
+        ok = opendsc_registry:stopping(),
+        ?assertEqual(
+            {error, not_ready},
+            opendsc_registry:peer_snapshot([Peer], #{<<"in">> => 1}, #{Owner => true})
+        )
+    end).
+
+management_peer_snapshot_rejects_invalid_query_shape_test() ->
+    ?assertEqual({error, invalid_request}, opendsc_registry:peer_snapshot(not_a_list, #{}, #{})),
+    ?assertEqual({error, invalid_request}, opendsc_registry:peer_snapshot([], [], #{})),
+    ?assertEqual({error, invalid_request}, opendsc_registry:peer_snapshot([], #{}, [])),
+    ?assertEqual({error, not_started}, opendsc:peers()).
+
+management_peer_snapshot_exposes_administrative_state_separately_test() ->
+    Peer = configuration_peer(<<"in">>, <<"tcp-primary">>),
+    Disabled = Peer#{enabled => false},
+    with_configuration_registry([Disabled], fun(_Owner, _Tcp, _) ->
+        ?assertMatch(
+            {ok, [
+                #{
+                    configured := #{enabled := false},
+                    administrative_state := disabled,
+                    state := disconnected
+                }
+            ]},
+            opendsc_registry:peer_snapshot([Disabled], #{<<"in">> => 1}, #{})
+        )
+    end).
+
+management_peer_snapshot_malformed_records_test() ->
+    rand:seed(exsss, {1523, 25, 1000}),
+    lists:foreach(
+        fun(I) ->
+            Invalid =
+                case rand:uniform(4) of
+                    1 ->
+                        I;
+                    2 ->
+                        #{id => I};
+                    3 ->
+                        #{id => integer_to_binary(I)};
+                    4 ->
+                        #{
+                            payload => list_to_binary([
+                                rand:uniform(256) - 1
+                             || _ <- lists:seq(1, I rem 64)
+                            ])
+                        }
+                end,
+            ?assertEqual(
+                {error, invalid_request}, opendsc_registry:peer_snapshot([Invalid], #{}, #{})
+            )
+        end,
+        lists:seq(1, 1000)
+    ).
+
 sctp_routing_context_retains_actual_multihomed_addresses_test() ->
     with_registry([peer()], fun(Owner, Tcp, _) ->
         associate(Owner, Tcp, accept, undefined, {127, 0, 0, 1}),
@@ -31,15 +152,24 @@ sctp_endpoint_refresh_and_closed_owner_test() ->
         ok = Record(),
         ?assertEqual(
             [<<"diameter.sctp.association_up">>],
-            [Name || #{<<"event">> := Name} <- logs([]), Name =:= <<"diameter.sctp.association_up">>]
+            [
+                Name
+             || #{<<"event">> := Name} <- logs([]), Name =:= <<"diameter.sctp.association_up">>
+            ]
         ),
         Monitor = monitor(process, Owner),
         exit(Owner, kill),
-        receive {'DOWN', Monitor, process, Owner, killed} -> ok after 1000 -> error(owner_alive) end,
+        receive
+            {'DOWN', Monitor, process, Owner, killed} -> ok
+        after 1000 -> error(owner_alive)
+        end,
         ?assertEqual({error, closed_owner}, Record()),
         ?assertEqual(
             [],
-            [Name || #{<<"event">> := Name} <- logs([]), Name =:= <<"diameter.sctp.association_up">>]
+            [
+                Name
+             || #{<<"event">> := Name} <- logs([]), Name =:= <<"diameter.sctp.association_up">>
+            ]
         )
     end).
 
@@ -72,25 +202,33 @@ sctp_unadmitted_association_events_are_anonymous_test() ->
             with_registry([Peer], fun(Owner, Tcp, _) ->
                 associate(Owner, Tcp, accept, Peer, {127, 0, 0, 1}),
                 ok = opendsc_registry:sctp_endpoints(
-                    Tcp, synthetic_socket, [{127, 0, 0, 1}], 3868,
-                    [{127, 0, 0, 2}], 3869, undefined
+                    Tcp,
+                    synthetic_socket,
+                    [{127, 0, 0, 1}],
+                    3868,
+                    [{127, 0, 0, 2}],
+                    3869,
+                    undefined
                 ),
                 ?assertEqual([], association_events(logs([]))),
-                RejectedEvents = case Attempt of
-                    rejected ->
-                        ?assertEqual(
-                            3010,
-                            opendsc_registry:admit(Owner, <<"wrong.example.net">>, <<"example.net">>)
-                        ),
-                        Captured = association_events(logs([])),
-                        ?assertEqual(
-                            [<<"diameter.sctp.association_up">>],
-                            [maps:get(<<"event">>, E) || E <- Captured]
-                        ),
-                        Captured;
-                    silent ->
-                        []
-                end,
+                RejectedEvents =
+                    case Attempt of
+                        rejected ->
+                            ?assertEqual(
+                                3010,
+                                opendsc_registry:admit(
+                                    Owner, <<"wrong.example.net">>, <<"example.net">>
+                                )
+                            ),
+                            Captured = association_events(logs([])),
+                            ?assertEqual(
+                                [<<"diameter.sctp.association_up">>],
+                                [maps:get(<<"event">>, E) || E <- Captured]
+                            ),
+                            Captured;
+                        silent ->
+                            []
+                    end,
                 exit(Tcp, kill),
                 await_dead(Tcp),
                 Events = RejectedEvents ++ association_events(logs([])),
@@ -163,7 +301,9 @@ sctp_path_observations_require_live_peer_test() ->
             [<<"diameter.sctp.path_ignored">>],
             [Name || #{<<"event">> := Name} <- logs([]), is_path_event(Name)]
         ),
-        ?assertEqual(3010, opendsc_registry:admit(Owner, <<"wrong.example.net">>, <<"example.net">>)),
+        ?assertEqual(
+            3010, opendsc_registry:admit(Owner, <<"wrong.example.net">>, <<"example.net">>)
+        ),
         ?assertMatch({ignore, path_peer_not_up, _}, opendsc_registry:path_context(Tcp, Remote)),
         ok = opendsc_registry:admit(Owner, <<"in.example.net">>, <<"example.net">>),
         ok = opendsc_registry:peer_up(Owner),
@@ -182,7 +322,10 @@ sctp_path_observations_require_live_peer_test() ->
         ),
         Monitor = monitor(process, Owner),
         exit(Owner, kill),
-        receive {'DOWN', Monitor, process, Owner, killed} -> ok after 1000 -> error(owner_alive) end,
+        receive
+            {'DOWN', Monitor, process, Owner, killed} -> ok
+        after 1000 -> error(owner_alive)
+        end,
         ?assertMatch({ignore, path_owner_closed, _}, opendsc_registry:path_context(Tcp, Remote)),
         _ = logs([]),
         Closed = opendsc_sctp_transport:path_transition(Tcp, Remote, true, Down),
@@ -380,7 +523,7 @@ managed_listener_rejection_classification_test_() ->
         ?_test(assert_managed_listener_rejection(Transport, Direction, Host, Reason, Retiring))
      || Transport <- [tcp, sctp],
         {Direction, Host, Reason, Retiring} <- [
-         {outbound, <<"out.example.net">>, <<"identity_mismatch">>, false},
+            {outbound, <<"out.example.net">>, <<"identity_mismatch">>, false},
             {outbound, <<"wrong.example.net">>, <<"unknown_address">>, false},
             {inbound, <<"out.example.net">>, <<"unknown_address">>, false},
             {outbound, <<"out.example.net">>, <<"unknown_address">>, true}

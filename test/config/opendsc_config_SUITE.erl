@@ -305,7 +305,7 @@ child_case(bootstrap_template, Fixture) ->
     Ports = maps:get(ports, Fixture),
     {Environment, Seed} = template(Fixture, Ports),
     ?assert(maps:is_key(config_state_dir, Environment)),
-    ?assertEqual(2, maps:get(<<"schema_version">>, Seed)),
+    ?assertEqual(6, maps:get(<<"schema_version">>, Seed)),
     lists:foreach(
         fun(Peer) ->
             case maps:get(<<"direction">>, Peer) of
@@ -1744,7 +1744,7 @@ child_case(startup_legacy_managed_primary, Fixture) ->
             [Version, Version - 1],
             [maps:get(version, Entry) || Entry <- maps:get(versions, History)]
         ),
-        #{<<"schema_version">> := 4, <<"backends">> := [], <<"history">> := Manifest} =
+        #{<<"schema_version">> := 6, <<"backends">> := [], <<"history">> := Manifest} =
             json:decode(bytes(maps:get(peers_file, Fixture))),
         ?assertEqual(
             [Version, Version - 1],
@@ -1756,7 +1756,7 @@ child_case(startup_legacy_managed_primary, Fixture) ->
                     VersionsDir, integer_to_list(RetainedVersion) ++ ".json"
                 ),
                 RetainedDocument = json:decode(bytes(RetainedPath)),
-                ?assertEqual(4, maps:get(<<"schema_version">>, RetainedDocument)),
+                ?assertEqual(6, maps:get(<<"schema_version">>, RetainedDocument)),
                 ?assertEqual([], maps:get(<<"backends">>, RetainedDocument)),
                 ?assertEqual(Digest, maps:get(<<"sha256">>, RetainedDocument)),
                 ?assertEqual(ok, opendsc_config_store:verify(RetainedDocument, stored))
@@ -1765,7 +1765,7 @@ child_case(startup_legacy_managed_primary, Fixture) ->
         ),
         {ok, CurrentExport} = opendsc_config:export(Version),
         #{
-            <<"schema_version">> := 4,
+            <<"schema_version">> := 6,
             <<"backends">> := [],
             <<"peers">> := CurrentPeers,
             <<"routes">> := [#{<<"peers">> := [#{<<"peer_id">> := <<"b">>}]}]
@@ -1780,7 +1780,7 @@ child_case(startup_legacy_managed_primary, Fixture) ->
         ),
         {ok, OlderExport} = opendsc_config:export(Version - 1),
         #{
-            <<"schema_version">> := 4,
+            <<"schema_version">> := 6,
             <<"backends">> := [],
             <<"peers">> := [OlderPeer],
             <<"routes">> := [#{<<"peers">> := [#{<<"peer_id">> := <<"a">>}]}]
@@ -1795,7 +1795,7 @@ child_case(startup_legacy_managed_primary, Fixture) ->
         ?assertEqual([], config_event_versions(<<"config.applied">>, Events)),
         [Migrated] = [Event || #{<<"event">> := <<"config.migrated">>} = Event <- Events],
         ?assertEqual(2, opendsc_log_test_helpers:field(Migrated, <<"source_schema_version">>)),
-        ?assertEqual(4, opendsc_log_test_helpers:field(Migrated, <<"target_schema_version">>)),
+        ?assertEqual(6, opendsc_log_test_helpers:field(Migrated, <<"target_schema_version">>)),
         OlderContent = maps:without(
             [<<"version">>, <<"sha256">>, <<"history">>], json:decode(OlderExport)
         ),

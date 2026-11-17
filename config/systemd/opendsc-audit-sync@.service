@@ -1,0 +1,27 @@
+[Unit]
+Description=OpenDSC fixed-namespace audit synchronization broker
+Requires=systemd-journald@opendsc-audit.service
+After=systemd-journald@opendsc-audit.service
+
+[Service]
+Type=exec
+ExecStart=/bin/sh -ec '/usr/bin/journalctl --namespace=opendsc-audit --sync; printf "SYNCED\\n"'
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+User=root
+Group=root
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+SystemCallArchitectures=native
+UMask=0077
+TimeoutStartSec=5s
+RuntimeMaxSec=5s
+TimeoutStopSec=1s
+KillMode=control-group

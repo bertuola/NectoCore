@@ -1,0 +1,81 @@
+defmodule OpenDSC.Management.Bootstrap do
+  @moduledoc """
+  Pure validation of cold management release settings.
+
+  Operational documents and credentials remain F10-owned. Unknown/duplicate
+  keys and invalid values are errors even when management is disabled. This
+  function neither reads files nor contacts services.
+
+  ## Configuration
+
+  | Setting | Default | Validation |
+  | --- | --- | --- |
+  | `enabled` | `false` | Boolean |
+  | `bind_address`, `port` | `127.0.0.1`, `8443` | Literal IPv4/IPv6; 1..65535 |
+  | `certfile`, `keyfile` | absent | Required when enabled; nonempty UTF-8 paths, at most 4096 bytes, no NUL |
+  | `request_max_bytes`, `response_max_bytes` | `1048576` | 1..1048576 |
+  | `json_max_depth`, `identifier_max_bytes` | `32`, `128` | 1..32 and 1..128 |
+  | `page_size`, `page_max_size` | `50`, `100` | 1 <= size <= maximum <= 100 |
+  | `core_timeout_ms` | `5000` | 100..300000 |
+
+  All settings require management restart. `audit_timeout_ms` belongs to the
+  Erlang core, not this application. TLS material and current credential/audit
+  readiness are independently checked before binding.
+  """
+
+  @defaults [
+    enabled: false,
+    bind_address: "127.0.0.1",
+    port: 8443,
+    certfile: nil,
+    keyfile: nil,
+    request_max_bytes: 1_048_576,
+    response_max_bytes: 1_048_576,
+    json_max_depth: 32,
+    identifier_max_bytes: 128,
+    page_size: 50,
+    page_max_size: 100,
+    core_timeout_ms: 5000
+  ]
+  @ranges [
+    port: 1..65_535,
+    request_max_bytes: 1..1_048_576,
+    response_max_bytes: 1..1_048_576,
+    json_max_depth: 1..32,
+    identifier_max_bytes: 1..128,
+    page_size: 1..100,
+    page_max_size: 1..100,
+    core_timeout_ms: 100..300_000
+  ]
+
+  @doc "Validate server-owned settings without coercion, side effects or value-bearing diagnostics."
+  def validate(settings) do
+    with true <- Keyword.keyword?(settings),
+         keys <- Keyword.keys(settings),
+         true <- Enum.all?(keys, &Keyword.has_key?(@defaults, &1)),
+         true <- length(keys) == length(Enum.uniq(keys)),
+         config <- Keyword.merge(@defaults, settings),
+         true <- is_boolean(config[:enabled]),
+         true <- valid_address?(config[:bind_address]),
+         true <- Enum.all?(@ranges, fn {key, range} -> config[key] in range end),
+         true <- config[:page_size] <= config[:page_max_size],
+         true <- valid_path?(config[:certfile], config[:enabled]),
+         true <- valid_path?(config[:keyfile], config[:enabled]) do
+      {:ok, config}
+    else
+      _ -> {:error, :invalid_management_bootstrap}
+    end
+  end
+
+  defp valid_address?(address) when is_binary(address) and byte_size(address) in 1..128 do
+    String.valid?(address) and match?({:ok, _}, :inet.parse_address(String.to_charlist(address)))
+  end
+
+  defp valid_address?(_), do: false
+  defp valid_path?(nil, false), do: true
+
+  defp valid_path?(path, _) when is_binary(path) and byte_size(path) in 1..4096,
+    do: String.valid?(path) and not String.contains?(path, <<0>>)
+
+  defp valid_path?(_, _), do: false
+end

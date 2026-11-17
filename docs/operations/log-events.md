@@ -6,6 +6,8 @@ Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for
 
 | Field | JSON path | Meaning | Sensitivity |
 | --- | --- | --- | --- |
+| `actor_id` | `details.actor_id` | Authenticated user ID, or null when no identity is authenticated; at most 128 UTF-8 bytes without ASCII controls. | `configured_identifier` |
+| `actor_role` | `details.actor_role` | Current viewer, operator or administrator role; null for an unauthenticated actor. | `operational` |
 | `alarm_acknowledged` | `details.alarm_acknowledged` | Whether the alarm is acknowledged, or null for a replay. | `operational` |
 | `alarm_event_type` | `details.alarm_event_type` | Alarm event type. | `operational` |
 | `alarm_object_id` | `details.alarm_object_id` | Configured object identity or hashed local disk mount. | `configured_identifier` |
@@ -38,6 +40,7 @@ Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for
 | `disconnect_cause` | `reason.disconnect_cause` | Sent DPR Disconnect-Cause value. | `operational` |
 | `end_to_end_id` | `msg.end_to_end_id` | Incoming End-to-End Identifier. | `protocol_metadata` |
 | `event` | `event` | Stable structured event name. | `operational` |
+| `event_id` | `details.event_id` | Random 32-character lowercase hexadecimal event ID used for journal receipt confirmation. | `derived_correlation` |
 | `field` | `details.field` | Invalid field name, when known. | `operational` |
 | `from_version` | `details.from_version` | Previous or currently active release SemVer. | `operational` |
 | `heartbeat_ms` | `details.heartbeat_ms` | Resolved heartbeat interval in milliseconds. | `operational` |
@@ -59,6 +62,8 @@ Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for
 | `new_state` | `state.to` | Terminal peer state. | `operational` |
 | `node` | `node` | OTP node identity. | `operational` |
 | `observed_at_ms` | `connection.observed_at_ms` | Registry monotonic observation time in milliseconds. | `operational` |
+| `operation` | `details.operation` | Reviewed management operation ID, or unknown_operation; never a request URI or argument. | `operational` |
+| `operation_id` | `details.operation_id` | Random 32-character lowercase hexadecimal operation correlation ID; not a credential. | `derived_correlation` |
 | `origin_host` | `local.origin_host` | Configured local Diameter Origin-Host. | `network_identity` |
 | `origin_realm` | `local.origin_realm` | Configured local Diameter Origin-Realm. | `network_identity` |
 | `outcome` | `details.outcome` | Bounded send outcome category. | `operational` |
@@ -85,6 +90,7 @@ Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for
 | `reasons` | `details.reasons` | Bounded field identifiers and validation reason codes. | `operational` |
 | `remote_address` | `transport.remote_address` | Actual remote socket address, when available. | `operational` |
 | `remote_port` | `transport.remote_port` | Actual remote socket port, when available. | `operational` |
+| `result` | `details.result` | Bounded success, failed, denied, uncertain or pending result. | `operational` |
 | `result_class` | `details.result_class` | Base result, experimental result, or complete answer. | `operational` |
 | `result_code` | `msg.result_code` | Protocol validation result code. | `protocol_metadata` |
 | `role` | `peer.role` | Connection role, when known. | `operational` |
@@ -1140,4 +1146,99 @@ An eligible peer was selected with tier and priority; no AVP values or configure
 | `route_peer_id` | `msg.route_peer_id` | Configured target peer id, when resolved. | `configured_identifier` |
 | `route_tier` | `details.route_tier` | Selected routing tier: direct, exact, wildcard or default. | `operational` |
 | `session_id_hash` | `msg.session_id_hash` | Lowercase SHA-256 of Session-Id bytes, or null. | `derived_correlation` |
+
+### `management.request`
+
+A management request completed or failed; no request payload is emitted.
+
+**Trigger:** A management request completed or failed; no request payload is emitted.
+
+**Level:** `info`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `actor_id` | `details.actor_id` | Authenticated user ID, or null when no identity is authenticated; at most 128 UTF-8 bytes without ASCII controls. | `configured_identifier` |
+| `actor_role` | `details.actor_role` | Current viewer, operator or administrator role; null for an unauthenticated actor. | `operational` |
+| `event_id` | `details.event_id` | Random 32-character lowercase hexadecimal event ID used for journal receipt confirmation. | `derived_correlation` |
+| `operation` | `details.operation` | Reviewed management operation ID, or unknown_operation; never a request URI or argument. | `operational` |
+| `operation_id` | `details.operation_id` | Random 32-character lowercase hexadecimal operation correlation ID; not a credential. | `derived_correlation` |
+| `reason` | `reason` | Bounded management failure or reconciliation category. | `operational` |
+| `result` | `details.result` | Bounded success, failed, denied, uncertain or pending result. | `operational` |
+| `version` | `details.version` | Applicable positive F10 configuration version, or null when unavailable. | `operational` |
+
+### `authorization.denied`
+
+Management authorization denied an operation before its effect.
+
+**Trigger:** Management authorization denied an operation before its effect.
+
+**Level:** `warning`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `actor_id` | `details.actor_id` | Authenticated user ID, or null when no identity is authenticated; at most 128 UTF-8 bytes without ASCII controls. | `configured_identifier` |
+| `actor_role` | `details.actor_role` | Current viewer, operator or administrator role; null for an unauthenticated actor. | `operational` |
+| `event_id` | `details.event_id` | Random 32-character lowercase hexadecimal event ID used for journal receipt confirmation. | `derived_correlation` |
+| `operation` | `details.operation` | Reviewed management operation ID, or unknown_operation; never a request URI or argument. | `operational` |
+| `operation_id` | `details.operation_id` | Random 32-character lowercase hexadecimal operation correlation ID; not a credential. | `derived_correlation` |
+| `reason` | `reason` | Bounded management failure or reconciliation category. | `operational` |
+| `result` | `details.result` | Bounded success, failed, denied, uncertain or pending result. | `operational` |
+| `version` | `details.version` | Applicable positive F10 configuration version, or null when unavailable. | `operational` |
+
+### `audit.intent`
+
+A privileged management operation requested durable admission; publication alone does not confirm synchronization.
+
+**Trigger:** A privileged management operation requested durable admission; publication alone does not confirm synchronization.
+
+**Level:** `info`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `actor_id` | `details.actor_id` | Authenticated user ID, or null when no identity is authenticated; at most 128 UTF-8 bytes without ASCII controls. | `configured_identifier` |
+| `actor_role` | `details.actor_role` | Current viewer, operator or administrator role; null for an unauthenticated actor. | `operational` |
+| `event_id` | `details.event_id` | Random 32-character lowercase hexadecimal event ID used for journal receipt confirmation. | `derived_correlation` |
+| `operation` | `details.operation` | Reviewed management operation ID, or unknown_operation; never a request URI or argument. | `operational` |
+| `operation_id` | `details.operation_id` | Random 32-character lowercase hexadecimal operation correlation ID; not a credential. | `derived_correlation` |
+| `reason` | `reason` | Bounded management failure or reconciliation category. | `operational` |
+| `result` | `details.result` | Bounded success, failed, denied, uncertain or pending result. | `operational` |
+| `version` | `details.version` | Applicable positive F10 configuration version, or null when unavailable. | `operational` |
+
+### `audit.outcome`
+
+A privileged management operation recorded its bounded result; publication alone does not confirm synchronization.
+
+**Trigger:** A privileged management operation recorded its bounded result; publication alone does not confirm synchronization.
+
+**Level:** `info`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `actor_id` | `details.actor_id` | Authenticated user ID, or null when no identity is authenticated; at most 128 UTF-8 bytes without ASCII controls. | `configured_identifier` |
+| `actor_role` | `details.actor_role` | Current viewer, operator or administrator role; null for an unauthenticated actor. | `operational` |
+| `event_id` | `details.event_id` | Random 32-character lowercase hexadecimal event ID used for journal receipt confirmation. | `derived_correlation` |
+| `operation` | `details.operation` | Reviewed management operation ID, or unknown_operation; never a request URI or argument. | `operational` |
+| `operation_id` | `details.operation_id` | Random 32-character lowercase hexadecimal operation correlation ID; not a credential. | `derived_correlation` |
+| `reason` | `reason` | Bounded management failure or reconciliation category. | `operational` |
+| `result` | `details.result` | Bounded success, failed, denied, uncertain or pending result. | `operational` |
+| `version` | `details.version` | Applicable positive F10 configuration version, or null when unavailable. | `operational` |
+
+### `audit.reconciled`
+
+A pending management audit operation was reconciled or explicitly remains unresolved.
+
+**Trigger:** A pending management audit operation was reconciled or explicitly remains unresolved.
+
+**Level:** `info`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `actor_id` | `details.actor_id` | Authenticated user ID, or null when no identity is authenticated; at most 128 UTF-8 bytes without ASCII controls. | `configured_identifier` |
+| `actor_role` | `details.actor_role` | Current viewer, operator or administrator role; null for an unauthenticated actor. | `operational` |
+| `event_id` | `details.event_id` | Random 32-character lowercase hexadecimal event ID used for journal receipt confirmation. | `derived_correlation` |
+| `operation` | `details.operation` | Reviewed management operation ID, or unknown_operation; never a request URI or argument. | `operational` |
+| `operation_id` | `details.operation_id` | Random 32-character lowercase hexadecimal operation correlation ID; not a credential. | `derived_correlation` |
+| `reason` | `reason` | Bounded management failure or reconciliation category. | `operational` |
+| `result` | `details.result` | Bounded success, failed, denied, uncertain or pending result. | `operational` |
+| `version` | `details.version` | Applicable positive F10 configuration version, or null when unavailable. | `operational` |
 

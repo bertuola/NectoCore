@@ -315,20 +315,6 @@ configuration_readers(_Config) ->
                     <<"opendsc_service reads dpa_timeout_ms and passes the scalar to the Diameter disconnect callback.">>
             },
             #{
-                parameter => <<"peers[].origin_host">>,
-                module => opendsc_app,
-                classification => bootstrap_key_collision,
-                evidence =>
-                    <<"opendsc_app reads bootstrap origin_host from the normalized configuration map; it does not read peer-file entries.">>
-            },
-            #{
-                parameter => <<"peers[].origin_host">>,
-                module => opendsc_service,
-                classification => bootstrap_key_collision,
-                evidence =>
-                    <<"opendsc_service reads bootstrap origin_host for Diameter capabilities; it does not read peer-file entries.">>
-            },
-            #{
                 parameter => <<"peers[].id">>,
                 module => opendsc_config,
                 classification => context_key_collision,
@@ -348,6 +334,13 @@ configuration_readers(_Config) ->
                 classification => context_key_collision,
                 evidence =>
                     <<"opendsc_backend_health reads backend binding IDs, not peer-file peer IDs.">>
+            },
+            #{
+                parameter => <<"peers[].id">>,
+                module => opendsc_audit_handler,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_audit_handler matches the fixed OTP logger handler ID during restoration, not peer-file peer IDs.">>
             },
             #{
                 parameter => <<"peers[].id">>,
@@ -399,21 +392,21 @@ configuration_readers(_Config) ->
                     <<"opendsc_backend_dispatch reads the application ID passed in request context, not a configured route.">>
             },
             #{
-                parameter => <<"peers[].origin_host">>,
+                parameter => <<"peers[].diameter_host">>,
                 module => opendsc_config,
                 classification => context_key_collision,
                 evidence =>
                     <<"opendsc_config validates normalized peer host identities, not the operational-file reader responsibility.">>
             },
             #{
-                parameter => <<"peers[].origin_host">>,
+                parameter => <<"peers[].diameter_host">>,
                 module => opendsc_diameter_cb,
                 classification => context_key_collision,
                 evidence =>
                     <<"opendsc_diameter_cb reads origin_host from request and peer context, not peer-file configuration.">>
             },
             #{
-                parameter => <<"peers[].origin_host">>,
+                parameter => <<"peers[].diameter_host">>,
                 module => opendsc_screening,
                 classification => context_key_collision,
                 evidence =>
@@ -427,7 +420,7 @@ configuration_readers(_Config) ->
                     <<"opendsc_config validates normalized partner node-type mappings against peer node types; peer-file field decoding is owned by opendsc_config_schema.">>
             },
             #{
-                parameter => <<"peers[].origin_realm">>,
+                parameter => <<"peers[].diameter_realm">>,
                 module => opendsc_config,
                 classification => context_key_collision,
                 evidence =>
@@ -441,21 +434,21 @@ configuration_readers(_Config) ->
                     <<"opendsc_config reads bootstrap origin_realm when reporting startup refusal, not peer-file identities.">>
             },
             #{
-                parameter => <<"peers[].origin_realm">>,
+                parameter => <<"peers[].diameter_realm">>,
                 module => opendsc_app,
                 classification => bootstrap_key_collision,
                 evidence =>
                     <<"opendsc_app reads bootstrap origin_realm from the normalized configuration map; it does not read peer-file entries.">>
             },
             #{
-                parameter => <<"peers[].origin_realm">>,
+                parameter => <<"peers[].diameter_realm">>,
                 module => opendsc_service,
                 classification => bootstrap_key_collision,
                 evidence =>
                     <<"opendsc_service reads bootstrap origin_realm for Diameter capabilities; it does not read peer-file entries.">>
             },
             #{
-                parameter => <<"peers[].origin_realm">>,
+                parameter => <<"peers[].diameter_realm">>,
                 module => opendsc,
                 classification => bootstrap_key_collision,
                 evidence =>
@@ -474,6 +467,13 @@ configuration_readers(_Config) ->
                 classification => context_key_collision,
                 evidence =>
                     <<"opendsc_config validates peer origin_host values in normalized snapshots, not the bootstrap identity.">>
+            },
+            #{
+                parameter => origin_host,
+                module => opendsc_config_store,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_config_store serializes normalized peer origin_host as diameter_host, not the bootstrap identity.">>
             },
             #{
                 parameter => origin_host,
@@ -502,6 +502,13 @@ configuration_readers(_Config) ->
                 classification => context_key_collision,
                 evidence =>
                     <<"opendsc_log reads origin_realm from an event context map; it does not read bootstrap configuration.">>
+            },
+            #{
+                parameter => origin_realm,
+                module => opendsc_config_store,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_config_store serializes normalized peer origin_realm as diameter_realm, not the bootstrap identity.">>
             },
             #{
                 parameter => origin_realm,
@@ -623,21 +630,21 @@ configuration_readers(_Config) ->
                     <<"opendsc_diameter_cb reads vendor_id from peer capabilities and AVP headers, not bootstrap vendor_id.">>
             },
             #{
-                parameter => <<"peers[].origin_host">>,
+                parameter => <<"peers[].diameter_host">>,
                 module => opendsc_log,
                 classification => context_key_collision,
                 evidence =>
                     <<"opendsc_log reads exchanged/configured identity fields from event context, not peer-file configuration.">>
             },
             #{
-                parameter => <<"peers[].origin_realm">>,
+                parameter => <<"peers[].diameter_realm">>,
                 module => opendsc_log,
                 classification => context_key_collision,
                 evidence =>
                     <<"opendsc_log reads exchanged/configured identity fields from event context, not peer-file configuration.">>
             },
             #{
-                parameter => <<"peers[].origin_realm">>,
+                parameter => <<"peers[].diameter_realm">>,
                 module => opendsc_diameter_cb,
                 classification => context_key_collision,
                 evidence =>
@@ -677,6 +684,13 @@ configuration_readers(_Config) ->
                 classification => context_key_collision,
                 evidence =>
                     <<"opendsc_log reads direction from event context; it does not read peer-file configuration.">>
+            },
+            #{
+                parameter => <<"peers[].enabled">>,
+                module => opendsc_config_credentials,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_config_credentials reads management-user enabled state, not peer administrative state.">>
             },
             #{
                 parameter => <<"peers[].listener_id">>,
@@ -749,6 +763,13 @@ configuration_readers(_Config) ->
                     <<"opendsc_app reads the operational file top-level peers list, not a route candidate pool.">>
             },
             #{
+                parameter => <<"routes[].peers">>,
+                module => opendsc,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc reads the active snapshot's top-level configured peers for management observations, not route candidates.">>
+            },
+            #{
                 parameter => schema_version,
                 module => opendsc_backup,
                 classification => context_key_collision,
@@ -775,6 +796,55 @@ configuration_readers(_Config) ->
                 classification => helper_argument,
                 evidence =>
                     <<"route_required receives the literal peer_id key and peer_identifier validates the exact retained-peer reference.">>
+            },
+            #{
+                parameter => <<"peers[].diameter_host">>,
+                module => opendsc_config_schema,
+                classification => helper_argument,
+                evidence =>
+                    <<"peer selects the schema-specific Diameter host key before the identity validator consumes it.">>
+            },
+            #{
+                parameter => <<"peers[].diameter_host">>,
+                module => opendsc_config_store,
+                classification => helper_argument,
+                evidence =>
+                    <<"serialize_peer exports the normalized host identity under the current diameter_host key.">>
+            },
+            #{
+                parameter => <<"peers[].diameter_host">>,
+                module => opendsc_registry,
+                classification => helper_argument,
+                evidence =>
+                    <<"the registry receives the normalized peer host identity for serialized admission and live-status views.">>
+            },
+            #{
+                parameter => <<"peers[].diameter_host">>,
+                module => opendsc_routing,
+                classification => helper_argument,
+                evidence =>
+                    <<"routing compiles the normalized peer host identity for configured route targets.">>
+            },
+            #{
+                parameter => <<"peers[].diameter_realm">>,
+                module => opendsc_config_schema,
+                classification => helper_argument,
+                evidence =>
+                    <<"peer selects the schema-specific Diameter realm key before the identity validator consumes it.">>
+            },
+            #{
+                parameter => <<"peers[].diameter_realm">>,
+                module => opendsc_config_store,
+                classification => helper_argument,
+                evidence =>
+                    <<"serialize_peer exports the normalized realm identity under the current diameter_realm key.">>
+            },
+            #{
+                parameter => <<"peers[].diameter_realm">>,
+                module => opendsc_registry,
+                classification => helper_argument,
+                evidence =>
+                    <<"the registry receives the normalized peer realm identity for serialized admission and live-status views.">>
             },
             #{
                 parameter => drain_timeout_ms,
@@ -1293,6 +1363,7 @@ validate_schema(Schema, Modules) when is_list(Schema) ->
                     {peer_file, backends} -> cold;
                     {peer_file, <<"peers[].local_identity">>} -> <<"warm/cold">>;
                     {peer_file, routes} -> hot;
+                    {peer_file, management_users} -> hot;
                     {peer_file, default_route} -> hot;
                     {peer_file, <<"backends[].alarm_", _/binary>>} -> hot;
                     {peer_file, <<"routes[].", _/binary>>} -> hot;
@@ -1350,6 +1421,7 @@ validate_schema(Schema, Modules) when is_list(Schema) ->
             alarm_raise_debounce_ms,
             alarm_startup_grace_ms,
             application_modules,
+            audit_timeout_ms,
             capx_timeout_ms,
             config_state_dir,
             config_history_limit,
@@ -1376,6 +1448,7 @@ validate_schema(Schema, Modules) when is_list(Schema) ->
         lists:sort([
             schema_version,
             backends,
+            management_users,
             <<"peers[].listener_id">>,
             <<"peers[].local_identity">>,
             <<"backends[].alarm_raise_count">>,
@@ -1385,14 +1458,15 @@ validate_schema(Schema, Modules) when is_list(Schema) ->
             <<"peers[].addresses">>,
             <<"peers[].bind_device">>,
             <<"peers[].direction">>,
+            <<"peers[].enabled">>,
             <<"peers[].id">>,
             <<"peers[].local_address">>,
             <<"peers[].local_addresses">>,
             <<"peers[].sctp_parameters">>,
             <<"peers[].transport">>,
             sctp_parameter_sets,
-            <<"peers[].origin_host">>,
-            <<"peers[].origin_realm">>,
+            <<"peers[].diameter_host">>,
+            <<"peers[].diameter_realm">>,
             <<"peers[].s6a_node_type">>,
             <<"peers[].port">>,
             routes,

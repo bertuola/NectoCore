@@ -110,6 +110,90 @@ peer_s6a_node_type_test() ->
     Bad = (document())#{<<"peers">> => [(peer())#{<<"s6a_node_type">> => <<"hss">>}]},
     ?assertMatch({error, _}, opendsc_config_schema:decode(Bad, context())).
 
+peer_administrative_state_defaults_enabled_and_validates_boolean_test() ->
+    Base = document(),
+    {ok, #{peers := [DefaultPeer]}, _} = opendsc_config_schema:decode(Base, context()),
+    ?assertEqual(true, maps:get(enabled, DefaultPeer)),
+    {ok, #{peers := [DisabledPeer]}, _} = opendsc_config_schema:decode(
+        Base#{<<"peers">> => [(peer())#{<<"enabled">> => false}]}, context()
+    ),
+    ?assertEqual(false, maps:get(enabled, DisabledPeer)),
+    lists:foreach(
+        fun(Invalid) ->
+            ?assertMatch(
+                {error, _},
+                opendsc_config_schema:decode(
+                    Base#{<<"peers">> => [(peer())#{<<"enabled">> => Invalid}]}, context()
+                )
+            )
+        end,
+        [null, 0, <<"false">>, []]
+    ).
+
+peer_diameter_identity_keys_migrate_and_round_trip_test() ->
+    LegacyPeer = peer(),
+    CurrentPeer =
+        (maps:without([<<"origin_host">>, <<"origin_realm">>], LegacyPeer))#{
+            <<"diameter_host">> => <<"in.example.net">>,
+            <<"diameter_realm">> => <<"example.net">>
+        },
+    Legacy = document(),
+    {ok, LegacyOperational, #{source_schema := 2, migrated := true}} =
+        opendsc_config_schema:decode(Legacy, context()),
+    ?assertMatch(#{schema_version := 6}, LegacyOperational),
+    LegacyExport = json:decode(
+        opendsc_config_store:canonical_operational(LegacyOperational)
+    ),
+    [MigratedPeer] = maps:get(<<"peers">>, LegacyExport),
+    ?assertEqual(<<"in.example.net">>, maps:get(<<"diameter_host">>, MigratedPeer)),
+    ?assertEqual(<<"example.net">>, maps:get(<<"diameter_realm">>, MigratedPeer)),
+    ?assertNot(maps:is_key(<<"origin_host">>, MigratedPeer)),
+    ?assertNot(maps:is_key(<<"origin_realm">>, MigratedPeer)),
+
+    Current = Legacy#{
+        <<"schema_version">> => 6,
+        <<"peers">> => [CurrentPeer],
+        <<"backends">> => [],
+        <<"partners">> => [],
+        <<"roles">> => []
+    },
+    {ok, CurrentOperational, #{source_schema := 6, migrated := false}} =
+        opendsc_config_schema:decode(Current, context()),
+    ?assertMatch(
+        #{schema_version := 6, peers := [#{origin_host := <<"in.example.net">>}]},
+        CurrentOperational
+    ),
+    ?assertMatch(
+        {error, _},
+        opendsc_config_schema:decode(
+            Current#{<<"peers">> => [LegacyPeer]}, context()
+        )
+    ),
+    ?assertMatch(
+        {error, _},
+        opendsc_config_schema:decode(
+            Legacy#{<<"peers">> => [CurrentPeer]}, context()
+        )
+    ),
+    DuplicatePeer = CurrentPeer#{
+        <<"id">> => <<"duplicate">>,
+        <<"diameter_host">> => <<"IN.EXAMPLE.NET">>
+    },
+    ?assertMatch(
+        {error, _},
+        opendsc_config_schema:decode(
+            Current#{<<"peers">> => [CurrentPeer, DuplicatePeer]}, context()
+        )
+    ).
+
+shipped_peer_file_uses_current_schema_test() ->
+    {ok, Bytes} = file:read_file("config/peers.json"),
+    Document = json:decode(Bytes),
+    ?assertMatch(
+        {ok, #{schema_version := 6}, #{source_schema := 6, migrated := false}},
+        opendsc_config_schema:decode(Document, context())
+    ).
+
 f12_policy_candidate_validation_test() ->
     {ok, #{peers := Peers}, _} = opendsc_config_schema:decode(document(), context()),
     ?assertEqual(
@@ -366,7 +450,7 @@ schema3_operational_decodes_partner_and_role_test() ->
     ?assertMatch(
         {ok,
             #{
-                schema_version := 4,
+                schema_version := 6,
                 backends := [],
                 partners := [#{id := <<"partner-a">>}],
                 roles := [#{realm := <<"home.example.net">>, role := proxy}]
@@ -375,7 +459,7 @@ schema3_operational_decodes_partner_and_role_test() ->
         opendsc_config_schema:decode(Candidate, context())
     ).
 
-schema1_to3_migrate_to_schema4_with_empty_backends_and_primary_peer_identity_test() ->
+schema1_to3_migrate_to_schema6_with_empty_backends_and_primary_peer_identity_test() ->
     LegacyPeer = legacy_peer(<<"in">>),
     Candidates = [
         {LegacyPeer, 1, #{}},
@@ -392,7 +476,7 @@ schema1_to3_migrate_to_schema4_with_empty_backends_and_primary_peer_identity_tes
                 opendsc_config_schema:decode(Root, context()),
             ?assertMatch(
                 #{
-                    schema_version := 4,
+                    schema_version := 6,
                     backends := [],
                     peers := [#{local_identity := <<"opendsc.example.net">>}]
                 },
@@ -421,7 +505,7 @@ schema4_accepts_backend_binding_and_identity_qualified_peer_test() ->
     ?assertMatch(
         {ok,
             #{
-                schema_version := 4,
+                schema_version := 6,
                 backends := [
                     #{
                         id := <<"hss">>,
@@ -435,7 +519,7 @@ schema4_accepts_backend_binding_and_identity_qualified_peer_test() ->
                 ],
                 peers := [#{local_identity := <<"hss.example.net">>}]
             },
-            #{source_schema := 4, migrated := false}},
+            #{source_schema := 4, migrated := true}},
         opendsc_config_schema:decode(Root, context())
     ).
 
@@ -488,10 +572,10 @@ schema4_rejects_unknown_modules_conflicting_owners_and_unhosted_peers_test() ->
         )
     ).
 
-schema2_migrates_to_schema4_with_deny_default_policy_test() ->
+schema2_migrates_to_schema6_with_deny_default_policy_test() ->
     Candidate = (document())#{<<"schema_version">> => 2},
     ?assertMatch(
-        {ok, #{schema_version := 4, backends := [], partners := [], roles := []}, #{
+        {ok, #{schema_version := 6, backends := [], partners := [], roles := []}, #{
             source_schema := 2, migrated := true
         }},
         opendsc_config_schema:decode(Candidate, context())
@@ -619,7 +703,7 @@ legacy_migration_requires_unique_exclusive_assignment_test() ->
             ?assertMatch(
                 {ok,
                     #{
-                        schema_version := 4,
+                        schema_version := 6,
                         peers := [#{id := <<"in">>, listener_id := <<"tcp-primary">>}],
                         routes := [#{peers := [#{peer_id := <<"in">>}]}]
                     },
@@ -746,7 +830,7 @@ legacy_migration_preserves_transport_and_routes_test() ->
             opendsc_config_schema:decode(CurrentDocument, Context),
         ?assertMatch(
             #{
-                schema_version := 4,
+                schema_version := 6,
                 peers := [
                     #{
                         id := <<"tcp4">>,
@@ -1093,6 +1177,28 @@ endpoint_compatibility_and_cold_catalogue_test() ->
         )
     end).
 
+audit_timeout_is_validated_as_core_bootstrap_test() ->
+    opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
+        Base = bootstrap(Fixture),
+        {ok, Default} = opendsc_config:bootstrap(Base),
+        ?assertEqual(5000, maps:get(audit_timeout_ms, Default)),
+        lists:foreach(
+            fun(Timeout) ->
+                {ok, Config} = opendsc_config:bootstrap(Base#{audit_timeout_ms => Timeout}),
+                ?assertEqual(Timeout, maps:get(audit_timeout_ms, Config))
+            end,
+            [100, 300000]
+        ),
+        lists:foreach(
+            fun(Timeout) ->
+                ?assertMatch(
+                    {error, _}, opendsc_config:bootstrap(Base#{audit_timeout_ms => Timeout})
+                )
+            end,
+            [99, 300001, -1, 100.0, <<"5000">>, infinity]
+        )
+    end).
+
 incoming_maxlen_bootstrap_default_and_range_test() ->
     opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
         Base = bootstrap(Fixture),
@@ -1380,17 +1486,315 @@ application_modules_bootstrap_test() ->
         ),
         ?assertMatch(
             {error, #{reason := _}},
-            opendsc_config:bootstrap(Base#{application_modules => #{
-                424242 => #{alias => test_backend, dictionary => opendsc_config}
-            }})
+            opendsc_config:bootstrap(Base#{
+                application_modules => #{
+                    424242 => #{alias => test_backend, dictionary => opendsc_config}
+                }
+            })
         ),
         ?assertMatch(
             {error, #{reason := _}},
-            opendsc_config:bootstrap(Base#{application_modules => #{
-                424242 => #{alias => s6a, dictionary => opendsc_backend_test}
-            }})
+            opendsc_config:bootstrap(Base#{
+                application_modules => #{
+                    424242 => #{alias => s6a, dictionary => opendsc_backend_test}
+                }
+            })
         )
     end).
+
+management_authority_schema_test() ->
+    Document = management_document(),
+    ?assertMatch(
+        {ok, #{schema_version := 6, management_users := [#{role := administrator}]}, _},
+        opendsc_config_schema:decode(Document, context())
+    ),
+    {ok, Operational, _} = opendsc_config_schema:decode(Document, context()),
+    {ok, Stored} = opendsc_config_store:document(1, Operational),
+    ?assertEqual(ok, opendsc_config_store:verify(Stored, stored)),
+    ?assertMatch(
+        {ok, #{management_users := [_]}, _},
+        opendsc_config_schema:decode(
+            opendsc_config_store:canonical_operational(Operational), context()
+        )
+    ),
+    ?assertMatch(
+        {error, _},
+        opendsc_config_schema:decode(Document#{<<"schema_version">> => 4}, context())
+    ),
+    ?assertMatch(
+        {ok, #{management_users := []}, _},
+        opendsc_config_schema:decode(Document#{<<"management_users">> => []}, context())
+    ).
+
+management_authority_rejects_malformed_records_test_() ->
+    [Admin] = maps:get(<<"management_users">>, management_document()),
+    [Token] = maps:get(<<"tokens">>, Admin),
+    Other = Admin#{<<"user_id">> => <<"other">>},
+    BadUsers = [
+        not_a_list,
+        [42],
+        [Admin, Admin],
+        [Admin#{<<"user_id">> => <<>>}],
+        [Admin#{<<"user_id">> => binary:copy(<<"a">>, 129)}],
+        [Admin#{<<"user_id">> => <<255>>}],
+        [Admin#{<<"role">> => <<"root">>}],
+        [Admin#{<<"enabled">> => <<"true">>}],
+        [Admin#{<<"role">> => <<"viewer">>}],
+        [Admin#{<<"enabled">> => false}],
+        [Admin#{<<"tokens">> => []}],
+        [Admin#{<<"raw_token">> => <<"must-not-be-accepted">>}],
+        [Admin#{<<"tokens">> => [Token, Token]}],
+        [Admin, Other],
+        [Admin, Other#{<<"tokens">> => [Token#{<<"token_id">> => <<"different">>}]}],
+        [Admin#{<<"tokens">> => [Token#{<<"token_digest">> => <<"raw-secret">>}]}],
+        [Admin#{<<"tokens">> => [Token#{<<"token_digest">> => binary:copy(<<"g">>, 64)}]}],
+        [Admin#{<<"tokens">> => [Token#{<<"revoked_at">> => 1}]}],
+        [Admin#{<<"tokens">> => [Token#{<<"created_at">> => -1}]}]
+    ],
+    [
+        ?_assertMatch(
+            {error, _},
+            opendsc_config_schema:decode(
+                (management_document())#{<<"management_users">> => Users}, context()
+            )
+        )
+     || Users <- BadUsers
+    ].
+
+management_document() ->
+    #{
+        <<"schema_version">> => 5,
+        <<"peers">> => [],
+        <<"backends">> => [],
+        <<"partners">> => [],
+        <<"roles">> => [],
+        <<"management_users">> => [
+            #{
+                <<"user_id">> => <<"admin">>,
+                <<"role">> => <<"administrator">>,
+                <<"enabled">> => true,
+                <<"tokens">> => [
+                    #{
+                        <<"token_id">> => <<"first">>,
+                        <<"token_digest">> => binary:copy(<<"a">>, 64),
+                        <<"created_at">> => 0
+                    }
+                ]
+            }
+        ]
+    }.
+
+management_generated_malformed_inputs_test() ->
+    [Admin] = maps:get(<<"management_users">>, management_document()),
+    [AdminToken] = maps:get(<<"tokens">>, Admin),
+    Token = AdminToken#{
+        <<"token_id">> => <<"viewer-token">>,
+        <<"token_digest">> => binary:copy(<<"b">>, 64)
+    },
+    Viewer = Admin#{
+        <<"user_id">> => <<"viewer">>,
+        <<"role">> => <<"viewer">>,
+        <<"tokens">> => [Token]
+    },
+    lists:foldl(
+        fun(Trial, State) ->
+            {N, Next} = rand:uniform_s(1024, State),
+            Bad =
+                case N rem 8 of
+                    0 ->
+                        Viewer#{<<"user_id">> => binary:copy(<<"x">>, N + 128)};
+                    1 ->
+                        Viewer#{<<"role">> => integer_to_binary(N)};
+                    2 ->
+                        Viewer#{<<"enabled">> => N};
+                    3 ->
+                        Viewer#{<<"tokens">> => [Token#{<<"created_at">> => -N}]};
+                    4 ->
+                        Viewer#{
+                            <<"tokens">> => [Token#{<<"token_digest">> => integer_to_binary(N)}]
+                        };
+                    5 ->
+                        Viewer#{<<"tokens">> => [Token#{<<"token_id">> => <<"first">>}]};
+                    6 ->
+                        Viewer#{<<"user_id">> => <<N:32, 255>>};
+                    7 ->
+                        Viewer#{<<"unrecognized">> => <<"credential-marker">>}
+                end,
+            Result = opendsc_config_schema:decode(
+                (management_document())#{<<"management_users">> => [Admin, Bad]}, context()
+            ),
+            ?assertMatch({error, _}, Result, #{seed => 915, trial => Trial}),
+            ?assertEqual(nomatch, binary:match(term_to_binary(Result), <<"credential-marker">>)),
+            Next
+        end,
+        rand:seed_s(exsplus, {915, 17, 29}),
+        lists:seq(1, 1000)
+    ).
+
+management_credential_properties_test_() ->
+    {timeout, 30, fun() ->
+        management_property(
+            151,
+            proper_types:tuple([
+                proper_types:choose(0, 132), proper_types:elements([user_id, token_id])
+            ]),
+            fun({Size, Field}) ->
+                [Admin] = maps:get(<<"management_users">>, management_document()),
+                [Token] = maps:get(<<"tokens">>, Admin),
+                Id = binary:copy(<<"x">>, Size),
+                User =
+                    case Field of
+                        user_id -> Admin#{<<"user_id">> => Id};
+                        token_id -> Admin#{<<"tokens">> => [Token#{<<"token_id">> => Id}]}
+                    end,
+                management_accepts([User]) =:= (Size >= 1 andalso Size =< 128)
+            end
+        ),
+        management_property(
+            152,
+            proper_types:tuple([
+                proper_types:choose(0, 65535),
+                proper_types:elements([unique, duplicate_user, duplicate_token, duplicate_digest])
+            ]),
+            fun({N, Kind}) ->
+                [Admin] = maps:get(<<"management_users">>, management_document()),
+                [AdminToken] = maps:get(<<"tokens">>, Admin),
+                Token = management_token(N),
+                Other = Admin#{
+                    <<"user_id">> => <<"user-", (integer_to_binary(N))/binary>>,
+                    <<"role">> => <<"viewer">>,
+                    <<"tokens">> => [Token]
+                },
+                Modified =
+                    case Kind of
+                        unique ->
+                            Other;
+                        duplicate_user ->
+                            Other#{<<"user_id">> => maps:get(<<"user_id">>, Admin)};
+                        duplicate_token ->
+                            Other#{
+                                <<"tokens">> => [
+                                    Token#{<<"token_id">> => maps:get(<<"token_id">>, AdminToken)}
+                                ]
+                            };
+                        duplicate_digest ->
+                            Other#{
+                                <<"tokens">> => [
+                                    Token#{
+                                        <<"token_digest">> => maps:get(
+                                            <<"token_digest">>, AdminToken
+                                        )
+                                    }
+                                ]
+                            }
+                    end,
+                management_accepts([Admin, Modified]) =:= (Kind =:= unique)
+            end
+        ),
+        Record = proper_types:tuple([
+            proper_types:elements([<<"viewer">>, <<"operator">>, <<"administrator">>, <<"unknown">>]),
+            proper_types:elements([true, false, <<"true">>]),
+            proper_types:elements([active, revoked, empty])
+        ]),
+        management_property(
+            153,
+            proper_types:resize(8, proper_types:list(Record)),
+            fun(Records) ->
+                Users = [
+                    #{
+                        <<"user_id">> => <<"user-", (integer_to_binary(Index))/binary>>,
+                        <<"role">> => Role,
+                        <<"enabled">> => Enabled,
+                        <<"tokens">> =>
+                            case State of
+                                active -> [management_token(Index)];
+                                revoked -> [(management_token(Index))#{<<"revoked_at">> => 1}];
+                                empty -> []
+                            end
+                    }
+                 || {{Role, Enabled, State}, Index} <-
+                        lists:zip(Records, lists:seq(1, length(Records)))
+                ],
+                FieldsValid = lists:all(
+                    fun({Role, Enabled, _}) ->
+                        lists:member(Role, [<<"viewer">>, <<"operator">>, <<"administrator">>]) andalso
+                            is_boolean(Enabled)
+                    end,
+                    Records
+                ),
+                HasAdministrator = lists:member({<<"administrator">>, true, active}, Records),
+                Expected = FieldsValid andalso (Records =:= [] orelse HasAdministrator),
+                management_accepts(Users) =:= Expected
+            end
+        ),
+        management_property(
+            154,
+            proper_types:tuple([
+                proper_types:choose(60, 68), proper_types:elements("0afgAF")
+            ]),
+            fun({Size, Character}) ->
+                [Admin] = maps:get(<<"management_users">>, management_document()),
+                [Token] = maps:get(<<"tokens">>, Admin),
+                Users = [
+                    Admin#{
+                        <<"tokens">> => [
+                            Token#{<<"token_digest">> => binary:copy(<<Character>>, Size)}
+                        ]
+                    }
+                ],
+                Expected = Size =:= 64 andalso lists:member(Character, "0af"),
+                management_accepts(Users) =:= Expected
+            end
+        )
+    end}.
+
+management_property(Seed, Generator, Predicate) ->
+    Property = proper:setup(
+        fun() ->
+            _ = rand:seed(exsplus, {Seed, 17, 29}),
+            fun() -> ok end
+        end,
+        proper:forall(Generator, Predicate)
+    ),
+    ?assert(
+        proper:quickcheck(Property, [{numtests, 1000}, {max_size, 12}, quiet]),
+        #{seed => Seed}
+    ).
+
+management_accepts(Users) ->
+    case
+        opendsc_config_schema:decode(
+            (management_document())#{<<"management_users">> => Users}, context()
+        )
+    of
+        {ok, _, _} -> true;
+        {error, _} -> false
+    end.
+
+management_token(N) ->
+    Id = integer_to_binary(N),
+    #{
+        <<"token_id">> => <<"token-", Id/binary>>,
+        <<"token_digest">> => <<(binary:copy(<<"0">>, 64 - byte_size(Id)))/binary, Id/binary>>,
+        <<"created_at">> => 0
+    }.
+
+management_revocation_tolerates_clock_skew_test() ->
+    [Admin] = maps:get(<<"management_users">>, management_document()),
+    Token = (management_token(9))#{
+        <<"created_at">> => erlang:system_time(second) + 3600
+    },
+    Viewer = #{
+        <<"user_id">> => <<"future">>,
+        <<"role">> => <<"viewer">>,
+        <<"enabled">> => true,
+        <<"tokens">> => [Token]
+    },
+    {ok, Users} = opendsc_config_credentials:decode([Admin, Viewer]),
+    {ok, Revoked, _} = opendsc_config_credentials:mutate(
+        {revoke_token, maps:get(<<"token_id">>, Token)}, Users
+    ),
+    ?assert(opendsc_config_credentials:valid(Revoked)).
 
 malformed_inputs_test_() ->
     {timeout, 30, fun() -> malformed_trials(731, 1000) end}.

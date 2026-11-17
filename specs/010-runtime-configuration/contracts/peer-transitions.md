@@ -51,6 +51,11 @@ Preparation checks resource availability, and apply confirms actual local
 startup. Bind failure must reject/compensate, never mean installed success.
 Adding a peer creates its listen Ref; removing it retires/joins that Ref and
 frees the assignment. The cold catalogue entry remains available for reuse.
+Disabling a configured peer retains its endpoint assignment but retires its
+peer-specific transport and blocks admission; re-enabling recreates the
+transport. Existing connected owners are shut down through the OTP Diameter
+service (including its DPR/DPA exchange), not by manually closing sockets or
+implementing a second peer FSM.
 Changing endpoint assignment is a warm replacement, not a change to the
 endpoint's frozen addresses/port. Adding/changing a catalogue resource requires
 restart. An unknown endpoint reference or conflicting assignment rejects the
