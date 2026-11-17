@@ -49,8 +49,9 @@ session/affinity/duplicate cache or persistent_term.
 and malformed-envelope/configuration trials, existing privacy/regression
 fixtures, documentation/catalogue checks and combined coverage.
 
-**Target Platform**: Linux bare metal/VM runtime; Windows local development.
-Successful Windows tests cannot be reported as Linux deployment acceptance.
+**Target Platform**: Linux bare metal/VM only. Windows was used for local
+development, but is not a target or acceptance platform; Windows test results
+cannot be reported as Linux deployment acceptance.
 
 **Project Type**: Existing single Erlang OTP application `opendsc`.
 

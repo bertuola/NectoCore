@@ -64,10 +64,10 @@ loopback sockets using OTP peers and raw TCP misbehaving peers. Test-first; comb
 core coverage at least 80%; warnings-as-errors, xref and Dialyzer locally.
 Fuzzing and independent interoperability start in F2/F7 as specified.
 
-**Target Platform**: Developed on Windows and locally validated on Windows and Linux;
-Linux bare metal/VM is the runtime target. Build Linux release artifacts on Linux for
-the server's architecture. No systemd dependency in F1; production-runtime validation
-remains pending.
+**Target Platform**: Linux bare metal/VM only. Build Linux release artifacts on
+Linux for the server's architecture. Windows was used for historical development
+and local validation; it is not a target or acceptance platform. No systemd
+dependency in F1; production-runtime validation remains pending.
 
 **Project Type**: Single Erlang OTP application and documented lifecycle API.
 

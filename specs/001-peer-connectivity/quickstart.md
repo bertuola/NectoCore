@@ -8,8 +8,9 @@ configured-path release smoke and all five external TCP F1 cases passed on
 2026-11-13; see the [interop report](../../docs/interop/mme-hss.md#packaged-tcp-two-peer-wire-evidence-on-2026-11-13).
 The release was built from an uncommitted worktree, and startup alarm sampling
 reported an unresolved error. This does not establish production deployment
-acceptance. Windows interactive shell startup and
-the supplied 2026-11-06 inbound loopback CER/CEA handshake are also user-verified.
+acceptance. Windows interactive shell startup and the supplied 2026-11-06
+inbound loopback CER/CEA handshake were also user-verified as historical
+compatibility/development checks, not supported-platform evidence.
 F1 is not tagged/released.
 
 ## Prerequisites

@@ -86,9 +86,10 @@ reload, and plaintext regression. External Diameter interoperability is
 optional evidence, not a release acceptance gate. Run coverage with EUnit and Common Test in the same
 `REBAR_BASE_DIR`, preserving the 80% handwritten-core threshold.
 
-**Target Platform**: Linux-only deployment and acceptance. The Windows design
-rejects TLS peer entries explicitly and retains valid plaintext compatibility,
-including mixed files; Windows validation is optional, not a deployment gate.
+**Target Platform**: Linux-only deployment and acceptance. The legacy Windows
+compatibility path rejects TLS peer entries explicitly and retains valid
+plaintext compatibility, including mixed files; Windows is not a target or
+acceptance platform.
 See the [platform policy](../../docs/deployment.md#supported-platform-policy).
 
 **Project Type**: Single Erlang/OTP application.

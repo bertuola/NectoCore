@@ -1,7 +1,8 @@
 # F5 verification guide
 
 Status: Linux application wiring and local T025 acceptance are complete on
-pinned OTP 29.1.2; evidence is recorded below. Windows starts without F5.
+pinned OTP 29.1.2; evidence is recorded below. The legacy Windows compatibility
+path starts without F5; Windows is not a supported target.
 Production-deployment, hosted and release acceptance remain open and separate.
 
 **Platform scope update (2026-11-12):** Linux-only deployment support
@@ -27,8 +28,9 @@ coverage followed by full Common Test with coverage and `rebar3 cover
 Record command lines, exit status, exact test counts, combined coverage and
 platform here when executed. Verify separately that native os_mon clear without
 a valid lower-threshold reading does not clear an environmental alarm.
-Windows tests do not establish Linux support. F1 T051, F2, hosted and release
-gates remain independent and open.
+Windows is not a supported target; Windows results are historical
+compatibility evidence and do not establish Linux acceptance. F1 T051, F2,
+hosted and release gates remain independent and open.
 
 ## Isolated peer and compatibility triage (2026-11-09)
 
@@ -87,9 +89,9 @@ capability/watchdog/shutdown/admission timing and compatibility socket/restart
 cases. Both fuzz admission cases now pass in the full run; the earlier
 order-dependent `hardlink_path` startup failures are fixed by recovering
 approved interrupted history links before ordinary path validation. The
-Windows-only `windows_f5_disabled` case is now skipped during Linux setup,
-before any sampler fixture is provisioned; it remains a Windows acceptance
-case.
+legacy Windows-only `windows_f5_disabled` compatibility case is skipped
+during Linux setup, before any sampler fixture is provisioned. It is not a
+Windows acceptance gate or evidence of Windows support.
 
 The focused `opendsc_alarm_sup_tests` selection passed **8/8**, including a
 deterministic interrupted-create-link recovery test; the full fuzz CT suite
@@ -808,8 +810,9 @@ directories, not in the repository.
 The lockless disk-snapshot API edge-case tests passed **6/6**. The serial full
 EUnit run with coverage passed **458 tests with zero failures**. A first full
 Common Test run had one known baseline failure in
-`opendsc_compat_SUITE:restart_ipv4` and one Windows-only skip; the serialized
-full-suite rerun passed **124 tests with one Windows-only skip and no failures**.
+`opendsc_compat_SUITE:restart_ipv4` and one legacy Windows-only F5
+compatibility skip; the serialized full-suite rerun passed **124 tests with one
+legacy Windows-only F5 compatibility skip and no failures**.
 No assertions were weakened.
 
 Fresh combined EUnit/Common Test coverage was **80.03% (3880/4848 executable
@@ -910,9 +913,9 @@ rebar3 as test ct --suite=test/routing/opendsc_routing_SUITE
 rebar3 as test eunit --module=opendsc_log_tests,opendsc_events_tests
 ```
 
-The peer suite passed **77/78**, with one expected Windows-only platform-gate
-skip and no failures. The routing suite passed **13/13** and the structured
-logging/event selections passed **17/17**. No assertions were weakened.
+The peer suite passed **77/78**, with one expected legacy Windows-only F5
+compatibility skip and no failures. The routing suite passed **13/13** and the
+structured logging/event selections passed **17/17**. No assertions were weakened.
 
 A broader `opendsc_catalogue_tests` run completed 27 tests with three failures
 in `roadmap_coverage_test`, `current_increment_status_test` and

@@ -27,6 +27,6 @@ when a modified request fails revalidation. This does not constitute
 independent interoperability evidence or a general AVP-removal proof engine.
 
 Other F12 blockers remain: complete Release 19 conditional AVP/value-domain
-validation has not been established, the independent peer is unavailable, and
-the complete ordered acceptance sequence has not passed. See
+validation has not been established, and the complete ordered acceptance
+sequence has not passed. External peer interoperability is optional. See
 [F12 acceptance evidence](F12-acceptance.md).

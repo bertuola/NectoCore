@@ -6,7 +6,8 @@
 ## Context
 
 Protocol behavior, dependency compatibility, and repeatable builds require a
-reviewed baseline. The project is developed on Windows and targets Linux. The
+reviewed baseline. Linux is the only supported runtime and deployment target;
+Windows was used as a development environment, not as a supported target. The
 Erlang core uses OTP and rebar3; the separately introduced management layer is
 planned in Elixir.
 

@@ -150,5 +150,6 @@ The documentation suite exposed stale README code-block line coordinates in
 `test/fixtures/documentation-inventory.config`; the fixture was updated to
 match the current README and all nine documentation tests then passed. This
 refresh did not run full Linux EUnit/CT, xref, Dialyzer, or combined coverage.
-F4's full local acceptance evidence above remains the Windows run; Linux
-deployment, hosted, main-integration, and release acceptance are not claimed.
+The full local run above was on Windows and is historical, non-target evidence;
+it does not establish Linux acceptance. Linux deployment, hosted,
+main-integration, and release acceptance are not claimed.

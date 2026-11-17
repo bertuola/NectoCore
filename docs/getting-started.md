@@ -63,6 +63,6 @@ F2 remains gated on complete inventory and advisory evidence. See
 
 F1 provides startup-only configuration, inbound/outbound peer connections,
 capabilities admission, bounded shutdown, and payload-free structured logs.
-F3 routing, F5 alarms, F7 independent interoperability results, F11
+F3 routing, F5 alarms, F7 local synthetic/loopback acceptance results, F11
 service-manager deployment, F13 backends, F15 management APIs, F16 REST APIs,
 and F17 monitoring remain future increments.

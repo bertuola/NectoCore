@@ -1061,7 +1061,7 @@ escript scripts/check_readme.escript --check
 | Command | Exit | Result |
 | --- | --- | --- |
 | `rebar3 eunit` | 0 | **756/756** passed |
-| `rebar3 ct` | 1 | **114 passed, 81 failed, 1 skipped** (Windows platform gate) of 196 |
+| `rebar3 ct` | 1 | **114 passed, 81 failed, 1 skipped** (legacy Windows-only F5 compatibility case; not a target-platform gate) of 196 |
 | `rebar3 fmt --check` | 0 | all matched files formatted |
 | `gen_catalogues.escript --check` | 0 | catalogues current |
 | `check_readme.escript --check` | 0 | README structure, statuses and release claims consistent |
@@ -1217,8 +1217,9 @@ retain rejection and privacy checks while distinguishing an outbound-only
 identity on a dedicated endpoint (`identity_mismatch`) from an identity
 present at the wrong configured address (`unknown_address`).
 
-The complete `rebar3 ct` run passes **203 tests**, with one Windows-only
-platform-gated skip. The SCTP-unavailable startup test asserts the bounded
+The complete `rebar3 ct` run passes **203 tests**, with one legacy Windows-only
+compatibility-test skip; Windows is not a target-platform gate. The
+SCTP-unavailable startup test asserts the bounded
 `startup_fallback_failed` result when exercised without the configuration
 manager/LKG authority; the application-level fallback path remains covered by
 the configuration startup tests. This closes T065's fixture migration.
@@ -1247,7 +1248,8 @@ On OTP **29.1.2** / rebar3 **3.28.0**, using the repository's default
 `_build` base for all commands:
 
 - `rebar3 eunit` — **759 tests, 0 failures**.
-- `rebar3 ct` — **203 passed, 1 Windows-only platform skip, 0 failures**.
+- `rebar3 ct` — **203 passed, 1 legacy Windows-only compatibility-test skip,
+  0 failures**; Windows is not a target-platform gate.
 - `rebar3 fmt --check` — passed.
 
 This closes T076. It is not the ordered full acceptance sequence: no
@@ -1312,7 +1314,7 @@ were changed.
 | `rebar3 dialyzer` | Pass |
 | `escript scripts/check_coverage.escript begin` | Pass; fresh marker |
 | `rebar3 eunit --cover` | Pass, 759 tests, 0 failures |
-| `rebar3 ct --cover` | Pass, 203 passed, 1 Windows-only skip |
+| `rebar3 ct --cover` | Pass, 203 passed, 1 legacy Windows-only compatibility-test skip |
 | `escript scripts/check_coverage.escript check` | Pass, 81.70% combined handwritten-core coverage |
 | `rebar3 cover --min_coverage=80` | Pass |
 | `escript scripts/dependencies.escript check` | Pass; runtime/test CycloneDX inventories generated |

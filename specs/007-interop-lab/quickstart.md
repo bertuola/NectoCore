@@ -135,6 +135,28 @@ failure. It must not upload private environment files, raw logs, full pcaps,
 old run directories, or vendor images. A project-owned test peer is not a
 fallback.
 
+## Required local verification record (2026-11-17)
+
+The pinned OTP check, formatter, compile, xref, Dialyzer, release, generated
+catalogue, README and strict documentation checks passed. The F7 governance
+and harness fixture checks passed, including a final isolated pass of
+`interop_local_tests.sh`. The F7 configuration-renderer check covers TCP,
+SCTP and direction profiles and now verifies schema 4 with an empty backend
+list. `rebar3 ct --suite=test/routing/opendsc_routing_SUITE` passed all 50
+loopback tests; `rebar3 ct --suite=test/governance/opendsc_docs_SUITE` passed
+all 9 documentation tests.
+
+The ordered EUnit command ran 983 tests and failed 8: one alarm-disk
+discovery `noproc` failure and seven dependency/tool inventory failures due to
+the unexpected `_build/default/lib/src` directory. Full Common Test and the
+fresh combined coverage gate were not reached in that sequence. The targeted
+alarm-disk module rerun passed, while `opendsc_tooling_tests` retained two
+inventory failures in a focused rerun. Dependency checks and audits were not
+run because they require a clean authorized source
+worktree; see the T060 note in `tasks.md` and the current verification record
+in [`F7.md`](../../docs/interop/F7.md). This run does not establish F7
+acceptance. T043/T044 and owner sign-off remain open.
+
 ## Repository checks
 
 Run the documentation governance test, the relevant interop workflow

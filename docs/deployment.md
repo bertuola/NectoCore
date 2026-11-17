@@ -1,8 +1,9 @@
 # Deployment
 
 **Status:** The release includes the F11 Linux systemd unit and lifecycle
-integration. F10 acceptance and independent F7 shutdown/upgrade interoperability
-remain open; do not infer general production readiness from local evidence.
+integration. F10 acceptance and F7 local synthetic shutdown/upgrade
+verification remain open; independent-stack interoperability is optional.
+Do not infer general production readiness from local evidence.
 
 ## Supported platform policy
 
@@ -125,8 +126,9 @@ acceptance. The procedure records the verified backup and release versions in
 a private state file, runs the supplied migration executable, waits for systemd
 readiness, and restores the previous release/configuration on migration or
 startup failure. Exercise this procedure only on a disposable node until the
-F7 independent interoperability result and F10 acceptance are recorded.
+F7 local synthetic shutdown/upgrade checks and F10 acceptance are recorded.
 
 The delivered unit and local tests are not evidence of a real systemd-host
-acceptance run or independent Diameter interoperability. F11 remains gated on
-the F7 shutdown/upgrade lab scenarios and the F10 snapshot/restore boundary.
+acceptance run. Independent-stack interoperability is optional. F11 remains
+gated on the F7 local synthetic shutdown/upgrade scenarios and the F10
+snapshot/restore boundary.

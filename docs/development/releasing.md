@@ -102,7 +102,8 @@ After a successful upgrade, run `bash scripts/interop/f11-lifecycle.sh rollback 
 
 The script has local Common Test coverage for migration failure, startup
 failure, successful readiness, external mapping preservation, and rollback to
-the original configuration fixture. It has not been run against the F7
-independent peer or a production-like systemd host. Record those results in
-[`docs/interop/f11-lifecycle.md`](../interop/f11-lifecycle.md); do not infer
-acceptance from the synthetic tests.
+the original configuration fixture. It has not been run against an independent
+Diameter peer or a production-like systemd host. Independent-stack
+interoperability is optional; the systemd-host check is a separate deployment
+validation. Record any such results in
+[`docs/interop/f11-lifecycle.md`](../interop/f11-lifecycle.md).

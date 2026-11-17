@@ -301,8 +301,8 @@ not import runtime peer liveness, transaction state, or in-flight traffic.
 
 ## Assumptions
 
-- F11 targets Linux systemd-managed releases. Windows remains a supported
-  application platform but does not gain systemd integration.
+- F11 targets Linux systemd-managed releases only. Windows is not a supported
+  application or deployment target, and Windows acceptance is not required.
 - F10 supplies the validated configuration and retained history used by
   backup and restore. F10 is currently in progress and its acceptance gates
   remain open; F11 must not claim F10 acceptance.

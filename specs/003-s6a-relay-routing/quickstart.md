@@ -1,8 +1,9 @@
 # F3 validation guide and implementation evidence
 
 **Status:** F3 local implementation and acceptance verified; 20/20 tasks.
-Full Windows acceptance evidence is recorded below, with the current focused
-Linux results appended after that historical record. Under the user's
+The full Windows run below is historical; Windows is not a target platform.
+Focused Linux results follow and do not establish Linux deployment, hosted,
+integration or release acceptance. Under the user's
 2026-11-06 scoped decoupling, unfinished complete F2 inventory/provenance/audit
 work is an external limitation, not a F3 feature-acceptance prerequisite.
 Historical failure records below remain evidence, not the current gate policy.
@@ -337,7 +338,7 @@ Environment: Linux, OTP 29.1.2, rebar3 3.28.0, with
 | `rebar3 compile` | Exit 0 |
 | `rebar3 eunit --module=opendsc_config_tests,opendsc_routing_tests,opendsc_log_tests,opendsc_events_tests,opendsc_catalogue_tests` | Exit 0; 61 tests, zero failures |
 | `rebar3 ct --suite=test/routing/opendsc_routing_SUITE.erl` | Exit 0; 11 tests passed |
-| `rebar3 ct --suite=test/peer/opendsc_peer_SUITE.erl,test/diameter/opendsc_compat_SUITE.erl` | Exit 1; 97 passed, one Windows-only case skipped, two failures |
+| `rebar3 ct --suite=test/peer/opendsc_peer_SUITE.erl,test/diameter/opendsc_compat_SUITE.erl` | Exit 1; 97 passed, one legacy Windows-only compatibility case skipped, two failures |
 | `rebar3 ct --suite=test/peer/opendsc_peer_SUITE.erl --case=production_capabilities` | Exit 0; one test passed |
 | `rebar3 ct --suite=test/diameter/opendsc_compat_SUITE.erl --case=restart_ipv4` | Exit 0; one test passed |
 

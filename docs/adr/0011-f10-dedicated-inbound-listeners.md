@@ -60,8 +60,9 @@ The cost is explicit per-peer inbound endpoint capacity and cold migration.
 After startup recovery changes, the warm selection passed 15/15 cases,
 including 100 generated steps and same-ID retry. Six SCTP cases passed 6/6,
 including runtime multihoming, parameter isolation, bind failure and
-unaffected-peer traffic. Actual startup-resource fallback, negative controls,
-independent interoperability and full ordered acceptance remain open; see the
+unaffected-peer traffic. Actual startup-resource fallback, negative controls
+and full ordered local acceptance remain open; independent-stack
+interoperability is optional. See the
 [F10 evidence](https://github.com/bertuola/OpenDSC/blob/main/specs/010-runtime-configuration/quickstart.md).
 F9 TLS remains independently blocked.
 

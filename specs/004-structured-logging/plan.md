@@ -33,8 +33,9 @@ per-outage deduplication are connection lifecycle facts, not persistent data.
 peer lifecycle and route-outage integration; generated catalogue/doc checks;
 compile, xref, Dialyzer, full EUnit/CT and fresh combined coverage.
 
-**Target Platform**: Linux application runtime; Windows developer environment.
-Windows test results are not Linux deployment acceptance.
+**Target Platform**: Linux application runtime only. Windows was used as a
+development environment, not as a supported target; Windows test results are
+not Linux deployment acceptance.
 
 **Project Type**: Single Erlang/OTP application.
 

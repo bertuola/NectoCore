@@ -69,8 +69,8 @@ service for notification and bounded-stop behavior with DPA and no-DPA peers;
 local synthetic peers for shutdown/drain/DPR and upgrade/rollback. External
 interoperability is optional. The combined handwritten-core coverage floor remains 80%.
 
-**Target Platform**: Linux systemd-managed releases. Windows remains usable
-for development and does not gain systemd integration.
+**Target Platform**: Linux systemd-managed releases only. Windows is not a
+supported application or deployment target; no Windows integration is planned.
 
 **Project Type**: One Erlang/OTP application with a documented local Erlang
 API, a thin Elixir backup CLI project, and a systemd unit.

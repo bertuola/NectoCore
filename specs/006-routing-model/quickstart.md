@@ -78,7 +78,8 @@ rebar3 cover --min_coverage=80
   history/sampler fixture was approved and cleaned by the suite.
 - Full repository EUnit with coverage collection: **457 tests, 0 failures**.
 - Full repository Common Test (`rebar3 ct --cover`): **124 passed, 0 failed,
-  1 Windows-only skip** across all five suites.
+  1 legacy Windows-only F5 compatibility skip** across all five suites.
+  Windows is not a target-platform gate.
 - `escript scripts/check_coverage.escript check`: combined handwritten core
   coverage **80.07% (3,882/4,848 executable lines)**.
 - `rebar3 cover --min_coverage=80`: **passed**.

@@ -126,8 +126,9 @@ remain open. F9 TLS is blocked and must not be enabled as part of F10.
   F3 remains the one-peer-per-realm compatibility subset with F6's new timeout.
 - F5 includes a supervised alarm manager, SASL alarm adapter, environmental
   recovery and persistent transition history. Linux starts F5 only after
-  history-path and independently supervised sampler preflight; Windows keeps
-  normal application startup with F5 disabled. Feature acceptance remains open.
+  history-path and independently supervised sampler preflight. The legacy
+  Windows compatibility path keeps application startup with F5 disabled;
+  Windows is not a supported target. Feature acceptance remains open.
 - F8 SCTP is in progress; F9 TLS remains blocked.
 - F10 implements a local version-checked core configuration API, dedicated
   listener ownership, compensation, persistence and recovery with focused

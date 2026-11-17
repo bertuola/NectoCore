@@ -2,22 +2,25 @@
 
 ## Status
 
-Accepted implementation direction on 2026-11-14. The local evidence
-foundation and synthetic verification checks are implemented; commercial
-local/CI runs and F7 acceptance remain blocked.
+Accepted implementation direction on 2026-11-14. Local synthetic/loopback
+tests and repository governance checks are the required F7 acceptance basis.
+External commercial interoperability runs are optional; F7 acceptance remains
+pending the required local checks.
 
 ## Context
 
-F7 requires independent commercial MME/HSS evidence for existing Diameter
-behavior, including S6a relay and failover. Captures are useful for proving
-wire-level commands, flags, and correlation, but full S6a packets can contain
-subscriber and authentication AVPs. The lab also needs reproducible run
-records without publishing real endpoints, identities, or private logs.
+F7 needs reproducible local synthetic/loopback verification for existing
+Diameter behavior, including S6a relay and failover. Optional independent
+commercial MME/HSS runs can provide additional interoperability evidence.
+Captures are useful for proving wire-level commands, flags, and correlation,
+but full S6a packets can contain subscriber and authentication AVPs. The lab
+also needs reproducible run records without publishing real endpoints,
+identities, or private logs.
 
 The local and CI environments differ in privileges and access to licensed
-vendor peers. Synthetic loopback peers can verify the harness and protocol
-oracles, but cannot establish independent interoperability or commercial
-build provenance.
+vendor peers. Synthetic loopback peers verify the harness and protocol
+behavior required for F7, but cannot establish independent interoperability or
+commercial build provenance.
 
 ## Decision
 
@@ -37,15 +40,14 @@ build provenance.
   allowlists and validate the complete sanitized-output schema. Bind selected
   F4 events to hash-verified raw/sanitized streams and the full capture window.
 - Use a unique durable run-ID registry, hash-bound manifest references, and
-  explicit `passed`, `failed`, `blocked`, and `not_run` states. A synthetic
-  oracle pass is not independent-run evidence. Keep overall passing disabled
-  until peer provenance and a complete independently verified run are
-  validated.
-- Run locally against operator-authorized vendor containers or VMs. CI uses
-  the same commercial implementation on an isolated trusted non-root runner;
-  it does not fall back to project-owned peers. Upload only an explicit
-  current-run allowlist of sanitized manifests/logs and verified header-only
-  captures with short retention.
+  explicit `passed`, `failed`, `blocked`, and `not_run` states for optional
+  external reports. A synthetic oracle pass is not independent-run evidence;
+  external report status does not determine F7 acceptance.
+- Run the required local synthetic suite in ordinary CI. Keep vendor
+  containers/VMs and the commercial-peer CI workflow opt-in for authorized
+  external evaluation. Upload only an explicit current-run allowlist of
+  sanitized manifests/logs and verified header-only captures with short
+  retention.
 - The operator is responsible for physical network isolation, synthetic
   subscriber data, commercial authorization, and protecting vendor access.
   Software preflight can reject detectable unsafe settings but cannot prove
@@ -59,9 +61,11 @@ build provenance.
 - **Trust a fixed snap length or capture display filter:** rejected because
   variable headers, segmentation, coalescing, and SCTP chunks can make a
   fixed truncation point include payload or lose required headers.
-- **Use only sanitized logs or synthetic peers:** rejected because logs do
-  not independently prove wire flags or delivery, and project-owned peers do
-  not satisfy F7's independent implementation requirement.
+- **Use only sanitized logs or synthetic peers:** rejected as proof of
+  independent interoperability, because logs do not independently prove
+  wire flags or delivery and project-owned peers cannot establish
+  cross-implementation compatibility. Synthetic peers remain sufficient for
+  required F7 local acceptance; external reports are optional.
 - **Upload all run files for convenience:** rejected because private
   configuration, raw journals, full pcaps, stale evidence, and vendor images
   must not cross the publication boundary.
@@ -74,7 +78,9 @@ block traffic it cannot classify safely. Header captures cannot prove AVP
 contents; those assertions must come from trusted endpoints as sanitized
 observations and must be correlated with wire and OpenDSC evidence.
 
-Commercial peer builds, actual runs, rootless CI capability, physical
-isolation, and owner sign-off remain external acceptance gates. See the
+Commercial peer builds, actual external runs, rootless external CI capability
+and physical isolation apply only to optional interoperability evaluation;
+they are not F7 acceptance gates. F7 acceptance depends on the required local
+synthetic/loopback tests and repository governance checks. See the
 [F7 result report](../interop/F7.md), [scenario runbook](../interop/runbook.md),
 and [threat model](../security/threat-model.md).

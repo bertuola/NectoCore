@@ -49,9 +49,11 @@ key, and state record until rollback is no longer needed. The workflow
 requires explicit external-file mappings when protected files are outside
 the standard bootstrap/configuration roots.
 
-Local tests do not satisfy the required independent F7 shutdown and
-upgrade/rollback scenarios. F10 snapshot/restore and F7 interoperability
-acceptance remain release gates; neither is waived by this decision.
+Local synthetic/loopback tests are the required F7 protocol-verification basis;
+independent-stack interoperability is optional. Production-like systemd-host
+validation is a separate deployment check. F10 snapshot/restore and the
+required local F7 shutdown/upgrade scenarios remain release gates; neither is
+waived by this decision.
 
 ## References
 

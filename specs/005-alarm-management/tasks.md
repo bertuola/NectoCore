@@ -37,7 +37,7 @@ scope change does not complete T025 or any Linux/release gate. See the
 - [x] T027 Implement the documented `history_query/1` in-node API against persistent history while preserving `history(N)` compatibility.
 - [x] T028 Add bounded generated malformed-input tests for the history header, frame, JSON record and query decoders, including oversized, truncated and corrupt input, as required by Constitution XI.
 - [x] T029 Write Windows application-startup tests proving F5 is explicitly disabled with a diagnostic and no F5 handlers, timers or environmental policy, while existing application behavior remains available.
-- [x] T030 Implement the approved Windows F5 platform gate and diagnostic; retain required persistent history on Linux and do not silently fall back to volatile history.
+- [x] T030 Implement the legacy Windows F5-disabled compatibility behavior and diagnostic; retain required persistent history on Linux and do not silently fall back to volatile history.
 - [x] T031 Define and test stable transition IDs, versioned record compatibility and privacy-safe replay fields, including records from the existing version-one format.
 - [x] T032 Implement bounded, diagnosed replay of recovered retained transition events with stable IDs and at-least-once semantics; verify owner and node crash windows, duplicate IDs, retention and storage failures before wiring.
 
@@ -96,7 +96,7 @@ The first independently testable slice is US1 after the foundation.
 
 ## Phase 8: Convergence
 
-- [x] T034 Run the peer, routing and structured-logging regression suites on a clean pinned Linux build; resolve current failures without weakening assertions and record a green result per SC-004 (partial). Peer 77/78 passed with one expected Windows-only skip; routing 13/13 and logging/event EUnit 17/17 passed. The broader catalogue module's three cross-feature README/roadmap contract failures are recorded in `quickstart.md`.
+- [x] T034 Run the peer, routing and structured-logging regression suites on a clean pinned Linux build; resolve current failures without weakening assertions and record a green result per SC-004 (partial). Peer 77/78 passed with one expected legacy Windows-only F5 compatibility skip; routing 13/13 and logging/event EUnit 17/17 passed. The broader catalogue module's three cross-feature README/roadmap contract failures are recorded in `quickstart.md`.
 - [x] T035 Add Linux release-level acceptance using the bundled persistent sampler-unit installer and actual OpenDSC application startup; verify the F5 supervisor and authenticated sampler integration, record the result in `quickstart.md`, and reconcile the open integration status in `plan.md` per plan: persistent sampler application startup (partial). Local package startup passed; production deployment and hosted/release acceptance remain open.
 
 ## Phase 9: Convergence
