@@ -380,7 +380,7 @@ managed_listener_rejection_classification_test_() ->
         ?_test(assert_managed_listener_rejection(Transport, Direction, Host, Reason, Retiring))
      || Transport <- [tcp, sctp],
         {Direction, Host, Reason, Retiring} <- [
-            {outbound, <<"out.example.net">>, <<"wrong_direction">>, false},
+         {outbound, <<"out.example.net">>, <<"identity_mismatch">>, false},
             {outbound, <<"wrong.example.net">>, <<"unknown_address">>, false},
             {inbound, <<"out.example.net">>, <<"unknown_address">>, false},
             {outbound, <<"out.example.net">>, <<"unknown_address">>, true}

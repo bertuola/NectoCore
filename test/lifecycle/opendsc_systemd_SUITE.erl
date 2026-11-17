@@ -122,6 +122,7 @@ run_managed_stop(Socket, ReplyDpa) ->
         capx_timeout_ms => 1000,
         dpa_timeout_ms => 100,
         drain_timeout_ms => 1000,
+        application_modules => #{16777251 => #{alias => s6a, dictionary => opendsc_s6a_r19}},
         listener_catalogue => #{
             <<"tcp-primary">> => #{
                 id => <<"tcp-primary">>,
