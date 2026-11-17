@@ -161,6 +161,11 @@ _persist_feature_json() {
 }
 
 get_feature_paths() {
+    local assign=false
+    if [[ "${1:-}" == "--assign" ]]; then
+        assign=true
+        shift
+    fi
     # Read-only callers (e.g. check-prerequisites.sh --paths-only) pass
     # --no-persist so pure path resolution never writes .specify/feature.json,
     # which would dirty the working tree or overwrite a pinned value (issue #3025).
@@ -221,6 +226,20 @@ get_feature_paths() {
     if [[ -z "$current_branch" ]]; then
         local feature_dir_trimmed="${feature_dir%/}"
         current_branch="${feature_dir_trimmed##*/}"
+    fi
+
+    if [[ "$assign" == true ]]; then
+        REPO_ROOT="$repo_root"
+        CURRENT_BRANCH="$current_branch"
+        FEATURE_DIR="$feature_dir"
+        FEATURE_SPEC="$feature_dir/spec.md"
+        IMPL_PLAN="$feature_dir/plan.md"
+        TASKS="$feature_dir/tasks.md"
+        RESEARCH="$feature_dir/research.md"
+        DATA_MODEL="$feature_dir/data-model.md"
+        QUICKSTART="$feature_dir/quickstart.md"
+        CONTRACTS_DIR="$feature_dir/contracts"
+        return 0
     fi
 
     # Use printf '%q' to safely quote values, preventing shell injection

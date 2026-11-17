@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-OpenDSC is an Erlang/OTP learning project: a Diameter signalling controller (RFC 6733, GSMA IR.88), currently in the relay (DRA) role. Features are tracked as increments F1–F25 (status table in `README.md`, roadmap in `docs/project-plan.md`, per-increment notes in `docs/increments/`, specs in `specs/NNN-*/`). Governance principles live in `.specify/memory/constitution.md`; work follows Spec Kit (`spec.md` → `plan.md` → `tasks.md` per spec directory; skills in `.github/skills/speckit-*`). Architecture decisions are in `docs/adr/`.
+OpenDSC is an Erlang/OTP learning project: a Diameter signalling controller (RFC 6733, GSMA IR.88), currently in the relay (DRA) role. Features are tracked as increments F1–F25 (status table in `README.md`, roadmap in `docs/project-plan.md`, per-increment notes in `docs/increments/`, specs in `specs/NNN-*/`). Governance principles live in `.specify/memory/constitution.md`; work follows Spec Kit (`spec.md` → `plan.md` → `tasks.md` per spec directory; skills in `.claude/skills/speckit-*` for Claude Code and `.github/skills/speckit-*` for Copilot). Architecture decisions are in `docs/adr/`.
 
 ## Toolchain
 
@@ -42,7 +42,7 @@ Supervision: `opendsc_app` → `opendsc_sup` (`rest_for_one`), children in depen
 1. `opendsc_config_guard` — watches the config authority, fails closed on uncertain warm changes; its enforcer owns the fatal-stop deadline.
 2. `opendsc_config` — single registered configuration manager (F10, in progress). Starts from validated bootstrap + durable store; serializes runtime apply/history/export/rollback. Validation is pure in `opendsc_config_schema`; atomic artifact publication in `opendsc_config_store`. Runtime children read the current snapshot from `opendsc_config` — `opendsc_sup` itself reads no config.
 3. `opendsc_registry` — gen_server owning private ETS for peer/connection/admission state.
-4. `opendsc_alarm_sup` (Linux only; F5 alarms are disabled on Windows) — own `rest_for_one` of store → SASL `alarm_handler` adapter → `opendsc_alarm` manager.
+4. `opendsc_alarm_sup` (Linux only; the legacy Windows compatibility path disables F5, and Windows is not a supported target) — own `rest_for_one` of store → SASL `alarm_handler` adapter → `opendsc_alarm` manager.
 5. `opendsc_service` — owns the OTP `diameter` service; shutdown uses a bounded budget.
 
 A crash earlier in the list restarts everything after it, not vice versa.
