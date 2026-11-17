@@ -337,10 +337,31 @@ configuration_readers(_Config) ->
             },
             #{
                 parameter => <<"peers[].id">>,
+                module => opendsc,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc reads the selected backend binding ID, not a peer-file peer ID.">>
+            },
+            #{
+                parameter => <<"peers[].id">>,
+                module => opendsc_backend_health,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_backend_health reads backend binding IDs, not peer-file peer IDs.">>
+            },
+            #{
+                parameter => <<"peers[].id">>,
                 module => opendsc_screening,
                 classification => context_key_collision,
                 evidence =>
                     <<"opendsc_screening reads partner IDs, not peer IDs.">>
+            },
+            #{
+                parameter => <<"peers[].local_identity">>,
+                module => opendsc_backend_dispatch,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_backend_dispatch reads the caller-supplied request identity, not peer-file identity assignments.">>
             },
             #{
                 parameter => <<"routes[].action">>,
@@ -369,6 +390,13 @@ configuration_readers(_Config) ->
                 classification => context_key_collision,
                 evidence =>
                     <<"opendsc_config reads role mapping application IDs in the normalized snapshot, not route application IDs.">>
+            },
+            #{
+                parameter => <<"routes[].application_id">>,
+                module => opendsc_backend_dispatch,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_backend_dispatch reads the application ID passed in request context, not a configured route.">>
             },
             #{
                 parameter => <<"peers[].origin_host">>,
@@ -425,6 +453,13 @@ configuration_readers(_Config) ->
                 classification => bootstrap_key_collision,
                 evidence =>
                     <<"opendsc_service reads bootstrap origin_realm for Diameter capabilities; it does not read peer-file entries.">>
+            },
+            #{
+                parameter => <<"peers[].origin_realm">>,
+                module => opendsc,
+                classification => bootstrap_key_collision,
+                evidence =>
+                    <<"opendsc reads the selected hosted identity's configured realm, not a peer-file realm.">>
             },
             #{
                 parameter => origin_host,
@@ -1255,8 +1290,11 @@ validate_schema(Schema, Modules) when is_list(Schema) ->
                 case {maps:get(source, Entry), maps:get(parameter, Entry)} of
                     {bootstrap, _} -> cold;
                     {peer_file, schema_version} -> format_metadata;
+                    {peer_file, backends} -> cold;
+                    {peer_file, <<"peers[].local_identity">>} -> <<"warm/cold">>;
                     {peer_file, routes} -> hot;
                     {peer_file, default_route} -> hot;
+                    {peer_file, <<"backends[].alarm_", _/binary>>} -> hot;
                     {peer_file, <<"routes[].", _/binary>>} -> hot;
                     {peer_file, _} -> warm
                 end,
@@ -1311,6 +1349,7 @@ validate_schema(Schema, Modules) when is_list(Schema) ->
             alarm_memory_clear_threshold,
             alarm_raise_debounce_ms,
             alarm_startup_grace_ms,
+            application_modules,
             capx_timeout_ms,
             config_state_dir,
             config_history_limit,
@@ -1336,7 +1375,12 @@ validate_schema(Schema, Modules) when is_list(Schema) ->
     ?assertEqual(
         lists:sort([
             schema_version,
+            backends,
             <<"peers[].listener_id">>,
+            <<"peers[].local_identity">>,
+            <<"backends[].alarm_raise_count">>,
+            <<"backends[].alarm_clear_count">>,
+            <<"backends[].alarm_window_ms">>,
             <<"peers[].address">>,
             <<"peers[].addresses">>,
             <<"peers[].bind_device">>,

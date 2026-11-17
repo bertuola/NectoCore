@@ -556,6 +556,8 @@ handle_call({admit, Owner, Host, Realm}, _, S) ->
                         end,
                     Reason =
                         case RejectionMatches of
+                            [_ | _] when is_map_key(change_id, C) ->
+                                identity_mismatch;
                             [_ | _] ->
                                 wrong_direction;
                             [] ->

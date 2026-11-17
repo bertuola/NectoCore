@@ -1,0 +1,8 @@
+{application, opendsc_test_hss, [
+    {description, "Synthetic test-only Diameter HSS backend"},
+    {vsn, "0.1.0"},
+    {modules, []},
+    {registered, [opendsc_test_hss_sup, opendsc_test_hss_counter]},
+    {applications, [kernel, stdlib]},
+    {mod, {opendsc_test_hss_app, []}}
+]}.

@@ -107,6 +107,7 @@ bootstrap(Port) ->
         tw_ms => 6000,
         capx_timeout_ms => 1000,
         dpa_timeout_ms => 100,
+        application_modules => default_application_modules(),
         listener_catalogue => #{
             <<"tcp-primary">> => #{
                 id => <<"tcp-primary">>, transport => tcp, addresses => [?IP], port => Port
@@ -114,6 +115,9 @@ bootstrap(Port) ->
         },
         routes => []
     }.
+
+default_application_modules() ->
+    #{16777251 => #{alias => s6a, dictionary => opendsc_s6a_r19}}.
 
 inbound_peer() ->
     #{

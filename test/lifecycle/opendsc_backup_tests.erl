@@ -28,6 +28,39 @@ offline_snapshot_reads_one_durable_generation_test() ->
         )
     end).
 
+schema3_backup_preserves_original_configuration_bytes_test() ->
+    opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
+        Options = Fixture#{release_root => code:lib_dir(opendsc)},
+        {ok, _Store} = opendsc_config_store:prepare(Options),
+        Content = #{
+            <<"schema_version">> => 3,
+            <<"version">> => 1,
+            <<"peers">> => [],
+            <<"routes">> => [],
+            <<"partners">> => [],
+            <<"roles">> => []
+        },
+        Digest = binary:encode_hex(
+            crypto:hash(sha256, opendsc_config_store:canonical(Content)), lowercase
+        ),
+        Versioned = Content#{<<"sha256">> => Digest},
+        Primary = Versioned#{
+            <<"history">> => [#{<<"version">> => 1, <<"sha256">> => Digest}]
+        },
+        PrimaryBytes = opendsc_config_store:canonical(Primary),
+        VersionBytes = opendsc_config_store:canonical(Versioned),
+        LkgBytes = opendsc_config_store:canonical(Versioned),
+        ok = file:write_file(maps:get(peers_file, Fixture), PrimaryBytes),
+        Versions = filename:join([maps:get(config_state_dir, Fixture), "versions", "1.json"]),
+        Lkg = maps:get(last_known_good, Fixture),
+        ok = write_private(Versions, VersionBytes),
+        ok = write_private(Lkg, LkgBytes),
+        {ok, _Snapshot} = opendsc_backup:offline_snapshot(Options),
+        ?assertEqual(PrimaryBytes, read_private(maps:get(peers_file, Fixture))),
+        ?assertEqual(VersionBytes, read_private(Versions)),
+        ?assertEqual(LkgBytes, read_private(Lkg))
+    end).
+
 offline_snapshot_surfaces_injected_store_read_failure_test() ->
     opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
         Options = Fixture#{release_root => code:lib_dir(opendsc)},
@@ -576,7 +609,7 @@ manifest_rejects_unsafe_paths_and_modes_test() ->
     ),
     ?assertEqual(
         {error, invalid_manifest},
-        opendsc_backup:validate_manifest(Manifest#{schema_version => 4})
+        opendsc_backup:validate_manifest(Manifest#{schema_version => 5})
     ).
 
 manifest_requires_complete_allowlisted_file_set_test() ->

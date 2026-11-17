@@ -59,4 +59,29 @@ prepare_request(Packet, _, _) -> {send, Packet}.
 prepare_retransmit(Packet, _, _) -> {send, Packet}.
 handle_answer(Packet, _, _, _) -> Packet.
 handle_error(Reason, _, _, _) -> {error, Reason}.
-handle_request(_, _, _) -> {answer_message, 3002}.
+handle_request(#diameter_packet{msg = ['CLR' | Request]}, _, _) when is_map(Request) ->
+    maybe_delay(),
+    {reply, ['CLA' | #{
+        'Session-Id' => maps:get('Session-Id', Request),
+        'Origin-Host' => <<"mme.example.net">>,
+        'Origin-Realm' => <<"example.net">>,
+        'Auth-Session-State' => maps:get('Auth-Session-State', Request),
+        'Result-Code' => 2001
+    }]};
+handle_request(#diameter_packet{msg = ['TST-Request' | Request]}, _, _) when is_map(Request) ->
+    {reply, ['TST-Answer' | #{
+        'Session-Id' => maps:get('Session-Id', Request),
+        'Origin-Host' => <<"mme.example.net">>,
+        'Origin-Realm' => <<"example.net">>,
+        'Result-Code' => 2001
+    }]};
+handle_request(_, _, _) ->
+    {answer_message, 3002}.
+
+maybe_delay() ->
+    case application:get_env(opendsc_test_peer, delay_ms) of
+        {ok, Delay} when is_integer(Delay), Delay > 0 ->
+            timer:sleep(Delay);
+        _ ->
+            ok
+    end.

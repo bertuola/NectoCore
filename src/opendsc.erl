@@ -1,14 +1,29 @@
 -module(opendsc).
 -moduledoc <<
-    "Public lifecycle API. Peer state is available only through structured logs.\n\n",
+    "Public lifecycle and outbound-request API. Peer state is available only through structured logs.\n\n",
     "## Configuration\n\n",
-    "This module reads no configuration.\n"
+    "| Parameter | Source | Type | Default | Valid values | Change class | Effect |\n",
+    "| --- | --- | --- | --- | --- | --- | --- |\n",
+    "| backends | peer_file | Array of backend bindings | [] on migration | Schema 4 only; all entries validate atomically | cold | document rejection |\n",
+    "| origin_realm | bootstrap | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | startup failure |\n",
+    "| peers[].local_identity | peer_file | Diameter identity | primary identity | Existing primary or backend-hosted identity; changing an existing peer assignment is cold | warm/cold | document rejection |\n",
+    "| application_modules | bootstrap | Application-Id to OTP alias/dictionary map | S6a | Each entry has a unique atom alias and a loaded release dictionary module exporting msg_header/1 and msg_name/2; every backend Application-Id must be mapped | cold | startup failure |\n",
+    "\n",
+    "`request/5` uses the active backend and route configuration."
 >>.
--export([start/0, stop/0, status/0]).
+-include_lib("diameter/include/diameter.hrl").
+%% Diameter map-format messages are intentionally improper lists with a map tail.
+-dialyzer({nowarn_function, diameter_message/2}).
+-export([start/0, stop/0, status/0, request/5]).
 -export_type([readiness_reason/0]).
+-export_type([request_options/0, request_result/0]).
 
 -doc "Finite readiness reason codes exposed by `status/0`; values never contain operator paths or payloads. Introduced in 0.1.0.".
 -type readiness_reason() :: startup_in_progress | shutting_down | startup_failed.
+-doc "Options accepted by `request/5`; timeout is bounded to 100-300000 milliseconds.".
+-type request_options() :: [{timeout, pos_integer()}].
+-doc "Successful request answer or an explicit failure reason.".
+-type request_result() :: {ok, opendsc_backend:message()} | {error, term()}.
 
 -doc "Start OpenDSC and its OTP dependencies, returning only after configuration startup enables dispatch; repeated start is idempotent. Introduced in 0.1.0.".
 -spec start() -> ok | {error, term()}.
@@ -94,4 +109,242 @@ status() ->
             {error, not_started};
         Status ->
             {ok, maps:with([liveness, readiness, phase, reasons], Status)}
+    end.
+
+-doc """
+Originate a synchronous request through the selected hosted identity's
+configured application and routes. Caller-provided Origin-Host and
+Origin-Realm are replaced with the configured local identity and realm.
+Introduced in 0.1.0.
+""".
+-spec request(binary(), atom(), atom(), opendsc_backend:message(), request_options()) ->
+    request_result().
+request(LocalIdentity, Application, Command, [Command | Avps], Opts) when
+    is_binary(LocalIdentity), is_atom(Application), is_atom(Command), is_map(Avps)
+->
+    case request_timeout(Opts) of
+        {ok, Timeout} ->
+            request_with_runtime(LocalIdentity, Application, Command, Avps, Timeout);
+        {error, _} = Error ->
+            Error
+    end;
+request(_LocalIdentity, _Application, _Command, _Message, _Opts) ->
+    {error, invalid_request}.
+
+request_timeout(Opts) when is_list(Opts) ->
+    case proplists:unfold(Opts) of
+        [{timeout, Timeout}] when is_integer(Timeout), Timeout >= 100, Timeout =< 300000 ->
+            {ok, Timeout};
+        [] ->
+            {ok, 5000};
+        _ ->
+            {error, invalid_options}
+    end;
+request_timeout(_) ->
+    {error, invalid_options}.
+
+request_with_runtime(LocalIdentity, Application, Command, Avps, Timeout) ->
+    case whereis(opendsc_config) of
+        undefined ->
+            {error, not_started};
+        _ ->
+            case opendsc_config:runtime_config() of
+                {ok, Config, Operational, _PeerRevisions} ->
+                    request_with_config(
+                        LocalIdentity, Application, Command, Avps, Timeout, Config, Operational
+                    );
+                {error, Reason} ->
+                    {error, Reason}
+            end
+    end.
+
+request_with_config(LocalIdentity, Application, Command, Avps, Timeout, Config, Operational) ->
+    case application_binding(Application, Config) of
+        {ok, ApplicationId, Dictionary} ->
+            case application_request_code(Dictionary, Command, ApplicationId) of
+                {ok, Code} ->
+                    IdentityKey = opendsc_routing:identity_key(LocalIdentity),
+                    case
+                        backend_binding(
+                            IdentityKey, ApplicationId, maps:get(backends, Operational, [])
+                        )
+                    of
+                        {ok, Backend} ->
+                            service_request(
+                                LocalIdentity,
+                                Application,
+                                Dictionary,
+                                Command,
+                                Avps,
+                                Timeout,
+                                Config,
+                                Backend,
+                                ApplicationId,
+                                Code
+                            );
+                        error ->
+                            {error, unsupported_application}
+                    end;
+                {error, _} = Error ->
+                    Error
+            end;
+        error ->
+            {error, unsupported_application}
+    end.
+
+service_request(
+    LocalIdentity,
+    Application,
+    Dictionary,
+    Command,
+    Avps,
+    Timeout,
+    Config,
+    Backend,
+    ApplicationId,
+    Code
+) ->
+    case opendsc_service:service_for_identity(LocalIdentity) of
+        {ok, Service} ->
+            Message = diameter_message(
+                Command,
+                Avps#{
+                    'Origin-Host' => LocalIdentity,
+                    'Origin-Realm' => maps:get(origin_realm, Config)
+                }
+            ),
+            case encode_application_request(Dictionary, ApplicationId, Message) of
+                {ok, Packet} ->
+                    Result = tracked_backend_request(
+                        Service, LocalIdentity, Application, Dictionary, Packet, Timeout
+                    ),
+                    opendsc_log:emit(<<"backend.request.sent">>, #{
+                        backend_id => maps:get(id, Backend),
+                        application_id => ApplicationId,
+                        command_code => Code,
+                        outcome => outbound_outcome(Result)
+                    }),
+                    Result;
+                {error, _} = Error ->
+                    Error
+            end;
+        {error, _} = Error ->
+            Error
+    end.
+
+application_binding(Application, Config) ->
+    case
+        [
+            {ApplicationId, Binding}
+         || {ApplicationId, #{alias := Alias} = Binding} <-
+                maps:to_list(maps:get(application_modules, Config)),
+            Alias =:= Application
+        ]
+    of
+        [{ApplicationId, #{dictionary := Dictionary}}] ->
+            {ok, ApplicationId, Dictionary};
+        _ ->
+            error
+    end.
+
+application_request_code(Dictionary, Command, ApplicationId) ->
+    try Dictionary:msg_header(Command) of
+        {Code, Flags, ApplicationId} when Flags band 128 =/= 0 ->
+            {ok, Code};
+        _ ->
+            {error, unsupported_command}
+    catch
+        error:badarg -> {error, unsupported_command};
+        error:function_clause -> {error, unsupported_command}
+    end.
+
+encode_application_request(Dictionary, ApplicationId, Message) ->
+    try diameter_codec:encode(Dictionary, Message) of
+        #diameter_packet{bin = Wire} when is_binary(Wire) ->
+            Packet = diameter_codec:decode(Dictionary, Wire),
+            case valid_application_request(Packet, ApplicationId) of
+                true ->
+                    case ApplicationId of
+                        16777251 ->
+                            case opendsc_s6a_validation:validate(Packet, request) of
+                                ok -> {ok, Packet};
+                                {error, #{result_code := Code}} -> {error, {invalid_message, Code}}
+                            end;
+                        _ ->
+                            {ok, Packet}
+                    end;
+                false ->
+                    {error, invalid_message}
+            end
+    catch
+        error:badarg -> {error, invalid_message};
+        error:function_clause -> {error, invalid_command};
+        error:{badmatch, _} -> {error, invalid_message}
+    end.
+
+valid_application_request(
+    #diameter_packet{
+        header = #diameter_header{application_id = ApplicationId, is_request = true},
+        errors = Errors
+    },
+    ApplicationId
+) ->
+    Errors =:= false orelse Errors =:= [];
+valid_application_request(_, _) ->
+    false.
+
+tracked_backend_request(Service, LocalIdentity, Application, Dictionary, Packet, Timeout) ->
+    RequestRef = make_ref(),
+    case opendsc_lifecycle:admit_request(RequestRef) of
+        ok ->
+            Result =
+                case
+                    opendsc_diameter_cb:backend_request(
+                        Service,
+                        LocalIdentity,
+                        RequestRef,
+                        Packet,
+                        Timeout,
+                        Application,
+                        Dictionary
+                    )
+                of
+                    #diameter_packet{msg = Answer} -> {ok, Answer};
+                    {error, _} = Error -> Error
+                end,
+            Outcome =
+                case Result of
+                    {ok, _} -> answer;
+                    _ -> error
+                end,
+            case opendsc_lifecycle:complete_request(RequestRef, Outcome) of
+                ok -> Result;
+                {error, deadline_expired} -> {error, timeout};
+                {error, Reason} -> {error, {request_completion_failed, Reason}}
+            end;
+        {error, Reason} ->
+            {error, Reason}
+    end.
+
+-spec outbound_outcome(term()) -> answer | error.
+outbound_outcome({ok, _Answer}) ->
+    answer;
+outbound_outcome({error, _Reason}) ->
+    error.
+
+-spec diameter_message(atom(), map()) -> opendsc_backend:message().
+diameter_message(Name, Avps) ->
+    [Name | Avps].
+
+backend_binding(_IdentityKey, _ApplicationId, []) ->
+    error;
+backend_binding(IdentityKey, ApplicationId, [
+    #{local_identity := Identity, applications := Applications} = Backend | Rest
+]) ->
+    case
+        opendsc_routing:identity_key(Identity) =:= IdentityKey andalso
+            lists:member(ApplicationId, Applications)
+    of
+        true -> {ok, Backend};
+        false -> backend_binding(IdentityKey, ApplicationId, Rest)
     end.

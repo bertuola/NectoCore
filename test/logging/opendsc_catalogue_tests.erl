@@ -10,6 +10,15 @@ configuration_catalogue_contract_test_() ->
         lists:foreach(
             fun(Name) -> ?assertNotEqual(nomatch, binary:match(Events, Name), Name) end,
             [
+                <<"backend.answered">>,
+                <<"backend.deadline_exceeded">>,
+                <<"backend.duplicate.evicted">>,
+                <<"backend.duplicate.joined">>,
+                <<"backend.duplicate.replayed">>,
+                <<"backend.duplicate.store_full">>,
+                <<"backend.failed">>,
+                <<"backend.request.delivered">>,
+                <<"backend.request.sent">>,
                 <<"config.applied">>,
                 <<"config.rejected">>,
                 <<"config.apply_failed">>,
@@ -21,7 +30,11 @@ configuration_catalogue_contract_test_() ->
         ),
         lists:foreach(
             fun(Type) -> ?assertNotEqual(nomatch, binary:match(Alarms, Type), Type) end,
-            [<<"configuration_persistence_failed">>, <<"configuration_last_known_good">>]
+            [
+                <<"backend_failing">>,
+                <<"configuration_persistence_failed">>,
+                <<"configuration_last_known_good">>
+            ]
         )
     end}.
 

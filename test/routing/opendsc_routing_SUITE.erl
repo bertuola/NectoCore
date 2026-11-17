@@ -288,8 +288,8 @@ init_per_testcase(TestCase, C) ->
                 <<"peer_ids">> => [H],
                 <<"inbound_origin_realms">> => [<<"example.net">>],
                 <<"outbound_destination_realms">> => [<<"home.example.net">>],
-                <<"applications">> => [16777251, 999],
-                <<"commands">> => [316, 318, 999],
+                <<"applications">> => [16777251, 424242, 999],
+                <<"commands">> => [316, 318, 6000, 999],
                 <<"on_reject">> => #{
                     <<"action">> => <<"answer">>,
                     <<"result_code">> => 5003
@@ -386,7 +386,7 @@ init_per_testcase(TestCase, C) ->
         end,
         self()
     ),
-    Apps = [16777251, 999],
+    Apps = [16777251, 424242, 999],
     Sockets =
         [
             connect(Ports, H, Apps)
@@ -563,7 +563,7 @@ forwarding(C) ->
             ?assertEqual(data(284, Answer), data(284, Returned)),
             ?assertEqual([<<"opaque-synthetic">>], data(9999, Returned))
         end,
-        [{16777251, 316, false}, {16777251, 318, true}, {999, 999, true}]
+        [{16777251, 316, false}, {16777251, 318, true}, {424242, 6000, true}]
     ),
     assert_routing_observations(
         3,
@@ -1775,13 +1775,13 @@ malformed_s6a_answer_no_retry(_C) ->
                 avp(264, <<"hss.example.net">>),
                 avp(296, <<"example.net">>),
                 avp(268, <<3004:32>>),
-                s6a_avp(1405, <<1>>)
+                s6a_avp(3185, <<7:32>>)
             ]
         },
         ok = peer_send(HSS, encode(ExtensionError)),
         {ok, ExtensionErrorResult} = peer_recv(MME, 2000),
         ?assertEqual([<<5012:32>>], data(268, ExtensionErrorResult)),
-        assert_validation_event(answer, 5014),
+        assert_validation_event(answer, 5004),
         receive
             {malformed_answer_attempt, ExtensionRetry} ->
                 ct:fail({unexpected_retry, ExtensionRetry})
@@ -2357,6 +2357,53 @@ proxy_optional_drmp_removal(C) ->
     ok = peer_send(HSS, opendsc_s6a_peer:encode(Answer)),
     {ok, Returned} = peer_recv(MME, 2000),
     ?assertEqual(ExpectedAnswer, signature(Returned#diameter_packet.avps)),
+    Duplicate1 = with_drmp(request(16777251, 316, 225, 325, false)),
+    Duplicate2 = Duplicate1#diameter_packet{
+        header =
+            (Duplicate1#diameter_packet.header)#diameter_header{
+                hop_by_hop_id = 226, is_retransmitted = true
+            }
+    },
+    ok = peer_send(MME, [encode(Duplicate1), encode(Duplicate2)]),
+    {ok, DuplicateForward1} = peer_recv(HSS, 2000),
+    {ok, DuplicateForward2} = peer_recv(HSS, 2000),
+    ?assertEqual(
+        [
+            (Duplicate1#diameter_packet.header)#diameter_header.end_to_end_id,
+            (Duplicate2#diameter_packet.header)#diameter_header.end_to_end_id
+        ],
+        lists:sort([
+            (DuplicateForward1#diameter_packet.header)#diameter_header.end_to_end_id,
+            (DuplicateForward2#diameter_packet.header)#diameter_header.end_to_end_id
+        ])
+    ),
+    ?assertEqual(2, length(lists:usort([
+        (DuplicateForward1#diameter_packet.header)#diameter_header.hop_by_hop_id,
+        (DuplicateForward2#diameter_packet.header)#diameter_header.hop_by_hop_id
+    ]))),
+    ?assertEqual(
+        [false, true],
+        lists:sort([
+            (DuplicateForward1#diameter_packet.header)#diameter_header.is_retransmitted,
+            (DuplicateForward2#diameter_packet.header)#diameter_header.is_retransmitted
+        ])
+    ),
+    ok = peer_send(
+        HSS,
+        [
+            opendsc_s6a_peer:encode(opendsc_s6a_peer:answer(DuplicateForward2)),
+            opendsc_s6a_peer:encode(opendsc_s6a_peer:answer(DuplicateForward1))
+        ]
+    ),
+    Returned1 = peer_recv(MME, 2000),
+    Returned2 = peer_recv(MME, 2000),
+    ?assertEqual(
+        [225, 226],
+        lists:sort([
+            (DuplicatePacket#diameter_packet.header)#diameter_header.hop_by_hop_id
+         || {ok, DuplicatePacket} <- [Returned1, Returned2]
+        ])
+    ),
     Next = with_drmp(request(16777251, 316, 224, 324, false)),
     ok = peer_send(MME, encode(Next)),
     {ok, NextForward} = peer_recv(HSS, 2000),
@@ -2472,7 +2519,7 @@ screening_denies_egress_failover_peer(C) ->
         {opendsc, config},
         Snapshot#{partner_policies => test_partner_policies(Peers, [<<"sgsn.example.net">>])}
     ),
-    ok = peer_send(MME, encode(request(999, 999, 230, 330, false))),
+    ok = peer_send(MME, encode(request(424242, 6000, 230, 330, false))),
     {ok, _} = peer_recv(HSS, 1000),
     assert_answer(MME, 3002),
     assert_no_forwarded_request(SGSN, 100),
@@ -2743,7 +2790,7 @@ restart_routes(C) ->
     ok = opendsc:start(),
     ok = await_config_ready(100),
     ok = logger:set_primary_config(level, all),
-    Apps = [16777251, 999],
+    Apps = [16777251, 424242, 999],
     NewSockets = [
         connect(?config(routing_port, C), Host, Apps)
      || Host <- [<<"mme.example.net">>, <<"sgsn.example.net">>, <<"hss.example.net">>]
@@ -2800,7 +2847,9 @@ realm_unreachable(C) ->
     ),
     timer:sleep(100),
     ?assertEqual([], await_realm_events(0, [])),
-    Reconnected = connect(?config(routing_port, C), <<"hss.example.net">>, [16777251, 999]),
+    Reconnected = connect(
+        ?config(routing_port, C), <<"hss.example.net">>, [16777251, 424242, 999]
+    ),
     put(routing_sockets, [MME, SGSN, Reconnected]),
     await_peer_up(<<"hss.example.net">>),
     assert_alarm_state({peer_down, {peer, <<"hss.example.net">>}}, false),
@@ -2817,7 +2866,7 @@ avp_selection(C) ->
     },
     HSS = route([<<"hss.example.net">>], #{}),
     SGSN = route([<<"sgsn.example.net">>], #{}),
-    Exact = SGSN#{application_id => 999, match => Match},
+    Exact = SGSN#{application_id => 424242, match => Match},
     Invalid = Exact#{
         match => Match#{
             path => [<<"unknown-selector">>],
@@ -2828,7 +2877,7 @@ avp_selection(C) ->
     Routes = [
         Invalid,
         MissingDictionary,
-        HSS#{application_id => 999, match => Match#{value => <<"private-nonmatch-literal">>}},
+        HSS#{application_id => 424242, match => Match#{value => <<"private-nonmatch-literal">>}},
         Exact,
         HSS
     ],
@@ -2844,11 +2893,11 @@ avp_selection(C) ->
             }
         ]
     },
-    [MME, SGSNSocket, HSSSocket] = configure(C, Routes, SGSN, #{999 => Dictionary}),
+    [MME, SGSNSocket, HSSSocket] = configure(C, Routes, SGSN, #{424242 => Dictionary}),
     P = add(
         6000,
         encode_avps([avp(6001, <<"private-predicate-marker">>)]),
-        request(999, 999, 81, 82, false)
+        request(424242, 6000, 81, 82, false)
     ),
     send_and_answer(MME, SGSNSocket, P),
     send_and_answer(
@@ -2928,7 +2977,7 @@ timeout_failover(C) ->
         #{timeout_ms => 120, failover => #{on_timeout => false, result_codes => []}}
     ),
     [MME, SGSN, HSS] = configure(C, [R], undefined, #{}),
-    P = request(999, 999, 91, 92, false),
+    P = request(424242, 6000, 91, 92, false),
     ok = peer_send(MME, encode(P)),
     {ok, _} = peer_recv(HSS, 1000),
     assert_answer(MME, 3002),
@@ -2988,7 +3037,7 @@ result_code_failover(C) ->
         #{timeout_ms => 120, failover => #{on_timeout => true, result_codes => [3004, 5001]}}
     ),
     [MME, SGSN, HSS] = configure(C, [R], undefined, #{}),
-    P = request(999, 999, 101, 102, false),
+    P = request(424242, 6000, 101, 102, false),
     lists:foreach(
         fun({Code, E}) ->
             ok = peer_send(MME, encode(P)),
@@ -3076,7 +3125,7 @@ result_code_failover(C) ->
 connection_failover(C) ->
     R = route([<<"hss.example.net">>, <<"sgsn.example.net">>], #{}),
     [MME, SGSN, HSS] = configure(C, [R], undefined, #{}),
-    P = request(999, 999, 111, 112, false),
+    P = request(424242, 6000, 111, 112, false),
     ok = peer_send(MME, encode(P)),
     {ok, First} = peer_recv(HSS, 1000),
     ok = peer_close(HSS),
@@ -3152,7 +3201,7 @@ configure(C, Routes, Default, Dictionaries) ->
     },
     {ok, _} = start_service(Updated, Peers),
     New = [
-        connect(?config(routing_port, C), H, [16777251, 999])
+        connect(?config(routing_port, C), H, [16777251, 424242, 999])
      || H <- [<<"mme.example.net">>, <<"sgsn.example.net">>, <<"hss.example.net">>]
     ],
     put(routing_sockets, New),
@@ -3248,7 +3297,7 @@ init_runtime_test(TestCase, C) ->
         case TestCase of
             vendor_specific_ingress -> vendor_specific;
             relay_ingress -> relay;
-            _ -> [16777251, 999]
+            _ -> [16777251, 424242, 999]
         end,
     Sockets = [connect(Ports, H, PeerApps) || H <- Hosts],
     put(routing_sockets, Sockets),
@@ -3294,14 +3343,22 @@ tcp_free_port() ->
 %% snapshot is the callback's only routing authority.
 start_service(Config, Peers) ->
     Revisions = maps:from_list([{maps:get(id, Peer), make_ref()} || Peer <- Peers]),
-    Result = opendsc_service:start_link(Config, Peers, Revisions),
+    ServiceConfig = Config#{
+        application_modules => maps:get(application_modules, Config, #{
+            16777251 => #{alias => s6a, dictionary => opendsc_s6a_r19},
+            424242 => #{alias => test_backend, dictionary => opendsc_backend_test}
+        })
+    },
+    Result = opendsc_service:start_link(ServiceConfig, Peers, Revisions),
     {ok, Roles} = opendsc_roles:compile([]),
-    Routing = opendsc_routing:compile(
-        maps:get(routes, Config, []),
-        Peers,
-        maps:get(default_route, Config, undefined),
-        maps:get(application_dictionaries, Config, #{0 => opendsc_routing:base_dictionary()})
-    ),
+    Routing = (
+        opendsc_routing:compile(
+            maps:get(routes, Config, []),
+            Peers,
+            maps:get(default_route, Config, undefined),
+            maps:get(application_dictionaries, Config, #{0 => opendsc_routing:base_dictionary()})
+        )
+    )#{application_modules => maps:get(application_modules, ServiceConfig)},
     persistent_term:put(
         {opendsc, config},
         #{
@@ -3324,8 +3381,8 @@ test_partner_policies(Peers, DeniedOutboundPeerIds) ->
                     true -> [];
                     false -> [<<"home.example.net">>, <<"other.example.net">>]
                 end,
-            applications => [16777251, 999],
-            commands => [316, 318, 999],
+            applications => [16777251, 424242, 999],
+            commands => [316, 318, 6000, 999],
             on_reject => #{action => answer, result_code => 5003}
         }
      || Peer <- Peers

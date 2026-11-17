@@ -366,18 +366,132 @@ schema3_operational_decodes_partner_and_role_test() ->
     ?assertMatch(
         {ok,
             #{
-                schema_version := 3,
+                schema_version := 4,
+                backends := [],
                 partners := [#{id := <<"partner-a">>}],
                 roles := [#{realm := <<"home.example.net">>, role := proxy}]
             },
-            #{source_schema := 3, migrated := false}},
+            #{source_schema := 3, migrated := true}},
         opendsc_config_schema:decode(Candidate, context())
     ).
 
-schema2_migrates_to_schema3_with_deny_default_policy_test() ->
+schema1_to3_migrate_to_schema4_with_empty_backends_and_primary_peer_identity_test() ->
+    LegacyPeer = legacy_peer(<<"in">>),
+    Candidates = [
+        {LegacyPeer, 1, #{}},
+        {peer(), 2, #{}},
+        {peer(), 3, #{<<"partners">> => [], <<"roles">> => []}}
+    ],
+    lists:foreach(
+        fun({Peer, Version, Extra}) ->
+            Root = maps:merge(
+                Extra,
+                #{<<"schema_version">> => Version, <<"peers">> => [Peer], <<"routes">> => []}
+            ),
+            {ok, Operational, #{source_schema := Version, migrated := true}} =
+                opendsc_config_schema:decode(Root, context()),
+            ?assertMatch(
+                #{
+                    schema_version := 4,
+                    backends := [],
+                    peers := [#{local_identity := <<"opendsc.example.net">>}]
+                },
+                Operational
+            )
+        end,
+        Candidates
+    ).
+
+schema4_accepts_backend_binding_and_identity_qualified_peer_test() ->
+    Backend = #{
+        <<"id">> => <<"hss">>,
+        <<"module">> => <<"opendsc_app">>,
+        <<"local_identity">> => <<"hss.example.net">>,
+        <<"applications">> => [16777251],
+        <<"alarm_raise_count">> => 8,
+        <<"alarm_clear_count">> => 3,
+        <<"alarm_window_ms">> => 30000
+    },
+    Peer = (peer())#{<<"local_identity">> => <<"hss.example.net">>},
+    Root = (document())#{
+        <<"schema_version">> => 4,
+        <<"peers">> => [Peer],
+        <<"backends">> => [Backend]
+    },
+    ?assertMatch(
+        {ok,
+            #{
+                schema_version := 4,
+                backends := [
+                    #{
+                        id := <<"hss">>,
+                        module := opendsc_app,
+                        local_identity := <<"hss.example.net">>,
+                        applications := [16777251],
+                        alarm_raise_count := 8,
+                        alarm_clear_count := 3,
+                        alarm_window_ms := 30000
+                    }
+                ],
+                peers := [#{local_identity := <<"hss.example.net">>}]
+            },
+            #{source_schema := 4, migrated := false}},
+        opendsc_config_schema:decode(Root, context())
+    ).
+
+schema4_rejects_unknown_modules_conflicting_owners_and_unhosted_peers_test() ->
+    Backend = #{
+        <<"id">> => <<"hss">>,
+        <<"module">> => <<"opendsc_app">>,
+        <<"local_identity">> => <<"hss.example.net">>,
+        <<"applications">> => [16777251]
+    },
+    Base = (document())#{<<"schema_version">> => 4, <<"backends">> => [Backend]},
+    ?assertMatch(
+        {error, _},
+        opendsc_config_schema:decode(
+            Base#{<<"backends">> => [Backend#{<<"module">> => <<"f13_unloaded_backend_xyz">>}]},
+            context()
+        )
+    ),
+    ?assertMatch(
+        {error, _},
+        opendsc_config_schema:decode(
+            Base#{
+                <<"backends">> => [
+                    Backend,
+                    Backend#{<<"id">> => <<"other">>, <<"module">> => <<"opendsc_app">>}
+                ]
+            },
+            context()
+        )
+    ),
+    ?assertMatch(
+        {error, _},
+        opendsc_config_schema:decode(
+            Base#{<<"peers">> => [(peer())#{<<"local_identity">> => <<"unknown.example.net">>}]},
+            context()
+        )
+    ),
+    ?assertMatch(
+        {error, _},
+        opendsc_config_schema:decode(
+            Base#{
+                <<"backends">> => [
+                    Backend#{
+                        <<"alarm_raise_count">> => 2,
+                        <<"alarm_clear_count">> => 2
+                    }
+                ]
+            },
+            context()
+        )
+    ).
+
+schema2_migrates_to_schema4_with_deny_default_policy_test() ->
     Candidate = (document())#{<<"schema_version">> => 2},
     ?assertMatch(
-        {ok, #{schema_version := 3, partners := [], roles := []}, #{
+        {ok, #{schema_version := 4, backends := [], partners := [], roles := []}, #{
             source_schema := 2, migrated := true
         }},
         opendsc_config_schema:decode(Candidate, context())
@@ -505,7 +619,7 @@ legacy_migration_requires_unique_exclusive_assignment_test() ->
             ?assertMatch(
                 {ok,
                     #{
-                        schema_version := 3,
+                        schema_version := 4,
                         peers := [#{id := <<"in">>, listener_id := <<"tcp-primary">>}],
                         routes := [#{peers := [#{peer_id := <<"in">>}]}]
                     },
@@ -632,7 +746,7 @@ legacy_migration_preserves_transport_and_routes_test() ->
             opendsc_config_schema:decode(CurrentDocument, Context),
         ?assertMatch(
             #{
-                schema_version := 3,
+                schema_version := 4,
                 peers := [
                     #{
                         id := <<"tcp4">>,
@@ -1245,6 +1359,39 @@ bootstrap_state_history_retry_and_catalogue_test() ->
         )
     end).
 
+application_modules_bootstrap_test() ->
+    opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
+        Base = bootstrap(Fixture),
+        {ok, Default} = opendsc_config:bootstrap(Base),
+        ?assertEqual(
+            #{16777251 => #{alias => s6a, dictionary => opendsc_s6a_r19}},
+            maps:get(application_modules, Default)
+        ),
+        Modules = #{
+            424242 => #{alias => test_backend, dictionary => opendsc_backend_test}
+        },
+        {ok, Config} = opendsc_config:bootstrap(Base#{application_modules => Modules}),
+        ?assertMatch(
+            #{
+                16777251 := #{alias := s6a, dictionary := opendsc_s6a_r19},
+                424242 := #{alias := test_backend, dictionary := opendsc_backend_test}
+            },
+            maps:get(application_modules, Config)
+        ),
+        ?assertMatch(
+            {error, #{reason := _}},
+            opendsc_config:bootstrap(Base#{application_modules => #{
+                424242 => #{alias => test_backend, dictionary => opendsc_config}
+            }})
+        ),
+        ?assertMatch(
+            {error, #{reason := _}},
+            opendsc_config:bootstrap(Base#{application_modules => #{
+                424242 => #{alias => s6a, dictionary => opendsc_backend_test}
+            }})
+        )
+    end).
+
 malformed_inputs_test_() ->
     {timeout, 30, fun() -> malformed_trials(731, 1000) end}.
 
@@ -1288,6 +1435,7 @@ context() ->
     #{
         listener_catalogue => catalogue([{<<"tcp-primary">>, tcp, [{127, 0, 0, 1}], 3868}]),
         legacy_inbound_listener_map => #{},
+        primary_identity => <<"opendsc.example.net">>,
         source => seed
     }.
 bootstrap(#{config_state_dir := State, peers_file := Primary}) ->

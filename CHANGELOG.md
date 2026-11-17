@@ -11,6 +11,13 @@ increment is planned to increase the minor version.
 
 ### Added
 
+- F13 in-node backend implementation in progress: schema-4 backend bindings,
+  hosted identity services, monitored callback dispatch, bounded volatile
+  middleware duplicate handling, and synchronous `opendsc:request/5`. Focused
+  backend tests pass; backend health/events, remaining duplicate and hosted
+  service coverage, and ordered local acceptance remain open. Optional
+  independent-stack interoperability was not run and does not gate F13.
+  F13 is not accepted.
 - F12 screening and role-selection work in progress: schema-3 partner policies,
   callback screening, and independent realm/Application-Id role selection are
   implemented locally. The production S6a/S6d dictionary remains unregistered

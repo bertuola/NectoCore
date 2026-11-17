@@ -5,6 +5,7 @@ catalogue_covers_alarm_definitions_test() ->
     Catalogue = opendsc_alarm_defs:catalogue(),
     ?assertEqual(
         [
+            backend_failing,
             capabilities_exchange_failed,
             configuration_last_known_good,
             configuration_persistence_failed,
@@ -110,3 +111,38 @@ details_validation_rejects_unregistered_shapes_test() ->
     ?assertNot(opendsc_alarm_defs:valid_details(not_a_map)),
     ?assertNot(opendsc_alarm_defs:valid_details(#{reason => unregistered_reason})),
     ?assertNot(opendsc_alarm_defs:valid_details(#{reason => watchdog_timeout, extra => true})).
+
+backend_failing_alarm_is_major_and_backend_scoped_test() ->
+    ?assertMatch({ok, #{severity := major}}, opendsc_alarm_defs:lookup(backend_failing)),
+    ?assert(opendsc_alarm_defs:valid(backend_failing, {backend, <<"test-hss">>}, major)),
+    ?assertNot(opendsc_alarm_defs:valid(backend_failing, {node, node()}, major)),
+    ?assert(opendsc_alarm_defs:valid_details(#{reason => backend_failures})).
+
+backend_alarm_transitions_are_logged_without_payload_test() ->
+    {ok, Definition} = opendsc_alarm_defs:lookup(backend_failing),
+    Record = #{
+        transition => raised,
+        transition_id => <<1:128>>,
+        alarm => maps:merge(Definition, #{
+            key => {backend_failing, {backend, <<"test-hss">>}},
+            acknowledged => false,
+            severity => major
+        })
+    },
+    Parent = self(),
+    ok = opendsc_alarm_log:replay(Record, fun(Bytes) ->
+        Parent ! {backend_alarm_transition, iolist_to_binary(Bytes)},
+        ok
+    end),
+    receive
+        {backend_alarm_transition, Bytes} ->
+            Event = json:decode(Bytes),
+            ?assertEqual(<<"alarm.raised">>, maps:get(<<"event">>, Event)),
+            Details = maps:get(<<"details">>, Event),
+            ?assertEqual(<<"backend_failing">>, maps:get(<<"alarm_type">>, Details)),
+            ?assertEqual(<<"backend">>, maps:get(<<"alarm_object_kind">>, Details)),
+            ?assertEqual(<<"test-hss">>, maps:get(<<"alarm_object_id">>, Details)),
+            ?assertEqual(nomatch, binary:match(Bytes, <<"subscriber-secret">>))
+    after 1000 ->
+        error(backend_alarm_transition_missing)
+    end.

@@ -32,6 +32,13 @@ catalogue() ->
             <<"Inspect peer configuration and capabilities">>
         ),
         catalogue_entry(
+            backend_failing,
+            <<"Configured backend">>,
+            <<"At least five backend failures or timeouts in a rolling 60-second window">>,
+            <<"Fewer than two backend failures or timeouts in a rolling 60-second window">>,
+            <<"Inspect backend availability and callback latency">>
+        ),
+        catalogue_entry(
             duplicate_peer_connection,
             <<"Configured inbound peer">>,
             <<"A duplicate inbound connection is rejected">>,
@@ -102,6 +109,8 @@ lookup(capabilities_exchange_failed) ->
     definition(
         major, communicationsAlarm, capabilities_failure, <<"Capabilities exchange failed">>
     );
+lookup(backend_failing) ->
+    definition(major, processingErrorAlarm, backend_failure, <<"Backend failing">>);
 lookup(duplicate_peer_connection) ->
     definition(minor, communicationsAlarm, duplicate_connection, <<"Duplicate peer connection">>);
 lookup(sctp_path_down) ->
@@ -156,6 +165,8 @@ valid_object(Type, {peer, Id}) when
     Type =:= sctp_parameters_inconsistent
 ->
     bounded_binary(Id, 255);
+valid_object(backend_failing, {backend, Id}) ->
+    bounded_binary(Id, 255);
 valid_object(realm_unreachable, {realm, Realm}) ->
     bounded_binary(Realm, 255);
 valid_object(memory_high, {node, Node}) ->
@@ -188,7 +199,8 @@ valid_details(#{reason := Reason} = Details) when map_size(Details) =:= 1 ->
         sctp_path_down,
         sctp_parameters_inconsistent,
         persistence_failed,
-        primary_unusable
+        primary_unusable,
+        backend_failures
     ]);
 valid_details(_) ->
     false.

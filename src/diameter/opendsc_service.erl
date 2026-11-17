@@ -5,8 +5,10 @@
     "## Configuration\n\n",
     "| Parameter | Source | Type | Default | Valid values | Change class | Effect |\n",
     "| --- | --- | --- | --- | --- | --- | --- |\n",
+    "| backends | peer_file | Array of backend bindings | [] on migration | Schema 4 only; all entries validate atomically | cold | document rejection |\n",
     "| origin_host | bootstrap | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | startup failure |\n",
     "| origin_realm | bootstrap | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | startup failure |\n",
+    "| application_modules | bootstrap | Application-Id to OTP alias/dictionary map | S6a | Each entry has a unique atom alias and a loaded release dictionary module exporting msg_header/1 and msg_name/2; every backend Application-Id must be mapped | cold | startup failure |\n",
     "| vendor_id | bootstrap | Integer | 10415 | 0 through 4294967295 | cold | startup failure |\n",
     "| tc_ms | bootstrap | Positive integer (ms) | 30000 | Greater than zero | cold | startup failure |\n",
     "| tw_ms | bootstrap | Integer (ms) | 30000 | 6000 or greater | cold | startup failure |\n",
@@ -15,6 +17,7 @@
     "| incoming_maxlen | bootstrap | Integer (bytes) | 4194304 | 20 through 16777215 | cold | startup failure |\n",
     "| drain_timeout_ms | bootstrap | Integer (ms) | 30000 | 1000 through 300000 | cold | startup failure |\n",
     "| peers[].listener_id | peer_file | Nonempty string | required inbound | Required inbound, forbidden outbound; compatible exclusive bootstrap catalogue reference | warm | document rejection |\n",
+    "| peers[].local_identity | peer_file | Diameter identity | primary identity | Existing primary or backend-hosted identity; changing an existing peer assignment is cold | warm/cold | document rejection |\n",
     "| peers[].id | peer_file | Nonempty string | required | Unique within the file; duplicates and unknown fields reject the complete document | warm | document rejection |\n",
     "| peers[].direction | peer_file | Enum | required | inbound or outbound; unknown JSON fields reject the complete document | warm | document rejection |\n",
     "| peers[].address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1; exactly one of address or addresses | warm | document rejection |\n",
@@ -29,11 +32,12 @@
 >>.
 -include_lib("diameter/include/diameter.hrl").
 %% OTP 29.1.2 incorrectly types the repeated Supported-Vendor-Id capability as scalar.
--dialyzer({no_return, [init_service/4]}).
+-dialyzer({no_return, [init_service/7]}).
 -export([
     start_link/0,
     start_link/2,
     start_link/3,
+    service_for_identity/1,
     stop/0,
     prepare_shutdown/0,
     shutdown_budget/1
@@ -46,7 +50,13 @@
     check_transport_availability/1
 ]).
 -ifdef(TEST).
--export([test_transport/1]).
+-export([
+    test_transport/1,
+    test_validate_backends/1,
+    test_validate_backends/2,
+    test_hosted_service_specs/2,
+    test_service_applications/2
+]).
 -endif.
 
 -define(TEST_TRANSPORT_KEY, {?MODULE, test_transport}).
@@ -57,10 +67,127 @@
 start_link() ->
     case opendsc_config:runtime_config() of
         {ok, Config, Operational, PeerRevisions} ->
-            start_link(Config, maps:get(peers, Operational), PeerRevisions);
+            Backends = maps:get(backends, Operational, []),
+            case validate_backends(Backends, maps:get(application_modules, Config)) of
+                ok ->
+                    start_link(Config, maps:get(peers, Operational), PeerRevisions, Backends);
+                {error, _} = Error ->
+                    Error
+            end;
         {error, _} = Error ->
             Error
     end.
+
+validate_backends([], _ApplicationModules) ->
+    ok;
+validate_backends(
+    [#{id := Id, module := Module, applications := Applications} | Rest],
+    ApplicationModules
+) ->
+    case opendsc_backend:validate(Module) of
+        ok ->
+            case validate_backend_applications(Applications, ApplicationModules) of
+                ok -> validate_backends(Rest, ApplicationModules);
+                {error, Reason} -> {error, {invalid_backend, Id, Reason}}
+            end;
+        {error, Reason} -> {error, {invalid_backend, Id, Reason}}
+    end.
+
+validate_backend_applications(Applications, ApplicationModules) ->
+    case [Application || Application <- Applications, not maps:is_key(Application, ApplicationModules)] of
+        [Application | _] -> {error, {unsupported_application, Application}};
+        [] -> ok
+    end.
+
+hosted_service_specs(Config, Backends) ->
+    PrimaryIdentity = maps:get(origin_host, Config),
+    PrimaryKey = opendsc_routing:identity_key(PrimaryIdentity),
+    PrimaryApplications = lists:usort(
+        [16777251, 16#FFFFFFFF | maps:keys(maps:get(application_modules, Config, #{}))]
+    ),
+    Initial = #{
+        PrimaryKey => #{
+            identity => PrimaryIdentity,
+            applications => PrimaryApplications,
+            primary => true
+        }
+    },
+    Grouped = lists:foldl(
+        fun(#{local_identity := Identity, applications := Applications}, Acc) ->
+            Key = opendsc_routing:identity_key(Identity),
+            case maps:find(Key, Acc) of
+                {ok, Existing} ->
+                    Acc#{Key := Existing#{
+                        applications := lists:usort(
+                            maps:get(applications, Existing) ++ Applications
+                        )
+                    }};
+                error ->
+                    Acc#{Key => #{
+                        identity => Identity,
+                        applications => lists:usort(Applications),
+                        primary => false
+                    }}
+            end
+        end,
+        Initial,
+        Backends
+    ),
+    Primary = service_spec(maps:get(PrimaryKey, Grouped)),
+    Others = [
+        service_spec(Spec)
+     || {Key, Spec} <- lists:sort(maps:to_list(Grouped)), Key =/= PrimaryKey
+    ],
+    [Primary | Others].
+
+service_spec(Spec) ->
+    Identity = maps:get(identity, Spec),
+    #{
+        identity => Identity,
+        service => backend_service_name(maps:get(primary, Spec), Identity),
+        applications => lists:sort(maps:get(applications, Spec))
+    }.
+
+backend_service_name(true, _Identity) ->
+    opendsc;
+backend_service_name(false, Identity) ->
+    {opendsc, Identity}.
+
+service_map(Specs) ->
+    maps:from_list([
+        {opendsc_routing:identity_key(maps:get(identity, Spec)), maps:get(service, Spec)}
+     || Spec <- Specs
+    ]).
+
+service_names_key() ->
+    {?MODULE, service_names}.
+
+service_names() ->
+    persistent_term:get(service_names_key(), [opendsc]).
+
+-ifdef(TEST).
+-doc "Test-build-only: validate backend modules and their configured application support. Introduced in 0.1.0.".
+-spec test_validate_backends([opendsc_config_schema:backend_binding()]) -> ok | {error, term()}.
+test_validate_backends(Backends) ->
+    validate_backends(Backends, #{16777251 => #{alias => s6a, dictionary => opendsc_s6a_r19}}).
+-doc "Test-build-only: validate backend modules against supplied OTP application dictionaries. Introduced in 0.1.0.".
+-spec test_validate_backends(
+    [opendsc_config_schema:backend_binding()],
+    map()
+) -> ok | {error, term()}.
+test_validate_backends(Backends, ApplicationModules) ->
+    validate_backends(Backends, ApplicationModules).
+
+-doc "Test-build-only: group configured backend applications by hosted service identity. Introduced in 0.1.0.".
+-spec test_hosted_service_specs(opendsc_config:config(), [map()]) -> [map()].
+test_hosted_service_specs(Config, Backends) ->
+    hosted_service_specs(Config, Backends).
+
+-doc "Test-build-only: build the configured OTP application callbacks for one hosted service. Introduced in 0.1.0.".
+-spec test_service_applications(map(), map()) -> [tuple()].
+test_service_applications(Spec, Config) ->
+    service_applications(Spec, Config, #{}, []).
+-endif.
 
 -doc "Start the locally registered gen_server with validated configuration and decoded peers, assigning initial revisions for compatibility. Runtime snapshot owners should use start_link/3. Returns the linked pid or a start error. Introduced in 0.1.0.".
 -spec start_link(opendsc_config:config(), [opendsc_config:peer()]) ->
@@ -73,13 +200,16 @@ start_link(C, Peers) -> start_link(C, Peers, initial_peer_revisions(Peers)).
     #{opendsc_config:peer_id() => opendsc_config:peer_revision()}
 ) -> {ok, pid()} | ignore | {error, term()}.
 start_link(C, Peers, PeerRevisions) ->
+    start_link(C, Peers, PeerRevisions, []).
+
+start_link(C, Peers, PeerRevisions, Backends) ->
     ChangeId = make_ref(),
     Result =
         try
             gen_server:start_link(
                 {local, ?MODULE},
                 ?MODULE,
-                {C, Peers, PeerRevisions, ChangeId},
+                {C, Peers, PeerRevisions, Backends, ChangeId},
                 []
             )
         of
@@ -100,11 +230,22 @@ start_link(C, Peers, PeerRevisions) ->
         {error, {startup_resource_failure, Reason}} ->
             case opendsc_config:fallback_startup() of
                 {ok, FallbackConfig, Operational, FallbackRevisions} ->
-                    start_link(
-                        FallbackConfig,
-                        maps:get(peers, Operational),
-                        FallbackRevisions
-                    );
+                    FallbackBackends = maps:get(backends, Operational, []),
+                    case
+                        validate_backends(
+                            FallbackBackends, maps:get(application_modules, FallbackConfig)
+                        )
+                    of
+                        ok ->
+                            start_link(
+                                FallbackConfig,
+                                maps:get(peers, Operational),
+                                FallbackRevisions,
+                                FallbackBackends
+                            );
+                        {error, _} = Error ->
+                            Error
+                    end;
                 {error, startup_fallback_not_available} ->
                     {error, {startup_resource_failure, Reason}};
                 {error, FallbackReason} ->
@@ -113,6 +254,14 @@ start_link(C, Peers, PeerRevisions) ->
         OtherResult ->
             OtherResult
     end.
+
+-doc "Resolve the active Diameter service that owns a hosted local identity. Introduced in 0.1.0.".
+-spec service_for_identity(binary()) -> {ok, term()} | {error, term()}.
+service_for_identity(Identity) when is_binary(Identity) ->
+    gen_server:call(?MODULE, {service_for_identity, Identity});
+service_for_identity(_) ->
+    {error, invalid_local_identity}.
+
 %% Includes the configured request drain, DPA wait, and fixed cleanup allowance.
 -doc "Return the complete bounded shutdown budget derived from drain_timeout_ms and dpa_timeout_ms. Introduced in 0.1.0.".
 -spec shutdown_budget(opendsc_config:config()) -> pos_integer().
@@ -232,22 +381,35 @@ prepare_shutdown() ->
         #{opendsc_config:peer_id() => opendsc_config:peer_revision()},
         reference()
     }
+    | {
+        opendsc_config:config(),
+        [opendsc_config:peer()],
+        #{opendsc_config:peer_id() => opendsc_config:peer_revision()},
+        [opendsc_config_schema:backend_binding()],
+        reference()
+    }
 ) ->
     {ok, map()} | {stop, term()}.
 init({C, Peers}) ->
     init({C, Peers, initial_peer_revisions(Peers), make_ref()});
 init({C, Peers, PeerRevisions, ChangeId}) ->
+    init({C, Peers, PeerRevisions, [], ChangeId});
+init({C, Peers, PeerRevisions, Backends, ChangeId}) ->
     process_flag(trap_exit, true),
+    {module, opendsc_diameter_cb} = code:ensure_loaded(opendsc_diameter_cb),
     case stop_diameter() of
         ok ->
             ok = opendsc_registry:service_event(stop),
-            init_service(C, Peers, PeerRevisions, ChangeId);
+            Specs = hosted_service_specs(C, Backends),
+            Services = service_map(Specs),
+            persistent_term:put(service_names_key(), [maps:get(service, Spec) || Spec <- Specs]),
+            init_service(C, Peers, PeerRevisions, Backends, ChangeId, Specs, Services);
         {error, R} ->
             {stop, R}
     end.
-init_service(C, Peers, PeerRevisions, ChangeId) ->
+init_service(C, Peers, PeerRevisions, Backends, ChangeId, Specs, Services) ->
     ok = opendsc_registry:prepare_listener(),
-    true = diameter:subscribe(opendsc),
+    lists:foreach(fun(Spec) -> true = diameter:subscribe(maps:get(service, Spec)) end, Specs),
     Dictionaries = maps:get(application_dictionaries, C, #{
         0 => opendsc_routing:base_dictionary()
     }),
@@ -266,47 +428,9 @@ init_service(C, Peers, PeerRevisions, ChangeId) ->
         end,
         maps:get(diagnostics, Routes)
     ),
-    Options = [
-        {'Origin-Host', maps:get(origin_host, C)},
-        {'Origin-Realm', maps:get(origin_realm, C)},
-        {'Vendor-Id', maps:get(vendor_id, C)},
-        {'Product-Name', <<"OpenDSC">>},
-        {'Supported-Vendor-Id', [10415]},
-        {'Auth-Application-Id', [16777251, 16#FFFFFFFF]},
-        {restrict_connections, false},
-        {string_decode, false},
-        {incoming_maxlen, maps:get(incoming_maxlen, C, 4194304)},
-        {monitor, self()},
-        {application, [
-            {alias, relay},
-            {dictionary, diameter_gen_relay},
-            {module, [
-                opendsc_diameter_cb,
-                Routes
-            ]},
-            {request_errors, callback}
-        ]},
-        {application, [
-            {alias, s6a},
-            {dictionary, opendsc_s6a_r19},
-            {module, [
-                opendsc_diameter_cb,
-                Routes
-            ]},
-            {answer_errors, callback},
-            {request_errors, callback}
-        ]},
-        {application, [
-            {alias, base},
-            {dictionary, diameter_gen_base_rfc6733},
-            {module, opendsc_diameter_cb},
-            {answer_errors, callback},
-            {request_errors, callback}
-        ]}
-    ],
-    case diameter:start_service(opendsc, Options) of
+    case start_hosted_services(Specs, C, Routes, Backends) of
         ok ->
-            case transport_plan(C, Peers, PeerRevisions, ChangeId) of
+            case transport_plan(C, Peers, PeerRevisions, ChangeId, Services) of
                 {ok, Transports} ->
                     case add_transports(Transports, C) of
                         {ok, Inventory} ->
@@ -317,6 +441,8 @@ init_service(C, Peers, PeerRevisions, ChangeId) ->
                             ]),
                             {ok, #{
                                 config => C,
+                                backends => Backends,
+                                services => Services,
                                 stopping => false,
                                 stopped => false,
                                 waiters => [],
@@ -335,6 +461,89 @@ init_service(C, Peers, PeerRevisions, ChangeId) ->
         {error, R} ->
             failed_start(C, ChangeId, R)
     end.
+
+start_hosted_services([], _Config, _Routes, _Backends) ->
+    ok;
+start_hosted_services([Spec | Rest], Config, Routes, Backends) ->
+    Service = maps:get(service, Spec),
+    case diameter:start_service(Service, service_options(Config, Spec, Routes, Backends)) of
+        ok -> start_hosted_services(Rest, Config, Routes, Backends);
+        {error, _} = Error -> Error
+    end.
+
+service_options(Config, Spec, Routes, Backends) ->
+    Applications = maps:get(applications, Spec),
+    BaseOptions = [
+        {'Origin-Host', maps:get(identity, Spec)},
+        {'Origin-Realm', maps:get(origin_realm, Config)},
+        {'Vendor-Id', maps:get(vendor_id, Config)},
+        {'Product-Name', <<"OpenDSC">>},
+        {'Supported-Vendor-Id', [10415]},
+        {'Auth-Application-Id', Applications},
+        {restrict_connections, false},
+        {string_decode, false},
+        {decode_format, map},
+        {strict_arities, true},
+        {incoming_maxlen, maps:get(incoming_maxlen, Config, 4194304)},
+        {monitor, self()}
+    ],
+    BaseOptions ++ service_applications(Spec, Config, Routes, Backends).
+
+service_applications(#{service := opendsc}, Config, Routes, Backends) ->
+    CallbackState = callback_state(Config, Routes, Backends),
+    [
+        application_option(
+            relay,
+            diameter_gen_relay,
+            [opendsc_diameter_cb, CallbackState],
+            [{request_errors, callback}]
+        )
+    ] ++ application_options(Config, CallbackState) ++ [
+        application_option(
+            base,
+            diameter_gen_base_rfc6733,
+            opendsc_diameter_cb,
+            [{answer_errors, callback}, {request_errors, callback}]
+        )
+    ];
+service_applications(_Spec, Config, Routes, Backends) ->
+    CallbackState = callback_state(Config, Routes, Backends),
+    application_options(Config, CallbackState) ++ [
+        application_option(
+            base,
+            diameter_gen_base_rfc6733,
+            opendsc_diameter_cb,
+            [{answer_errors, callback}, {request_errors, callback}]
+        )
+    ].
+
+callback_state(Config, Routes, Backends) ->
+    #{
+        routes => Routes,
+        backends => Backends,
+        application_modules => maps:get(application_modules, Config)
+    }.
+
+application_options(Config, CallbackState) ->
+    ApplicationModules = maps:get(application_modules, Config),
+    [
+        application_option(
+            maps:get(alias, Binding),
+            maps:get(dictionary, Binding),
+            [opendsc_diameter_cb, CallbackState],
+            [{answer_errors, callback}, {request_errors, callback}]
+        )
+     || {ApplicationId, Binding} <- maps:to_list(ApplicationModules),
+        ApplicationId =/= 16#FFFFFFFF
+    ].
+
+application_option(Alias, Dictionary, Module, ExtraOptions) ->
+    {application, [
+        {alias, Alias},
+        {dictionary, Dictionary},
+        {module, Module}
+        | ExtraOptions
+    ]}.
 
 failed_start(C, ChangeId, Reason) ->
     case cleanup_startup(C, ChangeId) of
@@ -358,6 +567,17 @@ cleanup_startup(C, ChangeId) ->
 -doc "Handle bounded stop requests and reject unsupported calls with an error reply. This is the gen_server callback. Introduced in 0.1.0.".
 handle_call(stop, _, #{stopped := true, result := Result} = S) ->
     {reply, Result, S};
+handle_call(
+    {service_for_identity, Identity},
+    _,
+    #{stopping := false, stopped := false, services := Services} = S
+) ->
+    case maps:find(opendsc_routing:identity_key(Identity), Services) of
+        {ok, Service} -> {reply, {ok, Service}, S};
+        error -> {reply, {error, unknown_local_identity}, S}
+    end;
+handle_call({service_for_identity, _Identity}, _, S) ->
+    {reply, {error, stopping}, S};
 handle_call(shutdown_deadline, _, S) ->
     Updated = ensure_deadline(S),
     {reply, maps:get(deadline, Updated) + 1000, Updated};
@@ -462,7 +682,7 @@ handle_info(_, S) ->
     {noreply, S}.
 -doc "Finish bounded Diameter teardown and unsubscribe, reporting cleanup failures through structured diagnostics. Returns ok. This is the gen_server callback. Introduced in 0.1.0.".
 terminate(_, #{stopped := true}) ->
-    diameter:unsubscribe(opendsc),
+    unsubscribe_services(),
     ok;
 terminate(_, S) ->
     case whereis(opendsc_registry) of
@@ -513,7 +733,7 @@ terminate(_, S) ->
             erlang:demonitor(M, [flush]),
             force_cleanup(Deadline + 900)
     end,
-    diameter:unsubscribe(opendsc),
+    unsubscribe_services(),
     ok.
 -doc "Preserve service state across a code change. This is the gen_server callback. Introduced in 0.1.0.".
 code_change(_, S, _) -> {ok, S}.
@@ -622,9 +842,11 @@ shutdown_outcome(teardown_failed, ok) ->
     teardown_failed.
 
 drain_requests(Config, Deadline) ->
-    case opendsc_lifecycle:begin_drain(
-        maps:get(drain_timeout_ms, Config, 30000), Deadline
-    ) of
+    case
+        opendsc_lifecycle:begin_drain(
+            maps:get(drain_timeout_ms, Config, 30000), Deadline
+        )
+    of
         {ok, OperationId, _DrainDeadline} ->
             ok = opendsc_systemd:status(draining),
             case opendsc_lifecycle:await_drain(OperationId) of
@@ -662,20 +884,56 @@ await_pending_responses(Deadline) ->
     end.
 
 stop_diameter() ->
-    ok = diameter:stop_service(opendsc),
-    remove_owned_transports().
-
-remove_owned_transports() ->
-    case diameter:remove_transport(opendsc, true) of
+    Names = service_names(),
+    case stop_services(Names) of
         ok ->
-            ok;
+            case remove_owned_transports(Names) of
+                ok ->
+                    unsubscribe_services(Names),
+                    _ = persistent_term:erase(service_names_key()),
+                    ok;
+                {error, _} = Error ->
+                    Error
+            end;
+        {error, _} = Error ->
+            Error
+    end.
+
+stop_services([]) ->
+    ok;
+stop_services([Name | Rest]) ->
+    Result =
+        case diameter:service_info(Name, transport) of
+            undefined -> ok;
+            _ -> diameter:stop_service(Name)
+        end,
+    case Result of
+        ok -> stop_services(Rest);
         {error, Reason} ->
             opendsc_log:emit(
-                <<"diameter.integration.error">>,
-                #{reason => transport_removal_failed}
+                <<"diameter.integration.error">>, #{reason => service_stop_failed}
             ),
-            {error, Reason}
+            {error, {Name, Reason}}
     end.
+
+remove_owned_transports([]) ->
+    ok;
+remove_owned_transports([Name | Rest]) ->
+    Result = diameter:remove_transport(Name, true),
+    case Result of
+        ok -> remove_owned_transports(Rest);
+        {error, Reason} ->
+            opendsc_log:emit(
+                <<"diameter.integration.error">>, #{reason => transport_removal_failed}
+            ),
+            {error, {Name, Reason}}
+    end.
+
+unsubscribe_services() ->
+    unsubscribe_services(service_names()).
+
+unsubscribe_services(Names) ->
+    lists:foreach(fun(Name) -> diameter:unsubscribe(Name) end, Names).
 
 add_transports(Transports, C) ->
     Deadline = erlang:monotonic_time(millisecond) + shutdown_budget(C),
@@ -690,7 +948,7 @@ add_transports([Transport | Rest], C, Deadline, Inventory) ->
     end.
 
 %% Returns {error, Reason, Entry} when the transport exists but did not become ready.
-add_one({Type, Module, Config}, C, Deadline) ->
+add_one({Service, Type, Module, Config}, C, Deadline) ->
     {StartModule, StartConfig} = start_transport(Module, Config),
     Opts = [
         {transport_module, StartModule},
@@ -704,14 +962,14 @@ add_one({Type, Module, Config}, C, Deadline) ->
     ],
     Type =:= listen andalso (ok = opendsc_registry:prepare_listener()),
     Result =
-        try diameter:add_transport(opendsc, {Type, Opts}) of
+        try diameter:add_transport(Service, {Type, Opts}) of
             AddResult -> AddResult
         catch
             exit:Reason -> {error, {transport_start_exit, Reason}}
         end,
     case Result of
         {ok, Ref} ->
-            Entry = transport_entry(Type, Config, Ref),
+            Entry = transport_entry(Service, Type, Config, Ref),
             case Type of
                 connect ->
                     case await_connect_start(Ref, Deadline) of
@@ -766,9 +1024,15 @@ start_transport(Module, Config) ->
 start_transport(Module, Config) -> {Module, Config}.
 -endif.
 
-do_add_peer(Peer, Revision, ChangeId, Deadline, #{config := C} = S) ->
+do_add_peer(
+    Peer,
+    Revision,
+    ChangeId,
+    Deadline,
+    #{config := C, services := Services} = S
+) ->
     Id = maps:get(id, Peer),
-    case transport_plan(C, [Peer], #{Id => Revision}, ChangeId) of
+    case transport_plan(C, [Peer], #{Id => Revision}, ChangeId, Services) of
         {ok, [Transport]} ->
             case add_one(Transport, C, Deadline) of
                 {ok, Entry} ->
@@ -806,7 +1070,7 @@ peer_refs(PeerId, S) ->
 discard_transports([], _) ->
     ok;
 discard_transports(Entries, Deadline) ->
-    Refs = [maps:get(ref, Entry) || Entry <- Entries],
+    Services = lists:usort([maps:get(service, Entry) || Entry <- Entries]),
     try
         lists:foreach(
             fun(Entry) ->
@@ -818,7 +1082,19 @@ discard_transports(Entries, Deadline) ->
             end,
             Entries
         ),
-        ok = diameter:remove_transport(opendsc, fun(Ref, _, _) -> lists:member(Ref, Refs) end),
+        lists:foreach(
+            fun(Service) ->
+                Refs = [
+                    maps:get(ref, Entry)
+                 || Entry <- Entries, maps:get(service, Entry) =:= Service
+                ],
+                ok = diameter:remove_transport(
+                    Service, fun(Ref, _, _) -> lists:member(Ref, Refs) end
+                )
+            end,
+            Services
+        ),
+        Refs = [maps:get(ref, Entry) || Entry <- Entries],
         lists:foreach(
             fun(Ref) -> ok = opendsc_registry:await_transport(Ref, Deadline) end, Refs
         )
@@ -848,14 +1124,16 @@ refresh_listeners(S) ->
         ])
     }.
 
-transport_plan(C, Peers, PeerRevisions, ChangeId) ->
+transport_plan(C, Peers, PeerRevisions, ChangeId, Services) ->
     case missing_peer_revisions(Peers, PeerRevisions) of
         [] ->
             case check_transport_availability(Peers) of
                 ok ->
-                    case inbound_transports(Peers, C, PeerRevisions, ChangeId) of
+                    case inbound_transports(Peers, C, PeerRevisions, ChangeId, Services) of
                         {ok, Inbound} ->
-                            case outbound_transports(Peers, PeerRevisions, ChangeId) of
+                            case outbound_transports(
+                                Peers, C, PeerRevisions, ChangeId, Services
+                            ) of
                                 {ok, Outbound} -> {ok, Inbound ++ Outbound};
                                 {error, _} = Error -> Error
                             end;
@@ -899,24 +1177,34 @@ check_transport_availability(Peers) ->
             end
     end.
 
-inbound_transports(Peers, C, PeerRevisions, ChangeId) ->
-    inbound_transports(Peers, C, PeerRevisions, ChangeId, []).
-inbound_transports([], _, _, _, Acc) ->
+inbound_transports(Peers, C, PeerRevisions, ChangeId, Services) ->
+    inbound_transports(Peers, C, PeerRevisions, ChangeId, Services, []).
+inbound_transports([], _, _, _, _, Acc) ->
     {ok, lists:reverse(Acc)};
-inbound_transports([#{direction := inbound} = Peer | Rest], C, PeerRevisions, ChangeId, Acc) ->
+inbound_transports(
+    [#{direction := inbound} = Peer | Rest], C, PeerRevisions, ChangeId, Services, Acc
+) ->
     case stage_generation(Peer, PeerRevisions, ChangeId) of
         {ok, Metadata} ->
             case inbound_transport(Peer, Metadata, C) of
-                {ok, Transport} ->
-                    inbound_transports(Rest, C, PeerRevisions, ChangeId, [Transport | Acc]);
+                {ok, {Type, Module, Config}} ->
+                    case service_for_peer(Peer, C, Services) of
+                        {ok, Service} ->
+                            Transport = {Service, Type, Module, Config},
+                            inbound_transports(
+                                Rest, C, PeerRevisions, ChangeId, Services, [Transport | Acc]
+                            );
+                        {error, _} = Error ->
+                            Error
+                    end;
                 {error, _} = Error ->
                     Error
             end;
         {error, _} = Error ->
             Error
     end;
-inbound_transports([_ | Rest], C, PeerRevisions, ChangeId, Acc) ->
-    inbound_transports(Rest, C, PeerRevisions, ChangeId, Acc).
+inbound_transports([_ | Rest], C, PeerRevisions, ChangeId, Services, Acc) ->
+    inbound_transports(Rest, C, PeerRevisions, ChangeId, Services, Acc).
 
 inbound_transport(Peer, Metadata, Config) ->
     ListenerId = maps:get(listener_id, Peer),
@@ -952,30 +1240,75 @@ inbound_transport(Peer, Metadata, Config) ->
                         ] ++ opendsc_sctp_params:socket_options(Params, Device)}}
     end.
 
-outbound_transports(Peers, PeerRevisions, ChangeId) ->
-    outbound_transports(Peers, PeerRevisions, ChangeId, []).
-outbound_transports([], _, _, Acc) ->
+outbound_transports(Peers, Config, PeerRevisions, ChangeId, Services) ->
+    outbound_transports(Peers, Config, PeerRevisions, ChangeId, Services, []).
+outbound_transports([], _, _, _, _, Acc) ->
     {ok, lists:reverse(Acc)};
 outbound_transports(
-    [#{direction := outbound, transport := sctp} = Peer | Rest], Revisions, ChangeId, Acc
+    [#{direction := outbound, transport := sctp} = Peer | Rest],
+    Config,
+    Revisions,
+    ChangeId,
+    Services,
+    Acc
 ) ->
     case stage_generation(Peer, Revisions, ChangeId) of
         {ok, Metadata} ->
-            Transport = {connect, opendsc_sctp_transport, peer_options(Peer, Metadata)},
-            outbound_transports(Rest, Revisions, ChangeId, [Transport | Acc]);
+            add_peer_transport(
+                Peer,
+                Config,
+                Services,
+                {connect, opendsc_sctp_transport, peer_options(Peer, Metadata)},
+                Rest,
+                Revisions,
+                ChangeId,
+                Acc
+            );
         {error, _} = Error ->
             Error
     end;
-outbound_transports([#{direction := outbound} = Peer | Rest], Revisions, ChangeId, Acc) ->
+outbound_transports(
+    [#{direction := outbound} = Peer | Rest], Config, Revisions, ChangeId, Services, Acc
+) ->
     case stage_generation(Peer, Revisions, ChangeId) of
         {ok, Metadata} ->
-            Transport = {connect, opendsc_transport, peer_options(Peer, Metadata)},
-            outbound_transports(Rest, Revisions, ChangeId, [Transport | Acc]);
+            add_peer_transport(
+                Peer,
+                Config,
+                Services,
+                {connect, opendsc_transport, peer_options(Peer, Metadata)},
+                Rest,
+                Revisions,
+                ChangeId,
+                Acc
+            );
         {error, _} = Error ->
             Error
     end;
-outbound_transports([_ | Rest], Revisions, ChangeId, Acc) ->
-    outbound_transports(Rest, Revisions, ChangeId, Acc).
+outbound_transports([_ | Rest], Config, Revisions, ChangeId, Services, Acc) ->
+    outbound_transports(Rest, Config, Revisions, ChangeId, Services, Acc).
+
+add_peer_transport(Peer, Config, Services, {Type, Module, Options}, Rest, Revisions, ChangeId, Acc) ->
+    case service_for_peer(Peer, Config, Services) of
+        {ok, Service} ->
+            outbound_transports(
+                Rest,
+                Config,
+                Revisions,
+                ChangeId,
+                Services,
+                [{Service, Type, Module, Options} | Acc]
+            );
+        {error, _} = Error ->
+            Error
+    end.
+
+service_for_peer(Peer, Config, Services) ->
+    Identity = maps:get(local_identity, Peer, maps:get(origin_host, Config)),
+    case maps:find(opendsc_routing:identity_key(Identity), Services) of
+        {ok, Service} -> {ok, Service};
+        error -> {error, {unknown_local_identity, Identity}}
+    end.
 
 stage_generation(Peer, PeerRevisions, ChangeId) ->
     PeerId = maps:get(id, Peer),
@@ -987,7 +1320,7 @@ stage_generation(Peer, PeerRevisions, ChangeId) ->
 initial_peer_revisions(Peers) ->
     maps:from_list([{maps:get(id, Peer), make_ref()} || Peer <- Peers]).
 
-transport_entry(Type, Config, Ref) ->
+transport_entry(Service, Type, Config, Ref) ->
     Metadata = proplists:get_value(opendsc_generation, Config, #{}),
     Generation = maps:filter(
         fun(_, Value) -> Value =/= undefined end,
@@ -998,7 +1331,7 @@ transport_entry(Type, Config, Ref) ->
     ),
     maps:merge(
         Generation,
-        #{type => Type, ref => Ref, transport_options => Config}
+        #{service => Service, type => Type, ref => Ref, transport_options => Config}
     ).
 
 device_options(undefined) -> [];

@@ -93,6 +93,23 @@ event_preservation_and_privacy_test() ->
         )
     end).
 
+backend_event_privacy_test() ->
+    Secret = <<"synthetic-backend-subscriber-secret">>,
+    Event = opendsc_log:event(<<"backend.failed">>, #{
+        backend_id => <<"test-hss">>,
+        application_id => 16777251,
+        reason => backend_crashed,
+        imsi => Secret,
+        payload => Secret,
+        authentication_material => Secret
+    }),
+    ?assertEqual(nomatch, binary:match(term_to_binary(Event), Secret)),
+    Details = maps:get(details, Event),
+    ?assertEqual(<<"test-hss">>, maps:get(backend_id, Details)),
+    ?assertEqual(16777251, maps:get(application_id, maps:get(msg, Event))),
+    ?assertEqual(backend_crashed, maps:get(category, maps:get(reason, Event))),
+    ?assertEqual(null, maps:get(imsi, Details)).
+
 screening_event_privacy_and_fields_test() ->
     Secret = <<"synthetic-sensitive-avp-value">>,
     lists:foreach(
@@ -438,6 +455,15 @@ expected_events() ->
         <<"alarm.disk_sampler.error">>,
         <<"alarm.disk_sampler.request_rejected">>,
         <<"alarm.raised">>,
+        <<"backend.answered">>,
+        <<"backend.deadline_exceeded">>,
+        <<"backend.duplicate.evicted">>,
+        <<"backend.duplicate.joined">>,
+        <<"backend.duplicate.replayed">>,
+        <<"backend.duplicate.store_full">>,
+        <<"backend.failed">>,
+        <<"backend.request.delivered">>,
+        <<"backend.request.sent">>,
         <<"config.bootstrap_invalid">>,
         <<"config.applied">>,
         <<"config.rejected">>,
@@ -515,7 +541,7 @@ source_event_names(Contents) ->
     case
         re:run(
             Contents,
-            <<"<<\"((?:alarm|config|diameter|node)\\.[a-zA-Z0-9_.]+)\">>">>,
+            <<"<<\"((?:alarm|backend|config|diameter|node)\\.[a-zA-Z0-9_.]+)\">>">>,
             [global, {capture, [1], binary}]
         )
     of

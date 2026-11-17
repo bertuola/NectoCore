@@ -4,12 +4,19 @@
     "## Configuration\n\n",
     "| Parameter | Source | Type | Default | Valid values | Change class | Effect |\n",
     "| --- | --- | --- | --- | --- | --- | --- |\n",
+    "| backends | peer_file | Array of backend bindings | [] on migration | Schema 4 only; all entries validate atomically | cold | document rejection |\n",
+    "| application_modules | bootstrap | Application-Id to OTP alias/dictionary map | S6a | Each entry has a unique atom alias and a loaded release dictionary module exporting msg_header/1 and msg_name/2; every backend Application-Id must be mapped | cold | startup failure |\n",
+    "| peers[].local_identity | peer_file | Diameter identity | primary identity | Existing primary or backend-hosted identity; changing an existing peer assignment is cold | warm/cold | document rejection |\n",
     "| peers[].s6a_node_type | peer_file | Enum | optional | mme, sgsn, or combined for requests originated by this peer | warm | document rejection |\n",
     "| dpa_timeout_ms | bootstrap | Positive integer (ms) | 2000 | Greater than zero | cold | startup failure |\n",
+    "| routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | hot | document rejection |\n",
     "| routes[].peer_id | peer_file | Nonempty string | optional | Legacy alternative to peers; exact id of a retained valid peer | hot | document rejection |\n",
     "| routes[].peers | peer_file | Array of candidates | required with peer id alternative | Nonempty; at most four named-route candidates; unique exact retained peer IDs | hot | document rejection |\n",
     "| routes[].timeout_ms | peer_file | Integer (ms) | 1000 | 100 through 5000 per peer attempt | hot | document rejection |\n",
-    "| routes[].failover | peer_file | Object | #{on_timeout => false,result_codes => []} | Distinct base Result-Codes 3000 through 5999; connection failures always permit retry | hot | document rejection |\n"
+    "| routes[].failover | peer_file | Object | #{on_timeout => false,result_codes => []} | Distinct base Result-Codes 3000 through 5999; connection failures always permit retry | hot | document rejection |\n",
+    "| backends[].alarm_raise_count | peer_file | Positive integer | 5 | 1 through 100000; failure or timeout count that raises the alarm | hot | document rejection |\n",
+    "| backends[].alarm_clear_count | peer_file | Positive integer | 2 | 1 through 99999 and below alarm_raise_count; clear when recent count is lower | hot | document rejection |\n",
+    "| backends[].alarm_window_ms | peer_file | Integer (ms) | 60000 | 1 through 86400000; rolling window for both thresholds | hot | document rejection |\n"
 >>.
 -include_lib("diameter/include/diameter.hrl").
 -export([
@@ -32,13 +39,14 @@
     prepare_request/4, prepare_request/5,
     prepare_retransmit/4, prepare_retransmit/5,
     handle_answer/5, handle_answer/6,
-    handle_error/5, handle_error/6
+    handle_error/5, handle_error/6,
+    backend_request/7
 ]).
 
 %% Release builds never defer peer-up, so that branch is unreachable there.
 -dialyzer({no_match, [peer_up/3]}).
 -ifdef(TEST).
--export([test_peer_up/1, test_attempt/1]).
+-export([test_peer_up/1, test_attempt/1, test_local_backend/3]).
 -define(PEER_UP_KEY, {?MODULE, test_peer_up}).
 -define(ATTEMPT_KEY, {?MODULE, test_attempt}).
 
@@ -60,6 +68,10 @@ attempt_gate(Tried, Context) ->
         undefined -> continue;
         Hook -> Hook(Tried, Context)
     end.
+
+-doc "Test-build-only: select a backend by case-insensitive local identity and Application-Id. Introduced in 0.1.0.".
+test_local_backend(Backends, LocalIdentity, ApplicationId) ->
+    local_backend(Backends, LocalIdentity, ApplicationId).
 
 peer_up_gate(Owner) ->
     case persistent_term:get(?PEER_UP_KEY, undefined) of
@@ -114,7 +126,10 @@ peer_down(_Service, {Owner, _Caps}, State) ->
     ok = opendsc_registry:service_event({peer_down, Owner}),
     State.
 -doc "Diameter pick_peer/4 callback: decline peer selection because this application does not route requests. Introduced in 0.1.0.".
-pick_peer(_, _, _, _) -> false.
+pick_peer(Local, Remote, Service, #{selected := _} = Context) ->
+    pick_peer_context(Local, Remote, Service, Context);
+pick_peer(_, _, _, _) ->
+    false.
 -doc "Diameter prepare_request/3 callback: discard outgoing application requests because F1 has no request-routing implementation. Introduced in 0.1.0.".
 prepare_request(_, _, _) -> discard.
 -doc "Diameter prepare_retransmit/3 callback: discard outgoing retransmissions because requests are not routed. Introduced in 0.1.0.".
@@ -180,7 +195,6 @@ request_answer(
             is_error = result_code_error_bit(Result),
             is_retransmitted = false
         },
-        errors = false,
         msg = [
             'answer-message',
             {'Origin-Host', Host},
@@ -188,7 +202,8 @@ request_answer(
             {'Result-Code', Result},
             {'AVP', ApplicationAvps ++ Copied}
             | Failed
-        ]
+        ],
+        errors = false
     }}.
 
 result_code_error_bit(Code) when Code >= 3000, Code < 4000 ->
@@ -207,9 +222,22 @@ peer_up(Service, Peer, State, _) -> peer_up(Service, Peer, State).
 -doc "Relay application lifecycle callback with immutable startup routes. Introduced in 0.1.0. Unreleased F3 addition.".
 peer_down(Service, Peer, State, _) -> peer_down(Service, Peer, State).
 -doc "Decline calls without a selected attempt context. Introduced in 0.1.0. Unreleased F6 addition.".
-pick_peer(_, _, _, _, _) -> false.
+pick_peer(Local, Remote, Service, _, #{selected := _} = Context) ->
+    pick_peer_context(Local, Remote, Service, Context);
+pick_peer(_, _, _, _, _) ->
+    false.
 -doc "Intersect the selected attempt with live OTP and registry eligibility. Introduced in 0.1.0. Unreleased F6 addition.".
-pick_peer(Local, Remote, Service, _, _, #{selected := {Owner, Id}, fields := Fields} = Context) ->
+pick_peer(Local, Remote, Service, _, _, #{selected := _} = Context) ->
+    pick_peer_context(Local, Remote, Service, Context);
+pick_peer(_, _, _, _, _, _) ->
+    false.
+
+pick_peer_context(
+    Local,
+    Remote,
+    Service,
+    #{selected := {Owner, Id}, fields := Fields} = Context
+) ->
     Revisions = maps:get(revisions, Context, undefined),
     case
         [
@@ -244,8 +272,11 @@ live_peers(Service) ->
                 Caps <- [proplists:get_value(caps, C)]
             ]
     end.
--doc "Discard calls without request context. Introduced in 0.1.0. Unreleased F3 addition.".
-prepare_request(_, _, _, _) -> discard.
+-doc "Prepare a hosted backend request using its selected peer context. Introduced in 0.1.0.".
+prepare_request(Packet, _, {Owner, _}, #{ingress := undefined} = Context) ->
+    {eval_packet, {send, Packet}, fun(_) -> forwarded(Context, Owner) end};
+prepare_request(_, _, _, _) ->
+    discard.
 -doc "Send opaque requests unchanged and observe the encoded send-intent point with the selected peer. Introduced in 0.1.0. Unreleased F6 addition.".
 prepare_request(Packet, _, {Owner, _}, _, C) ->
     {eval_packet, {send, Packet}, fun(_) -> forwarded(C, Owner) end};
@@ -269,8 +300,11 @@ handle_error(Reason, _, _, _, _, _) -> {error, Reason}.
 handle_request(
     #diameter_packet{header = H, errors = Errors} = Packet,
     Service,
-    {Owner, #diameter_caps{origin_host = {Local, _}} = Caps},
-    Routes
+    {Owner, #diameter_caps{
+        origin_host = {Local, _},
+        origin_realm = {LocalRealm, _}
+    } = Caps},
+    CallbackState
 ) ->
     RequestRef = make_ref(),
     case opendsc_lifecycle:admit_request(RequestRef) of
@@ -278,7 +312,16 @@ handle_request(
             try
                 Result =
                     handle_admitted_request(
-                        Packet, Service, Owner, Caps, H, Errors, Local, Routes, RequestRef
+                        Packet,
+                        Service,
+                        Owner,
+                        Caps,
+                        H,
+                        Errors,
+                        Local,
+                        LocalRealm,
+                        CallbackState,
+                        RequestRef
                     ),
                 case opendsc_lifecycle:complete_request(RequestRef, answer) of
                     ok ->
@@ -301,21 +344,39 @@ handle_request(
             reject(Packet, Caps, Owner, 3002, ingress_not_admitted, #{})
     end.
 
-handle_admitted_request(Packet, Service, Owner, Caps, H, Errors, Local, Routes, RequestRef) ->
-    Captured = captured_routes(Routes),
+handle_admitted_request(
+    Packet, Service, Owner, Caps, H, Errors, Local, LocalRealm, CallbackState, RequestRef
+) ->
+    Captured = captured_routes(CallbackState),
     NodeType = request_node_type(Packet, Owner, Captured),
     case validate_s6a_request(Packet, H, NodeType) of
         ok ->
             handle_validated_request(
-                Packet, Service, Owner, Caps, H, Errors, Local, Captured, RequestRef
+                Packet,
+                Service,
+                Owner,
+                Caps,
+                H,
+                Errors,
+                Local,
+                LocalRealm,
+                Captured,
+                RequestRef
             );
         {error, Code, FailedAvp} ->
-            InvalidPacket = validation_error_packet(Packet, Code, FailedAvp),
             emit_validation_failure(Owner, request, Code, FailedAvp),
+            InvalidPacket = validation_error_packet(Packet, Code, FailedAvp),
             request_answer(InvalidPacket, Caps, Code)
     end.
 
-handle_validated_request(Packet, Service, Owner, Caps, H, Errors, Local, Captured, RequestRef) ->
+validation_error_packet(Packet, Code, #diameter_avp{} = Avp) ->
+    Packet#diameter_packet{errors = [{Code, Avp}]};
+validation_error_packet(Packet, Code, _) ->
+    Packet#diameter_packet{errors = [Code]}.
+
+handle_validated_request(
+    Packet, Service, Owner, Caps, H, Errors, Local, LocalRealm, Captured, RequestRef
+) ->
     Protocol = [error_code(E) || E <- Errors, error_code(E) =/= 3001],
     case Protocol of
         [Code | _] ->
@@ -332,7 +393,7 @@ handle_validated_request(Packet, Service, Owner, Caps, H, Errors, Local, Capture
                         false ->
                             reject(Packet, Caps, Owner, 3002, no_application_route, #{});
                         true ->
-                            {Plan, Revisions, Roles, PartnerPolicies, _Peers} = Captured,
+                            {Plan, Revisions, Roles, PartnerPolicies, _Peers, Backends} = Captured,
                             case ingress_allowed(Owner, Revisions) of
                                 true ->
                                     route_request(
@@ -342,10 +403,12 @@ handle_validated_request(Packet, Service, Owner, Caps, H, Errors, Local, Capture
                                         Owner,
                                         H,
                                         Local,
+                                        LocalRealm,
                                         Plan,
                                         Roles,
                                         Revisions,
                                         PartnerPolicies,
+                                        Backends,
                                         RequestRef
                                     );
                                 false ->
@@ -368,11 +431,6 @@ validate_s6a_request(
     end;
 validate_s6a_request(_, _, _) ->
     ok.
-
-validation_error_packet(Packet, Code, #diameter_avp{} = Avp) ->
-    Packet#diameter_packet{errors = [{Code, Avp}]};
-validation_error_packet(Packet, Code, _) ->
-    Packet#diameter_packet{errors = [Code]}.
 
 emit_validation_failure(Owner, Stage, Code, #diameter_avp{code = AvpCode} = Avp) ->
     Fields0 = #{
@@ -400,18 +458,51 @@ ingress_supports_application(Owner, ApplicationId) ->
 captured_routes(Fallback) ->
     case persistent_term:get({opendsc, config}, undefined) of
         #{
-            routing := Routing,
+            routing := Routing0,
             peer_revisions := Revisions,
             roles := Roles,
             partner_policies := PartnerPolicies
         } = Snapshot ->
-            Peers = maps:get(peers, maps:get(operational, Snapshot, #{}), []),
-            {Routing, Revisions, Roles, PartnerPolicies, Peers};
+            ApplicationModules = maps:get(
+                application_modules, Routing0, default_application_modules()
+            ),
+            Routing = Routing0#{application_modules => ApplicationModules},
+            Operational = maps:get(operational, Snapshot, #{}),
+            Peers = maps:get(peers, Operational, []),
+            Backends = backend_bindings(
+                maps:get(backends, Operational, []),
+                ApplicationModules
+            ),
+            {Routing, Revisions, Roles, PartnerPolicies, Peers, Backends};
         _ ->
-            {Fallback, undefined, #{}, #{}, []}
+            case Fallback of
+                #{routes := Routes0, backends := Backends} = State ->
+                    ApplicationModules = maps:get(
+                        application_modules, State, default_application_modules()
+                    ),
+                    Routes = Routes0#{application_modules => ApplicationModules},
+                    {Routes, undefined, #{}, #{}, [], backend_bindings(
+                        Backends,
+                        ApplicationModules
+                    )};
+                Routes ->
+                    case Routes of
+                        RoutesMap when is_map(RoutesMap) ->
+                            {RoutesMap#{application_modules => default_application_modules()},
+                                undefined, #{}, #{}, [], []};
+                        _ ->
+                            {Routes, undefined, #{}, #{}, [], []}
+                    end
+            end
     end.
 
-request_node_type(Packet, Owner, {_, Revisions, _, Policies, Peers}) ->
+backend_bindings(Backends, ApplicationModules) ->
+    [Backend#{application_modules => ApplicationModules} || Backend <- Backends].
+
+default_application_modules() ->
+    #{16777251 => #{alias => s6a, dictionary => opendsc_s6a_r19}}.
+
+request_node_type(Packet, Owner, {_, Revisions, _, Policies, Peers, _Backends}) ->
     PeerId = maps:get(peer_id, opendsc_registry:routing_context(Owner), undefined),
     case {ingress_allowed(Owner, Revisions), opendsc_routing:envelope(Packet)} of
         {true, {ok, #{origin := Origin}}} ->
@@ -462,10 +553,12 @@ route_request(
     Owner,
     H,
     Local,
+    LocalRealm,
     Routes,
     Roles,
     Revisions,
     PartnerPolicies,
+    Backends,
     RequestRef
 ) ->
     case opendsc_routing:envelope(Packet) of
@@ -489,7 +582,25 @@ route_request(
                 )
             of
                 allow ->
-                    case
+                    case local_backend_for_request(
+                        Backends,
+                        Envelope,
+                        iolist_to_binary(Local),
+                        iolist_to_binary(LocalRealm),
+                        H#diameter_header.application_id
+                    ) of
+                        {ok, Backend} ->
+                            invoke_local_backend(
+                                Packet,
+                                H,
+                                Caps,
+                                Owner,
+                                Backend,
+                                LocalRealm,
+                                maps:get(origin, Envelope)
+                            );
+                        none ->
+                            case
                         opendsc_routing:attempt_plan(
                             Envelope,
                             H#diameter_header.application_id,
@@ -531,23 +642,255 @@ route_request(
                                         #{}
                                     );
                                 _ ->
-                                    forward(
-                                        Packet,
-                                        Service,
-                                        Caps,
-                                        Owner,
-                                        Eligible,
-                                        Role,
-                                        Policy,
-                                        Revisions,
-                                        RequestRef
-                                    )
+                                    case route_application(H#diameter_header.application_id, Routes) of
+                                        {ok, Application, Dictionary} ->
+                                            forward(
+                                                Packet,
+                                                Service,
+                                                Caps,
+                                                Owner,
+                                                Eligible,
+                                                Role,
+                                                Policy,
+                                                Revisions,
+                                                Application,
+                                                Dictionary,
+                                                RequestRef
+                                            );
+                                        error ->
+                                            reject(
+                                                Packet,
+                                                Caps,
+                                                Owner,
+                                                3002,
+                                                no_application_route,
+                                                #{}
+                                            )
+                                    end
+                            end
                             end
                     end;
                 {deny, Rule, Action} ->
                     screening_reject(Packet, Caps, Owner, Policy, Rule, Action)
             end
     end.
+
+route_application(0, _Routes) ->
+    {ok, base, undefined};
+route_application(ApplicationId, Routes) ->
+    case maps:find(ApplicationId, maps:get(application_modules, Routes, #{})) of
+        {ok, #{alias := Application, dictionary := Dictionary}} ->
+            {ok, Application, Dictionary};
+        error -> error
+    end.
+
+local_backend(Backends, LocalIdentity, ApplicationId) ->
+    case [
+        Backend
+     || #{local_identity := Identity, applications := Applications} = Backend <- Backends,
+        opendsc_routing:identity_key(Identity) =:=
+            opendsc_routing:identity_key(LocalIdentity),
+        lists:member(ApplicationId, Applications)
+    ] of
+        [Backend] -> {ok, Backend};
+        [] -> none;
+        _ -> none
+    end.
+
+local_backend_for_request(Backends, Envelope, LocalIdentity, LocalRealm, ApplicationId) ->
+    case maps:get(host, Envelope) of
+        undefined ->
+            case string:lowercase(maps:get(realm, Envelope)) =:= string:lowercase(LocalRealm)
+            of
+                true -> local_backend(Backends, LocalIdentity, ApplicationId);
+                false -> none
+            end;
+        Host ->
+            case opendsc_config:identity(Host) =:= opendsc_config:identity(LocalIdentity) of
+                true -> local_backend(Backends, LocalIdentity, ApplicationId);
+                false -> none
+            end
+    end.
+
+invoke_local_backend(
+    #diameter_packet{msg = [Command | Avps]} = Packet,
+    #diameter_header{
+        application_id = ApplicationId,
+        end_to_end_id = EndToEnd
+    },
+    Caps,
+    _Owner,
+    Backend,
+    LocalRealm,
+    OriginHost
+) when is_atom(Command), is_map(Avps) ->
+    Reply =
+        case maps:get(duplicate_handling, Backend, true) of
+            true ->
+                dispatch_with_duplicate_handling(
+                    Packet,
+                    ApplicationId,
+                    EndToEnd,
+                    OriginHost,
+                    Backend,
+                    LocalRealm
+                );
+            false ->
+                invoke_backend(Packet, ApplicationId, Backend, LocalRealm)
+        end,
+    backend_reply(Packet, Caps, Reply);
+invoke_local_backend(Packet, _Header, Caps, Owner, _Backend, _LocalRealm, _OriginHost) ->
+    reject(Packet, Caps, Owner, 5012, invalid_backend_request, #{}).
+
+backend_reply(Packet, Caps, {answer_message, Code}) ->
+    request_answer(Packet, Caps, Code);
+backend_reply(_Packet, _Caps, Reply) ->
+    Reply.
+
+dispatch_with_duplicate_handling(
+    Packet,
+    ApplicationId,
+    EndToEnd,
+    OriginHost,
+    Backend,
+    LocalRealm
+) ->
+    OriginKey = opendsc_routing:identity_key(OriginHost),
+    Timeout = maps:get(answer_timeout_ms, Backend),
+    Ttl = maps:get(duplicate_window_ms, Backend, 240000),
+    Now = erlang:monotonic_time(millisecond),
+    case opendsc_backend_store:claim(OriginKey, EndToEnd, self(), Now, Ttl) of
+        {claimed, Token} ->
+            Reply = invoke_backend(Packet, ApplicationId, Backend, LocalRealm),
+            case opendsc_backend_store:complete(
+                OriginKey,
+                EndToEnd,
+                Token,
+                Reply,
+                erlang:monotonic_time(millisecond),
+                Ttl
+            ) of
+                {ok, Waiters} ->
+                    lists:foreach(
+                        fun(Waiter) -> Waiter ! {opendsc_backend_duplicate_reply, Reply} end,
+                        Waiters
+                    ),
+                    Reply;
+                {error, stale_claim} ->
+                    Reply
+            end;
+        joined ->
+            emit_backend_event(Backend, <<"backend.duplicate.joined">>, #{}),
+            receive
+                {opendsc_backend_duplicate_reply, Reply} -> Reply
+            after Timeout + 1000 ->
+                {answer_message, 3004}
+            end;
+        {replay, Reply} ->
+            emit_backend_event(Backend, <<"backend.duplicate.replayed">>, #{}),
+            Reply;
+        store_full ->
+            emit_backend_event(Backend, <<"backend.duplicate.store_full">>, #{}),
+            {answer_message, 3004};
+        {error, _Reason} ->
+            {answer_message, 5012}
+    end.
+
+invoke_backend(
+    #diameter_packet{
+        header = #diameter_header{cmd_code = CommandCode},
+        msg = [Command | _Avps]
+    } = Packet,
+    ApplicationId,
+    Backend,
+    LocalRealm
+) ->
+    Timeout = maps:get(answer_timeout_ms, Backend),
+    #{alias := Application, dictionary := Dictionary} = maps:get(
+        ApplicationId, maps:get(application_modules, Backend)
+    ),
+    emit_backend_event(Backend, <<"backend.request.delivered">>, #{
+        application_id => ApplicationId,
+        command_code => CommandCode
+    }),
+    Context = #{
+        local_identity => maps:get(local_identity, Backend),
+        local_realm => iolist_to_binary(LocalRealm),
+        application => Application,
+        application_id => ApplicationId,
+        dictionary => Dictionary,
+        backend_id => maps:get(id, Backend),
+        deadline => erlang:monotonic_time(millisecond) + Timeout,
+        request => opendsc_routing:context(Packet)
+    },
+    Outcome = opendsc_backend_dispatch:invoke(
+        maps:get(module, Backend),
+        Command,
+        Packet#diameter_packet.msg,
+        Context,
+        Timeout
+    ),
+    emit_backend_outcome(Backend, ApplicationId, CommandCode, Outcome),
+    record_backend_health(Backend, Outcome),
+    opendsc_backend_dispatch:reply(Command, Packet#diameter_packet.msg, Outcome, Context).
+
+emit_backend_outcome(Backend, ApplicationId, CommandCode, {ok, Result}) ->
+    emit_backend_event(Backend, <<"backend.answered">>, #{
+        application_id => ApplicationId,
+        command_code => CommandCode,
+        result_class => result_class(Result)
+    });
+emit_backend_outcome(Backend, ApplicationId, _CommandCode, {error, timeout}) ->
+    emit_backend_event(Backend, <<"backend.deadline_exceeded">>, #{
+        application_id => ApplicationId
+    });
+emit_backend_outcome(Backend, ApplicationId, _CommandCode, {error, Reason}) ->
+    emit_backend_event(Backend, <<"backend.failed">>, #{
+        application_id => ApplicationId,
+        reason => backend_failure_reason(Reason)
+    }).
+
+record_backend_health(Backend, {error, timeout}) ->
+    record_backend_health_failure(Backend, timeout);
+record_backend_health(Backend, {error, _Reason}) ->
+    record_backend_health_failure(Backend, failure);
+record_backend_health(_Backend, _Outcome) ->
+    ok.
+
+record_backend_health_failure(Backend, Failure) ->
+    BackendId = maps:get(id, Backend),
+    Thresholds = maps:merge(
+        #{alarm_raise_count => 5, alarm_clear_count => 2, alarm_window_ms => 60000},
+        maps:with(
+            [alarm_raise_count, alarm_clear_count, alarm_window_ms],
+            Backend
+        )
+    ),
+    case opendsc_backend_health:record(BackendId, Failure, Thresholds) of
+        ok ->
+            ok;
+        {error, Reason} ->
+            opendsc_log:emit(<<"diameter.integration.error">>, #{
+                reason => alarm_transition_failed
+            }),
+            _ = Reason,
+            ok
+    end.
+
+emit_backend_event(Backend, Name, Fields) ->
+    opendsc_log:emit(Name, Fields#{backend_id => maps:get(id, Backend)}).
+
+result_class({answer, _}) ->
+    complete_answer;
+result_class({result, _}) ->
+    result_code;
+result_class({experimental_result, _, _}) ->
+    experimental_result.
+
+backend_failure_reason({backend_crashed, _}) ->
+    backend_crashed;
+backend_failure_reason(invalid_backend_result) ->
+    invalid_backend_result.
 
 screen_attempts(Attempts, Envelope, ApplicationId, Command, PartnerPolicies) ->
     {Filtered, Denied} = lists:mapfoldl(
@@ -685,10 +1028,15 @@ forward(
     Role,
     Policy,
     Revisions,
+    Application,
+    Dictionary,
     RequestRef
 ) ->
     Ingress = opendsc_registry:routing_context(Owner),
     Context = #{
+        application => Application,
+        application_dictionary => Dictionary,
+        hosted_service => true,
         ingress => Owner,
         role => Role,
         revisions => Revisions,
@@ -861,7 +1209,8 @@ attempt(Service, Request, [Pool | Rest], Context, Tried, First, Trigger) ->
     Eligible = [
         {Peer, Id}
      || {O, Caps} = Peer <- live_peers(Service),
-        O =/= maps:get(ingress, Context),
+        (maps:get(ingress, Context, undefined) =:= undefined orelse
+            O =/= maps:get(ingress, Context)),
         supports(Caps, maps:get(application_id, maps:get(fields, Context))),
         #{peer_id := Id} <- Candidates,
         route_peer(O, Id, maps:get(revisions, Context, undefined))
@@ -889,17 +1238,13 @@ attempt(Service, Request, [Pool | Rest], Context, Tried, First, Trigger) ->
                 route_peer_id => Id, route_tier => maps:get(tier, Pool), priority => Priority
             },
             C = Context#{selected => {PeerOwner, Id}, fields => Fields},
-            ok = opendsc_registry:routing_event(
-                maps:get(ingress, C), <<"diameter.routing.selected">>, Fields
-            ),
+            emit_attempt_event(C, <<"diameter.routing.selected">>, Fields),
             case Trigger of
                 none ->
                     ok;
                 _ ->
-                    ok = opendsc_registry:routing_event(
-                        maps:get(ingress, C),
-                        <<"diameter.routing.failover">>,
-                        maps:merge(Fields, Trigger)
+                    emit_attempt_event(
+                        C, <<"diameter.routing.failover">>, maps:merge(Fields, Trigger)
                     )
             end,
             WireRequest =
@@ -908,7 +1253,7 @@ attempt(Service, Request, [Pool | Rest], Context, Tried, First, Trigger) ->
                     _ -> mark_retry(Request)
                 end,
             Result0 =
-                case attempt_timeout(Pool, maps:get(request_ref, Context)) of
+                case attempt_timeout(Pool, Context) of
                     {ok, Timeout} ->
                         diameter_call(
                             Service,
@@ -921,12 +1266,14 @@ attempt(Service, Request, [Pool | Rest], Context, Tried, First, Trigger) ->
                     deadline_expired ->
                         {error, timeout}
                 end,
-            Result = validate_s6a_answer(Result0, Context, Request),
+            Result = validate_application_answer(Result0, Context, Request),
             case retry_trigger(Result, Pool) of
                 none ->
                     Final =
                         case Result of
-                            {error, {malformed_s6a_answer, _, _}} ->
+                        {error, {malformed_s6a_answer, _, _}} ->
+                            Result;
+                        {error, {malformed_application_answer, _}} ->
                                 Result;
                             {error, _} when is_record(First, diameter_packet) ->
                                 exhausted(First);
@@ -958,9 +1305,151 @@ attempt(Service, Request, [Pool | Rest], Context, Tried, First, Trigger) ->
             end
     end.
 
+%% Reuse the relay route planner and peer-selection loop for backend-originated calls.
+-doc "Route a backend-originated request through the selected hosted service's configured peer candidates. Introduced in 0.1.0.".
+-spec backend_request(
+    term(),
+    binary(),
+    reference(),
+    #diameter_packet{},
+    pos_integer(),
+    atom(),
+    module()
+) ->
+    #diameter_packet{} | {error, term()}.
+backend_request(Service, LocalIdentity, RequestRef, #diameter_packet{
+    header = Header,
+    avps = Avps
+} = Packet, Timeout, Application, Dictionary) ->
+    {Routes, Revisions, _Roles, PartnerPolicies, Peers, _Backends} = captured_routes(undefined),
+    case opendsc_routing:envelope(Packet) of
+        {ok, Envelope} ->
+            case opendsc_routing:attempt_plan(
+                Envelope, Header#diameter_header.application_id, Routes, LocalIdentity
+            ) of
+                {ok, Attempts} ->
+                    Eligible = outbound_attempts(
+                        Attempts,
+                        Peers,
+                        PartnerPolicies,
+                        LocalIdentity,
+                        maps:get(realm, Envelope),
+                        Header#diameter_header.application_id,
+                        Header#diameter_header.cmd_code
+                    ),
+                    case has_candidates(Eligible) of
+                        true ->
+                            Request = [
+                                Header#diameter_header{
+                                    hop_by_hop_id = undefined,
+                                    end_to_end_id = undefined
+                                }
+                                | Avps
+                            ],
+                            Context = #{
+                                application => Application,
+                                application_dictionary => Dictionary,
+                                hosted_service => true,
+                                ingress => undefined,
+                                role => relay,
+                                revisions => Revisions,
+                                request_ref => RequestRef,
+                                request_timeout_ms => Timeout,
+                                fields => (opendsc_routing:context(Packet))#{
+                                    local_identity => LocalIdentity
+                                }
+                            },
+                            {Result, _Fields} =
+                                attempt(Service, Request, Eligible, Context, [], none, none),
+                            Result;
+                        false ->
+                            {error, no_route}
+                    end;
+                {error, Code, Reason} ->
+                    {error, {route_rejected, Code, Reason}}
+            end;
+        {error, Code, _Avp} ->
+            {error, {invalid_request, Code}}
+    end.
+
+outbound_attempts(Attempts, Peers, PartnerPolicies, LocalIdentity, Realm, ApplicationId, Command) ->
+    lists:map(
+        fun(Attempt) ->
+            Attempt#{peers => [
+                Candidate
+             || Candidate <- maps:get(peers, Attempt),
+                outbound_candidate_allowed(
+                    Candidate,
+                    Peers,
+                    PartnerPolicies,
+                    LocalIdentity,
+                    Realm,
+                    ApplicationId,
+                    Command
+                )
+            ]}
+        end,
+        Attempts
+    ).
+
+outbound_candidate_allowed(
+    #{peer_id := PeerId},
+    Peers,
+    PartnerPolicies,
+    LocalIdentity,
+    Realm,
+    ApplicationId,
+    Command
+) ->
+    case lists:keyfind(PeerId, 1, [{maps:get(id, Peer), Peer} || Peer <- Peers]) of
+        {PeerId, Peer} ->
+            opendsc_routing:identity_key(maps:get(local_identity, Peer)) =:=
+                opendsc_routing:identity_key(LocalIdentity) andalso
+                opendsc_screening:check(
+                    outbound,
+                    Realm,
+                    ApplicationId,
+                    Command,
+                    maps:get(PeerId, PartnerPolicies, undefined)
+                ) =:= allow;
+        false ->
+            false
+    end.
+
+emit_attempt_event(#{ingress := undefined}, _Event, _Fields) ->
+    ok;
+emit_attempt_event(#{ingress := Owner}, Event, Fields) ->
+    ok = opendsc_registry:routing_event(Owner, Event, Fields).
+
+validate_application_answer(
+    #diameter_packet{} = Answer,
+    #{fields := #{application_id := ApplicationId}} = Context,
+    Request
+) ->
+    case {
+        ApplicationId,
+        (Answer#diameter_packet.header)#diameter_header.is_error,
+        maps:get(application_dictionary, Context, undefined)
+    } of
+        {16777251, _, _} ->
+            validate_s6a_answer(Answer, Request);
+        {_OtherId, true, _} ->
+            Answer;
+        {_OtherId, false, Dictionary} when
+            is_atom(Dictionary), Dictionary =/= undefined, Dictionary =/= ''
+        ->
+            case valid_dictionary_packet(Answer, Dictionary) of
+                true -> Answer;
+                false -> {error, {malformed_application_answer, invalid_dictionary_answer}}
+            end;
+        _ ->
+            Answer
+    end;
+validate_application_answer(Result, _, _) ->
+    Result.
+
 validate_s6a_answer(
     #diameter_packet{} = Answer,
-    #{fields := #{application_id := 16777251}},
     [#diameter_header{} = Header | Avps]
 ) ->
     Request = #diameter_packet{header = Header, avps = Avps},
@@ -970,12 +1459,24 @@ validate_s6a_answer(
         {error, #{result_code := Code} = Error} ->
             {error, {malformed_s6a_answer, Code, maps:get(failed_avp, Error, undefined)}}
     end;
-validate_s6a_answer(Result, _, _) ->
+validate_s6a_answer(Result, _) ->
     Result.
 
-attempt_timeout(Pool, RequestRef) ->
-    Configured = maps:get(timeout_ms, Pool, 1000),
-    case active_attempt_deadline(RequestRef, erlang:monotonic_time(millisecond) + Configured) of
+valid_dictionary_packet(#diameter_packet{msg = Message}, Dictionary) ->
+    try diameter_codec:encode(Dictionary, Message) of
+        #diameter_packet{} -> true
+    catch
+        _:_ -> false
+    end.
+
+attempt_timeout(Pool, Context) ->
+    Configured = min(
+        maps:get(timeout_ms, Pool, 1000),
+        maps:get(request_timeout_ms, Context, maps:get(timeout_ms, Pool, 1000))
+    ),
+    case active_attempt_deadline(
+        maps:get(request_ref, Context), erlang:monotonic_time(millisecond) + Configured
+    ) of
         {ok, Deadline} ->
             Remaining = Deadline - erlang:monotonic_time(millisecond),
             case Remaining > 0 of
@@ -989,11 +1490,18 @@ attempt_timeout(Pool, RequestRef) ->
 diameter_call(Service, Request, Peer, Context, Timeout, RequestRef) ->
     Parent = self(),
     {Pid, Monitor} = spawn_monitor(fun() ->
-        Result = diameter:call(Service, base, Request, [
-            {peer, Peer},
-            {extra, [#{}, Context]},
-            {timeout, Timeout}
-        ]),
+        Extra =
+            case maps:get(hosted_service, Context, false) of
+                true -> [Context];
+                false -> [#{}, Context]
+            end,
+        PeerOptions = [{peer, Peer}],
+        Result = diameter:call(
+            Service,
+            maps:get(application, Context, base),
+            Request,
+            PeerOptions ++ [{extra, Extra}, {timeout, Timeout}]
+        ),
         Parent ! {diameter_call_result, self(), Result}
     end),
     Deadline = erlang:monotonic_time(millisecond) + Timeout,
@@ -1110,15 +1618,13 @@ remote_applications(
 supports_application(Apps, App) ->
     lists:member(App, Apps) orelse lists:member(16#FFFFFFFF, Apps).
 
-forwarded(#{ingress := Owner} = Context, TargetOwner) ->
+forwarded(Context, TargetOwner) ->
     case context_peer_id(TargetOwner, Context) of
         undefined ->
             ok;
         Id ->
             Fields = (maps:get(fields, Context))#{route_peer_id => Id},
-            ok = opendsc_registry:routing_event(
-                Owner, <<"diameter.routing.forwarded">>, Fields
-            ),
+            emit_attempt_event(Context, <<"diameter.routing.forwarded">>, Fields),
             App = maps:get(application_id, Fields),
             Application =
                 case App of

@@ -22,8 +22,11 @@ to `opendsc_config_schema:schema/0`.
 | Parameter | Source | Type | Default | Valid values | Change class | Effect |
 | --- | --- | --- | --- | --- | --- | --- |
 | config_history_limit | bootstrap | Positive integer | 10 | Greater than zero | cold | startup failure |
+| application_modules | bootstrap | Application-Id to OTP alias/dictionary map | S6a | Each entry has a unique atom alias and a loaded release dictionary module exporting msg_header/1 and msg_name/2; every backend Application-Id must be mapped | cold | startup failure |
 | config_persist_retry_ms | bootstrap | Integer (ms) | 5000 | 1 through 3600000 | cold | startup failure |
 | legacy_inbound_listener_map | bootstrap | Peer-ID to endpoint-ID map | #{} | Nonempty binary keys/values with valid catalogue references; schema-1 import only | cold | startup failure |
+| backends | peer_file | Array of backend bindings | [] on migration | Schema 4 only; all entries validate atomically | cold | document rejection |
+| peers[].local_identity | peer_file | Diameter identity | primary identity | Existing primary or backend-hosted identity; changing an existing peer assignment is cold | warm/cold | document rejection |
 | peers[].listener_id | peer_file | Nonempty string | required inbound | Required inbound, forbidden outbound; compatible exclusive bootstrap catalogue reference | warm | document rejection |
 | peers[].transport | peer_file | Enum | tcp | tcp or sctp | warm | document rejection |
 | peers[].direction | peer_file | Enum | required | inbound or outbound; unknown JSON fields reject the complete document | warm | document rejection |
@@ -704,7 +707,8 @@ manager_state(BootVersion, Bootstrap, Store, BootSnapshot, Source, VersionConten
 startup_initial_state(Bootstrap, Store) ->
     Context = #{
         listener_catalogue => maps:get(listener_catalogue, Bootstrap),
-        legacy_inbound_listener_map => maps:get(legacy_inbound_listener_map, Bootstrap)
+        legacy_inbound_listener_map => maps:get(legacy_inbound_listener_map, Bootstrap),
+        primary_identity => maps:get(origin_host, Bootstrap)
     },
     case known_stored_versions(Store) of
         {ok, Known, Recovery} ->
@@ -806,11 +810,12 @@ merge_version_contents(Left, Right) ->
 startup_from_primary(Bootstrap, Store, Context, Primary, History, Known, Recovery) ->
     case decode_startup_document(Primary, Context, stored) of
         {ok, Operational, Metadata} ->
-            case
-                maps:get(migrated, Metadata) orelse
-                    lists:any(fun is_legacy_managed_document/1, History)
-            of
-                true ->
+            case {maps:get(source_schema, Metadata), maps:get(migrated, Metadata)} of
+                {3, true} ->
+                    startup_from_schema3_primary(
+                        Bootstrap, Store, Context, Primary, History, Known, Recovery, Operational
+                    );
+                {_, true} ->
                     startup_from_migrated_primary(
                         Bootstrap,
                         Store,
@@ -821,7 +826,7 @@ startup_from_primary(Bootstrap, Store, Context, Primary, History, Known, Recover
                         Recovery,
                         maps:get(source_schema, Metadata)
                     );
-                false ->
+                {_, false} ->
                     Version = maps:get(<<"version">>, Primary),
                     case prepare_startup_snapshot(Version, Operational, Bootstrap) of
                         {ok, Snapshot} ->
@@ -841,6 +846,27 @@ startup_from_primary(Bootstrap, Store, Context, Primary, History, Known, Recover
                             )
                     end
             end;
+        {error, Reason} ->
+            startup_from_recovery(Bootstrap, Store, Context, Reason, Known, Recovery)
+    end.
+
+startup_from_schema3_primary(
+    Bootstrap, Store, Context, Primary, History, Known, Recovery, Operational
+) ->
+    Version = maps:get(<<"version">>, Primary),
+    case prepare_startup_snapshot(Version, Operational, Bootstrap) of
+        {ok, Snapshot} ->
+            PrimaryVersions = version_contents([Primary | History]),
+            {ok, State0} = manager_state(
+                Version, Bootstrap, Store, Snapshot, primary, PrimaryVersions
+            ),
+            State1 = record_startup_publication_obligations(State0, History),
+            report_migration(#{migrated => true, source_schema => 3}, Version),
+            {ok, State1#{
+                startup_action => promote_lkg,
+                startup_document => maps:remove(<<"history">>, Primary),
+                history => History
+            }};
         {error, Reason} ->
             startup_from_recovery(Bootstrap, Store, Context, Reason, Known, Recovery)
     end.
@@ -912,9 +938,6 @@ migrated_documents([{Operational, _Source} | Rest], [Version | Versions], Acc) -
         {error, _} = Error ->
             Error
     end.
-
-is_legacy_managed_document(Document) ->
-    lists:member(maps:get(<<"schema_version">>, Document, 1), [1, 2]).
 
 record_startup_publication_obligations(State, History) ->
     Store0 = maps:get(store, State),
@@ -1052,7 +1075,8 @@ startup_resource_fallback(State) ->
     Store = maps:get(store, State),
     Context = #{
         listener_catalogue => maps:get(listener_catalogue, Bootstrap),
-        legacy_inbound_listener_map => maps:get(legacy_inbound_listener_map, Bootstrap)
+        legacy_inbound_listener_map => maps:get(legacy_inbound_listener_map, Bootstrap),
+        primary_identity => maps:get(origin_host, Bootstrap)
     },
     case known_stored_versions(Store) of
         {ok, Known, Recovery} ->
@@ -1109,7 +1133,7 @@ prepared_version({ok, _}, Version) -> Version;
 prepared_version({error, _}, _Version) -> undefined.
 
 report_migration(#{migrated := true, source_schema := Source}, Version) ->
-    Fields = #{source_schema_version => Source, target_schema_version => 3},
+    Fields = #{source_schema_version => Source, target_schema_version => 4},
     EventFields =
         case Version of
             undefined -> Fields;
@@ -1886,6 +1910,7 @@ decode_candidate(Document, State) ->
         source => runtime,
         listener_catalogue => maps:get(listener_catalogue, Bootstrap, #{}),
         legacy_inbound_listener_map => maps:get(legacy_inbound_listener_map, Bootstrap, #{}),
+        primary_identity => maps:get(origin_host, Bootstrap),
         current_metadata => current_metadata(State)
     },
     case opendsc_config_schema:decode(Document, Context) of
@@ -1919,31 +1944,75 @@ current_metadata(State) ->
 prepare_candidate(Operational, Metadata, Active, State) ->
     ActiveOperational = maps:get(operational, Active),
     Warm = not peers_unchanged(Operational, ActiveOperational),
-    case Warm andalso whereis(opendsc_service) =:= undefined of
+    ServiceUnavailable = whereis(opendsc_service) =:= undefined,
+    case peer_identity_changed(ActiveOperational, Operational) of
         true ->
-            report_migration(Metadata, undefined),
-            reject(State, preparing, [#{field => peers, reason => invalid_candidate}]);
+            reject(State, preparing, [#{field => peers, reason => cold_identity_change}]);
         false ->
-            Version = maps:get(high_water_version, State) + 1,
-            Bootstrap = maps:get(bootstrap, State),
-            Prepared = prepare_snapshot(Version, Operational, Bootstrap, Active),
-            report_migration(Metadata, prepared_version(Prepared, Version)),
-            case Prepared of
-                {ok, Snapshot} when Warm ->
-                    warm_candidate(Snapshot, State);
-                {ok, Snapshot} ->
-                    commit_candidate(Snapshot, State);
-                {error, #{diagnostics := Diagnostics}} ->
-                    reject(State, preparing, [
-                        compile_reason(Diagnostic)
-                     || Diagnostic <- Diagnostics
-                    ]);
-                {error, _} ->
-                    reject(State, preparing, [
-                        #{field => routes, reason => route_compilation_failed}
-                    ])
+            case backend_service_changed(ActiveOperational, Operational) of
+                true ->
+                    reject(State, preparing, [#{field => backends, reason => cold_backend_change}]);
+                false when Warm, ServiceUnavailable ->
+                    report_migration(Metadata, undefined),
+                    reject(State, preparing, [#{field => peers, reason => invalid_candidate}]);
+                false ->
+                    Version = maps:get(high_water_version, State) + 1,
+                    Bootstrap = maps:get(bootstrap, State),
+                    Prepared = prepare_snapshot(Version, Operational, Bootstrap, Active),
+                    report_migration(Metadata, prepared_version(Prepared, Version)),
+                    case Prepared of
+                        {ok, Snapshot} when Warm ->
+                            warm_candidate(Snapshot, State);
+                        {ok, Snapshot} ->
+                            commit_candidate(Snapshot, State);
+                        {error, #{diagnostics := Diagnostics}} ->
+                            reject(State, preparing, [
+                                compile_reason(Diagnostic)
+                             || Diagnostic <- Diagnostics
+                            ]);
+                        {error, _} ->
+                            reject(State, preparing, [
+                                #{field => routes, reason => route_compilation_failed}
+                            ])
+                    end
             end
     end.
+
+backend_service_changed(OldOperational, NewOperational) ->
+    backend_service_bindings(OldOperational) =/= backend_service_bindings(NewOperational).
+
+backend_service_bindings(Operational) ->
+    lists:sort([
+        {
+            maps:get(id, Backend),
+            maps:get(module, Backend),
+            opendsc_routing:identity_key(maps:get(local_identity, Backend)),
+            lists:sort(maps:get(applications, Backend))
+        }
+     || Backend <- maps:get(backends, Operational, [])
+    ]).
+
+peer_identity_changed(OldOperational, NewOperational) ->
+    NewPeers = peers_by_id(NewOperational),
+    lists:any(
+        fun({Id, OldPeer}) ->
+            case maps:find(Id, NewPeers) of
+                {ok, NewPeer} ->
+                    identities_differ(
+                        maps:get(local_identity, OldPeer, undefined),
+                        maps:get(local_identity, NewPeer, undefined)
+                    );
+                error ->
+                    false
+            end
+        end,
+        maps:to_list(peers_by_id(OldOperational))
+    ).
+
+identities_differ(undefined, undefined) ->
+    false;
+identities_differ(OldIdentity, NewIdentity) ->
+    opendsc_config_schema:identity(OldIdentity) =/= opendsc_config_schema:identity(NewIdentity).
 
 %% Warm pipeline: arm the guard, run ordered peer actions with recorded inverses, then
 %% commit one snapshot or compensate in reverse. Unproven outcomes fail closed.
@@ -2567,7 +2636,7 @@ export_content(Stored, State) ->
                 {error, _} ->
                     {error, unavailable_version}
             end;
-        Version when Version =:= 2; Version =:= 3 ->
+        Version when Version =:= 2; Version =:= 3; Version =:= 4 ->
             {ok,
                 opendsc_config_store:canonical(
                     maps:without([<<"version">>, <<"sha256">>, <<"history">>], Stored)
@@ -2770,6 +2839,8 @@ legacy_recovery_usable(Document, State) ->
         2 ->
             true;
         3 ->
+            true;
+        4 ->
             true
     end.
 
@@ -2777,7 +2848,8 @@ decode_legacy_recovery(Document, State) ->
     Bootstrap = maps:get(bootstrap, State),
     Context = #{
         listener_catalogue => maps:get(listener_catalogue, Bootstrap),
-        legacy_inbound_listener_map => maps:get(legacy_inbound_listener_map, Bootstrap)
+        legacy_inbound_listener_map => maps:get(legacy_inbound_listener_map, Bootstrap),
+        primary_identity => maps:get(origin_host, Bootstrap)
     },
     decode_startup_document(Document, Context, stored).
 
@@ -2802,12 +2874,13 @@ prepare_valid_snapshot(Version, Operational, Bootstrap, Previous) ->
     Dictionaries = maps:get(application_dictionaries, Bootstrap, #{
         0 => opendsc_routing:base_dictionary()
     }),
-    Routing = opendsc_routing:compile(
+    Routing0 = opendsc_routing:compile(
         maps:get(routes, Operational),
         Peers,
         maps:get(default_route, Operational, undefined),
         Dictionaries
     ),
+    Routing = Routing0#{application_modules => maps:get(application_modules, Bootstrap)},
     case maps:get(diagnostics, Routing) of
         [] ->
             {ok, #{
@@ -2832,21 +2905,41 @@ prepare_valid_snapshot(Version, Operational, Bootstrap, Previous) ->
 
 valid_operational(
     #{
-        schema_version := 3,
+        schema_version := 4,
         peers := Peers,
+        backends := Backends,
         routes := Routes,
         partners := Partners,
         roles := Roles,
         sctp_parameter_sets := ParameterSets
     } = Operational
-) when is_list(Peers), is_list(Routes), is_list(Partners), is_list(Roles), is_map(ParameterSets) ->
+) when
+    is_list(Peers),
+    is_list(Backends),
+    is_list(Routes),
+    is_list(Partners),
+    is_list(Roles),
+    is_map(ParameterSets)
+->
     lists:all(
         fun
-            (#{id := Id, origin_host := Host}) -> is_binary(Id) andalso is_binary(Host);
-            (_) -> false
+            (#{id := Id, origin_host := Host, local_identity := LocalIdentity}) ->
+                is_binary(Id) andalso is_binary(Host) andalso is_binary(LocalIdentity);
+            (_) ->
+                false
         end,
         Peers
     ) andalso
+        lists:all(
+            fun
+                (#{id := Id, module := Module, local_identity := Identity, applications := Apps}) ->
+                    is_binary(Id) andalso is_atom(Module) andalso is_binary(Identity) andalso
+                        is_list(Apps);
+                (_) ->
+                    false
+            end,
+            Backends
+        ) andalso
         lists:all(
             fun
                 (#{realm := Realm}) -> is_binary(Realm);

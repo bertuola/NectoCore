@@ -2028,7 +2028,9 @@ prepare_unusable_primary(Source, #{peers_file := Primary} = Fixture, Bootstrap, 
         <<"application_id">> => 0, <<"match">> => Match
     },
     Candidate = runtime_document([Route]),
-    {ok, Operational, []} = opendsc_config:decode_operational(Candidate),
+    {ok, Operational, []} = opendsc_config:decode_operational(Candidate, #{
+        primary_identity => maps:get(origin_host, Bootstrap)
+    }),
     ?assertMatch(
         {error, #{reason := route_compilation_failed}},
         opendsc_config:prepare_snapshot(2, Operational, Bootstrap, undefined)
@@ -2065,7 +2067,7 @@ legacy_seed_migration_records_assigned_version_test() ->
             {ok, Bytes} = file:read_file(Primary),
             ?assertMatch(
                 #{
-                    <<"schema_version">> := 3,
+                    <<"schema_version">> := 4,
                     <<"version">> := 2,
                     <<"peers">> := [
                         #{<<"id">> := <<"legacy">>, <<"listener_id">> := <<"tcp-primary">>}
@@ -2079,12 +2081,12 @@ legacy_seed_migration_records_assigned_version_test() ->
                 #{
                     <<"version">> => 1,
                     <<"source_schema_version">> => 2,
-                    <<"target_schema_version">> => 3
+                    <<"target_schema_version">> => 4
                 },
                 #{
                     <<"version">> => 2,
                     <<"source_schema_version">> => 1,
-                    <<"target_schema_version">> => 3
+                    <<"target_schema_version">> => 4
                 }
             ],
             migration_events(captured_config_logs())
@@ -2108,12 +2110,12 @@ legacy_runtime_migration_records_conversion_before_apply_test() ->
                     #{
                         <<"version">> => 2,
                         <<"source_schema_version">> => 1,
-                        <<"target_schema_version">> => 3
+                        <<"target_schema_version">> => 4
                     },
                     #{
                         <<"version">> => 3,
                         <<"source_schema_version">> => 2,
-                        <<"target_schema_version">> => 3
+                        <<"target_schema_version">> => 4
                     }
                 ],
                 migration_events(Events)
@@ -2147,7 +2149,7 @@ legacy_conversion_does_not_imply_activation_test() ->
             ),
             Events = captured_config_logs(),
             ?assertEqual(
-                [#{<<"source_schema_version">> => 1, <<"target_schema_version">> => 3}],
+                [#{<<"source_schema_version">> => 1, <<"target_schema_version">> => 4}],
                 migration_events(Events)
             ),
             ?assertEqual([], event_versions(<<"config.applied">>, Events)),
@@ -2205,7 +2207,7 @@ legacy_last_known_good_migrates_under_new_version() ->
                     ?assertMatch(
                         #{
                             <<"version">> := 6,
-                            <<"schema_version">> := 3,
+                            <<"schema_version">> := 4,
                             <<"peers">> := [
                                 #{<<"id">> := <<"legacy">>, <<"listener_id">> := <<"spare">>}
                             ]
@@ -2263,12 +2265,12 @@ legacy_last_known_good_migrates_under_new_version() ->
                 #{
                     <<"version">> => 1,
                     <<"source_schema_version">> => 2,
-                    <<"target_schema_version">> => 3
+                    <<"target_schema_version">> => 4
                 },
                 #{
                     <<"version">> => 6,
                     <<"source_schema_version">> => 1,
-                    <<"target_schema_version">> => 3
+                    <<"target_schema_version">> => 4
                 }
             ],
             migration_events(Events)
@@ -2277,9 +2279,11 @@ legacy_last_known_good_migrates_under_new_version() ->
     end).
 
 legacy_recovery_migration_indexes_but_does_not_activate_orphans_test() ->
-    Prepare = fun(#{config_state_dir := StateDir} = Fixture, _Bootstrap, _Options) ->
+    Prepare = fun(#{config_state_dir := StateDir} = Fixture, Bootstrap, _Options) ->
         Prepared = prepare_legacy_recovery(Fixture, 5),
-        {ok, Operational, []} = opendsc_config:decode_operational(runtime_document([])),
+        {ok, Operational, []} = opendsc_config:decode_operational(runtime_document([]), #{
+            primary_identity => maps:get(origin_host, Bootstrap)
+        }),
         {ok, Orphan} = opendsc_config_store:document(9, Operational),
         Path = filename:join([StateDir, "versions", "9.json"]),
         ok = file:write_file(Path, opendsc_config_store:canonical(Orphan), [exclusive]),
@@ -2353,7 +2357,7 @@ legacy_recovery_promotion_retry_keeps_newer_primary() ->
                     {ok, LegacyExport} = opendsc_config:export(5),
                     ?assertMatch(
                         #{
-                            <<"schema_version">> := 3,
+                            <<"schema_version">> := 4,
                             <<"peers">> := [
                                 #{<<"id">> := <<"legacy">>, <<"listener_id">> := <<"spare">>}
                             ]
@@ -2561,7 +2565,10 @@ startup_refuses_when_both_sources_require_unavailable_sctp_test() ->
     try
         Prepare = fun(Fixture, Bootstrap, Options) ->
             Prepared = prepare_sctp_primary(seed, Fixture, Bootstrap, Options),
-            {ok, Operational, []} = opendsc_config:decode_operational(sctp_runtime_document()),
+            {ok, Operational, []} = opendsc_config:decode_operational(
+                sctp_runtime_document(),
+                #{primary_identity => maps:get(origin_host, Bootstrap)}
+            ),
             {ok, Document} = opendsc_config_store:document(2, Operational),
             {ok, Store} = opendsc_config_store:prepare(Options),
             {ok, _} = opendsc_config_store:promote(Store, Document),
@@ -2590,7 +2597,9 @@ startup_refuses_when_both_sources_require_unavailable_sctp_test() ->
 
 prepare_sctp_primary(Source, #{peers_file := Primary} = Fixture, Bootstrap, Options) ->
     Candidate = sctp_runtime_document(),
-    {ok, Operational, []} = opendsc_config:decode_operational(Candidate),
+    {ok, Operational, []} = opendsc_config:decode_operational(Candidate, #{
+        primary_identity => maps:get(origin_host, Bootstrap)
+    }),
     ?assertMatch({ok, _}, opendsc_config:prepare_snapshot(2, Operational, Bootstrap, undefined)),
     case Source of
         seed ->
@@ -2615,7 +2624,7 @@ startup_seed_allocates_above_known_versions_test_() ->
     ].
 
 startup_seed_allocates_above_known_versions(Highest) ->
-    Prepare = fun(#{peers_file := Primary, config_state_dir := StateDir} = Fixture, _, _) ->
+    Prepare = fun(#{peers_file := Primary, config_state_dir := StateDir} = Fixture, Bootstrap, _) ->
         Candidate = runtime_document([runtime_route(<<"new-seed.example.net">>)]),
         ok = file:write_file(Primary, json:encode(Candidate)),
         case Highest of
@@ -2623,7 +2632,9 @@ startup_seed_allocates_above_known_versions(Highest) ->
                 ok;
             9 ->
                 Orphan = runtime_document([runtime_route(<<"orphan.example.net">>)]),
-                {ok, Operational, []} = opendsc_config:decode_operational(Orphan),
+                {ok, Operational, []} = opendsc_config:decode_operational(Orphan, #{
+                    primary_identity => maps:get(origin_host, Bootstrap)
+                }),
                 {ok, Document} = opendsc_config_store:document(9, Operational),
                 Path = filename:join([StateDir, "versions", "9.json"]),
                 ok = file:write_file(Path, opendsc_config_store:canonical(Document), [exclusive]),
@@ -2661,9 +2672,11 @@ startup_seed_allocates_above_known_versions(Highest) ->
 startup_rejects_conflicting_recovery_version_test() ->
     PreviousTrap = process_flag(trap_exit, true),
     try
-        Prepare = fun(#{last_known_good := LastKnownGood} = Fixture, _, _) ->
+        Prepare = fun(#{last_known_good := LastKnownGood} = Fixture, Bootstrap, _) ->
             Different = runtime_document([runtime_route(<<"different.example.net">>)]),
-            {ok, Operational, []} = opendsc_config:decode_operational(Different),
+            {ok, Operational, []} = opendsc_config:decode_operational(Different, #{
+                primary_identity => maps:get(origin_host, Bootstrap)
+            }),
             {ok, Document} = opendsc_config_store:document(1, Operational),
             Bytes = opendsc_config_store:canonical(Document),
             ok = file:write_file(LastKnownGood, Bytes),
@@ -4830,7 +4843,7 @@ apply_export_strips_managed_base_metadata_test() ->
         ),
         {ok, Export} = opendsc_config:export(Version),
         Exported = json:decode(Export),
-        ?assertEqual(3, maps:get(<<"schema_version">>, Exported)),
+        ?assertEqual(4, maps:get(<<"schema_version">>, Exported)),
         ?assertNot(maps:is_key(<<"version">>, Exported)),
         ?assertNot(maps:is_key(<<"history">>, Exported)),
         ?assertNot(maps:is_key(<<"sha256">>, Exported)),
@@ -4842,6 +4855,7 @@ apply_export_strips_managed_base_metadata_test() ->
                 maps:without(
                     [
                         <<"schema_version">>,
+                        <<"backends">>,
                         <<"peers">>,
                         <<"routes">>,
                         <<"sctp_parameter_sets">>,

@@ -167,6 +167,7 @@ venv/
 config/local.config
 config/local.secret.exs
 test/fixtures/s6a/generated/
+test/fixtures/backend/generated/
 /generated/s6a_r19/
 
 # ============================================================

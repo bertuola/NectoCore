@@ -43,14 +43,15 @@ registered_manager_uses_redacted_status_callback_test() ->
 
 manager_rejects_version_content_alias_test() ->
     Operational = #{
-        schema_version => 3,
+        schema_version => 4,
+        backends => [],
         peers => [],
         routes => [],
         partners => [],
         roles => [],
         sctp_parameter_sets => #{}
     },
-    {ok, Snapshot} = opendsc_config:prepare_snapshot(9, Operational, #{}, undefined),
+    {ok, Snapshot} = opendsc_config:prepare_snapshot(9, Operational, default_bootstrap(), undefined),
     PreviousTrap = process_flag(trap_exit, true),
     try
         ?assertEqual(
@@ -73,14 +74,15 @@ manager_rejects_version_content_alias_test() ->
 
 manager_accepts_matching_version_content_test() ->
     Operational = #{
-        schema_version => 3,
+        schema_version => 4,
+        backends => [],
         peers => [],
         routes => [],
         partners => [],
         roles => [],
         sctp_parameter_sets => #{}
     },
-    {ok, Snapshot} = opendsc_config:prepare_snapshot(9, Operational, #{}, undefined),
+    {ok, Snapshot} = opendsc_config:prepare_snapshot(9, Operational, default_bootstrap(), undefined),
     {ok, Document} = opendsc_config_store:document(9, Operational),
     Digest = maps:get(<<"sha256">>, Document),
     {ok, Pid} = opendsc_config:start_link(#{
@@ -98,16 +100,76 @@ manager_accepts_matching_version_content_test() ->
         ok = gen_server:stop(Pid)
     end.
 
+schema3_startup_migrates_in_memory_without_rewriting_history_test() ->
+    opendsc_config_test_support:with_alarm_stub(fun() ->
+        opendsc_config_test_support:with_fixture("/tmp", fun(#{directory := Directory} = Fixture) ->
+            PrimaryPath = maps:get(peers_file, Fixture),
+            StateDir = maps:get(config_state_dir, Fixture),
+            VersionsDir = filename:join(StateDir, "versions"),
+            ok = file:make_dir(VersionsDir),
+            ok = file:change_mode(VersionsDir, 8#700),
+            Content = #{
+                <<"schema_version">> => 3,
+                <<"version">> => 1,
+                <<"peers">> => [],
+                <<"routes">> => [],
+                <<"partners">> => [],
+                <<"roles">> => []
+            },
+            Digest = binary:encode_hex(
+                crypto:hash(sha256, opendsc_config_store:canonical(Content)), lowercase
+            ),
+            Versioned = Content#{<<"sha256">> => Digest},
+            Primary = Versioned#{
+                <<"history">> => [#{<<"version">> => 1, <<"sha256">> => Digest}]
+            },
+            PrimaryBytes = opendsc_config_store:canonical(Primary),
+            VersionBytes = opendsc_config_store:canonical(Versioned),
+            LkgBytes = opendsc_config_store:canonical(Versioned),
+            ok = file:write_file(PrimaryPath, PrimaryBytes),
+            ok = file:change_mode(PrimaryPath, 8#600),
+            ok = write_private(filename:join(VersionsDir, "1.json"), VersionBytes),
+            ok = write_private(maps:get(last_known_good, Fixture), LkgBytes),
+            ReleaseRoot = filename:join(Directory, "release"),
+            ok = file:make_dir(ReleaseRoot),
+            {ok, Bootstrap} = opendsc_config:bootstrap(#{
+                origin_host => <<"opendsc.example.net">>,
+                origin_realm => <<"example.net">>,
+                listen_address => <<"127.0.0.1">>,
+                peers_file => PrimaryPath,
+                config_state_dir => StateDir,
+                alarm_history_path => filename:join(StateDir, "alarm-history.bin")
+            }),
+            {ok, Store} = opendsc_config_store:prepare(#{
+                peers_file => PrimaryPath,
+                config_state_dir => StateDir,
+                release_root => ReleaseRoot
+            }),
+            {ok, Pid} = opendsc_config:start_link(#{bootstrap => Bootstrap, store => Store}),
+            try
+                ok = opendsc_config:commit_boot(),
+                {ok, _} = opendsc_config:confirm_start(),
+                {ok, #{operational := #{schema_version := 4}}} = opendsc_config:snapshot(),
+                ?assertEqual(PrimaryBytes, file_bytes(PrimaryPath)),
+                ?assertEqual(VersionBytes, file_bytes(filename:join(VersionsDir, "1.json"))),
+                ?assertEqual(LkgBytes, file_bytes(maps:get(last_known_good, Fixture)))
+            after
+                ok = gen_server:stop(Pid)
+            end
+        end)
+    end).
+
 manager_high_water_includes_known_history_test() ->
     Operational = #{
-        schema_version => 3,
+        schema_version => 4,
+        backends => [],
         peers => [],
         routes => [],
         partners => [],
         roles => [],
         sctp_parameter_sets => #{}
     },
-    {ok, Snapshot} = opendsc_config:prepare_snapshot(5, Operational, #{}, undefined),
+    {ok, Snapshot} = opendsc_config:prepare_snapshot(5, Operational, default_bootstrap(), undefined),
     {ok, Document} = opendsc_config_store:document(5, Operational),
     SnapshotDigest = maps:get(<<"sha256">>, Document),
     {ok, Pid} = opendsc_config:start_link(#{
@@ -169,6 +231,70 @@ backup_snapshot_pins_one_durable_generation_test() ->
         ?assertEqual([1, 2], lists:sort(HistoryVersions)),
         ?assertEqual(1, maps:get(generation, Before)),
         ?assertNotEqual(maps:get(primary, Before), maps:get(primary, Captured))
+    end).
+
+peer_identity_change_is_cold_test() ->
+    with_manager(initial_identity_document(), fun(_Fixture) ->
+        ?assertMatch(
+            {error, #{reasons := [#{reason := cold_identity_change}]}},
+            opendsc_config:apply(1, identity_document(<<"hss.example.net">>))
+        )
+    end).
+
+backend_service_binding_change_is_cold_test() ->
+    Initial = identity_document(<<"opendsc.example.net">>),
+    with_manager(Initial, fun(_Fixture) ->
+        [Backend] = maps:get(<<"backends">>, Initial),
+        Candidate = Initial#{
+            <<"backends">> => [
+                Backend#{<<"local_identity">> => <<"alternate-hss.example.net">>}
+            ]
+        },
+        ?assertMatch(
+            {error, #{reasons := [#{reason := cold_backend_change}]}},
+            opendsc_config:apply(1, Candidate)
+        )
+    end).
+
+backend_alarm_threshold_change_is_hot_test() ->
+    Initial = identity_document(<<"opendsc.example.net">>),
+    with_manager(Initial, fun(_Fixture) ->
+        [Backend] = maps:get(<<"backends">>, Initial),
+        Candidate = Initial#{
+            <<"backends">> => [
+                Backend#{
+                    <<"alarm_raise_count">> => 8,
+                    <<"alarm_clear_count">> => 3,
+                    <<"alarm_window_ms">> => 30000
+                }
+            ]
+        },
+        ?assertMatch(
+            {ok, #{outcome := applied, version := 2}},
+            opendsc_config:apply(1, Candidate)
+        ),
+        {ok, Snapshot} = opendsc_config:snapshot(),
+        [AppliedBackend] = maps:get(backends, maps:get(operational, Snapshot)),
+        ?assertEqual(8, maps:get(alarm_raise_count, AppliedBackend)),
+        ?assertEqual(3, maps:get(alarm_clear_count, AppliedBackend)),
+        ?assertEqual(30000, maps:get(alarm_window_ms, AppliedBackend))
+    end).
+
+service_start_rejects_backend_without_behavior_test() ->
+    ?assertMatch(
+        {ok, _, _},
+        opendsc_config_schema:decode(backend_document(opendsc_config), #{
+            listener_catalogue => #{},
+            legacy_inbound_listener_map => #{},
+            primary_identity => <<"opendsc.example.net">>,
+            source => seed
+        })
+    ),
+    with_manager(backend_document(opendsc_config), fun(_Fixture) ->
+        ?assertEqual(
+            {error, {invalid_backend, <<"hss">>, missing_backend_behaviour}},
+            opendsc_service:start_link()
+        )
     end).
 
 backup_snapshot_waits_for_pending_persistence_test() ->
@@ -236,13 +362,16 @@ backup_snapshot_timeout_returns_no_artifact_test() ->
     end).
 
 with_backup_manager(Fun) ->
+    with_manager(backup_document(), Fun).
+
+with_manager(Document, Fun) ->
     opendsc_config_test_support:with_alarm_stub(fun() ->
         opendsc_config_test_support:with_fixture("/tmp", fun(#{directory := Directory} = Fixture) ->
             Primary = maps:get(peers_file, Fixture),
             StateDir = maps:get(config_state_dir, Fixture),
             ReleaseRoot = filename:join(Directory, "release"),
             ok = file:make_dir(ReleaseRoot),
-            ok = opendsc_config_test_support:write_document(Fixture, backup_document()),
+            ok = opendsc_config_test_support:write_document(Fixture, Document),
             {ok, Bootstrap} = opendsc_config:bootstrap(#{
                 origin_host => <<"opendsc.example.net">>,
                 origin_realm => <<"example.net">>,
@@ -267,6 +396,62 @@ with_backup_manager(Fun) ->
         end)
     end).
 
+identity_document(PeerIdentity) ->
+    #{
+        <<"schema_version">> => 4,
+        <<"backends">> => [
+            #{
+                <<"id">> => <<"hss">>,
+                <<"module">> => <<"opendsc_app">>,
+                <<"local_identity">> => <<"hss.example.net">>,
+                <<"applications">> => [16777251]
+            }
+        ],
+        <<"peers">> => [identity_peer(PeerIdentity)],
+        <<"routes">> => [],
+        <<"partners">> => [],
+        <<"roles">> => []
+    }.
+
+identity_peer(PeerIdentity) ->
+    #{
+        <<"id">> => <<"out">>,
+        <<"origin_host">> => <<"mme.example.net">>,
+        <<"origin_realm">> => <<"example.net">>,
+        <<"direction">> => <<"outbound">>,
+        <<"address">> => <<"127.0.0.2">>,
+        <<"port">> => 3868,
+        <<"local_address">> => <<"127.0.0.1">>,
+        <<"local_identity">> => PeerIdentity
+    }.
+
+backend_document(Module) ->
+    #{
+        <<"schema_version">> => 4,
+        <<"backends">> => [
+            #{
+                <<"id">> => <<"hss">>,
+                <<"module">> => atom_to_binary(Module),
+                <<"local_identity">> => <<"hss.example.net">>,
+                <<"applications">> => [16777251]
+            }
+        ],
+        <<"peers">> => [],
+        <<"routes">> => [],
+        <<"partners">> => [],
+        <<"roles">> => []
+    }.
+
+initial_identity_document() ->
+    opendsc_config_test_support:document([
+        maps:remove(
+            <<"local_identity">>,
+            identity_peer(
+                <<"opendsc.example.net">>
+            )
+        )
+    ]).
+
 backup_document() ->
     #{<<"schema_version">> => 2, <<"peers">> => [], <<"routes">> => []}.
 
@@ -280,3 +465,23 @@ backup_artifacts(Directory) ->
      || Name <- file_names(Directory),
         filename:extension(Name) =:= ".bak"
     ].
+
+write_private(Path, Bytes) ->
+    {ok, File} = file:open(Path, [write, raw, binary, exclusive]),
+    try
+        ok = file:change_mode(Path, 8#600),
+        ok = file:write(File, Bytes)
+    after
+        ok = file:close(File)
+    end.
+
+file_bytes(Path) ->
+    {ok, Bytes} = file:read_file(Path),
+    Bytes.
+
+default_bootstrap() ->
+    #{
+        application_modules => #{
+            16777251 => #{alias => s6a, dictionary => opendsc_s6a_r19}
+        }
+    }.

@@ -50,6 +50,7 @@ state directory or point either setting into the release tree.
 | listen_address | bootstrap | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1 | cold | startup failure |
 | peers_file | bootstrap | Nonempty filesystem path | required | Nonempty path without NUL; unreadable or invalid sources fail explicitly | cold | startup failure |
 | config_state_dir | bootstrap | Absolute filesystem path | required | Private absolute directory outside release artifacts; no NUL | cold | startup failure |
+| application_modules | bootstrap | Application-Id to OTP alias/dictionary map | S6a | Each entry has a unique atom alias and a loaded release dictionary module exporting `msg_header/1` and `msg_name/2`; every backend Application-Id must be mapped | cold | startup failure |
 | config_history_limit | bootstrap | Positive integer | 10 | Greater than zero | cold | startup failure |
 | config_persist_retry_ms | bootstrap | Integer (ms) | 5000 | 1 through 3600000 | cold | startup failure |
 | legacy_inbound_listener_map | bootstrap | Peer-ID to endpoint-ID map | #{} | Nonempty binary keys/values with valid catalogue references; schema-1 import only | cold | startup failure |
@@ -97,25 +98,46 @@ not fall back to volatile history. Existing Windows startup disables F5 with a
 diagnostic; F10's required behavior when alarm support is unavailable remains
 an open acceptance item.
 
+`application_modules` is a cold bootstrap map from numeric Application-Id to
+an OTP application alias and dictionary module. S6a is supplied by default;
+add another entry in `sys.config`, for example
+`{application_modules, #{424242 => #{alias => test_backend, dictionary => opendsc_backend_test}}}`.
+The dictionary module must be available in the release and export
+`msg_header/1` and `msg_name/2`; every backend binding must use a mapped
+Application-Id and aliases must be unique.
+
 ## Peer file
 
 The root is a JSON object containing a required `peers` array.
-`schema_version` is 3 for managed current documents; absent or 1/2 imports legacy data.
+`schema_version` is 4 for managed current documents; absent or 1/2/3 imports legacy data.
 The optional sibling `routes` array defaults to `[]`; `default_route` is optional.
 Unknown fields, duplicate JSON keys, non-whitespace trailing data, invalid
 entries and unresolved references reject the complete document. Schema 3
-recognizes `partners` and `roles`; other policy, backend and TLS fields reject.
+recognizes `partners` and `roles`; schema 4 adds the optional `backends` array.
+TLS fields remain unsupported.
 See [the peer example](../config/peers.json).
 
 Bootstrap settings and listener catalogue capacity are cold. Peer definitions
 and their assignments to preconfigured listener endpoints are warm; routes and
-the default route are hot. `schema_version` is import-format metadata, not a
-runtime setting. Invalid peer-file fields reject the complete document; invalid
-runtime candidates are rejected without changing the active version.
+the default route are hot. Hosted identities and backend bindings are cold.
+`schema_version` is import-format metadata, not a runtime setting. Invalid
+peer-file fields reject the complete document; invalid runtime candidates are
+rejected without changing the active version.
 
 | Parameter | Source | Type | Default | Valid values | Change class | Effect |
 |---|---|---|---|---|---|---|
-| schema_version | peer_file | Integer | 1 | Absent or 1/2 imports legacy configuration; 3 is current; other versions reject | format metadata | document rejection |
+| schema_version | peer_file | Integer | 1 | Absent or 1/2/3 imports legacy configuration; 4 is current; other versions reject | format metadata | document rejection |
+| backends | peer_file | Array | [] | Schema 4; each binding names one existing backend module, local identity, application IDs and bounded callback/duplicate policy | cold | document rejection |
+| backends[].module | peer_file | Module name | required | Resolved only to an existing atom; module must implement `opendsc_backend` | cold | hosted service startup failure |
+| backends[].local_identity | peer_file | Diameter identity | required | Must not conflict with a different identity's application ownership | cold | document rejection |
+| backends[].applications | peer_file | Application-Id array | required | Nonempty, unique supported application IDs; conflicts reject the candidate | cold | document rejection |
+| backends[].answer_timeout_ms | peer_file | Integer (ms) | 1000 | 100 through 5000 | hot | callback timeout |
+| backends[].duplicate_handling | peer_file | Boolean | true | Whether middleware requests use the duplicate store | hot | duplicate policy |
+| backends[].duplicate_window_ms | peer_file | Integer (ms) | 240000 | 1 through 240000 | hot | answer retention |
+| backends[].application_duplicate_detection | peer_file | Boolean | false | Declares backend-level duplicate detection; does not change middleware handling | hot | documentation and policy |
+| backends[].alarm_raise_count | peer_file | Positive integer | 5 | 1 through 100000; failure or timeout count that raises the alarm | hot | document rejection |
+| backends[].alarm_clear_count | peer_file | Positive integer | 2 | 1 through 99999 and below alarm_raise_count; clear when recent count is lower | hot | document rejection |
+| backends[].alarm_window_ms | peer_file | Integer (ms) | 60000 | 1 through 86400000; rolling window for both thresholds | hot | document rejection |
 | peers[].listener_id | peer_file | Nonempty string | required inbound | Required inbound, forbidden outbound; compatible exclusive bootstrap catalogue reference | warm | document rejection |
 | peers[].id | peer_file | Nonempty string | required | Unique within the file; duplicates and unknown fields reject the complete document | warm | document rejection |
 | peers[].origin_host | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot; duplicate hosts are case-insensitive | warm | document rejection |
@@ -147,13 +169,13 @@ claims it. Shared or ambiguous legacy assignments require explicit cold
 migration and coordinated remote endpoint changes. Schema-2 documents retain
 resolved `listener_id` values and ignore import mappings.
 
-A schema-1/2 last-known-good must have a valid version and digest. Migration
-assigns a new version and attempts schema-3 promotion after successful startup;
+A schema-1/2/3 last-known-good must have a valid version and digest. Migration
+assigns a new version and attempts schema-4 promotion after successful startup;
 fallback never rewrites primary. `config.migrated` records conversions without
 implying activation. Managed schema-1 primaries and their referenced history
 are also digest-validated and migrated together during startup. The cold
 listener map is applied independently to each schema-1 source; successful
-startup publishes schema-3 current and retained history at new versions above
+startup publishes schema-4 current and retained history at new versions above
 the managed versions. Remote endpoint changes still require coordinated cold
 migration; this is not a warm conversion.
 
@@ -619,8 +641,8 @@ The request path consumes the captured policy generation for ingress and
 egress screening, selects relay or proxy behavior independently of routing,
 and applies only the proven DRMP removal profile in proxy mode. The F12 feature
 remains incomplete: conditional AVP semantics, full enum domains, broader
-removal proofs, independent interoperability, and full acceptance are still
-open gates.
+removal proofs, and full local acceptance are still open gates. Independent
+stack interoperability is optional.
 
 An optional peer `s6a_node_type` may be `mme`, `sgsn`, or `combined`.
 Only set it for the configured peer itself: OpenDSC uses it when the admitted

@@ -71,6 +71,81 @@ events() ->
             alarm_fields()
         ),
         definition(
+            <<"backend.answered">>,
+            <<"A backend produced a valid answer.">>,
+            info,
+            [
+                {backend_id, <<"Configured backend identifier.">>},
+                {application_id, <<"Diameter application identifier.">>},
+                {command_code, <<"Diameter command code.">>},
+                {result_class, <<"Base result, experimental result, or complete answer.">>}
+            ]
+        ),
+        definition(
+            <<"backend.deadline_exceeded">>,
+            <<"A backend callback exceeded its configured deadline.">>,
+            warning,
+            [
+                {backend_id, <<"Configured backend identifier.">>},
+                {application_id, <<"Diameter application identifier.">>}
+            ]
+        ),
+        definition(
+            <<"backend.duplicate.evicted">>,
+            <<"The oldest completed backend duplicate answer was evicted.">>,
+            warning,
+            [{reason, <<"Bounded eviction reason.">>}]
+        ),
+        definition(
+            <<"backend.duplicate.joined">>,
+            <<"A middleware duplicate joined an in-flight backend request.">>,
+            debug,
+            [{backend_id, <<"Configured backend identifier.">>}]
+        ),
+        definition(
+            <<"backend.duplicate.replayed">>,
+            <<"A middleware duplicate received a stored backend answer.">>,
+            debug,
+            [{backend_id, <<"Configured backend identifier.">>}]
+        ),
+        definition(
+            <<"backend.duplicate.store_full">>,
+            <<"A backend request was rejected because every duplicate-store record is in flight.">>,
+            warning,
+            [{backend_id, <<"Configured backend identifier.">>}]
+        ),
+        definition(
+            <<"backend.failed">>,
+            <<"A backend crashed or returned an invalid result.">>,
+            warning,
+            [
+                {backend_id, <<"Configured backend identifier.">>},
+                {application_id, <<"Diameter application identifier.">>},
+                {reason, <<"Bounded backend failure category.">>}
+            ]
+        ),
+        definition(
+            <<"backend.request.delivered">>,
+            <<"A permitted request was delivered to a backend.">>,
+            info,
+            [
+                {backend_id, <<"Configured backend identifier.">>},
+                {application_id, <<"Diameter application identifier.">>},
+                {command_code, <<"Diameter command code.">>}
+            ]
+        ),
+        definition(
+            <<"backend.request.sent">>,
+            <<"A backend-originated request entered the outbound routing path.">>,
+            info,
+            [
+                {backend_id, <<"Configured backend identifier.">>},
+                {application_id, <<"Diameter application identifier.">>},
+                {command_code, <<"Diameter command code.">>},
+                {outcome, <<"Bounded send outcome category.">>}
+            ]
+        ),
+        definition(
             <<"config.bootstrap_invalid">>,
             <<"Invalid bootstrap configuration prevents startup.">>,
             error,
@@ -670,6 +745,7 @@ sensitivity(imsi_mnc_digits) -> never_log;
 sensitivity(msisdn_country_code_length) -> never_log;
 sensitivity(peer_id) -> configured_identifier;
 sensitivity(partner_id) -> configured_identifier;
+sensitivity(backend_id) -> configured_identifier;
 sensitivity(alarm_object_id) -> configured_identifier;
 sensitivity(route_peer_id) -> configured_identifier;
 sensitivity(session_id_hash) -> derived_correlation;
@@ -770,6 +846,8 @@ allowed_fields() ->
     lists:usort(
         common_fields() ++
             [
+                backend_id,
+                result_class,
                 reason,
                 previous_state,
                 new_state,

@@ -11,10 +11,11 @@
     "| listen_address | bootstrap | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1 | cold | startup failure |\n",
     "| peers_file | bootstrap | Nonempty filesystem path | required | Nonempty path without NUL; unreadable or invalid sources fail explicitly | cold | startup failure |\n",
     "| config_state_dir | bootstrap | Absolute filesystem path | required | Private absolute directory outside release artifacts; no NUL | cold | startup failure |\n",
+    "| application_modules | bootstrap | Application-Id to OTP alias/dictionary map | S6a | Each entry has a unique atom alias and a loaded release dictionary module exporting msg_header/1 and msg_name/2; every backend Application-Id must be mapped | cold | startup failure |\n",
     "| config_history_limit | bootstrap | Positive integer | 10 | Greater than zero | cold | startup failure |\n",
     "| config_persist_retry_ms | bootstrap | Integer (ms) | 5000 | 1 through 3600000 | cold | startup failure |\n",
     "| legacy_inbound_listener_map | bootstrap | Peer-ID to endpoint-ID map | #{} | Nonempty binary keys/values with valid catalogue references; schema-1 import only | cold | startup failure |\n",
-    "| schema_version | peer_file | Integer | 1 | Absent or 1, 2 imports existing configuration; 3 is current; other versions reject | format metadata | document rejection |\n",
+    "| schema_version | peer_file | Integer | 1 | Absent or 1-3 imports existing configuration; 4 is current; other versions reject | format metadata | document rejection |\n",
     "| peers[].listener_id | peer_file | Nonempty string | required inbound | Required inbound, forbidden outbound; compatible exclusive bootstrap catalogue reference | warm | document rejection |\n",
     "| listen_port | bootstrap | Integer | 3868 | 1 through 65535 | cold | startup failure |\n",
     "| listen_device | bootstrap | Linux interface or VRF device name | optional | 1 to 15 bytes, no slash or whitespace; binds the TCP listener to the device (SO_BINDTODEVICE) | cold | startup failure |\n",
@@ -37,6 +38,11 @@
     "| alarm_memory_clear_threshold | bootstrap | Number | 0.6 | 0 through 1 and less than the os_mon raise threshold | cold | startup failure |\n",
     "| alarm_disk_clear_threshold | bootstrap | Number | 0.7 | 0 through 1 and less than the os_mon raise threshold | cold | startup failure |\n",
     "| peers[].id | peer_file | Nonempty string | required | Unique within the file; duplicates and unknown fields reject the complete document | warm | document rejection |\n",
+    "| peers[].local_identity | peer_file | Diameter identity | primary identity | Existing primary or backend-hosted identity; changing an existing peer assignment is cold | warm/cold | document rejection |\n",
+    "| backends | peer_file | Array of backend bindings | [] on migration | Schema 4 only; all entries validate atomically | cold | document rejection |\n",
+    "| backends[].alarm_raise_count | peer_file | Positive integer | 5 | 1 through 100000; failure or timeout count that raises the alarm | hot | document rejection |\n",
+    "| backends[].alarm_clear_count | peer_file | Positive integer | 2 | 1 through 99999 and below alarm_raise_count; clear when recent count is lower | hot | document rejection |\n",
+    "| backends[].alarm_window_ms | peer_file | Integer (ms) | 60000 | 1 through 86400000; rolling window for both thresholds | hot | document rejection |\n",
     "| peers[].origin_host | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot; duplicate hosts are case-insensitive | warm | document rejection |\n",
     "| peers[].origin_realm | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | warm | document rejection |\n",
     "| peers[].direction | peer_file | Enum | required | inbound or outbound; unknown JSON fields reject the complete document | warm | document rejection |\n",
@@ -109,7 +115,8 @@
     alarm_disk_clear_threshold := number(),
     routes => [route()],
     default_route => map() | undefined,
-    application_dictionaries => map()
+    application_dictionaries => map(),
+    application_modules => #{non_neg_integer() => #{alias := atom(), dictionary := module()}}
 }.
 -doc "Validated startup peer configuration decoded from the peer file. Introduced in 0.1.0. Unreleased F10 addition.".
 -type peer() :: #{
@@ -127,7 +134,8 @@
     port => 1..65535,
     bind_device => binary(),
     sctp_parameters => binary(),
-    sctp_params => opendsc_sctp_params:params()
+    sctp_params => opendsc_sctp_params:params(),
+    local_identity => host()
 }.
 -doc "Startup relay route keyed by realm and optionally Application-Id. Introduced in 0.1.0. Unreleased F10 addition.".
 -type route() :: #{
@@ -139,10 +147,25 @@
     timeout_ms := 100..5000,
     failover := #{on_timeout := boolean(), result_codes := [3000..5999]}
 }.
--doc "Coherently decoded startup peers and routes. Introduced in 0.1.0. Unreleased F10 addition.".
+-doc "Validated backend binding with a loaded module atom and hosted application set. Introduced in 0.1.0. Unreleased F13 addition.".
+-type backend_binding() :: #{
+    id := binary(),
+    module := module(),
+    local_identity := host(),
+    applications := [non_neg_integer()],
+    answer_timeout_ms := 100..5000,
+    duplicate_handling := boolean(),
+    duplicate_window_ms := 1..240000,
+    application_duplicate_detection := boolean(),
+    alarm_raise_count := pos_integer(),
+    alarm_clear_count := pos_integer(),
+    alarm_window_ms := pos_integer()
+}.
+-doc "Complete normalized operational document, including schema-4 backend bindings. Introduced in 0.1.0. Unreleased F13 addition.".
 -type operational() :: #{
-    schema_version := 3,
+    schema_version := 4,
     peers := [peer()],
+    backends := [backend_binding()],
     routes := [route()],
     partners := [map()],
     roles := [map()],
@@ -153,10 +176,21 @@
 -type context() :: #{
     listener_catalogue => map(),
     legacy_inbound_listener_map => #{binary() => binary()},
+    primary_identity => binary(),
     source => seed | runtime | stored,
     current_metadata => map()
 }.
--export_type([listener/0, config/0, host/0, peer/0, peer_id/0, realm/0, route/0, operational/0]).
+-export_type([
+    listener/0,
+    config/0,
+    host/0,
+    peer/0,
+    peer_id/0,
+    realm/0,
+    route/0,
+    backend_binding/0,
+    operational/0
+]).
 -export_type([context/0]).
 -export([
     bootstrap/1,
@@ -198,7 +232,39 @@ schema() ->
             none,
             required,
             <<"Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot">>,
-            [opendsc_app, opendsc_config, opendsc_registry, opendsc_service]
+            [opendsc, opendsc_app, opendsc_config, opendsc_registry, opendsc_service]
+        ),
+        manager_reader(
+            schema_entry(
+                backends,
+                peer_file,
+                <<"Array of backend bindings">>,
+                none,
+                <<"[] on migration">>,
+                <<"Schema 4 only; all entries validate atomically">>,
+                cold,
+                document_rejection,
+                [
+                    opendsc,
+                    opendsc_backend_health,
+                    opendsc_config_store,
+                    opendsc_diameter_cb,
+                    opendsc_service
+                ]
+            )
+        ),
+        manager_reader(
+            schema_entry(
+                <<"peers[].local_identity">>,
+                peer_file,
+                <<"Diameter identity">>,
+                none,
+                <<"primary identity">>,
+                <<"Existing primary or backend-hosted identity; changing an existing peer assignment is cold">>,
+                <<"warm/cold">>,
+                document_rejection,
+                [opendsc, opendsc_diameter_cb, opendsc_service]
+            )
         ),
         bootstrap_schema(
             listen_address,
@@ -223,6 +289,16 @@ schema() ->
             required,
             <<"Private absolute directory outside release artifacts; no NUL">>,
             [opendsc_backup, opendsc_config, opendsc_config_store]
+        ),
+        manager_reader(
+            bootstrap_schema(
+                application_modules,
+                <<"Application-Id to OTP alias/dictionary map">>,
+                none,
+                <<"S6a">>,
+                <<"Each entry has a unique atom alias and a loaded release dictionary module exporting msg_header/1 and msg_name/2; every backend Application-Id must be mapped">>,
+                [opendsc, opendsc_config_schema, opendsc_service, opendsc_diameter_cb]
+            )
         ),
         manager_reader(
             bootstrap_schema(
@@ -260,7 +336,7 @@ schema() ->
             <<"Integer">>,
             none,
             1,
-            <<"Absent or 1, 2 imports existing configuration; 3 is current; other versions reject">>,
+            <<"Absent or 1-3 imports existing configuration; 4 is current; other versions reject">>,
             format_metadata,
             document_rejection,
             [opendsc_config]
@@ -588,6 +664,30 @@ schema() ->
             [opendsc_config]
         ),
         route_schema(
+            <<"backends[].alarm_raise_count">>,
+            <<"Positive integer">>,
+            none,
+            5,
+            <<"1 through 100000; failure or timeout count that raises the alarm">>,
+            [opendsc_backend_health, opendsc_diameter_cb]
+        ),
+        route_schema(
+            <<"backends[].alarm_clear_count">>,
+            <<"Positive integer">>,
+            none,
+            2,
+            <<"1 through 99999 and below alarm_raise_count; clear when recent count is lower">>,
+            [opendsc_backend_health, opendsc_diameter_cb]
+        ),
+        route_schema(
+            <<"backends[].alarm_window_ms">>,
+            <<"Integer">>,
+            <<"ms">>,
+            60000,
+            <<"1 through 86400000; rolling window for both thresholds">>,
+            [opendsc_backend_health, opendsc_diameter_cb]
+        ),
+        route_schema(
             routes,
             <<"Array">>,
             none,
@@ -597,6 +697,7 @@ schema() ->
                 opendsc_alarm_conditions,
                 opendsc_alarm_sup,
                 opendsc_config,
+                opendsc_diameter_cb,
                 opendsc_registry,
                 opendsc_routing,
                 opendsc_service
@@ -815,6 +916,7 @@ bootstrap(Input) when is_map(Input) ->
             incoming_maxlen => integer(
                 required(incoming_maxlen, C), incoming_maxlen, 20, 16777215
             ),
+            application_modules => application_modules(maps:get(application_modules, C, #{})),
             drain_timeout_ms => integer(
                 required(drain_timeout_ms, C), drain_timeout_ms, 1000, 300000
             ),
@@ -873,6 +975,53 @@ bootstrap(_) ->
     {error, #{
         event => <<"config.bootstrap_invalid">>, setting => bootstrap, reason => invalid_type
     }}.
+
+application_modules(Overrides) when is_map(Overrides) ->
+    Defaults = #{16777251 => #{alias => s6a, dictionary => opendsc_s6a_r19}},
+    Modules = maps:merge(Defaults, Overrides),
+    Normalized = maps:map(
+        fun(ApplicationId, Binding) -> application_module(ApplicationId, Binding) end,
+        Modules
+    ),
+    Aliases = [maps:get(alias, Binding) || Binding <- maps:values(Normalized)],
+    ensure(
+        length(Aliases) =:= length(lists:usort(Aliases)),
+        application_modules,
+        duplicate_alias
+    ),
+    Normalized;
+application_modules(_) ->
+    invalid(application_modules, invalid_structure).
+
+application_module(ApplicationId, Binding) when
+    is_integer(ApplicationId),
+    ApplicationId > 0,
+    ApplicationId =< 16#FFFFFFFF,
+    is_map(Binding)
+->
+    ensure(
+        lists:sort(maps:keys(Binding)) =:= [alias, dictionary],
+        application_modules,
+        invalid_binding
+    ),
+    Alias = maps:get(alias, Binding),
+    Dictionary = maps:get(dictionary, Binding),
+    ensure(is_atom(Alias), application_modules, invalid_alias),
+    ensure(is_atom(Dictionary), application_modules, invalid_dictionary),
+    case code:ensure_loaded(Dictionary) of
+        {module, Dictionary} ->
+            ensure(
+                erlang:function_exported(Dictionary, msg_header, 1) andalso
+                    erlang:function_exported(Dictionary, msg_name, 2),
+                application_modules,
+                invalid_dictionary
+            ),
+            Binding;
+        {error, _} ->
+            invalid(application_modules, dictionary_unavailable)
+    end;
+application_module(_, _) ->
+    invalid(application_modules, invalid_binding).
 
 -doc """
 Validate F12 partner and role candidates against the supplied peer set.
@@ -1344,20 +1493,35 @@ decode(Data, Context) when is_map(Context) ->
         validate_root(Root, Context),
         Version = maps:get(<<"schema_version">>, Root, 1),
         ensure(
-            Version =:= 1 orelse Version =:= 2 orelse Version =:= 3,
+            Version =:= 1 orelse Version =:= 2 orelse Version =:= 3 orelse Version =:= 4,
             schema_version,
             unsupported_schema
         ),
         ensure(
-            Version =:= 3 orelse
+            Version >= 3 orelse
                 (not maps:is_key(<<"partners">>, Root) andalso
                     not maps:is_key(<<"roles">>, Root)),
             schema_version,
             unsupported_schema
         ),
+        ensure(
+            Version =:= 4 orelse not maps:is_key(<<"backends">>, Root),
+            schema_version,
+            unsupported_schema
+        ),
         Peers = required(<<"peers">>, Root),
+        ensure(
+            Version =:= 4 orelse not peers_have_local_identity(Peers),
+            local_identity,
+            unsupported_schema
+        ),
         Routes = maps:get(<<"routes">>, Root, []),
         ensure(is_list(Peers) andalso is_list(Routes), document, invalid_structure),
+        Backends =
+            case Version of
+                4 -> backend_entries(required(<<"backends">>, Root));
+                _ -> []
+            end,
         RawSets = maps:get(<<"sctp_parameter_sets">>, Root, #{}),
         Sets = parameter_sets(RawSets),
         SetDiagnostics = set_diagnostics(RawSets, Sets),
@@ -1370,12 +1534,13 @@ decode(Data, Context) when is_map(Context) ->
         Diagnostics = Ds ++ RDs ++ DefaultDiagnostics,
         case Diagnostics of
             [] ->
-                BoundPeers = bind_peers(Ps, Version, Context),
+                BoundPeers = bind_peers(Ps, Version, Context, Backends),
                 Metadata = metadata(Root, Context),
                 {Partners, Roles} = f12_candidates(Version, Root, BoundPeers),
                 Operational = #{
-                    schema_version => 3,
+                    schema_version => 4,
                     peers => BoundPeers,
+                    backends => Backends,
                     routes => Rs,
                     partners => Partners,
                     roles => Roles,
@@ -1386,7 +1551,7 @@ decode(Data, Context) when is_map(Context) ->
                         undefined -> Operational;
                         _ -> Operational#{default_route => Default}
                     end,
-                {ok, Complete, Metadata#{source_schema => Version, migrated => Version =/= 3}};
+                {ok, Complete, Metadata#{source_schema => Version, migrated => Version =/= 4}};
             _ ->
                 rejection([maps:with([index, field, reason], D) || D <- Diagnostics])
         end
@@ -1492,6 +1657,7 @@ validate_root(Root, Context) ->
         <<"sctp_parameter_sets">>,
         <<"partners">>,
         <<"roles">>,
+        <<"backends">>,
         <<"version">>,
         <<"history">>,
         <<"sha256">>
@@ -1518,7 +1684,7 @@ validate_root(Root, Context) ->
         error -> ok
     end.
 
-f12_candidates(3, Root, Peers) ->
+f12_candidates(Version, Root, Peers) when Version >= 3 ->
     case
         validate_f12_candidates(
             maps:get(<<"partners">>, Root, []),
@@ -1536,26 +1702,168 @@ f12_candidates(3, Root, Peers) ->
 f12_candidates(_, _, _) ->
     {[], []}.
 
-bind_peers(Peers, Version, Context) ->
+peers_have_local_identity(Peers) when is_list(Peers) ->
+    lists:any(fun(Peer) -> is_map(Peer) andalso maps:is_key(<<"local_identity">>, Peer) end, Peers);
+peers_have_local_identity(_) ->
+    false.
+
+backend_entries(Entries) when is_list(Entries) ->
+    Backends = [backend_entry(Entry) || Entry <- Entries],
+    Ids = [maps:get(id, Backend) || Backend <- Backends],
+    ensure(length(lists:usort(Ids)) =:= length(Ids), backend_id, duplicate_id),
+    Claims = [
+        {identity(maps:get(local_identity, Backend)), AppId}
+     || Backend <- Backends,
+        AppId <- maps:get(applications, Backend)
+    ],
+    ensure(length(lists:usort(Claims)) =:= length(Claims), applications, duplicate_owner),
+    Backends;
+backend_entries(_) ->
+    invalid(backends, invalid_type).
+
+backend_entry(Entry) when is_map(Entry) ->
+    Allowed = [
+        <<"id">>,
+        <<"module">>,
+        <<"local_identity">>,
+        <<"applications">>,
+        <<"answer_timeout_ms">>,
+        <<"duplicate_handling">>,
+        <<"duplicate_window_ms">>,
+        <<"application_duplicate_detection">>,
+        <<"alarm_raise_count">>,
+        <<"alarm_clear_count">>,
+        <<"alarm_window_ms">>
+    ],
+    case lists:sort(maps:keys(Entry) -- Allowed) of
+        [] -> ok;
+        [Key | _] -> invalid(Key, unknown_field)
+    end,
+    Id = nonempty(required(<<"id">>, Entry), backend_id),
+    ensure(byte_size(Id) =< 128, backend_id, too_long),
+    Module = backend_module(required(<<"module">>, Entry)),
+    LocalIdentity = host_identity(required(<<"local_identity">>, Entry), local_identity),
+    Applications = backend_applications(required(<<"applications">>, Entry)),
+    AnswerTimeout = integer(maps:get(<<"answer_timeout_ms">>, Entry, 1000), answer_timeout_ms, 100, 5000),
+    DuplicateHandling = boolean(maps:get(<<"duplicate_handling">>, Entry, true), duplicate_handling),
+    DuplicateWindow = integer(
+        maps:get(<<"duplicate_window_ms">>, Entry, 240000), duplicate_window_ms, 1, 240000
+    ),
+    ApplicationDuplicateDetection = boolean(
+        maps:get(<<"application_duplicate_detection">>, Entry, false),
+        application_duplicate_detection
+    ),
+    AlarmRaiseCount = integer(maps:get(<<"alarm_raise_count">>, Entry, 5), alarm_raise_count, 1, 100000),
+    AlarmClearCount = integer(
+        maps:get(<<"alarm_clear_count">>, Entry, 2), alarm_clear_count, 1, 99999
+    ),
+    AlarmWindow = integer(maps:get(<<"alarm_window_ms">>, Entry, 60000), alarm_window_ms, 1, 86400000),
+    ensure(AlarmClearCount < AlarmRaiseCount, alarm_clear_count, must_be_below_raise_count),
+    #{
+        id => Id,
+        module => Module,
+        local_identity => LocalIdentity,
+        applications => Applications,
+        answer_timeout_ms => AnswerTimeout,
+        duplicate_handling => DuplicateHandling,
+        duplicate_window_ms => DuplicateWindow,
+        application_duplicate_detection => ApplicationDuplicateDetection,
+        alarm_raise_count => AlarmRaiseCount,
+        alarm_clear_count => AlarmClearCount,
+        alarm_window_ms => AlarmWindow
+    };
+backend_entry(_) ->
+    invalid(backends, invalid_entry).
+
+backend_module(Name) when is_binary(Name), byte_size(Name) > 0 ->
+    try binary_to_existing_atom(Name, utf8) of
+        Module when is_atom(Module), Module =/= true, Module =/= false, Module =/= undefined ->
+            Module;
+        _ ->
+            invalid(module, unavailable)
+    catch
+        error:badarg -> invalid(module, unavailable)
+    end;
+backend_module(_) ->
+    invalid(module, invalid_name).
+
+backend_applications(Values) when is_list(Values), Values =/= [] ->
+    Applications = [integer(Value, application_id, 0, 16#FFFFFFFF) || Value <- Values],
+    ensure(length(lists:usort(Applications)) =:= length(Applications), applications, duplicate_id),
+    Applications;
+backend_applications(_) ->
+    invalid(applications, invalid_list).
+
+boolean(Value, _Key) when is_boolean(Value) ->
+    Value;
+boolean(_, Key) ->
+    invalid(Key, invalid_type).
+
+bind_peers(Peers, Version, Context, Backends) ->
     Catalogue = maps:get(listener_catalogue, Context, #{}),
     ensure(is_map(Catalogue), listener_catalogue, invalid_type),
+    PrimaryIdentity =
+        case maps:find(primary_identity, Context) of
+            {ok, PrimaryValue} -> host_identity(PrimaryValue, primary_identity);
+            error -> undefined
+        end,
+    HostedIdentities = lists:usort([
+        identity(maps:get(local_identity, Backend))
+     || Backend <- Backends
+    ]),
+    ValidIdentities =
+        case PrimaryIdentity of
+            undefined -> HostedIdentities;
+            _ -> [identity(PrimaryIdentity) | HostedIdentities]
+        end,
     Legacy =
         case Version of
             1 -> legacy_map(maps:get(legacy_inbound_listener_map, Context, #{}), Catalogue);
             2 -> #{};
-            3 -> #{}
+            3 -> #{};
+            4 -> #{}
         end,
     {Bound, _} = lists:mapfoldl(
         fun
-            (#{direction := outbound} = P, Seen) ->
-                {P, Seen};
             (#{id := Id} = P, Seen) ->
+                LocalIdentity =
+                    case maps:find(local_identity, P) of
+                        {ok, PeerIdentity} -> PeerIdentity;
+                        error -> PrimaryIdentity
+                    end,
+                case LocalIdentity of
+                    undefined -> ok;
+                    _ ->
+                        ensure(
+                            lists:member(identity(LocalIdentity), ValidIdentities),
+                            local_identity,
+                            unknown_identity
+                        )
+                end,
+                P0 =
+                    case LocalIdentity of
+                        undefined -> P;
+                        _ -> P#{local_identity => LocalIdentity}
+                    end,
+                case maps:get(direction, P0) of
+                    outbound ->
+                        {P0, Seen};
+                    inbound ->
+                        bind_inbound_peer(P0, Id, Version, Legacy, Catalogue, Seen)
+                end
+        end,
+        #{},
+        Peers
+    ),
+    Bound.
+
+bind_inbound_peer(P, Id, Version, Legacy, Catalogue, Seen) ->
                 ensure(map_size(Catalogue) > 0, listener_id, catalogue_required),
                 EndpointId =
                     case {Version, maps:find(listener_id, P)} of
-                        {V, {ok, Ref}} when V =:= 2 orelse V =:= 3 ->
+                        {V, {ok, Ref}} when V >= 2 ->
                             Ref;
-                        {V, error} when V =:= 2 orelse V =:= 3 ->
+                        {V, error} when V >= 2 ->
                             invalid(listener_id, missing_field);
                         {1, {ok, _}} ->
                             invalid(listener_id, requires_schema_2);
@@ -1581,12 +1889,7 @@ bind_peers(Peers, Version, Context) ->
                     incompatible_listener
                 ),
                 ensure(not maps:is_key(EndpointId, Seen), listener_id, duplicate_assignment),
-                {P#{listener_id => EndpointId}, Seen#{EndpointId => true}}
-        end,
-        #{},
-        Peers
-    ),
-    Bound.
+                {P#{listener_id => EndpointId}, Seen#{EndpointId => true}}.
 
 compatible(P, E) ->
     maps:get(transport, P) =:= maps:get(transport, E) andalso
@@ -2120,6 +2423,7 @@ peer(E, Sets) when is_map(E) ->
         <<"id">>,
         <<"origin_host">>,
         <<"origin_realm">>,
+        <<"local_identity">>,
         <<"direction">>,
         <<"s6a_node_type">>,
         <<"transport">>,
@@ -2183,10 +2487,15 @@ peer(E, Sets) when is_map(E) ->
         local_address => hd(Local),
         local_addresses => Local
     },
+    PIdentity =
+        case maps:find(<<"local_identity">>, E) of
+            {ok, Value} -> P#{local_identity => host_identity(Value, local_identity)};
+            error -> P
+        end,
     P0 =
         case maps:find(<<"s6a_node_type">>, E) of
-            {ok, NodeType} -> P#{s6a_node_type => s6a_node_type(NodeType, s6a_node_type)};
-            error -> P
+            {ok, NodeType} -> PIdentity#{s6a_node_type => s6a_node_type(NodeType, s6a_node_type)};
+            error -> PIdentity
         end,
     P1 = device(E, P0),
     P2 = sctp_parameters(E, Transport, Sets, P1),

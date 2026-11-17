@@ -7,6 +7,8 @@
         opendsc_lifecycle,
         opendsc_config_guard,
         opendsc_config,
+        opendsc_state_store_ets,
+        opendsc_backend_store,
         opendsc_registry,
         opendsc_service
     ]},

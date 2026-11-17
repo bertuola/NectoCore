@@ -9,6 +9,7 @@ The caller serializes all writers; this module owns no live configuration.
 | --- | --- | --- | --- | --- | --- | --- |
 | peers_file | bootstrap | Nonempty filesystem path | required | Nonempty path without NUL; unreadable or invalid sources fail explicitly | cold | startup failure |
 | config_state_dir | bootstrap | Absolute filesystem path | required | Private absolute directory outside release artifacts; no NUL | cold | startup failure |
+| backends | peer_file | Array of backend bindings | [] on migration | Schema 4 only; all entries validate atomically | cold | document rejection |
 | peers[].transport | peer_file | Enum | tcp | tcp or sctp | warm | document rejection |
 | routes[].application_id | peer_file | Unsigned integer or wildcard | any | Omitted means any; otherwise 0 through 4294967295 | hot | document rejection |
 """.
@@ -76,11 +77,11 @@ prepare_read_only(_) ->
 
 -doc "Create a versioned stored document from validated normalized operational contents. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec document(pos_integer(), map()) -> {ok, map()} | {error, map()}.
-document(Version, #{schema_version := 3, peers := Peers, routes := Routes} = Operational) when
+document(Version, #{schema_version := 4, peers := Peers, routes := Routes} = Operational) when
     is_integer(Version), Version > 0, is_list(Peers), is_list(Routes)
 ->
     JsonOperational = operational_json(Operational),
-    Content = JsonOperational#{<<"schema_version">> => 3, <<"version">> => Version},
+    Content = JsonOperational#{<<"schema_version">> => 4, <<"version">> => Version},
     Document = Content#{
         <<"sha256">> => digest(Content)
     },
@@ -198,7 +199,10 @@ preserve_durability(Reason, false) ->
 -doc "Atomically promote a standalone last-known-good copy without changing the primary. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec promote(map(), map()) -> {ok, map()} | {error, map(), map()}.
 promote(Store, Document) when is_map(Store), is_map(Document) ->
-    case verify(Document, stored) =:= ok andalso not maps:is_key(<<"history">>, Document) of
+    case
+        (verify(Document, stored) =:= ok orelse valid_legacy_managed(Document)) andalso
+            not maps:is_key(<<"history">>, Document)
+    of
         true ->
             case cleanup_temporaries(Store, [lkg]) of
                 {ok, Store1} ->
@@ -801,26 +805,33 @@ valid_operational_document(Document) ->
         <<"default_route">>,
         <<"sctp_parameter_sets">>,
         <<"partners">>,
-        <<"roles">>
+        <<"roles">>,
+        <<"backends">>
     ],
     SchemaVersion = maps:get(<<"schema_version">>, Document, 1),
     F12FieldsValid =
         case SchemaVersion of
-            3 ->
+            Version when Version >= 3 ->
                 valid_object_list(maps:get(<<"partners">>, Document, invalid)) andalso
                     valid_object_list(maps:get(<<"roles">>, Document, invalid));
             _ ->
                 not maps:is_key(<<"partners">>, Document) andalso
                     not maps:is_key(<<"roles">>, Document)
         end,
+    F13FieldsValid =
+        case SchemaVersion of
+            4 -> valid_object_list(maps:get(<<"backends">>, Document, invalid));
+            _ -> not maps:is_key(<<"backends">>, Document)
+        end,
     lists:all(fun(Key) -> lists:member(Key, Allowed) end, maps:keys(Document)) andalso
         lists:all(fun json_object/1, [Document]) andalso
-        lists:member(SchemaVersion, [1, 2, 3]) andalso
+        lists:member(SchemaVersion, [1, 2, 3, 4]) andalso
         is_list(maps:get(<<"peers">>, Document, invalid)) andalso
         lists:all(fun is_map/1, maps:get(<<"peers">>, Document, [])) andalso
         is_list(maps:get(<<"routes">>, Document, [])) andalso
         is_map(maps:get(<<"sctp_parameter_sets">>, Document, #{})) andalso
-        F12FieldsValid.
+        F12FieldsValid andalso
+        F13FieldsValid.
 
 valid_object_list(Values) when is_list(Values) ->
     lists:all(fun is_map/1, Values);
@@ -851,7 +862,7 @@ stored_document(Document) ->
     Content = maps:without([<<"history">>, <<"sha256">>], Document),
     case
         valid_operational_document(Document) andalso
-            maps:get(<<"schema_version">>, Document, undefined) =:= 3 andalso
+            maps:get(<<"schema_version">>, Document, undefined) =:= 4 andalso
             is_integer(Version) andalso Version > 0 andalso
             valid_digest(Digest) andalso Digest =:= digest(Content) andalso
             valid_manifest_optional(Document, Version, Digest)
@@ -868,7 +879,7 @@ valid_legacy_managed(Document) ->
     Digest = maps:get(<<"sha256">>, Document, invalid),
     Content = maps:without([<<"history">>, <<"sha256">>], Document),
     valid_operational_document(Document) andalso
-        lists:member(maps:get(<<"schema_version">>, Document, 1), [1, 2]) andalso
+        lists:member(maps:get(<<"schema_version">>, Document, 1), [1, 2, 3]) andalso
         is_integer(Version) andalso Version > 0 andalso
         valid_digest(Digest) andalso Digest =:= digest(Content) andalso
         valid_manifest_optional(Document, Version, Digest).
@@ -878,7 +889,7 @@ valid_legacy_recovery(Document) ->
     Digest = maps:get(<<"sha256">>, Document, invalid),
     Content = maps:without([<<"history">>, <<"sha256">>], Document),
     valid_operational_document(Document) andalso
-        lists:member(maps:get(<<"schema_version">>, Document, 1), [1, 2]) andalso
+        lists:member(maps:get(<<"schema_version">>, Document, 1), [1, 2, 3]) andalso
         is_integer(Version) andalso Version > 0 andalso
         valid_digest(Digest) andalso Digest =:= digest(Content).
 
@@ -925,7 +936,7 @@ valid_publication(Primary, [Active | _] = History) ->
         fun(Document) ->
             is_map(Document) andalso
                 not maps:is_key(<<"history">>, Document) andalso
-                verify(Document, stored) =:= ok
+                valid_stored_source(Document)
         end,
         History
     ),
@@ -979,7 +990,7 @@ ensure_version(Store, Version, Document) ->
                     case decode_document(ExistingBytes) of
                         {ok, Existing} ->
                             case
-                                verify(Existing, stored) =:= ok andalso
+                                valid_stored_source(Existing) andalso
                                     canonical(Existing) =:= canonical(Document)
                             of
                                 true ->

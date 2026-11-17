@@ -11,14 +11,15 @@ An Erlang/OTP learning project for Diameter routing and governance, following IE
 ## What OpenDSC is
 
 The current implementation extends the F1 peer foundation with F3 relay routing
-and the F6 routing model; F10 runtime configuration is in progress.
+and the F6 routing model; F10 runtime configuration and F13 edge middleware
+are in progress.
 F2 inventory checks pass, but its dependency audits report vulnerabilities.
 F2, F8, F10, and F11 feature-specific acceptance gates remain open. The roadmap
 plans three roles, selectable per Diameter application and realm:
 
 - **Relay agent**: F1 exchanges capabilities and maintains peers; F3 adds realm routes to an eligible admitted peer. F6 adds typed decoding only for configured AVP rules, without rewriting payloads. F10 adds a local runtime configuration API, pending acceptance.
 - **Proxy agent (DRA / DEA)**: F12 screening and independent role-selection work is in progress; production S6a/S6d validation and proxy operation are not enabled. GSMA IR.88 border functions and PCRF session binding are not implemented.
-- **Edge middleware**: planned Diameter termination for backend applications; no HSS, PCRF or OCS backend is implemented.
+- **Edge middleware**: in-node backend delivery is in progress under F13; feature acceptance and independent interoperability remain open.
 
 Planned interfaces, in implementation order: S6a/S6d, S13/S13', Cx/Dx, Sh/Dh, SLg, SLh, Gy/Ro and Gx/Rx/S9. SWx/S6b/SWm and SWd are not implemented.
 
@@ -40,7 +41,7 @@ The roadmap builds the routing agent (DRA) first and adds the edge (DEA) functio
 | F10 | Runtime configuration with rollback and recovery | In progress; acceptance gates open                             |
 | F11 | Operational lifecycle                            | In progress; acceptance gates open                             |
 | F12 | S6a proxy mode with screening and validation     | In progress; production dictionary and validation gates open   |
-| F13 | Edge middleware with in-node backends            | Not started                                                    |
+| F13 | Edge middleware with in-node backends            | In progress; implementation and acceptance gates open        |
 | F14 | Topology hiding                                  | Not started                                                    |
 | F15 | Management API and CLI                           | Not started                                                    |
 | F16 | REST backend interface                           | Not started                                                    |
@@ -101,7 +102,7 @@ It delivers peer connectivity:
   to 1000 ms (100..5000), including legacy routes; there is no total deadline.
   F6 adds no production 3GPP dictionaries. See the [routing reference](docs/operations/routing.md)
   and [verification record](https://github.com/bertuola/OpenDSC/blob/main/specs/006-routing-model/quickstart.md).
-  Local backend delivery remains deferred to F13. The F1 base
+  Local backend delivery is being implemented under F13. The F1 base
   callbacks still reject rather than route.
 - F8 SCTP is implemented locally and privileged validation passed, but the
   latest ordered acceptance attempt failed an EUnit native-closure check.

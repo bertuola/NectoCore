@@ -22,6 +22,7 @@ Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for
 | `authentication_material` | `details.authentication_material` | Never emitted; authentication material is prohibited. | `never_log` |
 | `avp_code` | `details.avp_code` | Offending AVP code, when available. | `protocol_metadata` |
 | `avp_vendor_id` | `details.avp_vendor_id` | Offending AVP vendor identifier, when available. | `protocol_metadata` |
+| `backend_id` | `details.backend_id` | Configured backend identifier. | `configured_identifier` |
 | `bound_device` | `transport.bind_device` | Linux interface or VRF device the socket is bound to, when configured. | `operational` |
 | `changes` | `details.changes` | Bounded counts of added, removed and changed peers/routes. | `operational` |
 | `command_code` | `msg.command_code` | Diameter command code. | `protocol_metadata` |
@@ -60,7 +61,7 @@ Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for
 | `observed_at_ms` | `connection.observed_at_ms` | Registry monotonic observation time in milliseconds. | `operational` |
 | `origin_host` | `local.origin_host` | Configured local Diameter Origin-Host. | `network_identity` |
 | `origin_realm` | `local.origin_realm` | Configured local Diameter Origin-Realm. | `network_identity` |
-| `outcome` | `details.outcome` | Restoration result: rolled_back or restoration_failed. | `operational` |
+| `outcome` | `details.outcome` | Bounded send outcome category. | `operational` |
 | `packet` | `details.packet` | Never emitted; packet data is prohibited. | `never_log` |
 | `partner_id` | `details.partner_id` | Configured partner identifier, when available. | `configured_identifier` |
 | `path` | `details.path` | Configured peer-file path. | `operational` |
@@ -84,6 +85,7 @@ Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for
 | `reasons` | `details.reasons` | Bounded field identifiers and validation reason codes. | `operational` |
 | `remote_address` | `transport.remote_address` | Actual remote socket address, when available. | `operational` |
 | `remote_port` | `transport.remote_port` | Actual remote socket port, when available. | `operational` |
+| `result_class` | `details.result_class` | Base result, experimental result, or complete answer. | `operational` |
 | `result_code` | `msg.result_code` | Protocol validation result code. | `protocol_metadata` |
 | `role` | `peer.role` | Connection role, when known. | `operational` |
 | `rollback_source` | `details.rollback_source` | Retained source version for an explicit rollback, when applicable. | `operational` |
@@ -239,6 +241,125 @@ An alarm condition became active.
 | `alarm_severity` | `details.alarm_severity` | Current perceived severity. | `operational` |
 | `alarm_transition_id` | `details.alarm_transition_id` | Stable opaque transition identifier in lowercase hexadecimal. | `operational` |
 | `alarm_type` | `details.alarm_type` | Registered alarm type. | `operational` |
+
+### `backend.answered`
+
+A backend produced a valid answer.
+
+**Trigger:** A backend produced a valid answer.
+
+**Level:** `info`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `application_id` | `msg.application_id` | Diameter application identifier. | `protocol_metadata` |
+| `backend_id` | `details.backend_id` | Configured backend identifier. | `configured_identifier` |
+| `command_code` | `msg.command_code` | Diameter command code. | `protocol_metadata` |
+| `result_class` | `details.result_class` | Base result, experimental result, or complete answer. | `operational` |
+
+### `backend.deadline_exceeded`
+
+A backend callback exceeded its configured deadline.
+
+**Trigger:** A backend callback exceeded its configured deadline.
+
+**Level:** `warning`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `application_id` | `msg.application_id` | Diameter application identifier. | `protocol_metadata` |
+| `backend_id` | `details.backend_id` | Configured backend identifier. | `configured_identifier` |
+
+### `backend.duplicate.evicted`
+
+The oldest completed backend duplicate answer was evicted.
+
+**Trigger:** The oldest completed backend duplicate answer was evicted.
+
+**Level:** `warning`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `reason` | `reason` | Bounded eviction reason. | `operational` |
+
+### `backend.duplicate.joined`
+
+A middleware duplicate joined an in-flight backend request.
+
+**Trigger:** A middleware duplicate joined an in-flight backend request.
+
+**Level:** `debug`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `backend_id` | `details.backend_id` | Configured backend identifier. | `configured_identifier` |
+
+### `backend.duplicate.replayed`
+
+A middleware duplicate received a stored backend answer.
+
+**Trigger:** A middleware duplicate received a stored backend answer.
+
+**Level:** `debug`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `backend_id` | `details.backend_id` | Configured backend identifier. | `configured_identifier` |
+
+### `backend.duplicate.store_full`
+
+A backend request was rejected because every duplicate-store record is in flight.
+
+**Trigger:** A backend request was rejected because every duplicate-store record is in flight.
+
+**Level:** `warning`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `backend_id` | `details.backend_id` | Configured backend identifier. | `configured_identifier` |
+
+### `backend.failed`
+
+A backend crashed or returned an invalid result.
+
+**Trigger:** A backend crashed or returned an invalid result.
+
+**Level:** `warning`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `application_id` | `msg.application_id` | Diameter application identifier. | `protocol_metadata` |
+| `backend_id` | `details.backend_id` | Configured backend identifier. | `configured_identifier` |
+| `reason` | `reason` | Bounded backend failure category. | `operational` |
+
+### `backend.request.delivered`
+
+A permitted request was delivered to a backend.
+
+**Trigger:** A permitted request was delivered to a backend.
+
+**Level:** `info`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `application_id` | `msg.application_id` | Diameter application identifier. | `protocol_metadata` |
+| `backend_id` | `details.backend_id` | Configured backend identifier. | `configured_identifier` |
+| `command_code` | `msg.command_code` | Diameter command code. | `protocol_metadata` |
+
+### `backend.request.sent`
+
+A backend-originated request entered the outbound routing path.
+
+**Trigger:** A backend-originated request entered the outbound routing path.
+
+**Level:** `info`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `application_id` | `msg.application_id` | Diameter application identifier. | `protocol_metadata` |
+| `backend_id` | `details.backend_id` | Configured backend identifier. | `configured_identifier` |
+| `command_code` | `msg.command_code` | Diameter command code. | `protocol_metadata` |
+| `outcome` | `details.outcome` | Bounded send outcome category. | `operational` |
 
 ### `config.bootstrap_invalid`
 

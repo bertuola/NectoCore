@@ -1,0 +1,44 @@
+;; Synthetic application dictionary for generic backend contract tests.
+@id 424242
+@vendor 10415 Synthetic
+@name opendsc_backend_test
+@prefix opendsc_backend_test
+
+@inherits diameter_gen_base_rfc6733
+    Session-Id
+    Origin-Host
+    Origin-Realm
+    Destination-Host
+    Destination-Realm
+    Route-Record
+    Proxy-Info
+    Proxy-Host
+    Proxy-State
+    Result-Code
+
+@avp_types
+    Synthetic-Group 6000 Grouped M
+    Synthetic-Text  6001 UTF8String M
+
+@messages
+    TST-Request ::= < Diameter Header: 6000, REQ, PXY >
+        { Session-Id }
+        { Origin-Host }
+        { Origin-Realm }
+        { Destination-Realm }
+      * [ Synthetic-Group ]
+      * [ Proxy-Info ]
+      * [ AVP ]
+      * [ Route-Record ]
+        [ Destination-Host ]
+    TST-Answer ::= < Diameter Header: 6000, PXY >
+        { Session-Id }
+        { Origin-Host }
+        { Origin-Realm }
+        { Result-Code }
+      * [ Proxy-Info ]
+      * [ AVP ]
+
+@grouped
+    Synthetic-Group ::= < AVP Header: 6000 >
+        { Synthetic-Text }

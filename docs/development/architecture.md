@@ -115,9 +115,12 @@ callback with cause 2 (RFC 6733 sections 5.4.2-5.4.5), while leaving
 unchanged dedicated peer Refs in place. Warm actions are compensated in reverse
 on known failure; incomplete or uncertain restoration is fail-closed.
 
-## Deferred design
+## In-node backends and deferred design
 
 F3 and F6 introduce per-request routing context, not a custom codec or
 transaction store. F10's core Erlang configuration API is in progress, not
-a REST or CLI interface. F11 adds readiness and operational lifecycle support;
-F13 adds backend processes; F15 adds management APIs. F9 TLS remains blocked.
+a REST or CLI interface. F11 adds readiness and operational lifecycle support.
+F13 implements in-node backend behavior and hosted-identity services in part;
+its alarm, event, documentation and ordered local-acceptance gates remain
+open. Independent-stack interoperability is optional. F15 adds management
+APIs. F9 TLS remains blocked.

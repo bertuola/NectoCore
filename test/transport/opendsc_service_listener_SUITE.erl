@@ -75,6 +75,7 @@ assigned_inbound_endpoints_have_isolated_listener_refs(_Config) ->
         capx_timeout_ms => 1000,
         dpa_timeout_ms => 100,
         incoming_maxlen => 512,
+        application_modules => default_application_modules(),
         listener_catalogue => Catalogue,
         routes => []
     },
@@ -392,9 +393,13 @@ startup_config(Catalogue, Port) ->
         tw_ms => 6000,
         capx_timeout_ms => 1000,
         dpa_timeout_ms => 100,
+        application_modules => default_application_modules(),
         listener_catalogue => Catalogue,
         routes => []
     }.
+
+default_application_modules() ->
+    #{16777251 => #{alias => s6a, dictionary => opendsc_s6a_r19}}.
 
 start_trapping_exit(Start) ->
     Previous = process_flag(trap_exit, true),

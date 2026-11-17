@@ -674,7 +674,7 @@ document(Version, Peers) ->
         json:encode(opendsc_config_test_support:document(Peers))
     ),
     {ok, Document} = opendsc_config_store:document(
-        Version, Operational#{schema_version => 3, sctp_parameter_sets => #{}}
+        Version, Operational#{schema_version => 4, sctp_parameter_sets => #{}}
     ),
     Document.
 

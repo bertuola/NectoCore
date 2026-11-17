@@ -72,12 +72,15 @@ captured_reference_survives_later_commits_test() ->
     end).
 
 peer_revisions_are_stable_for_unchanged_definitions_test() ->
-    {ok, Operational, _} = opendsc_config_schema:decode(doc([]), #{}),
-    {ok, First} = opendsc_config:prepare_snapshot(1, Operational, #{}, undefined),
-    {ok, Same} = opendsc_config:prepare_snapshot(2, Operational, #{}, First),
+    {ok, Operational, _} = opendsc_config_schema:decode(doc([]), #{
+        primary_identity => <<"opendsc.example.net">>
+    }),
+    Bootstrap = default_bootstrap(),
+    {ok, First} = opendsc_config:prepare_snapshot(1, Operational, Bootstrap, undefined),
+    {ok, Same} = opendsc_config:prepare_snapshot(2, Operational, Bootstrap, First),
     Peer = hd(maps:get(peers, Operational)),
     ChangedOperational = Operational#{peers => [Peer#{port => 3870}]},
-    {ok, Changed} = opendsc_config:prepare_snapshot(3, ChangedOperational, #{}, Same),
+    {ok, Changed} = opendsc_config:prepare_snapshot(3, ChangedOperational, Bootstrap, Same),
     ?assertEqual(
         maps:get(<<"out">>, maps:get(peer_revisions, First)),
         maps:get(<<"out">>, maps:get(peer_revisions, Same))
@@ -287,6 +290,13 @@ doc(Realms) ->
             }
         ],
         <<"routes">> => [#{<<"realm">> => R, <<"peer_id">> => <<"out">>} || R <- Realms]
+    }.
+
+default_bootstrap() ->
+    #{
+        application_modules => #{
+            16777251 => #{alias => s6a, dictionary => opendsc_s6a_r19}
+        }
     }.
 
 with_manager(Fun) ->

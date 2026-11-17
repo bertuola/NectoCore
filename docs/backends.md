@@ -1,19 +1,57 @@
 # Backends
 
-**Status:** Backend delivery is not implemented. F13 completes in-node backend
-behavior and development guidance; F16 completes the REST adapter.
+**Status:** In-node backend delivery is implemented in part under F13.
+F13's acceptance gates remain open; this page describes the implemented
+contract, not a production-readiness claim. Required protocol verification
+uses local synthetic/loopback peers; independent-stack interoperability is
+optional. F16 adds the REST adapter.
 
-## Current F1 behavior
+## In-node behavior
 
-F1 establishes peer connectivity but does not forward application requests or
-deliver them to a backend. An otherwise valid application request receives
-`DIAMETER_UNABLE_TO_DELIVER` (3002). No backend behavior, REST endpoint, or
-application-specific service is available.
+Each backend is a separate OTP application in the release and implements the
+`opendsc_backend` behavior. The core resolves configured module names only to
+existing atoms, loads each module, and validates its behavior callback before
+starting the associated hosted service. Backend applications are not compile
+dependencies of the core.
 
-## Deferred work
+Services use OTP's map decode format. A request message is
+`[MessageName | AvpMap]`; grouped AVPs use the same message-name-plus-map form.
+Repeated AVPs are lists, while one occurrence is a bare value with strict
+arity checking enabled. A backend returns a complete answer, a base
+Result-Code, or an Experimental-Result. For example, 3GPP error 5001 uses
+`{experimental_result, 10415, 5001}`.
 
-F13 introduces an in-node backend behavior that uses the core request API.
-F16 introduces a REST adapter that implements that behavior. Both remain behind
-the protocol edge and must preserve the core's deadlines, duplicate handling,
-and error-answer policy. See the [API placeholders](api/README.md); they are
-reserved paths, not implemented contracts.
+The public synchronous API is `opendsc:request(LocalIdentity, Application,
+Command, Message, Opts)`. Each backend Application-Id is mapped at bootstrap
+to a unique OTP application alias and dictionary module through
+`application_modules`; S6a defaults to alias `s6a` and dictionary
+`opendsc_s6a_r19`. The API uses the selected hosted identity's service,
+configured routes, screening and peer eligibility; no eligible route or a
+timeout is returned as an error. OTP Diameter retains transaction
+correlation, encoding and per-attempt timers.
+
+Inbound callbacks run in monitored workers with the configured deadline.
+Crashes and invalid results are mapped to 5012; deadline expiry maps to
+3004. Middleware duplicate handling is configurable per binding and uses a
+volatile, globally bounded store. It coalesces in-flight requests and replays
+completed answers until expiry; relay and proxy requests remain on their
+forwarding paths. Backend delivery is limited to locally addressed requests:
+an explicit Destination-Host must match the hosted identity, or, when absent,
+the Destination-Realm must match that identity's realm. Other requests continue
+through routing. Duplicate state is lost on restart.
+
+Each backend binding also supplies hot alarm thresholds:
+`alarm_raise_count` (default 5), `alarm_clear_count` (default 2), and
+`alarm_window_ms` (default 60000). Failures and timeouts are counted
+independently per backend; the major alarm raises at or above the raise count
+and clears when the rolling count falls below the clear count.
+
+## Development and operational status
+
+The synthetic test HSS is a test-only OTP application and uses no real
+subscriber or authentication data. F13 acceptance remains open pending
+hosted validation-error wire coverage and the full ordered acceptance
+sequence. Independent-stack interoperability is optional, not an F13 gate.
+See [backend
+development](development/backend-development.md) and the F13 specification at
+`specs/013-edge-middleware/spec.md`.
