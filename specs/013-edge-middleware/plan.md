@@ -122,10 +122,11 @@ src/
 
 test/
 ├── diameter/                            # unit/property/loopback CT coverage
-├── support/                             # shared test helpers
-└── apps/opendsc_test_hss/               # test-only OTP backend application
-    ├── src/                             # synthetic backend, not production HSS
-    └── test/                            # application startup and contract fixtures
+└── support/                             # shared test helpers
+
+test_apps/
+└── opendsc_test_hss/                    # test-only OTP backend application
+    └── src/                             # synthetic backend, not production HSS
 ```
 
 **Structure Decision**: Extend the existing OTP application and current

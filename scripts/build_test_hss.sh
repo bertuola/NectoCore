@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$1"
-APP_DIR="$ROOT_DIR/test/apps/opendsc_test_hss"
+APP_DIR="$ROOT_DIR/test_apps/opendsc_test_hss"
 BUILD_BASE_DIR="${REBAR_BASE_DIR:-$ROOT_DIR/_build}"
 
 if [[ "$BUILD_BASE_DIR" != /* ]]; then
