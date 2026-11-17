@@ -49,11 +49,11 @@ All commands below fail nonzero with actionable diagnostics on invalid/missing i
 | `escript scripts/gen_catalogues.escript` | Deterministically regenerate committed event catalogue |
 | `escript scripts/gen_catalogues.escript --check` | Compare expected catalogue bytes without rewriting; fail for missing/untracked/stale output |
 | `escript scripts/check_readme.escript` | Parse complete feature tables; fail on missing/duplicate IDs or differing statuses |
-| `escript scripts/dependencies.escript check --profile <default\|test> --release-dir <directory> --otp-source <archive>` | Validate the complete application/test/tooling/release inventory against resolved packages, native profile SBOMs, the Linux release and pinned OTP source archive |
-| `escript scripts/dependencies.escript audit --profile <default\|test> --release-dir <directory> --otp-source <archive> --output <file>` | Audit the same complete inventory and write a JSON result; exit 0 only for a successful scan with no findings |
-| `escript scripts/dependencies.escript sbom --profile <default\|test> --release-dir <directory> --otp-source <archive> --output <file>` | Write the complete CycloneDX release/tool inventory and validate component/group/shipping reconciliation |
+| `escript scripts/dependencies.escript check --profile <default\|test> --release-dir <directory> [--otp-source <archive>]` | Validate the complete application/test/tooling/release inventory against resolved packages, native profile SBOMs and the Linux release; an optional OTP source archive adds source-file attribution checks |
+| `escript scripts/dependencies.escript audit --profile <default\|test> --release-dir <directory> [--otp-source <archive>] --output <file>` | Audit the same complete inventory and write a JSON result; exit 0 only for a successful scan with no findings |
+| `escript scripts/dependencies.escript sbom --profile <default\|test> --release-dir <directory> [--otp-source <archive>] --output <file>` | Write the complete CycloneDX release/tool inventory and validate component/group/shipping reconciliation |
 | `escript scripts/dependencies.escript tools --output <file>` | Inspect the pinned host-platform validator binary and write a schema-validated, explicitly tool-only CycloneDX sub-inventory; never substitutes for the complete check/audit/release inventory |
-| `escript scripts/dependencies.escript release --release-dir <directory> --otp-source <archive> --output <file>` | On native Linux with the strict OTP pin, write a schema-validated partial release-component diagnostic; it does not replace complete `check`, `sbom`, or `audit` commands |
+| `escript scripts/dependencies.escript release --release-dir <directory> [--otp-source <archive>] --output <file>` | On native Linux with the strict OTP pin, write a schema-validated partial release-component diagnostic; it does not replace complete `check`, `sbom`, or `audit` commands |
 | `escript scripts/build_validator.escript --sdk-archive <file> --work <new directory> --runtime win-x64\|linux-x64` | Build a native validator candidate from the pinned SDK archive, source revision, reviewed XML-package patch and native locked NuGet closure; emit candidate SHA-256 and build provenance, never silently install or promote it |
 
 Dependency command exit categories: 0 clean/valid, 1 vulnerability or inventory drift, 2 invalid input/service/tool error. Service errors are surfaced without dropping findings. JSON reports record every checked package and unknown/unsupported components explicitly.
@@ -216,8 +216,8 @@ Successful shared reconciliation still does not authorize a complete BOM or
 clean audit: full shipping/native-library/toolchain/source attribution and
 supported advisory coverage remain incomplete.
 
-The Linux `release` diagnostic accepts only `--release-dir`, `--otp-source`,
-`--output` and `--profile`. It does not assemble/start the application,
+The Linux `release` diagnostic accepts only `--release-dir`, optional
+`--otp-source`, `--output` and `--profile`. It does not assemble/start the application,
 restore packages, download archives, or accept fixture/validator overrides.
 The default-profile OpenDSC artifact comes only from the active build base;
 OTP artifacts come from the executing kerl-installed runtime. Required
@@ -226,9 +226,10 @@ compatibility mode.
 
 `otp_release` in the tooling lock pins the OTP source archive SHA-256/root,
 OTP/ERTS versions, shipped OTP application versions and Linux ERTS binary
-membership. The archive's `OTP_VERSION` must match both the lock and installed
-runtime. Source digest attribution associates the reviewed cached archive;
-it does not assert reproducible compilation from that archive.
+membership. When supplied, the archive digest and its `OTP_VERSION` are checked against
+the lock and installed runtime, and its source files provide supplemental
+attribution. Without it, the installed OTP version and release-file inventory
+are still checked against the lock; no source-archive attribution is claimed.
 
 The diagnostic checks project/relx identity, included ERTS/source and
 non-development mode, exact `.rel` application membership, library directories,
@@ -243,8 +244,8 @@ Shipped links/special files and excessive directory depth are rejected.
 Component integrity is SHA-256 over the Erlang external-term encoding of
 sorted `{relative-path binary, file SHA-256 binary, executable-mode bits}`
 records; paths use `/` in this portable manifest. Output records
-`integrity_scope=release-files`, file counts and OTP source version/digest
-separately. Two-part numeric versions are allowed only for OTP-attributed
+`integrity_scope=release-files`, file counts and the OTP source version/digest
+from the tooling lock separately. Two-part numeric versions are allowed only for OTP-attributed
 components (for example SASL 4.4); ordinary Hex versions remain unchanged.
 Every emitted component has `runtime` membership and `shipped=true`, with
 resolved application and ERTS edges and no invented Hex purl.
@@ -257,12 +258,13 @@ build/documentation/test tooling and complete source/build provenance are
 not covered. `check`, `sbom` and `audit` retain their existing readiness
 barrier; successful diagnostic output is not acceptance of T007 or T010.
 
-Actual `check`, `sbom` and `audit` also accept paired `--release-dir` and
-`--otp-source` to join this inspected Linux release graph with the shared
-package/documentation/validator inventory. Both are required together;
-synthetic `--lock`/`--resolved` inputs and the `tools` command cannot use
-them. The shared release inspector enforces native Linux and strict OTP,
-uses the same resolved default-profile application and pinned OTP archive,
+Actual `check`, `sbom` and `audit` require `--release-dir` to join this
+inspected Linux release graph with the shared package/documentation/validator
+inventory. `--otp-source` is optional and may add archive-backed OTP
+source-file attribution; if supplied, it requires `--release-dir`.
+Synthetic `--lock`/`--resolved` inputs and the `tools` command cannot use
+release attribution. The shared release inspector enforces native Linux and strict OTP,
+uses the same resolved default-profile application and pinned OTP runtime,
 and retains every original component property, edge and file digest.
 Duplicate identities or unresolved edges fail; joining does not change
 the selected profile or native default/test package-context sets.

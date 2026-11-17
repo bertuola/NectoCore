@@ -94,21 +94,18 @@ jobs:
       - name: Check default dependency inventory
         run: |
           escript scripts/dependencies.escript check --profile default \
-            --release-dir "${REBAR_BASE_DIR:-_build}/default/rel/opendsc" \
-            --otp-source "$HOME/.kerl/archives/OTP-29.1.2.tar.gz"
+            --release-dir "${REBAR_BASE_DIR:-_build}/default/rel/opendsc"
 
       - name: Check test dependency inventory
         run: |
           escript scripts/dependencies.escript check --profile test \
-            --release-dir "${REBAR_BASE_DIR:-_build}/default/rel/opendsc" \
-            --otp-source "$HOME/.kerl/archives/OTP-29.1.2.tar.gz"
+            --release-dir "${REBAR_BASE_DIR:-_build}/default/rel/opendsc"
 
       - name: Audit default dependency inventory
         run: |
           report="$RUNNER_TEMP/release-audit-default.json"
           if escript scripts/dependencies.escript audit --profile default \
             --release-dir "${REBAR_BASE_DIR:-_build}/default/rel/opendsc" \
-            --otp-source "$HOME/.kerl/archives/OTP-29.1.2.tar.gz" \
             --output "$report"; then
             cat "$report"
           else
@@ -122,7 +119,6 @@ jobs:
           report="$RUNNER_TEMP/release-audit-test.json"
           if escript scripts/dependencies.escript audit --profile test \
             --release-dir "${REBAR_BASE_DIR:-_build}/default/rel/opendsc" \
-            --otp-source "$HOME/.kerl/archives/OTP-29.1.2.tar.gz" \
             --output "$report"; then
             cat "$report"
           else
@@ -137,7 +133,6 @@ jobs:
           escript scripts/dependencies.escript sbom \
             --profile default \
             --release-dir "${REBAR_BASE_DIR:-_build}/default/rel/opendsc" \
-            --otp-source "$HOME/.kerl/archives/OTP-29.1.2.tar.gz" \
             --output "$RUNNER_TEMP/release-bundle/opendsc-${GITHUB_REF_NAME}.cdx.json"
 
       - name: Verify metadata, main reachability, and complete assets

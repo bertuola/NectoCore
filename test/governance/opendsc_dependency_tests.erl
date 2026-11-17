@@ -285,7 +285,7 @@ audit() ->
             nomatch,
             binary:match(
                 ReadinessOutput,
-                <<"Complete release/tool inventory requires --release-dir and --otp-source">>
+                <<"Complete release/tool inventory requires --release-dir">>
             )
         ),
         {ok, ReadinessBytes} = file:read_file(ReportPath),

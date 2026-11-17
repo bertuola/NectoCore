@@ -4369,6 +4369,15 @@ unsupported-identity preflight remains fail-closed.
 The focused `opendsc_dependency_tests` selector passed (2 tests, 0 failures);
 `rebar3 fmt --check` and `git diff --check` also passed.
 
+### Optional OTP source archive for complete inventories (2026-11-17)
+
+Complete dependency checks and audits now require the inspected Linux release,
+not a local OTP source archive. Installed OTP version and release-file
+inventories remain checked against the pinned lock; supplying `--otp-source`
+is optional and adds archive-backed source-file attribution. The CI and
+release workflows use the archive-free form. Historical T007 runs above used
+the then-required archive and remain valid records of those runs.
+
 On the pinned OTP 29.1.2 / ERTS 17.1.1 and rebar3 3.28.0, a clean temporary
 source snapshot (`0990f49e8215a0c73830e46bd4762bce0046e69d`) passed the
 release-input `check` for both default and test profiles. Both `sbom`

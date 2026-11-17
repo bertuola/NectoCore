@@ -24,10 +24,11 @@ Research corrected three draft assumptions: Dependabot cannot manage rebar3 pack
 
 **Testing**: EUnit and Common Test including existing IPv4/IPv6 regressions; native module/file doctests; EEP-48/schema/public-API completeness; PropEr malformed-input properties; exact coverage-boundary fixture; tool-wrapper/inventory/update tests; local N1-N12 negative evidence and one real unmerged red PR.
 
-**Target Platform**: Developed and locally validated on a Windows laptop; pinned
-`ubuntu-24.04` GitHub-hosted CI; Linux is the target runtime, with Linux releases
-built on Linux for the server's architecture. The documented Windows checks are
-not Linux runtime validation. No F11 service-manager dependency.
+**Target Platform**: Linux is the only supported runtime and release target;
+build releases on Linux for the server's architecture. Pinned CI uses
+`ubuntu-24.04`. Windows was used for historical development and local checks;
+those checks are not Linux runtime validation or a Windows support commitment.
+No F11 service-manager dependency.
 
 **Project Type**: Existing single OTP application plus developer/CI tooling and documentation.
 
@@ -93,12 +94,13 @@ No package-applicability waiver was adopted. The canonical inventory and
 complete-release barrier remain authoritative; unsupported sources and
 transport/protocol/pagination failures still fail closed.
 
-The Linux `release --release-dir ... --otp-source ... --output ...`
+The Linux `release --release-dir ... [--otp-source ...] --output ...`
 diagnostic now uses that same component graph/CycloneDX validation for
 partial shipped OpenDSC/OTP/ERTS attribution. It reconciles `.rel`, exact
-component membership, file manifests and the pinned cached OTP archive,
-without assigning fictitious Hex purls. Explicit paired release-directory/
-OTP-source inputs now join an eight-component subgraph (including reviewed
+component membership and file manifests against the installed pinned OTP
+runtime without assigning fictitious Hex purls. Optional `--otp-source`
+input adds archive-backed source-file attribution. Release-directory inputs
+now join an eight-component subgraph (including reviewed
 release-root files), six external native-system packages and 21 distinct
 build OTP/ERTS nodes into actual
 `check`, `sbom` and `audit` inventories. The combined 102-component graph
@@ -127,9 +129,9 @@ reviewed Git mode and clears the launcher's inherited `LD_LIBRARY_PATH`; a
 fresh pinned release and partial inventory validate the resulting root digest.
 The standalone `release` command remains explicitly partial. The production
 `check`, `sbom`, and `audit` paths now use an evidence-based readiness gate:
-they require both the built Linux release and pinned OTP source archive, then
-validate the joined graph, all four dependency groups, native default/test
-profile reconciliation, shipped source-attributed release components, and
+they require the built Linux release, then validate the joined graph, all four
+dependency groups, native default/test
+profile reconciliation, shipped release components with file manifests, and
 pinned native-system evidence before accepting the inventory. Only a
 gate-passing production BOM is marked `complete-release=true`; fixture and
 partial diagnostic BOMs remain false. CI and tagged-release jobs build the

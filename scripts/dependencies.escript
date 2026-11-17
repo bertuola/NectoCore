@@ -151,7 +151,7 @@ inspected_release(Options) ->
     release_configuration(AppRoot, Otp, RuntimePins),
     Graph = release_inventory(
         required(release_dir, Options),
-        required(otp_source, Options),
+        maps:get(otp_source, Options, undefined),
         Otp,
         code:root_dir(),
         AppRoot,
@@ -177,7 +177,7 @@ inspected_release(Options) ->
         Otp,
         required(otp_applications, required(rebar, Lock)),
         code:root_dir(),
-        required(otp_source, Options)
+        maps:get(otp_source, Options, undefined)
     ),
     RuntimeSystem = required(native_system, Otp),
     BuildSystem = required(native_system, required(build_runtime, Otp)),
@@ -981,8 +981,19 @@ build_otp_inventory(Otp, Roots, Root, Archive) ->
     Runpaths = maps:from_list([{P, list_to_binary(V)} || {P, V} <- Runpaths0]),
     Version = maps:get(version, Otp),
     SourceDigest = list_to_binary(maps:get(source_sha256, Otp)),
-    ArchiveBytes = read(Archive),
-    ensure(hash(ArchiveBytes) =:= SourceDigest, "Build OTP source archive digest differs", []),
+    ArchiveBytes =
+        case Archive of
+            undefined ->
+                undefined;
+            _ ->
+                ArchiveContents = read(Archive),
+                ensure(
+                    hash(ArchiveContents) =:= SourceDigest,
+                    "Build OTP source archive digest differs",
+                    []
+                ),
+                ArchiveContents
+        end,
     ensure(
         string:trim(read(filename:join([Root, "releases", "29", "OTP_VERSION"]))) =:=
             list_to_binary(Version),
@@ -1014,6 +1025,7 @@ build_otp_inventory(Otp, Roots, Root, Archive) ->
         source_revision => list_to_binary(maps:get(source_revision, Otp)),
         source_version => list_to_binary(Version),
         source_digest => SourceDigest,
+        source_files_scope => <<"installed-build-runtime-files">>,
         groups => [build, documentation, test],
         shipped => false,
         integrity_scope => <<"installed-build-runtime-files">>
@@ -1042,8 +1054,10 @@ build_otp_inventory(Otp, Roots, Root, Archive) ->
                     "/",
                     Prefix,
                     "\n",
-                    Archive,
-                    "\nconfig/tooling.lock:otp_release.build_runtime"
+                    case Archive of
+                        undefined -> "config/tooling.lock:otp_release.build_runtime";
+                        _ -> [Archive, "\nconfig/tooling.lock:otp_release.build_runtime"]
+                    end
                 ])
             }
         end
@@ -1083,8 +1097,10 @@ build_otp_inventory(Otp, Roots, Root, Archive) ->
             Root,
             "/",
             PreloadedPrefix,
-            "\n",
-            Archive,
+            case Archive of
+                undefined -> [];
+                _ -> ["\n", Archive]
+            end,
             "\nconfig/tooling.lock:otp_release.build_runtime"
         ])
     },
@@ -1099,9 +1115,15 @@ build_otp_inventory(Otp, Roots, Root, Archive) ->
         "Build OTP RUNPATH lock contains unused entries",
         []
     ),
-    Attributed = release_source_attribution(
-        Components, Root, ArchiveBytes, Otp#{source_relocations => Relocations}
-    ),
+    Attributed =
+        case ArchiveBytes of
+            undefined ->
+                Components;
+            _ ->
+                release_source_attribution(
+                    Components, Root, ArchiveBytes, Otp#{source_relocations => Relocations}
+                )
+        end,
     Result = Attributed ++ [Runtime],
     validate_graph(#{profile => test, components => Result}, test),
     Result.
@@ -1583,11 +1605,9 @@ options([Command | Args]) when
         "Both --native-runtime and --native-test are required together",
         Parsed
     ),
-    paired_options(
-        release_dir,
-        otp_source,
-        "Both --release-dir and --otp-source are required together",
-        Parsed
+    input(
+        not maps:is_key(otp_source, Parsed) orelse maps:is_key(release_dir, Parsed),
+        "--otp-source requires --release-dir"
     ),
     paired_options(
         validator_work,
@@ -1615,7 +1635,6 @@ options([Command | Args]) when
                 "unsupported option for release component inventory"
             ),
             required(release_dir, Parsed),
-            required(otp_source, Parsed),
             required(output, Parsed);
         "sbom" ->
             required(output, Parsed);
@@ -1641,7 +1660,7 @@ options(_) ->
         2,
         "Usage: dependencies.escript check|sbom|audit|tools|release [--profile default|test] "
         "[--lock <file> --resolved <file>] [--output <file>] "
-        "[--release-dir <directory> --otp-source <archive>] "
+        "[--release-dir <directory> [--otp-source <archive>]] "
         "[--validator-work <directory> --sdk-archive <archive>]",
         []
     ).
@@ -3202,16 +3221,38 @@ release_inventory(Release0, Archive0, Otp, OtpRoot, AppRoot, RuntimeComponents, 
     input_list(RuntimeComponents, "resolved runtime components"),
     lists:foreach(fun validate_component/1, RuntimeComponents),
     Release = filename:absname(Release0),
-    Archive = filename:absname(Archive0),
+    Archive =
+        case Archive0 of
+            undefined -> undefined;
+            _ -> filename:absname(Archive0)
+        end,
     Version = maps:get(version, Otp),
     SourceDigest = list_to_binary(maps:get(source_sha256, Otp)),
-    ArchiveBytes = read(Archive),
-    ensure(hash(ArchiveBytes) =:= SourceDigest, "OTP source archive digest mismatch: ~ts", [Archive]),
-    SourceFile = maps:get(source_root, Otp) ++ "/OTP_VERSION",
+    ArchiveBytes =
+        case Archive of
+            undefined ->
+                undefined;
+            _ ->
+                ArchiveContents = read(Archive),
+                ensure(
+                    hash(ArchiveContents) =:= SourceDigest,
+                    "OTP source archive digest mismatch: ~ts",
+                    [Archive]
+                ),
+                ArchiveContents
+        end,
     SourceVersion =
-        case erl_tar:extract({binary, ArchiveBytes}, [compressed, memory, {files, [SourceFile]}]) of
-            {ok, [{SourceFile, Bytes}]} -> string:trim(Bytes);
-            Other -> fail(2, "Cannot inspect OTP source archive version: ~tp", [Other])
+        case ArchiveBytes of
+            undefined ->
+                list_to_binary(Version);
+            _ ->
+                SourceFile = maps:get(source_root, Otp) ++ "/OTP_VERSION",
+                case erl_tar:extract(
+                    {binary, ArchiveBytes}, [compressed, memory, {files, [SourceFile]}]
+                ) of
+                    {ok, [{SourceFile, SourceFileBytes}]} -> string:trim(SourceFileBytes);
+                    Other -> fail(2, "Cannot inspect OTP source archive version: ~tp", [Other])
+                end
         end,
     InstalledVersion = string:trim(read(filename:join([OtpRoot, "releases", "29", "OTP_VERSION"]))),
     ensure(
@@ -3283,7 +3324,8 @@ release_inventory(Release0, Archive0, Otp, OtpRoot, AppRoot, RuntimeComponents, 
         source_repository => list_to_binary(maps:get(source_repository, Otp)),
         source_revision => list_to_binary(maps:get(source_revision, Otp)),
         source_digest => SourceDigest,
-        source_version => list_to_binary(Version)
+        source_version => list_to_binary(Version),
+        source_files_scope => <<"release-files-only">>
     },
     Cs = [
         begin
@@ -3331,9 +3373,10 @@ release_inventory(Release0, Archive0, Otp, OtpRoot, AppRoot, RuntimeComponents, 
                 Shipped,
                 "\n",
                 Resolved,
-                case N of
-                    opendsc -> [];
-                    _ -> ["\n", Archive]
+                case {N, Archive} of
+                    {opendsc, _} -> [];
+                    {_, undefined} -> [];
+                    {_, _} -> ["\n", Archive]
                 end
             ]),
             case maps:find(N, RuntimeByName) of
@@ -3397,9 +3440,23 @@ release_inventory(Release0, Archive0, Otp, OtpRoot, AppRoot, RuntimeComponents, 
         integrity => <<"sha256:", (hash(term_to_binary(ErtsManifest)))/binary>>,
         artifact_file_count => integer_to_binary(length(ErtsManifest)),
         dependencies => [],
-        evidence => iolist_to_binary([RelPath, "\n", ErtsDir, "\n", OtpRoot, "\n", Archive])
+        evidence => iolist_to_binary([
+            RelPath,
+            "\n",
+            ErtsDir,
+            "\n",
+            OtpRoot,
+            case Archive of
+                undefined -> [];
+                _ -> ["\n", Archive]
+            end
+        ])
     },
-    Attributed = release_source_attribution(Cs, Release, ArchiveBytes, Otp),
+    Attributed =
+        case ArchiveBytes of
+            undefined -> Cs;
+            _ -> release_source_attribution(Cs, Release, ArchiveBytes, Otp)
+        end,
     Graph = #{profile => test, components => Attributed ++ [Runtime], native => #{}},
     validate_graph(Graph, test),
     Graph.
@@ -5980,8 +6037,8 @@ require_complete_inventory(Graph, Options) ->
             ok;
         false ->
             input(
-                maps:is_key(release_dir, Options) andalso maps:is_key(otp_source, Options),
-                "Complete release/tool inventory requires --release-dir and --otp-source"
+                maps:is_key(release_dir, Options),
+                "Complete release/tool inventory requires --release-dir"
             ),
             validate_complete_inventory(Graph, maps:get(profile, Options))
     end.

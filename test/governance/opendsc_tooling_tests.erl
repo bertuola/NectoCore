@@ -329,7 +329,7 @@ tooling_context(Transitive) ->
                 end,
                 Check(Status, Diagnostic),
                 case {Status, Diagnostic} of
-                    {2, <<"Complete release/tool inventory requires --release-dir and --otp-source">>} ->
+                    {2, <<"Complete release/tool inventory requires --release-dir">>} ->
                         lists:foreach(
                             fun({Dir, SourceName}) ->
                                 with_preserved_file(
@@ -388,13 +388,13 @@ tooling_context(Transitive) ->
             true ->
                 [
                     {"2.0.0", [proper], 2,
-                        <<"Complete release/tool inventory requires --release-dir and --otp-source">>}
+                        <<"Complete release/tool inventory requires --release-dir">>}
                 ];
             false ->
                 [
-                    {"1.0.0", [], 2, <<"Complete release/tool inventory requires --release-dir and --otp-source">>},
+                    {"1.0.0", [], 2, <<"Complete release/tool inventory requires --release-dir">>},
                     {"2.0.0", [proper], 2,
-                        <<"Complete release/tool inventory requires --release-dir and --otp-source">>},
+                        <<"Complete release/tool inventory requires --release-dir">>},
                     {"1.0.0", [proper], 1, <<"Incompatible metadata across resolution contexts">>},
                     {"2.0.0", [jsone], 2, <<"Invalid locked dependency references">>}
                 ]
@@ -1503,7 +1503,7 @@ native_snapshot_checks(Lock, Files, Native) ->
                     ["default", "test"]
                 )
             end,
-            Ready = <<"Complete release/tool inventory requires --release-dir and --otp-source">>,
+            Ready = <<"Complete release/tool inventory requires --release-dir">>,
             Check(2, Ready),
             lists:foreach(
                 fun(Profile) ->
@@ -1717,7 +1717,7 @@ native_test_context_checks(Lock, Files, Native) ->
                     end,
                     Check(Status, Diagnostic),
                     case {Status, Diagnostic} of
-                        {2, <<"Complete release/tool inventory requires --release-dir and --otp-source">>} ->
+                        {2, <<"Complete release/tool inventory requires --release-dir">>} ->
                             with_preserved_file(
                                 filename:join(Root, "test.xml"),
                                 OldTestXML,
@@ -1762,8 +1762,8 @@ native_test_context_checks(Lock, Files, Native) ->
             end)
         end,
         [
-            {"1.0.0", [], 2, <<"Complete release/tool inventory requires --release-dir and --otp-source">>},
-            {"2.0.0", [proper], 2, <<"Complete release/tool inventory requires --release-dir and --otp-source">>},
+            {"1.0.0", [], 2, <<"Complete release/tool inventory requires --release-dir">>},
+            {"2.0.0", [proper], 2, <<"Complete release/tool inventory requires --release-dir">>},
             {"1.0.0", [proper], 1, <<"Incompatible metadata across resolution contexts">>},
             {"2.0.0", [jsone], 2, <<"Invalid locked dependency references">>}
         ]
@@ -1890,8 +1890,8 @@ native_context_checks(Lock, Files, Native) ->
             end)
         end,
         [
-            {"1.0.0", [], 2, <<"Complete release/tool inventory requires --release-dir and --otp-source">>},
-            {"2.0.0", [jsone], 2, <<"Complete release/tool inventory requires --release-dir and --otp-source">>},
+            {"1.0.0", [], 2, <<"Complete release/tool inventory requires --release-dir">>},
+            {"2.0.0", [jsone], 2, <<"Complete release/tool inventory requires --release-dir">>},
             {"1.0.0", [jsone], 1, <<"Incompatible metadata across resolution contexts">>}
         ]
     ).
@@ -1997,7 +1997,7 @@ profiles() ->
     {2, Details} = native_check(Base, [], ["--profile", "default"]),
     ?assertNotEqual(
         nomatch,
-        binary:match(Details, <<"Complete release/tool inventory requires --release-dir and --otp-source">>)
+        binary:match(Details, <<"Complete release/tool inventory requires --release-dir">>)
     ),
     ?assertNotEqual(
         nomatch,
@@ -2163,7 +2163,7 @@ profile_snapshot_checks(Lock, Files) ->
         end,
         lists:foreach(
             fun(Profile) ->
-                Check(Profile, 2, <<"Complete release/tool inventory requires --release-dir and --otp-source">>)
+                Check(Profile, 2, <<"Complete release/tool inventory requires --release-dir">>)
             end,
             ["default", "test"]
         ),
@@ -2234,7 +2234,7 @@ profile_snapshot_checks(Lock, Files) ->
         ),
         lists:foreach(
             fun(Profile) ->
-                Check(Profile, 2, <<"Complete release/tool inventory requires --release-dir and --otp-source">>)
+                Check(Profile, 2, <<"Complete release/tool inventory requires --release-dir">>)
             end,
             ["default", "test"]
         )
@@ -2269,7 +2269,7 @@ native_isolation() ->
                         nomatch,
                         binary:match(
                             Details,
-                            <<"Complete release/tool inventory requires --release-dir and --otp-source">>
+                            <<"Complete release/tool inventory requires --release-dir">>
                         )
                     ),
                     {match, [Workspace]} = re:run(

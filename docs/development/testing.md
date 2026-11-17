@@ -29,31 +29,32 @@ rebar3 compile
 rebar3 xref
 rebar3 dialyzer --base-plt-location "${REBAR_BASE_DIR:-_build}/isolated-plt"
 escript scripts/check_coverage.escript begin
-rebar3 eunit --cover
+rebar3 eunit --cover --dir test/alarms/core,test/alarms/disk,test/alarms/history,test/config,test/diameter,test/governance,test/lifecycle,test/logging,test/peer,test/routing,test/support,test/transport
 rebar3 ct --cover
 escript scripts/check_coverage.escript check
 rebar3 cover --min_coverage=80
 rebar3 release
 release_dir="${REBAR_BASE_DIR:-_build}/default/rel/opendsc"
-otp_source="$HOME/.kerl/archives/OTP-29.1.2.tar.gz"
 escript scripts/dependencies.escript check --profile default \
-  --release-dir "$release_dir" --otp-source "$otp_source"
+  --release-dir "$release_dir"
 escript scripts/dependencies.escript check --profile test \
-  --release-dir "$release_dir" --otp-source "$otp_source"
+  --release-dir "$release_dir"
 escript scripts/dependencies.escript audit --profile default \
-  --release-dir "$release_dir" --otp-source "$otp_source" \
+  --release-dir "$release_dir" \
   --output _build/dependency-audit-default.json
 escript scripts/dependencies.escript audit --profile test \
-  --release-dir "$release_dir" --otp-source "$otp_source" \
+  --release-dir "$release_dir" \
   --output _build/dependency-audit-test.json
 escript scripts/gen_catalogues.escript --check
 escript scripts/check_readme.escript --check
 rebar3 ex_doc --ex_doc scripts/ex_doc_strict.escript
 ```
 
-The complete dependency checks and audits require the Linux release and the
-pinned OTP source archive produced by the strict toolchain setup. Omitting
-either input is an error; the separate `release` command emits only a partial
+The complete dependency checks and audits require the Linux release and verify
+its installed OTP version and release-file inventory against the pinned lock.
+The pinned OTP source archive is optional and, when supplied with
+`--otp-source`, adds source-file attribution checks; its absence does not make
+the inventory incomplete. The separate `release` command emits only a partial
 release diagnostic and is not a substitute for these checks.
 
 For coverage evidence, run EUnit and Common Test in the same newly resolved

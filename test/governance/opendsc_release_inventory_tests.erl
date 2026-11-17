@@ -222,8 +222,8 @@ complete_inventory_contract(_Root) ->
         ok,
         opendsc_release_inventory_subject:require_complete_inventory(Graph, Options)
     ),
-    ?assertThrow(
-        {dependency_error, 2, _},
+    ?assertEqual(
+        ok,
         opendsc_release_inventory_subject:require_complete_inventory(
             Graph,
             maps:remove(otp_source, Options)
@@ -1301,6 +1301,18 @@ build_runtime_contract(Otp, Archive, Lock) ->
         opendsc_release_inventory_subject:build_otp_inventory(L, [kernel], Otp, Archive)
     end,
     Components = Run(Input),
+    ComponentsWithoutArchive = opendsc_release_inventory_subject:build_otp_inventory(
+        Input, [kernel], Otp, undefined
+    ),
+    ?assert(
+        lists:all(
+            fun(C) ->
+                maps:get(source_files_scope, C) =:= <<"installed-build-runtime-files">> andalso
+                    not maps:is_key(source_file_manifest, C)
+            end,
+            ComponentsWithoutArchive
+        )
+    ),
     ?assertEqual(3, length(Components)),
     ?assertEqual(
         ok,
@@ -1502,7 +1514,20 @@ contracts(Root) ->
             Release, Archive, Lock, Otp, App, [], ProjectSource
         )
     end,
+    RunWithoutArchive = fun() ->
+        opendsc_release_inventory_subject:release_inventory(
+            Release, undefined, Lock, Otp, App, [], ProjectSource
+        )
+    end,
     Graph = Run(),
+    GraphWithoutArchive = RunWithoutArchive(),
+    [KernelWithoutArchive] = [
+        C
+     || C <- maps:get(components, GraphWithoutArchive),
+        maps:get(name, C) =:= <<"kernel">>
+    ],
+    ?assertEqual(<<"release-files-only">>, maps:get(source_files_scope, KernelWithoutArchive)),
+    ?assertNot(maps:is_key(source_file_manifest, KernelWithoutArchive)),
     lists:foreach(
         fun(Relocations) ->
             ?assertThrow(
@@ -2080,12 +2105,20 @@ options_contract(Release, Archive, Root) ->
     ],
     {release, Options} = opendsc_release_inventory_subject:options(Args),
     ?assertEqual(Release, maps:get(release_dir, Options)),
+    {release, WithoutArchive} = opendsc_release_inventory_subject:options([
+        "release", "--release-dir", Release, "--output", filename:join(Root, "release-no-archive.cdx.json")
+    ]),
+    ?assertNot(maps:is_key(otp_source, WithoutArchive)),
     lists:foreach(
         fun(Command) ->
             {_, Shared} = opendsc_release_inventory_subject:options([
                 Command, "--release-dir", Release, "--otp-source", Archive, "--output", "out"
             ]),
-            ?assertEqual(Archive, maps:get(otp_source, Shared))
+            ?assertEqual(Archive, maps:get(otp_source, Shared)),
+            {_, SharedWithoutArchive} = opendsc_release_inventory_subject:options([
+                Command, "--release-dir", Release, "--output", "out"
+            ]),
+            ?assertNot(maps:is_key(otp_source, SharedWithoutArchive))
         end,
         ["check", "sbom", "audit"]
     ),
@@ -2098,10 +2131,9 @@ options_contract(Release, Archive, Root) ->
         end,
         [
             ["release", "--output", "out"],
-            ["release", "--release-dir", Release, "--output", "out"],
             Args ++ ["--lock", "graph", "--resolved", "graph"],
             Args ++ ["--validator", "override"],
-            ["check", "--release-dir", Release],
+            ["check", "--otp-source", Archive],
             [
                 "check",
                 "--release-dir",
