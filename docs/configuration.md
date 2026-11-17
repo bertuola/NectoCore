@@ -154,6 +154,36 @@ rejected without changing the active version.
 | peers[].sctp_parameters | peer_file | Nonempty string | optional | SCTP peers only; name of a sctp_parameter_sets entry or default; omitted selects the built-in default set | warm | document rejection |
 | sctp_parameter_sets | peer_file | Object of named sets | #{} | Names other than default; keys heartbeat_ms 1-3600000, path_max_retrans 1-20, assoc_max_retrans 1-40, rto_initial_ms/rto_min_ms/rto_max_ms 1-3600000 with min <= initial <= max, sack_delay_ms 1-500; omitted keys take the default set | warm | document rejection |
 
+### Peer defaults and local ports
+
+The **Default** column specifies what happens when a field is omitted, not an
+example value. `required` means there is no default; `optional` or `none`
+means the field may remain absent, with the behavior described below.
+
+- `transport` defaults to `"tcp"` for both inbound and outbound peers.
+  SCTP requires an explicit `"transport": "sctp"`; it is not autodetected.
+- `local_identity` defaults to the bootstrap `origin_host` (the primary local
+  Diameter identity).
+- `s6a_node_type` has no default node-type declaration.
+- `bind_device` has no default device binding. For inbound peers, its absence
+  requires the selected listener's `device` to be absent too.
+- `sctp_parameters`, when omitted for an SCTP peer, selects the built-in
+  `default` set. Its seven numeric defaults are listed in
+  [SCTP options, defaults and migration](#sctp-options-defaults-and-migration).
+  `sctp_parameter_sets` defaults to an empty object, without removing that
+  built-in set. TCP peers must omit `sctp_parameters`.
+- Remote and local addresses have no defaults: supply `address` and
+  `local_address`, or the corresponding SCTP address arrays. Neither address
+  form supplies a default for the other.
+- **Inbound local port:** the port of the listener selected by `listener_id`.
+  The primary TCP listener uses bootstrap `listen_port`, default **3868**.
+  Additional TCP and SCTP listener maps also default their `port` to **3868**.
+  An explicitly configured listener port overrides that default.
+- **Outbound local/source port:** an **OS-selected ephemeral port**, for both
+  TCP and SCTP; it does **not** default to 2001. There is no supported peer
+  `local_port` field. Outbound `port` is the **remote destination port**, is
+  required and has no default; inbound peers must omit it.
+
 Peer IDs are exact and unique; Origin-Host duplicates are case-insensitive.
 Shared remote IP addresses remain allowed, but inbound peers require distinct
 compatible catalogue endpoints. An inbound peer's `bind_device` must match the
@@ -301,10 +331,10 @@ service. Never place subscriber data in examples or log predicate literals.
   "schema_version": 3,
   "peers": [
     {"id": "test-hss", "origin_host": "hss.example.net",
-     "origin_realm": "example.net", "direction": "outbound",
+     "origin_realm": "example.net", "direction": "outbound", "transport": "tcp",
      "address": "127.0.0.1", "local_address": "127.0.0.1", "port": 13869},
     {"id": "test-hss-backup", "origin_host": "hss-backup.example.net",
-     "origin_realm": "example.net", "direction": "outbound",
+     "origin_realm": "example.net", "direction": "outbound", "transport": "tcp",
      "address": "127.0.0.1", "local_address": "127.0.0.1", "port": 13870}
   ],
   "routes": [{
