@@ -370,6 +370,13 @@ for build in '1.2.3' '1.2.3.4a'; do
     interop_preflight "$tmp/invalid" local "$tmp" ||
         fail 'non-address-shaped peer build rejected'
 done
+sed -e 's/^MME_PRODUCT_BUILD=.*/MME_PRODUCT_BUILD=v1.26.2.0/' \
+    -e 's/^HSS_PRODUCT_BUILD=.*/HSS_PRODUCT_BUILD=v1.26.2.0/' \
+    -e 's/^HSS_ALT_PRODUCT_BUILD=.*/HSS_ALT_PRODUCT_BUILD=v1.26.1.4/' \
+    "$tmp/config" >"$tmp/version-config"
+chmod 600 "$tmp/version-config"
+interop_preflight "$tmp/version-config" local "$tmp" ||
+    fail 'version-prefixed four-component product builds rejected'
 sed 's/^HSS_ALT_DIAMETER_STACK_VERSION=.*/HSS_ALT_DIAMETER_STACK_VERSION=unknown/' \
     "$tmp/config" >"$tmp/invalid"
 if interop_preflight "$tmp/invalid" local "$tmp" 2>/dev/null; then

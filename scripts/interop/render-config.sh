@@ -189,7 +189,8 @@ mkdir -m 700 -- "$state_path"
 set -o noclobber
 cat >"$peers_path" <<EOF
 {
-  "schema_version": 3,
+  "schema_version": 4,
+  "backends": [],
   "roles": [],
   "peers": [
     $mme_peer,

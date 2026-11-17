@@ -71,10 +71,12 @@ for transport in tcp sctp; do
             source => seed
         },
         {ok, Data} = file:read_file(filename:join(Dir, "peers.json")),
+        #{<<"schema_version">> := 4, <<"backends">> := []} = json:decode(Data),
         ok = opendsc_config_store:verify(json:decode(Data), seed),
         {ok, Doc, _} = opendsc_config_schema:decode(Data, Context),
         #{peers := Peers, routes := [Route]} = Doc,
-        #{schema_version := 3, partners := [MMEPolicy, HSSPolicy, AlternatePolicy]} = Doc,
+        #{schema_version := 4, backends := [],
+          partners := [MMEPolicy, HSSPolicy, AlternatePolicy]} = Doc,
         [<<"external-mme">>, <<"external-hss">>, <<"external-hss-alt">>] =
             [maps:get(id, Policy) || Policy <- [MMEPolicy, HSSPolicy, AlternatePolicy]],
         lists:foreach(fun(Policy) ->
