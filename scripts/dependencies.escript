@@ -151,14 +151,6 @@ inspected_release(Options) ->
     ),
     RuntimeComponents = [package(P, RuntimePackages, Base) || P <- RuntimePackages],
     ManagementComponents = management_release_components(Base, Lock, ProjectSource),
-    release_configuration(
-        AppRoot,
-        Otp,
-        RuntimePins ++ [
-            #{name => binary_to_atom(maps:get(name, C))}
-         || C <- ManagementComponents
-        ]
-    ),
     Graph = release_inventory(
         required(release_dir, Options),
         maps:get(otp_source, Options, undefined),
@@ -168,6 +160,7 @@ inspected_release(Options) ->
         RuntimeComponents ++ ManagementComponents,
         ProjectSource
     ),
+    release_configuration(AppRoot, maps:get(application_dependencies, Graph)),
     {_, Version, _} = application_metadata(
         term(filename:join([AppRoot, "ebin", "opendsc.app"])), AppRoot
     ),
@@ -3457,7 +3450,7 @@ otp_source_path(Path) ->
             string:split(Path, "/", all)
         ).
 
-release_configuration(AppRoot, Otp, RuntimePackages) ->
+release_configuration(AppRoot, Applications) ->
     Expected = application_metadata(term("src/opendsc.app.src"), "src/opendsc.app.src"),
     AppPath = filename:join([AppRoot, "ebin", "opendsc.app"]),
     ensure(
@@ -3484,7 +3477,9 @@ release_configuration(AppRoot, Otp, RuntimePackages) ->
     case proplists:get_value(release, Relx) of
         {{opendsc, Version}, Roots} ->
             input(atom_list(Roots) andalso lists:member(opendsc, Roots), "release roots"),
-            release_configuration_applications(Dependencies, Roots, Otp, RuntimePackages);
+            release_configuration_applications(
+                Dependencies, Roots, maps:remove(Project, Applications)
+            );
         _ ->
             fail(1, "Configured release identity differs from project metadata", [])
     end,
@@ -3495,62 +3490,33 @@ release_configuration(AppRoot, Otp, RuntimePackages) ->
         "release requires included ERTS/source and dev_mode=false"
     ).
 
-release_configuration_applications(Dependencies, Roots, Otp, RuntimePackages) ->
-    BuildRuntime = required(build_runtime, Otp),
-    BuildApplications = required(applications, BuildRuntime),
-    input_list(BuildApplications, "build OTP application pins"),
-    BuildOtpNames = [
-        Name
-     || {Name, AppVersion, Digest} <- BuildApplications,
-        is_atom(Name),
-        otp_component_version(AppVersion),
-        digest_string(Digest)
-    ],
-    input(
-        length(BuildOtpNames) =:= length(BuildApplications) andalso
-            length(BuildOtpNames) =:= length(lists:usort(BuildOtpNames)),
-        "build OTP application pins"
+release_configuration_applications(Dependencies, Roots, Applications) ->
+    Reached = release_application_closure(
+        Dependencies ++ Roots, Applications, #{opendsc => true}
     ),
-    input_list(RuntimePackages, "runtime package lock"),
-    RuntimeNames = [
-        Name
-     || #{name := Name} <- RuntimePackages,
-        is_atom(Name),
-        package_name(atom_to_binary(Name))
-    ],
-    input(
-        length(RuntimeNames) =:= length(RuntimePackages) andalso
-            length(RuntimeNames) =:= length(lists:usort(RuntimeNames)),
-        "runtime package lock"
-    ),
-    input(
-        lists:all(fun is_atom/1, Dependencies) andalso lists:all(fun is_atom/1, Roots),
-        "release application dependencies and roots"
-    ),
-    Required = lists:usort(Dependencies ++ lists:delete(opendsc, Roots)),
+    Unreachable = lists:sort(maps:keys(maps:without(maps:keys(Reached), Applications))),
     ensure(
-        not lists:any(fun(Name) -> lists:member(Name, RuntimeNames) end, BuildOtpNames),
-        "Release application identities overlap OTP and runtime package locks",
-        []
-    ),
-    Unattributed = [
-        Name
-     || Name <- Required,
-        not lists:member(Name, BuildOtpNames),
-        not lists:member(Name, RuntimeNames)
-    ],
-    ensure(
-        Unattributed =:= [],
-        "Release application dependencies lack lock attribution: ~tp",
-        [Unattributed]
-    ),
-    RequiredOtp = [Name || Name <- Required, lists:member(Name, BuildOtpNames)],
-    LockedOtp = [Name || {Name, _} <- maps:get(applications, Otp)],
-    ensure(
-        lists:sort(RequiredOtp) =:= lists:sort(LockedOtp),
-        "Configured release roots differ from OTP application lock",
-        []
+        Unreachable =:= [],
+        "Locked release applications are not reachable from configured roots: ~tp",
+        [Unreachable]
     ).
+
+release_application_closure([], _, Reached) ->
+    Reached;
+release_application_closure([Name | Rest], Applications, Reached) ->
+    case maps:is_key(Name, Reached) of
+        true ->
+            release_application_closure(Rest, Applications, Reached);
+        false ->
+            case maps:find(Name, Applications) of
+                {ok, Dependencies} ->
+                    release_application_closure(
+                        Dependencies ++ Rest, Applications, Reached#{Name => true}
+                    );
+                error ->
+                    fail(1, "Release application lacks lock attribution: ~p", [Name])
+            end
+    end.
 
 release_inventory(Release0, Archive0, Otp, OtpRoot, AppRoot, RuntimeComponents, ProjectSource) ->
     release_lock(Otp),
@@ -3664,7 +3630,7 @@ release_inventory(Release0, Archive0, Otp, OtpRoot, AppRoot, RuntimeComponents, 
         source_version => list_to_binary(Version),
         source_files_scope => <<"release-files-only">>
     },
-    Cs = [
+    ResolvedApplications = [
         begin
             DirName = atom_to_list(N) ++ "-" ++ V,
             Shipped = filename:join(Library, DirName),
@@ -3680,13 +3646,18 @@ release_inventory(Release0, Archive0, Otp, OtpRoot, AppRoot, RuntimeComponents, 
                 end,
             AppFile = filename:join([Shipped, "ebin", atom_to_list(N) ++ ".app"]),
             ResolvedApp = filename:join([Resolved, "ebin", atom_to_list(N) ++ ".app"]),
-            Metadata = release_application_metadata(term(ResolvedApp), ResolvedApp),
+            Metadata = release_application_declaration(term(ResolvedApp), ResolvedApp),
             ensure(
-                Metadata =:= release_application_metadata(term(AppFile), AppFile),
+                Metadata =:= release_application_declaration(term(AppFile), AppFile),
                 "Release application metadata differs from resolved artifact: ~p",
                 [N]
             ),
-            {ResolvedName, ResolvedVersion, Deps} = Metadata,
+            {ResolvedName, ResolvedVersion, DeclaredDeps, OptionalDeps} = Metadata,
+            Deps = [
+                D
+             || D <- DeclaredDeps,
+                not lists:member(D, OptionalDeps) orelse maps:is_key(D, Ids)
+            ],
             ensure(
                 ResolvedName =:= N andalso ResolvedVersion =:= V,
                 "Installed release application identity differs from lock: ~p",
@@ -3698,8 +3669,14 @@ release_inventory(Release0, Archive0, Otp, OtpRoot, AppRoot, RuntimeComponents, 
                 [N]
             ),
             Manifest = release_files(Shipped, false),
+            ExtraParts =
+                case {N, maps:find(N, RuntimeByName)} of
+                    {asn1, error} -> ["c_src"];
+                    {_, {ok, #{source := {bundled, <<"toolchain:elixir:", _/binary>>}}}} -> ["lib"];
+                    _ -> []
+                end,
             ensure(
-                Manifest =:= resolved_release_files(Resolved),
+                Manifest =:= resolved_release_files(Resolved, ExtraParts),
                 "Release files differ from resolved component: ~p",
                 [N]
             ),
@@ -3716,7 +3693,7 @@ release_inventory(Release0, Archive0, Otp, OtpRoot, AppRoot, RuntimeComponents, 
                     {_, _} -> ["\n", Archive]
                 end
             ]),
-            case maps:find(N, RuntimeByName) of
+            Component = case maps:find(N, RuntimeByName) of
                 {ok, RuntimeReleaseComponent} ->
                     RuntimeReleaseComponent#{
                         shipped => true,
@@ -3748,7 +3725,8 @@ release_inventory(Release0, Archive0, Otp, OtpRoot, AppRoot, RuntimeComponents, 
                         dependencies => ReleaseDependencies,
                         evidence => Evidence
                     }
-            end
+            end,
+            {N, Deps, Component}
         end
      || {N, V} <- Entries
     ],
@@ -3789,12 +3767,20 @@ release_inventory(Release0, Archive0, Otp, OtpRoot, AppRoot, RuntimeComponents, 
             end
         ])
     },
+    Cs = [C || {_, _, C} <- ResolvedApplications],
     Attributed =
         case ArchiveBytes of
             undefined -> Cs;
             _ -> release_source_attribution(Cs, Release, ArchiveBytes, Otp)
         end,
-    Graph = #{profile => test, components => Attributed ++ [Runtime], native => #{}},
+    Graph = #{
+        profile => test,
+        components => Attributed ++ [Runtime],
+        native => #{},
+        application_dependencies => maps:from_list([
+            {N, Deps} || {N, Deps, _} <- ResolvedApplications
+        ])
+    },
     validate_graph(Graph, test),
     Graph.
 
@@ -3914,18 +3900,24 @@ otp_component_version(Version) ->
     nonempty_string(Version) andalso
         re:run(Version, "^[0-9]+\\.[0-9]+(?:\\.[0-9]+){0,2}$", [{capture, none}]) =:= match.
 
-release_application_metadata({application, Name, Props}, Path) when is_atom(Name) ->
+release_application_metadata(Term, Path) ->
+    {Name, Version, Apps, Optional} = release_application_declaration(Term, Path),
+    input(Optional =:= [], "no optional OTP build applications in " ++ Path),
+    {Name, Version, Apps}.
+
+release_application_declaration({application, Name, Props}, Path) when is_atom(Name) ->
     properties(Props, "release application metadata in " ++ Path),
     Version = proplists:get_value(vsn, Props),
     Apps = proplists:get_value(applications, Props, []),
+    Optional = proplists:get_value(optional_applications, Props, []),
     input(
-        otp_component_version(Version) andalso atom_list(Apps) andalso
-            proplists:get_value(included_applications, Props, []) =:= [] andalso
-            proplists:get_value(optional_applications, Props, []) =:= [],
+        otp_component_version(Version) andalso atom_list(Apps) andalso atom_list(Optional) andalso
+            lists:all(fun(App) -> lists:member(App, Apps) end, Optional) andalso
+            proplists:get_value(included_applications, Props, []) =:= [],
         "supported release application metadata in " ++ Path
     ),
-    {Name, Version, Apps};
-release_application_metadata(_, Path) ->
+    {Name, Version, Apps, Optional};
+release_application_declaration(_, Path) ->
     fail(2, "Invalid release application metadata in ~ts", [Path]).
 
 directory_names(Path) ->
@@ -3936,7 +3928,7 @@ directory_names(Path) ->
             fail(2, "Cannot inspect release directory ~ts: ~ts", [Path, file:format_error(Reason)])
     end.
 
-resolved_release_files(Root) ->
+resolved_release_files(Root, ExtraParts) ->
     lists:sort(
         lists:append([
             case file:read_file_info(filename:join(Root, Part)) of
@@ -3953,7 +3945,7 @@ resolved_release_files(Root) ->
                 {ok, _} ->
                     fail(2, "Resolved release input is not a directory: ~ts/~ts", [Root, Part])
             end
-         || Part <- ["ebin", "include", "priv", "src"]
+         || Part <- ["ebin", "include", "priv", "src" | ExtraParts]
         ])
     ).
 

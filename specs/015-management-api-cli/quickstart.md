@@ -601,3 +601,17 @@ were tried with both `default` and `test` profiles and the rebuilt release.
 All four exited 2 before scanning because the source worktree is dirty.
 The audit reports in `_build/f15-pinned-rerun/` are error reports, not
 clean scan results. T068, T078, T085 and T100 remain unchecked.
+
+A separate clean checkout of `07c0a72` with the canonical `origin` reached
+release verification on OTP 29.1.2: native compilation for both profiles,
+locked Mix dependency resolution, and `rebar3 release` passed. The real
+`dependencies.escript check --profile default` exited 1 because the
+release-root check omitted transitive OTP applications. The packaged
+inventory regression then exposed missing Elixir `lib/` and ASN.1 `c_src/`
+file coverage and an incorrect rejection of Mint's declared optional
+dependency, CAStore. The fixes passed all 16 selected release inventory,
+dependency, and management inventory EUnit tests with
+`OPENDSC_REQUIRE_RELEASE_INVENTORY=1` and the locked CycloneDX validator.
+Those tests do not replace the real clean-source gates. The corrected
+source must be committed before rerunning `check` and `audit` for both
+profiles; neither audit has passed.

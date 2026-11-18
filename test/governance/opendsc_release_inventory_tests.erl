@@ -146,19 +146,31 @@ management_release_artifact_contract() ->
     ?assertNotEqual(nomatch, binary:match(BackupHelp, <<"opendsc-backup restore">>)).
 
 management_root_manifest_contract(_Root) ->
-    ReleaseRoot = filename:join([release_build_root(), "default", "rel", "opendsc"]),
+    BuildRoot = release_build_root(),
+    ReleaseRoot = filename:join([BuildRoot, "default", "rel", "opendsc"]),
     {ok, [Tooling]} = file:consult("config/tooling.lock"),
+    Otp = maps:get(otp_release, Tooling),
     #{
         erts := Erts,
         root_manifest := Manifest,
         native_requirements := NativeRequirements,
         build_runtime := #{runpaths := Runpaths}
-    } = maps:get(otp_release, Tooling),
+    } = Otp,
     ErtsComponent = #{name => <<"erts">>, version => list_to_binary(Erts), source => toolchain},
     Project = #{
         source_repository => <<"https://github.com/bertuola/OpenDSC.git">>,
         source_revision => binary:copy(<<"a">>, 40)
     },
+    Subject = opendsc_release_inventory_subject,
+    _ = Subject:management_lock_inventory(Tooling),
+    Packages = Subject:runtime_packages(BuildRoot),
+    Components = [Subject:package(Package, Packages, BuildRoot) || Package <- Packages] ++
+        Subject:management_release_components(BuildRoot, Tooling, Project),
+    AppRoot = filename:join([BuildRoot, "default", "lib", "opendsc"]),
+    #{application_dependencies := Applications} = Subject:release_inventory(
+        ReleaseRoot, undefined, Otp, code:root_dir(), AppRoot, Components, Project
+    ),
+    ?assertEqual(ok, Subject:release_configuration(AppRoot, Applications)),
     ?assertMatch(
         #{integrity_scope := <<"release-files">>, shipped := true},
         opendsc_release_inventory_subject:release_root(
@@ -350,50 +362,38 @@ write_backup_escript(Path, Timestamp) ->
     ok = file:change_mode(Path, 8#755).
 
 release_configuration_applications_contract() ->
-    BuildApps = [
-        {crypto, "5.10", lists:duplicate(64, $a)},
-        {kernel, "11.0.4", lists:duplicate(64, $b)}
-    ],
-    Otp = #{
-        applications => [{crypto, "5.10"}, {kernel, "11.0.4"}],
-        build_runtime => #{applications => BuildApps}
+    Applications = #{
+        kernel => [],
+        crypto => [kernel],
+        ssl => [crypto],
+        systemd => [kernel],
+        opendsc_management => [opendsc, ssl]
     },
-    RuntimePackages = [#{name => systemd}, #{name => telemetry}],
+    Dependencies = [kernel, systemd],
+    Roots = [opendsc, opendsc_management],
     release_subject(fun(_) ->
         ?assertEqual(
             ok,
             opendsc_release_inventory_subject:release_configuration_applications(
-                [crypto, kernel, systemd, telemetry],
-                [opendsc],
-                Otp,
-                RuntimePackages
+                Dependencies, Roots, Applications
             )
         ),
         ?assertThrow(
             {dependency_error, 1, _},
             opendsc_release_inventory_subject:release_configuration_applications(
-                [crypto, kernel, systemd, telemetry],
-                [opendsc],
-                Otp,
-                [#{name => systemd}]
+                Dependencies, Roots, maps:remove(crypto, Applications)
             )
         ),
         ?assertThrow(
             {dependency_error, 1, _},
             opendsc_release_inventory_subject:release_configuration_applications(
-                [crypto, kernel, systemd, telemetry],
-                [opendsc],
-                Otp#{applications => [{kernel, "11.0.4"}]},
-                RuntimePackages
+                Dependencies, Roots, Applications#{eunit => [kernel]}
             )
         ),
         ?assertThrow(
             {dependency_error, 1, _},
             opendsc_release_inventory_subject:release_configuration_applications(
-                [crypto, kernel, unsupported],
-                [opendsc],
-                Otp,
-                RuntimePackages
+                Dependencies, [opendsc, unsupported], Applications
             )
         )
     end).
@@ -758,7 +758,8 @@ release_subject(Contract) ->
             "-module(opendsc_release_inventory_subject).\n"
             "-export([release_lock/1, options/1, bom/2, validate_graph/2, "
             "release_inventory/7, management_release_components/3, "
-            "release_configuration_applications/4, "
+            "release_configuration/2, release_configuration_applications/3, "
+            "management_lock_inventory/1, runtime_packages/1, package/3, "
             "join_release/2, release_root/5, project_source/1, "
             "release_files/2, release_configuration_inputs/3, "
             "require_complete_inventory/2, complete_release_bom/2, identity/1, "
