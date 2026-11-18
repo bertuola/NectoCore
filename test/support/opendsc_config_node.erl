@@ -130,6 +130,7 @@ run_node(Directory, Entry, Environment, Paths, Timeout) ->
         [
             binary,
             exit_status,
+            eof,
             use_stdio,
             stderr_to_stdout,
             {env, [
@@ -156,7 +157,11 @@ run_node(Directory, Entry, Environment, Paths, Timeout) ->
         ]
     ),
     try
-        collect(Port, erlang:monotonic_time(millisecond) + Timeout, [], undefined, <<>>)
+        Result = collect(
+            Port, erlang:monotonic_time(millisecond) + Timeout, [], undefined, <<>>, undefined, false
+        ),
+        true = erlang:port_close(Port),
+        Result
     after
         cleanup_port(Port)
     end.
@@ -727,7 +732,18 @@ guard_await_exit() ->
     after 12000 -> error(production_guard_failed_to_exit)
     end.
 
-collect(Port, Deadline, Output, FatalAt, Tail) ->
+collect(_, _, Output, FatalAt, _, {Status, ExitedAt}, true) ->
+    Elapsed =
+        case FatalAt of
+            undefined -> undefined;
+            _ -> max(0, ExitedAt - FatalAt)
+        end,
+    #{
+        exit_status => Status,
+        output => iolist_to_binary(lists:reverse(Output)),
+        fatal_elapsed_ms => Elapsed
+    };
+collect(Port, Deadline, Output, FatalAt, Tail, Exit, Eof) ->
     Remaining = max(0, Deadline - erlang:monotonic_time(millisecond)),
     receive
         {Port, {data, Data}} ->
@@ -740,19 +756,17 @@ collect(Port, Deadline, Output, FatalAt, Tail) ->
                 end,
             TailSize = min(byte_size(Marker) - 1, byte_size(Joined)),
             NextTail = binary:part(Joined, byte_size(Joined) - TailSize, TailSize),
-            collect(Port, Deadline, [Data | Output], At, NextTail);
+            collect(Port, Deadline, [Data | Output], At, NextTail, Exit, Eof);
+        {Port, eof} ->
+            collect(Port, Deadline, Output, FatalAt, Tail, Exit, true);
         {Port, {exit_status, Status}} ->
-            Elapsed =
-                case FatalAt of
-                    undefined -> undefined;
-                    _ -> erlang:monotonic_time(millisecond) - FatalAt
-                end,
-            #{
-                exit_status => Status,
-                output => iolist_to_binary(lists:reverse(Output)),
-                fatal_elapsed_ms => Elapsed
-            }
+            ExitAt = erlang:monotonic_time(millisecond),
+            collect(Port, Deadline, Output, FatalAt, Tail, {Status, ExitAt}, Eof)
     after Remaining ->
+        case Exit of
+            undefined -> ok;
+            {_, _} -> true = erlang:port_close(Port)
+        end,
         error({proof_node_timeout, iolist_to_binary(lists:reverse(Output))})
     end.
 

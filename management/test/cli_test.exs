@@ -93,6 +93,15 @@ defmodule OpenDSC.Management.CLIArgumentsTest do
     end
   end
 
+  test "an alarm identifier beginning with a hyphen is positional after the option separator" do
+    id = "-" <> String.duplicate("a", 42)
+
+    assert {:ok, _, %{operation: "acknowledgeAlarm", path: path}} =
+             CLIArguments.parse(~w(--base-url https://localhost alarms acknowledge -- #{id}))
+
+    assert path == "/v1/alarms/#{id}/acknowledge"
+  end
+
   test "token issuance requires a dedicated output and accepts no raw token switch" do
     assert {:error, :token_output_required} =
              CLIArguments.parse(~w(--base-url https://localhost tokens create alice viewer))

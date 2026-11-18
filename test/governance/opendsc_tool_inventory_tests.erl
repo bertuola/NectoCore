@@ -1084,19 +1084,29 @@ resolved_graph_contract(Tools) ->
         {hex, atom_to_binary(maps:get(name, P)), list_to_binary(maps:get(version, P))}
      || P <- maps:get(runtime_packages, Lock, [])
     ],
+    Management = maps:get(management, Lock),
+    ExpectedManagement = lists:sort([
+        {hex, atom_to_binary(maps:get(name, P)), list_to_binary(maps:get(version, P))}
+     || P <- maps:get(packages, Management)
+    ]),
     lists:foreach(
         fun(Profile) ->
             Graph = opendsc_inventory_subject:resolved_inventory(Profile),
             Components = maps:get(components, Graph),
             ResolvedTools = [C || C <- Components, lists:member(component_id(C), ToolIds)],
             ?assertEqual(lists:sort(Tools), lists:sort(ResolvedTools)),
+            ResolvedManagement = lists:sort([
+                component_id(C)
+             || C <- Components,
+                lists:member(component_id(C), ExpectedManagement)
+            ]),
+            ?assertEqual(ExpectedManagement, ResolvedManagement),
             Rebar = [
                 C
              || C <- Components,
                 maps:get(source, C) =:= {bundled, <<"toolchain:rebar3">>}
             ],
             ?assertEqual(10, length(Rebar)),
-            ?assertEqual(67 + length(Runtime), length(Components)),
             ?assertEqual(ok, opendsc_inventory_subject:validate_graph(Graph, Profile)),
             Native = maps:get(native_profiles, Graph),
             ?assertEqual(lists:sort(Runtime), lists:sort(maps:get(default, Native))),

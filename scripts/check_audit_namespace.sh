@@ -4,6 +4,10 @@ set -euo pipefail
 
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 fixture="$repo_root/test/fixtures/audit"
+build_root="${REBAR_BASE_DIR:-_build}"
+if [[ "$build_root" != /* ]]; then
+    build_root="$repo_root/$build_root"
+fi
 image="localhost/opendsc-f15-audit-proof:systemd-255"
 container=""
 work=""
@@ -37,10 +41,10 @@ done
 escript "$repo_root/scripts/check_otp.escript"
 (
     cd "$repo_root"
-    rebar3 compile
+    REBAR_BASE_DIR="$build_root" rebar3 compile
 )
 otp_root="$(erl +S 2:2 -noshell -eval 'io:format("~s", [code:root_dir()]), halt().')"
-ebin="$repo_root/_build/default/lib/opendsc/ebin"
+ebin="$build_root/default/lib/opendsc/ebin"
 [[ "$(podman info --format '{{.Host.Security.Rootless}}')" == true ]] || {
     printf 'Audit proof requires rootless Podman; refusing rootful execution.\n' >&2
     exit 1

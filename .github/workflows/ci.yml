@@ -170,6 +170,10 @@ jobs:
       - name: Resolve test dependencies
         run: rebar3 as test compile
 
+      - name: Resolve locked management dependencies for the release
+        working-directory: management
+        run: mix deps.get --check-locked
+
       - name: Build Linux release for complete inventory
         run: rebar3 release
 
@@ -226,6 +230,15 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Set up locked OpenAPI validator
+        shell: bash
+        run: |
+          python3 -m venv "$RUNNER_TEMP/opendsc-openapi"
+          "$RUNNER_TEMP/opendsc-openapi/bin/python" -m pip install \
+            --disable-pip-version-check --require-hashes \
+            -r tools/openapi-validation/requirements.lock
+          echo "$RUNNER_TEMP/opendsc-openapi/bin" >> "$GITHUB_PATH"
 
       - name: Set up the exact BEAM toolchain
         id: beam

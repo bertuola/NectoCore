@@ -9,7 +9,28 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
   @moduletag timeout: 180_000
   @curve {:namedCurve, {1, 2, 840, 10_045, 3, 1, 7}}
 
-  setup do
+  defmodule PeerTransport do
+    use GenServer
+
+    def start_link(observer),
+      do: GenServer.start_link(__MODULE__, observer, name: :opendsc_service)
+
+    def init(observer), do: {:ok, observer}
+
+    def handle_call({:add_peer, %{id: id}, _, _, _}, _, observer) do
+      send(observer, {:peer_added, id})
+      {:reply, {:ok, make_ref()}, observer}
+    end
+
+    def handle_call({:remove_peer, id, _}, _, observer) do
+      send(observer, {:peer_removed, id})
+      {:reply, {:ok, []}, observer}
+    end
+
+    def handle_call(:peer_connections, _, observer), do: {:reply, {:ok, %{}}, observer}
+  end
+
+  setup context do
     directory =
       Path.join(
         System.tmp_dir!(),
@@ -20,16 +41,30 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     File.chmod!(directory, 0o700)
     on_exit(fn -> File.rm_rf!(directory) end)
 
+    release = Path.join(directory, "release")
+    File.mkdir!(release)
+
     {:ok, _} = Application.ensure_all_started(:ssl)
     {:ok, _} = Application.ensure_all_started(:bandit)
     {:ok, _} = Application.ensure_all_started(:sasl)
 
+    alarm_config = %{alarm_history_limit: 100, alarm_peers: [<<"peer-1">>], alarm_realms: []}
+
+    alarm_config =
+      if context[:durable_alarm_history] do
+        Map.merge(alarm_config, %{
+          alarm_history_disk_limit: 100,
+          alarm_history_path: String.to_charlist(Path.join(directory, "alarm-history")),
+          alarm_history_release_root: String.to_charlist(release)
+        })
+      else
+        alarm_config
+      end
+
     alarm_store =
       start_supervised!(%{
         id: :opendsc_alarm_store,
-        start:
-          {:opendsc_alarm_store, :start_link,
-           [%{alarm_history_limit: 100, alarm_peers: [<<"peer-1">>], alarm_realms: []}]},
+        start: {:opendsc_alarm_store, :start_link, [alarm_config]},
         restart: :temporary
       })
 
@@ -54,10 +89,8 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     on_exit(fn -> File.rm(ca_file) end)
 
     state = Path.join(directory, "state")
-    release = Path.join(directory, "release")
     backup_directory = Path.join(directory, "backups")
     File.mkdir!(state)
-    File.mkdir!(release)
     File.mkdir!(backup_directory)
     File.chmod!(state, 0o700)
     File.chmod!(backup_directory, 0o700)
@@ -118,6 +151,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
       :opendsc_config.update(2, {:create_token, "operator", :operator}, admin)
 
     observer = self()
+    failed_audit_outcome = context[:failed_audit_outcome]
 
     start_supervised!(%{
       id: :opendsc_audit,
@@ -127,8 +161,14 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
          [
            %{
              write: fn name, fields, _ ->
-               send(observer, {:audit_write, name, fields})
-               :ok
+               observed = Map.put(fields, :observed_at_us, System.monotonic_time(:microsecond))
+               send(observer, {:audit_write, name, observed})
+
+               if name == "audit.outcome" and fields.operation == failed_audit_outcome do
+                 {:error, :audit_failure}
+               else
+                 :ok
+               end
              end,
              recover: fn _ -> {:ok, []} end
            }
@@ -227,94 +267,233 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     assert Enum.any?(versions["items"], & &1["active"])
   end
 
-  test "REST and HTTPS CLI share route state, versions, audit, and role enforcement", %{
-    admin_token: admin_token,
-    admin: admin,
-    current_version: initial_version,
-    base_url: base_url,
-    ca_file: ca_file
-  } do
-    {:ok, %{token: viewer_token}} =
-      :opendsc_config.update(initial_version, {:create_token, "viewer", :viewer}, admin)
+  for interface <- [:native, :rest, :cli] do
+    @tag rollback_interface: interface
+    test "#{interface} enforces and persists credential-role rollback from the same F10 state",
+         %{
+           rollback_interface: interface,
+           admin: admin,
+           admin_token: admin_token,
+           operator_token: operator_token,
+           current_version: initial
+         } = context do
+      assert {:ok, %{version: target, token: subject_token}} =
+               :opendsc_config.update(
+                 initial,
+                 {:create_token, "rollback-subject", :operator},
+                 admin
+               )
 
-    {:ok, %{versions: versions}} = :opendsc_config.history()
-    version = Enum.find(versions, & &1.active).version
-    {:ok, input} = StringIO.open(~s({"routes":[]}))
+      assert {:ok, %{version: current}} =
+               :opendsc_config.update(target, {:set_role, "rollback-subject", :viewer}, admin)
 
-    cli_change =
-      try do
-        cli_json(
-          cli(
-            [~w(routes replace)],
-            admin_token,
-            base_url,
-            ca_file,
-            expected_version: version,
-            input: input
-          )
+      assert {:ok, %{role: :viewer}} = :opendsc_config.authenticate(subject_token)
+      assert {:ok, %{generation: ^current} = before_rollback} = :opendsc_config.backup_snapshot()
+
+      assert {:stale, ^current, stale_id} =
+               rollback(interface, admin_token, target, target, context)
+
+      assert {:ok, ^before_rollback} = :opendsc_config.backup_snapshot()
+
+      if interface != :native do
+        assert_versioned_audit(
+          "rollbackConfiguration",
+          stale_id,
+          "admin",
+          :administrator,
+          target,
+          target,
+          :failed
         )
-      after
-        StringIO.close(input)
       end
 
-    assert {0, %{"outcome" => "applied", "persisted" => true, "version" => cli_version}} =
-             cli_change
+      for {role, id, token} <- [
+            {:viewer, "rollback-subject", subject_token},
+            {:operator, "operator", operator_token}
+          ] do
+        assert {:denied, operation_id} = rollback(interface, token, current, target, context)
+        assert {:ok, ^before_rollback} = :opendsc_config.backup_snapshot()
+        assert {:ok, %{role: :viewer}} = :opendsc_config.authenticate(subject_token)
 
-    assert cli_version == version + 1
-    assert_received {:audit_write, "audit.intent", %{operation: "replaceRoutes"}}
-    assert_received {:audit_write, "audit.outcome", %{result: :success}}
-
-    cli_routes = rest(:get, "/v1/routes", admin_token)
-    assert cli_routes.status == 200
-    assert get_resp_header(cli_routes, "etag") == [~s("#{cli_version}")]
-    assert JSON.decode!(cli_routes.resp_body)["routes"] == []
-
-    rest_change = rest(:put, "/v1/routes", %{"routes" => []}, admin_token, cli_version)
-    assert rest_change.status == 200
-
-    assert %{"outcome" => "applied", "persisted" => true, "version" => rest_version} =
-             JSON.decode!(rest_change.resp_body)
-
-    assert rest_version == cli_version + 1
-    {0, viewed_routes} = cli_json(cli([~w(routes show)], viewer_token, base_url, ca_file))
-    assert viewed_routes["routes"] == []
-
-    assert get_resp_header(rest(:get, "/v1/routes", admin_token), "etag") ==
-             [~s("#{rest_version}")]
-
-    {:ok, denied_input} = StringIO.open(~s({"routes":[]}))
-
-    denied =
-      try do
-        cli_json(
-          cli(
-            [~w(routes replace)],
-            viewer_token,
-            base_url,
-            ca_file,
-            expected_version: rest_version,
-            input: denied_input
+        if interface != :native do
+          assert_versioned_audit(
+            "rollbackConfiguration",
+            operation_id,
+            id,
+            role,
+            current,
+            current,
+            :denied
           )
-        )
-      after
-        StringIO.close(denied_input)
+        end
       end
 
-    assert {1, %{"code" => "authorization_denied", "status" => 403}} = denied
-    {:ok, %{versions: unchanged}} = :opendsc_config.history()
-    assert Enum.find(unchanged, & &1.active).version == rest_version
-    assert JSON.decode!(rest(:get, "/v1/routes", admin_token).resp_body)["routes"] == []
+      assert {:applied, version, operation_id} =
+               rollback(interface, admin_token, current, target, context)
+
+      assert version == current + 1
+      assert {:ok, %{role: :operator}} = :opendsc_config.authenticate(subject_token)
+      assert {:ok, %{generation: ^version, primary: primary}} = :opendsc_config.backup_snapshot()
+
+      assert %{"role" => "operator"} =
+               primary
+               |> JSON.decode!()
+               |> Map.fetch!("management_users")
+               |> Enum.find(&(&1["user_id"] == "rollback-subject"))
+
+      if interface != :native do
+        assert_versioned_audit(
+          "rollbackConfiguration",
+          operation_id,
+          "admin",
+          :administrator,
+          current,
+          version,
+          :success
+        )
+      end
+    end
   end
 
-  test "available resource reads have equivalent REST and HTTPS CLI outcomes by role", %{
+  for interface <- [:native, :rest, :cli] do
+    @tag route_interface: interface
+    test "#{interface} enforces and persists route replacement from the same F10 state",
+         %{route_interface: interface, admin: admin, current_version: initial} = context do
+      assert {:ok, %{token: viewer_token, version: viewer_version}} =
+               :opendsc_config.update(initial, {:create_token, "route-viewer", :viewer}, admin)
+
+      start_supervised!(%{id: :opendsc_registry, start: {:opendsc_registry, :start_link, []}})
+      start_supervised!({PeerTransport, self()})
+
+      peer = %{
+        "id" => "route-peer",
+        "diameter_host" => "route-peer.example.net",
+        "diameter_realm" => "example.net",
+        "direction" => "outbound",
+        "address" => "127.0.0.2",
+        "local_address" => "127.0.0.1",
+        "port" => 3868
+      }
+
+      assert {:ok, %{version: version}} =
+               :opendsc_config.update(viewer_version, {:replace, %{"peers" => [peer]}}, admin)
+
+      fields = %{"routes" => [%{"realm" => "home.example.net", "peer_id" => "route-peer"}]}
+      assert {:ok, %{generation: ^version} = before_change} = :opendsc_config.backup_snapshot()
+
+      for {role, actor, token} <- [
+            {:viewer, "route-viewer", viewer_token},
+            {:operator, "operator", context.operator_token}
+          ] do
+        assert {:denied, id} = replace_routes(interface, token, version, fields, context)
+        assert {:ok, ^before_change} = :opendsc_config.backup_snapshot()
+
+        if interface != :native do
+          assert_versioned_audit("replaceRoutes", id, actor, role, version, version, :denied)
+        end
+      end
+
+      assert {:applied, changed_version, id} =
+               replace_routes(interface, context.admin_token, version, fields, context)
+
+      assert changed_version == version + 1
+
+      assert {:ok, %{generation: ^changed_version, primary: primary}} =
+               :opendsc_config.backup_snapshot()
+
+      assert [%{"realm" => "home.example.net"}] = JSON.decode!(primary)["routes"]
+
+      if interface != :native do
+        assert_versioned_audit(
+          "replaceRoutes",
+          id,
+          "admin",
+          :administrator,
+          version,
+          changed_version,
+          :success
+        )
+      end
+
+      assert {:ok, exported} = :opendsc_config.export(changed_version)
+      response = rest(:get, "/v1/routes", viewer_token)
+      assert response.status == 200
+      assert get_resp_header(response, "etag") == [~s("#{changed_version}")]
+      body = JSON.decode!(response.resp_body)
+      assert body["routes"] == JSON.decode!(exported)["routes"]
+
+      assert {0, ^body} =
+               cli_json(cli(~w(routes show), viewer_token, context.base_url, context.ca_file))
+
+      assert {:ok, changed_snapshot} = :opendsc_config.backup_snapshot()
+      assert {:denied, id} = rollback(interface, viewer_token, changed_version, version, context)
+      assert {:ok, ^changed_snapshot} = :opendsc_config.backup_snapshot()
+
+      if interface != :native do
+        assert_versioned_audit(
+          "rollbackConfiguration",
+          id,
+          "route-viewer",
+          :viewer,
+          changed_version,
+          changed_version,
+          :denied
+        )
+      end
+
+      assert {:applied, rolled_back, id} =
+               rollback(interface, context.operator_token, changed_version, version, context)
+
+      assert rolled_back == changed_version + 1
+
+      assert {:ok, %{generation: ^rolled_back, primary: restored}} =
+               :opendsc_config.backup_snapshot()
+
+      assert JSON.decode!(restored)["routes"] == []
+
+      if interface != :native do
+        assert_versioned_audit(
+          "rollbackConfiguration",
+          id,
+          "operator",
+          :operator,
+          changed_version,
+          rolled_back,
+          :success
+        )
+      end
+    end
+  end
+
+  @tag durable_alarm_history: true
+  test "available resource reads agree with native state for each permitted role", %{
     admin: admin,
     admin_token: admin_token,
+    operator_token: operator_token,
     current_version: initial_version,
     base_url: base_url,
     ca_file: ca_file
   } do
     {:ok, %{token: viewer_token}} =
       :opendsc_config.update(initial_version, {:create_token, "read-viewer", :viewer}, admin)
+
+    start_supervised!(%{id: :opendsc_lifecycle, start: {:opendsc_lifecycle, :start_link, []}})
+    start_supervised!(%{id: :opendsc_registry, start: {:opendsc_registry, :start_link, []}})
+    start_supervised!({PeerTransport, self()})
+
+    :ok = :opendsc_lifecycle.mark_ready()
+    assert {:ok, %{phase: :ready, liveness: :alive, readiness: :ready}} = :opendsc.status()
+    assert {:ok, %{items: [], version: version}} = :opendsc.peers()
+    assert {:ok, current} = :opendsc_config.export(version)
+    current = JSON.decode!(current)
+    assert {:ok, historical} = :opendsc_config.export(initial_version)
+    historical = JSON.decode!(historical)
+    assert {:ok, %{versions: versions}} = :opendsc_config.history()
+    assert {:ok, %{users: users}} = :opendsc_config.management_users()
+    assert [] = :opendsc_alarm.active()
+
+    assert {:ok, %{items: []}} =
+             await_alarm_history(%{from: 0, until: 9_223_372_036_854_775_807, limit: 10})
 
     viewer_reads = [
       {:get, "/v1/health/live", ~w(health live)},
@@ -330,7 +509,10 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
       {:get, "/v1/alarms/active", ~w(alarms active)},
       {:get, "/v1/alarms/history?from=0&until=9223372036854775807",
        ~w(alarms history --from 0 --until 9223372036854775807)},
-      {:get, "/v1/backups", ~w(backup list)},
+      {:get, "/v1/backups", ~w(backup list)}
+    ]
+
+    administrator_only_reads = [
       {:get, "/v1/users", ~w(users list)},
       {:get, "/v1/keys", ~w(keys list)}
     ]
@@ -338,17 +520,19 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     backup_created = rest(:post, "/v1/backups", nil, admin_token)
     assert backup_created.status == 201
     backup_id = JSON.decode!(backup_created.resp_body)["backup"]["backup_id"]
+    assert {:ok, %{items: [%{backup_id: ^backup_id}]}} = :opendsc_backup.list(%{})
+
+    assert {:ok, %{configuration_version: ^version, verified: true}} =
+             :opendsc_backup.metadata(backup_id)
 
     viewer_reads =
       viewer_reads ++ [{:get, "/v1/backups/#{backup_id}", ["backup", "view", backup_id]}]
 
-    administrator_reads = [
-      {:get, "/v1/users", ~w(users list)},
-      {:get, "/v1/keys", ~w(keys list)}
-    ]
+    administrator_reads = viewer_reads ++ administrator_only_reads
 
     for {role, token, reads} <- [
           {:viewer, viewer_token, viewer_reads},
+          {:operator, operator_token, viewer_reads},
           {:administrator, admin_token, administrator_reads}
         ],
         {method, path, command} <- reads do
@@ -356,33 +540,125 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
       {cli_exit, cli_response} = cli_json(cli(command, token, base_url, ca_file))
       rest_body = JSON.decode!(rest_response.resp_body)
 
-      assert cli_exit == if(rest_response.status in 200..299, do: 0, else: 1),
-             "#{role} #{command} exit code differs from REST #{rest_response.status}"
-
-      assert cli_response["code"] == rest_body["code"],
-             "#{role} #{command} problem code differs between REST and CLI"
-
-      if rest_response.status in 200..299 do
-        assert cli_response == rest_body, "#{role} #{command} response differs"
+      if command in [~w(topology show), ~w(keys list)] do
+        assert rest_response.status == 503
+        assert rest_body["code"] == "unsupported_capability"
+        assert cli_exit == 1
+        assert cli_response["status"] == 503
+        assert cli_response["code"] == "unsupported_capability"
       else
-        assert cli_response["status"] == rest_response.status,
-               "#{role} #{command} problem status differs"
+        assert rest_response.status == 200,
+               "#{role} #{Enum.join(command, " ")} returned #{inspect(rest_body)}"
+
+        assert cli_exit == 0
+        assert cli_response == rest_body, "#{role} #{command} response differs"
+
+        case command do
+          ["health", _] ->
+            assert %{"phase" => "ready", "liveness" => "alive", "readiness" => "ready"} =
+                     rest_body
+
+          ~w(peers list) ->
+            assert %{"items" => [], "version" => ^version} = rest_body
+
+          ~w(routes show) ->
+            assert rest_body == Map.take(current, ~w(routes default_route))
+
+          ~w(screening show) ->
+            assert rest_body == Map.take(current, ~w(partners roles))
+
+          ~w(backends show) ->
+            assert rest_body == Map.take(current, ~w(backends))
+
+          ~w(config versions) ->
+            assert rest_body["active_version"] == version
+
+            assert Enum.map(rest_body["items"], & &1["version"]) ==
+                     Enum.map(versions, & &1.version)
+
+          ["config", "view", _] ->
+            assert rest_body["version"] == initial_version
+
+            assert rest_body["configuration"] ==
+                     Map.take(historical, ~w(schema_version peers routes default_route partners
+                                            roles backends sctp_parameter_sets))
+
+          ["alarms", _ | _] ->
+            assert rest_body["items"] == []
+
+          ~w(users list) ->
+            assert rest_body["version"] == version
+
+            assert Enum.map(rest_body["items"], &{&1["user_id"], &1["role"], &1["enabled"]}) ==
+                     Enum.map(users, &{&1.user_id, Atom.to_string(&1.role), &1.enabled})
+
+            for _ <- 1..2 do
+              assert_versioned_audit(
+                "listManagementUsers",
+                :from_intent,
+                "admin",
+                :administrator,
+                :null,
+                version,
+                :success
+              )
+            end
+
+          ~w(backup list) ->
+            assert [%{"backup_id" => ^backup_id}] = rest_body["items"]
+
+          ["backup", "view", ^backup_id] ->
+            assert %{
+                     "backup_id" => ^backup_id,
+                     "configuration_version" => ^version,
+                     "verified" => true
+                   } = rest_body
+        end
+      end
+    end
+
+    restricted_reads = [
+      {"/v1/audit", ~w(audit history), "listAuditHistory"},
+      {"/v1/users", ~w(users list), "listManagementUsers"},
+      {"/v1/keys", ~w(keys list), "listKeyMetadata"}
+    ]
+
+    for {role, actor, token} <- [
+          {:viewer, "read-viewer", viewer_token},
+          {:operator, "operator", operator_token}
+        ],
+        {path, command, operation} <- restricted_reads do
+      rest_response = rest(:get, path, token)
+      {cli_exit, cli_response} = cli_json(cli(command, token, base_url, ca_file))
+
+      assert rest_response.status == 403, "#{role} #{command} was not denied by REST"
+
+      assert %{"code" => "authorization_denied", "operation_id" => rest_id} =
+               JSON.decode!(rest_response.resp_body)
+
+      assert cli_exit == 1, "#{role} #{command} CLI exit code differs"
+
+      assert %{"status" => 403, "code" => "authorization_denied", "operation_id" => cli_id} =
+               cli_response
+
+      for id <- [rest_id, cli_id] do
+        assert_versioned_audit(operation, id, actor, role, :null, :null, :denied)
       end
     end
   end
 
-  test "peer mutation denials match over REST and HTTPS CLI without changing F10 state", %{
+  test "peer mutation denials match across F10, REST and HTTPS CLI without changing state", %{
     admin: admin,
     operator_token: operator_token,
     current_version: initial_version,
     base_url: base_url,
     ca_file: ca_file
   } do
-    {:ok, %{token: viewer_token}} =
+    {:ok, %{token: viewer_token, version: version}} =
       :opendsc_config.update(initial_version, {:create_token, "peer-viewer", :viewer}, admin)
 
-    {:ok, %{versions: versions}} = :opendsc_config.history()
-    version = Enum.find(versions, & &1.active).version
+    start_supervised!(%{id: :opendsc_registry, start: {:opendsc_registry, :start_link, []}})
+    start_supervised!({PeerTransport, self()})
 
     peer = %{
       "id" => "denied-peer",
@@ -395,26 +671,49 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
       "enabled" => true
     }
 
+    existing = %{peer | "enabled" => false}
+    new_peer = %{peer | "id" => "denied-add", "diameter_host" => "denied-add.example.net"}
+
+    assert {:ok, %{version: version}} =
+             :opendsc_config.update(version, {:replace, %{"peers" => [existing]}}, admin)
+
+    assert {:ok, %{generation: ^version, primary: primary} = snapshot} =
+             :opendsc_config.backup_snapshot()
+
+    configured_peers = JSON.decode!(primary)["peers"]
+    assert [%{"id" => "denied-peer", "enabled" => false}] = configured_peers
+
     cases = [
-      {:post, "/v1/peers", ~w(peers add), "addPeer", peer},
-      {:delete, "/v1/peers/denied-peer", ~w(peers remove denied-peer), "removePeer", nil},
+      {:post, "/v1/peers", ~w(peers add), "addPeer", new_peer,
+       {:replace, %{"peers" => configured_peers ++ [new_peer]}}},
+      {:delete, "/v1/peers/denied-peer", ~w(peers remove denied-peer), "removePeer", nil,
+       {:replace, %{"peers" => []}}},
       {:put, "/v1/peers/denied-peer/administrative-state", ~w(peers enable denied-peer),
-       "setPeerAdministrativeState", %{"enabled" => true}}
+       "setPeerAdministrativeState", %{"enabled" => true},
+       {:set_peer_enabled, "denied-peer", true}}
     ]
 
     for {role, token, actor_id} <- [
           {:viewer, viewer_token, "peer-viewer"},
           {:operator, operator_token, "operator"}
         ],
-        {method, path, command, operation, body} <- cases do
+        {method, path, command, operation, body, native_operation} <- cases do
+      assert {:ok, actor} = :opendsc_config.authenticate(token)
+
+      assert {:error, :authorization_denied} =
+               :opendsc_config.update(version, native_operation, actor)
+
+      assert {:ok, ^snapshot} = :opendsc_config.backup_snapshot()
+
       rest_response = rest(method, path, body, token, version)
 
       assert rest_response.status == 403
       assert JSON.decode!(rest_response.resp_body)["code"] == "authorization_denied"
+      assert {:ok, ^snapshot} = :opendsc_config.backup_snapshot()
 
       input =
         if operation == "addPeer" do
-          {:ok, input} = StringIO.open(JSON.encode!(peer))
+          {:ok, input} = StringIO.open(JSON.encode!(body))
           input
         else
           :stdio
@@ -433,6 +732,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
         end
 
       assert {1, %{"code" => "authorization_denied", "status" => 403}} = cli_result
+      assert {:ok, ^snapshot} = :opendsc_config.backup_snapshot()
 
       for _ <- 1..2 do
         assert_received {:audit_write, "audit.intent",
@@ -449,10 +749,678 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
       end
     end
 
-    {:ok, %{versions: after_denials}} = :opendsc_config.history()
-    assert Enum.find(after_denials, & &1.active).version == version
-    assert {:ok, bytes} = :opendsc_config.export(version)
-    assert JSON.decode!(bytes)["peers"] == []
+    refute_received {:peer_added, _}
+    refute_received {:peer_removed, _}
+  end
+
+  test "real F10 peer mutations can be chained across REST and HTTPS CLI", %{
+    admin: admin,
+    admin_token: admin_token,
+    current_version: initial_version,
+    base_url: base_url,
+    ca_file: ca_file
+  } do
+    {:ok, %{token: viewer_token}} =
+      :opendsc_config.update(initial_version, {:create_token, "peer-reader", :viewer}, admin)
+
+    {:ok, %{versions: versions}} = :opendsc_config.history()
+    initial_version = Enum.find(versions, & &1.active).version
+
+    start_supervised!(%{
+      id: :opendsc_registry,
+      start: {:opendsc_registry, :start_link, []},
+      restart: :temporary
+    })
+
+    start_supervised!({PeerTransport, self()})
+
+    rest_peer = %{
+      "id" => "rest-peer-#{System.unique_integer([:positive])}",
+      "diameter_host" => "peer.example.net",
+      "diameter_realm" => "example.net",
+      "direction" => "outbound",
+      "address" => "127.0.0.2",
+      "local_address" => "127.0.0.1",
+      "port" => 3868,
+      "enabled" => true
+    }
+
+    rest_peer_id = rest_peer["id"]
+
+    rest_add = rest(:post, "/v1/peers", rest_peer, admin_token, initial_version)
+    assert rest_add.status == 200
+    rest_add_result = JSON.decode!(rest_add.resp_body)
+    assert rest_add_result["outcome"] == "applied"
+    assert rest_add_result["persisted"]
+    rest_version = rest_add_result["version"]
+    assert_received {:peer_added, ^rest_peer_id}
+    assert_received {:audit_write, "audit.intent", %{operation: "addPeer"}}
+    assert_received {:audit_write, "audit.outcome", %{result: :success, version: ^rest_version}}
+
+    assert {:ok, rest_bytes} = :opendsc_config.export(rest_version)
+    assert [%{"id" => id}] = JSON.decode!(rest_bytes)["peers"]
+    assert id == rest_peer_id
+
+    rest_peers = rest(:get, "/v1/peers", viewer_token)
+    assert rest_peers.status == 200
+
+    assert [
+             %{
+               "configured" => %{"id" => ^rest_peer_id},
+               "administrative_state" => "enabled",
+               "state" => "disconnected"
+             }
+           ] = JSON.decode!(rest_peers.resp_body)["items"]
+
+    {0, cli_peers} = cli_json(cli([~w(peers list)], viewer_token, base_url, ca_file))
+    assert cli_peers == JSON.decode!(rest_peers.resp_body)
+
+    {0, cli_disabled} =
+      cli_json(
+        cli(
+          [~w(peers disable #{rest_peer_id})],
+          admin_token,
+          base_url,
+          ca_file,
+          expected_version: rest_version
+        )
+      )
+
+    assert cli_disabled["outcome"] == "applied"
+    assert cli_disabled["persisted"]
+    cli_disabled_version = cli_disabled["version"]
+    assert_received {:peer_removed, ^rest_peer_id}
+    assert_received {:audit_write, "audit.intent", %{operation: "setPeerAdministrativeState"}}
+
+    assert_received {:audit_write, "audit.outcome",
+                     %{result: :success, version: ^cli_disabled_version}}
+
+    assert {:ok, disabled_bytes} = :opendsc_config.export(cli_disabled_version)
+    assert [%{"enabled" => false}] = JSON.decode!(disabled_bytes)["peers"]
+
+    disabled_rest = rest(:get, "/v1/peers", viewer_token)
+    assert disabled_rest.status == 200
+
+    assert [
+             %{
+               "configured" => %{"id" => ^rest_peer_id, "enabled" => false},
+               "administrative_state" => "disabled",
+               "state" => "disconnected"
+             }
+           ] = JSON.decode!(disabled_rest.resp_body)["items"]
+
+    {0, disabled_cli} = cli_json(cli([~w(peers list)], viewer_token, base_url, ca_file))
+    assert disabled_cli == JSON.decode!(disabled_rest.resp_body)
+
+    rest_enable =
+      rest(
+        :put,
+        "/v1/peers/#{rest_peer_id}/administrative-state",
+        %{"enabled" => true},
+        admin_token,
+        cli_disabled_version
+      )
+
+    assert rest_enable.status == 200
+    rest_enable_result = JSON.decode!(rest_enable.resp_body)
+    assert rest_enable_result["outcome"] == "applied"
+    assert rest_enable_result["persisted"]
+    rest_enabled_version = rest_enable_result["version"]
+    assert_received {:peer_added, ^rest_peer_id}
+    assert_received {:audit_write, "audit.intent", %{operation: "setPeerAdministrativeState"}}
+
+    assert_received {:audit_write, "audit.outcome",
+                     %{result: :success, version: ^rest_enabled_version}}
+
+    enabled_rest = rest(:get, "/v1/peers", viewer_token)
+    assert enabled_rest.status == 200
+
+    assert [
+             %{
+               "configured" => %{"id" => ^rest_peer_id, "enabled" => true},
+               "administrative_state" => "enabled",
+               "state" => "disconnected"
+             }
+           ] = JSON.decode!(enabled_rest.resp_body)["items"]
+
+    {0, enabled_cli} = cli_json(cli([~w(peers list)], viewer_token, base_url, ca_file))
+    assert enabled_cli == JSON.decode!(enabled_rest.resp_body)
+
+    {0, cli_remove} =
+      cli_json(
+        cli(
+          [~w(peers remove #{rest_peer_id})],
+          admin_token,
+          base_url,
+          ca_file,
+          expected_version: rest_enabled_version
+        )
+      )
+
+    assert cli_remove["outcome"] == "applied"
+    assert cli_remove["persisted"]
+    cli_remove_version = cli_remove["version"]
+    assert_received {:peer_removed, ^rest_peer_id}
+    assert_received {:audit_write, "audit.intent", %{operation: "removePeer"}}
+
+    assert_received {:audit_write, "audit.outcome",
+                     %{result: :success, version: ^cli_remove_version}}
+
+    cli_peer = %{rest_peer | "id" => "cli-peer-#{System.unique_integer([:positive])}"}
+    cli_peer_id = cli_peer["id"]
+    {:ok, cli_input} = StringIO.open(JSON.encode!(cli_peer))
+
+    cli_add =
+      try do
+        cli_json(
+          cli(
+            [~w(peers add)],
+            admin_token,
+            base_url,
+            ca_file,
+            expected_version: cli_remove_version,
+            input: cli_input
+          )
+        )
+      after
+        StringIO.close(cli_input)
+      end
+
+    assert {0, cli_add_result} = cli_add
+    assert cli_add_result["outcome"] == "applied"
+    assert cli_add_result["persisted"]
+    cli_add_version = cli_add_result["version"]
+    assert_received {:peer_added, ^cli_peer_id}
+    assert_received {:audit_write, "audit.intent", %{operation: "addPeer"}}
+
+    assert_received {:audit_write, "audit.outcome",
+                     %{result: :success, version: ^cli_add_version}}
+
+    rest_disable =
+      rest(
+        :put,
+        "/v1/peers/#{cli_peer_id}/administrative-state",
+        %{"enabled" => false},
+        admin_token,
+        cli_add_version
+      )
+
+    assert rest_disable.status == 200
+    rest_disabled = JSON.decode!(rest_disable.resp_body)
+
+    assert Map.take(rest_disabled, ~w(outcome persisted)) ==
+             Map.take(cli_disabled, ~w(outcome persisted))
+
+    rest_disabled_version = rest_disabled["version"]
+    assert_received {:peer_removed, ^cli_peer_id}
+    assert_received {:audit_write, "audit.intent", %{operation: "setPeerAdministrativeState"}}
+
+    assert_received {:audit_write, "audit.outcome",
+                     %{result: :success, version: ^rest_disabled_version}}
+
+    assert {:ok, disabled_bytes} = :opendsc_config.export(rest_disabled_version)
+    assert [%{"id" => ^cli_peer_id, "enabled" => false}] = JSON.decode!(disabled_bytes)["peers"]
+
+    {0, cli_enabled} =
+      cli_json(
+        cli(
+          [~w(peers enable #{cli_peer_id})],
+          admin_token,
+          base_url,
+          ca_file,
+          expected_version: rest_disabled_version
+        )
+      )
+
+    assert Map.take(cli_enabled, ~w(outcome persisted)) ==
+             Map.take(rest_enable_result, ~w(outcome persisted))
+
+    cli_enabled_version = cli_enabled["version"]
+    assert_received {:peer_added, ^cli_peer_id}
+    assert_received {:audit_write, "audit.intent", %{operation: "setPeerAdministrativeState"}}
+
+    assert_received {:audit_write, "audit.outcome",
+                     %{result: :success, version: ^cli_enabled_version}}
+
+    assert {:ok, enabled_bytes} = :opendsc_config.export(cli_enabled_version)
+    assert [%{"id" => ^cli_peer_id, "enabled" => true}] = JSON.decode!(enabled_bytes)["peers"]
+
+    rest_remove =
+      rest(
+        :delete,
+        "/v1/peers/#{cli_peer_id}",
+        nil,
+        admin_token,
+        cli_enabled_version
+      )
+
+    assert rest_remove.status == 200
+    rest_remove_result = JSON.decode!(rest_remove.resp_body)
+    assert rest_remove_result["outcome"] == "applied"
+    assert rest_remove_result["persisted"]
+    assert_received {:peer_removed, ^cli_peer_id}
+    assert_received {:audit_write, "audit.intent", %{operation: "removePeer"}}
+    assert_received {:audit_write, "audit.outcome", %{result: :success}}
+
+    {:ok, final_bytes} = :opendsc_config.export(rest_remove_result["version"])
+    assert JSON.decode!(final_bytes)["peers"] == []
+  end
+
+  for interface <- [:native, :rest, :cli] do
+    @tag peer_interface: interface
+    test "#{interface} persists the peer lifecycle from the same F10 state",
+         %{peer_interface: interface, current_version: initial} = context do
+      start_supervised!(%{id: :opendsc_registry, start: {:opendsc_registry, :start_link, []}})
+      start_supervised!({PeerTransport, self()})
+
+      assert {:ok, %{token: viewer, version: version}} =
+               :opendsc_config.update(
+                 initial,
+                 {:create_token, "peer-viewer", :viewer},
+                 context.admin
+               )
+
+      peer_id = "reset-peer"
+
+      peer = %{
+        "id" => peer_id,
+        "diameter_host" => "reset-peer.example.net",
+        "diameter_realm" => "example.net",
+        "direction" => "outbound",
+        "address" => "127.0.0.2",
+        "local_address" => "127.0.0.1",
+        "port" => 3868,
+        "enabled" => true
+      }
+
+      state_path = "/v1/peers/#{peer_id}/administrative-state"
+
+      steps = [
+        {"addPeer", {:replace, %{"peers" => [peer]}}, {:post, "/v1/peers", peer}, ~w(peers add),
+         peer, :peer_added, true},
+        {"setPeerAdministrativeState", {:set_peer_enabled, peer_id, false},
+         {:put, state_path, %{"enabled" => false}}, ~w(peers disable #{peer_id}), nil,
+         :peer_removed, false},
+        {"setPeerAdministrativeState", {:set_peer_enabled, peer_id, true},
+         {:put, state_path, %{"enabled" => true}}, ~w(peers enable #{peer_id}), nil, :peer_added,
+         true},
+        {"removePeer", {:replace, %{"peers" => []}}, {:delete, "/v1/peers/#{peer_id}", nil},
+         ~w(peers remove #{peer_id}), nil, :peer_removed, nil}
+      ]
+
+      Enum.reduce(steps, version, fn {operation, native, request, command, input, event, enabled},
+                                     previous ->
+        assert {:applied, changed, id} =
+                 apply_versioned_change(
+                   interface,
+                   previous,
+                   native,
+                   request,
+                   command,
+                   input,
+                   context
+                 )
+
+        assert changed == previous + 1
+        assert_received {^event, ^peer_id}
+
+        assert {:ok, %{generation: ^changed, primary: primary}} =
+                 :opendsc_config.backup_snapshot()
+
+        if interface != :native do
+          assert_versioned_audit(
+            operation,
+            id,
+            "admin",
+            :administrator,
+            previous,
+            changed,
+            :success
+          )
+        end
+
+        assert {:ok, %{version: ^changed, items: peers}} = :opendsc.peers()
+        response = rest(:get, "/v1/peers", viewer)
+        assert response.status == 200
+        body = JSON.decode!(response.resp_body)
+        assert body["version"] == changed
+
+        assert {0, ^body} =
+                 cli_json(cli(~w(peers list), viewer, context.base_url, context.ca_file))
+
+        case enabled do
+          nil ->
+            assert JSON.decode!(primary)["peers"] == []
+            assert peers == []
+            assert body["items"] == []
+
+          enabled ->
+            assert [%{"id" => ^peer_id, "enabled" => ^enabled}] = JSON.decode!(primary)["peers"]
+            state = if enabled, do: "enabled", else: "disabled"
+
+            assert [%{"configured" => %{"id" => ^peer_id}, "administrative_state" => ^state}] =
+                     body["items"]
+
+            assert length(peers) == 1
+        end
+
+        changed
+      end)
+    end
+  end
+
+  defp apply_versioned_change(:native, version, operation, _, _, _, context) do
+    native_versioned_result(:opendsc_config.update(version, operation, context.admin))
+  end
+
+  defp apply_versioned_change(:rest, version, _, {method, path, body}, _, _, context) do
+    response = rest(method, path, body, context.admin_token, version)
+    versioned_response(response.status, JSON.decode!(response.resp_body))
+  end
+
+  defp apply_versioned_change(:cli, version, _, _, command, body, context) do
+    input =
+      if body do
+        {:ok, input} = StringIO.open(JSON.encode!(body))
+        input
+      else
+        :stdio
+      end
+
+    try do
+      cli(command, context.admin_token, context.base_url, context.ca_file,
+        expected_version: version,
+        input: input
+      )
+      |> cli_versioned_response()
+    after
+      if body, do: StringIO.close(input)
+    end
+  end
+
+  for interface <- [:native, :rest, :cli] do
+    @tag credential_interface: interface
+    test "#{interface} denies viewer and operator credential mutations from the same F10 state",
+         %{credential_interface: interface, admin: admin, current_version: initial} = context do
+      assert {:ok, %{version: version, token: viewer, token_id: viewer_id}} =
+               :opendsc_config.update(
+                 initial,
+                 {:create_token, "credential-viewer", :viewer},
+                 admin
+               )
+
+      assert {:ok, %{generation: ^version} = snapshot} = :opendsc_config.backup_snapshot()
+
+      operations = [
+        {"createToken", {:create_token, "denied-user", :viewer},
+         {:post, "/v1/tokens", %{"user_id" => "denied-user", "role" => "viewer"}},
+         ~w(tokens create denied-user viewer)},
+        {"rotateToken", {:rotate_token, viewer_id},
+         {:post, "/v1/tokens/#{viewer_id}/rotate", nil}, ~w(tokens rotate #{viewer_id})},
+        {"changeUserRole", {:set_role, "credential-viewer", :administrator},
+         {:put, "/v1/users/credential-viewer", %{"role" => "administrator"}},
+         ~w(users set-role credential-viewer administrator)},
+        {"revokeToken", {:revoke_token, viewer_id}, {:delete, "/v1/tokens/#{viewer_id}", nil},
+         ~w(tokens revoke #{viewer_id})}
+      ]
+
+      for {role, user, token} <- [
+            {:viewer, "credential-viewer", viewer},
+            {:operator, "operator", context.operator_token}
+          ],
+          {operation, native, {method, path, body}, command} <- operations do
+        outcome =
+          case interface do
+            :native ->
+              assert {:ok, actor} = :opendsc_config.authenticate(token)
+              native_versioned_result(:opendsc_config.update(version, native, actor))
+
+            :rest ->
+              response = rest(method, path, body, token, version)
+              versioned_response(response.status, JSON.decode!(response.resp_body))
+
+            :cli ->
+              output = Path.join(context.directory, "#{role}-#{operation}.token")
+
+              result =
+                cli(command, token, context.base_url, context.ca_file,
+                  expected_version: version,
+                  token_output: if(operation in ["createToken", "rotateToken"], do: output)
+                )
+                |> cli_versioned_response()
+
+              refute File.exists?(output)
+              result
+          end
+
+        assert {:denied, id} = outcome
+        assert {:ok, ^snapshot} = :opendsc_config.backup_snapshot()
+
+        assert {:ok, %{role: :viewer, token_id: ^viewer_id}} =
+                 :opendsc_config.authenticate(viewer)
+
+        if interface != :native do
+          assert_versioned_audit(operation, id, user, role, version, version, :denied)
+        end
+      end
+    end
+  end
+
+  for interface <- [:native, :rest, :cli] do
+    @tag credential_interface: interface
+    test "#{interface} persists credential lifecycle from the same F10 state",
+         %{credential_interface: interface, current_version: initial} = context do
+      user = "credential-subject"
+
+      assert %{version: created, token: old, token_id: old_id} =
+               apply_credential_change(
+                 interface,
+                 initial,
+                 "createToken",
+                 {:create_token, user, :viewer},
+                 {:post, "/v1/tokens", %{"user_id" => user, "role" => "viewer"}},
+                 ~w(tokens create #{user} viewer),
+                 context
+               )
+
+      assert {:ok, %{role: :viewer, user_id: ^user, token_id: ^old_id}} =
+               :opendsc_config.authenticate(old)
+
+      assert %{version: rotated, token: replacement, token_id: new_id} =
+               apply_credential_change(
+                 interface,
+                 created,
+                 "rotateToken",
+                 {:rotate_token, old_id},
+                 {:post, "/v1/tokens/#{old_id}/rotate", nil},
+                 ~w(tokens rotate #{old_id}),
+                 context
+               )
+
+      refute new_id == old_id
+      assert {:error, :authentication_failed} = :opendsc_config.authenticate(old)
+
+      assert {:ok, %{role: :viewer, token_id: ^new_id}} =
+               :opendsc_config.authenticate(replacement)
+
+      assert %{version: promoted} =
+               apply_credential_change(
+                 interface,
+                 rotated,
+                 "changeUserRole",
+                 {:set_role, user, :operator},
+                 {:put, "/v1/users/#{user}", %{"role" => "operator"}},
+                 ~w(users set-role #{user} operator),
+                 context
+               )
+
+      assert {:ok, %{role: :operator, user_id: ^user, token_id: ^new_id}} =
+               :opendsc_config.authenticate(replacement)
+
+      assert %{version: revoked} =
+               apply_credential_change(
+                 interface,
+                 promoted,
+                 "revokeToken",
+                 {:revoke_token, new_id},
+                 {:delete, "/v1/tokens/#{new_id}", nil},
+                 ~w(tokens revoke #{new_id}),
+                 context
+               )
+
+      assert {:error, :authentication_failed} = :opendsc_config.authenticate(replacement)
+      assert {:ok, %{generation: ^revoked, primary: primary}} = :opendsc_config.backup_snapshot()
+
+      assert %{"role" => "operator"} =
+               Enum.find(JSON.decode!(primary)["management_users"], &(&1["user_id"] == user))
+    end
+  end
+
+  defp apply_credential_change(interface, version, operation, native, request, command, context) do
+    issues_token = operation in ["createToken", "rotateToken"]
+
+    result =
+      case interface do
+        :native ->
+          assert {:ok, %{outcome: :applied, persisted: true} = result} =
+                   :opendsc_config.update(version, native, context.admin)
+
+          result
+
+        :rest ->
+          {method, path, body} = request
+          response = rest(method, path, body, context.admin_token, version)
+          assert response.status == if(issues_token, do: 201, else: 200)
+          credential_response(JSON.decode!(response.resp_body))
+
+        :cli ->
+          output = if issues_token, do: Path.join(context.directory, "#{operation}.token")
+
+          assert {0, body} =
+                   cli_json(
+                     cli(command, context.admin_token, context.base_url, context.ca_file,
+                       expected_version: version,
+                       token_output: output
+                     )
+                   )
+
+          refute Map.has_key?(body, "token")
+          response = credential_response(body)
+
+          if issues_token do
+            assert Bitwise.band(File.stat!(output).mode, 0o777) == 0o600
+            %{response | token: String.trim_trailing(File.read!(output))}
+          else
+            response
+          end
+      end
+
+    assert result.version == version + 1
+    assert {:ok, %{generation: generation}} = :opendsc_config.backup_snapshot()
+    assert generation == result.version
+
+    if interface != :native do
+      assert_versioned_audit(
+        operation,
+        result.operation_id,
+        "admin",
+        :administrator,
+        version,
+        generation,
+        :success
+      )
+    end
+
+    result
+  end
+
+  defp credential_response(
+         %{
+           "outcome" => "applied",
+           "persisted" => true,
+           "version" => version,
+           "operation_id" => id
+         } = body
+       ) do
+    %{version: version, operation_id: id, token: body["token"], token_id: body["token_id"]}
+  end
+
+  for interface <- [:native, :rest, :cli] do
+    @tag credential_interface: interface, failed_audit_outcome: "createToken"
+    test "#{interface} retains one F10 issuance when audit outcome sync fails",
+         %{credential_interface: interface, current_version: initial} = context do
+      user = "uncertain-issuance"
+      active_version = initial + 1
+
+      case interface do
+        :native ->
+          assert {:ok, %{version: ^active_version, persisted: true, token: token}} =
+                   :opendsc_config.update(initial, {:create_token, user, :viewer}, context.admin)
+
+          assert {:ok, %{user_id: ^user, role: :viewer}} = :opendsc_config.authenticate(token)
+
+        :rest ->
+          response =
+            rest(
+              :post,
+              "/v1/tokens",
+              %{"user_id" => user, "role" => "viewer"},
+              context.admin_token,
+              initial
+            )
+
+          assert response.status == 504
+          assert_uncertain_issuance(JSON.decode!(response.resp_body), initial, active_version)
+
+        :cli ->
+          output = Path.join(context.directory, "uncertain.token")
+
+          assert {3, problem} =
+                   cli_json(
+                     cli(
+                       ~w(tokens create #{user} viewer),
+                       context.admin_token,
+                       context.base_url,
+                       context.ca_file,
+                       expected_version: initial,
+                       token_output: output
+                     )
+                   )
+
+          assert_uncertain_issuance(problem, initial, active_version)
+          refute File.exists?(output)
+      end
+
+      assert {:ok, %{generation: ^active_version, primary: primary}} =
+               :opendsc_config.backup_snapshot()
+
+      assert [%{"role" => "viewer"}] =
+               Enum.filter(JSON.decode!(primary)["management_users"], &(&1["user_id"] == user))
+
+      refute_received {:audit_write, "audit.intent", %{operation: "createToken"}}
+    end
+  end
+
+  defp assert_uncertain_issuance(problem, initial, active_version) do
+    assert %{
+             "status" => 504,
+             "code" => "operation_uncertain",
+             "outcome" => "uncertain",
+             "operation_id" => id
+           } = problem
+
+    refute Map.has_key?(problem, "token")
+    refute Map.has_key?(problem, "token_id")
+
+    assert_versioned_audit(
+      "createToken",
+      id,
+      "admin",
+      :administrator,
+      initial,
+      active_version,
+      :success
+    )
   end
 
   test "real F10 credential lifecycle has REST and HTTPS CLI parity", %{
@@ -671,79 +1639,221 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     assert_received {:audit_write, "audit.outcome", %{result: :success}}
   end
 
-  test "native alarm acknowledgements have REST and HTTPS CLI parity", %{
-    operator_token: operator_token,
-    admin_token: admin_token,
-    base_url: base_url,
-    ca_file: ca_file
-  } do
-    alarm_type = :backend_failing
-    alarm_object = {:backend, "f15-integration-#{System.unique_integer([:positive])}"}
-
-    assert :ok =
-             :opendsc_alarm.raise(alarm_type, alarm_object, :major, %{})
-
-    active = rest(:get, "/v1/alarms/active", admin_token)
-    assert active.status == 200
-    alarm = JSON.decode!(active.resp_body)["items"] |> hd()
-    refute alarm["acknowledged"]
-
-    {0, acknowledgement} =
-      cli_json(
-        cli(
-          [~w(alarms acknowledge #{alarm["alarm_id"]})],
-          operator_token,
-          base_url,
-          ca_file
-        )
-      )
-
-    assert acknowledgement["outcome"] == "completed"
-    [acknowledged] = JSON.decode!(rest(:get, "/v1/alarms/active", admin_token).resp_body)["items"]
-    assert acknowledged["acknowledged"]
-    assert acknowledged["acknowledged_by"] == "operator"
-    assert :ok = :opendsc_alarm.clear(alarm_type, alarm_object)
-
-    rest_alarm_object = {:backend, "f15-rest-ack-#{System.unique_integer([:positive])}"}
-    assert :ok = :opendsc_alarm.raise(alarm_type, rest_alarm_object, :major, %{})
-
-    [rest_alarm] =
-      JSON.decode!(rest(:get, "/v1/alarms/active", admin_token).resp_body)["items"]
-
-    rest_ack =
-      rest(
-        :post,
-        "/v1/alarms/#{rest_alarm["alarm_id"]}/acknowledge",
-        nil,
-        operator_token
-      )
-
-    assert rest_ack.status == 200
-    assert JSON.decode!(rest_ack.resp_body)["outcome"] == "completed"
-    assert_received {:audit_write, "audit.intent", %{operation: "acknowledgeAlarm"}}
-    assert_received {:audit_write, "audit.outcome", %{result: :success}}
-
-    {0, cli_active} =
-      cli_json(cli([~w(alarms active)], operator_token, base_url, ca_file))
-
-    assert [
-             %{
-               "alarm_id" => alarm_id,
-               "acknowledged" => true,
-               "acknowledged_by" => "operator"
-             }
-           ] = cli_active["items"]
-
-    assert alarm_id == rest_alarm["alarm_id"]
-    assert :ok = :opendsc_alarm.clear(alarm_type, rest_alarm_object)
+  for interface <- [:native, :rest, :cli],
+      role <- [:viewer, :operator, :administrator],
+      {interface, role} != {:native, :viewer} do
+    @tag durable_alarm_history: true
+    test "#{interface} alarm acknowledgement from equivalent state as #{role}", context do
+      check_alarm_acknowledgement(unquote(interface), unquote(role), context)
+    end
   end
 
-  test "F10 screening writes and cold backend rejection match REST and HTTPS CLI", %{
+  defp check_alarm_acknowledgement(interface, role, context) do
+    %{admin: admin, current_version: initial_version} = context
+
+    assert {:ok, %{token: viewer_token, version: version}} =
+             :opendsc_config.update(
+               initial_version,
+               {:create_token, "alarm-viewer", :viewer},
+               admin
+             )
+
+    {actor, token} =
+      case role do
+        :viewer -> {"alarm-viewer", viewer_token}
+        :operator -> {"operator", context.operator_token}
+        :administrator -> {"admin", context.admin_token}
+      end
+
+    object = {:backend, "f15-alarm-parity-#{System.unique_integer([:positive])}"}
+    key = {:backend_failing, object}
+    assert :ok = :opendsc_alarm.raise(:backend_failing, object, :major, %{})
+    assert [%{key: ^key, acknowledged: false}] = :opendsc_alarm.active()
+
+    response = rest(:get, "/v1/alarms/active", token)
+    assert response.status == 200
+
+    assert %{"items" => [%{"alarm_id" => id, "acknowledged" => false}]} =
+             JSON.decode!(response.resp_body)
+
+    {status, body} =
+      case interface do
+        :native ->
+          # The trusted native API takes an operator identity, not a management role.
+          assert :ok = :opendsc_alarm.ack(key, actor)
+          {200, nil}
+
+        :rest ->
+          response = rest(:post, "/v1/alarms/#{id}/acknowledge", token)
+          {response.status, JSON.decode!(response.resp_body)}
+
+        :cli ->
+          case cli_json(
+                 cli(~w(alarms acknowledge -- #{id}), token, context.base_url, context.ca_file)
+               ) do
+            {0, body} -> {200, body}
+            {1, %{"status" => status} = body} -> {status, body}
+          end
+      end
+
+    if role == :viewer do
+      assert {403, %{"code" => "authorization_denied"}} = {status, body}
+      assert [%{key: ^key, acknowledged: false}] = :opendsc_alarm.active()
+    else
+      assert status == 200
+      if interface != :native, do: assert(body["outcome"] == "completed")
+      assert [%{key: ^key, acknowledged: true, operator: ^actor}] = :opendsc_alarm.active()
+    end
+
+    if interface != :native do
+      assert %{"operation_id" => operation_id} = body
+      result = if role == :viewer, do: :denied, else: :success
+
+      assert_versioned_audit("acknowledgeAlarm", operation_id, actor, role, :null, :null, result)
+    end
+
+    expected = if role == :viewer, do: ["raised"], else: ["acknowledged", "raised"]
+    query = %{from: 0, until: 9_223_372_036_854_775_807, limit: 10}
+    assert {:ok, %{items: native_history}} = await_alarm_history(query)
+
+    native_transitions =
+      for %{alarm: %{key: ^key}, transition: transition} <- native_history,
+          do: Atom.to_string(transition)
+
+    assert Enum.sort(native_transitions) == expected
+
+    history_path = "/v1/alarms/history?from=0&until=#{query.until}"
+    history = rest(:get, history_path, token)
+    assert history.status == 200
+    history_body = JSON.decode!(history.resp_body)
+
+    history_cli =
+      cli(
+        ~w(alarms history --from 0 --until #{query.until}),
+        token,
+        context.base_url,
+        context.ca_file
+      )
+
+    assert {0, ^history_body} = cli_json(history_cli)
+
+    transitions =
+      for %{"alarm" => %{"alarm_id" => ^id}, "transition" => transition} <-
+            history_body["items"],
+          do: transition
+
+    assert Enum.sort(transitions) == expected
+
+    assert {:ok, %{versions: versions}} = :opendsc_config.history()
+    assert Enum.find(versions, & &1.active).version == version
+  end
+
+  defp await_alarm_history(query, attempts \\ 100) do
+    case :opendsc_alarm.history_query(query) do
+      {:error, :history_unavailable} when attempts > 0 ->
+        Process.sleep(10)
+        await_alarm_history(query, attempts - 1)
+
+      result ->
+        result
+    end
+  end
+
+  for interface <- [:native, :rest, :cli] do
+    @tag screening_interface: interface
+    test "#{interface} persists a nonempty screening change from the same F10 state",
+         %{screening_interface: interface, current_version: initial} = context do
+      start_supervised!(%{id: :opendsc_registry, start: {:opendsc_registry, :start_link, []}})
+      start_supervised!({PeerTransport, self()})
+
+      peer = %{
+        "id" => "screening-peer",
+        "diameter_host" => "screening-peer.example.net",
+        "diameter_realm" => "example.net",
+        "direction" => "outbound",
+        "address" => "127.0.0.2",
+        "local_address" => "127.0.0.1",
+        "port" => 3868
+      }
+
+      assert {:ok, %{version: version, persisted: true}} =
+               :opendsc_config.update(initial, {:replace, %{"peers" => [peer]}}, context.admin)
+
+      partner = %{
+        "id" => "reset-partner",
+        "peer_ids" => ["screening-peer"],
+        "inbound_origin_realms" => ["example.net"],
+        "outbound_destination_realms" => ["target.example.net"],
+        "applications" => [16_777_251],
+        "commands" => [316],
+        "on_reject" => %{"action" => "answer", "result_code" => 3003}
+      }
+
+      fields = %{"partners" => [partner], "roles" => []}
+      path = "/v1/policies/screening"
+
+      assert {:applied, changed, operation_id} =
+               apply_versioned_change(
+                 interface,
+                 version,
+                 {:replace, fields},
+                 {:put, path, fields},
+                 ~w(screening replace),
+                 fields,
+                 context
+               )
+
+      assert changed == version + 1
+      assert {:ok, %{generation: ^changed, primary: primary}} = :opendsc_config.backup_snapshot()
+      persisted = Map.take(JSON.decode!(primary), ~w(partners roles))
+
+      assert %{"partners" => [%{"id" => "reset-partner", "peer_ids" => ["screening-peer"]}]} =
+               persisted
+
+      response = rest(:get, path, context.operator_token)
+      assert response.status == 200
+      assert get_resp_header(response, "etag") == [~s("#{changed}")]
+      assert JSON.decode!(response.resp_body) == persisted
+
+      assert {0, ^persisted} =
+               cli_json(
+                 cli(
+                   ~w(screening show),
+                   context.operator_token,
+                   context.base_url,
+                   context.ca_file
+                 )
+               )
+
+      if interface != :native do
+        assert_versioned_audit(
+          "replaceScreeningPolicies",
+          operation_id,
+          "admin",
+          :administrator,
+          version,
+          changed,
+          :success
+        )
+      end
+    end
+  end
+
+  test "F10 screening and cold backend outcomes match native, REST and HTTPS CLI", %{
+    admin: admin,
     admin_token: admin_token,
-    current_version: initial_version,
+    operator_token: operator_token,
+    current_version: boot_version,
     base_url: base_url,
     ca_file: ca_file
   } do
+    assert {:ok, %{token: viewer, version: initial_version}} =
+             :opendsc_config.update(
+               boot_version,
+               {:create_token, "policy-viewer", :viewer},
+               admin
+             )
+
     screening = %{"partners" => [], "roles" => []}
     rest_screening = rest(:put, "/v1/policies/screening", screening, admin_token, initial_version)
     assert rest_screening.status == 200
@@ -776,6 +1886,15 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     assert_received {:audit_write, "audit.intent", %{operation: "replaceScreeningPolicies"}}
     assert_received {:audit_write, "audit.outcome", %{result: :success}}
 
+    assert {:ok, %{version: native_version, persisted: true}} =
+             :opendsc_config.update(cli_version, {:replace, screening}, admin)
+
+    assert native_version == cli_version + 1
+    assert {:ok, %{generation: ^native_version} = snapshot} = :opendsc_config.backup_snapshot()
+
+    assert {:error, {:version_conflict, ^native_version}} =
+             :opendsc_config.update(initial_version, {:replace, screening}, admin)
+
     stale_rest =
       rest(
         :put,
@@ -786,7 +1905,11 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
       )
 
     assert stale_rest.status == 412
-    assert JSON.decode!(stale_rest.resp_body)["code"] == "stale_configuration_version"
+
+    assert %{
+             "code" => "stale_configuration_version",
+             "current_version" => ^native_version
+           } = JSON.decode!(stale_rest.resp_body)
 
     {:ok, stale_input} = StringIO.open(JSON.encode!(screening))
 
@@ -806,7 +1929,12 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
         StringIO.close(stale_input)
       end
 
-    assert {1, %{"code" => "stale_configuration_version", "status" => 412}} = stale_cli
+    assert {1,
+            %{
+              "code" => "stale_configuration_version",
+              "status" => 412,
+              "current_version" => ^native_version
+            }} = stale_cli
 
     for _ <- 1..2 do
       assert_received {:audit_write, "audit.intent",
@@ -817,13 +1945,16 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
 
     invalid_screening = %{"partners" => false, "roles" => []}
 
+    assert {:error, %{outcome: :rejected, version: ^native_version, reasons: [_ | _]}} =
+             :opendsc_config.update(native_version, {:replace, invalid_screening}, admin)
+
     invalid_rest =
       rest(
         :put,
         "/v1/policies/screening",
         invalid_screening,
         admin_token,
-        cli_version
+        native_version
       )
 
     assert invalid_rest.status == 422
@@ -839,7 +1970,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
             admin_token,
             base_url,
             ca_file,
-            expected_version: cli_version,
+            expected_version: native_version,
             input: invalid_input
           )
         )
@@ -854,7 +1985,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
 
     for _ <- 1..2 do
       assert_received {:audit_write, "audit.intent",
-                       %{operation: "replaceScreeningPolicies", version: ^cli_version}}
+                       %{operation: "replaceScreeningPolicies", version: ^native_version}}
 
       assert_received {:audit_write, "audit.outcome", %{result: :failed}}
     end
@@ -865,8 +1996,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
              cli_json(cli([~w(screening show)], admin_token, base_url, ca_file))
 
     assert cli_screening_view == screening
-    {:ok, %{versions: after_stale_attempts}} = :opendsc_config.history()
-    assert Enum.find(after_stale_attempts, & &1.active).version == cli_version
+    assert {:ok, ^snapshot} = :opendsc_config.backup_snapshot()
 
     backend = %{
       "id" => "hss",
@@ -875,15 +2005,24 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
       "applications" => [16_777_251]
     }
 
-    rest_backend =
-      rest(:put, "/v1/backend-bindings", %{"backends" => [backend]}, admin_token, cli_version)
+    backends = %{"backends" => [backend]}
+
+    assert {:error,
+            %{
+              outcome: :rejected,
+              phase: :preparing,
+              version: ^native_version,
+              reasons: [%{reason: :cold_backend_change}]
+            }} = :opendsc_config.update(native_version, {:replace, backends}, admin)
+
+    rest_backend = rest(:put, "/v1/backend-bindings", backends, admin_token, native_version)
 
     assert rest_backend.status == 409
     assert JSON.decode!(rest_backend.resp_body)["code"] == "restart_required"
     assert_received {:audit_write, "audit.intent", %{operation: "replaceBackendBindings"}}
     assert_received {:audit_write, "audit.outcome", _}
 
-    {:ok, backend_input} = StringIO.open(JSON.encode!(%{"backends" => [backend]}))
+    {:ok, backend_input} = StringIO.open(JSON.encode!(backends))
 
     cli_backend =
       try do
@@ -893,7 +2032,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
             admin_token,
             base_url,
             ca_file,
-            expected_version: cli_version,
+            expected_version: native_version,
             input: backend_input
           )
         )
@@ -905,8 +2044,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     assert_received {:audit_write, "audit.intent", %{operation: "replaceBackendBindings"}}
     assert_received {:audit_write, "audit.outcome", _}
 
-    {:ok, %{versions: versions}} = :opendsc_config.history()
-    assert Enum.find(versions, & &1.active).version == cli_version
+    assert {:ok, ^snapshot} = :opendsc_config.backup_snapshot()
 
     assert JSON.decode!(rest(:get, "/v1/backend-bindings", admin_token).resp_body) == %{
              "backends" => []
@@ -914,39 +2052,166 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
 
     assert {0, %{"backends" => []}} =
              cli_json(cli([~w(backends show)], admin_token, base_url, ca_file))
+
+    for {role, user, token} <- [
+          {:viewer, "policy-viewer", viewer},
+          {:operator, "operator", operator_token}
+        ],
+        {operation, path, command, fields} <- [
+          {"replaceScreeningPolicies", "/v1/policies/screening", ~w(screening replace),
+           screening},
+          {"replaceBackendBindings", "/v1/backend-bindings", ~w(backends replace), backends}
+        ] do
+      assert {:ok, actor} = :opendsc_config.authenticate(token)
+
+      assert {:error, :authorization_denied} =
+               :opendsc_config.update(native_version, {:replace, fields}, actor)
+
+      assert {:ok, ^snapshot} = :opendsc_config.backup_snapshot()
+
+      response = rest(:put, path, fields, token, native_version)
+
+      assert {:denied, rest_id} =
+               versioned_response(response.status, JSON.decode!(response.resp_body))
+
+      assert {:ok, ^snapshot} = :opendsc_config.backup_snapshot()
+
+      {:ok, input} = StringIO.open(JSON.encode!(fields))
+
+      outcome =
+        try do
+          cli(command, token, base_url, ca_file, expected_version: native_version, input: input)
+          |> cli_versioned_response()
+        after
+          StringIO.close(input)
+        end
+
+      assert {:denied, cli_id} = outcome
+      assert {:ok, ^snapshot} = :opendsc_config.backup_snapshot()
+
+      for id <- [rest_id, cli_id] do
+        assert_versioned_audit(operation, id, user, role, native_version, native_version, :denied)
+      end
+    end
   end
 
-  test "managed backups created through REST are scoped in CLI and restore remains offline-only",
+  test "native, REST, and HTTPS CLI backups agree on metadata and offline-only restore",
        %{
+         admin: admin,
          admin_token: admin_token,
-         current_version: version,
+         operator_token: operator_token,
+         current_version: initial,
          base_url: base_url,
          ca_file: ca_file,
          backup_directory: backup_directory
        } do
+    assert {:ok, %{token: viewer, version: version}} =
+             :opendsc_config.update(initial, {:create_token, "backup-viewer", :viewer}, admin)
+
+    assert {:ok, %{backup_id: native_backup_id, generation: ^version}} =
+             :opendsc_backup.create_managed()
+
     created = rest(:post, "/v1/backups", nil, admin_token)
     assert created.status == 201
-    backup_id = JSON.decode!(created.resp_body)["backup"]["backup_id"]
+    created_body = JSON.decode!(created.resp_body)
+    backup_id = created_body["backup"]["backup_id"]
+
+    assert_versioned_audit(
+      "createBackup",
+      created_body["operation_id"],
+      "admin",
+      :administrator,
+      :null,
+      :null,
+      :success
+    )
+
     assert Regex.match?(~r/\A[0-9a-f]{32}\z/, backup_id)
     assert File.regular?(Path.join(backup_directory, backup_id <> ".odsc"))
 
     {0, cli_created} = cli_json(cli([~w(backup create)], admin_token, base_url, ca_file))
+
+    assert_versioned_audit(
+      "createBackup",
+      cli_created["operation_id"],
+      "admin",
+      :administrator,
+      :null,
+      :null,
+      :success
+    )
+
     cli_backup_id = cli_created["backup"]["backup_id"]
     assert Regex.match?(~r/\A[0-9a-f]{32}\z/, cli_backup_id)
     assert File.regular?(Path.join(backup_directory, cli_backup_id <> ".odsc"))
 
-    {list_exit, list_result} = cli_json(cli([~w(backup list)], admin_token, base_url, ca_file))
+    {list_exit, list_result} = cli_json(cli([~w(backup list)], operator_token, base_url, ca_file))
     assert list_exit == 0, inspect(list_result)
 
-    assert Enum.any?(list_result["items"], &(&1["backup_id"] == backup_id))
-    rest_list = rest(:get, "/v1/backups", admin_token)
+    assert {:ok, %{items: native_items, next_cursor: :undefined}} =
+             :opendsc_backup.list(%{})
+
+    assert Enum.sort(Enum.map(native_items, & &1.backup_id)) ==
+             Enum.sort([native_backup_id, backup_id, cli_backup_id])
+
+    assert Enum.map(list_result["items"], & &1["backup_id"]) ==
+             Enum.map(native_items, & &1.backup_id)
+
+    rest_list = rest(:get, "/v1/backups", operator_token)
     assert rest_list.status == 200
     assert JSON.decode!(rest_list.resp_body) == list_result
 
-    {0, viewed} =
-      cli_json(cli([~w(backup view #{backup_id})], admin_token, base_url, ca_file))
+    for id <- [native_backup_id, backup_id, cli_backup_id] do
+      assert {:ok, %{backup_id: ^id, configuration_version: ^version, verified: true} = native} =
+               :opendsc_backup.metadata(id)
 
-    assert viewed["verified"]
+      rest_view = rest(:get, "/v1/backups/#{id}", operator_token)
+      assert rest_view.status == 200
+
+      assert {0, viewed} =
+               cli_json(cli([~w(backup view #{id})], operator_token, base_url, ca_file))
+
+      assert JSON.decode!(rest_view.resp_body) == viewed
+      assert viewed["backup_id"] == id
+      assert viewed["configuration_version"] == version
+      assert viewed["verified"] == native.verified
+      assert {:ok, created_at, 0} = DateTime.from_iso8601(viewed["created_at"])
+      assert {:ok, native_created_at, 0} = DateTime.from_iso8601(native.created_at)
+      assert DateTime.compare(created_at, native_created_at) == :eq
+    end
+
+    assert {:ok, snapshot} = :opendsc_config.backup_snapshot()
+    files = Enum.sort(File.ls!(backup_directory))
+
+    for {role, user, token} <- [
+          {:viewer, "backup-viewer", viewer},
+          {:operator, "operator", operator_token}
+        ],
+        {operation, path, command, expected} <- [
+          {"createBackup", "/v1/backups", ~w(backup create), nil},
+          {"restoreBackup", "/v1/backups/#{backup_id}/restore", ~w(backup restore #{backup_id}),
+           version}
+        ] do
+      response = rest(:post, path, nil, token, expected)
+      assert response.status == 403
+
+      assert %{"code" => "authorization_denied", "operation_id" => rest_id} =
+               JSON.decode!(response.resp_body)
+
+      assert {1, %{"status" => 403, "code" => "authorization_denied", "operation_id" => cli_id}} =
+               cli_json(cli(command, token, base_url, ca_file, expected_version: expected))
+
+      audit_version = expected || :null
+
+      for id <- [rest_id, cli_id] do
+        assert_versioned_audit(operation, id, user, role, audit_version, audit_version, :denied)
+      end
+
+      assert Enum.sort(File.ls!(backup_directory)) == files
+      assert {:ok, ^snapshot} = :opendsc_config.backup_snapshot()
+    end
+
+    assert {:error, :node_running} = :opendsc_backup.restore_managed(backup_id, version)
 
     rest_restore = rest(:post, "/v1/backups/#{backup_id}/restore", nil, admin_token, version)
 
@@ -962,15 +2227,31 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
       )
 
     assert rest_restore.status == cli_restore_problem["status"]
-    assert JSON.decode!(rest_restore.resp_body)["code"] == "incompatible_state"
+    rest_problem = JSON.decode!(rest_restore.resp_body)
+    assert rest_problem["code"] == "incompatible_state"
     assert cli_restore_problem["code"] == "incompatible_state"
+
+    for id <- [rest_problem["operation_id"], cli_restore_problem["operation_id"]] do
+      assert_versioned_audit(
+        "restoreBackup",
+        id,
+        "admin",
+        :administrator,
+        version,
+        version,
+        :failed
+      )
+    end
+
+    assert {:ok, ^snapshot} = :opendsc_config.backup_snapshot()
   end
 
-  test "health and audit-provider failures remain explicit through REST and CLI", %{
+  test "health and audit-provider failures remain explicit across all interfaces", %{
     admin_token: admin_token,
     base_url: base_url,
     ca_file: ca_file
   } do
+    assert {:error, :not_started} = :opendsc.status()
     live = rest(:get, "/v1/health/live", admin_token)
     assert live.status == 503
     assert JSON.decode!(live.resp_body)["code"] == "core_unavailable"
@@ -981,6 +2262,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     assert health_problem["code"] == "core_unavailable"
 
     :ok = GenServer.stop(:opendsc_audit)
+    assert {:error, :audit_failure} = :opendsc.audit_history(%{})
     audit = rest(:get, "/v1/audit", admin_token)
     assert audit.status == 503
     assert JSON.decode!(audit.resp_body)["code"] == "audit_unavailable"
@@ -991,41 +2273,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     assert audit_problem["code"] == "audit_unavailable"
   end
 
-  test "absent F14 and F17 providers stay explicitly unsupported through REST and HTTPS CLI", %{
-    admin_token: admin_token,
-    operator_token: operator_token,
-    base_url: base_url,
-    ca_file: ca_file,
-    current_version: initial_version
-  } do
-    for {method, path, command, token, operation, audited} <- [
-          {:get, "/v1/policies/topology-hiding", ~w(topology show), admin_token,
-           "getTopologyHidingPolicies", false},
-          {:post, "/v1/captures", ~w(capture start), operator_token, "startCapture", true},
-          {:get, "/v1/keys", ~w(keys list), admin_token, "listKeyMetadata", true}
-        ] do
-      rest_reply = rest(method, path, nil, token)
-      assert rest_reply.status == 503
-      assert JSON.decode!(rest_reply.resp_body)["code"] == "unsupported_capability"
-
-      assert {1, %{"code" => "unsupported_capability", "status" => 503}} =
-               cli_json(cli(command, token, base_url, ca_file))
-
-      if audited do
-        assert_received {:audit_write, "audit.intent", %{operation: ^operation}}
-        assert_received {:audit_write, "audit.outcome", _}
-        assert_received {:audit_write, "audit.intent", %{operation: ^operation}}
-        assert_received {:audit_write, "audit.outcome", _}
-      else
-        refute_received {:audit_write, _, _}
-      end
-    end
-
-    {:ok, %{versions: versions}} = :opendsc_config.history()
-    assert Enum.find(versions, & &1.active).version == initial_version
-  end
-
-  test "capture and key role outcomes match across REST and HTTPS CLI", %{
+  test "every absent F14 and F17 capability matches REST and HTTPS CLI outcomes by role", %{
     admin: admin,
     admin_token: admin_token,
     operator_token: operator_token,
@@ -1033,88 +2281,161 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     base_url: base_url,
     ca_file: ca_file
   } do
-    {:ok, %{token: viewer_token}} =
+    {:ok, %{token: viewer_token, version: version}} =
       :opendsc_config.update(
         initial_version,
         {:create_token, "capability-viewer", :viewer},
         admin
       )
 
-    {:ok, %{versions: versions}} = :opendsc_config.history()
-    before_version = Enum.find(versions, & &1.active).version
+    assert {:ok, %{generation: ^version} = snapshot} = :opendsc_config.backup_snapshot()
 
     cases = [
-      {:post, "/v1/captures", ~w(capture start), viewer_token, "startCapture",
-       "capability-viewer", :viewer, 403, "authorization_denied"},
-      {:post, "/v1/captures", ~w(capture start), operator_token, "startCapture", "operator",
-       :operator, 503, "unsupported_capability"},
-      {:post, "/v1/captures", ~w(capture start), admin_token, "startCapture", "admin",
-       :administrator, 503, "unsupported_capability"},
-      {:delete, "/v1/captures/capture-1", ~w(capture stop capture-1), viewer_token, "stopCapture",
-       "capability-viewer", :viewer, 403, "authorization_denied"},
-      {:delete, "/v1/captures/capture-1", ~w(capture stop capture-1), operator_token,
-       "stopCapture", "operator", :operator, 403, "authorization_denied"},
-      {:delete, "/v1/captures/capture-1", ~w(capture stop capture-1), admin_token, "stopCapture",
-       "admin", :administrator, 503, "unsupported_capability"},
-      {:post, "/v1/keys/rotate", ~w(keys rotate), operator_token, "rotateKey", "operator",
-       :operator, 403, "authorization_denied"},
-      {:post, "/v1/keys/rotate", ~w(keys rotate), admin_token, "rotateKey", "admin",
-       :administrator, 503, "unsupported_capability"},
-      {:put, "/v1/policies/topology-hiding", ~w(topology replace), viewer_token,
-       "replaceTopologyHidingPolicies", "capability-viewer", :viewer, 403,
-       "authorization_denied"},
-      {:put, "/v1/policies/topology-hiding", ~w(topology replace), operator_token,
-       "replaceTopologyHidingPolicies", "operator", :operator, 403, "authorization_denied"},
-      {:put, "/v1/policies/topology-hiding", ~w(topology replace), admin_token,
-       "replaceTopologyHidingPolicies", "admin", :administrator, 503, "unsupported_capability"}
+      {:get, "/v1/policies/topology-hiding", ~w(topology show), "getTopologyHidingPolicies",
+       [:viewer, :operator, :administrator], nil, false},
+      {:put, "/v1/policies/topology-hiding", ~w(topology replace),
+       "replaceTopologyHidingPolicies", [:administrator], version, true},
+      {:post, "/v1/captures", ~w(capture start), "startCapture", [:operator, :administrator], nil,
+       true},
+      {:delete, "/v1/captures/capture-1", ~w(capture stop capture-1), "stopCapture",
+       [:administrator], nil, true},
+      {:get, "/v1/keys", ~w(keys list), "listKeyMetadata", [:administrator], nil, true},
+      {:post, "/v1/keys/rotate", ~w(keys rotate), "rotateKey", [:administrator], version, true}
     ]
 
-    for {method, path, command, token, operation, actor_id, role, status, code} <- cases do
-      version =
-        if command in [~w(keys rotate), ~w(topology replace)], do: before_version, else: nil
+    for {method, path, command, operation, permitted, expected, audited?} <- cases,
+        {role, user, token} <- [
+          {:viewer, "capability-viewer", viewer_token},
+          {:operator, "operator", operator_token},
+          {:administrator, "admin", admin_token}
+        ] do
+      assert {:error, :unsupported} = OpenDSC.Management.Capabilities.provider(operation)
 
-      audit_version = if version, do: version, else: :null
-      audit_result = if status == 403, do: :denied, else: :failed
-      rest_response = rest(method, path, nil, token, version)
+      {status, code, result} =
+        if role in permitted,
+          do: {503, "unsupported_capability", :failed},
+          else: {403, "authorization_denied", :denied}
 
-      assert_received {:audit_write, "audit.intent",
-                       %{
-                         operation: ^operation,
-                         actor_id: ^actor_id,
-                         actor_role: ^role,
-                         version: ^audit_version,
-                         operation_id: rest_operation_id
-                       }}
-
-      assert_received {:audit_write, "audit.outcome",
-                       %{operation_id: ^rest_operation_id, result: ^audit_result}}
-
-      {cli_exit, cli_response} =
-        cli_json(cli(command, token, base_url, ca_file, expected_version: version))
-
-      assert_received {:audit_write, "audit.intent",
-                       %{
-                         operation: ^operation,
-                         actor_id: ^actor_id,
-                         actor_role: ^role,
-                         version: ^audit_version,
-                         operation_id: cli_operation_id
-                       }}
-
-      assert_received {:audit_write, "audit.outcome",
-                       %{operation_id: ^cli_operation_id, result: ^audit_result}}
-
+      rest_response = rest(method, path, nil, token, expected)
       rest_problem = JSON.decode!(rest_response.resp_body)
-
       assert rest_response.status == status
-      assert rest_problem["code"] == code
-      assert cli_exit == 1
-      assert cli_response["status"] == status
-      assert cli_response["code"] == code
-    end
+      assert %{"code" => ^code} = rest_problem
+      assert {:ok, ^snapshot} = :opendsc_config.backup_snapshot()
 
-    {:ok, %{versions: after_operations}} = :opendsc_config.history()
-    assert Enum.find(after_operations, & &1.active).version == before_version
+      assert {1, %{"code" => ^code, "status" => ^status} = cli_problem} =
+               cli_json(cli(command, token, base_url, ca_file, expected_version: expected))
+
+      assert {:ok, ^snapshot} = :opendsc_config.backup_snapshot()
+
+      if audited? do
+        audit_version = expected || :null
+
+        for id <- [rest_problem["operation_id"], cli_problem["operation_id"]] do
+          assert_versioned_audit(operation, id, user, role, audit_version, audit_version, result)
+        end
+      else
+        refute_received {:audit_write, _, %{operation: ^operation}}
+      end
+    end
+  end
+
+  defp rollback(:native, token, current, target, _context) do
+    assert {:ok, actor} = :opendsc_config.authenticate(token)
+    native_versioned_result(:opendsc_config.rollback(current, target, actor))
+  end
+
+  defp rollback(:rest, token, current, target, _context) do
+    response = rest(:post, "/v1/configuration/rollback", %{"version" => target}, token, current)
+    versioned_response(response.status, JSON.decode!(response.resp_body))
+  end
+
+  defp rollback(:cli, token, current, target, %{base_url: url, ca_file: ca}) do
+    cli(~w(config rollback #{target}), token, url, ca, expected_version: current)
+    |> cli_versioned_response()
+  end
+
+  defp replace_routes(:native, token, current, fields, _context) do
+    assert {:ok, actor} = :opendsc_config.authenticate(token)
+    native_versioned_result(:opendsc_config.update(current, {:replace, fields}, actor))
+  end
+
+  defp replace_routes(:rest, token, current, fields, _context) do
+    response = rest(:put, "/v1/routes", fields, token, current)
+    versioned_response(response.status, JSON.decode!(response.resp_body))
+  end
+
+  defp replace_routes(:cli, token, current, fields, %{base_url: url, ca_file: ca}) do
+    {:ok, input} = StringIO.open(JSON.encode!(fields))
+
+    try do
+      cli(~w(routes replace), token, url, ca, expected_version: current, input: input)
+      |> cli_versioned_response()
+    after
+      StringIO.close(input)
+    end
+  end
+
+  defp native_versioned_result({:error, :authorization_denied}), do: {:denied, nil}
+
+  defp native_versioned_result({:error, {:version_conflict, version}}),
+    do: {:stale, version, nil}
+
+  defp native_versioned_result({:ok, %{outcome: :applied, version: version, persisted: true}}),
+    do: {:applied, version, nil}
+
+  defp cli_versioned_response(output) do
+    case cli_json(output) do
+      {0, body} -> versioned_response(200, body)
+      {1, %{"status" => status} = body} -> versioned_response(status, body)
+    end
+  end
+
+  defp versioned_response(403, %{"code" => "authorization_denied", "operation_id" => id}),
+    do: {:denied, id}
+
+  defp versioned_response(412, %{
+         "code" => "stale_configuration_version",
+         "current_version" => version,
+         "operation_id" => id,
+         "outcome" => "not_applied"
+       }),
+       do: {:stale, version, id}
+
+  defp versioned_response(200, %{
+         "outcome" => "applied",
+         "persisted" => true,
+         "version" => version,
+         "operation_id" => id
+       }),
+       do: {:applied, version, id}
+
+  defp assert_versioned_audit(operation, expected_id, actor, role, previous, current, result) do
+    assert_received {:audit_write, "audit.intent",
+                     %{
+                       operation_id: id,
+                       operation: ^operation,
+                       actor_id: ^actor,
+                       actor_role: ^role,
+                       version: ^previous,
+                       observed_at_us: intent_at,
+                       result: :pending
+                     }}
+                    when expected_id == :from_intent or expected_id == id
+
+    assert is_binary(id) and byte_size(id) == 32
+
+    assert_received {:audit_write, "audit.outcome",
+                     %{
+                       operation_id: ^id,
+                       operation: ^operation,
+                       actor_id: ^actor,
+                       actor_role: ^role,
+                       version: ^current,
+                       observed_at_us: outcome_at,
+                       result: ^result
+                     }}
+
+    assert is_integer(intent_at) and is_integer(outcome_at) and intent_at <= outcome_at
   end
 
   defp rest(method, path, body, token, version \\ nil) do

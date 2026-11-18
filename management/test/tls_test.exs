@@ -24,6 +24,19 @@ defmodule OpenDSC.Management.TLSTest do
     def prepare_management, do: Process.sleep(1000)
   end
 
+  defmodule Confirming do
+    def prepare_management do
+      Agent.get_and_update(__MODULE__, fn
+        [:starting | remaining] -> {{:error, :management_authority_starting}, remaining}
+        [] -> {:ok, []}
+      end)
+    end
+  end
+
+  defmodule AwaitingConfirmation do
+    def prepare_management, do: {:error, :management_authority_starting}
+  end
+
   defmodule Exploding do
     def prepare_management, do: raise("synthetic-secret-provider-error")
   end
@@ -274,6 +287,7 @@ defmodule OpenDSC.Management.TLSTest do
           {Unprovisioned, :management_not_provisioned},
           {UnavailableAudit, :management_audit_unavailable},
           {Slow, :management_prerequisite_timeout},
+          {AwaitingConfirmation, :management_prerequisite_timeout},
           {Exploding, :management_prerequisite_failure},
           {Exiting, :management_prerequisite_failure},
           {Throwing, :management_prerequisite_failure},
@@ -288,6 +302,25 @@ defmodule OpenDSC.Management.TLSTest do
       assert {:error, :econnrefused} =
                :gen_tcp.connect({127, 0, 0, 1}, port, [:binary, active: false], 1000)
     end
+  end
+
+  test "enabled startup waits for core authority confirmation before binding", %{files: files} do
+    start_supervised!(%{
+      id: Confirming,
+      start: {Agent, :start_link, [fn -> [:starting, :starting] end, [name: Confirming]]}
+    })
+
+    port = unused_port()
+    settings = Keyword.merge(files, enabled: true, port: port)
+
+    start_supervised!(%{
+      id: :management_application,
+      start: {ManagementApplication, :start_link, [settings, Confirming]},
+      type: :supervisor
+    })
+
+    assert {:ok, socket} = :gen_tcp.connect({127, 0, 0, 1}, port, [:binary, active: false], 1000)
+    :gen_tcp.close(socket)
   end
 
   test "enabled production startup never bypasses unavailable F10 authority", %{files: files} do

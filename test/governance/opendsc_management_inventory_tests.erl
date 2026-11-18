@@ -14,25 +14,39 @@ management_lock_reconciliation() ->
         ])
     ),
     ToolingPath = filename:join([Root, "config", "tooling.lock"]),
-    OutputPath = filename:join(Root, "inventory.json"),
     try
         setup(Root),
         {ok, [Tooling]} = file:consult(ToolingPath),
         Management = maps:get(management, Tooling),
-        [Package | _] = maps:get(packages, Management),
+        [Package | OtherPackages] = maps:get(packages, Management),
         BadPackage = Package#{checksum => lists:duplicate(64, $f)},
-        BadManagement = Management#{packages => [BadPackage]},
-        BadTooling = Tooling#{management => BadManagement, runtime_packages => []},
+        BadManagement = Management#{packages => [BadPackage | OtherPackages]},
+        BadTooling = Tooling#{management => BadManagement},
         ok = file:write_file(ToolingPath, io_lib:format("~tp.~n", [BadTooling])),
-        {1, ChecksumOutput} = run(Root, OutputPath),
+        {1, ChecksumOutput} = run(Root),
         ?assertNotEqual(
             nomatch,
             binary:match(ChecksumOutput, <<"Management Mix lock differs from config/tooling.lock">>)
         ),
         {ok, OriginalTooling} = file:read_file("config/tooling.lock"),
         ok = file:write_file(ToolingPath, OriginalTooling),
+        [FirstRow | OtherRows] = Rows = mix_rows(),
+        Extra = FirstRow#{<<"name">> => <<"unexpected_package">>},
+        lists:foreach(
+            fun(AlteredRows) ->
+                write_fake_mix(Root, <<"..">>, AlteredRows),
+                {1, PackageOutput} = run(Root),
+                ?assertNotEqual(
+                    nomatch,
+                    binary:match(
+                        PackageOutput, <<"Management Mix lock differs from config/tooling.lock">>
+                    )
+                )
+            end,
+            [OtherRows, [Extra | Rows]]
+        ),
         write_fake_mix(Root, <<"../other">>),
-        {2, CoreOutput} = run(Root, OutputPath),
+        {2, CoreOutput} = run(Root),
         ?assertNotEqual(
             nomatch,
             binary:match(
@@ -50,22 +64,29 @@ setup(Root) ->
     ok = filelib:ensure_dir(ToolingPath),
     ok = filelib:ensure_dir(filename:join([Root, "bin", "mix"])),
     {ok, _} = file:copy("config/tooling.lock", ToolingPath),
+    {ok, _} = file:copy(".tool-versions", filename:join(Root, ".tool-versions")),
     write_fake_mix(Root, <<"..">>).
 
 write_fake_mix(Root, CorePath) ->
-    MixPath = filename:join([Root, "bin", "mix"]),
+    write_fake_mix(Root, CorePath, mix_rows()).
+
+mix_rows() ->
     {ok, [Tooling]} = file:consult("config/tooling.lock"),
     Management = maps:get(management, Tooling),
-    [Bandit | _] = maps:get(packages, Management),
+    [
+        #{
+            <<"name">> => atom_to_binary(Name),
+            <<"version">> => list_to_binary(Version),
+            <<"checksum">> => list_to_binary(Checksum),
+            <<"dependencies">> => []
+        }
+     || #{name := Name, version := Version, checksum := Checksum} <- maps:get(packages, Management)
+    ].
+
+write_fake_mix(Root, CorePath, Rows) ->
+    MixPath = filename:join([Root, "bin", "mix"]),
     Inventory = #{
-        <<"packages">> => [
-            #{
-                <<"name">> => <<"bandit">>,
-                <<"version">> => list_to_binary(maps:get(version, Bandit)),
-                <<"checksum">> => list_to_binary(maps:get(checksum, Bandit)),
-                <<"dependencies">> => []
-            }
-        ],
+        <<"packages">> => Rows,
         <<"core_dependency">> => #{
             <<"name">> => <<"opendsc">>,
             <<"path">> => CorePath,
@@ -85,10 +106,14 @@ write_fake_mix(Root, CorePath) ->
         <<"otp_release">> => <<"29">>
     },
     Json = iolist_to_binary(json:encode(Inventory)),
-    ok = file:write_file(MixPath, ["#!/bin/sh\nprintf '%s\\n' '", Json, "'\n"]),
+    ok = file:write_file(MixPath, [
+        "#!/bin/sh\nprintf '%s\\n' 'synthetic Mix diagnostic' >&2\nprintf '%s\\n' '",
+        Json,
+        "'\n"
+    ]),
     ok = file:change_mode(MixPath, 8#755).
 
-run(Root, OutputPath) ->
+run(Root) ->
     Exe = os:find_executable("escript"),
     Path = filename:join([Root, "bin"]) ++ ":" ++ os:getenv("PATH"),
     Port = open_port({spawn_executable, Exe}, [
@@ -96,7 +121,7 @@ run(Root, OutputPath) ->
         exit_status,
         stderr_to_stdout,
         use_stdio,
-        {args, [filename:absname("scripts/dependencies.escript"), "tools", "--output", OutputPath]},
+        {args, [filename:absname("scripts/dependencies.escript"), "check"]},
         {cd, Root},
         {env, [{"ERL_FLAGS", "+S 1:1 +A 0"}, {"PATH", Path}]}
     ]),

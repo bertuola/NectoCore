@@ -175,13 +175,15 @@ failed_outcome_is_pending_and_never_success_test() ->
 
 next_request_reconciles_failed_outcome_before_admission_test() ->
     Parent = self(),
+    Tag = make_ref(),
+    Sequence = atomics:new(1, []),
     Outcomes = atomics:new(1, []),
     Write = fun(Name, Fields, _) ->
         case Name =:= <<"audit.outcome">> andalso atomics:add_get(Outcomes, 1, 1) =:= 1 of
             true ->
                 {error, audit_failure};
             false ->
-                Parent ! {durable, Name, Fields},
+                Parent ! {Tag, atomics:add_get(Sequence, 1, 1), {durable, Name, Fields}},
                 ok
         end
     end,
@@ -190,33 +192,33 @@ next_request_reconciles_failed_outcome_before_admission_test() ->
             Pid, context(), fun() -> {changed, success, 2} end, 1000
         ),
         receive
-            {durable, <<"audit.intent">>, #{operation_id := First}} -> ok
+            {Tag, _, {durable, <<"audit.intent">>, #{operation_id := First}}} -> ok
         after 0 -> ?assert(false)
         end,
         {audited, ok, Second} = opendsc_audit:execute_test(
             Pid,
             context(),
             fun() ->
-                Parent ! effect,
+                Parent ! {Tag, atomics:add_get(Sequence, 1, 1), effect},
                 {ok, success, 2}
             end,
             1000
         ),
         Messages = [
             receive
-                Message -> Message
+                {Tag, Order, Message} -> {Order, Message}
             after 0 -> missing
             end
          || _ <- lists:seq(1, 4)
         ],
         ?assertMatch(
             [
-                {durable, <<"audit.reconciled">>, #{operation_id := First, result := uncertain}},
-                {durable, <<"audit.intent">>, #{operation_id := Second}},
-                effect,
-                {durable, <<"audit.outcome">>, #{operation_id := Second}}
+                {2, {durable, <<"audit.reconciled">>, #{operation_id := First, result := uncertain}}},
+                {3, {durable, <<"audit.intent">>, #{operation_id := Second}}},
+                {4, effect},
+                {5, {durable, <<"audit.outcome">>, #{operation_id := Second}}}
             ],
-            Messages
+            lists:sort(Messages)
         ),
         ?assertMatch(
             [#{operation_id := First, result := uncertain}], opendsc_audit:pending_test(Pid)
@@ -358,32 +360,36 @@ effect_timeout_or_crash_remains_uncertain_test() ->
 
 expired_queue_entry_and_invalid_context_do_not_execute_test() ->
     Parent = self(),
+    Tag = make_ref(),
     with_owner(
         fun(_, _, _) ->
-            Parent ! unexpected_write,
+            Parent ! {Tag, unexpected_write},
             ok
         end,
         fun(Pid) ->
             ?assertMatch(
                 {error, #{reason := invalid_request}},
                 opendsc_audit:execute_test(
-                    Pid, maps:remove(actor_id, context()), fun() -> Parent ! effect end, 1000
+                    Pid,
+                    maps:remove(actor_id, context()),
+                    fun() -> Parent ! {Tag, effect} end,
+                    1000
                 )
             ),
             ?assertMatch(
                 {error, #{reason := audit_timeout}},
                 gen_server:call(
                     Pid,
-                    {execute, context(), fun() -> Parent ! effect end,
+                    {execute, context(), fun() -> Parent ! {Tag, effect} end,
                         erlang:monotonic_time(millisecond) - 1, binary:copy(<<"a">>, 32)}
                 )
             ),
             receive
-                unexpected_write -> ?assert(false)
+                {Tag, unexpected_write} -> ?assert(false)
             after 0 -> ok
             end,
             receive
-                effect -> ?assert(false)
+                {Tag, effect} -> ?assert(false)
             after 0 -> ok
             end
         end

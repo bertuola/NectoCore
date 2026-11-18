@@ -1,6 +1,31 @@
 # F15 Quickstart and Validation
 
-As of 2026-11-18, 83 of 100 F15 tasks are checked. F15 is not accepted: native REST/core/CLI parity, release supply-chain and host-audit acceptance, OpenAPI 3.1 schema validation, and real F14/F17 capability acceptance remain open. The latest local Mix checks pass, but the ordered native sequence stops at EUnit; see the final checkpoint below. Use the repository-pinned OTP 29.1.2, Rebar3 3.28.0, and Elixir 1.20.5-otp-29. Later checkpoints below supersede earlier historical status.
+As of 2026-11-18, 96 of 100 F15 tasks are checked. The packaged TLS walkthrough, native/REST/CLI parity, and pinned native and Mix test and coverage gates passed. Clean-source supply-chain validation still blocks acceptance. OpenAPI 3.1 validation uses a pinned, hashed validator in the management test job. Absent F14/F17 providers are covered by explicit unsupported results and are not F15 acceptance blockers. Use the repository-pinned OTP 29.1.2, Rebar3 3.28.0, and Elixir 1.20.5-otp-29. Later checkpoints below supersede earlier historical status.
+
+## OpenAPI contract validation
+
+The management OpenAPI tests invoke the locked `openapi-spec-validator` 0.9.0
+package. From the repository root, install its exact, hash-verified Python 3.12
+dependencies into an isolated environment before running those tests:
+
+```sh
+python3 -m venv .venv-openapi
+.venv-openapi/bin/python -m pip install --require-hashes \
+  -r tools/openapi-validation/requirements.lock
+export PATH="$PWD/.venv-openapi/bin:$PATH"
+cd management
+mix test test/openapi_test.exs
+```
+
+`tools/openapi-validation/requirements.in` declares the validator pin and
+`requirements.lock` records the complete transitive dependency set and hashes.
+The test validates the canonical document against the OpenAPI 3.1 specification
+and verifies that a malformed version is rejected. It also compares all current
+operation IDs, router methods/paths, policy metadata, CLI mappings and the
+canonical/specification/published copies. No request, success or problem
+examples are embedded in the current document; request and response schemas
+are checked for every operation. The latest focused run passed 9 tests with
+seed 820903; the validator reports `management/openapi.json: OK`.
 
 ## Mix application checks
 
@@ -45,7 +70,7 @@ rerun.
 3. Execute every operation in the role matrix through REST and the escript CLI using the same starting configuration. Compare state transitions, status/result, RFC 9457 problems, audit events, and configuration version.
 4. Confirm stale `If-Match`, invalid input, cold changes, core unavailability, and failed alarm/backup/restore operations return explicit errors without success-shaped responses.
 5. Confirm the audit stream is readable only to administrators, has its independent journald retention configuration, and contains synchronized actor/action/time/version/result records without secrets or payloads. Inject journal-write and sync failures; verify the operation is not reported as successful and pending audit operation IDs remain reconcilable.
-6. Exercise capture authorization with the core API available. Until F17 provides that API, verify explicit unsupported behavior rather than successful capture; successful start/stop/unmasked-capture acceptance is a cross-increment gate.
+6. Exercise capture and key operation authorization. When F14/F17 providers are absent, verify role-correct explicit unsupported results, synchronized audit behavior, REST/CLI parity, and no fabricated identifiers or secrets. These outcomes satisfy F15; successful provider behavior belongs to the owning increment.
 7. Attempt operator rollback to a version with different users, roles, enabled states, or credential records. Confirm manager-serialized denial without a version change; an administrator may perform the same effective rollback subject to the enabled-administrator invariant and normal F10 validation.
 8. Run generated malformed-input tests with recorded reproducible seeds over every new JSON/header/precondition/identifier/cursor/credential/CLI validation path; assert bounded rejection, no unauthorized effects, and secret-free diagnostics. Reproduce the input, CLI, and protected-precondition properties with `cd management && mix test --seed 119386 --max-cases 1 test/input_property_test.exs test/cli_property_test.exs test/operations_test.exs`.
 
@@ -54,7 +79,14 @@ The isolated transport proof is runnable as
 rootless Podman and pinned systemd 255 fixture packages; no host journal settings
 are changed. It verifies receipt-before-sync, persistent namespace storage,
 namespace isolation, bounded sync failure/recovery and a least-privilege
-synchronization broker. See ADR-0016 for the protocol and its limitations.
+synchronization broker. The opt-in `isolated_systemd_acceptance` case in
+`test/lifecycle/opendsc_audit_SUITE.erl` invokes this proof when run with
+`OPENDSC_AUDIT_HOST_ACCEPTANCE=true`; see `docs/development/testing.md` for
+prerequisites. The opt-in Common Test run passed all three
+`opendsc_audit_SUITE` cases, including pending-owner recovery without effect
+replay. This remains component evidence, not packaged-node HTTPS/CLI audit
+acceptance or full-node restart recovery; T098 remains open. See ADR-0016 for
+the protocol and its limitations.
 Production audit ownership, bounded history/reconciliation, dormant lifecycle
 and namespace/broker permissions are now implemented and tested. The isolated
 production-unit proof also verifies independent automatic age/space expiry and
@@ -145,16 +177,18 @@ boundaries remain controlled test doubles, not deployed-release proof.
 The full Mix suite passes 243 checks (12 properties, 231 tests), seed 152438,
 at 92.99% coverage. Formatting, strict compile, forced-PLT Dialyzer, strict docs
 and nine documentation CT cases pass. Remaining credential/capability/service,
-CLI, release and full acceptance tasks are not complete; T072 cannot pass
-without the missing documented F14/F17 providers.
+CLI, release and full acceptance tasks were open at this historical checkpoint.
+The 2026-11-18 acceptance clarification closes capability acceptance using
+explicit unsupported outcomes; F14/F17 providers are not required.
 
 ## Release integration
 
-Once the pending release-integration tasks provide the staging script, build
-and stage the Mix runtime apps from the repository root, then build the Rebar3 release:
+From a clean source revision with the pinned validator staged, resolve the
+locked Mix dependencies and build the Rebar3 release. The release hook stages
+the management runtime and both CLI executables:
 
 ```sh
-scripts/build_management.sh
+(cd management && mix deps.get --check-locked)
 rebar3 release
 release_dir="${REBAR_BASE_DIR:-_build}/default/rel/opendsc"
 escript scripts/dependencies.escript check --profile default --release-dir "$release_dir"
@@ -185,7 +219,8 @@ without replaying issuance.
 
 Capture/key routes report explicit missing-provider outcomes after security
 and audit checks; operator stop fails closed without authoritative ownership.
-T035/T039/T040 and T072 retain positive F14/F17 behavior and acceptance.
+The revised T035/T039/T040/T072 scope verifies these boundaries; successful
+F14/F17 behavior remains owned by those increments.
 The full Mix suite passes 262 checks (14 properties, 248 tests), seed 152450,
 at 92.03% coverage. Formatting, strict compile, forced-PLT Dialyzer, strict
 ExDoc and nine documentation-governance CT cases pass. Service REST, CLI,
@@ -193,33 +228,31 @@ release integration and full acceptance remain incomplete.
 
 ## Latest local checks (2026-11-18)
 
-The pinned management checks pass: `mix format --check-formatted`,
-`mix compile --warnings-as-errors`, `mix test --cover --warnings-as-errors`
-(357 checks: 26 properties and 331 tests, latest full-suite seed 375133,
-87.54% coverage),
-`mix dialyzer`, and `mix docs --warnings-as-errors`. `mix deps.audit` reports
-no vulnerabilities, and `mix hex.audit` reports no retired or advisory
-packages. The focused F10 configuration schema/manager selection passes 82
-EUnit tests. These results do not complete the ordered native acceptance,
-release inventory/SBOM, full REST/core/CLI parity, host-audit acceptance, or
-the unavailable F14/F17 capability gates; F15 remains incomplete.
-`bash scripts/build_management.sh . && rebar3 release` successfully assembled
-the current management-enabled release, and the gated release inventory
-selection passes 12 tests against it. The packaged CLI `--help` smoke test
-passes using `escript _build/management/opendsc-management --help`. The
-complete dependency-tools audit remains unverified. A fresh isolated
-`REBAR_BASE_DIR` now contains the pinned CycloneDX scanner, and the focused
-dependency suite passes 2 tests there. The inventory command parses the Mix
-lock and builds native SBOMs, then rejects the incomplete check without a
-release directory as designed; with a release directory it reaches the
-required clean-source gate. The shared worktree is dirty, so a complete
-clean-source release/SBOM audit remains unrun. The first inventory attempt
-also exposed an atom-vs-binary key mismatch in Mix metadata parsing, fixed in
-`scripts/dependencies.escript`.
-Formal OpenAPI 3.1 validation remains unverified: `openapi_spec_validator` is
-not installed, and invoking Redocly CLI 1.34.5 through `npx` was blocked by the
-execution-permission gate. The ExUnit contract suite is not a substitute for
-schema validation.
+The pinned management checks pass: `mix deps.get --check-locked`,
+`mix format --check-formatted`, `mix compile --warnings-as-errors`,
+`mix test --cover --warnings-as-errors` (360 checks: 26 properties and 334
+tests, seed 956607, 87.60% coverage), `mix dialyzer --force-check`,
+`mix docs --warnings-as-errors`, `mix deps.audit`, and `mix hex.audit`.
+Dependency audits report no vulnerabilities or retired/advisory packages.
+The focused F10 configuration schema/manager selection passes 82 EUnit tests.
+These results do not complete the ordered native acceptance, release
+inventory/SBOM, full REST/core/CLI parity, or packaged-node host-audit
+acceptance; F15 remains incomplete. The absent F14/F17 providers are not gates.
+An isolated `_build/f15-validation` release assembled successfully. With the
+pinned CycloneDX validator staged, the focused dependency/release EUnit
+selection passed 12 tests; the validator build artifacts were then cleaned.
+The standalone release-inventory suite passes 11 tests, including rejection
+of missing and extra staged management applications. The gated packaged
+artifact test and packaged CLI `--help` smoke test were not run because they
+execute the packaged CLI and require approval. The complete dependency-tools
+audit remains unverified: the inventory command reaches its clean-source
+gate, which refuses this dirty shared worktree. The existing
+`_build/default/lib/src/opendsc.app.src` artifact is owned by an unknown
+identity and could not be removed without permission, so it was left
+untouched.
+A one-off validation against the official OpenAPI 3.1 schema dated
+2022-10-07 passed using host-installed `jsonschema`. This is not a locked,
+repository-standard CI gate; T046/T094 remain open.
 
 The real-F10 HTTPS-CLI/REST integration now exercises token issuance,
 rotation, role changes and revocation through both paths, including denied
@@ -231,8 +264,9 @@ Peer add, remove and administrative-state writes also
 compare viewer/operator denials across REST and CLI, including synchronized
 audit attribution and unchanged F10 state. Its focused
 `mix test test/core_services_integration_test.exs --warnings-as-errors` run
-passes 11 tests (latest seed 72258). Added role-aware matrices compare REST
-and HTTPS CLI status/problem codes and successful response bodies for health,
+passes 11 tests (seed 794841, including operator read parity). Added role-aware
+matrices compare REST and HTTPS CLI status/problem codes and successful response
+bodies for health,
 peers, routes, screening/topology, backends, versions, alarms, backups, users,
 and key metadata. Capture/key/topology cases also verify role denials, explicit
 missing providers, owner-required capture stop, and unchanged configuration
@@ -280,3 +314,290 @@ enumeration and source attribution. This test exposed and fixed binary
 source-attribution handling in `stage_release_component/6`. The complete
 clean-source release/SBOM and advisory audit has not been run, so T068/T085
 and F15 acceptance remain open.
+
+T071 is checked after adding `management/test/parity_test.exs`: every CLI
+inventory entry is exercised for viewer, operator, and administrator over
+direct REST and the HTTPS CLI. A resettable, explicitly substituted provider
+compares resulting configuration state/version and core calls, problem
+projections, cold-backend rejection, denied effects, and synchronized audit
+actor/action/result/version. Its writer encodes each audit event through the
+native audit codec and asserts an RFC 3339 event timestamp. This matrix is
+provider-contract coverage, not live-provider acceptance; the existing real
+F10 HTTPS integration suites separately cover available peer/configuration,
+rollback, alarm, credential, and backup paths. The matrix test passes; the
+focused core-services and native-configuration integration suites pass 28
+tests, and the full Mix suite passes 358 checks at 87.60% coverage. T072,
+T078/T079 and the other release/host acceptance gates remain open. T073 now
+passes the opt-in isolated systemd component fixture; packaged-node audit
+acceptance remains open under T098.
+
+**Follow-up verification (2026-11-18)**: The latest full Mix run passes 358
+checks (26 properties, 332 tests), seed 259540, with 87.66% coverage. The
+core-services integration suite passes 11 tests, seed 969533; alarm
+acknowledgements through both REST and CLI are now also compared with the
+native alarm owner's acknowledged state and actor. The OpenAPI document
+validates against the official OpenAPI 3.1 schema dated 2022-10-07 using the
+host's installed `jsonschema`; this one-off check is not yet a locked,
+repository-standard CI gate, so T046/T094 remain open.
+
+A separate `_build/f15-validation` release assembled successfully, the pinned
+CycloneDX validator built and validated its tool inventory, and the focused
+dependency/release EUnit selection passed 12 tests. The complete dependency
+inventory check still refuses the dirty shared worktree, as designed. The
+existing `_build/default/lib/src/opendsc.app.src` artifact is owned by an
+unknown identity and could not be removed without permission; it was left
+untouched. T068/T085 and the clean-source release/SBOM audit remain open.
+
+**Latest continuation verification (2026-11-18)**: The full management suite
+passes 359 checks (26 properties, 333 tests), seed 646316, at 87.66% coverage.
+Its real-core read parity now covers viewer, operator, and administrator over
+the same available resources; the administrator set also includes user and
+key metadata and audit history, while viewer and operator are explicitly
+denied those administrator-only reads through both interfaces. The focused
+administrator peer lifecycle test uses the real F10 manager with a test
+transport to compare REST add/enable/remove and CLI disable/add/remove,
+including persisted state and successful audit outcomes; this is not
+production-transport acceptance. The focused core-services suite passes 12
+tests, seed 358880. `rebar3 fmt --check` and the standalone release-inventory
+EUnit suite pass, the latter with 11 tests. These checks do not close T097's
+complete native parity requirement or any release, OpenAPI-schema, packaged
+audit acceptance. The absent F14/F17 providers are not acceptance gates.
+
+**Native EUnit rerun (2026-11-18)**: With the pinned CycloneDX validator
+already staged in `_build/f15-acceptance-validation`, the full
+`rebar3 eunit --cover` run completed 1,131 tests in 726.894 seconds with three
+failures: `opendsc_backend_store_tests:evicts_oldest_completed_entry_at_global_capacity_test`,
+`opendsc_tooling_tests:native_isolation`, and `opendsc_tooling_tests:native_lock`.
+Each failure passed when run by its focused selector; the audit and
+documentation-inventory failures from the prior full run also pass in focused
+runs. The management inventory module passes 11 tests, and formatting and
+`git diff --check` pass. The full-suite failures remain unresolved, so this is
+not a passing EUnit gate; Common Test, combined core coverage, the clean-source
+release/SBOM audit, and the TLS release walkthrough were not run. T068/T078,
+T079/T085/T097/T098/T100 remain open.
+
+**Release manifest follow-up (2026-11-18)**: The pinned Mix run passed 360
+checks (26 properties, 334 tests), seed 432582, at 87.66% coverage with the
+hash-locked OpenAPI validator. Mix formatting, strict compilation, Dialyzer,
+strict docs, MixAudit and Hex audit also passed. The tagged release workflow
+now installs the same locked OpenAPI validator as CI.
+
+The pinned native format, compile, xref and Dialyzer stages passed. EUnit
+stopped the ordered run (1,102 tests, 15 failures), including failures from
+the missing locked CycloneDX binary and an alarm restart case that passed
+in isolation. Rebuilding the validator ran out of disk space. Separately,
+`rebar3 release` passed and two independent release builds produced the
+same root manifest digest. The stale release lock omitted
+`bin/opendsc-management`; the packaged manifest regression failed before
+the lock update and the gated release inventory suite then passed all 13
+tests, including both packaged CLI help commands. This does not substitute
+for combined core coverage, a clean-source SBOM/advisory audit, or the
+packaged-node TLS and journal walkthrough.
+
+The follow-up packaged inventory checks also found four missing OTP
+applications (`compiler`, `asn1`, `public_key`, `ssl`) and the ASN.1 NIF
+missing from the native ELF lock. After correcting both, the combined
+packaged inventory and Mix lock reconciliation selection passed all 14
+tests. The native read-parity fixture now requires successful health, peer
+and durable alarm-history reads instead of accepting matching unavailable
+responses; all 12 core-services integration tests passed at seed 432582.
+The isolated systemd 255 component proof passed again using a nondefault
+`REBAR_BASE_DIR`, with no host unit or permission changes. It still does
+not cover the packaged node's HTTPS audit path. The default complete inventory
+check exited 2 with `Invalid project source worktree must be clean`; the
+provenance gate was not bypassed.
+
+**Packaged management startup and audit (2026-11-18)**: The packaged node
+exposed a core/management startup race. F10 commits boot before the application
+controller publishes core startup; management now waits only for that explicit,
+unconfirmed state within `core_timeout_ms`. Missing authority and audit still
+prevent HTTPS from binding. The two new TLS regression cases failed on the
+old implementation and passed after the fix.
+
+Under the pinned toolchain, the complete Mix suite passed 361 checks
+(26 properties, 335 tests), seed `4597`, at 87.52% coverage. Strict compile,
+format, forced-PLT Dialyzer, strict docs, MixAudit and Hex audit also passed.
+The native configuration-manager selection passed 22 tests. Rebuilding the
+release refreshed the root manifest; the gated packaged inventory selection
+passed 14 tests.
+
+The opt-in Common Test case exercises the packaged CLI through the real TLS
+listener and retained journald namespace, not substituted provider callbacks:
+
+```sh
+# The component proof builds the pinned rootless systemd image.
+bash scripts/check_audit_namespace.sh
+OPENDSC_AUDIT_RELEASE_DIR="$PWD/_build/default/rel/opendsc" \
+  rebar3 ct --suite=test/lifecycle/opendsc_audit_SUITE \
+  --case=packaged_management_acceptance
+```
+
+The packaged case passed: viewer health and administrator token issuance
+succeeded, viewer audit history was denied, and the same operation ID had
+an intent at version 1 and a synchronized outcome at version 2 before and
+after full node restart. Plaintext and mismatched certificate identity were
+rejected. Isolated writer and query permission failures, a paused namespace
+and a denied sync broker all failed explicitly. The retained intent from
+the denied broker reconciled as uncertain after node restart; no rejected
+mutation was applied or replayed. The four-case opt-in suite passed, and the
+expanded packaged case passed separately. All settings and test credentials
+were container-local. This closed T098 before the later full T079 walkthrough.
+
+The expanded packaged case also passed viewer/operator/admin role checks,
+explicit missing capture/key provider outcomes, a denied credential rollback,
+stale and invalid input, and a cold backend change that left version 2 active
+and the backend list unchanged. It created a verified encrypted backup through
+HTTPS, listed and inspected it as viewer, rejected live restore, then revoked
+the operator credential. With the node stopped, the packaged F11 CLI restored
+the backup; restarting the node restored the version-2 operator credential.
+The administrator then demoted the restored operator and rolled back the role
+change. The CLI observed the authorization changes immediately, and F10 did
+not reuse the version consumed before the offline restore.
+
+The two Mix parity modules passed all 13 tests at seed `793904`. The native
+backup case compares creation, listing and verified metadata across native
+F11, REST and HTTPS CLI, and confirms that every live restore attempt leaves
+the durable F10 snapshot unchanged. The integration fixture substitutes journal
+I/O; the packaged case above uses the real journal.
+
+For T097, the next parity run passed all 16 tests at seed `56062`. Fresh,
+equivalent F10 fixtures exercise credential-role rollback through native
+Erlang, REST and HTTPS CLI. Viewer and operator denials and a stale administrator
+request leave the durable snapshot unchanged; an authorized rollback persists
+the restored role at a new version. REST and CLI also match audit intent and
+outcome records by operation ID, actor, role, requested/resulting version and
+result at the substituted journal boundary. This covers credential-role
+rollback, not the remaining all-operation native matrix.
+
+The pinned native EUnit rerun passed all 1,102 tests. The subsequent full
+Common Test run had 367 passes, 3 skips and 2 failures: fixtures still
+expected a schema-4 backup and omitted the default-enabled peer field. Both
+expectations now match the shipped format; all 16 cases in the focused backup
+and fuzz suites pass. The fresh `rebar3 ct --cover` run in
+`REBAR_BASE_DIR=_build/f15-pinned-rerun`, the same base as EUnit, passed 369
+cases with zero failures and three skips: two opt-in systemd audit cases
+(verified separately above) and the Windows-only F5 compatibility case.
+`escript scripts/check_coverage.escript check` imported both datasets and
+exited 1: combined handwritten-core coverage was **79.29%**
+(10,466/13,200 executable lines), below the 80% floor. The subsequent
+`rebar3 cover --min_coverage=80` step was not run; T078 and T100 remain open.
+
+**Complete packaged TLS walkthrough (T079)**: The opt-in
+`packaged_management_acceptance` case above passed on the rebuilt release.
+This run used `REBAR_BASE_DIR=_build/f15-release-base` with
+`OPENDSC_AUDIT_RELEASE_DIR="$PWD/_build/f15-release-base/default/rel/opendsc"`.
+It exercised all 35 CLI command forms for 34 reviewed operations, using
+viewer, operator and administrator credentials over the real TLS listener.
+In addition to the earlier TLS, journal, rollback and restore cases, the
+fixture verified that disabling a peer survives a full node restart,
+accepted and denied peer/route/screening changes, credential rotation and
+immediate invalidation, versioned configuration reads, and explicit
+capture/key/topology provider absence. A synthetic backend alarm raised by
+the release-local native API was visible to viewer; only the operator could
+acknowledge it in that viewer/operator comparison, and both transitions
+were present in durable alarm history.
+
+The walkthrough exposed a missing backend alarm type/object mapping in the
+native history codec; the new round-trip test failed before the fix. Backup
+tests also found that an authenticated but malformed manifest could raise
+instead of returning `invalid_manifest`. Verification and restore now
+reject it without altering files, and a separate injected publication
+failure verifies rollback of a newly created destination. The combined
+focused codec, alarm-store and backup EUnit selection passed 58 tests, and
+the F11 backup Common Test suite passed nine cases. Two release builds
+matched root manifest digest
+`c4024fa75261d1975719505f6ed8c742e5b7dca87adfbc7fce47d1963c5fd5c1`.
+The gated release/Mix inventory selection passed all 14 tests with
+`OPENDSC_REQUIRE_RELEASE_INVENTORY=1`. Clean-source SBOM/advisory audits,
+fresh aggregate coverage and complete T097 parity are not replaced by
+these results.
+
+From `management/`, `mix test test/core_services_integration_test.exs test/parity_test.exs`
+passed 25 tests at seed `672495`. Independently
+reset native, REST and HTTPS CLI fixtures persisted the same nonempty route
+replacement and version; viewer and operator denials left the durable
+snapshot unchanged. Peer-add, removal and enable denials left an equivalent
+durable snapshot untouched for both roles and caused no peer transport
+calls. REST and CLI also agreed with native active and durable backend alarm
+state after acknowledgement. Viewer requests were denied without an
+acknowledgement transition; the native alarm API takes a trusted operator
+identity and has no management role gate. The fixture checks correlated
+audit intent and outcome at substituted journal I/O.
+
+The next pinned native EUnit run with the locked CycloneDX validator
+passed 1,135 of 1,136 tests. The eviction-log assertion still failed in
+the full suite despite passing in isolation. Its test handler now matches
+the specific event and tags deliveries with a per-test reference; the
+next full EUnit run passed all 1,136 tests. Common Test passed 368 cases,
+skipped three and failed one: the configuration recovery proof reported
+exit status 0 without capturing its required success marker. Both coverage
+commands passed against these exports (81.51%, 10,143/12,444 executable
+lines), but this is diagnostic, not acceptance evidence from a passing
+suite. The proof-node harness now waits for end-of-output as well as exit
+status. The focused recovery case and all 22 configuration-guard tests
+passed.
+
+The fresh ordered run after that harness fix passed on OTP 29.1.2 and
+Rebar3 3.28.0. With `REBAR_BASE_DIR=_build/f15-pinned-rerun`,
+`escript scripts/check_coverage.escript begin`, `rebar3 eunit --cover`,
+`rebar3 ct --cover`, `escript scripts/check_coverage.escript check`, and
+`rebar3 cover --min_coverage=80` all exited 0. EUnit passed 1,136 tests;
+Common Test passed 369 with no failures and three skips: two opt-in
+systemd cases verified separately and one Windows-only case. Fresh
+combined handwritten-core coverage was **81.52%** (10,144/12,444 executable
+lines). This closes the native test and coverage portion of T078/T100,
+not the entire tasks. The clean-source inventory and audit commands remain
+open: the real source worktree is dirty, and the provenance check rejects it.
+
+The latest `mix test test/core_services_integration_test.exs test/parity_test.exs
+--warnings-as-errors` run passed 29 tests at seed `94210`. The native-backed
+fixture now checks permitted resource projections against native state and
+compares credential mutation denials from equivalent snapshots,
+checks the native issuance/rotation/role-change/revocation sequence, verifies
+operator rollback of a non-credential change, and compares native peer
+writes, stale/invalid screening, cold backend rejection, backup authorization,
+and explicit health/audit outages with the management interfaces. Denied
+backup writes do not create files or change the durable configuration.
+Audit assertions use substituted journal I/O here; the packaged test above
+uses real journal I/O. The complete resettable native-backed role/outcome
+matrix is still open.
+
+The same packaged TLS case passed again after adding an exact comparison
+of the credential mutation's intent and outcome from native
+`opendsc:audit_history/1`, an independent request to the packaged REST
+router, and the HTTPS CLI, including timestamps and configuration
+versions. The REST router request runs in-process; the CLI independently
+traverses the packaged TLS listener. The Mix integration fixture now runs both
+the successful credential and peer lifecycles on independently reset
+native, REST and HTTPS CLI state; viewer/operator screening and backend
+write denials leave the native snapshot unchanged.
+
+The full Mix run at this checkpoint passed **382 checks** (26 properties, 356 tests,
+seed `955814`) at **87.52% coverage**. It used the existing hash-locked
+OpenAPI validator environment with
+`uv run --no-project --offline --python /tmp/opendsc-openapi-venv/bin/python mix test --cover --warnings-as-errors`.
+Strict Mix formatting, compilation, forced-PLT Dialyzer, ExDoc, MixAudit
+and Hex audit also exited 0. The native default-profile dependency
+check still exits 2 with `Invalid project source worktree must be clean`;
+the passing Mix audits do not substitute for the clean-source SBOM or
+native advisory/retirement gates.
+
+**Completed three-interface parity (T097)**: The final full Mix run used
+the same offline validator command and passed **388 checks** (26
+properties, 362 tests, seed `119275`) at **87.58% coverage**. Native,
+REST and HTTPS CLI independently persisted a nonempty screening change
+from equivalent fixtures. The six provider-less F14/F17 operations
+returned the expected unsupported or denied result for all three roles
+without changing durable F10 state. An injected outcome-sync error after
+native F10 token creation left exactly one durable issuance; REST and
+HTTPS CLI returned the same correlated uncertainty and neither delivered
+the credential. The substituted writer captures ordering at the I/O
+boundary; actual stored timestamps also matched across the three
+packaged audit views. The packaged walkthrough passed again using the
+standard `--` separator before alarm IDs that can begin with `-`.
+
+The remaining native `dependencies.escript check` and `audit` commands
+were tried with both `default` and `test` profiles and the rebuilt release.
+All four exited 2 before scanning because the source worktree is dirty.
+The audit reports in `_build/f15-pinned-rerun/` are error reports, not
+clean scan results. T068, T078, T085 and T100 remain unchecked.

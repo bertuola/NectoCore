@@ -253,9 +253,11 @@ No reviewed F14 topology/key or F17 capture provider exists in this build.
 Authorized attempts report `unsupported_capability`; operators cannot stop
 captures without authoritative owner/masking state, so stop fails closed.
 No accepted capture payload, synthetic ownership, key metadata, expiry state
-or successful engine result is invented. Successful provider, CLI, release,
-whole-feature privacy/parity and host acceptance remain open. TLS and bounded
-inputs are not management request-rate or aggregate-concurrency limits.
+or successful engine result is invented. These explicit unavailable outcomes
+are the F15 contract and do not make F14/F17 provider implementation an F15
+acceptance gate. Complete CLI/release, whole-feature privacy/parity and host
+acceptance remain open. TLS and bounded inputs are not management request-rate
+or aggregate-concurrency limits.
 The future F17 contract requires an explicit 1000-300000 ms duration for
 administrator unmasked capture, further constrained by provider limits;
 60000 ms is the masked default. F17 must enforce expiry, not a management

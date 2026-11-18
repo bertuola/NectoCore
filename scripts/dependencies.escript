@@ -131,6 +131,8 @@ inspected_release(Options) ->
     Otp = required(otp_release, Lock),
     release_lock(Otp),
     ProjectSource = project_source("."),
+    _ = management_lock_inventory(Lock),
+    validate_management_release_runtime(Lock),
     Base = build_base(),
     AppRoot = filename:join([Base, "default", "lib", "opendsc"]),
     RuntimePackages = runtime_packages(Base),
@@ -2115,6 +2117,7 @@ valid_hash(_) ->
 resolved_inventory(Profile) ->
     Lock = tooling_lock(),
     Rebar = rebar_inventory(required(rebar, Lock), rebar_path()),
+    ManagementInventory = management_lock_inventory(Lock),
     Base = build_base(),
     Packages = maps:get(packages, Lock),
     Runtime = runtime_packages(Base),
@@ -2151,7 +2154,6 @@ resolved_inventory(Profile) ->
     PluginComponents = [package(P, Plugins, Base) || P <- Plugins],
     TestComponents = [package(P, TestContext, Base) || P <- TestContext],
     Management = maps:get(management, Lock),
-    ManagementInventory = get(management_mix_inventory),
     ManagementComponents = management_components(Management, ManagementInventory),
     Components = merge_components(
         RuntimeComponents ++ PluginComponents ++ TestComponents ++ ManagementComponents
@@ -2385,7 +2387,6 @@ tooling_lock() ->
                 "unreachable test-transitive package"
             ),
             management_lock(Management),
-            _ = management_lock_inventory(Lock),
             documentation_lock(Doc),
             tool_lock(Validator, "validator"),
             scanner_lock(Scanner),
@@ -2492,39 +2493,37 @@ management_lock_inventory(Lock) ->
                 end,
                 Rows
             ),
-            Runtime = [
-                {atom_to_binary(maps:get(name, P)), maps:get(version, P), maps:get(checksum, P)}
-             || P <- maps:get(packages, Management), maps:get(scope, P) =:= runtime
-            ],
-            ensure(
-                lists:all(
-                    fun(P) ->
-                        lists:member(
-                            {atom_to_binary(maps:get(name, P)), maps:get(version, P),
-                                maps:get(checksum, P)},
-                            Runtime
-                        )
-                    end,
-                    maps:get(runtime_packages, Lock, [])
-                ),
-                "Native runtime package is absent from management runtime scope",
-                []
-            ),
             put(management_mix_inventory, Inventory#{expected => Expected}),
             Inventory;
         _ ->
             fail(2, "Management project core dependency identity differs from tooling lock", [])
     end.
 
+validate_management_release_runtime(Lock) ->
+    Management = maps:get(management, Lock),
+    Runtime = [
+        {maps:get(name, P), maps:get(version, P), maps:get(checksum, P)}
+     || P <- maps:get(packages, Management), maps:get(scope, P) =:= runtime
+    ],
+    ensure(
+        lists:all(
+            fun(#{name := Name, version := Version, checksum := Checksum}) ->
+                lists:member({Name, Version, Checksum}, Runtime)
+            end,
+            maps:get(runtime_packages, Lock, [])
+        ),
+        "Native runtime package is absent from management runtime scope",
+        []
+    ).
+
 management_mix_inventory() ->
     Expression =
         "config = Mix.Project.config(); lock = Mix.Dep.Lock.read(); packages = Enum.map(lock, fn {name, {:hex, _package, version, _inner, _managers, dependencies, \"hexpm\", checksum}} -> %{\"name\" => Atom.to_string(name), \"version\" => version, \"checksum\" => checksum, \"dependencies\" => Enum.map(Enum.filter(dependencies, fn {dependency, _, options} -> not Keyword.get(options, :optional, false) or Map.has_key?(lock, dependency) end), fn {dependency, _, _} -> Atom.to_string(dependency) end)} end); core = case Enum.filter(config[:deps], fn dependency -> elem(dependency, 0) == :opendsc end) do [{:opendsc, options}] -> %{\"name\" => \"opendsc\", \"path\" => Keyword.get(options, :path), \"manager\" => Atom.to_string(Keyword.fetch!(options, :manager))}; _ -> %{} end; application = %{\"name\" => Atom.to_string(config[:app]), \"version\" => config[:version]}; IO.puts(JSON.encode!(%{\"packages\" => packages, \"core_dependency\" => core, \"application\" => application, \"elixir_version\" => System.version(), \"otp_release\" => System.otp_release()}))",
-    Root = filename:dirname(filename:dirname(filename:absname(escript:script_name()))),
+    Root = repository_root(),
     ManagementDir = filename:join(Root, "management"),
     Port = start_tool(executable("mix"), [
         binary,
         exit_status,
-        stderr_to_stdout,
         use_stdio,
         {args, ["run", "--no-compile", "--no-start", "--no-deps-check", "-e", Expression]},
         {cd, ManagementDir}
@@ -2538,6 +2537,43 @@ management_mix_inventory() ->
             end;
         {Status, _} ->
             fail(2, "Management Mix inventory command failed (exit ~p)", [Status])
+    end.
+
+repository_root() ->
+    ScriptRoot = filename:dirname(filename:dirname(filename:absname(escript:script_name()))),
+    BuildRoots =
+            case os:getenv("REBAR_BASE_DIR") of
+                false -> [];
+                Base -> [filename:absname(Base)]
+            end,
+    CurrentRoot =
+            case file:get_cwd() of
+                {ok, CurrentDirectory} -> [CurrentDirectory];
+                {error, Reason} -> fail(2, "Cannot locate repository root: ~p", [Reason])
+            end,
+    case find_repository_root([ScriptRoot | BuildRoots ++ CurrentRoot]) of
+            {ok, Root} -> Root;
+            error -> fail(2, "Cannot locate repository root from script or build directories", [])
+    end.
+
+find_repository_root([]) ->
+    error;
+find_repository_root([Directory | Rest]) ->
+    case find_repository_root_from(Directory) of
+            {ok, Root} -> {ok, Root};
+            error -> find_repository_root(Rest)
+    end.
+
+find_repository_root_from(Directory) ->
+    case filelib:is_regular(filename:join([Directory, "management", "mix.exs"])) of
+            true ->
+                {ok, Directory};
+            false ->
+                Parent = filename:dirname(Directory),
+                case Parent =:= Directory of
+                    true -> error;
+                    false -> find_repository_root_from(Parent)
+                end
     end.
 
 scanner_lock(

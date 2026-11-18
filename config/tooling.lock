@@ -401,6 +401,7 @@
     native_requirements => #{
       interpreter => "/lib64/ld-linux-x86-64.so.2",
       interpreterless => [
+        "lib/asn1-5.5.2/priv/lib/asn1rt_nif.so",
         "lib/crypto-5.10/priv/lib/crypto.so",
         "lib/crypto-5.10/priv/lib/otp_test_engine.so",
         "lib/crypto-5.10/priv/lib/crypto_callback.so"
@@ -422,6 +423,7 @@
         {"erts-17.1.1/bin/run_erl", ["libc.so.6"]},
         {"erts-17.1.1/bin/to_erl", ["libc.so.6"]},
         {"erts-17.1.1/bin/typer", ["libm.so.6", "libc.so.6"]},
+        {"lib/asn1-5.5.2/priv/lib/asn1rt_nif.so", ["libc.so.6"]},
         {"lib/crypto-5.10/priv/lib/crypto.so", ["libcrypto.so.3", "libc.so.6"]},
         {"lib/crypto-5.10/priv/lib/otp_test_engine.so", ["libcrypto.so.3", "libc.so.6"]},
         {"lib/crypto-5.10/priv/lib/crypto_callback.so", ["libc.so.6"]},
@@ -430,12 +432,13 @@
       ]
     },
     root_manifest => #{
-      sha256 => "73c44c08c8195a4c7db5cfb83f586d66bf99afcd48b0ae1874c3898f31de2b8d",
+      sha256 => "c4024fa75261d1975719505f6ed8c742e5b7dca87adfbc7fce47d1963c5fd5c1",
       files => [
         "bin/install-opendsc-disk-sampler", "bin/install_upgrade.escript",
         "bin/no_dot_erlang.boot", "bin/nodetool",
         "bin/opendsc", "bin/opendsc-0.1.0", "bin/opendsc-backup",
-        "bin/opendsc-disk-sampler", "config/otp-version", "config/peers.json",
+        "bin/opendsc-disk-sampler", "bin/opendsc-management",
+        "config/otp-version", "config/peers.json",
         "releases/0.1.0/no_dot_erlang.boot", "releases/0.1.0/opendsc.rel",
         "releases/0.1.0/start.boot", "releases/0.1.0/start.script",
         "releases/0.1.0/start_clean.boot", "releases/0.1.0/sys.config",
@@ -445,7 +448,8 @@
     applications => [
       {kernel, "11.0.4"}, {stdlib, "8.1.1"}, {crypto, "5.10"},
       {diameter, "2.7.2"},
-      {sasl, "4.4"}, {os_mon, "2.12"}
+      {sasl, "4.4"}, {os_mon, "2.12"},
+      {compiler, "10.0.7"}, {asn1, "5.5.2"}, {public_key, "1.21.8"}, {ssl, "11.7.8"}
     ],
     erts_files => [
       "beam.smp", "ct_run", "dialyzer", "epmd", "erl", "erl.src",

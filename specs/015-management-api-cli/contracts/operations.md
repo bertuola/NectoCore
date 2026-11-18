@@ -113,10 +113,13 @@ transport and synchronization failures remain explicit; they never become an
 empty successful page. This adapter does not replace host-managed journal
 retention or native reconciliation.
 
-The capture/key routes now exist as audited unavailable boundaries. Their
-providers and successful request/result schemas remain absent. Operators
-cannot establish capture ownership through request fields and stop is denied
-without authoritative provider state. No positive F14/F17 acceptance is claimed.
+The capture/key routes exist as audited capability boundaries. When their
+providers are absent, they return the documented unsupported result after
+the required role, precondition and audit checks; operators cannot establish
+capture ownership through request fields and stop is denied without
+authoritative provider state. This explicit behavior is the F15 acceptance
+contract; successful provider behavior and provider-owned success schemas
+belong to F14/F17 and are not F15 prerequisites.
 
 Backup management identifiers are generated 32-character lowercase
 hexadecimal IDs, not paths. F10's cold `backup_directory`,
@@ -139,9 +142,9 @@ returns the explicit `incompatible_state` result without publishing files.
 | Backup list/view | `GET /backups*`; `backup list/view` | viewer | `opendsc_backup:list/1` and `metadata/1`, scoped to the configured protected directory |
 | Backup create/restore | `POST /backups`, `POST /backups/{backup_id}/restore`; `backup create/restore` | administrator | `opendsc_backup:create_managed/0` and version-checked `restore_managed/2`; callers cannot choose paths |
 | Liveness/readiness | `GET /health/live`, `GET /health/ready`; `health live/ready` | viewer | `opendsc:status/0` |
-| Capture start/stop | `POST /captures`, `DELETE /captures/{capture_id}`; `capture start/stop` | operator masked; administrator may request unmasked | Documented F17 capture API; unavailable until that capability exists |
+| Capture start/stop | `POST /captures`, `DELETE /captures/{capture_id}`; `capture start/stop` | operator masked; administrator may request unmasked | Documented F17 capture API when present; otherwise explicit unsupported with role/audit enforcement |
 | User roles and token lifecycle | `/users*`, `/tokens*`; `users`, `tokens` | administrator | F10 operational configuration through documented manager-owned updates; raw token delivered once over TLS at issuance/rotation, CLI protected-file delivery only; redacted export must not be used to overwrite stored credentials |
-| Key metadata and rotation | `/keys*`; `keys` | administrator | Documented F14 key API only; never return key material |
+| Key metadata and rotation | `/keys*`; `keys` | administrator | Documented F14 key API when present; otherwise explicit unsupported; never return key material |
 | Audit history | `GET /audit`; `audit history` | administrator | New bounded `opendsc:audit_history/1` over the dedicated journald namespace |
 
 ## Result mapping

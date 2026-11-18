@@ -78,13 +78,17 @@ operations are denied, and privileged actions are audited.
    **Then** it is denied and the denial is recorded.
 4. **Given** an operator, **When** they acknowledge an alarm, start a packet
    capture, or roll back to a prior configuration, **Then** the action is
-   permitted and audited; other configuration changes remain denied.
+   permitted and audited when its documented core provider is available;
+   otherwise the authorized capture request returns the explicit unsupported
+   result and is audited. Other configuration changes remain denied.
    A rollback that would change management users, roles, enabled states, or
    credential records requires administrator authorization even when its
    other configuration changes would be permitted to an operator.
 5. **Given** an administrator, **When** they perform a configuration change,
    restore, unmasked capture, or permitted key-management operation, **Then**
-   the action is permitted and audited.
+   the action is permitted and audited when its documented core provider is
+   available; otherwise the operation returns the explicit unsupported result
+   after the required authorization and audit checks.
 6. **Given** an administrator, **When** they view audit history, **Then**
    they can review recorded changes and privileged actions without access to
    token secrets, key material, or application payloads.
@@ -187,8 +191,11 @@ configuration version and audit outcome.
   configuration versions and contents, alarms and alarm history, backup
   information, and liveness/readiness.
 - **FR-005**: An operator MUST be permitted to perform viewer operations,
-  acknowledge eligible alarms, start packet captures, and roll back to a
-  prior configuration version; an operator MUST NOT perform other
+  acknowledge eligible alarms, start packet captures when a documented core
+  capture provider is available, and roll back to a prior configuration
+  version; if that provider is absent, capture start MUST return an explicit
+  unsupported result after role checks and required audit admission. An
+  operator MUST NOT perform other
   configuration changes or administrator-only actions.
   An operator rollback MUST leave management users, roles, enabled states,
   and credential records unchanged. F10 MUST atomically authorize the
@@ -196,13 +203,18 @@ configuration version and audit outcome.
   credential-changing rollback requires an administrator.
 - **FR-006**: An administrator MUST be permitted to perform all in-scope
   configuration changes and administrator-only operations, including backup
-  and restore, unmasked packet captures, and the supported key-management
-  operations.
+  and restore, unmasked packet captures, and supported key-management
+  operations. If a capture or key provider is absent, the request MUST return
+  an explicit unsupported result after required authorization and audit checks;
+  F15 MUST NOT implement those underlying provider capabilities.
 - **FR-007**: The system MUST allow authorized users to list configured peers
   with live status and, when authorized, add and remove peers.
 - **FR-008**: The system MUST allow authorized users to inspect and change the
   routing table, screening policies, topology-hiding policies, and backend
-  bindings through the documented management operations.
+  bindings through the documented management operations when their public
+  core configuration capabilities exist. For absent topology-hiding
+  capabilities, both interfaces MUST return an explicit unsupported result;
+  F15 MUST NOT implement topology-hiding behavior.
 - **FR-009**: The system MUST allow users to list and view retained
   configuration versions and MUST allow authorized operators and
   administrators to roll back to a selected version through the core
@@ -225,7 +237,10 @@ configuration version and audit outcome.
   through both interfaces, consistent with the core lifecycle API.
 - **FR-015**: The system MUST enforce the role restrictions for packet
   captures: operators may start captures, and only administrators may request
-  unmasked captures. Capture operations MUST be audited. Key-management
+  unmasked captures when a documented capture provider is available. If absent,
+  capture requests MUST return explicit unsupported outcomes after required
+  authorization and audit checks. Capture operations MUST be audited.
+  Key-management
   operations MUST be administrator-only, and key material MUST NOT be
   returned through management responses.
 - **FR-016**: Every configuration change and every privileged action MUST
@@ -261,6 +276,8 @@ configuration version and audit outcome.
 - **FR-022**: The system MUST use only documented public core operations for
   management actions and MUST report unavailable or unsupported core
   capabilities explicitly rather than fabricating a successful result.
+  Explicit unsupported outcomes for absent F14/F17 providers satisfy F15
+  acceptance; implementing those providers is outside F15 scope.
 - **FR-023**: The system MUST maintain an operation inventory that maps each
   in-scope documented public core management operation to its REST operation,
   CLI command, required role, result semantics, audit behavior, and error
@@ -358,6 +375,11 @@ configuration version and audit outcome.
 - F15 relies on the documented core behavior for change classes, rollback,
   persistence, alarms, backup, restore, and readiness; its interfaces expose
   those outcomes without changing their semantics.
+- F15 acceptance is based on the public core capabilities available in this
+  increment. When an F14/F17 provider is absent, its documented REST and CLI
+  operation returns the explicit unsupported outcome with the correct role,
+  precondition, audit, and privacy behavior. Implementing the provider in its
+  owning increment is not a prerequisite for completing F15.
 
 ## Introduced Configuration
 

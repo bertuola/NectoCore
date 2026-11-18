@@ -6,6 +6,9 @@ authorization. It accepts no raw token argument. Credentials come from
 `OPENDSC_TOKEN` or a mode-0600 `--token-file`; `--help` and parse errors list
 the available options.
 
+Use `--` before a positional identifier that begins with `-`. Put any options
+before this separator.
+
 ## Global options
 
 | Option | Meaning |
@@ -45,7 +48,7 @@ the available options.
 | `config rollback VERSION` | POST `/v1/configuration/rollback` | operator; administrator when credential authority changes |
 | `alarms active` | GET `/v1/alarms/active` | viewer |
 | `alarms history --from FROM --until UNTIL` | GET `/v1/alarms/history` | viewer |
-| `alarms acknowledge ALARM_ID` | POST `/v1/alarms/{alarm_id}/acknowledge` | operator |
+| `alarms acknowledge -- ALARM_ID` | POST `/v1/alarms/{alarm_id}/acknowledge` | operator |
 | `backup list` | GET `/v1/backups` | viewer |
 | `backup view BACKUP_ID` | GET `/v1/backups/{backup_id}` | viewer |
 | `backup create` | POST `/v1/backups` | administrator |
@@ -57,13 +60,14 @@ the available options.
 | `tokens create USER_ID ROLE` | POST `/v1/tokens` | administrator |
 | `tokens revoke TOKEN_ID` | DELETE `/v1/tokens/{token_id}` | administrator |
 | `tokens rotate TOKEN_ID` | POST `/v1/tokens/{token_id}/rotate` | administrator |
-| `keys list` | GET `/v1/keys` | administrator; unavailable until the F14 provider exists |
-| `keys rotate` | POST `/v1/keys/rotate` | administrator; unavailable until the F14 provider exists |
+| `keys list` | GET `/v1/keys` | administrator; returns `unsupported_capability` while the F14 provider is absent |
+| `keys rotate` | POST `/v1/keys/rotate` | administrator; returns `unsupported_capability` while the F14 provider is absent |
 | `audit history` | GET `/v1/audit` | administrator |
 
-Capture routes likewise return an explicit unavailable result until F17 supplies
-the provider; the CLI does not claim capture success or provide capture engine
-behavior.
+Capture routes likewise return an explicit unavailable result while F17's
+provider is absent; the CLI does not claim capture success or provide capture
+engine behavior. These unavailable outcomes satisfy F15; future provider
+success remains owned by F17.
 
 The command names and REST path/method inventory are tested for parity. A
 forbidden or failed operation exits non-zero, writes no success-shaped output,

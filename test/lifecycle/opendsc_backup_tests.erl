@@ -343,9 +343,16 @@ management_backup_listing_and_metadata_are_bounded_and_scoped_test() ->
             ),
             ?assertEqual(
                 lists:sort(BackupIds),
-                lists:sort([maps:get(backup_id, Item) || Item <- maps:get(items, element(2,
-                    opendsc_backup:list(#{limit => 2})
-                ))])
+                lists:sort([
+                    maps:get(backup_id, Item)
+                 || Item <- maps:get(
+                        items,
+                        element(
+                            2,
+                            opendsc_backup:list(#{limit => 2})
+                        )
+                    )
+                ])
             ),
             lists:foreach(
                 fun(#{backup_id := BackupId, configuration_version := Generation}) ->
@@ -396,7 +403,9 @@ management_backup_create_and_restore_use_server_paths_test() ->
                 {ok, #{backup_id := BackupId, verified := true}},
                 opendsc_backup:metadata(BackupId)
             ),
-            ?assertEqual({error, {version_conflict, 1}}, opendsc_backup:restore_managed(BackupId, 2)),
+            ?assertEqual(
+                {error, {version_conflict, 1}}, opendsc_backup:restore_managed(BackupId, 2)
+            ),
             ?assertEqual({error, node_running}, opendsc_backup:restore_managed(BackupId, 1)),
             Artifact = filename:join(Directory, binary_to_list(BackupId) ++ ".odsc"),
             {ok, Bytes} = file:read_file(Artifact),
@@ -405,6 +414,7 @@ management_backup_create_and_restore_use_server_paths_test() ->
                 {error, invalid_authentication},
                 opendsc_backup:metadata(BackupId)
             ),
+            ?assertEqual({error, invalid_authentication}, opendsc_backup:list(#{})),
             ?assertEqual(
                 {error, invalid_authentication},
                 opendsc_backup:restore_managed(BackupId, 1)
@@ -497,6 +507,72 @@ restore_rejects_tampered_archive_without_changing_destinations_test() ->
         ?assertEqual(Original, read_private(maps:get(peers_file, Fixture)))
     end).
 
+authenticated_inconsistent_backups_are_never_restored_test() ->
+    opendsc_config_test_support:with_fixture("/tmp", fun(#{directory := Directory} = Fixture) ->
+        Options = Fixture#{release_root => code:lib_dir(opendsc)},
+        prepare_durable_snapshot(Options),
+        Bootstrap = filename:join(Directory, "sys.config"),
+        KeyFile = filename:join(Directory, "backup.key"),
+        Source = filename:join(Directory, "original.odsc"),
+        Input = filename:join(Directory, "damaged.odsc"),
+        Tar = filename:join(Directory, "payload.tar"),
+        Key = crypto:strong_rand_bytes(32),
+        ok = write_private(KeyFile, Key),
+        ok = write_private(Bootstrap, <<"original bootstrap">>),
+        Backup = Options#{bootstrap_file => Bootstrap, key_file => KeyFile, external_files => []},
+        {ok, _} = opendsc_backup:create(Backup#{mode => offline, output => Source}),
+        Plaintext = opendsc_backup:decrypt_payload(read_private(Source), Key),
+        {ok, Members} = erl_tar:extract({binary, Plaintext}, [memory]),
+        Files = lists:keydelete("manifest.json", 1, Members),
+        Manifest = json:decode(proplists:get_value("manifest.json", Members)),
+        [Entry | OtherEntries] = maps:get(<<"files">>, Manifest),
+        WithManifest = fun(Document) ->
+            [{"manifest.json", iolist_to_binary(json:encode(Document))} | Files]
+        end,
+        ok = write_private(Input, <<>>),
+        ok = file:write_file(Bootstrap, <<"current bootstrap">>),
+        Peers = maps:get(peers_file, Fixture),
+        OriginalPeers = read_private(Peers),
+        lists:foreach(
+            fun({Expected, Archive}) ->
+                Payload =
+                    case is_binary(Archive) of
+                        true ->
+                            Archive;
+                        false ->
+                            ok = erl_tar:create(Tar, Archive, []),
+                            read_private(Tar)
+                    end,
+                {ok, Encrypted} = opendsc_backup:encrypt_payload(Payload, Key),
+                ok = file:write_file(Input, Encrypted),
+                ?assertEqual({error, Expected}, opendsc_backup:verify(Backup#{input => Input})),
+                ?assertEqual({error, Expected}, opendsc_backup:restore(Backup#{input => Input})),
+                ?assertEqual(<<"current bootstrap">>, read_private(Bootstrap)),
+                ?assertEqual(OriginalPeers, read_private(Peers))
+            end,
+            [
+                {invalid_archive, <<"not a tar archive">>},
+                {invalid_archive, Files},
+                {invalid_manifest, [{"manifest.json", <<"{">>} | Files]},
+                {invalid_manifest, [{"manifest.json", <<"{}">>} | Files]},
+                {invalid_manifest, WithManifest(Manifest#{<<"files">> => [null]})},
+                {invalid_manifest, WithManifest(Manifest#{<<"files">> => #{}})},
+                {invalid_manifest,
+                    WithManifest(Manifest#{
+                        <<"files">> => [
+                            Entry#{<<"sha256">> => binary:copy(<<"g">>, 64)} | OtherEntries
+                        ]
+                    })},
+                {invalid_manifest, WithManifest(Manifest#{<<"schema_version">> => -1})},
+                {invalid_archive, lists:keydelete("config/peers.json", 1, Members)},
+                {invalid_archive,
+                    lists:keyreplace("config/peers.json", 1, Members, {
+                        "config/peers.json", <<"file does not match the manifest">>
+                    })}
+            ]
+        )
+    end).
+
 interrupted_restore_is_rolled_back_before_startup_test() ->
     opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
         Options = Fixture#{release_root => code:lib_dir(opendsc)},
@@ -558,6 +634,51 @@ interrupted_restore_is_rolled_back_before_startup_test() ->
                 filename:join(maps:get(config_state_dir, Fixture), ".restore-journal.json")
             )
         )
+    end).
+
+failed_restore_removes_new_external_destination_and_preserves_prior_config_test() ->
+    opendsc_config_test_support:with_fixture("/tmp", fun(#{directory := Directory} = Fixture) ->
+        Options = Fixture#{release_root => code:lib_dir(opendsc)},
+        prepare_durable_snapshot(Options),
+        Bootstrap = filename:join(Directory, "sys.config"),
+        KeyFile = filename:join(Directory, "backup.key"),
+        Artifact = filename:join(Directory, "backup.odsc"),
+        Certificate = filename:join(Directory, "original.pem"),
+        Destination = filename:join(Directory, "restored.pem"),
+        ExternalPath = <<"external/server.pem">>,
+        ok = write_private(Bootstrap, <<"archived bootstrap">>),
+        ok = write_private(KeyFile, crypto:strong_rand_bytes(32)),
+        ok = write_private(Certificate, <<"archived certificate">>),
+        Common = Options#{bootstrap_file => Bootstrap, key_file => KeyFile},
+        {ok, #{backup_id := BackupId}} = opendsc_backup:create(Common#{
+            mode => offline,
+            output => Artifact,
+            external_files => [#{relative_path => ExternalPath, path => Certificate}]
+        }),
+        ok = file:write_file(Bootstrap, <<"current bootstrap">>),
+        Restore = Common#{
+            input => Artifact,
+            external_files => [#{relative_path => ExternalPath, path => Destination}]
+        },
+        Hook = fun
+            (restore_after_publish, Path) when Path =:= Destination -> {error, eio};
+            (_, _) -> continue
+        end,
+        ?assertEqual(
+            {error, {restore_interrupted, eio}},
+            opendsc_backup:with_io_test_hook(Hook, fun() -> opendsc_backup:restore(Restore) end)
+        ),
+        ?assertEqual({error, enoent}, file:read_link_info(Destination)),
+        ?assertEqual(<<"current bootstrap">>, read_private(Bootstrap)),
+        ?assertEqual(
+            {error, enoent},
+            file:read_link_info(
+                filename:join(maps:get(config_state_dir, Fixture), ".restore-journal.json")
+            )
+        ),
+        ?assertEqual({ok, #{backup_id => BackupId}}, opendsc_backup:restore(Restore)),
+        ?assertEqual(<<"archived certificate">>, read_private(Destination)),
+        ?assertEqual(<<"archived bootstrap">>, read_private(Bootstrap))
     end).
 
 restore_recovery_rejects_malformed_journal_test() ->

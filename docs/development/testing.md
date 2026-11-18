@@ -84,6 +84,27 @@ The registry's ETS table is private implementation state. Tests should exercise
 its serialized module boundary rather than reading the table directly or
 treating internal exports as a supported operator API.
 
+## F15 isolated audit fixture
+
+The `isolated_systemd_acceptance` case in `opendsc_audit_SUITE` is skipped by
+default. To run the component-level proof, use Linux with rootless Podman,
+the pinned OTP/rebar toolchain, and access to the pinned Ubuntu/systemd fixture
+image and its pinned package repositories:
+
+<!-- example: manual; reason: runs a disposable rootless systemd container and requires image/package access -->
+```sh
+OPENDSC_AUDIT_HOST_ACCEPTANCE=true OPENDSC_REPO_ROOT="$PWD" \
+  rebar3 ct --suite=test/lifecycle/opendsc_audit_SUITE
+```
+
+The test calls `scripts/check_audit_namespace.sh`, which removes only its
+uniquely named container and private temporary directory. It does not install
+units or change permissions on the host. This proves native audit transport,
+retention, failure and owner-recovery components in an isolated systemd
+fixture; it is not acceptance of the packaged management node. The
+packaged-node HTTPS/CLI audit path and full-node restart recovery remain a
+separate F15 gate.
+
 These are required verification commands, not a claim that the current
 worktree has passed them all. Record the exact revision, runtime, commands,
 exit status, coverage counts, and any external-service result in the [F2

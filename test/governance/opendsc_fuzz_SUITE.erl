@@ -628,6 +628,7 @@ normalized(P) ->
         end,
     Base = #{
         id => maps:get(<<"id">>, P),
+        enabled => true,
         origin_host => maps:get(<<"origin_host">>, P),
         origin_realm => maps:get(<<"origin_realm">>, P),
         direction => Direction,

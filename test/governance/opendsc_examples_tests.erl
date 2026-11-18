@@ -169,7 +169,7 @@ documentation_inventory_contract() ->
     lists:foreach(fun validate_document_entry/1, Documents),
     DesignMaterial = maps:get(design_material, Inventory),
     ?assertEqual(
-        [
+        lists:sort([
             <<"docs/increments/F1.md">>,
             <<"docs/increments/F2.md">>,
             <<"docs/increments/F3.md">>,
@@ -209,7 +209,7 @@ documentation_inventory_contract() ->
             <<"specs/014-topology-hiding/research.md">>,
             <<"specs/014-topology-hiding/spec.md">>,
             <<"specs/014-topology-hiding/tasks.md">>
-        ],
+        ]),
         lists:sort(DesignMaterial)
     ),
     ModuleDoctests = maps:get(module_doctests, Inventory),

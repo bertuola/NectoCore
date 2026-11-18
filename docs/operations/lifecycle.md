@@ -116,7 +116,8 @@ the native audit owner's responsibility.
 `alarms active` and `alarms history` provide bounded authenticated views of
 current alarms and durable transitions. History results retain native gap and
 incompleteness metadata; do not treat a gapped page as complete. An operator
-can run `alarms acknowledge ALARM_ID` for a currently active alarm. The
+can run `alarms acknowledge -- ALARM_ID` for a currently active alarm. The
+`--` keeps IDs that start with `-` from being interpreted as options. The
 acknowledgement records the authenticated operator and is audited; a stale
 alarm identifier, unavailable alarm owner, or audit failure is an explicit
 failure, not a successful acknowledgement.

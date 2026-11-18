@@ -101,8 +101,9 @@ event_manager_restart_discards_old_disk_snapshot_test() ->
             after 3000 -> error(no_sample)
             end,
         Old = whereis(alarm_handler),
-        exit(Old, kill),
-        New = await_manager(Old, 100),
+        ok = supervisor:terminate_child(sasl_safe_sup, alarm_handler),
+        {ok, New} = supervisor:restart_child(sasl_safe_sup, alarm_handler),
+        ?assertNotEqual(Old, New),
         ok = gen_event:add_handler(New, opendsc_alarm_handler, {mirror, Store}),
         Worker ! release,
         receive
@@ -183,16 +184,6 @@ await_key(Key, N) ->
         false ->
             timer:sleep(10),
             await_key(Key, N - 1)
-    end.
-
-await_manager(_, 0) ->
-    error(manager_not_restarted);
-await_manager(Old, N) ->
-    case whereis(alarm_handler) of
-        New when is_pid(New), New =/= Old -> New;
-        _ ->
-            timer:sleep(10),
-            await_manager(Old, N - 1)
     end.
 
 with_owner(Sampler, Fun) ->

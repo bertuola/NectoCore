@@ -306,12 +306,13 @@ management_users() ->
 Return only the current version and whether validated credential authority is
 provisioned. A nonempty authority satisfies the schema's enabled-administrator
 and active-credential invariant. No user or token records are returned.
+`starting` means boot was committed but public startup is not yet confirmed.
 This management-startup query does not redefine Diameter readiness or require
 remote peers. Introduced in 0.1.0. F15 addition.
 """.
 -spec management_status() ->
     {ok, #{version := pos_integer(), provisioned := boolean()}}
-    | {error, not_ready}.
+    | {error, starting | not_ready}.
 management_status() ->
     manager_call(management_status).
 
@@ -718,6 +719,8 @@ handle_call(management_users, _From, State) ->
                 {error, not_ready}
         end,
     {reply, Reply, State};
+handle_call(management_status, _From, #{committed := true, confirmed := false} = State) ->
+    {reply, {error, starting}, State};
 handle_call(management_status, _From, State) ->
     Reply =
         case management_ready(State) of

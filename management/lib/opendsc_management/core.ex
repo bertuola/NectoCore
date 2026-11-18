@@ -133,7 +133,7 @@ defmodule OpenDSC.Management.Core.Erlang do
 
   @doc "Activate only the fixed core audit service after F10 confirms provisioned authority."
   def prepare_management do
-    with :ok <- credentials_ready() do
+    with :ok <- credentials_ready(:management_authority_starting) do
       case :opendsc_audit_sup.activate() do
         {:ok, _} -> audit_ready()
         {:error, _} -> {:error, :management_audit_unavailable}
@@ -173,10 +173,11 @@ defmodule OpenDSC.Management.Core.Erlang do
   def execute_audit(context, effect, timeout),
     do: :opendsc_audit.execute(context, effect, timeout)
 
-  defp credentials_ready do
+  defp credentials_ready(starting \\ :management_authentication_unavailable) do
     case :opendsc_config.management_status() do
       {:ok, %{provisioned: true}} -> :ok
       {:ok, %{provisioned: false}} -> {:error, :management_not_provisioned}
+      {:error, :starting} -> {:error, starting}
       {:error, :not_ready} -> {:error, :management_authentication_unavailable}
     end
   end

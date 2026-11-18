@@ -35,7 +35,7 @@ defmodule OpenDSC.Management.Runtime do
 
   @impl true
   def init({settings, provider}) do
-    case check(fn -> Core.prepare_management(provider) end, settings[:core_timeout_ms]) do
+    case check(fn -> prepare(provider) end, settings[:core_timeout_ms]) do
       :ok -> {:ok, %{timeout: settings[:core_timeout_ms], provider: provider}}
       {:error, reason} -> {:stop, reason}
     end
@@ -47,6 +47,17 @@ defmodule OpenDSC.Management.Runtime do
 
   @impl true
   def format_status(status), do: Map.put(status, :state, :management_runtime)
+
+  defp prepare(provider) do
+    case Core.prepare_management(provider) do
+      {:error, :management_authority_starting} ->
+        Process.sleep(10)
+        prepare(provider)
+
+      result ->
+        result
+    end
+  end
 
   defp check(effect, timeout) do
     task = Task.async(fn -> invoke(effect) end)

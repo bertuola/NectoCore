@@ -54,7 +54,7 @@ concurrent_same_key_has_one_backend_owner_test() ->
     end).
 
 evicts_oldest_completed_entry_at_global_capacity_test() ->
-    with_log_capture(fun() ->
+    with_log_capture(fun(Tag) ->
         with_store(fun() ->
             Tokens = fill_in_flight(10000),
             {ok, []} = complete(
@@ -69,14 +69,10 @@ evicts_oldest_completed_entry_at_global_capacity_test() ->
                 claim(<<"peer.example.net">>, 2, self(), 5, 1000)
             ),
             ?assertMatch({claimed, _}, claim(<<"peer.example.net">>, 1, self(), 6, 1000)),
-            ?assertMatch(
-                {json_log, _},
+            ?assertEqual(
+                <<"backend.duplicate.evicted">>,
                 receive
-                    {json_log, Bytes} ->
-                        case maps:get(<<"event">>, json:decode(Bytes)) of
-                            <<"backend.duplicate.evicted">> -> {json_log, Bytes};
-                            _ -> timeout
-                        end
+                    {Tag, Bytes} -> maps:get(<<"event">>, json:decode(Bytes))
                 after 1000 -> timeout
                 end
             )
@@ -141,11 +137,20 @@ with_store(Fun) ->
 with_log_capture(Fun) ->
     OldPrimary = logger:get_primary_config(),
     ok = logger:set_primary_config(level, all),
+    Tag = make_ref(),
+    EvictionFilter = fun
+        (#{msg := {report, #{event := <<"backend.duplicate.evicted">>}}} = Event, _) ->
+            Event;
+        (_, _) ->
+            stop
+    end,
     ok = logger:add_handler(opendsc_backend_store_capture, opendsc_capture_handler, #{
-        level => all, config => #{owner => self()}
+        level => all,
+        filters => [{eviction, {EvictionFilter, undefined}}],
+        config => #{owner => self(), tag => Tag}
     }),
     try
-        Fun()
+        Fun(Tag)
     after
         ok = logger:remove_handler(opendsc_backend_store_capture),
         ok = logger:set_primary_config(level, maps:get(level, OldPrimary))

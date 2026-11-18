@@ -39,9 +39,38 @@ defmodule OpenDSC.Management.OpenAPITest do
 
     assert length(inventory_ids) == length(Enum.uniq(inventory_ids))
     assert length(contract_ids) == length(Enum.uniq(contract_ids))
+    assert length(inventory_ids) == 34
+    assert length(contract_ids) == 34
     assert Enum.sort(contract_ids) == Enum.sort(inventory_ids)
     assert File.read!(@canonical) == File.read!(@contract)
     assert File.read!(@canonical) == File.read!(@published)
+  end
+
+  test "canonical document passes the OpenAPI 3.1 validator and rejects invalid versions", %{
+    document: document
+  } do
+    {output, 0} =
+      System.cmd("openapi-spec-validator", [@canonical], stderr_to_stdout: true)
+
+    refute output =~ "ERROR"
+
+    invalid_path =
+      Path.join(
+        System.tmp_dir!(),
+        "opendsc-openapi-invalid-#{System.unique_integer([:positive])}.json"
+      )
+
+    File.write!(invalid_path, document |> Map.put("openapi", "not-openapi") |> JSON.encode!())
+
+    try do
+      {invalid_output, status} =
+        System.cmd("openapi-spec-validator", [invalid_path], stderr_to_stdout: true)
+
+      assert status != 0
+      assert invalid_output != ""
+    after
+      File.rm(invalid_path)
+    end
   end
 
   test "router methods and paths, role policies, preconditions, and CLI mappings match OpenAPI",

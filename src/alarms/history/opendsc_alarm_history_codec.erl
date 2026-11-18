@@ -259,6 +259,7 @@ transition(_) -> invalid.
 alarm_type(<<"peer_down">>) -> peer_down;
 alarm_type(<<"realm_unreachable">>) -> realm_unreachable;
 alarm_type(<<"capabilities_exchange_failed">>) -> capabilities_exchange_failed;
+alarm_type(<<"backend_failing">>) -> backend_failing;
 alarm_type(<<"duplicate_peer_connection">>) -> duplicate_peer_connection;
 alarm_type(<<"sctp_path_down">>) -> sctp_path_down;
 alarm_type(<<"sctp_parameters_inconsistent">>) -> sctp_parameters_inconsistent;
@@ -270,6 +271,7 @@ alarm_type(_) -> invalid.
 
 object_kind(<<"peer">>) -> peer;
 object_kind(<<"realm">>) -> realm;
+object_kind(<<"backend">>) -> backend;
 object_kind(<<"node">>) -> node;
 object_kind(<<"disk">>) -> disk;
 object_kind(_) -> invalid.

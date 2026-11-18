@@ -68,6 +68,15 @@ jobs:
         working-directory: management
         run: mix compile --warnings-as-errors
 
+      - name: Set up locked OpenAPI validator
+        shell: bash
+        run: |
+          python3 -m venv "$RUNNER_TEMP/opendsc-openapi"
+          "$RUNNER_TEMP/opendsc-openapi/bin/python" -m pip install \
+            --disable-pip-version-check --require-hashes \
+            -r tools/openapi-validation/requirements.lock
+          echo "$RUNNER_TEMP/opendsc-openapi/bin" >> "$GITHUB_PATH"
+
       - name: Run management tests with the configured coverage floor
         working-directory: management
         run: mix test --cover --warnings-as-errors

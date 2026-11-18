@@ -1470,7 +1470,7 @@ native_snapshot_checks(Lock, Files, Native) ->
                 lists:foreach(
                     fun(Profile) ->
                         {Status, Output} = run(
-                            filename:absname("scripts/dependencies.escript"),
+                            filename:join(repository_root(), "scripts/dependencies.escript"),
                             [
                                 "check",
                                 "--profile",
@@ -2310,10 +2310,25 @@ native_check(Base, Env) ->
 
 native_check(Base, Env, Args) ->
     run(
-        "scripts/dependencies.escript",
+        filename:join(repository_root(), "scripts/dependencies.escript"),
         ["check" | Args],
         [{"REBAR_BASE_DIR", Base} | Env]
     ).
+
+repository_root() ->
+    find_repository_root(filename:dirname(code:which(?MODULE))).
+
+find_repository_root(Directory) ->
+    case filelib:is_regular(filename:join([Directory, "scripts", "dependencies.escript"])) of
+        true ->
+            Directory;
+        false ->
+            Parent = filename:dirname(Directory),
+            case Parent =:= Directory of
+                true -> error(repository_root_not_found);
+                false -> find_repository_root(Parent)
+            end
+    end.
 
 with_preserved_file(Path, Content, Fun) ->
     Original =

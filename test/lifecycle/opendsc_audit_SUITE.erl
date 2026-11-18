@@ -1,8 +1,19 @@
 -module(opendsc_audit_SUITE).
--export([all/0, dormant_supervision/1, owner_restart_recovers_without_replay/1]).
+-export([
+    all/0,
+    dormant_supervision/1,
+    owner_restart_recovers_without_replay/1,
+    isolated_systemd_acceptance/1,
+    packaged_management_acceptance/1
+]).
 
 all() ->
-    [dormant_supervision, owner_restart_recovers_without_replay].
+    [
+        dormant_supervision,
+        owner_restart_recovers_without_replay,
+        isolated_systemd_acceptance,
+        packaged_management_acceptance
+    ].
 
 dormant_supervision(_) ->
     {ok, Sup} = opendsc_audit_sup:start_link_test(),
@@ -51,6 +62,115 @@ owner_restart_recovers_without_replay(_) ->
     after
         stop(Sup),
         ets:delete(Store)
+    end.
+
+isolated_systemd_acceptance(_) ->
+    case os:getenv("OPENDSC_AUDIT_HOST_ACCEPTANCE") of
+        false ->
+            {skip, "set OPENDSC_AUDIT_HOST_ACCEPTANCE=true to run the isolated systemd fixture"};
+        "true" ->
+            ct:timetrap({minutes, 30}),
+            run_isolated_fixture(
+                "check_audit_namespace.sh", [], <<"PASS: receipt-before-sync">>
+            );
+        _ ->
+            ct:fail(invalid_host_acceptance_setting)
+    end.
+
+packaged_management_acceptance(_) ->
+    case os:getenv("OPENDSC_AUDIT_RELEASE_DIR") of
+        false ->
+            {skip, "set OPENDSC_AUDIT_RELEASE_DIR to the absolute packaged release directory"};
+        Path ->
+            case filename:pathtype(Path) of
+                absolute ->
+                    ct:timetrap({minutes, 5}),
+                    run_isolated_fixture(
+                        "check_management_release.sh",
+                        [Path],
+                        <<"Packaged configuration, token rotation and alarm acknowledgement/history checks passed.">>
+                    );
+                _ ->
+                    ct:fail(invalid_audit_release_directory)
+            end
+    end.
+
+run_isolated_fixture(ScriptName, Args, PassMarker) ->
+    case {repository_root(), os:find_executable("bash")} of
+        {undefined, _} ->
+            ct:fail(repository_root_unavailable);
+        {_, false} ->
+            ct:fail(bash_unavailable);
+        {Root, Bash} ->
+            Script = filename:join([Root, "scripts", ScriptName]),
+            true = filelib:is_regular(Script),
+            Port = open_port(
+                {spawn_executable, Bash},
+                [binary, exit_status, use_stdio, stderr_to_stdout, {args, [Script | Args]}, {cd, Root}]
+            ),
+            case collect_output(Port, <<>>) of
+                {ok, Output} ->
+                    case binary:match(Output, PassMarker) of
+                        nomatch -> ct:fail({audit_fixture_missing_pass_marker, Output});
+                        _ -> ok
+                    end;
+                {error, Status, Output} ->
+                    ct:fail({audit_fixture_failed, Status, Output})
+            end
+    end.
+
+repository_root() ->
+    Candidates = [
+        os:getenv("OPENDSC_REPO_ROOT"),
+        case file:get_cwd() of
+            {ok, Cwd} -> Cwd;
+            _ -> undefined
+        end,
+        case code:which(?MODULE) of
+            Path when is_list(Path) -> filename:dirname(Path);
+            _ -> undefined
+        end
+    ],
+    find_repository_root([Path || Path <- Candidates, is_list(Path)]).
+
+find_repository_root([]) ->
+    undefined;
+find_repository_root([Path | Rest]) ->
+    case ascend_to_repository_root(filename:absname(Path)) of
+        undefined -> find_repository_root(Rest);
+        Root -> Root
+    end.
+
+ascend_to_repository_root(Path) ->
+    case
+        filelib:is_file(filename:join(Path, "rebar.config")) andalso
+            filelib:is_file(filename:join([Path, "scripts", "check_audit_namespace.sh"]))
+    of
+        true ->
+            Path;
+        false ->
+            Parent = filename:dirname(Path),
+            case Parent =:= Path of
+                true -> undefined;
+                false -> ascend_to_repository_root(Parent)
+            end
+    end.
+
+collect_output(Port, Output) ->
+    receive
+        {Port, {data, Data}} ->
+            collect_output(Port, keep_last_output(Output, Data));
+        {Port, {exit_status, 0}} ->
+            {ok, Output};
+        {Port, {exit_status, Status}} ->
+            {error, Status, Output}
+    end.
+
+keep_last_output(Output, Data) ->
+    Combined = <<Output/binary, Data/binary>>,
+    case byte_size(Combined) > 65536 of
+        true -> binary:part(Combined, byte_size(Combined) - 65536, 65536);
+        false -> Combined
     end.
 
 await_restarted(Sup, First, Deadline) ->

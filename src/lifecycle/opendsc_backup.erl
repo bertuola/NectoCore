@@ -701,49 +701,59 @@ normalize_archive_members(_, _) ->
     {error, invalid_archive}.
 
 decode_manifest(Bytes) ->
-    try json:decode(Bytes) of
-        #{
-            <<"format_version">> := FormatVersion,
-            <<"backup_id">> := BackupId,
-            <<"created_at">> := CreatedAt,
-            <<"release_version">> := ReleaseVersion,
-            <<"schema_version">> := SchemaVersion,
-            <<"config_generation">> := Generation,
-            <<"files">> := Files
-        } ->
-            Manifest = #{
-                format_version => FormatVersion,
-                backup_id => BackupId,
-                created_at => CreatedAt,
-                release_version => ReleaseVersion,
-                schema_version => SchemaVersion,
-                config_generation => Generation,
-                files => [decode_manifest_file(File) || File <- Files]
-            },
-            case validate_manifest(Manifest) of
-                ok -> {ok, Manifest};
-                {error, _} -> {error, invalid_manifest}
-            end;
-        _ ->
-            {error, invalid_manifest}
+    try validate_decoded_manifest(json:decode(Bytes))
     catch
-        error:_ -> {error, invalid_manifest}
+        error:unexpected_end -> {error, invalid_manifest};
+        error:{invalid_byte, _} -> {error, invalid_manifest};
+        error:{unexpected_sequence, _} -> {error, invalid_manifest};
+        error:invalid_manifest -> {error, invalid_manifest}
     end.
+
+validate_decoded_manifest(#{
+    <<"format_version">> := FormatVersion,
+    <<"backup_id">> := BackupId,
+    <<"created_at">> := CreatedAt,
+    <<"release_version">> := ReleaseVersion,
+    <<"schema_version">> := SchemaVersion,
+    <<"config_generation">> := Generation,
+    <<"files">> := Files
+}) when is_list(Files) ->
+    Manifest = #{
+        format_version => FormatVersion,
+        backup_id => BackupId,
+        created_at => CreatedAt,
+        release_version => ReleaseVersion,
+        schema_version => SchemaVersion,
+        config_generation => Generation,
+        files => [decode_manifest_file(File) || File <- Files]
+    },
+    case validate_manifest(Manifest) of
+        ok -> {ok, Manifest};
+        {error, invalid_manifest} = Error -> Error
+    end;
+validate_decoded_manifest(_) ->
+    {error, invalid_manifest}.
 
 decode_manifest_file(#{
     <<"relative_path">> := Path,
     <<"mode">> := Mode,
     <<"size">> := Size,
     <<"sha256">> := DigestHex
-}) when is_binary(DigestHex) ->
+}) when is_binary(DigestHex), byte_size(DigestHex) =:= 64 ->
     #{
         relative_path => Path,
         mode => Mode,
         size => Size,
-        sha256 => binary:decode_hex(DigestHex)
+        sha256 => decode_manifest_digest(DigestHex)
     };
 decode_manifest_file(_) ->
     error(invalid_manifest).
+
+decode_manifest_digest(Digest) ->
+    try binary:decode_hex(Digest)
+    catch
+        error:badarg -> error(invalid_manifest)
+    end.
 
 validate_archive_contents(Manifest, Contents, MemberNames) ->
     ManifestFiles = maps:get(files, Manifest),

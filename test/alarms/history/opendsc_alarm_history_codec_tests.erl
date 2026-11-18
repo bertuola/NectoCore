@@ -1,6 +1,24 @@
 -module(opendsc_alarm_history_codec_tests).
 -include_lib("eunit/include/eunit.hrl").
 
+backend_failure_transitions_round_trip_test() ->
+    {ok, Definition} = opendsc_alarm_defs:lookup(backend_failing),
+    Alarm = Definition#{
+        key => {backend_failing, {backend, <<"proof-backend">>}},
+        details => #{},
+        first_raised => 100,
+        last_changed => 200,
+        cleared_at => undefined
+    },
+    lists:foreach(
+        fun(Transition) ->
+            Record = #{transition => Transition, alarm => Alarm},
+            {ok, Json} = opendsc_alarm_history_codec:encode(1, Record),
+            ?assertEqual({ok, 1, Record}, opendsc_alarm_history_codec:decode(Json))
+        end,
+        [raised, acknowledged]
+    ).
+
 round_trip_historical_alarm_test() ->
     Record = #{
         transition => acknowledged,
