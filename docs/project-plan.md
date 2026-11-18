@@ -43,34 +43,34 @@ Command syntax: the commands are written as `/speckit-<name>`. Some Spec Kit ver
 
 ## 2. Project summary
 
-| Topic                    | Decision                                                                                                                                                                                                                                                               |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Name                     | OpenDSC (Open Diameter Signaling Controller)                                                                                                                                                                                                                           |
-| Purpose                  | Open-source learning project                                                                                                                                                                                                                                           |
-| Standards                | IETF RFC 6733, GSMA IR.88, 3GPP Release 19 (frozen December 2025)                                                                                                                                                                                                      |
-| Roles                    | Relay agent, proxy agent (DRA/DEA), edge middleware for in-node backend applications; selectable per Diameter application and realm                                                                                                                                    |
-| Excluded role            | Redirect agent                                                                                                                                                                                                                                                         |
-| Build order              | DRA first: peer connectivity (F1), then routing and the platform (F2–F11); DEA border functions from F12                                                                                                                                                               |
-| Base protocol            | Reused from Erlang/OTP `diameter` (peer FSM, CER/DWR/DPR, codec, transport)                                                                                                                                                                                            |
-| Language                 | Hybrid: Erlang core (rebar3), Elixir layer for management API, CLI and observability glue                                                                                                                                                                              |
+| Topic                    | Decision                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Name                     | OpenDSC (Open Diameter Signaling Controller)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Purpose                  | Open-source learning project                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Standards                | IETF RFC 6733, GSMA IR.88, 3GPP Release 19 (frozen December 2025)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Roles                    | Relay agent, proxy agent (DRA/DEA), edge middleware for in-node backend applications; selectable per Diameter application and realm                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Excluded role            | Redirect agent                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Build order              | DRA first: peer connectivity (F1), then routing and the platform (F2–F11); DEA border functions from F12                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Base protocol            | Reused from Erlang/OTP `diameter` (peer FSM, CER/DWR/DPR, codec, transport)                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Language                 | Hybrid: Erlang core (rebar3), Elixir layer for management API, CLI and observability glue                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Platform                 | Linux is the only supported deployment target; Windows deployment, release assets and feature parity are not required. Historical Windows evidence and compatibility behavior are retained without a support commitment. Individual Linux feature and release acceptance gates remain separate; see the [platform policy](deployment.md#supported-platform-policy). Erlang/OTP 29 is pinned to an exact patch release in CI (29.1.2 as of October 2026); Elixir 1.20.x (1.20.2 as of October 2026), which requires OTP 27+ and is compatible with OTP 29 |
-| Interfaces (build order) | S6a/S6d → S13/S13' → Cx/Dx → Sh/Dh → SLg → SLh → Gy/Ro → Gx/Rx/S9 (with PCRF session binding). Not implemented at this stage (deferred): SWx/S6b/SWm (+ SWd)                                                                                                           |
-| DEA border functions     | Topology hiding, per-partner screening, dictionary validation, overload control (DOIC)                                                                                                                                                                                 |
-| Transports               | TCP, SCTP single-homed and multihomed, TLS over TCP; DTLS over SCTP as stretch goal                                                                                                                                                                                    |
-| High availability        | Not now; design kept open (state behind a storage behaviour)                                                                                                                                                                                                           |
-| Configuration            | Bootstrap in release config; operational data as JSON; runtime changes through a config manager publishing a `persistent_term` snapshot                                                                                                                                |
-| Management               | Runtime REST API and CLI (Elixir layer)                                                                                                                                                                                                                                |
-| Observability            | Structured JSON logs, Prometheus metrics, pcap export, OpenTelemetry tracing                                                                                                                                                                                           |
-| Operations               | SASL and `os_mon` in the release; alarm management based on ITU-T X.733 / 3GPP TS 32.111                                                                                                                                                                               |
-| Backends                 | In-node through the `opendsc_backend` behaviour, or external over REST (HTTP/2, JSON) through a REST adapter that is itself a `opendsc_backend` implementation                                                                                                         |
-| Testing                  | Local synthetic/loopback Diameter peers, Wireshark checks and fuzzing; external independent-stack interoperability is optional evidence only (F7)                                                                                                                 |
-| Security                 | Peer admission and authorization, TLS identity validation, management RBAC with audit log, threat model                                                                                                                                                                |
-| Privacy                  | Sensitive-data classes; authentication material never logged or captured; bounded metric labels                                                                                                                                                                        |
-| Lifecycle                | systemd readiness, graceful shutdown with DPR, backup and restore, upgrade with rollback                                                                                                                                                                               |
-| Governance               | OSI license (Apache-2.0 recommended), CI with Dialyzer, xref, coverage and dependency audits, security policy                                                                                                                                                          |
-| Performance              | Functional correctness only                                                                                                                                                                                                                                            |
-| Runtime                  | Bare metal or VMs; Linux OTP releases under systemd planned for F11                                                                                                                                                                                                     |
-| Developer experience     | Erlang: comfortable. Elixir: new (learning through the ops layer)                                                                                                                                                                                                      |
+| Interfaces (build order) | S6a/S6d → S13/S13' → Cx → Sh → SLg → SLh → Gy/Ro → Gx/Rx/S9 (with PCRF session binding). Dx, Dh and SWx/S6b/SWm (+ SWd) are deferred.                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| DEA border functions     | Topology hiding, per-partner screening, dictionary validation, overload control (DOIC)                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Transports               | TCP, SCTP single-homed and multihomed, TLS over TCP; DTLS over SCTP as stretch goal                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| High availability        | Not now; design kept open (state behind a storage behaviour)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Configuration            | Bootstrap in release config; operational data as JSON; runtime changes through a config manager publishing a `persistent_term` snapshot                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Management               | Runtime REST API and CLI (Elixir layer)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Observability            | Structured JSON logs, Prometheus metrics, pcap export, OpenTelemetry tracing                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Operations               | SASL and `os_mon` in the release; alarm management based on ITU-T X.733 / 3GPP TS 32.111                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Backends                 | In-node through the `opendsc_backend` behaviour, or external over REST (HTTP/2, JSON) through a REST adapter that is itself a `opendsc_backend` implementation                                                                                                                                                                                                                                                                                                                                                                                           |
+| Testing                  | Local synthetic/loopback Diameter peers, Wireshark checks and fuzzing; external independent-stack interoperability is optional evidence only (F7)                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Security                 | Peer admission and authorization, TLS identity validation, management RBAC with audit log, threat model                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Privacy                  | Sensitive-data classes; authentication material never logged or captured; bounded metric labels                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Lifecycle                | systemd readiness, graceful shutdown with DPR, backup and restore, upgrade with rollback                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Governance               | OSI license (Apache-2.0 recommended), CI with Dialyzer, xref, coverage and dependency audits, security policy                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Performance              | Functional correctness only                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Runtime                  | Bare metal or VMs; Linux OTP releases under systemd planned for F11                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Developer experience     | Erlang: comfortable. Elixir: new (learning through the ops layer)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 ## 3. Architecture
 
@@ -368,7 +368,7 @@ Every feature goes through the same process: it is refined into an increment spe
 | 5    | `/speckit-analyze`                | Catch gaps between spec, plan, tasks and constitution before coding                                                                                              |
 | 6    | `/speckit-implement`              |                                                                                                                                                                  |
 | 7    | `/speckit-converge`               | Repeat implement and converge until it reports converged                                                                                                         |
-| 8    | Protocol verification             | Run local synthetic/loopback regression tests; tcpdump/Wireshark and external interoperability are optional supplementary checks (see section 12)                 |
+| 8    | Protocol verification             | Run local synthetic/loopback regression tests; tcpdump/Wireshark and external interoperability are optional supplementary checks (see section 12)                |
 | 9    | Documentation                     | Regenerate catalogues, build ExDoc without warnings, update README.md (status table and affected sections), configuration reference, OpenAPI, ADRs and CHANGELOG |
 | 10   | Close                             | Merge the feature branch, tag (`v0.N.0`), update the roadmap status, amend the constitution if the feature revealed a missing principle                          |
 
@@ -435,33 +435,33 @@ Principles apply from F1 unless they name the feature from which they take effec
 
 The order is DRA first, DEA second: F1–F11 build the routing agent inside the home network and the platform around it; the DEA border functions start with F12 (proxy and screening) and F14 (topology hiding). F1 replaces the original F1, which proved too large for one increment; its message relaying moved to F3. Features are refined one ahead of implementation (section 5); refined ones have a specification listed in section 9.13.
 
-| ID  | Feature                                                                                                                                   | Main specs                                 | Depends on | Status                                                         |
-| --- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ | ---------- | -------------------------------------------------------------- |
-| F1  | Peer connectivity: TCP connections, capabilities exchange as a relay, admission, watchdog, disconnect, lifecycle logging (DRA foundation) | RFC 6733, RFC 3539                         | —          | Implemented locally; local acceptance and external TCP F1 cases passed |
-| F2  | Project governance and CI; back-fills F1 documentation                                                                                    | —                                          | F1         | In progress; acceptance gates open                             |
-| F3  | S6a/S6d relay routing: realm routes, Route-Record, loop detection                                                                         | RFC 6733 §6.1, TS 29.272                   | F2 sequencing retained; user-approved F3 feature acceptance is independent of unfinished complete F2 inventory/provenance/audit work; main-integration/release gates unchanged | Implemented locally; F3 acceptance verified |
-| F4  | Structured logging completion (routing events, masking, catalogue)                                                                        | RFC 3339                                   | F3         | Implemented locally; F4 local acceptance verified               |
-| F5  | Alarm management (SASL, os_mon), including the duplicate-connection alarm                                                                 | ITU-T X.733, TS 32.111-2                   | F4         | Implemented locally; Linux acceptance passed (T025)             |
-| F6  | Routing model: Destination-Host precedence, priority and weight, failover                                                                 | RFC 6733 §5.5, §6.1                        | F5         | Implemented locally; F6 acceptance gates verified               |
-| F7  | Local synthetic acceptance and optional external interoperability evidence for F1–F6                                                      | —                                          | F6         | Local synthetic acceptance; focused rerun and repository gates pending; external interop optional |
-| F8  | SCTP transport, single-homed and multihomed                                                                                               | RFC 9260                                   | F6         | Implemented locally; privileged validation passed; external interop optional |
-| F9  | TLS over TCP with identity validation                                                                                                     | RFC 6733 §13, RFC 8446, RFC 9325, RFC 9525 | F7         | Blocked at T004: no supported public certificate/session-to-Diameter-owner handoff; production implementation not started |
-| F10 | Runtime configuration manager with rollback and recovery                                                                                  | RFC 8259                                   | F6         | In progress; acceptance gates open                             |
-| F11 | Operational lifecycle (readiness, graceful shutdown, backup, upgrade, rollback)                                                           | RFC 6733 §5.4                              | F10        | In progress; acceptance gates open                             |
-| F12 | S6a proxy mode with screening and validation (DEA)                                                                                        | IR.88, FS.19                               | F10        | In progress; production dictionary and validation gates open   |
-| F13 | Edge middleware with in-node backends                                                                                                     | RFC 6733, TS 29.272                        | F12        | In progress; implementation and acceptance gates open          |
-| F14 | Topology hiding (DEA)                                                                                                                     | IR.88                                      | F12        | Not started                                                    |
-| F15 | Elixir management API and CLI (RBAC, audit)                                                                                               | RFC 9110, RFC 9457                         | F10, F11   | In progress; release integration and acceptance gates open    |
-| F16 | REST backend interface for the middleware                                                                                                 | RFC 9110, RFC 9113, RFC 9457               | F13, F15   | Not started                                                    |
-| F17 | Observability: metrics, pcap export, tracing (privacy, cardinality)                                                                       | —                                          | F4         | Not started                                                    |
-| F18 | S13/S13' equipment identity check (MME/SGSN to EIR)                                                                                       | TS 29.272                                  | F12, F13   | Not started                                                    |
-| F19 | Cx/Dx (IMS CSCF to HSS and SLF)                                                                                                           | TS 29.228, TS 29.229                       | F18        | Not started                                                    |
-| F20 | Sh/Dh (application server to HSS and SLF)                                                                                                 | TS 29.328, TS 29.329                       | F19        | Not started                                                    |
-| F21 | SLg (GMLC to MME, location services)                                                                                                      | TS 29.172                                  | F20        | Not started                                                    |
-| F22 | SLh (GMLC to HSS, location routing)                                                                                                       | TS 29.173                                  | F21        | Not started                                                    |
-| F23 | Gy/Ro online charging                                                                                                                     | RFC 8506, TS 32.299                        | F22        | Not started                                                    |
-| F24 | Gx/Rx/S9 with PCRF session binding                                                                                                        | TS 29.212/213/214/215                      | F23        | Not started                                                    |
-| F25 | DOIC overload control                                                                                                                     | RFC 7683, RFC 8581                         | F12        | Not started                                                    |
+| ID  | Feature                                                                                                                                   | Main specs                                 | Depends on                                                                                                                                                                     | Status                                                                                                                    |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| F1  | Peer connectivity: TCP connections, capabilities exchange as a relay, admission, watchdog, disconnect, lifecycle logging (DRA foundation) | RFC 6733, RFC 3539                         | —                                                                                                                                                                              | Implemented locally; local acceptance and external TCP F1 cases passed                                                    |
+| F2  | Project governance and CI; back-fills F1 documentation                                                                                    | —                                          | F1                                                                                                                                                                             | In progress; acceptance gates open                                                                                        |
+| F3  | S6a/S6d relay routing: realm routes, Route-Record, loop detection                                                                         | RFC 6733 §6.1, TS 29.272                   | F2 sequencing retained; user-approved F3 feature acceptance is independent of unfinished complete F2 inventory/provenance/audit work; main-integration/release gates unchanged | Implemented locally; F3 acceptance verified                                                                               |
+| F4  | Structured logging completion (routing events, masking, catalogue)                                                                        | RFC 3339                                   | F3                                                                                                                                                                             | Implemented locally; F4 local acceptance verified                                                                         |
+| F5  | Alarm management (SASL, os_mon), including the duplicate-connection alarm                                                                 | ITU-T X.733, TS 32.111-2                   | F4                                                                                                                                                                             | Implemented locally; Linux acceptance passed (T025)                                                                       |
+| F6  | Routing model: Destination-Host precedence, priority and weight, failover                                                                 | RFC 6733 §5.5, §6.1                        | F5                                                                                                                                                                             | Implemented locally; F6 acceptance gates verified                                                                         |
+| F7  | Local synthetic acceptance and optional external interoperability evidence for F1–F6                                                      | —                                          | F6                                                                                                                                                                             | Local synthetic acceptance; focused rerun and repository gates pending; external interop optional                         |
+| F8  | SCTP transport, single-homed and multihomed                                                                                               | RFC 9260                                   | F6                                                                                                                                                                             | Implemented locally; privileged validation passed; external interop optional                                              |
+| F9  | TLS over TCP with identity validation                                                                                                     | RFC 6733 §13, RFC 8446, RFC 9325, RFC 9525 | F7                                                                                                                                                                             | Blocked at T004: no supported public certificate/session-to-Diameter-owner handoff; production implementation not started |
+| F10 | Runtime configuration manager with rollback and recovery                                                                                  | RFC 8259                                   | F6                                                                                                                                                                             | In progress; acceptance gates open                                                                                        |
+| F11 | Operational lifecycle (readiness, graceful shutdown, backup, upgrade, rollback)                                                           | RFC 6733 §5.4                              | F10                                                                                                                                                                            | In progress; acceptance gates open                                                                                        |
+| F12 | S6a proxy mode with screening and validation (DEA)                                                                                        | IR.88, FS.19                               | F10                                                                                                                                                                            | In progress; production dictionary and validation gates open                                                              |
+| F13 | Edge middleware with in-node backends                                                                                                     | RFC 6733, TS 29.272                        | F12                                                                                                                                                                            | In progress; implementation and acceptance gates open                                                                     |
+| F14 | Topology hiding (DEA)                                                                                                                     | IR.88                                      | F12                                                                                                                                                                            | Not started                                                                                                               |
+| F15 | Elixir management API and CLI (RBAC, audit)                                                                                               | RFC 9110, RFC 9457                         | F10, F11                                                                                                                                                                       | In progress; release integration and acceptance gates open                                                                |
+| F16 | REST backend interface for the middleware                                                                                                 | RFC 9110, RFC 9113, RFC 9457               | F13, F15                                                                                                                                                                       | Not started                                                                                                               |
+| F17 | Observability: metrics, pcap export, tracing (privacy, cardinality)                                                                       | —                                          | F4                                                                                                                                                                             | Not started                                                                                                               |
+| F18 | S13/S13' equipment identity check (MME/SGSN to EIR)                                                                                       | TS 29.272                                  | F12, F13                                                                                                                                                                       | Not started                                                                                                               |
+| F19 | Cx (IMS CSCF to HSS)                                                                                                                      | TS 29.228, TS 29.229                       | F18                                                                                                                                                                            | Not started                                                                                                               |
+| F20 | Sh (application server to HSS)                                                                                                            | TS 29.328, TS 29.329                       | F19                                                                                                                                                                            | Not started                                                                                                               |
+| F21 | SLg (GMLC to MME, location services)                                                                                                      | TS 29.172                                  | F20                                                                                                                                                                            | Not started                                                                                                               |
+| F22 | SLh (GMLC to HSS, location routing)                                                                                                       | TS 29.173                                  | F21                                                                                                                                                                            | Not started                                                                                                               |
+| F23 | Gy/Ro online charging                                                                                                                     | RFC 8506, TS 32.299                        | F22                                                                                                                                                                            | Not started                                                                                                               |
+| F24 | Gx/Rx/S9 with PCRF session binding                                                                                                        | TS 29.212/213/214/215                      | F23                                                                                                                                                                            | Not started                                                                                                               |
+| F25 | DOIC overload control                                                                                                                     | RFC 7683, RFC 8581                         | F12                                                                                                                                                                            | Not started                                                                                                               |
 
 F1 implementation and local acceptance, including T051, passed on 2026-11-09 using
 Linux OTP 29.1.2 shell and plain-release runs with an isolated F5 history path.
@@ -666,7 +666,12 @@ has not started.
 
 ### F18 — S13/S13' equipment identity check
 
-Draft texts: refine this feature (section 5) before running them.
+The pre-spec refinement brief is [docs/increments/F18.md](increments/F18.md).
+The specification is
+[specs/018-s13-equipment-check/spec.md](../specs/018-s13-equipment-check/spec.md);
+its requirements-quality checklist is
+[specs/018-s13-equipment-check/checklists/requirements.md](../specs/018-s13-equipment-check/checklists/requirements.md).
+Implementation and deployment acceptance have not started.
 
 ```
 /speckit-specify Add the S13 and S13' interfaces of 3GPP TS 29.272 (MME or SGSN to the Equipment Identity Register, ME Identity Check with ECR/ECA) in relay, proxy and middleware roles, routed inside the home network with the routing model of F6. The IMEI and IMEISV carried in ECR are subscriber-sensitive data and are masked in logs, traces and captures. In the middleware role, an EIR backend answers with an Equipment-Status (whitelisted, blacklisted or greylisted). Log events and alarms follow the existing routing events. Acceptance: an ECR from a test MME reaches a test EIR through the node and the ECA returns to the MME; with the middleware role, a test EIR backend answers; no IMEI appears unmasked in logs or captures.
@@ -678,8 +683,6 @@ Draft texts: refine this feature (section 5) before running them.
 
 ### F19 — Cx/Dx (IMS CSCF to HSS and SLF)
 
-Draft texts: refine this feature (section 5) before running them.
-
 ```
 /speckit-specify Add the Cx and Dx interfaces of 3GPP TS 29.228 and TS 29.229 in relay, proxy and middleware roles, inside the home network. Cx connects the I-CSCF and S-CSCF to the HSS (UAR/UAA, SAR/SAA, LIR/LIA, MAR/MAA, RTR/RTA, PPR/PPA); HSS-initiated requests (RTR, PPR) are routed to the S-CSCF named in Destination-Host. Dx connects the CSCFs to a Subscription Locator Function (SLF) when several HSSs serve the network: OpenDSC forwards Dx requests to a configured external SLF and returns its answers, including redirect indications naming the HSS, unchanged. Dx uses the same commands and Application-Id as Cx, so SLF-bound and HSS-bound requests are distinguished by routing (Destination-Host or configured route), not by application. Whether OpenDSC could instead provide the SLF function itself (which needs the redirect role, currently out of scope, or HSS selection by user identity) is decided when this feature is refined. Private and public user identities are subscriber identifiers; SIP-Auth-Data-Item in MAA is authentication material and is never logged or captured in clear. Acceptance: registration (UAR, MAR, SAR), terminating-session location query (LIR) and HSS-initiated deregistration (RTR) flows pass between test CSCFs and a test HSS through the node; a Dx query to a test SLF returns the SLF's redirect answer to the CSCF unchanged; no authentication vector appears in logs or captures.
 ```
@@ -688,16 +691,16 @@ Draft texts: refine this feature (section 5) before running them.
 /speckit-plan Dictionary for TS 29.229 Release 19 (Cx/Dx Application-Id 16777216, Vendor-Id 10415), using indirect_inherits for shared 3GPP AVPs. Declare SIP-Auth-Data-Item and its sub-AVPs (SIP-Authenticate, SIP-Authorization, Confidentiality-Key, Integrity-Key) as authentication material, and User-Name (private identity) and Public-Identity as subscriber identifiers. Check how OTP diameter relays an answer carrying DIAMETER_REDIRECT_INDICATION and Redirect-Host so it reaches the CSCF unchanged. Test peers: I-CSCF, S-CSCF, HSS and SLF on OTP diameter, plus an in-node HSS backend for the middleware role. Stage-2 flows from TS 23.228.
 ```
 
-### F20 — Sh/Dh (application server to HSS and SLF)
+### F20 — Sh (application server to HSS)
 
-Draft texts: refine this feature (section 5) before running them.
-
-```
-/speckit-specify Add the Sh and Dh interfaces of 3GPP TS 29.328 and TS 29.329 in relay, proxy and middleware roles, inside the home network. Sh connects IMS application servers to the HSS (UDR/UDA, PUR/PUA, SNR/SNA, PNR/PNA); HSS-initiated notifications (PNR) are routed to the application server named in Destination-Host. Dh connects application servers to the SLF and is handled like Dx in F19: requests are forwarded to the configured external SLF and its answers, including redirect indications, are returned unchanged; the SLF decision taken for F19 applies here too. User-Data carries subscriber profile data and is never logged in clear and masked in captures; Public-Identity and MSISDN are subscriber identifiers. Acceptance: data read (UDR), update (PUR), subscription (SNR) and notification (PNR) flows pass between a test application server and a test HSS through the node; a Dh query to a test SLF returns its redirect answer unchanged; no unmasked subscriber data appears in logs or captures.
-```
+Draft texts: refine this feature (section 5) before running them. Dh and SLF functionality are out of F20 scope.
 
 ```
-/speckit-plan Dictionary for TS 29.329 Release 19 (Sh/Dh Application-Id 16777217, Vendor-Id 10415), using indirect_inherits for AVPs shared with Cx. Declare User-Data with the subscriber-profile sensitivity class, and Public-Identity and MSISDN as subscriber identifiers. Test peers: application server, HSS and SLF on OTP diameter, plus an in-node HSS backend for the middleware role.
+/speckit-specify Add the Sh interface of 3GPP TS 29.328 and TS 29.329 in relay, proxy and middleware roles, inside the home network. Sh connects IMS application servers to the HSS (UDR/UDA, PUR/PUA, SNR/SNA, PNR/PNA); HSS-initiated notifications (PNR) are routed to the application server named in Destination-Host. Dh and SLF functionality are out of F20 scope. User-Data carries subscriber profile data and is never logged in clear and masked in captures; Public-Identity and MSISDN are subscriber identifiers. Acceptance: data read (UDR), update (PUR), subscription (SNR) and notification (PNR) flows pass between a test application server and a test HSS through the node; no unmasked subscriber data appears in logs or captures.
+```
+
+```
+/speckit-plan Dictionary for TS 29.329 Release 19 (Sh Application-Id 16777217, Vendor-Id 10415), using indirect_inherits for AVPs shared with Cx. Declare User-Data with the subscriber-profile sensitivity class, and Public-Identity and MSISDN as subscriber identifiers. Test peers: application server and HSS on OTP diameter, plus an in-node HSS backend for the middleware role.
 ```
 
 ### F21 — SLg (GMLC to MME, location services)
@@ -858,10 +861,10 @@ Example:
     "remote_port": 3868
   },
   "state": { "from": "suspect", "to": "down" },
-  "reason": {"category": "connection_closed", "detail": null},
-  "connection": {"uptime_ms": 8231000, "reconnect_attempt": 0},
-  "msg": {"route_peer_id": null, "session_id_hash": null},
-  "impact": {"realms_without_route": ["home.example.net"]},
+  "reason": { "category": "connection_closed", "detail": null },
+  "connection": { "uptime_ms": 8231000, "reconnect_attempt": 0 },
+  "msg": { "route_peer_id": null, "session_id_hash": null },
+  "impact": { "realms_without_route": ["home.example.net"] },
   "details": {}
 }
 ```
@@ -878,7 +881,7 @@ Rules: alarms are conditions and logs are events; every transition is logged; ra
 | ------------------------------------------ | -------------------- | -------------------------- | ------------------ | --------------------------------------------------------------------- | ---------------------------------------------- | ------- |
 | Peer down                                  | Peer                 | Major                      | Communications     | Down longer than debounce time                                        | Up and stable                                  | F5      |
 | Realm unreachable                          | Realm                | Critical                   | Communications     | No available peer for a configured realm                              | A peer for the realm is up                     | F5      |
-| Duplicate peer connection                  | Peer                 | Minor                      | Communications     | F1 rejects a second connection from an already-connected inbound peer | Configurable quiet interval without rejection | F5      |
+| Duplicate peer connection                  | Peer                 | Minor                      | Communications     | F1 rejects a second connection from an already-connected inbound peer | Configurable quiet interval without rejection  | F5      |
 | Capabilities exchange failed               | Peer                 | Major                      | Communications     | CER rejected or no common application                                 | Successful CER/CEA                             | F5      |
 | Memory high, disk almost full              | Node or disk mount   | Major                      | Environmental      | Raised by `os_mon`                                                    | Fresh valid sample at or below clear threshold | F5      |
 | SCTP path down                             | Peer and path        | Minor                      | Communications     | Path lost, association alive                                          | Path restored                                  | F8      |
@@ -1028,14 +1031,14 @@ Example REST backend binding in the operational configuration:
 
 Request routing precedence (RFC 6733 section 6.1), evaluated in order; the first match decides:
 
-| Step | Condition                                                              | Outcome                                                                                          |
-| ---- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| 1    | Destination-Host equals a local identity (middleware role)             | Local processing by the bound backend                                                            |
-| 2    | Destination-Host identifies a directly connected peer that is eligible | Forward to that peer                                                                             |
-| 3    | Routing table entry for {Destination-Realm, Application-Id}            | Forward to an eligible peer chosen by priority and weight                                       |
-| 4    | Default route configured                                               | Apply the default route                                                                          |
-| 5    | Realm not known                                                        | DIAMETER_REALM_NOT_SERVED (3003)                                                                 |
-| 6    | Realm known, no eligible peer                                          | DIAMETER_UNABLE_TO_DELIVER (3002)                                                                |
+| Step | Condition                                                              | Outcome                                                   |
+| ---- | ---------------------------------------------------------------------- | --------------------------------------------------------- |
+| 1    | Destination-Host equals a local identity (middleware role)             | Local processing by the bound backend                     |
+| 2    | Destination-Host identifies a directly connected peer that is eligible | Forward to that peer                                      |
+| 3    | Routing table entry for {Destination-Realm, Application-Id}            | Forward to an eligible peer chosen by priority and weight |
+| 4    | Default route configured                                               | Apply the default route                                   |
+| 5    | Realm not known                                                        | DIAMETER_REALM_NOT_SERVED (3003)                          |
+| 6    | Realm known, no eligible peer                                          | DIAMETER_UNABLE_TO_DELIVER (3002)                         |
 
 Loop detection (Route-Record contains the node's own identity) is checked before step 1 and answered with DIAMETER_LOOP_DETECTED (3005).
 
@@ -1056,6 +1059,7 @@ Illustrative legacy schema-3 routing, role, and partner-policy fragment
 (peer definitions omitted):
 
 <!-- example: illustrative; reason: peer definitions are omitted from this schema-3 fragment -->
+
 ```json
 {
   "schema_version": 3,
@@ -1064,29 +1068,35 @@ Illustrative legacy schema-3 routing, role, and partner-policy fragment
       "realm": "epc.mnc010.mcc262.3gppnetwork.org",
       "application_id": 16777251,
       "action": "relay",
-      "peers": [
-        { "peer_id": "ipx-a", "priority": 10, "weight": 50 }
-      ]
+      "peers": [{ "peer_id": "ipx-a", "priority": 10, "weight": 50 }]
     }
   ],
   "roles": [
-    { "realm": "epc.mnc010.mcc262.3gppnetwork.org", "application_id": 16777251, "role": "proxy" }
-  ],
-  "partners": [{
-    "id": "partner-a",
-    "peer_ids": ["ipx-a"],
-    "inbound_origin_realms": ["partner.example"],
-    "outbound_destination_realms": ["epc.mnc010.mcc262.3gppnetwork.org"],
-    "applications": [16777251],
-    "commands": [316],
-    "on_reject": { "action": "answer", "result_code": 5003 },
-    "remove_avps": [{
+    {
+      "realm": "epc.mnc010.mcc262.3gppnetwork.org",
       "application_id": 16777251,
-      "command_code": 316,
-      "path": [{ "vendor_id": 0, "code": 301 }],
-      "max_depth": 1
-    }]
-  }]
+      "role": "proxy"
+    }
+  ],
+  "partners": [
+    {
+      "id": "partner-a",
+      "peer_ids": ["ipx-a"],
+      "inbound_origin_realms": ["partner.example"],
+      "outbound_destination_realms": ["epc.mnc010.mcc262.3gppnetwork.org"],
+      "applications": [16777251],
+      "commands": [316],
+      "on_reject": { "action": "answer", "result_code": 5003 },
+      "remove_avps": [
+        {
+          "application_id": 16777251,
+          "command_code": 316,
+          "path": [{ "vendor_id": 0, "code": 301 }],
+          "max_depth": 1
+        }
+      ]
+    }
+  ]
 }
 ```
 
@@ -1101,18 +1111,18 @@ answer/discard actions and does not implement F14 topology hiding.
 
 ### 9.6 Protocol behaviour by role
 
-| Aspect                         | Relay                                                 | Proxy                                                                                      | Middleware (server for hosted backends)                 |
-| ------------------------------ | ----------------------------------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
-| Advertised in CER/CEA          | Relay Application-Id (0xFFFFFFFF)                     | Applications it proxies                                                                    | Applications of the hosted backends                     |
-| Decoding                       | Header and routing AVPs; S6a/S6d validation from F12  | Full application dictionary                                                                | Full application dictionary                             |
-| Route-Record                   | Added (identity of the peer the request came from)    | Added                                                                                      | Not applicable (request terminates)                     |
-| Hop-by-Hop Identifier          | Replaced on each hop, original restored in the answer | Same as relay                                                                              | Answer carries the request's identifier                 |
-| End-to-End Identifier          | Preserved                                             | Preserved                                                                                  | Copied into the answer                                  |
-| Non-routing AVPs               | Never modified                                        | F12: only policy-configured, proven-safe optional-AVP removals; screening answer/discard actions do not modify AVPs. F14: topology hiding. Log each AVP change. | Built by the backend                                    |
-| Proxy-Info                     | Existing ones preserved                               | May add its own and removes it from the answer; existing ones preserved                    | Echoed in the answer as RFC 6733 requires               |
-| T flag                         | Preserved; set on failover retransmission             | Same as relay                                                                              | Input to duplicate handling                             |
-| Answers the node may originate | 3002, 3003, 3005; 3010 at admission; screening and validation errors from F12 | Same as relay                                                                  | All answers, including 5012 and 3004 on backend failure |
-| Duplicate elimination          | No                                                    | No                                                                                         | Yes (section 9.8)                                       |
+| Aspect                         | Relay                                                                         | Proxy                                                                                                                                                           | Middleware (server for hosted backends)                 |
+| ------------------------------ | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Advertised in CER/CEA          | Relay Application-Id (0xFFFFFFFF)                                             | Applications it proxies                                                                                                                                         | Applications of the hosted backends                     |
+| Decoding                       | Header and routing AVPs; S6a/S6d validation from F12                          | Full application dictionary                                                                                                                                     | Full application dictionary                             |
+| Route-Record                   | Added (identity of the peer the request came from)                            | Added                                                                                                                                                           | Not applicable (request terminates)                     |
+| Hop-by-Hop Identifier          | Replaced on each hop, original restored in the answer                         | Same as relay                                                                                                                                                   | Answer carries the request's identifier                 |
+| End-to-End Identifier          | Preserved                                                                     | Preserved                                                                                                                                                       | Copied into the answer                                  |
+| Non-routing AVPs               | Never modified                                                                | F12: only policy-configured, proven-safe optional-AVP removals; screening answer/discard actions do not modify AVPs. F14: topology hiding. Log each AVP change. | Built by the backend                                    |
+| Proxy-Info                     | Existing ones preserved                                                       | May add its own and removes it from the answer; existing ones preserved                                                                                         | Echoed in the answer as RFC 6733 requires               |
+| T flag                         | Preserved; set on failover retransmission                                     | Same as relay                                                                                                                                                   | Input to duplicate handling                             |
+| Answers the node may originate | 3002, 3003, 3005; 3010 at admission; screening and validation errors from F12 | Same as relay                                                                                                                                                   | All answers, including 5012 and 3004 on backend failure |
+| Duplicate elimination          | No                                                                            | No                                                                                                                                                              | Yes (section 9.8)                                       |
 
 ### 9.7 State model
 
@@ -1125,7 +1135,7 @@ answer/discard actions and does not implement F14 topology hiding.
 | Duplicate store                  | {Origin-Host, End-to-End Identifier} → in-flight callers or answer        | Middleware (F13)                                               | Duplicate window, at most 4 minutes                             | ETS behind the storage behaviour                    |
 | Topology-hiding keys or mappings | Key id → key, or pseudonym → host                                         | Topology hiding (F14)                                          | Key retention period                                            | Key files or storage behaviour; included in backups |
 
-S6a/S6d sessions are stateless (Auth-Session-State NO_STATE_MAINTAINED), so S6a needs no application session, affinity or binding state: only transaction state and, in the middleware role, duplicate handling. The same holds for S13/S13', Cx/Dx, Sh/Dh, SLg and SLh, so F1 to F22 need no session, affinity or binding state; routing affinity first arrives with Gy/Ro (F23) and PCRF binding with Gx/Rx/S9 (F24).
+S6a/S6d sessions are stateless (Auth-Session-State NO_STATE_MAINTAINED), so S6a needs no application session, affinity or binding state: only transaction state and, in the middleware role, duplicate handling. The same holds for S13/S13', Cx, Sh, SLg and SLh, so F1 to F22 need no session, affinity or binding state; routing affinity first arrives with Gy/Ro (F23) and PCRF binding with Gx/Rx/S9 (F24).
 
 ### 9.8 Duplicate handling (middleware role only)
 
@@ -1154,15 +1164,15 @@ Threat model (`docs/security/threat-model.md`), updated whenever the attack surf
 
 ### 9.10 Privacy and cardinality
 
-| Data class              | Examples                                                                                      | Logs   | Traces       | Metrics                 | Packet captures                        |
-| ----------------------- | --------------------------------------------------------------------------------------------- | ------ | ------------ | ----------------------- | -------------------------------------- |
-| Authentication material | Authentication vectors (RAND, XRES, AUTN, KASME), keys, SIP-Auth-Data-Item (Cx), EAP payloads | Never  | Never        | Never                   | Replaced by zero bytes                 |
-| Subscriber identifiers  | IMSI, MSISDN, IMEI, IMEISV, IMS private and public identities                                 | Masked | Not included | Never                   | Masked unless audited unmasked capture |
-| Subscriber profile data | Sh User-Data, subscription data in S6a ULA and IDR                                            | Never  | Not included | Never                   | Masked unless audited unmasked capture |
-| UE network data         | UE IPv4 address, IPv6 prefix                                                                  | Masked | Not included | Never                   | Masked unless audited unmasked capture |
-| Location                | Cell or tracking-area identifiers in application AVPs, SLg location and velocity estimates    | Masked | Not included | Never                   | Masked unless audited unmasked capture |
-| Session identifiers       | Session-Id                                                                                    | Hash only (SHA-256) | Hash only | Never | Kept |
-| Network identities      | Host names, realms                                                                            | Logged | Logged       | Configured peer id only | Kept (hidden ones per F14)             |
+| Data class              | Examples                                                                                      | Logs                | Traces       | Metrics                 | Packet captures                        |
+| ----------------------- | --------------------------------------------------------------------------------------------- | ------------------- | ------------ | ----------------------- | -------------------------------------- |
+| Authentication material | Authentication vectors (RAND, XRES, AUTN, KASME), keys, SIP-Auth-Data-Item (Cx), EAP payloads | Never               | Never        | Never                   | Replaced by zero bytes                 |
+| Subscriber identifiers  | IMSI, MSISDN, IMEI, IMEISV, IMS private and public identities                                 | Masked              | Not included | Never                   | Masked unless audited unmasked capture |
+| Subscriber profile data | Sh User-Data, subscription data in S6a ULA and IDR                                            | Never               | Not included | Never                   | Masked unless audited unmasked capture |
+| UE network data         | UE IPv4 address, IPv6 prefix                                                                  | Masked              | Not included | Never                   | Masked unless audited unmasked capture |
+| Location                | Cell or tracking-area identifiers in application AVPs, SLg location and velocity estimates    | Masked              | Not included | Never                   | Masked unless audited unmasked capture |
+| Session identifiers     | Session-Id                                                                                    | Hash only (SHA-256) | Hash only    | Never                   | Kept                                   |
+| Network identities      | Host names, realms                                                                            | Logged              | Logged       | Configured peer id only | Kept (hidden ones per F14)             |
 
 Masking formats: IMSI keeps MCC and MNC (with the configured/private MNC
 length); MSISDN keeps the country code (with its private length); IPv4 keeps
@@ -1225,22 +1235,22 @@ evidence only.
 
 Increment specifications are kept in separate files, one per refined feature, and linked from the feature's entry in section 8.
 
-| Feature                        | Specification                             | Status                                                             |
-| ------------------------------ | ----------------------------------------- | ------------------------------------------------------------------ |
-| F1 — Peer connectivity         | [docs/increments/F1.md](increments/F1.md)   | Implemented locally; local acceptance and external TCP F1 cases passed |
-| F2 — Project governance and CI | [docs/increments/F2.md](increments/F2.md)   | In progress; acceptance gates open                                 |
-| F3 — S6a/S6d relay routing     | [docs/increments/F3.md](increments/F3.md)   | Implemented locally; acceptance verified                          |
-| F4 — Structured logging       | [docs/increments/F4.md](increments/F4.md)   | Implemented locally; local acceptance verified                     |
-| F5 — Alarm management          | [docs/increments/F5.md](increments/F5.md)   | In progress; acceptance gates open                                 |
-| F6 — Routing model             | [docs/increments/F6.md](increments/F6.md)   | Implemented locally; acceptance verified                          |
+| Feature                        | Specification                               | Status                                                                                                |
+| ------------------------------ | ------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| F1 — Peer connectivity         | [docs/increments/F1.md](increments/F1.md)   | Implemented locally; local acceptance and external TCP F1 cases passed                                |
+| F2 — Project governance and CI | [docs/increments/F2.md](increments/F2.md)   | In progress; acceptance gates open                                                                    |
+| F3 — S6a/S6d relay routing     | [docs/increments/F3.md](increments/F3.md)   | Implemented locally; acceptance verified                                                              |
+| F4 — Structured logging        | [docs/increments/F4.md](increments/F4.md)   | Implemented locally; local acceptance verified                                                        |
+| F5 — Alarm management          | [docs/increments/F5.md](increments/F5.md)   | In progress; acceptance gates open                                                                    |
+| F6 — Routing model             | [docs/increments/F6.md](increments/F6.md)   | Implemented locally; acceptance verified                                                              |
 | F7 — Interoperability lab      | [docs/increments/F7.md](increments/F7.md)   | Local lifecycle and six-case subset implemented; full matrix, trusted CI, and commercial pass pending |
-| F8 — SCTP transport            | [docs/increments/F8.md](increments/F8.md)   | Implemented locally; privileged validation passed; interop pending |
-| F9 — TLS identity              | [docs/increments/F9.md](increments/F9.md)   | Blocked at T004; production implementation not started             |
-| F10 — Runtime configuration    | [docs/increments/F10.md](increments/F10.md) | In progress; acceptance gates open                                 |
-| F11 — Operational lifecycle   | [docs/increments/F11.md](increments/F11.md) | Implementation in progress; F10/F7 acceptance gates open           |
-| F12 — S6a/S6d proxy screening  | [docs/increments/F12.md](increments/F12.md) | In progress; production dictionary and validation gates open       |
-| F13 — Edge middleware          | [docs/increments/F13.md](increments/F13.md) | In progress; implementation and acceptance gates open               |
-| F14 — Topology hiding          | [docs/increments/F14.md](increments/F14.md) | Specification and plan complete; implementation not started           |
+| F8 — SCTP transport            | [docs/increments/F8.md](increments/F8.md)   | Implemented locally; privileged validation passed; interop pending                                    |
+| F9 — TLS identity              | [docs/increments/F9.md](increments/F9.md)   | Blocked at T004; production implementation not started                                                |
+| F10 — Runtime configuration    | [docs/increments/F10.md](increments/F10.md) | In progress; acceptance gates open                                                                    |
+| F11 — Operational lifecycle    | [docs/increments/F11.md](increments/F11.md) | Implementation in progress; F10/F7 acceptance gates open                                              |
+| F12 — S6a/S6d proxy screening  | [docs/increments/F12.md](increments/F12.md) | In progress; production dictionary and validation gates open                                          |
+| F13 — Edge middleware          | [docs/increments/F13.md](increments/F13.md) | In progress; implementation and acceptance gates open                                                 |
+| F14 — Topology hiding          | [docs/increments/F14.md](increments/F14.md) | Specification and plan complete; implementation not started                                           |
 
 ## 10. Diameter interfaces
 
@@ -1251,9 +1261,9 @@ Increment specifications are kept in separate files, one per refined feature, an
 | S13       | MME ↔ EIR                        | No                        | DRA        | TS 29.272            | F18           |
 | S13'      | SGSN ↔ EIR                       | No                        | DRA        | TS 29.272            | F18           |
 | Cx        | I-CSCF, S-CSCF ↔ HSS             | No                        | DRA        | TS 29.228, TS 29.229 | F19           |
-| Dx        | I-CSCF, S-CSCF ↔ SLF             | No                        | DRA        | TS 29.228, TS 29.229 | F19           |
+| Dx        | I-CSCF, S-CSCF ↔ SLF             | No                        | DRA        | TS 29.228, TS 29.229 | Deferred      |
 | Sh        | Application server ↔ HSS         | No                        | DRA        | TS 29.328, TS 29.329 | F20           |
-| Dh        | Application server ↔ SLF         | No                        | DRA        | TS 29.328, TS 29.329 | F20           |
+| Dh        | Application server ↔ SLF         | No                        | DRA        | TS 29.328, TS 29.329 | Deferred      |
 | SLg       | GMLC ↔ MME                       | No                        | DRA        | TS 29.172            | F21           |
 | SLh       | GMLC ↔ HSS                       | No                        | DRA        | TS 29.173            | F22           |
 | S9        | V-PCRF ↔ H-PCRF                  | Yes (roaming)             | DEA + DRA  | TS 29.215            | F24           |
@@ -1280,10 +1290,10 @@ Increment specifications are kept in separate files, one per refined feature, an
 | 3GPP TS 29.272   | MME and SGSN related interfaces based on Diameter                                           | S6a/S6d commands and AVPs (ULR/ULA, AIR/AIA, CLR, IDR, DSR, PUR, RSR, NOR) and S13/S13\' (ECR/ECA)                                 | Implement                      | F3, F18       |
 | 3GPP TS 23.401   | GPRS enhancements for E-UTRAN access                                                        | Stage-2 procedures (attach, TAU, roaming) that drive the S6a test flows                                                            | Reference                      | F3            |
 | 3GPP TS 23.228   | IP Multimedia Subsystem (IMS); Stage 2                                                      | Stage-2 IMS registration and session flows that drive the Cx and Sh test flows                                                     | Reference                      | F19, F20      |
-| 3GPP TS 29.228   | IMS Cx and Dx interfaces; Signalling flows and message contents                             | Cx and Dx procedures and information elements                                                                                      | Implement                      | F19           |
-| 3GPP TS 29.229   | Cx and Dx interfaces based on the Diameter protocol; Protocol details                       | Cx/Dx commands and AVPs (UAR, SAR, LIR, MAR, RTR, PPR)                                                                             | Implement                      | F19           |
-| 3GPP TS 29.328   | IMS Sh interface; Signalling flows and message contents                                     | Sh and Dh procedures and User-Data content                                                                                         | Implement                      | F20           |
-| 3GPP TS 29.329   | Sh interface based on the Diameter protocol; Protocol details                               | Sh/Dh commands and AVPs (UDR, PUR, SNR, PNR)                                                                                       | Implement                      | F20           |
+| 3GPP TS 29.228   | IMS Cx and Dx interfaces; Signalling flows and message contents                             | Cx procedures and information elements; Dx deferred                                                                                | Implement                      | F19           |
+| 3GPP TS 29.229   | Cx and Dx interfaces based on the Diameter protocol; Protocol details                       | Cx commands and AVPs (UAR, SAR, LIR, MAR, RTR, PPR); Dx deferred                                                                   | Implement                      | F19           |
+| 3GPP TS 29.328   | IMS Sh interface; Signalling flows and message contents                                     | Sh procedures and User-Data content; Dh deferred                                                                                   | Implement                      | F20           |
+| 3GPP TS 29.329   | Sh interface based on the Diameter protocol; Protocol details                               | Sh commands and AVPs (UDR, PUR, SNR, PNR); Dh deferred                                                                             | Implement                      | F20           |
 | 3GPP TS 33.203   | 3G security; Access security for IP-based services                                          | Context for the IMS authentication material carried on Cx                                                                          | Reference                      | F19           |
 | 3GPP TS 23.271   | Functional stage 2 description of Location Services (LCS)                                   | Stage-2 location flows that drive the SLg and SLh test flows                                                                       | Reference                      | F21, F22      |
 | 3GPP TS 29.172   | Location Services (LCS); EPC LCS Protocol (ELP) between the GMLC and the MME; SLg interface | SLg commands and AVPs (PLR, LRR)                                                                                                   | Implement                      | F21           |
@@ -1333,7 +1343,7 @@ Increment specifications are kept in separate files, one per refined feature, an
 | IETF RFC 6737    | Diameter Capabilities Update Application                                                    | Excluded                                                                                                                           | Out of scope                   | —             |
 | IETF RFC 8583    | Diameter Load Information Conveyance                                                        | Excluded for now; natural extension if load balancing is added                                                                     | Out of scope                   | —             |
 
-Scoping observation: on the current roadmap, S6a/S6d and S9 cross the network border, so DEA screening and topology hiding mostly matter for them. S13/S13', Cx/Dx, Sh/Dh, SLg, SLh, Gy/Ro, Gx and Rx stay inside the home network and are DRA concerns. SWd, deferred with the rest of the non-3GPP access interfaces, would be the third border interface when it is scheduled.
+Scoping observation: on the current roadmap, S6a/S6d and S9 cross the network border, so DEA screening and topology hiding mostly matter for them. S13/S13', Cx, Sh, SLg, SLh, Gy/Ro, Gx and Rx stay inside the home network and are DRA concerns. SWd, deferred with the rest of the non-3GPP access interfaces, would be the third border interface when it is scheduled.
 
 ## 12. Review checklist
 
@@ -1364,7 +1374,7 @@ optional evidence and must not be inferred from synthetic results.
 
 - Project name: OpenDSC chosen; application `opendsc` and module prefix `opendsc_` decided and used from F1. Still to do: confirm availability (GitHub, hex.pm, a search for "OpenDSC" Diameter projects).
 - F1 open items ([docs/increments/F1.md](increments/F1.md)): duplicate-connection rejection method, uniqueness of `origin_host`, logging of 3002 answers, OTP behaviour to verify.
-- SLF function for Dx/Dh: forward to an external SLF (current draft) or provide it in OpenDSC, through the redirect role (a constitution change) or HSS selection by user identity (decided when F19 is refined).
+- SLF function for Dx/Dh: Dx and Dh are deferred and outside F19 and F20 respectively. A local redirect-agent role remains out of scope.
 - Topology hiding pseudonyms: partner-scoped HMAC-SHA-256 with durable mappings, as selected in [ADR-0016](adr/0016-f14-topology-hiding-pseudonyms.md); retain keys and mappings longer than the partner-declared host-retention period (F14 plan).
 - License: Apache-2.0 recommended (decided in F2, ADR-0001).
 - Duplicate window default (at most 4 minutes) and which applications are safe to retry toward REST backends (F13, F16).
@@ -1406,11 +1416,11 @@ This section records why each decision was taken, so later changes can be weighe
 
 ### 14.4 Interface build order
 
-S6a/S6d → S13/S13' → Cx/Dx → Sh/Dh → SLg → SLh → Gy/Ro → Gx/Rx/S9.
+S6a/S6d → S13/S13' → Cx → Sh → SLg → SLh → Gy/Ro → Gx/Rx/S9.
 
 - S6a/S6d first: pure realm-based relay and proxy routing toward the HSS.
 - S13/S13' reuses the same specification (TS 29.272) and dictionary base with a single command pair, so it is the cheapest second interface.
-- Cx/Dx and Sh/Dh extend the node into the IMS toward the same HSS. They add HSS-initiated requests routed by Destination-Host, and Dx/Dh bring the SLF: OpenDSC forwards to an external SLF and returns its redirect answers, since the redirect role itself is out of scope.
+- Cx and Sh extend the node into the IMS toward the same HSS and add HSS-initiated requests routed by Destination-Host. Dx and Dh are deferred.
 - SLg and SLh add location services: SLg between GMLC and MME, SLh for the GMLC to find the serving node through the HSS. They introduce location data as a sensitive class.
 - All of these are stateless at the Diameter level (Auth-Session-State NO_STATE_MAINTAINED), so F1 to F22 need no session, affinity or binding state.
 - Gy/Ro then introduces the first stateful sessions and routing affinity, with the RFC 8506 failover rules; Gx/Rx/S9 builds on that affinity and adds PCRF session binding, the most complex state in the project.
