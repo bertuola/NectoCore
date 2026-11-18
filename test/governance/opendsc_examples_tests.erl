@@ -173,6 +173,7 @@ documentation_inventory_contract() ->
             <<"docs/increments/F1.md">>,
             <<"docs/increments/F2.md">>,
             <<"docs/increments/F3.md">>,
+            <<"docs/increments/F14.md">>,
             <<"docs/project-plan.md">>,
             <<"specs/001-peer-connectivity/checklists/requirements.md">>,
             <<"specs/001-peer-connectivity/contracts/interfaces.md">>,
@@ -199,7 +200,15 @@ documentation_inventory_contract() ->
             <<"specs/003-s6a-relay-routing/quickstart.md">>,
             <<"specs/003-s6a-relay-routing/research.md">>,
             <<"specs/003-s6a-relay-routing/spec.md">>,
-            <<"specs/003-s6a-relay-routing/tasks.md">>
+            <<"specs/003-s6a-relay-routing/tasks.md">>,
+            <<"specs/014-topology-hiding/checklists/requirements.md">>,
+            <<"specs/014-topology-hiding/contracts/s6a-topology-hiding.md">>,
+            <<"specs/014-topology-hiding/data-model.md">>,
+            <<"specs/014-topology-hiding/plan.md">>,
+            <<"specs/014-topology-hiding/quickstart.md">>,
+            <<"specs/014-topology-hiding/research.md">>,
+            <<"specs/014-topology-hiding/spec.md">>,
+            <<"specs/014-topology-hiding/tasks.md">>
         ],
         lists:sort(DesignMaterial)
     ),

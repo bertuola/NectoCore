@@ -619,6 +619,13 @@ Adds message forwarding on top of F1, as the thinnest useful routing step: one p
 
 ### F14 — Topology hiding
 
+The increment refinement is in [docs/increments/F14.md](increments/F14.md);
+the specification is [specs/014-topology-hiding/spec.md](../specs/014-topology-hiding/spec.md);
+the completed plan, research, data model, protocol contract, and validation guide
+are in [specs/014-topology-hiding/](../specs/014-topology-hiding/); the scheme
+decision is [ADR-0016](adr/0016-f14-topology-hiding-pseudonyms.md). Implementation
+has not started.
+
 ```
 /speckit-specify Add topology hiding for traffic toward roaming partners, per GSMA IR.88. Transformation rules are defined per application and direction and cover every identity-bearing AVP: on egress Origin-Host, Route-Record, Proxy-Host inside Proxy-Info, Error-Reporting-Host, and Session-Id values whose leading part is an internal host; on ingress Destination-Host and transformed Session-Id values; plus application-specific AVPs carrying host names, identified from each technical specification and listed in the rules. Pseudonyms are deterministic, reversible and valid Diameter identities, and carry a key identifier so keys can rotate: old keys remain available for decoding during a configurable retention period that is longer than the time a partner may keep a host name (a partner's HSS can keep an MME host name for days). Key generation, storage, rotation, backup and recovery are documented; losing all copies of a key makes its pseudonyms unresolvable, which the documentation states. Restoring a pseudonym works after a node restart, including for server-initiated requests such as Cancel-Location and Insert-Subscriber-Data addressed to a hidden MME. A pseudonym that cannot be resolved causes the request to be answered with DIAMETER_UNABLE_TO_DELIVER. Loop detection keeps working for the node's own identity. Hiding is enabled per partner in the runtime configuration. Log events: identity hidden (debug), pseudonym resolved (debug), pseudonym unresolvable, key rotated. Logs record both the internal host and its pseudonym for operators; keys never appear in logs. Alarm: pseudonym resolution failing (major), raised when unresolvable pseudonyms exceed a configured rate. Acceptance: a partner never sees an internal host name in any AVP during attach, location update and cancel-location flows; a CLR addressed to a pseudonym reaches the correct internal MME after a node restart and after a key rotation.
 ```
@@ -1230,6 +1237,9 @@ Increment specifications are kept in separate files, one per refined feature, an
 | F9 — TLS identity              | [docs/increments/F9.md](increments/F9.md)   | Blocked at T004; production implementation not started             |
 | F10 — Runtime configuration    | [docs/increments/F10.md](increments/F10.md) | In progress; acceptance gates open                                 |
 | F11 — Operational lifecycle   | [docs/increments/F11.md](increments/F11.md) | Implementation in progress; F10/F7 acceptance gates open           |
+| F12 — S6a/S6d proxy screening  | [docs/increments/F12.md](increments/F12.md) | In progress; production dictionary and validation gates open       |
+| F13 — Edge middleware          | [docs/increments/F13.md](increments/F13.md) | In progress; implementation and acceptance gates open               |
+| F14 — Topology hiding          | [docs/increments/F14.md](increments/F14.md) | Specification and plan complete; implementation not started           |
 
 ## 10. Diameter interfaces
 
@@ -1354,7 +1364,7 @@ optional evidence and must not be inferred from synthetic results.
 - Project name: OpenDSC chosen; application `opendsc` and module prefix `opendsc_` decided and used from F1. Still to do: confirm availability (GitHub, hex.pm, a search for "OpenDSC" Diameter projects).
 - F1 open items ([docs/increments/F1.md](increments/F1.md)): duplicate-connection rejection method, uniqueness of `origin_host`, logging of 3002 answers, OTP behaviour to verify.
 - SLF function for Dx/Dh: forward to an external SLF (current draft) or provide it in OpenDSC, through the redirect role (a constitution change) or HSS selection by user identity (decided when F19 is refined).
-- Topology hiding pseudonym scheme: deterministic encryption (AES-SIV, if OTP crypto supports it) or HMAC pseudonyms with a persisted mapping table; key retention period (decided in the F14 plan).
+- Topology hiding pseudonyms: partner-scoped HMAC-SHA-256 with durable mappings, as selected in [ADR-0016](adr/0016-f14-topology-hiding-pseudonyms.md); retain keys and mappings longer than the partner-declared host-retention period (F14 plan).
 - License: Apache-2.0 recommended (decided in F2, ADR-0001).
 - Duplicate window default (at most 4 minutes) and which applications are safe to retry toward REST backends (F13, F16).
 - REST JSON contract: Enumerated values as numbers only, or numbers plus names (decided in the F16 plan).
