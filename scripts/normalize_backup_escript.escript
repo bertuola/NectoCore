@@ -5,12 +5,12 @@
 main([Path]) ->
     try
         normalize(Path),
-        io:format("Normalized backup escript archive timestamps.~n")
+        io:format("Normalized escript archive timestamps.~n")
     catch
         Class:Reason ->
             io:format(
                 standard_error,
-                "Backup escript normalization failed: ~tp:~tp~n",
+                "Escript normalization failed: ~tp:~tp~n",
                 [Class, Reason]
             ),
             halt(1)

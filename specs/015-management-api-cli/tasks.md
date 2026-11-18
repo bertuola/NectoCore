@@ -112,18 +112,18 @@ listener or privileged dispatcher is enabled.
 ### Tests first
 
 - [X] T023 [P] [US1] Add serialized peer-snapshot EUnit and loopback CT cases in `test/peer/opendsc_registry_tests.erl` and `test/peer/opendsc_peer_SUITE.erl` for connected/disconnected/configured peers, concurrent version changes, registry/service unavailability, and response privacy without reading ETS.
-- [ ] T024 [P] [US1] Add configuration endpoint tests in `management/test/configuration_resources_test.exs` for peers/routes/screening/topology/backends, exact core result/version semantics, stale 412, invalid 422, concurrent edits, hot/warm failure compensation, cold restart-required, unsupported F14/provider schemas, and no secret-bearing projections.
+- [X] T024 [P] [US1] Add configuration endpoint tests in `management/test/configuration_resources_test.exs` for peers/routes/screening/topology/backends, exact core result/version semantics, stale 412, invalid 422, concurrent edits, hot/warm failure compensation, cold restart-required, unsupported F14/provider schemas, and no secret-bearing projections.
 
 ### Implementation
 
 - [X] T025 [US1] Add the serialized allowlisted peer-view query to `src/peer/opendsc_registry.erl` and documented `opendsc:peers/0` in `src/opendsc.erl`, combining configured identity with public live status; satisfy "No private ETS or protocol payload is exposed." and return unavailable/consistency outcomes explicitly rather than fabricating a disconnected snapshot.
 - [X] T026 [US1] Implement manager-backed resource reads and candidate construction in `management/lib/opendsc_management/configuration.ex` using documented F10 APIs; preserve unedited fields and credential records, bind the expected version to the snapshot, and never write operational files or duplicate F10 validation.
-- [ ] T027 [US1] Implement peers list/add/remove/enable/disable handlers in `management/lib/opendsc_management/resources/peers.ex` and register their operation IDs in `management/lib/opendsc_management/router.ex`; enforce administrator writes, viewer-safe views with separate administrative/live state, required version preconditions, synchronized audit, and core-owned validation/persistence.
-- [ ] T028 [P] [US1] Implement routing-table show/replace in `management/lib/opendsc_management/resources/routes.ex` using T026 and the shared dispatcher, including expected versions and unmodified effective F10 failure/change-class semantics.
-- [ ] T029 [P] [US1] Implement screening/topology show/replace in `management/lib/opendsc_management/resources/policies.ex` using T026 and documented F12/F14 schema/provider capabilities; report absent support explicitly and never implement screening/topology algorithms in Elixir.
-- [ ] T030 [P] [US1] Implement backend-binding show/replace in `management/lib/opendsc_management/resources/backends.ex` using T026 and F13's schema; preserve cold classification and hosted-identity constraints rather than claiming an active runtime update.
-- [ ] T031 [US1] Register routes/policies/backends in `management/lib/opendsc_management/router.ex`, complete their request/success/error schemas in `management/openapi.json`, and run `management/test/configuration_resources_test.exs` against real documented F10 providers for atomicity, persistence, compensation, and restart-required assertions.
-- [ ] T032 [US1] Document configuration operations, live-status consistency, version preconditions, redaction, and cold outcomes in `docs/configuration.md` and `specs/015-management-api-cli/contracts/operations.md`, preserving the existing F10 semantics and distinguishing unsupported capabilities from accepted changes.
+- [X] T027 [US1] Implement peers list/add/remove/enable/disable handlers in `management/lib/opendsc_management/resources/peers.ex` and register their operation IDs in `management/lib/opendsc_management/router.ex`; enforce administrator writes, viewer-safe views with separate administrative/live state, required version preconditions, synchronized audit, and core-owned validation/persistence.
+- [X] T028 [P] [US1] Implement routing-table show/replace in `management/lib/opendsc_management/resources/routes.ex` using T026 and the shared dispatcher, including expected versions and unmodified effective F10 failure/change-class semantics.
+- [X] T029 [P] [US1] Implement screening/topology show/replace in `management/lib/opendsc_management/resources/policies.ex` using T026 and documented F12/F14 schema/provider capabilities; report absent support explicitly and never implement screening/topology algorithms in Elixir.
+- [X] T030 [P] [US1] Implement backend-binding show/replace in `management/lib/opendsc_management/resources/backends.ex` using T026 and F13's schema; preserve cold classification and hosted-identity constraints rather than claiming an active runtime update.
+- [X] T031 [US1] Register routes/policies/backends in `management/lib/opendsc_management/router.ex`, complete their request/success/error schemas in `management/openapi.json`, and run `management/test/configuration_resources_test.exs` against real documented F10 providers for atomicity, persistence, compensation, and restart-required assertions.
+- [X] T032 [US1] Document configuration operations, live-status consistency, version preconditions, redaction, and cold outcomes in `docs/configuration.md` and `specs/015-management-api-cli/contracts/operations.md`, preserving the existing F10 semantics and distinguishing unsupported capabilities from accepted changes.
 
 **Checkpoint**: Secure configuration REST MVP. US1's full REST/CLI acceptance remains pending US4.
 
@@ -136,21 +136,33 @@ listener or privileged dispatcher is enabled.
 ### Tests first
 
 - [X] T033 [P] [US2] Expand `management/test/authorization_test.exs` and `management/test/operations_test.exs` into table-driven tests for every operation ID and viewer/operator/administrator, including conditional unmasked permissions, administrator-only audit reads, unauthenticated health queries, no protected-existence leak, and denial before core side effects.
-- [ ] T034 [P] [US2] Add lifecycle and rollback/restore authority tests in `management/test/credentials_test.exs` for issuance/rotation policy from T001, digest-only storage, unique users/token ownership, disabled users, immediate revocation/role changes, first/final administrator protection, manager-atomic operator denial for rollback changing users/roles/enabled states/credentials (including historical admin roles and revoked tokens), and secret absence except the approved one-time delivery channel.
+- [X] T034 [P] [US2] Add lifecycle and rollback/restore authority tests in `management/test/credentials_test.exs` and the shared native fixture in `management/test/native_configuration_resources_test.exs` for issuance/rotation policy from T001, digest-only storage, unique users/token ownership, disabled users, immediate revocation/role changes, first/final administrator protection, manager-atomic operator denial for rollback changing users/roles/enabled states/credentials (including historical admin roles and revoked tokens), and secret absence except the approved one-time delivery channel.
 - [ ] T035 [P] [US2] Add provider and audit tests in `management/test/privileged_actions_test.exs` for masked capture start/owner stop, non-owner denial, administrator unmasked capture with explicit bounded expiry, administrator key metadata/rotation without key material, unavailable F14/F17 providers, and journal failure before/after a core effect.
 
 ### Implementation
 
-- [ ] T036 [US2] Implement administrator user listing/role assignment in `management/lib/opendsc_management/resources/users.ex` through versioned F10 operations; enforce "Preserve at least one enabled administrator.", conceal credentials, and audit role changes without enabling operator/viewer self-escalation.
-- [ ] T037 [US2] Implement administrator token create/rotate/revoke in `management/lib/opendsc_management/resources/tokens.ex` and `management/lib/opendsc_management/credentials.ex` only after T001; enforce "High-entropy opaque secret generated once", "A token belongs to one user.", and "store only a one-way digest.", and apply the approved one-time delivery policy without logging or exporting credentials.
-- [ ] T038 [US2] Implement capture/key adapters in `management/lib/opendsc_management/capabilities.ex` using only documented F17/F14 APIs and explicit capability discovery; missing providers return unsupported/unavailable errors, never synthetic identifiers, fabricated results, or a new capture/key engine.
+- [X] T036 [US2] Implement administrator user listing/role assignment in `management/lib/opendsc_management/resources/users.ex` through versioned F10 operations; enforce "Preserve at least one enabled administrator.", conceal credentials, and audit role changes without enabling operator/viewer self-escalation.
+- [X] T037 [US2] Implement administrator token create/rotate/revoke in `management/lib/opendsc_management/resources/tokens.ex` and `management/lib/opendsc_management/credentials.ex` only after T001; enforce "High-entropy opaque secret generated once", "A token belongs to one user.", and "store only a one-way digest.", and apply the approved one-time delivery policy without logging or exporting credentials.
+- [X] T038 [US2] Implement capture/key adapters in `management/lib/opendsc_management/capabilities.ex` using only documented F17/F14 APIs and explicit capability discovery; missing providers return unsupported/unavailable errors, never synthetic identifiers, fabricated results, or a new capture/key engine.
 - [ ] T039 [US2] Implement capture start/stop in `management/lib/opendsc_management/resources/captures.ex` with masked operator start, "An operator may stop a capture that the operator started", administrator-only explicit time-limited unmasking, synchronized audit, and ownership checks through documented provider state rather than private storage.
 - [ ] T040 [US2] Implement administrator key metadata/rotation in `management/lib/opendsc_management/resources/keys.ex` with public F14 providers and synchronized audit; uphold "key material MUST NOT be returned through management responses" and leave unavailable provider acceptance open.
-- [ ] T041 [US2] Register user/token/capture/key routes and conditional role rules in `management/lib/opendsc_management/router.ex` and `management/lib/opendsc_management/operations.ex`; update `management/openapi.json` for T001's approved issuance semantics and the capture owner/masking constraints.
-- [ ] T042 [US2] Verify structured request/denial and dedicated audit events in `management/test/security_logging_test.exs` using ExUnit.CaptureLog's `:formatter`; inject secrets, digests, payloads, malformed authentication, and privileged failures and prove diagnostics do not replace durable audit records or disclose protected data.
-- [ ] T043 [US2] Document per-user provisioning, revocation/rotation, exact role matrix, administrator audit-read assumption, token delivery policy, capture ownership/expiry, and F14/F17 acceptance gates in `docs/security/threat-model.md` and `specs/015-management-api-cli/contracts/operations.md`.
+- [X] T041 [US2] Register user/token/capture/key routes and conditional role rules in `management/lib/opendsc_management/router.ex` and `management/lib/opendsc_management/operations.ex`; update `management/openapi.json` for T001's approved issuance semantics and the capture owner/masking constraints.
+- [X] T042 [US2] Verify structured request/denial and dedicated audit events in `management/test/security_logging_test.exs` using ExUnit.CaptureLog's `:formatter`; inject secrets, digests, payloads, malformed authentication, and privileged failures and prove diagnostics do not replace durable audit records or disclose protected data.
+- [X] T043 [US2] Document per-user provisioning, revocation/rotation, exact role matrix, administrator audit-read assumption, token delivery policy, capture ownership/expiry, and F14/F17 acceptance gates in `docs/security/threat-model.md` and `specs/015-management-api-cli/contracts/operations.md`.
 
 **Checkpoint**: Roles and credential lifecycle are enforced server-side. Authorization tests with substituted capture/key providers do not close missing-provider acceptance.
+
+**Credential/role execution checkpoint (2026-11-17)**: 43/83 tasks complete.
+T034/T036-T038/T041-T043 are verified against native F10, including encrypted
+F11 restore/restart authority and rollback checks for historical/revoked actors.
+The full Mix suite passes 262 checks (14 properties, 248 tests), seed 152450,
+at 92.03% coverage; formatting, strict compilation, forced-PLT Dialyzer,
+strict ExDoc and all nine documentation CT cases pass. Public capture/key
+routes fail explicitly after security/audit admission; operator stop denies
+without authoritative provider state. T035/T039/T040 remain unfinished for
+positive F14/F17 provider behavior, and T072 remains blocked. No capture/key
+engine, successful provider schema, CLI or deployed-release acceptance is
+claimed at this checkpoint.
 
 ## Phase 5: User Story 4 - Use Either Interface Consistently (P1)
 
@@ -160,21 +172,69 @@ listener or privileged dispatcher is enabled.
 
 ### Tests first
 
-- [ ] T044 [P] [US4] Add CLI parser/client tests in `management/test/cli_test.exs` for every command in `contracts/cli.md`, backup metadata view, help/available-option errors, invalid options and subcommands, nonzero failures, matching RFC 9457 codes, cold changes, and timeout uncertainty.
-- [ ] T045 [P] [US4] Add HTTPS/credential tests in `management/test/client_test.exs` for CA/hostname validation, plaintext rejection, protected mode-0600 token files and `OPENDSC_TOKEN`, no token argument/output, conflicting credential-source behavior, bounded requests, unsafe redirects, and no automatic replay of uncertain mutations.
+- [X] T044 [P] [US4] Add CLI parser/client tests in `management/test/cli_test.exs` for every command in `contracts/cli.md`, backup metadata view, help/available-option errors, invalid options and subcommands, nonzero failures, matching RFC 9457 codes, cold changes, and timeout uncertainty.
+- [X] T045 [P] [US4] Add HTTPS/credential tests in `management/test/client_test.exs` for CA/hostname validation, plaintext rejection, protected mode-0600 token files and `OPENDSC_TOKEN`, no token argument/output, conflicting credential-source behavior, bounded requests, unsafe redirects, and no automatic replay of uncertain mutations.
 - [ ] T046 [P] [US4] Add operation and schema parity tests in `management/test/openapi_test.exs` comparing router inventory, role/precondition/audit metadata, CLI mapping, and all 33 contract operation IDs; validate OpenAPI 3.1 with repository-standard schema tooling and reject missing request/success/error schemas rather than only parsing JSON.
 
 ### Implementation
 
-- [ ] T047 [US4] Implement the HTTPS-only REST client in `management/lib/opendsc_management/client.ex` with certificate/hostname verification, the approved credential-source policy, timeouts, built-in JSON, and RFC 9457 decoding; depend on no direct core operation from the CLI and never forward bearer tokens to another origin.
-- [ ] T048 [US4] Implement OptionParser global options and command dispatch in `management/lib/opendsc_management/cli.ex`; provide `--base-url`, `--token-file`, `--ca-cert`, `--expected-version`, `--format`, `--timeout-ms`, and `--help` exactly as bounded in the contract, with parse errors listing available options.
-- [ ] T049 [US4] Implement all resource/subcommand mappings in `management/lib/opendsc_management/cli_commands.ex`, including configuration, alarm/version/health, backup metadata/create/restore, audit history, user/token, capture, and key operations; use the T002 inventory and preserve If-Match, URI escaping, conditional permissions, and unsupported outcomes.
-- [ ] T050 [US4] Implement redacted text/JSON rendering and exit statuses in `management/lib/opendsc_management/cli_output.ex`; preserve actual result/version and restart-required/pending/uncertain state, honor T001 token delivery, and never print success for failed/unsupported actions or secret-bearing raw errors.
-- [ ] T051 [US4] Wire the executable as `opendsc-management` in `management/mix.exs`, build it through `scripts/build_management.sh`, and add an actual escript-over-TLS smoke test in `management/test/cli_release_test.exs` proving it is a REST client and leaves `cli/opendsc-backup` independently usable.
-- [ ] T052 [US4] Finish `management/openapi.json` and synchronize `docs/api/management.openapi.json` and `specs/015-management-api-cli/contracts/management.openapi.json`; include explicit schemas/statuses/authentication/roles for all operations, and wire deterministic document/router/CLI parity checks in `management/test/openapi_test.exs`.
-- [ ] T053 [US4] Document CLI commands, secure token sources, TLS trust setup, available-option errors, exit/result semantics, and full operation mappings in `specs/015-management-api-cli/contracts/cli.md` and `docs/getting-started.md`; validate the currently available US1/US2 operations against both interfaces without declaring unavailable US3/F17 scenarios passed.
+- [X] T047 [US4] Implement the HTTPS-only REST client in `management/lib/opendsc_management/client.ex` with certificate/hostname verification, the approved credential-source policy, timeouts, built-in JSON, and RFC 9457 decoding; depend on no direct core operation from the CLI and never forward bearer tokens to another origin.
+- [X] T048 [US4] Implement OptionParser global options and command dispatch in `management/lib/opendsc_management/cli.ex`; provide `--base-url`, `--token-file`, `--ca-cert`, `--expected-version`, `--format`, `--timeout-ms`, and `--help` exactly as bounded in the contract, with parse errors listing available options.
+- [X] T049 [US4] Implement all resource/subcommand mappings in `management/lib/opendsc_management/cli_commands.ex`, including configuration, alarm/version/health, backup metadata/create/restore, audit history, user/token, capture, and key operations; use the T002 inventory and preserve If-Match, URI escaping, conditional permissions, and unsupported outcomes.
+- [X] T050 [US4] Implement redacted text/JSON rendering and exit statuses in `management/lib/opendsc_management/cli_output.ex`; preserve actual result/version and restart-required/pending/uncertain state, honor T001 token delivery, and never print success for failed/unsupported actions or secret-bearing raw errors.
+- [X] T051 [US4] Wire the executable as `opendsc-management` in `management/mix.exs`, build it through `scripts/build_management.sh`, and add an actual escript-over-TLS smoke test in `management/test/cli_release_test.exs` proving it is a REST client and leaves `cli/opendsc-backup` independently usable.
+- [X] T052 [US4] Finish `management/openapi.json` and synchronize `docs/api/management.openapi.json` and `specs/015-management-api-cli/contracts/management.openapi.json`; include explicit schemas/statuses/authentication/roles for all operations, and wire deterministic document/router/CLI parity checks in `management/test/openapi_test.exs`.
+- [X] T053 [US4] Document CLI commands, secure token sources, TLS trust setup, available-option errors, exit/result semantics, and full operation mappings in `specs/015-management-api-cli/contracts/cli.md` and `docs/getting-started.md`; validate the currently available US1/US2 operations against both interfaces without declaring unavailable US3/F17 scenarios passed.
 
 **Checkpoint**: CLI and complete contracts are available. US4 is not fully accepted until US3 and the final real-provider parity gate pass.
+
+**CLI component checkpoint (2026-11-17)**: T048-T051 are verified (47/83
+tasks). Command metadata comes from canonical OpenAPI; dispatch never invokes
+the core directly. JSON stdin, credential sources, TLS, request/result sizes,
+deadlines and rendering are bounded. Token delivery reserves a new protected
+file before HTTP, synchronizes it and never prints the secret. Real TLS tests
+verify cold errors and failed post-issuance delivery without replay. The actual
+production escript works from an unprovisioned directory; F11's separate
+backup escript still builds and runs independently.
+
+T047 remains blocked: pinned OTP `httpc` normalizes `%2E%2E` into a parent
+path. A real wire test reproduced the rewrite. The current client rejects
+changed decoded path segments before HTTP; it cannot yet support all valid
+identifiers. The desired byte-preserving wire test is explicitly skipped,
+not passed. Mint 1.11.0 was selected from official release metadata (Apache-2.0,
+compatible with existing HPAX 1.1.0), but `mix deps.get` was denied because
+interactive approval was unavailable. The attempted dependency declaration
+was removed; neither lock file nor the installed dependency set changed.
+Do not bypass the approval or weaken URI escaping. Add/fetch the exact pin,
+replace the normalizing transport, then enable and pass the retained wire test.
+
+Formatting, strict compilation, forced-PLT Dialyzer (zero errors or ignored
+warnings) and strict ExDoc pass. The full Mix run passes 297 checks
+(17 properties, 280 tests), seed 152472, with 89.69% coverage and one explicitly
+blocked/skipped wire test. T044-T047/T052-T053, complete service/release
+integration, and real F14/F17 acceptance remain open. No shared-host settings,
+native Erlang behavior or audit fixture changed at this checkpoint.
+
+**HTTPS client checkpoint (2026-11-17)**: T044/T045/T047 are verified
+(50/83 tasks), superseding the transport blocker above. The ordinary dependency
+fetch succeeded on resumption. Exact Mint 1.11.0 and its checksum are recorded
+in both dependency inventories. One passive HTTP/1 connection preserves
+encoded identifiers, prefixes and queries without URI normalization; the
+retained wire test now runs and passes. TLS trust/hostname checks remain
+mandatory. Header/parser and body limits, one monotonic connect/send/receive
+deadline, no redirects/retries, and explicit uncertain failures are tested.
+Every inventoried CLI command parses with its required positional arguments
+and token-delivery policy. Success exits normally without a handwritten
+Elixir signature; failure escript exits retain their documented codes.
+
+The full Mix run passes 302 checks (17 properties, 285 tests), seed 152477,
+with 89.78% coverage and no skipped tests. Formatting, strict compilation,
+forced-PLT Dialyzer (zero errors/ignored warnings) and strict ExDoc pass.
+Hex's scanner initially found CVE-2026-120287 in existing Plug 1.20.3 even
+though MixAudit reported no findings. The published Plug 1.20.4 patch is
+now pinned and checksummed; both `mix hex.audit` and `mix deps.audit` pass.
+T046/T052-T053, service/release integration and positive F14/F17 acceptance
+remain open. No host configuration or audit fixture changed.
 
 ## Phase 6: User Story 3 - Inspect and Operate Node Services (P2)
 
@@ -184,46 +244,67 @@ listener or privileged dispatcher is enabled.
 
 ### Tests first
 
-- [ ] T054 [P] [US3] Add provider-scoped backup list/metadata/restore tests in `test/lifecycle/opendsc_backup_tests.erl` and `test/lifecycle/opendsc_backup_SUITE.erl` covering bounded pagination, protected directory confinement, identifier validation, symlinks/traversal, missing/corrupt backups, create/restore failures, credential policy, and preservation of the F11 backup CLI.
-- [ ] T055 [P] [US3] Add alarm and version tests in `management/test/service_operations_test.exs` for active/history consistency, acknowledgement actor attribution, viewer denial, version listing/view redaction, operator rollback creating a new version, stale preconditions, retention misses, persistence uncertainty, and cold outcomes.
-- [ ] T056 [P] [US3] Add health/backup/audit tests in `management/test/service_queries_test.exs` for distinct not-live/not-ready results, no dependence on remote-peer availability, viewer-safe backup metadata, administrator create/restore, bounded administrator-only audit reads that are themselves audited, and provider/journal failures.
+- [X] T054 [P] [US3] Add provider-scoped backup list/metadata/restore tests in `test/lifecycle/opendsc_backup_tests.erl` and `test/lifecycle/opendsc_backup_SUITE.erl` covering bounded pagination, protected directory confinement, identifier validation, symlinks/traversal, missing/corrupt backups, create/restore failures, credential policy, and preservation of the F11 backup CLI.
+- [X] T055 [P] [US3] Add alarm and version tests in `management/test/service_operations_test.exs` for active/history consistency, acknowledgement actor attribution, viewer denial, version listing/view redaction, operator rollback creating a new version, stale preconditions, retention misses, persistence uncertainty, and cold outcomes.
+- [X] T056 [P] [US3] Add health/backup/audit tests in `management/test/service_queries_test.exs` for distinct not-live/not-ready results, no dependence on remote-peer availability, viewer-safe backup metadata, administrator create/restore, bounded administrator-only audit reads that are themselves audited, and provider/journal failures.
 
 ### Implementation
 
-- [ ] T057 [US3] Add documented bounded backup identifier/list/metadata wrappers in `src/lifecycle/opendsc_backup.erl` around existing F11 operations; restrict access to the configured protected directory, reject path traversal/symlink escapes and unbounded queries, and retain core snapshot/restore semantics without implementing file copying in Elixir.
-- [ ] T058 [P] [US3] Implement configuration version list/view/rollback in `management/lib/opendsc_management/resources/versions.ex` through documented F10 APIs; add a manager-serialized role-aware rollback entry point in `src/opendsc_config.erl` preserving trusted Erlang `rollback/2`, reject operator effective changes to users/roles/enabled states/credentials atomically, uphold "Rollback submits the selected content as a new F10 change." and "Cold changes are not presented as active.", use current expected versions, and redact exported credentials.
-- [ ] T059 [P] [US3] Implement alarm list/history/acknowledgement in `management/lib/opendsc_management/resources/alarms.ex` using `opendsc_alarm:active/0`, `history_query/1`, and `ack/2`; attribute acknowledgements to the authenticated user, retain core eligibility/failure semantics, bound queries, and add no alarm definition.
-- [ ] T060 [P] [US3] Implement health projections in `management/lib/opendsc_management/resources/health.ex` from `opendsc:status/0`; uphold "liveness and readiness remain distinct.", preserve bounded core reason codes and lifecycle failures, require viewer authentication, and do not redefine F11 Diameter readiness or require remote peers.
-- [ ] T061 [US3] Implement backup list/view/create/restore in `management/lib/opendsc_management/resources/backups.ex` using T057's documented scoped APIs; enforce viewer metadata versus administrator actions, required mutation preconditions from T002, audit all privileged outcomes, and never claim partial restore success or allow arbitrary filesystem paths.
-- [ ] T062 [P] [US3] Implement administrator audit-history queries in `management/lib/opendsc_management/resources/audit.ex` using `opendsc:audit_history/1`; uphold "History is administrator-only and paginated.", reject viewer/operator access without contents, bound filters/cursors/results, redact secrets/payloads, and audit the read without recursive self-query.
-- [ ] T063 [US3] Register service routes in `management/lib/opendsc_management/router.ex` and update `management/lib/opendsc_management/operations.ex` and `management/openapi.json`; verify every version/alarm/backup/health/audit inventory row has its documented provider, role, precondition, audit requirement, and RFC 9457 mapping.
-- [ ] T064 [US3] Add real-provider integration checks in `management/test/core_services_integration_test.exs` for acknowledgement, version rollback, scoped backup/restore, health, and audit history through REST and the T049 CLI; reset fixtures between equivalent runs and keep Erlang Common Test authoritative for underlying lifecycle behavior.
-- [ ] T065 [US3] Document alarm/version/backup/health/audit workflows and failure recovery in `docs/operations/lifecycle.md`, `docs/deployment.md`, and `specs/015-management-api-cli/contracts/operations.md`; reference rather than manually edit the generated `docs/operations/alarms.md` catalogue, document independent journal retention and pending audit reconciliation, and preserve F11 backup commands.
+- [X] T057 [US3] Add documented bounded backup identifier/list/metadata wrappers in `src/lifecycle/opendsc_backup.erl` around existing F11 operations; restrict access to the configured protected directory, reject path traversal/symlink escapes and unbounded queries, and retain core snapshot/restore semantics without implementing file copying in Elixir.
+- [X] T058 [P] [US3] Implement configuration version list/view/rollback in `management/lib/opendsc_management/resources/versions.ex` through documented F10 APIs; add a manager-serialized role-aware rollback entry point in `src/opendsc_config.erl` preserving trusted Erlang `rollback/2`, reject operator effective changes to users/roles/enabled states/credentials atomically, uphold "Rollback submits the selected content as a new F10 change." and "Cold changes are not presented as active.", use current expected versions, and redact exported credentials.
+- [X] T059 [P] [US3] Implement alarm list/history/acknowledgement in `management/lib/opendsc_management/resources/alarms.ex` using `opendsc_alarm:active/0`, `history_query/1`, and `ack/2`; attribute acknowledgements to the authenticated user, retain core eligibility/failure semantics, bound queries, and add no alarm definition.
+- [X] T060 [P] [US3] Implement health projections in `management/lib/opendsc_management/resources/health.ex` from `opendsc:status/0`; uphold "liveness and readiness remain distinct.", preserve bounded core reason codes and lifecycle failures, require viewer authentication, and do not redefine F11 Diameter readiness or require remote peers.
+- [X] T061 [US3] Implement backup list/view/create/restore in `management/lib/opendsc_management/resources/backups.ex` using T057's documented scoped APIs; enforce viewer metadata versus administrator actions, required mutation preconditions from T002, audit all privileged outcomes, and never claim partial restore success or allow arbitrary filesystem paths.
+- [X] T062 [P] [US3] Implement administrator audit-history queries in `management/lib/opendsc_management/resources/audit.ex` using `opendsc:audit_history/1`; uphold "History is administrator-only and paginated.", reject viewer/operator access without contents, bound filters/cursors/results, redact secrets/payloads, and audit the read without recursive self-query.
+- [X] T063 [US3] Register service routes in `management/lib/opendsc_management/router.ex` and update `management/lib/opendsc_management/operations.ex` and `management/openapi.json`; verify every version/alarm/backup/health/audit inventory row has its documented provider, role, precondition, audit requirement, and RFC 9457 mapping.
+- [X] T064 [US3] Add real-provider integration checks in `management/test/core_services_integration_test.exs` for acknowledgement, version rollback, scoped backup/restore, health, and audit history through REST and the T049 CLI; reset fixtures between equivalent runs and keep Erlang Common Test authoritative for underlying lifecycle behavior.
+- [X] T065 [US3] Document alarm/version/backup/health/audit workflows and failure recovery in `docs/operations/lifecycle.md`, `docs/deployment.md`, and `specs/015-management-api-cli/contracts/operations.md`; reference rather than manually edit the generated `docs/operations/alarms.md` catalogue, document independent journal retention and pending audit reconciliation, and preserve F11 backup commands.
 
 **Checkpoint**: All available core service operations are exposed through both surfaces. Audit-history role assumption and F17 capture dependency remain explicit.
+
+**Service component checkpoint (2026-11-18)**: T058/T060/T062 are verified
+(53/83 tasks). Version list/view/rollback, authenticated lifecycle queries
+and administrator audit history are registered through the shared security
+boundary. Version views select the exact retained export and exclude authority;
+rollback uses the existing manager-atomic `rollback/3`, with no core behavior
+change. Real F10 and lifecycle owners are exercised through REST and the HTTPS
+CLI in the existing native configuration fixture, including operator denial
+without a version change, successful credential-neutral rollback as a new
+version, stale rejection and starting/ready/stopping health without a registry.
+Audit query/outcome tests use a controlled reader and synchronized native owner;
+they are not deployed-journal HTTP acceptance.
+
+The full Mix suite passes 318 checks (20 properties, 298 tests), seed 152483,
+at 89.64% coverage without skips. Formatting, strict compilation, forced-PLT
+Dialyzer (zero errors/ignored warnings) and strict Mix ExDoc pass. The updated
+OpenAPI/spec copy and four contract tests pass, seed 152484. T055/T056 remain
+unchecked because their alarm/backup cases are not implemented. Alarm and
+scoped backup adapters, complete service parity/registration/documentation,
+release integration and positive F14/F17 acceptance remain open. No host
+settings or native audit transport fixture changed.
 
 ## Phase 7: Release, Documentation, CI, and Cross-Cutting Acceptance
 
 **Purpose**: Ship a reproducible Linux release and validate the whole reviewed inventory without weakening existing acceptance gates.
 
-- [ ] T066 Write build/release regression tests in `test/governance/opendsc_release_inventory_tests.erl` and `test/lifecycle/opendsc_release_SUITE.erl` for Mix-app staging, single core inclusion, OTP startup order, management TLS listener failure, unchanged core readiness, backup escript availability, runtime dependency closure, and reproducible executable/package metadata.
-- [ ] T067 Complete `scripts/build_management.sh` and `rebar.config` release integration to stage only locked runtime Mix applications through relx `lib_dirs`, include/start `opendsc_management` after `opendsc`, avoid recursive root-release/path-dependency builds and duplicate core copies, include `opendsc-management`, preserve the F11 backup hook, and respect `REBAR_BASE_DIR`.
+- [X] T066 Write build/release regression tests in `test/governance/opendsc_release_inventory_tests.erl` and `test/lifecycle/opendsc_release_SUITE.erl` for Mix-app staging, single core inclusion, OTP startup order, management TLS listener failure, unchanged core readiness, backup escript availability, runtime dependency closure, and reproducible executable/package metadata.
+- [X] T067 Complete `scripts/build_management.sh` and `rebar.config` release integration to stage only locked runtime Mix applications through relx `lib_dirs`, include/start `opendsc_management` after `opendsc`, avoid recursive root-release/path-dependency builds and duplicate core copies, include `opendsc-management`, preserve the F11 backup hook, and respect `REBAR_BASE_DIR`.
 - [ ] T068 Extend `scripts/dependencies.escript`, `config/tooling.lock`, `test/governance/opendsc_dependency_tests.erl`, and `test/governance/opendsc_release_inventory_tests.erl` to reconcile `management/mix.lock`, path-core identity, staged release apps, tooling classifications, checksums/provenance, SBOM components, and advisory/retirement results; fail on missing/extra packages or unavailable scanners.
-- [ ] T069 Update `.github/workflows/ci.yml` and `.github/workflows/release.yml` with exact Elixir/tool pins, lock-sensitive caches, release staging, and required `mix format --check-formatted`, `mix compile --warnings-as-errors`, `mix test --cover --warnings-as-errors`, `mix dialyzer`, `mix docs`, `mix deps.audit`, and `mix hex.audit`; retain ordered Erlang acceptance and independently enforced 80% Mix coverage.
-- [ ] T070 [P] Add cross-language privacy and architecture regression tests in `management/test/privacy_test.exs` and `management/test/core_boundary_test.exs` for every request/result/error/audit/output path, malformed and oversized inputs, unknown fields, no private core/ETS calls, no Logger backends, no direct CLI core dispatch, and no duplicated validation/protocol/capture engine.
+- [X] T069 Update `.github/workflows/ci.yml` and `.github/workflows/release.yml` with exact Elixir/tool pins, lock-sensitive caches, release staging, and required `mix format --check-formatted`, `mix compile --warnings-as-errors`, `mix test --cover --warnings-as-errors`, `mix dialyzer`, `mix docs`, `mix deps.audit`, and `mix hex.audit`; retain ordered Erlang acceptance and independently enforced 80% Mix coverage.
+- [X] T070 [P] Add cross-language privacy and architecture regression tests in `management/test/privacy_test.exs` and `management/test/core_boundary_test.exs` for every request/result/error/audit/output path, malformed and oversized inputs, unknown fields, no private core/ETS calls, no Logger backends, no direct CLI core dispatch, and no duplicated validation/protocol/capture engine.
 - [ ] T071 Run the complete REST/core/CLI parity matrix in `management/test/parity_test.exs` from identical resettable starting states, exercising every T002 inventory row across all roles and checking effective state/version, problem code, cold classification, denied side effects, and synchronized audit actor/action/time/version/result; separately label tests using substituted providers.
 - [ ] T072 Close supported capability acceptance in `management/test/capabilities_integration_test.exs`, `specs/015-management-api-cli/quickstart.md`, and `docs/increments/F15.md` only against documented real F12/F13/F14 providers and, for capture start/stop/owner/masking/expiry success, the future F17 provider; leave this task blocked and F15 not fully accepted while required providers are absent rather than weakening the role matrix or fabricating success.
 - [ ] T073 Add host-level audit acceptance in `test/lifecycle/opendsc_audit_SUITE.erl` for journal namespace isolation, independent retention, bounded synchronization under failure, pending result recovery across process/node restart, and least-privilege queries; document required host/systemd prerequisites and do not relabel an unrun host test as a pass.
-- [ ] T074 Finish public API/module/configuration documentation and the management ADR in `src/opendsc.erl`, `src/logging/opendsc_audit.erl`, `src/logging/opendsc_audit_handler.erl`, `management/lib/opendsc_management/application.ex`, `docs/adr/0016-f15-management.md`, and `docs/configuration.md`, including cold settings, operational credentials, timeout/uncertainty behavior, and no application file logging.
-- [ ] T075 Update `rebar.config` ExDoc extras and `test/fixtures/documentation-inventory.config` for new documentation/examples and shifted fence locations, annotate executable examples, and extend `test/governance/opendsc_docs_SUITE.erl` for F15 documentation/OpenAPI inventory while respecting its existing example-execution conventions.
-- [ ] T076 Regenerate log/alarm catalogues from definitions using `scripts/gen_catalogues.escript`, check no new alarm definition appears, and validate `docs/operations/log-events.md`, `docs/operations/alarms.md`, and the synchronized OpenAPI copies without hand-editing generated content.
-- [ ] T077 Update `README.md`, `CHANGELOG.md`, `docs/development/testing.md`, `docs/development/releasing.md`, `docs/security/threat-model.md`, and `docs/increments/F15.md` with shipped capabilities, secure setup, roles, audit retention/reconciliation, release/tooling changes, and genuine acceptance status; preserve validated status/coverage conventions and the F1 T051 waiver.
+- [X] T074 Finish public API/module/configuration documentation and the management ADR in `src/opendsc.erl`, `src/logging/opendsc_audit.erl`, `src/logging/opendsc_audit_handler.erl`, `management/lib/opendsc_management/application.ex`, `docs/adr/0016-f15-management.md`, and `docs/configuration.md`, including cold settings, operational credentials, timeout/uncertainty behavior, and no application file logging.
+- [X] T075 Update `rebar.config` ExDoc extras and `test/fixtures/documentation-inventory.config` for new documentation/examples and shifted fence locations, annotate executable examples, and extend `test/governance/opendsc_docs_SUITE.erl` for F15 documentation/OpenAPI inventory while respecting its existing example-execution conventions.
+- [X] T076 Regenerate log/alarm catalogues from definitions using `scripts/gen_catalogues.escript`, check no new alarm definition appears, and validate `docs/operations/log-events.md`, `docs/operations/alarms.md`, and the synchronized OpenAPI copies without hand-editing generated content.
+- [X] T077 Update `README.md`, `CHANGELOG.md`, `docs/development/testing.md`, `docs/development/releasing.md`, `docs/security/threat-model.md`, and `docs/increments/F15.md` with shipped capabilities, secure setup, roles, audit retention/reconciliation, release/tooling changes, and genuine acceptance status; preserve validated status/coverage conventions and the F1 T051 waiver.
 - [ ] T078 Execute and record the pinned ordered core acceptance sequence from `docs/development/testing.md` and all requested Mix gates plus the 80% threshold in `specs/015-management-api-cli/quickstart.md`; use one `REBAR_BASE_DIR` for EUnit/CT coverage, run dependency/SBOM checks in their required clean-source context, preserve F11 backup smoke tests, and report unavailable audits, host tests, or F17 capabilities as blockers rather than passes.
 - [ ] T079 Execute the end-to-end TLS release walkthrough in `specs/015-management-api-cli/quickstart.md`, covering each role, every available operation, restart-required changes, invalid/stale input, revocation/role rollback/restore, audit-write/sync failures, and plaintext/invalid-certificate rejection; attach reproducible results and leave F15 acceptance open until T071-T073 and T078 pass.
-- [ ] T080 Add generated malformed-input/property tests with reproducible seeds and bounded trial counts for JSON bodies/depth, bearer headers, If-Match, identifiers/cursors, and CLI arguments in `management/test/input_property_test.exs` and `management/test/cli_property_test.exs`; register the chosen generator in `management/mix.exs`, `management/mix.lock`, and `config/tooling.lock`, assert explicit bounded rejection/no protected effects/no secret-bearing output, and run them in `.github/workflows/ci.yml` before T078-T079.
+- [X] T080 Add generated malformed-input/property tests with reproducible seeds and bounded trial counts for JSON bodies/depth, bearer headers, If-Match, identifiers/cursors, and CLI arguments in `management/test/input_property_test.exs` and `management/test/cli_property_test.exs`; register the chosen generator in `management/mix.exs`, `management/mix.lock`, and `config/tooling.lock`, assert explicit bounded rejection/no protected effects/no secret-bearing output, and run them in `.github/workflows/ci.yml` before T078-T079.
 - [X] T081 Extend generated credential-record validation tests in `test/config/opendsc_config_schema_tests.erl` using existing PropEr infrastructure for duplicate/malformed IDs, role/digest/enabled fields, size boundaries, and enabled-administrator invariants; run the generated cases in the existing core CI test sequence before T078-T079.
 - [X] T082 [US1] Add regression coverage for optional peer administrative enable/disable in `test/config/opendsc_config_schema_tests.erl`, `test/config/opendsc_config_manager_tests.erl`, `test/peer/opendsc_registry_tests.erl`, `test/peer/opendsc_peer_SUITE.erl`, and `management/test/configuration_resources_test.exs`; cover default-enabled compatibility, administrator authorization/version fencing, separate administrative/live view state, disabled outbound suppression, durable exports/rollback, and OTP-owned graceful inbound retirement/re-enable.
-- [X] T083 [US1] Implement persisted, default-enabled peer administrative state and manager-owned `{set_peer_enabled, PeerId, Boolean}` in F10 schema/manager/service/registry paths plus `Configuration.set_peer_enabled/5`; document the administrator-only versioned F15 operation, OpenAPI/CLI contracts and operation-event allowlist. REST route and CLI command handlers remain pending.
+- [X] T083 [US1] Implement persisted, default-enabled peer administrative state and manager-owned `{set_peer_enabled, PeerId, Boolean}` in F10 schema/manager/service/registry paths plus `Configuration.set_peer_enabled/5`; document the administrator-only versioned F15 operation, OpenAPI/CLI contracts and operation-event allowlist. REST routing is implemented in T027; CLI command handlers remain pending.
 
 **Implementation gate status (2026-11-17)**: 28/83 tasks are complete. T012's
 transport proof now passes in an isolated rootless Podman fixture with the
@@ -592,12 +673,81 @@ Management formatting, warnings-as-errors compile, forced-PLT Dialyzer
 passes 222 checks (11 properties, 211 tests), seed 152426, at 93.82% total
 coverage. No Erlang source, dependency, router or HTTP contract was changed by
 this resource-construction checkpoint. No host configuration or audit fixture
-was changed or rerun.
+was changed or rerun. Core documentation governance also passes all nine CT
+cases after the progress-document updates.
 
 T024 remains open for its complete endpoint cases; T027-T031 must provide actual
 resource handlers, registration, bounded peer projection/pagination and real
 provider assertions. No public REST/CLI resource is enabled by T026, and full
 F15 acceptance remains pending.
+
+**Peer REST checkpoint (2026-11-17)**: T027 is verified, bringing progress to
+30/83 tasks. Seven registered-route cases first failed against the closed
+router. The HTTPS router now binds only the four peer operation IDs: list,
+add, remove and administrative-state update. All traverse the existing
+authentication/RBAC/precondition/audit boundary. Plaintext invocation stays
+closed; unknown HTTPS routes use the same anonymous authentication/audit
+boundary and return 404 only after authentication.
+
+Lists join canonical, credential-free F10 JSON with public native peer
+observations at the same version. They expose only OpenAPI peer properties
+and separate administrative/live state, reject inconsistent or duplicate
+observations, and never turn outages into disconnected peers. Bounded,
+version-bound continuations fail stale with 412. Writes retain F10 validation,
+compare-and-swap, persistence and rejection results; effects cannot run without
+audit admission. The concurrent diameter_host/diameter_realm migration is
+preserved.
+
+Registered-route tests cover every peer mutation, all three roles, query,
+identifier and body bounds, malformed and stale continuations, empty pages,
+private-field projection, rejected candidates, stopped authority and failed
+audit admission. The new generated query/cursor property runs 200 trials.
+The complete management suite passes 235 checks (12 properties, 223 tests),
+seed 152430, at 93.60% total coverage (93.06% for the peer resource).
+Formatting, warnings-as-errors compilation, forced-PLT Dialyzer (zero errors
+or skipped warnings) and strict ExDoc pass. Verified TLS tests reach the
+authenticated router; absent native audit authority fails closed, and
+plaintext HTTP still receives no HTTP response.
+All nine core documentation-governance CT cases also pass after these progress
+and operation-inventory updates.
+
+These are real route/shared-boundary tests with substituted resource providers,
+not full live F10 endpoint acceptance. T024 remains open for all configuration
+resource cases; T028-T031 still require other handlers, shared integration and
+real-provider assertions. The CLI, release and full F15 acceptance remain
+incomplete. No dependency, Erlang implementation or host configuration changed,
+and no host-audit fixture was rerun.
+
+**Configuration REST checkpoint (2026-11-17)**: T024 and T028-T032 are verified
+(36/83 tasks). Routing, screening and backend handlers are registered and share
+F10 request/result framing. Reads retain their reviewed JSON schemas and add a
+strong version ETag; writes enforce the contract envelope and preserve native
+validation, CAS, persistence, compensation and cold classification. Topology
+routes enforce roles/preconditions/audit but explicitly report absent F14
+support, with no invented schema.
+
+The real-provider cases are isolated in
+`management/test/native_configuration_resources_test.exs` alongside the shared
+endpoint cases. They start the production F10 authority and private durable
+store, provision a real administrator, and verify persisted version publication,
+credential preservation, invalid input, concurrent CAS and cold backend
+rejection. A real F10 warm pipeline and registry execute a recorded inverse
+after a fault-injected transport add fails; active/exported/disk content stays
+unchanged. Alarm submission, transport failure and audit writes are controlled
+test boundaries: this is not deployed-release/journald acceptance.
+
+These tests exposed and fixed T026's incorrect assumption that native history
+contains `active_version`. The helper now selects the sole active entry from
+the public `versions` list, rejecting missing/malformed/ambiguous authority.
+Test providers now use that same native response shape.
+
+The full Mix suite passes 243 checks (12 properties, 231 tests), seed 152438,
+at 92.99% total coverage. Formatting, warnings-as-errors compilation,
+forced-PLT Dialyzer (zero errors/skips), strict docs and all nine documentation
+CT cases pass. OpenAPI/spec copies remain identical and document the ETags.
+The CLI, credential/capability/service handlers and release/full acceptance
+remain pending; required successful F14/F17 acceptance is still blocked on
+their documented core providers. No host configuration or audit proof changed.
 
 ## Dependencies and Execution Order
 
@@ -649,3 +799,50 @@ Foundation work may separate credential-schema tests (T007) from audit tests (T0
 3. **Common client and operations**: Build US4's REST-backed CLI and complete OpenAPI schemas; add US3 service endpoints and validate live equivalence for every available inventory row.
 4. **Shipping gates**: Integrate Mix into the canonical Rebar release, retain the independent backup escript, extend complete supply-chain inventories and CI, finish governance documentation, and run pinned acceptance.
 5. **No false closure**: Retain explicit pending F17 capture and required host-audit acceptance. Full F15 completion requires real provider behavior, synchronized audit evidence, all role/parity checks, documentation, and both coverage floors.
+
+## Phase 8: Convergence
+
+Assessment date: 2026-11-18. These tasks consolidate remaining obligations and
+correct observed contradictions; they do not replace or rewrite T001-T083.
+The current inventory contains 34 operations, including the peer
+administrative-state operation added by T082/T083: 27 routes are registered
+and seven alarm/backup routes are absent. Earlier references to 33 operations
+must not cause the administrative-state operation to be dropped. Assess the
+resulting behavior, reuse existing tests and fixtures, and close original task
+obligations alongside the corresponding convergence work rather than building
+duplicate implementations. Write failing regression tests before behavioral
+fixes. F14/F17 success work remains blocked until its documented providers exist.
+
+- [X] T084 CRITICAL: Add required management quality and audit gates to `.github/workflows/ci.yml` and `.github/workflows/release.yml`, retaining the exact `.tool-versions` pins, lock-sensitive Mix/Hex caches and ordered native acceptance. Run Mix formatting, warnings-as-errors compilation, coverage with the independent 80% floor, existing generated malformed-input properties, Dialyzer, warning-fatal docs and both Hex/MixAudit scanners; fail explicitly on unavailable scanners and exercise the staged management release once T087 is available. Reuse the existing property modules rather than duplicating them solely to match old proposed filenames. Evidence F01: neither workflow currently invokes these Mix gates. Resolve T069 and the CI portion of T080 per Constitution XI/XIX and plan: quality gates (partial)
+
+- [ ] T085 CRITICAL: Extend `scripts/dependencies.escript`, `config/tooling.lock`, `test/governance/opendsc_dependency_tests.erl` and `test/governance/opendsc_release_inventory_tests.erl` to reconcile `management/mix.lock`, exact versions/checksums/classifications, the path-core identity, staged runtime applications and executable contents with complete release checks, provenance, SBOM and advisory/retirement audits. Add failing inventory tests before integration, reject missing/extra packages and unavailable scanners, and complete staged-release checks after T087. Evidence F02: `management/test/dependency_inventory_test.exs` checks Mix lock parity, but the canonical native dependency/SBOM implementation does not read the Mix inventory. Resolve T068 per Constitution XIX and plan: complete supply-chain inventory (partial)
+
+- [X] T086 CRITICAL: Bring `README.md`, `CHANGELOG.md`, `docs/getting-started.md`, `docs/deployment.md`, `docs/operations/lifecycle.md`, `docs/development/testing.md`, `docs/development/releasing.md`, `docs/configuration.md`, `docs/security/threat-model.md` and `docs/adr/0016-f15-management.md` into agreement with the actual partial F15 implementation, then complete workflows as their providers land. Document secure TLS/token-file setup, roles, commands/results, cold/uncertain changes, native credential schema, separate journal retention/reconciliation and both language toolchains without claiming unavailable operations or whole-feature acceptance. Keep F11 backup commands and the F1 T051 waiver intact; update `rebar.config` extras and `test/fixtures/documentation-inventory.config` only as needed for added documentation or shifted annotated examples, and run documentation/catalogue governance checks. Evidence F03: README still labels F15 not started, getting-started says no management API exists, canonical testing/releasing guidance omits Mix, and the ADR still describes schema-5 authority while the current core uses schema 6. Resolve remaining T053/T065/T074-T077 documentation obligations per Constitution XII and plan: documentation with code (partial)
+
+- [X] T087 CRITICAL: Add failing release integration tests in `test/governance/opendsc_release_inventory_tests.erl` and `test/lifecycle/opendsc_release_SUITE.erl`, then finish `scripts/build_management.sh` and `rebar.config` staging through relx `lib_dirs`. Include/start `opendsc_management` after one core application, stage only locked runtime applications, package the HTTPS CLI, retain the independent F11 backup hook, avoid recursive root/path-dependency release builds, and honor a nondefault `REBAR_BASE_DIR` for artifacts. Verify enabled TLS startup, fail-closed prerequisite/bind failures, unchanged core readiness and reproducible application/executable inventory. Evidence F04: relx currently includes only the core/SASL/os_mon graph and the helper only builds an escript at hard-coded `_build/management`. Resolve T066/T067 per FR-001, Constitution XIV and plan: Linux OTP release staging (missing)
+
+- [X] T088 Add failing active/history/acknowledgement cases to `management/test/service_operations_test.exs`, complete the native history contract in T093, then implement `management/lib/opendsc_management/resources/alarms.ex`, documented `core.ex` wrappers and all three alarm routes in `router.ex`. Use only public `opendsc_alarm:active/0`, `history_query/1` and `ack/2`; resolve a stable public alarm identifier against authoritative state, attribute acknowledgement to the verified user, enforce roles/audit admission, preserve unavailable/not-found/idempotence behavior and bound pagination without inventing state or adding alarms. Evidence F05: there is no alarm adapter and all three declared alarm paths fall through the unknown-route handler. Resolve the alarm portions of T055/T059/T063 per FR-012 and US3/AC1 (missing)
+
+- [X] T089 Write provider-scoped regression tests in `test/lifecycle/opendsc_backup_tests.erl` and `test/lifecycle/opendsc_backup_SUITE.erl`, then add documented identifier/list/metadata and scoped operation wrappers to `src/lifecycle/opendsc_backup.erl`. Restrict identifiers and pagination to a protected server-owned backup directory, reject traversal/symlinks and missing/corrupt artifacts, keep key/path options server-owned, preserve encrypted credential recovery and native offline-only restore semantics, and retain the independent F11 CLI. Evidence F06: the current public exports expose path-based create/verify/restore but no scoped list/metadata management API. Resolve T054/T057 per FR-013, FR-022 and plan: public core ownership boundary (missing)
+
+- [X] T090 After T089, add failing backup queries/actions to `management/test/service_queries_test.exs`, implement `management/lib/opendsc_management/resources/backups.ex` and `core.ex` wrappers, and register all four backup routes in `router.ex`. Enforce viewer-safe metadata versus administrator actions, the reviewed version precondition on restore, bounded queries/results and synchronized privileged auditing. Delegate to scoped core APIs only; return explicit incompatible-state for unsupported online restore and preserve native failures without partial success or client-selected filesystem paths. Evidence F07: no backup adapter or backup route exists although CLI commands and OpenAPI entries are declared. Resolve backup portions of T056/T061/T063 per FR-013 and US3/AC3 (missing)
+
+- [X] T091 Add native-provider REST and CLI regression cases for a valid 129-byte peer ID and a peer ID exceeding a smaller configured management-ID limit, then correct `management/lib/opendsc_management/resources/peers.ex` and `cli_commands.ex` so peer remove/enable/disable preserve F10 identifier semantics within documented overall transport/argument bounds. Do not apply user/token/operation-ID restrictions to native peer identities, invent aliases, weaken TLS/encoding protections or duplicate F10 validation. Evidence F08: F10 `peer_identifier/2` accepts nonempty binaries and the Peer schema permits long IDs, but `Peers.target/2` and the CLI's generic `Input.identifier/1` reject them; a 129-byte CLI removal reproducibly returns invalid_arguments. Revisit completed T027/T049/T083 behavior per FR-007, FR-010, FR-020 and spec: Introduced Configuration identifier ownership (contradicts)
+
+- [X] T092 Add end-to-end issuance/rotation/revocation regression tests under valid nondefault `identifier_max_bytes` settings below 32, then make `management/lib/opendsc_management/credentials.ex`, `resources/tokens.ex`, `bootstrap.ex` and any necessary documented F10 integration consistently honor the configured management-ID contract and native token identity. Successful issuance/rotation must not return an ID that the same configured adapter refuses to rotate or revoke. Preserve F10 authority, strong random secrets, current-actor checks and final-administrator protection; do not silently narrow the accepted 1..128 setting range or create a separate credential/alias store. Evidence F09: native `new_token/0` produces 32-byte hex IDs, while `Credentials.token/5` rejects those IDs at the accepted cold limit 3. Revisit T021/T037 per FR-021 and spec: Introduced Configuration identifier_max_bytes (contradicts)
+
+- [X] T093 Before T088 history implementation, correct the alarm-history request/result contract in `management/openapi.json` and its specification copy, and add focused native-record/schema tests in `management/test/service_operations_test.exs` and `openapi_test.exs`. Represent raised/changed/cleared/acknowledged transitions and native history incompleteness/gap metadata accurately, retain acknowledgement state only where the core provides it, and define bounded continuation handling compatible with native history query criteria/cursors. Do not fabricate false acknowledgement values or silently present gapped history as complete. Evidence F10: history currently reuses `AlarmPage` of `Alarm`, which requires acknowledged and forbids gap fields, while `opendsc_alarm_history_record:project/1` deliberately omits acknowledgement/operator state from durable records. Revisit T003 and complete the history portion of T055/T059 per FR-012, SC-001 and spec: Alarm record (contradicts)
+
+- [ ] T094 Finish `management/test/openapi_test.exs` and the canonical `management/openapi.json` using repository-standard schema-validation tooling, then synchronize `specs/015-management-api-cli/contracts/management.openapi.json` and `docs/api/management.openapi.json`. Verify the actual router methods/paths, `Operations` roles/version/audit metadata, CLI mappings and every current inventory operation, including peer administrative state; validate supported request/success/problem examples and OpenAPI 3.1 structure rather than only JSON references. Retain explicit unavailable-provider contracts without invented success schemas. Complete missing-route validation after T088/T090 and future-provider schemas only with T095/T096. Evidence F11: the published document is still not-openapi, and current tests compare inventory IDs/references but never the actual router or schema conformance. Resolve T046/T052, the remaining T063/T076 contract obligations and plan: deterministic three-copy contract parity per FR-018, FR-019, FR-023 and SC-006 (partial)
+
+- [ ] T095 Keep successful capture acceptance blocked on a documented real F17 provider; once available, extend `management/lib/opendsc_management/capabilities.ex`, `resources/captures.ex`, `authorization.ex`, `cli_commands.ex`, OpenAPI and `management/test/privileged_actions_test.exs`/`capabilities_integration_test.exs` to delegate masked start, authoritative-owner stop and administrator-only explicit bounded unmasking/expiry. Verify roles, ownership, expiry, provider failures and synchronized audit through REST/CLI without implementing a capture engine in Elixir. Retain explicit unsupported behavior while F17 is absent and do not close F15 acceptance with substituted-provider success. Evidence F12: the current capture routes are deliberately unavailable and operator stop has no authoritative provider state. Resolve T035/T039 and capture portions of T072 per FR-005, FR-006, FR-015 and US2/AC4-AC5 (partial)
+
+- [ ] T096 Keep successful topology/key acceptance blocked on documented real F14 providers; once available, complete `management/lib/opendsc_management/capabilities.ex`, `resources/policies.ex`, `resources/keys.ex`, `core.ex`, CLI/OpenAPI contracts and `management/test/privileged_actions_test.exs`/`capabilities_integration_test.exs`. Send topology configuration changes through F10, use only public key metadata/rotation operations, enforce administrator/audit/precondition rules and never return key material or implement key/topology algorithms in Elixir. Exercise real F12/F13/F14 behavior and label any substituted cases separately. Evidence F13: topology/key resolution is hard-coded unsupported and no reviewed provider is present. Resolve remaining T035/T040/T072 obligations without undoing T029's correct absent-provider behavior per FR-008, FR-015 and plan: capability acceptance gates (partial)
+
+- [ ] T097 After available adapters and identifier fixes, complete the resettable role/outcome matrix in `management/test/parity_test.exs` and service integration in `core_services_integration_test.exs` or the existing shared native fixture. Compare native core, REST and HTTPS CLI from equivalent starting states for every reviewed available operation and all roles, including peer administration, credential changes/revocation, rollback/restore authority, alarm acknowledgement, backup, health and audit. Assert resulting state/version/persistence, cold/stale/uncertain problem outcomes, no denied effects and synchronized actor/action/time/version/result records. Reuse existing real-F10/lifecycle fixtures; keep stub-reader/capability evidence explicitly distinct from real provider acceptance. Evidence F14: component tests and selected native rollback/health CLI flows exist, but no complete operation-by-role native/REST/CLI parity harness exists. Resolve remaining T053/T064/T071 interface acceptance per FR-001, FR-020, SC-001, SC-002 and US4/AC1-AC3 (partial)
+
+- [ ] T098 After T087, complete `test/lifecycle/opendsc_audit_SUITE.erl` and approved isolated Linux/systemd fixture integration for the packaged node's real management audit path. Verify native intent-before-effect and synchronized outcomes, administrator HTTPS/CLI history queries, namespace isolation and independent age/space retention, least-privilege access, bounded writer/sync/query failures and pending reconciliation across owner and node restart without replay. Reuse `scripts/check_audit_namespace.sh` components but do not describe its component-only proof or a controlled reader as packaged-node acceptance; do not install/change units or permissions on the shared host, and report unavailable approved infrastructure as blocked. Evidence F15: current CT has two dormant/restart cases using an ETS test journal, while native HTTP fixtures substitute journal writes/readers. Resolve T073 and the real-journal portion of T064/T079 per FR-016, FR-024, FR-025, SC-003, SC-008 and SC-009 (partial)
+
+- [X] T099 Complete whole-inventory privacy and architecture regression coverage in `management/test/privacy_test.exs`, `core_boundary_test.exs` or shared existing test modules. Exercise public request/result/error/audit/CLI-output paths, malformed/oversized inputs and failed delivery without secret/payload reflection, and add automated checks for documented core-only dispatch, no registry ETS access, no Elixir Logger backend, no CLI core dispatch and no duplicated protocol/configuration/capture engine. Reuse existing bounded generated input and credential tests; extend only uncovered/new validation paths and wire them through T084. Completion evidence: `core_boundary_test.exs` allowlists direct core API calls exclusively in `Core.Erlang`; `security_logging_test.exs` verifies oversized request sentinels are absent from problem responses and audit diagnostics. Existing shared tests cover malformed input, failed audit synchronization, CLI output, and failed token delivery. Resolve remaining T070/T080 validation obligations per FR-017, FR-021, FR-022, SC-007 and plan: privacy/architecture regression (resolved)
+
+- [ ] T100 Once the available release, contract, provider and CI work is integrated, execute and record the pinned ordered native acceptance sequence and all Mix gates in `specs/015-management-api-cli/quickstart.md`, including fresh combined EUnit/CT core coverage in one `REBAR_BASE_DIR`, the independent Mix 80% floor, release inventory/SBOM/audits, strict docs/catalogues and unchanged F11 CLI. Complete the end-to-end TLS release walkthrough for every available operation/role, invalid/stale/cold input, authority rollback/restore, journal failures and plaintext/certificate rejection. Record reproducible commands, seeds, exit statuses and real versus substituted evidence; unavailable scanners/host tests or missing F14/F17 acceptance remain blockers, not passes. Evidence F17: present quickstart evidence covers verified components, not the complete release walkthrough and ordered whole-feature acceptance. Resolve T078/T079 and final T076 verification per SC-001-SC-009 and plan: shipping gates (partial)

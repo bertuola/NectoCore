@@ -128,7 +128,15 @@ or REST/CLI acceptance.
 - **Alternatives considered**: Calling core APIs directly from the CLI bypasses the common REST authorization/error contract; relying on only one audit task leaves a different dependency-check gap.
 - **Evidence**: MixAudit provides `mix deps.audit`; Hex provides `mix hex.audit`. The existing repository dependency checks explicitly fail on incomplete runtime/build/docs/test inventories.
 
-### Mix coverage
+### CLI URI preservation follow-up (2026-11-17)
+
+- **Evidence**: A real TLS request for `/v1/users/%2E%2E` reached `/v1/` using pinned OTP 29.1.2. Installed `httpc` abstract code confirms unconditional `uri_string:normalize/2` before request construction; its public API offers no disabling option.
+- **Decision**: Use Mint's public HTTP/1 API with a single passive TLS connection and no retry or redirect layer. Send the encoded target directly; do not normalize, double-decode identifiers or implement an HTTP codec. Connect, send and receive share one monotonic deadline; parser/header and accumulated-body limits bound responses. Always close the connection.
+- **Verified replacement**: Mint 1.11.0, Apache-2.0, Elixir `~> 1.15`, HPAX `~> 1.1` (already locked at 1.1.0). Official release checksum: `c6279ba2d6aa3a383a1d4cfbe7b59f42e6efd400f58d8e2acfeac48a438693ab`. Both dependency inventories now record the exact pin. System roots plus optional additional certificates, peer verification, HTTPS hostname matching and TLS 1.2/1.3 remain mandatory.
+- **Resolution**: The initial fetch was denied when approval was unavailable; the ordinary fetch succeeded on resumption. The retained real-TLS wire test is no longer skipped: encoded dot segments, reserved characters, prefixes and queries arrive unchanged. T044/T045/T047 pass; full native-provider and deployed-release parity remain separate gates.
+- **Audit follow-up**: Hex reported [CVE-2026-120287](https://osv.dev/vulnerability/EEF-CVE-2026-120287) for existing Plug 1.20.3 while MixAudit reported no findings. The advisory and official Hex metadata identify 1.20.4 as the fixed patch. Plug 1.20.4 is now pinned/checksummed without unrelated upgrades; both scanners pass. This does not substitute for the unfinished release inventory/audit integration.
+
+### Mix coverage gate
 
 - **Decision**: Use Mix's built-in coverage tool with `test_coverage: [summary: [threshold: 80]]` and the requested `mix test --cover --warnings-as-errors` command.
 - **Rationale**: Verified against the installed pinned `mix help test`: native coverage exits with status 1 when total coverage falls below the configured threshold. It provides the constitution's 80% gate without another coverage dependency; the earlier assertion that native coverage was report-only was incorrect.

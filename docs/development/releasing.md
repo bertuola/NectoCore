@@ -107,3 +107,17 @@ Diameter peer or a production-like systemd host. Independent-stack
 interoperability is optional; the systemd-host check is a separate deployment
 validation. Record any such results in
 [`docs/interop/f11-lifecycle.md`](../interop/f11-lifecycle.md).
+
+## F15 management artifacts
+
+The Linux release hook builds the HTTPS management CLI and stages only the
+locked management runtime applications alongside the native core release.
+The path-dependent `opendsc` application is supplied by the single native
+release graph, not copied from the Mix build. The separate F11 backup CLI
+remains at `bin/opendsc-backup`; the management client is
+`bin/opendsc-management`. Both artifacts follow `REBAR_BASE_DIR` (default
+`_build`) for their build outputs. The management listener remains disabled by
+default; enabling it requires the TLS, F10 authority, and synchronized audit
+prerequisites in the [deployment guide](../deployment.md#f15-management-service).
+The release build and deployed-host startup acceptance remain open, so staged
+artifacts are not yet a supported production release.

@@ -187,6 +187,8 @@ defmodule OpenDSC.Management.InputTest do
   test "management identifiers honor byte and UTF-8 boundaries without changing peer rules" do
     valid = String.duplicate(<<195, 169>>, 64)
     assert Input.identifier(valid) == {:ok, valid}
+    assert Input.peer_identifier("peer\n") == {:ok, "peer\n"}
+    assert Input.peer_identifier("peer\0") == {:error, :invalid_request}
 
     for value <- ["", valid <> "a", <<255>>, "user\n", "user\0", "user" <> <<127>>] do
       assert Input.identifier(value) == {:error, :invalid_request}

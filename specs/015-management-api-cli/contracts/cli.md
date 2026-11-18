@@ -17,26 +17,53 @@ the available options.
 | `--format json\|text` | Select output format; defaults to text |
 | `--timeout-ms N` | Bound the HTTP request; timeout is reported as an uncertain result, never success |
 | `--token-output PATH` | Required for token create/rotate: exclusively create a mode-0600 file, reject existing files/symlinks before issuing the request, and write the one-time token without printing it |
+| `--limit N`, `--cursor VALUE` | Continuation only for operations declaring pagination in OpenAPI; limit 1..100, cursor at most 4096 bytes |
+| `--from N`, `--until N` | Required only for `alarms history`; half-open Unix-microsecond bounds in 0..9223372036854775807 with `until > from` |
 | `--help` | Show commands and all available options |
 
 ## Commands and role policy
 
-| CLI command group | REST operations | Minimum role |
+| CLI command | REST method and path | Minimum role |
 |---|---|---|
-| `health live`, `health ready` | GET `/health/live`, `/health/ready` | viewer |
-| `peers list`, `peers add`, `peers remove`, `peers enable`, `peers disable` | `/peers*` | viewer for list; administrator for changes |
-| `routes show`, `routes replace` | `/routes` | viewer for show; administrator for change |
-| `screening show`, `screening replace` | `/policies/screening` | viewer for show; administrator for change |
-| `topology show`, `topology replace` | `/policies/topology-hiding` | viewer for show; administrator for change |
-| `backends show`, `backends replace` | `/backend-bindings` | viewer for show; administrator for change |
-| `config versions`, `config view`, `config rollback` | `/configuration/versions*`, `/configuration/rollback` | viewer for reads; operator for rollback |
-| `alarms active`, `alarms history`, `alarms acknowledge` | `/alarms/*` | viewer for reads; operator for acknowledgement |
-| `backup list`, `backup view`, `backup create`, `backup restore` | `/backups*` | viewer for list/view; administrator for create/restore |
-| `capture start`, `capture stop` | `/captures*` | operator for masked actions; administrator for unmasked start |
-| `users list`, `users set-role` | `/users*` | administrator |
-| `tokens create`, `tokens rotate`, `tokens revoke` | `/tokens*` | administrator |
-| `keys list`, `keys rotate` | `/keys*` | administrator; only operations documented by F14 are exposed |
-| `audit history` | GET `/audit` | administrator |
+| `health live` | GET `/v1/health/live` | viewer |
+| `health ready` | GET `/v1/health/ready` | viewer |
+| `peers list` | GET `/v1/peers` | viewer |
+| `peers add` | POST `/v1/peers` | administrator |
+| `peers remove PEER_ID` | DELETE `/v1/peers/{peer_id}` | administrator |
+| `peers enable PEER_ID` | PUT `/v1/peers/{peer_id}/administrative-state` | administrator |
+| `peers disable PEER_ID` | PUT `/v1/peers/{peer_id}/administrative-state` | administrator |
+| `routes show` | GET `/v1/routes` | viewer |
+| `routes replace` | PUT `/v1/routes` | administrator |
+| `screening show` | GET `/v1/policies/screening` | viewer |
+| `screening replace` | PUT `/v1/policies/screening` | administrator |
+| `topology show` | GET `/v1/policies/topology-hiding` | viewer |
+| `topology replace` | PUT `/v1/policies/topology-hiding` | administrator |
+| `backends show` | GET `/v1/backend-bindings` | viewer |
+| `backends replace` | PUT `/v1/backend-bindings` | administrator |
+| `config versions` | GET `/v1/configuration/versions` | viewer |
+| `config view VERSION` | GET `/v1/configuration/versions/{version}` | viewer |
+| `config rollback VERSION` | POST `/v1/configuration/rollback` | operator; administrator when credential authority changes |
+| `alarms active` | GET `/v1/alarms/active` | viewer |
+| `alarms history --from FROM --until UNTIL` | GET `/v1/alarms/history` | viewer |
+| `alarms acknowledge ALARM_ID` | POST `/v1/alarms/{alarm_id}/acknowledge` | operator |
+| `backup list` | GET `/v1/backups` | viewer |
+| `backup view BACKUP_ID` | GET `/v1/backups/{backup_id}` | viewer |
+| `backup create` | POST `/v1/backups` | administrator |
+| `backup restore BACKUP_ID` | POST `/v1/backups/{backup_id}/restore` | administrator |
+| `capture start` | POST `/v1/captures` | operator masked; administrator may request unmasked |
+| `capture stop CAPTURE_ID` | DELETE `/v1/captures/{capture_id}` | owner operator; administrator |
+| `users list` | GET `/v1/users` | administrator |
+| `users set-role USER_ID ROLE` | PUT `/v1/users/{user_id}` | administrator |
+| `tokens create USER_ID ROLE` | POST `/v1/tokens` | administrator |
+| `tokens revoke TOKEN_ID` | DELETE `/v1/tokens/{token_id}` | administrator |
+| `tokens rotate TOKEN_ID` | POST `/v1/tokens/{token_id}/rotate` | administrator |
+| `keys list` | GET `/v1/keys` | administrator; unavailable until the F14 provider exists |
+| `keys rotate` | POST `/v1/keys/rotate` | administrator; unavailable until the F14 provider exists |
+| `audit history` | GET `/v1/audit` | administrator |
+
+Capture routes likewise return an explicit unavailable result until F17 supplies
+the provider; the CLI does not claim capture success or provide capture engine
+behavior.
 
 The command names and REST path/method inventory are tested for parity. A
 forbidden or failed operation exits non-zero, writes no success-shaped output,
@@ -49,3 +76,77 @@ replay issuance or claim that the credential was never created.
 Operator rollback is denied when the effective change includes management
 users, roles, enabled states, or credentials. Administrator authorization and
 the current expected version are required for such a rollback.
+
+## Executable and positional arguments
+
+Build from the repository root with `bash scripts/build_management.sh .`.
+The production executable is `_build/management/opendsc-management`; the F11
+`_build/cli/opendsc-backup` remains separately buildable and unchanged.
+`--help` lists every command and option without requiring credentials or
+starting the core.
+
+| Commands | Required positional arguments |
+|---|---|
+| `peers remove`, `peers enable`, `peers disable` | `PEER_ID` |
+| `config view`, `config rollback` | Positive `VERSION` |
+| `alarms acknowledge` | `ALARM_ID` |
+| `backup view`, `backup restore` | `BACKUP_ID` |
+| `capture stop` | `CAPTURE_ID` |
+| `tokens create` | `USER_ID ROLE` |
+| `tokens rotate`, `tokens revoke` | `TOKEN_ID` |
+| `users set-role` | `USER_ID ROLE` |
+
+Other commands take no positional arguments. Roles are exactly `viewer`,
+`operator` and `administrator`; identifiers are bounded UTF-8 path segments.
+Alarm history requires `--from` and `--until` as Unix timestamps in
+microseconds; `until` is exclusive and must be greater than `from`. Optional
+`--limit` and `--cursor` continue a bounded history page.
+`peers add`, `routes replace`, `screening replace` and `backends replace`
+consume one JSON object from stdin matching the corresponding OpenAPI request
+schema. Input is limited to 1 MiB, depth 32 and the selected timeout; duplicate
+object keys are rejected. No credential, payload or configuration JSON belongs
+in command-line arguments.
+
+An HTTPS URL is mandatory except for help. Additional CA certificates supplement
+system roots; certificate and hostname verification cannot be disabled.
+Redirects and automatic retries are disabled. `--expected-version` becomes a
+strong quoted `If-Match`; the server remains the precondition authority.
+
+Exactly one token source may be configured. A set `OPENDSC_TOKEN` conflicts
+with `--token-file`, even if the variable is empty. Environment tokens have
+exactly 43 Base64URL characters; files may add one trailing LF. On Linux, input
+files must be owned by the process user, mode 0600, regular and single-link;
+symlinks, hard links and changing descriptor/path identities are rejected.
+Token-output ancestors must be root/process-user controlled and not unsafe
+writable directories (root-owned sticky directories are allowed). A private
+staging directory and atomic hard link prevent both overwrite and a
+pre-chmod readable-file window. No process-wide umask is changed.
+
+## Output and current acceptance
+
+JSON emits the public result/problem document; text adds a short result label.
+Definite successful results go to stdout. Problems and unconfirmed results go
+to stderr. Tokens/digests and private raw exceptions are never printable.
+Issuance metadata is printed only after protected token-file synchronization;
+failed post-issuance delivery retains the operation ID/version where safe,
+reports uncertainty and never retries.
+
+| Exit | Meaning |
+|---|---|
+| 0 | Definite success; native version/outcome/persistence fields remain visible |
+| 1 | API rejection or definite structured client/input failure, including cold restart-required changes |
+| 2 | Invalid CLI arguments or credential-output preflight failure; no issuance request |
+| 3 | Pending/uncertain completion, unsafe response or failed post-issuance delivery |
+
+Parse errors list available options without reflecting arguments. A fixed
+`cli_warning: token_output_cleanup_failed` extension reports failed local
+reservation cleanup while preserving the original REST problem code and valid
+JSON.
+
+**Verified transport:** exact Mint 1.11.0 sends encoded path segments, optional
+base-path prefixes and queries unchanged on one passive HTTP/1 TLS connection.
+It does not normalize identifiers, follow redirects or replay requests.
+Connect/send/receive share one monotonic deadline; timeout closes the connection
+but does not prove a mutation was unapplied. Header/parser and 1 MiB body limits
+bound responses. The retained real-wire regression runs and passes. T047 is
+complete; complete CLI/native-provider and deployed-release parity remain open.

@@ -16,6 +16,9 @@ reading and validate the encoded archive before publication.
 | `bootstrap_file` | `create/1` | Absolute regular file, at most 1 MiB |
 | `key_file` | `create/1`, `restore/1` | Service-account-owned regular file, mode `0600`, exactly 32 bytes |
 | `output` | `create/1` | New absolute artifact path in a service-account-owned `0700` directory outside release/repository roots |
+| `backup_directory` | `create_managed/0`, `list/1`, `metadata/1`, `restore_managed/2` | Cold F10 bootstrap path; service-account-owned directory, mode `0700`, outside release/repository roots |
+| `backup_key_file` | managed operations | Cold F10 bootstrap path; service-account-owned regular file, mode `0600`, exactly 32 bytes |
+| `backup_bootstrap_file` | `create_managed/0` | Cold F10 bootstrap path to the exact bootstrap file archived by F11 |
 | `input` | `verify/1`, `restore/1` | Service-account-owned regular encrypted artifact, mode `0600`, within the fixed artifact bound |
 | `release_root` | `create/1` | Absolute release root used to reject in-release output |
 | `repository_root` | `create/1` | Optional absolute repository root; detected from the working directory when omitted |
@@ -28,12 +31,19 @@ reading and validate the encoded archive before publication.
 | --- | --- | --- | --- | --- | --- | --- |
 | peers_file | bootstrap | Nonempty filesystem path | required | Nonempty path without NUL; unreadable or invalid sources fail explicitly | cold | startup failure |
 | config_state_dir | bootstrap | Absolute filesystem path | required | Private absolute directory outside release artifacts; no NUL | cold | startup failure |
+| backup_directory | bootstrap | Absolute filesystem path | /var/lib/opendsc/backups | Service-account-owned directory with mode 0700, outside release and repository roots | cold | startup failure |
+| backup_key_file | bootstrap | Absolute filesystem path | /var/lib/opendsc/backup.key | Service-account-owned regular file with mode 0600 containing exactly 32 bytes | cold | startup failure |
+| backup_bootstrap_file | bootstrap | Absolute filesystem path | /etc/opendsc/sys.config | Existing regular bootstrap file readable by the service account; bounded to 1 MiB | cold | startup failure |
 """.
 
 -export([
     limits/0,
     create/1,
+    create_managed/0,
     verify/1,
+    list/1,
+    metadata/1,
+    restore_managed/2,
     restore/1,
     recover_restore/1,
     offline_snapshot/1,
@@ -91,6 +101,9 @@ reading and validate the encoded archive before publication.
 -define(MAX_RESTORE_JOURNAL_BYTES, (2 * ?MIB)).
 -define(MAX_SOURCE_MEMBERS, 25).
 -define(MAX_MEMBERS, 32).
+-define(MAX_MANAGEMENT_BACKUPS, 10000).
+-define(MANAGEMENT_PAGE_MAX, 100).
+-define(MANAGEMENT_BACKUP_ID_BYTES, 32).
 
 -doc "Return the immutable backup source, plaintext, chunk, member, and encrypted-artifact limits. Introduced in 0.1.0.".
 -spec limits() -> limits().
@@ -189,6 +202,42 @@ create(_) ->
     {error, invalid_options}.
 
 -doc """
+Create an encrypted online backup in the configured protected directory.
+The F10 snapshot, key, bootstrap path and output path are selected server-side;
+the generated backup identifier is the only result that leaves this module.
+Introduced in 0.1.0. F15 addition.
+""".
+-spec create_managed() -> {ok, map()} | {error, term()}.
+create_managed() ->
+    case opendsc_config:backup_settings() of
+        {ok, Settings} ->
+            case opendsc_config:backup_snapshot() of
+                {ok, Snapshot} ->
+                    BackupId = binary:encode_hex(crypto:strong_rand_bytes(16), lowercase),
+                    Directory = maps:get(backup_directory, Settings),
+                    Output = filename:join(Directory, binary_to_list(BackupId) ++ ".odsc"),
+                    case release_root() of
+                        {ok, ReleaseRoot} ->
+                            Options = #{
+                                bootstrap_file => maps:get(backup_bootstrap_file, Settings),
+                                key_file => maps:get(backup_key_file, Settings),
+                                output => Output,
+                                release_root => ReleaseRoot,
+                                external_files => [],
+                                backup_id => BackupId
+                            },
+                            create_from_snapshot(Snapshot, Options);
+                        {error, _} = Error ->
+                            Error
+                    end;
+                {error, Reason} ->
+                    {error, {snapshot_unavailable, Reason}}
+            end;
+        {error, _} = Error ->
+            Error
+    end.
+
+-doc """
 Authenticate and validate a complete backup without extracting or publishing
 files. Returns bounded artifact metadata only.
 Introduced in 0.1.0.
@@ -196,6 +245,7 @@ Introduced in 0.1.0.
 -spec verify(map()) ->
     {ok, #{
         backup_id := binary(),
+        created_at := binary(),
         release_version := binary(),
         config_generation := pos_integer(),
         file_count := pos_integer()
@@ -214,6 +264,7 @@ verify(#{input := _, key_file := _} = Options) ->
                                 ok ->
                                     {ok, #{
                                         backup_id => maps:get(backup_id, Manifest),
+                                        created_at => maps:get(created_at, Manifest),
                                         release_version => maps:get(release_version, Manifest),
                                         config_generation => maps:get(
                                             config_generation, Manifest
@@ -234,6 +285,101 @@ verify(_) ->
     {error, invalid_options}.
 
 -doc """
+List verified backups from the protected server-owned backup directory.
+Options contain only `limit` (1..100) and an opaque backup-ID `cursor`.
+Filesystem paths and encryption credentials are read from trusted application
+configuration and are never accepted from the query. Corrupt artifacts fail
+the whole page instead of being silently omitted.
+Introduced in 0.1.0. F15 addition.
+""".
+-spec list(map()) ->
+    {ok, #{items := [map()], next_cursor := binary() | undefined}}
+    | {error, invalid_options | invalid_backup_id | invalid_backup_directory | term()}.
+list(Options) when is_map(Options) ->
+    case maps:keys(Options) -- [limit, cursor] of
+        [] ->
+            case management_page_options(Options) of
+                {ok, Limit, Cursor} ->
+                    with_management_paths(fun(Directory, KeyFile) ->
+                        list_backups(Directory, KeyFile, Limit, Cursor)
+                    end);
+                {error, _} = Error ->
+                    Error
+            end;
+        _ ->
+            {error, invalid_options}
+    end;
+list(_) ->
+    {error, invalid_options}.
+
+-doc """
+Authenticate one identifier-scoped backup from the protected server-owned
+directory and return bounded metadata. The identifier cannot contain path
+separators; key and artifact paths remain server-owned.
+Introduced in 0.1.0. F15 addition.
+""".
+-spec metadata(binary()) -> {ok, map()} | {error, invalid_backup_id | not_found | term()}.
+metadata(BackupId) ->
+    case valid_management_backup_id(BackupId) of
+        true ->
+            with_management_paths(fun(Directory, KeyFile) ->
+                management_metadata(Directory, KeyFile, BackupId)
+            end);
+        false ->
+            {error, invalid_backup_id}
+    end.
+
+-doc """
+Restore an identifier-scoped backup using the configured F11 destinations.
+The expected active F10 version is checked before invoking the native restore.
+F11 retains its offline-only rule: a running manager returns `node_running`
+without publishing any files.
+Introduced in 0.1.0. F15 addition.
+""".
+-spec restore_managed(binary(), pos_integer()) -> {ok, map()} | {error, term()}.
+restore_managed(BackupId, ExpectedVersion) when
+    is_integer(ExpectedVersion), ExpectedVersion > 0
+->
+    case valid_management_backup_id(BackupId) of
+        false ->
+            {error, invalid_backup_id};
+        true ->
+            case metadata(BackupId) of
+                {ok, _} -> restore_managed_current(BackupId, ExpectedVersion);
+                {error, _} = Error -> Error
+            end
+    end;
+restore_managed(_, _) ->
+    {error, invalid_options}.
+
+restore_managed_current(BackupId, ExpectedVersion) ->
+    case {opendsc_config:backup_settings(), opendsc_config:snapshot()} of
+        {{ok, Settings}, {ok, #{version := ExpectedVersion}}} ->
+            Input = filename:join(
+                maps:get(backup_directory, Settings),
+                binary_to_list(BackupId) ++ ".odsc"
+            ),
+            case release_root() of
+                {ok, ReleaseRoot} ->
+                    restore(Settings#{
+                        input => Input,
+                        key_file => maps:get(backup_key_file, Settings),
+                        bootstrap_file => maps:get(backup_bootstrap_file, Settings),
+                        release_root => ReleaseRoot,
+                        external_files => []
+                    });
+                {error, _} = Error ->
+                    Error
+            end;
+        {{ok, _Settings}, {ok, #{version := CurrentVersion}}} ->
+            {error, {version_conflict, CurrentVersion}};
+        {{error, _} = Error, _} ->
+            Error;
+        {_, {error, _} = Error} ->
+            Error
+    end.
+
+-doc """
 Restore a fully authenticated backup to explicit local destinations while the
 configuration manager is stopped. The operation journals publication and
 rolls back before returning any publication failure.
@@ -252,6 +398,139 @@ restore(#{input := _, key_file := _, config_state_dir := _} = Options) ->
     end;
 restore(_) ->
     {error, invalid_options}.
+
+management_page_options(Options) ->
+    Limit = maps:get(limit, Options, 50),
+    Cursor = maps:get(cursor, Options, undefined),
+    case is_integer(Limit) andalso Limit >= 1 andalso Limit =< ?MANAGEMENT_PAGE_MAX of
+        false ->
+            {error, invalid_options};
+        true when Cursor =:= undefined ->
+            {ok, Limit, undefined};
+        true ->
+            case valid_management_backup_id(Cursor) of
+                true -> {ok, Limit, Cursor};
+                false -> {error, invalid_backup_id}
+            end
+    end.
+
+list_backups(Directory, KeyFile, Limit, Cursor) ->
+    case validated_management_directory(Directory) of
+        ok ->
+            case file:list_dir(Directory) of
+                {ok, Entries} when length(Entries) =< ?MAX_MANAGEMENT_BACKUPS ->
+                    Ids = lists:sort([
+                        BackupId
+                     || Entry <- Entries,
+                        {ok, BackupId} <- [management_backup_filename(Entry)],
+                        Cursor =:= undefined orelse BackupId > Cursor
+                    ]),
+                    Selected = lists:sublist(Ids, Limit + 1),
+                    HasMore = length(Selected) > Limit,
+                    PageIds = lists:sublist(Selected, Limit),
+                    case management_metadata_page(Directory, KeyFile, PageIds, []) of
+                        {ok, Items} ->
+                            NextCursor =
+                                case {HasMore, Items} of
+                                    {true, _} -> maps:get(backup_id, lists:last(Items));
+                                    _ -> undefined
+                                end,
+                            {ok, #{items => Items, next_cursor => NextCursor}};
+                        {error, _} = Error ->
+                            Error
+                    end;
+                {ok, _Entries} ->
+                    {error, too_many_backups};
+                {error, Reason} ->
+                    {error, {backup_directory_unavailable, Reason}}
+            end;
+        {error, _} = Error ->
+            Error
+    end.
+
+management_metadata_page(_Directory, _KeyFile, [], Items) ->
+    {ok, lists:reverse(Items)};
+management_metadata_page(Directory, KeyFile, [BackupId | Rest], Items) ->
+    case management_metadata(Directory, KeyFile, BackupId) of
+        {ok, Metadata} ->
+            management_metadata_page(Directory, KeyFile, Rest, [Metadata | Items]);
+        {error, _} = Error ->
+            Error
+    end.
+
+management_metadata(Directory, KeyFile, BackupId) ->
+    case validated_management_directory(Directory) of
+        ok ->
+            Input = filename:join(Directory, binary_to_list(BackupId) ++ ".odsc"),
+            case verify(#{input => Input, key_file => KeyFile}) of
+                {ok, #{backup_id := BackupId, created_at := CreatedAt,
+                    config_generation := Generation}} ->
+                    {ok, #{
+                        backup_id => BackupId,
+                        created_at => CreatedAt,
+                        configuration_version => Generation,
+                        verified => true
+                    }};
+                {ok, _} ->
+                    {error, invalid_backup_artifact};
+                {error, {source_stat_failed, enoent}} ->
+                    {error, not_found};
+                {error, {path_component_unavailable, enoent}} ->
+                    {error, not_found};
+                {error, _} = Error ->
+                    Error
+            end;
+        {error, _} = Error ->
+            Error
+    end.
+
+with_management_paths(Fun) ->
+    case opendsc_config:backup_settings() of
+        {ok, #{backup_directory := Directory, backup_key_file := KeyFile}} ->
+            Fun(Directory, KeyFile);
+        {error, not_ready} ->
+            case {
+                application:get_env(opendsc, backup_directory),
+                application:get_env(opendsc, backup_key_file)
+            } of
+                {{ok, Directory}, {ok, KeyFile}} -> Fun(Directory, KeyFile);
+                _ -> {error, backup_not_configured}
+            end
+    end.
+
+validated_management_directory(Directory) ->
+    case absolute_path(Directory) of
+        {ok, Path} ->
+            case {no_symlink_components(Path), output_directory_info(Path)} of
+                {ok, ok} -> ok;
+                {{error, _}, _} -> {error, invalid_backup_directory};
+                {_, {error, _}} -> {error, invalid_backup_directory}
+            end;
+        _ ->
+            {error, invalid_backup_directory}
+    end.
+
+management_backup_filename(Name) ->
+    case filename:extension(Name) of
+        ".odsc" ->
+            BackupId = list_to_binary(filename:rootname(Name, ".odsc")),
+            case valid_management_backup_id(BackupId) of
+                true -> {ok, BackupId};
+                false -> error
+            end;
+        _ ->
+            error
+    end.
+
+valid_management_backup_id(BackupId) when
+    is_binary(BackupId), byte_size(BackupId) =:= ?MANAGEMENT_BACKUP_ID_BYTES
+->
+    lists:all(
+        fun(Byte) -> (Byte >= $0 andalso Byte =< $9) orelse (Byte >= $a andalso Byte =< $f) end,
+        binary_to_list(BackupId)
+    );
+valid_management_backup_id(_) ->
+    false.
 
 -doc """
 Recover or roll back an interrupted restore journal. This is safe to call
@@ -498,9 +777,22 @@ verify_manifest_contents([File | Rest], Contents) ->
     end.
 
 create_from_snapshot(Snapshot, Options) ->
+    BackupId = maps:get(
+        backup_id,
+        Options,
+        binary:encode_hex(crypto:strong_rand_bytes(16), lowercase)
+    ),
+    case valid_management_backup_id(BackupId) of
+        false ->
+            {error, invalid_options};
+        true ->
+            create_from_snapshot(Snapshot, Options, BackupId)
+    end.
+
+create_from_snapshot(Snapshot, Options, BackupId) ->
     case capture_inputs(Options) of
         {ok, Output, Credential, KeyRecord, Bootstrap, BootstrapRecord, External, ExternalRecords} ->
-            case backup_files(Snapshot, Bootstrap, External) of
+            case backup_files(Snapshot, Bootstrap, External, BackupId) of
                 {ok, Files, Manifest} ->
                     case build_archive(Files, Manifest, Credential) of
                         {ok, Artifact} ->
@@ -1360,7 +1652,8 @@ backup_files(
         last_known_good := LkgBytes
     },
     Bootstrap,
-    External
+    External,
+    BackupId
 ) when is_integer(Generation), Generation > 0 ->
     case {
         decode_document(PrimaryBytes),
@@ -1380,7 +1673,7 @@ backup_files(
                      || File <- Files
                     ],
                     case {validate_sources(SourceSizes), validate_member_count(length(Files) + 1)} of
-                        {ok, ok} -> create_manifest(Generation, SchemaVersion, Files);
+                        {ok, ok} -> create_manifest(Generation, SchemaVersion, Files, BackupId);
                         {{error, _} = Error, _} -> Error;
                         {_, {error, _} = Error} -> Error
                     end;
@@ -1438,12 +1731,12 @@ valid_snapshot(Generation, Primary, LastKnownGood, History) ->
 source_file(Kind, RelativePath, Bytes, Mode) ->
     #{kind => Kind, relative_path => RelativePath, bytes => Bytes, mode => Mode}.
 
-create_manifest(Generation, SchemaVersion, Files) ->
+create_manifest(Generation, SchemaVersion, Files, BackupId) ->
     case release_version() of
         {ok, ReleaseVersion} ->
             Manifest = #{
                 format_version => 1,
-                backup_id => binary:encode_hex(crypto:strong_rand_bytes(16), lowercase),
+                backup_id => BackupId,
                 created_at => list_to_binary(
                     calendar:system_time_to_rfc3339(erlang:system_time(second), [
                         {unit, second}, {offset, "Z"}
@@ -1540,6 +1833,17 @@ capture_inputs(_) ->
 
 find_repository_root() ->
     find_repository_root(filename:absname(".")).
+
+release_root() ->
+    case code:lib_dir(opendsc) of
+        Library when is_list(Library) ->
+            case filename:basename(filename:dirname(Library)) of
+                "lib" -> {ok, filename:dirname(filename:dirname(Library))};
+                _ -> {ok, filename:absname(Library)}
+            end;
+        _ ->
+            {error, release_root_unavailable}
+    end.
 
 find_repository_root("/") ->
     undefined;
@@ -1925,7 +2229,8 @@ publish_backup(Output, ReleaseRoot, RepositoryRoot, Artifact, Manifest) ->
                                                 generation => maps:get(
                                                     config_generation, Manifest
                                                 ),
-                                                backup_id => maps:get(backup_id, Manifest)
+                                                backup_id => maps:get(backup_id, Manifest),
+                                                created_at => maps:get(created_at, Manifest)
                                             }};
                                         {error, _} = Error ->
                                             cleanup_publication(OutputPath, Temporary, Error)

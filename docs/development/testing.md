@@ -240,3 +240,16 @@ Keep the exact command, runtime, exits and remaining gaps in the
 Windows loopback results are not Linux acceptance. F1 has 57 completed tasks
 and one waived T051, not formal closure. F2 remains 58/76 with integration and
 release blocked; isolated approved F3 work does not close those gates.
+
+## F15 management verification
+
+The separately built management project uses the pinned Elixir/Mix 1.20.5.
+From `management/`, run `mix format --check-formatted`,
+`mix compile --warnings-as-errors`, `mix test --cover --warnings-as-errors`,
+`mix dialyzer --force-check`, `mix docs --warnings-as-errors`,
+`mix deps.audit`, and `mix hex.audit`. The Mix test profile enforces its own
+80% coverage floor. The release-artifact tests verify the HTTPS CLI, locked
+runtime-app staging, the independent F11 backup CLI, and nondefault
+`REBAR_BASE_DIR` outputs; they do not prove a successful deployed release or
+host-level audit acceptance. CI runs these management gates separately from
+the ordered native acceptance sequence above.

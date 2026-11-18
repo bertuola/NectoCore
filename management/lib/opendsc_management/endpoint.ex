@@ -4,7 +4,7 @@ defmodule OpenDSC.Management.Endpoint do
 
   This Plug receives server-owned cold settings, never request-selected
   providers or identities. TLS paths and other bootstrap details do not enter
-  request context. Resource routes remain closed until the foundation gate.
+  request context. Only implemented resource routes are dispatched.
 
   ## Configuration
 
@@ -26,7 +26,7 @@ defmodule OpenDSC.Management.Endpoint do
   @impl true
   def init(settings), do: Keyword.take(settings, @limits)
 
-  @doc "Attach immutable cold limits and invoke the fail-closed router."
+  @doc "Attach immutable cold limits and invoke the HTTPS-only authenticated router."
   @impl true
   def call(conn, settings) do
     conn

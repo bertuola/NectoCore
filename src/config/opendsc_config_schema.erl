@@ -11,6 +11,9 @@
     "| listen_address | bootstrap | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1 | cold | startup failure |\n",
     "| peers_file | bootstrap | Nonempty filesystem path | required | Nonempty path without NUL; unreadable or invalid sources fail explicitly | cold | startup failure |\n",
     "| config_state_dir | bootstrap | Absolute filesystem path | required | Private absolute directory outside release artifacts; no NUL | cold | startup failure |\n",
+    "| backup_directory | bootstrap | Absolute filesystem path | /var/lib/opendsc/backups | Service-account-owned directory with mode 0700, outside release and repository roots | cold | startup failure |\n",
+    "| backup_key_file | bootstrap | Absolute filesystem path | /var/lib/opendsc/backup.key | Service-account-owned regular file with mode 0600 containing exactly 32 bytes | cold | startup failure |\n",
+    "| backup_bootstrap_file | bootstrap | Absolute filesystem path | /etc/opendsc/sys.config | Existing regular bootstrap file readable by the service account; bounded to 1 MiB | cold | startup failure |\n",
     "| application_modules | bootstrap | Application-Id to OTP alias/dictionary map | S6a | Each entry has a unique atom alias and a loaded release dictionary module exporting msg_header/1 and msg_name/2; every backend Application-Id must be mapped | cold | startup failure |\n",
     "| config_history_limit | bootstrap | Positive integer | 10 | Greater than zero | cold | startup failure |\n",
     "| config_persist_retry_ms | bootstrap | Integer (ms) | 5000 | 1 through 3600000 | cold | startup failure |\n",
@@ -93,6 +96,9 @@
     peers_file := file:filename_all(),
     listen_port := 1..65535,
     config_state_dir := file:filename_all(),
+    backup_directory := file:filename_all(),
+    backup_key_file := file:filename_all(),
+    backup_bootstrap_file := file:filename_all(),
     config_history_limit := pos_integer(),
     config_persist_retry_ms := 1..3600000,
     listener_catalogue := map(),
@@ -280,21 +286,55 @@ schema() ->
             <<"IPv4 or IPv6 accepted by inet:parse_address/1">>,
             [opendsc_config]
         ),
-        bootstrap_schema(
-            peers_file,
-            <<"Nonempty filesystem path">>,
-            none,
-            required,
-            <<"Nonempty path without NUL; unreadable or invalid sources fail explicitly">>,
-            [opendsc_backup, opendsc_config, opendsc_config_store]
+        manager_reader(
+            bootstrap_schema(
+                peers_file,
+                <<"Nonempty filesystem path">>,
+                none,
+                required,
+                <<"Nonempty path without NUL; unreadable or invalid sources fail explicitly">>,
+                [opendsc_backup, opendsc_config, opendsc_config_store]
+            )
         ),
-        bootstrap_schema(
-            config_state_dir,
-            <<"Absolute filesystem path">>,
-            none,
-            required,
-            <<"Private absolute directory outside release artifacts; no NUL">>,
-            [opendsc_backup, opendsc_config, opendsc_config_store]
+        manager_reader(
+            bootstrap_schema(
+                config_state_dir,
+                <<"Absolute filesystem path">>,
+                none,
+                required,
+                <<"Private absolute directory outside release artifacts; no NUL">>,
+                [opendsc_backup, opendsc_config, opendsc_config_store]
+            )
+        ),
+        manager_reader(
+            bootstrap_schema(
+                backup_directory,
+                <<"Absolute filesystem path">>,
+                none,
+                <<"/var/lib/opendsc/backups">>,
+                <<"Service-account-owned directory with mode 0700, outside release and repository roots">>,
+                [opendsc_backup]
+            )
+        ),
+        manager_reader(
+            bootstrap_schema(
+                backup_key_file,
+                <<"Absolute filesystem path">>,
+                none,
+                <<"/var/lib/opendsc/backup.key">>,
+                <<"Service-account-owned regular file with mode 0600 containing exactly 32 bytes">>,
+                [opendsc_backup]
+            )
+        ),
+        manager_reader(
+            bootstrap_schema(
+                backup_bootstrap_file,
+                <<"Absolute filesystem path">>,
+                none,
+                <<"/etc/opendsc/sys.config">>,
+                <<"Existing regular bootstrap file readable by the service account; bounded to 1 MiB">>,
+                [opendsc_backup]
+            )
         ),
         manager_reader(
             bootstrap_schema(
@@ -917,6 +957,9 @@ bootstrap(Input) when is_map(Input) ->
         audit_timeout_ms => 5000,
         config_history_limit => 10,
         config_persist_retry_ms => 5000,
+        backup_directory => <<"/var/lib/opendsc/backups">>,
+        backup_key_file => <<"/var/lib/opendsc/backup.key">>,
+        backup_bootstrap_file => <<"/etc/opendsc/sys.config">>,
         alarm_startup_grace_ms => 60000,
         alarm_raise_debounce_ms => 30000,
         alarm_clear_debounce_ms => 30000,
@@ -934,6 +977,10 @@ bootstrap(Input) when is_map(Input) ->
             listen_address => ip(required(listen_address, C), listen_address),
             peers_file => path(required(peers_file, C)),
             config_state_dir => state_directory(required(config_state_dir, C)),
+            backup_directory => protected_path(required(backup_directory, C), backup_directory),
+            backup_key_file => protected_path(required(backup_key_file, C), backup_key_file),
+            backup_bootstrap_file =>
+                protected_path(required(backup_bootstrap_file, C), backup_bootstrap_file),
             config_history_limit => positive(
                 required(config_history_limit, C), config_history_limit
             ),
@@ -1393,12 +1440,15 @@ listener(_, Key, _, _) ->
     invalid(Key, invalid_listener).
 
 state_directory(Value) ->
+    protected_path(Value, config_state_dir).
+
+protected_path(Value, Setting) ->
     ensure(
-        opendsc_alarm_history_path:validate_syntax(Value) =:= ok, config_state_dir, invalid_path
+        opendsc_alarm_history_path:validate_syntax(Value) =:= ok, Setting, invalid_path
     ),
     Directory = filename:split(unicode:characters_to_binary(Value)),
     ApplicationRoot = code:lib_dir(opendsc),
-    ensure(is_list(ApplicationRoot), config_state_dir, release_root_unavailable),
+    ensure(is_list(ApplicationRoot), Setting, release_root_unavailable),
     ReleaseRoots =
         case filename:basename(filename:dirname(ApplicationRoot)) of
             "lib" -> [filename:dirname(filename:dirname(ApplicationRoot))];
@@ -1408,7 +1458,7 @@ state_directory(Value) ->
     lists:foreach(
         fun(Root) ->
             Prefix = filename:split(unicode:characters_to_binary(Root)),
-            ensure(not lists:prefix(Prefix, Directory), config_state_dir, inside_release)
+            ensure(not lists:prefix(Prefix, Directory), Setting, inside_release)
         end,
         Roots
     ),

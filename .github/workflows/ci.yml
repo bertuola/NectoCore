@@ -173,6 +173,11 @@ jobs:
       - name: Build Linux release for complete inventory
         run: rebar3 release
 
+      - name: Verify packaged management release inventory
+        env:
+          OPENDSC_REQUIRE_RELEASE_INVENTORY: "1"
+        run: rebar3 eunit --module=opendsc_release_inventory_tests
+
       - name: Check default dependency inventory
         run: |
           escript scripts/dependencies.escript check --profile default \
@@ -212,11 +217,71 @@ jobs:
             exit "$status"
           fi
 
+  management-quality:
+    name: F15 / management-quality
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      OPENDSC_OTP_MODE: strict
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Set up the exact BEAM toolchain
+        id: beam
+        uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124
+        with:
+          version-file: .tool-versions
+          version-type: strict
+
+      - name: Cache lock-sensitive Mix dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.hex/packages
+            ~/.mix/archives
+            management/deps
+            management/_build
+          key: ${{ runner.os }}-otp-${{ steps.beam.outputs.otp-version }}-elixir-${{ steps.beam.outputs.elixir-version }}-mix-${{ hashFiles('.tool-versions', 'management/mix.exs', 'management/mix.lock', 'rebar.lock', 'config/tooling.lock', 'rebar.config', 'rebar.config.script') }}-management-quality-v1
+
+      - name: Resolve locked Mix dependencies
+        working-directory: management
+        run: mix deps.get --check-locked
+
+      - name: Check Mix formatting
+        working-directory: management
+        run: mix format --check-formatted
+
+      - name: Compile management with warnings as errors
+        working-directory: management
+        run: mix compile --warnings-as-errors
+
+      - name: Run management tests with the configured coverage floor
+        working-directory: management
+        run: mix test --cover --warnings-as-errors
+
+      - name: Check management types with Dialyzer
+        working-directory: management
+        run: mix dialyzer --force-check
+
+      - name: Build warning-fatal management documentation
+        working-directory: management
+        run: mix docs --warnings-as-errors
+
+      - name: Audit locked Mix dependency advisories
+        working-directory: management
+        run: mix deps.audit
+
+      - name: Audit Hex package advisories
+        working-directory: management
+        run: mix hex.audit
+
   pages-artifact:
     name: F2 / pages-artifact
     needs:
       - quality-pinned
       - dependencies
+      - management-quality
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -252,6 +317,7 @@ jobs:
     needs:
       - quality-pinned
       - dependencies
+      - management-quality
       - pages-artifact
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04

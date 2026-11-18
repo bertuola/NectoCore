@@ -191,3 +191,72 @@ test-only TS 29.272 V19.6.0 dictionary; test presence is not acceptance evidence
 F2's bounded generated-input tests are tracked separately; this model must be
 reconciled with their measured coverage and counterexamples before the F2
 documentation gate is accepted.
+
+## F15 management boundary (in progress)
+
+The separately built management service is disabled by default and binds only
+after validated TLS, provisioned F10 authority and native audit recovery.
+Plaintext is not an alternative authentication channel. Trusted local
+`opendsc_config:provision_administrator/2` creates the first administrator;
+there is no bootstrap REST route, built-in token or password. Administrators
+create individually attributable users/tokens through authenticated TLS.
+
+| Role | Permitted operation classes |
+|---|---|
+| viewer | Configuration, peer/live-status, version, alarm, backup-metadata and health reads |
+| operator | Viewer operations, alarm acknowledgement, credential-preserving rollback, masked capture start and authoritative-owner masked stop when F17 exists |
+| administrator | All changes, users/tokens, backup/restore, audit history, key operations and explicitly bounded unmasked captures when their providers exist |
+
+The exact operation matrix is maintained in
+`specs/015-management-api-cli/contracts/operations.md`.
+User listing, key metadata and audit history are administrator-only audited
+reads, not ordinary viewer reads. Health still requires authentication.
+Viewer/operator self-escalation is denied before effects. Authentication reads
+current F10 authority for every request and again inside audit admission;
+the manager atomically rechecks mutations. Role changes, disabling and
+revocation do not depend on an adapter credential cache. Final enabled
+administrator/credential protections remain native invariants.
+
+Only native F10 generates opaque secrets and stores their digests. The approved
+exception to secret-free responses is one-time administrator TLS create/rotate
+delivery, with no-store caching. User views, exports, diagnostics and audit
+envelopes expose neither secrets nor digests. An unsuccessful synchronized
+outcome suppresses secret delivery and reports uncertainty; it does not prove
+the credential was not created and must not trigger automatic replay.
+The CLI accepts exactly one environment/file credential source. Input files are
+descriptor-verified, process-user owned, single-link and mode 0600. Before
+issuance, a private staging directory and atomic hard link reserve a new
+mode-0600 output without a readable pre-chmod window or overwriting an existing
+path. Delivery synchronizes the file; failures preserve uncertainty without
+printing the secret or replaying issuance. The pinned Mint HTTPS client sends
+encoded identifiers unchanged rather than normalizing them into another
+route. It verifies trust/hostname, bounds headers and bodies, shares one
+connect/send/receive deadline, and never follows redirects or retries.
+Complete native-provider and deployed-release CLI acceptance remain gated.
+
+Credential-changing rollback requires manager-atomic administrator authority,
+even for a token whose historical role was administrator. Native encrypted F11
+backups preserve credential authority. Offline restore therefore reinstates
+the backup's roles and digests: a since-revoked token can become valid again
+and a newer token can disappear. Reassess access after restoring an older
+backup. The online manager must be stopped before F11 restore; no unsafe live
+restore is introduced.
+
+Privileged actions require synchronized native audit intent/outcome, separately
+retained from operational request/denial logs. Ordinary authenticated reads
+remain independent of audit availability. Test writers and captured JSON
+events prove adapter ordering/privacy, not host journal durability. Deployment
+still requires the isolated proof's namespace/broker permissions and release
+acceptance; shared-host configuration is not changed by management tests.
+
+No reviewed F14 topology/key or F17 capture provider exists in this build.
+Authorized attempts report `unsupported_capability`; operators cannot stop
+captures without authoritative owner/masking state, so stop fails closed.
+No accepted capture payload, synthetic ownership, key metadata, expiry state
+or successful engine result is invented. Successful provider, CLI, release,
+whole-feature privacy/parity and host acceptance remain open. TLS and bounded
+inputs are not management request-rate or aggregate-concurrency limits.
+The future F17 contract requires an explicit 1000-300000 ms duration for
+administrator unmasked capture, further constrained by provider limits;
+60000 ms is the masked default. F17 must enforce expiry, not a management
+timer or an implicit unmasked default.

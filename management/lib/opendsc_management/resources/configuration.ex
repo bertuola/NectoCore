@@ -1,0 +1,87 @@
+defmodule OpenDSC.Management.Resources.Configuration do
+  @moduledoc """
+  Shared HTTP framing for fixed F10 configuration resources.
+
+  Authentication, authorization, deadlines and auditing remain in `Router`;
+  validation, compensation and publication remain in the native manager.
+  Reads return the contract's resource body with a strong version ETag.
+
+  ## Configuration
+
+  Reads no environment. Callers supply fixed resource/operation identifiers
+  and trusted router options. HTTP input cannot select a provider or operation.
+  """
+
+  alias OpenDSC.Management.{Capabilities, Core, Router}
+  alias OpenDSC.Management.Configuration, as: Config
+
+  @required %{routes: ~w(routes), screening: ~w(partners roles), backends: ~w(backends)}
+
+  @doc "Retain only trusted provider and cold identifier limits for resource helpers."
+  def identifier_options(conn, options) do
+    settings = Map.get(conn.private, :management_settings, [])
+
+    Keyword.take(options, [:provider])
+    |> Keyword.put(:identifier_max_bytes, Keyword.get(settings, :identifier_max_bytes, 128))
+  end
+
+  @doc "Read one fixed resource using the public version-bound F10 helper."
+  def show(conn, operation, resource, options) do
+    query = conn.query_string
+    provider = Keyword.get(options, :provider, Core.Erlang)
+
+    Router.request(
+      conn,
+      operation,
+      fn _, _, _ ->
+        with :ok <- no_query(query), do: Config.read(resource, provider)
+      end,
+      fn {:ok, %{version: version, fields: fields}}, _ ->
+        {:versioned, version, fields}
+      end,
+      options
+    )
+  end
+
+  @doc "Validate only the contract envelope and preserve native F10 validation and change results."
+  def replace(conn, operation, resource, options) do
+    query = conn.query_string
+    provider = Keyword.get(options, :provider, Core.Erlang)
+
+    Router.request(
+      conn,
+      operation,
+      fn actor, version, fields ->
+        with :ok <- no_query(query),
+             true <- Enum.all?(Map.fetch!(@required, resource), &Map.has_key?(fields, &1)) do
+          Config.replace(resource, version, fields, actor, provider)
+        else
+          false -> {:error, :invalid_request}
+          {:error, _} = failure -> failure
+        end
+      end,
+      &change/2,
+      Keyword.put(options, :body, :json)
+    )
+  end
+
+  @doc "Report the absent owning provider only after the fixed operation's security/audit boundary."
+  def unsupported(conn, operation, options) do
+    Router.request(
+      conn,
+      operation,
+      fn _, _, _ -> Capabilities.provider(operation) end,
+      &change/2,
+      options
+    )
+  end
+
+  @doc "Project only the documented applied-result fields and the native audit correlation."
+  def change({:ok, %{outcome: :applied, version: version, persisted: persisted} = result}, id)
+      when is_integer(version) and version > 0 and is_boolean(persisted) do
+    result |> Map.take([:outcome, :version, :persisted]) |> Map.put(:operation_id, id)
+  end
+
+  defp no_query(""), do: :ok
+  defp no_query(_), do: {:error, :invalid_request}
+end

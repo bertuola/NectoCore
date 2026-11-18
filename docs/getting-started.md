@@ -1,9 +1,8 @@
 # Getting started
 
 OpenDSC F1 accepts configured Diameter peers, owns its own connection lifecycle,
-and rejects application requests without forwarding them. Peer status is
-available through structured logs; there is no management API, runtime reload,
-metrics endpoint, alarm manager, or service-manager integration in F1.
+and rejects application requests without forwarding them. F15's HTTPS management
+API and CLI are in progress; release integration and full acceptance remain open.
 
 ## Prerequisites
 
@@ -14,9 +13,34 @@ metrics endpoint, alarm manager, or service-manager integration in F1.
 - A loopback-only local test environment. No external Diameter peer is needed
   for the supplied tests.
 
-Elixir is not required before F15. Systemd/service-manager deployment is not
-implemented before F11. See [installation](installation.md) for the pinned
-toolchain and release-build notes.
+Elixir/Mix **1.20.5** is required to build F15 management; see [installation](installation.md)
+for the pinned toolchains and release-build notes. Management release staging
+and full acceptance remain in progress.
+
+## Management CLI
+
+The F15 management CLI is a REST client and requires the management HTTPS
+listener to be enabled with validated TLS material, provisioned credentials,
+and the audit service available. Build it from the repository root with
+`bash scripts/build_management.sh .`; the executable is
+`_build/management/opendsc-management`. It does not call core APIs directly.
+
+Use `--base-url https://HOST:PORT` and provide exactly one token source:
+`OPENDSC_TOKEN` or `--token-file PATH`. Token files must be owned by the
+invoking user and mode `0600`; tokens are never accepted as command-line
+arguments or printed. For a private CA, `--ca-cert PATH` adds trust while
+system roots, certificate validation, and hostname verification remain
+mandatory. Plain HTTP, redirects, and automatic retries are rejected.
+`--help` and parse errors list available options. Mutations use
+`--expected-version VERSION`; inspect the API result and restart-required or
+uncertain status rather than assuming a timeout canceled an operation.
+
+Commands cover `health`, `peers`, `routes`, `screening`, `topology`, `backends`,
+`config`, `alarms`, `backup`, `capture`, `users`, `tokens`, `keys`, and `audit`.
+The exact REST method/path, required role, token/TLS rules, output semantics,
+and exit status are listed in `specs/015-management-api-cli/contracts/cli.md`.
+F14 key and F17 capture commands remain explicit unavailable operations until
+their core providers exist; this is not successful provider acceptance.
 
 ## Compile and verify
 
@@ -63,6 +87,5 @@ F2 remains gated on complete inventory and advisory evidence. See
 
 F1 provides startup-only configuration, inbound/outbound peer connections,
 capabilities admission, bounded shutdown, and payload-free structured logs.
-F3 routing, F5 alarms, F7 local synthetic/loopback acceptance results, F11
-service-manager deployment, F13 backends, F15 management APIs, F16 REST APIs,
-and F17 monitoring remain future increments.
+F3 routing, F5 alarms, F7 synthetic/loopback acceptance, F11 lifecycle, F13
+backends and F15 management remain in progress; F16 and F17 remain future work.

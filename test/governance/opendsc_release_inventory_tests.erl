@@ -32,6 +32,167 @@ backup_escript_normalization_test_() ->
 release_configuration_applications_test_() ->
     fun release_configuration_applications_contract/0.
 
+management_release_layout_test_() ->
+    fun management_release_layout_contract/0.
+
+management_release_artifact_test_() ->
+    case os:getenv("OPENDSC_REQUIRE_RELEASE_INVENTORY") of
+        "1" -> {timeout, 120, fun management_release_artifact_contract/0};
+        _ -> []
+    end.
+
+management_stage_components_test_() ->
+    case os:getenv("OPENDSC_REQUIRE_RELEASE_INVENTORY") of
+        "1" -> {timeout, 30, fun() -> release_subject(fun management_stage_components_contract/1) end};
+        _ -> []
+    end.
+
+management_release_layout_contract() ->
+    {ok, Terms} = file:consult("rebar.config"),
+    Relx = proplists:get_value(relx, Terms),
+    {release, {opendsc, _Version}, Applications} = lists:keyfind(release, 1, Relx),
+    Positions = maps:from_list(lists:zip(Applications, lists:seq(1, length(Applications)))),
+    ?assertEqual(length(Applications), map_size(Positions)),
+    ?assert(maps:get(opendsc, Positions) < maps:get(opendsc_management, Positions)),
+    {lib_dirs, LibDirs} = lists:keyfind(lib_dirs, 1, Relx),
+    ?assert(lists:member("_build/management-runtime", LibDirs)),
+    {overlay, Overlay} = lists:keyfind(overlay, 1, Relx),
+    ?assert(
+        lists:member(
+            {copy, "_build/management/opendsc-management", "bin/opendsc-management"},
+            Overlay
+        )
+    ),
+    ?assert(
+        lists:member(
+            {copy, "_build/cli/opendsc-backup", "bin/opendsc-backup"},
+            Overlay
+        )
+    ).
+
+management_release_artifact_contract() ->
+    BuildRoot = release_build_root(),
+    ReleaseRoot = filename:join([BuildRoot, "default", "rel", "opendsc"]),
+    RelFile = filename:join([ReleaseRoot, "releases", "0.1.0", "opendsc.rel"]),
+    {ok, [{release, {"opendsc", _}, {erts, _}, Applications}]} = file:consult(RelFile),
+    Names = [Name || {Name, _} <- Applications],
+    ?assertEqual(length(Names), length(lists:usort(Names))),
+    ?assertEqual(1, length([Name || Name <- Names, Name =:= opendsc])),
+    {CoreBefore, [opendsc | AfterCore]} = lists:splitwith(
+        fun(Name) -> Name =/= opendsc end, Names
+    ),
+    ?assertNot(lists:member(opendsc_management, CoreBefore)),
+    ?assert(lists:member(opendsc_management, AfterCore)),
+    {ok, [Tooling]} = file:consult("config/tooling.lock"),
+    RuntimePackages = [
+        Package
+     || Package = #{scope := runtime} <- maps:get(packages, maps:get(management, Tooling))
+    ],
+    NativeNames = [maps:get(name, Package) || Package <- maps:get(runtime_packages, Tooling)],
+    lists:foreach(
+        fun(#{name := Name, version := Version}) ->
+            ?assert(lists:member({Name, Version}, Applications)),
+            AppFile = filename:join([
+                ReleaseRoot,
+                "lib",
+                atom_to_list(Name) ++ "-" ++ Version,
+                "ebin",
+                atom_to_list(Name) ++ ".app"
+            ]),
+            ?assert(filelib:is_regular(AppFile))
+        end,
+        RuntimePackages
+    ),
+    StageRoot = filename:join(BuildRoot, "management-runtime"),
+    {ok, StagedApps} = file:list_dir(StageRoot),
+    ExpectedStagedApps = lists:sort(
+        [
+            atom_to_list(maps:get(name, Package)) ++ "-" ++ maps:get(version, Package)
+         || Package <- RuntimePackages,
+            not lists:member(maps:get(name, Package), NativeNames)
+        ] ++
+            [
+                "opendsc_management-" ++ maps:get(version, maps:get(application, maps:get(management, Tooling))),
+                "elixir-" ++ maps:get(version, maps:get(elixir_runtime, maps:get(management, Tooling))),
+                "eex-" ++ maps:get(version, maps:get(elixir_runtime, maps:get(management, Tooling))),
+                "logger-" ++ maps:get(version, maps:get(elixir_runtime, maps:get(management, Tooling)))
+            ]
+    ),
+    ?assertEqual(ExpectedStagedApps, lists:sort(StagedApps)),
+    ?assert(lists:member({opendsc_management, "0.1.0"}, Applications)),
+    ?assert(lists:member({elixir, "1.20.5"}, Applications)),
+    ?assert(lists:member({eex, "1.20.5"}, Applications)),
+    ?assert(lists:member({logger, "1.20.5"}, Applications)),
+    lists:foreach(
+        fun({Executable, SourcePath}) ->
+            Path = filename:join([ReleaseRoot, "bin", Executable]),
+            {ok, #file_info{type = regular, mode = Mode}} = file:read_file_info(Path),
+            ?assertEqual(8#755, Mode band 8#777),
+            ?assertEqual(file:read_file(SourcePath), file:read_file(Path))
+        end,
+        [
+            {"opendsc-management", filename:join([BuildRoot, "management", "opendsc-management"])},
+            {"opendsc-backup", filename:join([BuildRoot, "cli", "opendsc-backup"])}
+        ]
+    ),
+    {0, ManagementHelp} = run_release_cli(
+        filename:join([ReleaseRoot, "bin", "opendsc-management"])
+    ),
+    ?assertNotEqual(nomatch, binary:match(ManagementHelp, <<"peers list">>)),
+    {0, BackupHelp} = run_release_cli(filename:join([ReleaseRoot, "bin", "opendsc-backup"])),
+    ?assertNotEqual(nomatch, binary:match(BackupHelp, <<"opendsc-backup restore">>)).
+
+management_stage_components_contract(_Root) ->
+    {ok, [Tooling]} = file:consult("config/tooling.lock"),
+    Management = maps:get(management, Tooling),
+    Rows = [
+        #{
+            <<"name">> => atom_to_binary(maps:get(name, Package)),
+            <<"version">> => list_to_binary(maps:get(version, Package)),
+            <<"checksum">> => list_to_binary(maps:get(checksum, Package)),
+            <<"dependencies">> => []
+        }
+     || Package <- maps:get(packages, Management)
+    ],
+    put(management_mix_inventory, #{<<"packages">> => Rows}),
+    ProjectSource = #{
+        source_repository => <<"https://github.com/bertuola/OpenDSC.git">>,
+        source_revision => list_to_binary(lists:duplicate(40, $a))
+    },
+    Components = opendsc_release_inventory_subject:management_release_components(
+        release_build_root(),
+        Tooling,
+        ProjectSource
+    ),
+    ?assertEqual(12, length(Components)),
+    ?assert(lists:member(
+        <<"opendsc_management">>,
+        [maps:get(name, C) || C <- Components]
+    )),
+    ?assertEqual(
+        lists:sort([<<"elixir">>, <<"eex">>, <<"logger">>]),
+        lists:sort([
+            maps:get(name, C)
+         || C <- Components,
+            maps:get(source, C) =:= {bundled, <<"toolchain:elixir:1.20.5">>}
+        ])
+    ).
+
+run_release_cli(Path) ->
+    Port = open_port(
+        {spawn_executable, Path},
+        [binary, exit_status, use_stdio, stderr_to_stdout, {args, ["--help"]}]
+    ),
+    collect_mode_normalizer(Port, <<>>).
+
+release_build_root() ->
+    case os:getenv("REBAR_BASE_DIR") of
+        false ->
+            filename:absname("_build");
+        Base ->
+            filename:absname(Base)
+    end.
+
 backup_escript_normalization_contract() ->
     Root = filename:absname(
         filename:join([
@@ -291,6 +452,10 @@ complete_inventory_graph() ->
     Components = [
         project_component(<<"opendsc">>),
         project_component(<<"release-root-files">>),
+        management_project_component(),
+        elixir_project_component(<<"elixir">>),
+        elixir_project_component(<<"eex">>),
+        elixir_project_component(<<"logger">>),
         #{
             source => {bundled, <<"otp:29.1.2">>},
             name => <<"erts">>,
@@ -318,7 +483,7 @@ complete_inventory_graph() ->
             dependencies => [],
             evidence => <<"fixture">>
         },
-        hex_component(<<"runtime-lib">>, runtime),
+        (hex_component(<<"runtime-lib">>, runtime))#{shipped => true},
         hex_component(<<"build-tool">>, build),
         hex_component(<<"documentation-tool">>, documentation),
         hex_component(<<"test-lib">>, test)
@@ -328,11 +493,50 @@ complete_inventory_graph() ->
     #{
         profile => test,
         components => Components,
+        management_core => #{name => opendsc, path => "..", manager => rebar3},
+        management_application => #{name => opendsc_management, version => "0.1.0"},
+        management_elixir_runtime => #{
+            version => "1.20.5",
+            source_repository => "https://github.com/elixir-lang/elixir.git",
+            source_ref => "v1.20.5",
+            source_revision => "4a28692668bef879029291b7ff329a84a1f933bb"
+        },
+        management_runtime => [
+            opendsc_release_inventory_subject:identity(Runtime)
+        ],
         native => #{<<"pkg:deb/ubuntu/libc6@2.39-0ubuntu8.4">> => #{}},
         native_profiles => #{
             default => [opendsc_release_inventory_subject:identity(Runtime)],
             test => [opendsc_release_inventory_subject:identity(Test)]
         }
+    }.
+
+management_project_component() ->
+    #{
+        source => {bundled, <<"release:management">>},
+        name => <<"opendsc_management">>,
+        version => <<"0.1.0">>,
+        source_repository => <<"https://github.com/bertuola/OpenDSC.git">>,
+        source_revision => list_to_binary(lists:duplicate(40, $a)),
+        integrity => test_integrity(),
+        groups => [runtime],
+        shipped => true,
+        dependencies => [],
+        evidence => <<"fixture">>
+    }.
+
+elixir_project_component(Name) ->
+    #{
+        source => {bundled, <<"toolchain:elixir:1.20.5">>},
+        name => Name,
+        version => <<"1.20.5">>,
+        source_repository => <<"https://github.com/elixir-lang/elixir.git">>,
+        source_revision => <<"4a28692668bef879029291b7ff329a84a1f933bb">>,
+        integrity => test_integrity(),
+        groups => [runtime],
+        shipped => true,
+        dependencies => [],
+        evidence => <<"fixture">>
     }.
 
 project_component(Name) ->
@@ -459,7 +663,8 @@ release_subject(Contract) ->
         Subject = binary:replace(Body, <<"-mode(compile).">>, <<
             "-module(opendsc_release_inventory_subject).\n"
             "-export([release_lock/1, options/1, bom/2, validate_graph/2, "
-            "release_inventory/7, release_configuration_applications/4, "
+            "release_inventory/7, management_release_components/3, "
+            "release_configuration_applications/4, "
             "join_release/2, release_root/5, project_source/1, "
             "release_files/2, release_configuration_inputs/3, "
             "require_complete_inventory/2, complete_release_bom/2, identity/1, "
@@ -2194,14 +2399,20 @@ release_configuration_modes_contract(Root) ->
     VersionLauncher = filename:join([Release, "bin", "opendsc-0.1.0"]),
     Sampler = filename:join([Release, "bin", "opendsc-disk-sampler"]),
     SamplerInstaller = filename:join([Release, "bin", "install-opendsc-disk-sampler"]),
+    ManagementCli = filename:join([Release, "bin", "opendsc-management"]),
+    BackupCli = filename:join([Release, "bin", "opendsc-backup"]),
     ok = file:write_file(Launcher, LauncherBytes),
     ok = file:write_file(VersionLauncher, LauncherBytes),
     write(Release, "bin/opendsc-disk-sampler", <<"sampler helper">>),
     write(Release, "bin/install-opendsc-disk-sampler", <<"sampler installer">>),
+    write(Release, "bin/opendsc-management", <<"management CLI">>),
+    write(Release, "bin/opendsc-backup", <<"backup CLI">>),
     ok = file:change_mode(Launcher, 8#755),
     ok = file:change_mode(VersionLauncher, 8#755),
     ok = file:change_mode(Sampler, 8#644),
     ok = file:change_mode(SamplerInstaller, 8#644),
+    ok = file:change_mode(ManagementCli, 8#644),
+    ok = file:change_mode(BackupCli, 8#644),
     write(Release, "config/peers.json", <<"[]\n">>),
     SysConfig = filename:join([Release, "releases", "0.1.0", "sys.config"]),
     VmArgs = filename:join([Release, "releases", "0.1.0", "vm.args"]),
@@ -2233,6 +2444,8 @@ release_configuration_modes_contract(Root) ->
     ?assertEqual(8#755, file_mode(VersionLauncher)),
     ?assertEqual(8#755, file_mode(Sampler)),
     ?assertEqual(8#755, file_mode(SamplerInstaller)),
+    ?assertEqual(8#755, file_mode(ManagementCli)),
+    ?assertEqual(8#755, file_mode(BackupCli)),
     UnreviewedLauncher = <<
         "#!/bin/sh\n",
         "export ROOTDIR=/release\n",

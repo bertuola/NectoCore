@@ -14,7 +14,7 @@ The release build stages the Mix application and its runtime OTP applications fo
 
 **Language/Version**: Erlang/OTP 29.1.2 and Rebar3 3.28.0; Elixir 1.20.5-otp-29, as pinned in `.tool-versions`.
 
-**Primary Dependencies**: Root `opendsc` path dependency managed by Rebar3; Plug and Bandit for HTTP/TLS; Elixir's built-in `JSON`; `dialyxir`, ExDoc, MixAudit, and StreamData for development checks. Use native Mix coverage with `summary: [threshold: 80]`; no ExCoveralls dependency is needed. Hex dependencies are locked in `management/mix.lock`. MixAudit's development-only JSON/YAML parsers are tooling dependencies, not runtime API codecs.
+**Primary Dependencies**: Root `opendsc` path dependency managed by Rebar3; Plug and Bandit for HTTP/TLS; Mint for the URI-preserving HTTPS CLI client; Elixir's built-in `JSON`; `dialyxir`, ExDoc, MixAudit, and StreamData for development checks. Use native Mix coverage with `summary: [threshold: 80]`; no ExCoveralls dependency is needed. Hex dependencies are locked in `management/mix.lock`. MixAudit's development-only JSON/YAML parsers are tooling dependencies, not runtime API codecs.
 
 **Storage**: F10 operational configuration and version history for operational data and hashed token records; systemd journald namespace `opendsc-audit` for the separate structured audit stream and audit-history reads. Namespace retention is host-managed and configured independently; privileged operations require a durable audit intent and outcome with an explicit journald synchronization barrier before success is reported. No application-managed rotating-file sink.
 

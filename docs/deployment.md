@@ -132,3 +132,45 @@ The delivered unit and local tests are not evidence of a real systemd-host
 acceptance run. Independent-stack interoperability is optional. F11 remains
 gated on the F7 local synthetic shutdown/upgrade scenarios and the F10
 snapshot/restore boundary.
+
+## F15 management service
+
+The separately built management application is disabled by default and binds
+HTTPS only. When it is explicitly staged and enabled, provision a trusted
+certificate and private key, then configure `OPENDSC_MANAGEMENT_ENABLED=true`,
+`OPENDSC_MANAGEMENT_CERTFILE`, and `OPENDSC_MANAGEMENT_KEYFILE` (or equivalent
+release settings). The default bind is loopback on port 8443; any non-loopback
+exposure requires an operator-managed network boundary. Invalid TLS material,
+missing F10 credential authority or unavailable durable audit prevents the
+listener from starting. Listener and adapter settings are cold and take effect
+only after management restart.
+
+Provision initial administrator authority through the trusted local F10
+bootstrap procedure. Use the HTTPS CLI with a protected token file and the
+server certificate's trusted CA; do not pass tokens on command lines or use
+plain HTTP. Viewer, operator and administrator permissions are enforced by the
+same operation boundary for REST and CLI. Configuration writes carry the
+current version precondition. A cold candidate is reported as requiring a
+restart and is not represented as active; uncertain outcomes must not be
+blindly retried.
+
+The F15 health routes report core liveness and readiness, independently of
+remote peer connectivity; HTTP 200 readiness responses still require checking
+the readiness field. Use `alarms active`, `alarms history` and the audited
+operator acknowledgement command for alarm workflows. Configuration-version
+inspection and rollback, backup listing/viewing, and administrator backup
+creation are described in [application lifecycle](operations/lifecycle.md).
+Management backup paths and keys are server-owned cold settings: provision the
+configured key file with exactly 32 random bytes and mode `0600`, and the
+protected backup directory with mode `0700`. REST never accepts filesystem
+paths or key material. Management restore preserves F11's offline-only rule
+and reports an incompatible running state without publishing files.
+
+The management audit view is administrator-only and itself audited. Configure
+retention for the dedicated journal independently of alarm history, and use
+the native audit owner's reconciliation procedure for pending operation
+outcomes; neither retention nor reconciliation is replaced by the HTTP API.
+The repository's `specs/015-management-api-cli/contracts/operations.md` and
+`specs/015-management-api-cli/quickstart.md` record the current provider
+boundaries and acceptance status. Management release staging and deployed-host
+acceptance remain incomplete.

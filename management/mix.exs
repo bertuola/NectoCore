@@ -9,8 +9,16 @@ defmodule OpenDSC.Management.MixProject do
       start_permanent: Mix.env() == :prod,
       elixirc_options: [warnings_as_errors: true],
       test_coverage: [summary: [threshold: 80]],
+      test_ignore_filters: ["test/test_helper.exs", ~r{^test/support/}],
       aliases: [test: ["test --no-start"]],
-      escript: [main_module: OpenDSC.Management.CLI, name: "opendsc-management", app: nil],
+      escript: [
+        main_module: OpenDSC.Management.CLI,
+        name: "opendsc-management",
+        path:
+          System.get_env("OPENDSC_MANAGEMENT_ESCRIPT_PATH") ||
+            "../_build/management/opendsc-management",
+        app: nil
+      ],
       deps: deps(),
       docs: [main: "OpenDSC.Management.Application"],
       dialyzer: [plt_add_apps: [:opendsc]]
@@ -20,15 +28,16 @@ defmodule OpenDSC.Management.MixProject do
   def application do
     [
       mod: {OpenDSC.Management.Application, []},
-      extra_applications: [:logger, :ssl, :public_key, :inets, :opendsc]
+      extra_applications: [:logger, :ssl, :public_key, :opendsc]
     ]
   end
 
   defp deps do
     [
       {:opendsc, path: "..", manager: :rebar3},
-      {:plug, "== 1.20.3"},
+      {:plug, "== 1.20.4"},
       {:bandit, "== 1.15.0"},
+      {:mint, "== 1.11.0"},
       {:telemetry, "== 1.4.2", override: true},
       {:dialyxir, "== 1.4.9", only: [:dev, :test], runtime: false},
       {:ex_doc, "== 0.40.4", only: :dev, runtime: false},

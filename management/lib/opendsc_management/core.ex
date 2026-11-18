@@ -10,6 +10,39 @@ defmodule OpenDSC.Management.Core do
   @doc "Read core lifecycle status through the documented provider without changing its result."
   def status(provider \\ OpenDSC.Management.Core.Erlang), do: provider.status()
 
+  @doc "Read version-bound, allowlisted configured/live peer views through the public core facade."
+  def peers(provider \\ OpenDSC.Management.Core.Erlang), do: provider.peers()
+
+  @doc "Read current native alarms through the documented F5 alarm API."
+  def active_alarms(provider \\ OpenDSC.Management.Core.Erlang), do: provider.active_alarms()
+
+  @doc "Read bounded native alarm history without substituting incomplete results."
+  def alarm_history(options, provider \\ OpenDSC.Management.Core.Erlang),
+    do: provider.alarm_history(options)
+
+  @doc "Acknowledge a native alarm key with the verified operator identity."
+  def acknowledge_alarm(key, operator, provider \\ OpenDSC.Management.Core.Erlang),
+    do: provider.acknowledge_alarm(key, operator)
+
+  @doc "List authenticated backup metadata from the configured protected directory."
+  def backups(options, provider \\ OpenDSC.Management.Core.Erlang),
+    do: provider.backups(options)
+
+  @doc "Read authenticated metadata for one server-owned backup identifier."
+  def backup_metadata(backup_id, provider \\ OpenDSC.Management.Core.Erlang),
+    do: provider.backup_metadata(backup_id)
+
+  @doc "Create an online F11 backup using only server-owned paths and credentials."
+  def create_backup(provider \\ OpenDSC.Management.Core.Erlang), do: provider.create_backup()
+
+  @doc "Request an identifier-scoped F11 restore with the current F10 version precondition."
+  def restore_backup(backup_id, expected_version, provider \\ OpenDSC.Management.Core.Erlang),
+    do: provider.restore_backup(backup_id, expected_version)
+
+  @doc "Read credential-free native users; the HTTP caller must enforce administrator auditing."
+  def management_users(provider \\ OpenDSC.Management.Core.Erlang),
+    do: provider.management_users()
+
   @doc "Require current provisioned authority and synchronized native audit recovery before binding."
   def prepare_management(provider \\ OpenDSC.Management.Core.Erlang),
     do: provider.prepare_management()
@@ -29,6 +62,14 @@ defmodule OpenDSC.Management.Core do
   @doc "Export exactly one retained F10 version using its credential-free public representation."
   def configuration_export(version, provider \\ OpenDSC.Management.Core.Erlang),
     do: provider.configuration_export(version)
+
+  @doc "Submit rollback and current actor together to F10's manager-atomic authority."
+  def rollback_configuration(version, target, actor, provider \\ OpenDSC.Management.Core.Erlang),
+    do: provider.rollback_configuration(version, target, actor)
+
+  @doc "Query bounded native audit history; callers must enforce administrator auditing."
+  def audit_history(options, provider \\ OpenDSC.Management.Core.Erlang),
+    do: provider.audit_history(options)
 
   @doc "Submit a trusted resource operation and verified actor to F10's atomic authority."
   def update_configuration(version, operation, actor, provider \\ OpenDSC.Management.Core.Erlang),
@@ -53,6 +94,43 @@ defmodule OpenDSC.Management.Core.Erlang do
   @doc "Return the documented Erlang lifecycle status or its explicit unavailable result."
   def status, do: :opendsc.status()
 
+  @doc "Preserve the documented peer snapshot and its explicit consistency or availability errors."
+  def peers, do: :opendsc.peers()
+
+  @doc "Preserve the documented active-alarm result and explicit unavailable error."
+  def active_alarms, do: :opendsc_alarm.active()
+
+  @doc "Preserve native durable alarm history, including incompleteness, gaps and cursor errors."
+  def alarm_history(options), do: :opendsc_alarm.history_query(options)
+
+  @doc "Preserve native acknowledgement semantics and attribute the verified user."
+  def acknowledge_alarm(key, operator), do: :opendsc_alarm.ack(key, operator)
+
+  @doc "Translate optional cursors at the Elixir/Erlang boundary for the bounded protected F11 backup page."
+  def backups(options) when is_map(options) do
+    options = Map.update(options, :cursor, :undefined, &if(is_nil(&1), do: :undefined, else: &1))
+
+    case :opendsc_backup.list(options) do
+      {:ok, %{next_cursor: :undefined} = page} -> {:ok, %{page | next_cursor: nil}}
+      result -> result
+    end
+  end
+
+  def backups(options), do: :opendsc_backup.list(options)
+
+  @doc "Authenticate one identifier-scoped F11 artifact and return bounded metadata."
+  def backup_metadata(backup_id), do: :opendsc_backup.metadata(backup_id)
+
+  @doc "Create an encrypted online backup without accepting client filesystem paths."
+  def create_backup, do: :opendsc_backup.create_managed()
+
+  @doc "Preserve F10 version checking and F11 offline-only restore behavior."
+  def restore_backup(backup_id, expected_version),
+    do: :opendsc_backup.restore_managed(backup_id, expected_version)
+
+  @doc "Return the native credential-free user/version view without exposing token records."
+  def management_users, do: :opendsc_config.management_users()
+
   @doc "Activate only the fixed core audit service after F10 confirms provisioned authority."
   def prepare_management do
     with :ok <- credentials_ready() do
@@ -76,6 +154,13 @@ defmodule OpenDSC.Management.Core.Erlang do
 
   @doc "Preserve the credential-free export of the requested retained F10 version."
   def configuration_export(version), do: :opendsc_config.export(version)
+
+  @doc "Preserve role-aware F10 rollback, effective credential checks and new-version results."
+  def rollback_configuration(version, target, actor),
+    do: :opendsc_config.rollback(version, target, actor)
+
+  @doc "Use the public journal facade without recursively admitting another audit transaction."
+  def audit_history(options), do: :opendsc.audit_history(options)
 
   @doc "Keep candidate construction, authority checks, validation and publication inside F10."
   def update_configuration(version, operation, actor),

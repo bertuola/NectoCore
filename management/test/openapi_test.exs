@@ -7,6 +7,12 @@ defmodule OpenDSC.Management.OpenAPITest do
               "../../specs/015-management-api-cli/contracts/management.openapi.json",
               __DIR__
             )
+  @published Path.expand("../../docs/api/management.openapi.json", __DIR__)
+  @router Path.expand("../lib/opendsc_management/router.ex", __DIR__)
+  @cli_contract Path.expand(
+                  "../../specs/015-management-api-cli/contracts/cli.md",
+                  __DIR__
+                )
 
   setup_all do
     {:ok, document: @canonical |> File.read!() |> JSON.decode!()}
@@ -15,6 +21,16 @@ defmodule OpenDSC.Management.OpenAPITest do
   test "every inventoried operation has exactly one canonical contract entry", %{
     document: document
   } do
+    assert document["openapi"] == "3.1.0"
+
+    assert document["components"]["securitySchemes"]["BearerToken"] == %{
+             "type" => "http",
+             "scheme" => "bearer",
+             "bearerFormat" => "opaque"
+           }
+
+    assert document["security"] == [%{"BearerToken" => []}]
+
     inventory_ids =
       Regex.scan(~r/^\| (\w+) \| (?:GET|PUT|POST|DELETE) /m, File.read!(@inventory))
       |> Enum.map(fn [_, id] -> id end)
@@ -25,6 +41,130 @@ defmodule OpenDSC.Management.OpenAPITest do
     assert length(contract_ids) == length(Enum.uniq(contract_ids))
     assert Enum.sort(contract_ids) == Enum.sort(inventory_ids)
     assert File.read!(@canonical) == File.read!(@contract)
+    assert File.read!(@canonical) == File.read!(@published)
+  end
+
+  test "router methods and paths, role policies, preconditions, and CLI mappings match OpenAPI",
+       %{
+         document: document
+       } do
+    contract_routes =
+      for {path, item} <- document["paths"],
+          {method, _operation} <- item,
+          method in ["get", "post", "put", "delete"],
+          do: {method, path}
+
+    router_routes =
+      Regex.scan(
+        ~r/^\s*(get|post|put|delete)\s+"(\/v1\/[^"]+)"/m,
+        File.read!(@router)
+      )
+      |> Enum.map(fn [_, method, path] ->
+        path =
+          path
+          |> String.replace_prefix("/v1", "")
+
+        path = Regex.replace(~r/:([a-z_]+)/, path, fn _, name -> "{#{name}}" end)
+
+        {method, path}
+      end)
+
+    assert Enum.sort(router_routes) == Enum.sort(contract_routes)
+
+    cli_entries = OpenDSC.Management.CLICommands.inventory()
+    methods = %{"get" => :get, "post" => :post, "put" => :put, "delete" => :delete}
+
+    for operation <- operations(document) do
+      operation_id = operation["operationId"]
+      {:ok, policy} = OpenDSC.Management.Operations.policy(operation_id)
+      assert Atom.to_string(policy.minimum_role) == operation["x-required-role"]
+      assert policy.audited == operation["x-audit-required"]
+
+      versioned =
+        Enum.any?(
+          operation["parameters"] || [],
+          &(&1["$ref"] == "#/components/parameters/IfMatch")
+        )
+
+      assert policy.versioned == versioned
+
+      path =
+        case Enum.find_value(document["paths"], fn {path, item} ->
+               if Enum.any?(item, fn {method, candidate} ->
+                    method in ["get", "post", "put", "delete"] and
+                      candidate["operationId"] == operation_id
+                  end),
+                  do: path
+             end) do
+          nil -> flunk("operation has no path: #{operation_id}")
+          path -> "/v1" <> path
+        end
+
+      entries = Enum.filter(cli_entries, &(&1.operation == operation_id))
+      refute entries == []
+
+      for entry <- entries do
+        assert entry.path == path
+        assert entry.method == Map.fetch!(methods, route_method(document, operation_id))
+        assert entry.minimum_role == operation["x-required-role"]
+        assert entry.audited == operation["x-audit-required"]
+        assert entry.versioned == policy.versioned
+      end
+    end
+
+    assert Enum.all?(cli_entries, fn entry ->
+             Enum.any?(operations(document), &(&1["operationId"] == entry.operation))
+           end)
+  end
+
+  test "CLI contract documents every REST method and path", %{document: document} do
+    contract_routes =
+      for {path, item} <- document["paths"],
+          {method, _operation} <- item,
+          method in ["get", "post", "put", "delete"],
+          do: {method, "/v1" <> path}
+
+    cli_routes =
+      @cli_contract
+      |> File.read!()
+      |> String.split("\n")
+      |> Enum.flat_map(fn line ->
+        case Regex.run(~r/^\| `[^`]+` \| (GET|POST|PUT|DELETE) `(\/v1\/[^`]+)` \|/, line) do
+          [_, method, path] -> [{String.downcase(method), path}]
+          _ -> []
+        end
+      end)
+
+    assert Enum.sort(Enum.uniq(cli_routes)) == Enum.sort(contract_routes)
+    assert length(cli_routes) == length(contract_routes) + 1
+  end
+
+  test "backup routes and identifier schemas match the scoped native API", %{document: document} do
+    paths = document["paths"]
+    assert paths["/backups"]["get"]["operationId"] == "listBackups"
+    assert paths["/backups"]["post"]["operationId"] == "createBackup"
+    assert paths["/backups/{backup_id}"]["get"]["operationId"] == "getBackup"
+    assert paths["/backups/{backup_id}/restore"]["post"]["operationId"] == "restoreBackup"
+    assert paths["/backups"]["get"]["x-required-role"] == "viewer"
+    assert paths["/backups"]["post"]["x-required-role"] == "administrator"
+    assert paths["/backups/{backup_id}/restore"]["post"]["x-audit-required"]
+
+    for path <- ["/backups/{backup_id}", "/backups/{backup_id}/restore"] do
+      assert hd(paths[path]["parameters"])["schema"] == %{
+               "type" => "string",
+               "minLength" => 32,
+               "maxLength" => 32,
+               "pattern" => "^[0-9a-f]{32}$",
+               "x-max-bytes" => 32
+             }
+    end
+
+    backup = document["components"]["schemas"]["Backup"]
+    assert backup["required"] == ~w(backup_id created_at configuration_version verified)
+
+    assert document["components"]["schemas"]["BackupPage"]["properties"]["next_cursor"][
+             "maxLength"
+           ] == 32
   end
 
   test "supported successes are typed and absent providers cannot promise success", %{
@@ -33,6 +173,18 @@ defmodule OpenDSC.Management.OpenAPITest do
     for operation <- operations(document) do
       assert operation["x-required-role"] in ["viewer", "operator", "administrator"]
       assert is_boolean(operation["x-audit-required"])
+      refute operation["security"] == []
+
+      if request_body = operation["requestBody"] do
+        request_body =
+          if reference = request_body["$ref"] do
+            resolve_reference(document, reference)
+          else
+            request_body
+          end
+
+        assert is_map(request_body["content"]["application/json"]["schema"])
+      end
 
       successes =
         Enum.filter(operation["responses"], fn {status, _} -> String.starts_with?(status, "2") end)
@@ -51,11 +203,85 @@ defmodule OpenDSC.Management.OpenAPITest do
       assert operation["responses"]["401"]
       assert operation["responses"]["403"]
       assert operation["responses"]["default"]
+
+      errors =
+        Enum.filter(operation["responses"], fn {status, _} ->
+          status == "default" or String.starts_with?(status, ["4", "5"])
+        end)
+
+      assert errors != []
+
+      for {_, response} <- errors do
+        response =
+          if reference = response["$ref"] do
+            resolve_reference(document, reference)
+          else
+            response
+          end
+
+        assert response["content"]["application/problem+json"]["schema"]["$ref"] ==
+                 "#/components/schemas/Problem"
+      end
     end
   end
 
   test "all local references resolve, including request and error schemas", %{document: document} do
     verify_references(document, document)
+  end
+
+  test "alarm history models native transitions and incomplete-history metadata", %{
+    document: document
+  } do
+    history_contract =
+      @canonical
+      |> File.read!()
+      |> String.split(~s("/alarms/history":), parts: 2)
+      |> List.last()
+      |> String.split(~s("/alarms/{alarm_id}/acknowledge":), parts: 2)
+      |> hd()
+
+    assert length(Regex.scan(~r/^\s*"parameters":/m, history_contract)) == 1
+
+    operation = document["paths"]["/alarms/history"]["get"]
+
+    assert operation["responses"]["200"]["content"]["application/json"]["schema"]["$ref"] ==
+             "#/components/schemas/AlarmHistoryPage"
+
+    parameters = operation["parameters"]
+
+    assert Enum.map(parameters, & &1["$ref"]) == [
+             "#/components/parameters/HistoryFrom",
+             "#/components/parameters/HistoryUntil",
+             "#/components/parameters/Limit",
+             "#/components/parameters/Cursor"
+           ]
+
+    parameter_schemas = document["components"]["parameters"]
+    assert parameter_schemas["HistoryFrom"]["required"]
+    assert parameter_schemas["HistoryFrom"]["schema"] == %{"type" => "integer", "minimum" => 0}
+
+    assert parameter_schemas["HistoryFrom"]["description"] =~
+             "Inclusive Unix timestamp in microseconds"
+
+    assert parameter_schemas["HistoryUntil"]["required"]
+    assert parameter_schemas["HistoryUntil"]["schema"] == %{"type" => "integer", "minimum" => 1}
+    assert parameter_schemas["HistoryUntil"]["description"] =~ "must be greater than from"
+
+    schemas = document["components"]["schemas"]
+    page = schemas["AlarmHistoryPage"]
+
+    assert page["required"] ==
+             ~w(items next_cursor history_incomplete gaps gaps_truncated)
+
+    record = schemas["AlarmHistoryRecord"]
+
+    assert record["properties"]["transition"]["enum"] ==
+             ~w(raised changed cleared acknowledged)
+
+    refute Map.has_key?(record["properties"], "acknowledged")
+    refute Map.has_key?(record["properties"], "acknowledged_by")
+    assert schemas["AlarmHistoryAlarm"]["properties"]["cleared_at"]["type"] == ["string", "null"]
+    assert schemas["AlarmHistoryGap"]["required"] == ~w(from_sequence until_sequence)
   end
 
   test "every advertised operation survives the shared audit envelope allowlist", %{
@@ -75,14 +301,19 @@ defmodule OpenDSC.Management.OpenAPITest do
         do: operation
   end
 
+  defp route_method(document, operation_id) do
+    Enum.find_value(document["paths"], fn {_path, item} ->
+      Enum.find_value(item, fn {method, operation} ->
+        if method in ["get", "post", "put", "delete"] and operation["operationId"] == operation_id,
+          do: method
+      end)
+    end)
+  end
+
   defp verify_references(value, document) when is_map(value) do
     if reference = value["$ref"] do
       assert String.starts_with?(reference, "#/")
-
-      reference
-      |> String.trim_leading("#/")
-      |> String.split("/")
-      |> Enum.reduce(document, fn key, current -> Map.fetch!(current, key) end)
+      resolve_reference(document, reference)
     end
 
     Enum.each(value, fn {_, nested} -> verify_references(nested, document) end)
@@ -93,4 +324,11 @@ defmodule OpenDSC.Management.OpenAPITest do
   end
 
   defp verify_references(_, _), do: :ok
+
+  defp resolve_reference(document, reference) do
+    reference
+    |> String.trim_leading("#/")
+    |> String.split("/")
+    |> Enum.reduce(document, fn key, current -> Map.fetch!(current, key) end)
+  end
 end

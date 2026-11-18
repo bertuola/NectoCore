@@ -1,6 +1,14 @@
 #{format => 1,
   management => #{
     lockfile => "management/mix.lock",
+    core_dependency => #{name => opendsc, path => "..", manager => rebar3},
+    application => #{name => opendsc_management, version => "0.1.0"},
+    elixir_runtime => #{
+      version => "1.20.5",
+      source_repository => "https://github.com/elixir-lang/elixir.git",
+      source_ref => "v1.20.5",
+      source_revision => "4a28692668bef879029291b7ff329a84a1f933bb"
+    },
     packages => [
       #{name => bandit, version => "1.15.0", scope => runtime,
         checksum => "e3b29c4a5107f4bf7dfaa263c50b9b97ddcc132622197c110e2e10a921641c44"},
@@ -26,12 +34,14 @@
         checksum => "1cd6780fb1dd1a03979abaed0fe82712b0625118fd5257d3ebbf73f960c73c3c"},
       #{name => mime, version => "2.0.7", scope => runtime,
         checksum => "6171188e399ee16023ffc5b76ce445eb6d9672e2e241d2df6050f3c771e80ccd"},
+      #{name => mint, version => "1.11.0", scope => runtime,
+        checksum => "c6279ba2d6aa3a383a1d4cfbe7b59f42e6efd400f58d8e2acfeac48a438693ab"},
       #{name => mix_audit, version => "2.1.5", scope => audit,
         checksum => "87f9298e21da32f697af535475860dc1d3617a010e0b418d2ec6142bc8b42d69"},
       #{name => nimble_parsec, version => "1.4.2", scope => documentation,
         checksum => "4b21398942dda052b403bbe1da991ccd03a053668d147d53fb8c4e0efe09c973"},
-      #{name => plug, version => "1.20.3", scope => runtime,
-        checksum => "be266aee1b8536ef6409d58cf39a3121319f0ec47cfa1b24024485aa0e76ad76"},
+      #{name => plug, version => "1.20.4", scope => runtime,
+        checksum => "96ee42c0b8b35bcb14e3e65afb85abe9bb7745a8576e8c602802bbb01e5acf72"},
       #{name => plug_crypto, version => "2.2.1", scope => runtime,
         checksum => "4417ccbd8f85e627321cd07d2ab9c4b621f1fd883b9905af241f9b4b780b94b6"},
       #{name => stream_data, version => "1.4.0", scope => test,

@@ -1426,6 +1426,9 @@ bootstrap_state_history_retry_and_catalogue_test() ->
         {ok, Valid} = opendsc_config:bootstrap(Base),
         ?assertEqual(10, maps:get(config_history_limit, Valid)),
         ?assertEqual(5000, maps:get(config_persist_retry_ms, Valid)),
+        ?assertEqual(<<"/var/lib/opendsc/backups">>, maps:get(backup_directory, Valid)),
+        ?assertEqual(<<"/var/lib/opendsc/backup.key">>, maps:get(backup_key_file, Valid)),
+        ?assertEqual(<<"/etc/opendsc/sys.config">>, maps:get(backup_bootstrap_file, Valid)),
         ?assertMatch({error, _}, opendsc_config:bootstrap(maps:remove(config_state_dir, Base))),
         lists:foreach(
             fun({Key, Value}) ->
@@ -1435,6 +1438,10 @@ bootstrap_state_history_retry_and_catalogue_test() ->
                 {config_state_dir, <<"relative">>},
                 {config_state_dir, <<"/tmp/", 0>>},
                 {config_state_dir, filename:join(code:lib_dir(opendsc), "state")},
+                {backup_directory, <<"relative">>},
+                {backup_directory, filename:join(code:lib_dir(opendsc), "backups")},
+                {backup_key_file, <<"/tmp/", 0>>},
+                {backup_bootstrap_file, <<"relative">>},
                 {config_history_limit, 0},
                 {config_history_limit, false},
                 {config_history_limit, 1.5},

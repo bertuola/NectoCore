@@ -4,7 +4,7 @@ defmodule OpenDSC.Management.Application do
 
   Enabled startup validates cold settings and TLS material, confirms provisioned
   F10 authority and native synchronized auditing, then binds only HTTPS.
-  Resource routes remain closed until the separate foundation exposure gate.
+  Only individually implemented resource routes are available after that gate.
   Disabled startup starts no listener or privileged dispatcher.
 
   ## Configuration

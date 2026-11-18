@@ -403,6 +403,11 @@
         "responses": {
           "200": {
             "description": "Routing configuration",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ConfigurationVersion"
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -521,6 +526,11 @@
         "responses": {
           "200": {
             "description": "Screening policy configuration",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ConfigurationVersion"
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -740,6 +750,11 @@
         "responses": {
           "200": {
             "description": "Backend bindings",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ConfigurationVersion"
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -1141,7 +1156,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AlarmPage"
+                  "$ref": "#/components/schemas/AlarmHistoryPage"
                 }
               }
             }
@@ -1186,6 +1201,12 @@
         "x-audit-required": false,
         "parameters": [
           {
+            "$ref": "#/components/parameters/HistoryFrom"
+          },
+          {
+            "$ref": "#/components/parameters/HistoryUntil"
+          },
+          {
             "$ref": "#/components/parameters/Limit"
           },
           {
@@ -1202,8 +1223,10 @@
           "required": true,
           "schema": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 1048576
+            "minLength": 43,
+            "maxLength": 43,
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "x-max-bytes": 43
           }
         }
       ],
@@ -1388,8 +1411,10 @@
           "required": true,
           "schema": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 1048576
+            "minLength": 32,
+            "maxLength": 32,
+            "pattern": "^[0-9a-f]{32}$",
+            "x-max-bytes": 32
           }
         }
       ],
@@ -1456,8 +1481,10 @@
           "required": true,
           "schema": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 1048576
+            "minLength": 32,
+            "maxLength": 32,
+            "pattern": "^[0-9a-f]{32}$",
+            "x-max-bytes": 32
           }
         }
       ],
@@ -2220,6 +2247,16 @@
     }
   },
   "components": {
+    "headers": {
+      "ConfigurationVersion": {
+        "description": "Strong F10 source-version validator; send unchanged as If-Match for a change.",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^\"[1-9][0-9]*\"$"
+        }
+      }
+    },
     "securitySchemes": {
       "BearerToken": {
         "type": "http",
@@ -2263,6 +2300,26 @@
         "schema": {
           "type": "string",
           "maxLength": 4096
+        }
+      },
+      "HistoryFrom": {
+        "name": "from",
+        "in": "query",
+        "required": true,
+        "description": "Inclusive Unix timestamp in microseconds; history intervals are half-open.",
+        "schema": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "HistoryUntil": {
+        "name": "until",
+        "in": "query",
+        "required": true,
+        "description": "Exclusive Unix timestamp in microseconds; must be greater than from.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1
         }
       }
     },
@@ -2334,6 +2391,8 @@
           "authentication_failed",
           "authorization_denied",
           "invalid_input",
+          "incompatible_state",
+          "invalid_backup",
           "stale_configuration_version",
           "restart_required",
           "core_unavailable",
@@ -2383,6 +2442,8 @@
               "authentication_failed",
               "authorization_denied",
               "invalid_input",
+              "incompatible_state",
+              "invalid_backup",
               "precondition_required",
               "stale_configuration_version",
               "restart_required",
@@ -3108,6 +3169,7 @@
         "additionalProperties": false
       },
       "Health": {
+        "description": "Authenticated native lifecycle state query. HTTP 200 preserves not_ready in the body; HTTP 503 means lifecycle state is unavailable. Neither route changes core readiness or depends on remote peers.",
         "type": "object",
         "properties": {
           "liveness": {
@@ -3162,7 +3224,8 @@
           }
         },
         "required": [
-          "version"
+          "version",
+          "active"
         ],
         "additionalProperties": false
       },
@@ -3355,6 +3418,152 @@
         ],
         "additionalProperties": false
       },
+      "AlarmHistoryPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AlarmHistoryRecord"
+            },
+            "maxItems": 100
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 4096
+          },
+          "history_incomplete": {
+            "type": "boolean"
+          },
+          "gaps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AlarmHistoryGap"
+            },
+            "maxItems": 1000
+          },
+          "gaps_truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "history_incomplete",
+          "gaps",
+          "gaps_truncated"
+        ],
+        "additionalProperties": false
+      },
+      "AlarmHistoryRecord": {
+        "type": "object",
+        "properties": {
+          "transition": {
+            "type": "string",
+            "enum": [
+              "raised",
+              "changed",
+              "cleared",
+              "acknowledged"
+            ]
+          },
+          "alarm": {
+            "$ref": "#/components/schemas/AlarmHistoryAlarm"
+          }
+        },
+        "required": [
+          "transition",
+          "alarm"
+        ],
+        "additionalProperties": false
+      },
+      "AlarmHistoryAlarm": {
+        "type": "object",
+        "properties": {
+          "alarm_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "x-max-bytes": 128
+          },
+          "alarm_type": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1048576
+          },
+          "managed_object": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1048576
+          },
+          "severity": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1048576
+          },
+          "event_type": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1048576
+          },
+          "probable_cause": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1048576
+          },
+          "specific_problem": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1048576
+          },
+          "raised_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "changed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "cleared_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "alarm_id",
+          "alarm_type",
+          "managed_object",
+          "severity",
+          "raised_at",
+          "changed_at",
+          "cleared_at"
+        ],
+        "additionalProperties": false
+      },
+      "AlarmHistoryGap": {
+        "type": "object",
+        "properties": {
+          "from_sequence": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "until_sequence": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "from_sequence",
+          "until_sequence"
+        ],
+        "additionalProperties": false
+      },
       "ActionResult": {
         "type": "object",
         "properties": {
@@ -3379,9 +3588,10 @@
         "properties": {
           "backup_id": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "x-max-bytes": 128
+            "minLength": 32,
+            "maxLength": 32,
+            "pattern": "^[0-9a-f]{32}$",
+            "x-max-bytes": 32
           },
           "created_at": {
             "type": "string",
@@ -3396,7 +3606,10 @@
           }
         },
         "required": [
-          "backup_id"
+          "backup_id",
+          "created_at",
+          "configuration_version",
+          "verified"
         ],
         "additionalProperties": false
       },
@@ -3415,7 +3628,7 @@
               "string",
               "null"
             ],
-            "maxLength": 4096
+            "maxLength": 32
           }
         },
         "required": [
@@ -3454,9 +3667,10 @@
           },
           "backup_id": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "x-max-bytes": 128
+            "minLength": 32,
+            "maxLength": 32,
+            "pattern": "^[0-9a-f]{32}$",
+            "x-max-bytes": 32
           },
           "outcome": {
             "const": "completed"
@@ -3533,6 +3747,12 @@
       "IssuedToken": {
         "type": "object",
         "properties": {
+          "outcome": {
+            "const": "applied"
+          },
+          "persisted": {
+            "type": "boolean"
+          },
           "operation_id": {
             "type": "string",
             "minLength": 1,
@@ -3566,7 +3786,9 @@
           "version",
           "token_id",
           "user_id",
-          "token"
+          "token",
+          "outcome",
+          "persisted"
         ],
         "additionalProperties": false
       },

@@ -86,7 +86,7 @@ defmodule OpenDSC.Management.Input do
 
       [value] when is_binary(value) and byte_size(value) <= 128 ->
         case Regex.run(@version, value, capture: :all_but_first) do
-          [digits] -> {:ok, String.to_integer(digits)}
+          [digits] -> configuration_version(digits)
           _ -> {:error, :invalid_request}
         end
 
@@ -95,9 +95,26 @@ defmodule OpenDSC.Management.Input do
     end
   end
 
+  @doc "Parse a canonical positive F10 version of at most 126 decimal digits without atom creation."
+  def configuration_version(value) when is_binary(value) and byte_size(value) in 1..126 do
+    if Regex.match?(~r/\A[1-9][0-9]*\z/, value),
+      do: {:ok, String.to_integer(value)},
+      else: {:error, :invalid_request}
+  end
+
+  def configuration_version(_), do: {:error, :invalid_request}
+
   @doc "Validate a management-owned identifier of 1..128 UTF-8 bytes without ASCII controls."
   def identifier(value) do
     if safe_string?(value, 128), do: {:ok, value}, else: {:error, :invalid_request}
+  end
+
+  @doc "Validate a bounded UTF-8 peer identifier for URI and CLI transport."
+  def peer_identifier(value) do
+    if is_binary(value) and byte_size(value) in 1..4096 and String.valid?(value) and
+         :binary.match(value, <<0>>) == :nomatch,
+       do: {:ok, value},
+       else: {:error, :invalid_request}
   end
 
   @doc "Validate only limit/cursor query parameters before duplicate keys can be collapsed."
@@ -112,10 +129,35 @@ defmodule OpenDSC.Management.Input do
     end
 
     with true <- byte_size(query) <= @query_max_bytes and valid_percent_encoding?(query),
-         {:ok, parameters} <- query_parameters(query),
+         {:ok, parameters} <- query_parameters(query, ["limit", "cursor"]),
          {:ok, limit} <- page_limit(parameters["limit"], default, maximum),
          {:ok, cursor} <- cursor(parameters["cursor"]) do
       {:ok, %{limit: limit, cursor: cursor}}
+    else
+      _ -> {:error, :invalid_request}
+    end
+  end
+
+  @doc "Parse duplicate-free bounded alarm-history bounds, page size and continuation."
+  def alarm_history_page(query, options \\ []) when is_binary(query) do
+    config = Keyword.validate!(options, page_size: 50, page_max_size: 100)
+    default = config[:page_size]
+    maximum = config[:page_max_size]
+
+    unless is_integer(default) and is_integer(maximum) and
+             default >= 1 and default <= maximum and maximum <= 100 do
+      raise ArgumentError, "invalid management pagination limits"
+    end
+
+    with true <- byte_size(query) <= @query_max_bytes and valid_percent_encoding?(query),
+         {:ok, parameters} <-
+           query_parameters(query, ["from", "until", "limit", "cursor"]),
+         {:ok, from} <- history_timestamp(parameters["from"]),
+         {:ok, until} <- history_timestamp(parameters["until"]),
+         true <- until > from,
+         {:ok, limit} <- page_limit(parameters["limit"], default, maximum),
+         {:ok, cursor} <- cursor(parameters["cursor"]) do
+      {:ok, %{from: from, until: until, limit: limit, cursor: cursor}}
     else
       _ -> {:error, :invalid_request}
     end
@@ -277,9 +319,9 @@ defmodule OpenDSC.Management.Input do
     end
   end
 
-  defp query_parameters(query) do
+  defp query_parameters(query, allowed) do
     Enum.reduce_while(URI.query_decoder(query), {:ok, %{}}, fn {key, value}, {:ok, acc} ->
-      if key in ["limit", "cursor"] and not Map.has_key?(acc, key) do
+      if key in allowed and not Map.has_key?(acc, key) do
         {:cont, {:ok, Map.put(acc, key, value)}}
       else
         {:halt, {:error, :invalid_request}}
@@ -310,6 +352,17 @@ defmodule OpenDSC.Management.Input do
       {:error, :invalid_request}
     end
   end
+
+  defp history_timestamp(value) when is_binary(value) and byte_size(value) in 1..19 do
+    if Regex.match?(~r/\A(?:0|[1-9][0-9]*)\z/, value) do
+      timestamp = String.to_integer(value)
+      if timestamp <= 9_223_372_036_854_775_807, do: {:ok, timestamp}, else: :error
+    else
+      :error
+    end
+  end
+
+  defp history_timestamp(_), do: :error
 
   defp cursor(nil), do: {:ok, nil}
 

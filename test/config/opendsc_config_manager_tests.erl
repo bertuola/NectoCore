@@ -280,6 +280,23 @@ backup_snapshot_pins_one_durable_generation_test() ->
         ?assertNotEqual(maps:get(primary, Before), maps:get(primary, Captured))
     end).
 
+backup_settings_return_only_server_owned_paths_test() ->
+    with_backup_manager(fun(_Fixture) ->
+        {ok, Settings} = opendsc_config:backup_settings(),
+        ?assertEqual(
+            [
+                backup_bootstrap_file,
+                backup_directory,
+                backup_key_file,
+                config_state_dir,
+                peers_file
+            ],
+            lists:sort(maps:keys(Settings))
+        ),
+        ?assertEqual(<<"/var/lib/opendsc/backups">>, maps:get(backup_directory, Settings)),
+        ?assertEqual(<<"/var/lib/opendsc/backup.key">>, maps:get(backup_key_file, Settings))
+    end).
+
 peer_identity_change_is_cold_test() ->
     with_manager(initial_identity_document(), fun(_Fixture) ->
         ?assertMatch(

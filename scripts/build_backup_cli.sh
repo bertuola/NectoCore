@@ -8,6 +8,10 @@ fi
 
 repository_root=$1
 cli_root="$repository_root/cli"
+build_root=${REBAR_BASE_DIR:-"$repository_root/_build"}
+if [[ "$build_root" != /* ]]; then
+    build_root="$repository_root/$build_root"
+fi
 
 command -v mix >/dev/null 2>&1 || {
     printf 'Pinned Elixir/Mix 1.20.5 is required to build the backup CLI\n' >&2
@@ -24,12 +28,14 @@ grep -Eq '^Erlang/OTP 29([[:space:]]|$)' <<<"$mix_version" || {
     exit 1
 }
 
-mkdir -p "$repository_root/_build/cli"
+mkdir -p "$build_root/cli"
 (
     cd "$cli_root"
-    mix escript.build
+    MIX_BUILD_PATH="$build_root/cli/mix" \
+        OPENDSC_BACKUP_ESCRIPT_PATH="$build_root/cli/opendsc-backup" \
+        mix escript.build
 )
-
-test -x "$repository_root/_build/cli/opendsc-backup"
+chmod 0755 -- "$build_root/cli/opendsc-backup"
+test -x "$build_root/cli/opendsc-backup"
 escript "$repository_root/scripts/normalize_backup_escript.escript" \
-    "$repository_root/_build/cli/opendsc-backup"
+    "$build_root/cli/opendsc-backup"

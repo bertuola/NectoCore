@@ -9,7 +9,7 @@ that the shared development host is configured for management.
 ## Context
 
 F15 adds an Elixir REST/CLI adapter to the Erlang core. F10 alone validates,
-versions and persists operational changes, including schema-5 credential
+versions and persists operational changes, including schema-6 credential
 authority. Management must not expose a listener before TLS, authentication,
 server authorization and durable auditing are ready.
 

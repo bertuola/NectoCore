@@ -33,7 +33,8 @@ increment is planned to increase the minor version.
   local Erlang API, immutable request snapshots, warm peer reconciliation,
   protected history and startup recovery. Focused configuration and SCTP
   tests pass; independent interoperability, generated warm traces and full
-  acceptance remain open. No remote management interface is added.
+  acceptance remain open. F15's separate HTTPS management adapter is in
+  progress and sends operational changes through this core API.
 - F7 placeholder-only canonical report, reusable report template, fail-closed
   evidence foundations, local lifecycle, and six mandatory subset scenario
   paths. Synthetic checks are not independent acceptance. The full scenario

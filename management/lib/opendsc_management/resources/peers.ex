@@ -1,0 +1,170 @@
+defmodule OpenDSC.Management.Resources.Peers do
+  @moduledoc """
+  Fixed peer REST operations over public core APIs and the common security boundary.
+
+  Live/admin state comes from `opendsc:peers/0`; configured JSON comes from a
+  credential-free F10 export at the same version. Missing rows, malformed
+  providers and version changes fail explicitly. No registry internals,
+  normalized sockets, capabilities or arbitrary provider fields are projected.
+
+  Continuations encode only a configuration version and offset, not live state
+  or credentials. Every page reauthenticates and observes current connectivity.
+  Stale versions require restarting pagination. Cursors are not access grants.
+  Writes retain the native F10 result and require synchronized auditing.
+
+  ## Configuration
+
+  Uses the endpoint's validated page/identifier limits and the shared request,
+  response and core-call bounds. Trusted options accept the common router
+  options; provider injection is for in-process tests, never request fields.
+  """
+
+  alias OpenDSC.Management.{Configuration, Core, Input, Pagination, Router}
+  alias OpenDSC.Management.Resources.Configuration, as: HTTPConfiguration
+
+  @external_resource Path.expand("../../../openapi.json", __DIR__)
+  @peer_schema @external_resource
+               |> File.read!()
+               |> JSON.decode!()
+               |> get_in(["components", "schemas", "Peer"])
+  @peer_fields Map.keys(@peer_schema["properties"])
+  @required_fields @peer_schema["required"]
+
+  @doc "List bounded canonical peer definitions with version-consistent public live/admin observations."
+  def list(conn, options \\ []) do
+    settings = Map.get(conn.private, :management_settings, [])
+    page = Pagination.parameters(conn.query_string, settings)
+    provider = Keyword.get(options, :provider, Core.Erlang)
+
+    Router.request(
+      conn,
+      "listPeers",
+      fn _, _, _ ->
+        with {:ok, page} <- page do
+          collect(page, provider)
+        end
+      end,
+      fn {:ok, page}, _ -> page end,
+      options
+    )
+  end
+
+  @doc "Add a peer through manager-owned candidate construction and native validation."
+  def add(conn, options \\ []) do
+    query = conn.query_string
+    provider = Keyword.get(options, :provider, Core.Erlang)
+
+    Router.request(
+      conn,
+      "addPeer",
+      fn actor, version, peer ->
+        with :ok <- no_query(query), do: Configuration.add_peer(version, peer, actor, provider)
+      end,
+      &HTTPConfiguration.change/2,
+      Keyword.put(options, :body, :json)
+    )
+  end
+
+  @doc "Remove a transport-bounded peer identifier using an exact-version F10 candidate."
+  def remove(conn, id, options \\ []) do
+    target = target(conn, id)
+    provider = Keyword.get(options, :provider, Core.Erlang)
+
+    Router.request(
+      conn,
+      "removePeer",
+      fn actor, version, _ ->
+        with {:ok, id} <- target, do: Configuration.remove_peer(version, id, actor, provider)
+      end,
+      &HTTPConfiguration.change/2,
+      options
+    )
+  end
+
+  @doc "Set only the Boolean administrative flag through F10's authorized versioned operation."
+  def administrative_state(conn, id, options \\ []) do
+    target = target(conn, id)
+    provider = Keyword.get(options, :provider, Core.Erlang)
+
+    Router.request(
+      conn,
+      "setPeerAdministrativeState",
+      fn actor, version, body ->
+        with {:ok, id} <- target,
+             %{"enabled" => enabled} when map_size(body) == 1 and is_boolean(enabled) <- body do
+          Configuration.set_peer_enabled(version, id, enabled, actor, provider)
+        else
+          {:error, _} = failure -> failure
+          _ -> {:error, :invalid_request}
+        end
+      end,
+      &HTTPConfiguration.change/2,
+      Keyword.put(options, :body, :json)
+    )
+  end
+
+  defp collect(page, provider) do
+    with {:ok, %{version: version, items: live}}
+         when is_integer(version) and version > 0 and is_list(live) <-
+           Core.peers(provider),
+         {:ok, %{version: configured_version, fields: %{"peers" => peers}}} <-
+           Configuration.read(:peers, provider),
+         :ok <- same_version(version, configured_version),
+         {:ok, views} <- views(peers, live) do
+      Pagination.page(views, version, page)
+    else
+      false -> {:error, :invalid_request}
+      {:error, _} = failure -> failure
+      _ -> {:error, :invalid_response}
+    end
+  end
+
+  defp views(peers, live) do
+    with {:ok, index} <- live_index(live),
+         true <- map_size(index) == length(peers) do
+      Enum.reduce_while(peers, {:ok, [], index}, fn peer, {:ok, acc, remaining} ->
+        with true <- is_map(peer) and Enum.all?(@required_fields, &Map.has_key?(peer, &1)),
+             {state, rest} when is_map(state) <- Map.pop(remaining, peer["id"]) do
+          {:cont, {:ok, [Map.put(state, :configured, Map.take(peer, @peer_fields)) | acc], rest}}
+        else
+          _ -> {:halt, {:error, :invalid_response}}
+        end
+      end)
+      |> case do
+        {:ok, items, _} -> {:ok, Enum.reverse(items)}
+        failure -> failure
+      end
+    else
+      _ -> {:error, :invalid_response}
+    end
+  end
+
+  defp live_index(live) do
+    Enum.reduce_while(live, {:ok, %{}}, fn
+      %{configured: %{id: id}, administrative_state: admin, state: state}, {:ok, index}
+      when is_binary(id) and admin in [:enabled, :disabled] and
+             state in [:connected, :disconnected, :connecting, :closing] ->
+        if Map.has_key?(index, id),
+          do: {:halt, {:error, :invalid_response}},
+          else: {:cont, {:ok, Map.put(index, id, %{administrative_state: admin, state: state})}}
+
+      _, _ ->
+        {:halt, {:error, :invalid_response}}
+    end)
+  end
+
+  defp same_version(version, version), do: :ok
+  defp same_version(_, _), do: {:error, :configuration_changed}
+
+  defp target(conn, id) do
+    with :ok <- no_query(conn.query_string),
+         {:ok, peer_id} <- Input.peer_identifier(id) do
+      {:ok, peer_id}
+    else
+      _ -> {:error, :invalid_request}
+    end
+  end
+
+  defp no_query(""), do: :ok
+  defp no_query(_), do: {:error, :invalid_request}
+end

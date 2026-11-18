@@ -43,7 +43,7 @@ The roadmap builds the routing agent (DRA) first and adds the edge (DEA) functio
 | F12 | S6a proxy mode with screening and validation     | In progress; production dictionary and validation gates open   |
 | F13 | Edge middleware with in-node backends            | In progress; implementation and acceptance gates open        |
 | F14 | Topology hiding                                  | Not started                                                    |
-| F15 | Management API and CLI                           | Not started                                                    |
+| F15 | Management API and CLI                           | In progress; release integration and acceptance gates open    |
 | F16 | REST backend interface                           | Not started                                                    |
 | F17 | Observability: metrics, pcap export, tracing     | Not started                                                    |
 | F18 | S13/S13' equipment identity check                | Not started                                                    |
@@ -149,7 +149,7 @@ It delivers peer connectivity:
   acceptance passed locally on pinned OTP 29.1.2 (T025). Production-deployment,
   hosted and release acceptance remain open.
 
-From later features: Elixir 1.20.x, tested with 1.20.2 (F15), the `sctp` kernel module and `lksctp-tools` (F8).
+From later features: Elixir 1.20.5 with OTP 29 (F15), the `sctp` kernel module and `lksctp-tools` (F8).
 
 ## Quick start
 

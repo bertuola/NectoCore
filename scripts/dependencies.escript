@@ -148,14 +148,22 @@ inspected_release(Options) ->
         []
     ),
     RuntimeComponents = [package(P, RuntimePackages, Base) || P <- RuntimePackages],
-    release_configuration(AppRoot, Otp, RuntimePins),
+    ManagementComponents = management_release_components(Base, Lock, ProjectSource),
+    release_configuration(
+        AppRoot,
+        Otp,
+        RuntimePins ++ [
+            #{name => binary_to_atom(maps:get(name, C))}
+         || C <- ManagementComponents
+        ]
+    ),
     Graph = release_inventory(
         required(release_dir, Options),
         maps:get(otp_source, Options, undefined),
         Otp,
         code:root_dir(),
         AppRoot,
-        RuntimeComponents,
+        RuntimeComponents ++ ManagementComponents,
         ProjectSource
     ),
     {_, Version, _} = application_metadata(
@@ -2022,6 +2030,16 @@ component_version(#{
         re:run(Revision, "^[0-9a-f]{40}$", [{capture, none}]) =:= match andalso
         not maps:is_key(purl, C) andalso not maps:is_key(ecosystem, C);
 component_version(#{
+    source := {bundled, <<"release:management">>},
+    version := Version,
+    source_repository := Repository,
+    source_revision := Revision
+}) ->
+    re:run(Version, "^[0-9]+\\.[0-9]+\\.[0-9]+(?:\\.[0-9]+)?$", [{capture, none}]) =:=
+        match andalso
+        valid_github_repository(Repository) andalso
+        re:run(Revision, "^[0-9a-f]{40}$", [{capture, none}]) =:= match;
+component_version(#{
     source := {bundled, _},
     ecosystem := Ecosystem,
     name := Name,
@@ -2132,13 +2150,26 @@ resolved_inventory(Profile) ->
     RuntimeComponents = [package(P, Runtime, Base) || P <- Runtime],
     PluginComponents = [package(P, Plugins, Base) || P <- Plugins],
     TestComponents = [package(P, TestContext, Base) || P <- TestContext],
-    Components = merge_components(RuntimeComponents ++ PluginComponents ++ TestComponents),
+    Management = maps:get(management, Lock),
+    ManagementInventory = get(management_mix_inventory),
+    ManagementComponents = management_components(Management, ManagementInventory),
+    Components = merge_components(
+        RuntimeComponents ++ PluginComponents ++ TestComponents ++ ManagementComponents
+    ),
     Bundled = bundles(maps:get(documentation, Lock), Base),
     verify_directories(Base, Runtime, Packages),
     Tools = tool_inventories(Lock, Base),
     Graph = #{
         profile => Profile,
         components => Components ++ Bundled ++ Tools ++ Rebar,
+        management_core => maps:get(core_dependency, Management),
+        management_application => maps:get(application, Management),
+        management_elixir_runtime => maps:get(elixir_runtime, Management),
+        management_runtime => [
+            identity(C)
+         || C <- ManagementComponents,
+            lists:member(runtime, maps:get(groups, C))
+        ],
         native_profiles => #{
             default => [identity(C) || C <- RuntimeComponents],
             test => [identity(C) || C <- TestComponents]
@@ -2146,6 +2177,131 @@ resolved_inventory(Profile) ->
     },
     validate_graph(Graph, Profile),
     Graph.
+
+management_components(Management, #{<<"packages">> := Rows}) ->
+    RowsByName = maps:from_list([
+        {maps:get(<<"name">>, Row), Row}
+     || Row <- Rows
+    ]),
+    [
+        begin
+            Name = atom_to_binary(maps:get(name, Package)),
+            Row = maps:get(Name, RowsByName),
+            Version = list_to_binary(maps:get(version, Package)),
+            Checksum = list_to_binary(maps:get(checksum, Package)),
+            Dependencies = [
+                begin
+                    Dependency = maps:get(DependencyName, RowsByName),
+                    {hex, DependencyName, maps:get(<<"version">>, Dependency)}
+                end
+             || DependencyName <- maps:get(<<"dependencies">>, Row)
+            ],
+            #{
+                source => hex,
+                name => Name,
+                version => Version,
+                integrity => <<"sha256:", Checksum/binary>>,
+                groups => [management_scope_group(maps:get(scope, Package))],
+                shipped => false,
+                dependencies => lists:usort(Dependencies),
+                evidence => <<"management/mix.lock; config/tooling.lock">>
+            }
+        end
+     || Package <- maps:get(packages, Management)
+    ].
+
+management_scope_group(runtime) -> runtime;
+management_scope_group(type_checking) -> build;
+management_scope_group(documentation) -> documentation;
+management_scope_group(audit) -> build;
+management_scope_group(test) -> test.
+
+management_release_components(Base, Lock, ProjectSource) ->
+    Management = maps:get(management, Lock),
+    Inventory = get(management_mix_inventory),
+    Stage = filename:join(Base, "management-runtime"),
+    NativeNames = [maps:get(name, P) || P <- maps:get(runtime_packages, Lock, [])],
+    MixComponents = [
+        C#{evidence => list_to_binary(StagePath)}
+     || C <- management_components(Management, Inventory),
+        lists:member(runtime, maps:get(groups, C)),
+        not lists:member(binary_to_atom(maps:get(name, C)), NativeNames),
+        StagePath <- [
+            filename:join([
+                Stage,
+                binary_to_list(
+                    <<(maps:get(name, C))/binary, "-", (maps:get(version, C))/binary>>
+                )
+            ])
+        ]
+    ],
+    Application = maps:get(application, Management),
+    Elixir = maps:get(elixir_runtime, Management),
+    ElixirVersion = maps:get(version, Elixir),
+    Source = {bundled, list_to_binary("toolchain:elixir:" ++ ElixirVersion)},
+    Apps = [
+        {
+            maps:get(name, Application),
+            maps:get(version, Application),
+            {bundled, <<"release:management">>},
+            maps:get(source_repository, ProjectSource),
+            maps:get(source_revision, ProjectSource)
+        }
+        | [
+            {Name, ElixirVersion, Source, maps:get(source_repository, Elixir),
+                maps:get(source_revision, Elixir)}
+         || Name <- [elixir, eex, logger]
+        ]
+    ],
+    AppComponents = [
+        stage_release_component(Stage, Name, Version, AppSource, Repository, Revision)
+     || {Name, Version, AppSource, Repository, Revision} <- Apps
+    ],
+    Components = MixComponents ++ AppComponents,
+    Expected = lists:sort([
+        filename:basename(binary_to_list(maps:get(evidence, C)))
+     || C <- Components
+    ]),
+    ensure(
+        directory_names(Stage) =:= Expected,
+        "Staged management runtime application inventory differs from lock",
+        []
+    ),
+    lists:foreach(
+        fun(C) ->
+            Name = binary_to_atom(maps:get(name, C)),
+            Version = binary_to_list(maps:get(version, C)),
+            AppFile = filename:join([
+                binary_to_list(maps:get(evidence, C)),
+                "ebin",
+                atom_to_list(Name) ++ ".app"
+            ]),
+            {ActualName, ActualVersion, _} = application_metadata(term(AppFile), AppFile),
+            ensure(
+                {ActualName, ActualVersion} =:= {Name, Version},
+                "Staged management application identity differs from lock: ~p",
+                [Name]
+            )
+        end,
+        Components
+    ),
+    Components.
+
+stage_release_component(Stage, Name, Version, Source, Repository, Revision) ->
+    Directory = filename:join([Stage, atom_to_list(Name) ++ "-" ++ Version]),
+    Manifest = release_files(Directory, false),
+    #{
+        source => Source,
+        name => atom_to_binary(Name),
+        version => list_to_binary(Version),
+        source_repository => iolist_to_binary(Repository),
+        source_revision => iolist_to_binary(Revision),
+        integrity => <<"sha256:", (hash(term_to_binary(Manifest)))/binary>>,
+        groups => [runtime],
+        shipped => false,
+        dependencies => [],
+        evidence => list_to_binary(Directory)
+    }.
 
 merge_components(Components) ->
     maps:values(
@@ -2191,6 +2347,7 @@ tooling_lock() ->
         #{
             format := 1,
             packages := Packages,
+            management := Management,
             documentation := Doc,
             validator := Validator,
             scanner := Scanner
@@ -2227,6 +2384,8 @@ tooling_lock() ->
                 ),
                 "unreachable test-transitive package"
             ),
+            management_lock(Management),
+            _ = management_lock_inventory(Lock),
             documentation_lock(Doc),
             tool_lock(Validator, "validator"),
             scanner_lock(Scanner),
@@ -2234,9 +2393,151 @@ tooling_lock() ->
         _ ->
             fail(
                 2,
-                "Invalid tooling lock: expected format, packages, documentation, validator and scanner",
+                "Invalid tooling lock: expected format, packages, management, documentation, validator and scanner",
                 []
             )
+    end.
+
+management_lock(#{
+    lockfile := "management/mix.lock",
+    core_dependency := #{name := opendsc, path := "..", manager := rebar3},
+    application := #{name := opendsc_management, version := "0.1.0"},
+    elixir_runtime := #{
+        version := "1.20.5",
+        source_repository := "https://github.com/elixir-lang/elixir.git",
+        source_ref := "v1.20.5",
+        source_revision := "4a28692668bef879029291b7ff329a84a1f933bb"
+    },
+    packages := Packages
+} = Management) when map_size(Management) =:= 5 ->
+    input_list(Packages, "management tooling packages"),
+    lists:foreach(
+        fun
+            (#{name := Name, version := Version, scope := Scope, checksum := Checksum} = Package)
+            when map_size(Package) =:= 4 ->
+                input(
+                    is_atom(Name) andalso package_name(atom_to_binary(Name)) andalso
+                        exact_version(Version) andalso
+                        lists:member(
+                            Scope,
+                            [runtime, type_checking, documentation, audit, test]
+                        ) andalso digest_string(Checksum),
+                    "management tooling package"
+                );
+            (_) ->
+                fail(2, "Invalid management tooling package metadata", [])
+        end,
+        Packages
+    ),
+    Names = [maps:get(name, P) || P <- Packages],
+    input(length(Names) =:= length(lists:usort(Names)), "duplicate management tooling packages"),
+    ok;
+management_lock(_) ->
+    fail(2, "Invalid management tooling lock metadata", []).
+
+management_lock_inventory(Lock) ->
+    Inventory = management_mix_inventory(),
+    case Inventory of
+        #{
+            <<"packages">> := Rows,
+            <<"application">> :=
+                #{<<"name">> := <<"opendsc_management">>, <<"version">> := <<"0.1.0">>},
+            <<"elixir_version">> := <<"1.20.5">>,
+            <<"otp_release">> := <<"29">>,
+            <<"core_dependency">> :=
+                #{
+                    <<"name">> := <<"opendsc">>,
+                    <<"path">> := <<"..">>,
+                    <<"manager">> := <<"rebar3">>
+                }
+        } ->
+            Management = maps:get(management, Lock),
+            Expected = maps:from_list([
+                {
+                    atom_to_binary(maps:get(name, P)),
+                    {list_to_binary(maps:get(version, P)), list_to_binary(maps:get(checksum, P))}
+                }
+             || P <- maps:get(packages, Management)
+            ]),
+            Actual = maps:from_list([
+                begin
+                    Name = maps:get(<<"name">>, Row),
+                    Version = maps:get(<<"version">>, Row),
+                    Checksum = maps:get(<<"checksum">>, Row),
+                    input(
+                        package_name(Name) andalso exact_version(binary_to_list(Version)) andalso
+                            digest_string(binary_to_list(Checksum)),
+                        "management Mix lock identity"
+                    ),
+                    {Name, {Version, Checksum}}
+                end
+             || Row <- Rows
+            ]),
+            ensure(
+                map_size(Actual) =:= length(Rows) andalso Expected =:= Actual,
+                "Management Mix lock differs from config/tooling.lock",
+                []
+            ),
+            lists:foreach(
+                fun(Row) ->
+                    Dependencies = maps:get(<<"dependencies">>, Row),
+                    ensure(
+                        lists:all(
+                            fun(Name) -> maps:is_key(Name, Actual) end,
+                            Dependencies
+                        ),
+                        "Management Mix lock has an unresolved dependency",
+                        []
+                    )
+                end,
+                Rows
+            ),
+            Runtime = [
+                {atom_to_binary(maps:get(name, P)), maps:get(version, P), maps:get(checksum, P)}
+             || P <- maps:get(packages, Management), maps:get(scope, P) =:= runtime
+            ],
+            ensure(
+                lists:all(
+                    fun(P) ->
+                        lists:member(
+                            {atom_to_binary(maps:get(name, P)), maps:get(version, P),
+                                maps:get(checksum, P)},
+                            Runtime
+                        )
+                    end,
+                    maps:get(runtime_packages, Lock, [])
+                ),
+                "Native runtime package is absent from management runtime scope",
+                []
+            ),
+            put(management_mix_inventory, Inventory#{expected => Expected}),
+            Inventory;
+        _ ->
+            fail(2, "Management project core dependency identity differs from tooling lock", [])
+    end.
+
+management_mix_inventory() ->
+    Expression =
+        "config = Mix.Project.config(); lock = Mix.Dep.Lock.read(); packages = Enum.map(lock, fn {name, {:hex, _package, version, _inner, _managers, dependencies, \"hexpm\", checksum}} -> %{\"name\" => Atom.to_string(name), \"version\" => version, \"checksum\" => checksum, \"dependencies\" => Enum.map(Enum.filter(dependencies, fn {dependency, _, options} -> not Keyword.get(options, :optional, false) or Map.has_key?(lock, dependency) end), fn {dependency, _, _} -> Atom.to_string(dependency) end)} end); core = case Enum.filter(config[:deps], fn dependency -> elem(dependency, 0) == :opendsc end) do [{:opendsc, options}] -> %{\"name\" => \"opendsc\", \"path\" => Keyword.get(options, :path), \"manager\" => Atom.to_string(Keyword.fetch!(options, :manager))}; _ -> %{} end; application = %{\"name\" => Atom.to_string(config[:app]), \"version\" => config[:version]}; IO.puts(JSON.encode!(%{\"packages\" => packages, \"core_dependency\" => core, \"application\" => application, \"elixir_version\" => System.version(), \"otp_release\" => System.otp_release()}))",
+    Root = filename:dirname(filename:dirname(filename:absname(escript:script_name()))),
+    ManagementDir = filename:join(Root, "management"),
+    Port = start_tool(executable("mix"), [
+        binary,
+        exit_status,
+        stderr_to_stdout,
+        use_stdio,
+        {args, ["run", "--no-compile", "--no-start", "--no-deps-check", "-e", Expression]},
+        {cd, ManagementDir}
+    ]),
+    case capture_tool(Port, [], 0, erlang:monotonic_time(millisecond) + 120000) of
+        {0, Output} ->
+            Decoded = decode_json(string:trim(Output), "management Mix inventory"),
+            case is_map(Decoded) of
+                true -> Decoded;
+                false -> fail(2, "Invalid management Mix inventory output", [])
+            end;
+        {Status, _} ->
+            fail(2, "Management Mix inventory command failed (exit ~p)", [Status])
     end.
 
 scanner_lock(
@@ -6048,6 +6349,29 @@ validate_complete_inventory(Graph, Profile) ->
     Components = maps:get(components, Graph),
     Identities = [identity(C) || C <- Components],
     Names = [maps:get(name, C) || C <- Components],
+    ensure(
+        maps:get(management_core, Graph, undefined) =:=
+            #{name => opendsc, path => "..", manager => rebar3},
+        "Complete release inventory is missing the management path-core identity",
+        []
+    ),
+    ManagementRuntime = maps:get(management_runtime, Graph, []),
+    ensure(
+        ManagementRuntime =/= [] andalso
+            lists:all(
+                fun(Id) ->
+                    case [C || C <- Components, identity(C) =:= Id] of
+                        [#{shipped := true, groups := Groups}] ->
+                            lists:member(runtime, Groups);
+                        _ ->
+                            false
+                    end
+                end,
+                ManagementRuntime
+            ),
+        "Complete release inventory is missing shipped management runtime packages",
+        []
+    ),
     lists:foreach(
         fun(Name) ->
             ensure(
@@ -6125,6 +6449,58 @@ validate_complete_inventory(Graph, Profile) ->
             maps:get(source_revision, Project) =:= maps:get(source_revision, Root),
         "Project and release-root source attribution differs",
         []
+    ),
+    ManagementAppVersion =
+        maps:get(version, maps:get(management_application, Graph)),
+    ManagementApps = [
+        C
+     || C <- Components,
+        maps:get(name, C) =:= <<"opendsc_management">>,
+        maps:get(source, C) =:= {bundled, <<"release:management">>},
+        maps:get(version, C) =:= list_to_binary(ManagementAppVersion),
+        maps:get(shipped, C)
+    ],
+    ensure(
+        case ManagementApps of
+            [ManagementApp] ->
+                maps:get(source_repository, ManagementApp) =:=
+                    maps:get(source_repository, Project) andalso
+                    maps:get(source_revision, ManagementApp) =:=
+                        maps:get(source_revision, Project);
+            _ ->
+                false
+        end,
+        "Complete release inventory is missing source-attributed management application",
+        []
+    ),
+    ElixirRuntime = maps:get(management_elixir_runtime, Graph),
+    ElixirVersion = list_to_binary(maps:get(version, ElixirRuntime)),
+    ElixirSource = {bundled, <<"toolchain:elixir:", ElixirVersion/binary>>},
+    lists:foreach(
+        fun(Name) ->
+            Matches = [
+                C
+             || C <- Components,
+                maps:get(name, C) =:= atom_to_binary(Name),
+                maps:get(source, C) =:= ElixirSource,
+                maps:get(version, C) =:= ElixirVersion,
+                maps:get(shipped, C)
+            ],
+            ensure(
+                case Matches of
+                    [C] ->
+                        maps:get(source_repository, C) =:=
+                            list_to_binary(maps:get(source_repository, ElixirRuntime)) andalso
+                            maps:get(source_revision, C) =:=
+                                list_to_binary(maps:get(source_revision, ElixirRuntime));
+                    _ ->
+                        false
+                end,
+                "Complete release inventory is missing pinned Elixir application: ~p",
+                [Name]
+            )
+        end,
+        [elixir, eex, logger]
     ),
     ensure(
         lists:any(

@@ -8,6 +8,29 @@ defmodule OpenDSC.Management.DependencyInventoryTest do
     packages = tooling.management.packages
     locked = Mix.Dep.Lock.read()
 
+    assert tooling.management.core_dependency == %{
+             name: :opendsc,
+             path: ~c"..",
+             manager: :rebar3
+           }
+
+    assert tooling.management.application == %{name: :opendsc_management, version: ~c"0.1.0"}
+
+    assert tooling.management.elixir_runtime == %{
+             version: ~c"1.20.5",
+             source_repository: ~c"https://github.com/elixir-lang/elixir.git",
+             source_ref: ~c"v1.20.5",
+             source_revision: ~c"4a28692668bef879029291b7ff329a84a1f933bb"
+           }
+
+    assert List.to_string(tooling.management.elixir_runtime.version) == System.version()
+    assert System.otp_release() == "29"
+
+    assert {:opendsc, options} =
+             Enum.find(Mix.Project.config()[:deps], fn {name, _opts} -> name == :opendsc end)
+
+    assert options == [path: "..", manager: :rebar3]
+
     assert Enum.sort(Map.keys(locked)) == Enum.sort(Enum.map(packages, & &1.name))
 
     for package <- packages do

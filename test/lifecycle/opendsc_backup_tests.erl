@@ -300,6 +300,118 @@ source_mutation_during_capture_prevents_publication_test() ->
         ?assertEqual({error, enoent}, file:read_link_info(Output))
     end).
 
+management_backup_listing_and_metadata_are_bounded_and_scoped_test() ->
+    opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
+        Options = Fixture#{release_root => code:lib_dir(opendsc)},
+        prepare_durable_snapshot(Options),
+        Directory = filename:join(maps:get(directory, Fixture), "backups"),
+        ok = file:make_dir(Directory),
+        ok = file:change_mode(Directory, 8#700),
+        Bootstrap = filename:join(maps:get(directory, Fixture), "sys.config"),
+        KeyFile = filename:join(maps:get(directory, Fixture), "backup.key"),
+        ok = file:write_file(Bootstrap, <<"{opendsc,[]}.\n">>, [exclusive]),
+        ok = write_private(KeyFile, crypto:strong_rand_bytes(32)),
+        BaseOptions = Options#{
+            mode => offline,
+            bootstrap_file => Bootstrap,
+            key_file => KeyFile,
+            external_files => []
+        },
+        {BackupIds, ExpectedMetadata} =
+            lists:mapfoldl(
+                fun(Index, Acc) ->
+                    Output = filename:join(Directory, "artifact-" ++ integer_to_list(Index)),
+                    {ok, #{backup_id := BackupId, generation := Generation}} =
+                        opendsc_backup:create(BaseOptions#{output => Output}),
+                    ScopedPath = filename:join(Directory, binary_to_list(BackupId) ++ ".odsc"),
+                    ok = file:rename(Output, ScopedPath),
+                    {BackupId, [{BackupId, Generation} | Acc]}
+                end,
+                [],
+                [1, 2]
+            ),
+        with_backup_view_environment(Directory, KeyFile, fun() ->
+            {ok, FirstPage} = opendsc_backup:list(#{limit => 1}),
+            [First] = maps:get(items, FirstPage),
+            Cursor = maps:get(next_cursor, FirstPage),
+            ?assert(is_binary(Cursor)),
+            {ok, SecondPage} = opendsc_backup:list(#{limit => 1, cursor => Cursor}),
+            [Second] = maps:get(items, SecondPage),
+            ?assertEqual(
+                lists:sort(BackupIds),
+                lists:sort([maps:get(backup_id, First), maps:get(backup_id, Second)])
+            ),
+            ?assertEqual(
+                lists:sort(BackupIds),
+                lists:sort([maps:get(backup_id, Item) || Item <- maps:get(items, element(2,
+                    opendsc_backup:list(#{limit => 2})
+                ))])
+            ),
+            lists:foreach(
+                fun(#{backup_id := BackupId, configuration_version := Generation}) ->
+                    ?assert(lists:member({BackupId, Generation}, ExpectedMetadata)),
+                    ?assertMatch(
+                        {ok, #{backup_id := BackupId, verified := true}},
+                        opendsc_backup:metadata(BackupId)
+                    )
+                end,
+                [First, Second]
+            )
+        end)
+    end).
+
+management_backup_metadata_rejects_untrusted_identifiers_and_files_test() ->
+    opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
+        Directory = filename:join(maps:get(directory, Fixture), "backups"),
+        ok = file:make_dir(Directory),
+        ok = file:change_mode(Directory, 8#700),
+        KeyFile = filename:join(maps:get(directory, Fixture), "backup.key"),
+        ok = write_private(KeyFile, crypto:strong_rand_bytes(32)),
+        with_backup_view_environment(Directory, KeyFile, fun() ->
+            ?assertEqual({error, invalid_backup_id}, opendsc_backup:metadata(<<"../secret">>)),
+            ?assertEqual(
+                {error, not_found},
+                opendsc_backup:metadata(<<"0123456789abcdef0123456789abcdef">>)
+            ),
+            LinkId = <<"0123456789abcdef0123456789abcdef">>,
+            Link = filename:join(Directory, binary_to_list(LinkId) ++ ".odsc"),
+            Target = filename:join(maps:get(directory, Fixture), "outside.odsc"),
+            ok = file:write_file(Target, <<"not a backup">>, [exclusive]),
+            ok = file:make_symlink(Target, Link),
+            ?assertMatch({error, _}, opendsc_backup:metadata(LinkId)),
+            ok = file:delete(Link),
+            ok = file:change_mode(Directory, 8#755),
+            ?assertEqual({error, invalid_backup_directory}, opendsc_backup:list(#{limit => 1}))
+        end)
+    end).
+
+management_backup_create_and_restore_use_server_paths_test() ->
+    with_live_backup_manager(fun(#{backup_directory := Directory, backup_key_file := KeyFile}) ->
+        with_backup_view_environment(Directory, KeyFile, fun() ->
+            ?assert(erlang:function_exported(opendsc_backup, create, 1)),
+            ?assert(erlang:function_exported(opendsc_backup, verify, 1)),
+            ?assert(erlang:function_exported(opendsc_backup, restore, 1)),
+            {ok, #{backup_id := BackupId, generation := 1}} = opendsc_backup:create_managed(),
+            ?assertMatch(
+                {ok, #{backup_id := BackupId, verified := true}},
+                opendsc_backup:metadata(BackupId)
+            ),
+            ?assertEqual({error, {version_conflict, 1}}, opendsc_backup:restore_managed(BackupId, 2)),
+            ?assertEqual({error, node_running}, opendsc_backup:restore_managed(BackupId, 1)),
+            Artifact = filename:join(Directory, binary_to_list(BackupId) ++ ".odsc"),
+            {ok, Bytes} = file:read_file(Artifact),
+            ok = file:write_file(Artifact, flip_byte(Bytes, byte_size(Bytes) - 1)),
+            ?assertEqual(
+                {error, invalid_authentication},
+                opendsc_backup:metadata(BackupId)
+            ),
+            ?assertEqual(
+                {error, invalid_authentication},
+                opendsc_backup:restore_managed(BackupId, 1)
+            )
+        end)
+    end).
+
 offline_restore_replaces_complete_configuration_set_test() ->
     opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
         Options = Fixture#{release_root => code:lib_dir(opendsc)},
@@ -484,6 +596,65 @@ write_private(Path, Bytes) ->
 read_private(Path) ->
     {ok, Bytes} = file:read_file(Path),
     Bytes.
+
+with_backup_view_environment(Directory, KeyFile, Fun) ->
+    Previous = [
+        {backup_directory, application:get_env(opendsc, backup_directory)},
+        {backup_key_file, application:get_env(opendsc, backup_key_file)}
+    ],
+    ok = application:set_env(opendsc, backup_directory, Directory),
+    ok = application:set_env(opendsc, backup_key_file, KeyFile),
+    try
+        Fun()
+    after
+        lists:foreach(
+            fun
+                ({Key, {ok, Value}}) -> ok = application:set_env(opendsc, Key, Value);
+                ({Key, undefined}) -> ok = application:unset_env(opendsc, Key)
+            end,
+            Previous
+        )
+    end.
+
+with_live_backup_manager(Fun) ->
+    opendsc_config_test_support:with_alarm_stub(fun() ->
+        opendsc_config_test_support:with_fixture("/tmp", fun(#{directory := Directory} = Fixture) ->
+            Options = Fixture#{release_root => code:lib_dir(opendsc)},
+            prepare_durable_snapshot(Options),
+            BackupDirectory = filename:join(Directory, "backups"),
+            ok = file:make_dir(BackupDirectory),
+            ok = file:change_mode(BackupDirectory, 8#700),
+            BackupKeyFile = filename:join(Directory, "backup.key"),
+            ok = write_private(BackupKeyFile, crypto:strong_rand_bytes(32)),
+            BootstrapFile = filename:join(Directory, "sys.config"),
+            ok = file:write_file(BootstrapFile, <<"{opendsc,[]}.\n">>, [exclusive]),
+            {ok, Bootstrap} = opendsc_config:bootstrap(#{
+                origin_host => <<"opendsc.example.net">>,
+                origin_realm => <<"example.net">>,
+                listen_address => <<"127.0.0.1">>,
+                peers_file => maps:get(peers_file, Fixture),
+                config_state_dir => maps:get(config_state_dir, Fixture),
+                backup_directory => BackupDirectory,
+                backup_key_file => BackupKeyFile,
+                backup_bootstrap_file => BootstrapFile
+            }),
+            {ok, Store} = opendsc_config_store:prepare(Options),
+            {ok, Pid} = opendsc_config:start_link(#{bootstrap => Bootstrap, store => Store}),
+            try
+                ok = opendsc_config:commit_boot(),
+                {ok, _} = opendsc_config:confirm_start(),
+                Fun(#{
+                    backup_directory => BackupDirectory,
+                    backup_key_file => BackupKeyFile
+                })
+            after
+                case is_process_alive(Pid) of
+                    true -> ok = gen_server:stop(Pid);
+                    false -> ok
+                end
+            end
+        end)
+    end).
 
 per_source_limits_are_inclusive_test() ->
     Limits = opendsc_backup:limits(),

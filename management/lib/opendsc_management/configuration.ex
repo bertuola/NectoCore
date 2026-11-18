@@ -109,18 +109,52 @@ defmodule OpenDSC.Management.Configuration do
     end
   end
 
-  defp active_version(provider) do
+  @doc "Read public history with exactly one active version and credential-free summary fields."
+  def history(provider \\ Core.Erlang) do
     case Core.configuration_history(provider) do
-      {:ok, %{active_version: version}} when is_integer(version) and version > 0 -> {:ok, version}
-      {:error, _} = failure -> failure
-      _ -> {:error, :invalid_response}
+      {:ok, %{versions: versions}} when is_list(versions) ->
+        valid =
+          Enum.all?(versions, fn
+            %{version: version, active: active} = item
+            when is_integer(version) and version > 0 and is_boolean(active) ->
+              not Map.has_key?(item, :persisted) or is_boolean(item.persisted)
+
+            _ ->
+              false
+          end)
+
+        unique =
+          valid and length(Enum.uniq_by(versions, &Map.get(&1, :version))) == length(versions)
+
+        case {valid and unique, Enum.filter(versions, &match?(%{active: true}, &1))} do
+          {true, [%{version: version}]} ->
+            {:ok,
+             %{
+               version: version,
+               items: Enum.map(versions, &Map.take(&1, [:version, :active, :persisted]))
+             }}
+
+          _ ->
+            {:error, :invalid_response}
+        end
+
+      {:error, _} = failure ->
+        failure
+
+      _ ->
+        {:error, :invalid_response}
     end
+  end
+
+  defp active_version(provider) do
+    with {:ok, %{version: version}} <- history(provider), do: {:ok, version}
   end
 
   defp current_version(version, version), do: :ok
   defp current_version(_, current), do: {:error, {:version_conflict, current}}
 
-  defp document(version, provider) do
+  @doc "Decode one exact public F10 export within the shared JSON byte and depth bounds."
+  def document(version, provider \\ Core.Erlang) do
     case Core.configuration_export(version, provider) do
       {:ok, bytes} when is_binary(bytes) ->
         case Input.json(bytes) do

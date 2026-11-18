@@ -1,8 +1,8 @@
 # Application lifecycle
 
-This page describes the delivered local OTP lifecycle. It does not describe
-systemd integration, readiness reporting, request draining, backup, or upgrade
-support; those are planned for F11.
+This page describes the delivered local OTP lifecycle and the F15 management
+projections that are implemented. It records incomplete release integration
+and acceptance gates explicitly; it is not a claim of whole-feature acceptance.
 
 ## Startup
 
@@ -37,8 +37,12 @@ application emits structured JSON to the configured default logger handler.
 integration events are described in the [generated event catalogue](log-events.md).
 
 The F10 configuration manager exposes in-node snapshot, status and history
-inspection. It does not watch files or provide a remote management interface.
-There is no liveness/readiness or peer-status endpoint or metrics endpoint.
+inspection and does not watch files. F15's optional, TLS-only management
+application now exposes authenticated peer status, configuration versions,
+rollback, health and administrator audit-history queries through REST and its
+HTTPS CLI. Alarm/backup service adapters, complete parity and release
+integration remain incomplete; this is not whole-feature acceptance.
+There is no metrics endpoint.
 Logs are a view of peer state, not a durable event store; the separate F5
 alarm API and its Linux-backed history have their own operational requirements.
 
@@ -90,8 +94,32 @@ The application reports systemd readiness only after the configuration
 snapshot is committed and required local Diameter services and listeners are
 operational. `opendsc:status/0` exposes distinct liveness and readiness;
 readiness does not depend on remote peer connectivity and becomes false as
-soon as shutdown begins. This is a trusted local Erlang API, not an HTTP or
-remote management endpoint.
+soon as shutdown begins. F15's authenticated `GET /v1/health/live` and
+`GET /v1/health/ready` project this local Erlang API without redefining it.
+Both are state queries: HTTP 200 can contain `readiness: not_ready`; unavailable
+lifecycle state is a 503 problem. `health live` and `health ready` use the same
+HTTPS routes, not Erlang distribution. Listener readiness remains separate.
+
+`config versions` lists bounded native history summaries; `config view VERSION`
+shows that exact retained version without credential authority.
+`config rollback VERSION` requires the current expected version and submits a
+new F10 change. An operator cannot restore different users, roles or credentials;
+F10 authorizes the effective change atomically. Stale versions, retention misses,
+cold restart requirements and pending persistence retain their native meaning.
+Do not replay an uncertain rollback.
+
+`audit history` is administrator-only, bounded and itself audited. Failures to
+query or synchronize the dedicated journal are explicit, not empty history.
+Journal retention stays host-managed; pending-operation reconciliation remains
+the native audit owner's responsibility.
+
+`alarms active` and `alarms history` provide bounded authenticated views of
+current alarms and durable transitions. History results retain native gap and
+incompleteness metadata; do not treat a gapped page as complete. An operator
+can run `alarms acknowledge ALARM_ID` for a currently active alarm. The
+acknowledgement records the authenticated operator and is audited; a stale
+alarm identifier, unavailable alarm owner, or audit failure is an explicit
+failure, not a successful acknowledgement.
 
 On managed stop, OpenDSC first refuses new connections and application
 requests, then drains admitted requests for `drain_timeout_ms` before removing
@@ -131,6 +159,15 @@ files; interrupted publication is recovered from its journal. `verify`
 authenticates and validates an archive without extracting or publishing it.
 See the release-local CLI help and F11 [validation quickstart](https://github.com/bertuola/OpenDSC/blob/main/specs/011-operational-lifecycle/quickstart.md)
 for exact command options.
+
+F15's REST API uses the cold `backup_directory`, `backup_key_file` and
+`backup_bootstrap_file` settings from the validated core bootstrap. It generates
+the artifact identifier and never accepts a path or key from an HTTP request.
+List and metadata queries authenticate every artifact before returning a
+bounded page. Management restore remains subject to F11's offline-only rule;
+while the core is running, the API reports an incompatible state and publishes
+no files. The release-local `opendsc-backup` CLI remains independent and retains
+its explicit path-based offline workflow.
 
 ## Release upgrade and rollback
 

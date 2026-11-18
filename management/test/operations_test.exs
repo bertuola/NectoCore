@@ -1,5 +1,6 @@
 defmodule OpenDSC.Management.OperationsTest do
   use ExUnit.Case, async: false
+  use ExUnitProperties
 
   import ExUnit.CaptureLog
 
@@ -248,6 +249,29 @@ defmodule OpenDSC.Management.OperationsTest do
 
     assert_receive {:journal, "audit.intent", %{version: :null}}
     assert_receive {:journal, "audit.outcome", %{result: :failed}}
+  end
+
+  property "generated malformed If-Match values never reach protected effects" do
+    caller = self()
+
+    check all(value <- binary(max_length: 128), max_runs: 128) do
+      malformed = "invalid-" <> Base.encode16(value, case: :lower)
+
+      assert {:audited, {:error, :invalid_request}, id} =
+               Operations.execute(
+                 "replaceRoutes",
+                 headers(@admin) ++ [{"if-match", malformed}],
+                 fn _, _ ->
+                   send(caller, :protected_effect)
+                   {:ok, :applied}
+                 end,
+                 provider: Provider
+               )
+
+      assert_receive {:journal, "audit.intent", %{operation_id: ^id, version: :null}}
+      assert_receive {:journal, "audit.outcome", %{operation_id: ^id, result: :failed}}
+      refute_received :protected_effect
+    end
   end
 
   test "request body I/O stays on the HTTP process while admitted effects receive verified context" do

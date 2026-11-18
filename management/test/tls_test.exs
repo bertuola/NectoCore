@@ -1,6 +1,7 @@
 defmodule OpenDSC.Management.TLSTest do
   use ExUnit.Case, async: false
   use ExUnitProperties
+  import OpenDSC.Management.TestCertificates, only: [certificate: 5, certificate: 6]
 
   alias OpenDSC.Management.TLS
   alias OpenDSC.Management.Application, as: ManagementApplication
@@ -143,7 +144,7 @@ defmodule OpenDSC.Management.TLSTest do
     assert TLS.options(files) == {:error, :invalid_management_tls}
   end
 
-  test "serves the closed router over verified TLS and never answers plaintext HTTP",
+  test "serves the authenticated router over verified TLS and never answers plaintext HTTP",
        %{files: files, root: root} do
     assert {:ok, options} = TLS.options(files)
     server = start_supervised!({Bandit, Keyword.put(options, :port, 0)})
@@ -174,7 +175,7 @@ defmodule OpenDSC.Management.TLSTest do
       response = response(socket, System.monotonic_time(:millisecond) + 5000, "")
       assert response =~ "HTTP/1.1 503"
       assert response =~ "application/problem+json"
-      assert response =~ "management_foundation_not_ready"
+      assert response =~ "audit_unavailable"
     after
       :ssl.close(socket)
     end
@@ -194,7 +195,7 @@ defmodule OpenDSC.Management.TLSTest do
     end
   end
 
-  test "application starts only HTTPS after prerequisites and preserves the closed resource gate",
+  test "application starts only HTTPS after prerequisites and preserves peer authentication",
        %{files: files, root: root} do
     port = unused_port()
     settings = Keyword.merge(files, enabled: true, port: port)
@@ -216,7 +217,7 @@ defmodule OpenDSC.Management.TLSTest do
       :ssl.send(socket, "GET /v1/peers HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
 
     assert response(socket, System.monotonic_time(:millisecond) + 5000, "") =~
-             "management_foundation_not_ready"
+             "audit_unavailable"
 
     :ssl.close(socket)
 
@@ -359,36 +360,6 @@ defmodule OpenDSC.Management.TLSTest do
       ],
       5000
     )
-  end
-
-  defp certificate(directory, name, root, from, to, key \\ @curve) do
-    data =
-      :public_key.pkix_test_data(%{
-        root: root,
-        peer: [
-          key: key,
-          digest: :sha256,
-          validity: {Date.to_erl(from), Date.to_erl(to)},
-          extensions: [
-            {:Extension, {2, 5, 29, 15}, false, [:digitalSignature, :keyAgreement]},
-            {:Extension, {2, 5, 29, 17}, false, [{:dNSName, ~c"localhost"}]}
-          ]
-        ]
-      })
-
-    {key_type, key_der} = data[:key]
-    certfile = Path.join(directory, name <> ".pem")
-    keyfile = Path.join(directory, name <> ".key")
-    File.write!(certfile, :public_key.pem_encode([{:Certificate, data[:cert], :not_encrypted}]))
-    File.write!(keyfile, :public_key.pem_encode([{key_type, key_der, :not_encrypted}]))
-    File.chmod!(keyfile, 0o600)
-
-    on_exit(fn ->
-      File.rm!(certfile)
-      File.rm!(keyfile)
-    end)
-
-    [certfile: certfile, keyfile: keyfile]
   end
 
   defp response(socket, deadline, accumulated) do

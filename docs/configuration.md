@@ -42,6 +42,14 @@ location. The OpenDSC effective user must own that file and the private
 directory. OpenDSC creates its managed `versions` directory and recovery copy
 inside the state directory. Do not copy release artifacts into the mutable
 state directory or point either setting into the release tree.
+The F15 management backup API additionally uses the server-owned
+`backup_directory`, `backup_key_file` and `backup_bootstrap_file` settings.
+Provision the backup directory with mode `0700` and a 32-byte key file with
+mode `0600`, both owned by the OpenDSC service account and outside release and
+repository roots. Management requests identify artifacts by generated backup
+ID; they cannot select filesystem paths or key material. `backup_bootstrap_file`
+must name the exact configuration file loaded by the service so the encrypted
+F11 archive can restore the same bootstrap.
 
 | Parameter | Source | Type | Default | Valid values | Change class | Effect |
 |---|---|---|---|---|---|---|
@@ -50,6 +58,9 @@ state directory or point either setting into the release tree.
 | listen_address | bootstrap | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1 | cold | startup failure |
 | peers_file | bootstrap | Nonempty filesystem path | required | Nonempty path without NUL; unreadable or invalid sources fail explicitly | cold | startup failure |
 | config_state_dir | bootstrap | Absolute filesystem path | required | Private absolute directory outside release artifacts; no NUL | cold | startup failure |
+| backup_directory | bootstrap | Absolute filesystem path | /var/lib/opendsc/backups | Service-account-owned directory with mode 0700, outside release and repository roots | cold | startup failure |
+| backup_key_file | bootstrap | Absolute filesystem path | /var/lib/opendsc/backup.key | Service-account-owned regular file with mode 0600 containing exactly 32 bytes | cold | startup failure |
+| backup_bootstrap_file | bootstrap | Absolute filesystem path | /etc/opendsc/sys.config | Existing regular bootstrap file readable by the service account; bounded to 1 MiB | cold | startup failure |
 | application_modules | bootstrap | Application-Id to OTP alias/dictionary map | S6a | Each entry has a unique atom alias and a loaded release dictionary module exporting `msg_header/1` and `msg_name/2`; every backend Application-Id must be mapped | cold | startup failure |
 | config_history_limit | bootstrap | Positive integer | 10 | Greater than zero | cold | startup failure |
 | config_persist_retry_ms | bootstrap | Integer (ms) | 5000 | 1 through 3600000 | cold | startup failure |
@@ -878,6 +889,39 @@ never replaced by an apparently disconnected peer list.
 This is a version-bound observation, not an atomic network-state snapshot or
 connection reservation. Each public owner call has its normal bounded timeout;
 adapters must also bound the complete collection. This trusted local API does
-not authenticate callers. REST authentication, JSON address projection,
-pagination and CLI delivery remain separate pending resource work; no peer HTTP
-route is enabled by this API.
+not authenticate callers. The HTTPS peer route adds authentication, canonical
+JSON address projection and bounded version-bound pagination. CLI delivery
+remains separate pending work.
+
+### F15 configuration REST operations
+
+The separately enabled TLS management listener implements peer list/add/remove
+and administrative enable/disable, routing-table read/replace, screening
+partners/application-role read/replace, and backend-binding read/replace.
+Viewers, operators and administrators can read these resources; only
+administrators can change them. All changes require a strong quoted `If-Match`
+version and synchronized audit admission and outcome.
+
+Routing, screening and binding GETs return their canonical resource fields and
+a strong `ETag` containing the exact exported F10 version. Send that validator
+unchanged as `If-Match`. Peer pages instead include the source `version` and a
+bounded continuation; a continuation cannot cross versions. Live observations
+can change within one version and are not connection reservations. Concurrent
+configuration changes produce explicit conflicts, not merged or retried writes.
+
+Routing replacement requires `routes`; screening requires `partners` and
+`roles`; bindings require `backends`. Unknown envelope fields are rejected.
+Optional omitted fields remain unchanged under F10's field-replacement
+primitive. Credentials and unrelated configuration are never reconstructed
+from a redacted export or overwritten by these adapters. The core alone
+validates provider-owned definitions, plans changes, compensates failed warm
+actions, publishes a version and reports whether persistence completed.
+
+Rejected definitions remain 422 problems, stale versions are 412, compensated
+failures report no applied change, and uncertain restoration is not success.
+Cold backend/hosted-identity changes remain 409 `restart_required` rejections;
+the adapter does not pretend they became active or restart the node.
+Topology-hiding has no documented F14 provider/schema yet: its authenticated
+read and administrator-only versioned/audited change return
+`unsupported_capability`, with no invented policies or accepted update.
+The CLI, deployed-release parity and complete F15 acceptance remain pending.

@@ -1,16 +1,17 @@
 # API status
 
 The generated Erlang API reference is built from source documentation; it is
-not a management HTTP API. The project currently has no management API or
-backend REST contract.
+not itself the management HTTP API.
 
-The JSON files in this directory reserve future paths only. They are valid
-JSON metadata placeholders, **not OpenAPI documents** and not implemented API
-contracts:
+The management document is an OpenAPI 3.1 contract for F15. Its implementation
+is in progress; operations whose core provider is not available remain explicit
+unsupported boundaries and the contract does not claim full feature acceptance.
+The backend document remains a JSON metadata placeholder, not an OpenAPI
+contract:
 
-- [Management API reservation](https://github.com/bertuola/OpenDSC/blob/main/docs/api/management.openapi.json):
-  not implemented; F15 completes it.
+- [Management API](https://github.com/bertuola/OpenDSC/blob/main/docs/api/management.openapi.json):
+  F15 OpenAPI contract; see the management application and feature status.
 - [Backend API reservation](https://github.com/bertuola/OpenDSC/blob/main/docs/api/backends.openapi.json):
   not implemented; F16 completes it.
 
-Do not generate clients or infer working endpoints from these files.
+Do not infer provider availability from the contract alone.

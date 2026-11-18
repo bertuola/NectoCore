@@ -115,4 +115,6 @@ normalize_helper() {
 
 normalize_helper "$release_root/bin/opendsc-disk-sampler"
 normalize_helper "$release_root/bin/install-opendsc-disk-sampler"
+normalize_helper "$release_root/bin/opendsc-management"
+normalize_helper "$release_root/bin/opendsc-backup"
 printf 'Normalized release configuration and helper modes.\n'

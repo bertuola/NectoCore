@@ -38,6 +38,7 @@ defmodule OpenDSC.Management.CoreTest do
   test "default provider preserves the stopped core failure" do
     refute Process.whereis(:opendsc_lifecycle)
     assert Core.status() == {:error, :not_started}
+    assert Core.peers() == {:error, :not_started}
   end
 
   test "management startup and readiness require the current credential authority" do
@@ -51,5 +52,8 @@ defmodule OpenDSC.Management.CoreTest do
 
     assert Core.update_configuration(1, {:replace, %{"routes" => []}}, %{}) ==
              {:error, :not_ready}
+
+    assert Core.rollback_configuration(1, 1, %{}) == {:error, :not_ready}
+    assert Core.audit_history(%{}) == {:error, :audit_failure}
   end
 end

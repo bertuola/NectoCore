@@ -31,7 +31,14 @@ runtime_pin_test() ->
     Apps = proplists:get_value(applications, App),
     ?assert(lists:member(crypto, Apps)),
     ?assert(lists:member(telemetry, Apps)),
-    ?assert(lists:member(systemd, Apps)).
+    ?assert(lists:member(systemd, Apps)),
+    ManagementRuntime = [
+        {maps:get(name, Package), maps:get(version, Package)}
+     || Package = #{scope := runtime} <- maps:get(packages, maps:get(management, Tooling))
+    ],
+    ?assert(lists:all(fun(Pin) ->
+        lists:member({maps:get(name, Pin), maps:get(version, Pin)}, ManagementRuntime)
+    end, Pins)).
 
 audit_test_() ->
     {timeout, 360, fun audit/0}.

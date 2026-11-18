@@ -40,6 +40,9 @@ defmodule OpenDSC.Management.Problem do
     restart_required:
       {409, "restart_required", "Restart required",
        "The validated cold change requires a restart and was not applied."},
+    incompatible_state:
+      {409, "incompatible_state", "Incompatible state",
+       "The operation is not supported in the current lifecycle state."},
     stale_version:
       {412, "stale_configuration_version", "Stale configuration version",
        "Read the current version before retrying."},
@@ -52,6 +55,9 @@ defmodule OpenDSC.Management.Problem do
     invalid_candidate:
       {422, "invalid_input", "Invalid configuration",
        "The core rejected the configuration candidate."},
+    invalid_backup:
+      {422, "invalid_backup", "Invalid backup",
+       "The backup artifact failed authentication or validation."},
     precondition_required:
       {428, "precondition_required", "Configuration version required",
        "A strong If-Match precondition is required."},
@@ -87,9 +93,23 @@ defmodule OpenDSC.Management.Problem do
     authentication_failed: :unauthenticated,
     authorization_denied: :forbidden,
     not_ready: :unavailable,
+    not_started: :unavailable,
+    configuration_changed: :conflict,
     unavailable_version: :not_found,
     audit_capacity: :audit_failure,
-    audit_recovery_failed: :audit_failure
+    audit_recovery_failed: :audit_failure,
+    node_running: :incompatible_state,
+    incompatible_state: :incompatible_state,
+    invalid_backup_id: :invalid_request,
+    invalid_backup_directory: :unavailable,
+    backup_not_configured: :unavailable,
+    too_many_backups: :unavailable,
+    invalid_key_file: :unavailable,
+    invalid_authentication: :invalid_backup,
+    invalid_format: :invalid_backup,
+    invalid_archive: :invalid_backup,
+    invalid_manifest: :invalid_backup,
+    invalid_backup_artifact: :invalid_backup
   }
 
   @doc "Send a fixed problem response with no-store caching and a Bearer challenge for HTTP 401."
@@ -143,6 +163,11 @@ defmodule OpenDSC.Management.Problem do
 
   defp core_error({:version_conflict, version}),
     do: {:stale_version, %{current_version: version, outcome: "not_applied"}}
+
+  defp core_error({:backup_directory_unavailable, _}), do: {:unavailable, %{}}
+  defp core_error({:snapshot_unavailable, _}), do: {:unavailable, %{}}
+  defp core_error({:path_component_unavailable, :enoent}), do: {:not_found, %{}}
+  defp core_error({:source_stat_failed, :enoent}), do: {:not_found, %{}}
 
   defp core_error(%{outcome: :rejected, version: version, phase: phase, reasons: reasons})
        when phase in [:validating, :preparing] and is_list(reasons) do

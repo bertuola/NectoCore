@@ -10,7 +10,8 @@
     startup_failure_rolls_back_release_and_configuration/1,
     successful_upgrade_waits_for_readiness/1,
     explicit_rollback_restores_exact_configuration/1,
-    external_file_mappings_survive_until_rollback/1
+    external_file_mappings_survive_until_rollback/1,
+    management_application_follows_core/1
 ]).
 
 suite() ->
@@ -22,8 +23,21 @@ all() ->
         startup_failure_rolls_back_release_and_configuration,
         successful_upgrade_waits_for_readiness,
         explicit_rollback_restores_exact_configuration,
-        external_file_mappings_survive_until_rollback
+        external_file_mappings_survive_until_rollback,
+        management_application_follows_core
     ].
+
+management_application_follows_core(_Config) ->
+    Root = opendsc_config_test_support:repository_root(),
+    {ok, Terms} = file:consult(filename:join(Root, "rebar.config")),
+    Relx = proplists:get_value(relx, Terms),
+    {release, {opendsc, _Version}, Applications} = lists:keyfind(release, 1, Relx),
+    {BeforeCore, [opendsc | AfterCore]} = lists:splitwith(
+        fun(Application) -> Application =/= opendsc end, Applications
+    ),
+    ?assertEqual(1, length([Application || Application <- Applications, Application =:= opendsc])),
+    ?assertNot(lists:member(opendsc_management, BeforeCore)),
+    ?assert(lists:member(opendsc_management, AfterCore)).
 
 migration_failure_rolls_back_release_and_configuration(_Config) ->
     with_fixture(fun(Fixture) ->

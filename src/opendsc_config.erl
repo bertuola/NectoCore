@@ -24,6 +24,11 @@ to `opendsc_config_schema:schema/0`.
 | config_history_limit | bootstrap | Positive integer | 10 | Greater than zero | cold | startup failure |
 | application_modules | bootstrap | Application-Id to OTP alias/dictionary map | S6a | Each entry has a unique atom alias and a loaded release dictionary module exporting msg_header/1 and msg_name/2; every backend Application-Id must be mapped | cold | startup failure |
 | config_persist_retry_ms | bootstrap | Integer (ms) | 5000 | 1 through 3600000 | cold | startup failure |
+| peers_file | bootstrap | Nonempty filesystem path | required | Nonempty path without NUL; unreadable or invalid sources fail explicitly | cold | startup failure |
+| config_state_dir | bootstrap | Absolute filesystem path | required | Private absolute directory outside release artifacts; no NUL | cold | startup failure |
+| backup_directory | bootstrap | Absolute filesystem path | /var/lib/opendsc/backups | Service-account-owned directory with mode 0700, outside release and repository roots | cold | startup failure |
+| backup_key_file | bootstrap | Absolute filesystem path | /var/lib/opendsc/backup.key | Service-account-owned regular file with mode 0600 containing exactly 32 bytes | cold | startup failure |
+| backup_bootstrap_file | bootstrap | Absolute filesystem path | /etc/opendsc/sys.config | Existing regular bootstrap file readable by the service account; bounded to 1 MiB | cold | startup failure |
 | legacy_inbound_listener_map | bootstrap | Peer-ID to endpoint-ID map | #{} | Nonempty binary keys/values with valid catalogue references; schema-1 import only | cold | startup failure |
 | backends | peer_file | Array of backend bindings | [] on migration | Schema 4 and later; each binding names one existing backend module, local identity, application IDs and bounded callback/duplicate policy | cold | document rejection |
 | management_users | peer_file | Array of credential records | [] | Schema 5 required; schema 6 optional; unique IDs/digests, explicit roles, retain an enabled administrator | hot | document rejection |
@@ -69,6 +74,7 @@ to `opendsc_config_schema:schema/0`.
     confirm_start/0,
     prepare_stop/0,
     backup_snapshot/0,
+    backup_settings/0,
     init/1,
     handle_call/3,
     handle_cast/2,
@@ -455,6 +461,24 @@ Introduced in 0.1.0.
 backup_snapshot() ->
     await_backup_snapshot(?BACKUP_PERSISTENCE_WAIT_MS).
 
+-doc """
+Return only the validated cold path settings required by the trusted F11 backup
+adapter. This is a local core API, not an operator-facing management response;
+it never returns key contents or operational configuration.
+Introduced in 0.1.0. F15 addition.
+""".
+-spec backup_settings() ->
+    {ok, #{
+        backup_directory := file:filename_all(),
+        backup_key_file := file:filename_all(),
+        backup_bootstrap_file := file:filename_all(),
+        peers_file := file:filename_all(),
+        config_state_dir := file:filename_all()
+    }}
+    | {error, not_ready}.
+backup_settings() ->
+    manager_call(backup_settings).
+
 -ifdef(TEST).
 -doc "Test-only bounded wait override for exercising persistence timeout behavior. Introduced in 0.1.0.".
 -spec backup_snapshot_test(non_neg_integer()) ->
@@ -598,6 +622,18 @@ handle_call(status, _From, State) ->
     {reply, {ok, manager_status(State)}, State};
 handle_call(backup_snapshot, _From, State) ->
     {reply, backup_snapshot_result(State), State};
+handle_call(backup_settings, _From, #{bootstrap := Bootstrap} = State) ->
+    Settings = maps:with(
+        [
+            backup_directory,
+            backup_key_file,
+            backup_bootstrap_file,
+            peers_file,
+            config_state_dir
+        ],
+        Bootstrap
+    ),
+    {reply, {ok, Settings}, State};
 handle_call(runtime_config, _From, State) ->
     case maps:get(active_snapshot, State, undefined) of
         undefined ->

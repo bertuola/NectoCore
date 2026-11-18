@@ -1,9 +1,10 @@
 defmodule OpenDSC.Management.Router do
   @moduledoc """
-  Fail-closed Plug router until the management security foundation is available.
+  HTTPS-only configuration REST routes and the shared authenticated operation boundary.
 
-  A validated HTTPS listener may serve this closed router. Direct calls cannot expose core
-  state or invoke a privileged action, including through health paths.
+  A validated HTTPS listener serves implemented resources only. Plain HTTP calls
+  fail closed. Unknown HTTPS routes authenticate through the same boundary, so
+  anonymous callers cannot distinguish protected resource existence.
   Trusted controllers use `request/5` for bounded input, authentication, role enforcement,
   audit admission and public response projection. Neither controller callbacks
   nor operation IDs may originate in client input. Body I/O and projection run
@@ -20,18 +21,193 @@ defmodule OpenDSC.Management.Router do
   and server-owned `body` (`:none`, the default, or required `:json`). Input reads
   and core execution each use the configured timeout; neither resets an
   in-progress stage's deadline. Controllers may tighten but cannot increase
-  the endpoint's cold limits. No option enables a public resource.
+  the endpoint's cold limits. `init/1` also accepts an explicit in-process test
+  `provider`; neither request parameters nor headers choose it.
   """
 
   use Plug.Router
 
-  alias OpenDSC.Management.{Input, Operations, Output, Problem}
+  alias OpenDSC.Management.{Core, Input, Operations, Output, Problem}
+
+  alias OpenDSC.Management.Resources.{
+    Alarms,
+    Backends,
+    Audit,
+    Backups,
+    Captures,
+    Keys,
+    Health,
+    Peers,
+    Policies,
+    Routes,
+    Tokens,
+    Users,
+    Versions
+  }
+
+  @doc "Validate server-owned router options; provider injection is never HTTP input."
+  @impl Plug
+  def init(options), do: Keyword.validate!(options, provider: Core.Erlang)
+
+  @doc "Reject plaintext invocation and bind only the server's trusted core provider."
+  @impl Plug
+  def call(conn, options) do
+    if conn.scheme == :https do
+      conn
+      |> put_private(:management_provider, Keyword.get(options, :provider, Core.Erlang))
+      |> super(options)
+    else
+      Problem.respond(conn, :management_foundation_not_ready)
+    end
+  end
 
   plug(:match)
   plug(:dispatch)
 
+  get "/v1/health/live" do
+    Health.live(conn, provider: conn.private.management_provider)
+  end
+
+  get "/v1/health/ready" do
+    Health.ready(conn, provider: conn.private.management_provider)
+  end
+
+  get "/v1/alarms/active" do
+    Alarms.active(conn, provider: conn.private.management_provider)
+  end
+
+  get "/v1/backups" do
+    Backups.list(conn, provider: conn.private.management_provider)
+  end
+
+  post "/v1/backups" do
+    Backups.create(conn, provider: conn.private.management_provider)
+  end
+
+  get "/v1/backups/:backup_id" do
+    Backups.show(conn, backup_id, provider: conn.private.management_provider)
+  end
+
+  post "/v1/backups/:backup_id/restore" do
+    Backups.restore(conn, backup_id, provider: conn.private.management_provider)
+  end
+
+  get "/v1/alarms/history" do
+    Alarms.history(conn, provider: conn.private.management_provider)
+  end
+
+  post "/v1/alarms/:alarm_id/acknowledge" do
+    Alarms.acknowledge(conn, alarm_id, provider: conn.private.management_provider)
+  end
+
+  get "/v1/configuration/versions" do
+    Versions.list(conn, provider: conn.private.management_provider)
+  end
+
+  get "/v1/configuration/versions/:version" do
+    Versions.show(conn, version, provider: conn.private.management_provider)
+  end
+
+  post "/v1/configuration/rollback" do
+    Versions.rollback(conn, provider: conn.private.management_provider)
+  end
+
+  get "/v1/audit" do
+    Audit.list(conn, provider: conn.private.management_provider)
+  end
+
+  get "/v1/peers" do
+    Peers.list(conn, provider: conn.private.management_provider)
+  end
+
+  post "/v1/peers" do
+    Peers.add(conn, provider: conn.private.management_provider)
+  end
+
+  delete "/v1/peers/:peer_id" do
+    Peers.remove(conn, peer_id, provider: conn.private.management_provider)
+  end
+
+  put "/v1/peers/:peer_id/administrative-state" do
+    Peers.administrative_state(conn, peer_id, provider: conn.private.management_provider)
+  end
+
+  get "/v1/routes" do
+    Routes.show(conn, provider: conn.private.management_provider)
+  end
+
+  put "/v1/routes" do
+    Routes.replace(conn, provider: conn.private.management_provider)
+  end
+
+  get "/v1/policies/screening" do
+    Policies.show_screening(conn, provider: conn.private.management_provider)
+  end
+
+  put "/v1/policies/screening" do
+    Policies.replace_screening(conn, provider: conn.private.management_provider)
+  end
+
+  get "/v1/policies/topology-hiding" do
+    Policies.show_topology(conn, provider: conn.private.management_provider)
+  end
+
+  put "/v1/policies/topology-hiding" do
+    Policies.replace_topology(conn, provider: conn.private.management_provider)
+  end
+
+  get "/v1/backend-bindings" do
+    Backends.show(conn, provider: conn.private.management_provider)
+  end
+
+  put "/v1/backend-bindings" do
+    Backends.replace(conn, provider: conn.private.management_provider)
+  end
+
+  post "/v1/tokens" do
+    Tokens.create(conn, provider: conn.private.management_provider)
+  end
+
+  get "/v1/users" do
+    Users.list(conn, provider: conn.private.management_provider)
+  end
+
+  put "/v1/users/:user_id" do
+    Users.set_role(conn, user_id, provider: conn.private.management_provider)
+  end
+
+  post "/v1/tokens/:token_id/rotate" do
+    Tokens.rotate(conn, token_id, provider: conn.private.management_provider)
+  end
+
+  delete "/v1/tokens/:token_id" do
+    Tokens.revoke(conn, token_id, provider: conn.private.management_provider)
+  end
+
+  post "/v1/captures" do
+    Captures.start(conn, provider: conn.private.management_provider)
+  end
+
+  delete "/v1/captures/:capture_id" do
+    Captures.stop(conn, capture_id, provider: conn.private.management_provider)
+  end
+
+  get "/v1/keys" do
+    Keys.list(conn, provider: conn.private.management_provider)
+  end
+
+  post "/v1/keys/rotate" do
+    Keys.rotate(conn, provider: conn.private.management_provider)
+  end
+
   match _ do
-    Problem.respond(conn, :management_foundation_not_ready)
+    request(
+      conn,
+      "unknown_operation",
+      fn _, _, _ -> {:error, :not_found} end,
+      fn _, _ -> raise "unregistered management operation" end,
+      provider: conn.private.management_provider
+    )
   end
 
   @doc """
@@ -90,6 +266,8 @@ defmodule OpenDSC.Management.Router do
   receives the original successful reply and audit operation ID (nil for an
   ordinary read). Failures bypass projection. An encoding or projection failure
   after audited success retains correlation and reports the effect as applied.
+  A trusted projection may return `{:versioned, version, document}` to attach a
+  strong source-version ETag without adding fields to the resource schema.
   """
   def operation(conn, operation, effect, projection, options \\ [])
       when is_function(effect, 2) and is_function(projection, 2) do
@@ -147,8 +325,16 @@ defmodule OpenDSC.Management.Router do
 
   defp project(conn, original, id, projection, config) do
     case project_safely(projection, original, id) do
-      {:ok, document} -> respond_projected(conn, document, config, id)
-      {:error, reason} -> Problem.after_effect(conn, reason, id)
+      {:ok, {:versioned, version, document}} when is_integer(version) and version > 0 ->
+        conn
+        |> put_resp_header("etag", ~s("#{version}"))
+        |> respond_projected(document, config, id)
+
+      {:ok, document} ->
+        respond_projected(conn, document, config, id)
+
+      {:error, reason} ->
+        Problem.after_effect(conn, reason, id)
     end
   end
 
