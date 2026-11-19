@@ -249,6 +249,41 @@ sctp_unadmitted_association_events_are_anonymous_test() ->
         [rejected, silent]
     ).
 
+sctp_accepted_association_closed_before_endpoint_observation_test() ->
+    with_registry([], fun(Owner, Tcp, _) ->
+        Ref = make_ref(),
+        ok = opendsc_registry:begin_owner(Owner, Ref, accept),
+        ok = opendsc_registry:attach(Owner, Tcp),
+        ok = opendsc_registry:sctp_accepted(Tcp),
+        exit(Tcp, kill),
+        await_dead(Tcp),
+        Events = association_events(logs([])),
+        ?assertEqual(
+            [<<"diameter.sctp.association_up">>, <<"diameter.sctp.association_down">>],
+            [maps:get(<<"event">>, E) || E <- Events]
+        ),
+        lists:foreach(
+            fun(E) ->
+                Context = maps:get(<<"peer">>, E),
+                Transport = maps:get(<<"transport">>, E),
+                ?assertEqual(null, maps:get(<<"id">>, Context)),
+                ?assertEqual(null, maps:get(<<"configured_origin_host">>, Context)),
+                ?assertEqual(<<"sctp">>, maps:get(<<"protocol">>, Transport)),
+                ?assertEqual(null, maps:get(<<"sctp_local_addresses">>, Transport)),
+                ?assertEqual(null, maps:get(<<"sctp_remote_addresses">>, Transport))
+            end,
+            Events
+        )
+    end).
+
+sctp_accepted_without_owner_returns_explicit_error_test() ->
+    with_registry([], fun(_, Tcp, _) ->
+        ?assertEqual(
+            {error, missing_sctp_accept_owner},
+            opendsc_registry:sctp_accepted(Tcp)
+        )
+    end).
+
 association_events(Events) ->
     [
         E

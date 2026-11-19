@@ -397,9 +397,13 @@ events() ->
         ),
         definition(
             <<"diameter.peer.admission_rejected">>,
-            <<"An inbound connection failed configured identity, direction, or duplicate admission.">>,
+            <<"An inbound connection failed configured identity, address-set, direction, or duplicate admission.">>,
             warning,
-            [{reason, <<"Admission rejection category.">>}]
+            [
+                {reason, <<"Admission rejection category.">>},
+                {offending_remote_addresses,
+                    <<"SCTP remote addresses outside the candidate peer's configured address set.">>}
+            ]
         ),
         definition(
             <<"diameter.peer.capx_timeout">>,
@@ -888,6 +892,7 @@ allowed_fields() ->
                 event_id,
                 result_class,
                 reason,
+                offending_remote_addresses,
                 previous_state,
                 new_state,
                 uptime_ms,

@@ -2345,6 +2345,7 @@ tooling_lock() ->
             management := Management,
             documentation := Doc,
             validator := Validator,
+            cyclonedx_specification := CycloneDXSpec,
             scanner := Scanner
         } ->
             input_list(Packages, "tooling packages"),
@@ -2382,33 +2383,64 @@ tooling_lock() ->
             management_lock(Management),
             documentation_lock(Doc),
             tool_lock(Validator, "validator"),
+            cyclonedx_specification_lock(CycloneDXSpec),
             scanner_lock(Scanner),
             Lock;
         _ ->
             fail(
                 2,
-                "Invalid tooling lock: expected format, packages, management, documentation, validator and scanner",
+                "Invalid tooling lock: expected format, packages, management, documentation, validator, CycloneDX specification and scanner",
                 []
             )
     end.
 
-management_lock(#{
-    lockfile := "management/mix.lock",
-    core_dependency := #{name := opendsc, path := "..", manager := rebar3},
-    application := #{name := opendsc_management, version := "0.1.0"},
-    elixir_runtime := #{
-        version := "1.20.5",
-        source_repository := "https://github.com/elixir-lang/elixir.git",
-        source_ref := "v1.20.5",
-        source_revision := "4a28692668bef879029291b7ff329a84a1f933bb"
-    },
-    packages := Packages
-} = Management) when map_size(Management) =:= 5 ->
+cyclonedx_specification_lock(
+    #{
+        release := Release,
+        bom_version := BomVersion,
+        validator_input := ValidatorInput
+    } = Specification
+) when
+    map_size(Specification) =:= 3,
+    is_list(Release),
+    is_list(BomVersion),
+    is_list(ValidatorInput)
+->
+    input(
+        re:run(Release, "^[0-9]+\\.[0-9]+\\.[0-9]+$", [{capture, none}]) =:= match,
+        "invalid CycloneDX specification release"
+    ),
+    input(
+        re:run(BomVersion, "^[0-9]+\\.[0-9]+$", [{capture, none}]) =:= match,
+        "invalid CycloneDX BOM version"
+    ),
+    ExpectedInput = lists:flatten("v" ++ string:replace(BomVersion, ".", "_", all)),
+    input(ValidatorInput =:= ExpectedInput, "CycloneDX validator input differs from BOM version");
+cyclonedx_specification_lock(_) ->
+    fail(2, "invalid CycloneDX specification lock", []).
+
+management_lock(
+    #{
+        lockfile := "management/mix.lock",
+        core_dependency := #{name := opendsc, path := "..", manager := rebar3},
+        application := #{name := opendsc_management, version := "0.1.0"},
+        elixir_runtime := #{
+            version := "1.20.5",
+            source_repository := "https://github.com/elixir-lang/elixir.git",
+            source_ref := "v1.20.5",
+            source_revision := "4a28692668bef879029291b7ff329a84a1f933bb"
+        },
+        packages := Packages
+    } = Management
+) when map_size(Management) =:= 5 ->
     input_list(Packages, "management tooling packages"),
     lists:foreach(
         fun
-            (#{name := Name, version := Version, scope := Scope, checksum := Checksum} = Package)
-            when map_size(Package) =:= 4 ->
+            (
+                #{name := Name, version := Version, scope := Scope, checksum := Checksum} = Package
+            ) when
+                map_size(Package) =:= 4
+            ->
                 input(
                     is_atom(Name) andalso package_name(atom_to_binary(Name)) andalso
                         exact_version(Version) andalso
@@ -5204,7 +5236,10 @@ native_xml(Path) ->
     {"bom", Attrs, Content} = node(Root, "bom"),
     allowed_attrs(Attrs, ["xmlns", "version", "serialNumber"]),
     ensure(
-        attr("xmlns", Attrs) =:= <<"http://cyclonedx.org/schema/bom/1.4">>,
+        lists:member(attr("xmlns", Attrs), [
+            <<"http://cyclonedx.org/schema/bom/1.4">>,
+            <<"http://cyclonedx.org/schema/bom/1.7">>
+        ]),
         "Unsupported native CycloneDX schema in ~ts",
         [Path]
     ),
@@ -5468,6 +5503,7 @@ native_edge(Node) ->
 bom(Graph, Options) ->
     Cs = maps:get(components, Graph),
     Native = maps:get(native, Graph),
+    CycloneDXSpec = maps:get(cyclonedx_specification, tooling_lock()),
     Components = [bom_component(C, Native) || C <- lists:sort(Cs)],
     Edges = [
         #{
@@ -5508,7 +5544,7 @@ bom(Graph, Options) ->
         end,
     Bom = #{
         <<"bomFormat">> => <<"CycloneDX">>,
-        <<"specVersion">> => <<"1.4">>,
+        <<"specVersion">> => list_to_binary(maps:get(bom_version, CycloneDXSpec)),
         <<"version">> => 1,
         <<"metadata">> => Metadata,
         <<"components">> => Components,
@@ -5658,6 +5694,7 @@ validate_bom(#{<<"components">> := Cs, <<"dependencies">> := Edges}) ->
 validate_schema(Bom, Options) ->
     Lock = tooling_lock(),
     Validator = maps:get(validator, Lock),
+    CycloneDXSpec = maps:get(cyclonedx_specification, Lock),
     Platform =
         case {os:type(), erlang:system_info(system_architecture)} of
             {{win32, _}, "win32"} ->
@@ -5710,7 +5747,7 @@ validate_schema(Bom, Options) ->
                     "--input-format",
                     "json",
                     "--input-version",
-                    "v1_4",
+                    maps:get(validator_input, CycloneDXSpec),
                     "--fail-on-errors"
                 ]}
             ]

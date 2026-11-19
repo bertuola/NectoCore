@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "image": "docker.io/library/erlang:29.1.2@sha256:dbc7e584ce6a63c1b99abe851a22a04a22fe5d570699d255a83fa7589190c676",
+  "elixir_otp29": {
+    "version": "1.20.5",
+    "url": "https://github.com/elixir-lang/elixir/releases/download/v1.20.5/elixir-otp-29.zip",
+    "sha256": "f424d6f0bb710a1d4898f2645d8ad6cab3f5eab8d71848c0dda2579d3a8e8a06"
+  }
+}

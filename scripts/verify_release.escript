@@ -302,8 +302,14 @@ validate_bom(Bom, Version0, Revision0, Otp, Rebar) ->
     Version = text(Version0),
     Revision = text(Revision0),
     try
-        ensure(field(Bom, <<"bomFormat">>, invalid) =:= <<"CycloneDX">>, "Invalid CycloneDX format", []),
-        ensure(field(Bom, <<"specVersion">>, invalid) =:= <<"1.4">>, "Unsupported CycloneDX version", []),
+        ensure(
+            field(Bom, <<"bomFormat">>, invalid) =:= <<"CycloneDX">>, "Invalid CycloneDX format", []
+        ),
+        ensure(
+            field(Bom, <<"specVersion">>, invalid) =:= cyclonedx_bom_version(),
+            "Unsupported CycloneDX version",
+            []
+        ),
         Metadata = field(Bom, <<"metadata">>, invalid),
         Project = field(Metadata, <<"component">>, invalid),
         ensure(
@@ -343,6 +349,14 @@ validate_bom(Bom, Version0, Revision0, Otp, Rebar) ->
     catch
         throw:{release_error, Message} -> {error, Message};
         error:Reason -> {error, io_lib:format("Malformed release inventory: ~tp", [Reason])}
+    end.
+
+cyclonedx_bom_version() ->
+    case file:consult("config/tooling.lock") of
+        {ok, [#{cyclonedx_specification := #{bom_version := Version}}]} when is_list(Version) ->
+            list_to_binary(Version);
+        _ ->
+            fail("Invalid CycloneDX specification lock", [])
     end.
 
 validate_groups_and_shipping(Components) ->

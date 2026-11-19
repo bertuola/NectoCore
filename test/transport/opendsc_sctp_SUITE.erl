@@ -43,7 +43,9 @@
     lifecycle_admission/1,
     rejected_outbound_identity/1,
     concurrent_sctp_stop/1,
+    concurrent_duplicate_admission/1,
     capabilities_deadlines/1,
+    immediate_close_before_endpoint_registration/1,
     watchdog_suspect_recovery/1,
     watchdog_failure_reopen/1,
     outbound_dpr_reconnect/1,
@@ -117,7 +119,9 @@ groups() ->
             lifecycle_admission,
             rejected_outbound_identity,
             concurrent_sctp_stop,
+            concurrent_duplicate_admission,
             capabilities_deadlines,
+            immediate_close_before_endpoint_registration,
             watchdog_suspect_recovery,
             watchdog_failure_reopen,
             outbound_dpr_reconnect,
@@ -789,41 +793,94 @@ multihomed_inbound(Config) ->
     gen_sctp:close(S).
 
 wrong_remote_rejected(Config) ->
-    Port = start_opendsc(Config, [inbound_peer([<<"127.0.0.9">>], [?LOCAL])], [?LOCAL]),
-    {ok, S} = gen_sctp:open([{ip, {127, 0, 0, 2}}, {active, false}, binary]),
-    {ok, Assoc} = gen_sctp:connect(S, {127, 0, 0, 1}, Port, [{active, false}]),
-    ok = gen_sctp:send(S, Assoc, 0, cer()),
-    ?assertEqual(3010, result_code(recv(S))),
-    gen_sctp:close(S).
+    with_admission_capture(fun() ->
+        Port = start_opendsc(
+            Config, [inbound_peer([<<"127.0.0.9">>], [?LOCAL])], [?LOCAL]
+        ),
+        {ok, S} = gen_sctp:open([
+            {ip, {127, 0, 0, 2}},
+            {ip, {127, 0, 0, 3}},
+            {active, false},
+            binary
+        ]),
+        try
+            {ok, Assoc} = gen_sctp:connect(S, {127, 0, 0, 1}, Port, [{active, false}]),
+            ok = gen_sctp:send(
+                S,
+                Assoc,
+                0,
+                opendsc_test_peer:packet([
+                    'CER',
+                    {'Origin-Host', <<"in.example.net">>},
+                    {'Origin-Realm', <<"example.net">>},
+                    {'Host-IP-Address', [{127, 0, 0, 2}, {127, 0, 0, 3}]},
+                    {'Vendor-Id', 10415},
+                    {'Product-Name', <<"test">>},
+                    {'Auth-Application-Id', [16777251]}
+                ])
+            ),
+            ?assertEqual(3010, result_code(recv(S))),
+            Rejected = await_json_event(
+                <<"diameter.peer.admission_rejected">>,
+                erlang:monotonic_time(millisecond) + 2000
+            ),
+            ?assertEqual(
+                <<"sctp_remote_address_mismatch">>,
+                opendsc_log_test_helpers:field(Rejected, <<"reason">>)
+            ),
+            ?assertEqual(
+                lists:sort([<<"127.0.0.2">>, <<"127.0.0.3">>]),
+                lists:sort(
+                    opendsc_log_test_helpers:field(Rejected, <<"offending_remote_addresses">>)
+                )
+            )
+        after
+            gen_sctp:close(S)
+        end
+    end).
 
 extra_remote_rejected(Config) ->
-    Port = start_opendsc(Config, [inbound_peer([?REMOTE], [?LOCAL])], [?LOCAL]),
-    {ok, Socket} = gen_sctp:open([
-        {ip, {127, 0, 0, 2}},
-        {ip, {127, 0, 0, 3}},
-        {active, false},
-        binary
-    ]),
-    try
-        {ok, Assoc} = gen_sctp:connect(Socket, {127, 0, 0, 1}, Port, [{active, false}]),
-        ok = gen_sctp:send(
-            Socket,
-            Assoc,
-            0,
-            opendsc_test_peer:packet([
-                'CER',
-                {'Origin-Host', <<"in.example.net">>},
-                {'Origin-Realm', <<"example.net">>},
-                {'Host-IP-Address', [{127, 0, 0, 2}, {127, 0, 0, 3}]},
-                {'Vendor-Id', 10415},
-                {'Product-Name', <<"test">>},
-                {'Auth-Application-Id', [16777251]}
-            ])
-        ),
-        ?assertEqual(3010, result_code(recv(Socket)))
-    after
-        ok = gen_sctp:close(Socket)
-    end.
+    with_admission_capture(fun() ->
+        Port = start_opendsc(Config, [inbound_peer([?REMOTE], [?LOCAL])], [?LOCAL]),
+        {ok, Socket} = gen_sctp:open([
+            {ip, {127, 0, 0, 2}},
+            {ip, {127, 0, 0, 3}},
+            {active, false},
+            binary
+        ]),
+        try
+            {ok, Assoc} = gen_sctp:connect(Socket, {127, 0, 0, 1}, Port, [{active, false}]),
+            ok = gen_sctp:send(
+                Socket,
+                Assoc,
+                0,
+                opendsc_test_peer:packet([
+                    'CER',
+                    {'Origin-Host', <<"in.example.net">>},
+                    {'Origin-Realm', <<"example.net">>},
+                    {'Host-IP-Address', [{127, 0, 0, 2}, {127, 0, 0, 3}]},
+                    {'Vendor-Id', 10415},
+                    {'Product-Name', <<"test">>},
+                    {'Auth-Application-Id', [16777251]}
+                ])
+            ),
+            ?assertEqual(3010, result_code(recv(Socket))),
+            Rejected = await_json_event(
+                <<"diameter.peer.admission_rejected">>,
+                erlang:monotonic_time(millisecond) + 2000
+            ),
+            ?assertEqual(
+                <<"sctp_remote_address_mismatch">>,
+                opendsc_log_test_helpers:field(Rejected, <<"reason">>)
+            ),
+            ?assertEqual(
+                [<<"127.0.0.3">>],
+                opendsc_log_test_helpers:field(Rejected, <<"offending_remote_addresses">>)
+            )
+        after
+            ok = gen_sctp:close(Socket)
+        end
+    end).
 
 missing_bind_device(Config) ->
     missing_bind_device(Config, sctp).
@@ -1732,7 +1789,9 @@ capabilities_deadlines(Config) ->
             Up = await_json_event(<<"diameter.sctp.association_up">>, Start + 3000),
             Down = await_json_event(<<"diameter.sctp.association_down">>, Start + 3000),
             assert_anonymous_association(Up),
-            assert_anonymous_association(Down)
+            assert_anonymous_association(Down),
+            await_live_connections(0, erlang:monotonic_time(millisecond) + 2000),
+            ?assertEqual([], opendsc_registry:routing_owners(<<"in">>))
         after
             gen_sctp:close(Socket)
         end
@@ -1759,9 +1818,120 @@ capabilities_deadlines(Config) ->
             ?assertEqual(<<"out">>, opendsc_log_test_helpers:field(Timeout, <<"peer_id">>)),
             ?assertEqual(
                 <<"configuration">>, opendsc_log_test_helpers:field(Timeout, <<"identity_source">>)
-            )
+            ),
+            await_live_connections(0, erlang:monotonic_time(millisecond) + 2000),
+            ?assertEqual([], opendsc_registry:routing_owners(<<"out">>))
         after
             gen_sctp:close(Listener)
+        end
+    end).
+
+concurrent_duplicate_admission(Config) ->
+    with_admission_capture(fun() ->
+        Port = start_opendsc(Config, [inbound_peer([?REMOTE], [?LOCAL])], [?LOCAL]),
+        {WinnerSocket, WinnerAssoc} = client({127, 0, 0, 2}, Port, <<"in.example.net">>),
+        Clients = [
+            begin
+                {ok, Socket} = gen_sctp:open([{ip, {127, 0, 0, 2}}, {active, false}, binary]),
+                {ok, Assoc} = gen_sctp:connect(Socket, {127, 0, 0, 1}, Port, []),
+                {Socket, Assoc}
+            end
+         || _ <- lists:seq(1, 7)
+        ],
+        try
+            SendResults = [
+                gen_sctp:send(Socket, Assoc, 0, cer())
+             || {Socket, Assoc} <- Clients
+            ],
+            ?assertEqual(lists:duplicate(7, ok), SendResults),
+            Rejections = [
+                await_json_event(
+                    <<"diameter.peer.admission_rejected">>,
+                    erlang:monotonic_time(millisecond) + 2000
+                )
+             || _ <- lists:seq(1, 7)
+            ],
+            ?assertEqual(
+                lists:duplicate(7, <<"duplicate_connection">>),
+                [
+                    opendsc_log_test_helpers:field(Rejected, <<"reason">>)
+                 || Rejected <- Rejections
+                ]
+            ),
+            await_live_connections(1, erlang:monotonic_time(millisecond) + 2000),
+            ?assertEqual(1, length(diameter:service_info(opendsc, connections))),
+            ?assertEqual(1, length(opendsc_registry:routing_owners(<<"in">>))),
+            await_duplicate_alarm(erlang:monotonic_time(millisecond) + 2000),
+            ok = gen_sctp:send(
+                WinnerSocket,
+                WinnerAssoc,
+                0,
+                opendsc_test_peer:packet([
+                    'DWR',
+                    {'Origin-Host', <<"in.example.net">>},
+                    {'Origin-Realm', <<"example.net">>}
+                ])
+            ),
+            ?assertEqual(2001, result_code(recv(WinnerSocket)))
+        after
+            lists:foreach(fun({Socket, _}) -> gen_sctp:close(Socket) end, Clients),
+            ok = gen_sctp:close(WinnerSocket)
+        end
+    end).
+
+immediate_close_before_endpoint_registration(Config) ->
+    with_admission_capture(fun() ->
+        {Local, Remote, _Family} = protocol_endpoints(Config),
+        Port = start_opendsc(
+            Config, [inbound_peer([ip_text(Remote)], [ip_text(Local)])], [ip_text(Local)]
+        ),
+        {ok, Socket} = gen_sctp:open([{ip, Remote}, {active, false}, binary]),
+        Token = make_ref(),
+        Parent = self(),
+        ok = opendsc_sctp_transport:test_endpoint_observer(fun(Transport) ->
+            Parent ! {endpoint_observer_paused, Token, Transport, self()},
+            receive
+                {endpoint_observer_continue, Token} -> ok
+            after 5000 ->
+                error(endpoint_observer_timeout)
+            end
+        end),
+        try
+            {ok, _Assoc} = gen_sctp:connect(Socket, Local, Port, []),
+            {Transport, Observer} = receive
+                {endpoint_observer_paused, Token, Pid, ObserverPid} -> {Pid, ObserverPid}
+            after 3000 ->
+                ct:fail(sctp_endpoint_observer_not_reached)
+            end,
+            Monitor = erlang:monitor(process, Transport),
+            ok = gen_sctp:close(Socket),
+            receive
+                {'DOWN', Monitor, process, Transport, _} -> ok
+            after 3000 ->
+                ct:fail(sctp_transport_did_not_close)
+            end,
+            Observer ! {endpoint_observer_continue, Token},
+            Deadline = erlang:monotonic_time(millisecond) + 3000,
+            Up = await_json_event(<<"diameter.sctp.association_up">>, Deadline),
+            Down = await_json_event(<<"diameter.sctp.association_down">>, Deadline),
+            assert_anonymous_association(Up),
+            assert_anonymous_association(Down),
+            ?assertEqual(<<"sctp">>, opendsc_log_test_helpers:field(Up, <<"transport_protocol">>)),
+            ?assertEqual(
+                <<"sctp">>, opendsc_log_test_helpers:field(Down, <<"transport_protocol">>)
+            ),
+            ?assertEqual(null, opendsc_log_test_helpers:field(Up, <<"local_address">>)),
+            ?assertEqual(null, opendsc_log_test_helpers:field(Up, <<"remote_address">>)),
+            ?assertEqual(null, opendsc_log_test_helpers:field(Down, <<"local_address">>)),
+            ?assertEqual(null, opendsc_log_test_helpers:field(Down, <<"remote_address">>)),
+            ?assertEqual(null, opendsc_log_test_helpers:field(Up, <<"sctp_local_addresses">>)),
+            ?assertEqual(null, opendsc_log_test_helpers:field(Up, <<"sctp_remote_addresses">>)),
+            ?assertEqual(null, opendsc_log_test_helpers:field(Down, <<"sctp_local_addresses">>)),
+            ?assertEqual(null, opendsc_log_test_helpers:field(Down, <<"sctp_remote_addresses">>))
+        after
+            ok = opendsc_sctp_transport:test_endpoint_observer(undefined),
+            _ = gen_sctp:close(Socket),
+            cleanup_state_fixture()
         end
     end).
 

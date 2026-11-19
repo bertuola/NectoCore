@@ -39,6 +39,7 @@
     start_link/0, start_link/1,
     begin_owner/3, begin_owner/4,
     attach/2,
+    sctp_accepted/1,
     endpoints/6,
     sctp_endpoints/7,
     admit/3,
@@ -91,6 +92,9 @@ begin_owner(Owner, Ref, Type, Peer) ->
     gen_server:call(?MODULE, {begin_owner, Owner, Ref, Type, Peer}).
 -doc "Attach the TCP process to its previously registered owner and return ok. Introduced in 0.1.0.".
 attach(Owner, Tcp) -> gen_server:call(?MODULE, {attach, Owner, Tcp}).
+-doc "Mark an accepted SCTP association before endpoint discovery so early closure retains an anonymous lifecycle record. Returns ok or an explicit error. Introduced in 0.1.0.".
+-spec sctp_accepted(pid()) -> ok | {error, missing_sctp_accept_owner}.
+sctp_accepted(Transport) -> gen_server:call(?MODULE, {sctp_accepted, Transport}).
 -doc "Record the accepted socket and actual local/remote endpoints for a TCP process. Returns ok. Introduced in 0.1.0.".
 endpoints(Tcp, Socket, Local, LPort, Remote, RPort) ->
     gen_server:call(?MODULE, {endpoints, Tcp, Socket, Local, LPort, Remote, RPort}).
@@ -530,6 +534,30 @@ handle_call({attach, Owner, Tcp}, _, S) ->
     true = ets:insert(T, [{{owner, Owner}, C}, {{tcp, Tcp}, C}]),
     log_connect_failure(C),
     {reply, ok, monitor_pid(Tcp, S)};
+handle_call({sctp_accepted, Transport}, _, S) ->
+    T = maps:get(table, S),
+    case lookup(T, {tcp, Transport}) of
+        #{type := accept} = C ->
+            case maps:get(sctp_accept_established, C, false) of
+                true ->
+                    {reply, ok, S};
+                false ->
+                    save(T, C#{
+                        transport => sctp,
+                        transport_protocol => sctp,
+                        sctp_accept_established => true,
+                        sctp_up_reported => maps:get(sctp_up_reported, C, false)
+                    }),
+                    {reply, ok, S}
+            end;
+        #{type := connect} ->
+            {reply, ok, S};
+        _ ->
+            opendsc_log:emit(<<"diameter.integration.error">>, #{
+                reason => missing_sctp_accept_owner
+            }),
+            {reply, {error, missing_sctp_accept_owner}, S}
+    end;
 handle_call({socket_failed, Tcp, R}, _, S) ->
     T = maps:get(table, S),
     C = (lookup(T, {tcp, Tcp}))#{connect_error => R},
@@ -652,18 +680,33 @@ handle_call({admit, Owner, Host, Realm}, _, S) ->
                             _ ->
                                 Matches
                         end,
+                    AddressPeers = sctp_address_peers(CandidatePeers, C),
+                    IdentityAddressPeers = [
+                        P
+                     || P <- AddressPeers,
+                        identity_matches(P, Host, Realm)
+                    ],
+                    DiagnosticAddressPeers =
+                        case IdentityAddressPeers of
+                            [] -> AddressPeers;
+                            _ -> IdentityAddressPeers
+                        end,
+                    OffendingRemoteAddresses =
+                        sctp_offending_remote_addresses(DiagnosticAddressPeers, C),
+                    AddressSetMismatch =
+                        OffendingRemoteAddresses =/= [] andalso
+                            IdentityAddressPeers =/= [],
                     Reason =
-                        case RejectionMatches of
-                            [_ | _] when is_map_key(change_id, C) ->
+                        case {AddressSetMismatch, RejectionMatches} of
+                            {true, _} ->
+                                sctp_remote_address_mismatch;
+                            {false, [_ | _]} when is_map_key(change_id, C) ->
                                 identity_mismatch;
-                            [_ | _] ->
+                            {false, [_ | _]} ->
                                 wrong_direction;
-                            [] ->
+                            {false, []} ->
                                 case
-                                    lists:any(
-                                        fun(P) -> known_address(P, C) end,
-                                        CandidatePeers
-                                    )
+                                    lists:any(fun(P) -> known_address(P, C) end, CandidatePeers)
                                 of
                                     true -> identity_mismatch;
                                     false -> unknown_address
@@ -681,7 +724,12 @@ handle_call({admit, Owner, Host, Realm}, _, S) ->
                             _ ->
                                 C
                         end,
-                    reject(3010, Reason, Host, Realm, Known, S)
+                    RejectionContext =
+                        case OffendingRemoteAddresses of
+                            [] -> Known;
+                            _ -> Known#{offending_remote_addresses => OffendingRemoteAddresses}
+                        end,
+                    reject(3010, Reason, Host, Realm, RejectionContext, S)
             end;
         #{type := connect, peer := P, remote_address := _} when is_map(P) ->
             case {generation_retiring(C, S), matches(P, Host, Realm, C)} of
@@ -1701,9 +1749,10 @@ local_socket_start_error(_) -> false.
     map()
 ) -> boolean().
 matches(P, H, R, C) ->
-    path_match(P, C) andalso
-        opendsc_config:identity_host(maps:get(origin_host, P)) =:=
-            opendsc_config:identity_host(H) andalso
+    path_match(P, C) andalso identity_matches(P, H, R).
+identity_matches(P, H, R) ->
+    opendsc_config:identity_host(maps:get(origin_host, P)) =:=
+        opendsc_config:identity_host(H) andalso
         opendsc_config:identity_realm(maps:get(origin_realm, P)) =:=
             opendsc_config:identity_realm(R).
 record_sctp_endpoints(Pid, Socket, Locals, LPort, Remotes, RPort, Device, Existing, S) ->
@@ -1893,6 +1942,21 @@ known_address(P, #{transport := sctp, remote_addresses := Rs}) ->
     lists:any(fun(A) -> lists:member(A, maps:get(addresses, P, [])) end, Rs);
 known_address(P, #{remote_address := Remote}) ->
     maps:get(address, P) =:= Remote.
+sctp_address_peers(Peers, #{transport := sctp} = C) ->
+    [
+        P
+     || #{direction := inbound} = P <- Peers,
+        maps:get(transport, P, tcp) =:= sctp,
+        local_addresses_match(maps:get(local_addresses, P), maps:get(local_addresses, C)),
+        listener_binding_valid(P, C)
+    ];
+sctp_address_peers(_, _) ->
+    [].
+sctp_offending_remote_addresses(Peers, #{transport := sctp, remote_addresses := Remotes}) ->
+    Configured = lists:usort(lists:append([maps:get(addresses, P) || P <- Peers])),
+    [Address || Address <- Remotes, not lists:member(Address, Configured)];
+sctp_offending_remote_addresses(_, _) ->
+    [].
 reserve(P, Owner, Tcp, C, #{reservations := Rs} = S) ->
     Id = maps:get(id, P),
     case maps:find(Id, Rs) of
