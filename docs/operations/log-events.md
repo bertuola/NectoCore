@@ -62,6 +62,7 @@ Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for
 | `new_state` | `state.to` | Terminal peer state. | `operational` |
 | `node` | `node` | OTP node identity. | `operational` |
 | `observed_at_ms` | `connection.observed_at_ms` | Registry monotonic observation time in milliseconds. | `operational` |
+| `offending_remote_addresses` | `details.offending_remote_addresses` | SCTP remote addresses outside the candidate peer's configured address set. | `operational` |
 | `operation` | `details.operation` | Reviewed management operation ID, or unknown_operation; never a request URI or argument. | `operational` |
 | `operation_id` | `details.operation_id` | Random 32-character lowercase hexadecimal operation correlation ID; not a credential. | `derived_correlation` |
 | `origin_host` | `local.origin_host` | Configured local Diameter Origin-Host. | `network_identity` |
@@ -817,14 +818,15 @@ An OpenDSC/OTP integration or bounded-lifecycle operation failed.
 
 ### `diameter.peer.admission_rejected`
 
-An inbound connection failed configured identity, direction, or duplicate admission.
+An inbound connection failed configured identity, address-set, direction, or duplicate admission.
 
-**Trigger:** An inbound connection failed configured identity, direction, or duplicate admission.
+**Trigger:** An inbound connection failed configured identity, address-set, direction, or duplicate admission.
 
 **Level:** `warning`
 
 | Field | JSON path | Meaning | Sensitivity |
 | --- | --- | --- | --- |
+| `offending_remote_addresses` | `details.offending_remote_addresses` | SCTP remote addresses outside the candidate peer's configured address set. | `operational` |
 | `reason` | `reason` | Admission rejection category. | `operational` |
 
 ### `diameter.peer.capx_timeout`

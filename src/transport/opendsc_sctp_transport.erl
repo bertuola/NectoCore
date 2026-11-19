@@ -9,7 +9,9 @@
     "## Configuration\n\n",
     "The early endpoint observer reads the staged peer definition below; it does not\n",
     "decode the operational file. It retries endpoint discovery every 20 ms until ready\n",
-    "or transport death; this does not change the one-second path-state polling interval.\n\n",
+    "or transport death. Accepted associations are recorded before endpoint publication\n",
+    "so an early close remains anonymous and unknown endpoint fields stay null; this does\n",
+    "not change the one-second path-state polling interval.\n\n",
     "| Parameter | Source | Type | Default | Valid values | Change class | Effect |\n",
     "|---|---|---|---|---|---|---|\n",
     "| peers[].direction | peer_file | Enum | required | inbound or outbound; unknown JSON fields reject the complete document | warm | document rejection |\n",
@@ -23,7 +25,7 @@
 -include_lib("diameter/include/diameter.hrl").
 -export([start/3, message/3, path_transition/4]).
 -ifdef(TEST).
--export([clear_all/1, start_poller/3, observe/6, test_query/1]).
+-export([clear_all/1, start_poller/3, observe/6, test_query/1, test_endpoint_observer/1]).
 -endif.
 -define(POLL_MS, 1000).
 
@@ -65,7 +67,7 @@ start_eligible({Type, Ref} = Transport, Service, Config) ->
             ok = opendsc_registry:attach(self(), Pid),
             _ = spawn(fun() ->
                 Monitor = erlang:monitor(process, Pid),
-                initial_endpoints(Pid, Device, Peer, Monitor, false)
+                initial_endpoints(Pid, Type, Device, Peer, Monitor, false)
             end),
             Type =:= connect andalso (ok = opendsc_registry:local_socket_started(self())),
             listener_ready(Type),
@@ -91,6 +93,7 @@ connect_start_error(_) ->
 
 -doc "Diameter message callback: use received SCTP ancillary metadata for association-specific endpoint observation, preserve stream metadata, then delegate to the shared message observer. Introduced in 0.1.0.".
 message(recv, {[#sctp_sndrcvinfo{assoc_id = Assoc, stream = Stream}], Bin}, Device) ->
+    ok = opendsc_registry:sctp_accepted(self()),
     ok = observe_endpoints(Device, Assoc),
     opendsc_transport:message(recv, #diameter_packet{bin = Bin, transport_data = {stream, Stream}});
 message(Direction, Msg, _Device) ->
@@ -123,7 +126,7 @@ socket() ->
         [] -> undefined
     end.
 
-initial_endpoints(Pid, Device, Peer, Ref, Reported) ->
+initial_endpoints(Pid, Type, Device, Peer, Ref, Reported) ->
     receive
         {'DOWN', Ref, process, Pid, _} -> ok
     after 20 ->
@@ -138,12 +141,14 @@ initial_endpoints(Pid, Device, Peer, Ref, Reported) ->
                     {links, Links} ->
                         case [Port || Port <- Links, is_port(Port)] of
                             [] ->
-                                initial_endpoints(Pid, Device, Peer, Ref, Reported);
+                                initial_endpoints(Pid, Type, Device, Peer, Ref, Reported);
                             [Socket | _] ->
-                                case initial_endpoint_record(Pid, Socket, Device, Peer) of
+                                case initial_endpoint_record(Pid, Socket, Device, Peer, Type) of
                                     ok ->
                                         ok;
                                     {error, closed_owner} ->
+                                        ok;
+                                    {error, missing_sctp_accept_owner} ->
                                         ok;
                                     pending ->
                                         case Reported of
@@ -157,18 +162,37 @@ initial_endpoints(Pid, Device, Peer, Ref, Reported) ->
                                                     }
                                                 )
                                         end,
-                                        initial_endpoints(Pid, Device, Peer, Ref, true)
+                                        initial_endpoints(Pid, Type, Device, Peer, Ref, true)
                                 end
                         end
                 end
         end
     end.
 
-initial_endpoint_record(Pid, Socket, Device, Peer) ->
+initial_endpoint_record(Pid, Socket, Device, Peer, Type) ->
     case initial_association(Socket, Peer) of
-        {ok, Assoc} -> record_initial_endpoints(Pid, Socket, Device, Assoc);
+        {ok, Assoc} ->
+            case sctp_accepted(Pid, Type) of
+                ok ->
+                    endpoint_observer(Pid),
+                    record_initial_endpoints(Pid, Socket, Device, Assoc);
+                {error, missing_sctp_accept_owner} = Error -> Error
+            end;
         pending -> pending
     end.
+
+sctp_accepted(_, connect) -> ok;
+sctp_accepted(Transport, accept) -> opendsc_registry:sctp_accepted(Transport).
+
+-ifdef(TEST).
+endpoint_observer(Transport) ->
+    case persistent_term:get({?MODULE, endpoint_observer}, undefined) of
+        undefined -> ok;
+        Fun -> Fun(Transport)
+    end.
+-else.
+endpoint_observer(_) -> ok.
+-endif.
 
 initial_association(Socket, #{direction := outbound, addresses := Remotes} = Peer) ->
     initial_association(Socket, Remotes, maps:get(port, Peer, 3868));
@@ -265,6 +289,15 @@ test_query(undefined) ->
     ok;
 test_query(Fun) when is_function(Fun, 2) ->
     persistent_term:put({?MODULE, query}, Fun),
+    ok.
+
+-doc "Install an endpoint-observer callback for deterministic race tests; undefined removes it. The callback runs after an inbound association is accepted and before its endpoints are published. Exported only in test builds. Introduced in 0.1.0.".
+-spec test_endpoint_observer(undefined | fun((pid()) -> term())) -> ok.
+test_endpoint_observer(undefined) ->
+    persistent_term:erase({?MODULE, endpoint_observer}),
+    ok;
+test_endpoint_observer(Fun) when is_function(Fun, 1) ->
+    persistent_term:put({?MODULE, endpoint_observer}, Fun),
     ok.
 
 query(Socket, Operation) ->

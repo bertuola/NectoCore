@@ -21,6 +21,15 @@ formatting passed after adding F9 to the documentation extras. The requested
 documentation governance suite could not be run because permission was denied;
 T064 remains open pending that validation.
 
+On 2026-11-19 the F9 README link and anchor resolved in strict ExDoc. The
+F18 brief's link to a Spec Kit file outside the ExDoc extras was changed to a
+repository URL. The public-API check was repaired by documenting the test-only
+`test_endpoint_observer/1` hook and updating the expected missing-test inventory
+for it and `opendsc_registry:sctp_accepted/1`. Two F17 refinement prompts in
+pre-existing modified content were annotated as illustrative and added to the
+example inventory. Documentation CT passed **9/9**; strict ExDoc, catalogue,
+README, formatting and diff checks passed. T064 is complete.
+
 On 2026-11-16 the owner resolved the T067/T074 conflict in favor of F10:
 unassigned SCTP endpoints remain inactive spares, with no SCTP availability
 requirement until an SCTP peer is selected. T077 records the decision;
@@ -523,19 +532,19 @@ as one native message and filters kernel notifications against an absolute
 receive deadline. The full routing suite passed **25/25**, including the
 existing TCP/F10/F11 cases and the nine SCTP cases.
 
-| Scenario | TCP evidence | Real SCTP evidence |
-|---|---|---|
-| F1 CER/CEA, identity/address admission and duplicate preservation | Peer/compatibility suites; transport `tcp` group | `inbound_cer`, `outbound_cer`, `lifecycle_admission`, `rejected_outbound_identity`, `rejected_local_address`, remote-address negatives |
-| F1 capabilities deadlines and endpoint-safe logs | Peer `capabilities_timeout`, `outbound_capx_timeout` | `capabilities_deadlines`, inbound/outbound, IPv4/IPv6 |
-| F1 watchdog suspect, recovery, failure and reopen | Peer `healthy_watchdog`, `outbound_watchdog_failure`; compatibility silent-watchdog cases | `watchdog_suspect_recovery`, `watchdog_failure_reopen`, IPv4/IPv6; Tw bounds and three-DWA reopen preserved |
-| F1 remote DPR/DPA, causes 0/1/2 and reconnect | Peer `outbound_dpr_retries`; compatibility incoming-disconnect cases | `inbound_dpr_disconnect`, `outbound_dpr_reconnect`, IPv4/IPv6; inbound does not schedule reconnect, outbound uses bounded Tc |
-| F1 concurrent cause-2 shutdown | Existing peer/compatibility stop cases | `concurrent_sctp_stop`, retaining the concurrent DPA deadline |
-| F2 input/property validation | Shared schema/fuzz boundary, independent of sockets | `opendsc_fuzz_SUITE:sctp_peer_fields`; SCTP schema/runtime/parameter EUnit cases |
-| F3/F6 opaque forwarding, typed AVP selection, mandatory-error negatives, concurrency and all failover policies | Original routing cases | Shared routing `sctp` group: `forwarding`, `s6a_forwarding`, `failures`, `concurrent`, `watchdog_suspect`, `avp_selection`, `timeout_failover`, `result_code_failover`, `connection_failover` |
-| F4 safe routing logs and telemetry | Original routing privacy assertions | The same assertions in the shared SCTP routing cases |
-| F5 peer/realm outage, stable recovery and history | Existing alarm/registry boundary tests and TCP routing cases | `watchdog_failure_reopen` checks active peer/realm alarms on down, both clears after recovery, and retained raised/cleared history; parameter/alarm-store cases remain in the SCTP suite |
-| Mixed transport and live routing replacement | TCP routing/configuration cases | `mixed_tcp_to_sctp_relay`, `mixed_sctp_to_tcp_relay`, `sctp_hot_apply_routes` |
-| Dual-path continuity and wrong VRF/listener rejection | Privileged TCP fixture cases | Revised six-case netns group; historical owner pass only, fresh Phase 12 rerun still required |
+| Scenario | TCP evidence | Real SCTP evidence | Assertion parity |
+|---|---|---|---|
+| F1 CER/CEA, identity/address admission and duplicate preservation | `opendsc_peer_SUITE:production_capabilities`, `admission_matrix`, `concurrent_duplicates`; compatibility inbound/outbound/lifecycle | `inbound_cer`, `outbound_cer`, `lifecycle_admission`, `concurrent_duplicate_admission`, `rejected_outbound_identity`, `rejected_local_address`, remote-address negatives | Accepted peers complete 2001 CER/CEA; identity/address mismatches are rejected; duplicate attempts produce reason-bearing rejections while one admitted peer and routing owner remain, and the winner still answers DWR. |
+| F1 capabilities deadlines and endpoint-safe logs | Peer `capabilities_timeout`, `outbound_capx_timeout`; compatibility `failed_exchange`, `inbound_timeout` | `capabilities_deadlines`, inbound/outbound, IPv4/IPv6 | Both directions close within the bounded deadline, emit context-safe timeout events, and leave zero live connections and routing owners. |
+| F1 watchdog suspect, recovery, failure and reopen | Peer `healthy_watchdog`, `watchdog_failure`, `outbound_watchdog_failure`; compatibility silent-watchdog cases | `watchdog_suspect_recovery`, `watchdog_failure_reopen`, IPv4/IPv6 | DWA preserves a healthy peer; missed watchdogs produce bounded suspect/down transitions, alarms clear on recovery, and reopen retains bounded Tw plus three-DWA recovery. |
+| F1 remote DPR/DPA, causes 0/1/2 and reconnect | Peer `outbound_dpr_retries`, `remote_disconnect`; compatibility incoming-disconnect cases | `inbound_dpr_disconnect`, `outbound_dpr_reconnect`, IPv4/IPv6 | DPA/result and cause are checked; inbound disconnect does not schedule reconnect, outbound reconnect uses bounded Tc, and the existing association remains distinct from reconnect attempts. |
+| F1 concurrent cause-2 shutdown | Peer `concurrent_stop`; compatibility `concurrency_ipv4/6`, `disconnect_ipv4/6` | `concurrent_sctp_stop` | Each live peer receives cause-2 DPR and shutdown respects the shared DPA deadline without serially extending it. |
+| F2 input/property validation | Shared schema/fuzz boundary, independent of sockets | `opendsc_fuzz_SUITE:sctp_peer_fields`; SCTP schema/runtime/parameter EUnit cases | Invalid transport, address, listener and parameter shapes are rejected with bounded reasons; generated inputs do not bypass validation. |
+| F3/F6 opaque forwarding, typed AVP selection, mandatory-error negatives, concurrency and all failover policies | Original routing cases | Shared routing `sctp` group: `forwarding`, `s6a_forwarding`, `failures`, `concurrent`, `watchdog_suspect`, `avp_selection`, `timeout_failover`, `result_code_failover`, `connection_failover` | Original identifiers and AVPs are preserved; selected targets and result codes match policy; forbidden targets receive no request; retries stay bounded. |
+| F4 safe routing logs and telemetry | Original routing privacy assertions | The same assertions in the shared SCTP routing cases | Event counts, bounded fields and privacy checks are identical; payload and private marker values are absent. |
+| F5 peer/realm outage, stable recovery and history | Existing alarm/registry boundary tests and TCP routing cases | `watchdog_failure_reopen` and parameter/alarm-store cases | Peer/realm conditions raise and clear on the expected transitions; durable history retains both raised and cleared records. |
+| Mixed transport and live routing replacement | TCP routing/configuration cases | `mixed_tcp_to_sctp_relay`, `mixed_sctp_to_tcp_relay`, `sctp_hot_apply_routes` | Both relay directions select the configured opposite-transport peer, preserve request correlation, and use the replacement route after apply. |
+| Dual-path continuity and wrong VRF/listener rejection | Privileged TCP fixture cases | Revised six-case netns group; historical owner pass only, fresh Phase 12 rerun still required | Path loss preserves the association and request answers over the surviving path; wrong listener/device cannot admit or displace the valid peer. |
 
 The F3/F6 shared cases retain their legacy component fixture boundary; they
 are not F10 managed-document acceptance. Production F10 validation still
@@ -792,3 +801,60 @@ F9 reference warning. The tracked diff SHA-256 before this evidence update was
 it excludes untracked files. Free space was about 2.46 GiB and the r3 build
 occupied about 238 MiB. T053/T060 remain open; the independent commercial
 T054/T061 gates remain pending.
+
+### Phase 15 T078 inbound association observation race
+
+The accepted SCTP transport now records association establishment when its
+transport process owns the peeled-off association, before publishing endpoint
+data. If that association closes in the interval, the registry emits one
+anonymous up/down pair and leaves unknown endpoint fields null. A deterministic
+registry regression verifies this lifecycle, and a gated real loopback SCTP
+case closes before CER and before endpoint publication without fabricated
+addresses or peer attribution.
+
+On OTP 29.1.2, `rebar3 eunit --module=opendsc_registry_tests` passed **81/81**,
+the real immediate-close regression passed **1/1**, and the full default SCTP
+group passed **39/39**. Formatting, xref and generated-catalogue checks passed.
+This focused evidence does not close T081's ordered acceptance, fresh combined
+coverage, dependency audit or privileged rerun.
+
+### Phase 15 T069/T076/T083 SCTP admission diagnostics
+
+The registry now compares every observed SCTP remote address with the
+configured address set for the candidate inbound peer. Rejections with a
+matching Diameter identity and an address-set mismatch use the distinct
+`sctp_remote_address_mismatch` reason; identity mismatches retain their
+existing reason. The allowlisted `offending_remote_addresses` event field
+contains every configured-set violation and is absent when there are none.
+Real loopback SCTP cases assert both a known-plus-foreign set and two wholly
+foreign addresses; existing identity-mismatch assertions continue to cover the
+separate diagnostic.
+
+On OTP 29.1.2, `rebar3 eunit --module=opendsc_registry_tests` and
+`rebar3 ct --suite=test/transport/opendsc_sctp_SUITE` passed. Formatting,
+xref and generated-catalogue checks also passed. This focused evidence does
+not close T081's ordered acceptance, fresh combined coverage, dependency
+audit or privileged rerun.
+
+On 2026-11-19, a fresh default-profile dependency check against
+`_build/default/rel/opendsc` exited **1** before inventory validation: the
+build library directory contained an unexpected `src/opendsc.app.src` package
+directory in addition to the four expected packages. No dependency audit was
+run or claimed; T066/T072/T080 remain open, and no fixture inventory was
+substituted.
+
+The 2026-11-19 isolated acceptance rerun used
+`REBAR_BASE_DIR=_build/f8-local-acceptance-20261119`. OTP pin, formatting,
+compile, xref and Dialyzer passed after correcting the endpoint observer's
+handling of `missing_sctp_accept_owner`; the focused registry/transport EUnit
+selection passed. Full EUnit ran **1,107 tests with 20 failures** in governance
+tooling tests because the pinned `cyclonedx-linux-x64` validator was absent from
+the isolated base. The pinned restoration script was denied permission before
+execution. The ordered command chain stopped there: Common Test and the
+coverage check/threshold were not run, so no combined coverage result is
+claimed. Independent post-failure checks on the current working tree passed:
+the documentation governance suite (**9/9**), the SCTP suite (**53/53**),
+strict ExDoc, generated-catalogue check and README consistency check. These
+results do not replace the skipped ordered stages, combined coverage,
+dependency audit or privileged netns run. Retry the ordered acceptance in a
+fresh isolated base after the validator can be restored.

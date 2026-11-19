@@ -33,7 +33,8 @@ password), so SCTP Common Test cases skip with a clear reason until
   recorded as a risk.
 - XIII increments: `docs/increments/F8.md` does not exist; create it from the
   spec as the first task. Pass after that task.
-- XV/XVI: strict admission, no addresses beyond existing peer logging. Pass.
+- XV/XVI: strict admission; only the allowlisted offending SCTP remote
+  addresses required by FR-010 are added to rejection diagnostics. Pass.
 - XVII interop: F8 locally accepted, interop pending until F7 resumes.
 
 Post-design re-check: no new violations.
