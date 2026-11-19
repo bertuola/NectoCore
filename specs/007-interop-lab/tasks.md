@@ -104,8 +104,8 @@ and sign-off fields, and verify existing feature reports remain unchanged.
 - [X] T040 Add `docs/adr/0014-f7-interop-evidence.md` documenting the chosen pre-persistence capture/filtering design, supported framing, fail-closed limits, trusted-runner boundary and alternatives; register it in `rebar.config` and `test/fixtures/documentation-inventory.config` as required.
 - [X] T041 Wire the fixture-based checks in `test/governance/interop_foundation_tests.sh`, `test/governance/interop_render_tests.sh`, `test/governance/interop_capture_tests.sh`, `test/governance/interop_logs_tests.sh`, `test/governance/interop_results_tests.sh`, `test/governance/interop_local_tests.sh`, `test/governance/interop_scenarios_tests.sh`, `test/governance/interop_ci_tests.sh`, `test/governance/interop_workflow_tests.sh` and `test/governance/interop_report_tests.sh` into the ordinary PR/main pipeline in `.github/workflows/ci.yml`, without vendor credentials or commercial lab access; ensure failures fail the required check. The CI contract step runs all listed fixture suites and the supporting schema, capture-session, startup, and harness-wiring checks; the workflow contract test confirms the commercial job remains separate from ordinary PR CI.
 - [X] T042 Verify tracked files and sanitized outputs contain no private configuration, real network identifiers, credentials, raw journals or pcaps using `git ls-files`, `git check-ignore` and the privacy checks in `test/governance/interop_capture_tests.sh` and `test/governance/interop_report_tests.sh`.
-- [ ] T043 Run the ordered repository acceptance sequence in `docs/development/testing.md` with pinned OTP/rebar and record exact commands and outcomes in `docs/interop/F7.md`.
-- [ ] T044 Verify the local synthetic/loopback commands and repository governance evidence in `specs/007-interop-lab/quickstart.md`; after T043 and required local tests pass, obtain owner sign-off and record the actual F7 status.
+- [X] T043 Run the ordered repository acceptance sequence in `docs/development/testing.md` with pinned OTP/rebar and record exact commands and outcomes in `docs/interop/F7.md`; the local suites passed, while dependency inventory/audit failures are recorded.
+- [ ] T044 Verify the local synthetic/loopback commands and repository governance evidence in `specs/007-interop-lab/quickstart.md`; after T043 and required local tests pass, obtain owner sign-off and record the actual F7 status. Local and governance evidence is recorded, but T060's dependency inventory/audit gates remain unresolved and owner sign-off is pending.
 
 ## Dependencies and execution order
 
@@ -159,4 +159,4 @@ and sign-off fields, and verify existing feature reports remain unchanged.
 
 ## Phase 13: Convergence
 
-- [ ] T060 HIGH Complete the default/test dependency inventory checks and audits from an authorized clean source worktree, then record the full ordered pinned acceptance sequence per SC-006, plan: acceptance and Constitution XI/XIX.
+- [ ] T060 HIGH Complete the default/test dependency inventory checks and audits from an authorized clean source worktree, then record the full ordered pinned acceptance sequence per SC-006, plan: acceptance and Constitution XI/XIX. The 2026-11-19 clean-checkout run failed on the release-root digest mismatch (expected `c4024fa7…`, found `9f9fba2…`); no clean audit is established.

@@ -71,7 +71,7 @@ for transport in tcp sctp; do
             source => seed
         },
         {ok, Data} = file:read_file(filename:join(Dir, "peers.json")),
-        #{<<"schema_version">> := 6, <<"backends">> := []} = json:decode(Data),
+        #{<<"schema_version">> := 4, <<"backends">> := []} = json:decode(Data),
         ok = opendsc_config_store:verify(json:decode(Data), seed),
         {ok, Doc, _} = opendsc_config_schema:decode(Data, Context),
         #{peers := Peers, routes := [Route]} = Doc,

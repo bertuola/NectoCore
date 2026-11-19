@@ -35,7 +35,7 @@ The roadmap builds the routing agent (DRA) first and adds the edge (DEA) functio
 | F4  | Structured logging completion                    | Implemented locally; F4 local acceptance verified                |
 | F5  | Alarm management (SASL, os_mon)                  | Implemented locally; Linux acceptance passed (T025)             |
 | F6  | Routing model (precedence, selection, failover)  | Implemented locally; F6 acceptance gates verified               |
-| F7  | Interoperability lab                             | Local synthetic acceptance; focused rerun and repository gates pending; external interop optional |
+| F7  | Interoperability lab                             | Local synthetic suites pass; dependency inventory/audit gates remain unresolved; external interop optional |
 | F8  | SCTP transport                                   | Implemented locally; privileged validation passed; external interop optional |
 | F9  | TLS over TCP with identity validation            | Blocked at T004: no supported public certificate/session-to-Diameter-owner handoff; production implementation not started |
 | F10 | Runtime configuration with rollback and recovery | In progress; acceptance gates open                             |
