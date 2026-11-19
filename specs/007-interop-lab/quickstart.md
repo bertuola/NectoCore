@@ -202,3 +202,26 @@ After that successful focused run, the docs CT rerun failed 2 of 9 cases
 F15 worktree. The report/harness checks, catalogue check, README check and
 `git diff --check` passed; strict ExDoc was not reached in that rerun. No F15
 files were changed.
+
+## Required local verification record (2026-11-19; clean checkout)
+
+The acceptance evidence below was run in the authorized clean checkout
+`/tmp/OpenDSC` at revision
+`5f25fc6f5e24a76d6a36dd10e2cac7306eaba5ce`, with OTP 29.1.2 and rebar3
+3.28.0. The destination worktree has separate uncommitted changes and was not
+used for this clean-source run.
+
+| Verification | Result |
+| --- | --- |
+| Ordered EUnit and Common Test | Pass; 1,105 EUnit tests, 369 Common Test cases, 3 environment/platform skips |
+| Combined core coverage | Pass; 81.52% (10,144 / 12,444 executable lines) |
+| F7 governance/harness CI block | Pass; all 16 commands |
+| Documentation governance suite | Pass; 9 tests |
+| Strict ExDoc and README consistency | Pass in the clean verification checkout |
+| Default/test dependency inventories and audits | Fail; release-root digest mismatch (expected `c4024fa7…`, found `9f9fba2…`) |
+
+No independent MME/HSS run was conducted, and peer authorization, endpoint
+builds, and license evidence were not verified. Local synthetic results do
+not establish independent interoperability. T043 is recorded as run; T044
+remains open until the inventory/audit gates pass and the owner signs off.
+F7 is not accepted, and no owner sign-off is claimed.

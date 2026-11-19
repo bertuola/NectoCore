@@ -17,7 +17,11 @@ done
 # shellcheck source=../../scripts/interop/common.sh
 source scripts/interop/common.sh
 
-mkdir -p interop-evidence
+evidence_created=false
+if [[ ! -e interop-evidence ]]; then
+    (umask 077 && mkdir interop-evidence)
+    evidence_created=true
+fi
 tmp="$(mktemp -d interop-evidence/foundation-test.XXXXXXXX)"
 outside="$(mktemp -d "${TMPDIR:-/tmp}/opendsc-interop-outside.XXXXXXXX")"
 owned_pid=
@@ -52,6 +56,9 @@ cleanup() {
     rmdir "$tmp" 2>/dev/null || true
     rmdir "$outside/run" 2>/dev/null || true
     rmdir "$outside" 2>/dev/null || true
+    if [[ "$evidence_created" == true ]]; then
+        rmdir interop-evidence 2>/dev/null || true
+    fi
 }
 trap cleanup EXIT
 
