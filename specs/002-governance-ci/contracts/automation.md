@@ -482,6 +482,14 @@ still require closure. No new runtime or package is installed.
 
 The inventory adapter audits its reconciled CycloneDX graph through the native OTP OSV API provider; it does not claim native `rebar.lock` support. Prove a real affected Hex lookup through that exact path. Generate intermediate native CycloneDX 1.4 XML inventories using pinned stable 0.8.0's `rebar3 sbom -o <file>` and the corresponding test-profile invocation. Normalize that limited XML vocabulary into JSON, rejecting unsupported fields/identities rather than dropping them, then reconcile tooling/bundled components before scanning or publication. Reject XML DTDs/entities and external resource resolution. Final output is CycloneDX JSON, not XML; this corrects the unsupported `-F json` assumption without changing the audit/release contract.
 
+The native generator can name an edge by an OTP application alias while its
+component uses the Hex package name. Resolve such an edge only through the
+verified profile's application/package association and an actual native
+component with the matching package URL. Reject unknown or ambiguous
+references, then compare the resolved package identities, hashes and all
+edges with the independent profile inventory; alias normalization does not
+permit missing components or mismatched dependencies.
+
 Catalogue and README checks must be runnable without starting the production application or binding port 3868.
 
 ### Strict ExDoc wrapper (T011)
@@ -700,3 +708,11 @@ Grant `contents: write` only to the release publication job. Validation/build st
 - Reuse a stable package/version update identity and inspect existing open proposals to avoid duplicates.
 - Use a repository token with only the required content/PR permissions. If GitHub requires approval for the resulting PR's checks, document that step and keep merge blocked until checks run.
 - A metadata/network/permission failure is a failed update run, not "no updates available." Registry credentials and raw sensitive configuration never enter logs.
+
+### Candidate regeneration and audit extension (planned, not implemented)
+
+- Detect newer supported OTP patches, changes to Ubuntu packages in the selected build/release baseline, and new Ubuntu releases. New Ubuntu releases require a reviewed platform-migration decision; detection does not change the supported platform.
+- Construct candidates in isolated environments from verified sources and pinned image/package inputs. Derive and independently reconcile all affected pins, locks, native/build/release manifests and complete inventories, including exact dependency edges and shipped attribution; failure must not publish partial changes.
+- Run default and test inventory checks and all-group audits for the candidate. Retain the candidate revision, inventory digest, provenance and distinct clean/vulnerable/error results. A vulnerable proposal may be made available for remediation review, but its check remains failed and it cannot merge or release.
+- Re-audit the exact candidate revision before merge and release. Missing inputs, unsupported identities, incomplete results, drift and service failures are errors; findings are not filtered or suppressed. Proposal creation remains deduplicated and subject to manual review and protected-main checks.
+- Candidate execution must not imply F11 lifecycle compatibility or supported-platform adoption. Record applicable F11 validation and maintainer approval separately.

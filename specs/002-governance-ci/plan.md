@@ -6,6 +6,8 @@
 
 **Status**: Phase 0 research and Phase 1 design complete. No application, workflow, repository setting, tag, or release was changed by planning. Source/API inspection demonstrates design feasibility, not completed feature acceptance.
 
+**2026-11-19 amendment:** FR-030-FR-032 and SC-009 add candidate regeneration and integrated audit. The existing design below remains historical. Read-only discovery is partially implemented; candidate regeneration and its independent validation remain proposed.
+
 ## Summary
 
 Establish Apache-2.0 governance, protected PR-only integration, required CI, full F1 documentation/security-testing backfill, and a real first release with an attributable dependency inventory. Preserve F1 protocol behavior and payload privacy, and accurately represent T051's verified local result and production-deployment limitation.
@@ -22,7 +24,7 @@ Research corrected three draft assumptions: Dependabot cannot manage rebar3 pack
 
 **Storage**: Existing startup configuration/peer file and registry ETS are unchanged. New committed toolchain/tooling locks and code-owned schema/event metadata; ephemeral dependency/BOM/coverage/site artifacts under `_build` and `doc`. No new persistence service or operational config manager.
 
-**Testing**: EUnit and Common Test including existing IPv4/IPv6 regressions; native module/file doctests; EEP-48/schema/public-API completeness; PropEr malformed-input properties; exact coverage-boundary fixture; tool-wrapper/inventory/update tests; local N1-N12 negative evidence and one real unmerged red PR.
+**Testing**: EUnit and Common Test including existing IPv4/IPv6 regressions; native module/file doctests; EEP-48/schema/public-API completeness; PropEr malformed-input properties; exact coverage-boundary fixture; tool-wrapper/inventory/update tests; local N1-N14 negative evidence and one real unmerged red PR.
 
 **Target Platform**: Linux is the only supported runtime and release target;
 build releases on Linux for the server's architecture. Pinned CI uses
@@ -347,6 +349,23 @@ orphans, including cycles with no root, before resolution.
 
 Actions are SHA-pinned; validator assets are version/digest-pinned native source builds with a committed recipe, SDK archive pins and native NuGet locks. The native audit provider is source-revision/digest-attributed and its OSV v1 HTTPS endpoint is fixed in the tooling lock. Required checks run read-only; publication is gated on successful main checks and grants job-scoped write permissions. Update automation opens reviewed PRs and records approval-required CI behavior instead of bypassing protection.
 
+### Candidate regeneration and security audit (proposed)
+
+Extend T055 with scheduled/manual detection of stable supported OTP patches, changes in the approved Ubuntu package baseline, and new Ubuntu releases. Treat release discovery separately from maintainer approval of a platform migration; F11 lifecycle verification is required where applicable. Do not equate an arbitrary contributor machine with the selected build and release environment.
+
+Resolve each eligible candidate in an isolated Linux environment with a pinned image and package snapshot. Verify candidate sources and derive the relevant `.tool-versions`, `rebar.lock`, `config/tooling.lock`, native/package closures, artifact hashes and release-root manifest from actual resolved sources and assembled release inputs. Rebuild independently from the same declared inputs and compare identities, integrity, dependency edges and shipped attribution. Reuse the existing default/test inventory and schema checks; never infer complete provenance from a generator's own output alone. Candidate outputs are staged together only after reconciliation; failed generation preserves existing locks.
+
+Audit both candidate profiles using the complete reconciled inventory, retain revision-bound BOMs and distinct clean/vulnerable/error reports, and run required quality checks. A vulnerable candidate may be exposed for remediation review with failed checks; incomplete evidence or service errors are failures. Re-run the audit on the exact candidate revision before merge and release. Separate read-only discovery/build validation from narrowly scoped, reviewed proposal creation; retain deduplication, manual review and protected-main rules.
+
+The generator and independently reproducible environment are **not
+implemented**. The workflow now configures a separate read-only discovery
+job for OTP, Hex and Ubuntu observations; hosted execution is not yet verified,
+and Ubuntu-release candidates remain unsupported migrations. The proposal job
+remains gated. Existing eligible Hex proposal code has
+pre-push, revision-bound default/test BOM and audit checks, but this partial
+integration has not been demonstrated on a real candidate and does not satisfy
+T274-T278. T010's unresolved findings remain a separate blocker.
+
 ### Delivery sequence and traceability
 
 | Slice | Requirements | Independent acceptance |
@@ -357,7 +376,8 @@ Actions are SHA-pinned; validator assets are version/digest-pinned native source
 | Docs, configuration metadata, identifiers, event registry | FR-011, FR-015, FR-017 through FR-025 | N3-N8, all API/config/events accounted for, substantive threat model and six ADRs |
 | Generated-input and regression testing | FR-010, FR-016, FR-029 | Both boundaries/replays, all F1 regressions, fresh inclusive coverage floor |
 | Hosted CI, publishing, update proposals | FR-007 through FR-013, FR-023 | Green pinned PR/main, advisory result, real update proposal, Pages revision |
-| First release and evidence | FR-005, FR-026 through FR-028 | N1-N12 evidence, closed red PR, v0.1.0 inventory and active repository settings |
+| Candidate regeneration and integrated audit | FR-030 through FR-032, SC-009 | Controlled OTP/package/platform candidates, independent reconciliation, audit failure controls and reviewed proposal evidence |
+| First release and evidence | FR-005, FR-026 through FR-028 | N1-N14 evidence, closed red PR, v0.1.0 inventory and active repository settings |
 
 Formatting is its own PR or otherwise its own preserved commit. If squash merging, record the resulting main-branch formatting-only hash, not a vanished branch commit; never squash functional changes into that formatting-only unit. Legal/doc scaffolding or tooling installation needed by the formatter may precede the format-only commit.
 

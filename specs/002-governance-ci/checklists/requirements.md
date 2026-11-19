@@ -37,3 +37,4 @@
 - Coverage is checked at the exact 80% boundary. N1-N12 define negative evidence, including advisory-service errors and both generated-input boundaries; SC-001 through SC-008 define positive completion outcomes.
 - Branch naming and elevated repository permissions are documented prerequisites, not silently assumed completed operations.
 - No clarification markers remain. Ready for `/speckit-plan`; `/speckit-clarify` remains available for further refinement.
+- Re-reviewed on 2026-11-19 for FR-030-FR-032 and SC-009: detection, independent candidate reconciliation, audit failure behavior, maintainer review and the F11 platform boundary have acceptance scenarios. These additions require planning and implementation; checked markers assess specification quality only.

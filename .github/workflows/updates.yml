@@ -9,27 +9,110 @@ permissions:
   contents: read
 
 jobs:
+  discover:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the triggering revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Set up pinned BEAM toolchain
+        uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124
+        with:
+          version-file: .tool-versions
+          version-type: strict
+
+      - name: Prepare observation evidence
+        id: prepare
+        run: |
+          mkdir -p _build/update-observations
+          test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
+          git rev-parse HEAD > _build/update-observations/revision.txt
+
+      - name: Observe OTP releases
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: |
+          trap 'rm -f -- _build/update-observations/otp.json.tmp' EXIT
+          escript scripts/check_updates.escript otp-releases > _build/update-observations/otp.json.tmp
+          mv _build/update-observations/otp.json.tmp _build/update-observations/otp.json
+
+      - name: Observe Hex releases
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: |
+          trap 'rm -f -- _build/update-observations/hex.json.tmp' EXIT
+          escript scripts/check_updates.escript hex-releases --include-management --verify-archives > _build/update-observations/hex.json.tmp
+          mv _build/update-observations/hex.json.tmp _build/update-observations/hex.json
+
+      - name: Observe Ubuntu releases
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: |
+          trap 'rm -f -- _build/update-observations/ubuntu-releases.json.tmp' EXIT
+          escript scripts/check_updates.escript ubuntu-releases > _build/update-observations/ubuntu-releases.json.tmp
+          mv _build/update-observations/ubuntu-releases.json.tmp _build/update-observations/ubuntu-releases.json
+
+      - name: Pull the pinned observation image
+        id: image
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: |
+          authfile="$(mktemp "$RUNNER_TEMP/opendsc-registry-auth.XXXXXXXX")"
+          trap 'rm -f -- "$authfile"' EXIT
+          printf '{"auths":{}}\n' > "$authfile"
+          podman pull --authfile "$authfile" docker.io/library/ubuntu@sha256:77eb101c607d6e3d4f5ad0c8a02c2136c689b98aba1f359e6502ba517e5c57ec
+
+      - name: Observe Ubuntu packages twice
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' && steps.image.outcome == 'success' }}
+        run: escript scripts/check_updates.escript ubuntu-packages --reconcile --output _build/update-observations/ubuntu-packages.json
+
+      - name: Retain observational evidence
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: update-observations
+          path: _build/update-observations/
+          if-no-files-found: error
+
   propose:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      OPENDSC_OTP_MODE: compatibility
+      OPENDSC_OTP_MODE: strict
+      GIT_AUTHOR_NAME: github-actions[bot]
+      GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+      GIT_COMMITTER_NAME: github-actions[bot]
+      GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
+      pull-requests: read
     steps:
+      - name: Reject unsafe proposal execution
+        run: |
+          echo "::error::Automated proposals are disabled until read-only candidate builds and isolated publication are implemented."
+          exit 1
+
       - name: Check out protected main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: main
-          persist-credentials: true
+          persist-credentials: false
 
-      - name: Set up OTP 29 update runtime
+      - name: Set up pinned BEAM toolchain
         uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124
         with:
-          otp-version: latest-29
-          rebar3-version: 3.28.0
+          version-file: .tool-versions
+          version-type: strict
+
+      - name: Build and verify the locked validator
+        run: bash scripts/prepare_validator.sh
+
+      - name: Resolve locked management dependencies
+        working-directory: management
+        run: mix deps.get --check-locked
 
       - name: Check CycloneDX pins against latest stable releases
         run: escript scripts/check_cyclonedx_latest.escript
@@ -38,3 +121,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: escript scripts/check_updates.escript run
+
+      - name: Retain candidate audit evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: update-candidate-audit
+          path: _build/candidate-evidence/
+          if-no-files-found: ignore

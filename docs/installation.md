@@ -15,6 +15,10 @@ Linux is the only supported deployment target. Windows installation and
 release artifacts are not required; see the
 [platform policy](deployment.md#supported-platform-policy).
 
+The native release requires glibc 2.43 or newer on the target host. Check the
+host with `getconf GNU_LIBC_VERSION` before installation; this requirement does
+not update the host's libc or guarantee compatibility with every distribution.
+
 Verify the repository's exact OTP pin and inspect the rebar3/ERTS versions
 before building. Run `rebar3 version` to inspect the installed rebar3 and ERTS
 versions after the pin check:

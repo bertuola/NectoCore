@@ -89,6 +89,9 @@ As a maintainer or release consumer, I want pinned dependencies, actionable vuln
 2. **Given** a dependency inventory with no findings, including an empty runtime inventory, **When** a successful audit completes, **Then** its result explicitly accounts for runtime, build, documentation, and test packages and their transitive dependencies; an unsupported inventory or unavailable advisory service cannot be reported as a clean audit.
 3. **Given** a newer supported runtime patch, **When** scheduled update detection runs, **Then** it proposes a reviewed version update rather than changing the protected branch directly.
 4. **Given** the accepted F1+F2 revision, **When** version `v0.1.0` is released, **Then** its release page includes a downloadable CycloneDX bill of materials and references to the toolchain's published source inventories.
+5. **Given** a newer supported OTP patch, changed Ubuntu packages, or a new Ubuntu release, **When** the update process evaluates it, **Then** it identifies the candidate and regenerates the affected dependency evidence in an isolated candidate environment; a new Ubuntu release is not adopted as a supported platform without review.
+6. **Given** a complete candidate inventory, **When** security checks run, **Then** they audit the candidate's actual dependencies, retain the result and supporting evidence for review, and block merge and release on a finding or an audit error.
+7. **Given** incomplete or inconsistent candidate inputs, **When** regeneration or independent verification fails, **Then** the failure is visible and no partial lock update or successful candidate result is published.
 
 ---
 
@@ -121,6 +124,8 @@ As a maintainer, I want the existing input boundaries documented and exercised w
 - A documentation publication or release-attachment failure must be visible and must not be reported as successful publication.
 - Repository settings requiring elevated permissions remain unverified until applied and inspected; committed workflow files alone do not prove protection or private reporting is active.
 - F1 T051 shell validation is complete on the recorded local Linux environment; its production-deployment limitation remains explicit and must not be overstated by F2.
+- A newer Ubuntu release is a platform-migration candidate, not an automatic change to the supported release platform; F11 lifecycle compatibility must be assessed before adoption where applicable.
+- A candidate with vulnerabilities may be presented for remediation review with its failing audit evidence, but it must not bypass required checks or be represented as clean.
 
 ## Requirements *(mandatory)*
 
@@ -137,13 +142,13 @@ As a maintainer, I want the existing input boundaries documented and exercised w
 
 #### Automated verification and updates
 
-- **FR-007**: Every pull request and push to main MUST receive the quality checks in FR-009 through FR-016. Required checks MUST use the exact accepted runtime baseline, initially OTP 29.1.2; latest OTP 29.x compatibility MUST also run, report its result separately, and remain advisory.
-- **FR-008**: Third-party workflow actions MUST be fixed to full commit identities; dependencies MUST resolve from committed lock information. Pull-request verification MUST work without publication secrets, and publishing privileges MUST be reserved for trusted publication events.
+- **FR-007**: Every pull request and push to main MUST receive the quality checks in FR-009 through FR-016. Required checks MUST use the exact accepted runtime baseline, initially OTP 29.1.2; latest OTP 29.x compatibility MUST also run, report its result separately, and remain advisory. Missing, cancelled, failed, or stale required checks MUST be rerun as needed and pass for the current eligible revision; pending checks do not permit merging.
+- **FR-008**: Third-party workflow actions MUST be fixed to full commit identities; dependencies MUST resolve from committed lock information. Pull-request verification, including fork verification, MUST work without publication secrets or publication write privileges and MUST NOT run untrusted pull-request code with those privileges. Documentation publication is restricted to verified accepted main-branch revisions and release publication to authorized version-tag events; automated update proposals use only the separately scoped privileges needed to propose changes.
 - **FR-009**: Required verification MUST reject inconsistent formatting, compiler warnings, undefined/deprecated/unsafe/undocumented function calls, and static type errors. Adoption MUST preserve F1 behavior, retain OTP 29's warning coverage, and remove reliance on obsolete guards removed in OTP 30.
 - **FR-010**: Unit and integration tests MUST pass, and combined handwritten core coverage MUST be at least 80%. Only generated dictionary modules may be excluded, with each exclusion justified; configuration, error, timeout, and rejection paths MUST remain tested.
 - **FR-011**: Required verification MUST reject missing public API documentation, configuration-documentation mismatches, failed executable documentation examples, documentation-build warnings/errors, stale generated event catalogues, and README/roadmap feature-status mismatches.
-- **FR-012**: Required verification MUST audit pinned runtime, build, documentation, and test package dependencies, including transitive packages, against known vulnerability advisories and fail on a finding. An empty runtime inventory MUST NOT skip the other dependency groups. Audit tooling MUST account for every dependency in these groups or report an explicit failure, and MUST NOT turn scanner/service errors or unsupported input into a successful clean result. Workflow actions remain separately pinned and monitored under FR-008 and FR-013.
-- **FR-013**: Dependency and workflow-action updates MUST be monitored and proposed for review. A scheduled check MUST propose an update when a newer OTP 29.x patch is available; repeated runs MUST NOT create duplicate open proposals for the same update.
+- **FR-012**: Required verification MUST audit pinned runtime, build, documentation, and test package dependencies, including transitive packages, against known vulnerability advisories and fail on a finding. An empty runtime inventory MUST NOT skip the other dependency groups. Audit tooling MUST account for every dependency in these groups or report an explicit failure. A clean result requires a complete successful scan with no findings; findings MUST be distinguished from errors, and errors MUST identify unavailable services, interrupted scans, unsupported input, or incomplete inventory as applicable. None may be reported as a successful clean result. After remediation or service recovery, verification MUST be rerun and pass before merge or release. Workflow actions remain separately pinned and monitored under FR-008 and FR-013.
+- **FR-013**: Dependency and workflow-action updates MUST be monitored and proposed for review, including the package groups in FR-012 and the runtime and platform candidates in FR-030. Scheduled or manually initiated checks MUST propose eligible updates; a scheduled check MUST propose an update when a newer supported OTP 29.x patch is available. Repeated runs MUST NOT create duplicate open proposals for the same update. Proposals MUST NOT directly update main or auto-merge; unsupported platform migrations remain subject to FR-031 review and approval.
 - **FR-014**: The repository MUST adopt a consistent formatter and perform the initial F1 source/test reformat in a dedicated behavior-preserving commit, followed by a history-ignore record of that commit. There are no handwritten-source formatting exclusions.
 - **FR-015**: Static analysis MUST distinguish identifiers that must not be interchanged: peer identity, realm, peer id, and session id wherever present. A controlled type-confusion example MUST demonstrate rejection without introducing new runtime identifier semantics.
 - **FR-016**: Bounded generated-malformed-input tests MUST run as part of normal verification for peer-file decoding/validation and capabilities-exchange admission, assert the existing result and structured-event contracts, preserve unrelated peers, and report a reproducible failing case. Both paths MUST be exercised on every required run.
@@ -156,7 +161,7 @@ As a maintainer, I want the existing input boundaries documented and exercised w
 - **FR-020**: Executable examples in both module documentation and Markdown guides MUST be checked. Illustrative/non-executable snippets MUST be identified by a documented convention rather than silently treated as successfully executed.
 - **FR-021**: All F1 event definitions MUST have a generated catalogue describing their names, levels, fields, and meanings. Required verification MUST detect catalogue drift; F2 MUST NOT introduce new runtime event names or alter existing event contracts merely to document them.
 - **FR-022**: The complete documentation structure prescribed by project-plan section 4 MUST exist. Content for delivered F1 behavior MUST be substantive; pages for future capabilities MUST name the completing feature and clearly state their placeholder status. The established user-documentation paths and `development` directory are retained.
-- **FR-023**: The public documentation site MUST include the generated API reference and user/developer guides, publish only accepted main-branch revisions after successful required verification, and expose publication failures. Generated site output MUST NOT be committed.
+- **FR-023**: The public documentation site MUST include the generated API reference and user/developer guides, publish only accepted main-branch revisions after successful required verification, and expose publication failures. A failed publication MUST NOT be reported as successful; a retry MUST publish only an eligible verified revision. Generated site output MUST NOT be committed.
 - **FR-024**: Six initial decision records MUST use the MADR context/decision/consequences/status structure: 0001 license; 0002 runtime/language/standards baseline; 0003 Vendor-Id 10415; 0004 stop disconnect cause; 0005 startup-only JSON peers until F10; and 0006 governance/merge/sign-off policy.
 - **FR-025**: A substantive F1 threat model MUST document the trusted-network assumption, unauthenticated TCP listener, identity/source-address limitations, peer-file parsing, untrusted logging input, and resource exhaustion. It MUST relate these to GSMA FS.19 threat categories, identify mitigations and residual risks, and name later-feature boundaries without claiming their protections already exist.
 
@@ -166,17 +171,20 @@ As a maintainer, I want the existing input boundaries documented and exercised w
 - **FR-027**: F2 completion MUST include the actual `v0.1.0` release covering accepted F1+F2, with its bill of materials attached, a live documentation site, and inspected active branch protection/private reporting settings. Workflow definitions alone are insufficient evidence.
 - **FR-028**: Acceptance evidence MUST include local negative demonstrations of each failure class listed below, plus at least one real red smoke-test pull request closed unmerged. Deliberately broken fixtures MUST NOT enter the accepted main branch.
 - **FR-029**: Existing F1 acceptance behavior and the verified T051 result and limitation MUST remain accurately represented. F2 introduces no routing, forwarding, new bootstrap/peer-file settings, runtime configuration reload, alarms, or management interface.
+- **FR-030**: Scheduled or manually initiated update evaluation MUST identify newer supported OTP patches, changes to the Ubuntu packages used by the build or release, and new Ubuntu releases. It MUST distinguish package updates on the supported baseline from platform-migration candidates; detection MUST NOT automatically change the supported platform.
+- **FR-031**: For an eligible candidate, automation MUST derive a complete candidate set of affected pins, locks, dependency identities, integrity evidence, native and release manifests, and release inventory from verified source and resolved artifacts in an isolated, reproducible environment. It MUST independently reproduce and reconcile those inputs and inventories, or fail explicitly without publishing partial changes. A platform migration MUST include compatibility assessment and explicit maintainer approval, including F11 lifecycle compatibility where applicable.
+- **FR-032**: Candidate validation MUST audit the complete candidate inventory across runtime, build, documentation and test groups, including transitives, retain revision-bound results for review, and execute applicable required checks. Findings, unsupported inputs, missing evidence, drift, scanner errors, and unavailable services MUST remain distinct visible failures; none may be reported as clean or bypass the merge/release gates. A vulnerable candidate MAY be presented for remediation review with its failed result. Before merge and release, the audit MUST run again against the exact candidate revision; required checks and manual review remain mandatory.
 
 ### Acceptance Evidence Matrix
 
-Each negative demonstration records the controlled change, command/check, expected and actual failure, and restoration of the valid baseline.
+Each negative demonstration records the tested revision, controlled change, command/check or run identifier, expected and actual failure, and restoration of the valid baseline. The real defective pull request additionally records its hosted check result and closed-unmerged state. Hosted protection, private-reporting, site and release criteria require inspection of their actual active state and revision, not merely local configuration or workflow definitions.
 
 | Class | Controlled defect | Required outcome | Requirements |
 |---|---|---|---|
 | N1 | Compiler warning | Required build check fails | FR-009 |
 | N2 | Undefined, deprecated, unsafe, or undocumented call; exercise each category | Required call analysis fails for each category | FR-009 |
 | N3 | Incorrect executable example, separately in module docs and a Markdown guide | Documentation example checks fail for both | FR-011, FR-020 |
-| N4 | Missing public documentation or missing/extra configuration parameter | Documentation completeness checks fail | FR-018, FR-019 |
+| N4 | Missing public documentation; missing configuration parameter; extra configuration parameter | Documentation completeness checks fail for each defect | FR-018, FR-019 |
 | N5 | Static type error, including confused identifier types | Required static analysis fails | FR-009, FR-015 |
 | N6 | Combined coverage below 80% | Coverage gate fails; separate boundary check accepts 80% | FR-010 |
 | N7 | Changed event definition without updated catalogue | Catalogue consistency check fails | FR-021 |
@@ -184,7 +192,9 @@ Each negative demonstration records the controlled change, command/check, expect
 | N9 | Controlled known-vulnerable dependency inventory | Audit identifies the package/version and fails | FR-012 |
 | N10 | Inconsistently formatted source | Format check fails | FR-014 |
 | N11 | Injected invalid-input regression, separately for both F1 input boundaries | Generated-input checks fail and report reproducible cases | FR-016 |
-| N12 | Unavailable advisory service or unsupported audit inventory | Audit reports failure, not a clean result | FR-012 |
+| N12 | Unavailable advisory service; unsupported audit inventory | Audit reports an error, not a clean result, for each defect | FR-012 |
+| N13 | Candidate input, lock, manifest, or independent-resolution mismatch | Regeneration fails visibly without publishing partial changes | FR-031 |
+| N14 | Candidate audit finding; advisory-service error | Candidate remains blocked and retains the distinct finding or error result for each case | FR-032 |
 
 ### Key Entities *(include if feature involves data)*
 
@@ -200,7 +210,7 @@ Each negative demonstration records the controlled change, command/check, expect
 
 ### Measurable Outcomes
 
-- **SC-001**: All mandatory checks pass for the accepted F2 revision, every N1-N12 negative demonstration produces its expected failure, and at least one real defective pull request is demonstrably blocked and closed unmerged.
+- **SC-001**: All mandatory checks pass for the accepted F2 revision, every N1-N14 negative demonstration produces its expected failure, and at least one real defective pull request is demonstrably blocked and closed unmerged.
 - **SC-002**: Combined handwritten-core coverage is at least 80%; a below-threshold result is rejected and the threshold boundary is accepted.
 - **SC-003**: Every required governance document and all six initial decision records exist and contain the agreed policies; private vulnerability reporting and main-branch protection are verified active.
 - **SC-004**: Documentation covers 100% of public modules/API entries, configuration parameters, and existing event names; all required pages exist, all executable examples pass, and zero documentation build warnings or stale catalogue/status mismatches remain.
@@ -208,6 +218,7 @@ Each negative demonstration records the controlled change, command/check, expect
 - **SC-006**: Release `v0.1.0` is available with a downloadable bill of materials matching its revision and version, accounting for 100% of runtime/build/documentation/test package dependencies including transitive packages, and distinguishing shipped components from development-only dependencies.
 - **SC-007**: Both deferred F1 malformed-input boundaries run in mandatory validation, an injected regression is detected in each, and every detected failure provides reproduction information.
 - **SC-008**: Existing F1 regression tests continue to pass without protocol behavior changes; T051's local pass and its production-deployment limitation remain accurately labeled.
+- **SC-009**: Controlled supported OTP-patch and Ubuntu-package candidates each demonstrate detection and successful isolated regeneration with two independent resolutions reconciling the complete inventory; both profiles and the all-group audit are checked. A controlled Ubuntu-release candidate demonstrates detection and either approved candidate verification or an explicit unsupported/error result without changing platform support. Changed inputs, an active finding, and an unavailable audit service each prevent a successful merge/release result. Evidence identifies the candidate revision and supports maintainer review.
 
 ## Assumptions
 
@@ -221,3 +232,4 @@ Each negative demonstration records the controlled change, command/check, expect
 - User/developer documentation follows the established project-plan structure rather than introducing a second competing directory layout.
 - Elixir tooling begins in F15, independent interoperability validation in F7, runtime reconfiguration in F10, and service-manager integration in F11. Long-running external fuzzing, signed-release attestations, and future-feature page completion are not part of F2.
 - F2 adds no operational settings, log event names, or alarms. Existing F1 event/security/privacy contracts still apply to generated-input testing and documentation examples; no secrets or real subscriber data are needed in fixtures.
+- Candidate regeneration covers dependencies of the selected build and release, not arbitrary tools on a contributor's workstation. A newly detected Ubuntu release does not itself establish support or require an immediate migration.

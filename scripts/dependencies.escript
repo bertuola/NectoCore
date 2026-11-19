@@ -14,6 +14,21 @@ main(Args) ->
 
 execute(audit, Options) ->
     audit(Options);
+execute(management_pins, _Options) ->
+    Paths = ["config/tooling.lock", "management/mix.lock", "management/mix.exs"],
+    Before = [{Path, read(Path)} || Path <- Paths],
+    Inventory = management_lock_inventory(tooling_lock()),
+    ensure(
+        Before =:= [{Path, read(Path)} || Path <- Paths],
+        "Management inventory inputs changed during reconciliation",
+        []
+    ),
+    io:format("~ts~n", [json:encode(#{
+        <<"packages">> => maps:get(<<"packages">>, Inventory),
+        <<"tooling_lock_sha256">> => hash(proplists:get_value("config/tooling.lock", Before)),
+        <<"mix_lock_sha256">> => hash(proplists:get_value("management/mix.lock", Before)),
+        <<"mix_exs_sha256">> => hash(proplists:get_value("management/mix.exs", Before))
+    })]);
 execute(release, Options) ->
     Graph0 = inspected_release(Options),
     Graph = Graph0#{profile => maps:get(profile, Options)},
@@ -1598,7 +1613,8 @@ options([Command | Args]) when
     Command =:= "sbom";
     Command =:= "audit";
     Command =:= "tools";
-    Command =:= "release"
+    Command =:= "release";
+    Command =:= "management-pins"
 ->
     Parsed = options(Args, #{}),
     paired_options(lock, resolved, "--lock and --resolved must be supplied together", Parsed),
@@ -1629,6 +1645,8 @@ options([Command | Args]) when
         "release attribution requires an actual non-fixture inventory"
     ),
     case Command of
+        "management-pins" ->
+            input(map_size(Parsed) =:= 0, "unsupported option for management pins");
         "release" ->
             input(
                 lists:all(
@@ -1657,11 +1675,15 @@ options([Command | Args]) when
         _ ->
             ok
     end,
-    {list_to_atom(Command), maps:merge(#{profile => test}, Parsed)};
+    CommandAtom = case Command of
+        "management-pins" -> management_pins;
+        _ -> list_to_atom(Command)
+    end,
+    {CommandAtom, maps:merge(#{profile => test}, Parsed)};
 options(_) ->
     fail(
         2,
-        "Usage: dependencies.escript check|sbom|audit|tools|release [--profile default|test] "
+        "Usage: dependencies.escript check|sbom|audit|tools|release|management-pins [--profile default|test] "
         "[--lock <file> --resolved <file>] [--output <file>] "
         "[--release-dir <directory> [--otp-source <archive>]] "
         "[--validator-work <directory> --sdk-archive <archive>]",

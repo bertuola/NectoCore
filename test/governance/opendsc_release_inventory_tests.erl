@@ -197,9 +197,19 @@ management_root_manifest_contract(_Root) ->
 management_stage_components_contract(Root) ->
     {ok, [Tooling]} = file:consult("config/tooling.lock"),
     Management = maps:get(management, Tooling),
+    NativePackages = maps:get(runtime_packages, Tooling),
     Rows = [
         #{
             <<"name">> => atom_to_binary(maps:get(name, Package)),
+            <<"package">> => atom_to_binary(
+                case lists:search(
+                    fun(Native) -> maps:get(name, Native) =:= maps:get(name, Package) end,
+                    NativePackages
+                ) of
+                    {value, Native} -> maps:get(package_name, Native, maps:get(name, Native));
+                    false -> maps:get(name, Package)
+                end
+            ),
             <<"version">> => list_to_binary(maps:get(version, Package)),
             <<"checksum">> => list_to_binary(maps:get(checksum, Package)),
             <<"dependencies">> => []

@@ -10,31 +10,47 @@
 
 ## Requirement Completeness
 
-- [ ] CHK001 Are protected-main requirements explicit about pull requests, required checks, direct/force pushes, deletion, approvals, branch freshness, rechecks, and the maintainer-count transition? [Completeness, Spec §FR-006]
-- [ ] CHK002 Are the exact-baseline checks and advisory compatibility checks distinguished clearly, including which outcomes block merging? [Clarity, Spec §FR-007]
-- [ ] CHK003 Are trust boundaries for fork pull requests, publication secrets, and trusted publishing events fully specified? [Security, Spec §FR-008, Edge Cases]
-- [ ] CHK004 Are private vulnerability reporting, supported versions, response expectations, coordinated disclosure, and the non-SLA caveat all defined? [Completeness, Spec §FR-004]
-- [ ] CHK005 Do audit requirements identify all four dependency groups, transitive dependencies, empty-group handling, and explicit failure conditions for incomplete or unsupported inventories? [Completeness, Spec §FR-012]
-- [ ] CHK006 Are release inventory requirements explicit about shipped versus development-only components, transitive dependencies, revision/version identity, and toolchain source inventories? [Completeness, Spec §FR-026]
+- [x] CHK001 Are protected-main requirements explicit about pull requests, required checks, direct/force pushes, deletion, approvals, branch freshness, rechecks, and the maintainer-count transition? [Completeness, Spec §FR-006]
+  Evidence: [FR-006 and FR-007](../spec.md#functional-requirements) specify each boundary, rechecks and the second-maintainer transition.
+- [x] CHK002 Are the exact-baseline checks and advisory compatibility checks distinguished clearly, including which outcomes block merging? [Clarity, Spec §FR-007]
+  Evidence: [FR-007](../spec.md#functional-requirements) and [edge cases](../spec.md#edge-cases) distinguish required OTP 29.1.2 checks from separately reported advisory latest-29 checks.
+- [x] CHK003 Are trust boundaries for fork pull requests, publication secrets, and trusted publishing events fully specified? [Security, Spec §FR-008, Edge Cases]
+  Evidence: [FR-008 and FR-023](../spec.md#functional-requirements) specify unprivileged PR validation, verified main documentation publication, authorized tags and scoped update proposals.
+- [x] CHK004 Are private vulnerability reporting, supported versions, response expectations, coordinated disclosure, and the non-SLA caveat all defined? [Completeness, Spec §FR-004]
+  Evidence: [FR-004](../spec.md#functional-requirements) states the private reporting route, supported versions, best-effort timelines and coordinated disclosure without an SLA.
+- [x] CHK005 Do audit requirements identify all four dependency groups, transitive dependencies, empty-group handling, and explicit failure conditions for incomplete or unsupported inventories? [Completeness, Spec §FR-012]
+  Evidence: [FR-012](../spec.md#functional-requirements) explicitly covers the four groups, transitives, empty runtime and error handling.
+- [x] CHK006 Are release inventory requirements explicit about shipped versus development-only components, transitive dependencies, revision/version identity, and toolchain source inventories? [Completeness, Spec §FR-026]
+  Evidence: [FR-026](../spec.md#functional-requirements) and [SC-006](../spec.md#measurable-outcomes) define release attribution, scope and source references.
 
 ## Requirement Clarity and Consistency
 
-- [ ] CHK007 Are vulnerable findings, clean results, unavailable advisory services, interrupted scans, unsupported formats, and incomplete inventories defined as distinct outcomes? [Clarity, Spec §FR-012, Edge Cases]
-- [ ] CHK008 Are update-monitoring triggers, eligible update scope, proposal-versus-merge boundaries, and duplicate-proposal behavior stated without ambiguity? [Gap, Spec §FR-008, FR-013]
-- [ ] CHK009 Are the evidence required for an actual release, live documentation site, and inspected repository settings distinguished from local workflow definitions or file presence? [Clarity, Spec §FR-027, SC-003, SC-005, SC-006]
-- [ ] CHK010 Are F2 scope exclusions and the requirement to preserve F1 behavior consistent across the specification, including T051's local result and production limitation? [Consistency, Spec §FR-029, SC-008]
+- [x] CHK007 Are vulnerable findings, clean results, unavailable advisory services, interrupted scans, unsupported formats, and incomplete inventories defined as distinct outcomes? [Clarity, Spec §FR-012, Edge Cases]
+  Evidence: [FR-012 and FR-032](../spec.md#functional-requirements) distinguish findings, complete clean scans and reason-bearing errors; N12/N14 exercise error cases.
+- [x] CHK008 Are update-monitoring triggers, eligible update scope, proposal-versus-merge boundaries, and duplicate-proposal behavior stated without ambiguity? [Gap, Spec §FR-008, FR-013]
+  Evidence: [FR-013 and FR-030–FR-032](../spec.md#functional-requirements) define scheduled/manual monitoring, review, deduplication, merge boundaries and platform approval.
+- [x] CHK009 Are the evidence required for an actual release, live documentation site, and inspected repository settings distinguished from local workflow definitions or file presence? [Clarity, Spec §FR-027, SC-003, SC-005, SC-006]
+  Evidence: [FR-027](../spec.md#functional-requirements), the [evidence matrix](../spec.md#acceptance-evidence-matrix) and [SC-003, SC-005 and SC-006](../spec.md#measurable-outcomes) require actual hosted outcomes.
+- [x] CHK010 Are F2 scope exclusions and the requirement to preserve F1 behavior consistent across the specification, including T051's local result and production limitation? [Consistency, Spec §FR-029, SC-008]
+  Evidence: [FR-029](../spec.md#functional-requirements), [SC-008](../spec.md#measurable-outcomes) and [assumptions](../spec.md#assumptions) preserve F1 and the T051 limitation.
 
 ## Acceptance Criteria Quality
 
-- [ ] CHK011 Can each governance and supply-chain success criterion be objectively assessed from named evidence, including the actual protected settings and private-reporting status? [Measurability, Spec §SC-001, SC-003, SC-006]
-- [ ] CHK012 Do the N1-N12 criteria define the expected failure class and required evidence clearly enough to distinguish a demonstrated negative control from an ordinary local test result? [Acceptance Criteria, Spec §FR-028, N1-N12]
-- [ ] CHK013 Are release inventory completeness and the separation of shipped from non-shipped packages measurable against the stated release revision? [Measurability, Spec §FR-026, SC-006]
+- [x] CHK011 Can each governance and supply-chain success criterion be objectively assessed from named evidence, including the actual protected settings and private-reporting status? [Measurability, Spec §SC-001, SC-003, SC-006]
+  Evidence: [SC-001, SC-003, SC-005, SC-006 and SC-009](../spec.md#measurable-outcomes) and the [evidence matrix](../spec.md#acceptance-evidence-matrix) identify the required checks, inspections and release artifacts.
+- [x] CHK012 Do the N1-N12 criteria define the expected failure class and required evidence clearly enough to distinguish a demonstrated negative control from an ordinary local test result? [Acceptance Criteria, Spec §FR-028, N1-N12]
+  Evidence: The [evidence matrix](../spec.md#acceptance-evidence-matrix) names each defect, expected result, tested revision, check, observed result and restoration; the real PR has separate hosted evidence.
+- [x] CHK013 Are release inventory completeness and the separation of shipped from non-shipped packages measurable against the stated release revision? [Measurability, Spec §FR-026, SC-006]
+  Evidence: [FR-026](../spec.md#functional-requirements) and [SC-006](../spec.md#measurable-outcomes) require revision-matched inventory of all four groups and shipped attribution.
 
 ## Scenario and Edge-Case Coverage
 
-- [ ] CHK014 Are exception and recovery requirements complete for missing, pending, cancelled, failed, or stale required checks; forked contributions; publication failures; and advisory-service errors? [Coverage, Spec §User Story 1, FR-007, FR-012, FR-023, Edge Cases]
-- [ ] CHK015 Are permission-dependent hosted actions explicitly treated as blockers until their outcomes are observed, rather than as completed based on committed workflow files? [Assumption, Spec §FR-027, Assumptions, Edge Cases]
-- [ ] CHK016 Are safe boundaries for deliberate negative evidence and the real defective pull request clear, including that defective fixtures never enter accepted main? [Coverage, Spec §FR-028, SC-001]
+- [x] CHK014 Are exception and recovery requirements complete for missing, pending, cancelled, failed, or stale required checks; forked contributions; publication failures; and advisory-service errors? [Coverage, Spec §User Story 1, FR-007, FR-012, FR-023, Edge Cases]
+  Evidence: [FR-007, FR-008, FR-012 and FR-023](../spec.md#functional-requirements) state failure visibility, unprivileged forks, reruns and eligible publication retries.
+- [x] CHK015 Are permission-dependent hosted actions explicitly treated as blockers until their outcomes are observed, rather than as completed based on committed workflow files? [Assumption, Spec §FR-027, Assumptions, Edge Cases]
+  Evidence: [FR-027](../spec.md#functional-requirements), [edge cases](../spec.md#edge-cases) and [assumptions](../spec.md#assumptions) require observed outcomes and report missing permissions as blockers.
+- [x] CHK016 Are safe boundaries for deliberate negative evidence and the real defective pull request clear, including that defective fixtures never enter accepted main? [Coverage, Spec §FR-028, SC-001]
+  Evidence: [FR-028](../spec.md#functional-requirements), [SC-001](../spec.md#measurable-outcomes) and the [evidence matrix](../spec.md#acceptance-evidence-matrix) require an unmerged red PR, restoration and no defective fixtures on accepted main.
 
 ## Notes
 
@@ -46,3 +62,4 @@
 - `/speckit-implement` reads checklist checkbox state as a gate and must not modify markers.
 - `checklists/requirements.md` has a separate built-in lifecycle maintained by `/speckit-specify` and `/speckit-clarify`.
 - Add findings inline and link them to the relevant specification sections.
+- Reviewed 2026-11-19: clarified trust and retry boundaries, audit outcomes, update deduplication, and negative-evidence records in the specification. These markers assess requirements quality only; they do not assert implementation or hosted acceptance.

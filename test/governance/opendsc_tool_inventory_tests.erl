@@ -4,6 +4,85 @@
 embedded_inventory_test_() ->
     {timeout, 300, fun embedded_inventory/0}.
 
+package_alias_resolution_test() ->
+    inventory_subject(fun(Root) ->
+        Alias = opendsc_inventory_subject:native_package(
+            {<<"hpack">>, {pkg, <<"hpack_erl">>, <<"0.3.0">>}, 3}
+        ),
+        ?assertMatch(#{name := hpack, package_name := hpack_erl, version := "0.3.0"}, Alias),
+        Metadata = filename:join(Root, "hex_metadata.config"),
+        ok = file:write_file(Metadata, [
+            "{<<\"name\">>,<<\"ts_chatterbox\">>}.\n",
+            "{<<\"version\">>,<<\"0.16.0\">>}.\n",
+            "{<<\"requirements\">>,[{<<\"hpack_erl\">>,",
+            "[{<<\"optional\">>,false}]}]}.\n"
+        ]),
+        try
+            ?assertEqual(
+                [hpack],
+                opendsc_inventory_subject:package_dependencies(
+                    Root, [hpack], #{<<"hpack_erl">> => hpack}
+                )
+            )
+        after
+            ok = file:delete(Metadata)
+        end,
+        Management = #{
+            packages => [
+                #{
+                    name => hpack,
+                    version => "0.3.0",
+                    checksum => lists:duplicate(64, $a),
+                    scope => runtime
+                },
+                #{
+                    name => chatterbox,
+                    version => "0.16.0",
+                    checksum => lists:duplicate(64, $b),
+                    scope => runtime
+                }
+            ]
+        },
+        Rows = [
+            #{
+                <<"name">> => <<"hpack">>,
+                <<"package">> => <<"hpack_erl">>,
+                <<"version">> => <<"0.3.0">>,
+                <<"dependencies">> => []
+            },
+            #{
+                <<"name">> => <<"chatterbox">>,
+                <<"package">> => <<"ts_chatterbox">>,
+                <<"version">> => <<"0.16.0">>,
+                <<"dependencies">> => [<<"hpack">>]
+            }
+        ],
+        Components = opendsc_inventory_subject:management_components(
+            Management, #{<<"packages">> => Rows}
+        ),
+        [Chatterbox] = [C || C = #{name := <<"ts_chatterbox">>} <- Components],
+        ?assertEqual(<<"chatterbox">>, maps:get(application_name, Chatterbox)),
+        ?assertEqual([{hex, <<"hpack_erl">>, <<"0.3.0">>}], maps:get(dependencies, Chatterbox)),
+        ?assertEqual(
+            {"17.1.1", [{opentelemetry, "1.7.0"}, {opendsc, "0.1.0"}]},
+            opendsc_inventory_subject:release_manifest(
+                {release, {"opendsc", "0.1.0"}, {erts, "17.1.1"}, [
+                    {opentelemetry, "1.7.0", temporary}, {opendsc, "0.1.0"}
+                ]},
+                "0.1.0"
+            )
+        ),
+        ?assertThrow(
+            {dependency_error, 2, _},
+            opendsc_inventory_subject:release_manifest(
+                {release, {"opendsc", "0.1.0"}, {erts, "17.1.1"}, [
+                    {opentelemetry, "1.7.0", invalid}
+                ]},
+                "0.1.0"
+            )
+        )
+    end).
+
 validator_source_test_() ->
     {timeout, 120, fun() -> inventory_subject(fun validator_source_contract/1) end}.
 
@@ -45,6 +124,107 @@ resolved_graph_test_() ->
             resolved_graph_contract(
                 opendsc_inventory_subject:tool_inventories(Lock, base_dir())
             )
+        end)
+    end}.
+
+native_alias_reconciliation_test_() ->
+    {timeout, 120, fun() ->
+        inventory_subject(fun(Root) ->
+            Path = filename:join(Root, "alias.xml"),
+            Hash = binary:copy(<<"1">>, 64),
+            Component = fun(Name) ->
+                [
+                    "<component type=\"library\" bom-ref=\"ref_component_",
+                    Name,
+                    "\"><name>",
+                    Name,
+                    "</name><version>1.0.0</version><purl>pkg:hex/",
+                    Name,
+                    "@1.0.0</purl><hashes><hash alg=\"SHA-256\">",
+                    Hash,
+                    "</hash></hashes></component>"
+                ]
+            end,
+            Xml = fun(Components, Child) ->
+                iolist_to_binary([
+                    "<bom version=\"1\" xmlns=\"http://cyclonedx.org/schema/bom/1.4\"><components>",
+                    [Component(Name) || Name <- Components],
+                    "</components><dependencies>",
+                    [
+                        [
+                            "<dependency ref=\"ref_component_",
+                            Name,
+                            "\">",
+                            case Name of
+                                <<"parent">> -> ["<dependency ref=\"ref_component_", Child, "\"/>"];
+                                _ -> []
+                            end,
+                            "</dependency>"
+                        ]
+                     || Name <- Components
+                    ],
+                    "</dependencies></bom>"
+                ])
+            end,
+            Alias = #{
+                source => hex,
+                name => <<"package">>,
+                application_name => <<"application">>,
+                version => <<"1.0.0">>,
+                integrity => <<"sha256:", Hash/binary>>,
+                dependencies => []
+            },
+            Parent = #{
+                source => hex,
+                name => <<"parent">>,
+                application_name => <<"parent">>,
+                version => <<"1.0.0">>,
+                integrity => <<"sha256:", Hash/binary>>,
+                dependencies => [{hex, <<"package">>, <<"1.0.0">>}]
+            },
+            Graph = fun(Cs) ->
+                #{
+                    components => Cs,
+                    native_profiles => #{
+                        default => [component_id(C) || C <- Cs],
+                        test => [component_id(C) || C <- Cs]
+                    }
+                }
+            end,
+            try
+                ok = file:write_file(Path, Xml([<<"package">>, <<"parent">>], <<"application">>)),
+                Native = opendsc_inventory_subject:reconcile_native(
+                    Graph([Alias, Parent]), Path, Path
+                ),
+                ?assertEqual(2, map_size(maps:get(native, Native))),
+                ?assertThrow(
+                    {dependency_error, 1, _},
+                    opendsc_inventory_subject:reconcile_native(Graph([Parent]), Path, Path)
+                ),
+                ?assertThrow(
+                    {dependency_error, 1, _},
+                    opendsc_inventory_subject:reconcile_native(
+                        Graph([Alias, Parent#{dependencies => []}]), Path, Path
+                    )
+                ),
+                Conflicting = Alias#{
+                    name => <<"application">>, application_name => <<"application">>
+                },
+                ok = file:write_file(
+                    Path,
+                    Xml(
+                        [<<"package">>, <<"application">>, <<"parent">>], <<"application">>
+                    )
+                ),
+                ?assertThrow(
+                    {dependency_error, 1, _},
+                    opendsc_inventory_subject:reconcile_native(
+                        Graph([Alias, Conflicting, Parent]), Path, Path
+                    )
+                )
+            after
+                ok = file:delete(Path)
+            end
         end)
     end}.
 
@@ -130,7 +310,9 @@ inventory_subject(Contract) ->
                 "-export([tool_inventories/2, dotnet_manifest/1, validate_graph/2, tool_lock/2, "
                 "validator_recipe/3, reconcile_validator/2, resolved_inventory/1, bom/2, "
                 "rebar_inventory/2, rebar_lock/1, validator_source_files/3, file_digests/1, "
-                "capture_tool/2, options/1, validator_build_graph/3])."
+                "capture_tool/2, options/1, validator_build_graph/3, native_package/1, "
+                "package_dependencies/3, management_components/2, release_manifest/2, "
+                "management_mix_inventory/0, reconcile_native/3])."
             >>
         ),
         ok = file:write_file(Source, Subject),
@@ -1081,13 +1263,14 @@ resolved_graph_contract(Tools) ->
     ToolIds = lists:sort([component_id(C) || C <- Tools]),
     {ok, [Lock]} = file:consult("config/tooling.lock"),
     Runtime = [
-        {hex, atom_to_binary(maps:get(name, P)), list_to_binary(maps:get(version, P))}
+        {hex, atom_to_binary(maps:get(package_name, P, maps:get(name, P))),
+            list_to_binary(maps:get(version, P))}
      || P <- maps:get(runtime_packages, Lock, [])
     ],
-    Management = maps:get(management, Lock),
+    Inventory = opendsc_inventory_subject:management_mix_inventory(),
     ExpectedManagement = lists:sort([
-        {hex, atom_to_binary(maps:get(name, P)), list_to_binary(maps:get(version, P))}
-     || P <- maps:get(packages, Management)
+        {hex, maps:get(<<"package">>, P), maps:get(<<"version">>, P)}
+     || P <- maps:get(<<"packages">>, Inventory)
     ]),
     lists:foreach(
         fun(Profile) ->

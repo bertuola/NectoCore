@@ -4,10 +4,6 @@ description: "Task list for S6a/S6d proxy, screening and validation"
 
 # Tasks: S6a/S6d Proxy, Screening and Validation
 
-External Diameter interoperability evidence is optional. Local synthetic
-peer tests are the required acceptance basis; historical external-run tasks
-do not block F12.
-
 **Input**: Design documents in `specs/012-s6a-proxy-screening/`
 
 **Prerequisites**: `plan.md`, `spec.md`, `research.md`, `data-model.md`,
@@ -140,7 +136,6 @@ interoperability evidence, and ordered acceptance.
 - [X] T034 [P] Document schema 3, bootstrap limits, migration, and policy operation in `docs/configuration.md` and `docs/increments/F12.md`.
 - [X] T035 [P] Update the architecture decision and threat model, and register new documentation in `rebar.config` and `test/fixtures/documentation-inventory.config`.
 - [X] T036 Regenerate the event catalogue, verify alarms are unchanged, and update the README and changelog in `docs/operations/log-events.md`, `docs/operations/alarms.md`, `README.md`, and `CHANGELOG.md`.
-- [ ] T037 (optional external evidence) If an independent S6a/S6d peer is available, run the interoperability scenarios and record implementation/version, commands, synthetic-data results, and blockers in `docs/interop/F12-s6a-proxy.md`. This does not gate F12 acceptance, which is based on local synthetic tests and repository gates.
 - [ ] T038 Run focused F12 tests and the ordered acceptance sequence in `docs/development/testing.md`; record exact versions, commands, coverage, F7/F10 gates, and blocked evidence in `docs/interop/F12-acceptance.md`.
 
 ---
@@ -152,7 +147,7 @@ interoperability evidence, and ordered acceptance.
 - **Setup**: T001-T003 resolve standards, OTP forwarding, and local-error gates; T003 follows T001 because both update `research.md`. T002 is independent.
 - **Foundational**: T004-T007 are test-first and can be prepared in parallel after the relevant design gates. T008-T013 implement the shared dictionary and F10/F11 configuration prerequisites; user-story work waits for these.
 - **User Stories**: All depend on the foundational phase. Implement the P1 stories before considering release; US4 also requires the proxy path from US1.
-- **Polish**: T034-T038 follow implementation; documentation tasks can proceed independently of interoperability execution, while final acceptance depends on all stories and generated documentation.
+- **Polish**: T034-T036 and T038 follow implementation; documentation tasks can proceed independently, while final acceptance depends on all stories and generated documentation.
 
 ### User Story Dependencies
 
@@ -168,7 +163,7 @@ interoperability evidence, and ordered acceptance.
 - Within US2, the loopback tests can be prepared independently from policy integration; initial and alternate-peer enforcement share the callback and should be coordinated.
 - Within US3, the command matrix, malformed-input properties, and lifecycle race tests are separate test files and can be prepared in parallel; callback integration follows validator implementation.
 - Within US4, schema proof tests and loopback removal tests can be prepared in parallel; proof compilation precedes runtime modification.
-- T034 and T035 are independent documentation work; T037 interoperability evidence can proceed once the P1 stories are operational.
+- T034 and T035 are independent documentation work.
 
 ### Parallel Examples by User Story
 

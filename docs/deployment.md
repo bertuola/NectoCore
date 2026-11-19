@@ -12,6 +12,11 @@ Linux for the target architecture with the pinned toolchain. Windows
 deployment, Windows release assets, Windows-specific installation/runbooks
 and cross-platform feature parity are not acceptance requirements.
 
+Native release deployment requires glibc 2.43 or newer on the target host;
+check `getconf GNU_LIBC_VERSION` before installation. This minimum does not
+establish compatibility with every Linux distribution or replace the other
+native-library and systemd prerequisites.
+
 This policy supersedes earlier secondary-platform support wording in feature
 artifacts. Historical Windows validation records and existing compatibility
 code or defensive unsupported-platform diagnostics are retained; they do not

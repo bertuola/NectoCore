@@ -3240,7 +3240,8 @@ are scoped to its proposal job. The releasing guide documents repository-token
 approval and the absence of a PAT. This is local configuration evidence only;
 T056's local configuration/policy criteria are complete. The hosted workflow
 and a real proposal were not run; T060 remains open for that proof. No hosted
-workflow or proposal was run.
+workflow or proposal was run. The later 2026-11-19 isolation gate supersedes
+this T056 completion assessment.
 
 ### Coverage rerun follow-up (2026-11-05)
 
@@ -4463,3 +4464,243 @@ the inventoried Ubuntu packages. `Ignored`, `deferred`, `needed`, and
 and .NET fixed releases are valid candidates, but they have not been integrated
 into the exact locked assets; the active Ubuntu findings independently keep
 T010 open. No lock pin or active finding was waived.
+
+### T055 update preflight and release-input correction (2026-11-19)
+
+The update workflow is configured to install the exact `.tool-versions` runtime
+in strict mode, but is currently gated off as described below. Update
+execution rejects compatibility mode before checkout or network
+operations, so the advisory runtime cannot be mistaken for the accepted
+resolver. For eligible existing Hex proposals, the updater now assembles the
+candidate release before checking both dependency profiles and supplies the
+release path derived from `REBAR_BASE_DIR`; an empty base directory is rejected
+before creating a branch. The workflow also prepares the locked validator and
+resolves locked management dependencies before invoking the updater, matching
+the release-inventory prerequisites in CI. It configures the GitHub Actions
+bot identity without fabricating a DCO sign-off; a maintainer must review and
+sign each proposal commit. The real proposal test remains outstanding.
+
+Test-first update regressions failed on the previous workflow/mode behavior and
+missing release-input interface. After correction,
+`ERL_FLAGS="+S 1:1 +A 0" rebar3 eunit --module=opendsc_update_tests` passed
+37 tests on pinned OTP 29.1.2. `ERL_FLAGS="+S 1:1 +A 0" rebar3 release`
+also completed successfully. The initial default release-inventory check failed
+because `_build/tools/cyclonedx-linux-x64` was absent, and a direct audit
+recorded that error. After interactive approval, the locked validator was
+source-built, checked and installed successfully. Both default and test
+inventory checks then returned exit 2 because the shared project worktree is
+dirty; neither profile was verified. The current host is Ubuntu 26.04 rather
+than the locked Ubuntu 24.04 baseline, so a supported isolated environment is
+also required for release evidence.
+
+The updater now commits an eligible candidate locally, then generates and
+audits default/test BOMs before any push. Each clean audit must identify that
+exact revision, be non-fixture, cover all four groups and match the retained
+BOM digest; vulnerable, error and invalid reports prevent publication. The
+candidate checkout and revision must remain unchanged around validation, and
+the push names the audited commit explicitly. The workflow retains candidate
+evidence even on failure when activated. Unit tests cover those outcomes and digest mismatch,
+but no real candidate audit or proposal was completed. OTP and supplemental
+candidate regeneration, scheduled Ubuntu discovery, T055 and T274-T278 remain open;
+the existing unsupported-update refusals and T010 audit gate are unchanged.
+
+The updater's native lock reader also now accepts the actual two-term Rebar
+1.2.0 format, validates package identities and both checksum lists, rejects
+unsupported or ambiguous entries, and passes the locked application alias
+to the resolver. Before this correction, it expected one term and failed
+before discovery. The focused tests read the current `rebar.lock` and exercise
+its `hpack`/`hpack_erl` alias. The selected package and version are checked
+after resolution and again before staging, so a different resolved version
+cannot be published under the requested identity. No live upgrade was
+performed.
+
+Discovery also rejects incomplete OTP or Hex metadata, including a missing
+current release, and rejects malformed or potentially truncated open-PR
+results instead of treating them as no updates or no existing proposal.
+
+The prior update workflow combined candidate resolution and release builds
+with repository write permissions and persisted checkout credentials. It is
+now read-only and fails explicitly before discovery; the direct updater also
+fails before discovery. T056 and T276 remain open until
+read-only builds, isolated publication and independent candidate validation
+are implemented and reviewed.
+
+Standalone `escript scripts/check_updates.escript ubuntu-releases` now queries
+Canonical's HTTPS release metadata and reports newer series as unsupported
+platform migrations, without modifying the locked baseline. On 2026-11-19 it
+returned Ubuntu 24.10, 25.04 and 25.10 as no longer vendor-supported and
+26.04.1 LTS as vendor-supported, all still unsupported by OpenDSC. The raw
+metadata SHA-256 was
+`d40f8e00a2518e9aea4243ef0e5f9f8f6d3afbb0ad5394bbdd166cdf77f89499`.
+This is live discovery evidence only; scheduled integration, platform approval
+and F11 verification remain open.
+
+The separate `escript scripts/check_updates.escript ubuntu-packages` observes
+the four locked Ubuntu native-package contexts without changing the lock.
+On 2026-11-19, rootless Podman with the locally present Ubuntu image
+`docker.io/library/ubuntu@sha256:77eb101c607d6e3d4f5ad0c8a02c2136c689b98aba1f359e6502ba517e5c57ec`
+reported all 28 deduplicated Ubuntu 24.04 amd64 binary package candidates
+equal to the locked versions. The disposable container refreshed its package
+indexes and checked candidate availability and Debian version ordering.
+The output is observational only: it neither verifies candidate source
+bytes nor independently reproduces, audits or updates a lock. Scheduled
+integration and T274-T278 remain open. The focused update suite passed
+40 tests on pinned OTP 29.1.2.
+
+The package discovery output now includes the source package/version and
+binary archive SHA-256 advertised by the refreshed signed package indexes.
+For an unchanged binary version, its source identity must agree with the
+lock. Conflicting or incomplete metadata fails the observation. A fresh
+rootless run on 2026-11-19 still reported all 28 versions equal, including
+`bsdutils` from `util-linux` and `libc6` from `glibc`. The archive hashes are
+index claims: the archives were not downloaded or independently verified, and
+this does not establish candidate provenance or close T274-T278.
+
+On 2026-11-19, the optional `ubuntu-packages --verify-archives` mode downloaded
+all 28 observed candidates in the disposable rootless container, matched their
+SHA-256 values against the authenticated package indexes, and checked binary
+package/source identities and architecture in each archive. The mode returned
+`archive-verified` for all 28 and did not modify the lock. The container and
+downloads were discarded; this verifies the observed binary archives, not
+source archives, reproducible candidate builds, inventories or audits.
+An isolated copy of the checker with its computed archive hash deliberately
+corrupted exited 1 on `bsdutils` with an archive-digest mismatch. The tooling
+lock SHA-256 was unchanged, and the owned control files were removed. A second
+owned-copy control corrupted the archive metadata comparison; it likewise
+exited 1 on `bsdutils`, preserved the lock and removed its control files.
+
+On 2026-11-19, `ubuntu-packages --reconcile` ran two separate disposable
+containers against the same pinned image and configured repositories. Each
+refreshed its own indexes and verified all 28 downloaded binary archives;
+their candidate identities, source metadata, version comparisons and hashes
+agreed, with every candidate equal to the current lock. Tests reject differing
+hashes or versions, incomplete or duplicate results, and unverified input.
+The focused update suite passed 41 tests. These observations neither
+independently build a release nor reconcile dependency edges, inventories or
+lock files; T274-T278 remain open.
+
+Package observations now parse a single tooling-lock byte snapshot, report its
+SHA-256 and reject a lock change before emitting the report. On 2026-11-19,
+standalone discovery reported SHA-256
+`2a04511f7c61f82d12ab448442e929c3f2bf1f46447b0d07499c459260b5eebe`,
+matching the current lock bytes. An isolated fixture changes its copied lock
+during discovery and verifies a nonzero result with no package report; the
+test failed when the lock-change guard was temporarily removed and passed
+after restoration. The focused suite passed 43 tests. A fresh two-container
+reconciliation also returned 28 matching candidates against that snapshot.
+This is snapshot attribution, not an accepted candidate revision or complete
+release inventory.
+
+The `--reconcile --output <new-file>` mode now writes the validated
+observational report through an exclusive temporary file and atomic
+non-overwriting link. Fixture tests cover existing destinations, symlinks,
+invalid input and a changing lock. A live 2026-11-19 report was retained in
+this session's local `files/f2-package-observation-2026-11-19.json`, SHA-256
+`816f7fd824354dd0dd585301ff141d428988ab96068a1b6ca3a28f42e7f403a6`.
+It contains two matching archive-verified observations for 28 packages and
+the tooling-lock digest above. The session-local file is not a hosted artifact
+or release evidence; the focused update suite passed 44 tests.
+
+The gated pre-push audit checker now rejects empty or incomplete package
+coverage and mismatches among expected, checked and per-group packages. It
+checks the complete BOM digest, exact component references, dependency
+references, group/shipped attribution and supported advisory-query identities
+against the audit report. Test-first controls rejected missing or duplicate
+checks, incorrect groups, findings mislabeled clean, differing BOM identities,
+and mismatched Hex, Git and Ubuntu source queries. The focused suite passed
+44 tests. These fixture checks do not replace a real candidate audit; the
+proposal and T010 gates remain closed.
+
+On 2026-11-19, the observational report format was extended to retain each
+raw run and its SHA-256. A fresh `ubuntu-packages --reconcile --output` run
+retained `files/f2-package-observation-with-raw.json` in this session,
+SHA-256 `2f97a7f5ce0fb79c2675e4655605fcbaa94901ddb3adda2304ba0e611b44cc5f`.
+Independent inspection confirmed both raw digests and 28 matching
+archive-verified rows. Both runs still use the same image and configured
+repositories, and neither archives nor repository indexes are retained.
+This is not independent release-build or audit evidence. The test-first
+fixture failed before raw observations were added; the focused suite passed
+44 tests afterwards.
+
+The read-only `otp-releases` command now checks matching `.tool-versions` and
+tooling-lock OTP pins against paginated public OTP release metadata. It excludes
+drafts, prereleases and unsupported major versions, requires complete pages and
+the current stable release, and reports hashes for the pin snapshots and
+metadata pages. Duplicate JSON keys are rejected instead of silently choosing a
+value. Fixture and mocked-transport tests cover a newer patch,
+multiple pages, incomplete metadata, transport failure and a changing lock;
+the test-first CLI check failed before implementation, then the focused update
+suite passed 46 tests. A live run on 2026-11-19 queried four GitHub metadata
+pages and found no newer stable OTP 29.x release. This is observation only,
+not source verification, candidate build, audit or proposal. The scheduled
+proposal job remains gated.
+
+The workflow now has a separate read-only discovery job configured for OTP,
+Ubuntu releases and two-run Ubuntu package observation. It retains successful
+reports and the triggering revision even when another observation fails; it
+does not enable the gated proposal job. Ubuntu release discovery also hashes
+its tooling-lock snapshot and rejects a lock change before reporting. Mocked
+tests cover the lock race and workflow separation; the focused suite passed
+47 tests and the workflow parsed as YAML. No hosted execution has been
+observed, and these reports do not constitute candidate or audit evidence.
+
+An offline `compare-boms` diagnostic now compares complete-release-shaped
+CycloneDX component graphs, hashes, dependency edges and attribution while
+ignoring the entire `opendsc:evidence` property and ordering. The test-first
+run failed because the comparison was absent; focused tests cover matching graphs and changed hashes,
+groups, shipped flags, missing identities, invalid edges and duplicate JSON
+keys. This comparison does not validate the schema or prove independent generation and has not been
+exercised on a real candidate BOM. It is not connected to proposal or release
+gates and does not complete T275.
+
+Read-only Hex discovery now checks the package endpoint and individual
+release endpoints, rather than the nonexistent release-collection endpoint.
+It combines Rebar and supplemental tooling identities, respects application
+aliases, rejects incomplete metadata and lock changes, and skips retired
+candidate releases. At that point packages unique to `management/mix.lock`
+were not observed. Test-first
+fixtures and a mocked transport covered endpoint selection, retirement,
+missing details, failed requests and a lock race. The focused update suite
+passed 50 tests. On 2026-11-19 `hex-releases --verify-archives` observed 19
+packages and verified the downloaded SHA-256 for five candidate tarballs:
+erlfmt 1.9.0, gproc 1.3.0, jsone 1.9.0, opentelemetry_exporter 1.11.0 and
+telemetry 1.4.3. The downloads were not retained and their checksums came from
+the registry, so this is not independent source provenance, a candidate build
+or an audit. The scheduled job is configured to retain this observation, but
+no hosted run or real candidate validation has been demonstrated.
+
+On 2026-11-19, the opt-in `hex-releases --include-management
+--verify-archives` path was added to the scheduled read-only job. It uses
+the existing Mix inventory reconciliation, including package aliases and
+input digests; unavailable Mix, mismatched locks and changes during
+reconciliation fail without a report. A test-first run failed before the
+adapter existed; afterward the focused update suite passed 52 tests and
+`rebar3 fmt --check` passed. A live local observation covered 42 distinct
+packages, including `hpack_erl` and `ts_chatterbox`, and verified the same
+five candidate tarball digests listed above. The retained report is
+`/home/demolab/.copilot/session-state/f3827c67-a53f-457e-ae18-1d9611b555d1/files/f2-hex-management-observation.json`
+(SHA-256 `f6516c6e81c62c351efcfd07ad2ca5443e688b3ff438c80dd7b94ecd9cfdd36a`).
+This remains a registry observation, not an independent build, complete
+inventory, audit or hosted acceptance. T055-T056 and T274-T278 remain open.
+The broader inventory regression run (`rebar3 eunit
+--module=opendsc_dependency_tests,opendsc_tool_inventory_tests`) failed 2 of
+14 tests: the native SBOM contains an unresolved `ref_component_hpack` edge,
+and the resolved-graph test expects Mix application names rather than the
+aliased Hex package names. These failures are not bypassed by discovery and
+must be resolved before complete inventory/audit acceptance.
+
+The native SBOM generator was then observed to emit `ref_component_hpack` and
+`ref_component_chatterbox` edges while naming their components `hpack_erl` and
+`ts_chatterbox`. A focused regression first failed on an unresolved alias.
+The adapter now resolves only aliases from the verified profile association
+to matching native package identities, rejects missing/ambiguous references,
+and still reconciles checksums and edges. The resolved-graph test now compares
+Hex package identities from the existing Mix inventory rather than application
+aliases. `rebar3 eunit
+--module=opendsc_dependency_tests,opendsc_tool_inventory_tests` passed 15 tests.
+This fixes the observed regressions but does not establish a clean all-group
+audit, independent candidate generation or hosted acceptance.
+The local readiness probe `escript scripts/dependencies.escript check
+--profile default --release-dir _build/default/rel/opendsc` exited 2:
+`Invalid project source worktree must be clean`. The shared dirty worktree was
+preserved; this probe is not a release inventory or audit pass.
