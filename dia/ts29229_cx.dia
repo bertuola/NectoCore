@@ -29,6 +29,11 @@
 @inherits rfc7683_oc
     OC-Supported-Features
     OC-OLR
+    OC-Feature-Vector
+    OC-Sequence-Number
+    OC-Report-Type
+    OC-Reduction-Percentage
+    OC-Validity-Duration
 
 @inherits rfc7944
     DRMP
@@ -156,7 +161,7 @@
         [ Server-Name ]
         [ Server-Capabilities ]
       * [ AVP ]
-      * [ Failed-AVP ]
+        [ Failed-AVP ]
       * [ Proxy-Info ]
       * [ Route-Record ]
 
@@ -207,7 +212,7 @@
         [ Priviledged-Sender-Indication ]
         [ Allowed-WAF-WWSF-Identities ]
       * [ AVP ]
-      * [ Failed-AVP ]
+        [ Failed-AVP ]
       * [ Proxy-Info ]
       * [ Route-Record ]
 
@@ -245,7 +250,7 @@
         [ Wildcarded-Public-Identity ]
         [ LIA-Flags ]
       * [ AVP ]
-      * [ Failed-AVP ]
+        [ Failed-AVP ]
       * [ Proxy-Info ]
       * [ Route-Record ]
 
@@ -284,7 +289,7 @@
         [ SIP-Number-Auth-Items ]
       * [ SIP-Auth-Data-Item ]
       * [ AVP ]
-      * [ Failed-AVP ]
+        [ Failed-AVP ]
       * [ Proxy-Info ]
       * [ Route-Record ]
 
@@ -298,6 +303,7 @@
         { Destination-Realm }
         { User-Name }
         { Deregistration-Reason }
+        [ RTR-Flags ]
         [ Associated-Identities ]
       * [ Supported-Features ]
       * [ Public-Identity ]
@@ -317,7 +323,7 @@
       * [ Supported-Features ]
       * [ Identity-with-Emergency-Registration ]
       * [ AVP ]
-      * [ Failed-AVP ]
+        [ Failed-AVP ]
       * [ Proxy-Info ]
       * [ Route-Record ]
 
@@ -349,7 +355,7 @@
         [ Experimental-Result ]
       * [ Supported-Features ]
       * [ AVP ]
-      * [ Failed-AVP ]
+        [ Failed-AVP ]
       * [ Proxy-Info ]
       * [ Route-Record ]
 

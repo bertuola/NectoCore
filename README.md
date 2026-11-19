@@ -21,7 +21,7 @@ plans three roles, selectable per Diameter application and realm:
 - **Proxy agent (DRA / DEA)**: F12 screening and independent role-selection work is in progress; production S6a/S6d validation and proxy operation are not enabled. GSMA IR.88 border functions and PCRF session binding are not implemented.
 - **Edge middleware**: in-node backend delivery is in progress under F13; feature acceptance and independent interoperability remain open.
 
-Planned interfaces, in implementation order: S6a/S6d, S13/S13', Cx/Dx, Sh/Dh, SLg, SLh, Gy/Ro and Gx/Rx/S9. SWx/S6b/SWm and SWd are not implemented.
+Planned interfaces, in implementation order: S6a/S6d, S13/S13', Cx, Sh, SLg, SLh, Gy/Ro and Gx/Rx/S9. Dx, Dh, SWx/S6b/SWm and SWd are deferred.
 
 ## Status
 
@@ -47,8 +47,8 @@ The roadmap builds the routing agent (DRA) first and adds the edge (DEA) functio
 | F16 | REST backend interface                           | Not started                                                    |
 | F17 | Observability: metrics, pcap export, tracing     | Not started                                                    |
 | F18 | S13/S13' equipment identity check                | Not started                                                    |
-| F19 | Cx/Dx (IMS CSCF to HSS and SLF)                  | Not started                                                    |
-| F20 | Sh/Dh (application server to HSS and SLF)        | Not started                                                    |
+| F19 | Cx (IMS CSCF to HSS)                             | Not started                                                    |
+| F20 | Sh (application server to HSS)                   | Not started                                                    |
 | F21 | SLg (location services, GMLC to MME)             | Not started                                                    |
 | F22 | SLh (location services, GMLC to HSS)             | Not started                                                    |
 | F23 | Gy/Ro online charging                            | Not started                                                    |
@@ -282,7 +282,7 @@ pages remain explicitly identified placeholders, and the increment is not accept
 
 ## Standards
 
-OpenDSC follows IETF RFC 6733 (Diameter base protocol), GSMA IR.88 (LTE and EPC roaming guidelines) and GSMA FS.19 (Diameter interconnect security), with 3GPP specifications pinned to Release 19 (or the latest earlier release where a specification has no Release 19 version): TS 29.272 (S6a/S6d, S13), TS 29.228 and 29.229 (Cx/Dx), TS 29.328 and 29.329 (Sh/Dh), TS 29.172 (SLg), TS 29.173 (SLh), TS 32.299 with RFC 8506 (online charging) and TS 29.212, 29.213, 29.214 and 29.215 (policy and DRA). The complete list is in section 11 of the [project plan](https://github.com/bertuola/OpenDSC/blob/main/docs/project-plan.md#11-specifications-baseline).
+OpenDSC follows IETF RFC 6733 (Diameter base protocol), GSMA IR.88 (LTE and EPC roaming guidelines) and GSMA FS.19 (Diameter interconnect security), with 3GPP specifications pinned to Release 19 (or the latest earlier release where a specification has no Release 19 version): TS 29.272 (S6a/S6d, S13), TS 29.228 and 29.229 (Cx; Dx deferred), TS 29.328 and 29.329 (Sh; Dh deferred), TS 29.172 (SLg), TS 29.173 (SLh), TS 32.299 with RFC 8506 (online charging) and TS 29.212, 29.213, 29.214 and 29.215 (policy and DRA). The complete list is in section 11 of the [project plan](https://github.com/bertuola/OpenDSC/blob/main/docs/project-plan.md#11-specifications-baseline).
 
 ## Project layout
 

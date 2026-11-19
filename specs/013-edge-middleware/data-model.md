@@ -1,5 +1,10 @@
 # F13 Data Model
 
+F19 plans a Cx-only exception to the 3004 deadline and full-store outcomes
+below for realm-only requests; see
+[F19 FR-008](../019-cx-ims-interface/spec.md). Other applications retain
+the F13 outcomes.
+
 F10 remains the only configuration writer and publishes one validated
 immutable generation. F13 adds backend configuration but does not place
 connection state, transaction state, duplicate entries or application session

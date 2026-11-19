@@ -1,5 +1,11 @@
 # F13 Middleware Protocol Contract
 
+When F19 is implemented, its
+[Cx-specific exception](../../019-cx-ims-interface/spec.md) overrides the
+3004 deadline and full-store outcomes below for realm-only Cx requests:
+those use base 5012 when a valid answer can be formed. Other applications
+and Cx requests naming the local server retain the F13 mapping.
+
 ## Shared edge pipeline
 
 For a local middleware outcome, apply the existing pipeline in this order:

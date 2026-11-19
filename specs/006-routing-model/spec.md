@@ -4,6 +4,12 @@
 
 **Input**: F6 roadmap contract in [project-plan.md](../../docs/project-plan.md), existing F3 relay behavior, and decisions gathered interactively for this specification.
 
+**Later Cx exception:** F19 specifies 3002 for a recognized-realm Cx route
+miss, rather than the general no-match 3003 below; an unrecognized realm
+with no route still produces 3003. See
+[F19 FR-004](../019-cx-ims-interface/spec.md). This exception is not yet
+implemented and does not change other applications.
+
 ## User Scenarios & Testing
 
 ### User Story 1 - Route requests to the right peer (Priority: P1)

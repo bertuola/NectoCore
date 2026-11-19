@@ -1,5 +1,10 @@
 # F13 Backend Behavior Contract
 
+F19 plans a Cx-only exception to the 3004 deadline and full-store results
+below for realm-only requests; see
+[F19 FR-008](../../019-cx-ims-interface/spec.md). This is not yet a claim
+of implemented behavior.
+
 ## In-node callback
 
 The public behavior is `opendsc_backend`. Backend implementations are separate

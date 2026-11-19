@@ -9,7 +9,9 @@
    order; AVP-conditioned routes match only when their expression is true.
 5. If no exact route expression matches, evaluate wildcard realm routes.
 6. If neither exact nor wildcard routes match, use optional `default_route`.
-7. If no route/default matches, return 3003.
+7. If no route/default matches, return 3003. F19 plans a Cx-only exception:
+   return 3002 for a recognized-realm route miss; an unrecognized realm with
+   no route remains 3003. See [F19 FR-004](../../019-cx-ims-interface/spec.md).
 
 An ineligible direct peer before sending falls through to named/default
 routes. A direct peer connection failure may fail over to route/default
