@@ -31,6 +31,9 @@ jobs:
           otp-version: latest-29
           rebar3-version: 3.28.0
 
+      - name: Check CycloneDX pins against latest stable releases
+        run: escript scripts/check_cyclonedx_latest.escript
+
       - name: Check for and propose one stable exact update
         env:
           GH_TOKEN: ${{ github.token }}

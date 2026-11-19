@@ -123,6 +123,31 @@ metadata_failure_is_not_reported_as_no_updates_test() ->
         update_logic_plan(fixture("network-error.json"), [])
     ).
 
+cyclonedx_latest_check_matches_locked_releases_test() ->
+    {ok, [Lock]} = file:consult("config/tooling.lock"),
+    Validator = maps:get(validator, Lock),
+    Specification = maps:get(cyclonedx_specification, Lock),
+    Latest = #{
+        <<"cli_version">> => list_to_binary(maps:get(version, Validator)),
+        <<"spec_release">> => list_to_binary(maps:get(release, Specification))
+    },
+    with_cyclonedx_fixture(Latest, fun(Path) ->
+        {0, Output} = run_cyclonedx_check(Path),
+        ?assertNotEqual(nomatch, binary:match(Output, <<"match upstream latest">>))
+    end).
+
+cyclonedx_latest_check_reports_stale_releases_test() ->
+    with_cyclonedx_fixture(
+        #{<<"cli_version">> => <<"0.0.0">>, <<"spec_release">> => <<"0.0.0">>},
+        fun(Path) ->
+            {1, Output} = run_cyclonedx_check(Path),
+            ?assertNotEqual(nomatch, binary:match(Output, <<"CycloneDX CLI pin is stale">>)),
+            ?assertNotEqual(
+                nomatch, binary:match(Output, <<"CycloneDX specification pin is stale">>)
+            )
+        end
+    ).
+
 proposal_permission_failure_is_not_reported_as_no_updates_test() ->
     ?assertEqual(
         {error, <<"repository permission denied">>},
@@ -247,4 +272,34 @@ plan_output(Port, Output) ->
     after 25000 ->
         port_close(Port),
         error(update_plan_timeout)
+    end.
+run_cyclonedx_check(Path) ->
+    Es = os:find_executable("escript"),
+    Port = open_port({spawn_executable, Es}, [
+        binary,
+        exit_status,
+        stderr_to_stdout,
+        use_stdio,
+        {args, ["scripts/check_cyclonedx_latest.escript", "--fixture", Path]}
+    ]),
+    plan_output(Port, <<>>).
+
+with_cyclonedx_fixture(Fixture, Fun) ->
+    Base =
+        case os:getenv("REBAR_BASE_DIR") of
+            false -> "_build";
+            Value -> Value
+        end,
+    Path = filename:join([
+        Base,
+        "update-fixtures",
+        "cyclonedx-" ++ os:getpid() ++ "-" ++
+            binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(16), lowercase)) ++ ".json"
+    ]),
+    ok = filelib:ensure_dir(Path),
+    ok = file:write_file(Path, json:encode(Fixture), [exclusive]),
+    try
+        Fun(filename:absname(Path))
+    after
+        ok = file:delete(Path)
     end.

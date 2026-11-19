@@ -274,3 +274,29 @@ runtime-app staging, the independent F11 backup CLI, and nondefault
 `REBAR_BASE_DIR` outputs; they do not prove a successful deployed release or
 host-level audit acceptance. CI runs these management gates separately from
 the ordered native acceptance sequence above.
+
+## CycloneDX version freshness
+
+`config/tooling.lock` pins the CycloneDX CLI at 0.33.1 and the specification
+release at 1.7.2, whose BOM `specVersion` is 1.7. The weekly dependency-update
+workflow checks the official latest stable CLI and specification releases
+against these exact pins. It fails visibly on drift; it does not resolve a
+floating validator during builds. A version update must review the source-build
+recipe and asset digests together with the generated BOM schema, validator
+input version, release verifier and fixtures.
+
+## Host-independent local development
+
+The `.devcontainer/` configuration provides a pinned Linux development image
+for Docker or Podman-based Dev Containers. Its base image and Elixir asset are
+fixed in `devcontainer.lock.json`; rebar3 follows `config/tooling.lock`.
+Downloaded binaries are checksum-verified during image construction. On first
+creation, the container checks the repository's OTP, rebar3 and Elixir pins,
+then runs the existing pinned validator preparation script.
+`REBAR_BASE_DIR` is isolated at `_build/devcontainer`, keeping these builds
+separate from host-generated artifacts.
+
+The container standardizes user-space tools, not the host kernel: SCTP support
+still depends on the Linux kernel and module, and privileged network-namespace
+tests still require host capabilities. Ubuntu 24.04 system-package audits
+remain covered by the canonical CI environment.

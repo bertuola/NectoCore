@@ -132,6 +132,10 @@ inventory_contract(Subject) ->
     ),
     ?assertMatch(
         {error, _},
+        Subject:validate_bom(Bom#{<<"specVersion">> => <<"1.4">>}, "0.1.0", Revision, Otp, Rebar)
+    ),
+    ?assertMatch(
+        {error, _},
         Subject:validate_bom(
             set_component_property(
                 Bom,

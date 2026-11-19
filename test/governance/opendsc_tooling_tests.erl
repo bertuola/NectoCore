@@ -593,6 +593,7 @@ metadata() ->
     [Package | _] = maps:get(packages, Lock),
     Doc = maps:get(documentation, Lock),
     Validator = maps:get(validator, Lock),
+    CycloneDXSpec = maps:get(cyclonedx_specification, Lock),
     Cases = [
         {invalid, <<"Invalid tooling lock">>},
         {maps:remove(packages, Lock), <<"Invalid tooling lock">>},
@@ -635,6 +636,12 @@ metadata() ->
         {Lock#{documentation => Doc#{assets => invalid}}, <<"Invalid documentation assets">>},
         {Lock#{documentation => Doc#{components => [#{}]}}, <<"Invalid bundled definition">>},
         {Lock#{documentation => Doc#{assets => [#{}]}}, <<"Invalid documentation asset">>},
+        {
+            Lock#{
+                cyclonedx_specification => CycloneDXSpec#{validator_input => "v1_4"}
+            },
+            <<"CycloneDX validator input differs from BOM version">>
+        },
         {Lock#{validator => Validator#{assets => []}}, <<"Invalid validator assets">>},
         {Lock#{validator => Validator#{assets => [#{}]}}, <<"Invalid validator asset">>},
         {
@@ -1017,6 +1024,7 @@ sbom() ->
                     {ok, Encoded} = file:read_file(Output),
                     Bom = json:decode(Encoded),
                     ?assertEqual(<<"CycloneDX">>, maps:get(<<"bomFormat">>, Bom)),
+                    ?assertEqual(<<"1.7">>, maps:get(<<"specVersion">>, Bom)),
                     MetadataProperties = maps:from_list([
                         {maps:get(<<"name">>, P), maps:get(<<"value">>, P)}
                      || P <- maps:get(<<"properties">>, maps:get(<<"metadata">>, Bom))
@@ -1032,6 +1040,14 @@ sbom() ->
                     ?assertEqual(3, length(maps:get(<<"components">>, Bom))),
                     ?assertEqual(3, length(maps:get(<<"dependencies">>, Bom))),
                     concurrent_sbom(Lock, Runtime, Test, Output)
+                end),
+                LatestXML = binary:replace(
+                    XML,
+                    <<"schema/bom/1.4">>,
+                    <<"schema/bom/1.7">>
+                ),
+                with_file(LatestXML, fun(Test) ->
+                    ?assertMatch({0, _}, sbom_run(Lock, Runtime, Test, Output))
                 end),
                 Licensed = binary:replace(
                     XML,

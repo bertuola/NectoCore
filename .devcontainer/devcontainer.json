@@ -1,0 +1,15 @@
+{
+  "name": "OpenDSC pinned Linux development",
+  "build": {
+    "dockerfile": "Containerfile",
+    "context": "."
+  },
+  "workspaceFolder": "/workspaces/OpenDSC",
+  "remoteUser": "opendsc",
+  "updateRemoteUserUID": true,
+  "containerEnv": {
+    "OPENDSC_OTP_MODE": "strict",
+    "REBAR_BASE_DIR": "_build/devcontainer"
+  },
+  "postCreateCommand": "bash .devcontainer/post-create.sh"
+}
