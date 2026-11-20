@@ -1167,6 +1167,7 @@ native_otp_builder_rejects_mismatched_builds_test_() ->
                 "done\n"
                 "if [ \"${is_hex:-no}\" = yes ]; then\n"
                 "  printf '%s\\n' \"$*\" >> \"$PODMAN_LOG\"\n"
+                "  test -z \"$(ls -A \"$output\")\" || exit 73\n"
                 "  case \"$output:$MISMATCH\" in */hex-run-1:hex-source-tamper) "
                 "printf x >> \"$STAGED_HEX\";; esac\n"
                 "  case \"$output:$MISMATCH\" in */hex-run-2:hex) cp \"$DIFFERENT_HEX\" \"$output/hex.ez\";;\n"

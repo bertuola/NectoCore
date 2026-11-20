@@ -5241,3 +5241,21 @@ and Hex application version 2.7.0. Inputs, logs and outputs are retained in
 reproduction, but its integrated tests use fixtures; the real helper runs were
 not made by the coordinator from the current revision. Complete embedded
 source attribution, a managed project build, inventory and audit remain open.
+
+On 2026-11-20 a managed run against clean project revision
+`b5a12f876f1be88a3fc954ebb2df07a24d3d41ac` reused the retained builder
+environment and independently built OTP and Elixir twice. Their normalized
+archive hashes matched the OTP and Elixir hashes recorded above. The
+coordinator then failed before producing its report: it put the Hex build log
+in the output directory that the Hex helper requires to be empty. Inputs and
+logs are retained in `native-toolchain-post-rebase-1` in the session workspace.
+
+A regression reproduced that failure and passed after the coordinator moved
+the Hex log outside the output directory. Separately, two network-disabled
+container runs of `native-hex-build.sh` with the corresponding retained OTP and
+Elixir installations produced matching 141-entry Hex archives: the comparator
+reported normalized SHA-256
+`b7339c9c8ed4363b6297e5eb89a803f2dedd6631e0b3f747f81a4aae5e1df37e`.
+The archives are in `hex-post-rebase-validation-1`. This separate validation
+does not establish a successful integrated coordinator run, project release
+provenance, complete inventory or audit; T279-T281 remain open.

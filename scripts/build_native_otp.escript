@@ -754,7 +754,7 @@ hex_build(Podman, Image, Work, SourceHash, N) ->
             "mkdir /tmp/hex-work; exec sh /input/build.sh /input/hex.tar /tmp/hex-work /output /opt/otp /opt/elixir"
         ],
         1200000,
-        filename:join(Output, "build.log")
+        filename:join(Work, "hex-run-" ++ integer_to_list(N) ++ ".log")
     ),
     check(Status =:= 0, "Hex build failed; see retained build log").
 
