@@ -1,13 +1,15 @@
 name: Fast checks
 
-# Build-phase blocking tier: everything here must stay under ~10 minutes.
-# The full F2 pipeline (ci.yml) runs nightly and on demand as a report-only tier.
+# Build-phase blocking tier (constitution Part B). Common Test runs as parallel
+# groups so that wall-clock time stays near the slowest group. The full F2
+# pipeline (ci.yml) runs nightly and on demand as a report-only tier.
 
 on:
   pull_request:
   push:
     branches:
       - main
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -57,10 +59,66 @@ jobs:
           rebar3 eunit
           --dir=test/alarms/core,test/alarms/disk,test/alarms/history,test/config,test/diameter,test/lifecycle,test/logging,test/observability,test/peer,test/routing,test/support,test/transport
 
-      - name: Run product Common Test suites
-        run: >-
-          rebar3 ct
-          --dir=test/config,test/diameter,test/lifecycle,test/peer,test/observability,test/routing,test/transport
+  common-test:
+    name: Fast / ct-${{ matrix.group }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: peer
+            dirs: test/peer
+            tshark: false
+          - group: diameter
+            dirs: test/diameter
+            tshark: false
+          - group: platform
+            dirs: test/config,test/lifecycle,test/observability,test/routing,test/transport
+            tshark: true
+    env:
+      OPENDSC_OTP_MODE: strict
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Install tshark for capture decoding acceptance
+        if: ${{ matrix.tshark }}
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq tshark
+          tshark --version | head -1
+
+      - name: Set up pinned BEAM toolchain
+        id: beam
+        uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124
+        with:
+          version-file: .tool-versions
+          version-type: strict
+
+      - name: Cache locked rebar package downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cache/rebar3
+          key: ${{ runner.os }}-otp-${{ steps.beam.outputs.otp-version }}-rebar-${{ hashFiles('.tool-versions', 'rebar.lock', 'config/tooling.lock', 'rebar.config', 'rebar.config.script') }}-fast-v1
+
+      - name: Build the locked validator
+        run: bash scripts/prepare_validator.sh
+
+      - name: Compile the application (the test HSS hook needs opendsc_backend)
+        run: rebar3 compile
+
+      - name: Run Common Test suites (${{ matrix.group }})
+        run: rebar3 ct --dir=${{ matrix.dirs }}
+
+      - name: Keep Common Test logs on failure
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ct-logs-${{ matrix.group }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: _build/test/logs/
+          if-no-files-found: warn
+          retention-days: 7
 
   management:
     name: Fast / management
