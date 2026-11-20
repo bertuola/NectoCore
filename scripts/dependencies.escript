@@ -3392,9 +3392,15 @@ management_lock(
             source_ref := "v1.20.5",
             source_revision := "4a28692668bef879029291b7ff329a84a1f933bb"
         },
+        hex_bootstrap := #{
+            version := "2.7.0",
+            source_repository := "https://github.com/hexpm/hex.git",
+            source_ref := "v2.7.0",
+            source_revision := "92cb6a1b10c9b008ccb6fa229f5d9916840dc09d"
+        },
         packages := Packages
     } = Management
-) when map_size(Management) =:= 5 ->
+) when map_size(Management) =:= 6 ->
     input_list(Packages, "management tooling packages"),
     lists:foreach(
         fun
@@ -6321,26 +6327,18 @@ native_xml(Path, Expected) ->
     ].
 
 native_reference(Ref, Components, Expected) ->
-    case [C || C <- Components, maps:get(ref, C) =:= Ref] of
-        [Component] ->
-            maps:get(purl, Component);
-        [] ->
-            Aliases = [
-                C
-             || C = #{source := hex, name := Name} <- Expected,
-                Ref =:= <<"ref_component_", Name/binary>>,
-                hex_name(C) =/= Name
-            ],
-            case Aliases of
-                [Alias] ->
-                    Purl = purl(Alias),
-                    case [C || C <- Components, maps:get(purl, C) =:= Purl] of
-                        [_] -> Purl;
-                        _ -> fail(1, "Unresolved native graph reference ~ts", [Ref])
-                    end;
-                _ ->
-                    fail(1, "Unresolved native graph reference ~ts", [Ref])
-            end
+    Direct = [maps:get(purl, C) || C <- Components, maps:get(ref, C) =:= Ref],
+    Aliases = [
+        purl(C)
+     || C = #{source := hex, name := Name} <- Expected,
+        Ref =:= <<"ref_component_", Name/binary>>,
+        hex_name(C) =/= Name,
+        lists:any(fun(Native) -> maps:get(purl, Native) =:= purl(C) end, Components)
+    ],
+    case lists:usort(Direct ++ Aliases) of
+        [Purl] -> Purl;
+        [] -> fail(1, "Unresolved native graph reference ~ts", [Ref]);
+        _ -> fail(1, "Ambiguous native graph reference ~ts", [Ref])
     end.
 
 xml_event(startDocument, _, State) ->

@@ -4,12 +4,26 @@
 embedded_inventory_test_() ->
     {timeout, 300, fun embedded_inventory/0}.
 
+management_bootstrap_lock_test() ->
+    inventory_subject(fun(_) ->
+        {ok, [Lock]} = file:consult("config/tooling.lock"),
+        Management = maps:get(management, Lock),
+        ?assertEqual(ok, opendsc_inventory_subject:management_lock(Management)),
+        Bootstrap = maps:get(hex_bootstrap, Management),
+        ?assertThrow(
+            {dependency_error, 2, _},
+            opendsc_inventory_subject:management_lock(
+                Management#{hex_bootstrap => Bootstrap#{source_revision => "invalid"}}
+            )
+        )
+    end).
+
 package_alias_resolution_test() ->
     inventory_subject(fun(Root) ->
         Alias = opendsc_inventory_subject:native_package(
             {<<"hpack">>, {pkg, <<"hpack_erl">>, <<"0.3.0">>}, 3}
         ),
-        ?assertMatch(#{name := hpack, package_name := hpack_erl, version := "0.3.0"}, Alias),
+        ?assertMatch(#{name := hpack, package_name := <<"hpack_erl">>, version := "0.3.0"}, Alias),
         Metadata = filename:join(Root, "hex_metadata.config"),
         ok = file:write_file(Metadata, [
             "{<<\"name\">>,<<\"ts_chatterbox\">>}.\n",
@@ -21,7 +35,7 @@ package_alias_resolution_test() ->
             ?assertEqual(
                 [hpack],
                 opendsc_inventory_subject:package_dependencies(
-                    Root, [hpack], #{<<"hpack_erl">> => hpack}
+                    Root, [Alias]
                 )
             )
         after
@@ -60,9 +74,9 @@ package_alias_resolution_test() ->
         Components = opendsc_inventory_subject:management_components(
             Management, #{<<"packages">> => Rows}
         ),
-        [Chatterbox] = [C || C = #{name := <<"ts_chatterbox">>} <- Components],
-        ?assertEqual(<<"chatterbox">>, maps:get(application_name, Chatterbox)),
-        ?assertEqual([{hex, <<"hpack_erl">>, <<"0.3.0">>}], maps:get(dependencies, Chatterbox)),
+        [Chatterbox] = [C || C = #{name := <<"chatterbox">>} <- Components],
+        ?assertEqual(<<"ts_chatterbox">>, maps:get(hex_package, Chatterbox)),
+        ?assertEqual([{hex, <<"hpack">>, <<"0.3.0">>}], maps:get(dependencies, Chatterbox)),
         ?assertEqual(
             {"17.1.1", [{opentelemetry, "1.7.0"}, {opendsc, "0.1.0"}]},
             opendsc_inventory_subject:release_manifest(
@@ -168,8 +182,8 @@ native_alias_reconciliation_test_() ->
             end,
             Alias = #{
                 source => hex,
-                name => <<"package">>,
-                application_name => <<"application">>,
+                name => <<"application">>,
+                hex_package => <<"package">>,
                 version => <<"1.0.0">>,
                 integrity => <<"sha256:", Hash/binary>>,
                 dependencies => []
@@ -177,10 +191,9 @@ native_alias_reconciliation_test_() ->
             Parent = #{
                 source => hex,
                 name => <<"parent">>,
-                application_name => <<"parent">>,
                 version => <<"1.0.0">>,
                 integrity => <<"sha256:", Hash/binary>>,
-                dependencies => [{hex, <<"package">>, <<"1.0.0">>}]
+                dependencies => [{hex, <<"application">>, <<"1.0.0">>}]
             },
             Graph = fun(Cs) ->
                 #{
@@ -191,6 +204,23 @@ native_alias_reconciliation_test_() ->
                     }
                 }
             end,
+            ?assertThrow(
+                {dependency_error, 1, _},
+                opendsc_inventory_subject:native_reference(
+                    <<"ref_component_application">>,
+                    [
+                        #{
+                            ref => <<"ref_component_application">>,
+                            purl => <<"pkg:hex/application@1.0.0">>
+                        },
+                        #{
+                            ref => <<"ref_component_package">>,
+                            purl => <<"pkg:hex/package@1.0.0">>
+                        }
+                    ],
+                    [Alias]
+                )
+            ),
             try
                 ok = file:write_file(Path, Xml([<<"package">>, <<"parent">>], <<"application">>)),
                 Native = opendsc_inventory_subject:reconcile_native(
@@ -207,9 +237,7 @@ native_alias_reconciliation_test_() ->
                         Graph([Alias, Parent#{dependencies => []}]), Path, Path
                     )
                 ),
-                Conflicting = Alias#{
-                    name => <<"application">>, application_name => <<"application">>
-                },
+                Conflicting = Alias#{hex_package => <<"application">>},
                 ok = file:write_file(
                     Path,
                     Xml(
@@ -311,8 +339,8 @@ inventory_subject(Contract) ->
                 "validator_recipe/3, reconcile_validator/2, resolved_inventory/1, bom/2, "
                 "rebar_inventory/2, rebar_lock/1, validator_source_files/3, file_digests/1, "
                 "capture_tool/2, options/1, validator_build_graph/3, native_package/1, "
-                "package_dependencies/3, management_components/2, release_manifest/2, "
-                "management_mix_inventory/0, reconcile_native/3])."
+                "package_dependencies/2, management_components/2, management_lock/1, release_manifest/2, "
+                "management_mix_inventory/0, reconcile_native/3, native_reference/3])."
             >>
         ),
         ok = file:write_file(Source, Subject),
@@ -1269,7 +1297,7 @@ resolved_graph_contract(Tools) ->
     ],
     Inventory = opendsc_inventory_subject:management_mix_inventory(),
     ExpectedManagement = lists:sort([
-        {hex, maps:get(<<"package">>, P), maps:get(<<"version">>, P)}
+        {hex, maps:get(<<"name">>, P), maps:get(<<"version">>, P)}
      || P <- maps:get(<<"packages">>, Inventory)
     ]),
     lists:foreach(
@@ -1400,6 +1428,10 @@ git_fixture(Root, GitMetadata) ->
     {0, _} = git_command(Git, Root, [
         "init", "--object-format=sha1", "--separate-git-dir", GitMetadata
     ]),
+    {0, _} = git_command(Git, Root, [
+        "remote", "add", "origin", "https://github.com/example/inventory-fixture.git"
+    ]),
+    ok = file:write_file(filename:join([GitMetadata, "info", "exclude"]), <<"*\n">>),
     {0, _} = git_command(Git, Root, [
         "-c",
         "user.name=OpenDSC test",
