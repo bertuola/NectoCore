@@ -86,6 +86,8 @@ verify_service_properties(Lock, Timeout) ->
                         true -> ok;
                         false -> {error, unsafe_service_configuration}
                     end;
+                {error, command_failed} ->
+                    {error, unsafe_service_configuration};
                 {error, _} = Error ->
                     Error
             end

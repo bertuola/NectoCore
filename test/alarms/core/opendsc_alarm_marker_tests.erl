@@ -105,9 +105,14 @@ event_manager_restart_reconciles_active_marker_test() ->
     try
         ok = opendsc_alarm:raise(peer_down, {peer, Peer}, major, #{}),
         ok = opendsc_alarm:ack({peer_down, {peer, Peer}}, <<"operator">>),
+        {adapter, Adapter, worker, _} = lists:keyfind(adapter, 1, supervisor:which_children(Sup)),
         Old = whereis(alarm_handler),
         exit(Old, kill),
         wait_recovered(Old, Id, 300),
+        ?assertMatch(
+            {adapter, Adapter, worker, _},
+            lists:keyfind(adapter, 1, supervisor:which_children(Sup))
+        ),
         [Active] = opendsc_alarm:active(),
         ?assertEqual(true, maps:get(acknowledged, Active)),
         ok = opendsc_alarm:clear(peer_down, {peer, Peer})

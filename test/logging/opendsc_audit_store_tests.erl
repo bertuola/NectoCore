@@ -41,7 +41,9 @@ store_rejects_bad_headers_links_and_writable_directories_test() ->
 
 with_store(Test) ->
     Directory = filename:absname(
-        "_build/audit-store-" ++ integer_to_list(erlang:unique_integer([positive]))
+        filename:join(
+            "/tmp", "opendsc-audit-store-" ++ integer_to_list(erlang:unique_integer([positive]))
+        )
     ),
     Path = filename:join(Directory, "system.journal"),
     {ok, #{uid := Uid}} = opendsc_alarm_disk_ipc:self_credentials(),

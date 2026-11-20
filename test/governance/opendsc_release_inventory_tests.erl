@@ -318,7 +318,7 @@ release_build_root() ->
 backup_escript_normalization_contract() ->
     Root = filename:absname(
         filename:join([
-            base_dir(),
+            "/tmp",
             "backup-escript-tests",
             os:getpid() ++ "-" ++ integer_to_list(erlang:unique_integer([positive]))
         ])
@@ -760,7 +760,7 @@ actual_otp_lock_contract() ->
 release_subject(Contract) ->
     Root = filename:absname(
         filename:join([
-            base_dir(),
+            "/tmp",
             "release-inventory-tests",
             os:getpid() ++ "-" ++ integer_to_list(erlang:unique_integer([positive]))
         ])
@@ -2663,12 +2663,6 @@ rejected(Status, Message, Run) ->
 
 digest(Bytes) ->
     binary_to_list(string:lowercase(binary:encode_hex(crypto:hash(sha256, Bytes)))).
-
-base_dir() ->
-    case os:getenv("REBAR_BASE_DIR") of
-        false -> "_build";
-        Base -> Base
-    end.
 
 remove_owned(Path) ->
     case file:read_link_info(Path) of

@@ -29,6 +29,8 @@ init({EventManager, Owner, Synchronous}) when is_pid(Owner) ->
     end.
 
 init_handler(EventManager, Owner, Synchronous) ->
+    %% add_sup_handler links to the event manager; let the monitor drive recovery.
+    process_flag(trap_exit, true),
     case install(EventManager, Owner) of
         {ok, Pid, Ref} ->
             case reconcile(Owner, Synchronous) of

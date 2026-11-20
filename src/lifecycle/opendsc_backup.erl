@@ -2034,18 +2034,22 @@ valid_external_path(_) ->
 validate_output_location(Output, ReleaseRoot, RepositoryRoot) ->
     case {absolute_path(Output), absolute_path(ReleaseRoot), optional_absolute_path(RepositoryRoot)} of
         {{ok, OutputPath}, {ok, ReleasePath}, {ok, RepositoryPath}} ->
-            Parent = filename:dirname(OutputPath),
-            case {
-                no_symlink_components(Parent),
-                output_directory_info(Parent),
-                output_does_not_exist(OutputPath),
-                outside_roots(OutputPath, ReleasePath, RepositoryPath)
-            } of
-                {ok, ok, ok, true} -> {ok, OutputPath};
-                {{error, _} = Error, _, _, _} -> Error;
-                {_, {error, _} = Error, _, _} -> Error;
-                {_, _, {error, _} = Error, _} -> Error;
-                _ -> {error, invalid_output_path}
+            case outside_roots(OutputPath, ReleasePath, RepositoryPath) of
+                false ->
+                    {error, invalid_output_path};
+                true ->
+                    Parent = filename:dirname(OutputPath),
+                    case {
+                        no_symlink_components(Parent),
+                        output_directory_info(Parent),
+                        output_does_not_exist(OutputPath)
+                    } of
+                        {ok, ok, ok} -> {ok, OutputPath};
+                        {{error, _} = Error, _, _} -> Error;
+                        {_, {error, _} = Error, _} -> Error;
+                        {_, _, {error, _} = Error} -> Error;
+                        _ -> {error, invalid_output_path}
+                    end
             end;
         _ ->
             {error, invalid_output_path}

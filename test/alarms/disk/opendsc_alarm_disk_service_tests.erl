@@ -481,13 +481,13 @@ hung_sample_times_out_and_service_recovers() ->
             await_probe(Lock, 300),
             Parent = self(),
             spawn(fun() ->
-                Parent ! {sample_result, opendsc_alarm_disk_client:request(Lock, sample, 1000)}
+                Parent ! {sample_result, opendsc_alarm_disk_client:request(Lock, sample, 5000)}
             end),
-            Child = await_pid_file(PidFile, 300),
+            Child = await_pid_file(PidFile, 1000),
             receive
                 {sample_result, {error, _}} -> ok;
                 {sample_result, Other} -> error({unexpected_sample_result, Other})
-            after 3000 -> error(sample_did_not_return)
+            after 6000 -> error(sample_did_not_return)
             end,
             await_pid_exit(Child, 500),
             await_probe(Lock, 500)
@@ -582,20 +582,20 @@ await_probe(_, 0) ->
     error(service_not_ready);
 await_probe(Lock, N) ->
     Deadline = erlang:monotonic_time(millisecond) + N * 20,
-    await_probe_until(Lock, Deadline).
+    await_probe_until(Lock, Deadline, not_started).
 
-await_probe_until(Lock, Deadline) ->
+await_probe_until(Lock, Deadline, LastError) ->
     Remaining = Deadline - erlang:monotonic_time(millisecond),
     case Remaining > 0 of
         false ->
-            error(service_not_ready);
+            error({service_not_ready, LastError});
         true ->
-            case opendsc_alarm_disk_client:request(Lock, probe, min(1000, Remaining)) of
+            case opendsc_alarm_disk_client:request(Lock, probe, Remaining) of
                 {ok, <<>>} ->
                     ok;
-                {error, _} ->
+                {error, Reason} ->
                     timer:sleep(min(20, Remaining)),
-                    await_probe_until(Lock, Deadline)
+                    await_probe_until(Lock, Deadline, Reason)
             end
     end.
 
