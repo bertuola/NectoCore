@@ -3,7 +3,7 @@
 -include_lib("stdlib/include/assert.hrl").
 -include_lib("diameter/include/diameter.hrl").
 -include_lib("kernel/include/inet_sctp.hrl").
--export([all/0, init_per_suite/1, end_per_suite/1]).
+-export([all/0, init_per_suite/1, end_per_suite/1, init_per_testcase/2, end_per_testcase/2]).
 -export([
     tcp_shared_listener/1,
     sctp_shared_listener/1,
@@ -42,6 +42,15 @@ end_per_suite(Config) ->
         fun(App) -> ok = application:stop(App) end,
         lists:reverse(?config(started_apps, Config))
     ).
+
+init_per_testcase(Case, Config) ->
+    case lists:prefix("sctp_", atom_to_list(Case)) andalso not opendsc_sctp_params:available() of
+        true -> {skip, "SCTP is not available on this host"};
+        false -> Config
+    end.
+
+end_per_testcase(_Case, _Config) ->
+    ok.
 
 tcp_shared_listener(_) -> shared(tcp).
 sctp_shared_listener(_) -> shared(sctp).
