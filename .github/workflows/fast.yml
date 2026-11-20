@@ -105,6 +105,9 @@ jobs:
       - name: Build the locked validator
         run: bash scripts/prepare_validator.sh
 
+      - name: Compile the application (the test HSS hook needs opendsc_backend)
+        run: rebar3 compile
+
       - name: Run Common Test suites (${{ matrix.group }})
         run: rebar3 ct --dir=${{ matrix.dirs }}
 
