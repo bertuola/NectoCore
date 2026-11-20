@@ -530,12 +530,8 @@ capture_preserves_live_relay(C) ->
         {ok, Started} = opendsc_capture:start_capture(
             <<"mme.example.net">>, <<"operator">>, masked, 10000
         ),
-        Request = remove(
-            9999,
-            opendsc_s6a_peer:request(
-                <<"mme.example.net">>, 316, 226, 326, false
-            )
-        ),
+        %% Proxy-Info contains opaque Proxy-State, which capture cannot classify.
+        Request = remove(284, remove(9999, opendsc_s6a_peer:request(316, 226, 326, false))),
         ok = peer_send(MME, opendsc_s6a_peer:encode(Request)),
         {ok, Forward} = peer_recv(HSS, 2000),
         CaptureId = maps:get(capture_id, Started),
@@ -565,12 +561,7 @@ capture_preserves_live_relay(C) ->
         {ok, FailureStarted} = opendsc_capture:start_capture(
             <<"mme.example.net">>, <<"operator">>, masked, 10000
         ),
-        FailureRequest = remove(
-            9999,
-            opendsc_s6a_peer:request(
-                <<"mme.example.net">>, 316, 227, 327, false
-            )
-        ),
+        FailureRequest = with_ids(Request, 227, 327),
         assert_relay_answer(MME, HSS, FailureRequest),
         await_capture_stopped(100),
         FailureId = maps:get(capture_id, FailureStarted),
