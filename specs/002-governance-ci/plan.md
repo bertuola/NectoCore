@@ -8,6 +8,17 @@
 
 **2026-11-19 amendment:** FR-030-FR-032 and SC-009 add candidate regeneration and integrated audit. The existing design below remains historical. Read-only discovery is partially implemented; candidate regeneration and its independent validation remain proposed.
 
+**2026-11-19 native-platform amendment:** The user selected native
+distribution-specific builds and audits, initially Ubuntu 26.04 amd64.
+The existing Ubuntu 24.04 lock, runner and observations are historical or
+transitional, not evidence for 26.04. The user subsequently removed the
+requirement for a committed 26.04 lock and CI migration; the existing CI
+runner remains. Each native build must retain independently verified
+package/source identities, manifests and matching advisory results;
+unverified and unsupported platforms fail closed. T279-T281 track this
+capability. The existing design and implementation below do not yet provide
+complete 26.04 inventory or acceptance.
+
 ## Summary
 
 Establish Apache-2.0 governance, protected PR-only integration, required CI, full F1 documentation/security-testing backfill, and a real first release with an attributable dependency inventory. Preserve F1 protocol behavior and payload privacy, and accurately represent T051's verified local result and production-deployment limitation.

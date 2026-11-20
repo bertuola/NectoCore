@@ -111,8 +111,8 @@ treating internal exports as a supported operator API.
 
 The `isolated_systemd_acceptance` case in `opendsc_audit_SUITE` is skipped by
 default. To run the component-level proof, use Linux with rootless Podman,
-the pinned OTP/rebar toolchain, and access to the pinned Ubuntu/systemd fixture
-image and its pinned package repositories:
+the pinned OTP/rebar toolchain, and the explicit image digest and package
+versions described in [ADR-0016](../adr/0016-f15-management.md):
 
 <!-- example: manual; reason: runs a disposable rootless systemd container and requires image/package access -->
 ```sh

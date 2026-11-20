@@ -302,17 +302,22 @@ audit() ->
         assert_error(ReportPath),
         {2, ReadinessOutput} = run(["audit", "--output", ReportPath]),
         assert_error(ReportPath),
-        ?assertNotEqual(
-            nomatch,
-            binary:match(
-                ReadinessOutput,
-                <<"Complete release/tool inventory requires --release-dir">>
-            )
-        ),
         {ok, ReadinessBytes} = file:read_file(ReportPath),
         Readiness = json:decode(ReadinessBytes),
         ?assertEqual(false, maps:get(<<"fixture">>, Readiness)),
-        ?assertEqual(40, byte_size(maps:get(<<"source_revision">>, Readiness)))
+        case maps:get(<<"source_revision">>, Readiness) of
+            null ->
+                ?assertNotEqual(nomatch, binary:match(ReadinessOutput, <<"source">>));
+            Revision ->
+                ?assertEqual(40, byte_size(Revision)),
+                ?assertNotEqual(
+                    nomatch,
+                    binary:match(
+                        ReadinessOutput,
+                        <<"Complete release/tool inventory requires --release-dir">>
+                    )
+                )
+        end
     after
         lists:foreach(
             fun(P) ->

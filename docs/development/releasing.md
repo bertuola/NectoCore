@@ -4,6 +4,14 @@ F2 has not been accepted and no release tag or GitHub release has been
 created. The release workflow deliberately fails closed while the dependency
 inventory is incomplete or the audit has unresolved findings.
 
+The approved direction is per-build native platform evidence, initially for
+Ubuntu 26.04 amd64, rather than a fixed Ubuntu 24.04 host requirement. No
+committed 26.04 lock or CI runner migration is required. This capability is
+incomplete: the 24.04 native locks and observation image have been removed.
+Existing 24.04 evidence does not validate a 26.04 build, and the current
+release gate must not be bypassed. No 26.04 release or clean all-group audit
+is yet established.
+
 ## Reviewing dependency update proposals
 
 Dependabot monitors pinned GitHub Actions only. The scheduled and manually
@@ -88,44 +96,29 @@ observation uses this option. Without it, the report explicitly identifies its
 limited coverage. Neither mode is complete inventory discovery, independent
 provenance or candidate regeneration.
 
-`escript scripts/check_updates.escript ubuntu-releases` checks Canonical's
-release metadata against the locked Ubuntu baseline without changing it.
-Newer releases are reported as unsupported platform migrations, including
-their vendor support status, the metadata digest and the tooling-lock
-snapshot digest. A changed lock fails discovery. A migration requires separate
-review and applicable F11 lifecycle verification.
+`escript scripts/check_updates.escript ubuntu-releases` compares public
+Ubuntu metadata with the initially supported 26.04 target, independently of
+the discovery host. Later series are marked as unsupported platform migrations.
+This observation is not native build or audit evidence. `ubuntu-packages`
+still fails explicitly because verified per-build package evidence is not yet
+available. A distribution migration requires separate review and applicable
+F11 lifecycle verification.
 
-`escript scripts/check_updates.escript ubuntu-packages` observes package
-candidates for the locked Ubuntu 24.04 amd64 baseline. It requires rootless
-Podman and the locally available digest-pinned Ubuntu image identified in its
-output; `--pull=never` prevents an implicit image download. The disposable
-container has no repository or credentials mounted. It refreshes signed
-package indexes, compares versions using Debian's version ordering, and reports
-the candidate source identity and archive SHA-256 from package metadata.
-With `--verify-archives`, it also downloads each candidate into the disposable
-container, verifies its SHA-256 against the signed index, and checks its binary
-package identity, source identity and architecture. The archives are discarded
-with the container. Results remain observational and depend on the current
-configured repositories; they do not verify source archive bytes, regenerate
-locks or constitute an audit. The report identifies the exact tooling-lock
-SHA-256; a lock change during discovery fails the run.
-
-`ubuntu-packages --reconcile` repeats archive verification in a second
-disposable container and rejects any missing or differing candidate identity,
-source metadata, version comparison or binary archive hash. Both observations
-use the same pinned image and configured repositories; agreement does not prove
-an independently built release or a reconciled dependency inventory.
-To retain this observation, append `--output <new-file>`; the destination must
-not already exist. The report is published atomically only after both runs
-agree and the tooling-lock snapshot remains unchanged. It retains each raw
-observation and its SHA-256, so the reported agreement can be inspected later;
-the downloaded archives and repository indexes are not retained.
+On Ubuntu 26.04 amd64, `escript scripts/dependencies.escript
+native-observation --release-dir <directory> --output <file>` records a
+partial, read-only observation of release files, ELF dependencies and installed
+package identities. The output must be outside the release directory. It does
+not establish the release's source revision, build provenance, dynamic
+providers, launcher dependencies or a complete inventory, and it performs no
+audit. It cannot satisfy a release gate.
+Add `--build-otp current` to observe the currently executing OTP runtime and
+its selected application closure as well. This does not prove that runtime
+was used to build the release, or cover all build tools and dependencies.
 
 The discovery job is configured to retain its successful OTP, Hex and Ubuntu
 observations and
 triggering revision even if another observation fails. It uses no proposal
-credentials and pulls the pinned image with an empty registry authentication
-file. Hosted execution has not yet been verified. Automatic regeneration for
+credentials. Hosted execution has not yet been verified. Automatic regeneration for
 OTP, Ubuntu and supplemental locks and independent candidate reproduction are
 not yet implemented.
 
@@ -215,3 +208,56 @@ default; enabling it requires the TLS, F10 authority, and synchronized audit
 prerequisites in the [deployment guide](../deployment.md#f15-management-service).
 The release build and deployed-host startup acceptance remain open, so staged
 artifacts are not yet a supported production release.
+
+## Source snapshot preparation
+
+From a clean repository root, `escript scripts/dependencies.escript source-snapshot --output /outside/repository/source.tar`
+writes a new Git archive and reports its revision and SHA-256. It rejects hidden index changes,
+archive omissions or substitutions, unsupported tree entries, and existing
+output paths. The snapshot alone does not establish an independent build,
+complete inventory, or audit.
+
+`scripts/build_native_environment.escript` prepares an Ubuntu 26.04 amd64
+builder from a digest-pinned official Ubuntu image and explicit signed snapshot
+repositories. It requires `--base-image`, `--snapshot`, `--ca-bundle`, and a
+new `--work` directory; it retains the build log and package, index, and
+download hashes there. It also downloads and reconciles snapshot archives for
+every installed package, including packages already in the base image; their
+hashes are retained in the work directory and the archives in the image. This
+does not prove that the base image's installed files came from those archives.
+The report includes the reconciliation script's hash; the original and staged
+script, recipe, and CA are rechecked before it is written. Builds disable the
+container cache. `--environment-timeout` optionally sets the environment-build
+deadline in seconds (1-7200; default 1200); the OTP coordinator forwards it
+and allows 600 seconds more for evidence inspection. The bootstrap CA
+is mounted during provisioning rather than copied into an image layer; a
+copy remains in the private work directory. This prepares an environment only:
+it does not build the project, prove independent provenance, produce a complete
+inventory, or perform an audit.
+
+`scripts/build_native_otp.escript` accepts the same environment options plus
+`--otp-source` and `--project-dir`, and creates a new work directory. It
+captures and rechecks a clean project source snapshot, verifies the OTP archive
+against that checkout's `config/tooling.lock`, prepares its own builder environment, and
+builds OTP twice in separate network-disabled containers. It compares normalized
+installation archives and retains build logs and configure logs. Its report is
+toolchain-only: it does not build the project release or establish complete
+independent provenance or an audit. Build logs are retained even when a command
+times out or exceeds its output limit.
+To reuse a previously prepared environment, pass its work directory as
+`--reuse-environment`; the base image, snapshot and CA options must still match.
+The environment-build timeout option cannot be used with reuse.
+The coordinator checks the image platform and retained evidence against the
+local image, copies and rechecks the evidence, and never pulls the image.
+Each build runs in a separate network-disabled container with its own writable
+layer and output directory. Reusing an image is not independent provenance.
+With `--elixir-dir`, it also verifies a clean Elixir checkout against the
+project's locked source repository and revision, then builds Elixir twice with
+the corresponding OTP installations and compares normalized archives.
+Adding `--hex-dir` requires `--elixir-dir` and verifies the Hex checkout against
+the project's source lock. It builds Hex in two separate network-disabled
+containers using the corresponding OTP and Elixir outputs. It compares archive
+entry paths, contents and executable bits rather than ZIP bytes, validates the
+Hex application version against the lock, and retains both archives and the
+comparison report. This comparison is not complete Hex component attribution,
+project build provenance, an inventory, or an audit.

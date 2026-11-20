@@ -17,7 +17,7 @@ protocol() ->
     [_, Body] = binary:split(Script, <<"\n">>),
     Subject = binary:replace(Body, <<"-mode(compile).">>, <<
         "-module(opendsc_osv_subject).\n"
-        "-export([osv_pages/2,osv_request/3,audit_package_results/3,audit_result/4,scanner_lock/1])."
+        "-export([osv_pages/2,osv_request/3,audit_package_results/3,audit_result/4,scanner_lock/1,native_system_platform/2])."
     >>),
     ok = file:write_file(Source, Subject),
     try
@@ -27,6 +27,7 @@ protocol() ->
             pages(),
             reports(),
             supported_identities(),
+            native_system_platform(),
             provider_lock(),
             transport()
         after
@@ -123,6 +124,28 @@ provider_lock() ->
         ]
     ).
 
+native_system_platform() ->
+    Lock = #{distribution => "ubuntu", release => "26.04", architecture => "amd64"},
+    ?assertEqual(
+        ok,
+        opendsc_osv_subject:native_system_platform(
+            Lock, <<"ID=ubuntu\nVERSION_ID=\"26.04\"\n">>
+        )
+    ),
+    lists:foreach(
+        fun({Input, Release}) ->
+            rejected(fun() -> opendsc_osv_subject:native_system_platform(Input, Release) end)
+        end,
+        [
+            {Lock, <<"ID=ubuntu\nVERSION_ID=\"24.04\"\n">>},
+            {Lock#{release => "24.04"}, <<"ID=ubuntu\nVERSION_ID=\"24.04\"\n">>},
+            {Lock, <<"ID=ubuntu\nID=debian\nVERSION_ID=\"26.04\"\n">>},
+            {Lock, <<"ID=ubuntu\nVERSION_ID=\"26.04\"\nVERSION_ID=\"24.04\"\n">>},
+            {Lock#{architecture => "arm64"}, <<"ID=ubuntu\nVERSION_ID=\"26.04\"\n">>},
+            {Lock#{release => "28.04"}, <<"ID=ubuntu\nVERSION_ID=\"28.04\"\n">>}
+        ]
+    ).
+
 supported_identities() ->
     Nuget = #{
         source => {bundled, <<"validator:linux-amd64">>},
@@ -165,6 +188,26 @@ supported_identities() ->
     ?assertEqual(<<"Ubuntu:24.04">>, maps:get(<<"ecosystem">>, maps:get(<<"package">>, D))),
     ?assertEqual(lists:last(Queries), maps:get(<<"advisory_query">>, D)),
     ?assertEqual([Finding], maps:get(<<"vulnerabilities">>, D)),
+    Deb26 = Deb#{
+        source => {bundled, <<"system:ubuntu:26.04:amd64">>},
+        version => <<"2.43-2ubuntu2.7">>,
+        purl => <<"pkg:deb/ubuntu/libc6@2.43-2ubuntu2.7?arch=amd64&distro=ubuntu-26.04">>,
+        source_version => <<"2.43-2ubuntu2.7">>
+    },
+    Query26 = #{
+        <<"package">> => #{<<"name">> => <<"glibc">>, <<"ecosystem">> => <<"Ubuntu:26.04">>},
+        <<"version">> => <<"2.43-2ubuntu2.7">>
+    },
+    {1, Report26} = opendsc_osv_subject:audit_package_results([Deb26], #{}, fun(Q) ->
+        ?assertEqual(Query26, Q),
+        encode(#{<<"vulns">> => [Finding]})
+    end),
+    [Checked26] = maps:get(<<"checked_packages">>, Report26),
+    ?assertEqual(Query26, maps:get(<<"advisory_query">>, Checked26)),
+    ?assertEqual([Finding], maps:get(<<"vulnerabilities">>, Checked26)),
+    {2, _} = opendsc_osv_subject:audit_package_results(
+        [Deb26#{purl => maps:get(purl, Deb)}], #{}, fun(_) -> error(unexpected_query) end
+    ),
     Go = Nuget#{
         ecosystem => golang,
         name => <<"example.org/module">>,

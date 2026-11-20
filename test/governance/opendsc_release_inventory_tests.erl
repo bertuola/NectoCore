@@ -8,8 +8,56 @@ release_inventory_test_() ->
 elf_requirements_test_() ->
     {timeout, 120, fun() -> release_subject(fun elf_contract/1) end}.
 
+actual_release_native_observation_test_() ->
+    case os:getenv("OPENDSC_TEST_RELEASE_DIR") of
+        false -> [];
+        Release -> {timeout, 180, fun() -> release_subject(fun(_) ->
+            actual_release_native_observation_contract(Release)
+        end) end}
+    end.
+
+actual_native_system_reconciliation_test_() ->
+    case os:getenv("OPENDSC_TEST_RELEASE_DIR") of
+        false -> [];
+        Release -> {timeout, 240, fun() -> release_subject(fun(_) ->
+            actual_native_system_reconciliation_contract(Release)
+        end) end}
+    end.
+
+native_observation_cli_test_() ->
+    {timeout, 120, fun() -> release_subject(fun native_observation_cli_contract/1) end}.
+
+build_otp_observation_test_() ->
+    {timeout, 120, fun() -> release_subject(fun build_otp_observation_contract/1) end}.
+
 native_closure_test_() ->
     {timeout, 120, fun() -> release_subject(fun native_closure_contract/1) end}.
+
+native_package_observation_test_() ->
+    {timeout, 30, fun() -> release_subject(fun native_package_observation_contract/1) end}.
+
+native_library_observation_test_() ->
+    {timeout, 60, fun() -> release_subject(fun native_library_observation_contract/1) end}.
+
+ubuntu_26_provider_and_launcher_test_() ->
+    case os:getenv("OPENDSC_TEST_RELEASE_DIR") of
+        false -> [];
+        _ -> {timeout, 120, fun() ->
+            release_subject(fun ubuntu_26_provider_and_launcher_contract/1)
+        end}
+    end.
+
+native_launcher_path_test_() ->
+    {timeout, 30, fun() -> release_subject(fun native_launcher_path_contract/1) end}.
+
+release_reconciled_manifests_test_() ->
+    {timeout, 30, fun() -> release_subject(fun release_reconciled_manifests_contract/1) end}.
+
+build_otp_reconciled_manifests_test_() ->
+    {timeout, 30, fun() -> release_subject(fun build_otp_reconciled_manifests_contract/1) end}.
+
+native_system_architecture_test_() ->
+    {timeout, 30, fun() -> release_subject(fun native_system_architecture_contract/1) end}.
 
 release_configuration_modes_test_() ->
     case os:type() of
@@ -160,6 +208,10 @@ management_root_manifest_contract(_Root) ->
     ReleaseRoot = filename:join([BuildRoot, "default", "rel", "opendsc"]),
     {ok, [Tooling]} = file:consult("config/tooling.lock"),
     Otp = maps:get(otp_release, Tooling),
+    case maps:is_key(root_manifest, Otp) of
+        true -> ok;
+        false -> error(verified_per_build_native_evidence_unavailable)
+    end,
     #{
         erts := Erts,
         root_manifest := Manifest,
@@ -472,20 +524,132 @@ project_source_contract(Root) ->
         source_repository => <<"https://github.com/bertuola/OpenDSC.git">>,
         source_revision => Revision
     },
+    AuditOutput = filename:join(Root, "audit-source.json"),
+    Script = filename:absname("scripts/dependencies.escript"),
+    Audit = fun() ->
+        Port = open_port({spawn_executable, os:find_executable("escript")}, [
+            binary, exit_status, stderr_to_stdout, use_stdio,
+            {cd, Source},
+            {args, [Script, "audit", "--output", AuditOutput]},
+            {env, [{"ERL_FLAGS", "+S 1:1 +A 0"}]}
+        ]),
+        {2, _} = collect_mode_normalizer(Port, <<>>),
+        {ok, Bytes} = file:read_file(AuditOutput),
+        Report = json:decode(Bytes),
+        ?assertEqual(<<"error">>, maps:get(<<"outcome">>, Report)),
+        Report
+    end,
     ?assertEqual(Expected, opendsc_release_inventory_subject:project_source(Source)),
+    SnapshotPath = filename:join(Root, "project-source.tar"),
+    SnapshotAt = fun(Directory, Path) ->
+        Port = open_port({spawn_executable, os:find_executable("escript")}, [
+            binary, exit_status, stderr_to_stdout, use_stdio,
+            {cd, Directory},
+            {args, [Script, "source-snapshot", "--output", Path]},
+            {env, [{"ERL_FLAGS", "+S 1:1 +A 0"}]}
+        ]),
+        collect_mode_normalizer(Port, <<>>)
+    end,
+    Snapshot = fun(Path) -> SnapshotAt(Source, Path) end,
+    {0, SnapshotOutput} = Snapshot(SnapshotPath),
+    SnapshotReport = json:decode(string:trim(SnapshotOutput)),
+    {ok, Archive} = file:read_file(SnapshotPath),
+    ?assertEqual(Revision, maps:get(<<"source_revision">>, SnapshotReport)),
+    ?assertEqual(
+        binary:encode_hex(crypto:hash(sha256, Archive), lowercase),
+        maps:get(<<"archive_sha256">>, SnapshotReport)
+    ),
+    ?assertMatch(
+        {ok, [{"source.txt", <<"committed source">>}]},
+        erl_tar:extract({binary, Archive}, [memory])
+    ),
+    {2, _} = Snapshot(SnapshotPath),
+    ?assertEqual({ok, Archive}, file:read_file(SnapshotPath)),
+    {2, _} = Snapshot(filename:join(Source, "snapshot.tar")),
+    Subdirectory = filename:join(Source, "empty-subdirectory"),
+    ok = file:make_dir(Subdirectory),
+    {2, _} = SnapshotAt(Subdirectory, filename:join(Root, "subdirectory-source.tar")),
+    ok = file:del_dir(Subdirectory),
+    _ = Git(["update-index", "--assume-unchanged", "source.txt"]),
+    write(Source, "source.txt", <<"hidden modified source">>),
+    ?assertThrow(
+        {dependency_error, 2, _},
+        opendsc_release_inventory_subject:project_source(Source)
+    ),
+    MissingSnapshot = filename:join(Root, "dirty-source.tar"),
+    {2, _} = Snapshot(MissingSnapshot),
+    ?assertEqual({error, enoent}, file:read_file(MissingSnapshot)),
+    _ = Git(["update-index", "--no-assume-unchanged", "source.txt"]),
+    write(Source, "source.txt", <<"committed source">>),
+    _ = Git(["update-index", "--skip-worktree", "source.txt"]),
+    write(Source, "source.txt", <<"hidden modified source">>),
+    ?assertThrow(
+        {dependency_error, 2, _},
+        opendsc_release_inventory_subject:project_source(Source)
+    ),
+    _ = Git(["update-index", "--no-skip-worktree", "source.txt"]),
+    write(Source, "source.txt", <<"committed source">>),
+    ?assertEqual(Expected, opendsc_release_inventory_subject:project_source(Source)),
+    ?assertEqual(Revision, maps:get(<<"source_revision">>, Audit())),
+    CleanReport = #{<<"outcome">> => <<"clean">>, <<"source_revision">> => Revision},
+    ?assertEqual(
+        {0, CleanReport},
+        opendsc_release_inventory_subject:audit_revision_recheck(Expected, 0, CleanReport, Source)
+    ),
     write(Source, "source.txt", <<"modified source">>),
     ?assertThrow(
         {dependency_error, 2, _},
         opendsc_release_inventory_subject:project_source(Source)
     ),
+    DirtyReport = Audit(),
+    ?assertEqual(null, maps:get(<<"source_revision">>, DirtyReport)),
+    ?assertNotEqual(nomatch, binary:match(maps:get(<<"error">>, DirtyReport), <<"worktree must be clean">>)),
+    {2, ChangedReport} =
+        opendsc_release_inventory_subject:audit_revision_recheck(Expected, 0, CleanReport, Source),
+    ?assertEqual(<<"error">>, maps:get(<<"outcome">>, ChangedReport)),
+    ?assertEqual(null, maps:get(<<"source_revision">>, ChangedReport)),
+    VulnerableReport = CleanReport#{
+        <<"outcome">> => <<"vulnerable">>, <<"checked_packages">> => [<<"finding">>]
+    },
+    {2, ChangedVulnerableReport} =
+        opendsc_release_inventory_subject:audit_revision_recheck(
+            Expected, 1, VulnerableReport, Source
+        ),
+    ?assertEqual(<<"error">>, maps:get(<<"outcome">>, ChangedVulnerableReport)),
+    ?assertEqual([<<"finding">>], maps:get(<<"checked_packages">>, ChangedVulnerableReport)),
     _ = Git(["checkout", "--", "source.txt"]),
     write(Source, "untracked.txt", <<"untracked source">>),
     ?assertThrow(
         {dependency_error, 2, _},
         opendsc_release_inventory_subject:project_source(Source)
     ),
+    ?assertEqual(null, maps:get(<<"source_revision">>, Audit())),
     ok = file:delete(filename:join(Source, "untracked.txt")),
     ?assertEqual(Expected, opendsc_release_inventory_subject:project_source(Source)),
+    write(Source, "source.txt", <<"new committed source">>),
+    _ = Git(["add", "--", "source.txt"]),
+    _ = Git(["commit", "-m", "new fixture source"]),
+    {2, RevisionChangedReport} =
+        opendsc_release_inventory_subject:audit_revision_recheck(Expected, 0, CleanReport, Source),
+    ?assertEqual(<<"error">>, maps:get(<<"outcome">>, RevisionChangedReport)),
+    ?assertEqual(null, maps:get(<<"source_revision">>, RevisionChangedReport)),
+    ?assertNotEqual(
+        nomatch,
+        binary:match(maps:get(<<"error">>, RevisionChangedReport), <<"changed during audit">>)
+    ),
+    write(Source, ".gitattributes", <<"source.txt export-ignore\n">>),
+    _ = Git(["add", "--", ".gitattributes"]),
+    _ = Git(["commit", "-m", "ignore source in archive"]),
+    IgnoredSnapshot = filename:join(Root, "ignored-source.tar"),
+    {2, _} = Snapshot(IgnoredSnapshot),
+    ?assertEqual({error, enoent}, file:read_file(IgnoredSnapshot)),
+    write(Source, ".gitattributes", <<"source.txt export-subst\n">>),
+    write(Source, "source.txt", <<"$Format:%H$\n">>),
+    _ = Git(["add", "--", ".gitattributes", "source.txt"]),
+    _ = Git(["commit", "-m", "substitute source in archive"]),
+    SubstitutedSnapshot = filename:join(Root, "substituted-source.tar"),
+    {2, _} = Snapshot(SubstitutedSnapshot),
+    ?assertEqual({error, enoent}, file:read_file(SubstitutedSnapshot)),
     _ = Git(["remote", "set-url", "origin", "https://example.invalid/OpenDSC.git"]),
     ?assertThrow(
         {dependency_error, 2, _},
@@ -509,6 +673,28 @@ complete_inventory_contract(_Root) ->
             Graph,
             maps:remove(otp_source, Options)
         )
+    ),
+    Components = maps:get(components, Graph),
+    Native26 = find_component(<<"libc6">>, Components),
+    Native24 = Native26#{
+        source => {bundled, <<"system:ubuntu:24.04:amd64">>},
+        version => <<"2.39-0ubuntu8.4">>,
+        purl => opendsc_release_inventory_subject:native_package_purl(
+            "libc6", "2.39-0ubuntu8.4", <<"24.04">>
+        )
+    },
+    WithoutNative = [C || C <- Components, C =/= Native26],
+    lists:foreach(
+        fun(NativeComponents) ->
+            ?assertThrow(
+                {dependency_error, 1, <<"Unsupported or mixed native-system platforms">>},
+                opendsc_release_inventory_subject:require_complete_inventory(
+                    Graph#{components => WithoutNative ++ NativeComponents},
+                    Options
+                )
+            )
+        end,
+        [[Native24], [Native26, Native24]]
     ),
     ?assertThrow(
         {dependency_error, 1, _},
@@ -589,13 +775,14 @@ complete_inventory_graph() ->
             evidence => <<"fixture">>
         },
         #{
-            source => {bundled, <<"system:ubuntu:24.04:amd64">>},
+            source => {bundled, <<"system:ubuntu:26.04:amd64">>},
             ecosystem => deb,
             name => <<"libc6">>,
-            version => <<"2.39-0ubuntu8.4">>,
+            version => <<"2.43-2ubuntu2.7">>,
             purl => opendsc_release_inventory_subject:native_package_purl(
                 "libc6",
-                "2.39-0ubuntu8.4"
+                "2.43-2ubuntu2.7",
+                <<"26.04">>
             ),
             integrity => test_integrity(),
             groups => [runtime],
@@ -624,7 +811,7 @@ complete_inventory_graph() ->
         management_runtime => [
             opendsc_release_inventory_subject:identity(Runtime)
         ],
-        native => #{<<"pkg:deb/ubuntu/libc6@2.39-0ubuntu8.4">> => #{}},
+        native => #{<<"pkg:deb/ubuntu/libc6@2.43-2ubuntu2.7">> => #{}},
         native_profiles => #{
             default => [opendsc_release_inventory_subject:identity(Runtime)],
             test => [opendsc_release_inventory_subject:identity(Test)]
@@ -760,6 +947,10 @@ actual_otp_lock_contract() ->
     {ok, [Lock]} = file:consult("config/tooling.lock"),
     Otp = maps:get(otp_release, Lock),
     ?assertEqual(ok, opendsc_release_inventory_subject:release_lock(Otp)),
+    lists:foreach(
+        fun(Key) -> ?assertNot(maps:is_key(Key, Otp)) end,
+        [build_runtime, launcher, nss, native_system, native_requirements, root_manifest, erts_files]
+    ),
     ?assertEqual("https://github.com/erlang/otp.git", maps:get(source_repository, Otp)),
     ?assertEqual("OTP-29.1.2", maps:get(source_ref, Otp)),
     ?assertEqual(
@@ -786,14 +977,22 @@ release_subject(Contract) ->
             "release_inventory/7, management_release_components/3, "
             "release_configuration/2, release_configuration_applications/3, "
             "management_lock_inventory/1, runtime_packages/1, package/3, "
-            "join_release/2, release_root/5, project_source/1, "
+            "join_release/2, release_root/5, project_source/1, audit_revision_recheck/4, "
             "release_files/2, release_configuration_inputs/3, "
             "require_complete_inventory/2, complete_release_bom/2, identity/1, "
-            "native_package_purl/2, "
-            "elf_requirements/1, elf_requirements/2, release_native_requirements/3, capture_tool/2, "
+            "native_package_purl/3, native_package_metadata/2, native_package_observation/1, "
+            "verify_native_package/1, "
+            "native_observed_closure/2, verify_native_library/2, native_elf_roots/1, "
+            "native_system_platform/2, native_system_architecture/0, "
+            "elf_requirements/1, elf_requirements/2, release_native_requirements/3, "
+            "release_native_observation/3, capture_tool/2, "
             "native_library_closure/2, native_system_inventory/2, reconcile_profile/2, "
-            "build_otp_inventory/4, "
-            "native_runpath_resolution/2, native_nss_backends/1, native_launcher_commands/1])."
+            "build_otp_inventory/4, build_otp_observation/4, "
+            "native_runpath_resolution/2, native_nss_backends/1, native_launcher_commands/1, "
+            "native_openssl_provider/1, native_launcher_path/1, native_nss_manifest/1, "
+            "release_reconciled_manifests/3, build_otp_reconciled_manifests/5, "
+            "comparison_observation_matches/2, verify_release_erts/4, "
+            "verify_release_otp_applications/3])."
         >>),
         ok = file:write_file(Source, Subject),
         case compile:file(Source, [binary, return_errors, nowarn_unused_function]) of
@@ -812,6 +1011,756 @@ release_subject(Contract) ->
         remove_owned(Root)
     end.
 
+native_system_architecture_contract(Root) ->
+    Dir = filename:join(Root, "architecture-tools"),
+    Dpkg = filename:join(Dir, "dpkg"),
+    Uname = filename:join(Dir, "uname"),
+    write(Dir, "dpkg", <<"#!/bin/sh\nprintf 'amd64\\n'\n">>),
+    write(Dir, "uname", <<"#!/bin/sh\nprintf 'x86_64\\n'\n">>),
+    ok = file:change_mode(Dpkg, 8#755),
+    ok = file:change_mode(Uname, 8#755),
+    Previous = os:getenv("PATH"),
+    try
+        true = os:putenv("PATH", Dir),
+        ?assertEqual(ok, opendsc_release_inventory_subject:native_system_architecture()),
+        write(Dir, "dpkg", <<"#!/bin/sh\nprintf 'arm64\\n'\n">>),
+        ?assertThrow(
+            {dependency_error, 2, _},
+            opendsc_release_inventory_subject:native_system_architecture()
+        ),
+        case file:read_file("/etc/os-release") of
+            {ok, OsRelease} ->
+                case supported_ubuntu_26_amd64(OsRelease) of
+                    true ->
+                        System = #{
+                            distribution => "ubuntu", release => "26.04", architecture => "amd64",
+                            packages => [], libraries => []
+                        },
+                        ?assertThrow(
+                            {dependency_error, 2, <<"Invalid native system host architecture">>},
+                            opendsc_release_inventory_subject:native_system_inventory(System, #{})
+                        );
+                    false -> ok
+                end;
+            _ -> ok
+        end,
+        write(Dir, "dpkg", <<"#!/bin/sh\nprintf 'amd64\\n'\n">>),
+        write(Dir, "uname", <<"#!/bin/sh\nprintf 'aarch64\\n'\n">>),
+        ?assertThrow(
+            {dependency_error, 2, _},
+            opendsc_release_inventory_subject:native_system_architecture()
+        ),
+        write(Dir, "uname", <<"#!/bin/sh\nexit 1\n">>),
+        ?assertThrow(
+            {dependency_error, 2, _},
+            opendsc_release_inventory_subject:native_system_architecture()
+        )
+    after
+        case Previous of
+            false -> os:unsetenv("PATH");
+            _ -> os:putenv("PATH", Previous)
+        end
+    end.
+
+build_otp_observation_contract(Root) ->
+    Subject = opendsc_release_inventory_subject,
+    Otp = filename:join(Root, "otp"),
+    write(Otp, "releases/29/OTP_VERSION", <<"29.1.2\n">>),
+    write(Otp, "erts-17.1.1/bin/beam.smp", elf_fixture()),
+    write(Otp, "lib/erts-17.1.1/ebin/erts.app", <<
+        "{application,erts,[{vsn,\"17.1.1\"},{applications,[]}]}.\n"
+    >>),
+    write(Otp, "lib/kernel-1.0/ebin/kernel.app", <<
+        "{application,kernel,[{vsn,\"1.0\"},{applications,[stdlib]}]}.\n"
+    >>),
+    write(Otp, "lib/stdlib-1.0/ebin/stdlib.app", <<
+        "{application,stdlib,[{vsn,\"1.0\"},{applications,[]}]}.\n"
+    >>),
+    Observation = Subject:build_otp_observation(Otp, "29.1.2", "17.1.1", [kernel]),
+    ?assertEqual(<<"29.1.2">>, maps:get(<<"otp_version">>, Observation)),
+    ?assertEqual(<<"current-runtime-only">>, maps:get(<<"attribution">>, Observation)),
+    Apps = maps:get(<<"applications">>, Observation),
+    ?assertEqual([<<"kernel">>, <<"stdlib">>], [maps:get(<<"name">>, A) || A <- Apps]),
+    [Kernel] = [A || A <- Apps, maps:get(<<"name">>, A) =:= <<"kernel">>],
+    ?assertEqual([<<"stdlib">>], maps:get(<<"dependencies">>, Kernel)),
+    [Elf] = maps:get(<<"elf">>, maps:get(<<"erts">>, Observation)),
+    ?assertEqual(<<"erts-17.1.1/bin/beam.smp">>, maps:get(<<"path">>, Elf)),
+    ?assertThrow(
+        {dependency_error, 1, _},
+        Subject:build_otp_observation(Otp, "29.1.3", "17.1.1", [kernel])
+    ),
+    ?assertThrow(
+        {dependency_error, 2, _},
+        Subject:build_otp_observation(Otp, "29.1.2", "17.1.1", [])
+    ),
+    write(Otp, "lib/kernel-2.0/ebin/kernel.app", <<
+        "{application,kernel,[{vsn,\"2.0\"},{applications,[]}]}.\n"
+    >>),
+    ?assertThrow(
+        {dependency_error, 1, _},
+        Subject:build_otp_observation(Otp, "29.1.2", "17.1.1", [kernel])
+    ).
+
+native_observation_cli_contract(Root) ->
+    Release = filename:join(Root, "release"),
+    Output = filename:join(Root, "observation.json"),
+    write(Release, "lib/fixture/priv/library.so", elf_fixture()),
+    ok = file:write_file(Output, <<"previous">>),
+    Run = fun(ReleaseDir, OutputPath, Extra) ->
+        Port = open_port({spawn_executable, os:find_executable("escript")}, [
+            binary, exit_status, stderr_to_stdout, use_stdio,
+            {args, [
+                "scripts/dependencies.escript", "native-observation",
+                "--release-dir", ReleaseDir, "--output", OutputPath
+            ] ++ Extra}
+        ]),
+        collect_mode_normalizer(Port, <<>>, 90000)
+    end,
+    {MissingStatus, _} = Run(filename:join(Root, "missing"), Output, []),
+    ?assertNotEqual(0, MissingStatus),
+    ?assertEqual({ok, <<"previous">>}, file:read_file(Output)),
+    case {os:type(), file:read_file("/etc/os-release")} of
+        {{unix, linux}, {ok, OsRelease}} ->
+            case supported_ubuntu_26_amd64(OsRelease) of
+                false -> ok;
+                true ->
+                    {0, _} = Run(Release, Output, []),
+                    {ok, ReportBytes} = file:read_file(Output),
+                    Report = json:decode(ReportBytes),
+                    ?assertEqual(<<"native-release-observation">>, maps:get(<<"scope">>, Report)),
+                    ?assertEqual(false, maps:get(<<"complete_inventory">>, Report)),
+                    ?assertEqual(false, maps:get(<<"audit_performed">>, Report)),
+                    ?assertEqual(null, maps:get(<<"source_revision">>, Report)),
+                    ?assertNotEqual([], maps:get(<<"libraries">>, Report)),
+                    ?assertNotEqual([], maps:get(<<"packages">>, Report)),
+                    ?assertEqual(<<"ubuntu:26.04:amd64">>, maps:get(<<"platform">>, Report)),
+                    write(Release, "lib/fixture/priv/library.so", <<"not an ELF">>),
+                    {InvalidStatus, _} = Run(Release, Output, []),
+                    ?assertNotEqual(0, InvalidStatus),
+                    ?assertEqual({ok, ReportBytes}, file:read_file(Output)),
+                    write(Release, "lib/fixture/priv/library.so", elf_fixture()),
+                    NestedOutput = filename:join(Release, "nested.json"),
+                    {NestedStatus, _} = Run(Release, NestedOutput, []),
+                    ?assertNotEqual(0, NestedStatus),
+                    ?assertEqual({error, enoent}, file:read_file(NestedOutput)),
+                    {InvalidBuildStatus, _} = Run(Release, Output, ["--build-otp", "other"]),
+                    ?assertNotEqual(0, InvalidBuildStatus),
+                    ?assertEqual({ok, ReportBytes}, file:read_file(Output)),
+                    {MissingBuildStatus, _} = Run(Release, Output, ["--compare-release", Release]),
+                    ?assertNotEqual(0, MissingBuildStatus),
+                    ?assertEqual({ok, ReportBytes}, file:read_file(Output)),
+                    {SameReleaseStatus, _} = Run(Release, Output, [
+                        "--build-otp", "current", "--compare-release", Release,
+                        "--compare-build-otp", code:root_dir()
+                    ]),
+                    ?assertNotEqual(0, SameReleaseStatus),
+                    ?assertEqual({ok, ReportBytes}, file:read_file(Output)),
+                    {0, _} = Run(Release, Output, ["--build-otp", "current"]),
+                    {ok, BuildReportBytes} = file:read_file(Output),
+                    BuildReport = json:decode(BuildReportBytes),
+                    BuildOtp = maps:get(<<"build_otp">>, BuildReport),
+                    ?assertEqual(<<"current-runtime-only">>, maps:get(<<"attribution">>, BuildOtp)),
+                    ?assertNotEqual([], maps:get(<<"applications">>, BuildOtp)),
+                    NativeSystem = maps:get(<<"native_system_inputs">>, BuildReport),
+                    ?assertEqual(<<"ubuntu">>, maps:get(<<"distribution">>, NativeSystem)),
+                    ?assertEqual(<<"26.04">>, maps:get(<<"release">>, NativeSystem)),
+                    ?assertEqual(<<"amd64">>, maps:get(<<"architecture">>, NativeSystem)),
+                    ?assertNotEqual([], maps:get(<<"packages">>, NativeSystem)),
+                    ?assertNotEqual([], maps:get(<<"libraries">>, NativeSystem)),
+                    ?assertEqual(17, length(maps:get(<<"launcher_commands">>, NativeSystem))),
+                    ?assertNotEqual(<<>>, maps:get(<<"package">>, maps:get(<<"openssl_provider">>, NativeSystem))),
+                    ?assertEqual(64, byte_size(maps:get(<<"configuration_sha256">>, maps:get(<<"nss">>, NativeSystem)))),
+                    {ok, NssBytes} = file:read_file("/etc/nsswitch.conf"),
+                    Backends = opendsc_release_inventory_subject:native_nss_backends(NssBytes),
+                    ?assertEqual(
+                        maps:get(built_in, Backends),
+                        maps:get(<<"built_in_backends">>, maps:get(<<"nss">>, NativeSystem))
+                    ),
+                    ?assertEqual(
+                        maps:get(external, Backends),
+                        maps:get(<<"external_backends">>, maps:get(<<"nss">>, NativeSystem))
+                    ),
+                    ?assertEqual(false, maps:get(<<"complete_inventory">>, BuildReport)),
+                    ?assertEqual(null, maps:get(<<"source_revision">>, BuildReport)),
+                    OriginalModules = os:getenv("OPENSSL_MODULES"),
+                    try
+                        true = os:putenv("OPENSSL_MODULES", "/unreviewed/provider"),
+                        {ProviderStatus, _} = Run(Release, Output, ["--build-otp", "current"]),
+                        ?assertNotEqual(0, ProviderStatus),
+                        ?assertEqual({ok, BuildReportBytes}, file:read_file(Output))
+                    after
+                        case OriginalModules of
+                            false -> os:unsetenv("OPENSSL_MODULES");
+                            Value -> os:putenv("OPENSSL_MODULES", Value)
+                        end
+                    end,
+                    OtpOutput = filename:join(
+                        code:root_dir(),
+                        "native-observation-test-" ++ integer_to_list(erlang:unique_integer([positive]))
+                    ),
+                    ?assertEqual({error, enoent}, file:read_file_info(OtpOutput)),
+                    {OtpOutputStatus, _} = Run(Release, OtpOutput, ["--build-otp", "current"]),
+                    ?assertNotEqual(0, OtpOutputStatus),
+                    ?assertEqual({error, enoent}, file:read_file_info(OtpOutput))
+            end;
+        _ -> ok
+    end.
+
+actual_release_native_observation_contract(Release) ->
+    Subject = opendsc_release_inventory_subject,
+    {ok, OsRelease} = file:read_file("/etc/os-release"),
+    ?assertEqual(
+        ok,
+        Subject:native_system_platform(
+            #{distribution => "ubuntu", release => "26.04", architecture => "amd64"},
+            OsRelease
+        )
+    ),
+    Snapshot = Subject:release_files(Release, false),
+    Manifest = Subject:release_native_observation(Release, Snapshot, observe),
+    ?assertNotEqual([], Manifest),
+    {ok, [Lock]} = file:consult("config/tooling.lock"),
+    Otp = maps:get(otp_release, Lock),
+    Rebar = maps:get(rebar, Lock),
+    OtpRoots = lists:usort(
+        maps:get(otp_applications, Rebar) ++ [N || {N, _} <- maps:get(applications, Otp)]
+    ),
+    Build = Subject:build_otp_observation(
+        code:root_dir(), maps:get(version, Otp), maps:get(erts, Otp), OtpRoots
+    ),
+    BuildElf = maps:get(<<"elf">>, maps:get(<<"erts">>, Build)) ++ lists:append([
+        maps:get(<<"elf">>, App) || App <- maps:get(<<"applications">>, Build)
+    ]),
+    ?assertNotEqual([], BuildElf),
+    AllElf = Manifest ++ BuildElf,
+    Roots = lists:usort(lists:append([Subject:native_elf_roots(E) || E <- AllElf])),
+    ?assertNotEqual([], Roots),
+    {0, Cache} = Subject:capture_tool(os:find_executable("ldconfig"), ["-p"]),
+    Libraries = Subject:native_observed_closure(Roots, Cache),
+    lists:foreach(fun(E) -> Subject:native_runpath_resolution(E, Libraries) end, AllElf),
+    Packages = lists:usort([
+        Subject:native_package_observation(maps:get(package, Library))
+     || Library <- Libraries
+    ]),
+    lists:foreach(fun Subject:verify_native_package/1, Packages),
+    ?assertEqual(Snapshot, Subject:release_files(Release, false)),
+    ?assertEqual(Manifest, Subject:release_native_observation(Release, Snapshot, observe)),
+    ?assertEqual(Libraries, Subject:native_observed_closure(Roots, Cache)).
+
+actual_native_system_reconciliation_contract(Release) ->
+    Subject = opendsc_release_inventory_subject,
+    Files = Subject:release_files(Release, false),
+    RuntimeManifest = Subject:release_native_observation(Release, Files, observe),
+    {ok, [Lock]} = file:consult("config/tooling.lock"),
+    Otp = maps:get(otp_release, Lock),
+    ?assertEqual(
+        ok,
+        Subject:verify_release_otp_applications(Release, code:root_dir(), maps:get(applications, Otp))
+    ),
+    Roots = lists:usort(
+        maps:get(otp_applications, maps:get(rebar, Lock)) ++
+            [N || {N, _} <- maps:get(applications, Otp)]
+    ),
+    Build = Subject:build_otp_observation(
+        code:root_dir(), maps:get(version, Otp), maps:get(erts, Otp), Roots
+    ),
+    BuildManifest = maps:get(<<"elf">>, maps:get(<<"erts">>, Build)) ++ lists:append([
+        maps:get(<<"elf">>, App) || App <- maps:get(<<"applications">>, Build)
+    ]),
+    Provider = native_provider_fixture(),
+    Commands = native_launcher_fixture(),
+    {ok, NssBytes} = file:read_file("/etc/nsswitch.conf"),
+    Nss = #{
+        configuration_sha256 => binary_to_list(
+            binary:encode_hex(crypto:hash(sha256, NssBytes), lowercase)
+        )
+    },
+    Extra = Subject:native_nss_manifest(Nss) ++ [
+        #{
+            <<"path">> => list_to_binary(maps:get(path, C)),
+            <<"interpreter">> => <<>>,
+            <<"needed">> => [list_to_binary(N) || N <- maps:get(needed, C)]
+        }
+     || C <- [Provider | Commands]
+    ],
+    NativeRoots = lists:usort(lists:append([
+        Subject:native_elf_roots(E) || E <- RuntimeManifest ++ BuildManifest ++ Extra
+    ])),
+    {0, Cache} = Subject:capture_tool(os:find_executable("ldconfig"), ["-p"]),
+    Libraries = Subject:native_observed_closure(NativeRoots, Cache),
+    PackageNames = lists:usort([
+        maps:get(package, Entry) || Entry <- Libraries ++ [Provider | Commands]
+    ]),
+    Packages = [Subject:native_package_observation(Name) || Name <- PackageNames],
+    System = #{
+        distribution => "ubuntu", release => "26.04", architecture => "amd64",
+        libraries => Libraries, packages => Packages, openssl_provider => Provider,
+        nss => Nss, launcher_commands => Commands
+    },
+    Inputs = #{
+        native_requirements_manifest => iolist_to_binary(json:encode(RuntimeManifest)),
+        build_components => [
+            #{native_requirements_manifest => iolist_to_binary(json:encode(BuildManifest))}
+        ]
+    },
+    Components = Subject:native_system_inventory(System, Inputs),
+    ?assertEqual(
+        [list_to_binary(N) || N <- PackageNames],
+        lists:sort([maps:get(name, C) || C <- Components])
+    ),
+    ?assert(lists:any(fun(C) -> maps:is_key(native_loading_manifest, C) end, Components)),
+    ?assert(lists:any(fun(C) -> maps:is_key(system_command_manifest, C) end, Components)),
+    ?assert(lists:any(fun(C) -> maps:is_key(native_nss_manifest, C) end, Components)),
+    ?assertEqual(Files, Subject:release_files(Release, false)).
+
+native_launcher_path_contract(_Root) ->
+    Subject = opendsc_release_inventory_subject,
+    ?assert(Subject:native_launcher_path("/usr/bin/dash")),
+    ?assert(Subject:native_launcher_path("/usr/lib/cargo/bin/coreutils/readlink")),
+    lists:foreach(
+        fun(Path) -> ?assertNot(Subject:native_launcher_path(Path)) end,
+        [
+            "/tmp/sh", "/usr/bin/..", "/usr/bin/.", "/usr/bin/../tmp/sh", "/usr/bin/nested/sh",
+            "/usr/lib/cargo/bin/coreutils/../readlink", "/usr/lib/cargo/bin/other/readlink"
+        ]
+    ).
+
+release_reconciled_manifests_contract(Root) ->
+    Subject = opendsc_release_inventory_subject,
+    First = filename:join(Root, "first-release"),
+    Second = filename:join(Root, "second-release"),
+    lists:foreach(
+        fun(Release) ->
+            write(Release, "bin/opendsc", <<"launcher">>),
+            write(Release, "config/peers.json", <<"config">>),
+            write(Release, "releases/0.1.0/opendsc.rel", <<"release">>),
+            write(Release, "lib/app-1/ebin/app.beam", <<"beam">>),
+            write(Release, "erts-17.1.1/bin/erl", <<"erl">>),
+            write(Release, "erts-17.1.1/bin/beam.smp", <<"runtime">>)
+        end,
+        [First, Second]
+    ),
+    Result = Subject:release_reconciled_manifests(First, Second, "17.1.1"),
+    ?assertEqual(<<"artifact-comparison-only">>, maps:get(<<"scope">>, Result)),
+    ?assertEqual(false, maps:get(<<"independent_provenance">>, Result)),
+    ?assertEqual(
+        [<<"beam.smp">>, <<"erl">>],
+        maps:get(<<"erts_files">>, Result)
+    ),
+    RootManifest = maps:get(<<"root_manifest">>, Result),
+    ?assertEqual(
+        [<<"bin/opendsc">>, <<"config/peers.json">>, <<"releases/0.1.0/opendsc.rel">>],
+        maps:get(<<"files">>, RootManifest)
+    ),
+    ?assertEqual(64, byte_size(maps:get(<<"sha256">>, RootManifest))),
+    Otp = filename:join(Root, "installed-otp"),
+    write(Otp, "erts-17.1.1/bin/erl", <<"erl">>),
+    write(Otp, "erts-17.1.1/bin/beam.smp", <<"runtime">>),
+    ErtsManifest = Subject:release_files(filename:join(First, "erts-17.1.1"), false),
+    ?assertEqual(
+        ok,
+        Subject:verify_release_erts(ErtsManifest, Otp, "17.1.1", ["beam.smp", "erl"])
+    ),
+    write(Otp, "erts-17.1.1/bin/erl", <<"different installed runtime">>),
+    ?assertThrow(
+        {dependency_error, 1, _},
+        Subject:verify_release_erts(ErtsManifest, Otp, "17.1.1", ["beam.smp", "erl"])
+    ),
+    write(Otp, "erts-17.1.1/bin/erl", <<"erl">>),
+    ?assertThrow(
+        {dependency_error, 1, _},
+        Subject:verify_release_erts(ErtsManifest, Otp, "17.1.1", ["beam.smp"])
+    ),
+    AppRelease = filename:join(Root, "application-release"),
+    Applications = [{kernel, "1.0"}, {asn1, "1.0"}],
+    lists:foreach(
+        fun({Name, Version}) ->
+            Dir = atom_to_list(Name) ++ "-" ++ Version,
+            write(AppRelease, filename:join(["lib", Dir, "ebin", atom_to_list(Name) ++ ".app"]), <<"app">>),
+            write(Otp, filename:join(["lib", Dir, "ebin", atom_to_list(Name) ++ ".app"]), <<"app">>)
+        end,
+        Applications
+    ),
+    write(AppRelease, "lib/asn1-1.0/c_src/codec.c", <<"source">>),
+    write(Otp, "lib/asn1-1.0/c_src/codec.c", <<"source">>),
+    ?assertEqual(ok, Subject:verify_release_otp_applications(AppRelease, Otp, Applications)),
+    write(Otp, "lib/asn1-1.0/c_src/codec.c", <<"different">>),
+    ?assertThrow(
+        {dependency_error, 1, _},
+        Subject:verify_release_otp_applications(AppRelease, Otp, Applications)
+    ),
+    write(Otp, "lib/asn1-1.0/c_src/codec.c", <<"source">>),
+    ok = file:delete(filename:join(AppRelease, "lib/kernel-1.0/ebin/kernel.app")),
+    ?assertThrow(
+        {dependency_error, 1, _},
+        Subject:verify_release_otp_applications(AppRelease, Otp, Applications)
+    ),
+    Pin = #{
+        files => [binary_to_list(P) || P <- maps:get(<<"files">>, RootManifest)],
+        sha256 => binary_to_list(maps:get(<<"sha256">>, RootManifest))
+    },
+    Runtime = #{
+        source => {bundled, <<"otp:29.1.2">>}, name => <<"erts">>, version => <<"17.1.1">>
+    },
+    Project = #{
+        source_repository => <<"https://github.com/example/project.git">>,
+        source_revision => <<"0123456789abcdef0123456789abcdef01234567">>
+    },
+    lists:foreach(
+        fun(Release) ->
+            Component = Subject:release_root(Release, "0.1.0", Pin, [Runtime], Project),
+            ?assertEqual(
+                <<"sha256:", (maps:get(<<"sha256">>, RootManifest))/binary>>,
+                maps:get(integrity, Component)
+            )
+        end,
+        [First, Second]
+    ),
+    ?assertThrow({dependency_error, 2, _}, Subject:release_reconciled_manifests(First, First, "17.1.1")),
+    lists:foreach(
+        fun({Path, Good}) ->
+            write(Second, Path, <<"mismatch">>),
+            ?assertThrow(
+                {dependency_error, 1, _},
+                Subject:release_reconciled_manifests(First, Second, "17.1.1")
+            ),
+            write(Second, Path, Good)
+        end,
+        [
+            {"bin/opendsc", <<"launcher">>},
+            {"erts-17.1.1/bin/erl", <<"erl">>},
+            {"lib/app-1/ebin/app.beam", <<"beam">>}
+        ]
+    ),
+    ok = file:delete(filename:join(Second, "erts-17.1.1/bin/erl")),
+    ?assertThrow({dependency_error, 1, _}, Subject:release_reconciled_manifests(First, Second, "17.1.1")),
+    write(Second, "erts-17.1.1/bin/erl", <<"erl">>),
+    write(Second, "config/extra.json", <<"extra">>),
+    ?assertThrow({dependency_error, 1, _}, Subject:release_reconciled_manifests(First, Second, "17.1.1")),
+    ok = file:delete(filename:join(Second, "config/extra.json")),
+    {ok, #file_info{mode = Mode}} = file:read_file_info(filename:join(Second, "bin/opendsc")),
+    ok = file:change_mode(filename:join(Second, "bin/opendsc"), Mode bxor 8#100),
+    ?assertThrow({dependency_error, 1, _}, Subject:release_reconciled_manifests(First, Second, "17.1.1")),
+    ok = file:change_mode(filename:join(Second, "bin/opendsc"), Mode),
+    Alias = filename:join(Root, "first-alias"),
+    ok = file:make_symlink(First, Alias),
+    try
+        ?assertThrow(
+            {dependency_error, 2, _}, Subject:release_reconciled_manifests(First, Alias, "17.1.1")
+        )
+    after
+        ok = file:delete(Alias)
+    end,
+    ?assertEqual(Result, Subject:release_reconciled_manifests(First, Second, "17.1.1")).
+
+build_otp_reconciled_manifests_contract(Root) ->
+    Subject = opendsc_release_inventory_subject,
+    First = filename:join(Root, "first-otp"),
+    Second = filename:join(Root, "second-otp"),
+    lists:foreach(
+        fun(Otp) ->
+            write(Otp, "releases/29/OTP_VERSION", <<"29.1.2\n">>),
+            write(Otp, "erts-17.1.1/bin/beam.smp", elf_fixture()),
+            write(Otp, "lib/erts-17.1.1/ebin/erts.app", <<
+                "{application,erts,[{vsn,\"17.1.1\"},{applications,[]}]}.\n"
+            >>),
+            write(Otp, "lib/kernel-1.0/ebin/kernel.app", <<
+                "{application,kernel,[{vsn,\"1.0\"},{applications,[stdlib]}]}.\n"
+            >>),
+            write(Otp, "lib/stdlib-1.0/ebin/stdlib.app", <<
+                "{application,stdlib,[{vsn,\"1.0\"},{applications,[]}]}.\n"
+            >>)
+        end,
+        [First, Second]
+    ),
+    Run = fun(A, B) ->
+        Subject:build_otp_reconciled_manifests(A, B, "29.1.2", "17.1.1", [kernel])
+    end,
+    Result = Run(First, Second),
+    Observation = Subject:build_otp_observation(First, "29.1.2", "17.1.1", [kernel]),
+    ?assert(Subject:comparison_observation_matches(#{<<"build_otp">> => Observation}, Result)),
+    ?assertNot(Subject:comparison_observation_matches(
+        #{<<"build_otp">> => Observation},
+        Result#{<<"erts_sha256">> => binary:copy(<<"0">>, 64)}
+    )),
+    ?assertNot(Subject:comparison_observation_matches(
+        #{<<"build_otp">> => Observation},
+        Result#{<<"runpaths">> => [#{<<"path">> => <<"different">>, <<"value">> => <<"/tmp">>}]}
+    )),
+    ?assertEqual(<<"artifact-comparison-only">>, maps:get(<<"scope">>, Result)),
+    ?assertEqual(false, maps:get(<<"independent_provenance">>, Result)),
+    ?assertEqual(
+        [<<"kernel">>, <<"stdlib">>],
+        [maps:get(<<"name">>, A) || A <- maps:get(<<"applications">>, Result)]
+    ),
+    ?assertEqual(64, byte_size(maps:get(<<"erts_sha256">>, Result))),
+    ?assertThrow({dependency_error, 2, _}, Run(First, First)),
+    write(Second, "lib/kernel-1.0/ebin/kernel.app", <<
+        "{application,kernel,[{vsn,\"1.0\"},{applications,[]}]}.\n"
+    >>),
+    ?assertThrow({dependency_error, 1, _}, Run(First, Second)),
+    write(Second, "lib/kernel-1.0/ebin/kernel.app", <<
+        "{application,kernel,[{vsn,\"1.0\"},{applications,[stdlib]}]}.\n"
+    >>),
+    write(Second, "erts-17.1.1/bin/beam.smp", <<"different">>),
+    ?assertThrow({dependency_error, 1, _}, Run(First, Second)),
+    write(Second, "erts-17.1.1/bin/beam.smp", elf_fixture()),
+    ?assertEqual(Result, Run(First, Second)).
+
+ubuntu_26_provider_and_launcher_contract(_Root) ->
+    case {os:type(), file:read_file("/etc/os-release")} of
+        {{unix, linux}, {ok, OsRelease}} ->
+            case supported_ubuntu_26_amd64(OsRelease) of
+                false ->
+                    ok;
+                true ->
+                    Subject = opendsc_release_inventory_subject,
+                    Provider = native_provider_fixture(),
+                    ?assertEqual([Provider], Subject:native_openssl_provider(Provider)),
+                    ?assertThrow(
+                        {dependency_error, 1, _},
+                        Subject:native_openssl_provider(Provider#{package => "incorrect-owner"})
+                    ),
+                    ?assertThrow(
+                        {dependency_error, 1, _},
+                        Subject:native_openssl_provider(Provider#{needed => []})
+                    ),
+                    Commands = native_launcher_fixture(),
+                    ?assertEqual(Commands, Subject:native_launcher_commands(Commands)),
+                    [First | Rest] = Commands,
+                    ?assertThrow(
+                        {dependency_error, 1, _},
+                        Subject:native_launcher_commands([First#{package => "incorrect-owner"} | Rest])
+                    ),
+                    ?assertThrow(
+                        {dependency_error, 2, _},
+                        Subject:native_launcher_commands([First#{path => "/tmp/sh"} | Rest])
+                    )
+            end;
+        _ ->
+            ok
+    end.
+
+native_provider_fixture() ->
+    Path = "/usr/lib/x86_64-linux-gnu/ossl-modules/legacy.so",
+    Provider = native_command_fixture("legacy.so", Path),
+    {ok, Configuration} = file:read_file("/etc/ssl/openssl.cnf"),
+    Provider#{
+        configuration_sha256 => binary_to_list(
+            binary:encode_hex(crypto:hash(sha256, Configuration), lowercase)
+        )
+    }.
+
+native_launcher_fixture() ->
+    Names = [
+        "sh", "readlink", "dirname", "basename", "sed", "sort", "head",
+        "dd", "od", "awk", "grep", "cat", "cut", "mkdir", "sleep", "cp", "logger"
+    ],
+    [
+        native_command_fixture(
+            Name,
+            case Name of
+                "sh" -> "/bin/sh";
+                _ -> os:find_executable(Name)
+            end
+        )
+     || Name <- Names
+    ].
+
+native_command_fixture(Name, Alias) ->
+    Subject = opendsc_release_inventory_subject,
+    {0, Resolved} = Subject:capture_tool(os:find_executable("readlink"), ["-e", Alias]),
+    Path = binary_to_list(string:trim(Resolved)),
+    {0, Ownership} = Subject:capture_tool(os:find_executable("dpkg-query"), ["-S", Path]),
+    [Owner0, PathBytes] = binary:split(string:trim(Ownership), <<": ">>, [global]),
+    ?assertEqual(list_to_binary(Path), PathBytes),
+    [Owner | _] = binary:split(Owner0, <<":">>, [global]),
+    {ok, Bytes} = file:read_file(Path),
+    Requirements = Subject:elf_requirements(Bytes),
+    #{
+        name => Name,
+        path => Path,
+        package => binary_to_list(Owner),
+        sha256 => binary_to_list(binary:encode_hex(crypto:hash(sha256, Bytes), lowercase)),
+        needed => [binary_to_list(N) || N <- maps:get(needed, Requirements)]
+    }.
+
+native_library_observation_contract(Root) ->
+    Subject = opendsc_release_inventory_subject,
+    ?assertThrow({dependency_error, 2, _}, Subject:native_observed_closure([], <<>>)),
+    ?assertThrow({dependency_error, 2, _}, Subject:native_observed_closure(["../libc.so.6"], <<>>)),
+    ?assertThrow({dependency_error, 2, _}, Subject:native_observed_closure(["libc.so.6"], <<>>)),
+    Duplicate = <<
+        "libc.so.6 (libc6,x86-64) => /usr/lib/x86_64-linux-gnu/libc.so.6\n",
+        "libc.so.6 (libc6,x86-64) => /usr/lib/x86_64-linux-gnu/libc.so.6\n"
+    >>,
+    ?assertThrow({dependency_error, 2, _}, Subject:native_observed_closure(["libc.so.6"], Duplicate)),
+    case {os:type(), file:read_file("/etc/os-release"), os:find_executable("ldconfig")} of
+        {{unix, linux}, {ok, OsRelease}, Ldconfig} when Ldconfig =/= false ->
+            case supported_ubuntu_26_amd64(OsRelease) of
+                false -> ok;
+                true ->
+                    {0, Cache} = Subject:capture_tool(Ldconfig, ["-p"]),
+                    Libraries = Subject:native_observed_closure(["libc.so.6"], Cache),
+                    Names = [maps:get(name, L) || L <- Libraries],
+                    ?assert(lists:member("libc.so.6", Names)),
+                    ?assertEqual(length(Names), length(lists:usort(Names))),
+                    lists:foreach(
+                        fun(Library) ->
+                            ?assert(lists:all(
+                                fun(Name) -> lists:member(Name, Names) end,
+                                maps:get(needed, Library)
+                            )),
+                            ?assertEqual(ok, Subject:verify_native_library(Library, Cache))
+                        end,
+                        Libraries
+                    ),
+                    [Libc] = [L || L <- Libraries, maps:get(name, L) =:= "libc.so.6"],
+                    ?assertEqual("libc6", maps:get(package, Libc)),
+                    {ok, LibcBytes} = file:read_file(maps:get(path, Libc)),
+                    ?assertEqual(
+                        binary_to_list(string:lowercase(binary:encode_hex(
+                            crypto:hash(sha256, LibcBytes)
+                        ))),
+                        maps:get(sha256, Libc)
+                    ),
+                    System = #{
+                        distribution => "ubuntu", release => "26.04", architecture => "amd64",
+                        packages => lists:usort([
+                            Subject:native_package_observation(maps:get(package, L))
+                         || L <- Libraries
+                        ]),
+                        libraries => Libraries
+                    },
+                    Native = #{native_requirements_manifest => iolist_to_binary(json:encode([
+                        #{
+                            <<"path">> => <<"fixture.so">>, <<"interpreter">> => <<>>,
+                            <<"needed">> => [<<"libc.so.6">>]
+                        }
+                    ]))},
+                    Components = Subject:native_system_inventory(System, Native),
+                    [Component] = [C || C <- Components, maps:get(name, C) =:= <<"libc6">>],
+                    ?assertEqual(<<"libc6">>, maps:get(name, Component)),
+                    ?assertEqual(<<"glibc">>, maps:get(source_package, Component)),
+                    ?assertEqual(
+                        {bundled, <<"system:ubuntu:26.04:amd64">>},
+                        maps:get(source, Component)
+                    ),
+                    ?assertThrow(
+                        {dependency_error, 1, _},
+                        Subject:native_system_inventory(
+                            System#{libraries => [
+                                case maps:get(name, L) of
+                                    "libc.so.6" -> L#{sha256 => lists:duplicate(64, $0)};
+                                    _ -> L
+                                end
+                             || L <- Libraries
+                            ]},
+                            Native
+                        )
+                    ),
+                    Fake = filename:join(Root, "dpkg-query"),
+                    ok = file:write_file(Fake, [
+                        "#!/bin/sh\n",
+                        "printf 'libc6:arm64: /usr/lib/x86_64-linux-gnu/libc.so.6\\n'\n"
+                    ]),
+                    ok = file:change_mode(Fake, 8#755),
+                    OriginalPath = os:getenv("PATH"),
+                    Path = case OriginalPath of false -> Root; _ -> Root ++ ":" ++ OriginalPath end,
+                    true = os:putenv("PATH", Path),
+                    try
+                        ?assertThrow(
+                            {dependency_error, 2, _},
+                            Subject:native_observed_closure(["libc.so.6"], Cache)
+                        )
+                    after
+                        case OriginalPath of
+                            false -> true = os:unsetenv("PATH");
+                            _ -> true = os:putenv("PATH", OriginalPath)
+                        end
+                    end
+            end;
+        _ -> ok
+    end.
+
+native_package_observation_contract(Root) ->
+    Subject = opendsc_release_inventory_subject,
+    Expected = #{
+        name => "libc6", version => "2.43-2ubuntu2.7",
+        source_package => "glibc", source_version => "2.43-2ubuntu2.7"
+    },
+    Row = <<"libc6\t2.43-2ubuntu2.7\tglibc\t2.43-2ubuntu2.7\tamd64\tii \n">>,
+    ?assertEqual(Expected, Subject:native_package_metadata("libc6", Row)),
+    lists:foreach(
+        fun(Invalid) ->
+            ?assertThrow({dependency_error, 2, _}, Subject:native_package_metadata("libc6", Invalid))
+        end,
+        [
+            <<>>,
+            <<Row/binary, Row/binary>>,
+            <<"libc6\t2.43\tglibc\t2.43\tarm64\tii \n">>,
+            <<"libc6\t2.43\tglibc\t2.43\tamd64\trc \n">>,
+            <<"other\t2.43\tglibc\t2.43\tamd64\tii \n">>,
+            <<"libc6\t2.43\t\t2.43\tamd64\tii \n">>,
+            <<"libc6\t2.43\tglibc\tbad version\tamd64\tii \n">>,
+            <<"libc6\t2.43\tglibc\t2.43\tamd64\tii\textra\n">>
+        ]
+    ),
+    ?assertThrow({dependency_error, 2, _}, Subject:native_package_metadata("../libc6", Row)),
+    case os:type() of
+        {unix, linux} ->
+            Fake = filename:join(Root, "dpkg-query"),
+            Seen = filename:join(Root, "package-seen"),
+            ok = file:write_file(Fake, [
+                "#!/bin/sh\nif test -f '", Seen, "'; then\n",
+                "printf 'libc6\\t2.43-2ubuntu2.7\\tglibc\\t2.43-2ubuntu2.8\\tamd64\\tii \\n'\n",
+                "else\n: > '", Seen, "'\n",
+                "printf 'libc6\\t2.43-2ubuntu2.7\\tglibc\\t2.43-2ubuntu2.7\\tamd64\\tii \\n'\n",
+                "fi\n"
+            ]),
+            ok = file:change_mode(Fake, 8#755),
+            OriginalPath = os:getenv("PATH"),
+            Path = case OriginalPath of false -> Root; _ -> Root ++ ":" ++ OriginalPath end,
+            true = os:putenv("PATH", Path),
+            try
+                ?assertThrow({dependency_error, 1, _}, Subject:verify_native_package(Expected))
+            after
+                case OriginalPath of
+                    false -> true = os:unsetenv("PATH");
+                    _ -> true = os:putenv("PATH", OriginalPath)
+                end
+            end;
+        _ -> ok
+    end,
+    case {os:type(), file:read_file("/etc/os-release"), os:find_executable("dpkg-query")} of
+        {{unix, linux}, {ok, OsRelease}, Dpkg} when Dpkg =/= false ->
+            case supported_ubuntu_26_amd64(OsRelease) of
+                false -> ok;
+                true ->
+                    Installed = Subject:native_package_observation("libc6"),
+                    ?assertEqual("libc6", maps:get(name, Installed)),
+                    ?assertEqual("glibc", maps:get(source_package, Installed)),
+                    ?assertEqual(ok, Subject:verify_native_package(Installed)),
+                    ?assertThrow(
+                        {dependency_error, 1, _},
+                        Subject:verify_native_package(Installed#{source_version => "0.0"})
+                    ),
+                    ?assert(Subject:native_package_metadata(
+                        "libc6",
+                        iolist_to_binary([
+                            "libc6\t", maps:get(version, Installed), "\tglibc\t",
+                            maps:get(source_version, Installed), "\tamd64\tii \n"
+                        ])
+                    ) =:= Installed)
+            end;
+        _ -> ok
+    end.
+
+supported_ubuntu_26_amd64(OsRelease) ->
+    binary:match(OsRelease, <<"ID=ubuntu\n">>) =/= nomatch andalso
+        binary:match(OsRelease, <<"VERSION_ID=\"26.04\"">>) =/= nomatch andalso
+        string:prefix(erlang:system_info(system_architecture), "x86_64") =/= nomatch.
+
 native_closure_contract(Root) ->
     ?assertEqual([], opendsc_release_inventory_subject:native_launcher_commands(undefined)),
     ?assertThrow(
@@ -819,7 +1768,25 @@ native_closure_contract(Root) ->
         opendsc_release_inventory_subject:native_launcher_commands([])
     ),
     NssConfig = <<"passwd: files systemd\ngroup: files systemd\nhosts: files dns # reviewed\n">>,
-    ?assertEqual(ok, opendsc_release_inventory_subject:native_nss_backends(NssConfig)),
+    ContainerNss = <<"passwd: files\ngroup: files\nhosts: files dns\n">>,
+    ?assertEqual(
+        #{built_in => [<<"files">>, <<"dns">>], external => [], needed => [<<"libc.so.6">>]},
+        opendsc_release_inventory_subject:native_nss_backends(ContainerNss)
+    ),
+    ?assertEqual(
+        #{
+            built_in => [<<"files">>, <<"dns">>],
+            external => [<<"systemd">>],
+            needed => [<<"libc.so.6">>, <<"libnss_systemd.so.2">>]
+        },
+        opendsc_release_inventory_subject:native_nss_backends(NssConfig)
+    ),
+    ?assertEqual(
+        #{built_in => [<<"files">>], external => [], needed => [<<"libc.so.6">>]},
+        opendsc_release_inventory_subject:native_nss_backends(
+            <<"passwd: files\ngroup: files\nhosts: files\n">>
+        )
+    ),
     lists:foreach(
         fun(Bytes) ->
             ?assertThrow(
@@ -832,7 +1799,9 @@ native_closure_contract(Root) ->
             <<NssConfig/binary, "hosts: files dns\n">>,
             <<"passwd: files systemd\ngroup: files systemd\nhosts: files resolve dns\n">>,
             <<"passwd: compat\ngroup: files systemd\nhosts: files dns\n">>,
-            <<"passwd: files systemd\ngroup: files systemd\nhosts: dns files\n">>
+            <<"passwd: files systemd\ngroup: files systemd\nhosts: dns files\n">>,
+            <<"passwd: files [SUCCESS=return] systemd\ngroup: files\nhosts: files dns\n">>,
+            <<"passwd: files\ngroup: files\nhosts: files dns systemd\n">>
         ]
     ),
     Libraries = [
@@ -884,6 +1853,10 @@ native_closure_contract(Root) ->
             runpath_resolution_contract(Root),
             {ok, [Lock]} = file:consult("config/tooling.lock"),
             Otp = maps:get(otp_release, Lock),
+            case maps:is_key(native_requirements, Otp) of
+                false ->
+                    ?assertNot(maps:is_key(native_system, Otp));
+                true ->
             Requirements = maps:get(native_requirements, Otp),
             Inputs = #{
                 native_requirements_manifest => iolist_to_binary(
@@ -1106,6 +2079,7 @@ native_closure_contract(Root) ->
                     false -> os:unsetenv("PATH");
                     Value -> os:putenv("PATH", Value)
                 end
+            end
             end;
         _ ->
             ok
@@ -1113,8 +2087,11 @@ native_closure_contract(Root) ->
 
 provider_contract(System, Inputs) ->
     Pin = #{
+        name => "legacy.so",
         path => "/usr/lib/x86_64-linux-gnu/ossl-modules/legacy.so",
+        package => "libssl3t64",
         sha256 => "e639c7121825222dc720bd38aa1fca3ddcedd7d1213dc72ce006b8ccf541b547",
+        needed => ["libc.so.6", "libcrypto.so.3"],
         configuration_sha256 => "529815b0dd4bd6608bafeeb3d410b0683374e61aef792b3e3f38b3767d26f747"
     },
     Run = fun(P) ->
@@ -1351,6 +2328,11 @@ elf_contract(Root) ->
         Expected#{needed => [], runpath => Runpath},
         opendsc_release_inventory_subject:elf_requirements(RunpathElf, Runpath)
     ),
+    ?assertEqual(
+        Expected#{needed => [], runpath => Runpath},
+        opendsc_release_inventory_subject:elf_requirements(RunpathElf, observe)
+    ),
+    ?assertEqual(Expected, opendsc_release_inventory_subject:elf_requirements(Bin, observe)),
     ?assertThrow(
         {dependency_error, 1, _},
         opendsc_release_inventory_subject:elf_requirements(RunpathElf, <<"/another">>)
@@ -1361,11 +2343,16 @@ elf_contract(Root) ->
     ),
     lists:foreach(
         fun(Unsafe) ->
+            UnsafeElf = elf_patch(RunpathElf, byte_size(Bin) - 10, Unsafe),
             ?assertThrow(
                 {dependency_error, 2, _},
                 opendsc_release_inventory_subject:elf_requirements(
-                    elf_patch(RunpathElf, byte_size(Bin) - 10, Unsafe), Unsafe
+                    UnsafeElf, Unsafe
                 )
+            ),
+            ?assertThrow(
+                {dependency_error, 2, _},
+                opendsc_release_inventory_subject:elf_requirements(UnsafeElf, observe)
             )
         end,
         [<<"$ORIGIN/x">>, <<"/../libxx">>, <<"/lib::foo">>]
@@ -1441,6 +2428,46 @@ elf_contract(Root) ->
     ?assertEqual(list_to_binary(File), maps:get(<<"path">>, Entry)),
     ?assertEqual([<<"libc.so.6">>], maps:get(<<"needed">>, Entry)),
     ?assertEqual(64, byte_size(maps:get(native_requirements_digest, Props))),
+    Snapshot = opendsc_release_inventory_subject:release_files(Release, false),
+    ?assertEqual(
+        [Entry],
+        opendsc_release_inventory_subject:release_native_observation(Release, Snapshot, #{})
+    ),
+    ?assertEqual(
+        [Entry],
+        opendsc_release_inventory_subject:release_native_observation(Release, Snapshot, observe)
+    ),
+    write(Release, File, RunpathElf),
+    RunpathSnapshot = opendsc_release_inventory_subject:release_files(Release, false),
+    [ObservedRunpath] = opendsc_release_inventory_subject:release_native_observation(
+        Release, RunpathSnapshot, observe
+    ),
+    ?assertEqual(Runpath, maps:get(<<"runpath">>, ObservedRunpath)),
+    ?assertThrow(
+        {dependency_error, 2, _},
+        opendsc_release_inventory_subject:release_native_observation(Release, RunpathSnapshot, #{})
+    ),
+    ok = file:write_file(filename:join(Release, File), Bin),
+    FilePath = filename:join(Release, File),
+    ok = file:write_file(FilePath, <<Bin/binary, 0>>),
+    try
+        ?assertThrow(
+            {dependency_error, 1, _},
+            opendsc_release_inventory_subject:release_native_observation(Release, Snapshot, #{})
+        )
+    after
+        ok = file:write_file(FilePath, Bin)
+    end,
+    Launcher = filename:join(Release, "bin/launcher"),
+    ok = file:write_file(Launcher, <<"changed">>),
+    try
+        ?assertThrow(
+            {dependency_error, 1, _},
+            opendsc_release_inventory_subject:release_native_observation(Release, Snapshot, #{})
+        )
+    after
+        ok = file:write_file(Launcher, <<"#!/bin/sh\nexit 1\n">>)
+    end,
     Component = maps:merge(
         #{
             source => {bundled, <<"release:fixture">>},
@@ -1515,61 +2542,18 @@ elf_contract(Root) ->
     end.
 
 native_elf_reference_contract() ->
-    {ok, [Lock]} = file:consult("config/tooling.lock"),
-    Otp = maps:get(otp_release, Lock),
-    Pin = maps:get(native_requirements, Otp),
-    Interpreterless = maps:get(interpreterless, Pin, []),
-    Runpaths = maps:from_list([
-        {Path, list_to_binary(Runpath)}
-     || {Path, Runpath} <- maps:get(runpaths, maps:get(build_runtime, Otp), [])
-    ]),
     Tool = os:find_executable("readelf"),
     ?assert(is_list(Tool)),
-    lists:foreach(
-        fun({Path, Expected}) ->
-            File = filename:join(code:root_dir(), Path),
-            {ok, Bytes} = file:read_file(File),
-            Parsed = opendsc_release_inventory_subject:elf_requirements(
-                Bytes, maps:get(Path, Runpaths, undefined)
-            ),
-            {0, Output} = opendsc_release_inventory_subject:capture_tool(
-                Tool,
-                ["-W", "-d", "-l", File]
-            ),
-            {match, Libraries} = re:run(
-                Output,
-                "\\(NEEDED\\)[^\\r\\n]*\\[([^\\]]+)\\]",
-                [global, {capture, [1], binary}]
-            ),
-            Interpreter =
-                case
-                    re:run(
-                        Output,
-                        "Requesting program interpreter: ([^\\]]+)\\]",
-                        [{capture, [1], binary}]
-                    )
-                of
-                    {match, [Value]} -> Value;
-                    nomatch -> <<>>
-                end,
-            ?assertEqual(lists:sort([N || [N] <- Libraries]), maps:get(needed, Parsed)),
-            ?assertEqual(Interpreter, maps:get(interpreter, Parsed)),
-            case maps:find(Path, Runpaths) of
-                {ok, ExpectedRunpath} -> ?assertEqual(ExpectedRunpath, maps:get(runpath, Parsed));
-                error -> ?assertNot(maps:is_key(runpath, Parsed))
-            end,
-            ?assertEqual(
-                lists:sort([list_to_binary(N) || N <- Expected]), maps:get(needed, Parsed)
-            ),
-            ExpectedInterpreter =
-                case lists:member(Path, Interpreterless) of
-                    true -> <<>>;
-                    false -> list_to_binary(maps:get(interpreter, Pin))
-                end,
-            ?assertEqual(ExpectedInterpreter, Interpreter)
-        end,
-        maps:get(files, Pin)
-    ).
+    File = filename:join([code:root_dir(), "erts-" ++ erlang:system_info(version), "bin", "beam.smp"]),
+    {ok, Bytes} = file:read_file(File),
+    Parsed = opendsc_release_inventory_subject:elf_requirements(Bytes),
+    {0, Output} = opendsc_release_inventory_subject:capture_tool(Tool, ["-W", "-d", "-l", File]),
+    {match, Libraries} = re:run(Output, "\\(NEEDED\\)[^\\r\\n]*\\[([^\\]]+)\\]",
+        [global, {capture, [1], binary}]),
+    {match, [Interpreter]} = re:run(Output, "Requesting program interpreter: ([^\\]]+)\\]",
+        [{capture, [1], binary}]),
+    ?assertEqual(lists:sort([N || [N] <- Libraries]), maps:get(needed, Parsed)),
+    ?assertEqual(Interpreter, maps:get(interpreter, Parsed)).
 
 elf_patch(Bin, Offset, Value) ->
     Size = byte_size(Value),
@@ -2639,12 +3623,15 @@ release_configuration_modes_contract(Root) ->
     end.
 
 collect_mode_normalizer(Port, Acc) ->
+    collect_mode_normalizer(Port, Acc, 30000).
+
+collect_mode_normalizer(Port, Acc, Timeout) ->
     receive
         {Port, {data, Data}} ->
-            collect_mode_normalizer(Port, <<Acc/binary, Data/binary>>);
+            collect_mode_normalizer(Port, <<Acc/binary, Data/binary>>, Timeout);
         {Port, {exit_status, Status}} ->
             {Status, Acc}
-    after 30000 ->
+    after Timeout ->
         port_close(Port),
         error(release_mode_normalizer_timeout)
     end.

@@ -9,7 +9,11 @@ fi
 
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 release="$(realpath -e -- "$1")"
-image=localhost/opendsc-f15-audit-proof:systemd-255
+image="${OPENDSC_AUDIT_PROOF_IMAGE:-}"
+if [[ ! "$image" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+    printf 'Packaged management proof requires OPENDSC_AUDIT_PROOF_IMAGE with the exact built image ID.\n' >&2
+    exit 1
+fi
 if [[ ! -x "$release/bin/opendsc" || ! -x "$release/bin/opendsc-management" ]]; then
     printf 'Release must include both executable node and management launchers.\n' >&2
     exit 1
@@ -19,7 +23,7 @@ if [[ "$(podman info --format '{{.Host.Security.Rootless}}')" != true ]]; then
     exit 1
 fi
 podman image exists "$image" || {
-    printf 'Build the isolated systemd image with scripts/check_audit_namespace.sh first.\n' >&2
+    printf 'Build and identify the isolated systemd image with scripts/check_audit_namespace.sh first.\n' >&2
     exit 1
 }
 

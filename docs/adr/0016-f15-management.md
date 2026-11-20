@@ -112,13 +112,22 @@ No shared-host unit, journal setting or permission has been changed.
 ## Reproducible transport proof
 
 Run `bash scripts/check_audit_namespace.sh` from the checkout. It requires
-rootless Podman, the pinned OTP/Rebar3 toolchain, and standard Linux command-line tools.
+rootless Podman, the pinned OTP/Rebar3 toolchain, standard Linux command-line
+tools, and explicit `OPENDSC_AUDIT_BASE_IMAGE` (an Ubuntu image digest),
+`OPENDSC_AUDIT_SYSTEMD_VERSION`, `OPENDSC_AUDIT_DBUS_VERSION` and
+`OPENDSC_AUDIT_NETCAT_VERSION` inputs. These are no longer repository-pinned;
+record and verify them for each proof run.
+The packaged management proof additionally requires
+`OPENDSC_AUDIT_PROOF_IMAGE` to identify the built fixture by its full
+`sha256:` image ID, rather than a mutable cached tag.
 The script builds the fixture, disables container networking during execution,
 mounts its newly created native-socket directory and read-only mounts of the
 pinned OTP installation, compiled core modules and fixture client, and removes
 its container and temporary socket directory on exit. The local image remains cached.
 `CAP_SYS_ADMIN` is scoped to the rootless container's user namespace; the
 container is not privileged and mounts no host system directories.
+
+The following inputs identify a historical proof, not current defaults:
 
 | Component | Verified input |
 |---|---|

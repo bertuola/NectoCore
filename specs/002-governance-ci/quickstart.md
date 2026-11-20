@@ -4704,3 +4704,540 @@ The local readiness probe `escript scripts/dependencies.escript check
 --profile default --release-dir _build/default/rel/opendsc` exited 2:
 `Invalid project source worktree must be clean`. The shared dirty worktree was
 preserved; this probe is not a release inventory or audit pass.
+
+### Native platform transition (2026-11-19)
+
+The user selected native distribution-specific builds, initially Ubuntu
+26.04 amd64. After preserving the prior work as WIP revision `4d0d11e`, an
+Ubuntu 26.04 host built the release with `rebar3 release`; `check --profile
+default --release-dir _build/default/rel/opendsc` exited 1 because the
+generated root digest `c50c3c8e4f9fdc0cc9c4f46ae5572c71644ed47fa02118ef39a5a78664c661b4`
+does not match the existing 24.04 lock
+`c4024fa75261d1975719505f6ed8c742e5b7dca87adfbc7fce47d1963c5fd5c1`.
+It was not repinned from this single build.
+
+Test-first work adds platform-matched 26.04 component/advisory identities,
+OS-release matching and candidate-BOM cross-distribution rejection. The
+existing native lock, discovery workflow and release CI still target 24.04;
+no complete 26.04 profile, independent reconciliation or release is claimed.
+The 24.04 identity remains recognized for historical compatibility. T279-T281
+and T010 remain open. After the new identity and mismatch fixtures first
+failed, the focused update, OSV, tool-inventory and complete-inventory tests
+passed (68 tests); `rebar3 fmt --check` passed.
+
+The user subsequently removed the requirement for a committed 26.04 lock
+and for migrating CI to 26.04. The remaining work is host-specific,
+revision-bound inventory and audit evidence without that fixed lock; the
+existing CI runner is unchanged and is not evidence for a 26.04 release.
+
+A direct OSV v1 query for `Ubuntu:26.04`, source `glibc`, version
+`2.43-2ubuntu2.7` returned five non-withdrawn advisory records, with no next
+page: `UBUNTU-CVE-2026-100290`, `UBUNTU-CVE-2026-115819`,
+`UBUNTU-CVE-2026-121757`, `UBUNTU-CVE-2026-121758` and
+`UBUNTU-CVE-2026-124024`. The raw response is retained at
+`/home/demolab/.copilot/session-state/f3827c67-a53f-457e-ae18-1d9611b555d1/files/f2-ubuntu-26-osv-glibc.json`
+(SHA-256 `fd01a610860ede89c23dcef4af0f581254823572055a4cb80d62ebfe98717235`).
+This single source-package query is neither a complete all-group scan nor a
+clean audit.
+
+The candidate audit gate now rejects malformed advisory withdrawal timestamps
+instead of treating those findings as withdrawn. The new negative control
+failed before the fix; `rebar3 eunit
+--module=opendsc_update_tests,opendsc_osv_tests` then passed 54 tests, and
+`rebar3 fmt --check` passed. The documentation inventory was also corrected
+to remove two nonexistent F17 examples; `rebar3 ct
+--suite=test/governance/opendsc_docs_SUITE` passed all 9 cases. These results
+do not close T274, T279, the native-platform transition, or audit acceptance.
+
+Candidate BOM comparison and audit reconciliation now also reject mixed Ubuntu
+releases, unsupported native platforms and inconsistent or missing native
+package identities. The mixed-platform negative test failed before the change;
+the update and OSV suites subsequently passed 55 tests, and `rebar3 fmt
+--check` passed. This is a reconciliation guard, not independently verified
+per-build provenance or completion of T279-T281.
+
+Release ELF observation now rechecks each file against the captured file
+manifest before parsing it, including files that are not ELF. The focused
+`rebar3 eunit --generator=opendsc_release_inventory_tests:elf_requirements_test_`
+passed after adding mutation controls for both file types; `rebar3 fmt
+--check` passed. A combined release-inventory, OSV and tool-inventory run
+passed 24 tests and failed `native_closure_test_`: the test exercises the
+locked Ubuntu 24.04 system inventory on this Ubuntu 26.04 host, which the
+platform guard rejects. This is not a complete native-platform validation.
+
+The user then requested removal of all Ubuntu 24.04 locks. The committed native
+package/library, launcher, NSS, release-root, ERTS-file and build-runtime baselines and
+the update-observation image pin were removed. The separate F15 audit fixture
+now requires explicit immutable image and exact package-version inputs; no
+replacement 26.04 lock or CI runner migration was introduced. A default
+release inventory check exits 2 because verified per-build native evidence is
+unavailable; Ubuntu package discovery exits 1 for the same missing evidence.
+These failures do not establish an inventory or clean audit.
+
+Ubuntu release discovery now compares metadata with the approved 26.04 target,
+without relying on a host-specific native lock or treating the discovery host
+as a release build. A fixture verifies that a later series is reported as an
+unsupported migration, and a mocked request verifies that lock drift prevents
+output. The test-first run failed before the host-independent path existed;
+`rebar3 eunit --module=opendsc_update_tests` then passed 53 tests and
+`rebar3 fmt --check` passed. A live run on 2026-11-19 found no later series
+in the vendor metadata (SHA-256
+`d40f8e00a2518e9aea4243ef0e5f9f8f6d3afbb0ad5394bbdd166cdf77f89499`).
+It is observation only, not verified per-build provenance, candidate approval,
+inventory or audit evidence. The unchanged CI runner has not been exercised
+for this path. T055, T274-T281 and T010 remain open.
+
+The native package verifier now parses an installed binary/source package
+identity from `dpkg-query` and verifies that a second observation agrees.
+Malformed, duplicate, non-installed and wrong-architecture metadata fail
+explicitly; lock mismatch retains its existing drift failure. The test-first
+contract failed before the observation functions existed. The focused
+release-inventory and OSV suites then passed 13 tests, including a simulated
+source-version change between observations and a local Ubuntu 26.04 `libc6`
+check; `rebar3 fmt --check` passed. Two reads of the same installed package
+database are not independently reproduced build provenance. They do not
+replace the missing per-build native inventory, and T279-T281 remain open.
+
+The native inspector can now derive a transitive ELF library closure from
+loader-cache resolution, file hashes, dynamic declarations and installed
+package ownership, then compare it with the expected closure. It rejects
+missing or ambiguous loader entries, invalid names and package architectures.
+The test-first contract failed before this observer existed. On the local
+Ubuntu 26.04 host, a synthetic `libc.so.6` root was resolved through its
+actual installed library closure and reconciled with `dpkg` identities; a
+modified digest and a wrong-architecture owner were rejected. The focused
+release-inventory and OSV suites passed 14 tests and `rebar3 fmt --check`
+passed. This is not a scan of all release/build roots, independently
+reproduced provenance, or a complete audit. T279-T281 remain open.
+
+The `native-observation` diagnostic now scans an actual release's regular
+files and ELF declarations, validates absolute RUNPATHs and resolves the
+observed library/package closure twice on the same host. It writes an atomic
+partial report outside the release tree, explicitly marking inventory and
+audit incomplete and source revision unknown. Its test-first CLI and RUNPATH
+contracts failed before implementation; the release-inventory and OSV suites
+passed 16 tests with `OPENDSC_TEST_RELEASE_DIR` set to the actual release,
+formatting passed, and the documentation suite passed 9 cases.
+
+On 2026-11-19, the diagnostic observed the existing Ubuntu 26.04 release:
+2,452 files, 20 ELF files, nine libraries and seven packages. The retained
+report is
+`/home/demolab/.copilot/session-state/f3827c67-a53f-457e-ae18-1d9611b555d1/files/f2-native-release-observation-verified.json`
+(SHA-256 `474648917c4f89eb861c534fbf8522acc605c82f825bee8ca6de1a515b1418ed`).
+The observations do not cover all build inputs, launcher/NSS/provider
+dependencies, archive provenance or independent builds, and they do not
+bind this previously built release to a revision. They cannot establish a
+complete inventory or clean audit; T279-T281 and T010 remain open.
+
+The diagnostic's optional `--build-otp current` mode now observes the active
+OTP runtime's selected application/dependency closure, ERTS file manifests and
+ELF dependencies, combining its native library roots with the release roots.
+It validates the current OTP/ERTS pins and reports the tooling-lock digest.
+It labels this as the current runtime only: it does not prove which runtime
+built the release or cover all build inputs. Test-first contracts for the
+closure and CLI failed before implementation; the release-inventory and OSV
+suites passed 17 tests with the actual release, formatting passed, and the
+documentation suite passed 9 cases.
+
+The retained local release-and-OTP observation on 2026-11-19 is
+`/home/demolab/.copilot/session-state/f3827c67-a53f-457e-ae18-1d9611b555d1/files/f2-native-release-and-otp-observation.json`
+(SHA-256 `69242dda4344700d15dc88910d05708d4a9321d7dcf881ed3f3899e18cd418f8`).
+It includes 20 installed OTP applications and 21 OTP ELF files, with nine
+observed system libraries and seven packages across both roots. This is
+neither independent build reconciliation nor complete audit evidence.
+
+The native system inventory now rejects Ubuntu 24.04 as a build platform even
+when its metadata matches, while retaining historical Ubuntu 24.04 advisory
+identity handling. It also checks both the dpkg and kernel architecture before
+using an amd64 native inventory. The new platform contract failed before the
+change; simulated mismatched and unavailable architecture probes are rejected.
+On 2026-11-19, the release-inventory and OSV EUnit suites passed 18 tests with
+the actual release observation enabled, and `rebar3 fmt --check` passed.
+This closes neither T279 nor T280: independently verified per-build
+provenance and complete native/build/release manifests remain unavailable.
+
+The complete-inventory graph validator now rejects both a 24.04-only native
+graph and a mixed 24.04/26.04 native graph, rather than accepting either
+because it contains a historically recognized Ubuntu identity. The regression
+failed before the fix and the release-inventory and OSV suites then passed
+18 tests with actual release observation enabled; formatting passed. Historical
+24.04 package identities remain available for advisory queries. The missing
+per-build evidence and the complete-inventory barrier are unchanged.
+
+On 2026-11-19, two separate offline Ubuntu 26.04 amd64 containers built OTP
+29.1.2 from the pinned source archive (SHA-256
+`c79966661e35fe4aff8ec003db63682e3b33b10b672220d51bf93c0a9244b049`).
+They used the same locally built image
+`sha256:688c6bff95bb4b0f929a952763a1a7b43609628f26121ca7a99cb9f5a2ff7bc6`,
+fixed source and installation paths, `SOURCE_DATE_EPOCH=1791936000`, and
+`./configure --prefix=/opt/otp --without-javac --without-wx`. `diff -qr`
+found no file-content differences, and a sorted comparison of 3,034 paths,
+file types, modes and symlink targets matched. Both emulator SHA-256 values
+were `c6669b68ca58a7dc79f32570b0c18a4a8bf25a76d847375a58f9b9dcff6cc9fc`;
+their 194-package dpkg records also matched (SHA-256
+`b1d41c57309cd40edfb28cec923c6bcf68967dab1ba338323c70f5675d7c283e`).
+The builder and logs are retained under the session's `files/otp-repro-c`
+and `files/otp-repro-d`, with `Containerfile.otp-repro` and
+`build-otp-repro.sh` alongside them. This is exploratory OTP reproducibility,
+not evidence that the existing OpenDSC release used either build, nor a
+verified complete release inventory, independent release build or audit.
+
+The same containers independently built Elixir 1.20.5 from the pinned Git
+revision `4a28692668bef879029291b7ff329a84a1f933bb`, each against one of
+the reproduced OTP installations. The initial builds differed in the `ExCk`
+chunk of one Mix BEAM despite decoding to equal terms. Rebuilding with
+Elixir's `ERL_COMPILER_OPTIONS=deterministic` produced matching file contents
+and path/type/mode/symlink metadata; Mix reported 1.20.5 on ERTS 17.1.1.
+The source archive, builder, first differing outputs and deterministic outputs
+are retained in the session workspace. These do not establish release
+provenance or resolve the complete-inventory gate.
+
+Two additional independent containers assembled the OpenDSC release using
+those OTP and Elixir builds and the same tracked but dirty source snapshot
+(SHA-256 `1165f24962be9b7c2f269948faf4c4adb25302c1c2b78619034d3aa1d43f2c21`).
+They used the exact rebar3 binary, the locally provisioned Hex 2.7.0 archive,
+separate dependency resolution, and `build-release-repro.sh` in the session
+workspace. The release contents compared equal with `diff -qr`; path/type/mode/
+symlink metadata also matched across 2,489 entries (SHA-256
+`c5f906a84c001bb39c7e48ca5dfebc7dcb4eb030cda6c4dbe42e04d1e1419771`).
+Both builds reported relx warnings about unavailable Elixir `.erl` sources.
+This proves only reproducibility of the exploratory dirty snapshot: it does
+not bind either artifact to a clean revision, retain complete resolved
+inventories, verify all builder/tool provenance, or constitute an audit.
+
+On 2026-11-19, audit revision handling was tightened: a non-fixture audit
+requires a clean project source and supported origin before reporting its
+revision, and rechecks both after inventory and scanning. A dirty worktree or
+changed revision produces an error report without a source revision; findings
+already collected are retained. The dirty-worktree regression failed before
+the change. The release-inventory, dependency and OSV EUnit suites passed 20
+tests, and the release-inventory suite subsequently passed 17 tests with the
+additional findings-retention case. `rebar3 fmt --check` and `git diff --check`
+passed. This is a revision-bound reporting safeguard, not immutable-build
+provenance or completion of T279-T281; the inventory gate remains closed.
+
+On 2026-11-19, candidate BOM validation was aligned with the complete-inventory
+platform rule: both audit/BOM matching and BOM comparison require at least one
+Ubuntu 26.04 amd64 native component and reject 24.04-only, mixed, unsupported,
+or absent native platforms. Historical 24.04 advisory query identities remain
+recognized independently. The 24.04-only regression failed before the change.
+`ERL_FLAGS='+S 1:1 +A 0' rebar3 eunit --module=opendsc_update_tests` passed
+53 tests; `rebar3 fmt --check` and `git diff --check` passed. This does not
+establish independent build provenance or complete T279-T281.
+
+On 2026-11-19, the Ubuntu 26.04 native verifier was updated to check the
+observed OpenSSL provider's package ownership and ELF requirements rather
+than assume the old `libssl3t64` owner, and to accept the verified
+`/usr/lib/cargo/bin/coreutils/` launcher layout as well as `/usr/bin/`.
+The observed provider-owner regression failed before the change. With
+`--build-otp current`, `native-observation` now also collects and verifies
+the release and build ELF closure, NSS configuration, OpenSSL provider,
+launcher files and their installed package/source identities as per-build
+inputs. Collection rechecks the native inventory and preserves previous
+output on failure; it is not independent provenance or a complete audit.
+
+With `ERL_FLAGS='+S 1:1 +A 0'` and `OPENDSC_TEST_RELEASE_DIR` set to
+`_build/default/rel/opendsc`, the release-inventory and OSV EUnit suites
+passed 21 tests, including actual-host native reconciliation and failure
+preservation. Formatting and `git diff --check` passed. An actual observation
+of that dirty-worktree release produced 24 packages, 18 libraries and 17
+launcher commands; the provider owner was `openssl-provider-legacy`. The
+report is retained in the session workspace as `f2-native-system-inputs.json`
+and explicitly marks its source revision as unknown, completeness as false
+and audit as not performed. Both complete-inventory profiles still exited 2
+because independently verified per-build inventory is unavailable. T279-T281
+remain open.
+
+On 2026-11-19, the native NSS verifier was extended to accept the Ubuntu
+builder's `passwd` and `group` `files` configuration as well as the
+previously observed `files systemd` configuration, with `hosts` limited to
+`files` or `files dns`. Unsupported actions, backends, ordering and duplicate
+or missing declarations still fail. The per-build evidence now records the
+actual built-in and external backends and attributes their libraries to the
+observed package owners. The file-only and backend-retention regressions
+failed before the changes; the release-inventory and OSV EUnit suites passed
+21 tests on the host with `OPENDSC_TEST_RELEASE_DIR` set, and formatting and
+`git diff --check` passed.
+
+Two separate offline containers from the locally built Ubuntu 26.04 image
+`sha256:688c6bff95bb4b0f929a952763a1a7b43609628f26121ca7a99cb9f5a2ff7bc6`
+ran `escript scripts/dependencies.escript native-observation --release-dir
+/release --build-otp current --output /output/container.json` (the second
+used `container-2.json`). They mounted the previously built `otp-repro-c` /
+`release-repro-c` and `otp-repro-d` / `release-repro-d` artifacts respectively,
+with the current working tree read-only and `--network none`. Both reports
+matched byte-for-byte, SHA-256
+`f87d90c29f82ed340eb09e8183c397a751fa45b8428045c565ab71c8b97f127e`;
+each records 20 packages, 14 libraries, 17 launcher commands, and `files` /
+`dns` with no external NSS backend. The reports are retained under the
+session's `files/native-builder-observation/`. They inspect independently
+built but dirty-snapshot artifacts; the observing script came from the
+current dirty worktree. They do not prove a clean source revision, complete
+inventory, immutable builder provenance or an audit. T279-T281 remain open.
+
+The artifact comparison now also checks each shipped ERTS against its
+corresponding installed OTP and repeats that check before writing the report.
+The installed-runtime mismatch regression failed before this check was
+implemented. With `OPENDSC_TEST_RELEASE_DIR=_build/default/rel/opendsc`,
+the release-inventory and OSV EUnit suites passed 23 tests; formatting and
+`git diff --check` passed. A fresh comparison in the retained Ubuntu builder
+could not be run because access to its container image required an approval
+unavailable in this session. This comparison remains artifact-only and does
+not establish independent build provenance or complete inventory.
+
+The comparison also checks every locked shipped OTP application against its
+corresponding installed OTP, including ASN.1's shipped `c_src`, and repeats
+the check before writing. Synthetic mismatch and missing-file cases failed
+to run before implementation because the verifier was unavailable; after
+implementation they passed, and the actual local release also matched its
+installed OTP. The release-inventory and OSV EUnit suites passed 23 tests, formatting
+and `git diff --check` passed. This remains comparison-only evidence, not
+managed independent-build provenance or a complete inventory.
+
+On 2026-11-20, after builder access became available, an offline container
+from the previously recorded builder image compared the two exploratory
+release trees and their corresponding OTP installations with the current
+inspection script, including the ERTS and OTP application checks. The report
+is retained as `native-builder-observation/reconciled-applications.json` in
+the session workspace. It explicitly reports `complete_inventory=false`,
+`audit_performed=false`, an unknown source revision and
+`independent_provenance=false` for both comparisons. The artifacts still
+originate from the dirty snapshot; this result does not close T279-T281.
+
+The project-source check now rejects Git index flags that hide tracked-file
+changes (`assume-unchanged` and `skip-worktree`). A regression with a hidden
+modified file failed before the change; the release-inventory and OSV suites
+then passed 23 tests, and formatting and `git diff --check` passed. This
+strengthens revision checking but does not establish isolated-build provenance.
+
+On 2026-11-20, `source-snapshot` was added to prepare a new Git archive from a
+clean revision, verify its files and executable bits against the committed
+tree, and publish it only if the checkout remains unchanged. It rejects
+existing outputs, hidden index changes, export omissions/substitutions and
+unsupported tree entries. The missing-command and export-omission regressions
+failed before implementation. The release-inventory and OSV suites passed 23
+tests, and formatting and `git diff --check` passed.
+
+A separate clean local checkout at revision
+`4d0d11e2d970e92ea10f2acaec4b1b8355e2d625` produced archive SHA-256
+`cd6d12fe1f594698901ec8d65c823ef809302aa8fbe2fb9e2ef92ab938cb29e8`.
+The inspecting script came from the current dirty worktree; the archive is
+not the current changes and does not establish a build, complete inventory,
+independent provenance or audit. T279-T281 remain open.
+
+An Ubuntu package-snapshot probe on 2026-11-20 found that the base image
+lacked the CA certificates needed for the HTTPS snapshot service. Its
+`apt-get -S` update also returned zero despite failed snapshot indexes and
+consulted live repositories, so that command is not acceptable as build
+evidence. The exploratory builder image with CA certificates successfully
+fetched signed `resolute`, `resolute-updates` and `resolute-security` indexes
+from snapshot `20261119T000000Z` using an explicit snapshot-only sources list
+and `APT::Update::Error-Mode=any`. This proves index availability only; it
+does not validate the builder image's original package provenance or constitute
+a reproducible build.
+
+On 2026-11-20 the new native environment preparer was exercised with official
+Ubuntu image digest
+`sha256:0d5255be560e2d2ddcfbfda88549e9e815ef29e7cd7fc62183d5709e6e2963c6`
+and snapshot `20261119T000000Z`. An uncached build with a temporary CA bind
+mount produced image
+`sha256:51dee8654a521cc09f4349907d91f302b9726389cd5043298c0517085a64194d`.
+Its retained package list contains 194 records, and its three signed indexes
+and 111 downloaded package archives are present in the image. Package, index
+and download hash manifests matched a separate earlier environment build.
+The final filesystem has no bootstrap CA file and image history has no CA
+COPY layer; the private work directory retains the supplied bundle. Evidence
+is in `native-builder-verified-environment-3` in the session workspace.
+
+The cache-isolation regression failed before adding `--no-cache`; the update
+suite subsequently passed 55 tests. These environment observations do not
+prove independent project builds or verify the source attribution of every
+base-image package. The report remains explicitly incomplete and unaudited;
+T279-T281 and candidate generation remain open.
+
+The initial environment had 194 installed packages but only 111 archives from
+the package-install step. The preparer now downloads the exact installed
+package versions from the signed snapshot, reconciles each archive's name,
+version and architecture with the installed package list, and retains their
+hashes. With the same image and snapshot, an uncached build produced image
+`sha256:f0d061a61bbb85dfa9ac2cbc6948dc0e5f3b6eb6651e780f6e93dad209200a3c`;
+all 194 installed package identities had matching archives and all retained
+archive hashes verified offline. The archive-hash manifest SHA-256 is
+`cacac776e0082d234b3c9ebd6479f92331b8f5d61db4268692b8e67dae47c7e4`.
+The final recipe additionally permits APT's `_apt` user to write the archive
+directory, avoiding the unsandboxed-download warning. A subsequent uncached
+build produced image
+`sha256:fe89244df66d075759a511418e83f4c6faa37dd4ae0c83f7ec62468eea96cd16`,
+with the same 194-entry archive-hash manifest and no such warning.
+Evidence is in `native-builder-verified-environment-4` and
+`native-builder-verified-environment-5` in the session workspace.
+The initial coverage comparison failed before this change; the update suite
+then passed 56 tests. Snapshot archive availability is not proof that the base
+image's files came from those archives, independent build provenance, a complete
+inventory, or an audit. The corresponding tasks remain open.
+
+The managed OTP-only stage was exercised on 2026-11-20 using the locked
+OTP 29.1.2 source SHA-256
+`c79966661e35fe4aff8ec003db63682e3b33b10b672220d51bf93c0a9244b049`,
+the official Ubuntu digest and snapshot above. It created its own snapshot
+environment and built OTP twice in separate network-disabled containers. Both
+normalized installation archives have SHA-256
+`49c3d656d3331cbc4e88c46621cdc751760aa7b9242f8edfab4bf0f552334482`.
+Logs, configuration logs, installations and the explicitly incomplete report
+are retained in `native-otp-managed-2` in the session workspace. The
+source-digest test failed before implementation; subsequent tests also
+exercise mismatched builds, staged-script mutation and existing-output
+preservation. The update and ExDoc EUnit suites passed 59 tests; documentation
+Common Test passed 9 tests; formatting and `git diff --check` passed.
+
+These are two OTP builds using one managed environment, not independently
+reconciled project releases. They have no project revision binding or complete
+native provenance and do not open the inventory or audit gates.
+
+The managed OTP stage was then extended to snapshot and recheck a clean project
+checkout, taking the OTP lock from that checkout. A real run against historical
+revision `4d0d11e2d970e92ea10f2acaec4b1b8355e2d625` produced the same
+normalized OTP archive digest above and project snapshot SHA-256
+`cd6d12fe1f594698901ec8d65c823ef809302aa8fbe2fb9e2ef92ab938cb29e8`;
+its outputs are retained in `native-otp-managed-3`. The builder code used for
+that run was from the dirty worktree, and no project release was built. A
+subsequent test-first fix rejects mutation of the retained source snapshot.
+The update and ExDoc EUnit suites passed 59 tests and documentation Common
+Test passed 9 tests. This remains incomplete build provenance, inventory and
+audit evidence and does not close T279-T281.
+
+The managed stage can also snapshot the locked Elixir checkout and build it
+twice, using the corresponding OTP installation for each build. A first
+combined attempt timed out while fetching snapshot packages; its successor
+retained a live log showing that the builder downloaded already-cached
+packages again. The builder now reuses archives downloaded during installation,
+rejects unexpected cached package identities and downloads only missing
+installed packages; all 194 archives are still reconciled. The next run,
+`native-toolchain-managed-3` in the session workspace, succeeded. It used the
+historical project revision above and Elixir revision
+`4a28692668bef879029291b7ff329a84a1f933bb`. The two normalized Elixir
+installations matched at SHA-256
+`2bbb2d2f42d2bb73ffaade1acd149a07660675506e45b5103746e0741a684f49`.
+Its environment downloaded 83 missing package archives rather than repeating
+all 194. The worktree builder was not part of the historical revision, and no
+project release or complete inventory was built; the report remains incomplete
+and unaudited.
+
+The managed builder now retains partial container-build, OTP and Elixir logs
+on timeout or output-limit failure. Negative tests also reject a changed
+project snapshot, a lock from a different revision, wrong Elixir identity,
+mismatched OTP/Elixir builds and modified retained artifacts. These controls
+do not establish provenance for the Hex bootstrap, project dependencies or
+assembled release; those remain necessary before the full gate can open.
+
+The package-archive reconciliation is now a separately tested builder input,
+whose SHA-256 is recorded and whose source and staged copies are rechecked
+alongside the recipe and bootstrap CA. Offline tests cover cached and missing
+archives, unexpected and corrupt archives, staged-input mutation and existing
+manifest preservation. An offline run against the retained builder image
+reconciled all 194 real archives and matched its existing manifest. A fresh
+environment attempt timed out after fetching the missing archives; its log is
+retained in `native-env-reconciliation-1`. This does not establish a fresh
+builder image, independent provenance, a complete inventory or an audit.
+
+The toolchain coordinator can reuse a retained environment by image ID without
+pulling or rebuilding it. It validates the selected platform and compares the
+image's package, index and archive evidence with the retained report, then
+rechecks the retained and copied inputs before publishing its partial report.
+OTP and Elixir builds use separate network-disabled containers and distinct
+output directories; each container has its own writable layer. An opt-in
+regression verified reuse checks against the retained
+`sha256:26cb6b5ecc8c07145f9e6cc016cb484c5f5a31363ae66ccd99f87fe9326a45b4`
+image, deliberately stopping before a real build. Mocked regressions exercised
+the builds, mismatch rejection and evidence mutation. The redundant fresh
+environment attempt `native-env-reconciliation-2` was stopped on request.
+Image reuse does not establish independent release provenance or cache
+isolation for the not-yet-implemented project dependency resolution.
+
+Reuse regressions also reject an unsupported image architecture and missing
+retained evidence without publishing a toolchain report. A proposed real
+reuse build using a synthetic clean project fixture could not proceed:
+initializing that fixture's Git repository required unavailable interactive
+approval. No real build is claimed for that attempt.
+
+After approvals became available, the official Hex 2.7.0 / Elixir 1.20 /
+OTP 29 bootstrap archive was downloaded. Its SHA-512 matched the value from
+the HTTPS-published installer metadata:
+`d6631b4954a967d5c92d730c181de71eceeca703401588d5292e95c66ea5acc0fefcf90d90133d1f034b58dea485dcbdcfc3a449bf75e5b9f0c6e60c9f777ab0`.
+No independent signature verification of that metadata is claimed. The
+official Hex v2.7.0 source resolves to revision
+`92cb6a1b10c9b008ccb6fa229f5d9916840dc09d`; its clean source snapshot
+has SHA-256 `9fa62ac605debf713bc55bcbf51059604c71f7880b4cad822b7dac6df12c6b06`.
+Its source identifies vendored hex_core 0.21.1, hex_solver 0.3.2, OTP
+29.1.2 tar code, and gpb 4.21.1-generated modules. These observations do
+not yet prove the downloaded binary's complete attribution or enable the
+inventory and audit gates.
+
+The retained builder image was then reused for two isolated OTP and Elixir
+builds, recorded in `native-toolchain-reuse-1`; both normalized OTP outputs
+matched `49c3d656d3331cbc4e88c46621cdc751760aa7b9242f8edfab4bf0f552334482`
+and both Elixir outputs matched
+`2bbb2d2f42d2bb73ffaade1acd149a07660675506e45b5103746e0741a684f49`.
+Two network-disabled Hex source builds using those separate toolchains
+produced archives with different ZIP bytes but the same 141 entry paths,
+contents and executable bits. Their normalized content identity was
+`b2975296900d95afdab10c951226170c0a794b2b512c31d357e1c666f2834342`.
+
+Two exploratory release builds from historical project revision
+`4d0d11e2d970e92ea10f2acaec4b1b8355e2d625` used separate containers,
+isolated Mix/Hex/rebar caches, the corresponding locally built Hex, OTP and
+Elixir artifacts, and the locked rebar3 executable. Both retained lock-file
+digests matched and the normalized release archives matched SHA-256
+`36ba9f5f497319990efabcb73ad9dcd4d1c18c2f4f9bd519484575b17409dc41`.
+The exploratory commands and outputs are in `hex-reproduction-2` and
+`project-release-exploratory-1`. The recipe and coordinator were not part of
+that historical project revision, and these observations do not constitute a
+managed release provenance record, complete source attribution, inventory or
+audit. They do not close T279-T281.
+
+The two resolver caches contained matching archive hashes for all 24 Mix Hex
+packages and all 18 rebar Hex packages observed in each run. A separate
+offline native observation in the retained builder compared both extracted
+release trees and their matching OTP installations. It reported Ubuntu
+26.04 amd64, 2,332 release files, 20 ELF inputs, 9 libraries and 7 native
+packages, while retaining `complete_inventory=false` and
+`independent_provenance=false`; see
+`project-release-exploratory-1/native-observation.json`.
+
+The Hex source vendoring transforms were checked against the exact upstream
+commits: all 32 vendored hex_core files matched revision
+`10707bf90049c1431096a0c90eb7e9ea1af4ebe2`, and all 20 solver files
+matched revision `510bdd5fa6b9f79408dad8e54902afb837eda5ef`. The
+hex_core v0.21.1 tag itself points elsewhere and must not be substituted for
+the recorded vendored revision. Hex's tracked CA bundle hashes to SHA-256
+`3523731c0b29497456b65a9385b1ab7f7cb6f743542448b9db08c55e77939c3e`.
+This is source evidence, not a complete managed dependency attribution.
+
+The project-build helper was exercised twice in separate containers using the
+retained builder image, the historical project snapshot above, separate OTP
+and Elixir outputs, and the same source-built Hex archive. Each run used fresh
+Mix, Hex and rebar caches. Both lock digests and normalized release archives
+matched; the archive SHA-256 was
+`2bd5c1a7d3e2680804b7d9ff05e46cdef8723000db064d7c444a98472b599b6f`.
+The 24 Mix and 18 rebar package archive hashes matched across the two caches.
+The retained inputs, logs and outputs are in `project-build-helper-1`. The
+run used helper SHA-256
+`fbe38ab8a5c68a36e3bc1208e84eda43c090207ba15dd355d346e6784401c8d3`;
+a subsequent change made final archive publication atomic and was tested with
+a simulated copy failure, not another full release build. These runs are still
+exploratory: the helper was outside the historical source revision, both used
+the same Hex archive, and the outputs do not establish complete provenance,
+inventory or audit. No task or release gate is closed by this evidence.
+
+The Hex helper was exercised independently in two network-disabled containers
+using the retained builder image and the separate OTP and Elixir outputs. The
+helper SHA-256 was
+`bf13a1157bd9827baa091c9f6d6970a87756bd7796646b1efe0e1608086a35d9`.
+The resulting ZIP byte hashes differed, but the comparison utility verified
+the same 141 entry paths, contents and executable bits and reported normalized
+SHA-256 `b7339c9c8ed4363b6297e5eb89a803f2dedd6631e0b3f747f81a4aae5e1df37e`
+and Hex application version 2.7.0. Inputs, logs and outputs are retained in
+`hex-build-helper-1`. The coordinator now supports locked Hex source
+reproduction, but its integrated tests use fixtures; the real helper runs were
+not made by the coordinator from the current revision. Complete embedded
+source attribution, a managed project build, inventory and audit remain open.

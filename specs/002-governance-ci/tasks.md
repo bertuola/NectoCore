@@ -4,7 +4,7 @@
 
 **Prerequisites**: Accepted F1 behavior and the constitution remain authoritative. Tests are required by the specification and constitution XI; write tests first and observe their intended failure before implementation. This file schedules work; no checkbox implies completed implementation or hosted acceptance.
 
-**Organization**: Setup, shared prerequisites, five story slices in priority order, then integrated/hosted acceptance. US1 delivers independently testable core verification first; its full documentation/fuzzing acceptance scenarios are completed by US3/US5 and final integration, not silently waived. Tasks T001-T076 and T273-T278 are canonical work items; the evidence matrix below summarizes their current closure state and does not add duplicate checkboxes.
+**Organization**: Setup, shared prerequisites, five story slices in priority order, then integrated/hosted acceptance. US1 delivers independently testable core verification first; its full documentation/fuzzing acceptance scenarios are completed by US3/US5 and final integration, not silently waived. Tasks T001-T076 and T273-T281 are canonical work items; the evidence matrix below summarizes their current closure state and does not add duplicate checkboxes.
 
 ## F3 sequencing disposition (2026-11-05)
 
@@ -501,11 +501,11 @@ There are 18 explicitly marked `[P]` tasks. Do not run their build/test validati
 | FR-026-FR-027 | T054, T057-T060, T071, T074-T076 | Immutable actual v0.1.0, downloaded complete inventory, hosted settings/site |
 | FR-028 | T049, T060, T064, T068, T072, T274-T278 | Every N1-N14 subcase, restoration, closed unmerged red PR |
 | FR-029 | T001, T016, T019, T024, T035-T038, T061-T069 | Original regressions/privacy, no new behavior, T051 result and limitation accurately stated |
-| FR-030-FR-032 | T010, T055-T056, T060, T274-T278 | Candidate detection, independent verified regeneration, default/test inventory and all-group audit, failure controls, review and platform-migration boundary |
+| FR-030-FR-032 | T010, T055-T056, T060, T274-T281 | Candidate detection, native-platform evidence, independent verified regeneration, default/test inventory and all-group audit, failure controls, review and platform-migration boundary |
 
 N1=T013/T018; N2=T013/T018 (four categories); N3=T033/T045/T049 (module and Markdown); N4=T032/T046/T049; N5=T015/T019; N6=T014/T020; N7=T034/T038/T049; N8=T034/T047/T049; N9=T009/T010/T060; N10=T016/T068; N11=T064 (both paths); N12=T009/T010/T060; N13-N14=T274-T278. T068 collects every subcase, not merely one failure per row.
 
-SC-001: T068-T073/T274-T278; SC-002: T014/T020/T069; SC-003: T025-T031/T043/T071; SC-004: T032-T052/T065-T070; SC-005: T074; SC-006: T075; SC-007: T061-T066; SC-008: T001/T024/T066/T069; SC-009: T274-T278.
+SC-001: T068-T073/T274-T281; SC-002: T014/T020/T069; SC-003: T025-T031/T043/T071; SC-004: T032-T052/T065-T070; SC-005: T074; SC-006: T075; SC-007: T061-T066; SC-008: T001/T024/T066/T069; SC-009: T274-T281.
 
 ## Implementation Strategy
 
@@ -523,7 +523,7 @@ Stop only the affected task on missing permissions, unsafe hosted operations, un
 
 ## Consolidated Remaining Work and Evidence Matrix
 
-Tasks T001-T076 and T273-T278 are the canonical task checklist. The appended T077-T272 convergence rows repeated earlier obligations, produced conflicting historical counts/status claims, and sometimes called implemented files absent. Those duplicate task IDs and undated assessments are retired here; this does not remove any FR-001-FR-032, SC-001-SC-009, N1-N14, story acceptance, constitution, security, coverage, or hosted acceptance criterion. The task descriptions, requirement/evidence coverage above, and authoritative spec/contracts remain normative. Use this matrix to locate the owning task, distinguish local implementation/evidence from final acceptance, and keep the latest measured evidence in `quickstart.md`; never close a criterion from file presence alone.
+Tasks T001-T076 and T273-T281 are the canonical task checklist. The appended T077-T272 convergence rows repeated earlier obligations, produced conflicting historical counts/status claims, and sometimes called implemented files absent. Those duplicate task IDs and undated assessments are retired here; this does not remove any FR-001-FR-032, SC-001-SC-009, N1-N14, story acceptance, constitution, security, coverage, or hosted acceptance criterion. The task descriptions, requirement/evidence coverage above, and authoritative spec/contracts remain normative. Use this matrix to locate the owning task, distinguish local implementation/evidence from final acceptance, and keep the latest measured evidence in `quickstart.md`; never close a criterion from file presence alone.
 
 | Area | Canonical task references | Local closure evidence still required | Acceptance boundary / current handling |
 |---|---|---|---|
@@ -564,8 +564,16 @@ Tasks T001-T076 and T273-T278 are the canonical task checklist. The appended T07
 
 These tasks extend the existing F2 work without changing completed historical evidence. T274 precedes implementation; T275 precedes T055/T276 integration; T277 follows the designed interfaces; T278 joins T055, T276 and T277 before T073. T010 still requires a clean all-group audit independently.
 
+The 2026-11-19 native-platform amendment adds T279-T281 below. T279's tests precede T280; T280 and its verified Ubuntu 26.04 evidence precede T010 acceptance and T275-T278 platform acceptance. Existing 24.04 results remain historical.
+
 - [ ] T274 [US4] Add test-first candidate-update contracts in `test\governance\opendsc_update_tests.erl` and relevant inventory/audit fixtures. Cover OTP patch, Ubuntu package and new-release discovery; approved versus unsupported platform candidates; incomplete or unverified inputs; mismatched independent resolutions; partial-output preservation; vulnerable versus unavailable audit; exact candidate revision; deduplication and no bypass/auto-merge. Observe the relevant tests fail before implementation.
 - [ ] T275 [US4] Implement isolated candidate generation for verified OTP, Ubuntu and supplemental package inputs using the normal resolver and actual assembled release. Derive and independently reconcile affected `.tool-versions`, `rebar.lock`, `config\tooling.lock`, native/build/release manifests and inventory identities, hashes, dependency edges and shipped attribution. Reject incomplete, unsupported or mismatched inputs and preserve existing locks on failure; retain reproducible source/image/package provenance and candidate evidence.
 - [ ] T276 [US4] Extend `scripts\check_updates.escript` and `.github\workflows\updates.yml` to detect the specified candidates, integrate T275 with default/test inventory checks and complete all-group audits, and retain revision-bound BOM and distinct audit outcomes. Allow a vulnerable proposal only with an explicitly failed check for remediation review; require re-audit of the exact candidate before merge/release, no direct-main update or auto-merge, and maintainer-approved platform migration with applicable F11 lifecycle evidence. Keep credentials and publication privileges scoped.
 - [ ] T277 [US4] Document the actual candidate workflow, provenance, independent reconciliation, audit failure/remediation, maintainer review and Ubuntu/F11 migration boundary in `docs\development\releasing.md` and `docs\development\testing.md`; update the documentation example inventory as needed. Do not describe planned behavior as implemented before it is verified.
 - [ ] T278 [US4] Demonstrate successful controlled supported OTP-patch and Ubuntu-package candidates with independent reconciliation and both-profile inventory/audit behavior, and Ubuntu-release detection with either approved candidate verification or explicit unsupported/error output; exercise N13/N14. Retain exact commands, revisions, report identities, cleanup and results in `specs\002-governance-ci\quickstart.md`. Use a real candidate when available and record any unavailable hosted or migration evidence as blocked, not passed. A genuine hosted reviewed/deduplicated proposal remains T060; do not publish or merge without authorization.
+
+## Phase 11: Native Platform Profiles
+
+- [ ] T279 [US4] Add test-first platform-selection, per-build provenance, native ELF/package and OSV/BOM reconciliation contracts for Ubuntu 26.04 amd64, unsupported distributions, mixed-platform inputs, missing evidence and mismatches. Verify no partial candidate output or clean audit is published on failure.
+- [ ] T280 [US4] Remove the fixed Ubuntu 24.04 native build/release baseline, initially validating Ubuntu 26.04 amd64. Derive and independently reconcile complete native/build/release manifests and package/source identities from actual build artifacts; retain per-build provenance and the matching advisory ecosystem, and reject unsupported or unverified platforms. Do not require a committed 26.04 lock or a CI migration.
+- [ ] T281 [US4] Exercise Ubuntu 26.04 native build, both inventory profiles, release BOM and all-group audit, recording revision, commands, independent reconciliation and actual findings/errors. Update operational documentation and discovery for the selected platform; preserve historical 24.04 evidence without treating it as 26.04 proof. Maintain F11 lifecycle and hosted acceptance gates.

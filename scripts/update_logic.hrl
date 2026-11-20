@@ -713,10 +713,33 @@ update_logic_valid_audit_vulnerability(V) when is_map(V) ->
         maps:get(<<"affected">>, V) =/= [] andalso
         case maps:find(<<"withdrawn">>, V) of
             error -> true;
-            {ok, Value} -> update_logic_nonempty_binary(Value)
+            {ok, Value} -> update_logic_osv_timestamp(Value)
         end;
 update_logic_valid_audit_vulnerability(_) ->
     false.
+
+update_logic_osv_timestamp(Value) when is_binary(Value) ->
+    case re:run(
+        Value,
+        "^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})\\z",
+        [{capture, [1, 2, 3, 4, 5, 6, 7], binary}]
+    ) of
+        {match, [Y, M, D, H, Min, S, Zone]} ->
+            Year = binary_to_integer(Y),
+            Year > 0 andalso
+                calendar:valid_date({Year, binary_to_integer(M), binary_to_integer(D)}) andalso
+                binary_to_integer(H) < 24 andalso binary_to_integer(Min) < 60 andalso
+                binary_to_integer(S) =< 60 andalso update_logic_osv_timezone(Zone);
+        nomatch ->
+            false
+    end;
+update_logic_osv_timestamp(_) ->
+    false.
+
+update_logic_osv_timezone(<<"Z">>) ->
+    true;
+update_logic_osv_timezone(<<_, H1, H2, $:, M1, M2>>) ->
+    binary_to_integer(<<H1, H2>>) < 24 andalso binary_to_integer(<<M1, M2>>) < 60.
 
 update_logic_candidate_bom_result(0, Bytes, Report) when
     is_binary(Bytes), byte_size(Bytes) > 1, is_map(Report)
@@ -750,6 +773,7 @@ update_logic_candidate_bom_matches(Bytes, Report) ->
             update_logic_bom_property(Metadata, <<"opendsc:complete-release">>) =:= {ok, <<"true">>} andalso
                 update_logic_bom_property(Metadata, <<"opendsc:inventory-scope">>) =:=
                     {ok, <<"complete-release-tool">>} andalso
+                update_logic_bom_native_platforms(Components) andalso
                 is_list(Checked) andalso Checked =/= [] andalso
                 update_logic_bom_reconcile(Components, Dependencies, Checked);
         _ ->
@@ -821,12 +845,15 @@ update_logic_bom_package_matches(Component, Package, Props) ->
     end.
 
 update_logic_bom_query_matches(
-    #{<<"ecosystem">> := <<"Ubuntu:24.04">>},
+    #{<<"ecosystem">> := <<"Ubuntu:", Release/binary>> = Ecosystem,
+        <<"purl">> := <<"pkg:deb/ubuntu/", _/binary>> = Purl},
     Props,
-    #{<<"package">> := #{<<"name">> := Source, <<"ecosystem">> := <<"Ubuntu:24.04">>},
+    #{<<"package">> := #{<<"name">> := Source, <<"ecosystem">> := Ecosystem},
         <<"version">> := Version}
-) ->
-    update_logic_nonempty_binary(Source) andalso update_logic_nonempty_binary(Version) andalso
+) when Release =:= <<"24.04">>; Release =:= <<"26.04">> ->
+    Suffix = <<"?arch=amd64&distro=ubuntu-", Release/binary>>,
+    binary:match(Purl, Suffix) =:= {byte_size(Purl) - byte_size(Suffix), byte_size(Suffix)} andalso
+        update_logic_nonempty_binary(Source) andalso update_logic_nonempty_binary(Version) andalso
         update_logic_bom_property(Props, <<"opendsc:source_package">>) =:= {ok, Source} andalso
         update_logic_bom_property(Props, <<"opendsc:source_version">>) =:= {ok, Version};
 update_logic_bom_query_matches(
@@ -856,6 +883,56 @@ update_logic_bom_property(Properties, Name) when is_list(Properties) ->
     end;
 update_logic_bom_property(_, _) ->
     error.
+
+update_logic_bom_native_platforms(Components) ->
+    Platforms = [update_logic_bom_native_platform(C) || C <- Components],
+    not lists:member(invalid, Platforms) andalso
+        lists:usort([P || {native, P} <- Platforms]) =:= [<<"26.04">>].
+
+update_logic_bom_native_platform(Component) when is_map(Component) ->
+    Props = maps:get(<<"properties">>, Component, undefined),
+    Source = update_logic_bom_property(Props, <<"opendsc:source">>),
+    Purl = maps:get(<<"purl">>, Component, undefined),
+    case {Source, Purl} of
+        {{ok, <<"bundled:system:ubuntu:", Release/binary>>}, _} ->
+            case binary:split(Release, <<":">>) of
+                [Version, <<"amd64">>] when Version =:= <<"24.04">>; Version =:= <<"26.04">> ->
+                    update_logic_bom_native_component(Component, Props, Purl, Version);
+                _ -> invalid
+            end;
+        {{ok, <<"bundled:system:", _/binary>>}, _} ->
+            invalid;
+        {_, <<"pkg:deb/", _/binary>>} ->
+            invalid;
+        _ ->
+            none
+    end;
+update_logic_bom_native_platform(_) ->
+    invalid.
+
+update_logic_bom_native_component(Component, Props, Purl, Release) ->
+    Name = maps:get(<<"name">>, Component, undefined),
+    Version = maps:get(<<"version">>, Component, undefined),
+    Source = update_logic_bom_property(Props, <<"opendsc:source_package">>),
+    SourceVersion = update_logic_bom_property(Props, <<"opendsc:source_version">>),
+    case {Name, Version, Source, SourceVersion} of
+        {N, V, {ok, S}, {ok, SV}} when is_binary(N), is_binary(V) ->
+            ValidName = fun(X) ->
+                re:run(X, <<"^[a-z0-9][a-z0-9+.-]+$">>, [{capture, none}]) =:= match
+            end,
+            ValidVersion = fun(X) ->
+                re:run(X, <<"^[0-9][A-Za-z0-9.+:~_-]*$">>, [{capture, none}]) =:= match
+            end,
+            case ValidName(N) andalso ValidVersion(V) andalso ValidName(S) andalso
+                ValidVersion(SV) andalso
+                Purl =:= <<"pkg:deb/ubuntu/", N/binary, "@", (uri_string:quote(V))/binary,
+                    "?arch=amd64&distro=ubuntu-", Release/binary>> of
+                true -> {native, Release};
+                false -> invalid
+            end;
+        _ ->
+            invalid
+    end.
 
 update_logic_bom_dependencies(Dependencies, ComponentRefs) ->
     Valid = lists:all(fun
@@ -888,7 +965,8 @@ update_logic_normalize_candidate_bom(#{
     is_binary(Spec), Spec =/= <<>>, is_integer(Version), Version > 0,
     is_list(Components), Components =/= [], is_list(Dependencies)
 ->
-    ValidMetadata = update_logic_bom_property(Metadata, <<"opendsc:complete-release">>) =:=
+    ValidMetadata = update_logic_bom_native_platforms(Components) andalso
+        update_logic_bom_property(Metadata, <<"opendsc:complete-release">>) =:=
         {ok, <<"true">>} andalso
         update_logic_bom_property(Metadata, <<"opendsc:inventory-scope">>) =:=
             {ok, <<"complete-release-tool">>},

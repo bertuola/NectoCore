@@ -1,5 +1,6 @@
 -module(opendsc_update_tests).
 -include_lib("eunit/include/eunit.hrl").
+-include_lib("kernel/include/file.hrl").
 -include("../scripts/update_logic.hrl").
 
 stable_patch_and_package_updates_test() ->
@@ -122,6 +123,1416 @@ metadata_failure_is_not_reported_as_no_updates_test() ->
         {error, <<"public metadata unavailable">>},
         update_logic_plan(fixture("network-error.json"), [])
     ).
+
+native_builder_rejects_unverified_inputs_test_() ->
+    {timeout, 60, fun native_builder_rejects_unverified_inputs/0}.
+
+native_builder_rejects_unverified_inputs() ->
+    Work = filename:join([
+        "_build",
+        "update-fixtures",
+        "native-builder-" ++
+            binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(16), lowercase))
+    ]),
+    Base = "docker.io/library/ubuntu@sha256:" ++ lists:duplicate(64, $a),
+    Script = "scripts/build_native_environment.escript",
+    Cases = [
+        [
+            "--base-image",
+            "ubuntu:26.04",
+            "--snapshot",
+            "20261119T000000Z",
+            "--ca-bundle",
+            "missing-ca",
+            "--work",
+            Work
+        ],
+        [
+            "--base-image",
+            Base,
+            "--snapshot",
+            "20260230T000000Z",
+            "--ca-bundle",
+            "missing-ca",
+            "--work",
+            Work
+        ],
+        [
+            "--base-image",
+            Base,
+            "--snapshot",
+            "20261119T250000Z",
+            "--ca-bundle",
+            "missing-ca",
+            "--work",
+            Work
+        ],
+        [
+            "--base-image",
+            Base,
+            "--snapshot",
+            "20261119T000000Z",
+            "--ca-bundle",
+            "missing-ca",
+            "--work",
+            Work
+        ],
+        [
+            "--base-image",
+            Base,
+            "--snapshot",
+            "20261119T000000Z",
+            "--snapshot",
+            "20261120T000000Z",
+            "--ca-bundle",
+            "missing-ca",
+            "--work",
+            Work
+        ]
+    ],
+    lists:foreach(
+        fun(Args) ->
+            {2, Output} = run_update_cli([Script | Args]),
+            ?assertNotEqual(nomatch, binary:match(Output, <<"Native builder error:">>)),
+            ?assertEqual({error, enoent}, file:read_file_info(Work))
+        end,
+        Cases
+    ).
+
+native_builder_does_not_reuse_cached_builds_test_() ->
+    {timeout, 30, fun() ->
+        Base = filename:absname(
+            filename:join([
+                "_build",
+                "update-fixtures",
+                "builder-cache-" ++
+                    binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(16), lowercase))
+            ])
+        ),
+        Bin = filename:join(Base, "bin"),
+        Work = filename:join(Base, "work"),
+        Ca = filename:join(Base, "ca.crt"),
+        Podman = filename:join(Bin, "podman"),
+        ok = filelib:ensure_dir(filename:join(Bin, "placeholder")),
+        try
+            ok = file:write_file(Ca, <<"-----BEGIN CERTIFICATE-----\nfixture\n">>),
+            ok = file:write_file(Podman, <<
+                "#!/bin/sh\n"
+                "for arg in \"$@\"; do\n"
+                "  if [ \"$arg\" = --no-cache ]; then echo no-cache; exit 42; fi\n"
+                "done\n"
+                "echo missing-no-cache\nexit 43\n"
+            >>),
+            ok = file:change_mode(Podman, 8#755),
+            Port = open_port({spawn_executable, os:find_executable("escript")}, [
+                binary,
+                exit_status,
+                stderr_to_stdout,
+                use_stdio,
+                {env, [{"PATH", Bin ++ ":" ++ os:getenv("PATH")}]},
+                {args, [
+                    "scripts/build_native_environment.escript",
+                    "--base-image",
+                    "docker.io/library/ubuntu@sha256:" ++ lists:duplicate(64, $a),
+                    "--snapshot",
+                    "20261119T000000Z",
+                    "--ca-bundle",
+                    Ca,
+                    "--work",
+                    Work
+                ]}
+            ]),
+            {2, _} = plan_output(Port, <<>>),
+            ?assertEqual({ok, <<"no-cache\n">>}, file:read_file(filename:join(Work, "build.log"))),
+            ?assertEqual(
+                {error, enoent}, file:read_file_info(filename:join(Work, "environment.json"))
+            )
+        after
+            ok = file:del_dir_r(Base)
+        end
+    end}.
+
+native_builder_environment_timeout_test_() ->
+    {timeout, 30, fun() ->
+        Base = filename:absname(
+            filename:join([
+                "_build",
+                "update-fixtures",
+                "builder-timeout-" ++
+                    binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(16), lowercase))
+            ])
+        ),
+        Bin = filename:join(Base, "bin"),
+        Ca = filename:join(Base, "ca.crt"),
+        Work = filename:join(Base, "work"),
+        ok = filelib:ensure_dir(filename:join(Bin, "placeholder")),
+        try
+            ok = file:write_file(Ca, <<"-----BEGIN CERTIFICATE-----\nfixture\n">>),
+            Podman = filename:join(Bin, "podman"),
+            ok = file:write_file(Podman, <<"#!/bin/sh\nprintf 'started\\n'\nsleep 3\n">>),
+            ok = file:change_mode(Podman, 8#755),
+            Arguments = [
+                "--base-image",
+                "docker.io/library/ubuntu@sha256:" ++ lists:duplicate(64, $a),
+                "--snapshot",
+                "20261119T000000Z",
+                "--ca-bundle",
+                Ca,
+                "--work",
+                Work
+            ],
+            lists:foreach(
+                fun(Value) ->
+                    {2, Output} = run_update_cli(
+                        [
+                            "scripts/build_native_environment.escript" | Arguments
+                        ] ++ ["--environment-timeout", Value]
+                    ),
+                    ?assertNotEqual(
+                        nomatch, binary:match(Output, <<"Invalid environment timeout">>)
+                    ),
+                    ?assertEqual({error, enoent}, file:read_file_info(Work))
+                end,
+                ["0", "7201", "-1", "abc", "1.5"]
+            ),
+            {2, OtpError} = run_update_cli(
+                [
+                    "scripts/build_native_otp.escript" | Arguments
+                ] ++
+                    [
+                        "--otp-source",
+                        "missing",
+                        "--project-dir",
+                        ".",
+                        "--environment-timeout",
+                        "7201"
+                    ]
+            ),
+            ?assertNotEqual(nomatch, binary:match(OtpError, <<"Invalid environment timeout">>)),
+            ?assertEqual({error, enoent}, file:read_file_info(Work)),
+            {2, ReuseTimeoutError} = run_update_cli(
+                [
+                    "scripts/build_native_otp.escript" | Arguments
+                ] ++
+                    [
+                        "--otp-source",
+                        "missing",
+                        "--project-dir",
+                        ".",
+                        "--reuse-environment",
+                        "missing",
+                        "--environment-timeout",
+                        "10"
+                    ]
+            ),
+            ?assertNotEqual(
+                nomatch, binary:match(ReuseTimeoutError, <<"cannot be used when reusing">>)
+            ),
+            ?assertEqual({error, enoent}, file:read_file_info(Work)),
+            Port = open_port({spawn_executable, os:find_executable("escript")}, [
+                binary,
+                exit_status,
+                stderr_to_stdout,
+                use_stdio,
+                {env, [{"PATH", Bin ++ ":" ++ os:getenv("PATH")}]},
+                {args,
+                    ["scripts/build_native_environment.escript" | Arguments] ++
+                        ["--environment-timeout", "1"]}
+            ]),
+            {2, Timeout} = plan_output(Port, <<>>),
+            ?assertNotEqual(nomatch, binary:match(Timeout, <<"timed out">>)),
+            {ok, Log} = file:read_file(filename:join(Work, "build.log")),
+            ?assertNotEqual(nomatch, binary:match(Log, <<"started">>)),
+            ?assertEqual(
+                {error, enoent}, file:read_file_info(filename:join(Work, "environment.json"))
+            )
+        after
+            ok = file:del_dir_r(Base)
+        end
+    end}.
+
+native_builder_retains_log_when_output_limit_is_exceeded_test_() ->
+    {timeout, 30, fun() ->
+        Base = filename:absname(
+            filename:join([
+                "_build",
+                "update-fixtures",
+                "builder-output-" ++
+                    binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(16), lowercase))
+            ])
+        ),
+        Bin = filename:join(Base, "bin"),
+        Work = filename:join(Base, "work"),
+        Ca = filename:join(Base, "ca.crt"),
+        Podman = filename:join(Bin, "podman"),
+        ok = filelib:ensure_dir(filename:join(Bin, "placeholder")),
+        try
+            ok = file:write_file(Ca, <<"-----BEGIN CERTIFICATE-----\nfixture\n">>),
+            ok = file:write_file(Podman, <<"#!/bin/sh\nhead -c 34000000 /dev/zero\n">>),
+            ok = file:change_mode(Podman, 8#755),
+            Port = open_port({spawn_executable, os:find_executable("escript")}, [
+                binary,
+                exit_status,
+                stderr_to_stdout,
+                use_stdio,
+                {env, [{"PATH", Bin ++ ":" ++ os:getenv("PATH")}]},
+                {args, [
+                    "scripts/build_native_environment.escript",
+                    "--base-image",
+                    "docker.io/library/ubuntu@sha256:" ++ lists:duplicate(64, $a),
+                    "--snapshot",
+                    "20261119T000000Z",
+                    "--ca-bundle",
+                    Ca,
+                    "--work",
+                    Work
+                ]}
+            ]),
+            {2, Output} = plan_output(Port, <<>>),
+            ?assertNotEqual(nomatch, binary:match(Output, <<"output exceeded">>)),
+            {ok, Info} = file:read_file_info(filename:join(Work, "build.log")),
+            ?assert(element(2, Info) > 0),
+            ?assertEqual(
+                {error, enoent}, file:read_file_info(filename:join(Work, "environment.json"))
+            )
+        after
+            ok = file:del_dir_r(Base)
+        end
+    end}.
+
+native_builder_requires_installed_archive_evidence_test_() ->
+    {timeout, 30, fun() ->
+        Base = filename:absname(
+            filename:join([
+                "_build",
+                "update-fixtures",
+                "builder-evidence-" ++
+                    binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(16), lowercase))
+            ])
+        ),
+        Bin = filename:join(Base, "bin"),
+        Ca = filename:join(Base, "ca.crt"),
+        Podman = filename:join(Bin, "podman"),
+        ok = filelib:ensure_dir(filename:join(Bin, "placeholder")),
+        try
+            ok = file:write_file(Ca, <<"-----BEGIN CERTIFICATE-----\nfixture\n">>),
+            ok = file:write_file(Podman, <<
+                "#!/bin/sh\n"
+                "if [ \"$1\" = build ]; then\n"
+                "  while [ \"$1\" != --iidfile ]; do shift; done\n"
+                "  shift; printf 'sha256:%064d\\n' 0 > \"$1\"\n"
+                "  if [ \"$MISSING_ARCHIVES\" = mutate ]; then\n"
+                "    printf changed > \"$(dirname \"$1\")/native-package-archives.sh\"\n"
+                "  fi\n"
+                "  if [ \"$MISSING_ARCHIVES\" = mutate-recipe ]; then\n"
+                "    printf changed > \"$(dirname \"$1\")/Containerfile\"\n"
+                "  fi\n"
+                "  if [ \"$MISSING_ARCHIVES\" = mutate-ca ]; then\n"
+                "    printf changed > \"$(dirname \"$1\")/bootstrap-ca.crt\"\n"
+                "  fi\n"
+                "  exit 0\n"
+                "fi\n"
+                "for arg in \"$@\"; do\n"
+                "  if [ \"$arg\" = /usr/share/opendsc-builder/installed-archives.sha256 ]"
+                " && [ \"$MISSING_ARCHIVES\" = yes ]; then exit 42; fi\n"
+                "done\n"
+                "printf 'evidence\\n'\n"
+            >>),
+            ok = file:change_mode(Podman, 8#755),
+            Run = fun(Work, Missing) ->
+                Port = open_port({spawn_executable, os:find_executable("escript")}, [
+                    binary,
+                    exit_status,
+                    stderr_to_stdout,
+                    use_stdio,
+                    {env, [
+                        {"PATH", Bin ++ ":" ++ os:getenv("PATH")},
+                        {"MISSING_ARCHIVES", Missing}
+                    ]},
+                    {args, [
+                        "scripts/build_native_environment.escript",
+                        "--base-image",
+                        "docker.io/library/ubuntu@sha256:" ++ lists:duplicate(64, $a),
+                        "--snapshot",
+                        "20261119T000000Z",
+                        "--ca-bundle",
+                        Ca,
+                        "--work",
+                        Work
+                    ]}
+                ]),
+                plan_output(Port, <<>>)
+            end,
+            MissingWork = filename:join(Base, "missing"),
+            {2, Error} = Run(MissingWork, "yes"),
+            ?assertNotEqual(nomatch, binary:match(Error, <<"Cannot inspect builder evidence">>)),
+            ?assertEqual(
+                {error, enoent}, file:read_file_info(filename:join(MissingWork, "environment.json"))
+            ),
+            CompleteWork = filename:join(Base, "complete"),
+            {0, _} = Run(CompleteWork, "no"),
+            {ok, Bytes} = file:read_file(filename:join(CompleteWork, "environment.json")),
+            Report = json:decode(Bytes),
+            ?assert(maps:is_key(<<"installed-archives.sha256">>, maps:get(<<"evidence">>, Report))),
+            {ok, ArchiveScript} = file:read_file("scripts/native-package-archives.sh"),
+            ?assertEqual(
+                binary:encode_hex(crypto:hash(sha256, ArchiveScript), lowercase),
+                maps:get(<<"archive_script_sha256">>, Report)
+            ),
+            ?assertEqual(false, maps:get(<<"complete_inventory">>, Report)),
+            ?assertEqual(false, maps:get(<<"independent_provenance">>, Report)),
+            {2, _} = Run(CompleteWork, "no"),
+            ?assertEqual(
+                {ok, Bytes}, file:read_file(filename:join(CompleteWork, "environment.json"))
+            ),
+            lists:foreach(
+                fun(Mode) ->
+                    MutatedWork = filename:join(Base, Mode),
+                    {2, MutatedError} = Run(MutatedWork, Mode),
+                    ?assertNotEqual(
+                        nomatch, binary:match(MutatedError, <<"Builder inputs changed">>)
+                    ),
+                    ?assertEqual(
+                        {error, enoent},
+                        file:read_file_info(filename:join(MutatedWork, "environment.json"))
+                    )
+                end,
+                ["mutate", "mutate-recipe", "mutate-ca"]
+            )
+        after
+            ok = file:del_dir_r(Base)
+        end
+    end}.
+
+native_package_archive_reconciliation_test_() ->
+    {timeout, 60, fun() ->
+        Base = filename:absname(
+            filename:join([
+                "_build",
+                "update-fixtures",
+                "native-archives-" ++
+                    binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(16), lowercase))
+            ])
+        ),
+        Bin = filename:join(Base, "bin"),
+        ok = filelib:ensure_dir(filename:join(Bin, "placeholder")),
+        try
+            Dpkg = os:find_executable("dpkg-deb"),
+            Package = fun(Name) ->
+                Dir = filename:join(Base, Name),
+                ok = filelib:ensure_dir(filename:join([Dir, "DEBIAN", "control"])),
+                ok = file:write_file(filename:join([Dir, "DEBIAN", "control"]), [
+                    "Package: ",
+                    Name,
+                    "\nVersion: 1.0\nArchitecture: amd64\n",
+                    "Maintainer: Test <test@example.invalid>\nDescription: fixture\n"
+                ]),
+                Archive = filename:join(Base, Name ++ ".deb"),
+                Port = open_port({spawn_executable, Dpkg}, [
+                    binary,
+                    exit_status,
+                    stderr_to_stdout,
+                    use_stdio,
+                    {args, ["--build", Dir, Archive]}
+                ]),
+                {0, _} = plan_output(Port, <<>>),
+                Archive
+            end,
+            Present = Package("present"),
+            Missing = Package("missing"),
+            Extra = Package("extra"),
+            Packages = filename:join(Base, "packages.tsv"),
+            ok = file:write_file(Packages, <<
+                "missing\t1.0\tmissing\t1.0\tamd64\tii \n"
+                "present\t1.0\tpresent\t1.0\tamd64\tii \n"
+            >>),
+            Apt = filename:join(Bin, "apt-get"),
+            ok = file:write_file(Apt, <<
+                "#!/bin/sh\n"
+                "printf '%s\\n' \"$@\" > \"$APT_LOG\"\n"
+                "if [ \"$APT_MODE\" = download ]; then cp \"$FIXTURE_ARCHIVE\" .; fi\n"
+                "if [ \"$APT_MODE\" = both ]; then cp \"$FIXTURE_ARCHIVE\" \"$FIXTURE_PRESENT\" .; fi\n"
+            >>),
+            ok = file:change_mode(Apt, 8#755),
+            Run = fun(Name, Mode, Cached) ->
+                Cache = filename:join(Base, Name ++ "-cache"),
+                Target = filename:join(Base, Name ++ "-target"),
+                Manifest = filename:join(Base, Name ++ ".sha256"),
+                Log = filename:join(Base, Name ++ ".apt.log"),
+                ok = file:make_dir(Cache),
+                ok = file:make_dir(Target),
+                lists:foreach(
+                    fun(Archive) ->
+                        {ok, _} = file:copy(
+                            Archive, filename:join(Cache, filename:basename(Archive))
+                        )
+                    end,
+                    Cached
+                ),
+                Port = open_port({spawn_executable, os:find_executable("sh")}, [
+                    binary,
+                    exit_status,
+                    stderr_to_stdout,
+                    use_stdio,
+                    {env, [
+                        {"PATH", Bin ++ ":" ++ os:getenv("PATH")},
+                        {"APT_LOG", Log},
+                        {"APT_MODE", Mode},
+                        {"FIXTURE_ARCHIVE", Missing},
+                        {"FIXTURE_PRESENT", Present}
+                    ]},
+                    {args, [
+                        "scripts/native-package-archives.sh",
+                        Packages,
+                        Cache,
+                        Target,
+                        "fixture-ca",
+                        "fixture-sources",
+                        Manifest
+                    ]}
+                ]),
+                {Status, Output} = plan_output(Port, <<>>),
+                {Status, Output, Manifest, Log}
+            end,
+            {0, _, GoodManifest, GoodLog} = Run("complete", "download", [Present]),
+            {ok, GoodBytes} = file:read_file(GoodManifest),
+            ?assertNotEqual(nomatch, binary:match(GoodBytes, <<"present.deb">>)),
+            ?assertNotEqual(nomatch, binary:match(GoodBytes, <<"missing.deb">>)),
+            {ok, AptBytes} = file:read_file(GoodLog),
+            ?assertNotEqual(nomatch, binary:match(AptBytes, <<"missing=1.0">>)),
+            ?assertEqual(nomatch, binary:match(AptBytes, <<"present=1.0">>)),
+            {0, _, UncachedManifest, UncachedLog} = Run("uncached", "both", []),
+            {ok, _} = file:read_file(UncachedManifest),
+            {ok, UncachedArgs} = file:read_file(UncachedLog),
+            ?assertNotEqual(nomatch, binary:match(UncachedArgs, <<"present=1.0">>)),
+            ?assertNotEqual(nomatch, binary:match(UncachedArgs, <<"missing=1.0">>)),
+            {ExtraStatus, ExtraOutput, ExtraManifest, ExtraLog} = Run("extra", "download", [
+                Present, Extra
+            ]),
+            ?assertNotEqual(0, ExtraStatus),
+            ?assertNotEqual(
+                nomatch, binary:match(ExtraOutput, <<"Unexpected cached package identity">>)
+            ),
+            ?assertEqual({error, enoent}, file:read_file_info(ExtraManifest)),
+            ?assertEqual({error, enoent}, file:read_file_info(ExtraLog)),
+            {MissingStatus, MissingOutput, MissingManifest, _} = Run("missing", "skip", [Present]),
+            ?assertNotEqual(0, MissingStatus),
+            ?assertNotEqual(
+                nomatch, binary:match(MissingOutput, <<"Installed package archives do not match">>)
+            ),
+            ?assertEqual({error, enoent}, file:read_file_info(MissingManifest)),
+            Corrupt = filename:join(Base, "corrupt.deb"),
+            ok = file:write_file(Corrupt, <<"invalid archive">>),
+            {CorruptStatus, _, CorruptManifest, _} = Run("corrupt", "download", [Present, Corrupt]),
+            ?assertNotEqual(0, CorruptStatus),
+            ?assertEqual({error, enoent}, file:read_file_info(CorruptManifest)),
+            PreserveManifest = filename:join(Base, "preserve.sha256"),
+            ok = file:write_file(PreserveManifest, <<"existing\n">>),
+            {PreserveStatus, PreserveOutput, PreserveManifest, PreserveLog} = Run(
+                "preserve", "download", [Present]
+            ),
+            ?assertNotEqual(0, PreserveStatus),
+            ?assertNotEqual(nomatch, binary:match(PreserveOutput, <<"Manifest already exists">>)),
+            ?assertEqual({ok, <<"existing\n">>}, file:read_file(PreserveManifest)),
+            ?assertEqual({error, enoent}, file:read_file_info(PreserveLog))
+        after
+            ok = file:del_dir_r(Base)
+        end
+    end}.
+
+hex_archive_comparison_checks_contents_modes_and_paths_test_() ->
+    {timeout, 60, fun() ->
+        Base = filename:absname(
+            filename:join([
+                "_build",
+                "update-fixtures",
+                "hex-compare-" ++
+                    binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(16), lowercase))
+            ])
+        ),
+        ok = filelib:ensure_dir(filename:join(Base, "placeholder")),
+        try
+            Entry = fun(Name, Bytes, Mode, Time) ->
+                {Name, Bytes, #file_info{
+                    size = byte_size(Bytes), type = regular, mode = Mode, mtime = Time
+                }}
+            end,
+            T1 = {{2020, 1, 1}, {0, 0, 0}},
+            T2 = {{2021, 1, 1}, {0, 0, 0}},
+            App1 = Entry(
+                "hex/ebin/hex.app", <<"{application,hex,[{vsn,\"2.7.0\"}]}.\n">>, 8#644, T1
+            ),
+            Data1 = Entry("hex/bin/tool", <<"data">>, 8#755, T1),
+            Write = fun(Name, Entries) ->
+                Path = filename:join(Base, Name ++ ".ez"),
+                {ok, _} = zip:create(Path, Entries, []),
+                Path
+            end,
+            First = Write("first", [App1, Data1]),
+            Same = Write("same", [
+                Entry("hex/bin/tool", <<"data">>, 8#755, T2),
+                Entry("hex/ebin/hex.app", <<"{application,hex,[{vsn,\"2.7.0\"}]}.\n">>, 8#644, T2)
+            ]),
+            Different = Write("different", [App1, Entry("hex/bin/tool", <<"other">>, 8#755, T1)]),
+            Mode = Write("mode", [App1, Entry("hex/bin/tool", <<"data">>, 8#644, T1)]),
+            Missing = Write("missing", [App1]),
+            Unsafe = Write("unsafe", [App1, Entry("hex/../escape", <<"data">>, 8#644, T1)]),
+            Duplicate = Write("duplicate", [App1, App1]),
+            InvalidApp = Write("invalid-app", [Entry("hex/ebin/hex.app", <<"invalid">>, 8#644, T1)]),
+            Symlink = Write("symlink", [App1]),
+            {ok, SymlinkBytes} = file:read_file(Symlink),
+            {CentralOffset, _} = binary:match(SymlinkBytes, <<16#50, 16#4b, 1, 2>>),
+            AttributeOffset = CentralOffset + 38,
+            <<Prefix:AttributeOffset/binary, _:32, Suffix/binary>> = SymlinkBytes,
+            ok = file:write_file(
+                Symlink, <<Prefix/binary, (8#120777 bsl 16):32/little, Suffix/binary>>
+            ),
+            ConflictingName = Write("conflicting-name", [App1]),
+            {ok, ConflictingBytes} = file:read_file(ConflictingName),
+            ok = file:write_file(
+                ConflictingName,
+                binary:replace(ConflictingBytes, <<"hex/ebin/hex.app">>, <<"hex/ebin/fex.app">>)
+            ),
+            BadCrc = Write("bad-crc", [App1]),
+            {ok, CrcBytes} = file:read_file(BadCrc),
+            {CrcCentralOffset, _} = binary:match(CrcBytes, <<16#50, 16#4b, 1, 2>>),
+            <<LocalPrefix:14/binary, _:32, LocalSuffix/binary>> = CrcBytes,
+            LocalBadCrc = <<LocalPrefix/binary, 0:32, LocalSuffix/binary>>,
+            CrcOffset = CrcCentralOffset + 16,
+            <<CrcPrefix:CrcOffset/binary, _:32, CrcSuffix/binary>> = LocalBadCrc,
+            ok = file:write_file(BadCrc, <<CrcPrefix/binary, 0:32, CrcSuffix/binary>>),
+            Run = fun(A, B) -> run_update_cli(["scripts/compare_hex_archives.escript", A, B]) end,
+            {0, Output} = Run(First, Same),
+            Report = json:decode(string:trim(Output)),
+            ?assertEqual(2, maps:get(<<"entry_count">>, Report)),
+            ?assertEqual(<<"2.7.0">>, maps:get(<<"version">>, Report)),
+            ?assertEqual(false, maps:get(<<"independent_provenance">>, Report)),
+            ?assertEqual(64, byte_size(maps:get(<<"normalized_sha256">>, Report))),
+            lists:foreach(
+                fun(Path) ->
+                    {1, _} = Run(First, Path)
+                end,
+                [Different, Mode, Missing]
+            ),
+            lists:foreach(
+                fun(Path) ->
+                    {2, _} = Run(First, Path)
+                end,
+                [
+                    Unsafe,
+                    Duplicate,
+                    InvalidApp,
+                    Symlink,
+                    ConflictingName,
+                    BadCrc,
+                    filename:join(Base, "absent")
+                ]
+            )
+        after
+            ok = file:del_dir_r(Base)
+        end
+    end}.
+
+native_hex_build_isolates_work_and_checks_source_test_() ->
+    {timeout, 60, fun() ->
+        Base = filename:absname(
+            filename:join([
+                "_build",
+                "update-fixtures",
+                "hex-build-" ++
+                    binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(16), lowercase))
+            ])
+        ),
+        SourceDir = filename:join(Base, "source"),
+        Elixir = filename:join(Base, "elixir"),
+        Otp = filename:join(Base, "otp"),
+        ok = filelib:ensure_dir(filename:join([Elixir, "bin", "placeholder"])),
+        ok = file:make_dir(SourceDir),
+        ok = file:make_dir(Otp),
+        try
+            ok = file:write_file(filename:join(SourceDir, "source"), <<"fixture">>),
+            Archive = filename:join(Base, "source.tar"),
+            Tar = open_port({spawn_executable, os:find_executable("tar")}, [
+                binary,
+                exit_status,
+                stderr_to_stdout,
+                use_stdio,
+                {args, ["-cf", Archive, "-C", SourceDir, "."]}
+            ]),
+            {0, _} = plan_output(Tar, <<>>),
+            {ok, ArchiveBytes} = file:read_file(Archive),
+            Hash = binary_to_list(binary:encode_hex(crypto:hash(sha256, ArchiveBytes), lowercase)),
+            Mix = filename:join([Elixir, "bin", "mix"]),
+            ok = file:write_file(Mix, <<
+                "#!/bin/sh\nset -eu\n"
+                "test \"$MIX_ENV\" = prod && test -d \"$HOME\" && test -d \"$MIX_HOME\"\n"
+                "test -d \"$HEX_HOME\" && test \"$1\" = archive.build && test \"$2\" = -o\n"
+                "test \"$(cat source)\" = fixture\n"
+                "if [ \"$MUTATE_SOURCE\" = yes ]; then printf x >> \"$SOURCE_ARCHIVE\"; fi\n"
+                "if [ \"$MUTATE_SOURCE\" = fail ]; then exit 7; fi\n"
+                "printf archive > \"$3\"\n"
+            >>),
+            ok = file:change_mode(Mix, 8#755),
+            Run = fun(Name, Mutation, ExpectedHash) ->
+                Work = filename:join(Base, Name ++ "-work"),
+                Output = filename:join(Base, Name ++ "-output"),
+                ok = file:make_dir(Work),
+                ok = file:make_dir(Output),
+                Port = open_port({spawn_executable, os:find_executable("sh")}, [
+                    binary,
+                    exit_status,
+                    stderr_to_stdout,
+                    use_stdio,
+                    {env, [
+                        {"HEX_SOURCE_SHA256", ExpectedHash},
+                        {"SOURCE_ARCHIVE", Archive},
+                        {"MUTATE_SOURCE", Mutation}
+                    ]},
+                    {args, ["scripts/native-hex-build.sh", Archive, Work, Output, Otp, Elixir]}
+                ]),
+                {Status, OutputBytes} = plan_output(Port, <<>>),
+                {Status, OutputBytes, Work, Output}
+            end,
+            {0, _, Work1, Output1} = Run("one", "no", Hash),
+            {0, _, Work2, Output2} = Run("two", "no", Hash),
+            ?assertNotEqual(Work1, Work2),
+            ?assertEqual({ok, <<"archive">>}, file:read_file(filename:join(Output1, "hex.ez"))),
+            ?assertEqual({ok, <<"archive">>}, file:read_file(filename:join(Output2, "hex.ez"))),
+            {Bad, _, _, BadOutput} = Run("bad", "no", lists:duplicate(64, $0)),
+            ?assertNotEqual(0, Bad),
+            ?assertEqual({error, enoent}, file:read_file_info(filename:join(BadOutput, "hex.ez"))),
+            {Failed, _, _, FailedOutput} = Run("failed", "fail", Hash),
+            ?assertNotEqual(0, Failed),
+            ?assertEqual(
+                {error, enoent}, file:read_file_info(filename:join(FailedOutput, "hex.ez"))
+            ),
+            {Changed, _, _, ChangedOutput} = Run("changed", "yes", Hash),
+            ?assertNotEqual(0, Changed),
+            ?assertEqual(
+                {error, enoent}, file:read_file_info(filename:join(ChangedOutput, "hex.ez"))
+            )
+        after
+            ok = file:del_dir_r(Base)
+        end
+    end}.
+
+native_project_build_isolates_caches_and_preserves_locks_test_() ->
+    {timeout, 60, fun() ->
+        Base = filename:absname(
+            filename:join([
+                "_build",
+                "update-fixtures",
+                "project-build-" ++
+                    binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(16), lowercase))
+            ])
+        ),
+        Input = filename:join(Base, "input"),
+        Project = filename:join(Base, "fixture-project"),
+        Elixir = filename:join(Base, "elixir"),
+        Otp = filename:join(Base, "otp"),
+        ok = filelib:ensure_dir(filename:join([Project, "management", "placeholder"])),
+        ok = filelib:ensure_dir(filename:join([Elixir, "bin", "placeholder"])),
+        ok = filelib:ensure_dir(filename:join([Otp, "bin", "placeholder"])),
+        ok = file:make_dir(Input),
+        try
+            ok = file:write_file(filename:join(Project, "rebar.lock"), <<"rebar lock\n">>),
+            ok = file:write_file(
+                filename:join([Project, "management", "mix.lock"]), <<"mix lock\n">>
+            ),
+            Source = filename:join(Input, "source.tar"),
+            Tar = open_port({spawn_executable, os:find_executable("tar")}, [
+                binary,
+                exit_status,
+                stderr_to_stdout,
+                use_stdio,
+                {args, ["-cf", Source, "-C", Project, "."]}
+            ]),
+            {0, _} = plan_output(Tar, <<>>),
+            Hex = filename:join(Input, "hex.ez"),
+            Ca = filename:join(Input, "ca.crt"),
+            Rebar = filename:join(Input, "rebar3"),
+            Mix = filename:join([Elixir, "bin", "mix"]),
+            Copy = filename:join([Elixir, "bin", "cp"]),
+            ok = file:write_file(Hex, <<"hex fixture">>),
+            ok = file:write_file(Ca, <<"ca fixture">>),
+            ok = file:write_file(Mix, <<
+                "#!/bin/sh\nset -eu\n"
+                "test -d \"$HOME\" && test -d \"$MIX_HOME\" && test -d \"$HEX_HOME\"\n"
+                "case \"$1\" in archive.install) test -f \"$2\";;\n"
+                "deps.get) test \"$MIX_ENV\" = prod; printf package > \"$HEX_HOME/package\";;\n"
+                "*) exit 7;; esac\n"
+            >>),
+            ok = file:change_mode(Mix, 8#755),
+            ok = file:write_file(Copy, <<
+                "#!/bin/sh\nset -eu\n"
+                "if [ \"$MUTATE_LOCK\" = copy-fail ]; then\n"
+                "  case \"$2\" in */release-normalized.tar|*/.release-normalized.tar.tmp)\n"
+                "    printf partial > \"$2\"; exit 7;; esac\n"
+                "fi\n"
+                "exec /bin/cp \"$@\"\n"
+            >>),
+            ok = file:change_mode(Copy, 8#755),
+            ok = file:write_file(Rebar, <<
+                "#!/bin/sh\nset -eu\n"
+                "test \"$1\" = release && test -d \"$REBAR_CACHE_DIR\"\n"
+                "printf package > \"$REBAR_CACHE_DIR/package\"\n"
+                "if [ \"$MUTATE_LOCK\" = yes ]; then printf changed >> rebar.lock; fi\n"
+                "if [ \"$MUTATE_LOCK\" = mix ]; then printf changed >> management/mix.lock; fi\n"
+                "if [ \"$MUTATE_LOCK\" = fail ]; then exit 7; fi\n"
+                "if [ \"$MUTATE_LOCK\" = input ]; then printf changed >> \"$0\"; fi\n"
+                "mkdir -p _build/default/rel/opendsc/bin\n"
+                "printf release > _build/default/rel/opendsc/bin/opendsc\n"
+            >>),
+            ok = file:change_mode(Rebar, 8#755),
+            Hash = fun(Path) ->
+                {ok, Bytes} = file:read_file(Path),
+                binary_to_list(binary:encode_hex(crypto:hash(sha256, Bytes), lowercase))
+            end,
+            Run = fun(Name, Mutation, SourceHash) ->
+                Work = filename:join(Base, Name ++ "-work"),
+                Output = filename:join(Base, Name ++ "-output"),
+                ok = file:make_dir(Work),
+                ok = file:make_dir(Output),
+                case Name of
+                    "existing" ->
+                        ok = file:write_file(filename:join(Output, "sentinel"), <<"preserved">>);
+                    _ ->
+                        ok
+                end,
+                Port = open_port({spawn_executable, os:find_executable("sh")}, [
+                    binary,
+                    exit_status,
+                    stderr_to_stdout,
+                    use_stdio,
+                    {env, [
+                        {"PROJECT_SOURCE_SHA256", SourceHash},
+                        {"REBAR_SHA256", Hash(Rebar)},
+                        {"HEX_ARCHIVE_SHA256", Hash(Hex)},
+                        {"CA_SHA256", Hash(Ca)},
+                        {"MUTATE_LOCK", Mutation}
+                    ]},
+                    {args, ["scripts/native-project-build.sh", Input, Work, Output, Otp, Elixir]}
+                ]),
+                {Status, OutputBytes} = plan_output(Port, <<>>),
+                {Status, OutputBytes, Work, Output}
+            end,
+            {0, _, Work1, Output1} = Run("one", "no", Hash(Source)),
+            {0, _, Work2, Output2} = Run("two", "no", Hash(Source)),
+            {ok, Release1} = file:read_file(filename:join(Output1, "release-normalized.tar")),
+            ?assertEqual(
+                {ok, Release1}, file:read_file(filename:join(Output2, "release-normalized.tar"))
+            ),
+            ?assertEqual(
+                {ok, <<"package">>}, file:read_file(filename:join([Work1, "hex", "package"]))
+            ),
+            ?assertEqual(
+                {ok, <<"package">>}, file:read_file(filename:join([Work2, "hex", "package"]))
+            ),
+            ?assertEqual(
+                {ok, <<"package">>},
+                file:read_file(filename:join([Output1, "hex-cache", "package"]))
+            ),
+            ?assertEqual(
+                {ok, <<"package">>},
+                file:read_file(filename:join([Output2, "rebar-cache", "package"]))
+            ),
+            ?assertNotEqual(Work1, Work2),
+            {BadStatus, _, _, BadOutput} = Run("bad-source", "no", lists:duplicate(64, $0)),
+            ?assertNotEqual(0, BadStatus),
+            ?assertEqual(
+                {error, enoent},
+                file:read_file_info(filename:join(BadOutput, "release-normalized.tar"))
+            ),
+            {ExistingStatus, _, _, ExistingOutput} = Run("existing", "no", Hash(Source)),
+            ?assertNotEqual(0, ExistingStatus),
+            ?assertEqual(
+                {ok, <<"preserved">>}, file:read_file(filename:join(ExistingOutput, "sentinel"))
+            ),
+            {MutatedStatus, _, _, MutatedOutput} = Run("mutated", "yes", Hash(Source)),
+            ?assertNotEqual(0, MutatedStatus),
+            ?assertEqual(
+                {error, enoent},
+                file:read_file_info(filename:join(MutatedOutput, "release-normalized.tar"))
+            ),
+            lists:foreach(
+                fun(Mutation) ->
+                    {Status, _, _, FailedOutput} = Run(Mutation, Mutation, Hash(Source)),
+                    ?assertNotEqual(0, Status),
+                    ?assertEqual(
+                        {error, enoent},
+                        file:read_file_info(
+                            filename:join(FailedOutput, "release-normalized.tar")
+                        )
+                    )
+                end,
+                ["mix", "fail", "copy-fail", "input"]
+            )
+        after
+            ok = file:del_dir_r(Base)
+        end
+    end}.
+
+native_otp_builder_rejects_bad_source_before_work_test_() ->
+    {timeout, 30, fun() ->
+        with_update_fixture_data(<<"not an OTP source archive">>, fun(Archive) ->
+            Work = Archive ++ ".native-otp-work",
+            Args = [
+                "scripts/build_native_otp.escript",
+                "--base-image",
+                "docker.io/library/ubuntu@sha256:" ++ lists:duplicate(64, $a),
+                "--snapshot",
+                "20261119T000000Z",
+                "--ca-bundle",
+                Archive,
+                "--otp-source",
+                Archive,
+                "--project-dir",
+                ".",
+                "--work",
+                Work
+            ],
+            {2, Output} = run_update_cli(Args),
+            ?assertNotEqual(
+                nomatch, binary:match(Output, <<"OTP source archive digest mismatch">>)
+            ),
+            ?assertEqual({error, enoent}, file:read_file_info(Work)),
+            ?assertEqual({ok, <<"not an OTP source archive">>}, file:read_file(Archive))
+        end)
+    end}.
+
+native_otp_builder_rejects_mismatched_builds_test_() ->
+    {timeout, 180, fun() ->
+        Base = filename:absname(
+            filename:join([
+                "_build",
+                "update-fixtures",
+                "otp-build-" ++
+                    binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(16), lowercase))
+            ])
+        ),
+        Scripts = filename:join(Base, "scripts"),
+        Bin = filename:join(Base, "bin"),
+        Project = filename:join(Base, "project"),
+        ElixirProject = filename:join(Base, "elixir"),
+        HexProject = filename:join(Base, "hex"),
+        Config = filename:join(Project, "config"),
+        Source = filename:join(Base, "otp.tar.gz"),
+        Ca = filename:join(Base, "ca.crt"),
+        ok = filelib:ensure_dir(filename:join(Scripts, "placeholder")),
+        ok = file:make_dir(Bin),
+        ok = file:make_dir(Project),
+        ok = file:make_dir(ElixirProject),
+        ok = file:make_dir(HexProject),
+        ok = file:make_dir(Config),
+        try
+            lists:foreach(
+                fun(Name) ->
+                    {ok, _} = file:copy(
+                        filename:join("scripts", Name), filename:join(Scripts, Name)
+                    )
+                end,
+                [
+                    "build_native_otp.escript",
+                    "build_native_environment.escript",
+                    "native-builder.Containerfile",
+                    "native-package-archives.sh",
+                    "native-otp-build.sh",
+                    "native-elixir-build.sh",
+                    "native-hex-build.sh",
+                    "compare_hex_archives.escript",
+                    "dependencies.escript"
+                ]
+            ),
+            SourceBytes = <<"synthetic OTP source">>,
+            SourceHash = binary_to_list(
+                binary:encode_hex(crypto:hash(sha256, SourceBytes), lowercase)
+            ),
+            Git = os:find_executable("git"),
+            GitRunIn = fun(Dir, Args) ->
+                GitPort = open_port({spawn_executable, Git}, [
+                    binary, exit_status, stderr_to_stdout, use_stdio, {cd, Dir}, {args, Args}
+                ]),
+                plan_output(GitPort, <<>>)
+            end,
+            GitRun = fun(Args) -> GitRunIn(Project, Args) end,
+            ElixirGit = fun(Args) -> GitRunIn(ElixirProject, Args) end,
+            {0, _} = ElixirGit(["init"]),
+            {0, _} = ElixirGit([
+                "remote", "add", "origin", "https://github.com/elixir-lang/elixir.git"
+            ]),
+            ok = file:write_file(filename:join(ElixirProject, "VERSION"), <<"1.20.5\n">>),
+            {0, _} = ElixirGit(["add", "VERSION"]),
+            {0, _} = ElixirGit([
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.invalid",
+                "commit",
+                "-m",
+                "fixture"
+            ]),
+            {0, ElixirRevision} = ElixirGit(["rev-parse", "HEAD"]),
+            HexGit = fun(Args) -> GitRunIn(HexProject, Args) end,
+            {0, _} = HexGit(["init"]),
+            {0, _} = HexGit(["remote", "add", "origin", "https://github.com/hexpm/hex.git"]),
+            ok = file:write_file(filename:join(HexProject, "mix.exs"), <<"hex fixture\n">>),
+            {0, _} = HexGit(["add", "mix.exs"]),
+            {0, _} = HexGit([
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.invalid",
+                "commit",
+                "-m",
+                "hex fixture"
+            ]),
+            {0, HexRevision} = HexGit(["rev-parse", "HEAD"]),
+            HexArchive = filename:join(Base, "hex.ez"),
+            DifferentHexArchive = filename:join(Base, "different-hex.ez"),
+            {ok, _} = zip:create(
+                HexArchive, [{"hex/ebin/hex.app", <<"{application,hex,[{vsn,\"2.7.0\"}]}.\n">>}], []
+            ),
+            {ok, _} = zip:create(
+                DifferentHexArchive,
+                [{"hex/ebin/hex.app", <<"{application,hex,[{vsn,\"2.7.1\"}]}.\n">>}],
+                []
+            ),
+            Lock = #{
+                otp_release => #{
+                    version => "29.1.2",
+                    source_root => "otp_src_29.1.2",
+                    source_sha256 => SourceHash
+                },
+                management => #{
+                    elixir_runtime => #{
+                        version => "1.20.5",
+                        source_repository => "https://github.com/elixir-lang/elixir.git",
+                        source_revision => binary_to_list(string:trim(ElixirRevision))
+                    },
+                    hex_bootstrap => #{
+                        version => "2.7.0",
+                        source_repository => "https://github.com/hexpm/hex.git",
+                        source_revision => binary_to_list(string:trim(HexRevision))
+                    }
+                }
+            },
+            LockPath = filename:join(Config, "tooling.lock"),
+            ok = file:write_file(LockPath, io_lib:format("~tp.~n", [Lock])),
+            {0, _} = GitRun(["init"]),
+            {0, _} = GitRun(["remote", "add", "origin", "https://github.com/bertuola/OpenDSC.git"]),
+            {0, _} = GitRun(["add", "config/tooling.lock"]),
+            {0, _} = GitRun([
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.invalid",
+                "commit",
+                "-m",
+                "fixture"
+            ]),
+            ok = file:write_file(Source, SourceBytes),
+            ok = file:write_file(Ca, <<"-----BEGIN CERTIFICATE-----\nfixture\n">>),
+            Podman = filename:join(Bin, "podman"),
+            RealPodman = os:find_executable("podman"),
+            ok = file:write_file(Podman, <<
+                "#!/bin/sh\n"
+                "if [ \"$MISMATCH\" = real-reuse ]; then\n"
+                "  for arg in \"$@\"; do if [ \"$arg\" = /input/build.sh ]; then exit 92; fi; done\n"
+                "  exec \"$REAL_PODMAN\" \"$@\"\n"
+                "fi\n"
+                "if [ \"$1\" = image ] && [ \"$2\" = inspect ]; then\n"
+                "  if [ \"$MISMATCH\" = reuse-platform ]; then echo linux/arm64; else echo linux/amd64; fi\n"
+                "  exit 0\n"
+                "fi\n"
+                "if [ \"$1\" = build ]; then\n"
+                "  case \"$MISMATCH\" in reuse*) exit 91;; esac\n"
+                "  while [ \"$1\" != --iidfile ]; do shift; done\n"
+                "  shift; printf 'sha256:%064d\\n' 0 > \"$1\"; exit 0\n"
+                "fi\n"
+                "for arg in \"$@\"; do\n"
+                "  case \"$arg\" in /usr/share/opendsc-builder/*)\n"
+                "    if [ \"$MISMATCH\" = reuse-tamper ]; then echo altered; else echo evidence; fi\n"
+                "    exit 0;; esac\n"
+                "  if [ \"$arg\" = /input/build.sh ]; then\n"
+                "    printf '%s\\n' \"$*\" >> \"$PODMAN_LOG\"\n"
+                "    if [ \"$MISMATCH\" = reuse-changed ]; then printf x >> \"$REUSE_EVIDENCE\"; fi\n"
+                "  fi\n"
+                "  if [ \"$arg\" = /input/build.sh ] && [ \"$MISMATCH\" = overflow ]; then\n"
+                "    head -c 34000000 /dev/zero; exit 0\n"
+                "  fi\n"
+                "  case \"$arg\" in\n"
+                "    type=bind,src=*,dst=/output,rw) output=${arg#type=bind,src=}; output=${output%,dst=/output,rw};;\n"
+                "    HEX_SOURCE_SHA256=*) is_hex=yes;;\n"
+                "  esac\n"
+                "done\n"
+                "if [ \"${is_hex:-no}\" = yes ]; then\n"
+                "  printf '%s\\n' \"$*\" >> \"$PODMAN_LOG\"\n"
+                "  case \"$output:$MISMATCH\" in */hex-run-1:hex-source-tamper) "
+                "printf x >> \"$STAGED_HEX\";; esac\n"
+                "  case \"$output:$MISMATCH\" in */hex-run-2:hex) cp \"$DIFFERENT_HEX\" \"$output/hex.ez\";;\n"
+                "    *:hex-version) cp \"$DIFFERENT_HEX\" \"$output/hex.ez\";;\n"
+                "    *) cp \"$FIXTURE_HEX\" \"$output/hex.ez\";; esac\n"
+                "fi\n"
+                "exit 0\n"
+            >>),
+            ok = file:change_mode(Podman, 8#755),
+            Tar = filename:join(Bin, "tar"),
+            ok = file:write_file(Tar, <<
+                "#!/bin/sh\n"
+                "while [ \"$1\" != -cf ]; do shift; done\n"
+                "shift\n"
+                "if [ \"$MISMATCH\" = script ]; then printf x >> \"$STAGED_SCRIPT\"; fi\n"
+                "if [ \"$MISMATCH\" = snapshot ]; then printf x >> \"$SOURCE_SNAPSHOT\"; fi\n"
+                "case \"$1:$MISMATCH\" in */elixir-run-2/elixir-normalized.tar:elixir-tamper)"
+                " printf x >> \"$ELIXIR_FIRST_ARCHIVE\";; esac\n"
+                "case \"$1:$MISMATCH\" in */run-2/otp-normalized.tar:yes|"
+                "*/elixir-run-2/elixir-normalized.tar:elixir) echo different > \"$1\";;"
+                " *) echo same > \"$1\";; esac\n"
+            >>),
+            ok = file:change_mode(Tar, 8#755),
+            Run = fun(Work, Mismatch, ExtraArgs) ->
+                {BaseImage, CaBundle} =
+                    case Mismatch of
+                        "real-reuse" ->
+                            RealEnvironment = os:getenv("OPENDSC_TEST_REUSE_ENVIRONMENT"),
+                            {ok, RealReport} = file:read_file(
+                                filename:join(RealEnvironment, "environment.json")
+                            ),
+                            {
+                                binary_to_list(maps:get(<<"base_image">>, json:decode(RealReport))),
+                                filename:join(RealEnvironment, "bootstrap-ca.crt")
+                            };
+                        _ ->
+                            {"docker.io/library/ubuntu@sha256:" ++ lists:duplicate(64, $a), Ca}
+                    end,
+                Port = open_port({spawn_executable, os:find_executable("escript")}, [
+                    binary,
+                    exit_status,
+                    stderr_to_stdout,
+                    use_stdio,
+                    {env, [
+                        {"PATH", Bin ++ ":" ++ os:getenv("PATH")},
+                        {"MISMATCH", Mismatch},
+                        {"STAGED_SCRIPT", filename:join(Work, "native-otp-build.sh")},
+                        {"SOURCE_SNAPSHOT", filename:join(Work, "source.tar")},
+                        {"ELIXIR_FIRST_ARCHIVE",
+                            filename:join([Work, "elixir-run-1", "elixir-normalized.tar"])},
+                        {"PODMAN_LOG", filename:join(Base, "podman.log")},
+                        {"REAL_PODMAN", RealPodman},
+                        {"REUSE_EVIDENCE",
+                            filename:join([Base, "matching", "environment", "packages.tsv"])},
+                        {"PROJECT_DIR", Project},
+                        {"REAL_GIT", Git},
+                        {"FIXTURE_HEX", HexArchive},
+                        {"DIFFERENT_HEX", DifferentHexArchive},
+                        {"STAGED_HEX", filename:join(Work, "hex.tar")}
+                    ]},
+                    {args,
+                        [
+                            filename:join(Scripts, "build_native_otp.escript"),
+                            "--base-image",
+                            BaseImage,
+                            "--snapshot",
+                            "20261119T000000Z",
+                            "--ca-bundle",
+                            CaBundle,
+                            "--otp-source",
+                            Source,
+                            "--project-dir",
+                            Project,
+                            "--work",
+                            Work
+                        ] ++ ExtraArgs}
+                ]),
+                plan_output(Port, <<>>)
+            end,
+            BadWork = filename:join(Base, "different"),
+            {2, Error} = Run(BadWork, "yes", []),
+            ?assertNotEqual(nomatch, binary:match(Error, <<"OTP build artifacts differ">>)),
+            ?assertEqual(
+                {error, enoent}, file:read_file_info(filename:join(BadWork, "otp-build.json"))
+            ),
+            OverflowWork = filename:join(Base, "overflow"),
+            {2, OverflowError} = Run(OverflowWork, "overflow", []),
+            ?assertNotEqual(nomatch, binary:match(OverflowError, <<"output exceeded">>)),
+            {ok, OverflowLog} = file:read_file_info(
+                filename:join([OverflowWork, "run-1", "build.log"])
+            ),
+            ?assert(element(2, OverflowLog) > 0),
+            ?assertEqual(
+                {error, enoent}, file:read_file_info(filename:join(OverflowWork, "otp-build.json"))
+            ),
+            TamperedWork = filename:join(Base, "tampered"),
+            {2, TamperError} = Run(TamperedWork, "script", []),
+            ?assertNotEqual(
+                nomatch, binary:match(TamperError, <<"Staged OTP build script changed">>)
+            ),
+            ?assertEqual(
+                {error, enoent}, file:read_file_info(filename:join(TamperedWork, "otp-build.json"))
+            ),
+            SnapshotWork = filename:join(Base, "tampered-snapshot"),
+            {2, SnapshotError} = Run(SnapshotWork, "snapshot", []),
+            ?assertNotEqual(
+                nomatch, binary:match(SnapshotError, <<"Project source snapshot changed">>)
+            ),
+            ?assertEqual(
+                {error, enoent}, file:read_file_info(filename:join(SnapshotWork, "otp-build.json"))
+            ),
+            GoodWork = filename:join(Base, "matching"),
+            {0, _} = Run(GoodWork, "no", ["--environment-timeout", "3600"]),
+            {ok, ReportBytes} = file:read_file(filename:join(GoodWork, "otp-build.json")),
+            Report = json:decode(ReportBytes),
+            ?assertEqual(false, maps:get(<<"complete_inventory">>, Report)),
+            ?assertEqual(false, maps:get(<<"independent_provenance">>, Report)),
+            ?assertEqual(40, byte_size(maps:get(<<"source_revision">>, Report))),
+            ReusedWork = filename:join(Base, "reused"),
+            Environment = filename:join(GoodWork, "environment"),
+            {0, _} = Run(ReusedWork, "reuse", ["--reuse-environment", Environment]),
+            {ok, ReusedBytes} = file:read_file(filename:join(ReusedWork, "otp-build.json")),
+            ReusedReport = json:decode(ReusedBytes),
+            ?assertEqual(true, maps:get(<<"builder_environment_reused">>, ReusedReport)),
+            ?assertEqual(false, maps:get(<<"independent_provenance">>, ReusedReport)),
+            {ok, PodmanLog} = file:read_file(filename:join(Base, "podman.log")),
+            ?assertNotEqual(nomatch, binary:match(PodmanLog, <<"--pull=never --network none">>)),
+            ?assertNotEqual(
+                nomatch, binary:match(PodmanLog, list_to_binary(filename:join(ReusedWork, "run-1")))
+            ),
+            ?assertNotEqual(
+                nomatch, binary:match(PodmanLog, list_to_binary(filename:join(ReusedWork, "run-2")))
+            ),
+            TamperedImageWork = filename:join(Base, "reused-image-tampered"),
+            {2, ImageError} = Run(TamperedImageWork, "reuse-tamper", [
+                "--reuse-environment", Environment
+            ]),
+            ?assertNotEqual(
+                nomatch, binary:match(ImageError, <<"Builder image evidence mismatch">>)
+            ),
+            ?assertEqual(
+                {error, enoent},
+                file:read_file_info(filename:join(TamperedImageWork, "otp-build.json"))
+            ),
+            UnsupportedWork = filename:join(Base, "reused-unsupported-platform"),
+            {2, PlatformError} = Run(UnsupportedWork, "reuse-platform", [
+                "--reuse-environment", Environment
+            ]),
+            ?assertNotEqual(
+                nomatch, binary:match(PlatformError, <<"Unsupported builder image platform">>)
+            ),
+            ?assertEqual(
+                {error, enoent},
+                file:read_file_info(filename:join(UnsupportedWork, "otp-build.json"))
+            ),
+            EvidencePath = filename:join(Environment, "packages.tsv"),
+            {ok, EvidenceBytes} = file:read_file(EvidencePath),
+            ok = file:delete(EvidencePath),
+            MissingEvidenceWork = filename:join(Base, "reused-evidence-missing"),
+            {2, MissingEvidenceError} = Run(MissingEvidenceWork, "reuse", [
+                "--reuse-environment", Environment
+            ]),
+            ?assertNotEqual(
+                nomatch, binary:match(MissingEvidenceError, <<"Invalid builder evidence file">>)
+            ),
+            ?assertEqual(
+                {error, enoent},
+                file:read_file_info(filename:join(MissingEvidenceWork, "otp-build.json"))
+            ),
+            ok = file:write_file(EvidencePath, EvidenceBytes),
+            ok = file:write_file(EvidencePath, <<"tampered">>),
+            TamperedEvidenceWork = filename:join(Base, "reused-evidence-tampered"),
+            {2, EvidenceError} = Run(TamperedEvidenceWork, "reuse", [
+                "--reuse-environment", Environment
+            ]),
+            ?assertNotEqual(nomatch, binary:match(EvidenceError, <<"Builder evidence mismatch">>)),
+            ?assertEqual(
+                {error, enoent},
+                file:read_file_info(filename:join(TamperedEvidenceWork, "otp-build.json"))
+            ),
+            ok = file:write_file(EvidencePath, EvidenceBytes),
+            ChangedEvidenceWork = filename:join(Base, "reused-evidence-changed"),
+            {2, ChangedError} = Run(ChangedEvidenceWork, "reuse-changed", [
+                "--reuse-environment", Environment
+            ]),
+            ?assertNotEqual(
+                nomatch, binary:match(ChangedError, <<"Builder evidence changed during execution">>)
+            ),
+            ?assertEqual(
+                {error, enoent},
+                file:read_file_info(filename:join(ChangedEvidenceWork, "otp-build.json"))
+            ),
+            ok = file:write_file(EvidencePath, EvidenceBytes),
+            case os:getenv("OPENDSC_TEST_REUSE_ENVIRONMENT") of
+                false ->
+                    ok;
+                RealEnvironmentPath ->
+                    RealWork = filename:join(Base, "real-reused-image"),
+                    {2, RealError} = Run(RealWork, "real-reuse", [
+                        "--reuse-environment", RealEnvironmentPath
+                    ]),
+                    ?assertNotEqual(nomatch, binary:match(RealError, <<"OTP build failed">>)),
+                    ?assertEqual(
+                        {error, enoent},
+                        file:read_file_info(filename:join(RealWork, "otp-build.json"))
+                    )
+            end,
+            {2, _} = Run(GoodWork, "no", []),
+            ?assertEqual(
+                {ok, ReportBytes}, file:read_file(filename:join(GoodWork, "otp-build.json"))
+            ),
+            ElixirWork = filename:join(Base, "wrong-elixir"),
+            {2, ElixirError} = Run(ElixirWork, "no", ["--elixir-dir", Project]),
+            ?assertNotEqual(
+                nomatch, binary:match(ElixirError, <<"Elixir source identity mismatch">>)
+            ),
+            ?assertEqual(
+                {error, enoent}, file:read_file_info(filename:join(ElixirWork, "otp-build.json"))
+            ),
+            ElixirMismatchWork = filename:join(Base, "elixir-mismatch"),
+            {2, ElixirMismatch} = Run(ElixirMismatchWork, "elixir", ["--elixir-dir", ElixirProject]),
+            ?assertNotEqual(
+                nomatch, binary:match(ElixirMismatch, <<"Elixir build artifacts differ">>)
+            ),
+            ?assertEqual(
+                {error, enoent},
+                file:read_file_info(filename:join(ElixirMismatchWork, "otp-build.json"))
+            ),
+            ElixirTamperWork = filename:join(Base, "elixir-tampered"),
+            {2, ElixirTamper} = Run(ElixirTamperWork, "elixir-tamper", [
+                "--elixir-dir", ElixirProject
+            ]),
+            ?assertNotEqual(
+                nomatch, binary:match(ElixirTamper, <<"Elixir build archives changed">>)
+            ),
+            ?assertEqual(
+                {error, enoent},
+                file:read_file_info(filename:join(ElixirTamperWork, "otp-build.json"))
+            ),
+            ElixirGoodWork = filename:join(Base, "elixir-matching"),
+            {0, _} = Run(ElixirGoodWork, "no", ["--elixir-dir", ElixirProject]),
+            {ok, ElixirReportBytes} = file:read_file(
+                filename:join(ElixirGoodWork, "otp-build.json")
+            ),
+            #{<<"elixir">> := #{<<"source_revision">> := ElixirRevisionValue}} =
+                json:decode(ElixirReportBytes),
+            ?assertEqual(string:trim(ElixirRevision), ElixirRevisionValue),
+            HexArgs = ["--elixir-dir", ElixirProject, "--hex-dir", HexProject],
+            HexNoElixirWork = filename:join(Base, "hex-no-elixir"),
+            {2, NoElixirError} = Run(HexNoElixirWork, "no", ["--hex-dir", HexProject]),
+            ?assertNotEqual(nomatch, binary:match(NoElixirError, <<"requires an Elixir">>)),
+            HexWrongSourceWork = filename:join(Base, "hex-wrong-source"),
+            {2, WrongSourceError} = Run(HexWrongSourceWork, "no", [
+                "--elixir-dir", ElixirProject, "--hex-dir", ElixirProject
+            ]),
+            ?assertNotEqual(
+                nomatch, binary:match(WrongSourceError, <<"Hex source identity mismatch">>)
+            ),
+            HexMismatchWork = filename:join(Base, "hex-mismatch"),
+            {2, HexMismatch} = Run(HexMismatchWork, "hex", HexArgs),
+            ?assertNotEqual(nomatch, binary:match(HexMismatch, <<"Hex build artifacts differ">>)),
+            ?assertEqual(
+                {error, enoent},
+                file:read_file_info(filename:join(HexMismatchWork, "otp-build.json"))
+            ),
+            HexVersionWork = filename:join(Base, "hex-version"),
+            {2, HexVersionError} = Run(HexVersionWork, "hex-version", HexArgs),
+            ?assertNotEqual(
+                nomatch, binary:match(HexVersionError, <<"Hex archive version mismatch">>)
+            ),
+            ?assertEqual(
+                {error, enoent},
+                file:read_file_info(filename:join(HexVersionWork, "otp-build.json"))
+            ),
+            HexTamperWork = filename:join(Base, "hex-tampered-source"),
+            {2, HexTamperError} = Run(HexTamperWork, "hex-source-tamper", HexArgs),
+            ?assertNotEqual(
+                nomatch, binary:match(HexTamperError, <<"Hex source snapshot changed">>)
+            ),
+            ?assertEqual(
+                {error, enoent},
+                file:read_file_info(filename:join(HexTamperWork, "otp-build.json"))
+            ),
+            HexGoodWork = filename:join(Base, "hex-matching"),
+            {0, _} = Run(HexGoodWork, "no", HexArgs),
+            {ok, HexReportBytes} = file:read_file(filename:join(HexGoodWork, "otp-build.json")),
+            #{
+                <<"hex">> := #{<<"source_revision">> := HexRevisionValue, <<"entry_count">> := 1},
+                <<"independent_provenance">> := false
+            } = json:decode(HexReportBytes),
+            ?assertEqual(string:trim(HexRevision), HexRevisionValue),
+            {ok, HexLog} = file:read_file(filename:join(Base, "podman.log")),
+            ?assertNotEqual(
+                nomatch,
+                binary:match(
+                    HexLog, list_to_binary(filename:join(HexGoodWork, "hex-run-1"))
+                )
+            ),
+            ?assertNotEqual(
+                nomatch,
+                binary:match(
+                    HexLog, list_to_binary(filename:join(HexGoodWork, "hex-run-2"))
+                )
+            ),
+            {ok, ElixirLog} = file:read_file(filename:join(Base, "podman.log")),
+            ?assertNotEqual(
+                nomatch,
+                binary:match(
+                    ElixirLog, list_to_binary(filename:join(ElixirGoodWork, "elixir-run-1"))
+                )
+            ),
+            ?assertNotEqual(
+                nomatch,
+                binary:match(
+                    ElixirLog, list_to_binary(filename:join(ElixirGoodWork, "elixir-run-2"))
+                )
+            ),
+            ok = file:write_file(LockPath, <<"\n% new revision\n">>, [append]),
+            {0, _} = GitRun(["add", "config/tooling.lock"]),
+            {0, _} = GitRun([
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.invalid",
+                "commit",
+                "-m",
+                "second fixture"
+            ]),
+            {0, _} = GitRun(["branch", "fixture-next"]),
+            {0, _} = GitRun(["switch", "--detach", "HEAD^"]),
+            {0, PreviousHead} = GitRun(["rev-parse", "HEAD"]),
+            GitWrapper = filename:join(Bin, "git"),
+            ok = file:write_file(GitWrapper, <<
+                "#!/bin/sh\n"
+                "if [ \"$MISMATCH\" = lock ] && [ \"$1\" = rev-parse ]"
+                " && [ \"$2\" = --show-toplevel ]; then\n"
+                "  \"$REAL_GIT\" -C \"$PROJECT_DIR\" switch --detach fixture-next >/dev/null 2>&1 || exit 1\n"
+                "fi\n"
+                "exec \"$REAL_GIT\" \"$@\"\n"
+            >>),
+            ok = file:change_mode(GitWrapper, 8#755),
+            LockWork = filename:join(Base, "changed-revision"),
+            LockResult = Run(LockWork, "lock", []),
+            {0, CurrentHead} = GitRun(["rev-parse", "HEAD"]),
+            ?assertNotEqual(PreviousHead, CurrentHead),
+            {2, LockError} = LockResult,
+            ?assertNotEqual(
+                nomatch,
+                binary:match(LockError, <<"OTP lock differs from project source snapshot">>)
+            ),
+            ?assertEqual(
+                {error, enoent}, file:read_file_info(filename:join(LockWork, "otp-build.json"))
+            ),
+            ok = file:write_file(LockPath, <<"\n">>, [append]),
+            DirtyWork = filename:join(Base, "dirty"),
+            {2, DirtyError} = Run(DirtyWork, "no", []),
+            ?assertNotEqual(
+                nomatch, binary:match(DirtyError, <<"Project source snapshot failed">>)
+            ),
+            ?assertEqual(
+                {error, enoent}, file:read_file_info(filename:join(DirtyWork, "otp-build.json"))
+            )
+        after
+            ok = file:del_dir_r(Base)
+        end
+    end}.
 
 management_hex_discovery_reconciles_aliases_test_() ->
     {timeout, 120, fun() ->
@@ -750,7 +2161,7 @@ otp_release_upstream_errors_and_pin_changes_fail_closed_test_() ->
             ),
             ok = file:write_file(Curl, [
                 "#!/bin/sh\nprintf '\\n% changed\\n' >> config/tooling.lock\n",
-                "printf 'Dist: noble\\nVersion: 24.04 LTS\\nSupported: 1\\n'\n"
+                "printf 'Dist: resolute\\nVersion: 26.04 LTS\\nSupported: 1\\n'\n"
             ]),
             UbuntuPort = open_port({spawn_executable, os:find_executable("escript")}, [
                 binary,
@@ -868,7 +2279,24 @@ ubuntu_release_discovery_keeps_migrations_unsupported_test() ->
     ).
 
 ubuntu_package_discovery_requires_complete_consistent_lock_test() ->
-    {ok, [Lock]} = file:consult("config/tooling.lock"),
+    Package = fun(Name, Source) ->
+        #{
+            name => Name, version => "1.0", source_package => Source, source_version => "1.0"
+        }
+    end,
+    Lock = #{
+        otp_release => #{
+            native_system => #{
+                distribution => "ubuntu",
+                release => "24.04",
+                architecture => "amd64",
+                packages => [Package("libc6", "glibc")]
+            },
+            build_runtime => #{native_system => #{packages => [Package("libssl3t64", "openssl")]}},
+            launcher => #{packages => [Package("dash", "dash")]},
+            nss => #{packages => [Package("libnss-systemd", "systemd")]}
+        }
+    },
     {ok, <<"24.04">>, <<"amd64">>, Packages} = update_logic_ubuntu_package_pins(Lock),
     ?assert(
         lists:any(
@@ -943,7 +2371,7 @@ ubuntu_lock_snapshot_requires_one_valid_term_test() ->
     ?assertMatch({error, _}, update_logic_lock_snapshot(<<"not_a_map.">>)),
     ?assertMatch({error, _}, update_logic_lock_snapshot(<<255>>)).
 
-ubuntu_package_discovery_rejects_changed_lock_test_() ->
+ubuntu_package_discovery_rejects_unavailable_observation_test_() ->
     {timeout, 30, fun() ->
         BuildDir =
             case os:getenv("REBAR_BASE_DIR") of
@@ -1012,7 +2440,7 @@ ubuntu_package_discovery_rejects_changed_lock_test_() ->
             ]),
             {Status, Output} = plan_output(Port, <<>>),
             ?assertNotEqual(0, Status),
-            ?assertNotEqual(nomatch, binary:match(Output, <<"tooling lock changed">>)),
+            ?assertNotEqual(nomatch, binary:match(Output, <<"no distribution image is pinned">>)),
             ?assertEqual(nomatch, binary:match(Output, <<"\"packages\"">>)),
             ?assertEqual({error, enoent}, file:read_file(OutputPath))
         after
@@ -1130,103 +2558,10 @@ ubuntu_package_candidate_output_must_match_complete_inventory_test() ->
         )
     ).
 
-ubuntu_package_discovery_fixture_is_observational_test_() ->
+ubuntu_package_discovery_without_native_evidence_fails_closed_test_() ->
     {timeout, 30, fun() ->
-        {ok, [Lock]} = file:consult("config/tooling.lock"),
-        {ok, _, _, Pins} = update_logic_ubuntu_package_pins(Lock),
         Before = file:read_file("config/tooling.lock"),
-        Hash = <<"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef">>,
-        Rows = [
-            [
-                Name,
-                <<"\t">>,
-                Version,
-                <<"\tequal\t">>,
-                Source,
-                <<"\t">>,
-                SourceVersion,
-                <<"\t">>,
-                Hash,
-                <<"\tmetadata-only\n">>
-            ]
-         || {Name, Version, Source, SourceVersion} <- Pins
-        ],
-        with_update_fixture_data(iolist_to_binary(Rows), fun(Path) ->
-            Port = open_port({spawn_executable, os:find_executable("escript")}, [
-                binary,
-                exit_status,
-                stderr_to_stdout,
-                use_stdio,
-                {args, ["scripts/check_updates.escript", "ubuntu-packages", "--fixture", Path]}
-            ]),
-            {0, Output} = plan_output(Port, <<>>),
-            Report = json:decode(string:trim(Output)),
-            ?assertEqual(<<"fixture">>, maps:get(<<"source">>, Report)),
-            ?assertEqual(<<"observational-only">>, maps:get(<<"status">>, Report)),
-            {ok, LockBytes} = Before,
-            ?assertEqual(
-                string:lowercase(binary:encode_hex(crypto:hash(sha256, LockBytes))),
-                maps:get(<<"tooling_lock_sha256">>, Report)
-            ),
-            [Observation] = maps:get(<<"observations">>, Report),
-            RawObservation = maps:get(<<"raw">>, Observation),
-            ?assertEqual(iolist_to_binary(Rows), RawObservation),
-            ?assertEqual(
-                string:lowercase(binary:encode_hex(crypto:hash(sha256, RawObservation))),
-                maps:get(<<"sha256">>, Observation)
-            ),
-            ?assertEqual(length(Pins), length(maps:get(<<"packages">>, Report)))
-        end),
         with_update_fixture_data(<<"incomplete\n">>, fun(Path) ->
-            Port = open_port({spawn_executable, os:find_executable("escript")}, [
-                binary,
-                exit_status,
-                stderr_to_stdout,
-                use_stdio,
-                {args, ["scripts/check_updates.escript", "ubuntu-packages", "--fixture", Path]}
-            ]),
-            {Status, Output} = plan_output(Port, <<>>),
-            ?assertNotEqual(0, Status),
-            ?assertNotEqual(nomatch, binary:match(Output, <<"incomplete or invalid">>))
-        end),
-        Forged = binary:replace(
-            iolist_to_binary(Rows), <<"metadata-only">>, <<"archive-verified">>, [global]
-        ),
-        with_update_fixture_data(Forged, fun(Path) ->
-            Port = open_port({spawn_executable, os:find_executable("escript")}, [
-                binary,
-                exit_status,
-                stderr_to_stdout,
-                use_stdio,
-                {args, ["scripts/check_updates.escript", "ubuntu-packages", "--fixture", Path]}
-            ]),
-            {Status, _} = plan_output(Port, <<>>),
-            ?assertNotEqual(0, Status)
-        end),
-        ?assertEqual(Before, file:read_file("config/tooling.lock"))
-    end}.
-
-ubuntu_package_report_output_is_atomic_and_non_overwriting_test_() ->
-    {timeout, 30, fun() ->
-        {ok, [Lock]} = file:consult("config/tooling.lock"),
-        {ok, _, _, Pins} = update_logic_ubuntu_package_pins(Lock),
-        Hash = <<"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef">>,
-        Rows = [
-            [
-                Name,
-                <<"\t">>,
-                Version,
-                <<"\tequal\t">>,
-                Source,
-                <<"\t">>,
-                SourceVersion,
-                <<"\t">>,
-                Hash,
-                <<"\tmetadata-only\n">>
-            ]
-         || {Name, Version, Source, SourceVersion} <- Pins
-        ],
-        with_update_fixture_data(iolist_to_binary(Rows), fun(Path) ->
             OutputPath = Path ++ ".report",
             Args = [
                 "scripts/check_updates.escript",
@@ -1238,22 +2573,16 @@ ubuntu_package_report_output_is_atomic_and_non_overwriting_test_() ->
             ],
             ok = file:write_file(OutputPath, <<"existing">>, [exclusive]),
             try
-                {Status1, _} = run_update_cli(Args),
-                ?assertNotEqual(0, Status1),
+                {Status, Output} = run_update_cli(Args),
+                ?assertNotEqual(0, Status),
+                ?assertNotEqual(
+                    nomatch, binary:match(Output, <<"incomplete Ubuntu package inventory">>)
+                ),
                 ?assertEqual({ok, <<"existing">>}, file:read_file(OutputPath)),
                 ok = file:delete(OutputPath),
-                ok = file:make_symlink(Path, OutputPath),
-                {StatusLink, _} = run_update_cli(Args),
-                ?assertNotEqual(0, StatusLink),
-                ?assertEqual({ok, Path}, file:read_link(OutputPath)),
-                ?assertEqual({ok, iolist_to_binary(Rows)}, file:read_file(Path)),
-                ok = file:delete(OutputPath),
-                {0, _} = run_update_cli(Args),
-                {ok, ReportBytes} = file:read_file(OutputPath),
-                Report = json:decode(string:trim(ReportBytes)),
-                ?assertEqual(<<"fixture">>, maps:get(<<"source">>, Report)),
-                ?assertEqual(<<"observational-only">>, maps:get(<<"status">>, Report)),
-                ?assertEqual(length(Pins), length(maps:get(<<"packages">>, Report)))
+                {Status2, _} = run_update_cli(Args),
+                ?assertNotEqual(0, Status2),
+                ?assertEqual({error, enoent}, file:read_file(OutputPath))
             after
                 case file:delete(OutputPath) of
                     ok -> ok;
@@ -1261,19 +2590,7 @@ ubuntu_package_report_output_is_atomic_and_non_overwriting_test_() ->
                 end
             end
         end),
-        with_update_fixture_data(<<"incomplete\n">>, fun(Path) ->
-            OutputPath = Path ++ ".report",
-            {Status2, _} = run_update_cli([
-                "scripts/check_updates.escript",
-                "ubuntu-packages",
-                "--fixture",
-                Path,
-                "--output",
-                OutputPath
-            ]),
-            ?assertNotEqual(0, Status2),
-            ?assertEqual({error, enoent}, file:read_file(OutputPath))
-        end)
+        ?assertEqual(Before, file:read_file("config/tooling.lock"))
     end}.
 
 ubuntu_package_independent_observations_must_reconcile_test() ->
@@ -1313,7 +2630,8 @@ ubuntu_release_discovery_cli_does_not_change_locks() ->
     Before = [{Path, file:read_file(Path)} || Path <- Paths],
     Metadata = <<
         "Dist: noble\nVersion: 24.04.4 LTS\nSupported: 1\n\n",
-        "Dist: resolute\nVersion: 26.04.1 LTS\nSupported: 1\n"
+        "Dist: resolute\nVersion: 26.04.1 LTS\nSupported: 1\n\n",
+        "Dist: future\nVersion: 27.04 LTS\nSupported: 1\n"
     >>,
     with_update_fixture_data(Metadata, fun(Path) ->
         Port = open_port({spawn_executable, os:find_executable("escript")}, [
@@ -1325,14 +2643,10 @@ ubuntu_release_discovery_cli_does_not_change_locks() ->
         ]),
         {0, Output} = plan_output(Port, <<>>),
         Report = json:decode(string:trim(Output)),
-        ?assertEqual(<<"fixture">>, maps:get(<<"source">>, Report)),
-        ?assertEqual(<<"24.04">>, maps:get(<<"baseline">>, Report)),
-        {ok, LockBytes} = proplists:get_value("config/tooling.lock", Before),
-        ?assertEqual(
-            string:lowercase(binary:encode_hex(crypto:hash(sha256, LockBytes))),
-            maps:get(<<"tooling_lock_sha256">>, Report)
-        ),
+        ?assertEqual(<<"26.04">>, maps:get(<<"baseline">>, Report)),
+        ?assertEqual(<<"observational-only">>, maps:get(<<"status">>, Report)),
         [Candidate] = maps:get(<<"candidates">>, Report),
+        ?assertEqual(<<"27.04">>, maps:get(<<"series">>, Candidate)),
         ?assertEqual(<<"unsupported-platform-migration">>, maps:get(<<"status">>, Candidate))
     end),
     ?assertEqual(Before, [{Path, file:read_file(Path)} || Path <- Paths]).
@@ -1462,10 +2776,8 @@ update_workflow_observes_candidates_without_publication_credentials_test() ->
             <<"update-observations">>
         ]
     ),
-    ImagePattern = <<"docker\\.io/library/ubuntu@sha256:[0-9a-f]{64}">>,
-    {match, [Image]} = re:run(Script, ImagePattern, [{capture, first, binary}]),
-    ?assertNotEqual(nomatch, binary:match(Discovery, Image)),
-    ?assertNotEqual(nomatch, binary:match(Discovery, <<"podman pull --authfile">>)),
+    ?assertEqual(nomatch, binary:match(Script, <<"docker.io/library/ubuntu@sha256:">>)),
+    ?assertEqual(nomatch, binary:match(Discovery, <<"podman pull --authfile">>)),
     ?assertEqual(nomatch, binary:match(Discovery, <<"GH_TOKEN">>)),
     ?assertEqual(nomatch, binary:match(Discovery, <<"contents: write">>)),
     ?assertNotEqual(nomatch, binary:match(Proposal, <<"Reject unsafe proposal execution">>)).
@@ -1552,6 +2864,15 @@ candidate_audit_requires_clean_exact_revision_test() ->
         {error, vulnerable},
         update_logic_candidate_audit_result(1, Vulnerable, Revision)
     ),
+    Withdrawn = Finding#{<<"withdrawn">> => <<"2025-01-02T03:04:05Z">>},
+    ?assertEqual(
+        ok,
+        update_logic_candidate_audit_result(
+            0,
+            Clean#{<<"checked_packages">> => [First#{<<"vulnerabilities">> => [Withdrawn]} | Rest]},
+            Revision
+        )
+    ),
     ?assertMatch(
         {error, audit_error},
         update_logic_candidate_audit_result(2, Clean#{<<"outcome">> => <<"error">>}, Revision)
@@ -1597,6 +2918,18 @@ candidate_audit_requires_clean_exact_revision_test() ->
         end,
         Broken
     ),
+    lists:foreach(
+        fun(Timestamp) ->
+            BadFinding = Finding#{<<"withdrawn">> => Timestamp},
+            Bad = Clean#{
+                <<"checked_packages">> => [First#{<<"vulnerabilities">> => [BadFinding]} | Rest]
+            },
+            ?assertEqual(
+                {error, invalid_report}, update_logic_candidate_audit_result(0, Bad, Revision)
+            )
+        end,
+        [<<"not-a-date">>, <<"2025-02-31T03:04:05Z">>, <<"2025-01-02T03:04:05+24:00">>]
+    ),
     ?assertMatch(
         {error, invalid_report},
         update_logic_candidate_audit_result(
@@ -1632,10 +2965,64 @@ candidate_push_uses_audited_object_id_test() ->
         binary:match(Script, <<"binary_to_list(Revision) ++ \":refs/heads/\" ++ Branch">>)
     ).
 
+ubuntu_26_candidate_bom_query_requires_matching_ecosystem_test() ->
+    Props = [
+        #{<<"name">> => <<"opendsc:source_package">>, <<"value">> => <<"glibc">>},
+        #{<<"name">> => <<"opendsc:source_version">>, <<"value">> => <<"2.43">>}
+    ],
+    Package = #{
+        <<"ecosystem">> => <<"Ubuntu:26.04">>,
+        <<"purl">> => <<"pkg:deb/ubuntu/libc6@2.43?arch=amd64&distro=ubuntu-26.04">>
+    },
+    Query = #{
+        <<"package">> => #{<<"name">> => <<"glibc">>, <<"ecosystem">> => <<"Ubuntu:26.04">>},
+        <<"version">> => <<"2.43">>
+    },
+    ?assert(update_logic_bom_query_matches(Package, Props, Query)),
+    ?assert(
+        update_logic_bom_query_matches(
+            Package#{
+                <<"ecosystem">> => <<"Ubuntu:24.04">>,
+                <<"purl">> => <<"pkg:deb/ubuntu/libc6@2.43?arch=amd64&distro=ubuntu-24.04">>
+            },
+            Props,
+            Query#{
+                <<"package">> => #{
+                    <<"name">> => <<"glibc">>, <<"ecosystem">> => <<"Ubuntu:24.04">>
+                }
+            }
+        )
+    ),
+    ?assertNot(
+        update_logic_bom_query_matches(
+            Package, Props, Query#{
+                <<"package">> => #{
+                    <<"name">> => <<"glibc">>, <<"ecosystem">> => <<"Ubuntu:24.04">>
+                }
+            }
+        )
+    ),
+    ?assertNot(
+        update_logic_bom_query_matches(
+            Package#{<<"purl">> => <<"pkg:deb/ubuntu/libc6@2.43?arch=amd64&distro=ubuntu-24.04">>},
+            Props,
+            Query
+        )
+    ),
+    ?assertNot(
+        update_logic_bom_query_matches(
+            Package#{<<"ecosystem">> => <<"Ubuntu:28.04">>},
+            Props,
+            Query#{
+                <<"package">> => #{<<"name">> => <<"glibc">>, <<"ecosystem">> => <<"Ubuntu:28.04">>}
+            }
+        )
+    ).
+
 candidate_bom_must_match_audit_inventory_test() ->
     Components = [
         audit_bom_component(<<"a">>, <<"runtime,build">>, <<"true">>),
-        audit_bom_component(<<"b">>, <<"documentation,test">>, <<"false">>)
+        audit_bom_native_component(<<"bb">>, <<"documentation,test">>, <<"false">>)
     ],
     Bom = #{
         <<"bomFormat">> => <<"CycloneDX">>,
@@ -1650,13 +3037,13 @@ candidate_bom_must_match_audit_inventory_test() ->
         },
         <<"components">> => Components,
         <<"dependencies">> => [
-            #{<<"ref">> => <<"a">>, <<"dependsOn">> => [<<"b">>]},
-            #{<<"ref">> => <<"b">>, <<"dependsOn">> => []}
+            #{<<"ref">> => <<"a">>, <<"dependsOn">> => [<<"bb">>]},
+            #{<<"ref">> => <<"bb">>, <<"dependsOn">> => []}
         ]
     },
     Checked = [
         audit_bom_checked(<<"a">>, [<<"runtime">>, <<"build">>], true),
-        audit_bom_checked(<<"b">>, [<<"documentation">>, <<"test">>], false)
+        audit_bom_native_checked(<<"bb">>, [<<"documentation">>, <<"test">>], false)
     ],
     {Bytes, Report} = audit_bom_data(Bom, Checked),
     ?assertEqual(ok, update_logic_candidate_bom_result(0, <<Bytes/binary, "\n">>, Report)),
@@ -1676,16 +3063,20 @@ candidate_bom_must_match_audit_inventory_test() ->
     Invalid = [
         Bom#{<<"components">> => [First]},
         Bom#{<<"components">> => [First, Second#{<<"name">> => <<"different">>}]},
-        Bom#{<<"components">> => [First, audit_bom_component(<<"b">>, <<"test">>, <<"false">>)]},
         Bom#{
             <<"components">> => [
-                First, audit_bom_component(<<"b">>, <<"documentation,test">>, <<"true">>)
+                First, audit_bom_native_component(<<"bb">>, <<"test">>, <<"false">>)
+            ]
+        },
+        Bom#{
+            <<"components">> => [
+                First, audit_bom_native_component(<<"bb">>, <<"documentation,test">>, <<"true">>)
             ]
         },
         Bom#{
             <<"dependencies">> => [
                 #{<<"ref">> => <<"a">>, <<"dependsOn">> => [<<"missing">>]},
-                #{<<"ref">> => <<"b">>, <<"dependsOn">> => []}
+                #{<<"ref">> => <<"bb">>, <<"dependsOn">> => []}
             ]
         },
         Bom#{<<"metadata">> => #{<<"properties">> => []}}
@@ -1753,16 +3144,25 @@ candidate_bom_must_match_audit_inventory_test() ->
     NativeProps =
         maps:get(<<"properties">>, First) ++
             [
+                #{
+                    <<"name">> => <<"opendsc:source">>,
+                    <<"value">> => <<"bundled:system:ubuntu:26.04:amd64">>
+                },
                 #{<<"name">> => <<"opendsc:source_package">>, <<"value">> => <<"glibc">>},
                 #{<<"name">> => <<"opendsc:source_version">>, <<"value">> => <<"2.39">>}
             ],
-    NativeComponent = First#{<<"properties">> => NativeProps},
+    NativePurl = <<"pkg:deb/ubuntu/libc6@1.0.0?arch=amd64&distro=ubuntu-26.04">>,
+    NativeComponent = First#{
+        <<"properties">> => NativeProps, <<"name">> => <<"libc6">>, <<"purl">> => NativePurl
+    },
     NativeChecked = CheckedFirst#{
         <<"package">> => (maps:get(<<"package">>, CheckedFirst))#{
-            <<"ecosystem">> => <<"Ubuntu:24.04">>
+            <<"ecosystem">> => <<"Ubuntu:26.04">>,
+            <<"name">> => <<"libc6">>,
+            <<"purl">> => NativePurl
         },
         <<"advisory_query">> => #{
-            <<"package">> => #{<<"name">> => <<"glibc">>, <<"ecosystem">> => <<"Ubuntu:24.04">>},
+            <<"package">> => #{<<"name">> => <<"glibc">>, <<"ecosystem">> => <<"Ubuntu:26.04">>},
             <<"version">> => <<"2.39">>
         }
     },
@@ -1800,10 +3200,10 @@ independent_candidate_boms_must_reconcile_complete_graphs_test() ->
     end,
     A = AddEvidence(audit_bom_component(<<"a">>, <<"runtime,build">>, <<"true">>), <<"/run/a">>),
     B = AddEvidence(
-        audit_bom_component(<<"b">>, <<"documentation,test">>, <<"false">>), <<"/run/b">>
+        audit_bom_native_component(<<"bb">>, <<"documentation,test">>, <<"false">>), <<"/run/b">>
     ),
-    EdgeA = #{<<"ref">> => <<"a">>, <<"dependsOn">> => [<<"b">>]},
-    EdgeB = #{<<"ref">> => <<"b">>, <<"dependsOn">> => []},
+    EdgeA = #{<<"ref">> => <<"a">>, <<"dependsOn">> => [<<"bb">>]},
+    EdgeB = #{<<"ref">> => <<"bb">>, <<"dependsOn">> => []},
     Bom = #{
         <<"bomFormat">> => <<"CycloneDX">>,
         <<"specVersion">> => <<"1.7">>,
@@ -1848,7 +3248,7 @@ independent_candidate_boms_must_reconcile_complete_graphs_test() ->
             <<"components">> => [
                 A,
                 AddEvidence(
-                    audit_bom_component(<<"b">>, <<"test">>, <<"false">>), <<"/run/b">>
+                    audit_bom_native_component(<<"bb">>, <<"test">>, <<"false">>), <<"/run/b">>
                 )
             ]
         },
@@ -1856,7 +3256,8 @@ independent_candidate_boms_must_reconcile_complete_graphs_test() ->
             <<"components">> => [
                 A,
                 AddEvidence(
-                    audit_bom_component(<<"b">>, <<"documentation,test">>, <<"true">>), <<"/run/b">>
+                    audit_bom_native_component(<<"bb">>, <<"documentation,test">>, <<"true">>),
+                    <<"/run/b">>
                 )
             ]
         },
@@ -1905,6 +3306,125 @@ independent_candidate_boms_must_reconcile_complete_graphs_test() ->
         end)
     end).
 
+candidate_boms_reject_mixed_and_unverified_native_platforms_test() ->
+    Native = fun(Name, Release) ->
+        Purl =
+            <<"pkg:deb/ubuntu/", Name/binary, "@1.0.0?arch=amd64&distro=ubuntu-", Release/binary>>,
+        Component = audit_bom_component(Name, <<"runtime">>, <<"false">>),
+        Component#{
+            <<"type">> => <<"library">>,
+            <<"purl">> => Purl,
+            <<"hashes">> => [
+                #{<<"alg">> => <<"SHA-256">>, <<"content">> => binary:copy(<<"a">>, 64)}
+            ],
+            <<"properties">> => maps:get(<<"properties">>, Component) ++
+                [
+                    #{<<"name">> => <<"opendsc:evidence">>, <<"value">> => <<"fixture">>},
+                    #{
+                        <<"name">> => <<"opendsc:source">>,
+                        <<"value">> => <<"bundled:system:ubuntu:", Release/binary, ":amd64">>
+                    },
+                    #{<<"name">> => <<"opendsc:source_package">>, <<"value">> => Name},
+                    #{<<"name">> => <<"opendsc:source_version">>, <<"value">> => <<"1.0.0">>}
+                ]
+        }
+    end,
+    A = Native(<<"aa">>, <<"26.04">>),
+    B = Native(<<"bb">>, <<"26.04">>),
+    Bom = #{
+        <<"bomFormat">> => <<"CycloneDX">>,
+        <<"specVersion">> => <<"1.7">>,
+        <<"version">> => 1,
+        <<"metadata">> => #{
+            <<"properties">> => [
+                #{
+                    <<"name">> => <<"opendsc:inventory-scope">>,
+                    <<"value">> => <<"complete-release-tool">>
+                },
+                #{<<"name">> => <<"opendsc:complete-release">>, <<"value">> => <<"true">>}
+            ]
+        },
+        <<"components">> => [A, B],
+        <<"dependencies">> => [
+            #{<<"ref">> => <<"aa">>, <<"dependsOn">> => []},
+            #{<<"ref">> => <<"bb">>, <<"dependsOn">> => []}
+        ]
+    },
+    ?assertEqual(ok, update_logic_candidate_boms_reconcile(Bom, Bom)),
+    Checked = fun(Name, Release) ->
+        Purl =
+            <<"pkg:deb/ubuntu/", Name/binary, "@1.0.0?arch=amd64&distro=ubuntu-", Release/binary>>,
+        Item = audit_bom_checked(Name, [<<"runtime">>], false),
+        Item#{
+            <<"package">> => (maps:get(<<"package">>, Item))#{
+                <<"purl">> => Purl, <<"ecosystem">> => <<"Ubuntu:", Release/binary>>
+            },
+            <<"advisory_query">> => #{
+                <<"package">> => #{
+                    <<"ecosystem">> => <<"Ubuntu:", Release/binary>>, <<"name">> => Name
+                },
+                <<"version">> => <<"1.0.0">>
+            }
+        }
+    end,
+    Checks = [Checked(<<"aa">>, <<"26.04">>), Checked(<<"bb">>, <<"26.04">>)],
+    {GoodBytes, GoodReport} = audit_bom_data(Bom, Checks),
+    ?assertEqual(ok, update_logic_candidate_bom_result(0, <<GoodBytes/binary, "\n">>, GoodReport)),
+    Mixed = Bom#{<<"components">> => [A, Native(<<"bb">>, <<"24.04">>)]},
+    {MixedBytes, MixedReport} = audit_bom_data(Mixed, [
+        Checked(<<"aa">>, <<"26.04">>), Checked(<<"bb">>, <<"24.04">>)
+    ]),
+    ?assertEqual(
+        {error, invalid_bom},
+        update_logic_candidate_bom_result(0, <<MixedBytes/binary, "\n">>, MixedReport)
+    ),
+    Historical = Bom#{
+        <<"components">> => [Native(<<"aa">>, <<"24.04">>), Native(<<"bb">>, <<"24.04">>)]
+    },
+    {HistoricalBytes, HistoricalReport} = audit_bom_data(Historical, [
+        Checked(<<"aa">>, <<"24.04">>), Checked(<<"bb">>, <<"24.04">>)
+    ]),
+    ?assertEqual(
+        {error, invalid_bom},
+        update_logic_candidate_bom_result(0, <<HistoricalBytes/binary, "\n">>, HistoricalReport)
+    ),
+    NonNative = fun(Name) ->
+        Component = audit_bom_component(Name, <<"runtime">>, <<"false">>),
+        Component#{
+            <<"type">> => <<"library">>,
+            <<"hashes">> => [
+                #{<<"alg">> => <<"SHA-256">>, <<"content">> => binary:copy(<<"a">>, 64)}
+            ],
+            <<"properties">> => maps:get(<<"properties">>, Component) ++
+                [
+                    #{<<"name">> => <<"opendsc:evidence">>, <<"value">> => <<"fixture">>}
+                ]
+        }
+    end,
+    NoNative = Bom#{<<"components">> => [NonNative(<<"aa">>), NonNative(<<"bb">>)]},
+    {NoNativeBytes, NoNativeReport} = audit_bom_data(NoNative, [
+        audit_bom_checked(<<"aa">>, [<<"runtime">>], false),
+        audit_bom_checked(<<"bb">>, [<<"runtime">>], false)
+    ]),
+    ?assertEqual(
+        {error, invalid_bom},
+        update_logic_candidate_bom_result(0, <<NoNativeBytes/binary, "\n">>, NoNativeReport)
+    ),
+    lists:foreach(
+        fun(Components) ->
+            Invalid = Bom#{<<"components">> => Components},
+            ?assertMatch({error, _}, update_logic_candidate_boms_reconcile(Invalid, Invalid))
+        end,
+        [
+            maps:get(<<"components">>, Historical),
+            maps:get(<<"components">>, NoNative),
+            [A, Native(<<"bb">>, <<"24.04">>)],
+            [A, Native(<<"bb">>, <<"28.04">>)],
+            [A, B#{<<"purl">> => <<"pkg:deb/ubuntu/bb@1.0.0?arch=amd64&distro=ubuntu-24.04">>}],
+            [A, maps:remove(<<"purl">>, B)]
+        ]
+    ).
+
 audit_bom_component(Name, Groups, Shipped) ->
     #{
         <<"bom-ref">> => Name,
@@ -1915,6 +3435,35 @@ audit_bom_component(Name, Groups, Shipped) ->
             #{<<"name">> => <<"opendsc:groups">>, <<"value">> => Groups},
             #{<<"name">> => <<"opendsc:shipped">>, <<"value">> => Shipped}
         ]
+    }.
+
+audit_bom_native_component(Name, Groups, Shipped) ->
+    Component = audit_bom_component(Name, Groups, Shipped),
+    Component#{
+        <<"purl">> => <<"pkg:deb/ubuntu/", Name/binary, "@1.0.0?arch=amd64&distro=ubuntu-26.04">>,
+        <<"properties">> => maps:get(<<"properties">>, Component) ++
+            [
+                #{
+                    <<"name">> => <<"opendsc:source">>,
+                    <<"value">> => <<"bundled:system:ubuntu:26.04:amd64">>
+                },
+                #{<<"name">> => <<"opendsc:source_package">>, <<"value">> => Name},
+                #{<<"name">> => <<"opendsc:source_version">>, <<"value">> => <<"1.0.0">>}
+            ]
+    }.
+
+audit_bom_native_checked(Name, Groups, Shipped) ->
+    Checked = audit_bom_checked(Name, Groups, Shipped),
+    Checked#{
+        <<"package">> => (maps:get(<<"package">>, Checked))#{
+            <<"ecosystem">> => <<"Ubuntu:26.04">>,
+            <<"purl">> =>
+                <<"pkg:deb/ubuntu/", Name/binary, "@1.0.0?arch=amd64&distro=ubuntu-26.04">>
+        },
+        <<"advisory_query">> => #{
+            <<"package">> => #{<<"name">> => Name, <<"ecosystem">> => <<"Ubuntu:26.04">>},
+            <<"version">> => <<"1.0.0">>
+        }
     }.
 
 audit_bom_checked(Name, Groups, Shipped) ->

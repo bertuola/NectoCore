@@ -1,11 +1,16 @@
-FROM docker.io/library/ubuntu@sha256:73b999393d07f2bf65a40373778a44dc9a6d54ad7718d29247d8ff9413c4d6a8
+ARG AUDIT_BASE_IMAGE
+FROM ${AUDIT_BASE_IMAGE}
+
+ARG AUDIT_SYSTEMD_VERSION
+ARG AUDIT_DBUS_VERSION
+ARG AUDIT_NETCAT_VERSION
 
 RUN apt-get update -qq \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-        systemd=255.4-1ubuntu8.18 \
-        systemd-sysv=255.4-1ubuntu8.18 \
-        dbus=1.14.10-4ubuntu4.1 \
-        netcat-openbsd=1.226-1ubuntu2 \
+        "systemd=${AUDIT_SYSTEMD_VERSION}" \
+        "systemd-sysv=${AUDIT_SYSTEMD_VERSION}" \
+        "dbus=${AUDIT_DBUS_VERSION}" \
+        "netcat-openbsd=${AUDIT_NETCAT_VERSION}" \
     && apt-get clean
 
 COPY --from=audit-units journald@opendsc-audit.conf /etc/systemd/journald@opendsc-audit.conf

@@ -14,6 +14,33 @@ main(Args) ->
 
 execute(audit, Options) ->
     audit(Options);
+execute(source_snapshot, Options) ->
+    Output = required(output, Options),
+    native_observation_output_path(".", Output),
+    {RootStatus, RootOutput} = capture_tool(executable("git"), [
+        "rev-parse", "--show-toplevel"
+    ]),
+    input(RootStatus =:= 0, "project source root"),
+    {0, CurrentRoot} = canonical_directory("."),
+    {0, GitRoot} = canonical_directory(binary_to_list(string:trim(RootOutput))),
+    input(CurrentRoot =:= GitRoot, "source snapshot must run from project root"),
+    Source = project_source("."),
+    Revision = maps:get(source_revision, Source),
+    {Status, Archive} = capture_tool(executable("git"), [
+        "-C", ".", "-c", "tar.umask=0002", "archive", "--format=tar",
+        binary_to_list(Revision)
+    ], 268435456),
+    input(Status =:= 0 andalso byte_size(Archive) > 0, "project source archive"),
+    verify_source_snapshot(Revision, Archive),
+    source_snapshot_write(Output, Archive, Source),
+    io:format("~ts~n", [json:encode(#{
+        <<"scope">> => <<"git-archive-snapshot-only">>,
+        <<"source_repository">> => maps:get(source_repository, Source),
+        <<"source_revision">> => Revision,
+        <<"archive_sha256">> => hash(Archive),
+        <<"complete_inventory">> => false,
+        <<"independent_provenance">> => false
+    })]);
 execute(management_pins, _Options) ->
     Paths = ["config/tooling.lock", "management/mix.lock", "management/mix.exs"],
     Before = [{Path, read(Path)} || Path <- Paths],
@@ -29,6 +56,51 @@ execute(management_pins, _Options) ->
         <<"mix_lock_sha256">> => hash(proplists:get_value("management/mix.lock", Before)),
         <<"mix_exs_sha256">> => hash(proplists:get_value("management/mix.exs", Before))
     })]);
+execute(native_observation, Options) ->
+    Release = required(release_dir, Options),
+    Output = required(output, Options),
+    Build = maps:get(build_otp, Options, undefined),
+    Comparison = maps:get(compare_release, Options, undefined),
+    ComparisonOtp = maps:get(compare_build_otp, Options, undefined),
+    native_observation_output_path(Release, Output),
+    case Build of
+        current -> native_observation_output_path(code:root_dir(), Output);
+        undefined -> ok
+    end,
+    case Comparison of
+        undefined -> ok;
+        _ -> native_observation_output_path(Comparison, Output)
+    end,
+    case ComparisonOtp of
+        undefined -> ok;
+        _ -> native_observation_output_path(ComparisonOtp, Output)
+    end,
+    Manifests = comparison_release_manifests(Release, Comparison),
+    BuildManifests = comparison_build_manifests(ComparisonOtp),
+    verify_comparison_release_otp(Release, Comparison, ComparisonOtp, Manifests),
+    Observation = native_release_observation(Release, Build),
+    ensure(
+        comparison_observation_matches(Observation, BuildManifests),
+        "Current build OTP observation differs from compared artifacts",
+        []
+    ),
+    ensure(
+        Observation =:= native_release_observation(Release, Build) andalso
+            Manifests =:= comparison_release_manifests(Release, Comparison) andalso
+            BuildManifests =:= comparison_build_manifests(ComparisonOtp),
+        "Native release observation changed during inspection",
+        []
+    ),
+    verify_comparison_release_otp(Release, Comparison, ComparisonOtp, Manifests),
+    Report = case Manifests of
+        undefined -> Observation;
+        _ -> Observation#{
+            <<"comparison_manifests">> => Manifests,
+            <<"comparison_build_runtime">> => BuildManifests
+        }
+    end,
+    atomic_observation_write(Output, [json:encode(Report), $\n]),
+    io:format("Native release observation written; not a complete inventory or audit.~n");
 execute(release, Options) ->
     Graph0 = inspected_release(Options),
     Graph = Graph0#{profile => maps:get(profile, Options)},
@@ -127,6 +199,524 @@ execute(Command, Options) ->
             end
     end.
 
+native_observation_output_path(Release, Output) ->
+    {0, ReleaseBytes} = canonical_directory(Release),
+    {0, ParentBytes} = canonical_directory(filename:dirname(Output)),
+    ReleasePath = binary_to_list(ReleaseBytes),
+    OutputPath = filename:join(binary_to_list(ParentBytes), filename:basename(Output)),
+    input(
+        OutputPath =/= ReleasePath andalso
+            not lists:prefix(ReleasePath ++ "/", OutputPath),
+        "native observation output must be outside release directory"
+    ).
+
+comparison_release_manifests(_, undefined) ->
+    undefined;
+comparison_release_manifests(Release, Comparison) ->
+    Otp = required(otp_release, tooling_lock()),
+    release_lock(Otp),
+    release_reconciled_manifests(Release, Comparison, required(erts, Otp)).
+
+verify_comparison_release_otp(_, undefined, _, undefined) ->
+    ok;
+verify_comparison_release_otp(First, Second, SecondOtp, Manifests) ->
+    Otp = required(otp_release, tooling_lock()),
+    Erts = required(erts, Otp),
+    Files = [binary_to_list(P) || P <- maps:get(<<"erts_files">>, Manifests)],
+    lists:foreach(
+        fun({Release, OtpRoot}) ->
+            Manifest = release_files(filename:join(Release, "erts-" ++ Erts), false),
+            verify_release_erts(Manifest, OtpRoot, Erts, Files),
+            verify_release_otp_applications(Release, OtpRoot, required(applications, Otp))
+        end,
+        [{First, code:root_dir()}, {Second, SecondOtp}]
+    ).
+
+verify_release_otp_applications(Release, OtpRoot, Applications) ->
+    lists:foreach(
+        fun({Name, Version}) ->
+            Dir = atom_to_list(Name) ++ "-" ++ Version,
+            Shipped = filename:join([Release, "lib", Dir]),
+            Resolved = filename:join([OtpRoot, "lib", Dir]),
+            ExtraParts = case Name of asn1 -> ["c_src"]; _ -> [] end,
+            ensure(
+                release_files(Shipped, false) =:= resolved_release_files(Resolved, ExtraParts),
+                "Release files differ from resolved component: ~p",
+                [Name]
+            )
+        end,
+        Applications
+    ).
+
+release_reconciled_manifests(First0, Second0, Erts) ->
+    input(exact_version(Erts), "release comparison ERTS version"),
+    {First, Second} = distinct_comparison_directories(First0, Second0),
+    ErtsDir = "erts-" ++ Erts,
+    Layout = lists:sort(["bin", "config", "lib", "releases", ErtsDir]),
+    lists:foreach(
+        fun(Root) ->
+            ensure(
+                directory_names(Root) =:= Layout,
+                "Release comparison root membership differs from supported layout",
+                []
+            )
+        end,
+        [First, Second]
+    ),
+    Files = release_files(First, false),
+    ensure(
+        Files =:= release_files(Second, false),
+        "Compared release artifacts differ",
+        []
+    ),
+    RootFiles = lists:sort(lists:append([
+        release_files(First, [Part], false, 0) || Part <- ["bin", "config", "releases"]
+    ])),
+    input(RootFiles =/= [], "release comparison root manifest"),
+    ErtsFiles = release_files(filename:join(First, ErtsDir), false),
+    Names = [binary_to_list(Name) || {<<"bin/", Name/binary>>, _, _} <- ErtsFiles],
+    input(length(Names) =:= length(ErtsFiles), "release comparison ERTS layout"),
+    validate_erts_files(Names),
+    #{
+        <<"scope">> => <<"artifact-comparison-only">>,
+        <<"independent_provenance">> => false,
+        <<"root_manifest">> => #{
+            <<"files">> => [Path || {Path, _, _} <- RootFiles],
+            <<"sha256">> => hash(term_to_binary(RootFiles))
+        },
+        <<"erts_files">> => [list_to_binary(Name) || Name <- Names],
+        <<"release_manifest_sha256">> => hash(term_to_binary(Files))
+    }.
+
+distinct_comparison_directories(First0, Second0) ->
+    {0, FirstPath} = canonical_directory(First0),
+    {0, SecondPath} = canonical_directory(Second0),
+    First = binary_to_list(FirstPath),
+    Second = binary_to_list(SecondPath),
+    FirstIdentity = release_directory_identity(First),
+    SecondIdentity = release_directory_identity(Second),
+    input(
+        First =/= Second andalso not lists:prefix(First ++ "/", Second) andalso
+            not lists:prefix(Second ++ "/", First) andalso FirstIdentity =/= SecondIdentity,
+        "artifact comparison requires distinct non-overlapping directories"
+    ),
+    {First, Second}.
+
+release_directory_identity(Path) ->
+    case file:read_file_info(Path) of
+        {ok, #file_info{type = directory, major_device = Device, inode = Inode}} ->
+            {Device, Inode};
+        {ok, _} ->
+            fail(2, "Release comparison input is not a directory: ~ts", [Path]);
+        {error, Reason} ->
+            fail(2, "Cannot inspect release comparison directory ~ts: ~ts", [
+                Path, file:format_error(Reason)
+            ])
+    end.
+
+canonical_directory(Path) ->
+    case file:read_file_info(Path) of
+        {ok, #file_info{type = directory}} -> ok;
+        _ -> fail(2, "Invalid native observation directory: ~ts", [Path])
+    end,
+    case capture_tool(executable("readlink"), ["-e", Path]) of
+        {0, Bytes} -> {0, string:trim(Bytes)};
+        {Status, _} -> fail(2, "Cannot resolve directory ~ts (exit ~B)", [Path, Status])
+    end.
+
+native_release_observation(Release, BuildMode) ->
+    input(os:type() =:= {unix, linux}, "native observation requires Linux"),
+    native_loader_environment(),
+    OsRelease = read("/etc/os-release"),
+    native_system_platform(
+        #{distribution => "ubuntu", release => "26.04", architecture => "amd64"},
+        OsRelease
+    ),
+    native_system_architecture(),
+    Files = release_files(Release, false),
+    Manifest = release_native_observation(Release, Files, observe),
+    input(Manifest =/= [], "native release ELF observation"),
+    Build = native_current_otp_observation(BuildMode),
+    BuildManifest = case Build of
+        undefined -> [];
+        _ ->
+            maps:get(<<"elf">>, maps:get(<<"erts">>, Build)) ++ lists:append([
+                maps:get(<<"elf">>, App) || App <- maps:get(<<"applications">>, Build)
+            ])
+    end,
+    AllManifest = Manifest ++ BuildManifest,
+    lists:foreach(
+        fun(E) ->
+            input(
+                lists:member(maps:get(<<"interpreter">>, E), [
+                    <<>>, <<"/lib64/ld-linux-x86-64.so.2">>
+                ]),
+                "native release ELF interpreter"
+            )
+        end,
+        AllManifest
+    ),
+    Roots = lists:usort(lists:append([native_elf_roots(E) || E <- AllManifest])),
+    {CacheStatus, Cache} = capture_tool(executable("ldconfig"), ["-p"]),
+    input(CacheStatus =:= 0, "native loader cache inspection"),
+    Libraries = native_observed_closure(Roots, Cache),
+    lists:foreach(fun(E) -> native_runpath_resolution(E, Libraries) end, AllManifest),
+    Packages = lists:usort([
+        native_package_observation(Name)
+     || Name <- lists:usort([maps:get(package, Library) || Library <- Libraries])
+    ]),
+    lists:foreach(fun verify_native_package/1, Packages),
+    ensure(Files =:= release_files(Release, false), "Release changed during observation", []),
+    Report = #{
+        <<"scope">> => <<"native-release-observation">>,
+        <<"complete_inventory">> => false,
+        <<"audit_performed">> => false,
+        <<"source_revision">> => null,
+        <<"platform">> => <<"ubuntu:26.04:amd64">>,
+        <<"os_release_sha256">> => hash(OsRelease),
+        <<"loader_cache_sha256">> => hash(Cache),
+        <<"release_manifest_sha256">> => hash(term_to_binary(Files)),
+        <<"release_files">> => [
+            #{<<"path">> => Path, <<"sha256">> => Digest, <<"executable_bits">> => Mode}
+         || {Path, Digest, Mode} <- Files
+        ],
+        <<"elf">> => Manifest,
+        <<"libraries">> => [
+            #{
+                <<"name">> => list_to_binary(maps:get(name, L)),
+                <<"path">> => list_to_binary(maps:get(path, L)),
+                <<"package">> => list_to_binary(maps:get(package, L)),
+                <<"sha256">> => list_to_binary(maps:get(sha256, L)),
+                <<"needed">> => [list_to_binary(N) || N <- maps:get(needed, L)]
+            }
+         || L <- Libraries
+        ],
+        <<"packages">> => [
+            maps:from_list([
+                {atom_to_binary(K), list_to_binary(V)} || {K, V} <- maps:to_list(P)
+            ])
+         || P <- Packages
+        ]
+    },
+    case Build of
+        undefined -> Report;
+        _ ->
+            System = native_system_observation(Manifest, BuildManifest),
+            Report#{
+                <<"build_otp">> => Build,
+                <<"native_system_inputs">> => native_system_observation_json(System)
+            }
+    end.
+
+native_system_observation(RuntimeManifest, BuildManifest) ->
+    Provider0 = native_observed_file(
+        "legacy.so", "/usr/lib/x86_64-linux-gnu/ossl-modules/legacy.so"
+    ),
+    Provider = Provider0#{
+        configuration_sha256 => binary_to_list(hash(read("/etc/ssl/openssl.cnf")))
+    },
+    _ = native_openssl_provider(Provider),
+    Nss0 = #{configuration_sha256 => binary_to_list(hash(read("/etc/nsswitch.conf")))},
+    NssManifest = native_nss_manifest(Nss0),
+    [NssEntry] = NssManifest,
+    Nss = Nss0#{
+        built_in_backends => maps:get(<<"built_in_backends">>, NssEntry),
+        external_backends => maps:get(<<"external_backends">>, NssEntry)
+    },
+    Commands = [
+        begin
+            Alias = case Name of "sh" -> "/bin/sh"; _ -> executable(Name) end,
+            {Status, Resolved} = capture_tool(executable("readlink"), ["-e", Alias]),
+            input(Status =:= 0, "native launcher observation path"),
+            Path = binary_to_list(string:trim(Resolved)),
+            input(native_launcher_path(Path), "native launcher observation path"),
+            native_observed_file(Name, Path)
+        end
+     || Name <- native_launcher_names()
+    ],
+    _ = native_launcher_commands(Commands),
+    Extra = NssManifest ++ [
+        #{
+            <<"path">> => list_to_binary(maps:get(path, Entry)),
+            <<"interpreter">> => <<>>,
+            <<"needed">> => [list_to_binary(N) || N <- maps:get(needed, Entry)]
+        }
+     || Entry <- [Provider | Commands]
+    ],
+    Manifest = RuntimeManifest ++ BuildManifest ++ Extra,
+    Roots = lists:usort(lists:append([native_elf_roots(E) || E <- Manifest])),
+    {CacheStatus, Cache} = capture_tool(executable("ldconfig"), ["-p"]),
+    input(CacheStatus =:= 0, "native loader cache inspection"),
+    Libraries = native_observed_closure(Roots, Cache),
+    Packages = [
+        native_package_observation(Name)
+     || Name <- lists:usort([maps:get(package, E) || E <- Libraries ++ [Provider | Commands]])
+    ],
+    System = #{
+        distribution => "ubuntu", release => "26.04", architecture => "amd64",
+        packages => Packages, libraries => Libraries,
+        openssl_provider => Provider, nss => Nss, launcher_commands => Commands
+    },
+    Native = #{
+        native_requirements_manifest => iolist_to_binary(json:encode(RuntimeManifest)),
+        build_components => [
+            #{native_requirements_manifest => iolist_to_binary(json:encode(BuildManifest))}
+        ]
+    },
+    _ = native_system_inventory(System, Native),
+    System.
+
+native_system_observation_json(System) ->
+    #{
+        <<"distribution">> => list_to_binary(maps:get(distribution, System)),
+        <<"release">> => list_to_binary(maps:get(release, System)),
+        <<"architecture">> => list_to_binary(maps:get(architecture, System)),
+        <<"packages">> => [native_observation_entry(P) || P <- maps:get(packages, System)],
+        <<"libraries">> => [native_observation_entry(L) || L <- maps:get(libraries, System)],
+        <<"openssl_provider">> => native_observation_entry(maps:get(openssl_provider, System)),
+        <<"nss">> => native_observation_entry(maps:get(nss, System)),
+        <<"launcher_commands">> => [
+            native_observation_entry(C) || C <- maps:get(launcher_commands, System)
+        ]
+    }.
+
+native_observation_entry(Entry) ->
+    maps:from_list([
+        {
+            atom_to_binary(Key),
+            case Key of
+                needed -> [list_to_binary(N) || N <- Value];
+                built_in_backends -> Value;
+                external_backends -> Value;
+                _ -> list_to_binary(Value)
+            end
+        }
+     || {Key, Value} <- maps:to_list(Entry)
+    ]).
+
+native_current_otp_observation(undefined) ->
+    undefined;
+native_current_otp_observation(current) ->
+    LockBytes = read("config/tooling.lock"),
+    Lock = tooling_lock(),
+    Otp = required(otp_release, Lock),
+    release_lock(Otp),
+    Erts = required(erts, Otp),
+    ensure(
+        erlang:system_info(version) =:= Erts,
+        "Current ERTS version differs from tooling pin",
+        []
+    ),
+    Roots = lists:usort(
+        required(otp_applications, required(rebar, Lock)) ++
+            [Name || {Name, _} <- required(applications, Otp)]
+    ),
+    Build = build_otp_observation(code:root_dir(), required(version, Otp), Erts, Roots),
+    ensure(LockBytes =:= read("config/tooling.lock"), "Tooling lock changed during observation", []),
+    Build#{<<"tooling_lock_sha256">> => hash(LockBytes)}.
+
+comparison_build_manifests(undefined) ->
+    undefined;
+comparison_build_manifests(OtherRoot) ->
+    LockBytes = read("config/tooling.lock"),
+    Lock = tooling_lock(),
+    Otp = required(otp_release, Lock),
+    release_lock(Otp),
+    Roots = lists:usort(
+        required(otp_applications, required(rebar, Lock)) ++
+            [Name || {Name, _} <- required(applications, Otp)]
+    ),
+    FirstRoot = code:root_dir(),
+    Result = build_otp_reconciled_manifests(
+        FirstRoot, OtherRoot, required(version, Otp), required(erts, Otp), Roots
+    ),
+    Pins = #{
+        applications => [
+            {
+                binary_to_existing_atom(maps:get(<<"name">>, A)),
+                binary_to_list(maps:get(<<"version">>, A)),
+                binary_to_list(maps:get(<<"files_sha256">>, A))
+            }
+         || A <- maps:get(<<"applications">>, Result)
+        ],
+        erts_sha256 => binary_to_list(maps:get(<<"erts_sha256">>, Result)),
+        runpaths => [
+            {binary_to_list(Path), binary_to_list(Value)}
+         || #{<<"path">> := Path, <<"value">> := Value} <- maps:get(<<"runpaths">>, Result)
+        ]
+    },
+    _ = build_otp_inventory(Otp#{build_runtime => Pins}, Roots, FirstRoot, undefined),
+    _ = build_otp_inventory(Otp#{build_runtime => Pins}, Roots, OtherRoot, undefined),
+    ensure(LockBytes =:= read("config/tooling.lock"), "Tooling lock changed during comparison", []),
+    Result.
+
+comparison_observation_matches(_, undefined) ->
+    true;
+comparison_observation_matches(Observation, Compared) ->
+    Build = required(<<"build_otp">>, Observation),
+    maps:get(<<"applications">>, Build) =:= maps:get(<<"applications">>, Compared) andalso
+        maps:get(<<"files_sha256">>, maps:get(<<"erts">>, Build)) =:=
+            maps:get(<<"erts_sha256">>, Compared) andalso
+        build_observation_runpaths(Build) =:= maps:get(<<"runpaths">>, Compared).
+
+build_otp_reconciled_manifests(First0, Second0, Version, Erts, Roots) ->
+    {First, Second} = distinct_comparison_directories(First0, Second0),
+    Observation = build_otp_observation(First, Version, Erts, Roots),
+    ensure(
+        Observation =:= build_otp_observation(Second, Version, Erts, Roots),
+        "Compared build OTP artifacts differ",
+        []
+    ),
+    Applications = maps:get(<<"applications">>, Observation),
+    Runtime = maps:get(<<"erts">>, Observation),
+    #{
+        <<"scope">> => <<"artifact-comparison-only">>,
+        <<"independent_provenance">> => false,
+        <<"applications">> => Applications,
+        <<"erts_sha256">> => maps:get(<<"files_sha256">>, Runtime),
+        <<"runpaths">> => build_observation_runpaths(Observation)
+    }.
+
+build_observation_runpaths(Observation) ->
+    Elf = maps:get(<<"elf">>, maps:get(<<"erts">>, Observation)) ++ lists:append([
+        maps:get(<<"elf">>, App) || App <- maps:get(<<"applications">>, Observation)
+    ]),
+    lists:sort([
+        #{<<"path">> => Path, <<"value">> => Value}
+     || #{<<"path">> := Path, <<"runpath">> := Value} <- Elf
+    ]).
+
+atomic_observation_write(Path, Data) ->
+    Temporary = filename:join(
+        filename:dirname(Path),
+        ".native-observation-" ++ binary_to_list(hash(crypto:strong_rand_bytes(16))) ++ ".tmp"
+    ),
+    File = case file:open(Temporary, [write, binary, exclusive]) of
+        {ok, Device} -> Device;
+        {error, OpenReason} ->
+            fail(2, "Cannot create native observation: ~ts", [file:format_error(OpenReason)])
+    end,
+    Write = file:write(File, Data),
+    Close = file:close(File),
+    case {Write, Close} of
+        {ok, ok} ->
+            case file:rename(Temporary, Path) of
+                ok -> ok;
+                {error, RenameReason} ->
+                    remove_observation_temporary(Temporary),
+                    fail(2, "Cannot publish native observation: ~ts", [file:format_error(RenameReason)])
+            end;
+        {{error, WriteReason}, _} ->
+            remove_observation_temporary(Temporary),
+            fail(2, "Cannot write native observation: ~ts", [file:format_error(WriteReason)]);
+        {ok, {error, CloseReason}} ->
+            remove_observation_temporary(Temporary),
+            fail(2, "Cannot close native observation: ~ts", [file:format_error(CloseReason)])
+    end.
+
+source_snapshot_write(Path, Data, Source) ->
+    Temporary = filename:join(
+        filename:dirname(Path),
+        ".source-snapshot-" ++ binary_to_list(hash(crypto:strong_rand_bytes(16))) ++ ".tmp"
+    ),
+    File = case file:open(Temporary, [write, binary, exclusive]) of
+        {ok, Device} -> Device;
+        {error, OpenReason} ->
+            fail(2, "Cannot create source snapshot: ~ts", [file:format_error(OpenReason)])
+    end,
+    try
+        Write = file:write(File, Data),
+        Sync = file:sync(File),
+        Close = file:close(File),
+        case {Write, Sync, Close} of
+            {ok, ok, ok} -> ok;
+            Other -> fail(2, "Cannot write source snapshot: ~tp", [Other])
+        end,
+        ensure(Source =:= project_source("."), "Project source changed during snapshot", []),
+        case file:make_link(Temporary, Path) of
+            ok -> ok;
+            {error, Reason} ->
+                fail(2, "Cannot publish source snapshot: ~ts", [file:format_error(Reason)])
+        end
+    after
+        remove_observation_temporary(Temporary)
+    end.
+
+verify_source_snapshot(Revision, Archive) ->
+    {Status, Tree} = capture_tool(executable("git"), [
+        "ls-tree", "-r", "-z", "--full-tree", binary_to_list(Revision)
+    ]),
+    input(Status =:= 0, "project source tree"),
+    Expected = [
+        source_tree_entry(Entry)
+     || Entry <- binary:split(Tree, <<0>>, [global, trim_all])
+    ],
+    input(Expected =/= [], "project source tree membership"),
+    Table = case erl_tar:table({binary, Archive}, [verbose]) of
+        {ok, Entries} -> Entries;
+        Other -> fail(2, "Cannot inspect source snapshot: ~tp", [Other])
+    end,
+    FileTable = case Table of
+        [{"pax_global_header", unknown, _, _, _, _, _} | Rest] -> Rest;
+        _ -> Table
+    end,
+    input(
+        lists:all(fun
+            ({_, Type, _, _, _, _, _}) -> Type =:= regular orelse Type =:= directory;
+            (_) -> false
+        end, FileTable),
+        "source snapshot file types"
+    ),
+    Modes = [
+        {source_snapshot_path(Name), Mode band 8#111}
+     || {Name, regular, _, _, Mode, _, _} <- FileTable
+    ],
+    input(length(Modes) =:= map_size(maps:from_list(Modes)), "duplicate source snapshot entries"),
+    ModeMap = maps:from_list(Modes),
+    Files = case erl_tar:extract({binary, Archive}, [memory]) of
+        {ok, Extracted} -> Extracted;
+        Error -> fail(2, "Cannot read source snapshot: ~tp", [Error])
+    end,
+    Actual = [
+        begin
+            Path = source_snapshot_path(Name),
+            Blob = crypto:hash(sha, [
+                <<"blob ">>, integer_to_binary(byte_size(Bytes)), <<0>>, Bytes
+            ]),
+            {Path, binary:encode_hex(Blob, lowercase), required(Path, ModeMap)}
+        end
+     || {Name, Bytes} <- Files
+    ],
+    input(
+        length(Files) =:= length(Modes) andalso lists:sort(Actual) =:= lists:sort(Expected),
+        "source snapshot differs from committed Git tree"
+    ).
+
+source_tree_entry(Entry) ->
+    case binary:split(Entry, <<"\t">>) of
+        [<<"100644 blob ", Digest:40/binary>>, Path] when byte_size(Path) > 0 ->
+            {Path, Digest, 0};
+        [<<"100755 blob ", Digest:40/binary>>, Path] when byte_size(Path) > 0 ->
+            {Path, Digest, 8#111};
+        _ ->
+            fail(2, "Unsupported project source tree entry", [])
+    end.
+
+source_snapshot_path(Path) ->
+    case unicode:characters_to_binary(Path) of
+        Value when is_binary(Value) -> Value;
+        _ -> fail(2, "Invalid source snapshot path", [])
+    end.
+
+remove_observation_temporary(Path) ->
+    case file:delete(Path) of
+        ok -> ok;
+        {error, Reason} ->
+            fail(2, "Cannot remove native observation temporary file: ~ts", [
+                file:format_error(Reason)
+            ])
+    end.
+
 inspected_release(Options) ->
     input(os:type() =:= {unix, linux}, "release inventory requires native Linux"),
     Guard = filename:join(filename:dirname(escript:script_name()), "check_otp.escript"),
@@ -145,6 +735,13 @@ inspected_release(Options) ->
     Lock = tooling_lock(),
     Otp = required(otp_release, Lock),
     release_lock(Otp),
+    input(
+        lists:all(
+            fun(Key) -> maps:is_key(Key, Otp) end,
+            [build_runtime, launcher, nss, native_system, native_requirements, root_manifest, erts_files]
+        ),
+        "verified per-build native inventory is unavailable; release inventory remains incomplete"
+    ),
     ProjectSource = project_source("."),
     _ = management_lock_inventory(Lock),
     validate_management_release_runtime(Lock),
@@ -289,35 +886,17 @@ native_library_names([N | Rest], Map, Seen) ->
 native_system_inventory(
     #{
         distribution := "ubuntu",
-        release := "24.04",
+        release := Release,
         architecture := "amd64",
         packages := Packages,
         libraries := Libraries
     } = SystemLock,
     Native
-) ->
+) when Release =:= "26.04" ->
     input(os:type() =:= {unix, linux}, "native system inventory requires Linux"),
-    lists:foreach(
-        fun(Name) ->
-            input(
-                lists:member(os:getenv(Name), [false, ""]),
-                "native loader environment override " ++ Name
-            )
-        end,
-        ["LD_LIBRARY_PATH", "LD_PRELOAD", "LD_AUDIT", "LD_HWCAP_MASK", "GLIBC_TUNABLES"]
-    ),
-    case file:read_file("/etc/ld.so.preload") of
-        {error, enoent} -> ok;
-        {ok, Bytes} -> input(string:trim(Bytes) =:= <<>>, "native loader preload configuration");
-        {error, Reason} -> fail(2, "Cannot inspect native loader preload: ~tp", [Reason])
-    end,
-    OsRelease = binary:split(read("/etc/os-release"), <<"\n">>, [global]),
-    ensure(
-        lists:member(<<"ID=ubuntu">>, OsRelease) andalso
-            lists:member(<<"VERSION_ID=\"24.04\"">>, OsRelease),
-        "Native distribution differs from reviewed Ubuntu 24.04 baseline",
-        []
-    ),
+    native_loader_environment(),
+    native_system_platform(SystemLock, read("/etc/os-release")),
+    native_system_architecture(),
     input_list(Packages, "native system packages"),
     input(Packages =/= [], "native system packages"),
     lists:foreach(
@@ -468,11 +1047,27 @@ native_system_inventory(
     {CacheStatus, Cache} = capture_tool(executable("ldconfig"), ["-p"]),
     input(CacheStatus =:= 0, "native loader cache inspection"),
     lists:foreach(fun(L) -> verify_native_library(L, Cache) end, Closure),
+    ExpectedClosure = lists:sort([
+        (maps:with([name, path, package, sha256, needed], L))#{
+            needed => lists:sort(maps:get(needed, L))
+        }
+     || L <- Closure
+    ]),
+    ensure(
+        native_observed_closure(Roots, Cache) =:= ExpectedClosure,
+        "Observed native library closure differs from lock",
+        []
+    ),
     lists:foreach(fun(E) -> native_runpath_resolution(E, Closure) end, Manifest),
     lists:foreach(fun verify_native_package/1, Packages),
-    Source = {bundled, <<"system:ubuntu:24.04:amd64">>},
+    ReleaseBin = list_to_binary(Release),
+    Source = {bundled, <<"system:ubuntu:", ReleaseBin/binary, ":amd64">>},
     Versions = maps:from_list([{maps:get(name, P), maps:get(version, P)} || P <- Packages]),
     ByLibrary = maps:from_list([{maps:get(name, L), maps:get(package, L)} || L <- Closure]),
+    NssOwners = lists:usort([
+        required(binary_to_list(Library), ByLibrary)
+     || Entry <- NssManifest, Library <- maps:get(<<"needed">>, Entry)
+    ]),
     [
         begin
             Name = maps:get(name, P),
@@ -493,7 +1088,7 @@ native_system_inventory(
                 name => list_to_binary(Name),
                 version => list_to_binary(V),
                 ecosystem => deb,
-                purl => native_package_purl(Name, V),
+                purl => native_package_purl(Name, V, ReleaseBin),
                 groups => lists:usort(
                     lists:append([
                         maps:get(maps:get(name, L), Groups)
@@ -563,11 +1158,12 @@ native_system_inventory(
             WithNss =
                 case
                     Nss =/= undefined andalso
-                        lists:member(Name, ["libc6", "libnss-systemd"])
+                        lists:member(Name, NssOwners)
                 of
                     false ->
                         WithCommands;
                     true ->
+                        [NssEntry] = NssManifest,
                         WithCommands#{
                             native_nss_manifest => iolist_to_binary(
                                 json:encode(#{
@@ -575,8 +1171,12 @@ native_system_inventory(
                                     <<"configuration">> => <<"/etc/nsswitch.conf">>,
                                     <<"configuration_sha256">> =>
                                         list_to_binary(required(configuration_sha256, Nss)),
-                                    <<"built_in_backends">> => [<<"files">>, <<"dns">>],
-                                    <<"external_backends">> => [<<"systemd">>]
+                                    <<"built_in_backends">> => maps:get(
+                                        <<"built_in_backends">>, NssEntry
+                                    ),
+                                    <<"external_backends">> => maps:get(
+                                        <<"external_backends">>, NssEntry
+                                    )
                                 })
                             )
                         }
@@ -604,16 +1204,65 @@ native_system_inventory(
 native_system_inventory(_, _) ->
     fail(2, "Invalid/unsupported native system inventory lock", []).
 
+native_loader_environment() ->
+    lists:foreach(
+        fun(Name) ->
+            input(
+                lists:member(os:getenv(Name), [false, ""]),
+                "native loader environment override " ++ Name
+            )
+        end,
+        ["LD_LIBRARY_PATH", "LD_PRELOAD", "LD_AUDIT", "LD_HWCAP_MASK", "GLIBC_TUNABLES"]
+    ),
+    case file:read_file("/etc/ld.so.preload") of
+        {error, enoent} -> ok;
+        {ok, Bytes} -> input(string:trim(Bytes) =:= <<>>, "native loader preload configuration");
+        {error, Reason} -> fail(2, "Cannot inspect native loader preload: ~tp", [Reason])
+    end.
+
+native_system_platform(
+    #{distribution := "ubuntu", release := Release, architecture := "amd64"},
+    OsRelease
+) when Release =:= "26.04", is_binary(OsRelease) ->
+    Lines = binary:split(OsRelease, <<"\n">>, [global]),
+    Ids = [Value || <<"ID=", Value/binary>> <- Lines],
+    Versions = [Value || <<"VERSION_ID=", Value/binary>> <- Lines],
+    Version = list_to_binary(Release),
+    input(
+        Ids =:= [<<"ubuntu">>] andalso
+            (Versions =:= [Version] orelse Versions =:= [<<"\"", Version/binary, "\"">>]),
+        "native distribution differs from reviewed platform lock"
+    );
+native_system_platform(_, _) ->
+    fail(2, "Invalid/unsupported native system platform", []).
+
+native_system_architecture() ->
+    {ArchStatus, Arch} = capture_tool(executable("dpkg"), ["--print-architecture"]),
+    {MachineStatus, Machine} = capture_tool(executable("uname"), ["-m"]),
+    input(
+        ArchStatus =:= 0 andalso string:trim(Arch) =:= <<"amd64">> andalso
+            MachineStatus =:= 0 andalso string:trim(Machine) =:= <<"x86_64">>,
+        "native system host architecture"
+    ).
+
 native_openssl_provider(undefined) ->
     [];
 native_openssl_provider(
     #{
+        name := "legacy.so",
         path := "/usr/lib/x86_64-linux-gnu/ossl-modules/legacy.so",
+        package := Owner,
         sha256 := Digest,
+        needed := Needed,
         configuration_sha256 := ConfigDigest
     } = Pin
 ) ->
-    input(digest_string(Digest) andalso digest_string(ConfigDigest), "OpenSSL provider pins"),
+    input(
+        digest_string(Digest) andalso digest_string(ConfigDigest) andalso
+            native_package_name(Owner) andalso proper_list(Needed) andalso
+            lists:all(fun nonempty_string/1, Needed),
+        "OpenSSL provider evidence"
+    ),
     lists:foreach(
         fun(Name) ->
             input(lists:member(os:getenv(Name), [false, ""]), "OpenSSL loading override " ++ Name)
@@ -637,13 +1286,8 @@ native_openssl_provider(
         "OpenSSL provider directory membership differs from lock",
         []
     ),
-    Library = Pin#{
-        name => "legacy.so",
-        package => "libssl3t64",
-        needed => ["libcrypto.so.3", "libc.so.6"]
-    },
-    verify_native_library_file(Library),
-    [Library];
+    verify_native_library_file(Pin),
+    [Pin];
 native_openssl_provider(_) ->
     fail(2, "Invalid/unsupported OpenSSL provider lock", []).
 
@@ -657,12 +1301,14 @@ native_nss_manifest(#{configuration_sha256 := Digest}) ->
         "NSS loading configuration differs from lock",
         []
     ),
-    native_nss_backends(Bytes),
+    Backends = native_nss_backends(Bytes),
     [
         #{
             <<"path">> => <<"/etc/nsswitch.conf">>,
             <<"interpreter">> => <<>>,
-            <<"needed">> => [<<"libnss_systemd.so.2">>]
+            <<"needed">> => maps:get(needed, Backends),
+            <<"built_in_backends">> => maps:get(built_in, Backends),
+            <<"external_backends">> => maps:get(external, Backends)
         }
     ];
 native_nss_manifest(_) ->
@@ -675,46 +1321,44 @@ native_nss_backends(Bytes) ->
         [Key, Backends] <- [binary:split(hd(binary:split(Line, <<"#">>)), <<":">>)],
         lists:member(string:trim(Key), [<<"passwd">>, <<"group">>, <<"hosts">>])
     ],
-    input(
-        lists:sort(Rows) =:=
-            [
-                {<<"group">>, [<<"files">>, <<"systemd">>]},
-                {<<"hosts">>, [<<"files">>, <<"dns">>]},
-                {<<"passwd">>, [<<"files">>, <<"systemd">>]}
-            ],
-        "unsupported/duplicate/missing NSS user/host backend declarations"
-    ).
+    case lists:sort(Rows) of
+        [{<<"group">>, Group}, {<<"hosts">>, Hosts}, {<<"passwd">>, Passwd}] ->
+            input(
+                lists:member(Group, [[<<"files">>], [<<"files">>, <<"systemd">>]]) andalso
+                    lists:member(Passwd, [[<<"files">>], [<<"files">>, <<"systemd">>]]) andalso
+                    lists:member(Hosts, [[<<"files">>], [<<"files">>, <<"dns">>]]),
+                "unsupported/duplicate/missing NSS user/host backend declarations"
+            ),
+            External = case lists:member(<<"systemd">>, Group ++ Passwd) of
+                true -> [<<"systemd">>];
+                false -> []
+            end,
+            #{
+                built_in => case lists:member(<<"dns">>, Hosts) of
+                    true -> [<<"files">>, <<"dns">>];
+                    false -> [<<"files">>]
+                end,
+                external => External,
+                needed => case External of
+                    [] -> [<<"libc.so.6">>];
+                    _ -> [<<"libc.so.6">>, <<"libnss_systemd.so.2">>]
+                end
+            };
+        _ ->
+            fail(2, "Invalid unsupported/duplicate/missing NSS user/host backend declarations", [])
+    end.
 
 native_launcher_commands(undefined) ->
     [];
 native_launcher_commands(Commands) ->
     input_list(Commands, "release launcher host commands"),
-    Expected = lists:sort([
-        "sh",
-        "readlink",
-        "dirname",
-        "basename",
-        "sed",
-        "sort",
-        "head",
-        "dd",
-        "od",
-        "awk",
-        "grep",
-        "cat",
-        "cut",
-        "mkdir",
-        "sleep",
-        "cp",
-        "logger"
-    ]),
+    Expected = native_launcher_names(),
     lists:foreach(
         fun
             (#{name := N, path := P, package := Owner, sha256 := H, needed := Ds}) ->
                 input(
                     lists:member(N, Expected) andalso nonempty_string(P) andalso
-                        lists:prefix("/usr/bin/", P) andalso
-                        length(filename:split(P)) =:= 4 andalso
+                        native_launcher_path(P) andalso
                         native_package_name(Owner) andalso digest_string(H) andalso
                         proper_list(Ds) andalso lists:all(fun nonempty_string/1, Ds),
                     "release launcher host command"
@@ -774,6 +1418,34 @@ native_launcher_commands(Commands) ->
      || C <- Commands
     ].
 
+native_launcher_names() ->
+    lists:sort([
+        "sh",
+        "readlink",
+        "dirname",
+        "basename",
+        "sed",
+        "sort",
+        "head",
+        "dd",
+        "od",
+        "awk",
+        "grep",
+        "cat",
+        "cut",
+        "mkdir",
+        "sleep",
+        "cp",
+        "logger"
+    ]).
+
+native_launcher_path(Path) ->
+    re:run(
+        Path,
+        "^/usr/(?:bin/[A-Za-z0-9._+-]+|lib/cargo/bin/coreutils/[A-Za-z0-9._+-]+)$",
+        [{capture, none}]
+    ) =:= match andalso not lists:member(filename:basename(Path), [".", ".."]).
+
 native_elf_roots(Entry) ->
     [binary_to_list(N) || N <- maps:get(<<"needed">>, Entry)] ++
         case maps:get(<<"interpreter">>, Entry) of
@@ -824,6 +1496,18 @@ native_runpath_candidate([Dir | Rest], Name) ->
 
 verify_native_library(L, Cache) ->
     Name = list_to_binary(maps:get(name, L)),
+    Alias = native_loader_alias(Name, Cache),
+    {LinkStatus, Resolved} = capture_tool(executable("readlink"), ["-e", Alias]),
+    input(LinkStatus =:= 0, "native library path resolution"),
+    Path = maps:get(path, L),
+    ensure(
+        string:trim(Resolved) =:= list_to_binary(Path),
+        "Native library resolution differs from lock: ~ts",
+        [Name]
+    ),
+    verify_native_library_file(L).
+
+native_loader_alias(Name, Cache) ->
     Candidates = [
         binary_to_list(Path)
      || Line <- binary:split(Cache, <<"\n">>, [global]),
@@ -838,15 +1522,74 @@ verify_native_library(L, Cache) ->
     ],
     input(length(Candidates) =:= 1, "ambiguous/missing native loader cache entry"),
     [Alias] = Candidates,
+    Alias.
+
+native_observed_closure(Roots, Cache) when is_binary(Cache) ->
+    input_list(Roots, "native observation roots"),
+    input(Roots =/= [], "native observation roots"),
+    native_observed_closure(Roots, Cache, #{});
+native_observed_closure(_, _) ->
+    fail(2, "Invalid native observation inputs", []).
+
+native_observed_closure([], _, Seen) ->
+    lists:sort(maps:values(Seen));
+native_observed_closure([Name | Rest], Cache, Seen) ->
+    input(
+        nonempty_string(Name) andalso
+            re:run(Name, "^[A-Za-z0-9._+-]+$", [{capture, none}]) =:= match,
+        "native observation library name"
+    ),
+    case maps:is_key(Name, Seen) of
+        true ->
+            native_observed_closure(Rest, Cache, Seen);
+        false ->
+            input(map_size(Seen) < 4096, "native observation library limit"),
+            Library = native_observed_library(Name, Cache),
+            native_observed_closure(
+                maps:get(needed, Library) ++ Rest, Cache, Seen#{Name => Library}
+            )
+    end.
+
+native_observed_library(Name, Cache) ->
+    Alias = native_loader_alias(list_to_binary(Name), Cache),
     {LinkStatus, Resolved} = capture_tool(executable("readlink"), ["-e", Alias]),
     input(LinkStatus =:= 0, "native library path resolution"),
-    Path = maps:get(path, L),
-    ensure(
-        string:trim(Resolved) =:= list_to_binary(Path),
-        "Native library resolution differs from lock: ~ts",
-        [Name]
+    Path = binary_to_list(string:trim(Resolved)),
+    input(
+        lists:prefix("/usr/lib/x86_64-linux-gnu/", Path) andalso
+            not lists:member("..", string:split(Path, "/", all)),
+        "native observation canonical library path"
     ),
-    verify_native_library_file(L).
+    Library = native_observed_file(Name, Path),
+    verify_native_library(Library, Cache),
+    Library.
+
+native_observed_file(Name, Path) ->
+    {OwnerStatus, OwnerBytes} = capture_tool(executable("dpkg-query"), ["-S", Path]),
+    input(OwnerStatus =:= 0, "native library package ownership"),
+    Owner = case binary:split(string:trim(OwnerBytes), <<": ">>, [global]) of
+        [Package, PathBytes] ->
+            input(PathBytes =:= list_to_binary(Path), "native library owner path"),
+            case binary:split(Package, <<":">>, [global]) of
+                [Plain] -> binary_to_list(Plain);
+                [Plain, <<"amd64">>] -> binary_to_list(Plain);
+                _ -> fail(2, "Invalid native library package architecture", [])
+            end;
+        _ ->
+            fail(2, "Invalid native library package ownership", [])
+    end,
+    input(native_package_name(Owner), "native library package name"),
+    Bytes = read(Path),
+    Req = elf_requirements(Bytes),
+    File = #{
+        name => Name,
+        path => Path,
+        package => Owner,
+        sha256 => binary_to_list(hash(Bytes)),
+        needed => [binary_to_list(N) || N <- maps:get(needed, Req)]
+    },
+    verify_native_library_file(File),
+    File.
 
 verify_native_library_file(L) ->
     Name = list_to_binary(maps:get(name, L)),
@@ -902,13 +1645,7 @@ verify_native_library_file(L) ->
 
 verify_native_package(P) ->
     Name = maps:get(name, P),
-    {Status, Bytes} = capture_tool(executable("dpkg-query"), [
-        "-W",
-        "-f=${Package}\t${Version}\t${source:Package}\t${source:Version}\t"
-        "${Architecture}\t${db:Status-Abbrev}\n",
-        Name ++ ":amd64"
-    ]),
-    input(Status =:= 0, "native system package metadata"),
+    Bytes = native_package_metadata_bytes(Name),
     Expected = iolist_to_binary(
         lists:join("\t", [
             Name,
@@ -923,7 +1660,52 @@ verify_native_package(P) ->
         string:trim(Bytes) =:= Expected,
         "Native binary/source package metadata differs from lock: ~ts",
         [Name]
-    ).
+    ),
+    Observed = native_package_metadata(Name, Bytes),
+    ensure(
+        Observed =:= native_package_observation(Name),
+        "Native binary/source package metadata changed during inspection: ~ts",
+        [Name]
+    ),
+    ok.
+
+native_package_observation(Name) ->
+    native_package_metadata(Name, native_package_metadata_bytes(Name)).
+
+native_package_metadata_bytes(Name) ->
+    input(native_package_name(Name), "native system package name"),
+    {Status, Bytes} = capture_tool(executable("dpkg-query"), [
+        "-W",
+        "-f=${Package}\t${Version}\t${source:Package}\t${source:Version}\t"
+        "${Architecture}\t${db:Status-Abbrev}\n",
+        Name ++ ":amd64"
+    ]),
+    input(Status =:= 0, "native system package metadata"),
+    Bytes.
+
+native_package_metadata(Name, Bytes) when is_binary(Bytes) ->
+    input(native_package_name(Name), "native system package name"),
+    case binary:split(string:trim(Bytes), <<"\t">>, [global]) of
+        [BinaryName, Version, Source, SourceVersion, <<"amd64">>, <<"ii">>] ->
+            Package = #{
+                name => binary_to_list(BinaryName),
+                version => binary_to_list(Version),
+                source_package => binary_to_list(Source),
+                source_version => binary_to_list(SourceVersion)
+            },
+            input(
+                maps:get(name, Package) =:= Name andalso
+                    native_package_version(maps:get(version, Package)) andalso
+                    native_package_name(maps:get(source_package, Package)) andalso
+                    native_package_version(maps:get(source_version, Package)),
+                "native system package metadata identity"
+            ),
+            Package;
+        _ ->
+            fail(2, "Invalid native system package metadata", [])
+    end;
+native_package_metadata(_, _) ->
+    fail(2, "Invalid native system package metadata", []).
 
 native_package_name(N) ->
     nonempty_string(N) andalso
@@ -933,9 +1715,92 @@ native_package_version(V) ->
     nonempty_string(V) andalso
         re:run(V, "^[0-9][A-Za-z0-9.+:~_-]*$", [{capture, none}]) =:= match.
 
-native_package_purl(N, V) ->
+native_package_purl(N, V, Release) ->
     <<"pkg:deb/ubuntu/", (list_to_binary(N))/binary, "@",
-        (uri_string:quote(list_to_binary(V)))/binary, "?arch=amd64&distro=ubuntu-24.04">>.
+        (uri_string:quote(list_to_binary(V)))/binary, "?arch=amd64&distro=ubuntu-",
+        Release/binary>>.
+
+build_otp_observation(Root, Version, Erts, Roots) ->
+    input(
+        otp_component_version(Version) andalso otp_component_version(Erts) andalso
+            atom_list(Roots) andalso Roots =/= [],
+        "build OTP observation inputs"
+    ),
+    ensure(
+        string:trim(read(filename:join([Root, "releases", "29", "OTP_VERSION"]))) =:=
+            list_to_binary(Version),
+        "Build OTP version differs from expected version",
+        []
+    ),
+    Infos = observed_otp_applications(Roots, Root, #{}),
+    Applications = [
+        begin
+            {V, Dependencies} = maps:get(Name, Infos),
+            Prefix = "lib/" ++ atom_to_list(Name) ++ "-" ++ V,
+            Files = build_otp_files(Root, Prefix),
+            #{
+                <<"name">> => atom_to_binary(Name),
+                <<"version">> => list_to_binary(V),
+                <<"dependencies">> => [atom_to_binary(D) || D <- lists:sort(Dependencies)],
+                <<"file_count">> => length(Files),
+                <<"files_sha256">> => hash(term_to_binary(Files)),
+                <<"elf">> => lists:sort(build_otp_native(Root, Files, observe))
+            }
+        end
+     || Name <- lists:sort(maps:keys(Infos))
+    ],
+    RuntimePrefix = "erts-" ++ Erts,
+    PreloadedPrefix = "lib/erts-" ++ Erts,
+    ErtsMeta = filename:join([Root, PreloadedPrefix, "ebin", "erts.app"]),
+    ensure(
+        release_application_metadata(term(ErtsMeta), ErtsMeta) =:= {erts, Erts, []},
+        "Build preloaded ERTS metadata differs from expected version",
+        []
+    ),
+    RuntimeFiles = lists:sort(
+        build_otp_files(Root, RuntimePrefix) ++ build_otp_files(Root, PreloadedPrefix)
+    ),
+    #{
+        <<"attribution">> => <<"current-runtime-only">>,
+        <<"otp_version">> => list_to_binary(Version),
+        <<"erts_version">> => list_to_binary(Erts),
+        <<"applications">> => Applications,
+        <<"erts">> => #{
+            <<"file_count">> => length(RuntimeFiles),
+            <<"files_sha256">> => hash(term_to_binary(RuntimeFiles)),
+            <<"elf">> => lists:sort(build_otp_native(Root, RuntimeFiles, observe))
+        }
+    }.
+
+observed_otp_applications([], _, Seen) ->
+    Seen;
+observed_otp_applications([Name | Rest], Root, Seen) ->
+    input(is_atom(Name) andalso package_name(atom_to_binary(Name)), "build OTP application name"),
+    case maps:is_key(Name, Seen) of
+        true ->
+            observed_otp_applications(Rest, Root, Seen);
+        false ->
+            Prefix = atom_to_list(Name) ++ "-",
+            Matches = [
+                Directory
+             || Directory <- directory_names(filename:join(Root, "lib")),
+                lists:prefix(Prefix, Directory)
+            ],
+            ensure(length(Matches) =:= 1, "Build OTP application directory is ambiguous: ~p", [Name]),
+            [Directory] = Matches,
+            Version = lists:nthtail(length(Prefix), Directory),
+            input(otp_component_version(Version), "build OTP application version"),
+            Path = filename:join([Root, "lib", Directory, "ebin", atom_to_list(Name) ++ ".app"]),
+            {ActualName, ActualVersion, Dependencies} = release_application_metadata(term(Path), Path),
+            ensure(
+                ActualName =:= Name andalso ActualVersion =:= Version,
+                "Build OTP application metadata differs: ~p",
+                [Name]
+            ),
+            observed_otp_applications(
+                Dependencies ++ Rest, Root, Seen#{Name => {Version, Dependencies}}
+            )
+    end.
 
 build_otp_inventory(Otp, Roots, Root, Archive) ->
     release_lock(Otp),
@@ -1185,13 +2050,23 @@ build_otp_files(Root, Prefix) ->
     ].
 
 build_otp_native(Root, Files, Runpaths) ->
+    native_file_requirements(Root, Files, Runpaths, "Build OTP").
+
+release_native_observation(Root, Files, Runpaths) ->
+    lists:sort(native_file_requirements(Root, Files, Runpaths, "Release")).
+
+native_file_requirements(Root, Files, Runpaths, Scope) ->
     lists:append([
         begin
             Bytes = read(filename:join(Root, binary_to_list(P))),
-            ensure(hash(Bytes) =:= H, "Build OTP file changed during inspection: ~ts", [P]),
+            ensure(hash(Bytes) =:= H, "~ts file changed during inspection: ~ts", [Scope, P]),
             case Bytes of
                 <<16#7f, "ELF", _/binary>> ->
-                    Req = elf_requirements(Bytes, maps:get(binary_to_list(P), Runpaths, undefined)),
+                    Policy = case Runpaths of
+                        observe -> observe;
+                        _ -> maps:get(binary_to_list(P), Runpaths, undefined)
+                    end,
+                    Req = elf_requirements(Bytes, Policy),
                     [
                         maps:from_list([
                             {<<"path">>, P}
@@ -1296,24 +2171,11 @@ release_native_requirements(
             ),
         "native ELF RUNPATH lock paths"
     ),
-    Actual = lists:sort([
-        begin
-            Req = elf_requirements(Bytes, maps:get(Path, RunpathMap, undefined)),
-            Base = #{
-                <<"path">> => Path,
-                <<"interpreter">> => maps:get(interpreter, Req),
-                <<"needed">> => maps:get(needed, Req)
-            },
-            case maps:find(runpath, Req) of
-                {ok, Value} -> Base#{<<"runpath">> => Value};
-                error -> Base
-            end
-        end
-     || {Path, _, _} <- release_files(Release, false),
-        Bytes <- [read(filename:join(Release, binary_to_list(Path)))],
-        byte_size(Bytes) >= 4,
-        binary:part(Bytes, 0, 4) =:= <<16#7f, "ELF">>
-    ]),
+    Actual = release_native_observation(
+        Release,
+        release_files(Release, false),
+        maps:from_list([{binary_to_list(P), R} || {P, R} <- maps:to_list(RunpathMap)])
+    ),
     Locked = lists:sort([
         begin
             Base = #{
@@ -1351,7 +2213,8 @@ elf_requirements(
     ExpectedRunpath
 ) ->
     input(
-        ExpectedRunpath =:= undefined orelse elf_absolute_runpath(ExpectedRunpath),
+        ExpectedRunpath =:= undefined orelse ExpectedRunpath =:= observe orelse
+            elf_absolute_runpath(ExpectedRunpath),
         "reviewed absolute ELF RUNPATH"
     ),
     input(
@@ -1466,10 +2329,16 @@ elf_runpath(Entries, Strings, Expected) ->
     case {[Offset || {29, Offset} <- Entries], Expected} of
         {[], undefined} ->
             #{};
+        {[], observe} ->
+            #{};
         {[], _} ->
             fail(1, "ELF RUNPATH differs from lock: absent", []);
         {[_], undefined} ->
             fail(2, "ELF RUNPATH requires an explicit reviewed policy", []);
+        {[Offset], observe} ->
+            Value = elf_cstring(Strings, Offset),
+            input(elf_absolute_runpath(Value), "absolute ELF RUNPATH"),
+            #{runpath => Value};
         {[Offset], _} ->
             Value = elf_cstring(Strings, Offset),
             input(elf_absolute_runpath(Value), "absolute ELF RUNPATH"),
@@ -1614,6 +2483,8 @@ options([Command | Args]) when
     Command =:= "audit";
     Command =:= "tools";
     Command =:= "release";
+    Command =:= "native-observation";
+    Command =:= "source-snapshot";
     Command =:= "management-pins"
 ->
     Parsed = options(Args, #{}),
@@ -1634,6 +2505,12 @@ options([Command | Args]) when
         "--validator-work and --sdk-archive must be supplied together",
         Parsed
     ),
+    paired_options(
+        compare_release,
+        compare_build_otp,
+        "--compare-release and --compare-build-otp must be supplied together",
+        Parsed
+    ),
     input(
         not maps:is_key(validator_work, Parsed) orelse
             not maps:is_key(resolved, Parsed),
@@ -1644,9 +2521,35 @@ options([Command | Args]) when
             (Command =/= "tools" andalso not maps:is_key(resolved, Parsed)),
         "release attribution requires an actual non-fixture inventory"
     ),
+    input(
+        not maps:is_key(build_otp, Parsed) orelse Command =:= "native-observation",
+        "--build-otp is only supported for native observation"
+    ),
+    input(
+        not maps:is_key(compare_release, Parsed) orelse
+            (Command =:= "native-observation" andalso maps:get(build_otp, Parsed, undefined) =:= current),
+        "--compare-release requires native observation with --build-otp current"
+    ),
     case Command of
         "management-pins" ->
             input(map_size(Parsed) =:= 0, "unsupported option for management pins");
+        "source-snapshot" ->
+            input(
+                lists:sort(maps:keys(Parsed)) =:= [output],
+                "source snapshot requires only --output"
+            );
+        "native-observation" ->
+            input(
+                lists:all(
+                    fun(K) -> lists:member(
+                        K, [output, release_dir, build_otp, compare_release, compare_build_otp]
+                    ) end,
+                    maps:keys(Parsed)
+                ),
+                "unsupported option for native observation"
+            ),
+            required(release_dir, Parsed),
+            required(output, Parsed);
         "release" ->
             input(
                 lists:all(
@@ -1677,15 +2580,18 @@ options([Command | Args]) when
     end,
     CommandAtom = case Command of
         "management-pins" -> management_pins;
+        "native-observation" -> native_observation;
+        "source-snapshot" -> source_snapshot;
         _ -> list_to_atom(Command)
     end,
     {CommandAtom, maps:merge(#{profile => test}, Parsed)};
 options(_) ->
     fail(
         2,
-        "Usage: dependencies.escript check|sbom|audit|tools|release|management-pins [--profile default|test] "
+        "Usage: dependencies.escript check|sbom|audit|tools|release|native-observation|source-snapshot|management-pins [--profile default|test] "
         "[--lock <file> --resolved <file>] [--output <file>] "
         "[--release-dir <directory> [--otp-source <archive>]] "
+        "[--build-otp current [--compare-release <directory> --compare-build-otp <directory>]] "
         "[--validator-work <directory> --sdk-archive <archive>]",
         []
     ).
@@ -1703,6 +2609,9 @@ options([Flag, Value | Rest], Acc) ->
             "--validator" -> validator;
             "--profile" -> profile;
             "--release-dir" -> release_dir;
+            "--build-otp" -> build_otp;
+            "--compare-release" -> compare_release;
+            "--compare-build-otp" -> compare_build_otp;
             "--otp-source" -> otp_source;
             "--validator-work" -> validator_work;
             "--sdk-archive" -> sdk_archive;
@@ -1722,6 +2631,8 @@ options([Flag, Value | Rest], Acc) ->
             {profile, "test"} -> test;
             {profile, "default"} -> default;
             {profile, _} -> fail(2, "Unsupported profile ~ts", [Value]);
+            {build_otp, "current"} -> current;
+            {build_otp, _} -> fail(2, "Unsupported build OTP observation ~ts", [Value]);
             _ -> Value
         end,
     options(Rest, Acc#{Key => Parsed});
@@ -1759,6 +2670,18 @@ project_source(RepositoryRoot) ->
     ]),
     input(RevisionStatus =:= 0, "project source revision"),
     Revision = string:trim(RevisionOutput),
+    {IndexStatus, IndexOutput} = capture_tool(Git, [
+        "-C", Root, "ls-files", "-v", "-z"
+    ]),
+    input(IndexStatus =:= 0, "project source index status"),
+    IndexEntries = binary:split(IndexOutput, <<0>>, [global, trim_all]),
+    input(
+        lists:all(fun
+            (<<"H ", Path/binary>>) -> byte_size(Path) > 0;
+            (_) -> false
+        end, IndexEntries),
+        "project source index must not hide tracked files"
+    ),
     {TreeStatus, TreeOutput} = capture_tool(Git, [
         "-C", Root, "status", "--porcelain", "--untracked-files=all"
     ]),
@@ -2025,15 +2948,15 @@ validate_component(Bad) ->
     fail(1, "Incomplete/invalid component metadata: ~tp", [Bad]).
 
 component_version(#{
-    source := {bundled, <<"system:ubuntu:24.04:amd64">>},
+    source := {bundled, <<"system:ubuntu:", Release:5/binary, ":amd64">>},
     ecosystem := deb,
     name := Name,
     version := Version,
     purl := Purl
-}) ->
+}) when Release =:= <<"24.04">>; Release =:= <<"26.04">> ->
     native_package_name(binary_to_list(Name)) andalso
         native_package_version(binary_to_list(Version)) andalso
-        Purl =:= native_package_purl(binary_to_list(Name), binary_to_list(Version));
+        Purl =:= native_package_purl(binary_to_list(Name), binary_to_list(Version), Release);
 component_version(#{source := {bundled, <<"otp:", Otp/binary>>}, version := Version} = C) ->
     otp_component_metadata(Otp, Version, C);
 component_version(
@@ -2594,7 +3517,7 @@ management_mix_inventory() ->
         {args, ["run", "--no-compile", "--no-start", "--no-deps-check", "-e", Expression]},
         {cd, ManagementDir}
     ]),
-    case capture_tool(Port, [], 0, erlang:monotonic_time(millisecond) + 120000) of
+    case capture_tool(Port, [], 0, 16777216, erlang:monotonic_time(millisecond) + 120000) of
         {0, Output} ->
             Decoded = decode_json(string:trim(Output), "management Mix inventory"),
             case is_map(Decoded) of
@@ -3472,8 +4395,7 @@ release_lock(
         source_ref := Reference,
         source_revision := Revision,
         source_sha256 := Digest,
-        applications := Apps,
-        erts_files := Files
+        applications := Apps
     } = Otp
 ) ->
     input(
@@ -3502,6 +4424,14 @@ release_lock(
     ),
     input(atom_list([N || {N, _} <- Apps]), "duplicate OTP release applications"),
     otp_source_relocations(maps:get(source_relocations, Otp, []), Apps),
+    case maps:find(erts_files, Otp) of
+        {ok, Files} -> validate_erts_files(Files);
+        error -> ok
+    end;
+release_lock(_) ->
+    fail(2, "Invalid OTP release source lock", []).
+
+validate_erts_files(Files) ->
     input_list(Files, "ERTS release files"),
     input(
         Files =/= [] andalso length(Files) =:= length(lists:usort(Files)) andalso
@@ -3513,9 +4443,7 @@ release_lock(
                 Files
             ),
         "ERTS release files"
-    );
-release_lock(_) ->
-    fail(2, "Invalid OTP release source lock", []).
+    ).
 
 otp_source_relocations(Relocations, Apps) ->
     input_list(Relocations, "OTP source relocations"),
@@ -3636,6 +4564,7 @@ release_application_closure([Name | Rest], Applications, Reached) ->
 
 release_inventory(Release0, Archive0, Otp, OtpRoot, AppRoot, RuntimeComponents, ProjectSource) ->
     release_lock(Otp),
+    _ = required(erts_files, Otp),
     validate_project_source(ProjectSource),
     input_list(RuntimeComponents, "resolved runtime components"),
     lists:foreach(fun validate_component/1, RuntimeComponents),
@@ -3852,23 +4781,7 @@ release_inventory(Release0, Archive0, Otp, OtpRoot, AppRoot, RuntimeComponents, 
     ],
     ErtsDir = filename:join(Release, "erts-" ++ Erts),
     ErtsManifest = release_files(ErtsDir, false),
-    ExpectedErts = [list_to_binary("bin/" ++ F) || F <- maps:get(erts_files, Otp)],
-    ensure(
-        lists:sort([P || {P, _, _} <- ErtsManifest]) =:= lists:sort(ExpectedErts),
-        "Actual ERTS file membership differs from lock",
-        []
-    ),
-    InstalledErts = lists:sort(
-        lists:append([
-            release_files(filename:join(OtpRoot, "erts-" ++ Erts), ["bin", F], true, 0)
-         || F <- maps:get(erts_files, Otp)
-        ])
-    ),
-    ensure(
-        ErtsManifest =:= InstalledErts,
-        "Release files differ from installed ERTS",
-        []
-    ),
+    verify_release_erts(ErtsManifest, OtpRoot, Erts, maps:get(erts_files, Otp)),
     Runtime = OtpEvidence#{
         name => <<"erts">>,
         version => list_to_binary(Erts),
@@ -3904,6 +4817,26 @@ release_inventory(Release0, Archive0, Otp, OtpRoot, AppRoot, RuntimeComponents, 
     },
     validate_graph(Graph, test),
     Graph.
+
+verify_release_erts(ErtsManifest, OtpRoot, Erts, ErtsFiles) ->
+    ExpectedErts = [list_to_binary("bin/" ++ F) || F <- ErtsFiles],
+    ensure(
+        lists:sort([P || {P, _, _} <- ErtsManifest]) =:= lists:sort(ExpectedErts),
+        "Actual ERTS file membership differs from lock",
+        []
+    ),
+    InstalledErts = lists:sort(
+        lists:append([
+            release_files(filename:join(OtpRoot, "erts-" ++ Erts), ["bin", F], true, 0)
+         || F <- ErtsFiles
+        ])
+    ),
+    ensure(
+        ErtsManifest =:= InstalledErts,
+        "Release files differ from installed ERTS",
+        []
+    ),
+    ok.
 
 release_source_attribution(Components, Release, ArchiveBytes, Otp) ->
     Sources = [
@@ -5931,21 +6864,34 @@ audit(Options) ->
 
 audit_revision(Options, Initial) ->
     try
-        Revision =
-            case maps:get(<<"fixture">>, Initial) of
-                true ->
-                    <<"fixture">>;
-                false ->
-                    {GitStatus, GitOutput} = capture_tool(executable("git"), [
-                        "rev-parse", "HEAD"
-                    ]),
-                    input(GitStatus =:= 0, "source revision"),
-                    string:trim(GitOutput)
-            end,
-        audit_inventory(Options, Initial#{<<"source_revision">> => Revision})
+        case maps:get(<<"fixture">>, Initial) of
+            true ->
+                audit_inventory(Options, Initial#{<<"source_revision">> => <<"fixture">>});
+            false ->
+                Source = project_source("."),
+                Revision = maps:get(source_revision, Source),
+                {Status0, Report} = audit_inventory(
+                    Options, Initial#{<<"source_revision">> => Revision}
+                ),
+                audit_revision_recheck(Source, Status0, Report, ".")
+        end
     catch
         throw:{dependency_error, Status, Message} ->
             {Status, Initial#{<<"error">> => Message}}
+    end.
+
+audit_revision_recheck(Source, Status, Report, RepositoryRoot) ->
+    try
+        input(project_source(RepositoryRoot) =:= Source, "project source changed during audit"),
+        {Status, Report}
+    catch
+        throw:{dependency_error, ErrorStatus, Message} ->
+            {ErrorStatus, Report#{
+                <<"outcome">> => <<"error">>,
+                <<"source_revision">> => null,
+                <<"input_status">> => ErrorStatus,
+                <<"error">> => Message
+            }}
     end.
 
 audit_inventory(Options, Initial) ->
@@ -6132,13 +7078,14 @@ audit_mapping(
     {Package, #{<<"commit">> => Revision}};
 audit_mapping(
     #{
-        source := {bundled, <<"system:ubuntu:24.04:amd64">>},
+        source := {bundled, <<"system:ubuntu:", Release:5/binary, ":amd64">>},
         ecosystem := deb,
         name := Name,
         version := Version,
         purl := Purl
     } = C
 ) when
+    (Release =:= <<"24.04">> orelse Release =:= <<"26.04">>),
     is_binary(Name), is_binary(Version), is_binary(Purl)
 ->
     Source = required(source_package, C),
@@ -6149,14 +7096,15 @@ audit_mapping(
             native_package_version(binary_to_list(SourceVersion)),
         "Ubuntu source audit identity"
     ),
+    Ecosystem = <<"Ubuntu:", Release/binary>>,
     Package = #{
         <<"name">> => Name,
         <<"version">> => Version,
         <<"purl">> => Purl,
-        <<"ecosystem">> => <<"Ubuntu:24.04">>
+        <<"ecosystem">> => Ecosystem
     },
     {Package, #{
-        <<"package">> => #{<<"name">> => Source, <<"ecosystem">> => <<"Ubuntu:24.04">>},
+        <<"package">> => #{<<"name">> => Source, <<"ecosystem">> => Ecosystem},
         <<"version">> => SourceVersion
     }};
 audit_mapping(C) ->
@@ -6494,18 +7442,21 @@ decode_scanner(Bytes) ->
     decode_json(Bytes, "OSV").
 
 capture_tool(Path, Args) ->
-    Port = start_tool(Path, [binary, exit_status, stderr_to_stdout, use_stdio, {args, Args}]),
-    capture_tool(Port, [], 0, erlang:monotonic_time(millisecond) + 120000).
+    capture_tool(Path, Args, 16777216).
 
-capture_tool(Port, Chunks, Size, Deadline) ->
+capture_tool(Path, Args, Limit) ->
+    Port = start_tool(Path, [binary, exit_status, stderr_to_stdout, use_stdio, {args, Args}]),
+    capture_tool(Port, [], 0, Limit, erlang:monotonic_time(millisecond) + 120000).
+
+capture_tool(Port, Chunks, Size, Limit, Deadline) ->
     receive
         {Port, {data, Data}} ->
-            case Size + byte_size(Data) =< 16777216 of
+            case Size + byte_size(Data) =< Limit of
                 true ->
-                    capture_tool(Port, [Data | Chunks], Size + byte_size(Data), Deadline);
+                    capture_tool(Port, [Data | Chunks], Size + byte_size(Data), Limit, Deadline);
                 false ->
                     port_close(Port),
-                    fail(2, "Dependency tool output exceeded 16 MiB", [])
+                    fail(2, "Dependency tool output exceeded ~B bytes", [Limit])
             end;
         {Port, {exit_status, Status}} ->
             {Status, iolist_to_binary(lists:reverse(Chunks))}
@@ -6616,15 +7567,18 @@ validate_complete_inventory(Graph, Profile) ->
         "Complete release inventory is missing native package reconciliation",
         []
     ),
+    SystemSources = lists:usort([
+        Source
+     || #{source := {bundled, <<"system:", _/binary>> = Source}} <- Components
+    ]),
     ensure(
-        lists:any(
-            fun
-                (#{source := {bundled, <<"system:ubuntu:24.04:amd64">>}}) -> true;
-                (_) -> false
-            end,
-            Components
-        ),
-        "Complete release inventory is missing pinned native-system components",
+        SystemSources =/= [],
+        "Complete release inventory is missing native-system components",
+        []
+    ),
+    ensure(
+        SystemSources =:= [<<"system:ubuntu:26.04:amd64">>],
+        "Unsupported or mixed native-system platforms",
         []
     ),
     {Project, Root} =

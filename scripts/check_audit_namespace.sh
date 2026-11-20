@@ -2,6 +2,21 @@
 # Prove journal transport ordering in a disposable rootless systemd container.
 set -euo pipefail
 
+audit_base_image="${OPENDSC_AUDIT_BASE_IMAGE:-}"
+audit_systemd_version="${OPENDSC_AUDIT_SYSTEMD_VERSION:-}"
+audit_dbus_version="${OPENDSC_AUDIT_DBUS_VERSION:-}"
+audit_netcat_version="${OPENDSC_AUDIT_NETCAT_VERSION:-}"
+if [[ ! "$audit_base_image" =~ ^docker\.io/library/ubuntu@sha256:[0-9a-f]{64}$ ]]; then
+    printf 'Audit proof requires OPENDSC_AUDIT_BASE_IMAGE with an explicit Ubuntu SHA-256 digest.\n' >&2
+    exit 1
+fi
+for version in "$audit_systemd_version" "$audit_dbus_version" "$audit_netcat_version"; do
+    if [[ ! "$version" =~ ^[0-9][A-Za-z0-9.+:~_-]*$ ]]; then
+        printf 'Audit proof requires exact OPENDSC_AUDIT_SYSTEMD_VERSION, OPENDSC_AUDIT_DBUS_VERSION and OPENDSC_AUDIT_NETCAT_VERSION.\n' >&2
+        exit 1
+    fi
+done
+
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 fixture="$repo_root/test/fixtures/audit"
 build_root="${REBAR_BASE_DIR:-_build}"
@@ -51,6 +66,10 @@ ebin="$build_root/default/lib/opendsc/ebin"
 }
 
 podman build --build-context "audit-units=$repo_root/config/systemd" \
+    --build-arg "AUDIT_BASE_IMAGE=$audit_base_image" \
+    --build-arg "AUDIT_SYSTEMD_VERSION=$audit_systemd_version" \
+    --build-arg "AUDIT_DBUS_VERSION=$audit_dbus_version" \
+    --build-arg "AUDIT_NETCAT_VERSION=$audit_netcat_version" \
     --tag "$image" --file "$fixture/Containerfile" "$fixture"
 mkdir -p "$repo_root/_build"
 work="$(mktemp -d "$repo_root/_build/f15-audit-proof.XXXXXX")"

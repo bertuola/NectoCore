@@ -397,7 +397,8 @@ ubuntu_packages(Source, Destination) ->
     end,
     {Baseline, Architecture, Pins} = case update_logic_ubuntu_package_pins(Lock) of
         {ok, Release, Arch, Packages} -> {Release, Arch, Packages};
-        {error, Message} -> fail(1, Message)
+        {error, Message} ->
+            fail(1, "verified per-build Ubuntu package evidence is unavailable: ~ts", [Message])
     end,
     {Output, SourceName, Evidence, Second, Runs} = case Source of
         {upstream, Mode} ->
@@ -488,118 +489,16 @@ observation_file_step(ok, _) ->
 observation_file_step({error, Reason}, Context) ->
     fail(1, "cannot ~ts: ~ts", [Context, file:format_error(Reason)]).
 
-ubuntu_package_observations(<<"24.04">>, <<"amd64">>, Pins, Mode) ->
-    Image = "docker.io/library/ubuntu@sha256:77eb101c607d6e3d4f5ad0c8a02c2136c689b98aba1f359e6502ba517e5c57ec",
-    case run_command(podman, ["info", "--format", "{{.Host.Security.Rootless}}"]) of
-        {0, Rootless} ->
-            case string:trim(Rootless) of
-                <<"true">> -> ok;
-                _ -> fail(1, "Ubuntu package discovery requires rootless Podman", [])
-            end;
-        {Status0, _} -> fail(1, "cannot inspect Podman rootless status (exit status ~B)", [Status0])
-    end,
-    Script =
-        "set -eu\n"
-        ". /etc/os-release\n"
-        "[ \"$ID\" = ubuntu ] && [ \"$VERSION_ID\" = \"$1\" ]\n"
-        "[ \"$(dpkg --print-architecture)\" = \"$2\" ]\n"
-        "arch=$2; mode=$3; shift 3\n"
-        "apt-get update --error-on=any -qq\n"
-        "parse_metadata() {\n"
-        "  awk "
-        "-v expected_name=\"$name\" -v expected_version=\"$candidate\" '\n"
-        "    BEGIN { RS=\"\"; FS=\"\\n\" }\n"
-        "    {\n"
-        "      pkg=ver=source=hash=\"\"\n"
-        "      for (i=1; i<=NF; i++) {\n"
-        "        if ($i ~ /^Package: /) { if (pkg != \"\") bad=1; pkg=substr($i, 10) }\n"
-        "        if ($i ~ /^Version: /) { if (ver != \"\") bad=1; ver=substr($i, 10) }\n"
-        "        if ($i ~ /^Source: /) { if (source != \"\") bad=1; source=substr($i, 9) }\n"
-        "        if ($i ~ /^SHA256: /) { if (hash != \"\") bad=1; hash=substr($i, 9) }\n"
-        "      }\n"
-        "      if (pkg != expected_name || ver != expected_version || hash == \"\") { bad=1; next }\n"
-        "      src=pkg; srcver=ver\n"
-        "      if (source != \"\") {\n"
-        "        n=split(source, parts, \" \"); src=parts[1]\n"
-        "        if (n == 2 && parts[2] ~ /^\\([^()]+\\)$/) "
-        "srcver=substr(parts[2], 2, length(parts[2])-2)\n"
-        "        else if (n != 1) { bad=1; next }\n"
-        "      }\n"
-        "      value=src \"\\t\" srcver \"\\t\" hash\n"
-        "      if (count && value != found) bad=1\n"
-        "      found=value; count++\n"
-        "    }\n"
-        "    END { if (bad || !count) exit 1; print found }'\n"
-        "}\n"
-        "if [ \"$mode\" = archive-verified ]; then\n"
-        "  work=$(mktemp -d); chown _apt:root \"$work\"; chmod 700 \"$work\"\n"
-        "fi\n"
-        "while [ \"$#\" -gt 0 ]; do\n"
-        "  name=$1; locked=$2; shift 2\n"
-        "  policy=$(apt-cache policy \"$name\")\n"
-        "  candidate=$(printf '%s\\n' \"$policy\" | awk "
-        "'/^  Candidate:/ {print $2; n++} END {if (n != 1) exit 1}')\n"
-        "  repository=$(apt-cache madison \"$name\")\n"
-        "  printf '%s\\n' \"$repository\" | awk -F '|' "
-        "'{gsub(/^[ ]+|[ ]+$/, \"\", $2); print $2}' | grep -Fx -- \"$candidate\" >/dev/null\n"
-        "  metadata=$(apt-cache show \"$name=$candidate\")\n"
-        "  details=$(printf '%s\\n' \"$metadata\" | parse_metadata)\n"
-        "  if [ \"$mode\" = archive-verified ]; then\n"
-        "    dir=\"$work/$name\"; mkdir \"$dir\"; chown _apt:root \"$dir\"; chmod 700 \"$dir\"\n"
-        "    (cd \"$dir\" && apt-get download -qq -- \"$name=$candidate\")\n"
-        "    archive=\n"
-        "    for file in \"$dir\"/*.deb; do\n"
-        "      [ -f \"$file\" ] && [ -z \"$archive\" ] || exit 1\n"
-        "      archive=$file\n"
-        "    done\n"
-        "    [ -n \"$archive\" ]\n"
-        "    actual=$(sha256sum \"$archive\"); actual=${actual%% *}\n"
-        "    expected=$(printf '%s\\n' \"$details\" | cut -f3)\n"
-        "    [ \"$actual\" = \"$expected\" ] || "
-        "{ printf 'archive digest mismatch for %s\\n' \"$name\" >&2; exit 1; }\n"
-        "    archive_metadata=$(dpkg-deb -f \"$archive\" Package Version Source Architecture)\n"
-        "    printf '%s\\n' \"$archive_metadata\" | grep -Fx \"Architecture: $arch\" >/dev/null ||\n"
-        "      printf '%s\\n' \"$archive_metadata\" | grep -Fx 'Architecture: all' >/dev/null\n"
-        "    archive_details=$(printf '%s\\nSHA256: %s\\n' \"$archive_metadata\" \"$actual\" | parse_metadata)\n"
-        "    [ \"$archive_details\" = \"$details\" ] || "
-        "{ printf 'archive metadata mismatch for %s\\n' \"$name\" >&2; exit 1; }\n"
-        "  fi\n"
-        "  if dpkg --compare-versions \"$candidate\" gt \"$locked\"; then comparison=newer\n"
-        "  elif dpkg --compare-versions \"$candidate\" eq \"$locked\"; then comparison=equal\n"
-        "  elif dpkg --compare-versions \"$candidate\" lt \"$locked\"; then comparison=older\n"
-        "  else exit 1; fi\n"
-        "  printf '%s\\t%s\\t%s\\t%s\\t%s\\n' \"$name\" \"$candidate\" \"$comparison\" \"$details\" \"$mode\"\n"
-        "done\n",
-    Arguments = lists:flatmap(fun({Name, Version, _, _}) ->
-        [binary_to_list(Name), binary_to_list(Version)]
-    end, Pins),
-    Options = [
-        "run", "--rm", "--pull=never", "--network=slirp4netns",
-        "--cap-drop=ALL", "--cap-add=SETUID", "--cap-add=SETGID", "--cap-add=CHOWN",
-        "--cap-add=DAC_OVERRIDE", "--cap-add=FOWNER", "--security-opt=no-new-privileges",
-        Image, "sh", "-c", Script, "opendsc-discovery", "24.04", "amd64", binary_to_list(Mode)
-    ],
-    case run_command(podman, Options ++ Arguments) of
-        {0, Output} -> {Output, list_to_binary(Image)};
-        {Status, Output} ->
-            fail(1, "isolated Ubuntu package discovery failed (exit status ~B): ~ts", [Status, Output])
-    end;
 ubuntu_package_observations(_, _, _, _) ->
-    fail(1, "no pinned observational image for the locked Ubuntu baseline and architecture", []).
+    fail(1, "Ubuntu package discovery requires verified per-build native evidence; no distribution image is pinned", []).
 
 ubuntu_releases(Source) ->
     {ok, LockBytes} = read_file("config/tooling.lock"),
-    Lock = case update_logic_lock_snapshot(LockBytes) of
-        {ok, Snapshot} -> Snapshot;
+    case update_logic_lock_snapshot(LockBytes) of
+        {ok, _} -> ok;
         {error, Error} -> fail(1, Error)
     end,
-    Baseline = case Lock of
-        #{otp_release := #{native_system := #{distribution := "ubuntu", release := Release}}}
-                when is_list(Release) ->
-            list_to_binary(Release);
-        _ ->
-            fail(1, "Ubuntu release discovery requires a locked Ubuntu baseline", [])
-    end,
+    Baseline = <<"26.04">>,
     Url = "https://changelogs.ubuntu.com/meta-release",
     {Metadata, SourceName} = case Source of
         upstream ->
@@ -627,6 +526,7 @@ ubuntu_releases(Source) ->
             io:format("~ts~n", [json:encode(#{
                 <<"source">> => SourceName,
                 <<"baseline">> => Baseline,
+                <<"status">> => <<"observational-only">>,
                 <<"metadata_sha256">> => sha256_hex(Metadata),
                 <<"tooling_lock_sha256">> => sha256_hex(LockBytes),
                 <<"candidates">> => Candidates

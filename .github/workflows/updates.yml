@@ -55,17 +55,8 @@ jobs:
           escript scripts/check_updates.escript ubuntu-releases > _build/update-observations/ubuntu-releases.json.tmp
           mv _build/update-observations/ubuntu-releases.json.tmp _build/update-observations/ubuntu-releases.json
 
-      - name: Pull the pinned observation image
-        id: image
-        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
-        run: |
-          authfile="$(mktemp "$RUNNER_TEMP/opendsc-registry-auth.XXXXXXXX")"
-          trap 'rm -f -- "$authfile"' EXIT
-          printf '{"auths":{}}\n' > "$authfile"
-          podman pull --authfile "$authfile" docker.io/library/ubuntu@sha256:77eb101c607d6e3d4f5ad0c8a02c2136c689b98aba1f359e6502ba517e5c57ec
-
       - name: Observe Ubuntu packages twice
-        if: ${{ !cancelled() && steps.prepare.outcome == 'success' && steps.image.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
         run: escript scripts/check_updates.escript ubuntu-packages --reconcile --output _build/update-observations/ubuntu-packages.json
 
       - name: Retain observational evidence
