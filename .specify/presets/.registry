@@ -1,0 +1,15 @@
+{
+  "schema_version": "1.0",
+  "presets": {
+    "phase-build": {
+      "version": "1.0.0",
+      "source": "local",
+      "manifest_hash": "sha256:95dd2075edcc3054ff9e886ec42d0a4bfbcbc575af946f159632689911ce056f",
+      "enabled": true,
+      "priority": 5,
+      "registered_commands": {},
+      "registered_skills": {},
+      "installed_at": "2026-11-20T07:44:56.986625+00:00"
+    }
+  }
+}

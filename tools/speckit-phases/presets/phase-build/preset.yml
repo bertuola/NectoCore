@@ -1,0 +1,28 @@
+schema_version: "1.0"
+
+preset:
+  id: "phase-build"
+  name: "Phase: Build"
+  version: "1.0.0"
+  description: "Build-phase gates: protocol correctness and fast feedback; no production proof machinery."
+  author: "Stefano"
+  repository: "https://github.com/bertuola/OpenDSC"
+  license: "Apache-2.0"
+
+requires:
+  speckit_version: ">=1.0.0"
+
+provides:
+  templates:
+    - type: "template"
+      name: "plan-template"
+      file: "templates/plan-phase-gates.md"
+      description: "Appends the Build-phase gate check and lane choice to every plan"
+      strategy: "append"
+    - type: "template"
+      name: "tasks-template"
+      file: "templates/tasks-phase-rules.md"
+      description: "Appends Build-phase task-generation rules"
+      strategy: "append"
+
+tags: ["governance", "phase", "build"]

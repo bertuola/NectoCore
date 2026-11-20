@@ -49,7 +49,7 @@ workflow_metadata_creation_test() ->
         nomatch,
         binary:match(
             MetadataSection,
-            <<"github.event_name == 'push' && github.ref == 'refs/heads/main'">>
+            <<"github.ref == 'refs/heads/main'">>
         )
     ),
     ?assertNotEqual(
@@ -85,7 +85,7 @@ workflow_deployment_guard_test() ->
         nomatch,
         binary:match(
             DeploySection,
-            <<"github.event_name == 'push' && github.ref == 'refs/heads/main'">>
+            <<"github.ref == 'refs/heads/main'">>
         )
     ),
     ?assertNotEqual(

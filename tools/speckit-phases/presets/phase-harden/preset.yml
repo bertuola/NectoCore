@@ -1,0 +1,28 @@
+schema_version: "1.0"
+
+preset:
+  id: "phase-harden"
+  name: "Phase: Harden"
+  version: "1.0.0"
+  description: "Harden-phase gates: types, coverage floor, docs and supply-chain audits become blocking."
+  author: "Stefano"
+  repository: "https://github.com/bertuola/OpenDSC"
+  license: "Apache-2.0"
+
+requires:
+  speckit_version: ">=1.0.0"
+
+provides:
+  templates:
+    - type: "template"
+      name: "plan-template"
+      file: "templates/plan-phase-gates.md"
+      description: "Appends the Harden-phase gate check to every plan"
+      strategy: "append"
+    - type: "template"
+      name: "tasks-template"
+      file: "templates/tasks-phase-rules.md"
+      description: "Appends Harden-phase task-generation rules"
+      strategy: "append"
+
+tags: ["governance", "phase", "harden"]

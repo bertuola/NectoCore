@@ -1,10 +1,11 @@
-name: F2 checks
+name: F2 checks (nightly, report-only in the Build phase)
 
+# Build phase: this full pipeline is report-only. The blocking tier is fast.yml.
+# Move jobs back to pull_request/push when the constitution's active phase changes.
 on:
-  pull_request:
-  push:
-    branches:
-      - main
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -116,7 +117,7 @@ jobs:
         run: rebar3 ex_doc --ex_doc scripts/ex_doc_strict.escript
 
       - name: Add and verify Pages revision and coverage metadata
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        if: ${{ github.ref == 'refs/heads/main' }}
         env:
           COVERAGE_SUMMARY: ${{ steps.coverage.outputs.summary }}
         shell: bash
@@ -127,7 +128,7 @@ jobs:
           bash scripts/verify_pages_metadata.sh doc/build-metadata.txt "$GITHUB_SHA" "$COVERAGE_SUMMARY"
 
       - name: Upload built Pages site for required-check-gated packaging
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        if: ${{ github.ref == 'refs/heads/main' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pages-site
@@ -295,7 +296,7 @@ jobs:
       - quality-pinned
       - dependencies
       - management-quality
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -332,7 +333,7 @@ jobs:
       - dependencies
       - management-quality
       - pages-artifact
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:

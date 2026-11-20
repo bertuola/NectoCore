@@ -71,3 +71,15 @@ Planned (not yet built): Elixir management/CLI/REST layers that the Erlang core 
 - Protocol behaviour must cite RFC 6733 / 3GPP TS / IR.88 clauses; record unknowns as open questions, not assumptions.
 - README status/coverage lines are validated by `scripts/check_readme.escript` — don't edit them freely. Preserve the F1 T051 waiver wording.
 - PRs target `main`; commits need a DCO `Signed-off-by:` line. Record test evidence in the PR.
+
+<!-- phase-model -->
+## Active phase: Build
+
+- Definition of done = the fast CI tier (`.github/workflows/fast.yml`): fmt, compile with
+  warnings as errors, xref, product EUnit/CT suites, management format/compile/test.
+- The full F2 pipeline (`ci.yml`) is a nightly, report-only tier. Look at its failures,
+  but they do not block merging in this phase.
+- Do not add scripts, CI jobs or tests that enforce Harden/Operate gates, and never add
+  tests whose subject is the content of CI workflow files, tool pins or documentation
+  line numbers (constitution Part B and principle XX).
+- Light lane: a feature that follows an existing pattern needs only spec.md + tasks.md.

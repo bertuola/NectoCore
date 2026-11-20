@@ -1,0 +1,115 @@
+name: Fast checks
+
+# Build-phase blocking tier: everything here must stay under ~10 minutes.
+# The full F2 pipeline (ci.yml) runs nightly and on demand as a report-only tier.
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fast-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    name: Fast / core
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      OPENDSC_OTP_MODE: strict
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Set up pinned BEAM toolchain
+        id: beam
+        uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124
+        with:
+          version-file: .tool-versions
+          version-type: strict
+
+      - name: Cache locked rebar package downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cache/rebar3
+          key: ${{ runner.os }}-otp-${{ steps.beam.outputs.otp-version }}-rebar-${{ hashFiles('.tool-versions', 'rebar.lock', 'config/tooling.lock', 'rebar.config', 'rebar.config.script') }}-fast-v1
+
+      - name: Build the locked validator
+        run: bash scripts/prepare_validator.sh
+
+      - name: Check formatting
+        run: rebar3 fmt --check
+
+      - name: Compile with warnings as errors
+        run: rebar3 compile
+
+      - name: Check cross-application calls
+        run: rebar3 xref
+
+      - name: Run product EUnit tests
+        run: >-
+          rebar3 eunit
+          --dir=test/alarms/core,test/alarms/disk,test/alarms/history,test/config,test/diameter,test/lifecycle,test/logging,test/observability,test/peer,test/routing,test/support,test/transport
+
+      - name: Run product Common Test suites
+        run: >-
+          rebar3 ct
+          --dir=test/config,test/diameter,test/lifecycle,test/peer,test/observability,test/routing,test/transport
+
+  management:
+    name: Fast / management
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      OPENDSC_OTP_MODE: strict
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Set up locked OpenAPI validator
+        shell: bash
+        run: |
+          python3 -m venv "$RUNNER_TEMP/opendsc-openapi"
+          "$RUNNER_TEMP/opendsc-openapi/bin/python" -m pip install \
+            --disable-pip-version-check --require-hashes \
+            -r tools/openapi-validation/requirements.lock
+          echo "$RUNNER_TEMP/opendsc-openapi/bin" >> "$GITHUB_PATH"
+
+      - name: Set up the exact BEAM toolchain
+        id: beam
+        uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124
+        with:
+          version-file: .tool-versions
+          version-type: strict
+
+      - name: Cache Mix dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.hex/packages
+            ~/.mix/archives
+            management/deps
+            management/_build
+          key: ${{ runner.os }}-otp-${{ steps.beam.outputs.otp-version }}-elixir-${{ steps.beam.outputs.elixir-version }}-mix-${{ hashFiles('.tool-versions', 'management/mix.exs', 'management/mix.lock', 'rebar.lock', 'rebar.config') }}-fast-v1
+
+      - name: Resolve locked Mix dependencies
+        working-directory: management
+        run: mix deps.get --check-locked
+
+      - name: Check Mix formatting
+        working-directory: management
+        run: mix format --check-formatted
+
+      - name: Compile with warnings as errors
+        working-directory: management
+        run: mix compile --warnings-as-errors
+
+      - name: Run management tests
+        working-directory: management
+        run: mix test --warnings-as-errors
