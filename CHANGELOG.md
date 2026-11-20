@@ -80,6 +80,12 @@ increment is planned to increase the minor version.
 
 ### Changed
 
+- Governance: constitution 4.0.0 (2026-11-20). Quality gates are scoped to an explicit
+  project phase (Build); CI runs as a fast blocking tier, a nightly report-only tier and
+  a release tier; the Spec Kit `phase-build` preset adds the phase gate check to plans
+  and task lists. Adds upgrade classes with N/N-1 compatibility and upgrade-safe coding
+  rules (ADR 0018, ADR 0019), an audit principle covering every interface, and the
+  platform and operations roadmap track, including networking management.
 - Deployment support and acceptance are Linux-only. Windows deployment,
   release assets and feature parity are no longer required; existing
   compatibility behavior and historical Windows validation are retained.

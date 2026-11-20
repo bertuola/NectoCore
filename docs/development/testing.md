@@ -18,6 +18,26 @@ tests/diagnostics as historical or defensive evidence only; they are not
 target-platform acceptance and cannot replace Linux evidence. All other
 feature and release gates remain unchanged.
 
+## Test tiers
+
+Constitution Part B decides which checks block a merge in the active phase (Build).
+
+| Tier | Runs | Blocks | Contents |
+|---|---|---|---|
+| Fast | every push and pull request (`.github/workflows/fast.yml`) | yes | fmt, compile with warnings as errors, xref, product EUnit and Common Test suites, management format, compile and tests |
+| Nightly | schedule and on demand (`.github/workflows/ci.yml`) | no, report only | the full ordered sequence below: Dialyzer, coverage, fuzz suites, dependency checks and audits, catalogues, README check, documentation build |
+| Release | tags (`.github/workflows/release.yml`) | yes, for the tag | release verification, inventories, SBOM |
+
+Local equivalent of the fast tier:
+
+<!-- example: manual; reason: contributor-operated local check -->
+```sh
+rebar3 fmt --check && rebar3 compile && rebar3 xref
+rebar3 eunit --dir=test/alarms/core,test/alarms/disk,test/alarms/history,test/config,test/diameter,test/lifecycle,test/logging,test/observability,test/peer,test/routing,test/support,test/transport
+rebar3 ct --dir=test/config,test/diameter,test/lifecycle,test/peer,test/observability,test/routing,test/transport
+(cd management && mix format --check-formatted && mix compile --warnings-as-errors && mix test)
+```
+
 Use the repository-pinned OTP 29.1.2 and rebar3 3.28.0. Install `tshark` and
 make it available on `PATH` before running Common Test: the F17 capture suite
 requires it to verify native TCP and SCTP Diameter decoding, and fails rather

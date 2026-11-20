@@ -402,6 +402,8 @@ We are refining increment Fn of OpenDSC (see docs/project-plan.md: roadmap, cons
 
 Run once now; it replaces the earlier constitution and its amendments. Re-run `/speckit-constitution` whenever a principle changes.
 
+> Amended to 4.0.0 on 2026-11-20: Part B phase-scoped gates (active phase Build); principles 11, 12 and 19 redefined; 13, 14, 15 and 18 extended; 20 (Phase Discipline) and 21 (Audit) added. The authoritative text is `.specify/memory/constitution.md`; the prompt below is the 3.0.0 baseline.
+
 ```
 /speckit-constitution Create the constitution for OpenDSC (Open Diameter Signaling Controller), an open-source learning project: a Diameter node built on the BEAM, following IETF RFC 6733 and GSMA IR.88.
 
@@ -477,7 +479,39 @@ Deferred, not implemented at this stage (their earlier specify and plan texts ar
 | --- | ------------------- | ---------- |
 | D1  | SWx/S6b/SWm and SWd | TS 29.273  |
 
-Stretch goals: DTLS over SCTP (RFC 6083, custom `diameter_transport` module), hot code upgrades with SASL `release_handler`, high availability (replicated configuration and session store with Mnesia or Khepri), load information conveyance (RFC 8583), DRMP (RFC 7944).
+### Platform and operations track (added 2026-11-20)
+
+These increments come from the decisions of 2026-11-20: phase model, platform split, 1+1
+deployment, FCAPS, upgrade classes, audit, networking management and web UI. They are refined one ahead of
+implementation like F1–F25; their order relative to F18–F25 is set when each is refined.
+The Phase column is the phase in which each is expected to land.
+
+| ID | Increment | Main specs | Depends on | Phase | Status |
+| --- | --- | --- | --- | --- | --- |
+| G1 | Phase model and constitution 4.0.0: CI tiers, phase-build preset, Part B gates, upgrade classes, audit principle | — | F2 | Build | In progress |
+| G2 | Upgrade-safe review of existing modules: versioned state and ETS records, code_change/3, no stored functions, MFA callbacks | — | G1 | Build | Not started |
+| P1 | Multi-application layout (apps/opendsc), no behaviour change | — | G1 | Build | Not started |
+| P2 | Extract plat_log: JSON formatter, event allowlist, masking, catalogue behaviour | RFC 3339 | P1 | Build | Not started |
+| P3 | Extract plat_alarm: X.733 model, SASL adapter, history, alarm-definition behaviour | ITU-T X.733, TS 32.111 | P2 | Build | Not started |
+| P4 | Extract plat_store: storage behaviour and ETS implementation | — | P1 | Build | Not started |
+| P5 | Extract plat_config: schema, snapshot, apply/compensate callbacks, history, rollback | RFC 8259 | P3, P4 | Build | Not started |
+| P6 | Extract plat_obs and plat_mgmt: metrics and tracing; Elixir management framework | — | P5, F17 | Build | Not started |
+| A1 | Platform audit trail: every actor and action (Principle XXI), sequence numbers, external export, fail closed | — | F15, P2 | Build | Not started |
+| M1 | FM: notification sequence numbers, active-alarm synchronisation, X.733 event types and probable causes | TS 32.111, ITU-T X.733, X.736 | P3 | Build | Not started |
+| M2 | PM: measurement definitions, reporting periods with suspect flag | TS 32.404, TS 28.550 | F17 | Build | Not started |
+| M3 | CM: managed-object model, change notifications with configuration version and checksum | TS 28.622, TS 28.532 | P5 | Build | Not started |
+| M4 | Northbound VES for FM and PM: heartbeat, threshold monitoring, storm control | ONAP VES, TS 28.550 | M1, M2 | Harden | Not started |
+| M5 | CM confirmed commit and candidate datastore | RFC 6241 | M3 | Harden | Not started |
+| H1 | VRF-aware transports and listeners (bind_to_device), per-VRF admission | RFC 9260 | F8, F10 | Build | Not started |
+| N1 | Platform network model and monitoring (plat_net): declared interfaces, VRFs, addresses, routes and bonds per node; netlink-based link, address and route state; alarms and PM for links and SCTP paths | RFC 9260 | P3, H1 | Build | Not started |
+| N2 | Network configuration management: apply the declared model to the host through a privileged helper (systemd-networkd or nmstate), validate, confirmed commit with automatic rollback on lost management access, audit | RFC 6241 | N1, M5, A1 | Harden | Not started |
+| H2 | 1+1 pair: node identities, shared and per-node configuration, pair consistency checks | RFC 6733 §5.5.4 | H1, N1, M3 | Harden | Not started |
+| H3 | Binding store spike: Khepri with a witness node versus owner-based two-node replication; decide before F24 | TS 29.213 | P4, H2 | Harden | Not started |
+| U1 | Hot-upgrade tooling: relup generation, upgrade and downgrade test under synthetic traffic | — | G2, F11 | Harden | Not started |
+| W1 | Web UI, read-only (Phoenix LiveView): pair status, peers, alarms, configuration version, PM | — | F15, M1, M2 | Build | Not started |
+| W2 | Web UI alarm handling and configuration editing with confirmed commit | — | W1, M5, A1 | Harden | Not started |
+
+Stretch goals: DTLS over SCTP (RFC 6083, custom `diameter_transport` module), load information conveyance (RFC 8583), DRMP (RFC 7944). Hot code upgrades and high availability are now planned increments (U1, H2, H3).
 
 ## 8. Feature commands
 

@@ -1,3 +1,22 @@
+<!--
+Sync Impact Report
+Version change: 3.0.0 -> 4.0.0 (MAJOR: principles XI, XII, XIX redefined)
+Modified principles: XI Test-First (coverage and blocking checks now phase-scoped),
+  XII Documentation with the Code (strict builds and checks phase-scoped),
+  XIII Small Increments (Light lane added), XIV Runtime (compatibility run
+  report-only until Operate; VM/systemd production runtime), XV Security by Default
+  (audit defined in XXI), XVIII Operational Lifecycle (upgrade classes, N/N-1,
+  upgrade-safe code), XIX Governance (CI tiers)
+Added: XX Phase Discipline, XXI Audit, Part B Phase-Scoped Quality Gates
+  (Active phase: Build)
+Templates: plan-template.md and tasks-template.md receive the phase gate check
+  through the phase-build Spec Kit preset (tools/speckit-phases); CLAUDE.md,
+  .github/copilot-instructions.md and docs/development/testing.md updated;
+  docs/project-plan.md roadmap updated; ADR 0018 and ADR 0019 added.
+Follow-up: README status validation and the documentation inventory run in the
+  nightly tier.
+-->
+
 # OpenDSC Constitution
 
 ## Purpose and Roles
@@ -10,7 +29,10 @@ proxy agent (DRA/DEA), and edge middleware that terminates Diameter on behalf of
 applications (for example HSS, PCRF or OCS logic). The redirect agent role, including the
 redirect DRA of 3GPP TS 29.213, is out of scope.
 
-## Core Principles
+## Part A — Invariant Principles
+
+Part A applies in every phase. How much evidence a feature needs before it is done, and
+which checks block a merge, come from Part B for the active phase.
 
 Principles apply from F1 unless they name the feature from which they take effect; features
 before that point are back-filled or re-verified as the principle states. F1 follows its
@@ -116,41 +138,31 @@ Every feature specification lists the log events, alarms (raise condition, clear
 severity), configuration items and security and privacy considerations it introduces, and
 their acceptance tests.
 
-### XI. Test-First with Measured Coverage
+### XI. Test-First
 
 EUnit for units, Common Test for integration with real Diameter peers over loopback, PropEr
 for routing, screening and validation properties, and generated malformed input (fuzzing)
-for every decoding and validation path; fuzzing applies from F2, which adds it for F1's
-peer-file validation and capabilities-exchange admission. Coverage of the Erlang core is
-collected with rebar3 cover across both EUnit and Common Test runs (rebar3 eunit --cover,
-rebar3 ct --cover, then rebar3 cover) and must be at least 80%, enforced with
-rebar3 cover --min_coverage=80. Generated dictionary modules are excluded with
-cover_excl_mods, and every exclusion is justified by a comment in rebar.config. The Elixir
-layer uses mix test --cover with the same threshold. Coverage is a floor, not a goal: error
-answers, timeouts and failure paths are covered by explicit tests. Tests assert log events
-and alarms. A feature is done only when its tests pass and the coverage threshold is met.
-Until CI exists (F2), these checks are run locally before merging, together with compilation
-with warnings as errors, xref and Dialyzer.
+for every decoding and validation path. Error answers, timeouts and failure paths are
+covered by explicit tests, and tests assert log events and alarms. Coverage of the Erlang
+core is collected with rebar3 cover across both EUnit and Common Test runs, and of the
+Elixir layer with mix test --cover; generated dictionary modules are excluded with
+cover_excl_mods, and every exclusion is justified by a comment in rebar.config. Coverage
+thresholds, and whether Dialyzer, fuzzing and coverage block a merge, come from Part B for
+the active phase. A feature is done when the gates marked blocking for the active phase
+pass.
 
 ### XII. Documentation with the Code
 
-Documentation is produced with the code, in every step. This applies from F2 (governance and
-CI) onward; F2 back-fills the documentation of F1, which delivers only a README and a
-configuration reference. Every plan and task list includes documentation tasks, and each
-feature delivers, alongside its code: module and function documentation for every public
-module (Erlang -moduledoc and -doc attributes, Elixir @moduledoc and @doc), rendered with
-ExDoc (rebar3 ex_doc for the core, mix docs for the Elixir layer) without warnings, with
-every documentation example executed by ct_doctest and no calls to undocumented functions
-reported by xref; updates to the configuration reference for every new bootstrap or
-operational setting; the log event catalogue and the alarm catalogue (each alarm with
-meaning, raise and clear conditions, severity and operator action), both generated from the
-definitions in code so they cannot drift from the implementation; the OpenAPI document
-(JSON) for any REST change; an architecture decision record for every significant design
-decision; updates to the threat model when the attack surface changes; an update of
-README.md (feature status table, capabilities, requirements, quick start, configuration
-example and documentation links) so the README always describes the current state of the
-project; and a CHANGELOG entry. A feature is done only when its documentation is complete
-and the generated documents are up to date.
+In every phase each feature delivers, alongside its code: module and function
+documentation for every public module (Erlang -moduledoc and -doc attributes, Elixir
+@moduledoc and @doc), where every module that reads configuration has a Configuration
+section; updates to the configuration reference for every new bootstrap or operational
+setting; the OpenAPI document for any REST change; an architecture decision record for
+every new architectural element; an update of the README feature status; and a CHANGELOG
+entry. The log event and alarm catalogues are generated from the definitions in code and
+never edited by hand. Warning-fatal ExDoc and mix docs builds, executed documentation
+examples, catalogue staleness checks, OpenAPI validation and threat-model updates follow
+Part B.
 
 ### XIII. Small Increments, Refined Before They Are Built
 
@@ -159,6 +171,12 @@ meets the definition of ready in the project plan; only then does it go to /spec
 A feature too large to refine in one session is split, and the roadmap is updated in the
 same change. Every feature leaves the system buildable and runnable, and is tagged when
 merged.
+
+Two lanes apply. The Light lane is for a feature that follows an established pattern and
+adds no new state owner, supervision child, external contract or trust boundary: it needs
+only a one-page spec.md and tasks.md, without research, data-model, contracts or
+quickstart artifacts. Every other feature takes the Full lane. The plan states the lane
+and why.
 
 ### XIV. Runtime
 
@@ -169,6 +187,11 @@ release in CI and in releases; new OTP patch releases are tracked and adopted pr
 because they carry security fixes for diameter, SCTP and TLS. The Elixir layer uses Elixir
 1.20.x, also pinned to an exact patch release. Experimental language features (such as
 native records in OTP 29) are not used.
+
+Only the pinned runtime counts as required evidence; the run on the latest OTP 29 patch
+release is report-only until the Operate phase. Production runs on virtual machines or
+bare metal under systemd; container images serve the lab and packaging, because hot code
+upgrades (Principle XVIII) need a mutable release.
 
 ### XV. Security by Default
 
@@ -182,8 +205,8 @@ the CEA must match the configuration. With TLS, the peer certificate identity mu
 peer's Diameter identity. From F12, each peer is authorized for specific realms,
 applications and commands, and everything else is denied; before that, F1 answers every
 application request with an error and F3 and F6 relay only along configured routes.
-Management access requires authentication and role-based authorization, and every change is
-recorded in an audit log. Secrets (private keys, pseudonym keys, tokens) never appear in
+Management access requires authentication and role-based authorization, and every change is recorded in the audit trail defined by
+Principle XXI. Secrets (private keys, pseudonym keys, tokens) never appear in
 logs, configuration exports, captures or the repository. A threat model covering GSMA FS.19
 interconnect threats and the node's own attack surface is maintained in the documentation
 from F2, which back-fills it for F1.
@@ -222,18 +245,88 @@ within a bound before disconnecting, has documented and tested backup and restor
 configuration and keys, and supports upgrades with a tested rollback path, including
 configuration schema migration.
 
+Every release states its upgrade class:
+
+- Hot patch: code-only changes in the Erlang core and platform applications, applied with
+  release_handler (relup) while connections and in-flight transactions are kept; state is
+  converted by code_change.
+- Management restart: changes confined to the Elixir management and web applications,
+  applied by restarting only those applications; Diameter service is not affected.
+- Rolling restart: a new OTP, ERTS or Elixir version, a dependency change, or an
+  incompatible state, storage or schema change. Each node of a pair is drained, sends DPR
+  and is restarted in turn.
+
+The nodes of a pair run versions N and N-1 side by side during an upgrade: replication
+messages, persisted formats and configuration schemas are versioned so that both
+directions work, and downgrade is tested like upgrade. Code stays upgrade-safe from the
+Build phase: process state and records stored in ETS carry a version; every change to
+their shape comes with its code_change/3 conversion; functions are never stored in ETS,
+persistent_term or a replicated store, and callbacks are referenced as {Module, Function,
+Args}. Hot upgrades are verified by an upgrade and downgrade test under synthetic traffic,
+whose gate comes from Part B.
+
 ### XIX. Governance
 
 The project has an OSI-approved license, contribution guidelines, a code of conduct and a
-security policy with private vulnerability reporting. A CI pipeline runs on every pull
-request and on the main branch: formatting checks, compilation with warnings as errors
-(including OTP 29's default warnings, its warnings for calls to unsafe functions, and the
-type violations reported by Elixir 1.20's type checker), xref (including unsafe and
-undocumented function calls), Dialyzer, all tests with the coverage gate, documentation
-builds with the catalogue staleness check, and dependency audits. Dependencies are pinned
-with lock files and monitored for vulnerabilities. The main branch is protected and changes
-merge only through pull requests with green CI. Governance and CI apply from F2, which
-follows F1; F1 runs the same checks locally (Principle XI).
+security policy with private vulnerability reporting. Dependencies are pinned with lock
+files and monitored for vulnerabilities. CI runs in three tiers: a fast tier on every push
+and pull request that blocks merging and stays under about ten minutes; a nightly tier
+that runs the full pipeline and reports; and a release tier on tags. Which check runs in
+which tier, and whether pull requests and a protected main branch are required, come from
+Part B for the active phase.
+
+### XX. Phase Discipline
+
+The project is always in exactly one phase, Build, Harden or Operate, named in Part B.
+Gates only tighten when moving forward; loosening a gate requires an amendment that states
+the rationale. Changing the active phase is an amendment that states which entry criteria
+are met. Harden entry: an MVP scope frozen, a first external user or deployment target
+identified, and the threat model reviewed. Operate entry: a production deployment planned,
+upgrade and rollback tested, and an owner for operations and runbooks. No enforcement
+ahead of phase: scripts, CI jobs and tests that enforce gates of a later phase are not
+added, and no test has as its subject the content of CI workflow files, tool pins or
+documentation line numbers.
+
+### XXI. Audit
+
+Every security-relevant action is recorded in an audit trail kept apart from operational
+logs: authentication success and failure, authorization denials, configuration changes
+(draft, commit, confirmed-commit expiry and rollback), alarm acknowledgement and clearing,
+unmasking of subscriber data and capture or trace activation, upgrades and downgrades,
+backup and restore, key and certificate changes, user and role changes, and interactive
+access to the running node. This applies to every interface, REST, CLI, the web UI and any
+northbound interface, which share one management command path. Each record carries the
+authenticated actor, the role used, the action, the target object, the outcome, the source
+address and a timestamp from a synchronized clock, and never contains secrets or unmasked
+subscriber data. Records go to the dedicated opendsc-audit journald namespace with its own
+retention, are sequence-numbered so that gaps are detectable, and can be exported to an
+external collector. An action whose audit record cannot be written is refused.
+
+## Part B — Phase-Scoped Quality Gates
+
+Active phase: Build
+
+Blocking: fails the fast tier and prevents merging. Nightly report: runs in the nightly
+tier; failures are reviewed but do not block. At release tag: runs in the release tier and
+blocks the tag.
+
+| Gate | Build | Harden | Operate |
+|---|---|---|---|
+| fmt, compile with warnings as errors, xref | blocking | blocking | blocking |
+| EUnit and Common Test with synthetic peers, failure paths | blocking | blocking | blocking |
+| Management: format, compile, mix test | blocking | blocking | blocking |
+| Dialyzer (Erlang and Elixir) | nightly report | blocking | blocking |
+| Fuzz and PropEr suites | nightly report | blocking | blocking |
+| Coverage (rebar3 cover, mix test --cover) | nightly report | blocking, at least 70% | blocking, at least 80% |
+| ExDoc and mix docs with warnings fatal; doctests | nightly report | blocking | blocking |
+| Log-event and alarm catalogue staleness | nightly report | blocking | blocking |
+| README and roadmap consistency check | nightly report | nightly report | blocking |
+| Dependency audits (OSV, Hex) | nightly report | blocking | blocking |
+| Dependency inventories and CycloneDX SBOM | at release tag | at release tag | blocking |
+| Release verification workflow | at release tag | at release tag | at release tag |
+| Hot-upgrade test, N to N+1 and back under synthetic traffic | not required | at release tag | blocking |
+| Pull requests and protected main | optional | required | required, with review |
+| Threat-model update when the attack surface changes | at phase exit | per feature | per feature |
 
 ## Governance
 
@@ -253,8 +346,16 @@ Compliance is reviewed at every gate: each increment specification (Principle XI
 implementation starts, and every pull request review verifies that the change respects them.
 Deviations are not merged; if a principle proves wrong or impractical, it is amended first.
 
+Compliance is checked against Part A and against the gates of the active phase in Part B
+only.
+
 Amendment rationale (2026-11-16): replace mandatory independent-stack
 verification with reproducible local synthetic-peer testing as the required
 acceptance basis; retain external interoperability only as optional evidence.
 
-**Version**: 3.0.0 | **Ratified**: 2026-11-01 | **Last Amended**: 2026-11-16
+Amendment rationale (2026-11-20): scope quality gates to an explicit project phase (Part B,
+active phase Build) so that production-grade evidence no longer blocks early development;
+add the Light lane, the upgrade classes with N/N-1 compatibility and upgrade-safe code
+rules, and an audit principle covering every interface.
+
+**Version**: 4.0.0 | **Ratified**: 2026-11-01 | **Last Amended**: 2026-11-20

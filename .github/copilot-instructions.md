@@ -21,7 +21,7 @@ OpenDSC is an Erlang/OTP learning project: a Diameter signalling controller (RFC
   rebar3 ct --suite=test/routing/opendsc_routing_SUITE
   ```
   EUnit selectors are module-based; CT selectors are paths under `test/`.
-- Full acceptance sequence (order matters, includes `scripts/check_coverage.escript begin|check`, `scripts/dependencies.escript check|audit`, `gen_catalogues.escript --check`, `check_readme.escript --check`, `rebar3 ex_doc --ex_doc scripts/ex_doc_strict.escript`) is in `docs/development/testing.md`. Run EUnit and CT in the same `REBAR_BASE_DIR`; never delete `_build` broadly or mix OTP versions. Unavailable scanners/audits are errors, never "clean".
+- Definition of done in the Build phase: the fast tier in `.github/workflows/fast.yml`. The full sequence is the nightly, report-only tier (order matters, includes `scripts/check_coverage.escript begin|check`, `scripts/dependencies.escript check|audit`, `gen_catalogues.escript --check`, `check_readme.escript --check`, `rebar3 ex_doc --ex_doc scripts/ex_doc_strict.escript`) is in `docs/development/testing.md`. Run EUnit and CT in the same `REBAR_BASE_DIR`; never delete `_build` broadly or mix OTP versions. Unavailable scanners/audits are errors, never "clean".
 - The test profile lists non-overlapping `extra_src_dirs` explicitly (`test/alarms/core`, `test/peer`, …). Adding a parent and nested dir together compiles modules twice; new test dirs must be added to `rebar.config` individually. The S6a dictionary is generated from `dia/*.dia` by `scripts/gen_s6a.escript` (pre-hook in test profile); `opendsc_s6a` is excluded from coverage.
 
 ## Architecture
@@ -63,3 +63,16 @@ The planned design (Erlang core, Elixir management/CLI/REST layers that the core
   tests whose subject is the content of CI workflow files, tool pins or documentation
   line numbers (constitution Part B and principle XX).
 - Light lane: a feature that follows an existing pattern needs only spec.md + tasks.md.
+
+<!-- upgrade-audit-rules -->
+## Upgrade-safe code and audit (constitution 4.0.0)
+
+- Every gen_server/gen_statem state and every record stored in ETS carries a version; a
+  change to its shape comes with the `code_change/3` conversion in the same change.
+- Never store funs in ETS, `persistent_term` or a replicated store; reference callbacks as
+  `{Module, Function, Args}`.
+- A PR that changes state, persisted formats, dependencies or the runtime states its
+  upgrade class: hot patch, management restart or rolling restart (Principle XVIII).
+- Every security-relevant action, from any interface (REST, CLI, web UI), goes through the
+  one management command path and writes its audit record before it takes effect; no
+  record, no action (Principle XXI).
