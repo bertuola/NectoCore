@@ -1259,6 +1259,8 @@ Increment specifications are kept in separate files, one per refined feature, an
 | F12 — S6a/S6d proxy screening  | [docs/increments/F12.md](increments/F12.md) | In progress; production dictionary and validation gates open                                          |
 | F13 — Edge middleware          | [docs/increments/F13.md](increments/F13.md) | In progress; implementation and acceptance gates open                                                 |
 | F14 — Topology hiding          | [docs/increments/F14.md](increments/F14.md) | Specification and plan complete; implementation not started                                           |
+| F18 — S13/S13' equipment check | [docs/increments/F18.md](increments/F18.md) | Pre-spec refinement prepared; implementation not started                                               |
+| F19 — Cx IMS interface         | [docs/increments/F19.md](increments/F19.md) | Draft specification; implementation and deployment acceptance not started                              |
 | F20 — Sh application server to HSS | [docs/increments/F20.md](increments/F20.md) | Specification, plan, and tasks prepared; analysis follow-ups pending; implementation not started |
 
 ## 10. Diameter interfaces
