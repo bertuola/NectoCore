@@ -100,6 +100,55 @@ unresolved cross-links in the F13/F18/F19/F20 increment documents. T027
 remains open until the pinned OTP inventory and strict documentation checks
 pass and both dependency audits complete.
 
+On 2026-11-20, the F17 inventory fixes from the amended main commit were
+applied to the `~/workspace/OpenDSC` checkout. `rebar3 fmt --check` passed.
+Strict ExDoc failed on unresolved F13/F19/F20 links. The default dependency
+check failed because `_build/default/lib/src` is an unexpected stale entry.
+The opt-in release-inventory EUnit run reported 13 tests, three failures:
+the host is Ubuntu 26.04 rather than the reviewed Ubuntu 24.04 native
+baseline, and the existing release artifact does not contain the F17
+application inventory. These results do not replace the clean, pinned
+acceptance run or close T027.
+
+After repairing the F13/F19/F20 documentation links and using the existing
+local F18 link fix, strict ExDoc passed on 2026-11-20. The documentation
+Common Test suite passed all nine cases; the README and generated catalogue
+checks also passed. The dependency inventory and audits remain unverified:
+this checkout is dirty, its default build contains a stale entry, and the host
+does not match the reviewed Ubuntu 24.04 native inventory baseline.
+
+On 2026-11-20, retention and focused capture tests passed after the convergence
+fixes. The supervised capture restart case remains blocked: the independent
+disk sampler's runtime probe returned `command_failed` before OpenDSC started.
+The existing bootstrap test fails at the same probe, and the sampler EUnit
+suite reported six failures. The disk-command EUnit suite also reported
+`unsupported_timeout` for its basic command test; this host is outside the
+reviewed native baseline. T032 remains open pending a successful integration
+run; subsequent convergence tasks and full acceptance remain incomplete.
+
+On 2026-11-20, GNU-prefixed `gnutimeout` and `gnuhead` support resolved the
+Ubuntu 26.04 disk-sampler preflight; the disk command/service tests and the
+supervised capture restart and warm-configuration cases passed. Focused
+metrics and tracing tests passed, including a synthetic relay while the tracer
+provider was suspended. The peer application-request integration case also
+passed after providing its private capture fixture.
+
+The subsequent fresh Ubuntu 26.04.1 run passed the pinned OTP check,
+formatting, compilation, xref and Dialyzer. Its ordered EUnit stage reported
+1,116 tests with 15 failures: the isolated build lacked the CycloneDX
+validator and the native inventory test still requires the reviewed Ubuntu
+24.04 lock. The validator was then copied from the existing tool after its
+SHA-256 matched `config/tooling.lock`; this does not establish a reviewed
+Ubuntu 26.04 inventory. The 40-test governance rerun then had one failure,
+the native inventory baseline mismatch. Management formatting,
+warnings-as-errors compilation and all 407 tests passed at 86.68% coverage
+after installing the missing OpenAPI validator in an isolated session
+environment. Strict ExDoc, catalogue and README checks passed. The
+documentation suite initially detected new public functions missing from its
+doctest inventory; after updating the inventory, its module-examples case
+passed. Full acceptance, fresh combined coverage and both dependency audits
+remain unverified.
+
 ## Release checks
 
 Configure `capture_directory`, finite `capture_storage_quota_bytes`, and

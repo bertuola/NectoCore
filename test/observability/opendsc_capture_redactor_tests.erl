@@ -109,6 +109,20 @@ unknown_malformed_and_unclassifiable_messages_fail_closed_test() ->
         )
     end).
 
+known_but_unclassified_avps_fail_closed_in_both_modes_test() ->
+    with_diameter(fun() ->
+        Wire = ulr_wire(<<"001010123456789">>, [avp(1729, <<0:32>>)]),
+        lists:foreach(
+            fun(Mode) ->
+                ?assertEqual(
+                    {error, unclassifiable_avp},
+                    opendsc_capture_redactor:redact(opendsc_s6a, Wire, Mode)
+                )
+            end,
+            [masked, unmasked_subscriber_ids]
+        )
+    end).
+
 aia_wire(Extra) ->
     Header = header(318, false),
     Avps =

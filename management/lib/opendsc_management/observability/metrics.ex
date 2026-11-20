@@ -4,7 +4,7 @@ defmodule OpenDSC.Management.Observability.Metrics do
 
   Traffic samples use the pinned telemetry reporter; state gauges are rendered
   from the current version-consistent core snapshot on every scrape. Removed
-  peer and application labels are filtered before exposition.
+  peer, application, and command labels are filtered before exposition.
   """
 
   alias OpenDSC.Management.Core
@@ -85,11 +85,17 @@ defmodule OpenDSC.Management.Observability.Metrics do
         | Enum.map(snapshot.application_aliases, &(&1 |> label_string() |> String.downcase()))
       ])
 
+    commands =
+      MapSet.new([
+        "unknown"
+        | Enum.map(snapshot.command_names, &(&1 |> label_string() |> String.downcase()))
+      ])
+
     Map.new(time_series, fn {name, samples} ->
       {name,
        Enum.filter(samples, fn {{_metric, labels}, _value} ->
          Enum.all?(labels, fn {key, value} ->
-           label_allowed?(key, value, peer_ids, applications)
+           label_allowed?(key, value, peer_ids, applications, commands)
          end)
        end)}
     end)
@@ -101,23 +107,21 @@ defmodule OpenDSC.Management.Observability.Metrics do
     end)
   end
 
-  defp label_allowed?(:peer_id, value, peer_ids, _applications),
+  defp label_allowed?(:peer_id, value, peer_ids, _applications, _commands),
     do: MapSet.member?(peer_ids, label_string(value))
 
-  defp label_allowed?(:application, value, _peer_ids, applications),
+  defp label_allowed?(:application, value, _peer_ids, applications, _commands),
     do: MapSet.member?(applications, label_string(value))
 
-  defp label_allowed?(:command, value, _peer_ids, _applications) do
+  defp label_allowed?(:command, value, _peer_ids, _applications, commands) do
     command = value |> label_string() |> String.downcase()
-
-    command == "unknown" or
-      (byte_size(command) <= 128 and Regex.match?(~r/\A[a-z][a-z0-9_-]*\z/, command))
+    MapSet.member?(commands, command)
   end
 
-  defp label_allowed?(:result_code_class, value, _peer_ids, _applications),
+  defp label_allowed?(:result_code_class, value, _peer_ids, _applications, _commands),
     do: label_string(value) in @result_classes
 
-  defp label_allowed?(_, _, _, _), do: false
+  defp label_allowed?(_, _, _, _, _), do: false
 
   defp allowed(values), do: MapSet.new(["unknown" | Enum.map(values, &label_string/1)])
 

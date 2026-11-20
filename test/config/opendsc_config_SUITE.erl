@@ -46,6 +46,8 @@
     startup_resource_fallback/1,
     startup_legacy_managed_primary/1,
     registry_restart_after_apply/1,
+    capture_supervised_restart/1,
+    capture_warm_peer_configuration/1,
     rollback_incompatible_resources/1,
     rollback_inverse_failure/1,
     fallback_rollback_repair/1,
@@ -99,6 +101,8 @@ all() ->
         startup_resource_fallback,
         startup_legacy_managed_primary,
         registry_restart_after_apply,
+        capture_supervised_restart,
+        capture_warm_peer_configuration,
         rollback_incompatible_resources,
         rollback_inverse_failure,
         fallback_rollback_repair,
@@ -227,6 +231,8 @@ startup_promotion(C) -> run(startup_promotion, #{}, normal, C).
 startup_resource_fallback(C) -> run(startup_resource_fallback, #{}, normal, C).
 startup_legacy_managed_primary(C) -> run(startup_legacy_managed_primary, #{}, normal, C).
 registry_restart_after_apply(C) -> run(registry_restart_after_apply, #{}, normal, C).
+capture_supervised_restart(C) -> run(capture_supervised_restart, #{}, normal, C).
+capture_warm_peer_configuration(C) -> run(capture_warm_peer_configuration, #{}, normal, C).
 rollback_incompatible_resources(C) -> run(rollback_incompatible_resources, #{}, normal, C).
 rollback_inverse_failure(C) -> run(rollback_inverse_failure, #{}, fatal, C).
 fallback_rollback_repair(C) -> run(fallback_rollback_repair, #{}, normal, C).
@@ -1814,6 +1820,78 @@ child_case(startup_legacy_managed_primary, Fixture) ->
             )
         )
     end);
+child_case(capture_warm_peer_configuration, Fixture) ->
+    Directory = filename:join(maps:get(directory, Fixture), "captures"),
+    ok = file:make_dir(Directory),
+    ok = file:change_mode(Directory, 8#700),
+    SctpPort = maps:get(d, maps:get(ports, Fixture)),
+    Listener = #{id => <<"sctp-spare">>, addresses => [<<"127.0.0.1">>], port => SctpPort},
+    with_runtime(
+        Fixture,
+        #{capture_directory => Directory, sctp_listeners => [Listener]},
+        fun(_Ports, Before, A, B) ->
+            {ok, MetricsSnapshot} = opendsc:metrics_snapshot(),
+            ?assertEqual(maps:get(version, Before), maps:get(version, MetricsSnapshot)),
+            ?assert(lists:member(<<"ulr">>, maps:get(command_names, MetricsSnapshot))),
+            ?assertEqual(
+                {error, not_found},
+                opendsc_capture:start_capture(<<"c">>, <<"operator">>, masked, 10000)
+            ),
+            {ok, #{version := V2}} = opendsc_config:apply(
+                maps:get(version, Before), document([a, b, c])
+            ),
+            assert_capture_transport(Directory, <<"c">>, tcp),
+            {ok, #{version := V3}} = opendsc_config:apply(V2, document([a, b])),
+            ?assertEqual(
+                {error, not_found},
+                opendsc_capture:start_capture(<<"c">>, <<"operator">>, masked, 10000)
+            ),
+            case opendsc_sctp_params:availability() of
+                ok ->
+                    Candidate = (document([a, b, c]))#{
+                        <<"peers">> => [peer(a), peer(b), sctp_spare_peer(c)]
+                    },
+                    {ok, _} = opendsc_config:apply(V3, Candidate),
+                    assert_capture_transport(Directory, <<"c">>, sctp);
+                {error, _} ->
+                    ok
+            end,
+            relay(A, B)
+        end
+    );
+child_case(capture_supervised_restart, Fixture) ->
+    Directory = filename:join(maps:get(directory, Fixture), "captures"),
+    ok = file:make_dir(Directory),
+    ok = file:change_mode(Directory, 8#700),
+    with_runtime(Fixture, #{capture_directory => Directory}, fun(_Ports, _Before, A, B) ->
+        Service = whereis(opendsc_service),
+        Capture = whereis(opendsc_capture),
+        {ok, _} = opendsc_capture:start_capture(<<"a">>, <<"operator">>, masked, 10000),
+        {ok, [_File, _Sidecar]} = file:list_dir(Directory),
+        exit(Capture, kill),
+        await(fun() ->
+            is_pid(whereis(opendsc_capture)) andalso whereis(opendsc_capture) =/= Capture
+        end),
+        ?assertEqual({ok, none}, opendsc_capture:status()),
+        ?assertEqual({ok, []}, file:list_dir(Directory)),
+        ?assertEqual(Service, whereis(opendsc_service)),
+        relay(A, B),
+        {ok, Started} = opendsc_capture:start_capture(<<"a">>, <<"operator">>, masked, 10000),
+        {ok, _} = opendsc_capture:stop_capture(
+            maps:get(capture_id, Started), <<"operator">>, false
+        ),
+        MovedDirectory = Directory ++ "-temporarily-unavailable",
+        ok = file:rename(Directory, MovedDirectory),
+        SecondCapture = whereis(opendsc_capture),
+        exit(SecondCapture, kill),
+        await(fun() ->
+            is_pid(whereis(opendsc_capture)) andalso whereis(opendsc_capture) =/= SecondCapture
+        end),
+        ?assertEqual({error, unavailable}, opendsc_capture:status()),
+        ?assertEqual(Service, whereis(opendsc_service)),
+        relay(A, B),
+        ok = file:rename(MovedDirectory, Directory)
+    end);
 child_case(registry_restart_after_apply, Fixture) ->
     with_runtime(Fixture, fun(Ports, Before, A, B) ->
         Candidate0 = document([a, b, c]),
@@ -2074,6 +2152,15 @@ send_relay_answer(Socket, Header, Code) ->
         #diameter_avp{code = 296, is_mandatory = true, data = <<"example.net">>}
     ]),
     gen_tcp:send(Socket, Answer).
+
+assert_capture_transport(Directory, Peer, Transport) ->
+    {ok, Started} = opendsc_capture:start_capture(Peer, <<"operator">>, masked, 10000),
+    CaptureId = maps:get(capture_id, Started),
+    Path = filename:join(Directory, binary_to_list(<<"capture-", CaptureId/binary, ".meta">>)),
+    {ok, Data} = file:read_file(Path),
+    ?assertMatch(#{transport := Transport}, binary_to_term(Data, [safe])),
+    {ok, _} = opendsc_capture:stop_capture(CaptureId, <<"operator">>, false),
+    ok.
 
 with_runtime(Fixture, Fun) ->
     with_runtime(Fixture, #{}, Fun).

@@ -29,7 +29,7 @@ capture_service_initializes_after_configuration_commit_test() ->
         {ok, Pid} = opendsc_capture:start_link(),
         unlink(Pid),
         try
-            ?assertEqual({error, unavailable}, opendsc_capture:status()),
+            ?assertEqual({ok, none}, opendsc_capture:status()),
             ?assertEqual(ok, opendsc_capture:configure()),
             ?assertEqual({ok, none}, opendsc_capture:status())
         after

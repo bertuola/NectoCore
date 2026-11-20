@@ -9,7 +9,8 @@ defmodule OpenDSC.Management.MetricsTest do
                peer_states: [%{peer_id: "peer-a", state: :connected}],
                alarm_counts: %{critical: 1, major: 0, minor: 0, warning: 0},
                configured_peer_ids: ["peer-a"],
-               application_aliases: ["s6a"]
+               application_aliases: ["s6a"],
+               command_names: ["ulr"]
              }}
 
   test "metrics scrape is viewer-authenticated HTTPS Prometheus exposition" do
@@ -70,5 +71,22 @@ defmodule OpenDSC.Management.MetricsTest do
       assert JSON.decode!(response.resp_body)["code"] == "core_unavailable"
       assert response.resp_body =~ "Service unavailable"
     end
+  end
+
+  test "scrape suppresses retired commands while their peer and application remain active" do
+    for command <- ["air", "ulr", "unknown"] do
+      :telemetry.execute(
+        [:opendsc, :diameter, :request],
+        %{count: 1},
+        %{peer_id: "peer-a", application: "s6a", command: command}
+      )
+    end
+
+    set(:metrics_snapshot, @snapshot)
+    response = request(:get, "/v1/metrics")
+    assert response.status == 200
+    assert response.resp_body =~ ~s(command="ulr")
+    assert response.resp_body =~ ~s(command="unknown")
+    refute response.resp_body =~ ~s(command="air")
   end
 end

@@ -17,6 +17,31 @@ gnu_timeout_version_validation_test() ->
         opendsc_alarm_disk_command:validate_timeout_version(<<"timeout (GNU coreutils) fake\n">>)
     ).
 
+gnu_prefixed_timeout_is_preferred_test() ->
+    Root = filename:join(
+        "/tmp",
+        "opendsc-gnu-timeout-" ++ binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(8)))
+    ),
+    ok = file:make_dir(Root),
+    GnuTimeout = filename:join(Root, "gnutimeout"),
+    OtherTimeout = filename:join(Root, "timeout"),
+    ok = file:make_symlink(gnu_timeout(), GnuTimeout),
+    ok = file:write_file(OtherTimeout, <<"#!/bin/sh\nprintf 'not GNU\\n'\n">>),
+    ok = file:change_mode(OtherTimeout, 8#700),
+    OldPath = os:getenv("PATH"),
+    true = os:putenv("PATH", Root),
+    try
+        ?assertEqual(
+            {ok, <<"ok">>},
+            opendsc_alarm_disk_command:run("/bin/sh", ["-c", "printf ok"], 1000, undefined)
+        )
+    after
+        true = os:putenv("PATH", OldPath),
+        ok = file:delete(OtherTimeout),
+        ok = file:delete(GnuTimeout),
+        ok = file:del_dir(Root)
+    end.
+
 unsupported_platform_test_() ->
     case os:type() of
         {unix, linux} ->
@@ -306,12 +331,14 @@ lock_survives_timeout_and_guard_death() ->
 
 flock_dependency_failures() ->
     Root = filename:join(
-        "/tmp", "opendsc-flock-version-test-" ++ integer_to_list(erlang:unique_integer([positive]))
+        "/tmp",
+        "opendsc-flock-version-test-" ++
+            binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(8)))
     ),
     ok = file:make_dir(Root),
     Timeout = filename:join(Root, "timeout"),
     Flock = filename:join(Root, "flock"),
-    ok = file:make_symlink("/usr/bin/timeout", Timeout),
+    ok = file:make_symlink(gnu_timeout(), Timeout),
     OldPath = os:getenv("PATH"),
     true = os:putenv("PATH", Root),
     try
@@ -334,13 +361,15 @@ flock_dependency_failures() ->
 
 head_dependency_failures() ->
     Root = filename:join(
-        "/tmp", "opendsc-head-version-test-" ++ integer_to_list(erlang:unique_integer([positive]))
+        "/tmp",
+        "opendsc-head-version-test-" ++
+            binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(8)))
     ),
     ok = file:make_dir(Root),
     Timeout = filename:join(Root, "timeout"),
     Flock = filename:join(Root, "flock"),
     Head = filename:join(Root, "head"),
-    ok = file:make_symlink("/usr/bin/timeout", Timeout),
+    ok = file:make_symlink(gnu_timeout(), Timeout),
     ok = file:make_symlink("/usr/bin/flock", Flock),
     OldPath = os:getenv("PATH"),
     true = os:putenv("PATH", Root),
@@ -361,6 +390,12 @@ head_dependency_failures() ->
         ok = file:delete(Flock),
         ok = file:delete(Timeout),
         ok = file:del_dir(Root)
+    end.
+
+gnu_timeout() ->
+    case os:find_executable("gnutimeout") of
+        false -> os:find_executable("timeout");
+        Executable -> Executable
     end.
 
 bounded_wrapper() ->
@@ -408,7 +443,7 @@ wrapped_process_group_cleanup() ->
             end,
         Processes = await_tree(Supervisor, 100),
         ?assert(lists:any(fun(Pid) -> comm(Pid) =:= <<"sleep\n">> end, Processes)),
-        ?assert(lists:any(fun(Pid) -> comm(Pid) =:= <<"head\n">> end, Processes)),
+        ?assert(lists:any(fun is_head/1, Processes)),
         receive
             {wrapped_result, {error, command_timeout}} -> ok
         after 2000 -> error(no_timeout)
@@ -427,7 +462,7 @@ await_tree(Pid, N) ->
     Pids = descendants(Pid),
     case
         lists:any(fun(P) -> comm(P) =:= <<"sleep\n">> end, Pids) andalso
-            lists:any(fun(P) -> comm(P) =:= <<"head\n">> end, Pids)
+            lists:any(fun is_head/1, Pids)
     of
         true ->
             [Pid | Pids];
@@ -435,6 +470,9 @@ await_tree(Pid, N) ->
             timer:sleep(5),
             await_tree(Pid, N - 1)
     end.
+
+is_head(Pid) ->
+    lists:member(comm(Pid), [<<"head\n">>, <<"gnuhead\n">>]).
 
 descendants(Pid) ->
     Path = io_lib:format("/proc/~B/task/~B/children", [Pid, Pid]),
@@ -967,7 +1005,7 @@ supervisor_death() ->
             "f5-timeout-crash-" ++ integer_to_list(erlang:unique_integer([positive]))
         ])
     ),
-    Executable = filename:join(Root, "timeout"),
+    Executable = filename:join(Root, "gnutimeout"),
     Fixture = filename:join(["test", "fixtures", "f5-timeout-crash.sh"]),
     OldPath = os:getenv("PATH"),
     ok = filelib:ensure_dir(Executable),

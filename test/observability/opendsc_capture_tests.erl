@@ -63,6 +63,80 @@ expiry_stops_capture_and_applies_retention_deadline_test() ->
         end
     ).
 
+retention_deletes_without_waiting_for_periodic_cleanup_test() ->
+    with_capture(
+        #{quota => 100000, retention_ms => 50},
+        fun(Directory) ->
+            {ok, Started} =
+                opendsc_capture:start_capture(<<"peer-a">>, <<"operator-a">>, masked, 10000),
+            CaptureId = maps:get(capture_id, Started),
+            {ok, _} = opendsc_capture:stop_capture(CaptureId, <<"operator-a">>, false),
+            wait_until(fun() -> directory_entries(Directory) =:= [] end, 2000)
+        end
+    ).
+
+retention_deadline_is_restored_on_restart_test() ->
+    Directory = new_directory(),
+    Options = options(Directory, #{retention_ms => 300}),
+    {ok, First} = opendsc_capture:test_start_link(Options),
+    unlink(First),
+    try
+        {ok, Started} =
+            opendsc_capture:start_capture(<<"peer-a">>, <<"operator-a">>, masked, 10000),
+        {ok, _} = opendsc_capture:stop_capture(
+            maps:get(capture_id, Started), <<"operator-a">>, false
+        ),
+        stop_server(First),
+        wait_until(fun() -> whereis(opendsc_capture) =:= undefined end, 1000),
+        {ok, Second} = opendsc_capture:test_start_link(Options),
+        unlink(Second),
+        try
+            wait_until(fun() -> directory_entries(Directory) =:= [] end, 2000)
+        after
+            stop_server(Second),
+            wait_until(fun() -> whereis(opendsc_capture) =:= undefined end, 1000)
+        end
+    after
+        stop_server(First),
+        remove_directory(Directory)
+    end.
+
+failed_file_deletion_keeps_metadata_for_retry_test() ->
+    with_capture(
+        #{quota => 100000, retention_ms => 50, test_failures => #{delete_file => true}},
+        fun(Directory) ->
+            {ok, Started} =
+                opendsc_capture:start_capture(<<"peer-a">>, <<"operator-a">>, masked, 10000),
+            CaptureId = maps:get(capture_id, Started),
+            {ok, _} = opendsc_capture:stop_capture(CaptureId, <<"operator-a">>, false),
+            wait_until(fun() -> opendsc_capture:status() =:= {error, unavailable} end, 2000),
+            ?assertEqual(2, length(directory_entries(Directory))),
+            sys:replace_state(opendsc_capture, fun(State) ->
+                State#{test_failures := #{}}
+            end),
+            wait_until(fun() -> directory_entries(Directory) =:= [] end, 3000),
+            ?assertEqual({ok, none}, opendsc_capture:status())
+        end
+    ).
+
+periodic_cleanup_does_not_remove_active_capture_test() ->
+    with_capture(
+        #{quota => 100000},
+        fun(Directory) ->
+            {ok, Started} =
+                opendsc_capture:start_capture(<<"peer-a">>, <<"operator-a">>, masked, 10000),
+            whereis(opendsc_capture) ! cleanup,
+            ?assertMatch({ok, #{capture_id := _}}, opendsc_capture:status()),
+            ?assertEqual(2, length(directory_entries(Directory))),
+            ?assertMatch(
+                {ok, _},
+                opendsc_capture:stop_capture(
+                    maps:get(capture_id, Started), <<"operator-a">>, false
+                )
+            )
+        end
+    ).
+
 quota_exhaustion_stops_without_writing_the_over_limit_record_test() ->
     with_diameter(fun() ->
         with_capture(
@@ -117,6 +191,54 @@ restart_removes_incomplete_capture_and_keeps_deletion_failure_visible_test() ->
     ?assertEqual(2, length(directory_entries(Directory))),
     stop_server(Third),
     remove_directory(Directory).
+
+service_owned_directory_does_not_depend_on_working_directory_owner_test() ->
+    {ok, #file_info{uid = ServiceUid}} = file:read_file_info("/proc/self"),
+    {ok, #file_info{uid = RootUid}} = file:read_file_info("/"),
+    case ServiceUid =/= RootUid of
+        true ->
+            Directory = new_directory(),
+            {ok, OriginalCwd} = file:get_cwd(),
+            try
+                ok = file:set_cwd("/"),
+                {ok, Pid} = opendsc_capture:test_start_link(options(Directory, #{})),
+                unlink(Pid),
+                try
+                    ?assertEqual({ok, none}, opendsc_capture:status()),
+                    ?assertMatch(
+                        {ok, _},
+                        opendsc_capture:start_capture(
+                            <<"peer-a">>, <<"operator-a">>, masked, 10000
+                        )
+                    )
+                after
+                    stop_server(Pid),
+                    wait_until(fun() -> whereis(opendsc_capture) =:= undefined end, 1000)
+                end
+            after
+                ok = file:set_cwd(OriginalCwd),
+                remove_directory(Directory)
+            end;
+        false ->
+            ok
+    end.
+
+foreign_owned_directory_is_rejected_test() ->
+    {ok, #file_info{uid = ServiceUid}} = file:read_file_info("/proc/self"),
+    {ok, #file_info{uid = TempUid}} = file:read_file_info("/tmp"),
+    case ServiceUid =/= TempUid of
+        true ->
+            {ok, Pid} = opendsc_capture:test_start_link(options("/tmp", #{})),
+            unlink(Pid),
+            try
+                ?assertEqual({error, unavailable}, opendsc_capture:status())
+            after
+                stop_server(Pid),
+                wait_until(fun() -> whereis(opendsc_capture) =:= undefined end, 1000)
+            end;
+        false ->
+            ok
+    end.
 
 large_ulr() ->
     #diameter_packet{bin = Packet, errors = []} =

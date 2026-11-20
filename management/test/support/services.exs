@@ -100,7 +100,8 @@ defmodule OpenDSC.Management.TestServices do
                     peer_states: [],
                     alarm_counts: %{critical: 0, major: 0, minor: 0, warning: 0},
                     configured_peer_ids: [],
-                    application_aliases: []
+                    application_aliases: [],
+                    command_names: []
                   }},
                {:backups, %{limit: 50, cursor: nil}} => {:ok, %{items: [], next_cursor: nil}},
                :create_backup => {:error, :unavailable},
