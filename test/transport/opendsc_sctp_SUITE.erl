@@ -3566,6 +3566,9 @@ start_opendsc(Config, Peers, Listeners, Routes, ParameterSets, SctpListenerDevic
     StateDir = filename:join(StateRoot, "state"),
     ok = file:make_dir(StateDir),
     ok = file:change_mode(StateDir, 8#700),
+    CaptureDir = filename:join(StateRoot, "capture"),
+    ok = file:make_dir(CaptureDir),
+    ok = file:change_mode(CaptureDir, 8#700),
     put(sctp_state_root, StateRoot),
     File = filename:join(StateRoot, "peers.json"),
     ok = file:write_file(
@@ -3620,6 +3623,8 @@ start_opendsc(Config, Peers, Listeners, Routes, ParameterSets, SctpListenerDevic
                 ] ++ extra_listeners(Config, extra_tcp_listener, Port)},
             {peers_file, File},
             {config_state_dir, StateDir},
+            {capture_directory, CaptureDir},
+            {capture_storage_quota_bytes, 1048576},
             {vendor_id, 10415},
             {tw_ms, 6000},
             {tc_ms, 1000},
