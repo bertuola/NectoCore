@@ -19,7 +19,7 @@
     "| capture_retention_ms | bootstrap | Integer (ms) | 86400000 | 1 through 604800000, measured from capture completion | cold | startup failure |\n",
     "| otlp_endpoint | bootstrap | HTTPS URI | optional | HTTPS collector endpoint without userinfo or fragment; requires a secret reference | cold | startup failure |\n",
     "| otlp_authorization_secret_ref | bootstrap | Deployment secret reference | optional | Uppercase environment-variable reference required with otlp_endpoint; reference only, not secret value | cold | startup failure |\n",
-    "| application_modules | bootstrap | Application-Id to OTP alias/dictionary map | S6a | Each entry has a unique atom alias and a loaded release dictionary module exporting msg_header/1 and msg_name/2; every backend Application-Id must be mapped | cold | startup failure |\n",
+    "    | application_modules | bootstrap | Application-Id to OTP alias/dictionary map | S6a and S13 | Each entry has a unique atom alias and a loaded release dictionary module exporting msg_header/1 and msg_name/2; every backend Application-Id must be mapped | cold | startup failure |\n",
     "| config_history_limit | bootstrap | Positive integer | 10 | Greater than zero | cold | startup failure |\n",
     "| config_persist_retry_ms | bootstrap | Integer (ms) | 5000 | 1 through 3600000 | cold | startup failure |\n",
     "| legacy_inbound_listener_map | bootstrap | Peer-ID to endpoint-ID map | #{} | Nonempty binary keys/values with valid catalogue references; schema-1 import only | cold | startup failure |\n",
@@ -401,7 +401,7 @@ schema() ->
                 application_modules,
                 <<"Application-Id to OTP alias/dictionary map">>,
                 none,
-                <<"S6a">>,
+                <<"S6a and S13">>,
                 <<"Each entry has a unique atom alias and a loaded release dictionary module exporting msg_header/1 and msg_name/2; every backend Application-Id must be mapped">>,
                 [opendsc, opendsc_config_schema, opendsc_service, opendsc_diameter_cb]
             )
@@ -1189,7 +1189,10 @@ secret_reference(_) ->
     invalid(otlp_authorization_secret_ref, invalid_reference).
 
 application_modules(Overrides) when is_map(Overrides) ->
-    Defaults = #{16777251 => #{alias => s6a, dictionary => opendsc_s6a_r19}},
+    Defaults = #{
+        16777251 => #{alias => s6a, dictionary => opendsc_s6a_r19},
+        16777252 => #{alias => s13, dictionary => opendsc_s13_r19}
+    },
     Modules = maps:merge(Defaults, Overrides),
     Normalized = maps:map(
         fun(ApplicationId, Binding) -> application_module(ApplicationId, Binding) end,

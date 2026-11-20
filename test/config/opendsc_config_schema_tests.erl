@@ -1566,7 +1566,10 @@ application_modules_bootstrap_test() ->
         Base = bootstrap(Fixture),
         {ok, Default} = opendsc_config:bootstrap(Base),
         ?assertEqual(
-            #{16777251 => #{alias => s6a, dictionary => opendsc_s6a_r19}},
+            #{
+                16777251 => #{alias => s6a, dictionary => opendsc_s6a_r19},
+                16777252 => #{alias => s13, dictionary => opendsc_s13_r19}
+            },
             maps:get(application_modules, Default)
         ),
         Modules = #{
@@ -1576,6 +1579,7 @@ application_modules_bootstrap_test() ->
         ?assertMatch(
             #{
                 16777251 := #{alias := s6a, dictionary := opendsc_s6a_r19},
+                16777252 := #{alias := s13, dictionary := opendsc_s13_r19},
                 424242 := #{alias := test_backend, dictionary := opendsc_backend_test}
             },
             maps:get(application_modules, Config)

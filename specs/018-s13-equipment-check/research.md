@@ -29,8 +29,25 @@ Equipment-Status values 0, 1, 2 represent permitted, prohibited and tracking
 listed, respectively, and the procedure requires status on
 DIAMETER_SUCCESS. Unknown equipment is Experimental-Result vendor 10415,
 code 5422; a backend supplies it as an error, never a fabricated status.
-Verify detailed digit constraints and all result conditions against the
-rendered pinned standard before implementing them.
+IMEI should contain 14 digits and may include a 15th digit; the EIR uses the
+first 14 digits and ignores a received 15th digit (§§6.2.1.3, 7.3.4). The
+ECR and ECA use Command-Code 324, Application-Id 16777252, and the P flag;
+ECR has R set and ECA has R cleared (§§7.2.2, 7.2.19-7.2.20). Both carry
+mandatory Auth-Session-State set to NO_STATE_MAINTAINED (1); neither may
+include Authorization-Lifetime or Session-Timeout (§7.1.4). An ECA must
+carry one applicable result; a successful result requires Equipment-Status,
+while unknown equipment is Experimental-Result (Vendor-Id 10415, code 5422)
+(§§6.2.1.1, 6.2.1.3, 7.4.3.5).
+
+TS 29.272 §7.2.2 prohibits Vendor-Specific-Application-Id in commands
+defined by the specification and says a receiver ignores it if present.
+The optional occurrence in the ECR/ECA CCFs (§§7.2.19-7.2.20) does not
+override this rule. This is a command rule, not a capability-advertisement
+rule: RFC 6733 §5.3.1 defines Auth-Application-Id and §5.3.6 defines
+Vendor-Specific-Application-Id for application capability advertisement.
+The versioned TS 29.272 V19.6.0 PDF supplied in `docs/ref_specs/` has
+SHA-256
+`f3b460c096ed2c7c91f4e878a4ce4c10163073532e208f48264d5b15b6667de2`.
 
 **Alternatives:** Using the unreviewed mixed draft as a normative source, or
 using the latest unspecified release, would hide grammar and flag errors.
@@ -57,7 +74,10 @@ draft is rejected for the S13 header. OTP 29.1.2's
 [`diameter_make:codec/2` documentation](https://www.erlang.org/doc/apps/diameter/diameter_make.html#codec/2)
 describes `indirect_inherits` as recursive inheritance.
 [`scripts/gen_s6a_s13_r19.escript`](../../scripts/gen_s6a_s13_r19.escript)
-shows existing generation and loading order.
+now generates S13 after loading the generated S6a dictionary. The S13
+dictionary inherits the shared IMEI, Software-Version and DRMP definitions
+from F12, while inheriting base RFC 6733 AVPs and applying local S13
+Terminal-Information and Equipment-Status overrides.
 
 **Alternatives:** Inserting ECR/ECA into the 16777251 source fails the
 application-ID check. Duplicating the shared F12 vocabulary without a
@@ -128,11 +148,30 @@ inspection cannot prove routing, EIR delivery or capture privacy.
 
 ## Acceptance-blocking follow-through
 
-The dictionary traceability matrix, exact inherited flag overrides, complete
-conditional validation, generated codec and real persisted-capture tests are
-implementation deliverables, not claims that review or F17 is complete.
-Check the standard's treatment of Vendor-Specific-Application-Id across
-capabilities exchange and ECR/ECA: the command CCF lists it while the spec
-requires the receiving rule from clause 7.2.2. Prove that behavior on the
-wire without confusing it with capabilities advertisement. If a normative
-conflict with FR-007 or FR-008 is found, resolve it before enabling F18.
+The [S13 traceability matrix](s13-avp-traceability.csv) records both command
+grammars, their named grouped-AVP closure, inherited RFC 6733 AVPs, relevant
+flags, cardinalities, values and conditional rules. The generic `*[AVP]`
+and Failed-AVP contents are intentionally open-ended under RFC 6733; they
+cannot be enumerated as a finite standards matrix and are governed by its
+unknown-AVP and error rules. The current shared S6a dictionary's generic
+Terminal-Information group and Equipment-Status labels need S13-specific
+overrides: S13 permits only IMEI and Software-Version in Terminal-Information
+and uses the standard status names PERMITTEDLISTED, PROHIBITEDLISTED and
+TRACKINGLISTED on the wire. A present MEID remains sensitive but makes the
+S13 request invalid.
+
+The matrix is a standards review artifact, not proof of generated-code or
+on-wire behavior. The generated codec, focused decoded-wire tests and actual
+capture-path tests remain implementation deliverables; F17 capture acceptance
+is still open. In particular, prove the Vendor-Specific-Application-Id
+command rule on the wire without confusing it with capabilities
+advertisement, and verify malformed MEID-bearing request protection.
+
+## Initial implementation readiness (2026-11-20)
+
+Linux and the pinned toolchain were checked: `scripts/check_otp.escript`
+accepted OTP 29.1.2 and installed rebar3 reports 3.28.0. F6 is implemented
+locally and its acceptance gates are verified. F10, F12 and F13 remain
+in-progress with acceptance gates open; F17 is in progress and its actual
+capture/tracing provider remains a mandatory F18 privacy dependency. These
+dependencies are not considered accepted by this readiness check.

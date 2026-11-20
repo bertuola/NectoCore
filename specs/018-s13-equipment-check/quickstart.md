@@ -1,8 +1,9 @@
 # F18 Validation Quickstart
 
-This is a future acceptance guide, not evidence that F18 or its dependencies
-are implemented. Run from the repository root on Linux after implementation.
-Use only synthetic device/subscriber markers and local loopback peers.
+This is the F18 acceptance guide. The dictionary, relay/proxy paths, synthetic
+backend and focused privacy tests are implemented, but F18 and its dependencies
+are not accepted. Use only synthetic device/subscriber markers and local
+loopback peers; do not enable real traffic.
 
 ## Prerequisites
 
@@ -18,16 +19,18 @@ Use only synthetic device/subscriber markers and local loopback peers.
 
 ## Focused validation
 
-After adding the named modules/suite during implementation, run:
+Run the available focused selectors:
 
 ```sh
-rebar3 eunit --module=opendsc_s13_dictionary_tests,opendsc_s13_validation_tests
+rebar3 eunit --module=opendsc_s13_dictionary_tests,opendsc_s13_validation_tests,opendsc_s13_validation_prop_tests,opendsc_s13_routing_tests,opendsc_s13_backend_tests,opendsc_s13_privacy_tests,opendsc_s13_config_tests
 rebar3 ct --suite=test/diameter/opendsc_s13_SUITE
+rebar3 ct --suite=test/diameter/opendsc_s13_backend_SUITE
+rebar3 ct --suite=test/diameter/opendsc_s13_privacy_SUITE
 ```
 
-The selectors are planned deliverables and will not work until implemented.
-Run the S6a dictionary and existing routing/backend regression suites as
-well. All targeted tests must pass on the pinned toolchain.
+Run the S6a dictionary and existing routing/backend regression suites as well.
+The focused selectors do not replace the synthetic acceptance matrix below or
+establish dependency acceptance.
 
 ## End-to-end matrix
 

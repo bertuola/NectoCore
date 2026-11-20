@@ -12,7 +12,8 @@ main([]) ->
             [{outdir, Out}]
         ) of
             ok ->
-                ok;
+                load_generated_dictionary("opendsc_s6a_r19.dia", Out),
+                generate_s13_dictionary();
             Error ->
                 io:format(standard_error, "S6a/S6d dictionary generation failed: ~tp~n", [
                     Error
@@ -21,6 +22,22 @@ main([]) ->
         end
     after
         lists:foreach(fun application:stop/1, lists:reverse(Started))
+    end.
+
+generate_s13_dictionary() ->
+    Out = filename:join(["generated", "s13_r19"]),
+    ok = filelib:ensure_dir(filename:join(Out, "owner")),
+    case diameter_make:codec(
+        filename:join(["dia", "ts29272_s13_r19.dia"]),
+        [{outdir, Out}, indirect_inherits]
+    ) of
+        ok ->
+            ok;
+        Error ->
+            io:format(standard_error, "S13/S13' dictionary generation failed: ~tp~n", [
+                Error
+            ]),
+            halt(1)
     end.
 
 load_inherited_dictionaries(Out) ->
@@ -46,6 +63,9 @@ load_inherited_dictionaries(Out) ->
 
 load_generated_dictionary(File, Out) ->
     ModuleName = filename:basename(File, ".dia"),
+    load_generated_module(ModuleName, Out).
+
+load_generated_module(ModuleName, Out) ->
     Module = list_to_atom(ModuleName),
     ErlPath = filename:join(Out, ModuleName ++ ".erl"),
     case compile:file(ErlPath, [binary]) of

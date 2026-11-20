@@ -12,7 +12,9 @@ An Erlang/OTP learning project for Diameter routing and governance, following IE
 
 The current implementation extends the F1 peer foundation with F3 relay routing
 and the F6 routing model; F10 runtime configuration and F13 edge middleware
-are in progress.
+are in progress. F18 S13/S13' dictionary, routing, synthetic backend and
+privacy-redaction work is also in progress; its dependencies and acceptance
+gates remain open.
 F2 inventory checks pass, but its dependency audits report vulnerabilities.
 F2, F8, F10, and F11 feature-specific acceptance gates remain open. The roadmap
 plans three roles, selectable per Diameter application and realm:
@@ -46,7 +48,7 @@ The roadmap builds the routing agent (DRA) first and adds the edge (DEA) functio
 | F15 | Management API and CLI                           | In progress; release integration and acceptance gates open    |
 | F16 | REST backend interface                           | Not started                                                    |
 | F17 | Observability: metrics, pcap export, tracing     | In progress |
-| F18 | S13/S13' equipment identity check                | Not started                                                    |
+| F18 | S13/S13' equipment identity check                | In progress; dependency and acceptance gates open              |
 | F19 | Cx (IMS CSCF to HSS)                             | Not started                                                    |
 | F20 | Sh (application server to HSS)                     | Specification, plan, and tasks prepared; analysis follow-ups pending; implementation not started |
 | F21 | SLg (location services, GMLC to MME)             | Not started                                                    |

@@ -1,0 +1,8 @@
+{application, opendsc_test_eir, [
+    {description, "Synthetic test-only Diameter EIR backend"},
+    {vsn, "0.1.0"},
+    {modules, []},
+    {registered, [opendsc_test_eir_sup, opendsc_test_eir_counter]},
+    {applications, [kernel, stdlib]},
+    {mod, {opendsc_test_eir_app, []}}
+]}.

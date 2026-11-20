@@ -161,9 +161,10 @@ all-or-nothing configuration behavior.
 - The route resolves to no EIR, or every candidate EIR is ineligible.
 - The middleware binding is missing, unavailable, or returns no usable
   status, an out-of-range status, or a malformed answer.
-- `Terminal-Information` contains IMEI, Software-Version, 3GPP2-MEID, or
-  additional permitted AVPs; privacy protection must not depend on the
-  presence of only one member.
+- `Terminal-Information` contains IMEI, Software-Version, or a
+  3GPP2-MEID/other member not permitted by the S13 procedure; invalid input
+  must not be forwarded, and privacy protection must still cover every
+  identifier in malformed traffic.
 - A capture is requested with the general unmasked-capture capability; F18
   equipment and subscriber identifiers must remain masked.
 - A configuration update occurs while an ECR is in flight; that exchange
@@ -242,8 +243,9 @@ all-or-nothing configuration behavior.
   that receives them and returns answers.
 - **Equipment Identity Check**: An ECR request and correlated ECA answer
   using Application-Id 16777252 and Command-Code 324.
-- **Terminal information**: The ECR's terminal data, including optional IMEI,
-  Software-Version and 3GPP2-MEID members as defined by TS 29.272.
+- **Terminal information**: The ECR's terminal data; S13 requires IMEI and
+  permits optional Software-Version. Other members such as 3GPP2-MEID are
+  invalid for S13 but remain sensitive if found in malformed traffic.
 - **Equipment status**: The EIR's standardized permitted-listed,
   prohibited-listed or tracking-listed result.
 - **EIR backend binding**: The configured local EIR handler for middleware
@@ -291,10 +293,12 @@ all-or-nothing configuration behavior.
   produce dictionary traceability before implementation. TS 29.272 §7.2.2
   prohibits sending `Vendor-Specific-Application-Id` in these commands and
   requires a receiver to ignore it if present.
-- Release 19 ECR carries mandatory Terminal-Information. Its defined members
-  include optional IMEI, Software-Version and 3GPP2-MEID; IMEI plus its
-  Software-Version can reveal the IMEISV. There is no separate IMEISV AVP
-  assumed by this specification. Treat these values and any subscriber
+- Release 19 ECR carries mandatory Terminal-Information and the S13
+  procedure requires IMEI, permits Software-Version, and restricts group
+  members to those two AVPs. The generic group also defines 3GPP2-MEID, but
+  it is invalid on S13; protect it if encountered in malformed traffic. IMEI
+  plus Software-Version can reveal the IMEISV. There is no separate IMEISV
+  AVP assumed by this specification. Treat these values and any subscriber
   identity in the request as sensitive.
 - The Equipment-Status terms in the user description are conceptual
   descriptions of the standard values: whitelist means PERMITTEDLISTED,

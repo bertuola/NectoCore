@@ -1,0 +1,80 @@
+;;
+;; 3GPP TS 29.272 V19.6.0, S13 and S13' ME Identity Check
+;;
+
+@id 16777252
+@vendor 10415 3GPP
+
+@name opendsc_s13_r19
+@prefix opendsc_s13_r19
+
+@inherits diameter_gen_base_rfc6733
+  Acct-Application-Id
+  Auth-Application-Id
+  Auth-Session-State
+  Destination-Host
+  Destination-Realm
+  Experimental-Result
+  Experimental-Result-Code
+  Failed-AVP
+  Origin-Host
+  Origin-Realm
+  Proxy-Info
+  Proxy-Host
+  Proxy-State
+  Result-Code
+  Route-Record
+  Session-Id
+  User-Name
+  Vendor-Id
+  Vendor-Specific-Application-Id
+
+@inherits opendsc_s6a_r19
+  DRMP
+  IMEI
+  Software-Version
+
+@avp_types
+  Terminal-Information  1401  Grouped      MV
+  Equipment-Status      1445  Enumerated   MV
+
+@messages
+  ECR ::= < Diameter Header: 324, REQ, PXY >
+          < Session-Id >
+          { Auth-Session-State }
+          { Origin-Host }
+          { Origin-Realm }
+          { Destination-Realm }
+          { Terminal-Information }
+          [ DRMP ]
+          [ Vendor-Specific-Application-Id ]
+          [ Destination-Host ]
+          [ User-Name ]
+        * [ AVP ]
+        * [ Proxy-Info ]
+        * [ Route-Record ]
+
+  ECA ::= < Diameter Header: 324, PXY >
+          < Session-Id >
+          { Auth-Session-State }
+          { Origin-Host }
+          { Origin-Realm }
+          [ DRMP ]
+          [ Vendor-Specific-Application-Id ]
+          [ Result-Code ]
+          [ Experimental-Result ]
+          [ Equipment-Status ]
+        * [ AVP ]
+          [ Failed-AVP ]
+        * [ Proxy-Info ]
+        * [ Route-Record ]
+
+@grouped
+  Terminal-Information ::= < AVP Header: 1401 10415 >
+                           { IMEI }
+                           [ Software-Version ]
+
+@enum Equipment-Status
+  PERMITTEDLISTED    0
+  PROHIBITEDLISTED   1
+  TRACKINGLISTED     2

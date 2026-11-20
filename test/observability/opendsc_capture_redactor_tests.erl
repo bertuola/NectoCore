@@ -54,6 +54,35 @@ default_mode_masks_subscriber_ids_and_unmasked_mode_preserves_them_test() ->
         ?assertEqual(<<"001010123456789">>, UnmaskedUser)
     end).
 
+proxy_state_is_preserved_in_captured_relay_packets_test() ->
+    with_diameter(fun() ->
+        ProxyInfo = #diameter_avp{
+            code = 284,
+            vendor_id = undefined,
+            type = 'Grouped',
+            data = [
+                #diameter_avp{
+                    code = 280,
+                    vendor_id = undefined,
+                    data = <<"proxy.example.net">>,
+                    is_mandatory = false
+                },
+                #diameter_avp{
+                    code = 33,
+                    vendor_id = undefined,
+                    data = <<"proxy-state-marker">>,
+                    is_mandatory = false
+                }
+            ],
+            is_mandatory = false
+        },
+        Wire = ulr_wire(<<"001010123456789">>, [ProxyInfo]),
+        {ok, Redacted} = opendsc_capture_redactor:redact(opendsc_s6a, Wire, masked),
+        ?assertEqual(nomatch, binary:match(Redacted, <<"001010123456789">>)),
+        ?assertNotEqual(nomatch, binary:match(Redacted, <<"proxy-state-marker">>)),
+        #diameter_packet{errors = []} = diameter_codec:decode(opendsc_s6a, Redacted)
+    end).
+
 profile_location_and_ue_network_data_remain_masked_in_unmasked_mode_test() ->
     with_diameter(fun() ->
         Wire = ulr_wire(<<"001010123456789">>, [

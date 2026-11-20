@@ -149,6 +149,7 @@ result_reply(Command, [Command | RequestAvps], Result, Context) when is_map(Requ
             ApplicationAvps =
                 case maps:get(application_id, Context, undefined) of
                     16777251 -> Correlated#{'Auth-Session-State' => 1};
+                    16777252 -> Correlated#{'Auth-Session-State' => 1};
                     _ -> Correlated
                 end,
             Avps = result_avps(Result, ApplicationAvps),
@@ -189,6 +190,8 @@ validate_result(Command, Request, Context, {answer, Answer} = Result) ->
         true -> {ok, Result};
         false -> {error, invalid_backend_result}
     end;
+validate_result(_Command, _Request, #{application_id := 16777252}, {result, 2001}) ->
+    {error, invalid_backend_result};
 validate_result(_Command, _Request, _Context, {result, Code} = Result) when
     is_integer(Code), Code >= 1000, Code =< 5999
 ->
@@ -241,6 +244,7 @@ valid_application_answer(Answer, Context) ->
     Dictionary = application_dictionary(Context),
     case maps:get(application_id, Context, 16777251) of
         16777251 -> valid_s6a_answer(Answer, Dictionary);
+        16777252 -> valid_s13_answer(Answer, Dictionary);
         _ -> valid_dictionary_answer(Answer, Dictionary)
     end.
 
@@ -253,6 +257,15 @@ valid_s6a_answer(Answer, Dictionary) ->
         error:badarg -> false;
         exit:{diameter_codec, encode, _} -> false;
         error:{badmatch, _} -> false
+    end.
+
+valid_s13_answer(Answer, Dictionary) ->
+    try diameter_codec:encode(Dictionary, Answer) of
+        #diameter_packet{bin = Wire} when is_binary(Wire) ->
+            Decoded = diameter_codec:decode(Dictionary, Wire),
+            opendsc_s13_validation:validate(Decoded, answer) =:= ok
+    catch
+        _:_ -> false
     end.
 
 valid_dictionary_answer(Answer, Dictionary) ->

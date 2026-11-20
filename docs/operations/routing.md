@@ -2,8 +2,10 @@
 
 F6 extends F3's opaque relay with Destination-Host precedence,
 realm/Application-Id routes, optional default routing, peer priorities and
-weights, and pending-request failover. Only the relay action is implemented.
-Proxy behavior belongs to F12; local backend delivery belongs to F13.
+weights, and pending-request failover. F18 adds S13/S13' ECR/ECA through the
+same realm and Application-Id routing controls, with existing peer eligibility
+and configured relay/proxy role decisions. Local EIR delivery uses the F13
+backend path. F18 acceptance and its dependencies remain open.
 
 ## Precedence
 
@@ -94,11 +96,20 @@ AVP values, raw Session-Id or application payload. No new alarm is introduced.
 
 ## Configuration and limits
 
-Routes and the optional default route are startup-only entries in the peer JSON
-file. Invalid entries are skipped with `config.route_invalid`; changes require
-a restart. See the [configuration reference](../configuration.md) for the
-schema and examples.
+Routes and the optional default route are hot operational entries in the peer
+JSON file, published through the F10 configuration authority. Invalid entries
+are skipped with `config.route_invalid`; rejected candidates do not partially
+change the active snapshot. S13 routes use Application-Id 16777252 and the
+configured S13 dictionary; peer admission and the existing role policy remain
+authoritative. ECR/ECA command validation follows TS 29.272 §§7.2.19-7.2.20;
+invalid requests are rejected before routing or backend delivery. No-route and
+ineligible-target outcomes follow the existing table above. Existing
+payload-free validation, routing and backend events remain in use; F18 adds no
+alarm. See the [event catalogue](log-events.md) and
+[configuration reference](../configuration.md) for details.
 
-F6 does not implement proxy/local actions, runtime route changes, session
-affinity, overload-based exclusion, SCTP, TLS or duplicate elimination. The
-supported transport remains TCP over IPv4 or IPv6.
+F6 alone does not implement proxy/local actions or runtime route changes; S13
+uses the existing F12 roles, F13 local backend and F10 committed configuration.
+Session affinity, overload-based exclusion, TLS and relay/proxy duplicate
+elimination remain unsupported. The supported transport remains TCP over
+IPv4 or IPv6.

@@ -169,6 +169,7 @@ config/local.secret.exs
 test/fixtures/s6a/generated/
 test/fixtures/backend/generated/
 /generated/s6a_r19/
+/generated/s13_r19/
 
 # ============================================================
 # F7 interoperability lab (real identifiers and captures stay local)

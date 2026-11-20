@@ -1,0 +1,44 @@
+Command,Occurrence/condition,AVP,AVP-Code,Vendor-Id,Type,Must-set flags,Must-clear flags,Cardinality or value constraints,Source,Review
+ECR,header,Diameter header,,,Command-Code 324,REQ PXY,,Application-Id 16777252,TS 29.272 §§7.2.2 7.2.19,Application-Id and command verified
+ECA,header,Diameter header,,,Command-Code 324,PXY,,Application-Id 16777252,TS 29.272 §§7.2.2 7.2.20,Application-Id and command verified
+ECR,mandatory,Session-Id,263,0,UTF8String,M,,1,RFC 6733 §8,Inherited from diameter_gen_base_rfc6733
+ECR,optional,DRMP,301,0,Enumerated,,V,0..1; PRIORITY_0 through PRIORITY_15 (0 highest; 15 lowest),RFC 7944 §§9.1-9.2,Optional CCF AVP; M bit unrestricted
+ECR,CCF optional but prohibited on S13 command,Vendor-Specific-Application-Id,260,0,Grouped,M,,0..1; sender MUST omit; receiver MUST ignore,TS 29.272 §7.2.2; RFC 6733 §8,Inherited group; command rule overrides CCF optionality
+ECR,mandatory; value 1,Auth-Session-State,277,0,Enumerated,M,,1; NO_STATE_MAINTAINED (1),TS 29.272 §7.1.4; RFC 6733 §8,Inherited enum and AVP
+ECR,mandatory,Origin-Host,264,0,DiameterIdentity,M,,1,RFC 6733 §8,Inherited from diameter_gen_base_rfc6733
+ECR,mandatory,Origin-Realm,296,0,DiameterIdentity,M,,1,RFC 6733 §8,Inherited from diameter_gen_base_rfc6733
+ECR,optional,Destination-Host,293,0,DiameterIdentity,M,,0..1,RFC 6733 §8,Inherited from diameter_gen_base_rfc6733
+ECR,mandatory,Destination-Realm,283,0,DiameterIdentity,M,,1,RFC 6733 §8,Inherited from diameter_gen_base_rfc6733
+ECR,forbidden by implicit-session procedure,Authorization-Lifetime,291,0,Unsigned32,M,,0,TS 29.272 §7.1.4,Inherited AVP; MUST NOT appear in S13 ECR
+ECR,forbidden by implicit-session procedure,Session-Timeout,27,0,Unsigned32,M,,0,TS 29.272 §7.1.4,Inherited AVP; MUST NOT appear in S13 ECR
+ECR,mandatory,Terminal-Information,1401,10415,Grouped,"M,V",,1; S13 requires IMEI,TS 29.272 §§6.2.1.1-6.2.1.2 7.3.3,Override inherited group to enforce S13 member restriction
+ECR,within Terminal-Information; required by procedure,IMEI,1402,10415,UTF8String,"M,V",,exactly 1; 14 digits recommended and optional 15th digit ignored after first 14 by EIR,TS 29.272 §§6.2.1.2-6.2.1.3 7.3.4,Inherited AVP; S13 procedure makes it mandatory
+ECR,within Terminal-Information; optional,Software-Version,1403,10415,UTF8String,"M,V",,0..1; two-digit SVN,TS 29.272 §§6.2.1.1-6.2.1.2 7.3.5,Inherited AVP; allowed S13 member
+ECR,within generic Terminal-Information but forbidden by S13 procedure,3GPP2-MEID,1471,10415,OctetString,"M,V",,0; only IMEI and Software-Version are used on S13/S13',TS 29.272 §§6.2.1.1 7.3.3 7.3.6,Protect if malformed input contains it; reject as unsupported S13 member
+ECR,optional,User-Name,1,0,UTF8String,M,,0..1; if present contains IMSI,TS 29.272 §6.2.1.1; RFC 6733 §8,Inherited AVP; subscriber identity sensitive
+ECR,extension,AVP,*,*,Generic AVP,,,0..many; standard permits extensions; apply RFC unknown-AVP rules,RFC 6733 §7.5,Not a finite named AVP closure
+ECR,repeated,Proxy-Info,284,0,Grouped,M,,0..many,RFC 6733 §8,Inherited group; nested closure below
+ECR,repeated,Route-Record,282,0,DiameterIdentity,M,,0..many,RFC 6733 §8,Inherited from diameter_gen_base_rfc6733
+ECA,mandatory,Session-Id,263,0,UTF8String,M,,1,RFC 6733 §8,Inherited from diameter_gen_base_rfc6733
+ECA,optional,DRMP,301,0,Enumerated,,V,0..1; PRIORITY_0 through PRIORITY_15 (0 highest; 15 lowest),RFC 7944 §§9.1-9.2,Optional CCF AVP; M bit unrestricted
+ECA,CCF optional but prohibited on S13 command,Vendor-Specific-Application-Id,260,0,Grouped,M,,0..1; sender MUST omit; receiver MUST ignore,TS 29.272 §7.2.2; RFC 6733 §8,Inherited group; command rule overrides CCF optionality
+ECA,conditional result,Result-Code,268,0,Unsigned32,M,,0..1; exactly one applicable result; success is 2001,TS 29.272 §§6.2.1.1 7.2.20 7.4; RFC 6733 §8,Inherited AVP; success requires Equipment-Status
+ECA,conditional result,Experimental-Result,297,0,Grouped,M,,0..1; used for TS-defined permanent errors instead of Result-Code,TS 29.272 §§6.2.1.1 7.2.20 7.4.3; RFC 6733 §8,Inherited group; nested closure below
+ECA,mandatory; value 1,Auth-Session-State,277,0,Enumerated,M,,1; NO_STATE_MAINTAINED (1),TS 29.272 §7.1.4; RFC 6733 §8,Inherited enum and AVP
+ECA,mandatory,Origin-Host,264,0,DiameterIdentity,M,,1,RFC 6733 §8,Inherited from diameter_gen_base_rfc6733
+ECA,mandatory,Origin-Realm,296,0,DiameterIdentity,M,,1,RFC 6733 §8,Inherited from diameter_gen_base_rfc6733
+ECA,forbidden by implicit-session procedure,Authorization-Lifetime,291,0,Unsigned32,M,,0,TS 29.272 §7.1.4,Inherited AVP; MUST NOT appear in S13 ECA
+ECA,forbidden by implicit-session procedure,Session-Timeout,27,0,Unsigned32,M,,0,TS 29.272 §7.1.4,Inherited AVP; MUST NOT appear in S13 ECA
+ECA,successful result only,Equipment-Status,1445,10415,Enumerated,"M,V",,exactly 1 on success; 0 PERMITTEDLISTED; 1 PROHIBITEDLISTED; 2 TRACKINGLISTED,TS 29.272 §§6.2.1.1 7.3.51,Override inherited enum labels; preserve numeric wire values
+ECA,extension,AVP,*,*,Generic AVP,,,0..many; standard permits extensions; apply RFC unknown-AVP rules,RFC 6733 §7.5,Not a finite named AVP closure
+ECA,conditional error details,Failed-AVP,279,0,Grouped,M,,0..1; if present contains 1 or more AVPs,RFC 6733 §§7.5 8,Inherited group; nested contents are offending AVPs
+ECA,repeated,Proxy-Info,284,0,Grouped,M,,0..many,RFC 6733 §8,Inherited group; nested closure below
+ECA,repeated,Route-Record,282,0,DiameterIdentity,M,,0..many,RFC 6733 §8,Inherited from diameter_gen_base_rfc6733
+ECR/ECA,within Vendor-Specific-Application-Id,Vendor-Id,266,0,Unsigned32,M,,exactly 1; 10415 when identifying this 3GPP application,RFC 6733 §8,Inherited nested AVP
+ECR/ECA,within Vendor-Specific-Application-Id,Auth-Application-Id,258,0,Unsigned32,M,,0..1; at least one of Auth-Application-Id or Acct-Application-Id,RFC 6733 §8,Inherited nested AVP; enclosing group forbidden in commands
+ECR/ECA,within Vendor-Specific-Application-Id,Acct-Application-Id,259,0,Unsigned32,M,,0..1; at least one of Auth-Application-Id or Acct-Application-Id,RFC 6733 §8,Inherited nested AVP; enclosing group forbidden in commands
+ECA,within Experimental-Result,Vendor-Id,266,0,Unsigned32,M,,exactly 1; 10415 for TS 29.272 result,TS 29.272 §6.2.1.1; RFC 6733 §8,Inherited nested AVP
+ECA,within Experimental-Result,Experimental-Result-Code,298,0,Unsigned32,M,,exactly 1; 5422 means equipment unknown,TS 29.272 §§6.2.1.1 7.4.3.5; RFC 6733 §8,Inherited nested AVP
+ECR/ECA,within Proxy-Info,Proxy-Host,280,0,DiameterIdentity,M,,exactly 1,RFC 6733 §8,Inherited nested AVP
+ECR/ECA,within Proxy-Info,Proxy-State,33,0,OctetString,M,,exactly 1,RFC 6733 §8,Inherited nested AVP
+ECR/ECA,within Proxy-Info,AVP,*,*,Generic AVP,,,0..many,RFC 6733 §8,Opaque proxy state and extension members

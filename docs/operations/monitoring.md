@@ -43,6 +43,17 @@ without writing that message; additional dictionary coverage requires review.
 See [configuration](../configuration.md) and the [threat model](../security/threat-model.md)
 for operational safeguards.
 
+F18's S13 ECR redaction is stricter than the general unmasked-subscriber
+option: Terminal-Information (including IMEI and Software-Version), User-Name
+and any encountered MEID remain masked in both modes. Unknown, malformed or
+unclassifiable ECR packets are not persisted. Synthetic capture tests verify
+that these markers are absent from pcapng while the live Diameter packet is
+unchanged; emitted log/span checks and bounded metric dimensions likewise
+exclude the markers. Verify the behavior with synthetic markers before
+enabling a deployment, and inspect only protected artifacts. Middleware
+failures use the existing F13 backend-health alarm; F18 adds no alarm.
+F18 remains gated on its dependency and acceptance work.
+
 ## Tracing
 
 The core creates always-sampled request spans and child spans for validation,

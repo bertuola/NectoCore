@@ -11,6 +11,11 @@ increment is planned to increase the minor version.
 
 ### Added
 
+- F18 S13/S13' equipment-check work in progress: separate S13 dictionary,
+  relay/proxy paths, synthetic in-node EIR backend and mandatory ECR capture
+  redaction in masked and generally-unmasked modes. Focused synthetic privacy
+  checks pass; F10/F12/F13/F17 readiness, configuration scenarios and ordered
+  acceptance remain open. F18 is not accepted or deployable.
 - F17 observability foundations: bounded Prometheus metrics on the authenticated
   management listener, protected time-limited capture lifecycle and provider-
   backed management operations, plus OpenTelemetry span/context propagation

@@ -5,7 +5,7 @@
     "| Parameter | Source | Type | Default | Valid values | Change class | Effect |\n",
     "| --- | --- | --- | --- | --- | --- | --- |\n",
     "| backends | peer_file | Array of backend bindings | [] on migration | Schema 4 and later; each binding names one existing backend module, local identity, application IDs and bounded callback/duplicate policy | cold | document rejection |\n",
-    "| application_modules | bootstrap | Application-Id to OTP alias/dictionary map | S6a | Each entry has a unique atom alias and a loaded release dictionary module exporting msg_header/1 and msg_name/2; every backend Application-Id must be mapped | cold | startup failure |\n",
+    "    | application_modules | bootstrap | Application-Id to OTP alias/dictionary map | S6a and S13 | Each entry has a unique atom alias and a loaded release dictionary module exporting msg_header/1 and msg_name/2; every backend Application-Id must be mapped | cold | startup failure |\n",
     "| peers[].local_identity | peer_file | Diameter identity | primary identity | Existing primary or backend-hosted identity; changing an existing peer assignment is cold | warm/cold | document rejection |\n",
     "| peers[].s6a_node_type | peer_file | Enum | optional | mme, sgsn, or combined for requests originated by this peer | warm | document rejection |\n",
     "| dpa_timeout_ms | bootstrap | Positive integer (ms) | 2000 | Greater than zero | cold | startup failure |\n",
@@ -579,7 +579,7 @@ handle_admitted_request(
     Validation = opendsc_trace:with_span(
         <<"opendsc.validation">>,
         #{<<"stage">> => validation},
-        fun(_) -> validate_s6a_request(Packet, H, NodeType) end
+        fun(_) -> validate_application_request(Packet, H, NodeType) end
     ),
     case Validation of
         ok ->
@@ -656,7 +656,7 @@ handle_validated_request(
             end
     end.
 
-validate_s6a_request(
+validate_application_request(
     #diameter_packet{} = Packet,
     #diameter_header{application_id = 16777251},
     NodeType
@@ -667,7 +667,18 @@ validate_s6a_request(
         {error, #{result_code := Code} = Error} ->
             {error, Code, maps:get(failed_avp, Error, undefined)}
     end;
-validate_s6a_request(_, _, _) ->
+validate_application_request(
+    #diameter_packet{} = Packet,
+    #diameter_header{application_id = 16777252},
+    _
+) ->
+    case opendsc_s13_validation:validate(Packet, request) of
+        ok ->
+            ok;
+        {error, #{result_code := Code} = Error} ->
+            {error, Code, maps:get(failed_avp, Error, undefined)}
+    end;
+validate_application_request(_, _, _) ->
     ok.
 
 emit_validation_failure(Owner, Stage, Code, #diameter_avp{code = AvpCode} = Avp) ->
@@ -1443,6 +1454,15 @@ forward_result(
 ) ->
     emit_validation_failure(Owner, answer, Code, FailedAvp),
     request_answer(Packet, Caps, 5012, Owner);
+forward_result(
+    {error, {malformed_s13_answer, Code, FailedAvp}},
+    #diameter_packet{} = Packet,
+    Caps,
+    Owner,
+    _Fields
+) ->
+    emit_validation_failure(Owner, answer, Code, FailedAvp),
+    request_answer(Packet, Caps, 5012, Owner);
 forward_result(Result, #diameter_packet{header = H} = Packet, Caps, Owner, Fields) ->
     case Result of
         #diameter_packet{header = AH, avps = Avps} ->
@@ -1746,6 +1766,8 @@ validate_application_answer(
     of
         {16777251, _, _} ->
             validate_s6a_answer(Answer, Request);
+        {16777252, _, _} ->
+            validate_s13_answer(Answer);
         {_OtherId, true, _} ->
             Answer;
         {_OtherId, false, Dictionary} when
@@ -1774,6 +1796,14 @@ validate_s6a_answer(
     end;
 validate_s6a_answer(Result, _) ->
     Result.
+
+validate_s13_answer(#diameter_packet{} = Answer) ->
+    case opendsc_s13_validation:validate(Answer, answer) of
+        ok ->
+            Answer;
+        {error, #{result_code := Code} = Error} ->
+            {error, {malformed_s13_answer, Code, maps:get(failed_avp, Error, undefined)}}
+    end.
 
 valid_dictionary_packet(#diameter_packet{msg = Message}, Dictionary) ->
     try diameter_codec:encode(Dictionary, Message) of

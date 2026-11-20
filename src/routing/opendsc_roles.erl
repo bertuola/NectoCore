@@ -11,6 +11,7 @@ This module reads no configuration. Callers supply validated role data.
 -export_type([roles/0, role/0]).
 
 -define(S6A, 16777251).
+-define(S13, 16777252).
 
 -doc "The selected Diameter agent role.".
 -type role() :: relay | proxy.
@@ -19,7 +20,7 @@ This module reads no configuration. Callers supply validated role data.
 
 -doc """
 Compile validated role entries, rejecting duplicate normalized keys and
-proxy mappings outside S6a/S6d. The caller validates realm identity syntax.
+proxy mappings outside S6a/S6d and S13/S13'. The caller validates realm identity syntax.
 Introduced in 0.1.0. Unreleased F12 addition.
 """.
 -spec compile([map()]) ->
@@ -38,7 +39,7 @@ compile(
     is_integer(App, 0, 16#FFFFFFFF),
     (Role =:= relay orelse Role =:= proxy)
 ->
-    case Role =:= proxy andalso App =/= ?S6A of
+    case Role =:= proxy andalso App =/= ?S6A andalso App =/= ?S13 of
         true ->
             {error, unsupported_proxy_application};
         false ->

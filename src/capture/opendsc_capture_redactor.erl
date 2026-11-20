@@ -38,13 +38,22 @@ redact(_, _, _) ->
 
 decode_and_redact(Dictionary, Bin, Mode) ->
     try diameter_codec:decode(Dictionary, Bin) of
-        #diameter_packet{header = #diameter_header{}, errors = []} ->
+        #diameter_packet{
+            header = #diameter_header{
+                application_id = ApplicationId,
+                cmd_code = CommandCode,
+                is_request = IsRequest
+            },
+            errors = []
+        } ->
+            IsS13Ecr = ApplicationId =:= 16777252 andalso CommandCode =:= 324 andalso IsRequest,
             case
                 rewrite_avps(
                     Dictionary,
                     binary:part(Bin, 20, byte_size(Bin) - 20),
                     Mode,
-                    false
+                    false,
+                    IsS13Ecr
                 )
             of
                 {ok, RedactedBody} ->
@@ -63,18 +72,20 @@ decode_and_redact(Dictionary, Bin, Mode) ->
             {error, malformed_packet}
     end.
 
-rewrite_avps(_Dictionary, <<>>, _Mode, _ForceMask) ->
+rewrite_avps(_Dictionary, <<>>, _Mode, _ForceMask, _IsS13Ecr) ->
     {ok, <<>>};
-rewrite_avps(Dictionary, Bin, Mode, ForceMask) ->
+rewrite_avps(Dictionary, Bin, Mode, ForceMask, IsS13Ecr) ->
     case split_avp(Bin) of
         {ok, Code, VendorId, AvpHeader, Data, Padding, Tail} ->
             case avp_info(Dictionary, Code, VendorId) of
                 {ok, Name, Type} ->
-                    case rewrite_classified(
-                        Dictionary, Code, VendorId, Name, Type, Data, Mode, ForceMask
-                    ) of
+                    case
+                        rewrite_classified(
+                            Dictionary, Code, VendorId, Name, Type, Data, Mode, ForceMask, IsS13Ecr
+                        )
+                    of
                         {ok, RedactedData} ->
-                            case rewrite_avps(Dictionary, Tail, Mode, ForceMask) of
+                            case rewrite_avps(Dictionary, Tail, Mode, ForceMask, IsS13Ecr) of
                                 {ok, RedactedTail} ->
                                     {ok,
                                         <<AvpHeader/binary, RedactedData/binary, Padding/binary,
@@ -92,10 +103,13 @@ rewrite_avps(Dictionary, Bin, Mode, ForceMask) ->
             Error
     end.
 
-rewrite_classified(Dictionary, Code, VendorId, Name, Type, Data, Mode, ForceMask) ->
+rewrite_classified(Dictionary, Code, VendorId, Name, Type, Data, Mode, ForceMask, IsS13Ecr) ->
     case sensitivity(Code, VendorId, Name, Type) of
-        unclassified -> {error, unclassifiable_avp};
-        Class -> rewrite_value(Dictionary, Type, Data, Mode, ForceMask, Class)
+        unclassified ->
+            {error, unclassifiable_avp};
+        Class ->
+            MustMask = ForceMask orelse (IsS13Ecr andalso s13_sensitive(Code, VendorId, Name)),
+            rewrite_value(Dictionary, Type, Data, Mode, MustMask, Class, IsS13Ecr)
     end.
 
 split_avp(
@@ -128,28 +142,37 @@ split_avp(
 split_avp(_) ->
     {error, malformed_avp}.
 
-rewrite_value(Dictionary, 'Grouped', Data, Mode, ForceMask, Class) ->
+rewrite_value(Dictionary, 'Grouped', Data, Mode, ForceMask, Class, IsS13Ecr) ->
     rewrite_avps(
         Dictionary,
         Data,
         Mode,
-        ForceMask orelse Class =:= profile orelse Class =:= authentication
+        ForceMask orelse Class =:= profile orelse Class =:= authentication,
+        IsS13Ecr
     );
-rewrite_value(_Dictionary, _Type, Data, _Mode, _ForceMask, Class) when
+rewrite_value(_Dictionary, _Type, Data, _Mode, _ForceMask, Class, _IsS13Ecr) when
     is_binary(Data),
     (Class =:= authentication orelse Class =:= profile orelse Class =:= ue_network orelse
         Class =:= location)
 ->
     {ok, binary:copy(<<0>>, byte_size(Data))};
-rewrite_value(_Dictionary, _Type, Data, masked, _ForceMask, subscriber_id) when is_binary(Data) ->
+rewrite_value(_Dictionary, _Type, Data, masked, _ForceMask, subscriber_id, _IsS13Ecr) when
+    is_binary(Data)
+->
     {ok, binary:copy(<<0>>, byte_size(Data))};
-rewrite_value(_Dictionary, _Type, Data, unmasked_subscriber_ids, true, subscriber_id) when
+rewrite_value(
+    _Dictionary, _Type, Data, unmasked_subscriber_ids, _ForceMask, subscriber_id, true
+) when is_binary(Data) ->
+    {ok, binary:copy(<<0>>, byte_size(Data))};
+rewrite_value(
+    _Dictionary, _Type, Data, unmasked_subscriber_ids, true, subscriber_id, _IsS13Ecr
+) when
     is_binary(Data)
 ->
     {ok, Data};
-rewrite_value(_Dictionary, _Type, Data, _Mode, true, _Class) when is_binary(Data) ->
+rewrite_value(_Dictionary, _Type, Data, _Mode, true, _Class, _IsS13Ecr) when is_binary(Data) ->
     {ok, binary:copy(<<0>>, byte_size(Data))};
-rewrite_value(_Dictionary, _Type, Data, _Mode, false, _Class) when is_binary(Data) ->
+rewrite_value(_Dictionary, _Type, Data, _Mode, false, _Class, _IsS13Ecr) when is_binary(Data) ->
     {ok, Data}.
 
 avp_info(Dictionary, Code, VendorId) ->
@@ -170,12 +193,17 @@ sensitivity(264, undefined, 'Origin-Host', 'DiameterIdentity') -> public;
 sensitivity(268, undefined, 'Result-Code', 'Unsigned32') -> public;
 sensitivity(277, undefined, 'Auth-Session-State', 'Enumerated') -> public;
 sensitivity(279, undefined, 'Failed-AVP', 'Grouped') -> public;
+sensitivity(33, undefined, 'Proxy-State', 'OctetString') -> public;
 sensitivity(280, undefined, 'Proxy-Host', 'DiameterIdentity') -> public;
 sensitivity(282, undefined, 'Route-Record', 'DiameterIdentity') -> public;
 sensitivity(283, undefined, 'Destination-Realm', 'DiameterIdentity') -> public;
 sensitivity(284, undefined, 'Proxy-Info', 'Grouped') -> public;
 sensitivity(293, undefined, 'Destination-Host', 'DiameterIdentity') -> public;
 sensitivity(296, undefined, 'Origin-Realm', 'DiameterIdentity') -> public;
+sensitivity(1401, 10415, 'Terminal-Information', 'Grouped') -> subscriber_id;
+sensitivity(1402, 10415, 'IMEI', 'UTF8String') -> subscriber_id;
+sensitivity(1403, 10415, 'Software-Version', 'UTF8String') -> subscriber_id;
+sensitivity(1471, 10415, '3GPP2-MEID', 'OctetString') -> subscriber_id;
 sensitivity(13, 10415, '3GPP-Charging-Characteristics', 'UTF8String') -> profile;
 sensitivity(601, 10415, 'Public-Identity', 'UTF8String') -> subscriber_id;
 sensitivity(606, 10415, 'User-Data', 'OctetString') -> profile;
@@ -200,3 +228,10 @@ sensitivity(1450, 10415, 'KASME', 'OctetString') -> authentication;
 sensitivity(1604, 10415, 'Cell-Global-Identity', 'OctetString') -> location;
 sensitivity(30000, 10415, 'UE-IPv4-Address', 'OctetString') -> ue_network;
 sensitivity(_, _, _, _) -> unclassified.
+
+s13_sensitive(1, undefined, 'User-Name') -> true;
+s13_sensitive(1401, 10415, 'Terminal-Information') -> true;
+s13_sensitive(1402, 10415, 'IMEI') -> true;
+s13_sensitive(1403, 10415, 'Software-Version') -> true;
+s13_sensitive(1471, 10415, '3GPP2-MEID') -> true;
+s13_sensitive(_, _, _) -> false.

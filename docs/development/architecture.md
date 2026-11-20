@@ -1,9 +1,9 @@
 # Internal architecture
 
 This page describes the current single-node implementation, including F10
-runtime-configuration and F17 observability work in progress. F10/F17
-acceptance, independent interoperability and production deployment remain
-open.
+runtime-configuration, F17 observability and F18 S13 work in progress.
+F10/F17/F18 acceptance, independent interoperability and production
+deployment remain open.
 
 ## Source layout
 
@@ -100,6 +100,13 @@ ordinary stale-configuration recovery.
   validated bootstrap snapshot; the secret value is read from the deployment
   environment and is never logged or exported as telemetry. `opendsc_log`
   adds canonical trace/span IDs only while a valid span is active.
+- The F18 S13 dictionary uses Application-Id 16777252 and a distinct OTP
+  alias; it inherits reviewed common S6a definitions without merging the
+  application dictionaries. ECR validation, relay/proxy decisions and local
+  EIR delivery stay within the callback, F10 snapshot, F12 policy and F13
+  backend boundaries. `opendsc_capture_redactor` force-masks ECR equipment
+  identifiers in both capture modes and rejects unsafe packets before
+  persistence. See [ADR-0020](../adr/0020-f18-s13-dictionary-privacy.md).
 
 The registry's connection records distinguish configured peer identity from
 CER/CEA-observed identity and actual socket endpoints. Missing values remain

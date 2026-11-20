@@ -20,6 +20,41 @@ Vendor-Specific-Application-Id not be sent in these commands and that a
 receiver ignore it; do not confuse command handling with capability exchange
 advertisement. Review both clauses and verify encoded packets before release.
 
+### Verified TS 29.272 V19.6.0 rules
+
+The source is the supplied TS 29.272 V19.6.0 (2026-10) PDF,
+SHA-256 `f3b460c096ed2c7c91f4e878a4ce4c10163073532e208f48264d5b15b6667de2`.
+Clause 6.2.1 requires Terminal-Information containing IMEI; only IMEI and
+Software-Version are used within that group on S13/S13', and User-Name may
+carry IMSI for operator purposes. IMEI should contain 14 digits and may
+include a 15th; an EIR uses the first 14 and ignores a 15th (§§6.2.1.1,
+6.2.1.2, 6.2.1.3, 7.3.4). Software-Version is the two-digit SVN (§7.3.5).
+Although the generic Terminal-Information definition also lists 3GPP2-MEID
+(§§7.3.3, 7.3.6), the S13 procedure restricts its members to IMEI and
+Software-Version (§6.2.1.1); an MEID in S13 is therefore malformed, not a
+valid additional request field. It remains sensitive and must be protected
+in diagnostics and captures if found in malformed traffic.
+
+Both command headers use Command-Code 324, Application-Id 16777252 and P;
+ECR sets R and ECA clears R (§§7.2.2, 7.2.19-7.2.20). ECR requires
+Session-Id, Auth-Session-State, Origin-Host, Origin-Realm, Destination-Realm
+and Terminal-Information; ECA requires Session-Id, Auth-Session-State,
+Origin-Host and Origin-Realm. Both require Auth-Session-State value
+NO_STATE_MAINTAINED (1), and neither request nor answer contains
+Authorization-Lifetime or Session-Timeout (§7.1.4). The successful ECA
+contains Equipment-Status; unknown equipment uses Experimental-Result with
+Vendor-Id 10415 and code 5422, not a success status (§§6.2.1.1, 6.2.1.3,
+7.4.3.5). The allowed Equipment-Status values are 0, 1 and 2 (§7.3.51).
+
+Clause 7.2.2 expressly prohibits Vendor-Specific-Application-Id in commands
+for this specification and requires receivers to ignore it if received.
+Although optional in the ECR/ECA CCFs (§§7.2.19-7.2.20), it is not emitted
+in those commands. This does not prohibit the separate application
+capability advertisement in CER/CEA: RFC 6733 §5.3.1 defines
+Auth-Application-Id and §5.3.6 defines Vendor-Specific-Application-Id for
+that purpose. Wire-level behavior is still an implementation verification
+task.
+
 Malformed or unauthorized ECRs must not reach an EIR or backend. Where
 possible return a standards-valid failure. Discard a malformed correlated
 ECA, resolve its outstanding request with an appropriate valid error when

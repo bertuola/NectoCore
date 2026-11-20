@@ -8,7 +8,7 @@
     "| backends | peer_file | Array of backend bindings | [] on migration | Schema 4 and later; each binding names one existing backend module, local identity, application IDs and bounded callback/duplicate policy | cold | document rejection |\n",
     "| origin_host | bootstrap | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | startup failure |\n",
     "| origin_realm | bootstrap | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | startup failure |\n",
-    "| application_modules | bootstrap | Application-Id to OTP alias/dictionary map | S6a | Each entry has a unique atom alias and a loaded release dictionary module exporting msg_header/1 and msg_name/2; every backend Application-Id must be mapped | cold | startup failure |\n",
+    "| application_modules | bootstrap | Application-Id to OTP alias/dictionary map | S6a and S13 | Each entry has a unique atom alias and a loaded release dictionary module exporting msg_header/1 and msg_name/2; every backend Application-Id must be mapped | cold | startup failure |\n",
     "| vendor_id | bootstrap | Integer | 10415 | 0 through 4294967295 | cold | startup failure |\n",
     "| tc_ms | bootstrap | Positive integer (ms) | 30000 | Greater than zero | cold | startup failure |\n",
     "| tw_ms | bootstrap | Integer (ms) | 30000 | 6000 or greater | cold | startup failure |\n",
@@ -181,7 +181,10 @@ service_names() ->
 -doc "Test-build-only: validate backend modules and their configured application support. Introduced in 0.1.0.".
 -spec test_validate_backends([opendsc_config_schema:backend_binding()]) -> ok | {error, term()}.
 test_validate_backends(Backends) ->
-    validate_backends(Backends, #{16777251 => #{alias => s6a, dictionary => opendsc_s6a_r19}}).
+    validate_backends(Backends, #{
+        16777251 => #{alias => s6a, dictionary => opendsc_s6a_r19},
+        16777252 => #{alias => s13, dictionary => opendsc_s13_r19}
+    }).
 -doc "Test-build-only: validate backend modules against supplied OTP application dictionaries. Introduced in 0.1.0.".
 -spec test_validate_backends(
     [opendsc_config_schema:backend_binding()],

@@ -25,10 +25,17 @@ The public synchronous API is `opendsc:request(LocalIdentity, Application,
 Command, Message, Opts)`. Each backend Application-Id is mapped at bootstrap
 to a unique OTP application alias and dictionary module through
 `application_modules`; S6a defaults to alias `s6a` and dictionary
-`opendsc_s6a_r19`. The API uses the selected hosted identity's service,
-configured routes, screening and peer eligibility; no eligible route or a
-timeout is returned as an error. OTP Diameter retains transaction
-correlation, encoding and per-attempt timers.
+`opendsc_s6a_r19`, while S13 uses alias `s13` and dictionary
+`opendsc_s13_r19` for Application-Id 16777252. An EIR backend binding may
+host S13 through the same module contract; it does not create a separate
+equipment store or bypass peer authorization, routing, validation or the
+configured callback deadline. An EIR backend supplies a protocol-valid ECA
+decision; OpenDSC does not invent an Equipment-Status. Malformed backend
+answers and callback failures follow the existing F13 validation and error
+mapping. The API uses the selected hosted identity's service, configured
+routes, screening and peer eligibility; no eligible route or a timeout is
+returned as an error. OTP Diameter retains transaction correlation, encoding
+and per-attempt timers.
 
 Inbound callbacks run in monitored workers with the configured deadline.
 Crashes and invalid results are mapped to 5012; deadline expiry maps to
@@ -55,3 +62,5 @@ sequence. Independent-stack interoperability is optional, not an F13 gate.
 See [backend
 development](development/backend-development.md) and the F13 specification at
 `specs/013-edge-middleware/spec.md`.
+S13/EIR support remains an F18 work in progress and does not change this
+acceptance status.

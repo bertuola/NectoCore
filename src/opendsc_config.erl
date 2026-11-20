@@ -22,7 +22,7 @@ to `opendsc_config_schema:schema/0`.
 | Parameter | Source | Type | Default | Valid values | Change class | Effect |
 | --- | --- | --- | --- | --- | --- | --- |
 | config_history_limit | bootstrap | Positive integer | 10 | Greater than zero | cold | startup failure |
-| application_modules | bootstrap | Application-Id to OTP alias/dictionary map | S6a | Each entry has a unique atom alias and a loaded release dictionary module exporting msg_header/1 and msg_name/2; every backend Application-Id must be mapped | cold | startup failure |
+| application_modules | bootstrap | Application-Id to OTP alias/dictionary map | S6a and S13 | Each entry has a unique atom alias and a loaded release dictionary module exporting msg_header/1 and msg_name/2; every backend Application-Id must be mapped | cold | startup failure |
 | config_persist_retry_ms | bootstrap | Integer (ms) | 5000 | 1 through 3600000 | cold | startup failure |
 | peers_file | bootstrap | Nonempty filesystem path | required | Nonempty path without NUL; unreadable or invalid sources fail explicitly | cold | startup failure |
 | config_state_dir | bootstrap | Absolute filesystem path | required | Private absolute directory outside release artifacts; no NUL | cold | startup failure |
@@ -3363,7 +3363,8 @@ valid_roles(Roles) ->
                     [application_id, realm, role] andalso
                     opendsc_config_schema:valid_identity(Realm) andalso
                     is_integer(App, 0, 16#FFFFFFFF) andalso
-                    (Role =:= relay orelse (Role =:= proxy andalso App =:= 16777251));
+                    (Role =:= relay orelse
+                        (Role =:= proxy andalso (App =:= 16777251 orelse App =:= 16777252)));
             (_) ->
                 false
         end,
