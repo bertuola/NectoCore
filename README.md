@@ -23,7 +23,7 @@ plans three roles, selectable per Diameter application and realm:
 - **Proxy agent (DRA / DEA)**: F12 screening and independent role-selection work is in progress; production S6a/S6d validation and proxy operation are not enabled. GSMA IR.88 border functions and PCRF session binding are not implemented.
 - **Edge middleware**: in-node backend delivery is in progress under F13; feature acceptance and independent interoperability remain open.
 
-Planned interfaces, in implementation order: S6a/S6d, S13/S13', Cx, Sh, SLg, SLh, Gy/Ro and Gx/Rx/S9. Dx, Dh, SWx/S6b/SWm and SWd are deferred.
+Planned interfaces, in implementation order: S6a/S6d, S13/S13', Cx, Sh, SLg, SLh, Gy/Ro, SWx/S6b/SWm/SWd and Gx/Rx/S9. Dx and Dh are deferred.
 
 ## Status
 
@@ -54,8 +54,9 @@ The roadmap builds the routing agent (DRA) first and adds the edge (DEA) functio
 | F21 | SLg (location services, GMLC to MME)             | Not started                                                    |
 | F22 | SLh (location services, GMLC to HSS)             | Not started                                                    |
 | F23 | Gy/Ro online charging                            | Not started                                                    |
-| F24 | Gx/Rx/S9 with PCRF session binding               | Not started                                                    |
-| F25 | DOIC overload control                            | Not started                                                    |
+| F24 | SWx/S6b/SWm/SWd (3GPP EPS AAA interfaces)       | Not started                                                    |
+| F25 | Gx/Rx/S9 with PCRF session binding               | Not started                                                    |
+| F26 | DOIC overload control                            | Not started                                                    |
 
 The full roadmap, with dependencies and the Spec Kit commands for each feature, is in [docs/project-plan.md](https://github.com/bertuola/OpenDSC/blob/main/docs/project-plan.md).
 

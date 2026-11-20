@@ -115,7 +115,7 @@ check_documentation_links(Readme, Root) ->
 check_feature_status(Readme, Plan) ->
     ReadmeRows = parse_table(Readme, <<"## Status">>, 3),
     PlanRows = parse_table(Plan, <<"## 7. Roadmap">>, 5),
-    Expected = [list_to_binary("F" ++ integer_to_list(N)) || N <- lists:seq(1, 25)],
+    Expected = [list_to_binary("F" ++ integer_to_list(N)) || N <- lists:seq(1, 26)],
     ReadmeIds = [Id || {Id, _Status} <- ReadmeRows],
     PlanIds = [Id || {Id, _Status} <- PlanRows],
     require(ReadmeIds =:= Expected, "README feature IDs are missing, extra, or out of order"),

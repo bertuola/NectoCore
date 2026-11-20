@@ -166,7 +166,7 @@ inherited OC-OLR grammar, external groups or conditional rules match Cx.
 | SIP-Digest-Authenticate | 6.3.36 | The supported subset requires Digest-Realm, Digest-QoP and Digest-HA1 and permits Digest-Algorithm; the two alternate-digest children are postponed. |
 | SCSCF-Restoration-Info | 6.3.46 | The group retains required User-Name and one or more Restoration-Info members. Only the listed optional Registration-Time-Out extension is removed from the supported subset here. |
 | Restoration-Info | 6.3.52 | Path and Contact remain mandatory members. The optional P-CSCF-Subscription-Info child is postponed; Subscription-Info is distinct and remains in the review. |
-| OC-Supported-Features / OC-OLR | 6.3.60-6.3.61 | Import the RFC 7683 children explicitly for OTP. OC-Reg-Timer-Ext is postponed; successful encoding does not imply support for its overload algorithm or F25 overload policy. |
+| OC-Supported-Features / OC-OLR | 6.3.60-6.3.61 | Import the RFC 7683 children explicitly for OTP. OC-Reg-Timer-Ext is postponed; successful encoding does not imply support for its overload algorithm or F26 overload policy. |
 
 ### Supported grouped-AVP syntax cross-check
 

@@ -54,7 +54,7 @@ Command syntax: the commands are written as `/speckit-<name>`. Some Spec Kit ver
 | Base protocol            | Reused from Erlang/OTP `diameter` (peer FSM, CER/DWR/DPR, codec, transport)                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | Language                 | Hybrid: Erlang core (rebar3), Elixir layer for management API, CLI and observability glue                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Platform                 | Linux is the only supported deployment target; Windows deployment, release assets and feature parity are not required. Historical Windows evidence and compatibility behavior are retained without a support commitment. Individual Linux feature and release acceptance gates remain separate; see the [platform policy](deployment.md#supported-platform-policy). Erlang/OTP 29 is pinned to an exact patch release in CI (29.1.2 as of October 2026); Elixir 1.20.x (1.20.2 as of October 2026), which requires OTP 27+ and is compatible with OTP 29 |
-| Interfaces (build order) | S6a/S6d → S13/S13' → Cx → Sh → SLg → SLh → Gy/Ro → Gx/Rx/S9 (with PCRF session binding). Dx, Dh and SWx/S6b/SWm (+ SWd) are deferred.                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Interfaces (build order) | S6a/S6d → S13/S13' → Cx → Sh → SLg → SLh → Gy/Ro → SWx/S6b/SWm/SWd (F24) → Gx/Rx/S9 (with PCRF session binding, F25). Dx and Dh are deferred.                                                                                                                                                                                                                                                                                                                              |
 | DEA border functions     | Topology hiding, per-partner screening, dictionary validation, overload control (DOIC)                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | Transports               | TCP, SCTP single-homed and multihomed, TLS over TCP; DTLS over SCTP as stretch goal                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | High availability        | Not now; design kept open (state behind a storage behaviour)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
@@ -415,7 +415,7 @@ Principles apply from F1 unless they name the feature from which they take effec
 1. Correctness and standards traceability first. Every protocol behaviour references the defining clause of RFC 6733, the relevant 3GPP technical specification (Release 19, or the latest earlier release for a specification that has no Release 19 version), GSMA IR.88 or GSMA FS.19. Behaviour that is not yet understood from the specifications is recorded as an open question in the plan, never assumed. Performance is not a goal.
 2. Reuse Erlang/OTP's diameter application for the base protocol (peer state machine, CER/DWR/DPR, codec, transport, failover retransmission). Never reimplement it. Generated dictionaries are verified line by line against the defining specification (AVP codes, flags, Vendor-Id 10415).
 3. Hybrid architecture. The protocol core is an Erlang OTP application built with rebar3 and exposes a documented Erlang API. The management API, CLI, REST adapter and observability glue are written in Elixir. The core never depends on the Elixir layer.
-4. One edge layer and an explicit protocol model. Peer and transport management, admission, screening, topology hiding, validation, overload control, structured logging and alarms apply to every request, each from the feature that introduces it: peer management, admission and lifecycle logging in F1, alarms in F5, screening and validation in F12, topology hiding in F14, overload control in F25. F1 forwards nothing and answers every application request with DIAMETER_UNABLE_TO_DELIVER (3002); routing starts in F3. Request routing follows RFC 6733 section 6.1 with a documented precedence (local identity, Destination-Host of a connected peer, realm and Application-Id routing table, default route), peer eligibility, peer selection and failover. Relay, proxy and middleware behaviour, including exactly which identifiers and AVPs each role may add, change or remove, follow RFC 6733 and are documented in one table. Local delivery to a backend is a routing outcome alongside relay and proxy, never a path that bypasses the edge layer.
+4. One edge layer and an explicit protocol model. Peer and transport management, admission, screening, topology hiding, validation, overload control, structured logging and alarms apply to every request, each from the feature that introduces it: peer management, admission and lifecycle logging in F1, alarms in F5, screening and validation in F12, topology hiding in F14, overload control in F26. F1 forwards nothing and answers every application request with DIAMETER_UNABLE_TO_DELIVER (3002); routing starts in F3. Request routing follows RFC 6733 section 6.1 with a documented precedence (local identity, Destination-Host of a connected peer, realm and Application-Id routing table, default route), peer eligibility, peer selection and failover. Relay, proxy and middleware behaviour, including exactly which identifiers and AVPs each role may add, change or remove, follow RFC 6733 and are documented in one table. Local delivery to a backend is a routing outcome alongside relay and proxy, never a path that bypasses the edge layer.
 5. Backend integration. Backends integrate in-node, by implementing the opendsc_backend behaviour and calling the core's public request API, or externally over REST, through a REST adapter that itself implements opendsc_backend. Both support answering and originating requests. The core never depends on backend modules or on the REST adapter at compile time. The middleware, not the backend, enforces answer deadlines, construction of error answers, and duplicate handling as defined in the design reference (correlation by Origin-Host and End-to-End Identifier, concurrent duplicates, bounded duplicate window, per-application semantics). In relay and proxy roles the node does not eliminate duplicates; it forwards them and preserves the T flag. The JSON representation of Diameter messages used by the REST interface is a versioned public contract described by an OpenAPI document.
 6. OTP design principles and explicit state. Supervision trees and let-it-crash. Transaction state, application session state, routing affinity, bindings and duplicate caches are distinct concepts with separate owners and lifetimes, documented in one state model. No session state inside per-peer or per-request processes. All session, affinity, binding and mapping state lives behind a single storage behaviour (ETS first, replaceable later for high availability).
 7. Configuration. Node bootstrap settings live in the release configuration. Operational data (peers, routes, policies, backends) is JSON with a schema version, validated against one schema, owned by a single config manager and published to the request path as one immutable persistent_term snapshot. Network-driven state lives in ETS, never in persistent_term. Changes are classified hot (snapshot swap), warm (transport add/remove) or cold (restart required). Applying a change is all-or-nothing: if any step fails, completed steps are compensated and the node returns to the previous configuration. The node keeps the last N versions and a last-known-good copy for start-up recovery, and supports explicit rollback. The configuration manager, the persistent_term snapshot, change classes, all-or-nothing application, version history, last-known-good recovery and the schema version apply from F10. Until then (F1 to F9), operational data is read once at start-up from the JSON file: invalid entries are skipped and logged, a missing file starts the node with no peers and a warning, and the file carries no schema version; F10 reads such a file as schema version 1 and decides, during its refinement, whether the skip-and-log rule is kept. No YAML.
@@ -462,8 +462,9 @@ The order is DRA first, DEA second: F1–F11 build the routing agent inside the 
 | F21 | SLg (GMLC to MME, location services)                                                                                                      | TS 29.172                                  | F20                                                                                                                                                                            | Not started                                                                                                               |
 | F22 | SLh (GMLC to HSS, location routing)                                                                                                       | TS 29.173                                  | F21                                                                                                                                                                            | Not started                                                                                                               |
 | F23 | Gy/Ro online charging                                                                                                                     | RFC 8506, TS 32.299                        | F22                                                                                                                                                                            | Not started                                                                                                               |
-| F24 | Gx/Rx/S9 with PCRF session binding                                                                                                        | TS 29.212/213/214/215                      | F23                                                                                                                                                                            | Not started                                                                                                               |
-| F25 | DOIC overload control                                                                                                                     | RFC 7683, RFC 8581                         | F12                                                                                                                                                                            | Not started                                                                                                               |
+| F24 | SWx/S6b/SWm/SWd (3GPP EPS AAA interfaces)                                                                                                 | TS 29.273                                  | To be refined                                                                                                                                                                  | Not started                                                                                                               |
+| F25 | Gx/Rx/S9 with PCRF session binding                                                                                                        | TS 29.212/213/214/215                      | F23                                                                                                                                                                            | Not started                                                                                                               |
+| F26 | DOIC overload control                                                                                                                     | RFC 7683, RFC 8581                         | F12                                                                                                                                                                            | Not started                                                                                                               |
 
 F1 implementation and local acceptance, including T051, passed on 2026-11-09 using
 Linux OTP 29.1.2 shell and plain-release runs with an isolated F5 history path.
@@ -473,17 +474,13 @@ See the [interop report](interop/mme-hss.md#packaged-tcp-two-peer-wire-evidence-
 F1 has not been tagged or released; production deployment acceptance remains open,
 including investigation of the startup alarm-sampling error.
 
-Deferred, not implemented at this stage (their earlier specify and plan texts are kept in section 8 under Deferred features):
-
-| ID  | Interfaces          | Main specs |
-| --- | ------------------- | ---------- |
-| D1  | SWx/S6b/SWm and SWd | TS 29.273  |
+Dx (I-CSCF/S-CSCF to SLF) and Dh (application server to SLF) remain deferred and have no feature number.
 
 ### Platform and operations track (added 2026-11-20)
 
 These increments come from the decisions of 2026-11-20: phase model, platform split, 1+1
 deployment, FCAPS, upgrade classes, audit, networking management and web UI. They are refined one ahead of
-implementation like F1–F25; their order relative to F18–F25 is set when each is refined.
+implementation like F1–F26; their order relative to F18–F26 is set when each is refined.
 The Phase column is the phase in which each is expected to land.
 
 | ID | Increment | Main specs | Depends on | Phase | Status |
@@ -506,7 +503,7 @@ The Phase column is the phase in which each is expected to land.
 | N1 | Platform network model and monitoring (plat_net): declared interfaces, VRFs, addresses, routes and bonds per node; netlink-based link, address and route state; alarms and PM for links and SCTP paths | RFC 9260 | P3, H1 | Build | Not started |
 | N2 | Network configuration management: apply the declared model to the host through a privileged helper (systemd-networkd or nmstate), validate, confirmed commit with automatic rollback on lost management access, audit | RFC 6241 | N1, M5, A1 | Harden | Not started |
 | H2 | 1+1 pair: node identities, shared and per-node configuration, pair consistency checks | RFC 6733 §5.5.4 | H1, N1, M3 | Harden | Not started |
-| H3 | Binding store spike: Khepri with a witness node versus owner-based two-node replication; decide before F24 | TS 29.213 | P4, H2 | Harden | Not started |
+| H3 | Binding store spike: Khepri with a witness node versus owner-based two-node replication; decide before F25 | TS 29.213 | P4, H2 | Harden | Not started |
 | U1 | Hot-upgrade tooling: relup generation, upgrade and downgrade test under synthetic traffic | — | G2, F11 | Harden | Not started |
 | W1 | Web UI, read-only (Phoenix LiveView): pair status, peers, alarms, configuration version, PM | — | F15, M1, M2 | Build | Not started |
 | W2 | Web UI alarm handling and configuration editing with confirmed commit | — | W1, M5, A1 | Harden | Not started |
@@ -781,7 +778,19 @@ Draft texts from the earlier plan: refine this feature (section 5) before runnin
 /speckit-plan Check whether OTP's bundled credit-control dictionary can be inherited and extended for RFC 8506 and TS 32.299 (with indirect_inherits where AVPs come through several levels), otherwise write the dictionary. This is the first stateful interface, so routing affinity is introduced here: affinity entries record the selected OCS and the CC-Session-Failover value learned from the answers, behind the storage behaviour, removed at session termination or timeout. Test peers: a local synthetic Gy client that implements RFC 8506 failover behavior, and two OCS fixtures; verify the required behavior with local synthetic tests. An independent implementation may provide optional external evidence.
 ```
 
-### F24 — Gx/Rx/S9 with PCRF session binding
+### F24 — SWx/S6b/SWm/SWd (3GPP EPS AAA interfaces)
+
+Draft texts from the earlier deferred entries: refine this feature (section 5) before running them.
+
+```
+/speckit-specify Add the SWx, S6b, SWm and SWd interfaces of 3GPP TS 29.273 between their respective peers, in relay, proxy and middleware roles. SWx carries authentication vectors; S6b and SWm include roaming cases via SWd; SWm carries EAP payloads; SWd is the roaming leg between the 3GPP AAA proxy and server and crosses the network border, so DEA screening and topology hiding apply. Authentication vectors and EAP payloads are authentication material. Log events and alarms follow the existing peer and routing events. Acceptance: SWx authentication-vector exchanges complete through the node, and no authentication vector appears in logs or captures; S6b PGW registration completes through the node, including the roaming variant; an untrusted Wi-Fi attach's SWm Diameter-EAP exchange completes through the node, including the roaming variant, and no EAP payload appears in logs or captures; a roaming variant of the untrusted Wi-Fi attach flow completes over SWd, with border screening and topology hiding applied.
+```
+
+```
+/speckit-plan Refine the TS 29.273 dictionary requirements using the applicable shared AVPs from RFC 4072, RFC 7155, RFC 5779 and RFC 5778, and check which OTP bundled dictionaries can be inherited. Mark EAP-Payload and authentication-vector AVPs with the authentication-material sensitivity class. Refine SWd's border behavior and dictionary requirements. Synthetic test peers include an ePDG, PGW, 3GPP AAA server, AAA proxy and HSS.
+```
+
+### F25 — Gx/Rx/S9 with PCRF session binding
 
 Draft texts from the earlier plan: refine this feature (section 5) before running them.
 
@@ -793,7 +802,7 @@ Draft texts from the earlier plan: refine this feature (section 5) before runnin
 /speckit-plan Before coding, produce a binding procedure table from TS 29.213 Release 19 (clause, trigger, binding action, routing decision, error handling) and review it as part of /speckit-clarify. Dictionaries for TS 29.212, 29.214 and 29.215, using the indirect_inherits option of diameter_make:codec/2 (diameter 2.6) for AVPs inherited through several dictionary levels. Gx sessions reuse the routing affinity mechanism introduced in F23. The binding store implements the storage behaviour (ETS) with indexes on {UE IPv4, APN}, IPv6 prefix with longest-prefix match, IMSI plus APN, and Gx Session-Id. Test peers: local synthetic PCEF, AF (P-CSCF) and two PCRF fixtures, so binding decisions are observable; verify required behavior with local tests. An independent PCRF may provide optional external evidence. PropEr properties: every message of a bound session reaches the same PCRF; bindings are removed exactly once; overlapping addresses in different APNs never share a binding. State model: docs/project-plan.md section 9.7.
 ```
 
-### F25 — DOIC overload control
+### F26 — DOIC overload control
 
 ```
 /speckit-specify Add Diameter overload control per RFC 7683, including the agent overload extension and peer overload report of RFC 8581. The node advertises and negotiates overload control support, honours overload reports received from peers by reducing traffic toward them, and reports its own overload to peers when local admission thresholds are exceeded. Log events: overload report received, overload report sent, abatement applied, abatement ended. Alarms: peer overloaded (major), local overload (major), each cleared when the condition ends. Acceptance: an overload report from the test HSS reduces traffic toward it by the requested amount for its validity period, then traffic returns to normal.
@@ -801,20 +810,6 @@ Draft texts from the earlier plan: refine this feature (section 5) before runnin
 
 ```
 /speckit-plan Use the DOIC dictionary shipped with OTP (diameter_gen_doic_rfc7683) through the avp_dictionaries service or transport option, which exists precisely so that DOIC AVPs can be piggybacked on any application's messages; no OC-* AVPs need to be written. Consider OTP 28 priority messages so overload control messages bypass traffic queues. Implement the loss abatement algorithm first; rate-based abatement (RFC 8582) and DRMP (RFC 7944) remain optional. Abatement state per peer in ETS; the routing stage consults it before selecting a peer.
-```
-
-### Deferred features
-
-These interfaces are not implemented at this stage. Their texts are kept as a starting point; each needs refinement (section 5) and a feature number before it is scheduled. References to F-numbers inside them point to the current roadmap.
-
-### D1 — SWx/S6b/SWm and SWd (deferred)
-
-```
-/speckit-specify Add the non-3GPP access interfaces of 3GPP TS 29.273: SWx (3GPP AAA server to HSS), S6b (PGW to 3GPP AAA server), SWm (ePDG to 3GPP AAA server) and SWd (3GPP AAA proxy to 3GPP AAA server, the roaming leg). SWd crosses the network border, so DEA screening and topology hiding apply to it. Support relay, proxy and middleware roles. EAP payloads carry authentication material and are handled as sensitive data. Log events and alarms follow the existing peer and routing events. Acceptance: an untrusted Wi-Fi attach flow (SWm Diameter-EAP exchange, SWx authentication vectors, S6b PGW registration) completes through the node, including a roaming variant over SWd, and no EAP payload or authentication vector appears in logs or captures.
-```
-
-```
-/speckit-plan Dictionaries for TS 29.273 using AVPs from RFC 4072 (Diameter EAP), RFC 7155 (NASREQ), RFC 5779 and RFC 5778; check which OTP bundled dictionaries can be inherited. Mark EAP-Payload and authentication vector AVPs with the authentication-material sensitivity class. Test peers: ePDG, PGW, 3GPP AAA server, AAA proxy and HSS.
 ```
 
 ## 9. Design reference
@@ -932,10 +927,10 @@ Rules: alarms are conditions and logs are events; every transition is logged; ra
 | Running from last-known-good configuration | Node                 | Major                      | Processing error   | Current configuration file invalid at start-up                        | A valid configuration is applied and persisted | F10     |
 | Backend failing                            | Backend              | Major                      | Processing error   | Timeout or crash rate above threshold                                 | Rate below clear threshold                     | F13     |
 | Backend unreachable                        | REST backend binding | Major                      | Communications     | Health checks to all instances fail                                   | One instance healthy                           | F16     |
-| Binding store high watermark               | Node                 | Warning → major            | Quality of service | Store size above threshold                                            | Below clear threshold                          | F24     |
+| Binding store high watermark               | Node                 | Warning → major            | Quality of service | Store size above threshold                                            | Below clear threshold                          | F25     |
 | Pseudonym resolution failing               | Partner              | Major                      | Processing error   | Unresolvable pseudonyms above a configured rate                       | Rate below clear threshold                     | F14     |
-| Peer overloaded                            | Peer                 | Major                      | Quality of service | DOIC overload report received                                         | Report expires or is withdrawn                 | F25     |
-| Local overload                             | Node                 | Major                      | Quality of service | Admission threshold exceeded                                          | Below clear threshold                          | F25     |
+| Peer overloaded                            | Peer                 | Major                      | Quality of service | DOIC overload report received                                         | Report expires or is withdrawn                 | F26     |
+| Local overload                             | Node                 | Major                      | Quality of service | Admission threshold exceeded                                          | Below clear threshold                          | F26     |
 
 API sketch:
 
@@ -1084,14 +1079,14 @@ Request routing precedence (RFC 6733 section 6.1), evaluated in order; the first
 
 Loop detection (Route-Record contains the node's own identity) is checked before step 1 and answered with DIAMETER_LOOP_DETECTED (3005).
 
-Peer eligibility: connection in the open state (watchdog okay), the peer advertised the application or the Relay Application-Id in CER/CEA, not excluded by overload abatement (F25), and authorized for the destination realm, application and command (F12).
+Peer eligibility: connection in the open state (watchdog okay), the peer advertised the application or the Relay Application-Id in CER/CEA, not excluded by overload abatement (F26), and authorized for the destination realm, application and command (F12).
 
 From F12, an independent exact Destination-Realm/Application-Id mapping selects
 relay or proxy for forwarded requests, including direct-host and default-route
 outcomes; a missing mapping selects relay. This selection does not change
 routing precedence. Screening applies in both roles.
 
-Peer selection: highest priority among eligible peers; equal priorities share load by weight. Stateful applications (Gy in F23, Gx in F24) add routing affinity by Session-Id (section 9.7).
+Peer selection: highest priority among eligible peers; equal priorities share load by weight. Stateful applications (Gy in F23, Gx in F25) add routing affinity by Session-Id (section 9.7).
 
 Failover (RFC 6733 section 5.5.4): when a connection fails with requests pending, they are retransmitted to an alternate eligible peer with the T flag set; without an alternate they are answered with 3002. Affinity and Destination-Host rules still apply (see F23 for credit control).
 
@@ -1173,11 +1168,11 @@ answer/discard actions and does not implement F14 topology hiding.
 | Transaction                      | Pending request, Hop-by-Hop mapping, timers                               | OTP `diameter`                                                 | Until answer, timeout or failover                               | OTP internal                                        |
 | Application session              | A Gx, Gy or Rx session identified by Session-Id                           | The Diameter endpoints; the node keeps only what routing needs | Initial to termination request, Session-Timeout or idle cleanup | Not stored by the node as such                      |
 | Routing affinity                 | Session-Id → selected peer or backend instance, CC-Session-Failover value | Routing stage                                                  | Session lifetime                                                | ETS behind the storage behaviour                    |
-| Binding                          | {UE IP or IPv6 prefix, APN, IMSI} → PCRF                                  | DRA (F24)                                                      | IP-CAN session                                                  | ETS behind the storage behaviour                    |
+| Binding                          | {UE IP or IPv6 prefix, APN, IMSI} → PCRF                                  | DRA (F25)                                                      | IP-CAN session                                                  | ETS behind the storage behaviour                    |
 | Duplicate store                  | {Origin-Host, End-to-End Identifier} → in-flight callers or answer        | Middleware (F13)                                               | Duplicate window, at most 4 minutes                             | ETS behind the storage behaviour                    |
 | Topology-hiding keys or mappings | Key id → key, or pseudonym → host                                         | Topology hiding (F14)                                          | Key retention period                                            | Key files or storage behaviour; included in backups |
 
-S6a/S6d sessions are stateless (Auth-Session-State NO_STATE_MAINTAINED), so S6a needs no application session, affinity or binding state: only transaction state and, in the middleware role, duplicate handling. The same holds for S13/S13', Cx, Sh, SLg and SLh, so F1 to F22 need no session, affinity or binding state; routing affinity first arrives with Gy/Ro (F23) and PCRF binding with Gx/Rx/S9 (F24).
+S6a/S6d sessions are stateless (Auth-Session-State NO_STATE_MAINTAINED), so S6a needs no application session, affinity or binding state: only transaction state and, in the middleware role, duplicate handling. The same holds for S13/S13', Cx, Sh, SLg and SLh, so F1 to F22 need no session, affinity or binding state; routing affinity first arrives with Gy/Ro (F23) and PCRF binding with Gx/Rx/S9 (F25).
 
 ### 9.8 Duplicate handling (middleware role only)
 
@@ -1311,15 +1306,15 @@ Increment specifications are kept in separate files, one per refined feature, an
 | Dh        | Application server ↔ SLF         | No                        | DRA        | TS 29.328, TS 29.329 | Deferred      |
 | SLg       | GMLC ↔ MME                       | No                        | DRA        | TS 29.172            | F21           |
 | SLh       | GMLC ↔ HSS                       | No                        | DRA        | TS 29.173            | F22           |
-| S9        | V-PCRF ↔ H-PCRF                  | Yes (roaming)             | DEA + DRA  | TS 29.215            | F24           |
-| Gx        | PCEF (PGW) ↔ PCRF                | No                        | DRA        | TS 29.212            | F24           |
-| Rx        | AF / P-CSCF ↔ PCRF               | No                        | DRA        | TS 29.214            | F24           |
+| S9        | V-PCRF ↔ H-PCRF                  | Yes (roaming)             | DEA + DRA  | TS 29.215            | F25           |
+| Gx        | PCEF (PGW) ↔ PCRF                | No                        | DRA        | TS 29.212            | F25           |
+| Rx        | AF / P-CSCF ↔ PCRF               | No                        | DRA        | TS 29.214            | F25           |
 | Gy        | PCEF (PGW) ↔ OCS                 | No                        | DRA        | TS 32.299, RFC 8506  | F23           |
 | Ro        | IMS AS / CSCF ↔ OCS              | No                        | DRA        | TS 32.299, RFC 8506  | F23           |
-| SWx       | 3GPP AAA server ↔ HSS            | No                        | DRA        | TS 29.273            | Deferred (D1) |
-| S6b       | PGW ↔ 3GPP AAA server            | No (via SWd when roaming) | DRA        | TS 29.273            | Deferred (D1) |
-| SWm       | ePDG ↔ 3GPP AAA server           | No (via SWd when roaming) | DRA        | TS 29.273            | Deferred (D1) |
-| SWd       | 3GPP AAA proxy ↔ 3GPP AAA server | Yes (roaming)             | DEA        | TS 29.273            | Deferred (D1) |
+| SWx       | 3GPP AAA server ↔ HSS            | No                        | DRA        | TS 29.273            | F24           |
+| S6b       | PGW ↔ 3GPP AAA server            | No (via SWd when roaming) | DRA        | TS 29.273            | F24           |
+| SWm       | ePDG ↔ 3GPP AAA server            | No (via SWd when roaming) | DRA        | TS 29.273            | F24           |
+| SWd       | 3GPP AAA proxy ↔ 3GPP AAA server | Yes (roaming)             | DEA        | TS 29.273            | F24           |
 
 ## 11. Specifications baseline
 
@@ -1361,25 +1356,25 @@ Increment specifications are kept in separate files, one per refined feature, an
 | IETF RFC 9113    | HTTP/2                                                                                      | Multiplexed connections to REST backends                                                                                           | Implement (via Finch / Bandit) | F16           |
 | IETF RFC 9457    | Problem Details for HTTP APIs                                                               | Error responses of the node's REST endpoints                                                                                       | Implement                      | F15, F16      |
 | OpenAPI 3.1      | OpenAPI Specification                                                                       | Description of the management API and the REST backend contract                                                                    | Implement                      | F15, F16      |
-| 3GPP TS 23.203   | Policy and charging control architecture                                                    | Stage-2 description of the DRA and PCRF binding                                                                                    | Reference                      | F24           |
-| 3GPP TS 29.213   | PCC signalling flows and QoS parameter mapping                                              | DRA definition (proxy and redirect DRA, binding rules, session handling); main source for binding                                  | Implement                      | F24           |
-| 3GPP TS 29.212   | Policy and Charging Control (PCC); Reference points                                         | Gx commands and AVPs (CCR/CCA, RAR/RAA) and binding keys (UE IP, IMSI, APN)                                                        | Implement                      | F24           |
-| 3GPP TS 29.214   | Policy and charging control over Rx reference point                                         | Rx commands and AVPs (AAR/AAA, STR/STA, ASR/ASA)                                                                                   | Implement                      | F24           |
-| 3GPP TS 29.215   | PCC over S9 reference point                                                                 | S9 roaming PCC between H-PCRF and V-PCRF; the inter-PLMN leg of policy                                                             | Implement                      | F24           |
+| 3GPP TS 23.203   | Policy and charging control architecture                                                    | Stage-2 description of the DRA and PCRF binding                                                                                    | Reference                      | F25           |
+| 3GPP TS 29.213   | PCC signalling flows and QoS parameter mapping                                              | DRA definition (proxy and redirect DRA, binding rules, session handling); main source for binding                                  | Implement                      | F25           |
+| 3GPP TS 29.212   | Policy and Charging Control (PCC); Reference points                                         | Gx commands and AVPs (CCR/CCA, RAR/RAA) and binding keys (UE IP, IMSI, APN)                                                        | Implement                      | F25           |
+| 3GPP TS 29.214   | Policy and Charging Control over Rx reference point                                         | Rx commands and AVPs (AAR/AAA, STR/STA, ASR/ASA)                                                                                   | Implement                      | F25           |
+| 3GPP TS 29.215   | PCC over S9 reference point                                                                 | S9 roaming PCC between H-PCRF and V-PCRF; the inter-PLMN leg of policy                                                             | Implement                      | F25           |
 | IETF RFC 8506    | Diameter Credit-Control Application                                                         | Base credit-control application (CCR/CCA, session state, failover); obsoletes RFC 4006                                             | Implement                      | F23           |
 | 3GPP TS 32.299   | Charging management; Diameter charging applications                                         | 3GPP Gy/Ro AVPs and extensions on top of RFC 8506                                                                                  | Implement                      | F23           |
 | 3GPP TS 32.251   | Packet Switched domain charging                                                             | How Gy is used for PS/EPC online charging                                                                                          | Reference                      | F23           |
-| 3GPP TS 29.273   | 3GPP EPS AAA interfaces                                                                     | SWx, S6b, SWm, STa and SWd (roaming leg between AAA proxy and server)                                                              | Implement                      | Deferred (D1) |
-| 3GPP TS 23.402   | Architecture enhancements for non-3GPP accesses                                             | Stage-2 flows for untrusted and trusted Wi-Fi access                                                                               | Reference                      | Deferred (D1) |
-| IETF RFC 4072    | Diameter Extensible Authentication Protocol (EAP) Application                               | DER/DEA used on SWm and STa                                                                                                        | Implement                      | Deferred (D1) |
-| IETF RFC 7155    | Diameter Network Access Server Application                                                  | NASREQ AVPs reused by SWm and S6b                                                                                                  | Implement                      | Deferred (D1) |
-| IETF RFC 5779    | Diameter Proxy Mobile IPv6                                                                  | AVPs used on S6b for PMIPv6                                                                                                        | Implement                      | Deferred (D1) |
-| IETF RFC 5778    | Diameter Mobile IPv6: Home Agent to Diameter Server Interaction                             | AVPs used on S6b for DSMIPv6                                                                                                       | Implement                      | Deferred (D1) |
-| GSMA IR.61       | WLAN Roaming Guidelines                                                                     | Roaming context for Wi-Fi interworking                                                                                             | Reference                      | Deferred (D1) |
-| IETF RFC 7683    | Diameter Overload Indication Conveyance (DOIC)                                              | Overload reports (OC-\* AVPs) and abatement; implemented in-house                                                                  | Implement                      | F25           |
-| IETF RFC 8581    | Diameter Agent Overload and the Peer Overload Report                                        | Agent-specific overload handling; the DOIC part most relevant to a DRA/DEA                                                         | Implement                      | F25           |
-| IETF RFC 8582    | Diameter Overload Rate Control                                                              | Rate-based abatement algorithm                                                                                                     | Optional                       | F25           |
-| IETF RFC 7944    | Diameter Routing Message Priority (DRMP)                                                    | Message prioritisation during overload; supported by 3GPP interfaces                                                               | Optional                       | F25           |
+| 3GPP TS 29.273   | 3GPP EPS AAA interfaces                                                                     | SWx, S6b, SWm, STa and SWd (roaming leg between AAA proxy and server)                                                              | Implement                      | F24           |
+| 3GPP TS 23.402   | Architecture enhancements for non-3GPP accesses                                             | Stage-2 flows for untrusted and trusted Wi-Fi access                                                                               | Reference                      | F24           |
+| IETF RFC 4072    | Diameter Extensible Authentication Protocol (EAP) Application                               | DER/DEA used on SWm and STa                                                                                                        | Implement                      | F24           |
+| IETF RFC 7155    | Diameter Network Access Server Application                                                  | NASREQ AVPs reused by SWm and S6b                                                                                                  | Implement                      | F24           |
+| IETF RFC 5779    | Diameter Proxy Mobile IPv6                                                                  | AVPs used on S6b for PMIPv6                                                                                                        | Implement                      | F24           |
+| IETF RFC 5778    | Diameter Mobile IPv6: Home Agent to Diameter Server Interaction                             | AVPs used on S6b for DSMIPv6                                                                                                       | Implement                      | F24           |
+| GSMA IR.61       | WLAN Roaming Guidelines                                                                     | Roaming context for Wi-Fi interworking                                                                                             | Reference                      | F24           |
+| IETF RFC 7683    | Diameter Overload Indication Conveyance (DOIC)                                              | Overload reports (OC-\* AVPs) and abatement; implemented in-house                                                                  | Implement                      | F26           |
+| IETF RFC 8581    | Diameter Agent Overload and the Peer Overload Report                                        | Agent-specific overload handling; the DOIC part most relevant to a DRA/DEA                                                         | Implement                      | F26           |
+| IETF RFC 8582    | Diameter Overload Rate Control                                                              | Rate-based abatement algorithm                                                                                                     | Optional                       | F26           |
+| IETF RFC 7944    | Diameter Routing Message Priority (DRMP)                                                    | Message prioritisation during overload; supported by 3GPP interfaces                                                               | Optional                       | F26           |
 | IETF RFC 5297    | Synthetic Initialization Vector (SIV) Authenticated Encryption                              | Candidate deterministic encryption for topology-hiding pseudonyms                                                                  | Optional                       | F14           |
 | IETF RFC 6083    | DTLS for SCTP                                                                               | Secured SCTP; needs a custom diameter_transport module                                                                             | Stretch                        | —             |
 | IETF RFC 7075    | Realm-Based Redirection in Diameter                                                         | Excluded: redirect agent role dropped                                                                                              | Out of scope                   | —             |
@@ -1388,7 +1383,7 @@ Increment specifications are kept in separate files, one per refined feature, an
 | IETF RFC 6737    | Diameter Capabilities Update Application                                                    | Excluded                                                                                                                           | Out of scope                   | —             |
 | IETF RFC 8583    | Diameter Load Information Conveyance                                                        | Excluded for now; natural extension if load balancing is added                                                                     | Out of scope                   | —             |
 
-Scoping observation: on the current roadmap, S6a/S6d and S9 cross the network border, so DEA screening and topology hiding mostly matter for them. S13/S13', Cx, Sh, SLg, SLh, Gy/Ro, Gx and Rx stay inside the home network and are DRA concerns. SWd, deferred with the rest of the non-3GPP access interfaces, would be the third border interface when it is scheduled.
+Scoping observation: on the current roadmap, S6a/S6d and S9 cross the network border, so DEA screening and topology hiding mostly matter for them. S13/S13', Cx, Sh, SLg, SLh, Gy/Ro, Gx and Rx stay inside the home network and are DRA concerns. SWd (F24) is another border interface; DEA screening and topology hiding apply.
 
 ## 12. Review checklist
 
@@ -1456,12 +1451,12 @@ This section records why each decision was taken, so later changes can be weighe
 ### 14.3 Agent roles and state
 
 - Relay is stateless: realm-based routing without changing the message.
-- Proxy and PCRF session binding (F24) make the node stateful: sessions are tracked (Gx, Rx and S9 sessions mapped to UE IP, IMSI and APN). This drives the storage behaviour and, later, the HA design.
+- Proxy and PCRF session binding (F25) make the node stateful: sessions are tracked (Gx, Rx and S9 sessions mapped to UE IP, IMSI and APN). This drives the storage behaviour and, later, the HA design.
 - Topology hiding must be reversible. Answers are easy (hop-by-hop state), but server-initiated requests such as CLR or IDR from a partner's HSS toward a hidden MME must resolve the pseudonym back to the real host, even after a restart, because the HSS can keep the MME host name for days.
 
 ### 14.4 Interface build order
 
-S6a/S6d → S13/S13' → Cx → Sh → SLg → SLh → Gy/Ro → Gx/Rx/S9.
+S6a/S6d → S13/S13' → Cx → Sh → SLg → SLh → Gy/Ro → SWx/S6b/SWm/SWd → Gx/Rx/S9.
 
 - S6a/S6d first: pure realm-based relay and proxy routing toward the HSS.
 - S13/S13' reuses the same specification (TS 29.272) and dictionary base with a single command pair, so it is the cheapest second interface.
@@ -1470,7 +1465,7 @@ S6a/S6d → S13/S13' → Cx → Sh → SLg → SLh → Gy/Ro → Gx/Rx/S9.
 - All of these are stateless at the Diameter level (Auth-Session-State NO_STATE_MAINTAINED), so F1 to F22 need no session, affinity or binding state.
 - Gy/Ro then introduces the first stateful sessions and routing affinity, with the RFC 8506 failover rules; Gx/Rx/S9 builds on that affinity and adds PCRF session binding, the most complex state in the project.
 
-SWx/S6b/SWm (+ SWd) is not implemented at this stage (deferred D1); its texts are kept in section 8.
+SWx, S6b, SWm and SWd are planned together in F24; their feature text is in section 8.
 
 ### 14.5 Testing approach
 
@@ -1544,7 +1539,7 @@ The routing lookup combines both stores: candidate peers from the snapshot, curr
   - Identity and capabilities: the node advertises real applications in CER/CEA (for example S6a, 16777251), not only the Relay Application-Id; each hosted backend has its own Diameter identity, one OTP `diameter` service per hosted identity.
   - Both directions: backends originate requests too (HSS: CLR, IDR; PCRF: RAR), through the same routing and edge layer.
   - Protection from slow backends: the node answers 5012 or 3004 before the peer's own timer fires, and handles duplicates as described in section 9.8 (correlation by Origin-Host and End-to-End Identifier, concurrent duplicates, bounded window).
-  - Session affinity: all messages of a stateful session (Gy/Ro in F23, Gx in F24) reach the same backend instance, reusing the session store.
+  - Session affinity: all messages of a stateful session (Gy/Ro in F23, Gx in F25) reach the same backend instance, reusing the session store.
   - A stable message model: maps for in-node backends, the JSON contract for REST backends.
 - The F3 test HSS becomes the first backend in F13, which proves the API with known flows; rewriting it in Elixir later is a bounded way to practise the language against a self-defined contract.
 
@@ -1588,7 +1583,7 @@ An external review of the plan identified the following gaps; each is now addres
 | Duplicate detection | Approach too simplistic               | Principle 5; F13; section 9.8                       |
 | Topology hiding     | AVP coverage incomplete               | F14 (AVP rules, key management, rotation, recovery) |
 | Session management  | Binding model unclear                 | Principle 6; section 9.7                            |
-| Gx/Rx/S9            | Binding assumptions                   | F24 (procedure table derived from TS 29.213)        |
+| Gx/Rx/S9            | Binding assumptions                   | F25 (procedure table derived from TS 29.213)        |
 | Gy/Ro               | Failover requirements incorrect       | F23                                                 |
 | Configuration       | Atomicity did not cover all failures  | Principle 7; F10; section 9.1                       |
 | REST backend        | JSON contract incomplete              | F16; section 9.4 contract rules                     |
@@ -1615,14 +1610,14 @@ The project baseline moves from OTP 27 to OTP 29 (29.1.2 as of October 2026). Fu
 | OTP 29   | x25519mlkem768 is the most preferred TLS key exchange group by default                                                                    | F9                                         |
 | OTP 29   | `is_integer/3` guard for range checks                                                                                                     | F12                                        |
 | OTP 29   | Native records, experimental                                                                                                              | Not used (principle 14)                    |
-| OTP 28   | Priority messages (EEP 76)                                                                                                                | F11, F25 (optional)                        |
+| OTP 28   | Priority messages (EEP 76)                                                                                                                | F11, F26 (optional)                        |
 | OTP 28   | Nominal types (EEP-69), Dialyzer opaque rework                                                                                            | F2                                         |
 | OTP 28   | SSL optimised; `public_key` ASN.1 modules modernised, API compatible                                                                      | F9                                         |
 | OTP 28   | Source SBOM (SPDX 2.2) for OTP itself                                                                                                     | F2 supply chain                            |
-| diameter | Bundled DOIC dictionary `diameter_gen_doic_rfc7683` via `avp_dictionaries`                                                                | F25                                        |
+| diameter | Bundled DOIC dictionary `diameter_gen_doic_rfc7683` via `avp_dictionaries`                                                                | F26                                        |
 | diameter | T flag set in `prepare_retransmit/3` on failover                                                                                          | F6                                         |
 | diameter | `proxy` and `resend` options of `handle_request/3` (documented in 2.5.2)                                                                  | F12                                        |
-| diameter | `indirect_inherits` for `diameter_make:codec/2` (2.6)                                                                                     | F18–F24 dictionaries (and the deferred D1) |
+| diameter | `indirect_inherits` for `diameter_make:codec/2` (2.6)                                                                                     | F18–F26 dictionaries                       |
 | diameter | `capabilities_cb`, `accept`, `disconnect_cb`, `incoming_maxlen`, `string_decode`, SCTP `unordered`                                        | F1, F8, F11, F12                           |
 | Security | diameter 2.7.2 fixes a loop and a crash in `diameter_dist:route_session/2` on zero-length AVPs                                            | F13 (if `diameter_dist` is used)           |
 | Security | SCTP ERROR/ABORT chunk parsing buffer overflow fixed (OTP 28.5.0.2, OTP 29 patch line)                                                    | F8                                         |

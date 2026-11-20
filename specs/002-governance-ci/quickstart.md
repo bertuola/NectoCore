@@ -2754,7 +2754,7 @@ and replaced future-role claims with the currently delivered F1 relay behavior
 and explicit limits. The README now links to existing user, operations, API,
 and interoperability documentation; identifies CI and combined core coverage
 as not yet accepted rather than presenting fabricated badges; and preserves
-the explicit F1 T051 waiver as waived, not passed. Feature rows F1-F25 now use
+the explicit F1 T051 waiver as waived, not passed. Feature rows F1-F26 now use
 the roadmap's exact statuses. F1/F2 reflect local work without claiming formal
 acceptance, and the unreleased v0.1.0 claim remains aligned with CHANGELOG.md.
 

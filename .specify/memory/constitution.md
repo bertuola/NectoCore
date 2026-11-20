@@ -64,7 +64,7 @@ Elixir. The core never depends on the Elixir layer.
 Peer and transport management, admission, screening, topology hiding, validation, overload
 control, structured logging and alarms apply to every request, each from the feature that
 introduces it: peer management, admission and lifecycle logging in F1, alarms in F5,
-screening and validation in F12, topology hiding in F14, overload control in F25. F1
+screening and validation in F12, topology hiding in F14, overload control in F26. F1
 forwards nothing and answers every application request with DIAMETER_UNABLE_TO_DELIVER
 (3002); routing starts in F3. Request routing follows RFC 6733 section 6.1 with a documented
 precedence (local identity, Destination-Host of a connected peer, realm and Application-Id

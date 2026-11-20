@@ -1,6 +1,6 @@
 # Copilot instructions — OpenDSC
 
-OpenDSC is an Erlang/OTP learning project: a Diameter signalling controller (RFC 6733, GSMA IR.88). Features are tracked as increments F1–F25 (see `README.md` status table, `docs/increments/`, `specs/NNN-*/`). Governance principles are in `.specify/memory/constitution.md`; work follows Spec Kit (`.github/skills/speckit-*`).
+OpenDSC is an Erlang/OTP learning project: a Diameter signalling controller (RFC 6733, GSMA IR.88). Features are tracked as increments F1–F26 (see `README.md` status table, `docs/increments/`, `specs/NNN-*/`). Governance principles are in `.specify/memory/constitution.md`; work follows Spec Kit (`.github/skills/speckit-*`).
 
 ## Toolchain, build, test
 

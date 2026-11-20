@@ -13,7 +13,7 @@ For a local middleware outcome, apply the existing pipeline in this order:
 1. Decode and protocol validation.
 2. Peer admission and current peer-revision authorization.
 3. F12 partner screening.
-4. F25 overload control when present.
+4. F26 overload control when present.
 5. Routing precedence and local-identity/Application-Id ownership.
 6. Middleware duplicate lookup/claim.
 7. Monitored backend invocation and answer validation.

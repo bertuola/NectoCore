@@ -13,7 +13,7 @@ full in-flight duplicate store. Cx requests naming the local server retain
 [F19 FR-008](../019-cx-ims-interface/spec.md). It does not claim that F19
 or this exception is already implemented.
 
-**Input**: User description: Allow the node to act as edge Diameter middleware for backend applications running in the same release. A backend is bound by configuration to a local Diameter identity and one or more applications; the node advertises those applications in capabilities exchange under that identity and delivers matching requests to the backend after the edge controls introduced by the project have run: admission, screening and validation, plus overload control when F25 provides it. Backends answer with a message, a Result-Code or an Experimental-Result, and can originate requests toward the network through the same routing as relayed traffic. If a backend fails or exceeds its configured deadline, the node answers on its behalf with DIAMETER_UNABLE_TO_COMPLY or DIAMETER_TOO_BUSY. Duplicate handling, in this role only: requests are correlated by Origin-Host and End-to-End Identifier whether or not the T flag is set, since the T flag is only a hint of retransmission; a duplicate that arrives while the original is still being processed is not delivered again and receives the original's answer when it is ready; a duplicate of a completed request receives the stored answer within a configurable duplicate window that does not exceed the four-minute End-to-End Identifier uniqueness period of RFC 6733; after the window a request is treated as new. Each backend binding states whether duplicate handling is enabled and whether the backend also performs application-level duplicate detection (for example with CC-Request-Number). The duplicate store is bounded in size, evicts the oldest entries when full, and does not survive restart, which is documented. Log events: request delivered, backend answered, backend failed, backend deadline exceeded, duplicate joined to in-flight request, duplicate answered from store, duplicate store eviction, backend-originated request sent. Alarm: backend failing (major), raised when timeouts or crashes exceed a configured rate, cleared when the rate falls below the clear threshold. Acceptance: the existing test HSS is reimplemented as a backend, serves Update-Location and Authentication-Information through the node, rejects an unknown IMSI with Experimental-Result 5001 (Vendor-Id 10415), and originates a Cancel-Location-Request to the test MME; a retransmitted ULR arriving while the original is in progress reaches the backend once and both receive the same answer.
+**Input**: User description: Allow the node to act as edge Diameter middleware for backend applications running in the same release. A backend is bound by configuration to a local Diameter identity and one or more applications; the node advertises those applications in capabilities exchange under that identity and delivers matching requests to the backend after the edge controls introduced by the project have run: admission, screening and validation, plus overload control when F26 provides it. Backends answer with a message, a Result-Code or an Experimental-Result, and can originate requests toward the network through the same routing as relayed traffic. If a backend fails or exceeds its configured deadline, the node answers on its behalf with DIAMETER_UNABLE_TO_COMPLY or DIAMETER_TOO_BUSY. Duplicate handling, in this role only: requests are correlated by Origin-Host and End-to-End Identifier whether or not the T flag is set, since the T flag is only a hint of retransmission; a duplicate that arrives while the original is still being processed is not delivered again and receives the original's answer when it is ready; a duplicate of a completed request receives the stored answer within a configurable duplicate window that does not exceed the four-minute End-to-End Identifier uniqueness period of RFC 6733; after the window a request is treated as new. Each backend binding states whether duplicate handling is enabled and whether the backend also performs application-level duplicate detection (for example with CC-Request-Number). The duplicate store is bounded in size, evicts the oldest entries when full, and does not survive restart, which is documented. Log events: request delivered, backend answered, backend failed, backend deadline exceeded, duplicate joined to in-flight request, duplicate answered from store, duplicate store eviction, backend-originated request sent. Alarm: backend failing (major), raised when timeouts or crashes exceed a configured rate, cleared when the rate falls below the clear threshold. Acceptance: the existing test HSS is reimplemented as a backend, serves Update-Location and Authentication-Information through the node, rejects an unknown IMSI with Experimental-Result 5001 (Vendor-Id 10415), and originates a Cancel-Location-Request to the test MME; a retransmitted ULR arriving while the original is in progress reaches the backend once and both receive the same answer.
 
 ## Clarifications
 
@@ -47,7 +47,7 @@ edge controls permit them.
 2. **Given** an admitted, authorized and valid request for a bound
    application, **When** it is locally addressed, **Then** it is delivered to
    the configured backend after admission, screening and validation; local
-   delivery also honors overload control when F25 provides it.
+   delivery also honors overload control when F26 provides it.
 3. **Given** an invalid or absent binding, **When** a request targets that
    application, **Then** it is not delivered to an unrelated backend.
 
@@ -165,7 +165,7 @@ answer is cached and after the configured window.
   hosted identity and deliver locally addressed matching requests only to
   their configured backend.
 - **FR-003**: Local delivery MUST occur only after peer admission, screening
-  and validation permit the request. When F25 overload control is available,
+  and validation permit the request. When F26 overload control is available,
   local delivery MUST honor its decision; F13 MUST NOT implement separate
   overload control.
 - **FR-004**: A backend MUST be able to answer with a complete message, a
@@ -255,7 +255,7 @@ answer is cached and after the configured window.
   by F16.
 - The common edge pipeline is authoritative. F13 does not bypass or reorder
   admission, screening, validation or controls introduced by later
-  increments. Overload control is introduced by F25 and is honored when
+  increments. Overload control is introduced by F26 and is honored when
   available; F13 does not implement it independently.
 - The per-backend answer deadline is bounded by the local service's protocol
   timing requirements and is configurable.

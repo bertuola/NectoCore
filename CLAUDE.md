@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-OpenDSC is an Erlang/OTP learning project: a Diameter signalling controller (RFC 6733, GSMA IR.88), currently in the relay (DRA) role. Features are tracked as increments F1–F25 (status table in `README.md`, roadmap in `docs/project-plan.md`, per-increment notes in `docs/increments/`, specs in `specs/NNN-*/`). Governance principles live in `.specify/memory/constitution.md`; work follows Spec Kit (`spec.md` → `plan.md` → `tasks.md` per spec directory; skills in `.claude/skills/speckit-*` for Claude Code and `.github/skills/speckit-*` for Copilot). Architecture decisions are in `docs/adr/`.
+OpenDSC is an Erlang/OTP learning project: a Diameter signalling controller (RFC 6733, GSMA IR.88), currently in the relay (DRA) role. Features are tracked as increments F1–F26 (status table in `README.md`, roadmap in `docs/project-plan.md`, per-increment notes in `docs/increments/`, specs in `specs/NNN-*/`). Governance principles live in `.specify/memory/constitution.md`; work follows Spec Kit (`spec.md` → `plan.md` → `tasks.md` per spec directory; skills in `.claude/skills/speckit-*` for Claude Code and `.github/skills/speckit-*` for Copilot). Architecture decisions are in `docs/adr/`.
 
 ## Toolchain
 

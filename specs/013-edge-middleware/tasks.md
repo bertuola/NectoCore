@@ -44,12 +44,12 @@ deliver permitted local requests through the shared edge pipeline.
 
 **Independent Test**: A loopback MME observes the hosted Application-Id in
 capabilities exchange; an allowed ULR reaches only its configured backend
-after admission, screening and validation. If F25 overload control is
+after admission, screening and validation. If F26 overload control is
 available, local delivery honors its decision. An unknown IMSI receives
 Experimental-Result 5001/Vendor-Id 10415, and rejected traffic never reaches
 a backend.
 
-- [X] T007 [P] [US1] Add loopback tests for hosted capabilities, local-identity selection, admission/screening/validation ordering, unmatched-application rejection, ULR/AIR delivery, and the unknown-IMSI Experimental-Result 5001/Vendor-Id 10415 response in `test/diameter/opendsc_backend_SUITE.erl`; verify F25 overload decisions only when that feature is present, without implementing overload control in F13.
+- [X] T007 [P] [US1] Add loopback tests for hosted capabilities, local-identity selection, admission/screening/validation ordering, unmatched-application rejection, ULR/AIR delivery, and the unknown-IMSI Experimental-Result 5001/Vendor-Id 10415 response in `test/diameter/opendsc_backend_SUITE.erl`; verify F26 overload decisions only when that feature is present, without implementing overload control in F13.
 - [X] T008 [P] [US1] Add startup validation tests for an available behavior module, an unknown configured module, a module missing `handle_request/3`, and a module that does not declare `opendsc_backend` in `test/diameter/opendsc_backend_tests.erl`.
 - [X] T009 [US1] Define and document the `opendsc_backend` behavior and result types in `src/diameter/opendsc_backend.erl`; specify OTP map-format messages as `[MessageName | AvpMap]`, grouped AVPs in the same form, and no compile-time dependency on backend applications.
 - [X] T010 [US1] Create the synthetic HSS as a separate test-only OTP application in `test_apps/opendsc_test_hss/src/` with its own `rebar.config`; keep it outside the root `test/` tree so its app metadata is not copied into the root test build; add `scripts/build_test_hss.sh` to compile it separately from the root application, invoke that script from the test-profile Common Test pre-hook in `rebar.config`, and have suite setup add the compiled application to the code path and start/stop it. Do not add its source directory to core `extra_src_dirs`. Implement ULR/AIR/CLR behavior and return `{experimental_result, 10415, 5001}` for unknown IMSI without real subscriber data.
