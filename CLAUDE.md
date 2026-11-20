@@ -27,7 +27,7 @@ rebar3 eunit --module=opendsc_routing_tests          # module-based selectors (c
 rebar3 ct --suite=test/routing/opendsc_routing_SUITE # path under test/
 ```
 
-The full ordered acceptance sequence is in `docs/development/testing.md` (`escript scripts/check_otp.escript`, fmt, compile, xref, dialyzer, `scripts/check_coverage.escript begin|check` around eunit/ct, `scripts/dependencies.escript check|audit`, `scripts/gen_catalogues.escript --check`, `scripts/check_readme.escript --check`, `rebar3 ex_doc --ex_doc scripts/ex_doc_strict.escript`). Run EUnit and CT in the same `REBAR_BASE_DIR`; never delete `_build` broadly or mix OTP versions. Unavailable scanners/audits are errors, never "clean".
+The fast tier (`.github/workflows/fast.yml`) is the definition of done in the Build phase; the full ordered sequence in `docs/development/testing.md` is the nightly, report-only tier (`escript scripts/check_otp.escript`, fmt, compile, xref, dialyzer, `scripts/check_coverage.escript begin|check` around eunit/ct, `scripts/dependencies.escript check|audit`, `scripts/gen_catalogues.escript --check`, `scripts/check_readme.escript --check`, `rebar3 ex_doc --ex_doc scripts/ex_doc_strict.escript`). Run EUnit and CT in the same `REBAR_BASE_DIR`; never delete `_build` broadly or mix OTP versions. Unavailable scanners/audits are errors, never "clean".
 
 Test profile notes (`rebar.config`):
 - `extra_src_dirs` lists non-overlapping test dirs individually (`test/alarms/core`, `test/peer`, …). Listing a parent and nested dir together compiles modules twice; new test dirs must be added individually (and to `ct_opts` `dir` if they hold CT suites).
@@ -83,3 +83,16 @@ Planned (not yet built): Elixir management/CLI/REST layers that the Erlang core 
   tests whose subject is the content of CI workflow files, tool pins or documentation
   line numbers (constitution Part B and principle XX).
 - Light lane: a feature that follows an existing pattern needs only spec.md + tasks.md.
+
+<!-- upgrade-audit-rules -->
+## Upgrade-safe code and audit (constitution 4.0.0)
+
+- Every gen_server/gen_statem state and every record stored in ETS carries a version; a
+  change to its shape comes with the `code_change/3` conversion in the same change.
+- Never store funs in ETS, `persistent_term` or a replicated store; reference callbacks as
+  `{Module, Function, Args}`.
+- A PR that changes state, persisted formats, dependencies or the runtime states its
+  upgrade class: hot patch, management restart or rolling restart (Principle XVIII).
+- Every security-relevant action, from any interface (REST, CLI, web UI), goes through the
+  one management command path and writes its audit record before it takes effect; no
+  record, no action (Principle XXI).
