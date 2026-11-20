@@ -10,7 +10,7 @@ This module reads no configuration.
 %% Diameter map-format messages are intentionally improper lists with a map tail.
 -dialyzer({nowarn_function, diameter_message/2}).
 
--export([invoke/5, reply/4]).
+-export([invoke/5, invoke/6, reply/4]).
 
 -type invoke_result() ::
     {ok, opendsc_backend:result()}
@@ -28,14 +28,42 @@ invoke(Module, Command, Message, Context, TimeoutMs) when
     is_integer(TimeoutMs),
     TimeoutMs > 0
 ->
+    invoke(Module, Command, Message, Context, TimeoutMs, undefined);
+invoke(_, _, _, _, _) ->
+    {error, invalid_backend_result}.
+
+-doc """
+Invoke a backend callback and emit safe answer metrics when supplied a
+normalized internal observation context. The metric context is never passed
+to the backend callback. Introduced in 0.1.0.
+""".
+-spec invoke(module(), atom(), opendsc_backend:message(), map(), pos_integer(), term()) ->
+    invoke_result().
+invoke(Module, Command, Message, Context, TimeoutMs, MetricContext) when
+    is_atom(Module),
+    is_atom(Command),
+    is_integer(TimeoutMs),
+    TimeoutMs > 0
+->
+    Result = invoke_worker(Module, Command, Message, Context, TimeoutMs),
+    emit_backend_answer_metrics(Result, MetricContext),
+    Result;
+invoke(_, _, _, _, _, _) ->
+    {error, invalid_backend_result}.
+
+invoke_worker(Module, Command, Message, Context, TimeoutMs) ->
     Ref = make_ref(),
     Parent = self(),
+    TraceContext = opendsc_trace:current_context(),
     {Pid, Monitor} = spawn_monitor(fun() ->
-        try Module:handle_request(Command, Message, Context) of
-            Result -> Parent ! {Ref, {return, Result}}
-        catch
-            Class:_Reason -> Parent ! {Ref, {crash, Class}}
-        end
+        opendsc_trace:with_context(TraceContext, fun() ->
+            proc_lib:set_label({opendsc_backend, maps:get(backend_id, Context, unknown)}),
+            try Module:handle_request(Command, Message, Context) of
+                Result -> Parent ! {Ref, {return, Result}}
+            catch
+                Class:_Reason -> Parent ! {Ref, {crash, Class}}
+            end
+        end)
     end),
     receive
         {Ref, {return, Result}} ->
@@ -59,9 +87,34 @@ invoke(Module, Command, Message, Context, TimeoutMs) when
             ok
         end,
         {error, timeout}
-    end;
-invoke(_, _, _, _, _) ->
-    {error, invalid_backend_result}.
+    end.
+
+emit_backend_answer_metrics(
+    Result,
+    #{dimensions := Dimensions, started_at := Started}
+) when is_map(Dimensions), is_integer(Started) ->
+    ResultClass = opendsc_metrics:result_code_class(backend_result_code(Result)),
+    Tags = Dimensions#{result_code_class => ResultClass},
+    telemetry:execute([opendsc, diameter, answer], #{count => 1}, Tags),
+    Duration = max(0, erlang:monotonic_time(microsecond) - Started) / 1000000,
+    telemetry:execute(
+        [opendsc, diameter, answer_latency],
+        #{duration => Duration},
+        Tags
+    );
+emit_backend_answer_metrics(_, _) ->
+    ok.
+
+backend_result_code({ok, {answer, [_Name | Avps]}}) when is_map(Avps) ->
+    maps:get('Result-Code', Avps, undefined);
+backend_result_code({ok, {result, Code}}) when is_integer(Code) ->
+    Code;
+backend_result_code({error, timeout}) ->
+    3004;
+backend_result_code({error, _}) ->
+    5012;
+backend_result_code(_) ->
+    undefined.
 
 -doc """
 Convert a validated backend outcome into an OTP Diameter callback reply.
@@ -111,10 +164,14 @@ result_reply(_Command, _Request, _Result, _Context) ->
     {answer_message, 5012}.
 
 result_avps({experimental_result, VendorId, Code}, Base) ->
-    Base#{'Experimental-Result' => [#{
-        'Vendor-Id' => VendorId,
-        'Experimental-Result-Code' => Code
-    }]};
+    Base#{
+        'Experimental-Result' => [
+            #{
+                'Vendor-Id' => VendorId,
+                'Experimental-Result-Code' => Code
+            }
+        ]
+    };
 result_avps(Code, Base) ->
     Base#{'Result-Code' => Code}.
 
@@ -161,12 +218,14 @@ correlated_answer(
     is_atom(AnswerName),
     is_map(AnswerAvps)
 ->
-    case {
-        maps:find('Session-Id', RequestAvps),
-        maps:find('Session-Id', AnswerAvps),
-        maps:find('Origin-Host', AnswerAvps),
-        maps:find('Origin-Realm', AnswerAvps)
-    } of
+    case
+        {
+            maps:find('Session-Id', RequestAvps),
+            maps:find('Session-Id', AnswerAvps),
+            maps:find('Origin-Host', AnswerAvps),
+            maps:find('Origin-Realm', AnswerAvps)
+        }
+    of
         {{ok, SessionId}, {ok, SessionId}, {ok, OriginHost}, {ok, OriginRealm}} ->
             opendsc_routing:identity_key(OriginHost) =:=
                 opendsc_routing:identity_key(LocalIdentity) andalso

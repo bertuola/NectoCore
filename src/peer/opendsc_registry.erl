@@ -60,6 +60,7 @@
     routing_peer/3,
     routing_owners/1,
     routing_context/1,
+    peer_process_context/0,
     peer_snapshot/3,
     transport_context/1,
     path_context/2,
@@ -141,6 +142,9 @@ routing_owners(Id) -> gen_server:call(?MODULE, {routing_owners, Id}).
 -doc "Snapshot only allowlisted ingress diagnostics for request-local late-failure observations; never return connectivity or payload state. Introduced in 0.1.0. Unreleased F3 addition.".
 -spec routing_context(diameter:peer_ref()) -> map().
 routing_context(Owner) -> gen_server:call(?MODULE, {routing_context, Owner}).
+-doc "Return the current caller's admitted peer context for assigning its internal process label. Introduced in 0.1.0.".
+-spec peer_process_context() -> map().
+peer_process_context() -> gen_server:call(?MODULE, peer_process_context).
 -doc """
 Join validated configured peers/revisions with serialized registry observations
 and a trusted `opendsc_service:peer_connections/0` result. Only allowlisted
@@ -190,7 +194,7 @@ path_context(Transport, Address) ->
 -doc "Emit a routing observation with the actual ingress connection context and safe message fields. Introduced in 0.1.0. Unreleased F3 addition.".
 -spec routing_event(diameter:peer_ref(), binary(), map()) -> ok.
 routing_event(Owner, Event, Fields) ->
-    gen_server:call(?MODULE, {routing_event, Owner, Event, Fields}).
+    gen_server:call(?MODULE, {routing_event, Owner, Event, Fields, opendsc_trace:current_context()}).
 -doc "Stage a configured peer definition and return synchronous transport-start metadata for its generation. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec stage_peer(reference(), opendsc_config:peer(), term()) -> {ok, map()} | {error, atom()}.
 stage_peer(ChangeId, Peer, Revision) ->
@@ -252,6 +256,7 @@ init({C, Peers}) ->
     ),
     {ok, condition_init(C, Peers, S#{config => C})};
 init(Peers) ->
+    proc_lib:set_label(peer_registry),
     {ok, #{
         table => ets:new(?MODULE, [set, private, {read_concurrency, true}]),
         peers => Peers,
@@ -392,11 +397,16 @@ handle_call({routing_owners, Id}, _, S) ->
         maps:get(admission_accepted, C, false)
     ],
     {reply, Owners, S};
-handle_call({routing_event, Owner, Event, Fields}, _, S) ->
+handle_call({routing_event, Owner, Event, Fields, TraceContext}, _, S) ->
     C = lookup(maps:get(table, S), {owner, Owner}),
-    opendsc_log:emit(Event, maps:merge(C, Fields)),
+    opendsc_trace:with_context(TraceContext, fun() ->
+        opendsc_log:emit(Event, maps:merge(C, Fields))
+    end),
     {reply, ok, S};
 handle_call({routing_context, Owner}, _, S) ->
+    C = lookup(maps:get(table, S), {owner, Owner}),
+    {reply, diagnostic_context(C), S};
+handle_call(peer_process_context, {Owner, _}, S) ->
     C = lookup(maps:get(table, S), {owner, Owner}),
     {reply, diagnostic_context(C), S};
 handle_call({transport_context, Transport}, _, S) ->

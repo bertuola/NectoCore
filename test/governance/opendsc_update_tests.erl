@@ -195,8 +195,11 @@ rebar_resolver_must_match_exact_toolchain_pins_test() ->
     ),
     ?assertMatch(
         {error, _},
-        update_logic_check_rebar_version(<<"3.28.0">>, <<"3.28.0">>,
-            <<"rebar 3.29.0 on Erlang/OTP 29 Erts 17.1.1\n">>)
+        update_logic_check_rebar_version(
+            <<"3.28.0">>,
+            <<"3.28.0">>,
+            <<"rebar 3.29.0 on Erlang/OTP 29 Erts 17.1.1\n">>
+        )
     ),
     ?assertMatch(
         {error, _},
@@ -273,6 +276,7 @@ plan_output(Port, Output) ->
         port_close(Port),
         error(update_plan_timeout)
     end.
+
 run_cyclonedx_check(Path) ->
     Es = os:find_executable("escript"),
     Port = open_port({spawn_executable, Es}, [

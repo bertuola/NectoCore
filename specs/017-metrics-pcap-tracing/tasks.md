@@ -12,7 +12,7 @@
 
 **Purpose**: Pin dependencies and register the observability test suites without overlapping test source directories.
 
-- [ ] T001 Pin `opentelemetry_api` 1.5.0, `opentelemetry` 1.7.0, `opentelemetry_exporter` 1.10.0, `telemetry_metrics` 1.2.0, and `telemetry_metrics_prometheus_core` 1.2.1 in `rebar.config`, `config/tooling.lock`, `management/mix.exs`, and `management/mix.lock`; order OTel release applications before `opendsc` and add `test/observability` individually to EUnit `extra_src_dirs` and Common Test `ct_opts` in `rebar.config`.
+- [X] T001 Pin `opentelemetry_api` 1.5.0, `opentelemetry` 1.7.0, `opentelemetry_exporter` 1.10.0, `telemetry_metrics` 1.2.0, and `telemetry_metrics_prometheus_core` 1.2.1 in `rebar.config`, `config/tooling.lock`, `management/mix.exs`, and `management/mix.lock`; order OTel release applications before `opendsc` and add `test/observability` individually to EUnit `extra_src_dirs` and Common Test `ct_opts` in `rebar.config`.
 
 ---
 
@@ -20,10 +20,10 @@
 
 **Purpose**: Establish validated F17 settings and payload-free event/trace metadata before story implementation.
 
-- [ ] T002 [P] Add configuration-schema tests in `test/config/opendsc_config_schema_tests.erl` for capture quota absence/invalidity, the 1..604800000 ms retention range and 86400000 ms default, protected storage-directory validation, and protected OTLP settings.
-- [ ] T003 [P] Add allowlist tests in `test/logging/opendsc_events_tests.erl` for capture-started, capture-stopped, capture-deleted, and canonical trace/span ID fields; assert payloads, AVP values, raw Session-Id, and arbitrary paths are rejected.
-- [ ] T004 Implement the F17 settings in `src/config/opendsc_config_schema.erl`, `src/opendsc_config.erl`, and `config/sys.config`: require a finite positive `capture_storage_quota_bytes` with no default, default `capture_retention_ms` to 86400000 and cap it at 604800000, validate the protected absolute capture directory, and load OTLP endpoint/secret references through the configuration authority.
-- [ ] T005 Define the three bounded capture lifecycle events and trace/span metadata in `src/logging/opendsc_log_events.erl`, then regenerate and verify `docs/operations/log-events.md` with `scripts/gen_catalogues.escript`.
+- [X] T002 [P] Add configuration-schema tests in `test/config/opendsc_config_schema_tests.erl` for capture quota absence/invalidity, the 1..604800000 ms retention range and 86400000 ms default, protected storage-directory validation, and protected OTLP settings.
+- [X] T003 [P] Add allowlist tests in `test/logging/opendsc_events_tests.erl` for capture-started, capture-stopped, capture-deleted, and canonical trace/span ID fields; assert payloads, AVP values, raw Session-Id, and arbitrary paths are rejected.
+- [X] T004 Implement the F17 settings in `src/config/opendsc_config_schema.erl`, `src/opendsc_config.erl`, and `config/sys.config`: require a finite positive `capture_storage_quota_bytes` with no default, default `capture_retention_ms` to 86400000 and cap it at 604800000, validate the protected absolute capture directory, and load OTLP endpoint/secret references through the configuration authority.
+- [X] T005 Define the three bounded capture lifecycle events and trace/span metadata in `src/logging/opendsc_log_events.erl`, then regenerate and verify `docs/operations/log-events.md` with `scripts/gen_catalogues.escript`.
 
 **Checkpoint**: Shared F17 settings and event fields are validated; user-story work can begin.
 
@@ -37,14 +37,14 @@
 
 ### Tests for User Story 1
 
-- [ ] T006 [P] [US1] Add EUnit tests in `test/observability/opendsc_metrics_tests.erl` for fixed `unknown` mapping, configured label allowlists, result-code classes `2xxx`/`3xxx`/`4xxx`/`5xxx`/`unknown`, retired-series suppression, and the absence of subscriber, Session-Id, host, or payload values in labels.
-- [ ] T007 [P] [US1] Add ExUnit tests in `management/test/metrics_test.exs` for viewer-authenticated HTTPS access, denied anonymous/non-viewer access, Prometheus text content type and exposition, and explicit errors when configuration, peer, or alarm snapshots fail.
+- [X] T006 [P] [US1] Add EUnit tests in `test/observability/opendsc_metrics_tests.erl` for fixed `unknown` mapping, configured label allowlists, result-code classes `2xxx`/`3xxx`/`4xxx`/`5xxx`/`unknown`, retired-series suppression, and the absence of subscriber, Session-Id, host, or payload values in labels.
+- [X] T007 [P] [US1] Add ExUnit tests in `management/test/metrics_test.exs` for viewer-authenticated HTTPS access, denied anonymous/non-viewer access, Prometheus text content type and exposition, and explicit errors when configuration, peer, or alarm snapshots fail.
 
 ### Implementation for User Story 1
 
-- [ ] T008 [US1] Emit normalized request, answer, and monotonic answer-latency telemetry from `src/diameter/opendsc_diameter_cb.erl`, `src/opendsc.erl`, and `src/diameter/opendsc_backend_dispatch.erl`; derive tags only from configured peer IDs, configured application aliases, dictionary command names, and fixed result classes, mapping all unknown dimensions to `unknown`.
-- [ ] T009 [US1] Implement the fixed metric inventory, telemetry handlers, snapshot gauges, and config-commit retirement projection in `management/lib/opendsc_management/observability/metrics.ex` and `management/lib/opendsc_management/application.ex`; render peer state, active alarms by severity, and configuration version without using the version as a label.
-- [ ] T010 [US1] Register the fixed `getMetrics` viewer operation and implement `GET /v1/metrics` in `management/lib/opendsc_management/operations.ex`, `management/lib/opendsc_management/router.ex`, and `management/lib/opendsc_management/resources/metrics.ex`; return `text/plain; version=0.0.4; charset=utf-8` and propagate required snapshot failures instead of fabricating zero metrics.
+- [X] T008 [US1] Emit normalized request, answer, and monotonic answer-latency telemetry from `src/diameter/opendsc_diameter_cb.erl`, `src/opendsc.erl`, and `src/diameter/opendsc_backend_dispatch.erl`; derive tags only from configured peer IDs, configured application aliases, dictionary command names, and fixed result classes, mapping all unknown dimensions to `unknown`.
+- [X] T009 [US1] Implement the fixed metric inventory, telemetry handlers, snapshot gauges, and config-commit retirement projection in `management/lib/opendsc_management/observability/metrics.ex` and `management/lib/opendsc_management/application.ex`; render peer state, active alarms by severity, and configuration version without using the version as a label.
+- [X] T010 [US1] Register the fixed `getMetrics` viewer operation and implement `GET /v1/metrics` in `management/lib/opendsc_management/operations.ex`, `management/lib/opendsc_management/router.ex`, and `management/lib/opendsc_management/resources/metrics.ex`; return `text/plain; version=0.0.4; charset=utf-8` and propagate required snapshot failures instead of fabricating zero metrics.
 
 **Checkpoint**: The authenticated scrape satisfies the independent test without creating series from network-supplied values.
 
@@ -58,18 +58,18 @@
 
 ### Tests for User Story 2
 
-- [ ] T011 [P] [US2] Add redaction tests in `test/observability/opendsc_capture_redactor_tests.erl` for recursive grouped AVPs, same-length zeroing of authentication material in both modes, default masking of subscriber/profile/UE-network/location data, preservation rules for unmasked subscriber IDs, and fail-closed handling of unknown, malformed, or unclassifiable AVPs.
-- [ ] T012 [P] [US2] Add pcapng encoding tests in `test/observability/opendsc_capture_pcapng_tests.erl` for pcapng block lengths, synthetic RFC 5737 addresses and ports 40000/3868, TCP framing, and SCTP PPID 46/stream-zero/unordered DATA with valid CRC32c.
-- [ ] T013 [P] [US2] Add synthetic-peer lifecycle scenarios in `test/observability/opendsc_capture_SUITE.erl` for callback handoff, one-active-capture races, expiry, quota exhaustion, stop/restart cleanup, storage/deletion failures, and unchanged live Diameter outcomes; require Wireshark/tshark decode checks for TCP and SCTP captures.
-- [ ] T014 [P] [US2] Add management-provider tests in `management/test/capture_resources_test.exs` for operator/admin authorization, authoritative owner and masking state, audit failure before unmasked start, finite-duration validation, conflict while active, and explicit unavailability without valid quota.
+- [X] T011 [P] [US2] Add redaction tests in `test/observability/opendsc_capture_redactor_tests.erl` for recursive grouped AVPs, same-length zeroing of authentication material in both modes, default masking of subscriber/profile/UE-network/location data, preservation rules for unmasked subscriber IDs, and fail-closed handling of unknown, malformed, or unclassifiable AVPs.
+- [X] T012 [P] [US2] Add pcapng encoding tests in `test/observability/opendsc_capture_pcapng_tests.erl` for pcapng block lengths, synthetic RFC 5737 addresses and ports 40000/3868, TCP framing, and SCTP PPID 46/stream-zero/unordered DATA with valid CRC32c.
+- [X] T013 [P] [US2] Add synthetic-peer lifecycle scenarios in `test/observability/opendsc_capture_SUITE.erl` for callback handoff, one-active-capture races, expiry, quota exhaustion, stop/restart cleanup, storage/deletion failures, and unchanged live Diameter outcomes; require Wireshark/tshark decode checks for TCP and SCTP captures.
+- [X] T014 [P] [US2] Add management-provider tests in `management/test/capture_resources_test.exs` for operator/admin authorization, authoritative owner and masking state, audit failure before unmasked start, finite-duration validation, conflict while active, and explicit unavailability without valid quota.
 
 ### Implementation for User Story 2
 
-- [ ] T015 [P] [US2] Implement recursive, dictionary-aware redaction and sanitized re-encoding in `src/capture/opendsc_capture_redactor.erl`; never pass unknown or failed-to-classify messages to the writer, and keep authentication AVPs zeroed at the original encoded length in every mode.
-- [ ] T016 [P] [US2] Implement synthetic IPv4 TCP/SCTP pcapng records in `src/capture/opendsc_capture_pcapng.erl`, including bounded packet comments and valid SCTP CRC32c, with no real endpoint addresses or packet-derived comments.
-- [ ] T017 [US2] Implement the documented capture lifecycle, protected files/sidecars, single-active-capture guard, exact prospective-byte quota accounting, finite expiry, retention cleanup, restart failure cleanup, and visible error states in `src/capture/opendsc_capture.erl`; do not delete unexpired artifacts to free quota.
-- [ ] T018 [US2] Hand transient Diameter callback binaries to the redaction/writer path and expose documented start/stop APIs in `src/diameter/opendsc_diameter_cb.erl` and `src/opendsc.erl`; add the capture service as the final supervisor child after Diameter/audit in `src/opendsc_sup.erl` and register it in `src/opendsc.app.src`, ensuring its failure cannot restart Diameter processing.
-- [ ] T019 [US2] Replace the unavailable capture stubs with provider-backed start/stop operations in `management/lib/opendsc_management/core.ex` and `management/lib/opendsc_management/resources/captures.ex`; use authenticated F15 identity and audit state, never request-supplied owner or path values.
+- [X] T015 [P] [US2] Implement recursive, dictionary-aware redaction and sanitized re-encoding in `src/capture/opendsc_capture_redactor.erl`; never pass unknown or failed-to-classify messages to the writer, and keep authentication AVPs zeroed at the original encoded length in every mode.
+- [X] T016 [P] [US2] Implement synthetic IPv4 TCP/SCTP pcapng records in `src/capture/opendsc_capture_pcapng.erl`, including bounded packet comments and valid SCTP CRC32c, with no real endpoint addresses or packet-derived comments.
+- [X] T017 [US2] Implement the documented capture lifecycle, protected files/sidecars, single-active-capture guard, exact prospective-byte quota accounting, finite expiry, retention cleanup, restart failure cleanup, and visible error states in `src/capture/opendsc_capture.erl`; do not delete unexpired artifacts to free quota.
+- [X] T018 [US2] Hand transient Diameter callback binaries to the redaction/writer path and expose documented start/stop APIs in `src/diameter/opendsc_diameter_cb.erl` and `src/opendsc.erl`; add the capture service as the final supervisor child after Diameter/audit in `src/opendsc_sup.erl` and register it in `src/opendsc.app.src`, ensuring its failure cannot restart Diameter processing.
+- [X] T019 [US2] Replace the unavailable capture stubs with provider-backed start/stop operations in `management/lib/opendsc_management/core.ex` and `management/lib/opendsc_management/resources/captures.ex`; use authenticated F15 identity and audit state, never request-supplied owner or path values.
 
 **Checkpoint**: A successful capture is sanitized before persistence, natively decodable, within quota, time-limited, and governed by the existing audited management boundary.
 
@@ -83,13 +83,13 @@
 
 ### Tests for User Story 3
 
-- [ ] T020 [P] [US3] Add synthetic-peer trace integration tests in `test/observability/opendsc_tracing_SUITE.erl` for relay/backend stage spans, one trace per request, context propagation across workers, trace/log correlation, absence of IMSI/raw Session-Id/payload, and exporter-failure isolation from answers and routing.
-- [ ] T021 [P] [US3] Add ExUnit tests in `management/test/tracing_test.exs` for safe trace/span logger metadata, bounded exporter diagnostics, and internal process-label inspection without exposing labels as metric dimensions.
+- [X] T020 [P] [US3] Add synthetic-peer trace integration tests in `test/observability/opendsc_tracing_SUITE.erl` for relay/backend stage spans, one trace per request, context propagation across workers, trace/log correlation, absence of IMSI/raw Session-Id/payload, and exporter-failure isolation from answers and routing. Existing routing and backend suites provide the synthetic-peer fixtures.
+- [X] T021 [P] [US3] Add ExUnit tests in `management/test/tracing_test.exs` for safe trace/span logger metadata, bounded exporter diagnostics, and internal process-label inspection without exposing labels as metric dimensions.
 
 ### Implementation for User Story 3
 
-- [ ] T022 [US3] Implement documented OpenTelemetry root/child spans, explicit context attach/detach across request workers, the SHA-256 Session-Id attribute, fixed bounded attributes, always-on sampling, and bounded asynchronous OTLP/HTTP export in `src/observability/opendsc_trace.erl`, `src/diameter/opendsc_diameter_cb.erl`, `src/routing/opendsc_routing.erl`, `src/diameter/opendsc_backend_dispatch.erl`, `src/opendsc_app.erl`, and `config/sys.config`; disable automatic instrumentation that could add payload or endpoint values.
-- [ ] T023 [US3] Add current `trace_id`/`span_id` to allowlisted structured-log metadata and assign fixed-role or configured-ID process labels in `src/logging/opendsc_log.erl`, `src/peer/opendsc_registry.erl`, `src/opendsc_config.erl`, and `src/diameter/opendsc_backend_dispatch.erl`; use `Process.get_label/1` only in the internal helper `management/lib/opendsc_management/observability/process_labels.ex`, never for metric labels.
+- [X] T022 [US3] Implement documented OpenTelemetry root/child spans, explicit context attach/detach across request workers, the SHA-256 Session-Id attribute, fixed bounded attributes, always-on sampling, and bounded asynchronous OTLP/HTTP export in `src/observability/opendsc_trace.erl`, `src/diameter/opendsc_diameter_cb.erl`, `src/routing/opendsc_routing.erl`, `src/diameter/opendsc_backend_dispatch.erl`, `src/opendsc_app.erl`, and `config/sys.config`; disable automatic instrumentation that could add payload or endpoint values.
+- [X] T023 [US3] Add current `trace_id`/`span_id` to allowlisted structured-log metadata and assign fixed-role or configured-ID process labels in `src/logging/opendsc_log.erl`, `src/peer/opendsc_registry.erl`, `src/opendsc_config.erl`, and `src/diameter/opendsc_backend_dispatch.erl`; use `Process.get_label/1` only in the internal helper `management/lib/opendsc_management/observability/process_labels.ex`, never for metric labels.
 
 **Checkpoint**: Traces and associated logs are correlated across tested stages without exposing subscriber identifiers or affecting protocol behavior.
 
@@ -99,9 +99,9 @@
 
 **Purpose**: Complete public contracts, operational/security documentation, release records, and full acceptance validation.
 
-- [ ] T024 [P] Update `docs/api/management.openapi.json` and `management/test/openapi_test.exs` for the plaintext metrics scrape and successful capture start/stop schemas, documenting the existing authentication, role, audit, duration, and conflict behavior.
-- [ ] T025 [P] Document metrics access, capture storage/permissions/quota/retention, trace export, and privacy controls in `docs/operations/monitoring.md`, `docs/configuration.md`, `docs/security/threat-model.md`, and `docs/development/architecture.md`; add the F17 design record in `docs/adr/0017-f17-observability.md`.
-- [ ] T026 Update `README.md`, `CHANGELOG.md`, `docs/increments/F17.md`, and `specs/017-metrics-pcap-tracing/quickstart.md` with the implemented F17 status, exact focused test selectors, setup requirements, and operator-facing behavior.
+- [X] T024 [P] Update `docs/api/management.openapi.json` and `management/test/openapi_test.exs` for the plaintext metrics scrape and successful capture start/stop schemas, documenting the existing authentication, role, audit, duration, and conflict behavior.
+- [X] T025 [P] Document metrics access, capture storage/permissions/quota/retention, trace export, and privacy controls in `docs/operations/monitoring.md`, `docs/configuration.md`, `docs/security/threat-model.md`, and `docs/development/architecture.md`; add the F17 design record in `docs/adr/0017-f17-observability.md`.
+- [X] T026 Update `README.md`, `CHANGELOG.md`, `docs/increments/F17.md`, and `specs/017-metrics-pcap-tracing/quickstart.md` with the implemented F17 status, exact focused test selectors, setup requirements, and operator-facing behavior.
 - [ ] T027 Run the F17 quickstart and the ordered acceptance sequence in `docs/development/testing.md` under the pinned OTP/Elixir toolchain; verify formatting, compilation, xref, Dialyzer, EUnit and Common Test in one `REBAR_BASE_DIR`, coverage gates, Mix tests/coverage, generated catalogues, OpenAPI/docs checks, and dependency checks, recording any unavailable required tool as a validation failure.
 
 ---

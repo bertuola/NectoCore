@@ -76,6 +76,7 @@ mix_rows() ->
     [
         #{
             <<"name">> => atom_to_binary(Name),
+            <<"package">> => atom_to_binary(Name),
             <<"version">> => list_to_binary(Version),
             <<"checksum">> => list_to_binary(Checksum),
             <<"dependencies">> => []

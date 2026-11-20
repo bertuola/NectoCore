@@ -2,6 +2,7 @@
 -include_lib("common_test/include/ct.hrl").
 -include_lib("stdlib/include/assert.hrl").
 -include_lib("diameter/include/diameter.hrl").
+-include_lib("opentelemetry/include/otel_span.hrl").
 -export([all/0, init_per_suite/1, end_per_suite/1, init_per_testcase/2, end_per_testcase/2]).
 -export([
     known_ulr/1,
@@ -27,6 +28,10 @@
     backend_health_alarm_raises_at_threshold/1,
     backend_health_uses_configured_threshold/1,
     backend_events_are_payload_free/1,
+    backend_exported_spans_are_private/1,
+    failed_export_preserves_backend_answer/1,
+    unavailable_otlp_collector_preserves_backend_answer/1,
+    tracing_export_setup_failure_preserves_backend_answer/1,
     backend_duplicate_events/1,
     backend_store_full_event/1
 ]).
@@ -56,6 +61,10 @@ all() ->
         backend_health_alarm_raises_at_threshold,
         backend_health_uses_configured_threshold,
         backend_events_are_payload_free,
+        backend_exported_spans_are_private,
+        failed_export_preserves_backend_answer,
+        unavailable_otlp_collector_preserves_backend_answer,
+        tracing_export_setup_failure_preserves_backend_answer,
         backend_duplicate_events,
         backend_store_full_event
     ].
@@ -141,10 +150,12 @@ unknown_subscriber(_Config) ->
         #diameter_packet{msg = ['ULA' | Answer]} =
             call(Client, 'ULR', 316, <<"001010000000999">>),
         ?assertEqual(
-            [#{
-                'Vendor-Id' => 10415,
-                'Experimental-Result-Code' => 5001
-            }],
+            [
+                #{
+                    'Vendor-Id' => 10415,
+                    'Experimental-Result-Code' => 5001
+                }
+            ],
             maps:get('Experimental-Result', Answer)
         ),
         ?assertEqual(1, opendsc_test_hss_counter:count())
@@ -359,14 +370,17 @@ backend_originated_clr(_Config) ->
         with_client(fun(_Client) ->
             {ok, ['CLA' | Answer]} = opendsc_test_hss:cancel_location(
                 <<"hss.example.net">>,
-                ['CLR' | #{
-                    'Session-Id' => <<"hss.example.net;clr-1">>,
-                    'Destination-Host' => <<"mme.example.net">>,
-                    'Destination-Realm' => <<"example.net">>,
-                    'Auth-Session-State' => 1,
-                    'User-Name' => <<"001010000000001">>,
-                    'Cancellation-Type' => 0
-                }],
+                [
+                    'CLR'
+                    | #{
+                        'Session-Id' => <<"hss.example.net;clr-1">>,
+                        'Destination-Host' => <<"mme.example.net">>,
+                        'Destination-Realm' => <<"example.net">>,
+                        'Auth-Session-State' => 1,
+                        'User-Name' => <<"001010000000001">>,
+                        'Cancellation-Type' => 0
+                    }
+                ],
                 []
             ),
             ?assertEqual(2001, single(maps:get('Result-Code', Answer))),
@@ -436,9 +450,12 @@ backend_originated_no_route(_Config) ->
             {error, {route_rejected, 3003, unknown_realm}},
             opendsc_test_hss:cancel_location(
                 <<"hss.example.net">>,
-                ['CLR' | (clr_avps())#{
-                    'Destination-Host' => <<"unknown.example.net">>
-                }],
+                [
+                    'CLR'
+                    | (clr_avps())#{
+                        'Destination-Host' => <<"unknown.example.net">>
+                    }
+                ],
                 []
             )
         )
@@ -446,12 +463,15 @@ backend_originated_no_route(_Config) ->
 
 generic_application_delivery(_Config) ->
     with_application_client(test_backend, opendsc_backend_test, 424242, fun(Service) ->
-        Request = ['TST-Request' | #{
-            'Session-Id' => <<"mme.example.net;generic-1">>,
-            'Origin-Host' => <<"mme.example.net">>,
-            'Origin-Realm' => <<"example.net">>,
-            'Destination-Realm' => <<"example.net">>
-        }],
+        Request = [
+            'TST-Request'
+            | #{
+                'Session-Id' => <<"mme.example.net;generic-1">>,
+                'Origin-Host' => <<"mme.example.net">>,
+                'Origin-Realm' => <<"example.net">>,
+                'Destination-Realm' => <<"example.net">>
+            }
+        ],
         #diameter_packet{msg = ['TST-Answer' | Answer]} =
             case diameter:call(Service, test_backend, Request, [{timeout, 5000}]) of
                 #diameter_packet{} = Packet -> Packet;
@@ -463,10 +483,13 @@ generic_application_delivery(_Config) ->
             <<"hss.example.net">>,
             test_backend,
             'TST-Request',
-            ['TST-Request' | #{
-                'Session-Id' => <<"hss.example.net;generic-outbound-1">>,
-                'Destination-Realm' => <<"example.net">>
-            }],
+            [
+                'TST-Request'
+                | #{
+                    'Session-Id' => <<"hss.example.net;generic-outbound-1">>,
+                    'Destination-Realm' => <<"example.net">>
+                }
+            ],
             []
         ),
         ?assertEqual(2001, maps:get('Result-Code', OutboundAnswer)),
@@ -538,7 +561,8 @@ backend_health_alarm_raises_at_threshold(_Config) ->
             ?assertEqual(5, opendsc_test_hss_counter:count()),
             ?assert(
                 lists:any(
-                    fun(#{key := {backend_failing, {backend, <<"test-hss">>}}}) -> true;
+                    fun
+                        (#{key := {backend_failing, {backend, <<"test-hss">>}}}) -> true;
                         (_) -> false
                     end,
                     opendsc_alarm:active()
@@ -572,7 +596,8 @@ backend_health_uses_configured_threshold(_Config) ->
             ?assertEqual(2, opendsc_test_hss_counter:count()),
             ?assert(
                 lists:any(
-                    fun(#{key := {backend_failing, {backend, <<"test-hss">>}}}) -> true;
+                    fun
+                        (#{key := {backend_failing, {backend, <<"test-hss">>}}}) -> true;
                         (_) -> false
                     end,
                     opendsc_alarm:active()
@@ -593,16 +618,234 @@ backend_events_are_payload_free(_Config) ->
                 [<<"backend.request.delivered">>, <<"backend.answered">>],
                 Names
             ),
+            Details = [maps:get(<<"details">>, Event) || Event <- Events],
+            TraceIds = [maps:get(<<"trace_id">>, Detail) || Detail <- Details],
+            SpanIds = [maps:get(<<"span_id">>, Detail) || Detail <- Details],
+            ?assertEqual(1, length(lists:usort(TraceIds))),
+            ?assert(
+                lists:all(
+                    fun(Id) -> re:run(Id, <<"^[0-9a-f]{32}$">>, [{capture, none}]) =:= match end,
+                    TraceIds
+                )
+            ),
+            ?assert(
+                lists:all(
+                    fun(Id) -> re:run(Id, <<"^[0-9a-f]{16}$">>, [{capture, none}]) =:= match end,
+                    SpanIds
+                )
+            ),
             lists:foreach(
                 fun(Event) ->
+                    EncodedEvent = term_to_binary(Event),
                     ?assertEqual(
                         nomatch,
-                        binary:match(term_to_binary(Event), <<"001010000000001">>)
+                        binary:match(EncodedEvent, <<"001010000000001">>)
+                    ),
+                    ?assertEqual(
+                        nomatch,
+                        binary:match(EncodedEvent, <<"synthetic-private-session-marker">>)
+                    ),
+                    ?assertEqual(
+                        nomatch,
+                        binary:match(EncodedEvent, <<"synthetic-private-subscriber-marker">>)
+                    ),
+                    ?assertEqual(
+                        nomatch,
+                        binary:match(EncodedEvent, <<"opaque-private-marker">>)
                     )
                 end,
                 Events
             )
         end)
+    end).
+
+backend_exported_spans_are_private(_Config) ->
+    with_exporter(capture, fun() ->
+        discard_previous_spans(),
+        with_log_capture(fun() ->
+            with_client(fun(Client) ->
+                #diameter_packet{msg = ['ULA' | Answer]} =
+                    call(Client, 'ULR', 316, <<"001010000000001">>),
+                ?assertEqual(2001, single(maps:get('Result-Code', Answer))),
+                Events = receive_backend_events(2, []),
+                [EventTraceId] = lists:usort([
+                    binary_to_integer(maps:get(<<"trace_id">>, maps:get(<<"details">>, Event)), 16)
+                 || Event <- Events
+                ]),
+                ok = otel_tracer_provider:force_flush(opendsc_trace_provider),
+                Spans = receive_spans_for_trace(EventTraceId, 5, []),
+                Names = [Span#span.name || Span <- Spans],
+                ?assertEqual(
+                    lists:sort([
+                        <<"opendsc.request">>,
+                        <<"opendsc.validation">>,
+                        <<"opendsc.route">>,
+                        <<"opendsc.screening">>,
+                        <<"opendsc.backend">>
+                    ]),
+                    lists:sort(Names)
+                ),
+                [TraceId] = lists:usort([Span#span.trace_id || Span <- Spans]),
+                [Root] = [Span || Span <- Spans, Span#span.name =:= <<"opendsc.request">>],
+                [Validation] = [Span || Span <- Spans, Span#span.name =:= <<"opendsc.validation">>],
+                [Route] = [Span || Span <- Spans, Span#span.name =:= <<"opendsc.route">>],
+                [Screening] = [Span || Span <- Spans, Span#span.name =:= <<"opendsc.screening">>],
+                [BackendSpan] = [Span || Span <- Spans, Span#span.name =:= <<"opendsc.backend">>],
+                ?assertEqual(Root#span.span_id, Validation#span.parent_span_id),
+                ?assertEqual(Root#span.span_id, Route#span.parent_span_id),
+                ?assertEqual(Route#span.span_id, Screening#span.parent_span_id),
+                ?assertEqual(Route#span.span_id, BackendSpan#span.parent_span_id),
+                lists:foreach(
+                    fun(Event) ->
+                        Detail = maps:get(<<"details">>, Event),
+                        ?assertEqual(
+                            TraceId, binary_to_integer(maps:get(<<"trace_id">>, Detail), 16)
+                        ),
+                        ?assertEqual(
+                            BackendSpan#span.span_id,
+                            binary_to_integer(maps:get(<<"span_id">>, Detail), 16)
+                        )
+                    end,
+                    Events
+                ),
+                lists:foreach(
+                    fun(Secret) ->
+                        ?assertEqual(nomatch, binary:match(term_to_binary(Spans), Secret))
+                    end,
+                    [
+                        <<"001010000000001">>,
+                        <<"synthetic-private-session-marker">>,
+                        <<"synthetic-private-subscriber-marker">>,
+                        <<"opaque-private-marker">>
+                    ]
+                )
+            end)
+        end)
+    end).
+
+failed_export_preserves_backend_answer(_Config) ->
+    with_exporter(fail, fun() ->
+        ok = opendsc_test_hss_counter:reset(),
+        with_client(fun(Client) ->
+            #diameter_packet{msg = ['ULA' | First]} =
+                call(Client, 'ULR', 316, <<"001010000000001">>),
+            ?assertEqual(2001, single(maps:get('Result-Code', First))),
+            ok = otel_tracer_provider:force_flush(opendsc_trace_provider),
+            receive
+                export_failed -> ok
+            after 7000 ->
+                ct:fail(export_failure_not_observed)
+            end,
+            #diameter_packet{msg = ['ULA' | Second]} =
+                send_request(
+                    Client, request_packet('ULR', 316, <<"001010000000001">>, 1234, 1235, false)
+                ),
+            ?assertEqual(2001, single(maps:get('Result-Code', Second))),
+            ?assertEqual(2, opendsc_test_hss_counter:count())
+        end)
+    end).
+
+unavailable_otlp_collector_preserves_backend_answer(_Config) ->
+    {ok, Listener} = gen_tcp:listen(0, [{ip, {127, 0, 0, 1}}, {active, false}]),
+    try
+        {ok, {{127, 0, 0, 1}, Port}} = inet:sockname(Listener),
+        Endpoint = "https://127.0.0.1:" ++ integer_to_list(Port) ++ "/v1/traces",
+        ok = otel_batch_processor:set_exporter(opendsc_trace_provider, opendsc_trace_exporter, #{
+            protocol => http_protobuf,
+            endpoints => [Endpoint],
+            headers => [{"authorization", "synthetic-token"}]
+        }),
+        try
+            ok = opendsc_test_hss_counter:reset(),
+            with_log_capture(fun() ->
+                with_client(fun(Client) ->
+                    #diameter_packet{msg = ['ULA' | First]} =
+                        call(Client, 'ULR', 316, <<"001010000000001">>),
+                    ?assertEqual(2001, single(maps:get('Result-Code', First))),
+                    ok = otel_tracer_provider:force_flush(opendsc_trace_provider),
+                    {ok, Connection} = gen_tcp:accept(Listener, 7000),
+                    ok = gen_tcp:close(Connection),
+                    Diagnostic = receive_export_failure(),
+                    Encoded = term_to_binary(Diagnostic),
+                    ?assertEqual(nomatch, binary:match(Encoded, <<"synthetic-token">>)),
+                    ?assertEqual(nomatch, binary:match(Encoded, list_to_binary(Endpoint))),
+                    #diameter_packet{msg = ['ULA' | Second]} =
+                        send_request(
+                            Client,
+                            request_packet('ULR', 316, <<"001010000000001">>, 1236, 1237, false)
+                        ),
+                    ?assertEqual(2001, single(maps:get('Result-Code', Second))),
+                    ?assertEqual(2, opendsc_test_hss_counter:count())
+                end)
+            end)
+        after
+            ok = otel_batch_processor:set_exporter(
+                opendsc_trace_provider, opendsc_trace_test_exporter, disabled
+            )
+        end
+    after
+        ok = gen_tcp:close(Listener)
+    end.
+
+receive_export_failure() ->
+    receive
+        {json_log, Bytes} ->
+            Event = json:decode(Bytes),
+            case
+                {
+                    maps:get(<<"event">>, Event, undefined),
+                    maps:get(<<"reason">>, Event, #{})
+                }
+            of
+                {<<"diameter.integration.error">>, #{<<"category">> := <<"export_failed">>}} ->
+                    Event;
+                _ ->
+                    receive_export_failure()
+            end
+    after 7000 ->
+        ct:fail(export_failure_diagnostic_missing)
+    end.
+
+with_exporter(Mode, Fun) ->
+    ok = otel_batch_processor:set_exporter(
+        opendsc_trace_provider, opendsc_trace_test_exporter, {Mode, self()}
+    ),
+    try
+        Fun()
+    after
+        ok = otel_batch_processor:set_exporter(
+            opendsc_trace_provider, opendsc_trace_test_exporter, disabled
+        )
+    end.
+
+receive_spans_for_trace(_TraceId, 0, Acc) ->
+    lists:reverse(Acc);
+receive_spans_for_trace(TraceId, Count, Acc) ->
+    receive
+        {exported_span, Span} ->
+            case Span#span.trace_id =:= TraceId of
+                true -> receive_spans_for_trace(TraceId, Count - 1, [Span | Acc]);
+                false -> receive_spans_for_trace(TraceId, Count, Acc)
+            end
+    after 7000 ->
+        ct:fail({exported_spans_missing_for_trace, TraceId, Count})
+    end.
+
+discard_previous_spans() ->
+    ok = otel_tracer_provider:force_flush(opendsc_trace_provider),
+    receive
+        {exported_span, _Span} -> discard_previous_spans()
+    after 0 ->
+        ok
+    end.
+
+tracing_export_setup_failure_preserves_backend_answer(_Config) ->
+    ok = opendsc_test_hss_counter:reset(),
+    with_client(fun(Client) ->
+        #diameter_packet{msg = ['ULA' | Answer]} =
+            call(Client, 'ULR', 316, <<"001010000000001">>),
+        ?assertEqual(2001, single(maps:get('Result-Code', Answer))),
+        ?assertEqual(1, opendsc_test_hss_counter:count())
     end).
 
 backend_duplicate_events(_Config) ->
@@ -704,13 +947,16 @@ with_application_client(Alias, Dictionary, ApplicationId, Fun) ->
         ]}
     ]),
     {ok, Port} = application:get_env(opendsc, listen_port),
-    {ok, _} = diameter:add_transport(Service, {connect, [
-        {transport_module, diameter_tcp},
-        {transport_config, [{raddr, {127, 0, 0, 1}}, {rport, Port}, inet]},
-        {connect_timer, 1000},
-        {watchdog_timer, 6000},
-        {capx_timeout, 2000}
-    ]}),
+    {ok, _} = diameter:add_transport(
+        Service,
+        {connect, [
+            {transport_module, diameter_tcp},
+            {transport_config, [{raddr, {127, 0, 0, 1}}, {rport, Port}, inet]},
+            {connect_timer, 1000},
+            {watchdog_timer, 6000},
+            {capx_timeout, 2000}
+        ]}
+    ),
     try
         ok = await_connection(Service, 100),
         Fun(Service)
@@ -724,7 +970,8 @@ await_connection(_Service, 0) ->
     ct:fail(client_connection_timeout);
 await_connection(Service, Attempts) ->
     case diameter:service_info(Service, connections) of
-        [_ | _] -> ok;
+        [_ | _] ->
+            ok;
         _ ->
             timer:sleep(20),
             await_connection(Service, Attempts - 1)
@@ -747,9 +994,12 @@ call(Service, Command, CommandCode, UserName) ->
     call(Service, Command, CommandCode, UserName, <<"example.net">>).
 
 call(Service, Command, CommandCode, UserName, OriginRealm) ->
-    send_request(Service, request_packet(
-        Command, CommandCode, UserName, CommandCode, CommandCode + 1, false, OriginRealm
-    )).
+    send_request(
+        Service,
+        request_packet(
+            Command, CommandCode, UserName, CommandCode, CommandCode + 1, false, OriginRealm
+        )
+    ).
 
 request_packet(Command, CommandCode, UserName, HopByHop, EndToEnd, IsRetransmitted) ->
     request_packet(
@@ -764,9 +1014,11 @@ request_packet(Command, CommandCode, UserName, HopByHop, EndToEnd, IsRetransmitt
                     Command, <<"mme.example.net">>, HopByHop, EndToEnd, IsRetransmitted
                 );
             'AIR' ->
-                add_requested_auth_info(opendsc_s6a_peer:request(
-                    <<"mme.example.net">>, CommandCode, HopByHop, EndToEnd, IsRetransmitted
-                ))
+                add_requested_auth_info(
+                    opendsc_s6a_peer:request(
+                        <<"mme.example.net">>, CommandCode, HopByHop, EndToEnd, IsRetransmitted
+                    )
+                )
         end,
     Avps = [
         case Avp of
@@ -803,7 +1055,8 @@ await_counter(_Expected, 0) ->
     ct:fail(backend_invocation_timeout);
 await_counter(Expected, Attempts) ->
     case opendsc_test_hss_counter:count() of
-        Expected -> ok;
+        Expected ->
+            ok;
         _ ->
             timer:sleep(10),
             await_counter(Expected, Attempts - 1)
@@ -845,12 +1098,22 @@ single(Value) ->
 
 setup(TestCase) ->
     _ = application:load(opendsc),
-    Root = "/tmp/opendsc-backend-" ++ binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(8))),
+    PreviousOtlpSecret = os:getenv("OPENDSC_TEST_OTLP_TOKEN"),
+    TestOtlpFailure = TestCase =:= tracing_export_setup_failure_preserves_backend_answer,
+    case TestOtlpFailure of
+        true -> true = os:unsetenv("OPENDSC_TEST_OTLP_TOKEN");
+        false -> ok
+    end,
+    Root =
+        "/tmp/opendsc-backend-" ++ binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(8))),
     ok = file:make_dir(Root),
     ok = file:change_mode(Root, 8#700),
     StateDir = filename:join(Root, "state"),
     ok = file:make_dir(StateDir),
     ok = file:change_mode(StateDir, 8#700),
+    CaptureDir = filename:join(Root, "captures"),
+    ok = file:make_dir(CaptureDir),
+    ok = file:change_mode(CaptureDir, 8#700),
     PeersFile = filename:join(Root, "peers.json"),
     Port = free_port(),
     Address = <<"127.0.0.1">>,
@@ -918,16 +1181,19 @@ setup(TestCase) ->
         end,
     RoutePeers =
         case TestCase of
-            backend_originated_same_identity_selection -> [
-                #{<<"peer_id">> => <<"primary-identity-decoy">>},
-                #{<<"peer_id">> => <<"mme">>}
-            ];
-            _ -> [#{<<"peer_id">> => <<"mme">>}]
+            backend_originated_same_identity_selection ->
+                [
+                    #{<<"peer_id">> => <<"primary-identity-decoy">>},
+                    #{<<"peer_id">> => <<"mme">>}
+                ];
+            _ ->
+                [#{<<"peer_id">> => <<"mme">>}]
         end,
     PeerDocument = #{
-            <<"schema_version">> => 4,
-            <<"peers">> => Peers,
-            <<"partners">> => [#{
+        <<"schema_version">> => 4,
+        <<"peers">> => Peers,
+        <<"partners">> => [
+            #{
                 <<"id">> => <<"mme-partner">>,
                 <<"peer_ids">> => [<<"mme">>],
                 <<"inbound_origin_realms">> => [<<"example.net">>],
@@ -945,18 +1211,22 @@ setup(TestCase) ->
                     <<"result_code">> => 5003
                 },
                 <<"remove_avps">> => []
-            }],
-            <<"roles">> => [],
-            <<"backends">> => [Backend]
-        },
+            }
+        ],
+        <<"roles">> => [],
+        <<"backends">> => [Backend]
+    },
     Document =
         case TestCase of
-            backend_originated_no_route -> PeerDocument;
+            backend_originated_no_route ->
+                PeerDocument;
             _ ->
-                PeerDocument#{<<"default_route">> => #{
-                    <<"action">> => <<"relay">>,
-                    <<"peers">> => RoutePeers
-                }}
+                PeerDocument#{
+                    <<"default_route">> => #{
+                        <<"action">> => <<"relay">>,
+                        <<"peers">> => RoutePeers
+                    }
+                }
         end,
     ok = file:write_file(PeersFile, json:encode(Document)),
     ok = file:change_mode(PeersFile, 8#600),
@@ -970,27 +1240,54 @@ setup(TestCase) ->
             {tcp_listeners, []},
             {peers_file, PeersFile},
             {config_state_dir, StateDir},
+            {capture_directory, CaptureDir},
+            {capture_storage_quota_bytes, 1048576},
             {vendor_id, 10415},
             {tw_ms, 6000},
             {tc_ms, 1000},
             {capx_timeout_ms, 1000},
             {dpa_timeout_ms, 200}
         ] ++
+            case TestOtlpFailure of
+                true ->
+                    [
+                        {otlp_endpoint, <<"https://127.0.0.1:1/v1/traces">>},
+                        {otlp_authorization_secret_ref, <<"OPENDSC_TEST_OTLP_TOKEN">>}
+                    ];
+                false ->
+                    []
+            end ++
             case TestCase of
                 generic_application_delivery ->
-                    [{application_modules, #{
-                        424242 => #{
-                            alias => test_backend,
-                            dictionary => opendsc_backend_test
-                        }
-                    }}];
+                    [
+                        {application_modules, #{
+                            424242 => #{
+                                alias => test_backend,
+                                dictionary => opendsc_backend_test
+                            }
+                        }}
+                    ];
                 _ ->
                     []
             end
     ),
-    #{root => Root, state_dir => StateDir, peers_file => PeersFile}.
+    #{
+        root => Root,
+        state_dir => StateDir,
+        peers_file => PeersFile,
+        otlp_secret =>
+            case TestOtlpFailure of
+                true -> PreviousOtlpSecret;
+                false -> unchanged
+            end
+    }.
 
-cleanup(#{root := Root}) ->
+cleanup(#{root := Root, otlp_secret := OtlpSecret}) ->
+    case OtlpSecret of
+        unchanged -> ok;
+        false -> true = os:unsetenv("OPENDSC_TEST_OTLP_TOKEN");
+        Value -> true = os:putenv("OPENDSC_TEST_OTLP_TOKEN", Value)
+    end,
     _ = file:del_dir_r(Root),
     _ = application:unset_env(opendsc, config_state_dir),
     _ = application:unset_env(opendsc, application_modules),

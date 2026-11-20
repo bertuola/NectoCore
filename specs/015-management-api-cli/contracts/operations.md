@@ -57,8 +57,8 @@ TLS/RBAC/durable-audit foundation is validated.
 | createBackup | POST `/backups` | `backup create` | administrator | `opendsc_backup:create_managed/0`, server-owned paths/key settings | no | yes |
 | getBackup | GET `/backups/{backup_id}` | `backup view` | viewer | authenticated `opendsc_backup:metadata/1` | no | no |
 | restoreBackup | POST `/backups/{backup_id}/restore` | `backup restore` | administrator | version-checked `opendsc_backup:restore_managed/2`; offline-only restore returns incompatible-state while running | yes | yes |
-| startCapture | POST `/captures` | `capture start` | operator masked; administrator unmasked | F17 public provider absent: unsupported, no guessed API | no | yes |
-| stopCapture | DELETE `/captures/{capture_id}` | `capture stop` | operator owner; administrator any | F17 public provider absent: unsupported, no guessed API | no | yes |
+| startCapture | POST `/captures` | `capture start` | operator masked; administrator unmasked | `opendsc_capture:start_capture/4`; actor-derived owner, finite duration, audited before start | no | yes |
+| stopCapture | DELETE `/captures/{capture_id}` | `capture stop` | operator owner; administrator any | `opendsc_capture:stop_capture/3`; authoritative owner/masking context | no | yes |
 | createToken | POST `/tokens` | `tokens create` | administrator | `opendsc_config:update/3`, digest-only issuance | yes | yes |
 | revokeToken | DELETE `/tokens/{token_id}` | `tokens revoke` | administrator | `opendsc_config:update/3`, revoke credential | yes | yes |
 | rotateToken | POST `/tokens/{token_id}/rotate` | `tokens rotate` | administrator | `opendsc_config:update/3`, atomic credential replacement | yes | yes |
@@ -142,7 +142,7 @@ returns the explicit `incompatible_state` result without publishing files.
 | Backup list/view | `GET /backups*`; `backup list/view` | viewer | `opendsc_backup:list/1` and `metadata/1`, scoped to the configured protected directory |
 | Backup create/restore | `POST /backups`, `POST /backups/{backup_id}/restore`; `backup create/restore` | administrator | `opendsc_backup:create_managed/0` and version-checked `restore_managed/2`; callers cannot choose paths |
 | Liveness/readiness | `GET /health/live`, `GET /health/ready`; `health live/ready` | viewer | `opendsc:status/0` |
-| Capture start/stop | `POST /captures`, `DELETE /captures/{capture_id}`; `capture start/stop` | operator masked; administrator may request unmasked | Documented F17 capture API when present; otherwise explicit unsupported with role/audit enforcement |
+| Capture start/stop | `POST /captures`, `DELETE /captures/{capture_id}`; `capture start/stop` | operator masked; administrator may request unmasked | Core capture provider with actor-derived ownership, authoritative stop context, bounded expiry and synchronized audit |
 | User roles and token lifecycle | `/users*`, `/tokens*`; `users`, `tokens` | administrator | F10 operational configuration through documented manager-owned updates; raw token delivered once over TLS at issuance/rotation, CLI protected-file delivery only; redacted export must not be used to overwrite stored credentials |
 | Key metadata and rotation | `/keys*`; `keys` | administrator | Documented F14 key API when present; otherwise explicit unsupported; never return key material |
 | Audit history | `GET /audit`; `audit history` | administrator | New bounded `opendsc:audit_history/1` over the dedicated journald namespace |

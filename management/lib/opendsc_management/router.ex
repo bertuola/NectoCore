@@ -37,6 +37,7 @@ defmodule OpenDSC.Management.Router do
     Captures,
     Keys,
     Health,
+    Metrics,
     Peers,
     Policies,
     Routes,
@@ -70,6 +71,10 @@ defmodule OpenDSC.Management.Router do
 
   get "/v1/health/ready" do
     Health.ready(conn, provider: conn.private.management_provider)
+  end
+
+  get "/v1/metrics" do
+    Metrics.scrape(conn, provider: conn.private.management_provider)
   end
 
   get "/v1/alarms/active" do
@@ -287,6 +292,28 @@ defmodule OpenDSC.Management.Router do
 
       {:ok, _} = original ->
         project(conn, original, nil, projection, response)
+
+      failure ->
+        Problem.from_core(conn, failure)
+    end
+  end
+
+  @doc "Execute a fixed authenticated read and return bounded Prometheus text."
+  def text_operation(conn, operation, effect, options \\ []) when is_function(effect, 0) do
+    config = operation_options!(options)
+    execution = Keyword.take(config, [:timeout_ms, :provider, :context])
+
+    case Operations.execute(operation, conn.req_headers, fn _, _ -> effect.() end, execution) do
+      {:ok, body} when is_binary(body) ->
+        if byte_size(body) <= config[:response_max_bytes] do
+          conn
+          |> put_resp_header("content-type", "text/plain; version=0.0.4; charset=utf-8")
+          |> put_resp_header("cache-control", "no-store")
+          |> send_resp(200, body)
+          |> halt()
+        else
+          Problem.respond(conn, :response_too_large)
+        end
 
       failure ->
         Problem.from_core(conn, failure)

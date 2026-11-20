@@ -176,7 +176,10 @@ defmodule OpenDSC.Management.OperationsTest do
     for {_path, item} <- @contract["paths"],
         {_method, %{"operationId" => operation} = contract} <- item,
         {role, token} <- [{"viewer", @viewer}, {"operator", @operator}, {"administrator", @admin}] do
-      allowed = ranks[role] >= ranks[contract["x-required-role"]]
+      allowed =
+        if operation == "getMetrics",
+          do: role == "viewer",
+          else: ranks[role] >= ranks[contract["x-required-role"]]
 
       versioned =
         Enum.any?(Map.get(contract, "parameters", []), fn parameter ->

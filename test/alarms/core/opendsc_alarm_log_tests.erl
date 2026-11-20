@@ -84,6 +84,8 @@ stdout_submission_uses_the_f4_output_device() ->
             TestDir,
             "-pa",
             SourceDir,
+            "-pa",
+            filename:join(code:lib_dir(opentelemetry_api), "ebin"),
             "-s",
             atom_to_list(?MODULE),
             "stdout_probe",

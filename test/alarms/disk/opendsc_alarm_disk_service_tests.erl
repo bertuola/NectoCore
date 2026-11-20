@@ -110,7 +110,17 @@ start_clean_failure_is_synchronously_logged() ->
         "halt(0).",
     {0, Bytes} = run_systemd(
         "erl",
-        ["-boot", "start_clean", "-noshell", "-pa", AppEbin, "-eval", Eval]
+        [
+            "-boot",
+            "start_clean",
+            "-noshell",
+            "-pa",
+            AppEbin,
+            "-pa",
+            filename:join(code:lib_dir(opentelemetry_api), "ebin"),
+            "-eval",
+            Eval
+        ]
     ),
     Event = json:decode(string:trim(Bytes)),
     ?assertEqual(<<"alarm.disk_sampler.error">>, maps:get(<<"event">>, Event)),

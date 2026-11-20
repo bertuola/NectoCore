@@ -9,9 +9,9 @@ defmodule OpenDSC.Management.CLICommands do
   retain their stricter limit. No command dispatches to the Erlang core or
   chooses a provider.
 
-  Resource add/replace commands consume one bounded JSON object from standard
-  input through the CLI client. Capture/key operations retain their unavailable
-  contracts without inventing payloads or engine results.
+  Resource add/replace commands and capture start consume one bounded JSON
+  object from standard input through the CLI client. F14 key operations retain
+  their unavailable contracts without inventing engine results.
   """
   alias OpenDSC.Management.Input
   @external_resource Path.expand("../../openapi.json", __DIR__)
@@ -72,7 +72,7 @@ defmodule OpenDSC.Management.CLICommands do
     {~w(backup view), "getBackup", [:backup_id], nil},
     {~w(backup create), "createBackup", [], nil},
     {~w(backup restore), "restoreBackup", [:backup_id], nil},
-    {~w(capture start), "startCapture", [], nil},
+    {~w(capture start), "startCapture", [], :stdin},
     {~w(capture stop), "stopCapture", [:capture_id], nil},
     {~w(tokens create), "createToken", [:user_id, :role], {:fields, [:user_id, :role]}},
     {~w(tokens rotate), "rotateToken", [:token_id], nil},

@@ -12,7 +12,7 @@
 start_link(Bootstrap, Store) ->
     supervisor:start_link({local, ?MODULE}, ?MODULE, {Bootstrap, Store}).
 
--doc "Supervisor init/1 callback: start guard, authority, registry, alarm subsystem and Diameter service in dependency order. Introduced in 0.1.0. Unreleased F10 addition.".
+-doc "Supervisor init/1 callback: start guard, authority, registry, alarm subsystem, Diameter service, audit and capture in dependency order. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec init({opendsc_config:config(), map()}) -> {ok, {map(), [map()]}}.
 init({Bootstrap, Store}) ->
     Budget = opendsc_service:shutdown_budget(Bootstrap),
@@ -38,7 +38,7 @@ init({Bootstrap, Store}) ->
         start => {opendsc_service, start_link, []},
         shutdown => Budget
     },
-    Children =
+    CoreChildrenAndService =
         case os:type() of
             {unix, linux} ->
                 CoreChildren ++
@@ -58,5 +58,15 @@ init({Bootstrap, Store}) ->
                     ];
             _ ->
                 CoreChildren ++ [ServiceChild]
+        end,
+    Children =
+        case os:type() of
+            {unix, linux} ->
+                CoreChildrenAndService ++
+                    [
+                        #{id => capture, start => {opendsc_capture, start_link, []}}
+                    ];
+            _ ->
+                CoreChildrenAndService
         end,
     {ok, {#{strategy => rest_for_one, intensity => 3, period => 10}, Children}}.

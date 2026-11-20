@@ -1,43 +1,73 @@
 # Monitoring
 
-**Status:** F4 structured logging is implemented locally. Metrics, tracing, and
-packet-capture export are not implemented; F17 owns exporters and broader
-monitoring. This does not close F1/F2 or Linux/release acceptance.
+**F17 is in progress.** The Prometheus scrape and core capture lifecycle are
+implemented, and tracing spans/context propagation are being integrated.
+Native pcap dissection and ordered F17 acceptance remain open; this is not a
+release or production-readiness claim.
 
-## Current behavior
+## Metrics
 
-F1 provides structured lifecycle and configuration logs; F3 adds safe routing
-events and a telemetry 1.4.2 send-intent hook; F4 adds nested privacy-safe logs,
-route-unreachable transition events and a complete sensitivity catalogue.
-OpenDSC does not expose a
-metrics endpoint, distributed tracing, or packet-capture export. Logs are not
-a peer-state query or a substitute for those deferred observability features.
+The management application serves Prometheus text at `GET /v1/metrics` on the
+existing HTTPS listener. Requests require an authenticated viewer identity;
+operator and administrator identities are denied. Scrapes do not require audit
+admission. The response is plaintext
+Prometheus exposition, not JSON.
 
-## F3 routing observations
+Traffic counters and answer latency use configured peer IDs, configured
+application aliases, dictionary command names, and fixed result-code classes.
+Peer-state, active-alarm-severity, and committed-configuration-version gauges
+are rendered from version-consistent core snapshots. Unknown traffic is
+aggregated under `unknown`; retired configuration dimensions are filtered from
+scrapes. Subscriber identifiers, Session-Id, payloads, endpoints and
+network-supplied host names are not metric labels.
 
-`diameter.routing.forwarded` is debug send intent. The default application
-primary level is info, so it is intentionally filtered. It does not establish
-wire delivery, an answer or HSS success. `diameter.routing.rejected` is warning
-and reports a local routing failure exactly once; send intent may precede a
-late failure. See the [event catalogue](log-events.md).
+## Packet capture
 
-The telemetry event `[opendsc, routing, forwarded]` carries only measurement
-`#{count => 1}` and metadata `#{peer_id => ConfiguredTargetId,
-application => s6a | other, command => ulr | air | other}`. `s6a` represents
-16777251 (including S6d); ulr/air mean commands 316/318 only in that application.
-Peer ids come from retained configuration. No session/hash, network identity,
-numeric application/command, payload or arbitrary label is exported.
-There is no installed exporter, metrics endpoint or per-session tracing.
+The F15 management API delegates start/stop to the core capture provider.
+Capture files and sidecars are stored only in the protected
+`capture_directory`; the service account must own the directory and files.
+`capture_storage_quota_bytes` is a required finite positive limit, and
+`capture_retention_ms` defaults to 86,400,000 ms (maximum 604,800,000 ms).
+Capture duration is finite and provider-enforced; active captures are failed
+and removed rather than resumed after restart. Files are mode `0600` in a
+mode `0700` directory. There is no HTTP or CLI download path.
 
-Logs include lowercase SHA-256 Session-Id hashes for correlation, never the
-raw Session-Id. IMSI/MSISDN/IP values are partially masked; authentication and
-subscriber-profile data are never logged. Treat hashes and validated identities
-as sensitive operational metadata: restrict access and configure host journald
-retention. The application adds no rotating-file sink or unmasked mode; hashing
-is not anonymity.
+Masked capture is the default. Only administrators may request the explicit,
+bounded unmasked-subscriber mode, and F15 records audit admission before
+starting it. Authentication material is always zeroed with its original
+length. Capture handoff is bounded and asynchronous; writer, queue, redaction
+or storage failures stop capture without changing Diameter callback results.
+See [configuration](../configuration.md) and the [threat model](../security/threat-model.md)
+for operational safeguards.
 
-## Deferred to F17
+## Tracing
 
-F17 will define supported metrics, bounded labels, tracing, capture controls,
-privacy protections, and retention. Do not infer subscriber-level monitoring
-or production observability from the current log events.
+The core creates always-sampled request spans and child spans for validation,
+screening, route decisions, relay attempts, proxy handling and in-node backend
+execution. Attributes are manually allowlisted: configured peer/application/
+command values, fixed outcomes/result classes and the SHA-256 Session-Id hash.
+Subscriber identifiers, raw Session-Id, AVP values, payloads, endpoint addresses
+and credentials are excluded.
+
+Configure both `otlp_endpoint` (HTTPS only) and
+`otlp_authorization_secret_ref` in protected bootstrap configuration to enable
+OTLP/HTTP export. The reference names an environment variable; its value is
+used only for the exporter authorization header and is not included in
+configuration snapshots or diagnostics. Export uses a bounded asynchronous
+batch queue and cannot block Diameter routing. Collector/exporter failures
+produce a bounded integration diagnostic and may lose spans. With no valid
+export configuration, local spans remain no-op/export-disabled.
+
+Related structured log events carry lowercase hexadecimal `trace_id` and
+current `span_id` metadata while a valid span is active. These identifiers are
+correlation data and are not metric labels. Restrict access to traces and logs;
+the Session-Id hash is not anonymization.
+
+## Validation status
+
+Focused metrics, capture lifecycle, management authorization/provider and
+tracing tests are maintained under `test/observability` and
+`management/test`. The capture Common Test suite includes required native
+TCP/SCTP decoding; it fails explicitly when `tshark` is unavailable. F17 must
+not be marked accepted until native decoding and the ordered repository
+acceptance sequence pass.

@@ -16,6 +16,27 @@ management_startup_status_is_authoritative_and_credential_free_test() ->
     end),
     ?assertEqual({error, not_ready}, opendsc_config:management_status()).
 
+observability_settings_are_validated_and_not_ready_before_commit_test() ->
+    ?assertEqual({error, not_ready}, opendsc_config:observability_settings()),
+    with_manager(backup_document(), fun(_Fixture) ->
+        {ok, Settings} = opendsc_config:observability_settings(),
+        ?assertEqual(86400000, maps:get(capture_retention_ms, Settings)),
+        ?assertNot(maps:is_key(otlp_authorization_secret, Settings))
+    end).
+
+capture_service_initializes_after_configuration_commit_test() ->
+    with_manager(backup_document(), fun(_Fixture) ->
+        {ok, Pid} = opendsc_capture:start_link(),
+        unlink(Pid),
+        try
+            ?assertEqual({error, unavailable}, opendsc_capture:status()),
+            ?assertEqual(ok, opendsc_capture:configure()),
+            ?assertEqual({ok, none}, opendsc_capture:status())
+        after
+            ok = gen_server:stop(Pid)
+        end
+    end).
+
 peer_administrative_update_is_admin_authorized_and_validated_test() ->
     with_backup_manager(fun(_Fixture) ->
         {ok, #{token := AdminToken}} =
@@ -171,6 +192,9 @@ schema3_startup_migrates_in_memory_without_rewriting_history_test() ->
             PrimaryBytes = opendsc_config_store:canonical(Primary),
             VersionBytes = opendsc_config_store:canonical(Versioned),
             LkgBytes = opendsc_config_store:canonical(Versioned),
+            CaptureDir = filename:join(Directory, "captures"),
+            ok = file:make_dir(CaptureDir),
+            ok = file:change_mode(CaptureDir, 8#700),
             ok = file:write_file(PrimaryPath, PrimaryBytes),
             ok = file:change_mode(PrimaryPath, 8#600),
             ok = write_private(filename:join(VersionsDir, "1.json"), VersionBytes),
@@ -183,6 +207,8 @@ schema3_startup_migrates_in_memory_without_rewriting_history_test() ->
                 listen_address => <<"127.0.0.1">>,
                 peers_file => PrimaryPath,
                 config_state_dir => StateDir,
+                capture_directory => CaptureDir,
+                capture_storage_quota_bytes => 1048576,
                 alarm_history_path => filename:join(StateDir, "alarm-history.bin")
             }),
             {ok, Store} = opendsc_config_store:prepare(#{
@@ -673,7 +699,10 @@ with_manager(Document, Fun) ->
             Primary = maps:get(peers_file, Fixture),
             StateDir = maps:get(config_state_dir, Fixture),
             ReleaseRoot = filename:join(Directory, "release"),
+            CaptureDir = filename:join(Directory, "captures"),
             ok = file:make_dir(ReleaseRoot),
+            ok = file:make_dir(CaptureDir),
+            ok = file:change_mode(CaptureDir, 8#700),
             ok = opendsc_config_test_support:write_document(Fixture, Document),
             {ok, Bootstrap} = opendsc_config:bootstrap(#{
                 origin_host => <<"opendsc.example.net">>,
@@ -681,6 +710,8 @@ with_manager(Document, Fun) ->
                 listen_address => <<"127.0.0.1">>,
                 peers_file => Primary,
                 config_state_dir => StateDir,
+                capture_directory => CaptureDir,
+                capture_storage_quota_bytes => 1048576,
                 config_persist_retry_ms => 20
             }),
             {ok, Store} = opendsc_config_store:prepare(#{

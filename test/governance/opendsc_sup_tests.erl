@@ -18,7 +18,8 @@ alarm_supervisor_child_is_platform_gated_test() ->
                     alarm,
                     backend_health,
                     service,
-                    audit
+                    audit,
+                    capture
                 ],
                 ChildIds
             ),
@@ -45,6 +46,8 @@ config() ->
         listen_address => <<"127.0.0.1">>,
         peers_file => <<"peers.json">>,
         config_state_dir => "/tmp/opendsc-config-test",
+        capture_directory => "/tmp/opendsc-capture-test",
+        capture_storage_quota_bytes => 1048576,
         alarm_history_path => "/var/lib/opendsc/alarm-history.bin"
     }),
     Config#{routes => []}.

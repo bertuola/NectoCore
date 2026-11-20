@@ -312,7 +312,9 @@ with_manager(Fun) ->
                 origin_realm => <<"example.net">>,
                 listen_address => <<"127.0.0.1">>,
                 peers_file => Primary,
-                config_state_dir => StateDir
+                config_state_dir => StateDir,
+                capture_directory => filename:join(Directory, "capture"),
+                capture_storage_quota_bytes => 1048576
             }),
             {ok, Store} = opendsc_config_store:prepare(#{
                 peers_file => Primary,

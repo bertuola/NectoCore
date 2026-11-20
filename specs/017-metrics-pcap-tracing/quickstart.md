@@ -1,79 +1,121 @@
 # F17 Validation Quickstart
 
-This guide is the acceptance sequence for the F17 implementation. It assumes
-the exact repository toolchain from `.tool-versions` and a Linux test host for
-the full OTP release and pcap file-permission checks.
+F17 is in progress. This guide lists focused checks for the implemented metrics,
+capture and tracing foundations; passing focused tests does not constitute
+feature acceptance. Use the exact toolchain in `.tool-versions` on Linux.
 
 ## Prerequisites
 
 - OTP 29.1.2, rebar3 3.28.0 and Elixir 1.20.5.
-- Test dependencies installed from the checked-in rebar/Mix locks.
-- A synthetic loopback peer and a reviewed test dictionary containing
-  Authentication-Information AVPs, subscriber markers and grouped AVPs.
-- For native packet decoding, Wireshark/tshark available on the test host.
-- For full release tracing tests, an authenticated TLS OTLP test collector.
+- Test dependencies from the checked-in rebar/Mix locks.
+- A protected, service-owned capture directory and a finite
+  `capture_storage_quota_bytes` for release tests.
+- `tshark` for the required native TCP/SCTP pcapng dissection test.
+- An authenticated TLS OTLP collector and deployment environment variable
+  referenced by `otlp_authorization_secret_ref` for release export tests.
 
-## Run focused tests
+## Focused tests
 
-From the repository root, after the F17 test modules have been added:
+From the repository root:
 
 ```sh
-rebar3 eunit --module=opendsc_capture_redactor_tests,opendsc_observability_tests
-rebar3 ct --suite=test/observability/opendsc_observability_SUITE
+rebar3 eunit --module=opendsc_metrics_tests,opendsc_capture_redactor_tests,opendsc_capture_pcapng_tests,opendsc_capture_tests,opendsc_trace_tests
+rebar3 ct --suite=test/observability/opendsc_capture_SUITE
 cd management
-mix test --cover test/observability
+mix test test/metrics_test.exs test/capture_resources_test.exs test/tracing_test.exs test/openapi_test.exs
+mix format --check-formatted
 ```
 
-Expected results: every core and management test passes under the pinned
-runtime; the tests fail if a raw packet, unknown label value, IMSI or
-authentication marker is emitted or persisted.
+The capture Common Test suite intentionally fails with
+`tshark_required_for_pcapng_acceptance` when `tshark` is unavailable; this is a
+required gate, not a skipped test. Management OpenAPI tests also require the
+`openapi-spec-validator` executable.
 
-## End-to-end acceptance
+On 2026-11-19, all seven capture-suite cases passed under OTP 29.1.2, including
+configured-dictionary fallback and native TCP/SCTP Diameter dissection with
+`tshark`. Focused synthetic-peer tests verified exported relay and backend
+stage spans, trace/log correlation, payload privacy, and relay and backend
+answers after an injected exporter failure. A loopback collector that drops
+the TLS connection also produced a payload-free export-failure diagnostic
+without changing subsequent backend answers. A live relay test verified
+capture and unchanged answers during an injected write failure. The dependency
+inventory check is blocked by a foreign-owned stale entry under
+`_build/default/lib/src`.
 
-1. Start the node with a finite capture quota, protected capture directory,
-   configured peer and test OTLP endpoint. Confirm startup rejects invalid
-   directory/quota settings and reports capture unavailable when quota is
-   absent.
-2. Send synthetic configured and unknown traffic through TCP and SCTP peers.
-   Scrape `GET /v1/metrics` using a viewer bearer token over HTTPS. Confirm
-   counters, latency, peer state, active alarms and configuration version;
-   unauthenticated access fails and unknown traffic yields only `unknown`
-   labels.
-3. Retire a peer/application/command in a new committed configuration and
-   scrape again. Confirm no series with the retired values is exposed.
-4. Start a masked capture through the authenticated provider, exchange an
-   Authentication-Information request/answer with distinctive synthetic
-   RAND, XRES, AUTN, IMSI, profile and location bytes, then stop the capture.
-   Confirm the API returns a successful capture only after its pcapng is
-   finalized, all authentication bytes are same-length zeroes, masked
-   sensitive markers are absent, and the live Diameter response is unchanged.
-5. Decode the generated file with Wireshark/tshark. Confirm native Diameter
-   dissection for both TCP and SCTP synthetic headers; comments contain no
-   packet payload or actual network endpoint.
-6. Attempt an unmasked start as an operator and with audit unavailable; both
-   fail without creating an artifact. Start as an administrator with explicit
-   bounded duration; verify the audit record precedes the capture and the
-   capture stops at expiry while authentication material remains zeroed.
-7. Exercise concurrent start, quota exhaustion, writer queue overflow,
-   redaction failure, file permission failure, restart during capture,
-   retention expiry and deletion failure. Confirm no unexpired file is
-   removed to make room, no write crosses quota, and every failure is
-   visible.
-8. Inspect exported traces and related JSON logs. Confirm one trace per
-   request, all applicable stage spans, matching trace/span IDs, no IMSI or
-   payload, and only the Session-Id hash. Stop the test collector and verify
-   Diameter answers and routing remain unchanged while exporter diagnostics
-   are bounded.
+The ordered acceptance attempt on 2026-11-19 passed formatting, compilation,
+xref and Dialyzer, but EUnit failed (173 failures and two cancellations).
+Many configuration fixtures omit the newly required capture settings; the
+alarm logging subprocess also lacks the OpenTelemetry API on its code path.
+The fresh build directory used for this attempt was outside the repository,
+which also caused application-root and inventory-fixture failures. This run
+therefore provides no combined coverage or full acceptance evidence.
 
-## Release and repository checks
+A second ordered attempt used a repository-local build and again passed
+formatting, compilation, xref and Dialyzer, but EUnit reported 19 failures.
+After correcting fixtures and native package-alias reconciliation and providing
+the checksum-verified CycloneDX tool, an EUnit rerun including the F17
+observability tests passed 1136 tests. Common Test and the combined coverage
+gate were not run as part of that rerun, so full acceptance remains open.
 
-Run the ordered acceptance sequence in `docs/development/testing.md`, keeping
-EUnit and Common Test in the same `REBAR_BASE_DIR`. Include both core and
-management formatter, compiler, test, coverage, documentation and dependency
-audit commands. Run the F17 docs/catalogue checks after updating generated
-event documentation. Missing required tools are reported as validation
-failures, not as clean results.
+The next fresh ordered run on 2026-11-19 passed formatting, compilation,
+xref, Dialyzer and all 1136 EUnit tests. Common Test reported 378 passes, six
+failures and three skips: the backend and relay trace cases, IPv6 shutdown
+budget, TCP and SCTP AVP selection, and SCTP dedicated DPA. The two audit
+acceptance cases and the Windows F5 compatibility case were skipped. The
+combined coverage gate and subsequent release and dependency checks were not
+reached.
+
+The final rerun on OTP 29.1.2 passed formatting, compilation, xref, Dialyzer,
+all 1167 EUnit tests, and 384 Common Test cases (three platform/audit skips).
+The combined Erlang coverage gate passed at 80%; management tests and
+coverage passed at 86.73%, including the Mix formatter check. Strict ExDoc,
+release construction, generated catalogues, and README checks also passed.
+The six earlier Common Test failures were resolved, including clearing
+per-request trace assertions of unrelated buffered spans and completing the
+test-only configuration fixtures. Dependency inventory/audit checks remain
+blocked because the dependency checker requires a clean source worktree; the
+current implementation is intentionally uncommitted. The marker-based
+coverage begin/check sequence was not run (the combined `rebar3 cover` gate
+did pass), so T027 remains incomplete.
+
+On 2026-11-20, the post-rebase acceptance run under OTP 29.1.2, rebar3 3.28.0,
+and Elixir 1.20.5 passed formatting, compilation, xref, Dialyzer, 1,136 EUnit
+tests, 384 Common Test cases (three skips), the fresh marker-based coverage
+check, and the 80% core coverage gate at 81.01% (10,802/13,334 executable
+lines). The Common Test run included `test/observability`; `tshark` was
+available. Management formatting, warnings-as-errors compilation, and tests
+passed (406 tests; 86.67% coverage). Release construction, generated
+catalogues, and the README check also passed. The README F20 status was
+synchronized with its existing roadmap entry.
+
+Release inventory verification exposed F17-related lock/checker gaps:
+`inets` was missing from the locked OTP release applications, and the
+dependency checker did not normalize temporary application modes, typed relx
+roots, or shipped Erlang dependency `lib/` files. These were corrected along
+with the release-root digest, and the opt-in release-inventory suite passed
+13 tests. In a clean validation checkout, the dependency check proceeded past
+those issues but stopped at `Build OTP files differ from lock: asn1`; the
+dependency audits were therefore not reached. Strict ExDoc also failed on
+unresolved cross-links in the F13/F18/F19/F20 increment documents. T027
+remains open until the pinned OTP inventory and strict documentation checks
+pass and both dependency audits complete.
+
+## Release checks
+
+Configure `capture_directory`, finite `capture_storage_quota_bytes`, and
+`capture_retention_ms` in protected bootstrap configuration. To enable tracing
+export, configure a validated HTTPS `otlp_endpoint` and a deployment-supplied
+`otlp_authorization_secret_ref`; do not put the resolved secret in `sys.config`.
+Exercise the `/v1/metrics` viewer-authenticated scrape, masked and
+administrator-only unmasked capture flows, expiry/retention, restart cleanup,
+quota/write failures, trace context propagation and exporter failure isolation.
+Confirm the live Diameter outcome is unchanged for every capture/export failure.
+
+The full acceptance sequence is in `docs/development/testing.md`. Run EUnit and
+Common Test in one `REBAR_BASE_DIR`, then run formatting, compilation, xref,
+Dialyzer, coverage, dependency audits, generated catalogue/README checks,
+OpenAPI validation and strict documentation checks. F17 remains unaccepted
+until all required checks—including native TCP/SCTP decoding—pass.
 
 See [metrics](./contracts/metrics.md), [capture](./contracts/capture.md),
-[tracing](./contracts/tracing.md) and [data model](./data-model.md) for the
-contract details.
+[tracing](./contracts/tracing.md) and [data model](./data-model.md).

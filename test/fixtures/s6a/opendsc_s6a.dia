@@ -31,6 +31,10 @@
     AUTN               1449 OctetString MV
     KASME              1450 OctetString MV
     3GPP-Charging-Characteristics 13 UTF8String V
+    MSISDN             701 OctetString MV
+    Subscription-Data  1400 Grouped MV
+    Cell-Global-Identity 1604 OctetString V
+    UE-IPv4-Address    30000 OctetString V
     ProSe-Subscription-Data 3701 Grouped V
     ProSe-Permission   3702 Unsigned32 MV
     ProSe-Allowed-PLMN 3703 Grouped MV
@@ -78,6 +82,11 @@
         *[ AVP ]
     Authentication-Info ::= < AVP Header: 1413 10415 >
         *[ E-UTRAN-Vector ]
+        *[ AVP ]
+    Subscription-Data ::= < AVP Header: 1400 10415 >
+        [ MSISDN ]
+        [ Cell-Global-Identity ]
+        [ 3GPP-Charging-Characteristics ]
         *[ AVP ]
     E-UTRAN-Vector ::= < AVP Header: 1414 10415 >
         { RAND }

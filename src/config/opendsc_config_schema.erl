@@ -14,6 +14,11 @@
     "| backup_directory | bootstrap | Absolute filesystem path | /var/lib/opendsc/backups | Service-account-owned directory with mode 0700, outside release and repository roots | cold | startup failure |\n",
     "| backup_key_file | bootstrap | Absolute filesystem path | /var/lib/opendsc/backup.key | Service-account-owned regular file with mode 0600 containing exactly 32 bytes | cold | startup failure |\n",
     "| backup_bootstrap_file | bootstrap | Absolute filesystem path | /etc/opendsc/sys.config | Existing regular bootstrap file readable by the service account; bounded to 1 MiB | cold | startup failure |\n",
+    "| capture_directory | bootstrap | Absolute filesystem path | required | Protected local directory outside release artifacts; storage ownership and permissions are verified before capture | cold | startup failure |\n",
+    "| capture_storage_quota_bytes | bootstrap | Positive integer (bytes) | required | Finite positive quota; no default, capture disabled when absent | cold | startup failure |\n",
+    "| capture_retention_ms | bootstrap | Integer (ms) | 86400000 | 1 through 604800000, measured from capture completion | cold | startup failure |\n",
+    "| otlp_endpoint | bootstrap | HTTPS URI | optional | HTTPS collector endpoint without userinfo or fragment; requires a secret reference | cold | startup failure |\n",
+    "| otlp_authorization_secret_ref | bootstrap | Deployment secret reference | optional | Uppercase environment-variable reference required with otlp_endpoint; reference only, not secret value | cold | startup failure |\n",
     "| application_modules | bootstrap | Application-Id to OTP alias/dictionary map | S6a | Each entry has a unique atom alias and a loaded release dictionary module exporting msg_header/1 and msg_name/2; every backend Application-Id must be mapped | cold | startup failure |\n",
     "| config_history_limit | bootstrap | Positive integer | 10 | Greater than zero | cold | startup failure |\n",
     "| config_persist_retry_ms | bootstrap | Integer (ms) | 5000 | 1 through 3600000 | cold | startup failure |\n",
@@ -99,6 +104,9 @@
     backup_directory := file:filename_all(),
     backup_key_file := file:filename_all(),
     backup_bootstrap_file := file:filename_all(),
+    capture_directory := file:filename_all(),
+    capture_storage_quota_bytes := pos_integer(),
+    capture_retention_ms := 1..604800000,
     config_history_limit := pos_integer(),
     config_persist_retry_ms := 1..3600000,
     listener_catalogue := map(),
@@ -123,6 +131,8 @@
     alarm_history_path => file:filename_all(),
     alarm_memory_clear_threshold := number(),
     alarm_disk_clear_threshold := number(),
+    otlp_endpoint => binary(),
+    otlp_authorization_secret_ref => binary(),
     routes => [route()],
     default_route => map() | undefined,
     application_dictionaries => map(),
@@ -334,6 +344,56 @@ schema() ->
                 <<"/etc/opendsc/sys.config">>,
                 <<"Existing regular bootstrap file readable by the service account; bounded to 1 MiB">>,
                 [opendsc_backup]
+            )
+        ),
+        manager_reader(
+            bootstrap_schema(
+                capture_directory,
+                <<"Absolute filesystem path">>,
+                none,
+                required,
+                <<"Protected local directory outside release artifacts; storage ownership and permissions are verified before capture">>,
+                [opendsc_capture]
+            )
+        ),
+        manager_reader(
+            bootstrap_schema(
+                capture_storage_quota_bytes,
+                <<"Positive integer">>,
+                <<"bytes">>,
+                required,
+                <<"Finite positive quota; no default, capture disabled when absent">>,
+                [opendsc_capture]
+            )
+        ),
+        manager_reader(
+            bootstrap_schema(
+                capture_retention_ms,
+                <<"Integer">>,
+                <<"ms">>,
+                86400000,
+                <<"1 through 604800000, measured from capture completion">>,
+                [opendsc_capture]
+            )
+        ),
+        manager_reader(
+            bootstrap_schema(
+                otlp_endpoint,
+                <<"HTTPS URI">>,
+                none,
+                optional,
+                <<"HTTPS collector endpoint without userinfo or fragment; requires a secret reference">>,
+                [opendsc_trace]
+            )
+        ),
+        manager_reader(
+            bootstrap_schema(
+                otlp_authorization_secret_ref,
+                <<"Deployment secret reference">>,
+                none,
+                optional,
+                <<"Uppercase environment-variable reference required with otlp_endpoint; reference only, not secret value">>,
+                [opendsc_trace]
             )
         ),
         manager_reader(
@@ -577,6 +637,7 @@ schema() ->
             [
                 opendsc_alarm_store,
                 opendsc_alarm_sup,
+                opendsc_capture,
                 opendsc_config,
                 opendsc_registry,
                 opendsc_routing,
@@ -606,7 +667,7 @@ schema() ->
                 none,
                 true,
                 <<"true enables the peer; false retires outbound attempts and inbound admission; OTP retires active transports">>,
-                [opendsc_registry, opendsc_service]
+                [opendsc_capture, opendsc_registry, opendsc_service]
             )
         ),
         manager_reader(
@@ -692,6 +753,7 @@ schema() ->
                 <<"tcp or sctp">>,
                 [
                     opendsc_alarm_store,
+                    opendsc_capture,
                     opendsc_config,
                     opendsc_config_store,
                     opendsc_registry,
@@ -960,6 +1022,7 @@ bootstrap(Input) when is_map(Input) ->
         backup_directory => <<"/var/lib/opendsc/backups">>,
         backup_key_file => <<"/var/lib/opendsc/backup.key">>,
         backup_bootstrap_file => <<"/etc/opendsc/sys.config">>,
+        capture_retention_ms => 86400000,
         alarm_startup_grace_ms => 60000,
         alarm_raise_debounce_ms => 30000,
         alarm_clear_debounce_ms => 30000,
@@ -981,6 +1044,13 @@ bootstrap(Input) when is_map(Input) ->
             backup_key_file => protected_path(required(backup_key_file, C), backup_key_file),
             backup_bootstrap_file =>
                 protected_path(required(backup_bootstrap_file, C), backup_bootstrap_file),
+            capture_directory =>
+                protected_path(required(capture_directory, C), capture_directory),
+            capture_storage_quota_bytes =>
+                positive(required(capture_storage_quota_bytes, C), capture_storage_quota_bytes),
+            capture_retention_ms => integer(
+                required(capture_retention_ms, C), capture_retention_ms, 1, 604800000
+            ),
             config_history_limit => positive(
                 required(config_history_limit, C), config_history_limit
             ),
@@ -1040,7 +1110,10 @@ bootstrap(Input) when is_map(Input) ->
         Normalized = maps:merge(
             Validated#{alarm_history_disk_limit => DiskLimit},
             maps:merge(
-                maps:with([alarm_history_path], C),
+                maps:merge(
+                    maps:with([alarm_history_path], C),
+                    otlp_settings(C)
+                ),
                 case maps:find(listen_device, C) of
                     {ok, D} -> #{listen_device => device_name(D, listen_device)};
                     error -> #{}
@@ -1060,6 +1133,60 @@ bootstrap(_) ->
     {error, #{
         event => <<"config.bootstrap_invalid">>, setting => bootstrap, reason => invalid_type
     }}.
+
+otlp_settings(C) ->
+    case {maps:find(otlp_endpoint, C), maps:find(otlp_authorization_secret_ref, C)} of
+        {error, error} ->
+            #{};
+        {error, {ok, _}} ->
+            invalid(otlp_authorization_secret_ref, endpoint_required);
+        {{ok, Endpoint}, error} ->
+            _ = secure_otlp_endpoint(Endpoint),
+            invalid(otlp_authorization_secret_ref, required);
+        {{ok, Endpoint}, {ok, SecretRef}} ->
+            #{
+                otlp_endpoint => secure_otlp_endpoint(Endpoint),
+                otlp_authorization_secret_ref => secret_reference(SecretRef)
+            }
+    end.
+
+secure_otlp_endpoint(Value) when
+    is_binary(Value), byte_size(Value) > 0, byte_size(Value) =< 2048
+->
+    try uri_string:parse(Value) of
+        #{scheme := Scheme, host := Host} = Uri when
+            is_binary(Scheme), is_binary(Host), byte_size(Host) > 0, byte_size(Host) =< 253
+        ->
+            PortValid =
+                case maps:get(port, Uri, undefined) of
+                    undefined -> true;
+                    Port -> is_integer(Port) andalso Port >= 1 andalso Port =< 65535
+                end,
+            HostValid = lists:all(
+                fun(C) -> C >= 33 andalso C =< 126 end, binary_to_list(Host)
+            ),
+            ensure(
+                string:lowercase(Scheme) =:= <<"https">> andalso PortValid andalso HostValid andalso
+                    not maps:is_key(userinfo, Uri) andalso not maps:is_key(fragment, Uri),
+                otlp_endpoint,
+                invalid_endpoint
+            ),
+            Value;
+        _ ->
+            invalid(otlp_endpoint, invalid_endpoint)
+    catch
+        error:badarg -> invalid(otlp_endpoint, invalid_endpoint)
+    end;
+secure_otlp_endpoint(_) ->
+    invalid(otlp_endpoint, invalid_endpoint).
+
+secret_reference(Value) when is_binary(Value), byte_size(Value) =< 128 ->
+    case re:run(Value, <<"^[A-Z][A-Z0-9_]*$">>, [{capture, none}]) of
+        match -> Value;
+        nomatch -> invalid(otlp_authorization_secret_ref, invalid_reference)
+    end;
+secret_reference(_) ->
+    invalid(otlp_authorization_secret_ref, invalid_reference).
 
 application_modules(Overrides) when is_map(Overrides) ->
     Defaults = #{16777251 => #{alias => s6a, dictionary => opendsc_s6a_r19}},

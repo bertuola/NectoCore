@@ -1990,6 +1990,14 @@ validate_component(
         component_version(Component),
         "Non-exact version for ~ts: ~ts",
         [Name, Version]
+    ),
+    ensure(
+        case maps:find(hex_package, Component) of
+            error -> true;
+            {ok, HexPackage} -> Source =:= hex andalso package_name(HexPackage)
+        end,
+        "Invalid Hex package identity for ~ts",
+        [Name]
     );
 validate_component(Bad) ->
     fail(1, "Incomplete/invalid component metadata: ~tp", [Bad]).
@@ -2013,12 +2021,14 @@ component_version(
     } = C
 ) ->
     otp_component_metadata(Otp, Version, C);
-component_version(#{
-    source := {bundled, <<"release:opendsc">>},
-    version := Version,
-    source_repository := Repository,
-    source_revision := Revision
-} = C) ->
+component_version(
+    #{
+        source := {bundled, <<"release:opendsc">>},
+        version := Version,
+        source_repository := Repository,
+        source_revision := Revision
+    } = C
+) ->
     re:run(Version, "^[0-9]+\\.[0-9]+\\.[0-9]+(?:\\.[0-9]+)?$", [{capture, none}]) =:=
         match andalso
         valid_github_repository(Repository) andalso
@@ -2130,14 +2140,18 @@ resolved_inventory(Profile) ->
     Plugins = [P || P <- Packages, tooling_context(P) =:= plugin],
     Tests = [P || P <- Packages, tooling_context(P) =:= test],
     TestNames = [maps:get(name, P) || P <- Tests],
-    TestContextNames = lists:usort(TestNames ++ [maps:get(name, P) || P <- Runtime]),
+    TestContextPackages = Runtime ++ [
+        #{name => Name, package_name => atom_to_binary(Name)}
+     || Name <- TestNames,
+        not lists:member(Name, [maps:get(name, P) || P <- Runtime])
+    ],
     TestRuntime = [
         P#{
             kind => runtime_test,
             groups => lists:usort([test | maps:get(groups, P)]),
             dependencies => package_dependencies(
                 filename:join([Base, "test", "lib", atom_to_list(maps:get(name, P))]),
-                TestContextNames
+                TestContextPackages
             )
         }
      || P <- Runtime, not lists:member(maps:get(name, P), TestNames)
@@ -2182,6 +2196,7 @@ management_components(Management, #{<<"packages">> := Rows}) ->
         begin
             Name = atom_to_binary(maps:get(name, Package)),
             Row = maps:get(Name, RowsByName),
+            HexPackage = maps:get(<<"package">>, Row, Name),
             Version = list_to_binary(maps:get(version, Package)),
             Checksum = list_to_binary(maps:get(checksum, Package)),
             Dependencies = [
@@ -2194,6 +2209,7 @@ management_components(Management, #{<<"packages">> := Rows}) ->
             #{
                 source => hex,
                 name => Name,
+                hex_package => HexPackage,
                 version => Version,
                 integrity => <<"sha256:", Checksum/binary>>,
                 groups => [management_scope_group(maps:get(scope, Package))],
@@ -2309,6 +2325,7 @@ merge_components(Components) ->
                     {ok, Existing} ->
                         ensure(
                             maps:get(integrity, Existing) =:= maps:get(integrity, C) andalso
+                                hex_name(Existing) =:= hex_name(C) andalso
                                 lists:sort(maps:get(dependencies, Existing)) =:=
                                     lists:sort(maps:get(dependencies, C)),
                             "Incompatible metadata across resolution contexts: ~tp",
@@ -2488,10 +2505,12 @@ management_lock_inventory(Lock) ->
             Actual = maps:from_list([
                 begin
                     Name = maps:get(<<"name">>, Row),
+                    PackageName = maps:get(<<"package">>, Row, undefined),
                     Version = maps:get(<<"version">>, Row),
                     Checksum = maps:get(<<"checksum">>, Row),
                     input(
-                        package_name(Name) andalso exact_version(binary_to_list(Version)) andalso
+                        package_name(Name) andalso package_name(PackageName) andalso
+                            exact_version(binary_to_list(Version)) andalso
                             digest_string(binary_to_list(Checksum)),
                         "management Mix lock identity"
                     ),
@@ -2543,7 +2562,7 @@ validate_management_release_runtime(Lock) ->
 
 management_mix_inventory() ->
     Expression =
-        "config = Mix.Project.config(); lock = Mix.Dep.Lock.read(); packages = Enum.map(lock, fn {name, {:hex, _package, version, _inner, _managers, dependencies, \"hexpm\", checksum}} -> %{\"name\" => Atom.to_string(name), \"version\" => version, \"checksum\" => checksum, \"dependencies\" => Enum.map(Enum.filter(dependencies, fn {dependency, _, options} -> not Keyword.get(options, :optional, false) or Map.has_key?(lock, dependency) end), fn {dependency, _, _} -> Atom.to_string(dependency) end)} end); core = case Enum.filter(config[:deps], fn dependency -> elem(dependency, 0) == :opendsc end) do [{:opendsc, options}] -> %{\"name\" => \"opendsc\", \"path\" => Keyword.get(options, :path), \"manager\" => Atom.to_string(Keyword.fetch!(options, :manager))}; _ -> %{} end; application = %{\"name\" => Atom.to_string(config[:app]), \"version\" => config[:version]}; IO.puts(JSON.encode!(%{\"packages\" => packages, \"core_dependency\" => core, \"application\" => application, \"elixir_version\" => System.version(), \"otp_release\" => System.otp_release()}))",
+        "config = Mix.Project.config(); lock = Mix.Dep.Lock.read(); packages = Enum.map(lock, fn {name, {:hex, package, version, _inner, _managers, dependencies, \"hexpm\", checksum}} -> %{\"name\" => Atom.to_string(name), \"package\" => Atom.to_string(package), \"version\" => version, \"checksum\" => checksum, \"dependencies\" => Enum.map(Enum.filter(dependencies, fn {dependency, _, options} -> not Keyword.get(options, :optional, false) or Map.has_key?(lock, dependency) end), fn {dependency, _, _} -> Atom.to_string(dependency) end)} end); core = case Enum.filter(config[:deps], fn dependency -> elem(dependency, 0) == :opendsc end) do [{:opendsc, options}] -> %{\"name\" => \"opendsc\", \"path\" => Keyword.get(options, :path), \"manager\" => Atom.to_string(Keyword.fetch!(options, :manager))}; _ -> %{} end; application = %{\"name\" => Atom.to_string(config[:app]), \"version\" => config[:version]}; IO.puts(JSON.encode!(%{\"packages\" => packages, \"core_dependency\" => core, \"application\" => application, \"elixir_version\" => System.version(), \"otp_release\" => System.otp_release()}))",
     Root = repository_root(),
     ManagementDir = filename:join(Root, "management"),
     Port = start_tool(executable("mix"), [
@@ -2567,38 +2586,38 @@ management_mix_inventory() ->
 repository_root() ->
     ScriptRoot = filename:dirname(filename:dirname(filename:absname(escript:script_name()))),
     BuildRoots =
-            case os:getenv("REBAR_BASE_DIR") of
-                false -> [];
-                Base -> [filename:absname(Base)]
-            end,
+        case os:getenv("REBAR_BASE_DIR") of
+            false -> [];
+            Base -> [filename:absname(Base)]
+        end,
     CurrentRoot =
-            case file:get_cwd() of
-                {ok, CurrentDirectory} -> [CurrentDirectory];
-                {error, Reason} -> fail(2, "Cannot locate repository root: ~p", [Reason])
-            end,
+        case file:get_cwd() of
+            {ok, CurrentDirectory} -> [CurrentDirectory];
+            {error, Reason} -> fail(2, "Cannot locate repository root: ~p", [Reason])
+        end,
     case find_repository_root([ScriptRoot | BuildRoots ++ CurrentRoot]) of
-            {ok, Root} -> Root;
-            error -> fail(2, "Cannot locate repository root from script or build directories", [])
+        {ok, Root} -> Root;
+        error -> fail(2, "Cannot locate repository root from script or build directories", [])
     end.
 
 find_repository_root([]) ->
     error;
 find_repository_root([Directory | Rest]) ->
     case find_repository_root_from(Directory) of
-            {ok, Root} -> {ok, Root};
-            error -> find_repository_root(Rest)
+        {ok, Root} -> {ok, Root};
+        error -> find_repository_root(Rest)
     end.
 
 find_repository_root_from(Directory) ->
     case filelib:is_regular(filename:join([Directory, "management", "mix.exs"])) of
-            true ->
-                {ok, Directory};
-            false ->
-                Parent = filename:dirname(Directory),
-                case Parent =:= Directory of
-                    true -> error;
-                    false -> find_repository_root_from(Parent)
-                end
+        true ->
+            {ok, Directory};
+        false ->
+            Parent = filename:dirname(Directory),
+            case Parent =:= Directory of
+                true -> error;
+                false -> find_repository_root_from(Parent)
+            end
     end.
 
 scanner_lock(
@@ -2843,7 +2862,7 @@ runtime_packages(Base) ->
                 begin
                     Name = maps:get(name, P),
                     Dir = filename:join([Base, "default", "lib", atom_to_list(Name)]),
-                    Deps = package_dependencies(Dir, Names),
+                    Deps = package_dependencies(Dir, Packages),
                     ensure(
                         lists:all(fun(D) -> lists:member(D, Names) end, Deps),
                         "Unresolved native dependency for ~p",
@@ -2863,25 +2882,38 @@ runtime_packages(Base) ->
             fail(2, "Cannot read rebar.lock: ~ts", [file:format_error(Reason)])
     end.
 
-package_dependencies(Dir, Names) ->
+package_dependencies(Dir, Packages) ->
     {_, Requirements} = package_metadata(Dir),
+    PackageAliases = [
+        {maps:get(package_name, Package), maps:get(name, Package)}
+     || Package <- Packages
+    ],
     [
-        binary_to_atom(N)
+        case lists:keyfind(N, 1, PackageAliases) of
+           {_, Alias} -> Alias;
+           false -> binary_to_atom(N)
+        end
      || {N, Props} <- Requirements,
         not proplists:get_value(<<"optional">>, Props, false) orelse
-            lists:member(binary_to_atom(N), Names)
+            lists:keymember(N, 1, PackageAliases)
     ].
 
-native_package({Name, {pkg, Name, Version}, Level}) when
-    is_binary(Name), is_binary(Version), is_integer(Level), Level >= 0
+native_package({Name, {pkg, PackageName, Version}, Level}) when
+    is_binary(Name), is_binary(PackageName), is_binary(Version), is_integer(Level), Level >= 0
 ->
     input(
-        package_name(Name),
+        package_name(Name) andalso package_name(PackageName),
         "native package name"
     ),
     V = binary_to_list(Version),
     input(exact_version(V), "native package version"),
-    #{name => binary_to_atom(Name), version => V, kind => runtime, groups => [runtime]};
+    #{
+        name => binary_to_atom(Name),
+        package_name => PackageName,
+        version => V,
+        kind => runtime,
+        groups => [runtime]
+    };
 native_package(_) ->
     fail(2, "Unsupported native package source or entry", []).
 
@@ -2934,8 +2966,9 @@ package(
             _ -> filename:join([Base, "default", "plugins", atom_to_list(Name)])
         end,
     {Metadata, Requirements} = package_metadata(Dir),
+    PackageName = maps:get(package_name, Package, atom_to_binary(Name)),
     ensure(
-        proplists:get_value(<<"name">>, Metadata) =:= atom_to_binary(Name) andalso
+        proplists:get_value(<<"name">>, Metadata) =:= PackageName andalso
             proplists:get_value(<<"version">>, Metadata) =:= list_to_binary(Version),
         "Resolved metadata disagrees with lock: ~p",
         [Name]
@@ -2947,7 +2980,7 @@ package(
         "Stale compiled application identity/version: ~p",
         [Name]
     ),
-    Archive = archive(Name, Version),
+    Archive = archive(binary_to_atom(PackageName), Version),
     ensure(
         hash(read(Archive)) =:= list_to_binary(Checksum),
         "Package archive checksum mismatch: ~p",
@@ -2965,11 +2998,20 @@ package(
             ok
     end,
     verify_package_files(Archive, Dir),
+    PackageAliases = [
+        {maps:get(package_name, P, atom_to_binary(maps:get(name, P))), maps:get(name, P)}
+     || P <- All
+    ],
     ActualDeps = lists:sort([
-        N
+        atom_to_binary(
+            case lists:keyfind(N, 1, PackageAliases) of
+                {_, Alias} -> Alias;
+                false -> binary_to_atom(N)
+            end
+        )
      || {N, Props} <- Requirements,
         proplists:get_value(<<"optional">>, Props, false) =:= false orelse
-            lists:member(N, [atom_to_binary(maps:get(name, P)) || P <- All])
+            lists:keymember(N, 1, PackageAliases)
     ]),
     ensure(
         ActualDeps =:= lists:sort([atom_to_binary(D) || D <- Deps]),
@@ -2984,6 +3026,7 @@ package(
     #{
         source => hex,
         name => atom_to_binary(Name),
+        hex_package => PackageName,
         version => list_to_binary(Version),
         integrity => <<"sha256:", (list_to_binary(Checksum))/binary>>,
         groups => Groups,
@@ -3507,7 +3550,8 @@ release_configuration(AppRoot, Applications) ->
         "relx configuration"
     ),
     case proplists:get_value(release, Relx) of
-        {{opendsc, Version}, Roots} ->
+        {{opendsc, Version}, Roots0} ->
+            Roots = release_root_applications(Roots0),
             input(atom_list(Roots) andalso lists:member(opendsc, Roots), "release roots"),
             release_configuration_applications(
                 Dependencies, Roots, maps:remove(Project, Applications)
@@ -3520,6 +3564,24 @@ release_configuration(AppRoot, Applications) ->
             proplists:get_value(dev_mode, Relx) =:= false andalso
             proplists:get_value(include_src, Relx, true) =:= true,
         "release requires included ERTS/source and dev_mode=false"
+    ).
+
+release_root_applications(Roots) ->
+    input_list(Roots, "release roots"),
+    lists:map(
+        fun
+            (Name) when is_atom(Name) ->
+                Name;
+            ({Name, Type}) when
+                is_atom(Name),
+                (Type =:= permanent orelse Type =:= transient orelse Type =:= temporary orelse
+                    Type =:= load orelse Type =:= none)
+            ->
+                Name;
+            (_) ->
+                fail(2, "Invalid release roots", [])
+        end,
+        Roots
     ).
 
 release_configuration_applications(Dependencies, Roots, Applications) ->
@@ -3582,9 +3644,11 @@ release_inventory(Release0, Archive0, Otp, OtpRoot, AppRoot, RuntimeComponents, 
                 list_to_binary(Version);
             _ ->
                 SourceFile = maps:get(source_root, Otp) ++ "/OTP_VERSION",
-                case erl_tar:extract(
-                    {binary, ArchiveBytes}, [compressed, memory, {files, [SourceFile]}]
-                ) of
+                case
+                    erl_tar:extract(
+                        {binary, ArchiveBytes}, [compressed, memory, {files, [SourceFile]}]
+                    )
+                of
                     {ok, [{SourceFile, SourceFileBytes}]} -> string:trim(SourceFileBytes);
                     Other -> fail(2, "Cannot inspect OTP source archive version: ~tp", [Other])
                 end
@@ -3704,7 +3768,7 @@ release_inventory(Release0, Archive0, Otp, OtpRoot, AppRoot, RuntimeComponents, 
             ExtraParts =
                 case {N, maps:find(N, RuntimeByName)} of
                     {asn1, error} -> ["c_src"];
-                    {_, {ok, #{source := {bundled, <<"toolchain:elixir:", _/binary>>}}}} -> ["lib"];
+                    {_, {ok, _}} -> ["lib"];
                     _ -> []
                 end,
             ensure(
@@ -3725,39 +3789,41 @@ release_inventory(Release0, Archive0, Otp, OtpRoot, AppRoot, RuntimeComponents, 
                     {_, _} -> ["\n", Archive]
                 end
             ]),
-            Component = case maps:find(N, RuntimeByName) of
-                {ok, RuntimeReleaseComponent} ->
-                    RuntimeReleaseComponent#{
-                        shipped => true,
-                        artifact_file_count => integer_to_binary(length(Manifest)),
-                        artifact_manifest_digest => hash(term_to_binary(Manifest)),
-                        dependencies => lists:usort(
-                            maps:get(dependencies, RuntimeReleaseComponent) ++ ReleaseDependencies
-                        ),
-                        evidence => Evidence
-                    };
-                error ->
-                    Definition =
-                        case N of
-                            opendsc ->
-                                Common#{
-                                    source => {bundled, <<"release:opendsc">>},
-                                    source_repository =>
-                                        maps:get(source_repository, ProjectSource),
-                                    source_revision => maps:get(source_revision, ProjectSource)
-                                };
-                            _ ->
-                                OtpEvidence
-                        end,
-                    Definition#{
-                        name => atom_to_binary(N),
-                        version => list_to_binary(V),
-                        integrity => <<"sha256:", (hash(term_to_binary(Manifest)))/binary>>,
-                        artifact_file_count => integer_to_binary(length(Manifest)),
-                        dependencies => ReleaseDependencies,
-                        evidence => Evidence
-                    }
-            end,
+            Component =
+                case maps:find(N, RuntimeByName) of
+                    {ok, RuntimeReleaseComponent} ->
+                        RuntimeReleaseComponent#{
+                            shipped => true,
+                            artifact_file_count => integer_to_binary(length(Manifest)),
+                            artifact_manifest_digest => hash(term_to_binary(Manifest)),
+                            dependencies => lists:usort(
+                                maps:get(dependencies, RuntimeReleaseComponent) ++
+                                    ReleaseDependencies
+                            ),
+                            evidence => Evidence
+                        };
+                    error ->
+                        Definition =
+                            case N of
+                                opendsc ->
+                                    Common#{
+                                        source => {bundled, <<"release:opendsc">>},
+                                        source_repository =>
+                                            maps:get(source_repository, ProjectSource),
+                                        source_revision => maps:get(source_revision, ProjectSource)
+                                    };
+                                _ ->
+                                    OtpEvidence
+                            end,
+                        Definition#{
+                            name => atom_to_binary(N),
+                            version => list_to_binary(V),
+                            integrity => <<"sha256:", (hash(term_to_binary(Manifest)))/binary>>,
+                            artifact_file_count => integer_to_binary(length(Manifest)),
+                            dependencies => ReleaseDependencies,
+                            evidence => Evidence
+                        }
+                end,
             {N, Deps, Component}
         end
      || {N, V} <- Entries
@@ -3810,7 +3876,8 @@ release_inventory(Release0, Archive0, Otp, OtpRoot, AppRoot, RuntimeComponents, 
         components => Attributed ++ [Runtime],
         native => #{},
         application_dependencies => maps:from_list([
-            {N, Deps} || {N, Deps, _} <- ResolvedApplications
+            {N, Deps}
+         || {N, Deps, _} <- ResolvedApplications
         ])
     },
     validate_graph(Graph, test),
@@ -3910,23 +3977,36 @@ release_source_attribution(Components, Release, ArchiveBytes, Otp) ->
 release_manifest({release, {"opendsc", Version}, {erts, Erts}, Entries}, Version) ->
     input(exact_version(Erts), "release ERTS version"),
     input_list(Entries, "release applications"),
-    lists:foreach(
+    Applications = lists:map(
         fun
             ({N, V}) ->
-                input(
-                    is_atom(N) andalso package_name(atom_to_binary(N)) andalso
-                        otp_component_version(V),
-                    "release applications"
-                );
+                validate_release_application(N, V),
+                {N, V};
+            ({N, V, Type}) when
+                Type =:= permanent;
+                Type =:= transient;
+                Type =:= temporary;
+                Type =:= load;
+                Type =:= none
+            ->
+                validate_release_application(N, V),
+                {N, V};
             (_) ->
                 fail(2, "Unsupported release applications", [])
         end,
         Entries
     ),
-    input(atom_list([N || {N, _} <- Entries]), "duplicate release applications"),
-    {Erts, Entries};
+    input(atom_list([N || {N, _} <- Applications]), "duplicate release applications"),
+    {Erts, Applications};
 release_manifest(_, _) ->
     fail(2, "Invalid or unsupported release manifest", []).
+
+validate_release_application(Name, Version) ->
+    input(
+        is_atom(Name) andalso package_name(atom_to_binary(Name)) andalso
+            otp_component_version(Version),
+        "release applications"
+    ).
 
 otp_component_version(Version) ->
     nonempty_string(Version) andalso
@@ -5159,8 +5239,6 @@ start_tool(Path, Options) ->
 
 reconcile_native(Graph, Runtime, Test) ->
     Cs = maps:get(components, Graph),
-    R = native_xml(Runtime),
-    T = native_xml(Test),
     {RuntimeComponents, TestComponents} =
         case maps:find(native_profiles, Graph) of
             {ok, #{default := DefaultIds, test := TestIds}} ->
@@ -5181,6 +5259,8 @@ reconcile_native(Graph, Runtime, Test) ->
                     ]
                 }
         end,
+    R = native_xml(Runtime, RuntimeComponents),
+    T = native_xml(Test, TestComponents),
     reconcile_profile(R, RuntimeComponents),
     reconcile_profile(T, TestComponents),
     Graph#{native => maps:from_list([{maps:get(purl, C), C} || C <- R ++ T])}.
@@ -5203,7 +5283,7 @@ reconcile_profile(Native, Expected) ->
             ensure(
                 lists:sort(maps:get(dependencies, C)) =:=
                     lists:sort([
-                        purl_id(Id)
+                        expected_package_purl(Id, Expected)
                      || Id = {hex, _, _} <- maps:get(dependencies, E)
                     ]),
                 "Native dependency edges differ for ~ts",
@@ -5213,7 +5293,13 @@ reconcile_profile(Native, Expected) ->
         Native
     ).
 
-native_xml(Path) ->
+expected_package_purl(Id, Expected) ->
+    case [C || C <- Expected, identity(C) =:= Id] of
+        [Component] -> purl(Component);
+        _ -> fail(1, "Unresolved expected native dependency ~tp", [Id])
+    end.
+
+native_xml(Path, Expected) ->
     Bin = read(Path),
     ensure(byte_size(Bin) =< 8388608, "Native XML exceeds 8 MiB: ~ts", [Path]),
     ensure(
@@ -5272,15 +5358,35 @@ native_xml(Path) ->
     [
         C#{
             dependencies => [
-                case [E || E <- Cs, maps:get(ref, E) =:= Ref] of
-                    [E] -> maps:get(purl, E);
-                    _ -> fail(1, "Unresolved native graph reference ~ts", [Ref])
-                end
+                native_reference(Ref, Cs, Expected)
              || Ref <- proplists:get_value(maps:get(ref, C), Edges)
             ]
         }
      || C <- Cs
     ].
+
+native_reference(Ref, Components, Expected) ->
+    case [C || C <- Components, maps:get(ref, C) =:= Ref] of
+        [Component] ->
+            maps:get(purl, Component);
+        [] ->
+            Aliases = [
+                C
+             || C = #{source := hex, name := Name} <- Expected,
+                Ref =:= <<"ref_component_", Name/binary>>,
+                hex_name(C) =/= Name
+            ],
+            case Aliases of
+                [Alias] ->
+                    Purl = purl(Alias),
+                    case [C || C <- Components, maps:get(purl, C) =:= Purl] of
+                        [_] -> Purl;
+                        _ -> fail(1, "Unresolved native graph reference ~ts", [Ref])
+                    end;
+                _ ->
+                    fail(1, "Unresolved native graph reference ~ts", [Ref])
+            end
+    end.
 
 xml_event(startDocument, _, State) ->
     State;
@@ -5563,7 +5669,7 @@ bom_component(C, Native) ->
     Base = #{
         <<"type">> => <<"library">>,
         <<"bom-ref">> => ref(identity(C)),
-        <<"name">> => maps:get(name, C),
+        <<"name">> => hex_name(C),
         <<"version">> => maps:get(version, C),
         <<"hashes">> => [#{<<"alg">> => <<"SHA-256">>, <<"content">> => Hash}],
         <<"properties">> => [
@@ -5656,7 +5762,10 @@ source_name(Source) -> atom_to_binary(Source).
 ref({Source, Name, Version}) ->
     <<"urn:opendsc:", (source_name(Source))/binary, ":", Name/binary, ":", Version/binary>>.
 
-purl(C) -> purl_id(identity(C)).
+hex_name(C) -> maps:get(hex_package, C, maps:get(name, C)).
+
+purl(#{source := hex, version := Version} = C) ->
+    purl_id({hex, hex_name(C), Version}).
 purl_id({hex, Name, Version}) -> <<"pkg:hex/", Name/binary, "@", Version/binary>>;
 purl_id(Id) -> fail(1, "Native edge does not reference a Hex package: ~tp", [Id]).
 
@@ -5903,15 +6012,17 @@ audit_package_results(Cs, Context, Fetch) ->
          || {C, {Package, Query}} <- Mappings
         ],
         Exit =
-            case lists:any(
-                fun(P) ->
-                    lists:any(
-                        fun(V) -> not osv_withdrawn(V) end,
-                        maps:get(<<"vulnerabilities">>, P)
-                    )
-                end,
-                Packages
-            ) of
+            case
+                lists:any(
+                    fun(P) ->
+                        lists:any(
+                            fun(V) -> not osv_withdrawn(V) end,
+                            maps:get(<<"vulnerabilities">>, P)
+                        )
+                    end,
+                    Packages
+                )
+            of
                 true -> 1;
                 false -> 0
             end,
@@ -5929,9 +6040,14 @@ audit_package_results(Cs, Context, Fetch) ->
 audit_mapping(#{source := hex, name := Name, version := Version} = C) when
     is_binary(Name), is_binary(Version)
 ->
-    input(package_name(Name) andalso exact_version(binary_to_list(Version)), "Hex audit identity"),
+    PackageName = hex_name(C),
+    input(
+        package_name(Name) andalso package_name(PackageName) andalso
+            exact_version(binary_to_list(Version)),
+        "Hex audit identity"
+    ),
     Package = #{
-        <<"name">> => Name,
+        <<"name">> => PackageName,
         <<"version">> => Version,
         <<"purl">> => purl(C),
         <<"ecosystem">> => <<"Hex">>
@@ -6050,8 +6166,9 @@ canonical_github_repository(_) ->
 
 canonical_github_path(Path0) ->
     Path =
-        case byte_size(Path0) >= 4 andalso
-            binary:part(Path0, byte_size(Path0) - 4, 4) =:= <<".git">>
+        case
+            byte_size(Path0) >= 4 andalso
+                binary:part(Path0, byte_size(Path0) - 4, 4) =:= <<".git">>
         of
             true -> binary:part(Path0, 0, byte_size(Path0) - 4);
             false -> Path0
@@ -6479,7 +6596,8 @@ validate_complete_inventory(Graph, Profile) ->
     ),
     ensure(
         lists:any(
-            fun(#{source := {bundled, <<"system:ubuntu:24.04:amd64">>}}) -> true;
+            fun
+                (#{source := {bundled, <<"system:ubuntu:24.04:amd64">>}}) -> true;
                 (_) -> false
             end,
             Components
@@ -6488,26 +6606,32 @@ validate_complete_inventory(Graph, Profile) ->
         []
     ),
     {Project, Root} =
-        case {
-            [
-                C
-             || C <- Components,
-                maps:get(name, C) =:= <<"opendsc">>,
-                maps:get(source, C) =:= {bundled, <<"release:opendsc">>},
-                maps:get(shipped, C)
-            ],
-            [
-                C
-             || C <- Components,
-                maps:get(name, C) =:= <<"release-root-files">>,
-                maps:get(source, C) =:= {bundled, <<"release:opendsc">>},
-                maps:get(shipped, C)
-            ]
-        } of
+        case
+            {
+                [
+                    C
+                 || C <- Components,
+                    maps:get(name, C) =:= <<"opendsc">>,
+                    maps:get(source, C) =:= {bundled, <<"release:opendsc">>},
+                    maps:get(shipped, C)
+                ],
+                [
+                    C
+                 || C <- Components,
+                    maps:get(name, C) =:= <<"release-root-files">>,
+                    maps:get(source, C) =:= {bundled, <<"release:opendsc">>},
+                    maps:get(shipped, C)
+                ]
+            }
+        of
             {[ProjectComponent], [RootComponent]} ->
                 {ProjectComponent, RootComponent};
             _ ->
-                fail(1, "Complete release inventory is missing shipped source-attributed components", [])
+                fail(
+                    1,
+                    "Complete release inventory is missing shipped source-attributed components",
+                    []
+                )
         end,
     ensure(
         maps:get(source_repository, Project) =:= maps:get(source_repository, Root) andalso
@@ -6569,7 +6693,8 @@ validate_complete_inventory(Graph, Profile) ->
     ),
     ensure(
         lists:any(
-            fun(#{name := <<"erts">>, source := {bundled, <<"otp:", _/binary>>}, shipped := true}) ->
+            fun
+                (#{name := <<"erts">>, source := {bundled, <<"otp:", _/binary>>}, shipped := true}) ->
                     true;
                 (_) ->
                     false

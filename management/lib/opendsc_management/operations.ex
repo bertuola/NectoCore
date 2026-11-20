@@ -33,7 +33,7 @@ defmodule OpenDSC.Management.Operations do
   @viewer ~w(
     getLiveness getReadiness listPeers getRoutes getScreeningPolicies
     getTopologyHidingPolicies getBackendBindings listConfigurationVersions
-    getConfigurationVersion listActiveAlarms listAlarmHistory listBackups getBackup
+    getConfigurationVersion listActiveAlarms listAlarmHistory listBackups getBackup getMetrics
   )
   @operator ~w(rollbackConfiguration acknowledgeAlarm startCapture stopCapture)
   @administrator ~w(

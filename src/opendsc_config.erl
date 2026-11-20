@@ -29,6 +29,11 @@ to `opendsc_config_schema:schema/0`.
 | backup_directory | bootstrap | Absolute filesystem path | /var/lib/opendsc/backups | Service-account-owned directory with mode 0700, outside release and repository roots | cold | startup failure |
 | backup_key_file | bootstrap | Absolute filesystem path | /var/lib/opendsc/backup.key | Service-account-owned regular file with mode 0600 containing exactly 32 bytes | cold | startup failure |
 | backup_bootstrap_file | bootstrap | Absolute filesystem path | /etc/opendsc/sys.config | Existing regular bootstrap file readable by the service account; bounded to 1 MiB | cold | startup failure |
+| capture_directory | bootstrap | Absolute filesystem path | required | Protected local directory outside release artifacts; storage ownership and permissions are verified before capture | cold | startup failure |
+| capture_storage_quota_bytes | bootstrap | Positive integer (bytes) | required | Finite positive quota; no default, capture disabled when absent | cold | startup failure |
+| capture_retention_ms | bootstrap | Integer (ms) | 86400000 | 1 through 604800000, measured from capture completion | cold | startup failure |
+| otlp_endpoint | bootstrap | HTTPS URI | optional | HTTPS collector endpoint without userinfo or fragment; requires a secret reference | cold | startup failure |
+| otlp_authorization_secret_ref | bootstrap | Deployment secret reference | optional | Uppercase environment-variable reference required with otlp_endpoint; reference only, not secret value | cold | startup failure |
 | legacy_inbound_listener_map | bootstrap | Peer-ID to endpoint-ID map | #{} | Nonempty binary keys/values with valid catalogue references; schema-1 import only | cold | startup failure |
 | backends | peer_file | Array of backend bindings | [] on migration | Schema 4 and later; each binding names one existing backend module, local identity, application IDs and bounded callback/duplicate policy | cold | document rejection |
 | management_users | peer_file | Array of credential records | [] | Schema 5 required; schema 6 optional; unique IDs/digests, explicit roles, retain an enabled administrator | hot | document rejection |
@@ -67,6 +72,7 @@ to `opendsc_config_schema:schema/0`.
     prepare_snapshot/4,
     format_status/1,
     snapshot/0,
+    observability_settings/0,
     status/0,
     runtime_config/0,
     fallback_startup/0,
@@ -115,6 +121,13 @@ to `opendsc_config_schema:schema/0`.
 -type listener() :: opendsc_config_schema:listener().
 -doc "Validated bootstrap settings. Introduced in 0.1.0. Unreleased F10 addition.".
 -type config() :: opendsc_config_schema:config().
+-type observability_settings() :: #{
+    capture_directory => file:filename_all(),
+    capture_storage_quota_bytes => pos_integer(),
+    capture_retention_ms => pos_integer(),
+    otlp_endpoint => binary(),
+    otlp_authorization_secret_ref => binary()
+}.
 -doc "Opaque validated Diameter host identity. Introduced in 0.1.0. Unreleased F10 addition.".
 -type host() :: opendsc_config_schema:host().
 -doc "Validated configured peer definition. Introduced in 0.1.0. Unreleased F10 addition.".
@@ -259,6 +272,15 @@ snapshot() ->
         {_, undefined} -> manager_call(snapshot);
         {_, Snapshot} -> {ok, Snapshot}
     end.
+
+-doc """
+Return only validated F17 storage and trace-export settings from the
+configuration authority. Secret values are never resolved or returned.
+Introduced in 0.1.0.
+""".
+-spec observability_settings() -> {ok, observability_settings()} | {error, not_ready}.
+observability_settings() ->
+    manager_call(observability_settings).
 
 -doc """
 Apply a complete replacement document when `ExpectedVersion` is still the
@@ -570,6 +592,7 @@ format_status(#{state := State} = Status) ->
 -doc "Initialize the sole configuration manager from already validated bootstrap and store recovery context. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec init(map()) -> {ok, manager_state()} | {stop, term()}.
 init(Options) ->
+    proc_lib:set_label(configuration_manager),
     _ = persistent_term:erase(?SNAPSHOT_KEY),
     case manager_initial_state(Options) of
         {ok, State} ->
@@ -617,6 +640,20 @@ handle_call(snapshot, _From, #{active_snapshot := undefined} = State) ->
     {reply, {error, not_ready}, State};
 handle_call(snapshot, _From, #{active_snapshot := Snapshot} = State) ->
     {reply, {ok, public_snapshot(Snapshot)}, State};
+handle_call(observability_settings, _From, #{active_snapshot := undefined} = State) ->
+    {reply, {error, not_ready}, State};
+handle_call(observability_settings, _From, #{bootstrap := Bootstrap} = State) ->
+    Settings = maps:with(
+        [
+            capture_directory,
+            capture_storage_quota_bytes,
+            capture_retention_ms,
+            otlp_endpoint,
+            otlp_authorization_secret_ref
+        ],
+        Bootstrap
+    ),
+    {reply, {ok, Settings}, State};
 handle_call(status, _From, #{active_snapshot := undefined} = State) ->
     {reply, {error, not_ready}, State};
 handle_call(status, _From, State) ->

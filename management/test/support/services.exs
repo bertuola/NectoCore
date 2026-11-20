@@ -1,6 +1,7 @@
 defmodule OpenDSC.Management.TestServices do
   use ExUnit.CaseTemplate
   import ExUnit.Callbacks
+  alias OpenDSC.Management.Observability.Metrics
 
   @admin String.duplicate("a", 43)
   @viewer String.duplicate("v", 43)
@@ -27,6 +28,7 @@ defmodule OpenDSC.Management.TestServices do
       do: :opendsc_audit.execute(context, effect, timeout)
 
     def status, do: reply(:status)
+    def metrics_snapshot, do: reply(:metrics_snapshot)
     def configuration_history, do: reply(:versions)
     def configuration_export(version), do: reply({:export, version})
     def active_alarms, do: reply(:active_alarms)
@@ -36,6 +38,14 @@ defmodule OpenDSC.Management.TestServices do
     def backup_metadata(backup_id), do: reply({:backup_metadata, backup_id})
     def create_backup, do: reply(:create_backup)
     def restore_backup(backup_id, version), do: reply({:restore_backup, backup_id, version})
+
+    def start_capture(peer_id, owner_id, mode, duration_ms),
+      do: reply({:start_capture, peer_id, owner_id, mode, duration_ms})
+
+    def capture_info(capture_id), do: reply({:capture_info, capture_id})
+
+    def stop_capture(capture_id, owner_id, administrator?),
+      do: reply({:stop_capture, capture_id, owner_id, administrator?})
 
     def rollback_configuration(version, target, actor),
       do: reply({:rollback, version, target, actor})
@@ -60,6 +70,7 @@ defmodule OpenDSC.Management.TestServices do
   end
 
   setup do
+    {:ok, _started} = Application.ensure_all_started(:telemetry)
     observer = self()
 
     start_supervised!(%{
@@ -82,8 +93,20 @@ defmodule OpenDSC.Management.TestServices do
                     last_known_good: %{available: true, version: 2}
                   }},
                :active_alarms => [],
+               :metrics_snapshot =>
+                 {:ok,
+                  %{
+                    version: 1,
+                    peer_states: [],
+                    alarm_counts: %{critical: 0, major: 0, minor: 0, warning: 0},
+                    configured_peer_ids: [],
+                    application_aliases: []
+                  }},
                {:backups, %{limit: 50, cursor: nil}} => {:ok, %{items: [], next_cursor: nil}},
                :create_backup => {:error, :unavailable},
+               :capture_start => {:error, :unavailable},
+               :capture_stop => {:error, :unavailable},
+               {:capture_info, "capture-id"} => {:error, :not_found},
                {:export, 2} =>
                  {:ok,
                   JSON.encode!(%{
@@ -97,6 +120,11 @@ defmodule OpenDSC.Management.TestServices do
            [name: Provider]
          ]}
     })
+
+    start_supervised!(
+      {TelemetryMetricsPrometheus.Core,
+       [metrics: Metrics.metrics(), name: Metrics.reporter_name(), start_async: false]}
+    )
 
     start_supervised!(%{
       id: :opendsc_audit,

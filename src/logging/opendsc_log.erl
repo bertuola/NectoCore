@@ -22,7 +22,10 @@ configure() ->
 -doc "Build the normalized nested event envelope from internal flat context, applying only registered fields and their sensitivity policy. Returns an internal normalized map. Introduced in 0.1.0.".
 -spec event(binary(), map()) -> map().
 event(Name, Fields) ->
-    Registered = maps:with(opendsc_log_events:allowed_fields(), Fields),
+    Registered = maps:with(
+        opendsc_log_events:allowed_fields(),
+        maps:merge(Fields, opendsc_trace:current_ids())
+    ),
     Allowed = event_fields(Name, Registered),
     #{
         '$opendsc_normalized' => normalization_token(),
@@ -103,7 +106,11 @@ is_normalized(_) ->
 -doc "Emit the normalized event at its event-specific level and return ok. Unknown fields are discarded before Logger receives the report. Introduced in 0.1.0.".
 -spec emit(binary(), map()) -> ok.
 emit(Name, Fields) ->
-    logger:log(opendsc_log_events:level(Name, Fields), event(Name, Fields)).
+    logger:log(
+        opendsc_log_events:level(Name, Fields),
+        event(Name, Fields),
+        opendsc_trace:current_ids()
+    ).
 
 ensure_safety_filter() ->
     case logger:get_handler_config(default) of
@@ -226,12 +233,75 @@ configuration_event_fields(_, Fields) ->
     Fields.
 
 event_fields(Name, Fields) ->
-    management_event_fields(
-        Name,
-        policy_event_fields(
-            Name, configuration_event_fields(Name, lifecycle_event_fields(Name, Fields))
+    correlation_fields(
+        capture_event_fields(
+            Name,
+            management_event_fields(
+                Name,
+                policy_event_fields(
+                    Name, configuration_event_fields(Name, lifecycle_event_fields(Name, Fields))
+                )
+            )
         )
     ).
+
+capture_event_fields(Name, Fields) when
+    Name =:= <<"capture.started">>;
+    Name =:= <<"capture.stopped">>;
+    Name =:= <<"capture.deleted">>
+->
+    maps:filter(fun(Field, Value) -> valid_capture_field(Name, Field, Value) end, Fields);
+capture_event_fields(_, Fields) ->
+    Fields.
+
+valid_capture_field(_, capture_id, Value) ->
+    valid_hex_identifier(Value, 32);
+valid_capture_field(Name, peer_id, Value) when
+    Name =:= <<"capture.started">>; Name =:= <<"capture.stopped">>
+->
+    is_binary(Value) andalso byte_size(Value) > 0 andalso byte_size(Value) =< 128 andalso
+        unicode:characters_to_binary(Value, utf8, utf8) =:= Value andalso
+        lists:all(fun(C) -> C >= 32 andalso C =/= 127 end, binary_to_list(Value));
+valid_capture_field(<<"capture.started">>, masking_mode, Value) ->
+    lists:member(Value, [masked, unmasked_subscriber_ids]);
+valid_capture_field(<<"capture.started">>, duration_ms, Value) ->
+    is_integer(Value) andalso Value >= 1 andalso Value =< 300000;
+valid_capture_field(_, trace_id, Value) ->
+    valid_hex_identifier(Value, 32);
+valid_capture_field(_, span_id, Value) ->
+    valid_hex_identifier(Value, 16);
+valid_capture_field(<<"capture.stopped">>, reason, Value) ->
+    lists:member(Value, [
+        requested,
+        expired,
+        quota_exhausted,
+        writer_overflow,
+        redaction_failed,
+        storage_failed,
+        restart
+    ]);
+valid_capture_field(<<"capture.deleted">>, reason, Value) ->
+    lists:member(Value, [retention_expired, failed_capture_cleanup, restart_cleanup]);
+valid_capture_field(_, _, _) ->
+    false.
+
+correlation_fields(Fields) ->
+    maps:filter(
+        fun
+            (trace_id, Value) -> valid_hex_identifier(Value, 32);
+            (span_id, Value) -> valid_hex_identifier(Value, 16);
+            (_, _) -> true
+        end,
+        Fields
+    ).
+
+valid_hex_identifier(Value, Length) when is_binary(Value), byte_size(Value) =:= Length ->
+    lists:all(
+        fun(C) -> (C >= $0 andalso C =< $9) orelse (C >= $a andalso C =< $f) end,
+        binary_to_list(Value)
+    ) andalso lists:any(fun(C) -> C =/= $0 end, binary_to_list(Value));
+valid_hex_identifier(_, _) ->
+    false.
 
 management_event_fields(Name, Fields) when
     Name =:= <<"management.request">>;
@@ -288,6 +358,7 @@ management_operations() ->
     [
         <<"getLiveness">>,
         <<"getReadiness">>,
+        <<"getMetrics">>,
         <<"listPeers">>,
         <<"addPeer">>,
         <<"removePeer">>,

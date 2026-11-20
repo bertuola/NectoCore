@@ -76,7 +76,8 @@ management_release_artifact_contract() ->
     ReleaseRoot = filename:join([BuildRoot, "default", "rel", "opendsc"]),
     RelFile = filename:join([ReleaseRoot, "releases", "0.1.0", "opendsc.rel"]),
     {ok, [{release, {"opendsc", CoreVersion}, {erts, _}, Applications}]} = file:consult(RelFile),
-    Names = [Name || {Name, _} <- Applications],
+    ApplicationIdentities = [release_application_identity(Application) || Application <- Applications],
+    Names = [Name || {Name, _} <- ApplicationIdentities],
     ?assertEqual(length(Names), length(lists:usort(Names))),
     ?assertEqual(1, length([Name || Name <- Names, Name =:= opendsc])),
     {CoreBefore, [opendsc | AfterCore]} = lists:splitwith(
@@ -100,11 +101,15 @@ management_release_artifact_contract() ->
         {maps:get(name, Package), maps:get(version, Package)}
      || Package <- RuntimePackages ++ NativePackages
     ] ++ [{opendsc, CoreVersion} | ManagementApps],
-    ?assertEqual(lists:usort(ExpectedApplications), lists:sort(Applications)),
+    ?assertEqual(
+        lists:usort(ExpectedApplications),
+        lists:sort(ApplicationIdentities)
+    ),
+    ?assert(lists:member({opentelemetry, "1.7.0", temporary}, Applications)),
     NativeNames = [maps:get(name, Package) || Package <- NativePackages],
     lists:foreach(
         fun(#{name := Name, version := Version}) ->
-            ?assert(lists:member({Name, Version}, Applications)),
+            ?assert(lists:member({Name, Version}, ApplicationIdentities)),
             AppFile = filename:join([
                 ReleaseRoot,
                 "lib",
@@ -144,6 +149,11 @@ management_release_artifact_contract() ->
     ?assertNotEqual(nomatch, binary:match(ManagementHelp, <<"peers list">>)),
     {0, BackupHelp} = run_release_cli(filename:join([ReleaseRoot, "bin", "opendsc-backup"])),
     ?assertNotEqual(nomatch, binary:match(BackupHelp, <<"opendsc-backup restore">>)).
+
+release_application_identity({Name, Version}) ->
+    {Name, Version};
+release_application_identity({Name, Version, _Mode}) ->
+    {Name, Version}.
 
 management_root_manifest_contract(_Root) ->
     BuildRoot = release_build_root(),
@@ -232,7 +242,13 @@ management_stage_components_contract(Root) ->
         Tooling,
         ProjectSource
     ),
-    ?assertEqual(12, length(Components)),
+    ExpectedNames = [
+        atom_to_binary(Name)
+     || Name <-
+            [maps:get(name, Application), elixir, eex, logger] ++
+                [maps:get(name, Package) || Package <- RuntimePackages]
+    ],
+    ?assertEqual(lists:sort(ExpectedNames), lists:sort([maps:get(name, C) || C <- Components])),
     ?assert(lists:member(
         <<"opendsc_management">>,
         [maps:get(name, C) || C <- Components]
@@ -2109,6 +2125,11 @@ join_contract(Release) ->
         <<"erts">>,
         <<"17.1.1">>
     },
+    Enough = Runtime#{
+        name => <<"enough">>,
+        version => <<"0.1.0">>,
+        dependencies => []
+    },
     ?assertEqual(
         ok,
         opendsc_release_inventory_subject:reconcile_profile(
@@ -2118,9 +2139,15 @@ join_contract(Release) ->
                     purl => <<"pkg:hex/telemetry@1.4.2">>,
                     integrity => maps:get(integrity, Runtime),
                     dependencies => [<<"pkg:hex/enough@0.1.0">>]
+                },
+                #{
+                    name => <<"enough">>,
+                    purl => <<"pkg:hex/enough@0.1.0">>,
+                    integrity => maps:get(integrity, Enough),
+                    dependencies => []
                 }
             ],
-            [Runtime#{dependencies => [HexDependency, OtpDependency]}]
+            [Runtime#{dependencies => [HexDependency, OtpDependency]}, Enough]
         )
     ),
     Bom = opendsc_release_inventory_subject:bom(

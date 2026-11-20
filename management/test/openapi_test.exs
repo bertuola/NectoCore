@@ -40,8 +40,8 @@ defmodule OpenDSC.Management.OpenAPITest do
     assert length(inventory_ids) == length(Enum.uniq(inventory_ids))
     assert length(contract_ids) == length(Enum.uniq(contract_ids))
     assert length(inventory_ids) == 34
-    assert length(contract_ids) == 34
-    assert Enum.sort(contract_ids) == Enum.sort(inventory_ids)
+    assert length(contract_ids) == 35
+    assert Enum.sort(Enum.reject(contract_ids, &(&1 == "getMetrics"))) == Enum.sort(inventory_ids)
     assert File.read!(@canonical) == File.read!(@contract)
     assert File.read!(@canonical) == File.read!(@published)
   end
@@ -130,7 +130,12 @@ defmodule OpenDSC.Management.OpenAPITest do
         end
 
       entries = Enum.filter(cli_entries, &(&1.operation == operation_id))
-      refute entries == []
+
+      if operation["x-cli-available"] == false do
+        assert entries == []
+      else
+        refute entries == []
+      end
 
       for entry <- entries do
         assert entry.path == path
@@ -149,8 +154,9 @@ defmodule OpenDSC.Management.OpenAPITest do
   test "CLI contract documents every REST method and path", %{document: document} do
     contract_routes =
       for {path, item} <- document["paths"],
-          {method, _operation} <- item,
+          {method, operation} <- item,
           method in ["get", "post", "put", "delete"],
+          operation["x-cli-available"] != false,
           do: {method, "/v1" <> path}
 
     cli_routes =
@@ -225,7 +231,11 @@ defmodule OpenDSC.Management.OpenAPITest do
         refute successes == []
 
         for {_, response} <- successes do
-          assert response["content"]["application/json"]["schema"]["$ref"]
+          if operation["operationId"] == "getMetrics" do
+            assert response["content"]["text/plain"]["schema"]["type"] == "string"
+          else
+            assert response["content"]["application/json"]["schema"]["$ref"]
+          end
         end
       end
 
@@ -252,6 +262,32 @@ defmodule OpenDSC.Management.OpenAPITest do
                  "#/components/schemas/Problem"
       end
     end
+  end
+
+  test "F17 scrape and capture operations describe their successful provider schemas", %{
+    document: document
+  } do
+    assert document["paths"]["/metrics"]["get"]["x-required-role"] == "viewer"
+    refute document["paths"]["/metrics"]["get"]["x-audit-required"]
+    assert document["paths"]["/metrics"]["get"]["responses"]["200"]["content"]["text/plain"]
+
+    start = document["paths"]["/captures"]["post"]
+
+    assert start["responses"]["201"]["content"]["application/json"]["schema"]["$ref"] ==
+             "#/components/schemas/CaptureStarted"
+
+    assert start["requestBody"]["content"]["application/json"]["schema"]["$ref"] ==
+             "#/components/schemas/CaptureRequest"
+
+    assert start["x-audit-required"]
+
+    stop = document["paths"]["/captures/{capture_id}"]["delete"]
+
+    assert stop["responses"]["200"]["content"]["application/json"]["schema"]["$ref"] ==
+             "#/components/schemas/CaptureStopped"
+
+    assert hd(document["paths"]["/captures/{capture_id}"]["parameters"])["schema"]["pattern"] ==
+             "^[0-9a-f]{32}$"
   end
 
   test "all local references resolve, including request and error schemas", %{document: document} do

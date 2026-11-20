@@ -5,18 +5,32 @@ runtime_pin_test() ->
     {ok, [Tooling]} = file:consult("config/tooling.lock"),
     {ok, Config} = file:consult("rebar.config"),
     Pins = maps:get(runtime_packages, Tooling),
-    ExpectedDeps = [{maps:get(name, Pin), maps:get(version, Pin)} || Pin <- Pins],
+    DirectPins = maps:get(runtime_dependencies, Tooling),
+    ExpectedDeps = [{maps:get(name, Pin), maps:get(version, Pin)} || Pin <- DirectPins],
     ?assertEqual(ExpectedDeps, proplists:get_value(deps, Config)),
     {ok, [{"1.2.0", Entries}, Attributes]} = file:consult("rebar.lock"),
-    ExpectedEntries = [
-        {
-            atom_to_binary(Name),
-            {pkg, atom_to_binary(Name), list_to_binary(Version)},
-            0
-        }
+    ExpectedPackages = [
+        {atom_to_binary(Name), list_to_binary(Version)}
+     || #{name := Name, version := Version} <- Pins
+    ],
+    ActualPackages = [
+        {Name, Version}
+     || {Name, {pkg, PackageName, Version}, Depth} <- Entries,
+        is_binary(PackageName),
+        is_integer(Depth),
+        Depth >= 0
+    ],
+    ?assertEqual(length(Entries), length(ActualPackages)),
+    ?assertEqual(lists:sort(ExpectedPackages), lists:sort(ActualPackages)),
+    DirectPackages = [{Name, Version} || {Name, {pkg, _, Version}, 0} <- Entries],
+    ExpectedDirectPackages = [
+        {atom_to_binary(Name), list_to_binary(Version)}
      || {Name, Version} <- ExpectedDeps
     ],
-    ?assertEqual(lists:sort(ExpectedEntries), lists:sort(Entries)),
+    ?assertEqual(
+        lists:sort(ExpectedDirectPackages),
+        lists:sort(DirectPackages)
+    ),
     Hashes = maps:from_list(proplists:get_value(pkg_hash_ext, Attributes)),
     ExpectedHashes = [
         {Name, Version, maps:get(checksum, Pin)}
@@ -24,7 +38,7 @@ runtime_pin_test() ->
     ],
     ActualHashes = [
         {Name, Version, binary_to_list(string:lowercase(maps:get(atom_to_binary(Name), Hashes)))}
-     || {Name, Version} <- ExpectedDeps
+     || #{name := Name, version := Version} <- Pins
     ],
     ?assertEqual(lists:sort(ExpectedHashes), lists:sort(ActualHashes)),
     {ok, [{application, opendsc, App}]} = file:consult("src/opendsc.app.src"),

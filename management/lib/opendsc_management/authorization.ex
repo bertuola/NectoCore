@@ -28,7 +28,7 @@ defmodule OpenDSC.Management.Authorization do
     with {:ok, ^user} <- Input.identifier(user),
          {:ok, ^token} <- Input.identifier(token),
          {:ok, %{minimum_role: minimum}} <- Operations.policy(operation),
-         true <- @rank[role] >= @rank[minimum],
+         true <- role_allowed?(role, operation, minimum),
          true <- capture_allowed?(actor, operation, context) do
       :ok
     else
@@ -37,6 +37,10 @@ defmodule OpenDSC.Management.Authorization do
   end
 
   def authorize(_, _, _), do: {:error, :forbidden}
+
+  defp role_allowed?(:viewer, "getMetrics", :viewer), do: true
+  defp role_allowed?(_, "getMetrics", _), do: false
+  defp role_allowed?(role, _, minimum), do: @rank[role] >= @rank[minimum]
 
   defp capture_allowed?(%{role: :administrator}, _, _), do: true
 

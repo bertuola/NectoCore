@@ -328,9 +328,22 @@ start_direct_node(Options) ->
     %% The peers in this node still need the Diameter codec's sequence table.
     {ok, _} = application:ensure_all_started(diameter),
     Root = private_root(),
+    CaptureDirectory = filename:join(Root, "captures"),
+    ok = file:make_dir(CaptureDirectory),
+    ok = file:change_mode(CaptureDirectory, 8#700),
     Fixture = Options#{
         directory => Root,
-        environment => application:get_all_env(opendsc)
+        environment => lists:keystore(
+            capture_directory,
+            1,
+            lists:keystore(
+                capture_storage_quota_bytes,
+                1,
+                application:get_all_env(opendsc),
+                {capture_storage_quota_bytes, 1048576}
+            ),
+            {capture_directory, CaptureDirectory}
+        )
     },
     Parent = self(),
     Runner = spawn(fun() ->

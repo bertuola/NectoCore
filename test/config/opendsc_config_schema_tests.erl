@@ -1472,6 +1472,95 @@ bootstrap_state_history_retry_and_catalogue_test() ->
         )
     end).
 
+capture_bootstrap_settings_test() ->
+    opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
+        Base = (bootstrap(Fixture))#{capture_directory => <<"/tmp/opendsc-captures">>},
+        ?assertMatch(
+            {error, #{setting := capture_storage_quota_bytes}},
+            opendsc_config:bootstrap(maps:remove(capture_storage_quota_bytes, Base))
+        ),
+        ?assertMatch(
+            {error, #{setting := capture_directory}},
+            opendsc_config:bootstrap(
+                maps:remove(capture_directory, Base#{capture_storage_quota_bytes => 1024})
+            )
+        ),
+        {ok, Default} = opendsc_config:bootstrap(Base#{capture_storage_quota_bytes => 1024}),
+        ?assertEqual(86400000, maps:get(capture_retention_ms, Default)),
+        ?assertEqual(1024, maps:get(capture_storage_quota_bytes, Default)),
+        {ok, Minimum} = opendsc_config:bootstrap(
+            Base#{capture_storage_quota_bytes => 1, capture_retention_ms => 1}
+        ),
+        ?assertEqual(1, maps:get(capture_retention_ms, Minimum)),
+        {ok, Maximum} = opendsc_config:bootstrap(
+            Base#{capture_storage_quota_bytes => 1, capture_retention_ms => 604800000}
+        ),
+        ?assertEqual(604800000, maps:get(capture_retention_ms, Maximum)),
+        lists:foreach(
+            fun(Quota) ->
+                ?assertMatch(
+                    {error, #{setting := capture_storage_quota_bytes}},
+                    opendsc_config:bootstrap(Base#{capture_storage_quota_bytes => Quota})
+                )
+            end,
+            [0, -1, false, 1.5, <<"1024">>, undefined]
+        ),
+        lists:foreach(
+            fun(Retention) ->
+                ?assertMatch(
+                    {error, #{setting := capture_retention_ms}},
+                    opendsc_config:bootstrap(
+                        Base#{capture_storage_quota_bytes => 1, capture_retention_ms => Retention}
+                    )
+                )
+            end,
+            [0, -1, 604800001, false, 1.5, <<"86400000">>]
+        ),
+        lists:foreach(
+            fun(Directory) ->
+                ?assertMatch(
+                    {error, #{setting := capture_directory}},
+                    opendsc_config:bootstrap(
+                        Base#{
+                            capture_storage_quota_bytes => 1,
+                            capture_directory => Directory
+                        }
+                    )
+                )
+            end,
+            [<<"relative">>, <<"/tmp/", 0>>, filename:join(code:lib_dir(opendsc), "captures")]
+        ),
+        {ok, TlsExporter} = opendsc_config:bootstrap(
+            Base#{
+                capture_storage_quota_bytes => 1,
+                otlp_endpoint => <<"https://collector.example:4318/v1/traces">>,
+                otlp_authorization_secret_ref => <<"OPENDSC_OTLP_AUTHORIZATION">>
+            }
+        ),
+        ?assertEqual(
+            <<"https://collector.example:4318/v1/traces">>,
+            maps:get(otlp_endpoint, TlsExporter)
+        ),
+        ?assertMatch(
+            {error, #{setting := otlp_endpoint}},
+            opendsc_config:bootstrap(
+                Base#{
+                    capture_storage_quota_bytes => 1,
+                    otlp_endpoint => <<"http://collector.example:4318/v1/traces">>
+                }
+            )
+        ),
+        ?assertMatch(
+            {error, #{setting := otlp_authorization_secret_ref}},
+            opendsc_config:bootstrap(
+                Base#{
+                    capture_storage_quota_bytes => 1,
+                    otlp_authorization_secret_ref => <<"raw-bearer-secret">>
+                }
+            )
+        )
+    end).
+
 application_modules_bootstrap_test() ->
     opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
         Base = bootstrap(Fixture),
@@ -1855,5 +1944,7 @@ bootstrap(#{config_state_dir := State, peers_file := Primary}) ->
         origin_realm => <<"example.net">>,
         listen_address => <<"127.0.0.1">>,
         peers_file => Primary,
-        config_state_dir => State
+        config_state_dir => State,
+        capture_directory => <<"/tmp/opendsc-captures">>,
+        capture_storage_quota_bytes => 1073741824
     }.

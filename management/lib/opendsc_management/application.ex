@@ -21,6 +21,7 @@ defmodule OpenDSC.Management.Application do
 
   use Application
   alias OpenDSC.Management.{Bootstrap, Core, Endpoint, Runtime, TLS}
+  alias OpenDSC.Management.Observability.Metrics
 
   @doc "Start from release settings; fail before binding on invalid or unavailable prerequisites."
   @impl true
@@ -76,6 +77,8 @@ defmodule OpenDSC.Management.Application do
         end)
 
       children = [
+        {TelemetryMetricsPrometheus.Core,
+         [metrics: Metrics.metrics(), name: Metrics.reporter_name(), start_async: false]},
         {Runtime, {config, provider}},
         Supervisor.child_spec({Bandit, options}, id: :listener)
       ]

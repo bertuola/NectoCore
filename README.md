@@ -45,10 +45,10 @@ The roadmap builds the routing agent (DRA) first and adds the edge (DEA) functio
 | F14 | Topology hiding                                  | Not started                                                    |
 | F15 | Management API and CLI                           | In progress; release integration and acceptance gates open    |
 | F16 | REST backend interface                           | Not started                                                    |
-| F17 | Observability: metrics, pcap export, tracing     | Not started                                                    |
+| F17 | Observability: metrics, pcap export, tracing     | In progress |
 | F18 | S13/S13' equipment identity check                | Not started                                                    |
 | F19 | Cx (IMS CSCF to HSS)                             | Not started                                                    |
-| F20 | Sh (application server to HSS)                   | Not started                                                    |
+| F20 | Sh (application server to HSS)                     | Specification, plan, and tasks prepared; analysis follow-ups pending; implementation not started |
 | F21 | SLg (location services, GMLC to MME)             | Not started                                                    |
 | F22 | SLh (location services, GMLC to HSS)             | Not started                                                    |
 | F23 | Gy/Ro online charging                            | Not started                                                    |

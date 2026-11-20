@@ -68,6 +68,74 @@ event_registry_contract() ->
     ),
     ?assertEqual(info, opendsc_log_events:level(<<"unknown.synthetic">>, #{})).
 
+capture_events_and_trace_correlation_are_allowlisted_test() ->
+    Secret = <<"synthetic-capture-path-and-packet-secret">>,
+    CaptureId = binary:copy(<<"a">>, 32),
+    TraceId = binary:copy(<<"b">>, 32),
+    SpanId = binary:copy(<<"c">>, 16),
+    Started = opendsc_log:event(<<"capture.started">>, #{
+        capture_id => CaptureId,
+        peer_id => <<"configured-peer">>,
+        masking_mode => masked,
+        duration_ms => 60000,
+        trace_id => TraceId,
+        span_id => SpanId,
+        path => <<"/tmp/secret.pcapng">>,
+        payload => Secret,
+        packet => Secret,
+        session_id => Secret,
+        avp_value => Secret
+    }),
+    Details = maps:get(details, Started),
+    ?assertEqual(CaptureId, maps:get(capture_id, Details)),
+    ?assertEqual(<<"configured-peer">>, maps:get(id, maps:get(peer, Started))),
+    ?assertEqual(TraceId, maps:get(trace_id, Details)),
+    ?assertEqual(SpanId, maps:get(span_id, Details)),
+    ?assertEqual(60000, maps:get(duration_ms, Details)),
+    ?assertNot(maps:is_key(path, Details)),
+    ?assertEqual(
+        nomatch,
+        binary:match(term_to_binary(Started), Secret)
+    ),
+    lists:foreach(
+        fun({Name, Fields, Expected}) ->
+            {ok, Definition} = opendsc_log_events:lookup(Name),
+            ?assertEqual(
+                lists:sort(Expected),
+                lists:sort([Field || {Field, _} <- maps:get(fields, Definition)])
+            ),
+            Event = opendsc_log:event(Name, Fields),
+            ?assertEqual(
+                nomatch,
+                binary:match(term_to_binary(Event), Secret)
+            )
+        end,
+        [
+            {
+                <<"capture.stopped">>,
+                #{capture_id => CaptureId, peer_id => <<"configured-peer">>, reason => expired},
+                [capture_id, peer_id, reason]
+            },
+            {
+                <<"capture.deleted">>,
+                #{capture_id => CaptureId, reason => retention_expired},
+                [capture_id, reason]
+            }
+        ]
+    ),
+    Invalid = opendsc_log:event(<<"capture.started">>, #{
+        capture_id => CaptureId,
+        trace_id => binary:copy(<<"A">>, 32),
+        span_id => <<0:128>>,
+        path => Secret,
+        payload => Secret
+    }),
+    InvalidDetails = maps:get(details, Invalid),
+    ?assertNot(maps:is_key(trace_id, InvalidDetails)),
+    ?assertNot(maps:is_key(span_id, InvalidDetails)),
+    ?assertNot(maps:is_key(path, InvalidDetails)),
+    ?assertEqual(nomatch, binary:match(term_to_binary(Invalid), Secret)).
+
 event_preservation_and_privacy_test() ->
     with_capture(fun() ->
         Secret = <<"synthetic-secret-IMSI">>,
@@ -601,6 +669,9 @@ expected_events() ->
         <<"backend.failed">>,
         <<"backend.request.delivered">>,
         <<"backend.request.sent">>,
+        <<"capture.deleted">>,
+        <<"capture.started">>,
+        <<"capture.stopped">>,
         <<"config.bootstrap_invalid">>,
         <<"config.applied">>,
         <<"config.rejected">>,
@@ -679,7 +750,7 @@ source_event_names(Contents) ->
     case
         re:run(
             Contents,
-            <<"<<\"((?:alarm|backend|config|diameter|node|management|authorization|audit)\\.[a-zA-Z0-9_.]+)\">>">>,
+            <<"<<\"((?:alarm|backend|capture|config|diameter|node|management|authorization|audit)\\.[a-zA-Z0-9_.]+)\">>">>,
             [global, {capture, [1], binary}]
         )
     of

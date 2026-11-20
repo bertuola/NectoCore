@@ -7,9 +7,10 @@ logging, the locally implemented F5 alarm subsystem, the F6 routing
 implementation with focused OTP 29.1.2 verification, F10 configuration work
 in progress, the F11 local lifecycle, backup and release workflow, and the
 implemented portions of F12 partner screening and independent role selection,
-and the in-progress F13 hosted-backend path. F10, F12, F13, Linux/release and
-local synthetic/loopback acceptance remain open; independent-stack
-interoperability is optional.
+the in-progress F13 hosted-backend path, and the implemented F17 metrics,
+capture and tracing foundations. F10, F12, F13, F17, Linux/release and local
+synthetic/loopback acceptance remain open; independent-stack interoperability
+is optional.
 It is an engineering threat model, not a penetration-test report,
 a certification, or a claim of conformance to GSMA FS.19. FS.19
 interconnect screening concerns inform the threat themes below; F1 does not
@@ -249,16 +250,23 @@ events prove adapter ordering/privacy, not host journal durability. Deployment
 still requires the isolated proof's namespace/broker permissions and release
 acceptance; shared-host configuration is not changed by management tests.
 
-No reviewed F14 topology/key or F17 capture provider exists in this build.
-Authorized attempts report `unsupported_capability`; operators cannot stop
-captures without authoritative owner/masking state, so stop fails closed.
-No accepted capture payload, synthetic ownership, key metadata, expiry state
-or successful engine result is invented. These explicit unavailable outcomes
-are the F15 contract and do not make F14/F17 provider implementation an F15
-acceptance gate. Complete CLI/release, whole-feature privacy/parity and host
-acceptance remain open. TLS and bounded inputs are not management request-rate
-or aggregate-concurrency limits.
-The future F17 contract requires an explicit 1000-300000 ms duration for
-administrator unmasked capture, further constrained by provider limits;
-60000 ms is the masked default. F17 must enforce expiry, not a management
-timer or an implicit unmasked default.
+F14 topology hiding remains unimplemented. F17 now has a core capture provider
+and role/audit-checked F15 start/stop adapters. Captures use a required finite
+quota, protected local files, bounded expiry/retention, restart cleanup and
+payload-free lifecycle events. Masked capture is default; unmasked
+subscriber-ID capture is administrator-only, requires an explicit bounded
+duration and audit admission, and never disables authentication-material
+zeroing. Native TCP/SCTP decoding remains a required acceptance gate and is
+not claimed when `tshark` is unavailable.
+
+F17 metrics are served on the authenticated management TLS listener with
+viewer access; labels are constrained to configured values and fixed result
+classes. Tracing uses manual allowlisted attributes and an optional protected
+HTTPS OTLP endpoint with a deployment environment-secret reference. The
+bounded asynchronous exporter may lose spans on failure, but must not block or
+change Diameter behavior. Subscriber identifiers, raw Session-Id, AVP values,
+payloads, endpoint addresses and credentials are excluded from trace and metric
+data. The Session-Id hash remains correlation data, not anonymization. F17
+whole-feature, native decode, Linux/release and ordered acceptance remain
+open. TLS and bounded inputs are not management request-rate or aggregate-
+concurrency limits.

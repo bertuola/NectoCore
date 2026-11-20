@@ -1,8 +1,9 @@
 # Internal architecture
 
 This page describes the current single-node implementation, including F10
-runtime-configuration work in progress. F10 acceptance, independent
-interoperability and production deployment remain open.
+runtime-configuration and F17 observability work in progress. F10/F17
+acceptance, independent interoperability and production deployment remain
+open.
 
 ## Source layout
 
@@ -25,10 +26,15 @@ opendsc_app
 └── opendsc_sup (rest_for_one; intensity 3 in 10 seconds)
     ├── opendsc_config_guard (lifecycle guard)
     ├── opendsc_config (single configuration writer)
+    ├── opendsc_state_store_ets
+    ├── opendsc_backend_store
     ├── opendsc_registry (gen_server; owns private ETS)
     ├── opendsc_alarm_sup (Linux)
-    └── opendsc_service (gen_server; owns the Diameter service)
-        └── OTP diameter peer FSMs and TCP/SCTP transports
+    ├── opendsc_backend_health (Linux)
+    ├── opendsc_service (gen_server; owns the Diameter service)
+    │   └── OTP diameter peer FSMs and TCP/SCTP transports
+    ├── opendsc_audit_sup (Linux)
+    └── opendsc_capture (final Linux child; failure cannot restart Diameter)
 ```
 
 `opendsc_app` saves the current default logger formatter and primary level,
@@ -86,6 +92,14 @@ ordinary stale-configuration recovery.
   transaction store. Route timeouts default to 1000 ms (100..5000) per
   attempt; there is no total deadline. Connection retries are always enabled,
   while timeout and E-bit/exact-base-Result-Code retries are route opt-ins.
+- `opendsc_trace` uses a dedicated always-on OpenTelemetry provider, bounded
+  asynchronous OTLP/HTTP export, and explicit context attach/detach across
+  relay and backend workers. Only configured peer/application/command values,
+  fixed outcomes and a SHA-256 Session-Id hash are eligible span attributes.
+  The exporter endpoint and authorization secret reference come from the
+  validated bootstrap snapshot; the secret value is read from the deployment
+  environment and is never logged or exported as telemetry. `opendsc_log`
+  adds canonical trace/span IDs only while a valid span is active.
 
 The registry's connection records distinguish configured peer identity from
 CER/CEA-observed identity and actual socket endpoints. Missing values remain

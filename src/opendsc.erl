@@ -14,7 +14,18 @@
 -include_lib("diameter/include/diameter.hrl").
 %% Diameter map-format messages are intentionally improper lists with a map tail.
 -dialyzer({nowarn_function, diameter_message/2}).
--export([start/0, stop/0, status/0, request/5, audit_history/1, peers/0]).
+-export([
+    start/0,
+    stop/0,
+    status/0,
+    request/5,
+    audit_history/1,
+    peers/0,
+    metrics_snapshot/0,
+    start_capture/4,
+    stop_capture/3,
+    capture_info/1
+]).
 -export_type([readiness_reason/0]).
 -export_type([request_options/0, request_result/0]).
 
@@ -24,6 +35,8 @@
 -type request_options() :: [{timeout, pos_integer()}].
 -doc "Successful request answer or an explicit failure reason.".
 -type request_result() :: {ok, opendsc_backend:message()} | {error, term()}.
+-doc "Capture mode accepted by the audited capture provider.".
+-type capture_mode() :: masked | unmasked_subscriber_ids.
 
 -doc "Start OpenDSC and its OTP dependencies, returning only after configuration startup enables dispatch; repeated start is idempotent. Introduced in 0.1.0.".
 -spec start() -> ok | {error, term()}.
@@ -112,6 +125,35 @@ status() ->
     end.
 
 -doc """
+Start a finite capture for one configured peer. `OwnerId` and `Mode` must
+come from the authenticated management operation; unmasked mode is restricted
+to an audited administrator action. A masked duration of `undefined` selects
+the documented 60-second default. Introduced in 0.1.0.
+""".
+-spec start_capture(binary(), binary(), capture_mode(), pos_integer() | undefined) ->
+    {ok, map()} | {error, term()}.
+start_capture(PeerId, OwnerId, Mode, DurationMs) ->
+    opendsc_capture:start_capture(PeerId, OwnerId, Mode, DurationMs).
+
+-doc """
+Stop a capture for its authenticated owner or an administrator-authorized
+override. `IsAdministrator` is trusted adapter state, never request input.
+Introduced in 0.1.0.
+""".
+-spec stop_capture(binary(), binary(), boolean()) -> {ok, map()} | {error, term()}.
+stop_capture(CaptureId, OwnerId, IsAdministrator) ->
+    opendsc_capture:stop_capture(CaptureId, OwnerId, IsAdministrator).
+
+-doc """
+Read authoritative owner and masking metadata for a capture through the
+trusted management provider. The HTTP API does not expose this information.
+Introduced in 0.1.0.
+""".
+-spec capture_info(binary()) -> {ok, map()} | {error, term()}.
+capture_info(CaptureId) ->
+    opendsc_capture:capture_info(CaptureId).
+
+-doc """
 Return all configured peers with allowlisted configuration and observed live
 state under one F10 version. The configured view includes its persisted
 `enabled` flag and a separate `administrative_state`; disabled peers always
@@ -142,6 +184,103 @@ peers() ->
         _ ->
             {error, unavailable}
     end.
+
+-doc """
+Return one version-consistent, privacy-bounded snapshot for observability.
+Only configured peer IDs, application aliases, fixed peer states, alarm
+severity counts and the configuration version are included. Source failures
+are tagged and never replaced with empty snapshots. Introduced in 0.1.0.
+""".
+-spec metrics_snapshot() ->
+    {ok, #{
+        version := pos_integer(),
+        configured_peer_ids := [binary()],
+        application_aliases := [atom()],
+        peer_states := [map()],
+        alarm_counts := map()
+    }}
+    | {error, {snapshot_unavailable, configuration | peers | alarms}}.
+metrics_snapshot() ->
+    case opendsc_config:snapshot() of
+        {ok, #{
+            version := Version,
+            routing := #{application_modules := ApplicationModules},
+            operational := #{peers := ConfiguredPeers}
+        }} ->
+            metrics_peer_snapshot(
+                Version, ConfiguredPeers, ApplicationModules
+            );
+        _ ->
+            {error, {snapshot_unavailable, configuration}}
+    end.
+
+metrics_peer_snapshot(Version, ConfiguredPeers, ApplicationModules) ->
+    case peers() of
+        {ok, #{version := Version, items := PeerViews}} ->
+            case metrics_peer_states(PeerViews) of
+                {ok, PeerStates} ->
+                    metrics_alarm_snapshot(
+                        Version, ConfiguredPeers, ApplicationModules, PeerStates
+                    );
+                error ->
+                    {error, {snapshot_unavailable, peers}}
+            end;
+        _ ->
+            {error, {snapshot_unavailable, peers}}
+    end.
+
+metrics_alarm_snapshot(Version, ConfiguredPeers, ApplicationModules, PeerStates) ->
+    case opendsc_alarm:active() of
+        Alarms when is_list(Alarms) ->
+            case metrics_alarm_counts(Alarms) of
+                {ok, AlarmCounts} ->
+                    case opendsc_config:snapshot() of
+                        {ok, #{version := Version}} ->
+                            {ok, #{
+                                version => Version,
+                                configured_peer_ids => [
+                                    maps:get(id, Peer)
+                                 || Peer <- ConfiguredPeers
+                                ],
+                                application_aliases => [
+                                    maps:get(alias, Application)
+                                 || Application <- maps:values(ApplicationModules)
+                                ],
+                                peer_states => PeerStates,
+                                alarm_counts => AlarmCounts
+                            }};
+                        _ ->
+                            {error, {snapshot_unavailable, configuration}}
+                    end;
+                error ->
+                    {error, {snapshot_unavailable, alarms}}
+            end;
+        _ ->
+            {error, {snapshot_unavailable, alarms}}
+    end.
+
+metrics_peer_states(PeerViews) when is_list(PeerViews) ->
+    try
+        {ok, [
+            #{peer_id => maps:get(id, maps:get(configured, Peer)), state => maps:get(state, Peer)}
+         || Peer <- PeerViews
+        ]}
+    catch
+        error:{badkey, _} -> error
+    end.
+
+metrics_alarm_counts(Alarms) ->
+    Initial = #{critical => 0, major => 0, minor => 0, warning => 0},
+    lists:foldl(
+        fun
+            (#{severity := Severity}, {ok, Counts}) when is_map_key(Severity, Counts) ->
+                {ok, Counts#{Severity := maps:get(Severity, Counts) + 1}};
+            (_, _) ->
+                error
+        end,
+        {ok, Initial},
+        Alarms
+    ).
 
 peer_view_sources() ->
     {whereis(opendsc_config), whereis(opendsc_registry), whereis(opendsc_service)}.
@@ -285,9 +424,17 @@ service_request(
             ),
             case encode_application_request(Dictionary, ApplicationId, Message) of
                 {ok, Packet} ->
+                    RequestStarted = erlang:monotonic_time(microsecond),
+                    MetricDimensions = outbound_metric_dimensions(Application, Command),
+                    telemetry:execute(
+                        [opendsc, diameter, request],
+                        #{count => 1},
+                        MetricDimensions
+                    ),
                     Result = tracked_backend_request(
                         Service, LocalIdentity, Application, Dictionary, Packet, Timeout
                     ),
+                    emit_outbound_answer_metrics(Result, MetricDimensions, RequestStarted),
                     opendsc_log:emit(<<"backend.request.sent">>, #{
                         backend_id => maps:get(id, Backend),
                         application_id => ApplicationId,
@@ -301,6 +448,50 @@ service_request(
         {error, _} = Error ->
             Error
     end.
+
+outbound_metric_dimensions(Application, Command) ->
+    case opendsc_config:snapshot() of
+        {ok, #{
+            routing := #{application_modules := Modules},
+            operational := #{peers := Peers}
+        }} ->
+            opendsc_metrics:normalize_dimensions(
+                #{
+                    peer_id => <<"unknown">>,
+                    application => Application,
+                    command => Command
+                },
+                #{
+                    peer_ids => [maps:get(id, Peer) || Peer <- Peers],
+                    applications => [
+                        maps:get(alias, Module)
+                     || Module <- maps:values(Modules)
+                    ],
+                    commands => [Command]
+                }
+            );
+        _ ->
+            opendsc_metrics:normalize_dimensions(#{}, #{
+                peer_ids => [],
+                applications => [],
+                commands => []
+            })
+    end.
+
+emit_outbound_answer_metrics({ok, [_Command | Avps]}, Dimensions, Started) when
+    is_map(Avps)
+->
+    ResultClass = opendsc_metrics:result_code_class(maps:get('Result-Code', Avps, undefined)),
+    Tags = Dimensions#{result_code_class => ResultClass},
+    telemetry:execute([opendsc, diameter, answer], #{count => 1}, Tags),
+    Duration = max(0, erlang:monotonic_time(microsecond) - Started) / 1000000,
+    telemetry:execute(
+        [opendsc, diameter, answer_latency],
+        #{duration => Duration},
+        Tags
+    );
+emit_outbound_answer_metrics(_, _, _) ->
+    ok.
 
 application_binding(Application, Config) ->
     case

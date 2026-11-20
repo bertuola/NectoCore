@@ -90,10 +90,13 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
 
     state = Path.join(directory, "state")
     backup_directory = Path.join(directory, "backups")
+    capture_directory = Path.join(directory, "captures")
     File.mkdir!(state)
     File.mkdir!(backup_directory)
+    File.mkdir!(capture_directory)
     File.chmod!(state, 0o700)
     File.chmod!(backup_directory, 0o700)
+    File.chmod!(capture_directory, 0o700)
 
     primary = Path.join(directory, "peers.json")
     bootstrap_file = Path.join(directory, "sys.config")
@@ -126,7 +129,9 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
         config_state_dir: String.to_charlist(state),
         backup_directory: String.to_charlist(backup_directory),
         backup_key_file: String.to_charlist(key_file),
-        backup_bootstrap_file: String.to_charlist(bootstrap_file)
+        backup_bootstrap_file: String.to_charlist(bootstrap_file),
+        capture_directory: String.to_charlist(capture_directory),
+        capture_storage_quota_bytes: 1_048_576
       })
 
     {:ok, store} =
@@ -2273,7 +2278,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     assert audit_problem["code"] == "audit_unavailable"
   end
 
-  test "every absent F14 and F17 capability matches REST and HTTPS CLI outcomes by role", %{
+  test "every absent F14 capability matches REST and HTTPS CLI outcomes by role", %{
     admin: admin,
     admin_token: admin_token,
     operator_token: operator_token,
@@ -2295,10 +2300,6 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
        [:viewer, :operator, :administrator], nil, false},
       {:put, "/v1/policies/topology-hiding", ~w(topology replace),
        "replaceTopologyHidingPolicies", [:administrator], version, true},
-      {:post, "/v1/captures", ~w(capture start), "startCapture", [:operator, :administrator], nil,
-       true},
-      {:delete, "/v1/captures/capture-1", ~w(capture stop capture-1), "stopCapture",
-       [:administrator], nil, true},
       {:get, "/v1/keys", ~w(keys list), "listKeyMetadata", [:administrator], nil, true},
       {:post, "/v1/keys/rotate", ~w(keys rotate), "rotateKey", [:administrator], version, true}
     ]

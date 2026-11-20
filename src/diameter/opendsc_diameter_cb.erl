@@ -19,6 +19,7 @@
     "| backends[].alarm_window_ms | peer_file | Integer (ms) | 60000 | 1 through 86400000; rolling window for both thresholds | hot | document rejection |\n"
 >>.
 -include_lib("diameter/include/diameter.hrl").
+-define(METRIC_BACKEND_ANSWER_KEY, {?MODULE, metric_backend_answer}).
 -export([
     capabilities/2,
     disconnect/4,
@@ -117,8 +118,11 @@ disconnect(_Reason, _Ref, _Peer, Timeout) ->
 -doc "Diameter peer_up/3 callback: record the admitted owner in the registry and return the callback state unchanged. Introduced in 0.1.0.".
 peer_up(_Service, {Owner, _Caps}, State) ->
     case peer_up_gate(Owner) of
-        continue -> ok = opendsc_registry:peer_up(Owner);
-        defer -> ok
+        continue ->
+            ok = opendsc_registry:peer_up(Owner),
+            label_peer_process(Owner);
+        defer ->
+            ok
     end,
     State.
 -doc "Diameter peer_down/3 callback: notify the registry that the configured peer went down and leave callback state unchanged. Introduced in 0.1.0.".
@@ -139,7 +143,15 @@ handle_answer(_, _, _, _) -> {error, requests_disabled}.
 -doc "Diameter handle_error/4 callback: return the supplied callback error without transforming it. Introduced in 0.1.0.".
 handle_error(Reason, _, _, _) -> {error, Reason}.
 -doc "Diameter handle_request/3 callback: reject application requests with 3002, preserve mandatory protocol errors and proxy AVPs, and emit only a payload-free rejection event. Introduced in 0.1.0.".
-handle_request(#diameter_packet{header = H, errors = Errors} = Packet, _, {Owner, Caps}) ->
+handle_request(#diameter_packet{} = Packet, Service, {Owner, _Caps} = Peer) ->
+    opendsc_trace:with_span(
+        <<"opendsc.request">>,
+        trace_root_attributes(Owner, Packet),
+        fun(_) -> handle_unrouted_request(Packet, Service, Peer) end
+    ).
+
+handle_unrouted_request(#diameter_packet{header = H, errors = Errors} = Packet, _, {Owner, Caps}) ->
+    capture_callback_packet(Owner, Packet, ingress),
     Result =
         case [error_code(E) || E <- Errors, error_code(E) =/= 3001] of
             [] when H#diameter_header.is_error -> 3008;
@@ -162,15 +174,44 @@ handle_request(#diameter_packet{header = H, errors = Errors} = Packet, _, {Owner
                 Packet#diameter_packet.avps
             )
     of
-        true -> request_answer(Packet, Caps, Result);
+        true -> request_answer(Packet, Caps, Result, Owner);
         false -> {answer_message, Result}
+    end.
+
+trace_root_attributes(
+    Owner,
+    #diameter_packet{
+        header = #diameter_header{application_id = ApplicationId, cmd_code = CommandCode}
+    } = Packet
+) ->
+    Dimensions = metric_dimensions(Owner, ApplicationId, CommandCode),
+    Attributes0 = #{<<"stage">> => request},
+    Attributes1 = trace_dimension(<<"peer.id">>, peer_id, Dimensions, Attributes0),
+    Attributes2 = trace_dimension(<<"application">>, application, Dimensions, Attributes1),
+    Attributes3 = trace_dimension(<<"command">>, command, Dimensions, Attributes2),
+    case maps:get(session_id_hash, opendsc_routing:context(Packet), null) of
+        Hash when is_binary(Hash), byte_size(Hash) =:= 64 ->
+            Attributes3#{<<"session.id_hash">> => Hash};
+        _ ->
+            Attributes3
+    end.
+
+trace_dimension(Attribute, Dimension, Dimensions, Attributes) ->
+    case maps:get(Dimension, Dimensions, undefined) of
+        Value when is_atom(Value), Value =/= undefined ->
+            Attributes#{Attribute => Value};
+        Value when is_binary(Value) ->
+            Attributes#{Attribute => Value};
+        _ ->
+            Attributes
     end.
 
 %% OTP resets relay-only 3001 and copies Proxy-Info only from decoded grouped lists.
 request_answer(
     #diameter_packet{header = H, avps = Avps, errors = Errors},
     #diameter_caps{origin_host = {Host, _}, origin_realm = {Realm, _}},
-    Result
+    Result,
+    Owner
 ) ->
     Copied = [
         A#diameter_avp{value = undefined}
@@ -189,7 +230,7 @@ request_answer(
             16777251 -> [{'Auth-Session-State', 1}];
             _ -> []
         end,
-    {reply, #diameter_packet{
+    Answer = #diameter_packet{
         header = H#diameter_header{
             is_request = false,
             is_error = result_code_error_bit(Result),
@@ -204,7 +245,9 @@ request_answer(
             | Failed
         ],
         errors = false
-    }}.
+    },
+    capture_callback_packet(Owner, Answer, egress),
+    {reply, Answer}.
 
 result_code_error_bit(Code) when Code >= 3000, Code < 4000 ->
     true;
@@ -274,12 +317,26 @@ live_peers(Service) ->
     end.
 -doc "Prepare a hosted backend request using its selected peer context. Introduced in 0.1.0.".
 prepare_request(Packet, _, {Owner, _}, #{ingress := undefined} = Context) ->
-    {eval_packet, {send, Packet}, fun(_) -> forwarded(Context, Owner) end};
+    with_callback_trace(Context, fun() ->
+        capture_callback_packet(
+            Owner, Packet, egress, maps:get(application_dictionary, Context, undefined)
+        ),
+        {eval_packet, {send, Packet}, fun(_) ->
+            with_callback_trace(Context, fun() -> forwarded(Context, Owner) end)
+        end}
+    end);
 prepare_request(_, _, _, _) ->
     discard.
 -doc "Send opaque requests unchanged and observe the encoded send-intent point with the selected peer. Introduced in 0.1.0. Unreleased F6 addition.".
 prepare_request(Packet, _, {Owner, _}, _, C) ->
-    {eval_packet, {send, Packet}, fun(_) -> forwarded(C, Owner) end};
+    with_callback_trace(C, fun() ->
+        capture_callback_packet(
+            Owner, Packet, egress, maps:get(application_dictionary, C, undefined)
+        ),
+        {eval_packet, {send, Packet}, fun(_) ->
+            with_callback_trace(C, fun() -> forwarded(C, Owner) end)
+        end}
+    end);
 prepare_request(_, _, _, _, _) ->
     discard.
 -doc "Decline retransmission callbacks without per-request relay context. Introduced in 0.1.0. Unreleased F6 addition.".
@@ -288,9 +345,17 @@ prepare_retransmit(_, _, _, _) -> discard.
 prepare_retransmit(_, _, _, _, _) ->
     {discard, failover}.
 -doc "Return the received answer packet unchanged. Introduced in 0.1.0. Unreleased F3 addition.".
-handle_answer(Packet, _, _, _, _) -> Packet.
+handle_answer(Packet, _, _, {Owner, _}, Context) ->
+    with_callback_trace(Context, fun() ->
+        capture_callback_packet(Owner, Packet, ingress, callback_dictionary(Context)),
+        Packet
+    end).
 -doc "Return the received answer packet unchanged; ingress adapter restores its hop using raw header/AVPs. Introduced in 0.1.0. Unreleased F3 addition.".
-handle_answer(Packet, _, _, _, _, _) -> Packet.
+handle_answer(Packet, _, _, {Owner, _}, _, Context) ->
+    with_callback_trace(Context, fun() ->
+        capture_callback_packet(Owner, Packet, ingress, callback_dictionary(Context)),
+        Packet
+    end).
 -doc "Return a call failure to the ingress adapter. Introduced in 0.1.0. Unreleased F3 addition.".
 handle_error(Reason, _, _, _, _) -> {error, Reason}.
 -doc "Return a call failure without logging; ingress adapter emits exactly one rejection. Introduced in 0.1.0. Unreleased F3 addition.".
@@ -307,9 +372,49 @@ handle_request(
         } = Caps},
     CallbackState
 ) ->
+    opendsc_trace:with_span(
+        <<"opendsc.request">>,
+        trace_root_attributes(Owner, Packet),
+        fun(_) ->
+            handle_routed_request(
+                Packet,
+                Service,
+                Owner,
+                Caps,
+                H,
+                Errors,
+                Local,
+                LocalRealm,
+                CallbackState
+            )
+        end
+    ).
+
+handle_routed_request(
+    #diameter_packet{header = H, errors = Errors} = Packet,
+    Service,
+    Owner,
+    Caps,
+    H,
+    Errors,
+    Local,
+    LocalRealm,
+    CallbackState
+) ->
+    capture_callback_packet(Owner, Packet, ingress),
     RequestRef = make_ref(),
     case opendsc_lifecycle:admit_request(RequestRef) of
         ok ->
+            RequestStarted = erlang:monotonic_time(microsecond),
+            put(?METRIC_BACKEND_ANSWER_KEY, false),
+            MetricDimensions = metric_dimensions(
+                Owner, H#diameter_header.application_id, H#diameter_header.cmd_code
+            ),
+            telemetry:execute(
+                [opendsc, diameter, request],
+                #{count => 1},
+                MetricDimensions
+            ),
             try
                 Result =
                     handle_admitted_request(
@@ -324,33 +429,151 @@ handle_request(
                         CallbackState,
                         RequestRef
                     ),
-                case opendsc_lifecycle:complete_request(RequestRef, answer) of
-                    ok ->
-                        Result;
-                    {error, deadline_expired} ->
-                        ok = opendsc_lifecycle:complete_request(RequestRef, error),
-                        request_answer(Packet, Caps, 3002);
-                    {error, _Reason} ->
-                        opendsc_log:emit(<<"diameter.integration.error">>, #{
-                            reason => shutdown_failed
-                        }),
-                        request_answer(Packet, Caps, 3002)
-                end
+                FinalResult =
+                    case opendsc_lifecycle:complete_request(RequestRef, answer) of
+                        ok ->
+                            Result;
+                        {error, deadline_expired} ->
+                            ok = opendsc_lifecycle:complete_request(RequestRef, error),
+                            request_answer(Packet, Caps, 3002, Owner);
+                        {error, _Reason} ->
+                            opendsc_log:emit(<<"diameter.integration.error">>, #{
+                                reason => shutdown_failed
+                            }),
+                            request_answer(Packet, Caps, 3002, Owner)
+                    end,
+                case get(?METRIC_BACKEND_ANSWER_KEY) of
+                    true -> ok;
+                    _ -> emit_answer_metrics(FinalResult, MetricDimensions, RequestStarted)
+                end,
+                FinalResult
             catch
                 Class:Reason:Stack ->
                     _ = opendsc_lifecycle:complete_request(RequestRef, error),
                     erlang:raise(Class, Reason, Stack)
+            after
+                erase(?METRIC_BACKEND_ANSWER_KEY)
             end;
         {error, _Reason} ->
             reject(Packet, Caps, Owner, 3002, ingress_not_admitted, #{})
     end.
+
+metric_dimensions(Owner, ApplicationId, CommandCode) ->
+    try metric_dimensions_snapshot(Owner, ApplicationId, CommandCode) of
+        Dimensions -> Dimensions
+    catch
+        exit:{noproc, _} -> unknown_metric_dimensions();
+        exit:{normal, _} -> unknown_metric_dimensions();
+        exit:{timeout, _} -> unknown_metric_dimensions()
+    end.
+
+metric_dimensions_snapshot(Owner, ApplicationId, CommandCode) ->
+    Unknown = #{
+        peer_ids => [],
+        applications => [],
+        commands => []
+    },
+    case {opendsc_registry:routing_context(Owner), opendsc_config:snapshot()} of
+        {
+            #{peer_id := PeerId},
+            {ok, #{
+                routing := #{application_modules := Modules},
+                operational := #{peers := Peers}
+            }}
+        } ->
+            case maps:find(ApplicationId, Modules) of
+                {ok, #{alias := Application, dictionary := Dictionary}} ->
+                    Command = metric_command(Dictionary, CommandCode),
+                    opendsc_metrics:normalize_dimensions(
+                        #{peer_id => PeerId, application => Application, command => Command},
+                        #{
+                            peer_ids => [maps:get(id, Peer) || Peer <- Peers],
+                            applications => [
+                                maps:get(alias, Module)
+                             || Module <- maps:values(Modules)
+                            ],
+                            commands => [Command]
+                        }
+                    );
+                error ->
+                    opendsc_metrics:normalize_dimensions(#{}, Unknown)
+            end;
+        _ ->
+            opendsc_metrics:normalize_dimensions(#{}, Unknown)
+    end.
+
+unknown_metric_dimensions() ->
+    opendsc_metrics:normalize_dimensions(#{}, #{
+        peer_ids => [],
+        applications => [],
+        commands => []
+    }).
+
+metric_command(Dictionary, CommandCode) ->
+    try Dictionary:msg_name(CommandCode, true) of
+        Command when is_atom(Command), Command =/= '', Command =/= undefined ->
+            Command;
+        _ ->
+            undefined
+    catch
+        _:_ -> undefined
+    end.
+
+emit_answer_metrics(Result, Dimensions, Started) ->
+    ResultClass = opendsc_metrics:result_code_class(metric_result_code(Result)),
+    Tags = Dimensions#{result_code_class => ResultClass},
+    telemetry:execute([opendsc, diameter, answer], #{count => 1}, Tags),
+    Duration = max(0, erlang:monotonic_time(microsecond) - Started) / 1000000,
+    telemetry:execute(
+        [opendsc, diameter, answer_latency],
+        #{duration => Duration},
+        Tags
+    ).
+
+metric_result_code({answer_message, Code}) when is_integer(Code) ->
+    Code;
+metric_result_code({reply, [_Name | Avps]}) when is_map(Avps) ->
+    maps:get('Result-Code', Avps, undefined);
+metric_result_code({reply, #diameter_packet{msg = Message}}) when is_list(Message) ->
+    case [Code || {'Result-Code', Code} <- Message, is_integer(Code)] of
+        [Code | _] -> Code;
+        [] -> undefined
+    end;
+metric_result_code(#diameter_packet{avps = Avps}) ->
+    metric_packet_result_code(Avps);
+metric_result_code(_) ->
+    undefined.
+
+metric_packet_result_code(Avps) when is_list(Avps) ->
+    case
+        [
+            Code
+         || Entry <- Avps,
+            #diameter_avp{code = 268, vendor_id = undefined, data = <<Code:32>>} <-
+                [metric_avp_header(Entry)]
+        ]
+    of
+        [Code | _] -> Code;
+        [] -> undefined
+    end;
+metric_packet_result_code(_) ->
+    undefined.
+
+metric_avp_header([#diameter_avp{} = Avp | _]) -> Avp;
+metric_avp_header(#diameter_avp{} = Avp) -> Avp;
+metric_avp_header(_) -> undefined.
 
 handle_admitted_request(
     Packet, Service, Owner, Caps, H, Errors, Local, LocalRealm, CallbackState, RequestRef
 ) ->
     Captured = captured_routes(CallbackState),
     NodeType = request_node_type(Packet, Owner, Captured),
-    case validate_s6a_request(Packet, H, NodeType) of
+    Validation = opendsc_trace:with_span(
+        <<"opendsc.validation">>,
+        #{<<"stage">> => validation},
+        fun(_) -> validate_s6a_request(Packet, H, NodeType) end
+    ),
+    case Validation of
         ok ->
             handle_validated_request(
                 Packet,
@@ -367,7 +590,7 @@ handle_admitted_request(
         {error, Code, FailedAvp} ->
             emit_validation_failure(Owner, request, Code, FailedAvp),
             InvalidPacket = validation_error_packet(Packet, Code, FailedAvp),
-            request_answer(InvalidPacket, Caps, Code)
+            request_answer(InvalidPacket, Caps, Code, Owner)
     end.
 
 validation_error_packet(Packet, Code, #diameter_avp{} = Avp) ->
@@ -397,20 +620,26 @@ handle_validated_request(
                             {Plan, Revisions, Roles, PartnerPolicies, _Peers, Backends} = Captured,
                             case ingress_allowed(Owner, Revisions) of
                                 true ->
-                                    route_request(
-                                        Packet,
-                                        Service,
-                                        Caps,
-                                        Owner,
-                                        H,
-                                        Local,
-                                        LocalRealm,
-                                        Plan,
-                                        Roles,
-                                        Revisions,
-                                        PartnerPolicies,
-                                        Backends,
-                                        RequestRef
+                                    opendsc_trace:with_span(
+                                        <<"opendsc.route">>,
+                                        #{<<"stage">> => route},
+                                        fun(_) ->
+                                            route_request(
+                                                Packet,
+                                                Service,
+                                                Caps,
+                                                Owner,
+                                                H,
+                                                Local,
+                                                LocalRealm,
+                                                Plan,
+                                                Roles,
+                                                Revisions,
+                                                PartnerPolicies,
+                                                Backends,
+                                                RequestRef
+                                            )
+                                        end
                                     );
                                 false ->
                                     reject(Packet, Caps, Owner, 3002, ingress_not_admitted, #{})
@@ -580,15 +809,20 @@ route_request(
             ),
             PeerId = maps:get(peer_id, opendsc_registry:routing_context(Owner), undefined),
             Policy = maps:get(PeerId, PartnerPolicies, undefined),
-            case
-                opendsc_screening:check(
-                    inbound,
-                    maps:get(origin_realm, Envelope),
-                    H#diameter_header.application_id,
-                    H#diameter_header.cmd_code,
-                    Policy
-                )
-            of
+            Screening = opendsc_trace:with_span(
+                <<"opendsc.screening">>,
+                #{<<"stage">> => screening},
+                fun(_) ->
+                    opendsc_screening:check(
+                        inbound,
+                        maps:get(origin_realm, Envelope),
+                        H#diameter_header.application_id,
+                        H#diameter_header.cmd_code,
+                        Policy
+                    )
+                end
+            ),
+            case Screening of
                 allow ->
                     case
                         local_backend_for_request(
@@ -600,14 +834,20 @@ route_request(
                         )
                     of
                         {ok, Backend} ->
-                            invoke_local_backend(
-                                Packet,
-                                H,
-                                Caps,
-                                Owner,
-                                Backend,
-                                LocalRealm,
-                                maps:get(origin, Envelope)
+                            opendsc_trace:with_span(
+                                <<"opendsc.backend">>,
+                                #{<<"stage">> => backend},
+                                fun(_) ->
+                                    invoke_local_backend(
+                                        Packet,
+                                        H,
+                                        Caps,
+                                        Owner,
+                                        Backend,
+                                        LocalRealm,
+                                        maps:get(origin, Envelope)
+                                    )
+                                end
                             );
                         none ->
                             case
@@ -621,12 +861,18 @@ route_request(
                                 {error, Code, Reason} ->
                                     reject(Packet, Caps, Owner, Code, Reason, #{});
                                 {ok, Attempts} ->
-                                    {Eligible, Denied} = screen_attempts(
-                                        Attempts,
-                                        Envelope,
-                                        H#diameter_header.application_id,
-                                        H#diameter_header.cmd_code,
-                                        PartnerPolicies
+                                    {Eligible, Denied} = opendsc_trace:with_span(
+                                        <<"opendsc.screening">>,
+                                        #{<<"stage">> => screening},
+                                        fun(_) ->
+                                            screen_attempts(
+                                                Attempts,
+                                                Envelope,
+                                                H#diameter_header.application_id,
+                                                H#diameter_header.cmd_code,
+                                                PartnerPolicies
+                                            )
+                                        end
                                     ),
                                     lists:foreach(
                                         fun({Rule, PartnerId}) ->
@@ -735,7 +981,7 @@ invoke_local_backend(
         end_to_end_id = EndToEnd
     },
     Caps,
-    _Owner,
+    Owner,
     Backend,
     LocalRealm,
     OriginHost
@@ -754,13 +1000,13 @@ invoke_local_backend(
             false ->
                 invoke_backend(Packet, ApplicationId, Backend, LocalRealm)
         end,
-    backend_reply(Packet, Caps, Reply);
+    backend_reply(Packet, Caps, Owner, Reply);
 invoke_local_backend(Packet, _Header, Caps, Owner, _Backend, _LocalRealm, _OriginHost) ->
     reject(Packet, Caps, Owner, 5012, invalid_backend_request, #{}).
 
-backend_reply(Packet, Caps, {answer_message, Code}) ->
-    request_answer(Packet, Caps, Code);
-backend_reply(_Packet, _Caps, Reply) ->
+backend_reply(Packet, Caps, Owner, {answer_message, Code}) ->
+    request_answer(Packet, Caps, Code, Owner);
+backend_reply(_Packet, _Caps, _Owner, Reply) ->
     Reply.
 
 dispatch_with_duplicate_handling(
@@ -824,6 +1070,8 @@ invoke_backend(
     LocalRealm
 ) ->
     Timeout = maps:get(answer_timeout_ms, Backend),
+    MetricDimensions = metric_dimensions(self(), ApplicationId, CommandCode),
+    MetricStarted = erlang:monotonic_time(microsecond),
     #{alias := Application, dictionary := Dictionary} = maps:get(
         ApplicationId, maps:get(application_modules, Backend)
     ),
@@ -846,8 +1094,10 @@ invoke_backend(
         Command,
         Packet#diameter_packet.msg,
         Context,
-        Timeout
+        Timeout,
+        #{dimensions => MetricDimensions, started_at => MetricStarted}
     ),
+    put(?METRIC_BACKEND_ANSWER_KEY, true),
     emit_backend_outcome(Backend, ApplicationId, CommandCode, Outcome),
     record_backend_health(Backend, Outcome),
     opendsc_backend_dispatch:reply(Command, Packet#diameter_packet.msg, Outcome, Context).
@@ -955,7 +1205,7 @@ screening_reject(Packet, Caps, Owner, Policy, Rule, Action) ->
     Response =
         case Action of
             {answer, Code} ->
-                fun() -> request_answer(Packet, Caps, Code) end;
+                fun() -> request_answer(Packet, Caps, Code, Owner) end;
             discard ->
                 fun() -> discard end
         end,
@@ -1024,7 +1274,7 @@ invalid(Packet, Caps, Owner, Code) ->
             reason => protocol_validation_failed
         }
     ),
-    request_answer(Packet, Caps, Code).
+    request_answer(Packet, Caps, Code, Owner).
 
 reject(Packet, Caps, Owner, Code, Reason, Fields) ->
     ok = opendsc_registry:routing_event(
@@ -1035,7 +1285,7 @@ reject(Packet, Caps, Owner, Code, Reason, Fields) ->
             Fields#{result_code => Code, reason => Reason}
         )
     ),
-    request_answer(Packet, Caps, Code).
+    request_answer(Packet, Caps, Code, Owner).
 
 forward(
     #diameter_packet{header = H, avps = Avps} = Packet,
@@ -1085,11 +1335,11 @@ forward(
                         Code,
                         maps:get(failed_avp, Error, undefined)
                     ),
-                    request_answer(Packet, Caps, 5012)
+                    request_answer(Packet, Caps, 5012, Owner)
             end;
         {error, _Reason} ->
             emit_validation_failure(Owner, modified_request, 5004, undefined),
-            request_answer(Packet, Caps, 5012)
+            request_answer(Packet, Caps, 5012, Owner)
     end.
 
 apply_proxy_removals(Avps, _Policy, relay, _Header) ->
@@ -1184,15 +1434,26 @@ forward_result(
     _Fields
 ) ->
     emit_validation_failure(Owner, answer, Code, FailedAvp),
-    request_answer(Packet, Caps, 5012);
+    request_answer(Packet, Caps, 5012, Owner);
 forward_result(Result, #diameter_packet{header = H} = Packet, Caps, Owner, Fields) ->
     case Result of
         #diameter_packet{header = AH, avps = Avps} ->
             %% Raw header/AVPs bypass dictionary reconstruction and retain a
             %% header for OTP traffic counters (binary-only replies do not).
+            ReplyHeader = AH#diameter_header{hop_by_hop_id = H#diameter_header.hop_by_hop_id},
+            ReplyAvps = [
+                (opendsc_routing:header(A))#diameter_avp{value = undefined}
+             || A <- Avps
+            ],
+            capture_callback_packet(
+                Owner,
+                #diameter_packet{
+                    header = ReplyHeader, avps = ReplyAvps, msg = [ReplyHeader | ReplyAvps]
+                },
+                egress
+            ),
             {reply, [
-                AH#diameter_header{hop_by_hop_id = H#diameter_header.hop_by_hop_id}
-                | [(opendsc_routing:header(A))#diameter_avp{value = undefined} || A <- Avps]
+                ReplyHeader | ReplyAvps
             ]};
         {error, Reason} ->
             Category =
@@ -1270,21 +1531,33 @@ attempt(Service, Request, [Pool | Rest], Context, Tried, First, Trigger) ->
                     [] -> Request;
                     _ -> mark_retry(Request)
                 end,
-            Result0 =
-                case attempt_timeout(Pool, Context) of
-                    {ok, Timeout} ->
-                        diameter_call(
-                            Service,
-                            WireRequest,
-                            PeerOwner,
-                            C,
-                            Timeout,
-                            maps:get(request_ref, Context)
-                        );
-                    deadline_expired ->
-                        {error, timeout}
-                end,
-            Result = validate_application_answer(Result0, Context, Request),
+            Result0 = opendsc_trace:with_span(
+                <<"opendsc.relay.attempt">>,
+                #{
+                    <<"stage">> => relay_attempt,
+                    <<"peer.id">> => Id
+                },
+                fun(_) ->
+                    case attempt_timeout(Pool, Context) of
+                        {ok, Timeout} ->
+                            diameter_call(
+                                Service,
+                                WireRequest,
+                                PeerOwner,
+                                C,
+                                Timeout,
+                                maps:get(request_ref, Context)
+                            );
+                        deadline_expired ->
+                            {error, timeout}
+                    end
+                end
+            ),
+            Result = opendsc_trace:with_span(
+                <<"opendsc.proxy">>,
+                #{<<"stage">> => proxy},
+                fun(_) -> validate_application_answer(Result0, Context, Request) end
+            ),
             case retry_trigger(Result, Pool) of
                 none ->
                     Final =
@@ -1523,23 +1796,32 @@ attempt_timeout(Pool, Context) ->
 
 diameter_call(Service, Request, Peer, Context, Timeout, RequestRef) ->
     Parent = self(),
+    TraceContext = opendsc_trace:current_context(),
     {Pid, Monitor} = spawn_monitor(fun() ->
-        Extra =
-            case maps:get(hosted_service, Context, false) of
-                true -> [Context];
-                false -> [#{}, Context]
-            end,
-        PeerOptions = [{peer, Peer}],
-        Result = diameter:call(
-            Service,
-            maps:get(application, Context, base),
-            Request,
-            PeerOptions ++ [{extra, Extra}, {timeout, Timeout}]
-        ),
-        Parent ! {diameter_call_result, self(), Result}
+        opendsc_trace:with_context(TraceContext, fun() ->
+            CallbackContext = Context#{trace_context => TraceContext},
+            Extra =
+                case maps:get(hosted_service, CallbackContext, false) of
+                    true -> [CallbackContext];
+                    false -> [#{}, CallbackContext]
+                end,
+            PeerOptions = [{peer, Peer}],
+            Result = diameter:call(
+                Service,
+                maps:get(application, CallbackContext, base),
+                Request,
+                PeerOptions ++ [{extra, Extra}, {timeout, Timeout}]
+            ),
+            Parent ! {diameter_call_result, self(), Result}
+        end)
     end),
     Deadline = erlang:monotonic_time(millisecond) + Timeout,
     await_diameter_call(Pid, Monitor, RequestRef, Deadline).
+
+with_callback_trace(#{trace_context := TraceContext}, Fun) ->
+    opendsc_trace:with_context(TraceContext, Fun);
+with_callback_trace(_Context, Fun) ->
+    Fun().
 
 await_diameter_call(Pid, Monitor, RequestRef, Deadline) ->
     case active_attempt_deadline(RequestRef, Deadline) of
@@ -1680,3 +1962,109 @@ forwarded(Context, TargetOwner) ->
 
 context_peer_id(Owner, #{selected := {Owner, Id}}) -> Id;
 context_peer_id(_, _) -> undefined.
+
+capture_callback_packet(Owner, Packet, Direction) ->
+    capture_callback_packet(Owner, Packet, Direction, undefined).
+
+capture_callback_packet(
+    Owner,
+    #diameter_packet{header = #diameter_header{application_id = ApplicationId}} = Packet,
+    Direction,
+    DictionaryOverride
+) ->
+    case opendsc_capture:active_peer() of
+        {ok, ActivePeerId} ->
+            case callback_peer_id(Owner) of
+                ActivePeerId ->
+                    Dictionary = capture_dictionary(ApplicationId, DictionaryOverride),
+                    case capture_packet_binary(Packet, Direction, Dictionary) of
+                        {ok, Wire} ->
+                            _ = opendsc_capture:record(ActivePeerId, Dictionary, Wire, Direction),
+                            ok;
+                        error ->
+                            _ = opendsc_capture:record_failure(ActivePeerId, redaction_failed),
+                            ok
+                    end;
+                _ ->
+                    ok
+            end;
+        none ->
+            ok
+    end;
+capture_callback_packet(_, _, _, _) ->
+    ok.
+
+callback_peer_id(Owner) ->
+    try proc_lib:get_label(Owner) of
+        {opendsc_peer, PeerId} when is_binary(PeerId) -> PeerId;
+        _ -> registry_capture_peer_id(Owner)
+    catch
+        error:badarg -> registry_capture_peer_id(Owner);
+        exit:{noproc, _} -> registry_capture_peer_id(Owner)
+    end.
+
+registry_capture_peer_id(Owner) ->
+    try opendsc_registry:routing_context(Owner) of
+        #{peer_id := PeerId} when is_binary(PeerId) -> PeerId;
+        _ -> undefined
+    catch
+        exit:_Reason ->
+            opendsc_log:emit(<<"diameter.integration.error">>, #{
+                reason => capture_peer_lookup_failed
+            }),
+            undefined
+    end.
+
+callback_dictionary(Context) when is_map(Context) ->
+    maps:get(application_dictionary, Context, undefined);
+callback_dictionary(_) ->
+    undefined.
+
+label_peer_process(Owner) when Owner =:= self() ->
+    case opendsc_registry:peer_process_context() of
+        #{peer_id := PeerId} when is_binary(PeerId) ->
+            proc_lib:set_label({opendsc_peer, PeerId});
+        _ ->
+            ok
+    end;
+label_peer_process(_) ->
+    ok.
+
+capture_dictionary(_ApplicationId, Dictionary) when is_atom(Dictionary), Dictionary =/= undefined ->
+    Dictionary;
+capture_dictionary(0, _) ->
+    diameter_gen_base_rfc6733;
+capture_dictionary(ApplicationId, _) ->
+    case persistent_term:get({opendsc, config}, undefined) of
+        #{routing := Routing} ->
+            case maps:find(ApplicationId, maps:get(application_modules, Routing, #{})) of
+                {ok, #{dictionary := Dictionary}} when is_atom(Dictionary) -> Dictionary;
+                _ -> undefined
+            end;
+        _ ->
+            undefined
+    end.
+
+capture_packet_binary(#diameter_packet{bin = Wire}, ingress, _Dictionary) when
+    is_binary(Wire), byte_size(Wire) >= 20
+->
+    {ok, Wire};
+capture_packet_binary(#diameter_packet{msg = Message}, _Direction, Dictionary) when
+    is_list(Message), is_atom(Dictionary)
+->
+    try diameter_codec:encode(Dictionary, Message) of
+        #diameter_packet{bin = Wire, errors = []} when is_binary(Wire), byte_size(Wire) >= 20 ->
+            {ok, Wire};
+        _ ->
+            error
+    catch
+        error:_ -> error;
+        exit:_ -> error;
+        throw:_ -> error
+    end;
+capture_packet_binary(#diameter_packet{bin = Wire}, _Direction, _Dictionary) when
+    is_binary(Wire), byte_size(Wire) >= 20
+->
+    {ok, Wire};
+capture_packet_binary(_, _, _) ->
+    error.

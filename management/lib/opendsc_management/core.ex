@@ -16,6 +16,33 @@ defmodule OpenDSC.Management.Core do
   @doc "Read current native alarms through the documented F5 alarm API."
   def active_alarms(provider \\ OpenDSC.Management.Core.Erlang), do: provider.active_alarms()
 
+  @doc "Read one version-consistent, allowlisted observability snapshot."
+  def metrics_snapshot(provider \\ OpenDSC.Management.Core.Erlang),
+    do: provider.metrics_snapshot()
+
+  @doc "Start a bounded capture using the verified actor and validated request settings."
+  def start_capture(
+        peer_id,
+        owner_id,
+        mode,
+        duration_ms,
+        provider \\ OpenDSC.Management.Core.Erlang
+      ),
+      do: provider.start_capture(peer_id, owner_id, mode, duration_ms)
+
+  @doc "Read trusted owner and masking state for an active capture."
+  def capture_info(capture_id, provider \\ OpenDSC.Management.Core.Erlang),
+    do: provider.capture_info(capture_id)
+
+  @doc "Stop an active capture using the current authenticated owner or administrator role."
+  def stop_capture(
+        capture_id,
+        owner_id,
+        administrator?,
+        provider \\ OpenDSC.Management.Core.Erlang
+      ),
+      do: provider.stop_capture(capture_id, owner_id, administrator?)
+
   @doc "Read bounded native alarm history without substituting incomplete results."
   def alarm_history(options, provider \\ OpenDSC.Management.Core.Erlang),
     do: provider.alarm_history(options)
@@ -96,6 +123,20 @@ defmodule OpenDSC.Management.Core.Erlang do
 
   @doc "Preserve the documented peer snapshot and its explicit consistency or availability errors."
   def peers, do: :opendsc.peers()
+
+  @doc "Preserve the version-consistent, payload-free metrics snapshot and its explicit source errors."
+  def metrics_snapshot, do: :opendsc.metrics_snapshot()
+
+  @doc "Preserve core capture admission, authorization metadata and storage failures."
+  def start_capture(peer_id, owner_id, mode, duration_ms),
+    do: :opendsc.start_capture(peer_id, owner_id, mode, duration_ms)
+
+  @doc "Read authoritative capture owner and masking mode for role enforcement."
+  def capture_info(capture_id), do: :opendsc.capture_info(capture_id)
+
+  @doc "Stop the named capture with the authenticated identity and administrator override."
+  def stop_capture(capture_id, owner_id, administrator?),
+    do: :opendsc.stop_capture(capture_id, owner_id, administrator?)
 
   @doc "Preserve the documented active-alarm result and explicit unavailable error."
   def active_alarms, do: :opendsc_alarm.active()

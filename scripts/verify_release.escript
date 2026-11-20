@@ -10,7 +10,9 @@ main(Args) ->
             io:format(standard_error, "Release verification failed: ~ts~n", [Message]),
             halt(1);
         Class:Reason:Stack ->
-            io:format(standard_error, "Release verifier error (~p): ~tp~n~tp~n", [Class, Reason, Stack]),
+            io:format(standard_error, "Release verifier error (~p): ~tp~n~tp~n", [
+                Class, Reason, Stack
+            ]),
             halt(1)
     end.
 
@@ -37,7 +39,6 @@ run(preflight, Args) ->
         relx_version("rebar.config")
     ),
     io:format("Release preflight passed for ~ts (~ts) at ~ts~n", [Tag, Version, Revision]);
-
 run(prepare, Args) ->
     Options = options(Args),
     Tag = required(tag, Options),
@@ -154,11 +155,13 @@ required(Key, Map) ->
 
 semver(Tag0) ->
     Tag = text(Tag0),
-    case re:run(
-        Tag,
-        "^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\z",
-        [{capture, [1, 2, 3], list}]
-    ) of
+    case
+        re:run(
+            Tag,
+            "^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\z",
+            [{capture, [1, 2, 3], list}]
+        )
+    of
         {match, [Major, Minor, Patch]} ->
             {ok, string:join([Major, Minor, Patch], ".")};
         nomatch ->
@@ -174,10 +177,11 @@ validate_metadata(Tag, AppVersion0, RelxVersion0) ->
                 {Version, Version} ->
                     {ok, Version};
                 _ ->
-                    {error, io_lib:format(
-                        "Tag ~ts, application ~ts, and relx ~ts versions must match",
-                        [text(Tag), AppVersion, RelxVersion]
-                    )}
+                    {error,
+                        io_lib:format(
+                            "Tag ~ts, application ~ts, and relx ~ts versions must match",
+                            [text(Tag), AppVersion, RelxVersion]
+                        )}
             end;
         Error ->
             Error
@@ -191,29 +195,49 @@ require_metadata(Tag, AppVersion, RelxVersion) ->
 
 verify_checkout(Tag, Revision0) ->
     Revision = text(Revision0),
-    input(re:run(Revision, "^[0-9a-f]{40}$", [{capture, none}]) =:= match, "Invalid source revision", []),
+    input(
+        re:run(Revision, "^[0-9a-f]{40}$", [{capture, none}]) =:= match,
+        "Invalid source revision",
+        []
+    ),
     _ = require_metadata(
         Tag,
         application_version("src/opendsc.app.src"),
         relx_version("rebar.config")
     ),
     {0, Head} = git(["rev-parse", "--verify", "HEAD"]),
-    ensure(string:trim(text(Head)) =:= Revision, "Checked-out revision differs from release revision", []),
+    ensure(
+        string:trim(text(Head)) =:= Revision,
+        "Checked-out revision differs from release revision",
+        []
+    ),
     {0, TagCommit} = git(["rev-parse", "--verify", "refs/tags/" ++ text(Tag) ++ "^{commit}"]),
-    ensure(string:trim(text(TagCommit)) =:= Revision, "Version tag does not resolve to the release revision", []),
+    ensure(
+        string:trim(text(TagCommit)) =:= Revision,
+        "Version tag does not resolve to the release revision",
+        []
+    ),
     MainReachable =
         case git_status(["merge-base", "--is-ancestor", Revision, "refs/remotes/origin/main"]) of
             {0, _} -> true;
             {1, _} -> false;
             {Status, Output} -> fail("Cannot check main reachability (~p): ~ts", [Status, Output])
         end,
-    {0, RemoteTags} = git(["ls-remote", "--exit-code", "origin", "refs/tags/" ++ text(Tag), "refs/tags/" ++ text(Tag) ++ "^{}"]),
-    case validate_reachability(
-        Revision,
-        string:trim(text(TagCommit)),
-        MainReachable,
-        remote_tag_commit(text(RemoteTags))
-    ) of
+    {0, RemoteTags} = git([
+        "ls-remote",
+        "--exit-code",
+        "origin",
+        "refs/tags/" ++ text(Tag),
+        "refs/tags/" ++ text(Tag) ++ "^{}"
+    ]),
+    case
+        validate_reachability(
+            Revision,
+            string:trim(text(TagCommit)),
+            MainReachable,
+            remote_tag_commit(text(RemoteTags))
+        )
+    of
         ok -> ok;
         {error, Message} -> fail("Release reachability rejected: ~ts", [Message])
     end,
@@ -224,11 +248,17 @@ verify_strict_baseline() ->
         ok -> ok;
         {error, Message} -> fail("Release cannot use an OTP compatibility override: ~ts", [Message])
     end,
-    Escc = case os:find_executable("escript") of false -> fail("escript is unavailable", []); Path -> Path end,
+    Escc =
+        case os:find_executable("escript") of
+            false -> fail("escript is unavailable", []);
+            Path -> Path
+        end,
     Script = filename:absname("scripts/check_otp.escript"),
     case capture(Escc, [Script], [{"OPENDSC_OTP_MODE", "strict"}], 30000) of
-        {0, _} -> ok;
-        {Status, Output} -> fail("Exact strict OTP baseline check failed (~p): ~ts", [Status, Output])
+        {0, _} ->
+            ok;
+        {Status, Output} ->
+            fail("Exact strict OTP baseline check failed (~p): ~ts", [Status, Output])
     end.
 
 strict_mode(false) -> ok;
@@ -242,10 +272,16 @@ validate_reachability(Revision0, TagCommit0, MainReachable, RemoteTagCommit0) ->
     TagCommit = text(TagCommit0),
     RemoteTagCommit = text(RemoteTagCommit0),
     try
-        input(re:run(Revision, "^[0-9a-f]{40}\\z", [{capture, none}]) =:= match, "Invalid revision", []),
+        input(
+            re:run(Revision, "^[0-9a-f]{40}\\z", [{capture, none}]) =:= match,
+            "Invalid revision",
+            []
+        ),
         ensure(TagCommit =:= Revision, "Tag does not resolve to the verified revision", []),
         ensure(MainReachable =:= true, "Tagged revision is not reachable from protected main", []),
-        ensure(RemoteTagCommit =:= Revision, "Remote tag does not point at the verified revision", []),
+        ensure(
+            RemoteTagCommit =:= Revision, "Remote tag does not point at the verified revision", []
+        ),
         ok
     catch
         throw:{release_error, Message} -> {error, Message}
@@ -331,17 +367,34 @@ validate_bom(Bom, Version0, Revision0, Otp, Rebar) ->
         ),
         Components = field(Bom, <<"components">>, invalid),
         Dependencies = field(Bom, <<"dependencies">>, invalid),
-        ensure(is_list(Components) andalso Components =/= [] andalso is_list(Dependencies), "Invalid inventory graph", []),
+        ensure(
+            is_list(Components) andalso Components =/= [] andalso is_list(Dependencies),
+            "Invalid inventory graph",
+            []
+        ),
         Refs = [field(C, <<"bom-ref">>, invalid) || C <- Components],
-        ensure(lists:all(fun is_binary/1, Refs) andalso length(Refs) =:= length(lists:usort(Refs)), "Invalid or duplicate component reference", []),
-        ensure(lists:sort(Refs) =:= lists:sort([field(D, <<"ref">>, invalid) || D <- Dependencies]), "Inventory graph/component membership differs", []),
-        lists:foreach(fun(D) ->
-            ensure(
-                lists:all(fun(Ref) -> lists:member(Ref, Refs) end, field(D, <<"dependsOn">>, invalid)),
-                "Inventory graph contains an unresolved edge",
-                []
-            )
-        end, Dependencies),
+        ensure(
+            lists:all(fun is_binary/1, Refs) andalso length(Refs) =:= length(lists:usort(Refs)),
+            "Invalid or duplicate component reference",
+            []
+        ),
+        ensure(
+            lists:sort(Refs) =:= lists:sort([field(D, <<"ref">>, invalid) || D <- Dependencies]),
+            "Inventory graph/component membership differs",
+            []
+        ),
+        lists:foreach(
+            fun(D) ->
+                ensure(
+                    lists:all(
+                        fun(Ref) -> lists:member(Ref, Refs) end, field(D, <<"dependsOn">>, invalid)
+                    ),
+                    "Inventory graph contains an unresolved edge",
+                    []
+                )
+            end,
+            Dependencies
+        ),
         validate_groups_and_shipping(Components),
         validate_source_reference(Components, Otp),
         validate_source_reference(Components, Rebar),
@@ -385,11 +438,16 @@ validate_groups_and_shipping(Components) ->
         [],
         Components
     ),
-    ensure(lists:sort(Seen) =:= lists:sort(Groups), "Inventory is missing a required dependency group", []),
+    ensure(
+        lists:sort(Seen) =:= lists:sort(Groups),
+        "Inventory is missing a required dependency group",
+        []
+    ),
     ensure(
         lists:any(
-            fun(C) -> property(field(C, <<"properties">>, invalid), <<"opendsc:shipped">>) =:=
-                <<"true">>
+            fun(C) ->
+                property(field(C, <<"properties">>, invalid), <<"opendsc:shipped">>) =:=
+                    <<"true">>
             end,
             Components
         ),
@@ -424,7 +482,9 @@ metadata_property(Bom, Name) ->
     property(field(Metadata, <<"properties">>, []), Name).
 
 property(Properties, Name) when is_list(Properties) ->
-    case [field(P, <<"value">>, invalid) || P <- Properties, field(P, <<"name">>, invalid) =:= Name] of
+    case
+        [field(P, <<"value">>, invalid) || P <- Properties, field(P, <<"name">>, invalid) =:= Name]
+    of
         [Value] -> Value;
         _ -> invalid
     end;
@@ -456,25 +516,42 @@ source_reference(Entry) ->
         "Invalid locked toolchain source reference",
         []
     ),
-    Base = case lists:suffix(".git", Repository) of
-        true -> lists:sublist(Repository, length(Repository) - 4);
-        false -> Repository
-    end,
+    Base =
+        case lists:suffix(".git", Repository) of
+            true -> lists:sublist(Repository, length(Repository) - 4);
+            false -> Repository
+        end,
     #{repository => Repository, revision => Revision, inventory => Base ++ "/tree/" ++ Ref}.
 
 release_notes(Tag, Revision, Otp, Rebar) ->
     iolist_to_binary([
-        "# OpenDSC ", text(Tag), "\n\n",
-        "OpenDSC-Release-Revision: ", text(Revision), "\n\n",
+        "# OpenDSC ",
+        text(Tag),
+        "\n\n",
+        "OpenDSC-Release-Revision: ",
+        text(Revision),
+        "\n\n",
         "Toolchain source inventories:\n",
-        "- OTP: ", text(maps:get(inventory, Otp)), "\n",
-        "- rebar3: ", text(maps:get(inventory, Rebar)), "\n"
+        "- OTP: ",
+        text(maps:get(inventory, Otp)),
+        "\n",
+        "- rebar3: ",
+        text(maps:get(inventory, Rebar)),
+        "\n"
     ]).
 
 source_inventory_text(Otp, Rebar) ->
     iolist_to_binary([
-        "OTP ", text(maps:get(revision, Otp)), " ", text(maps:get(inventory, Otp)), "\n",
-        "rebar3 ", text(maps:get(revision, Rebar)), " ", text(maps:get(inventory, Rebar)), "\n"
+        "OTP ",
+        text(maps:get(revision, Otp)),
+        " ",
+        text(maps:get(inventory, Otp)),
+        "\n",
+        "rebar3 ",
+        text(maps:get(revision, Rebar)),
+        " ",
+        text(maps:get(inventory, Rebar)),
+        "\n"
     ]).
 
 retry_plan(undefined, Tag, Revision, ExpectedAssets, _ExpectedBody) when is_map(ExpectedAssets) ->
@@ -492,15 +569,24 @@ retry_plan(Release, Tag0, Revision0, ExpectedAssets, ExpectedBody) when is_map(R
     Published = field(Release, <<"published_at">>, invalid),
     try
         ensure(retry_identity(Tag, Revision), "Invalid release tag or revision", []),
-        ensure(field(Release, <<"tag_name">>, invalid) =:= Tag, "Existing release has a different tag", []),
+        ensure(
+            field(Release, <<"tag_name">>, invalid) =:= Tag,
+            "Existing release has a different tag",
+            []
+        ),
         BodyBytes = unicode:characters_to_binary(text(Body)),
         ensure(
             string:trim(text(BodyBytes)) =:= string:trim(text(ExpectedBody)) andalso
-                binary:match(BodyBytes, list_to_binary("OpenDSC-Release-Revision: " ++ Revision)) =/= nomatch,
+                binary:match(BodyBytes, list_to_binary("OpenDSC-Release-Revision: " ++ Revision)) =/=
+                    nomatch,
             "Existing release notes do not match the immutable revision",
             []
         ),
-        ensure(is_list(Assets) andalso (Draft =:= true orelse Draft =:= false), "Invalid existing release state", []),
+        ensure(
+            is_list(Assets) andalso (Draft =:= true orelse Draft =:= false),
+            "Invalid existing release state",
+            []
+        ),
         Existing = existing_asset_map(Assets),
         ensure(
             lists:all(fun(Name) -> maps:is_key(Name, Expected) end, maps:keys(Existing)),
@@ -510,9 +596,14 @@ retry_plan(Release, Tag0, Revision0, ExpectedAssets, ExpectedBody) when is_map(R
         maps:foreach(
             fun(Name, Digest) ->
                 case maps:find(Name, Expected) of
-                    {ok, Digest} -> ok;
-                    {ok, _} -> fail("Existing asset conflicts with the expected immutable asset: ~ts", [Name]);
-                    error -> fail("Existing release has unexpected asset: ~ts", [Name])
+                    {ok, Digest} ->
+                        ok;
+                    {ok, _} ->
+                        fail("Existing asset conflicts with the expected immutable asset: ~ts", [
+                            Name
+                        ]);
+                    error ->
+                        fail("Existing release has unexpected asset: ~ts", [Name])
                 end
             end,
             Existing
@@ -520,13 +611,21 @@ retry_plan(Release, Tag0, Revision0, ExpectedAssets, ExpectedBody) when is_map(R
         Missing = lists:sort([Name || Name <- maps:keys(Expected), not maps:is_key(Name, Existing)]),
         case Draft of
             true ->
-                ensure(Published =:= null orelse Published =:= invalid, "Draft release has a published timestamp", []),
+                ensure(
+                    Published =:= null orelse Published =:= invalid,
+                    "Draft release has a published timestamp",
+                    []
+                ),
                 case Missing of
                     [] -> {ok, publish};
                     _ -> {ok, {upload, Missing}}
                 end;
             false ->
-                ensure(Published =/= null andalso Published =/= invalid, "Published release lacks a publication timestamp", []),
+                ensure(
+                    Published =/= null andalso Published =/= invalid,
+                    "Published release lacks a publication timestamp",
+                    []
+                ),
                 ensure(Missing =:= [], "Published release is missing required assets", []),
                 {ok, already_published}
         end
@@ -550,7 +649,8 @@ existing_asset_map(Assets) ->
             Digest0 = field(Asset, <<"sha256">>, field(Asset, <<"digest">>, invalid)),
             Digest = strip_sha256(Digest0),
             ensure(
-                is_binary(Name) andalso filename:basename(binary_to_list(Name)) =:= binary_to_list(Name) andalso
+                is_binary(Name) andalso
+                    filename:basename(binary_to_list(Name)) =:= binary_to_list(Name) andalso
                     is_binary(Digest) andalso
                     re:run(Digest, "^[0-9a-f]{64}$", [{capture, none}]) =:= match andalso
                     not maps:is_key(Name, Acc),
@@ -585,7 +685,10 @@ expected_assets(_) ->
     fail("At least one --asset path is required", []).
 
 normalize_expected_assets(Assets) when is_map(Assets), map_size(Assets) > 0 ->
-    maps:from_list([{list_to_binary(text(Name)), text(Digest)} || {Name, Digest} <- maps:to_list(Assets)]);
+    maps:from_list([
+        {list_to_binary(text(Name)), text(Digest)}
+     || {Name, Digest} <- maps:to_list(Assets)
+    ]);
 normalize_expected_assets(_) ->
     fail("Expected release assets must be a non-empty map", []).
 
@@ -619,14 +722,23 @@ remote_line(Line) ->
     end.
 
 git(Args) ->
-    Git = case os:find_executable("git") of false -> fail("git is unavailable", []); Path -> Path end,
+    Git =
+        case os:find_executable("git") of
+            false -> fail("git is unavailable", []);
+            Path -> Path
+        end,
     case git_status(Args, Git) of
         {Status, Output} when Status =:= 0 -> {Status, Output};
-        {Status, Output} -> fail("git ~ts failed (~p): ~ts", [string:join(Args, " "), Status, Output])
+        {Status, Output} ->
+            fail("git ~ts failed (~p): ~ts", [string:join(Args, " "), Status, Output])
     end.
 
 git_status(Args) ->
-    Git = case os:find_executable("git") of false -> fail("git is unavailable", []); Path -> Path end,
+    Git =
+        case os:find_executable("git") of
+            false -> fail("git is unavailable", []);
+            Path -> Path
+        end,
     git_status(Args, Git).
 
 git_status(Args, Git) ->
@@ -661,9 +773,15 @@ field(Map, Key, Default) when is_map(Map), is_atom(Key) ->
     maps:get(Key, Map, Default);
 field(Map, Key, Default) when is_map(Map), is_binary(Key) ->
     case maps:find(Key, Map) of
-        {ok, Value} -> Value;
+        {ok, Value} ->
+            Value;
         error ->
-            Atom = try binary_to_existing_atom(Key, utf8) catch error:badarg -> undefined end,
+            Atom =
+                try
+                    binary_to_existing_atom(Key, utf8)
+                catch
+                    error:badarg -> undefined
+                end,
             case Atom of
                 undefined -> Default;
                 _ -> maps:get(Atom, Map, Default)

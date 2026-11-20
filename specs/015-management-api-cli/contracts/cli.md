@@ -53,7 +53,7 @@ before this separator.
 | `backup view BACKUP_ID` | GET `/v1/backups/{backup_id}` | viewer |
 | `backup create` | POST `/v1/backups` | administrator |
 | `backup restore BACKUP_ID` | POST `/v1/backups/{backup_id}/restore` | administrator |
-| `capture start` | POST `/v1/captures` | operator masked; administrator may request unmasked |
+| `capture start` | POST `/v1/captures` | operator masked; administrator may request unmasked; bounded JSON request is read from stdin |
 | `capture stop CAPTURE_ID` | DELETE `/v1/captures/{capture_id}` | owner operator; administrator |
 | `users list` | GET `/v1/users` | administrator |
 | `users set-role USER_ID ROLE` | PUT `/v1/users/{user_id}` | administrator |

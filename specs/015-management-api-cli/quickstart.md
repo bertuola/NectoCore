@@ -612,6 +612,50 @@ file coverage and an incorrect rejection of Mint's declared optional
 dependency, CAStore. The fixes passed all 16 selected release inventory,
 dependency, and management inventory EUnit tests with
 `OPENDSC_REQUIRE_RELEASE_INVENTORY=1` and the locked CycloneDX validator.
-Those tests do not replace the real clean-source gates. The corrected
-source must be committed before rerunning `check` and `audit` for both
-profiles; neither audit has passed.
+Those tests do not replace the real clean-source gates.
+
+The corrected revision `d89bcc1` was checked out separately with the
+canonical `origin` and an empty Git status. With OTP 29.1.2 and the locked
+CycloneDX validator, `rebar3 release` passed. All four real
+`dependencies.escript check|audit --profile default|test --release-dir
+_build/default/rel/opendsc` runs advanced past application inventory and
+exited 1 on the release-root file digest. The lock expects
+`c4024fa75261d1975719505f6ed8c742e5b7dca87adfbc7fce47d1963c5fd5c1`;
+the clean build produced
+`f6253d4949e87b2df6a99e826efacb8d6787733754f10022b3647c719aaaabc8`.
+Compared with the earlier build that matched the lock, the clean boot
+files omit the stale generated `etsi` module; the management escript
+also embeds checkout-specific absolute paths in its BEAM files despite
+normalized archive timestamps. The audit JSON files are error reports,
+not scanner results. The release-root lock was not changed: a replacement
+digest needs to come from a reproducible clean build. T068, T078, T085
+and T100 remain open.
+
+On the rebased F15 revision `5f25fc6`, two independent builds at
+`/tmp/OpenDSC` produced byte-identical release-root files under each of
+two OTP 29.1.2 distributions. The local kerl distribution produced root
+digest `9f9f9ba2185f1734fa1cd83697cdeb5b3b60d6d0b0e2e59e6cc3f309460766ea`;
+the Ubuntu 24.04 prebuilt distribution from Hex Builds produced
+`bdecc0da2e975e41e8c8f065e7f5eb5d48d18229af78013376c4a34a2c616b53`.
+For each distribution, both `check` and both `audit` commands were run
+from a clean diagnostic revision with only the corresponding reproduced
+root digest changed. All eight runs exited 1 with
+`Build OTP files differ from lock: asn1`, before advisory scanning.
+The installed prebuilt ASN.1 manifest digest was
+`01b7afb8b5e2637603924b3a8b7afabca780dc2e09a848262b5c90591ba199cc`;
+the lock expects
+`d5a5db2dca07e60aed954e192eb68677591834ad609e1ff88b37a77d91566fe4`.
+Neither diagnostic digest was adopted. The acceptance run needs the
+exact OTP distribution behind the existing file pins, or a separately
+reviewed toolchain lock update, followed by both profile checks and audits.
+
+The F2 acceptance record identifies the original installation as
+`/home/opendsc/otp/29.1.2`. Its 51-file ASN.1 manifest matches the
+existing lock exactly. With that installation first on `PATH`, default
+and test compilation and `rebar3 release` passed from clean `5f25fc6`
+at `/tmp/OpenDSC`. The default check exited 1 at the earlier release-root
+gate: this build produced digest
+`86506b6514c25fc0881fbdbf3582f641c438d010130dd9aed8e81c27712a2c14`.
+The second independent build was blocked by command approval, so this
+digest is not yet a replacement lock value. No advisory scan ran with
+the recovered installation.

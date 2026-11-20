@@ -755,6 +755,8 @@ with_live_backup_manager(Fun) ->
                 listen_address => <<"127.0.0.1">>,
                 peers_file => maps:get(peers_file, Fixture),
                 config_state_dir => maps:get(config_state_dir, Fixture),
+                capture_directory => filename:join(Directory, "capture"),
+                capture_storage_quota_bytes => 1048576,
                 backup_directory => BackupDirectory,
                 backup_key_file => BackupKeyFile,
                 backup_bootstrap_file => BootstrapFile

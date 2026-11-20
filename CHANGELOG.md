@@ -11,6 +11,10 @@ increment is planned to increase the minor version.
 
 ### Added
 
+- F17 observability foundations: bounded Prometheus metrics on the authenticated
+  management listener, protected time-limited capture lifecycle and provider-
+  backed management operations, plus OpenTelemetry span/context propagation
+  work. Native TCP/SCTP decoding and full F17 acceptance remain open.
 - F13 in-node backend implementation in progress: schema-4 backend bindings,
   hosted identity services, monitored callback dispatch, bounded volatile
   middleware duplicate handling, and synchronous `opendsc:request/5`. Focused

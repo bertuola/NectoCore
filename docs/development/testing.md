@@ -18,8 +18,11 @@ tests/diagnostics as historical or defensive evidence only; they are not
 target-platform acceptance and cannot replace Linux evidence. All other
 feature and release gates remain unchanged.
 
-Use the repository-pinned OTP 29.1.2 and rebar3 3.28.0. Run the required local
-checks from the repository root in this order:
+Use the repository-pinned OTP 29.1.2 and rebar3 3.28.0. Install `tshark` and
+make it available on `PATH` before running Common Test: the F17 capture suite
+requires it to verify native TCP and SCTP Diameter decoding, and fails rather
+than skips the test when it is missing. Run the required local checks from the
+repository root in this order:
 
 <!-- example: manual; reason: full acceptance sequence is contributor-operated and currently has fail-closed gates -->
 ```sh

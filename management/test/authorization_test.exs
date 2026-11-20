@@ -15,9 +15,13 @@ defmodule OpenDSC.Management.AuthorizationTest do
       context = %{owner_id: "alice", capture_mode: :masked}
 
       expected =
-        if ranks[Atom.to_string(unquote(role))] >= ranks[unquote(minimum)],
-          do: :ok,
-          else: {:error, :forbidden}
+        if unquote(operation) == "getMetrics" do
+          if unquote(role) == :viewer, do: :ok, else: {:error, :forbidden}
+        else
+          if ranks[Atom.to_string(unquote(role))] >= ranks[unquote(minimum)],
+            do: :ok,
+            else: {:error, :forbidden}
+        end
 
       assert Authorization.authorize(actor, unquote(operation), context) == expected
     end

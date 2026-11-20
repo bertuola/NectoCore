@@ -88,7 +88,7 @@ resolution_config() ->
     {ok, [Lock]} = file:consult("config/tooling.lock"),
     RuntimeDeps = [
         {maps:get(name, P), maps:get(version, P)}
-     || P <- maps:get(runtime_packages, Lock, [])
+     || P <- maps:get(runtime_dependencies, Lock, [])
     ],
     Config = [{deps, RuntimeDeps}, {overrides, [RuntimeOverride]}],
     {ok, Result} = file:script(Script, [{'CONFIG', Config}, {'SCRIPT', Script}]),
@@ -231,7 +231,9 @@ tooling_context(Transitive) ->
              || P <- Packages
             ],
             ContextLock = Lock#{
-                runtime_packages => [], packages => [Plugin, Test | ContextPackages]
+                runtime_dependencies => [],
+                runtime_packages => [],
+                packages => [Plugin, Test | ContextPackages]
             },
             {_, OriginalXML} = lists:keyfind("test.xml", 1, Snapshot),
             XML0 = add_native_fixture(OriginalXML, list_to_binary(maps:get(checksum, Test))),
@@ -990,6 +992,91 @@ invalid_options() ->
 
 sbom_test_() ->
     {timeout, 600, fun sbom/0}.
+
+native_alias_reconciliation_test_() ->
+    {timeout, 30, fun native_alias_reconciliation/0}.
+
+native_alias_reconciliation() ->
+    Hash = binary:copy(<<"1">>, 64),
+    Alias = #{
+        source => hex,
+        name => <<"alias">>,
+        hex_package => <<"actual_package">>,
+        version => <<"1.0.0">>,
+        integrity => <<"sha256:", Hash/binary>>,
+        groups => [test],
+        shipped => false,
+        dependencies => [],
+        evidence => <<"fixture">>
+    },
+    Parent = Alias#{
+        name => <<"parent">>,
+        hex_package => <<"parent">>,
+        dependencies => [{hex, <<"alias">>, <<"1.0.0">>}]
+    },
+    Graph = #{profile => test, components => [Alias, Parent]},
+    Empty = <<
+        "<bom version=\"1\" xmlns=\"http://cyclonedx.org/schema/bom/1.4\">"
+        "<components/><dependencies/></bom>"
+    >>,
+    XML = <<
+        "<bom version=\"1\" xmlns=\"http://cyclonedx.org/schema/bom/1.4\">"
+        "<components><component type=\"library\" bom-ref=\"ref_component_actual_package\">"
+        "<name>actual_package</name><version>1.0.0</version>"
+        "<purl>pkg:hex/actual_package@1.0.0</purl><hashes><hash alg=\"SHA-256\">",
+        Hash/binary,
+        "</hash></hashes></component>"
+        "<component type=\"library\" bom-ref=\"ref_component_parent\">"
+        "<name>parent</name><version>1.0.0</version>"
+        "<purl>pkg:hex/parent@1.0.0</purl><hashes><hash alg=\"SHA-256\">",
+        Hash/binary,
+        "</hash></hashes></component></components><dependencies>"
+        "<dependency ref=\"ref_component_actual_package\"/>"
+        "<dependency ref=\"ref_component_parent\"><dependency ref=\"ref_component_alias\"/>"
+        "</dependency></dependencies></bom>"
+    >>,
+    with_dependencies_subject(fun(Subject) ->
+        with_file(Empty, fun(Runtime) ->
+            with_file(XML, fun(Test) ->
+                #{native := Native} = Subject:reconcile_native(Graph, Runtime, Test),
+                ?assertMatch(
+                    #{dependencies := [<<"pkg:hex/actual_package@1.0.0">>]},
+                    maps:get(<<"pkg:hex/parent@1.0.0">>, Native)
+                ),
+                ?assertMatch(
+                    {
+                        #{
+                            <<"name">> := <<"actual_package">>,
+                            <<"purl">> := <<"pkg:hex/actual_package@1.0.0">>
+                        },
+                        _
+                    },
+                    Subject:audit_mapping(Alias)
+                ),
+                ?assertMatch(
+                    #{
+                        <<"name">> := <<"actual_package">>,
+                        <<"purl">> := <<"pkg:hex/actual_package@1.0.0">>
+                    },
+                    Subject:bom_component(Alias, Native)
+                ),
+                ?assertThrow(
+                    {dependency_error, 1, _},
+                    Subject:reconcile_native(
+                        Graph#{components => [Alias#{hex_package => <<"wrong">>}, Parent]},
+                        Runtime,
+                        Test
+                    )
+                ),
+                Bad = binary:replace(XML, <<"ref_component_alias\"/>">>, <<"missing\"/>">>),
+                with_file(Bad, fun(Invalid) ->
+                    ?assertThrow(
+                        {dependency_error, 1, _}, Subject:reconcile_native(Graph, Runtime, Invalid)
+                    )
+                end)
+            end)
+        end)
+    end).
 
 sbom() ->
     {ok, [Graph]} = file:consult("test/fixtures/tooling/inventory.config"),
@@ -1801,7 +1888,7 @@ with_dependencies_subject(Fun) ->
     Subject = binary:replace(
         Body,
         <<"-mode(compile).">>,
-        <<"-module(opendsc_dependencies_subject).\n-export([reconcile_native/3]).">>
+        <<"-module(opendsc_dependencies_subject).\n-export([reconcile_native/3,audit_mapping/1,bom_component/2]).">>
     ),
     ok = file:write_file(Source, Subject),
     {ok, Module, Beam} = compile:file(Source, [binary, return_errors, nowarn_unused_function]),

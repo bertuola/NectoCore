@@ -1553,11 +1553,31 @@
         "operationId": "startCapture",
         "summary": "Start a packet capture",
         "x-required-role": "operator",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CaptureRequest"
+              }
+            }
+          }
+        },
         "x-role-policy": {
           "operator": "masked captures only",
           "administrator": "masked or unmasked captures"
         },
         "responses": {
+          "201": {
+            "description": "Capture started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureStarted"
+                }
+              }
+            }
+          },
           "503": {
             "$ref": "#/components/responses/Problem"
           },
@@ -1596,9 +1616,8 @@
           }
         },
         "x-audit-required": true,
-        "x-provider-state": "unavailable",
         "x-provider-increment": "F17",
-        "description": "The documented owning core provider is not yet available. Authorization still applies; this contract does not promise a successful response or invent a provider-owned schema. Add success schemas with the documented provider before claiming this capability is supported."
+        "description": "The authenticated actor supplies the owner identity; clients may select only a configured peer, masking mode and bounded duration. Unmasked capture is administrator-only, requires an explicit 1,000–300,000 ms duration and remains subject to audit admission. A masked duration is optional and, when supplied, must be 1–300,000 ms."
       }
     },
     "/captures/{capture_id}": {
@@ -1609,8 +1628,10 @@
           "required": true,
           "schema": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 1048576
+            "minLength": 32,
+            "maxLength": 32,
+            "pattern": "^[0-9a-f]{32}$",
+            "x-max-bytes": 32
           }
         }
       ],
@@ -1623,6 +1644,16 @@
           "administrator": "may stop any authorized capture"
         },
         "responses": {
+          "200": {
+            "description": "Capture stopped",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureStopped"
+                }
+              }
+            }
+          },
           "503": {
             "$ref": "#/components/responses/Problem"
           },
@@ -1661,9 +1692,42 @@
           }
         },
         "x-audit-required": true,
-        "x-provider-state": "unavailable",
         "x-provider-increment": "F17",
-        "description": "The documented owning core provider is not yet available. Authorization still applies; this contract does not promise a successful response or invent a provider-owned schema. Add success schemas with the documented provider before claiming this capability is supported."
+        "description": "The authenticated actor may stop their own capture; administrators may stop any capture. Ownership is read from the core provider and cannot be supplied by the request."
+      }
+    },
+    "/metrics": {
+      "get": {
+        "operationId": "getMetrics",
+        "summary": "Scrape Prometheus metrics",
+        "x-required-role": "viewer",
+        "x-audit-required": false,
+        "x-cli-available": false,
+        "responses": {
+          "200": {
+            "description": "Prometheus text exposition",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "description": "The authenticated viewer-only scrape is served over the existing management HTTPS listener. The response is plaintext Prometheus exposition, not JSON."
       }
     },
     "/tokens": {
@@ -3580,6 +3644,110 @@
         "required": [
           "operation_id",
           "outcome"
+        ],
+        "additionalProperties": false
+      },
+      "CaptureRequest": {
+        "type": "object",
+        "properties": {
+          "peer_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "x-max-bytes": 128
+          },
+          "masking_mode": {
+            "type": "string",
+            "enum": [
+              "masked",
+              "unmasked_subscriber_ids"
+            ]
+          },
+          "duration_ms": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 300000,
+            "description": "Required for unmasked capture; valid range 1000–300000 ms. Optional for masked capture."
+          }
+        },
+        "required": [
+          "peer_id",
+          "masking_mode"
+        ],
+        "additionalProperties": false
+      },
+      "CaptureStarted": {
+        "type": "object",
+        "properties": {
+          "capture_id": {
+            "type": "string",
+            "minLength": 32,
+            "maxLength": 32,
+            "pattern": "^[0-9a-f]{32}$",
+            "x-max-bytes": 32
+          },
+          "expires_at_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "masking_mode": {
+            "type": "string",
+            "enum": [
+              "masked",
+              "unmasked_subscriber_ids"
+            ]
+          },
+          "operation_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "x-max-bytes": 128
+          }
+        },
+        "required": [
+          "capture_id",
+          "expires_at_ms",
+          "masking_mode",
+          "operation_id"
+        ],
+        "additionalProperties": false
+      },
+      "CaptureStopped": {
+        "type": "object",
+        "properties": {
+          "capture_id": {
+            "type": "string",
+            "minLength": 32,
+            "maxLength": 32,
+            "pattern": "^[0-9a-f]{32}$",
+            "x-max-bytes": 32
+          },
+          "peer_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "x-max-bytes": 128
+          },
+          "state": {
+            "const": "stopped"
+          },
+          "bytes_written": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "operation_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "x-max-bytes": 128
+          }
+        },
+        "required": [
+          "capture_id",
+          "peer_id",
+          "state",
+          "bytes_written",
+          "operation_id"
         ],
         "additionalProperties": false
       },

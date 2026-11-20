@@ -23,10 +23,14 @@ not authorize, interpret, or validate application payloads in OpenDSC.
 | Authentication-Info 1413 | 7.3.17 | Grouped E-UTRAN vector only |
 | E-UTRAN-Vector 1414 | 7.3.18 | Required RAND, XRES, AUTN and KASME members |
 | RAND 1447, XRES 1448, AUTN 1449, KASME 1450 | 7.3.53–7.3.56 | Synthetic octet-string payloads only |
+| MSISDN 701 / Subscription-Data 1400 | 7.3.8 / 7.3.9 | Redaction tests only; synthetic values |
+| Cell-Global-Identity 1604 | 7.3.79 | Redaction tests only; synthetic location marker |
+| UE-IPv4-Address 30000 | Test-only synthetic AVP | Redaction tests only; synthetic address marker |
 
 The fixture includes only the ULR/ULA and AIR/AIA subset needed for loopback
-relay tests, plus an opaque unknown AVP. Its synthetic username and vector
-bytes are test markers, not subscriber credentials or cryptographic vectors.
+relay and redaction tests, plus an opaque unknown AVP. Its username, profile,
+location, network-address and vector bytes are test markers, not subscriber
+credentials or cryptographic vectors.
 It imports the base Proxy-Host and Proxy-State members so grouped Proxy-Info
 can be decoded as well as encoded.
 The grouped Authentication-Info contains one E-UTRAN-Vector with the four

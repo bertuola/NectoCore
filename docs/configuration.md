@@ -15,10 +15,11 @@ the application controller confirms startup. Seed promotion and last-known-
 good promotion happen only after that confirmation; fallback startup leaves the
 primary untouched. Runtime updates use the version-checked core API below,
 not a file watcher or a REST/CLI endpoint.
-There is no peer-status API or metrics endpoint. Peer state is available through
-structured JSON logs and the F5 in-node alarm API. F3 adds realm routes; F6
-extends them with typed AVP rules, peer pools and per-route retry policies.
-F6 focused checks pass; full acceptance remains open.
+F17 exposes peer state through its viewer-authenticated Prometheus endpoint on
+the F15 TLS management listener; there is no separate peer-status API. Peer
+state is also available through structured JSON logs and the F5 in-node alarm
+API. F3 adds realm routes; F6 extends them with typed AVP rules, peer pools and
+per-route retry policies. F6 focused checks pass; full acceptance remains open.
 F5 alarms run on
 Linux only and require the persistent history and sampler-service setup below;
 the legacy Windows compatibility path explicitly disables F5, but Windows is
@@ -61,6 +62,11 @@ F11 archive can restore the same bootstrap.
 | backup_directory | bootstrap | Absolute filesystem path | /var/lib/opendsc/backups | Service-account-owned directory with mode 0700, outside release and repository roots | cold | startup failure |
 | backup_key_file | bootstrap | Absolute filesystem path | /var/lib/opendsc/backup.key | Service-account-owned regular file with mode 0600 containing exactly 32 bytes | cold | startup failure |
 | backup_bootstrap_file | bootstrap | Absolute filesystem path | /etc/opendsc/sys.config | Existing regular bootstrap file readable by the service account; bounded to 1 MiB | cold | startup failure |
+| capture_directory | bootstrap | Absolute filesystem path | required | Protected service-account-owned local directory; files mode 0600 and directory normalized to 0700 | cold | capture unavailable |
+| capture_storage_quota_bytes | bootstrap | Positive integer (bytes) | required | Finite positive quota; no schema default | cold | capture unavailable |
+| capture_retention_ms | bootstrap | Integer (ms) | 86400000 | 1 through 604800000, measured from capture completion | cold | startup failure |
+| otlp_endpoint | bootstrap | HTTPS URI | optional | HTTPS collector endpoint without userinfo or fragment; requires a secret reference | cold | tracing export disabled |
+| otlp_authorization_secret_ref | bootstrap | Environment-variable reference | optional | Uppercase environment-variable name required with `otlp_endpoint`; resolved value never enters snapshots or logs | cold | tracing export disabled |
 | application_modules | bootstrap | Application-Id to OTP alias/dictionary map | S6a | Each entry has a unique atom alias and a loaded release dictionary module exporting `msg_header/1` and `msg_name/2`; every backend Application-Id must be mapped | cold | startup failure |
 | config_history_limit | bootstrap | Positive integer | 10 | Greater than zero | cold | startup failure |
 | config_persist_retry_ms | bootstrap | Integer (ms) | 5000 | 1 through 3600000 | cold | startup failure |
@@ -85,6 +91,21 @@ F11 archive can restore the same bootstrap.
 | alarm_history_path | bootstrap | Absolute filesystem path | required | Private Linux path outside the release | cold | startup failure |
 | alarm_memory_clear_threshold | bootstrap | Number | 0.6 | 0 through 1 and less than the os_mon raise threshold | cold | startup failure |
 | alarm_disk_clear_threshold | bootstrap | Number | 0.7 | 0 through 1 and less than the os_mon raise threshold | cold | startup failure |
+
+F17 capture requires an existing absolute local `capture_directory` owned by
+the service account. The provider enforces the finite quota and retention,
+stops captures on expiry, and does not resume a capture after restart. A
+missing/invalid quota leaves capture unavailable rather than selecting an
+unbounded default. Only administrators can request bounded unmasked
+subscriber-ID capture through F15, and audit admission precedes provider
+start.
+
+Tracing export is disabled unless both OTLP settings are present and valid.
+`otlp_authorization_secret_ref` names an environment variable supplied by the
+deployment; the resolved authorization value is passed directly to the
+asynchronous OTLP/HTTP exporter and is not stored in configuration exports.
+The exporter uses a bounded queue and HTTPS only. Missing credentials or
+collector failures are diagnostic-only and cannot change Diameter outcomes.
 
 The timers above are global. Listener and outbound address families are independent.
 Use literal addresses, not DNS names. DiameterIdentity comparisons are

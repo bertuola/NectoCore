@@ -2,6 +2,7 @@
 -include_lib("common_test/include/ct.hrl").
 -include_lib("stdlib/include/assert.hrl").
 -include_lib("diameter/include/diameter.hrl").
+-include_lib("opentelemetry/include/otel_span.hrl").
 -include_lib("kernel/include/inet_sctp.hrl").
 -export([
     suite/0,
@@ -12,6 +13,8 @@
     init_per_testcase/2,
     end_per_testcase/2,
     forwarding/1,
+    relay_exported_spans_are_private/1,
+    capture_preserves_live_relay/1,
     s6a_forwarding/1,
     s6a_command_pair_forwarding/1,
     vendor_specific_ingress/1,
@@ -48,6 +51,8 @@ suite() -> [{timetrap, {seconds, 90}}].
 all() ->
     [
         forwarding,
+        relay_exported_spans_are_private,
+        capture_preserves_live_relay,
         s6a_forwarding,
         s6a_command_pair_forwarding,
         vendor_specific_ingress,
@@ -214,6 +219,8 @@ init_per_testcase(TestCase, C) when
     TestCase =:= result_code_failover;
     TestCase =:= connection_failover;
     TestCase =:= forwarding;
+    TestCase =:= relay_exported_spans_are_private;
+    TestCase =:= capture_preserves_live_relay;
     TestCase =:= s6a_forwarding;
     TestCase =:= s6a_command_pair_forwarding;
     TestCase =:= vendor_specific_ingress;
@@ -266,6 +273,9 @@ init_per_testcase(TestCase, C) ->
     StateDir = filename:join(StateRoot, "state"),
     ok = file:make_dir(StateDir),
     ok = file:change_mode(StateDir, 8#700),
+    CaptureDirectory = filename:join(StateRoot, "captures"),
+    ok = file:make_dir(CaptureDirectory),
+    ok = file:change_mode(CaptureDirectory, 8#700),
     File = filename:join(StateRoot, "routing.json"),
     Peers = [
         #{
@@ -339,6 +349,8 @@ init_per_testcase(TestCase, C) ->
             {listen_port, Port},
             {peers_file, File},
             {config_state_dir, StateDir},
+            {capture_directory, CaptureDirectory},
+            {capture_storage_quota_bytes, 1048576},
             {tcp_listeners, [
                 #{id => H, addresses => [<<"127.0.0.1">>], port => maps:get(H, Ports)}
              || H <- Hosts
@@ -425,6 +437,8 @@ end_per_testcase(TestCase, _C) when
     TestCase =:= result_code_failover;
     TestCase =:= connection_failover;
     TestCase =:= forwarding;
+    TestCase =:= relay_exported_spans_are_private;
+    TestCase =:= capture_preserves_live_relay;
     TestCase =:= s6a_forwarding;
     TestCase =:= s6a_command_pair_forwarding;
     TestCase =:= vendor_specific_ingress;
@@ -449,6 +463,8 @@ end_per_testcase(TestCase, _C) when
     TestCase =:= drain_no_dpa_is_bounded
 ->
     lists:foreach(fun peer_close/1, get(routing_sockets)),
+    stop_test_config_guard(),
+    stop_test_config_manager(),
     ok = gen_server:stop(opendsc_service),
     ok = gen_server:stop(opendsc_registry),
     ok = gen_server:stop(erase(routing_lifecycle)),
@@ -496,6 +512,212 @@ restore_systemd_formatter({ok, Value}) ->
     ok = application:set_env(systemd, auto_formatter, Value);
 restore_systemd_formatter(undefined) ->
     ok = application:unset_env(systemd, auto_formatter).
+
+capture_preserves_live_relay(C) ->
+    Directory = filename:join(?config(priv_dir, C), "live-capture"),
+    ok = file:make_dir(Directory),
+    ok = file:change_mode(Directory, 8#700),
+    Options = #{
+        directory => Directory,
+        quota => 100000,
+        retention_ms => 10000,
+        peers => [#{id => <<"mme.example.net">>, enabled => true, transport => tcp}]
+    },
+    [MME, SGSN, HSS] = ?config(sockets, C),
+    try
+        {ok, Capture} = opendsc_capture:test_start_link(Options),
+        unlink(Capture),
+        {ok, Started} = opendsc_capture:start_capture(
+            <<"mme.example.net">>, <<"operator">>, masked, 10000
+        ),
+        Request = remove(
+            9999,
+            opendsc_s6a_peer:request(
+                <<"mme.example.net">>, 316, 226, 326, false
+            )
+        ),
+        ok = peer_send(MME, opendsc_s6a_peer:encode(Request)),
+        {ok, Forward} = peer_recv(HSS, 2000),
+        CaptureId = maps:get(capture_id, Started),
+        ?assertMatch(
+            {ok, #{state := stopped}},
+            opendsc_capture:stop_capture(
+                CaptureId, <<"operator">>, false
+            )
+        ),
+        CaptureFile = filename:join(
+            Directory, binary_to_list(<<"capture-", CaptureId/binary, ".pcapng">>)
+        ),
+        {ok, CaptureData} = file:read_file(CaptureFile),
+        ?assert(byte_size(CaptureData) > byte_size(opendsc_capture_pcapng:header())),
+        ?assertEqual(nomatch, binary:match(CaptureData, <<"synthetic-private-subscriber-marker">>)),
+        Answer = opendsc_s6a_peer:answer(Forward),
+        ok = peer_send(HSS, opendsc_s6a_peer:encode(Answer)),
+        {ok, Returned} = peer_recv(MME, 2000),
+        ?assertEqual(
+            signature(Answer#diameter_packet.avps), signature(Returned#diameter_packet.avps)
+        ),
+        ok = gen_server:stop(Capture),
+        {ok, FailingCapture} = opendsc_capture:test_start_link(
+            Options#{test_failures => #{write => true}}
+        ),
+        unlink(FailingCapture),
+        {ok, FailureStarted} = opendsc_capture:start_capture(
+            <<"mme.example.net">>, <<"operator">>, masked, 10000
+        ),
+        FailureRequest = remove(
+            9999,
+            opendsc_s6a_peer:request(
+                <<"mme.example.net">>, 316, 227, 327, false
+            )
+        ),
+        assert_relay_answer(MME, HSS, FailureRequest),
+        await_capture_stopped(100),
+        FailureId = maps:get(capture_id, FailureStarted),
+        MetadataFile = filename:join(
+            Directory, binary_to_list(<<"capture-", FailureId/binary, ".meta">>)
+        ),
+        {ok, MetadataBytes} = file:read_file(MetadataFile),
+        ?assertMatch(#{state := failed}, binary_to_term(MetadataBytes, [safe])),
+        {Logs, _} = drain_observations(),
+        ?assert(
+            lists:any(
+                fun(Log) ->
+                    Event = json:decode(Log),
+                    maps:get(<<"event">>, Event, undefined) =:= <<"capture.stopped">> andalso
+                        maps:get(<<"category">>, maps:get(<<"reason">>, Event), undefined) =:=
+                            <<"storage_failed">>
+                end,
+                Logs
+            )
+        ),
+        assert_no_forwarded_request(SGSN, 50)
+    after
+        case whereis(opendsc_capture) of
+            undefined -> ok;
+            CapturePid -> gen_server:stop(CapturePid)
+        end,
+        {ok, Files} = file:list_dir(Directory),
+        lists:foreach(fun(File) -> ok = file:delete(filename:join(Directory, File)) end, Files),
+        ok = file:del_dir(Directory)
+    end.
+
+await_capture_stopped(0) ->
+    ct:fail(capture_failure_not_observed);
+await_capture_stopped(Attempts) ->
+    case opendsc_capture:status() of
+        {ok, none} ->
+            ok;
+        _ ->
+            timer:sleep(10),
+            await_capture_stopped(Attempts - 1)
+    end.
+
+relay_exported_spans_are_private(C) ->
+    ok = otel_batch_processor:set_exporter(
+        opendsc_trace_provider, opendsc_trace_test_exporter, {capture, self()}
+    ),
+    try
+        discard_previous_trace_spans(),
+        [MME, SGSN, HSS] = ?config(sockets, C),
+        Request = opendsc_s6a_peer:request(<<"mme.example.net">>, 316, 223, 323, false),
+        ok = peer_send(MME, opendsc_s6a_peer:encode(Request)),
+        {ok, Forward} = peer_recv(HSS, 2000),
+        Answer = opendsc_s6a_peer:answer(Forward),
+        ok = peer_send(HSS, opendsc_s6a_peer:encode(Answer)),
+        {ok, Returned} = peer_recv(MME, 2000),
+        ?assertEqual(
+            signature(Answer#diameter_packet.avps), signature(Returned#diameter_packet.avps)
+        ),
+        assert_no_forwarded_request(SGSN, 50),
+        {Logs, _} = drain_observations(),
+        Forwarded = [
+            Event
+         || Log <- Logs,
+            Event <- [json:decode(Log)],
+            maps:get(<<"event">>, Event, undefined) =:= <<"diameter.routing.forwarded">>
+        ],
+        [ForwardedEvent] = Forwarded,
+        TraceId = binary_to_integer(
+            opendsc_log_test_helpers:field(ForwardedEvent, <<"trace_id">>),
+            16
+        ),
+        ok = otel_tracer_provider:force_flush(opendsc_trace_provider),
+        Spans = receive_trace_spans_for_trace(TraceId, 7, []),
+        ?assertEqual(
+            lists:sort([
+                <<"opendsc.request">>,
+                <<"opendsc.validation">>,
+                <<"opendsc.route">>,
+                <<"opendsc.screening">>,
+                <<"opendsc.screening">>,
+                <<"opendsc.relay.attempt">>,
+                <<"opendsc.proxy">>
+            ]),
+            lists:sort([Span#span.name || Span <- Spans])
+        ),
+        ?assertEqual([TraceId], lists:usort([Span#span.trace_id || Span <- Spans])),
+        [Route] = [Span || Span <- Spans, Span#span.name =:= <<"opendsc.route">>],
+        [Attempt] = [Span || Span <- Spans, Span#span.name =:= <<"opendsc.relay.attempt">>],
+        ?assertEqual(Route#span.span_id, Attempt#span.parent_span_id),
+        ?assertEqual(
+            TraceId,
+            binary_to_integer(opendsc_log_test_helpers:field(ForwardedEvent, <<"trace_id">>), 16)
+        ),
+        lists:foreach(
+            fun(Secret) -> ?assertEqual(nomatch, binary:match(term_to_binary(Spans), Secret)) end,
+            privacy_markers()
+        ),
+        ok = otel_batch_processor:set_exporter(
+            opendsc_trace_provider, opendsc_trace_test_exporter, {fail, self()}
+        ),
+        assert_relay_answer(MME, HSS, 224, 324),
+        ok = otel_tracer_provider:force_flush(opendsc_trace_provider),
+        receive
+            export_failed -> ok
+        after 7000 ->
+            ct:fail(export_failure_not_observed)
+        end,
+        assert_relay_answer(MME, HSS, 225, 325),
+        assert_no_forwarded_request(SGSN, 50)
+    after
+        ok = otel_batch_processor:set_exporter(
+            opendsc_trace_provider, opendsc_trace_test_exporter, disabled
+        )
+    end.
+
+assert_relay_answer(MME, HSS, Hop, End) ->
+    Request = opendsc_s6a_peer:request(<<"mme.example.net">>, 316, Hop, End, false),
+    assert_relay_answer(MME, HSS, Request).
+
+assert_relay_answer(MME, HSS, Request) ->
+    ok = peer_send(MME, opendsc_s6a_peer:encode(Request)),
+    {ok, Forward} = peer_recv(HSS, 2000),
+    Answer = opendsc_s6a_peer:answer(Forward),
+    ok = peer_send(HSS, opendsc_s6a_peer:encode(Answer)),
+    {ok, Returned} = peer_recv(MME, 2000),
+    ?assertEqual(signature(Answer#diameter_packet.avps), signature(Returned#diameter_packet.avps)).
+
+receive_trace_spans_for_trace(_TraceId, 0, Acc) ->
+    lists:reverse(Acc);
+receive_trace_spans_for_trace(TraceId, Count, Acc) ->
+    receive
+        {exported_span, Span} ->
+            case Span#span.trace_id =:= TraceId of
+                true -> receive_trace_spans_for_trace(TraceId, Count - 1, [Span | Acc]);
+                false -> receive_trace_spans_for_trace(TraceId, Count, Acc)
+            end
+    after 7000 ->
+        ct:fail({exported_spans_missing_for_trace, TraceId, Count})
+    end.
+
+discard_previous_trace_spans() ->
+    ok = otel_tracer_provider:force_flush(opendsc_trace_provider),
+    receive
+        {exported_span, _Span} -> discard_previous_trace_spans()
+    after 0 ->
+        ok
+    end.
 
 forwarding(C) ->
     [MME, _, HSS] = ?config(sockets, C),
@@ -2377,10 +2599,15 @@ proxy_optional_drmp_removal(C) ->
             (DuplicateForward2#diameter_packet.header)#diameter_header.end_to_end_id
         ])
     ),
-    ?assertEqual(2, length(lists:usort([
-        (DuplicateForward1#diameter_packet.header)#diameter_header.hop_by_hop_id,
-        (DuplicateForward2#diameter_packet.header)#diameter_header.hop_by_hop_id
-    ]))),
+    ?assertEqual(
+        2,
+        length(
+            lists:usort([
+                (DuplicateForward1#diameter_packet.header)#diameter_header.hop_by_hop_id,
+                (DuplicateForward2#diameter_packet.header)#diameter_header.hop_by_hop_id
+            ])
+        )
+    ),
     ?assertEqual(
         [false, true],
         lists:sort([
@@ -2467,7 +2694,7 @@ screening_spoofed_origin(_C) ->
         Snapshot#{
             partner_policies => Policies#{
                 <<"mme.example.net">> =>
-            IngressPolicy#{on_reject => {answer, 3002}}
+                    IngressPolicy#{on_reject => {answer, 3002}}
             }
         }
     ),
@@ -3191,6 +3418,8 @@ configure(C, Routes, Default, Dictionaries) ->
         end,
     lists:foreach(fun peer_close/1, Sockets),
     {Config, Peers} = get(f6_config),
+    stop_test_config_guard(),
+    stop_test_config_manager(),
     ok = gen_server:stop(opendsc_service),
     ok = gen_server:stop(opendsc_registry),
     {ok, _} = opendsc_registry:start_link({Config, Peers}),
@@ -3200,6 +3429,7 @@ configure(C, Routes, Default, Dictionaries) ->
         application_dictionaries => Dictionaries
     },
     {ok, _} = start_service(Updated, Peers),
+    start_test_config_guard(),
     New = [
         connect(?config(routing_port, C), H, [16777251, 424242, 999])
      || H <- [<<"mme.example.net">>, <<"sgsn.example.net">>, <<"hss.example.net">>]
@@ -3213,6 +3443,7 @@ init_runtime_test(TestCase, C) ->
     put(test_transport, Transport),
     {ok, _} = application:ensure_all_started(diameter),
     {ok, _} = application:ensure_all_started(telemetry),
+    ok = opendsc_trace:test_start_provider(),
     PreviousSystemdFormatter = application:get_env(systemd, auto_formatter),
     ok = application:set_env(systemd, auto_formatter, false),
     {ok, SystemdApps} = application:ensure_all_started(systemd),
@@ -3284,6 +3515,7 @@ init_runtime_test(TestCase, C) ->
     {ok, Lifecycle} = opendsc_lifecycle:start_link(),
     {ok, _} = opendsc_registry:start_link({Config, Peers}),
     {ok, _} = start_service(Config, Peers),
+    start_test_config_guard(),
     ok = telemetry:attach(
         {?MODULE, self()},
         [opendsc, routing, forwarded],
@@ -3351,14 +3583,15 @@ start_service(Config, Peers) ->
     },
     Result = opendsc_service:start_link(ServiceConfig, Peers, Revisions),
     {ok, Roles} = opendsc_roles:compile([]),
-    Routing = (
-        opendsc_routing:compile(
+    Routing =
+        (opendsc_routing:compile(
             maps:get(routes, Config, []),
             Peers,
             maps:get(default_route, Config, undefined),
             maps:get(application_dictionaries, Config, #{0 => opendsc_routing:base_dictionary()})
-        )
-    )#{application_modules => maps:get(application_modules, ServiceConfig)},
+        ))#{
+            application_modules => maps:get(application_modules, ServiceConfig)
+        },
     persistent_term:put(
         {opendsc, config},
         #{
@@ -3368,10 +3601,74 @@ start_service(Config, Peers) ->
             partner_policies => test_partner_policies(Peers, [])
         }
     ),
+    start_test_config_manager(ServiceConfig, Peers, Routing, Revisions),
     Result.
+
+start_test_config_manager(Config, Peers, Routing, Revisions) ->
+    Operational = #{
+        schema_version => 6,
+        backends => [],
+        peers => [
+            Peer#{local_identity => maps:get(origin_host, Peer)}
+         || Peer <- Peers
+        ],
+        routes => [
+            maps:remove(compiled_match, Route)
+         || Route <- lists:append(maps:values(maps:get(routes, Routing)))
+        ],
+        default_route => maps:get(default_route, Config, undefined),
+        partners => test_partner_documents(Peers, []),
+        roles => [],
+        sctp_parameter_sets => #{}
+    },
+    Bootstrap = #{
+        application_modules => maps:get(application_modules, Config),
+        application_dictionaries => maps:get(application_dictionaries, Config, #{
+            0 => opendsc_routing:base_dictionary()
+        })
+    },
+    {ok, Snapshot0} = opendsc_config:prepare_snapshot(1, Operational, Bootstrap, undefined),
+    Snapshot = Snapshot0#{peer_revisions => Revisions},
+    {ok, _Pid} = opendsc_config:start_link(#{
+        bootstrap => Bootstrap,
+        store => #{},
+        boot_snapshot => Snapshot,
+        source => seed,
+        known_versions => #{}
+    }),
+    ok = opendsc_config:commit_boot().
+
+stop_test_config_manager() ->
+    case whereis(opendsc_config) of
+        undefined -> ok;
+        _Pid -> gen_server:stop(opendsc_config)
+    end.
+
+start_test_config_guard() ->
+    {ok, GuardPid} = opendsc_config_guard:start_link(1000),
+    put(routing_config_guard, GuardPid),
+    ok = opendsc_config_guard:bind_authority(self()),
+    ok = opendsc_config_guard:activate(1, true).
+
+stop_test_config_guard() ->
+    case erase(routing_config_guard) of
+        undefined ->
+            ok;
+        _Pid ->
+            ok = opendsc_config_guard:quiesce(),
+            ok = opendsc_config_guard:prepare_stop(),
+            gen_server:stop(opendsc_config_guard)
+    end.
 
 test_partner_policies(Peers, DeniedOutboundPeerIds) ->
     {ok, Policies} = opendsc_screening:compile_partners([
+        Partner
+     || Partner <- test_partner_documents(Peers, DeniedOutboundPeerIds)
+    ]),
+    Policies.
+
+test_partner_documents(Peers, DeniedOutboundPeerIds) ->
+    [
         #{
             id => maps:get(id, Peer),
             peer_ids => [maps:get(id, Peer)],
@@ -3383,11 +3680,11 @@ test_partner_policies(Peers, DeniedOutboundPeerIds) ->
                 end,
             applications => [16777251, 424242, 999],
             commands => [316, 318, 6000, 999],
-            on_reject => #{action => answer, result_code => 5003}
+            on_reject => #{action => answer, result_code => 5003},
+            remove_avps => []
         }
      || Peer <- Peers
-    ]),
-    Policies.
+    ].
 
 send_and_answer(Source, Target, P) ->
     ok = peer_send(Source, encode(P)),
@@ -3905,6 +4202,26 @@ assert_routing_observations(ExpectedCount, ExpectedLabels, ExpectedTargets, _Con
         maps:get(<<"event">>, E, undefined) =:= <<"diameter.routing.forwarded">>
     ],
     ?assertEqual(ExpectedCount, length(Forwarded)),
+    TraceIds = [opendsc_log_test_helpers:field(E, <<"trace_id">>) || E <- Forwarded],
+    ?assertEqual(ExpectedCount, length(lists:usort(TraceIds))),
+    ?assert(
+        lists:all(
+            fun(Id) -> re:run(Id, <<"^[0-9a-f]{32}$">>, [{capture, none}]) =:= match end,
+            TraceIds
+        )
+    ),
+    ?assert(
+        lists:all(
+            fun(E) ->
+                re:run(
+                    opendsc_log_test_helpers:field(E, <<"span_id">>),
+                    <<"^[0-9a-f]{16}$">>,
+                    [{capture, none}]
+                ) =:= match
+            end,
+            Forwarded
+        )
+    ),
     ?assertEqual(ExpectedCount, length(ExpectedTargets)),
     lists:foreach(
         fun({E, Target}) ->
@@ -4232,6 +4549,8 @@ snapshot_env() ->
                 listen_address,
                 listen_port,
                 peers_file,
+                capture_directory,
+                capture_storage_quota_bytes,
                 vendor_id,
                 tw_ms,
                 tc_ms,

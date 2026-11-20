@@ -9,6 +9,7 @@ defmodule OpenDSC.Management.CLICommandsTest do
       for {_, item} <- @document["paths"],
           {method, operation} <- item,
           method in ~w(get post put delete),
+          operation["x-cli-available"] != false,
           do: operation["operationId"]
 
     actual = Enum.map(CLICommands.inventory(), & &1.operation)
@@ -46,7 +47,7 @@ defmodule OpenDSC.Management.CLICommandsTest do
     assert {:ok, %{body: %{"role" => "operator"}, token_delivery: false}} =
              CLICommands.resolve(~w(users set-role alice operator))
 
-    assert {:ok, %{method: :post, path: "/v1/captures", body: nil}} =
+    assert {:ok, %{method: :post, path: "/v1/captures", body: :stdin}} =
              CLICommands.resolve(~w(capture start))
   end
 

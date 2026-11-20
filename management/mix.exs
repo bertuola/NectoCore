@@ -28,7 +28,7 @@ defmodule OpenDSC.Management.MixProject do
   def application do
     [
       mod: {OpenDSC.Management.Application, []},
-      extra_applications: [:logger, :ssl, :public_key, :opendsc]
+      extra_applications: [:logger, :ssl, :public_key, :telemetry, :opendsc]
     ]
   end
 
@@ -39,6 +39,8 @@ defmodule OpenDSC.Management.MixProject do
       {:bandit, "== 1.15.0"},
       {:mint, "== 1.11.0"},
       {:telemetry, "== 1.4.2", override: true},
+      {:telemetry_metrics, "== 1.2.0"},
+      {:telemetry_metrics_prometheus_core, "== 1.2.1"},
       {:dialyxir, "== 1.4.9", only: [:dev, :test], runtime: false},
       {:ex_doc, "== 0.40.4", only: :dev, runtime: false},
       {:mix_audit, "== 2.1.5", only: [:dev, :test], runtime: false},

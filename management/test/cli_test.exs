@@ -73,6 +73,15 @@ defmodule OpenDSC.Management.CLIArgumentsTest do
     assert command.operation == "listPeers"
   end
 
+  test "capture start reads its bounded request from stdin" do
+    assert {:ok, _, command} =
+             CLIArguments.parse(~w(--base-url https://localhost capture start))
+
+    assert command.operation == "startCapture"
+    assert command.body == :stdin
+    assert command.path == "/v1/captures"
+  end
+
   test "alarm history requires bounded interval options and preserves its query" do
     assert {:ok, _, command} =
              CLIArguments.parse(~w(

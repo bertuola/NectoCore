@@ -95,6 +95,8 @@ defmodule OpenDSC.Management.Problem do
     not_ready: :unavailable,
     not_started: :unavailable,
     configuration_changed: :conflict,
+    quota_exhausted: :conflict,
+    storage_failed: :unavailable,
     unavailable_version: :not_found,
     audit_capacity: :audit_failure,
     audit_recovery_failed: :audit_failure,

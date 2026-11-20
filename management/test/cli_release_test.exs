@@ -158,6 +158,8 @@ defmodule OpenDSC.Management.CLIReleaseTest do
                    "opendsc_management-0.1.0",
                    "plug-1.20.4",
                    "plug_crypto-2.2.1",
+                   "telemetry_metrics-1.2.0",
+                   "telemetry_metrics_prometheus_core-1.2.1",
                    "thousand_island-1.6.0",
                    "websock-0.5.3"
                  ],

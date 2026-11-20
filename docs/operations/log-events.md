@@ -26,6 +26,7 @@ Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for
 | `avp_vendor_id` | `details.avp_vendor_id` | Offending AVP vendor identifier, when available. | `protocol_metadata` |
 | `backend_id` | `details.backend_id` | Configured backend identifier. | `configured_identifier` |
 | `bound_device` | `transport.bind_device` | Linux interface or VRF device the socket is bound to, when configured. | `operational` |
+| `capture_id` | `details.capture_id` | Core-generated capture identifier. | `derived_correlation` |
 | `changes` | `details.changes` | Bounded counts of added, removed and changed peers/routes. | `operational` |
 | `command_code` | `msg.command_code` | Diameter command code. | `protocol_metadata` |
 | `configured_origin_host` | `peer.configured_origin_host` | Configured peer Origin-Host, retained separately from the exchanged identity. | `network_identity` |
@@ -38,6 +39,7 @@ Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for
 | `details` | `details` | Allowlisted event-specific fields. | `operational` |
 | `direction` | `peer.direction` | Inbound or outbound connection direction, when known. | `operational` |
 | `disconnect_cause` | `reason.disconnect_cause` | Sent DPR Disconnect-Cause value. | `operational` |
+| `duration_ms` | `details.duration_ms` | Finite duration in milliseconds. | `operational` |
 | `end_to_end_id` | `msg.end_to_end_id` | Incoming End-to-End Identifier. | `protocol_metadata` |
 | `event` | `event` | Stable structured event name. | `operational` |
 | `event_id` | `details.event_id` | Random 32-character lowercase hexadecimal event ID used for journal receipt confirmation. | `derived_correlation` |
@@ -55,6 +57,7 @@ Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for
 | `local` | `local` | Local identity context object. | `operational` |
 | `local_address` | `transport.local_address` | Actual local socket address, when available. | `operational` |
 | `local_port` | `transport.local_port` | Actual local socket port, when available. | `operational` |
+| `masking_mode` | `details.masking_mode` | Bounded capture masking mode. | `operational` |
 | `message_origin_host` | `msg.message_origin_host` | Validated bounded message Origin-Host, or null. | `network_identity` |
 | `msg` | `msg` | Safe Diameter message context object. | `operational` |
 | `msisdn` | `details.msisdn` | Partially masked MSISDN; country code is retained. | `msisdn` |
@@ -115,12 +118,14 @@ Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for
 | `setting` | `details.setting` | Bootstrap setting that failed validation. | `operational` |
 | `skipped` | `details.skipped` | Number of skipped peer entries. | `operational` |
 | `source_schema_version` | `details.source_schema_version` | Input schema version. | `operational` |
+| `span_id` | `details.span_id` | Canonical lowercase hexadecimal OpenTelemetry span identifier. | `derived_correlation` |
 | `state` | `state` | State transition context object. | `operational` |
 | `subscriber_profile` | `details.subscriber_profile` | Never emitted; subscriber-profile data is prohibited. | `never_log` |
 | `target_schema_version` | `details.target_schema_version` | Current output schema version. | `operational` |
 | `timer_kind` | `connection.timer_kind` | OTP timer responsible for the retry. | `operational` |
 | `timing_kind` | `connection.timing_kind` | Exact or bounded timing classification. | `operational` |
 | `to_version` | `details.to_version` | Target or resulting release SemVer. | `operational` |
+| `trace_id` | `details.trace_id` | Canonical lowercase hexadecimal OpenTelemetry trace identifier. | `derived_correlation` |
 | `transport` | `transport` | Observed transport endpoint context object. | `operational` |
 | `transport_protocol` | `transport.protocol` | Transport protocol. | `operational` |
 | `ts` | `ts` | RFC 3339 UTC event timestamp with six fractional digits. | `operational` |
@@ -367,6 +372,48 @@ A backend-originated request entered the outbound routing path.
 | `backend_id` | `details.backend_id` | Configured backend identifier. | `configured_identifier` |
 | `command_code` | `msg.command_code` | Diameter command code. | `protocol_metadata` |
 | `outcome` | `details.outcome` | Bounded send outcome category. | `operational` |
+
+### `capture.deleted`
+
+A retained sanitized capture artifact was deleted.
+
+**Trigger:** A retained sanitized capture artifact was deleted.
+
+**Level:** `info`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `capture_id` | `details.capture_id` | Core-generated capture identifier. | `derived_correlation` |
+| `reason` | `reason` | Bounded capture deletion reason. | `operational` |
+
+### `capture.started`
+
+A sanitized Diameter capture began for a configured peer.
+
+**Trigger:** A sanitized Diameter capture began for a configured peer.
+
+**Level:** `info`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `capture_id` | `details.capture_id` | Core-generated capture identifier. | `derived_correlation` |
+| `duration_ms` | `details.duration_ms` | Finite authorized capture duration in milliseconds. | `operational` |
+| `masking_mode` | `details.masking_mode` | Bounded capture masking mode. | `operational` |
+| `peer_id` | `peer.id` | Configured peer identifier. | `configured_identifier` |
+
+### `capture.stopped`
+
+A Diameter capture stopped or expired.
+
+**Trigger:** A Diameter capture stopped or expired.
+
+**Level:** `info`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `capture_id` | `details.capture_id` | Core-generated capture identifier. | `derived_correlation` |
+| `peer_id` | `peer.id` | Configured peer identifier. | `configured_identifier` |
+| `reason` | `reason` | Bounded capture stop reason. | `operational` |
 
 ### `config.bootstrap_invalid`
 

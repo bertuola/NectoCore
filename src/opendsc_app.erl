@@ -28,6 +28,8 @@ start(_, _) ->
         {ok, Pid} ->
             case opendsc_config:commit_boot() of
                 ok ->
+                    ok = opendsc_trace:configure(),
+                    report_capture_configuration(),
                     _ = spawn(fun confirm_after_public_start/0),
                     report_disabled_alarm_platform(),
                     {ok, Pid, State};
@@ -42,6 +44,16 @@ start(_, _) ->
             mark_startup_failed(),
             stop(State),
             {error, R}
+    end.
+
+report_capture_configuration() ->
+    case opendsc_capture:configure() of
+        ok ->
+            ok;
+        {error, _Reason} ->
+            opendsc_log:emit(<<"diameter.integration.error">>, #{
+                reason => capture_configuration_failed
+            })
     end.
 
 confirm_after_public_start() ->

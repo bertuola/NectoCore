@@ -7,7 +7,7 @@ Lock =
             error({invalid_tooling_lock, LockPath, Other})
     end,
 Packages = maps:get(packages, Lock),
-Runtime = maps:get(runtime_packages, Lock, []),
+Runtime = maps:get(runtime_dependencies, Lock, []),
 RuntimeDeps = [{maps:get(name, P), maps:get(version, P)} || P <- Runtime],
 true = proplists:get_value(deps, CONFIG, []) =:= RuntimeDeps,
 lists:foreach(

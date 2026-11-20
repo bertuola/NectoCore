@@ -575,6 +575,13 @@ configuration_readers(_Config) ->
             },
             #{
                 parameter => <<"routes[].peers">>,
+                module => opendsc_capture,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_capture reads the top-level operational peer list, not route candidates.">>
+            },
+            #{
+                parameter => <<"routes[].peers">>,
                 module => opendsc_config,
                 classification => context_key_collision,
                 evidence =>
@@ -656,6 +663,20 @@ configuration_readers(_Config) ->
                 classification => context_key_collision,
                 evidence =>
                     <<"opendsc_diameter_cb reads policy id from request-local partner policy context, not peer-file configuration.">>
+            },
+            #{
+                parameter => <<"routes[].peer_id">>,
+                module => opendsc_capture,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_capture reads the selected capture peer ID, not route configuration.">>
+            },
+            #{
+                parameter => <<"routes[].peer_id">>,
+                module => opendsc_metrics,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_metrics normalizes a telemetry peer dimension, not route configuration.">>
             },
             #{
                 parameter => <<"routes[].peer_id">>,
@@ -1425,6 +1446,9 @@ validate_schema(Schema, Modules) when is_list(Schema) ->
             backup_bootstrap_file,
             backup_directory,
             backup_key_file,
+            capture_directory,
+            capture_retention_ms,
+            capture_storage_quota_bytes,
             capx_timeout_ms,
             config_state_dir,
             config_history_limit,
@@ -1438,6 +1462,8 @@ validate_schema(Schema, Modules) when is_list(Schema) ->
             legacy_inbound_listener_map,
             origin_host,
             origin_realm,
+            otlp_authorization_secret_ref,
+            otlp_endpoint,
             peers_file,
             sctp_listeners,
             tc_ms,

@@ -5440,7 +5440,9 @@ base() ->
         origin_realm => <<"example.net">>,
         listen_address => <<"127.0.0.1">>,
         peers_file => <<"peers.json">>,
-        config_state_dir => <<"/tmp/opendsc-config-governance-state">>
+        config_state_dir => <<"/tmp/opendsc-config-governance-state">>,
+        capture_directory => <<"/tmp/opendsc-config-governance-capture">>,
+        capture_storage_quota_bytes => 1048576
     }.
 sctp_peer_fields_test() ->
     Sctp = (peer())#{

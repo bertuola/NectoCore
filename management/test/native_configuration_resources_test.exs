@@ -91,6 +91,9 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
     File.mkdir!(state)
     File.chmod!(state, 0o700)
     File.mkdir!(release)
+    capture = Path.join(directory, "captures")
+    File.mkdir!(capture)
+    File.chmod!(capture, 0o700)
 
     document = %{
       schema_version: 6,
@@ -116,7 +119,9 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
         origin_realm: "example.net",
         listen_address: "127.0.0.1",
         peers_file: String.to_charlist(primary),
-        config_state_dir: String.to_charlist(state)
+        config_state_dir: String.to_charlist(state),
+        capture_directory: String.to_charlist(capture),
+        capture_storage_quota_bytes: 1_048_576
       })
 
     {:ok, store} =

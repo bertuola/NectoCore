@@ -12,10 +12,22 @@
         opendsc_registry,
         opendsc_service,
         opendsc_audit_sup,
-        opendsc_audit
+        opendsc_audit,
+        opendsc_capture
     ]},
     {mod, {opendsc_app, []}},
-    {applications, [kernel, stdlib, crypto, diameter, sasl, os_mon, telemetry, systemd]},
+    {applications, [
+        kernel,
+        stdlib,
+        crypto,
+        diameter,
+        sasl,
+        os_mon,
+        telemetry,
+        opentelemetry_api,
+        opentelemetry,
+        systemd
+    ]},
     {env, []},
     {modules, []}
 ]}.

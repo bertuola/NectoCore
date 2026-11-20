@@ -146,6 +146,36 @@ events() ->
             ]
         ),
         definition(
+            <<"capture.deleted">>,
+            <<"A retained sanitized capture artifact was deleted.">>,
+            info,
+            [
+                {capture_id, <<"Core-generated capture identifier.">>},
+                {reason, <<"Bounded capture deletion reason.">>}
+            ]
+        ),
+        definition(
+            <<"capture.started">>,
+            <<"A sanitized Diameter capture began for a configured peer.">>,
+            info,
+            [
+                {capture_id, <<"Core-generated capture identifier.">>},
+                {peer_id, <<"Configured peer identifier.">>},
+                {masking_mode, <<"Bounded capture masking mode.">>},
+                {duration_ms, <<"Finite authorized capture duration in milliseconds.">>}
+            ]
+        ),
+        definition(
+            <<"capture.stopped">>,
+            <<"A Diameter capture stopped or expired.">>,
+            info,
+            [
+                {capture_id, <<"Core-generated capture identifier.">>},
+                {peer_id, <<"Configured peer identifier.">>},
+                {reason, <<"Bounded capture stop reason.">>}
+            ]
+        ),
+        definition(
             <<"config.bootstrap_invalid">>,
             <<"Invalid bootstrap configuration prevents startup.">>,
             error,
@@ -784,6 +814,9 @@ sensitivity(actor_id) -> configured_identifier;
 sensitivity(alarm_object_id) -> configured_identifier;
 sensitivity(route_peer_id) -> configured_identifier;
 sensitivity(session_id_hash) -> derived_correlation;
+sensitivity(capture_id) -> derived_correlation;
+sensitivity(trace_id) -> derived_correlation;
+sensitivity(span_id) -> derived_correlation;
 sensitivity(operation_id) -> derived_correlation;
 sensitivity(event_id) -> derived_correlation;
 sensitivity(origin_host) -> network_identity;
@@ -834,6 +867,16 @@ field_meaning(service) ->
     <<"OpenDSC service identity.">>;
 field_meaning(index) ->
     <<"One-based peer or route entry index; 0 identifies the default route.">>;
+field_meaning(capture_id) ->
+    <<"Core-generated capture identifier.">>;
+field_meaning(duration_ms) ->
+    <<"Finite duration in milliseconds.">>;
+field_meaning(masking_mode) ->
+    <<"Bounded capture masking mode.">>;
+field_meaning(trace_id) ->
+    <<"Canonical lowercase hexadecimal OpenTelemetry trace identifier.">>;
+field_meaning(span_id) ->
+    <<"Canonical lowercase hexadecimal OpenTelemetry span identifier.">>;
 field_meaning(transport_protocol) ->
     <<"Transport protocol.">>;
 field_meaning(reason_detail) ->
@@ -890,6 +933,11 @@ allowed_fields() ->
                 result,
                 operation_id,
                 event_id,
+                capture_id,
+                duration_ms,
+                masking_mode,
+                trace_id,
+                span_id,
                 result_class,
                 reason,
                 offending_remote_addresses,
