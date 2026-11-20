@@ -7,7 +7,7 @@ Encode sanitized Diameter messages as pcapng records over synthetic IPv4.
 This module reads no configuration.
 """.
 
--export([encode/5, header/0, packet/5]).
+-export([encode/5, header/0, packet/5, packet/6]).
 
 -define(MAX_IPV4_PACKET_BYTES, 65535).
 -define(DIAMETER_PORT, 3868).
@@ -53,24 +53,45 @@ Introduced in 0.1.0.
 -spec packet(tcp | sctp, binary(), ingress | egress, binary(), pos_integer()) ->
     {ok, binary()} | {error, atom()}.
 packet(Transport, Diameter, Direction, PeerId, Sequence) when
+    is_integer(Sequence)
+->
+    packet(Transport, Diameter, Direction, PeerId, Sequence, Sequence);
+packet(_, _, _, _, _) ->
+    {error, invalid_packet_metadata}.
+
+-doc """
+Encode a packet with an explicit per-direction TCP byte sequence number.
+Introduced in 0.1.0.
+""".
+-spec packet(tcp | sctp, binary(), ingress | egress, binary(), pos_integer(), non_neg_integer()) ->
+    {ok, binary()} | {error, atom()}.
+packet(Transport, Diameter, Direction, PeerId, Sequence, TcpSequence) when
     (Transport =:= tcp orelse Transport =:= sctp),
     (Direction =:= ingress orelse Direction =:= egress),
     is_binary(Diameter),
     is_binary(PeerId),
     is_integer(Sequence),
     Sequence > 0,
-    Sequence =< 16#FFFFFFFF
+    Sequence =< 16#FFFFFFFF,
+    is_integer(TcpSequence),
+    TcpSequence >= 0,
+    TcpSequence =< 16#FFFFFFFF
 ->
     case valid_diameter_message(Diameter) andalso safe_peer_id(PeerId) of
         true ->
-            case synthetic_frame(Transport, Diameter, Direction, Sequence) of
+            FrameSequence =
+                case Transport of
+                    tcp -> TcpSequence;
+                    sctp -> Sequence
+                end,
+            case synthetic_frame(Transport, Diameter, Direction, FrameSequence) of
                 {ok, Frame} -> {ok, enhanced_packet_block(Frame, Direction, PeerId, Sequence)};
                 {error, _} = Error -> Error
             end;
         false ->
             {error, invalid_packet_metadata}
     end;
-packet(_, _, _, _, _) ->
+packet(_, _, _, _, _, _) ->
     {error, invalid_packet_metadata}.
 
 valid_diameter_message(

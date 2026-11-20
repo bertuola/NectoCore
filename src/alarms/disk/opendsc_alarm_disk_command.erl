@@ -216,7 +216,7 @@ register_flight() ->
     end.
 
 invoke(Command, Args, Timeout, Observer, Lock) ->
-    case os:find_executable("timeout") of
+    case find_gnu_executable("timeout") of
         false ->
             {error, timeout_unavailable};
         Executable ->
@@ -309,7 +309,7 @@ execute_locked(Flock, Executable, Command, Args, Timeout, Observer, Lock, wrappe
 
 execute_locked_bounded(Flock, Executable, Command, Args, Timeout, Observer, Lock, Mode) ->
     Deadline = erlang:monotonic_time(millisecond) + Timeout,
-    case {os:find_executable("/bin/sh"), os:find_executable("head")} of
+    case {os:find_executable("/bin/sh"), find_gnu_executable("head")} of
         {false, _} ->
             {error, shell_unavailable};
         {_, false} ->
@@ -340,6 +340,12 @@ execute_locked_bounded(Flock, Executable, Command, Args, Timeout, Observer, Lock
                 {error, _} = Error ->
                     Error
             end
+    end.
+
+find_gnu_executable(Name) ->
+    case os:find_executable("gnu" ++ Name) of
+        false -> os:find_executable(Name);
+        Executable -> Executable
     end.
 
 bounded_command(Mode, Flock, Executable, Shell, Head, Command, Args, Timeout, Observer, Lock) ->

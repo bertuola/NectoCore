@@ -15,7 +15,8 @@
     expiry_and_quota_are_bounded/1,
     restart_and_deletion_failures_are_visible/1,
     storage_failure_does_not_change_live_packet/1,
-    native_tcp_and_sctp_decode/1
+    native_tcp_and_sctp_decode/1,
+    native_tcp_multiple_messages_decode/1
 ]).
 
 suite() -> [{timetrap, {seconds, 60}}].
@@ -28,7 +29,8 @@ all() ->
         expiry_and_quota_are_bounded,
         restart_and_deletion_failures_are_visible,
         storage_failure_does_not_change_live_packet,
-        native_tcp_and_sctp_decode
+        native_tcp_and_sctp_decode,
+        native_tcp_multiple_messages_decode
     ].
 
 init_per_testcase(_TestCase, Config) ->
@@ -261,8 +263,52 @@ native_tcp_and_sctp_decode(Config) ->
             )
     end.
 
+native_tcp_multiple_messages_decode(Config) ->
+    Tshark =
+        case os:find_executable("tshark") of
+            false -> ct:fail(tshark_required_for_pcapng_acceptance);
+            Executable -> Executable
+        end,
+    {ok, Started} =
+        opendsc_capture:start_capture(<<"peer-tcp">>, <<"operator-a">>, masked, 10000),
+    #diameter_packet{bin = Request} = synthetic_ulr(),
+    Answer = synthetic_ula(),
+    lists:foreach(
+        fun({Direction, Wire}) ->
+            ok = opendsc_capture:record(<<"peer-tcp">>, opendsc_s6a, Wire, Direction)
+        end,
+        [{ingress, Request}, {ingress, Request}, {egress, Answer}, {egress, Answer}]
+    ),
+    CaptureId = maps:get(capture_id, Started),
+    ?assertMatch(
+        {ok, #{state := stopped}},
+        opendsc_capture:stop_capture(CaptureId, <<"operator-a">>, false)
+    ),
+    {0, Output} = tshark(Tshark, capture_file(?config(directory, Config), CaptureId)),
+    ?assertEqual(4, length(binary:matches(Output, <<"diameter">>))).
+
 synthetic_ulr() ->
     synthetic_ulr(<<"001010123456789">>).
+
+synthetic_ula() ->
+    #diameter_packet{bin = Wire, errors = []} =
+        diameter_codec:encode(opendsc_s6a, [
+            #diameter_header{
+                version = 1,
+                cmd_code = 316,
+                application_id = 16777251,
+                hop_by_hop_id = 1,
+                end_to_end_id = 2,
+                is_request = false,
+                is_proxiable = true
+            },
+            avp(263, <<"capture-test-session">>),
+            avp(277, <<1:32>>),
+            avp(264, <<"hss.example.net">>),
+            avp(296, <<"example.net">>),
+            #diameter_avp{code = 268, data = <<2001:32>>, is_mandatory = false}
+        ]),
+    Wire.
 
 large_ulr() ->
     synthetic_ulr(binary:copy(<<"x">>, 2048)).

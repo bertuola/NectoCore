@@ -151,6 +151,11 @@ handle_request(#diameter_packet{} = Packet, Service, {Owner, _Caps} = Peer) ->
     ).
 
 handle_unrouted_request(#diameter_packet{header = H, errors = Errors} = Packet, _, {Owner, Caps}) ->
+    Started = erlang:monotonic_time(microsecond),
+    Dimensions = metric_dimensions(
+        Owner, H#diameter_header.application_id, H#diameter_header.cmd_code
+    ),
+    telemetry:execute([opendsc, diameter, request], #{count => 1}, Dimensions),
     capture_callback_packet(Owner, Packet, ingress),
     Result =
         case [error_code(E) || E <- Errors, error_code(E) =/= 3001] of
@@ -164,19 +169,22 @@ handle_unrouted_request(#diameter_packet{header = H, errors = Errors} = Packet, 
         H#diameter_header.application_id,
         Result
     ),
-    case
-        lists:any(fun(E) -> error_code(E) =:= 3001 end, Errors) orelse
-            lists:any(
-                fun(Entry) ->
-                    A = avp_header(Entry),
-                    A#diameter_avp.code =:= 284 andalso A#diameter_avp.vendor_id =:= undefined
-                end,
-                Packet#diameter_packet.avps
-            )
-    of
-        true -> request_answer(Packet, Caps, Result, Owner);
-        false -> {answer_message, Result}
-    end.
+    Answer =
+        case
+            lists:any(fun(E) -> error_code(E) =:= 3001 end, Errors) orelse
+                lists:any(
+                    fun(Entry) ->
+                        A = avp_header(Entry),
+                        A#diameter_avp.code =:= 284 andalso A#diameter_avp.vendor_id =:= undefined
+                    end,
+                    Packet#diameter_packet.avps
+                )
+        of
+            true -> request_answer(Packet, Caps, Result, Owner);
+            false -> {answer_message, Result}
+        end,
+    emit_answer_metrics(Answer, Dimensions, Started),
+    Answer.
 
 trace_root_attributes(
     Owner,

@@ -10,7 +10,6 @@ unmanaged_service_is_rejected_test_() ->
                 {timeout, 30, fun unsafe_service_properties_fail_preflight/0},
                 fun launcher_invalid_arguments_are_json/0,
                 fun launcher_missing_crypto_is_json/0,
-                fun start_clean_failure_is_synchronously_logged/0,
                 fun expired_request_is_not_sampled_test/0,
                 {timeout, 30, fun queued_expired_request_is_not_sampled/0},
                 {timeout, 30, fun systemd_service_accepts_authenticated_requests/0},
@@ -99,7 +98,7 @@ launcher_missing_crypto_is_json() ->
         ok = file:del_dir_r(Root)
     end.
 
-start_clean_failure_is_synchronously_logged() ->
+start_clean_failure_is_synchronously_logged_test() ->
     AppEbin = filename:absname(
         filename:join([filename:dirname(code:which(?MODULE)), "..", "..", "..", "ebin"])
     ),
@@ -116,8 +115,6 @@ start_clean_failure_is_synchronously_logged() ->
             "-noshell",
             "-pa",
             AppEbin,
-            "-pa",
-            filename:join(code:lib_dir(opentelemetry_api), "ebin"),
             "-eval",
             Eval
         ]

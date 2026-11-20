@@ -9,7 +9,7 @@ packet values and arbitrary metadata are never copied. Introduced in 0.1.0.
 
 This module reads no configuration.
 """.
--export([normalize_dimensions/2, result_code_class/1]).
+-export([normalize_dimensions/2, result_code_class/1, command_names/1]).
 -export_type([allowlist/0, dimensions/0]).
 
 -doc "Configured bounded label values. Introduced in 0.1.0.".
@@ -55,6 +55,35 @@ result_code_class(Code) when is_integer(Code), Code >= 2000, Code =< 5999 ->
     <<(integer_to_binary(Code div 1000))/binary, "xxx">>;
 result_code_class(_) ->
     <<"unknown">>.
+
+-doc """
+Return the bounded request command names in the configured Diameter
+dictionaries, or an explicit error if their metadata is unavailable.
+Introduced in 0.1.0.
+""".
+-spec command_names(map()) -> {ok, [binary()]} | {error, invalid_dictionary}.
+command_names(Modules) when is_map(Modules) ->
+    try
+        Names = lists:flatmap(
+            fun(#{dictionary := Dictionary}) ->
+                Messages = proplists:get_value(messages, Dictionary:dict()),
+                true = is_list(Messages),
+                [
+                    command_name(Dictionary:msg_name(Code, true))
+                 || {_Name, Code, Flags, _Application, _Avps} <- Messages,
+                    lists:member('REQ', Flags)
+                ]
+            end,
+            maps:values(Modules)
+        ),
+        {ok, lists:usort(Names)}
+    catch
+        error:_ -> {error, invalid_dictionary}
+    end.
+
+command_name(Name) ->
+    {ok, Label} = name_value(Name),
+    Label.
 
 configured(Value, Allowed, Normalize) ->
     case Normalize(Value) of

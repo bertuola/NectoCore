@@ -187,7 +187,7 @@ peers() ->
 
 -doc """
 Return one version-consistent, privacy-bounded snapshot for observability.
-Only configured peer IDs, application aliases, fixed peer states, alarm
+Only configured peer IDs, application aliases, dictionary command names, fixed peer states, alarm
 severity counts and the configuration version are included. Source failures
 are tagged and never replaced with empty snapshots. Introduced in 0.1.0.
 """.
@@ -196,6 +196,7 @@ are tagged and never replaced with empty snapshots. Introduced in 0.1.0.
         version := pos_integer(),
         configured_peer_ids := [binary()],
         application_aliases := [atom()],
+        command_names := [binary()],
         peer_states := [map()],
         alarm_counts := map()
     }}
@@ -234,8 +235,13 @@ metrics_alarm_snapshot(Version, ConfiguredPeers, ApplicationModules, PeerStates)
         Alarms when is_list(Alarms) ->
             case metrics_alarm_counts(Alarms) of
                 {ok, AlarmCounts} ->
-                    case opendsc_config:snapshot() of
-                        {ok, #{version := Version}} ->
+                    case
+                        {
+                            opendsc_metrics:command_names(ApplicationModules),
+                            opendsc_config:snapshot()
+                        }
+                    of
+                        {{ok, CommandNames}, {ok, #{version := Version}}} ->
                             {ok, #{
                                 version => Version,
                                 configured_peer_ids => [
@@ -246,6 +252,7 @@ metrics_alarm_snapshot(Version, ConfiguredPeers, ApplicationModules, PeerStates)
                                     maps:get(alias, Application)
                                  || Application <- maps:values(ApplicationModules)
                                 ],
+                                command_names => CommandNames,
                                 peer_states => PeerStates,
                                 alarm_counts => AlarmCounts
                             }};

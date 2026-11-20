@@ -679,6 +679,13 @@ relay_exported_spans_are_private(C) ->
             ct:fail(export_failure_not_observed)
         end,
         assert_relay_answer(MME, HSS, 225, 325),
+        Provider = whereis(otel_tracer_provider_opendsc_trace_provider),
+        ok = sys:suspend(Provider),
+        try
+            assert_relay_answer(MME, HSS, 226, 326)
+        after
+            ok = sys:resume(Provider)
+        end,
         assert_no_forwarded_request(SGSN, 50)
     after
         ok = otel_batch_processor:set_exporter(

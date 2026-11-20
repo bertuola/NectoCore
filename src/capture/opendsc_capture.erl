@@ -41,6 +41,7 @@ period from the committed configuration snapshot.
 ]).
 
 -define(CLEANUP_INTERVAL_MS, 60000).
+-define(CLEANUP_RETRY_MS, 1000).
 -define(MAX_MAILBOX_LENGTH, 1024).
 -define(MAX_CAPTURE_DURATION_MS, 300000).
 -define(DEFAULT_MASKED_DURATION_MS, 60000).
@@ -197,7 +198,17 @@ status() ->
 init(config) ->
     _ = persistent_term:erase({?MODULE, active_peer}),
     _ = persistent_term:erase({?MODULE, queue_counter}),
-    {ok, unavailable_state(configuration_unavailable)};
+    case capture_configuration() of
+        {ok, Options} ->
+            {ok, State} = initialize(Options),
+            case maps:get(storage_error, State) of
+                none -> ok;
+                _ -> report_configuration_failure()
+            end,
+            {ok, State};
+        {error, Reason} ->
+            {ok, unavailable_state(Reason)}
+    end;
 init({test, Options}) ->
     _ = persistent_term:erase({?MODULE, active_peer}),
     _ = persistent_term:erase({?MODULE, queue_counter}),
@@ -211,7 +222,9 @@ handle_call(status, _From, State) ->
         _ ->
             {reply, {error, unavailable}, State}
     end;
-handle_call(configure, _From, #{active := none}) ->
+handle_call(configure, _From, #{active := none} = State) ->
+    cancel_timer(maps:get(cleanup_timer, State)),
+    _ = persistent_term:erase({?MODULE, queue_counter}),
     case capture_configuration() of
         {ok, Options} ->
             {ok, Next} = initialize(Options),
@@ -268,11 +281,17 @@ capture_configuration() ->
                 directory => maps:get(capture_directory, Settings, undefined),
                 quota => maps:get(capture_storage_quota_bytes, Settings, undefined),
                 retention_ms => maps:get(capture_retention_ms, Settings, 86400000),
-                peers => Peers
+                peers => Peers,
+                peer_source => config
             }};
         _ ->
             {error, configuration_unavailable}
     end.
+
+report_configuration_failure() ->
+    opendsc_log:emit(<<"diameter.integration.error">>, #{
+        reason => capture_configuration_failed
+    }).
 
 -doc "Handle asynchronous server casts. Introduced in 0.1.0.".
 handle_cast(_, State) ->
@@ -343,8 +362,10 @@ initialize(#{directory := Directory, quota := Quota, retention_ms := Retention} 
                 quota => Quota,
                 retention_ms => Retention,
                 peers => maps:get(peers, Options, []),
+                peer_source => maps:get(peer_source, Options, fixed),
                 active => none,
                 storage_error => none,
+                cleanup_retry => false,
                 test_failures => maps:get(test_failures, Options, #{}),
                 queue_counter => QueueCounter,
                 last_capture => none,
@@ -352,8 +373,7 @@ initialize(#{directory := Directory, quota := Quota, retention_ms := Retention} 
             },
             State = cleanup_storage(Base),
             persistent_term:put({?MODULE, queue_counter}, QueueCounter),
-            Timer = erlang:send_after(?CLEANUP_INTERVAL_MS, self(), cleanup),
-            {ok, State#{cleanup_timer := Timer}};
+            {ok, schedule_cleanup(State)};
         {error, Reason} ->
             {ok, unavailable_state(Reason)}
     end;
@@ -368,6 +388,7 @@ unavailable_state(Reason) ->
         peers => [],
         active => none,
         storage_error => Reason,
+        cleanup_retry => false,
         test_failures => #{},
         queue_counter => undefined,
         last_capture => none,
@@ -389,14 +410,14 @@ validate_start(PeerId, OwnerId, Mode, Duration, State) when
     byte_size(OwnerId) > 0,
     (Mode =:= masked orelse Mode =:= unmasked_subscriber_ids)
 ->
-    case configured_peer(PeerId, maps:get(peers, State)) of
+    case current_peer(PeerId, State) of
         {ok, Peer} ->
             case duration(Mode, Duration) of
                 {ok, DurationMs} -> {ok, Peer, DurationMs};
                 {error, _} = Error -> Error
             end;
-        error ->
-            {error, not_found}
+        {error, _} = Error ->
+            Error
     end;
 validate_start(_, _, _, _, _) ->
     {error, invalid_request}.
@@ -404,10 +425,18 @@ validate_start(_, _, _, _, _) ->
 configured_peer(PeerId, Peers) when is_list(Peers) ->
     case [Peer || #{id := Id, enabled := true} = Peer <- Peers, Id =:= PeerId] of
         [Peer | _] -> {ok, Peer};
-        [] -> error
+        [] -> {error, not_found}
     end;
 configured_peer(_, _) ->
-    error.
+    {error, unavailable}.
+
+current_peer(PeerId, #{peer_source := config}) ->
+    case opendsc_config:snapshot() of
+        {ok, #{operational := #{peers := Peers}}} -> configured_peer(PeerId, Peers);
+        _ -> {error, unavailable}
+    end;
+current_peer(PeerId, #{peer_source := fixed, peers := Peers}) ->
+    configured_peer(PeerId, Peers).
 
 duration(masked, undefined) ->
     {ok, ?DEFAULT_MASKED_DURATION_MS};
@@ -443,6 +472,7 @@ start_files(PeerId, OwnerId, Mode, DurationMs, Peer, State) ->
         retention_until_ms => undefined,
         bytes_written => 0,
         sequence => 0,
+        tcp_sequences => #{ingress => 1, egress => 1},
         timer => undefined
     },
     Header = opendsc_capture_pcapng:header(),
@@ -534,13 +564,16 @@ record_packet(Capture, Dictionary, Packet, Direction, State) ->
     case opendsc_capture_redactor:redact(Dictionary, Packet, maps:get(masking_mode, Capture)) of
         {ok, Sanitized} ->
             Sequence = maps:get(sequence, Capture) + 1,
+            TcpSequences = maps:get(tcp_sequences, Capture),
+            TcpSequence = maps:get(Direction, TcpSequences, 0),
             case
                 opendsc_capture_pcapng:packet(
                     maps:get(transport, Capture),
                     Sanitized,
                     Direction,
                     maps:get(peer_id, Capture),
-                    Sequence
+                    Sequence,
+                    TcpSequence
                 )
             of
                 {ok, Block} ->
@@ -550,6 +583,11 @@ record_packet(Capture, Dictionary, Packet, Direction, State) ->
                                 ok ->
                                     Active = Capture#{
                                         sequence := Sequence,
+                                        tcp_sequences := TcpSequences#{
+                                            Direction =>
+                                                (TcpSequence + byte_size(Sanitized)) band
+                                                16#FFFFFFFF
+                                        },
                                         bytes_written := maps:get(bytes_written, Capture) +
                                             byte_size(Block)
                                     },
@@ -624,7 +662,8 @@ finish_capture(Capture, Reason, State) ->
                 peer_id => maps:get(peer_id, Capture),
                 reason => Reason
             }),
-            {stop_result(Completed, Status), State#{active := none, last_capture := LastCapture}};
+            Next = State#{active := none, last_capture := LastCapture},
+            {stop_result(Completed, Status), schedule_cleanup(Next)};
         {error, _} ->
             _ = persistent_term:erase({?MODULE, active_peer}),
             {{error, storage_failed}, State#{
@@ -741,7 +780,7 @@ prepare_directory(_) ->
 prepare_absolute_directory(Directory) ->
     case file:read_link_info(Directory) of
         {ok, #file_info{type = directory, uid = Owner}} ->
-            case file:read_file_info(".") of
+            case file:read_file_info("/proc/self") of
                 {ok, #file_info{uid = Owner}} ->
                     case file:change_mode(Directory, 8#700) of
                         ok -> verify_directory_mode(Directory);
@@ -764,9 +803,14 @@ verify_directory_mode(Directory) ->
 
 cleanup_storage(State) ->
     Directory = maps:get(directory, State),
+    RetryState =
+        case maps:get(storage_error, State) of
+            cleanup_failed -> State#{storage_error := none};
+            _ -> State
+        end,
     case file:list_dir(Directory) of
         {ok, Names} ->
-            cleanup_entries(Directory, Names, State);
+            cleanup_entries(Directory, Names, RetryState#{cleanup_retry := false});
         {error, _} ->
             State#{storage_error := storage_unavailable}
     end.
@@ -780,7 +824,7 @@ cleanup_entries(Directory, [Name | Rest], State) ->
             Next =
                 case file:delete(Path) of
                     ok -> State;
-                    _ -> State#{storage_error := cleanup_failed}
+                    _ -> cleanup_failed(State)
                 end,
             cleanup_entries(Directory, Rest, Next);
         ".meta" ->
@@ -796,8 +840,11 @@ cleanup_sidecar(Directory, SidecarPath, State) ->
     case file:read_file(SidecarPath) of
         {ok, Data} ->
             case safe_sidecar(Data) of
-                {ok, #{state := active} = Metadata} ->
-                    remove_artifacts(Directory, Metadata, SidecarPath, restart, State);
+                {ok, #{state := active, capture_id := Id} = Metadata} ->
+                    case maps:get(active, State) of
+                        #{capture_id := Id} -> State;
+                        _ -> remove_artifacts(Directory, Metadata, SidecarPath, restart, State)
+                    end;
                 {ok, #{state := Status, retention_until_ms := Expiry} = Metadata} when
                     (Status =:= stopped orelse Status =:= failed),
                     is_integer(Expiry),
@@ -832,19 +879,35 @@ remove_artifacts(Directory, Metadata, SidecarPath, Reason, State) ->
     case maps:get(delete, maps:get(test_failures, State), false) of
         true ->
             emit_deleted(Id, Reason, false),
-            State#{storage_error := cleanup_failed};
+            cleanup_failed(State);
         false ->
-            FileResult = delete_if_present(File),
-            SidecarResult = delete_if_present(SidecarPath),
+            FileResult =
+                case maps:get(delete_file, maps:get(test_failures, State), false) of
+                    true -> error;
+                    false -> delete_if_present(File)
+                end,
+            SidecarResult =
+                case FileResult of
+                    ok -> delete_if_present(SidecarPath);
+                    error -> error
+                end,
             case FileResult =:= ok andalso SidecarResult =:= ok of
                 true ->
                     emit_deleted(Id, Reason, true),
                     State;
                 false ->
                     emit_deleted(Id, Reason, false),
-                    State#{storage_error := cleanup_failed}
+                    cleanup_failed(State)
             end
     end.
+
+cleanup_failed(State) ->
+    Error =
+        case maps:get(storage_error, State) of
+            none -> cleanup_failed;
+            Existing -> Existing
+        end,
+    State#{storage_error := Error, cleanup_retry := true}.
 
 delete_if_present(Path) ->
     case file:delete(Path) of
@@ -867,9 +930,53 @@ emit_deleted(CaptureId, Reason, false) ->
     ok.
 
 cleanup_tick(State) ->
-    Next = cleanup_storage(State),
-    Timer = erlang:send_after(?CLEANUP_INTERVAL_MS, self(), cleanup),
-    Next#{cleanup_timer := Timer}.
+    schedule_cleanup(cleanup_storage(State)).
+
+schedule_cleanup(State) ->
+    cancel_timer(maps:get(cleanup_timer, State, undefined)),
+    Delay =
+        case maps:get(cleanup_retry, State) of
+            true -> ?CLEANUP_RETRY_MS;
+            false -> next_cleanup_delay(maps:get(directory, State))
+        end,
+    Timer = erlang:send_after(Delay, self(), cleanup),
+    State#{cleanup_timer := Timer}.
+
+next_cleanup_delay(Directory) ->
+    case file:list_dir(Directory) of
+        {ok, Names} ->
+            Now = erlang:system_time(millisecond),
+            lists:foldl(
+                fun(Name, Delay) ->
+                    case filename:extension(Name) of
+                        ".meta" ->
+                            case file:read_file(filename:join(Directory, Name)) of
+                                {ok, Data} ->
+                                    case safe_sidecar(Data) of
+                                        {ok, #{
+                                            state := Status,
+                                            retention_until_ms := Expiry
+                                        }} when
+                                            (Status =:= stopped orelse Status =:= failed),
+                                            is_integer(Expiry)
+                                        ->
+                                            min(Delay, max(0, Expiry - Now));
+                                        _ ->
+                                            Delay
+                                    end;
+                                _ ->
+                                    Delay
+                            end;
+                        _ ->
+                            Delay
+                    end
+                end,
+                ?CLEANUP_INTERVAL_MS,
+                Names
+            );
+        {error, _} ->
+            ?CLEANUP_RETRY_MS
+    end.
 
 active_view(none) ->
     none;

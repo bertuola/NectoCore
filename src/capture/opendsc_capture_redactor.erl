@@ -70,8 +70,9 @@ rewrite_avps(Dictionary, Bin, Mode, ForceMask) ->
         {ok, Code, VendorId, AvpHeader, Data, Padding, Tail} ->
             case avp_info(Dictionary, Code, VendorId) of
                 {ok, Name, Type} ->
-                    Class = sensitivity(Name),
-                    case rewrite_value(Dictionary, Type, Data, Mode, ForceMask, Class) of
+                    case rewrite_classified(
+                        Dictionary, Code, VendorId, Name, Type, Data, Mode, ForceMask
+                    ) of
                         {ok, RedactedData} ->
                             case rewrite_avps(Dictionary, Tail, Mode, ForceMask) of
                                 {ok, RedactedTail} ->
@@ -89,6 +90,12 @@ rewrite_avps(Dictionary, Bin, Mode, ForceMask) ->
             end;
         {error, _} = Error ->
             Error
+    end.
+
+rewrite_classified(Dictionary, Code, VendorId, Name, Type, Data, Mode, ForceMask) ->
+    case sensitivity(Code, VendorId, Name, Type) of
+        unclassified -> {error, unclassifiable_avp};
+        Class -> rewrite_value(Dictionary, Type, Data, Mode, ForceMask, Class)
     end.
 
 split_avp(
@@ -156,76 +163,40 @@ avp_info(Dictionary, Code, VendorId) ->
             {error, unclassifiable_avp}
     end.
 
-sensitivity(Name) when
-    Name =:= 'RAND';
-    Name =:= 'XRES';
-    Name =:= 'AUTN';
-    Name =:= 'KASME';
-    Name =:= 'EAP-Payload';
-    Name =:= 'SIP-Auth-Data-Item';
-    Name =:= 'Digest-HA1';
-    Name =:= 'Digest-HA2';
-    Name =:= 'CHAP-Password';
-    Name =:= 'CHAP-Challenge';
-    Name =:= 'Confidentiality-Key';
-    Name =:= 'Integrity-Key'
-->
-    authentication;
-sensitivity(Name) when
-    Name =:= 'User-Name';
-    Name =:= 'MSISDN';
-    Name =:= 'A-MSISDN';
-    Name =:= 'IMEI';
-    Name =:= 'IMEISV';
-    Name =:= 'Public-Identity';
-    Name =:= 'Wildcarded-Public-Identity';
-    Name =:= 'Private-Identity';
-    Name =:= 'IMS-Private-Identity';
-    Name =:= 'External-Identifier';
-    Name =:= 'Subscription-Id-Data';
-    Name =:= 'Group-Id';
-    Name =:= 'Local-Group-Id';
-    Name =:= 'IMSI-Group-Id'
-->
-    subscriber_id;
-sensitivity(Name) when
-    Name =:= 'Subscription-Data';
-    Name =:= 'Subscription-Data-Deletion';
-    Name =:= 'GPRS-Subscription-Data';
-    Name =:= 'CSG-Subscription-Data';
-    Name =:= 'VPLMN-CSG-Subscription-Data';
-    Name =:= 'V2X-Subscription-Data';
-    Name =:= 'V2X-Subscription-Data-Nr';
-    Name =:= 'APN-Configuration-Profile';
-    Name =:= 'Trace-Data';
-    Name =:= 'User-Data';
-    Name =:= 'Sh-User-Data';
-    Name =:= 'SIP-User-Data';
-    Name =:= 'SIP-User-Data-Contents'
-->
-    profile;
-sensitivity(Name) when
-    Name =:= 'UE-IPv4-Address';
-    Name =:= 'UE-IPv6-Prefix';
-    Name =:= 'UE-Local-IP-Address';
-    Name =:= 'Framed-IP-Address';
-    Name =:= 'Framed-IPv6-Prefix';
-    Name =:= 'IP-Address'
-->
-    ue_network;
-sensitivity(Name) when
-    Name =:= 'Cell-Global-Identity';
-    Name =:= 'E-UTRAN-Cell-Global-Identity';
-    Name =:= 'UTRAN-Cell-Global-Identity';
-    Name =:= 'Tracking-Area-Identity';
-    Name =:= 'NR-Cell-Global-Identity';
-    Name =:= 'Geographical-Information';
-    Name =:= 'Geodetic-Information';
-    Name =:= 'Location-Information';
-    Name =:= 'Location-Estimate';
-    Name =:= 'Age-Of-Location-Estimate';
-    Name =:= 'Current-Location'
-->
-    location;
-sensitivity(_) ->
-    public.
+%% Classifications are bound to dictionary identity, not just an AVP name.
+sensitivity(1, undefined, 'User-Name', 'UTF8String') -> subscriber_id;
+sensitivity(263, undefined, 'Session-Id', 'UTF8String') -> public;
+sensitivity(264, undefined, 'Origin-Host', 'DiameterIdentity') -> public;
+sensitivity(268, undefined, 'Result-Code', 'Unsigned32') -> public;
+sensitivity(277, undefined, 'Auth-Session-State', 'Enumerated') -> public;
+sensitivity(279, undefined, 'Failed-AVP', 'Grouped') -> public;
+sensitivity(280, undefined, 'Proxy-Host', 'DiameterIdentity') -> public;
+sensitivity(282, undefined, 'Route-Record', 'DiameterIdentity') -> public;
+sensitivity(283, undefined, 'Destination-Realm', 'DiameterIdentity') -> public;
+sensitivity(284, undefined, 'Proxy-Info', 'Grouped') -> public;
+sensitivity(293, undefined, 'Destination-Host', 'DiameterIdentity') -> public;
+sensitivity(296, undefined, 'Origin-Realm', 'DiameterIdentity') -> public;
+sensitivity(13, 10415, '3GPP-Charging-Characteristics', 'UTF8String') -> profile;
+sensitivity(601, 10415, 'Public-Identity', 'UTF8String') -> subscriber_id;
+sensitivity(606, 10415, 'User-Data', 'OctetString') -> profile;
+sensitivity(609, 10415, 'SIP-Authenticate', 'OctetString') -> authentication;
+sensitivity(610, 10415, 'SIP-Authorization', 'OctetString') -> authentication;
+sensitivity(611, 10415, 'SIP-Authentication-Context', 'OctetString') -> authentication;
+sensitivity(612, 10415, 'SIP-Auth-Data-Item', 'Grouped') -> authentication;
+sensitivity(625, 10415, 'Confidentiality-Key', 'OctetString') -> authentication;
+sensitivity(626, 10415, 'Integrity-Key', 'OctetString') -> authentication;
+sensitivity(634, 10415, 'Wildcarded-Public-Identity', 'UTF8String') -> subscriber_id;
+sensitivity(701, 10415, 'MSISDN', 'OctetString') -> subscriber_id;
+sensitivity(1032, 10415, 'RAT-Type', 'Enumerated') -> public;
+sensitivity(1400, 10415, 'Subscription-Data', 'Grouped') -> profile;
+sensitivity(1405, 10415, 'ULR-Flags', 'Unsigned32') -> public;
+sensitivity(1407, 10415, 'Visited-PLMN-Id', 'OctetString') -> public;
+sensitivity(1413, 10415, 'Authentication-Info', 'Grouped') -> authentication;
+sensitivity(1414, 10415, 'E-UTRAN-Vector', 'Grouped') -> authentication;
+sensitivity(1447, 10415, 'RAND', 'OctetString') -> authentication;
+sensitivity(1448, 10415, 'XRES', 'OctetString') -> authentication;
+sensitivity(1449, 10415, 'AUTN', 'OctetString') -> authentication;
+sensitivity(1450, 10415, 'KASME', 'OctetString') -> authentication;
+sensitivity(1604, 10415, 'Cell-Global-Identity', 'OctetString') -> location;
+sensitivity(30000, 10415, 'UE-IPv4-Address', 'OctetString') -> ue_network;
+sensitivity(_, _, _, _) -> unclassified.

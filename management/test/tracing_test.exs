@@ -24,6 +24,21 @@ defmodule OpenDSC.Management.TracingTest do
         )
     end
 
+    key = {:opendsc_trace, :tracer}
+    previous = :persistent_term.get(key, :undefined)
+
+    tracer =
+      :otel_tracer_provider.get_tracer(:opendsc_trace_provider, :opendsc, "0.1.0", :undefined)
+
+    :persistent_term.put(key, tracer)
+
+    on_exit(fn ->
+      case previous do
+        :undefined -> :persistent_term.erase(key)
+        _ -> :persistent_term.put(key, previous)
+      end
+    end)
+
     :ok
   end
 

@@ -23,6 +23,7 @@ environment variable and is never retained in configuration state.
 -define(PROVIDER, opendsc_trace_provider).
 -define(PROVIDER_SERVER, otel_tracer_provider_opendsc_trace_provider).
 -define(INSTRUMENTATION_SCOPE, opendsc).
+-define(TRACER_KEY, {?MODULE, tracer}).
 -define(MAX_PEER_ID_BYTES, 128).
 
 -doc "Start a dedicated always-on tracer provider with bounded asynchronous OTLP export when protected export settings are configured. Export setup failures are logged and do not prevent node startup. Introduced in 0.1.0.".
@@ -41,22 +42,40 @@ configure() ->
 -doc "Run a function within a privacy-filtered span and restore the caller's context and logger metadata on every exit. The callback result and exception are unchanged. Introduced in 0.1.0.".
 -spec with_span(binary(), map(), fun((term()) -> Result)) -> Result.
 with_span(Name, Attributes, Fun) when is_binary(Name), is_map(Attributes), is_function(Fun, 1) ->
-    Tracer = otel_tracer_provider:get_tracer(
-        ?PROVIDER, ?INSTRUMENTATION_SCOPE, <<"0.1.0">>, undefined
-    ),
-    Span = otel_tracer:start_span(Tracer, Name, #{
-        attributes => safe_attributes(Attributes),
-        kind => internal
-    }),
-    Context = otel_tracer:set_current_span(current_context(), Span),
-    Token = otel_ctx:attach(Context),
+    case start_request_span(Name, Attributes) of
+        {ok, Span, Token} ->
+            try
+                Result = Fun(Span),
+                trace_action(fun() -> add_result_attributes(Span, Result) end),
+                Result
+            after
+                trace_action(fun() -> otel_ctx:detach(Token) end),
+                trace_action(fun() -> otel_span:end_span(Span) end)
+            end;
+        error ->
+            Fun(otel_tracer_noop:noop_span_ctx())
+    end.
+
+start_request_span(Name, Attributes) ->
     try
-        Result = Fun(Span),
-        add_result_attributes(Span, Result),
-        Result
-    after
-        _ = otel_ctx:detach(Token),
-        _ = otel_span:end_span(Span)
+        Tracer = persistent_term:get(?TRACER_KEY, {otel_tracer_noop, []}),
+        Span = otel_tracer:start_span(Tracer, Name, #{
+            attributes => safe_attributes(Attributes),
+            kind => internal
+        }),
+        Context = otel_tracer:set_current_span(current_context(), Span),
+        {ok, Span, otel_ctx:attach(Context)}
+    catch
+        _:_ ->
+            report_export_unavailable(provider_start_failed),
+            error
+    end.
+
+trace_action(Action) ->
+    try Action() of
+        _ -> ok
+    catch
+        _:_ -> report_export_unavailable(provider_start_failed)
     end.
 
 -doc "Attach an explicit OpenTelemetry context for a worker callback and restore the worker's previous context and logger metadata afterward. Introduced in 0.1.0.".
@@ -77,6 +96,12 @@ current_context() ->
 -doc "Return canonical trace and span identifiers for the current valid span, or an empty map. Introduced in 0.1.0.".
 -spec current_ids() -> #{trace_id => binary(), span_id => binary()} | #{}.
 current_ids() ->
+    case code:ensure_loaded(otel_tracer) of
+        {module, otel_tracer} -> current_span_ids();
+        {error, nofile} -> #{}
+    end.
+
+current_span_ids() ->
     case otel_tracer:current_span_ctx() of
         Span when is_tuple(Span) ->
             case otel_span:is_valid(Span) of
@@ -125,7 +150,7 @@ configure_export(_, _) ->
 start_provider(Exporter) ->
     case whereis(?PROVIDER_SERVER) of
         Pid when is_pid(Pid) ->
-            ok;
+            cache_tracer();
         undefined ->
             Base = otel_configuration:merge_with_os([]),
             Processor = (processor_config(Exporter))#{name => ?PROVIDER},
@@ -140,10 +165,20 @@ start_provider(Exporter) ->
                 )
             of
                 {ok, _Pid} ->
-                    ok;
+                    cache_tracer();
                 {error, _Reason} ->
                     report_export_unavailable(provider_start_failed)
             end
+    end.
+
+cache_tracer() ->
+    try
+        Tracer = otel_tracer_provider:get_tracer(
+            ?PROVIDER, ?INSTRUMENTATION_SCOPE, <<"0.1.0">>, undefined
+        ),
+        persistent_term:put(?TRACER_KEY, Tracer)
+    catch
+        _:_ -> report_export_unavailable(provider_start_failed)
     end.
 
 processor_config(none) ->
