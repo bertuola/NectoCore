@@ -126,6 +126,20 @@ cx_transit_change_retires_peer_revision_test() ->
     ?assertNotEqual(Revision(First), Revision(Second)),
     ?assertNotEqual(Revision(Second), Revision(Third)).
 
+generic_transit_change_retires_peer_revision_test() ->
+    {ok, Operational, _} = opendsc_config_schema:decode(doc([]), #{
+        primary_identity => <<"opendsc.example.net">>
+    }),
+    Bootstrap = default_bootstrap(),
+    {ok, First} = opendsc_config:prepare_snapshot(1, Operational, Bootstrap, undefined),
+    Peer = hd(maps:get(peers, Operational)),
+    Designated = Operational#{peers => [Peer#{transit_agent => true}]},
+    {ok, Second} = opendsc_config:prepare_snapshot(2, Designated, Bootstrap, First),
+    {ok, Third} = opendsc_config:prepare_snapshot(3, Operational, Bootstrap, Second),
+    Revision = fun(Snapshot) -> maps:get(<<"out">>, maps:get(peer_revisions, Snapshot)) end,
+    ?assertNotEqual(Revision(First), Revision(Second)),
+    ?assertNotEqual(Revision(Second), Revision(Third)).
+
 cx_transit_invalid_update_is_atomic_test() ->
     with_manager(fun() ->
         {ok, Before} = opendsc_config:snapshot(),

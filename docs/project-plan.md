@@ -729,10 +729,10 @@ The [F19 refinement brief](increments/F19.md) records the Cx-only scope, deploym
 The [F20 refinement brief](increments/F20.md) records the Sh-only scope,
 accepted decisions, dependencies, and verification items. The
 [specification](../specs/020-sh-ims-interface/spec.md), plan, and task list
-are prepared. Analysis follow-ups for capture-classifier integration,
-explicit `application_modules` test setup, and audited capture wording remain
-before `/speckit-implement`. Dh, SLF, and Ph functionality are out of F20
-scope. F17's real capture provider remains an acceptance prerequisite.
+are prepared. Synthetic relay, proxy, middleware and persisted-capture checks
+have passed; implementation and full acceptance remain in progress.
+Dh, SLF, and Ph functionality are out of F20 scope. F17's separate
+privacy-safe capture acceptance remains an external prerequisite.
 
 ```
 /speckit-specify Add the Sh interface of 3GPP TS 29.328 and TS 29.329 Release 19 in relay, proxy and middleware roles inside the home network. Support UDR/UDA, PUR/PUA, SNR/SNA and PNR/PNA. The HSS owns subscriber and subscription state; OpenDSC routes PNR to its mandatory Destination-Host, allowing only configured and authorized intermediate agents while preserving that destination. A configured in-node HSS backend answers UDR, PUR and SNR and can originate PNR through the existing F13 request API. Do not add node-owned Sh subscription state. Dh, SLF and Ph are out of scope. Use the reviewed core AVP set; defer optional extensions without silently stripping optional AVPs in relay/proxy. User-Data is never exposed in logs, traces, metrics or exports and is redacted in every node-managed capture mode; Public-Identity and MSISDN are masked in logs and traces and in default captures, with F17's explicit, time-limited, audited exception for unmasked identifier capture only. Authentication material is never exposed in clear. Reuse existing events and alarms. F20 depends on F19 and F17 for privacy-safe capture acceptance. Acceptance: all four procedures pass in relay, proxy and middleware roles between synthetic peers; backend-originated PNR returns PNA to the backend; no request reaches a forbidden application server; actual F17 captures prove User-Data redaction and identifier masking.
@@ -1290,7 +1290,7 @@ Increment specifications are kept in separate files, one per refined feature, an
 | F14 — Topology hiding          | [docs/increments/F14.md](increments/F14.md) | Specification and plan complete; implementation not started                                           |
 | F18 — S13/S13' equipment check | [docs/increments/F18.md](increments/F18.md) | In progress; dictionary, routing, synthetic EIR and privacy changes implemented; dependency/acceptance gates open |
 | F19 — Cx IMS interface         | [docs/increments/F19.md](increments/F19.md) | Draft specification; implementation and deployment acceptance not started                              |
-| F20 — Sh application server to HSS | [docs/increments/F20.md](increments/F20.md) | Specification, plan, and tasks prepared; analysis follow-ups pending; implementation not started |
+| F20 — Sh application server to HSS | [docs/increments/F20.md](increments/F20.md) | Implementation in progress; focused synthetic and capture checks pass; acceptance gates open |
 
 ## 10. Diameter interfaces
 

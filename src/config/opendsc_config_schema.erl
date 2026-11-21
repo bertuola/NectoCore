@@ -59,6 +59,7 @@
     "| peers[].enabled | peer_file | Boolean | true | true enables the peer; false retires outbound attempts and inbound admission; OTP retires active transports | warm | document rejection |\n",
     "| peers[].s6a_node_type | peer_file | Enum | optional | mme, sgsn, or combined for requests originated by this peer | warm | document rejection |\n",
     "| peers[].cx_transit | peer_file | Boolean | false | Designates a Cx intermediate; does not grant authorization | warm | document rejection |\n",
+    "| peers[].transit_agent | peer_file | Boolean | false | Designates an intermediate Diameter agent; does not grant authorization | warm | document rejection |\n",
     "| peers[].address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1; exactly one of address or addresses | warm | document rejection |\n",
     "| peers[].port | peer_file | Integer | required | Outbound only, 1 through 65535; forbidden for inbound peers | warm | document rejection |\n",
     "| peers[].local_address | peer_file | Literal IP address | required | Required for every peer, inbound or outbound; exactly one of local_address or local_addresses; family must match address | warm | document rejection |\n",
@@ -148,6 +149,7 @@
     enabled := boolean(),
     s6a_node_type => mme | sgsn | combined,
     cx_transit => true,
+    transit_agent => true,
     listener_id => binary(),
     transport := tcp | sctp,
     address := inet:ip_address(),
@@ -403,7 +405,7 @@ schema() ->
                 application_modules,
                 <<"Application-Id to OTP alias/dictionary map">>,
                 none,
-                <<"S6a and S13">>,
+                <<"S6a, S13, and Sh">>,
                 <<"Each entry has a unique atom alias and a loaded release dictionary module exporting msg_header/1 and msg_name/2; every backend Application-Id must be mapped">>,
                 [opendsc, opendsc_config_schema, opendsc_service, opendsc_diameter_cb]
             )
@@ -696,6 +698,14 @@ schema() ->
             none,
             false,
             <<"Designates a Cx intermediate; does not grant authorization">>,
+            [opendsc_config_schema, opendsc_diameter_cb]
+        ),
+        peer_schema(
+            <<"peers[].transit_agent">>,
+            <<"Boolean">>,
+            none,
+            false,
+            <<"Designates an intermediate Diameter agent; does not grant authorization">>,
             [opendsc_config_schema, opendsc_diameter_cb]
         ),
         manager_reader(
@@ -2236,6 +2246,7 @@ safe_field(Key) ->
             <<"direction">> => direction,
             <<"s6a_node_type">> => s6a_node_type,
             <<"cx_transit">> => cx_transit,
+            <<"transit_agent">> => transit_agent,
             <<"origin_node_types">> => origin_node_types,
             <<"node_type">> => node_type,
             <<"address">> => address,
@@ -2714,6 +2725,7 @@ peer(E, Sets, Version) when is_map(E) ->
         <<"enabled">>,
         <<"s6a_node_type">>,
         <<"cx_transit">>,
+        <<"transit_agent">>,
         <<"transport">>,
         <<"address">>,
         <<"addresses">>,
@@ -2792,7 +2804,13 @@ peer(E, Sets, Version) when is_map(E) ->
             true -> P0#{cx_transit => true};
             false -> P0
         end,
-    P1 = device(E, PTransit),
+    Agent = boolean(maps:get(<<"transit_agent">>, E, false), transit_agent),
+    PAgent =
+        case Agent of
+            true -> PTransit#{transit_agent => true};
+            false -> PTransit
+        end,
+    P1 = device(E, PAgent),
     P2 = sctp_parameters(E, Transport, Sets, P1),
     case Direction of
         inbound ->

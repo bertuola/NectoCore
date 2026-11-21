@@ -14,6 +14,9 @@
     cx_capture_preserves_wire_and_protects_data/1,
     cx_unclassifiable_capture_fails_closed/1,
     cx_malformed_capture_fails_closed/1,
+    sh_capture_protects_profile_and_identifiers/1,
+    sh_unclassifiable_capture_fails_closed/1,
+    sh_malformed_capture_fails_closed/1,
     concurrent_start_has_one_winner/1,
     expiry_and_quota_are_bounded/1,
     restart_and_deletion_failures_are_visible/1,
@@ -31,6 +34,9 @@ all() ->
         cx_capture_preserves_wire_and_protects_data,
         cx_unclassifiable_capture_fails_closed,
         cx_malformed_capture_fails_closed,
+        sh_capture_protects_profile_and_identifiers,
+        sh_unclassifiable_capture_fails_closed,
+        sh_malformed_capture_fails_closed,
         concurrent_start_has_one_winner,
         expiry_and_quota_are_bounded,
         restart_and_deletion_failures_are_visible,
@@ -210,6 +216,106 @@ cx_malformed_capture_fails_closed(Config) ->
         fun(Marker) -> ?assertEqual(nomatch, binary:match(Capture, Marker)) end,
         [<<"cx-session-marker">>, <<"cx-user-identity">>, <<"cx-auth-secret">>]
     ).
+
+sh_capture_protects_profile_and_identifiers(Config) ->
+    Directory = ?config(directory, Config),
+    PeerId = <<"peer-tcp">>,
+    Identifiers = [
+        {'Public-Identity', <<"sip:sh-capture-user@example.net">>},
+        {'MSISDN', <<"sh-capture-msisdn">>},
+        {'External-Identifier', <<"sh-capture-external@example.net">>}
+    ],
+    lists:foreach(
+        fun(Mode) ->
+            {ok, Started} = opendsc_capture:start_capture(PeerId, <<"operator-a">>, Mode, 10000),
+            lists:foreach(
+                fun({Name, Identifier}) ->
+                    Wire = sh_notification(Name, Identifier, []),
+                    ok = opendsc_capture:record(PeerId, opendsc_sh_r19, Wire, ingress)
+                end,
+                Identifiers
+            ),
+            CaptureId = maps:get(capture_id, Started),
+            ?assertMatch(
+                {ok, #{state := stopped}},
+                opendsc_capture:stop_capture(CaptureId, <<"operator-a">>, false)
+            ),
+            {ok, Capture} = file:read_file(capture_file(Directory, CaptureId)),
+            ?assert(byte_size(Capture) > byte_size(opendsc_capture_pcapng:header())),
+            ?assertEqual(nomatch, binary:match(Capture, <<"sh-capture-profile">>)),
+            lists:foreach(
+                fun({_Name, Identifier}) ->
+                    case Mode of
+                        masked -> ?assertEqual(nomatch, binary:match(Capture, Identifier));
+                        unmasked_subscriber_ids ->
+                            ?assertNotEqual(nomatch, binary:match(Capture, Identifier))
+                    end
+                end,
+                Identifiers
+            )
+        end,
+        [masked, unmasked_subscriber_ids]
+    ).
+
+sh_unclassifiable_capture_fails_closed(Config) ->
+    Directory = ?config(directory, Config),
+    PeerId = <<"peer-tcp">>,
+    {ok, Started} =
+        opendsc_capture:start_capture(PeerId, <<"operator-a">>, unmasked_subscriber_ids, 10000),
+    Unknown = #diameter_avp{code = 99999, vendor_id = 10415, data = <<"sh-unknown-secret">>},
+    Wire = sh_notification('Public-Identity', <<"sip:sh-user@example.net">>, [Unknown]),
+    ok = opendsc_capture:record(PeerId, opendsc_sh_r19, Wire, ingress),
+    await(fun() -> opendsc_capture:status() =:= {ok, none} end, 1000),
+    CaptureId = maps:get(capture_id, Started),
+    ?assertMatch({ok, #{state := failed}}, safe_metadata_file(sidecar_file(Directory, CaptureId))),
+    {ok, Capture} = file:read_file(capture_file(Directory, CaptureId)),
+    ?assertEqual(nomatch, binary:match(Capture, <<"sh-unknown-secret">>)),
+    ?assertEqual(nomatch, binary:match(Capture, <<"sh-capture-profile">>)).
+
+sh_malformed_capture_fails_closed(Config) ->
+    Directory = ?config(directory, Config),
+    PeerId = <<"peer-tcp">>,
+    lists:foreach(
+        fun(Mode) ->
+            {ok, Started} = opendsc_capture:start_capture(PeerId, <<"operator-a">>, Mode, 10000),
+            Wire = sh_notification('Public-Identity', <<"sip:sh-user@example.net">>, []),
+            <<Version:8, _Length:24, Rest/binary>> = Wire,
+            Malformed = <<Version:8, (byte_size(Wire) + 1):24, Rest/binary>>,
+            ok = opendsc_capture:record(PeerId, opendsc_sh_r19, Malformed, ingress),
+            await(fun() -> opendsc_capture:status() =:= {ok, none} end, 1000),
+            CaptureId = maps:get(capture_id, Started),
+            ?assertMatch(
+                {ok, #{state := failed}}, safe_metadata_file(sidecar_file(Directory, CaptureId))
+            ),
+            {ok, Capture} = file:read_file(capture_file(Directory, CaptureId)),
+            ?assertEqual(nomatch, binary:match(Capture, <<"sh-capture-profile">>)),
+            ?assertEqual(nomatch, binary:match(Capture, <<"sip:sh-user@example.net">>))
+        end,
+        [masked, unmasked_subscriber_ids]
+    ).
+
+sh_notification(Name, Identifier, Extra) ->
+    Peer = #{
+        identity => <<"hss.example.net">>,
+        session_id => <<"sh-capture-session">>,
+        public_identity => <<"sip:unused@example.net">>,
+        profile => <<"sh-capture-profile">>
+    },
+    ['PNR' | Fields] = opendsc_sh_peer:request_message(Peer, 'PNR', <<"as.example.net">>),
+    Message = ['PNR' | Fields#{'User-Identity' => #{Name => [Identifier]}}],
+    #diameter_packet{bin = Bin} = diameter_codec:encode(opendsc_sh_r19, Message),
+    case Extra of
+        [] ->
+            Bin;
+        _ ->
+            #diameter_packet{header = Header, avps = Avps} = diameter_codec:decode(
+                opendsc_sh_r19, Bin
+            ),
+            #diameter_packet{bin = Extended} = diameter_codec:encode(
+                opendsc_sh_r19, [Header | Avps ++ Extra]
+            ),
+            Extended
+    end.
 
 concurrent_start_has_one_winner(_Config) ->
     Parent = self(),

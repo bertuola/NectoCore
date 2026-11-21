@@ -10,7 +10,8 @@
     admission_ipv4/1,
     admission_ipv6/1,
     startup_policy/1,
-    malformed_s6a_inputs/1
+    malformed_s6a_inputs/1,
+    malformed_sh_inputs/1
 ]).
 -export([init_per_testcase/2, end_per_testcase/2]).
 -export([replay_peer_file/2, replay_sctp_peer_fields/2, replay_admission/3]).
@@ -28,7 +29,8 @@ all() ->
         sctp_peer_fields,
         admission_ipv4,
         admission_ipv6,
-        malformed_s6a_inputs
+        malformed_s6a_inputs,
+        malformed_sh_inputs
     ].
 
 init_per_testcase(TestCase, Config) ->
@@ -261,6 +263,67 @@ malformed_s6a_inputs(_) ->
     after
         lists:foreach(fun application:stop/1, lists:reverse(Started))
     end.
+
+malformed_sh_inputs(_) ->
+    {ok, Started} = application:ensure_all_started(diameter),
+    try
+        Generator = proper_types:tuple([
+            proper_types:elements(['UDR', 'PUR', 'SNR', 'PNR']),
+            proper_types:elements([request, answer]),
+            proper_types:elements([relay, proxy]),
+            proper_types:elements([version, length, avp_length, grouped_child_length])
+        ]),
+        Property = proper:forall(Generator, fun({Command, Direction, Role, Mutation}) ->
+            Wire = sh_wire(Command, Direction),
+            Invalid = malformed_sh_wire(Wire, Mutation),
+            case opendsc_sh_validation:validate(#diameter_packet{bin = Invalid}, Direction, Role) of
+                {error, #{result_code := Code}} = Error when Code >= 3000, Code =< 5999 ->
+                    binary:match(term_to_binary(Error), ?SECRET) =:= nomatch;
+                _ ->
+                    false
+            end
+        end),
+        run_property(Property, 256, malformed_sh_inputs)
+    after
+        lists:foreach(fun application:stop/1, lists:reverse(Started))
+    end.
+
+sh_wire(Command, Direction) ->
+    Peer = #{
+        identity => <<"as.example.net">>,
+        session_id => <<"sh-fuzz-session">>,
+        public_identity => <<"sip:synthetic@example.net">>,
+        profile => ?SECRET
+    },
+    Request = opendsc_sh_peer:request_message(Peer, Command, <<"hss.example.net">>),
+    Message =
+        case Direction of
+            request ->
+                Request;
+            answer ->
+                Context = #{
+                    local_identity => <<"hss.example.net">>,
+                    local_realm => <<"example.net">>,
+                    'Session-Id' => maps:get(session_id, Peer)
+                },
+                {answer, Reply} = opendsc_sh_backend_fixture:handle_request(Command, Request, Context),
+                Reply
+        end,
+    #diameter_packet{bin = Wire} = diameter_codec:encode(opendsc_sh_r19, Message),
+    Wire.
+
+malformed_sh_wire(<<_:8, Rest/binary>>, version) ->
+    <<2:8, Rest/binary>>;
+malformed_sh_wire(<<Version:8, Length:24, Rest/binary>>, length) ->
+    <<Version:8, (Length - 4):24, Rest/binary>>;
+malformed_sh_wire(<<Header:20/binary, Code:32, Flags:8, _:24, Rest/binary>>, avp_length) ->
+    <<Header/binary, Code:32, Flags:8, 7:24, Rest/binary>>;
+malformed_sh_wire(<<_:20/binary, _:32, _:8, FirstLength:24, _/binary>> = Wire, grouped_child_length) ->
+    GroupOffset = 20 + ((FirstLength + 3) div 4) * 4,
+    <<Prefix:GroupOffset/binary, 260:32, GroupFlags:8, GroupLength:24, ChildCode:32,
+        ChildFlags:8, _:24, Rest/binary>> = Wire,
+    <<Prefix/binary, 260:32, GroupFlags:8, GroupLength:24, ChildCode:32, ChildFlags:8, 7:24,
+        Rest/binary>>.
 
 malformed_header_property() ->
     proper:forall(

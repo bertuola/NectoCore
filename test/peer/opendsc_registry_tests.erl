@@ -38,13 +38,13 @@ unknown_connection_record_version_rejects_upgrade_test() ->
     ),
     ets:delete(Table).
 
-management_peer_snapshot_exposes_cx_transit_designation_test() ->
+management_peer_snapshot_exposes_transit_designations_test() ->
     Peer = (configuration_peer(<<"in">>, <<"tcp-primary">>))#{
-        enabled => true, cx_transit => true
+        enabled => true, cx_transit => true, transit_agent => true
     },
     with_configuration_registry([Peer], fun(_, _, _) ->
         ?assertMatch(
-            {ok, [#{configured := #{cx_transit := true}, state := disconnected}]},
+            {ok, [#{configured := #{cx_transit := true, transit_agent := true}, state := disconnected}]},
             opendsc_registry:peer_snapshot([Peer], #{<<"in">> => 1}, #{})
         )
     end).

@@ -13,10 +13,10 @@ increment is planned to increase the minor version.
 
 - F20 Sh application-server interface work in progress: generated Sh
   dictionary and validation dispatch, Sh proxy role and application binding,
-  named-destination PNR filtering and synthetic Sh peer/backend fixtures.
-  Focused foundation tests pass; relay/proxy/middleware loopback, privacy
-  capture evidence and ordered acceptance remain open. F20 is not accepted or
-  deployable.
+  named-destination PNR filtering, the generic `transit_agent` designation,
+  and synthetic Sh peer/backend fixtures. Focused relay/proxy/middleware and
+  persisted-capture checks pass; ordered and independent prerequisite
+  acceptance remain open. F20 is not accepted or deployable.
 - F18 S13/S13' equipment-check work in progress: separate S13 dictionary,
   relay/proxy paths, synthetic in-node EIR backend and mandatory ECR capture
   redaction in masked and generally-unmasked modes. Focused synthetic privacy

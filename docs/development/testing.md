@@ -143,6 +143,7 @@ Candidate updates use the existing `rebar.lock`, `config/tooling.lock`,
 `.tool-versions`, native/build/release manifests and both Rebar profiles.
 Run the focused candidate contracts with:
 
+<!-- example: manual; reason: focused candidate validation is contributor-operated -->
 ```sh
 rebar3 eunit --module=opendsc_update_tests
 ```

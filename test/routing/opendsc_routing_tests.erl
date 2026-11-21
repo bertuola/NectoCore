@@ -955,6 +955,36 @@ route_decision_property() ->
         end
     ).
 
+sh_pnr_intermediate_filter_test() ->
+    Header = #diameter_header{application_id = 16777217, cmd_code = 309},
+    Routes = #{
+        peer_hosts => #{<<"as.example.net">> => <<"as">>},
+        application_modules => #{16777217 => #{alias => sh, dictionary => opendsc_sh_r19}}
+    },
+    Attempts = [
+        #{tier => direct, peers => [#{peer_id => <<"as">>}]},
+        #{tier => route, peers => [
+            #{peer_id => <<"agent">>}, #{peer_id => <<"other-as">>},
+            #{peer_id => <<"cx-agent">>}
+        ]}
+    ],
+    Peers = [
+        #{id => <<"agent">>, transit_agent => true},
+        #{id => <<"cx-agent">>, cx_transit => true}
+    ],
+    [Direct, Route] = opendsc_diameter_cb:test_sh_pnr_targets(
+        Attempts, #{host => <<"as.example.net">>}, Header, Routes, Peers
+    ),
+    ?assertEqual([#{peer_id => <<"as">>}], maps:get(peers, Direct)),
+    ?assertEqual([#{peer_id => <<"agent">>}], maps:get(peers, Route)),
+    WithoutHost = opendsc_diameter_cb:test_sh_pnr_targets(Attempts, #{}, Header, Routes, Peers),
+    ?assertEqual([[], []], [maps:get(peers, Attempt) || Attempt <- WithoutHost]),
+    OtherCommand = Header#diameter_header{cmd_code = 306},
+    ?assertEqual(
+        Attempts,
+        opendsc_diameter_cb:test_sh_pnr_targets(Attempts, #{}, OtherCommand, Routes, Peers)
+    ).
+
 sh_pnr_destination_test() ->
     Named = #diameter_packet{
         header = #diameter_header{cmd_code = 309},

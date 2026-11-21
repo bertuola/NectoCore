@@ -186,6 +186,7 @@ rejected without changing the active version.
 | peers[].direction | peer_file | Enum | required | inbound or outbound; unknown JSON fields reject the complete document | warm | document rejection |
 | peers[].enabled | peer_file | Boolean | true | true enables the peer; false retires outbound attempts and inbound admission; OTP retires active transports | warm | document rejection |
 | peers[].cx_transit | peer_file | Boolean | false | Designates a Cx intermediate; does not grant authorization | warm | document rejection |
+| peers[].transit_agent | peer_file | Boolean | false | Designates an intermediate Diameter agent; does not grant authorization | warm | document rejection |
 | peers[].s6a_node_type | peer_file | Enum | optional | mme, sgsn, or combined for requests originated by this peer | warm | document rejection |
 | peers[].address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1; exactly one of address or addresses | warm | document rejection |
 | peers[].port | peer_file | Integer | required | Outbound only, 1 through 65535; forbidden for inbound peers | warm | document rejection |
@@ -253,6 +254,14 @@ authorization are checked independently for every attempt. The designation is
 a warm F10 change with a new peer revision; rollback publishes the prior
 complete generation as a new version. Apply and rollback use the audited
 management configuration path, not a direct peer/service command.
+
+`peers[].transit_agent` is a generic intermediate-agent designation, defaulting
+to `false`. For Sh PNR, an authorized designated peer may be selected only from
+an applicable route; the original Destination-Host is preserved. The flag
+does not grant admission or partner authorization and does not change the
+Cx-only meaning of `cx_transit`. Changing it is a warm, revision-retiring F10
+update. Upgrade class: rolling restart; remove the flag before downgrading to a
+version that does not recognize it.
 
 Peer IDs are exact and unique; Origin-Host duplicates are case-insensitive.
 Shared remote IP addresses remain allowed, but inbound peers require distinct

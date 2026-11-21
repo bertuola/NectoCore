@@ -25,6 +25,7 @@
     Failed-AVP
     Result-Code
     Experimental-Result
+    Experimental-Result-Code
 
 ;; Compatible Cx AVPs are inherited explicitly. Cx User-Data (606) is
 ;; deliberately excluded; Sh defines User-Data locally as 702.
@@ -32,19 +33,27 @@
     Public-Identity
     Server-Name
 
+@inherits rfc7944
+    DRMP
+
+@inherits rfc7683_oc
+    OC-Supported-Features
+    OC-Feature-Vector
+    OC-OLR
+    OC-Sequence-Number
+    OC-Validity-Duration
+    OC-Report-Type
+    OC-Reduction-Percentage
+
+@inherits rfc8583
+    Load
+    Load-Type
+    Load-Value
+    SourceID
+
 ;; ===========================================================================
 
 @avp_types
-
-    DRMP                            301     Enumerated      MV
-
-    OC-Supported-Features           621     Grouped         MV
-    OC-Feature-Vector               622     Unsigned64      -
-    OC-OLR                          623     Grouped         MV
-    OC-Sequence-Number              624     Unsigned64      -
-    OC-Validity-Duration            625     Unsigned32      -
-    OC-Report-Type                  626     Enumerated      -
-    OC-Reduction-Percentage         627     Unsigned32      -
 
     Supported-Features              628     Grouped         V
     Feature-List-ID                 629     Unsigned32      V
@@ -79,8 +88,7 @@
     Call-Reference-Info             720     Grouped         V
     Call-Reference-Number           721     OctetString     V
     AS-Number                       722     OctetString     V
-
-;    Load                                    Grouped         MV
+    External-Identifier            3111     UTF8String      MV
 
 ;; ===========================================================================
 
@@ -134,7 +142,7 @@
         [ User-Data ]
         [ OC-Supported-Features ]
         [ OC-OLR ]
-;     * [ Load ]
+      * [ Load ]
       * [ AVP ]
         [ Failed-AVP ]
       * [ Proxy-Info ]
@@ -177,7 +185,7 @@
       * [ Supported-Features ]
         [ OC-Supported-Features ]
         [ OC-OLR ]
-;     * [ Load ]
+      * [ Load ]
       * [ AVP ]
         [ Failed-AVP ]
       * [ Proxy-Info ]
@@ -228,7 +236,7 @@
         [ Expiry-Time ] 
         [ OC-Supported-Features ]
         [ OC-OLR ]
-;     * [ Load ]
+      * [ Load ]
       * [ AVP ]
         [ Failed-AVP ]
       * [ Proxy-Info ]
@@ -272,17 +280,6 @@
 
 @grouped
 
-    OC-Supported-Features ::= < AVP Header: 621 10415 >
-        [ OC-Feature-Vector ]
-      * [ AVP ]
-
-    OC-OLR ::= < AVP Header: 623 10415 >
-        < OC-Sequence-Number >
-        < OC-Report-Type >
-        [ OC-Reduction-Percentage ]
-        [ OC-Validity-Duration ]
-      * [ AVP ]
-
     Supported-Features ::=  < AVP Header: 628 10415 >
         { Vendor-Id }
         { Feature-List-ID }
@@ -298,16 +295,17 @@
     User-Identity ::= < AVP Header : 700 10415 >
         [ Public-Identity ]
         [ MSISDN ]
+        [ External-Identifier ]
       * [ AVP]
 
     Repository-Data-ID ::= < AVP Header : 715 10415 >
-        [ Service-Indication ]
-        [ Sequence-Number ]
+        { Service-Indication }
+        { Sequence-Number }
       * [ AVP]
 
     Call-Reference-Info ::= < AVP Header : 720 10415 >
-        [ Call-Reference-Number ]
-        [ AS-Number ]
+        { Call-Reference-Number }
+        { AS-Number }
       * [ AVP]
 
 ;; ===========================================================================
@@ -337,6 +335,9 @@
     ReferenceLocationInformation                 31
     IMSI                                         32
     IMSPrivateUserIdentity                       33
+    IMEISV                                       34
+    UE_5G_SRVCC_Capability                       35
+    ASRegistrationInfo                           36
 
 @enum Subs-Req-Type                              
     Subscribe                                     0
@@ -373,10 +374,6 @@
 @enum Local-Time-Zone-Indication                 
     ONLY_LOCAL_TIME_ZONE_REQUESTED                0
     LOCAL_TIME_ZONE_WITH_LOCATION_INFO_REQUESTED  1
-
-@enum OC-Report-Type                             
-    HOST_REPORT                                   0
-    REALM_REPORT                                  1
 
 ;; ===========================================================================
 

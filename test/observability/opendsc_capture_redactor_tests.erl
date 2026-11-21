@@ -54,7 +54,7 @@ default_mode_masks_subscriber_ids_and_unmasked_mode_preserves_them_test() ->
         ?assertEqual(<<"001010123456789">>, UnmaskedUser)
     end).
 
-proxy_state_is_preserved_in_captured_relay_packets_test() ->
+proxy_state_is_redacted_in_captured_relay_packets_test() ->
     with_diameter(fun() ->
         ProxyInfo = #diameter_avp{
             code = 284,
@@ -79,7 +79,7 @@ proxy_state_is_preserved_in_captured_relay_packets_test() ->
         Wire = ulr_wire(<<"001010123456789">>, [ProxyInfo]),
         {ok, Redacted} = opendsc_capture_redactor:redact(opendsc_s6a, Wire, masked),
         ?assertEqual(nomatch, binary:match(Redacted, <<"001010123456789">>)),
-        ?assertNotEqual(nomatch, binary:match(Redacted, <<"proxy-state-marker">>)),
+        ?assertEqual(nomatch, binary:match(Redacted, <<"proxy-state-marker">>)),
         #diameter_packet{errors = []} = diameter_codec:decode(opendsc_s6a, Redacted)
     end).
 
@@ -176,6 +176,231 @@ proxy_state_is_redacted_inside_proxy_info_test() ->
             avp_values(33, Redacted)
         )
     end).
+
+sh_profile_and_identifiers_follow_capture_policy_test() ->
+    with_diameter(fun() ->
+        lists:foreach(
+            fun({Code, Identifier}) ->
+                Wire = sh_pnr_wire(Code, Identifier, []),
+                {ok, Masked} = opendsc_capture_redactor:redact(opendsc_sh_r19, Wire, masked),
+                {ok, Unmasked} =
+                    opendsc_capture_redactor:redact(opendsc_sh_r19, Wire, unmasked_subscriber_ids),
+                lists:foreach(
+                    fun(Output) ->
+                        ?assertEqual(nomatch, binary:match(Output, <<"private-profile">>)),
+                        #diameter_packet{errors = []} = diameter_codec:decode(
+                            opendsc_sh_r19, Output
+                        )
+                    end,
+                    [Masked, Unmasked]
+                ),
+                ?assertEqual(nomatch, binary:match(Masked, Identifier)),
+                ?assertNotEqual(nomatch, binary:match(Unmasked, Identifier))
+            end,
+            [
+                {601, <<"sip:subscriber@example.net">>},
+                {701, <<"123456789">>},
+                {3111, <<"external@example.net">>}
+            ]
+        )
+    end).
+
+sh_unclassified_optional_avp_fails_closed_test() ->
+    with_diameter(fun() ->
+        Unknown = #diameter_avp{code = 99999, vendor_id = 10415, data = <<"unclassified">>},
+        Wire = sh_pnr_wire(601, <<"sip:subscriber@example.net">>, [Unknown]),
+        lists:foreach(
+            fun(Mode) ->
+                ?assertEqual(
+                    {error, unclassifiable_avp},
+                    opendsc_capture_redactor:redact(opendsc_sh_r19, Wire, Mode)
+                )
+            end,
+            [masked, unmasked_subscriber_ids]
+        )
+    end).
+
+sh_standard_extensions_are_classified_safely_test() ->
+    with_diameter(fun() ->
+        Peer = #{
+            identity => <<"as.example.net">>,
+            session_id => <<"sh-capture-standard-extensions">>,
+            public_identity => <<"sip:subscriber@example.net">>,
+            profile => <<"private-profile">>
+        },
+        ['UDR' | Fields] = opendsc_sh_peer:request_message(Peer, 'UDR', <<"hss.example.net">>),
+        Request = [
+            'UDR'
+            | Fields#{
+                'DRMP' => [1],
+                'OC-Supported-Features' => [#{'OC-Feature-Vector' => [1]}],
+                'DSAI-Tag' => [<<"private-dsai">>],
+                'Call-Reference-Info' => [
+                    #{
+                        'Call-Reference-Number' => <<"private-call-reference">>,
+                        'AS-Number' => <<"private-as-number">>
+                    }
+                ]
+            }
+        ],
+        #diameter_packet{bin = Wire} = diameter_codec:encode(opendsc_sh_r19, Request),
+        Answer = [
+            'UDA'
+            | #{
+                'Session-Id' => <<"sh-capture-standard-extensions">>,
+                'Vendor-Specific-Application-Id' => #{
+                    'Vendor-Id' => 10415, 'Auth-Application-Id' => [16777217]
+                },
+                'Auth-Session-State' => 1,
+                'Origin-Host' => <<"hss.example.net">>,
+                'Origin-Realm' => <<"example.net">>,
+                'Result-Code' => [2001],
+                'Load' => [
+                    #{
+                        'Load-Type' => [0],
+                        'Load-Value' => [42],
+                        'SourceID' => [<<"private-source.example.net">>]
+                    }
+                ]
+            }
+        ],
+        #diameter_packet{bin = AnswerWire} = diameter_codec:encode(opendsc_sh_r19, Answer),
+        lists:foreach(
+            fun(Mode) ->
+                {ok, Output} = opendsc_capture_redactor:redact(opendsc_sh_r19, Wire, Mode),
+                lists:foreach(
+                    fun(Secret) -> ?assertEqual(nomatch, binary:match(Output, Secret)) end,
+                    [<<"private-dsai">>, <<"private-call-reference">>, <<"private-as-number">>]
+                ),
+                ?assertMatch(
+                    #diameter_packet{errors = []}, diameter_codec:decode(opendsc_sh_r19, Output)
+                ),
+                {ok, AnswerOutput} = opendsc_capture_redactor:redact(
+                    opendsc_sh_r19, AnswerWire, Mode
+                ),
+                ?assertEqual(nomatch, binary:match(AnswerOutput, <<"private-source.example.net">>)),
+                ?assertMatch(
+                    #diameter_packet{errors = []},
+                    diameter_codec:decode(opendsc_sh_r19, AnswerOutput)
+                )
+            end,
+            [masked, unmasked_subscriber_ids]
+        )
+    end).
+
+sh_reviewed_grammar_has_complete_capture_classification_test() ->
+    Parents = [
+        'UDR',
+        'UDA',
+        'PUR',
+        'PUA',
+        'SNR',
+        'SNA',
+        'PNR',
+        'PNA',
+        'User-Identity',
+        'Supported-Features',
+        'Supported-Applications',
+        'Repository-Data-ID',
+        'Call-Reference-Info',
+        'Load',
+        'OC-Supported-Features',
+        'OC-OLR',
+        'Vendor-Specific-Application-Id',
+        'Experimental-Result',
+        'Proxy-Info'
+    ],
+    lists:foreach(
+        fun(Parent) ->
+            lists:foreach(
+                fun
+                    ({'AVP', _}) ->
+                        ok;
+                    ({Name, _}) ->
+                        {Code, _, Vendor, Type} = sh_capture_metadata(Name),
+                        ?assertNotEqual(
+                            unclassified,
+                            opendsc_capture_sh:classify(
+                                opendsc_sh_r19, Parent, Code, Vendor, Name, Type
+                            )
+                        )
+                end,
+                opendsc_sh_r19:avp_arity(Parent)
+            )
+        end,
+        Parents
+    ).
+
+sh_capture_metadata(Name) ->
+    Dictionary =
+        case lists:member(Name, ['Proxy-Host', 'Proxy-State']) of
+            true -> diameter_gen_base_rfc6733;
+            false -> opendsc_sh_r19
+        end,
+    {Code, Flags, Vendor} = Dictionary:avp_header(Name),
+    {Name, Type} = Dictionary:avp_name(Code, Vendor),
+    {Code, Flags, Vendor, Type}.
+
+sh_reviewed_optional_data_is_protected_in_both_modes_test() ->
+    with_diameter(fun() ->
+        Peer = #{
+            identity => <<"as.example.net">>,
+            session_id => <<"sh-capture-test">>,
+            public_identity => <<"sip:subscriber@example.net">>,
+            profile => <<"unused">>
+        },
+        ['UDR' | Fields] = opendsc_sh_peer:request_message(Peer, 'UDR', <<"hss.example.net">>),
+        Message = [
+            'UDR'
+            | Fields#{
+                'Wildcarded-IMPU' => [<<"sip:private-wildcard@example.net">>],
+                'Service-Indication' => [<<"private-service">>],
+                'Requested-Domain' => [0]
+            }
+        ],
+        #diameter_packet{bin = Wire} = diameter_codec:encode(opendsc_sh_r19, Message),
+        lists:foreach(
+            fun(Mode) ->
+                {ok, Output} = opendsc_capture_redactor:redact(opendsc_sh_r19, Wire, Mode),
+                ?assertEqual(nomatch, binary:match(Output, <<"private-service">>)),
+                case Mode of
+                    masked ->
+                        ?assertEqual(nomatch, binary:match(Output, <<"sip:private-wildcard">>));
+                    unmasked_subscriber_ids ->
+                        ?assertNotEqual(nomatch, binary:match(Output, <<"sip:private-wildcard">>))
+                end,
+                #diameter_packet{errors = []} = diameter_codec:decode(opendsc_sh_r19, Output)
+            end,
+            [masked, unmasked_subscriber_ids]
+        )
+    end).
+
+sh_pnr_wire(IdentityCode, Identifier, Extra) ->
+    Header = (header(309, true))#diameter_header{application_id = 16777217},
+    App = #diameter_avp{
+        code = 260,
+        type = 'Grouped',
+        data = [
+            #diameter_avp{code = 266, data = <<10415:32>>},
+            #diameter_avp{code = 258, data = <<16777217:32>>}
+        ]
+    },
+    Identity = grouped(700, [avp(IdentityCode, Identifier)]),
+    Avps =
+        [
+            avp(263, <<"sh;capture-test">>),
+            App,
+            avp(277, <<1:32>>),
+            avp(264, <<"hss.example.net">>),
+            avp(296, <<"example.net">>),
+            #diameter_avp{code = 293, data = <<"as.example.net">>},
+            avp(283, <<"example.net">>),
+            Identity,
+            avp(702, <<"private-profile">>)
+        ] ++ Extra,
+    #diameter_packet{bin = Wire, errors = []} =
+        diameter_codec:encode(opendsc_sh_r19, [Header | Avps]),
+    Wire.
 
 aia_wire(Extra) ->
     Header = header(318, false),

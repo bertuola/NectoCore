@@ -334,7 +334,8 @@ handle_call({peer_snapshot, Peers, Revisions, Live}, _, S) ->
         sctp_parameters,
         local_identity,
         s6a_node_type,
-        cx_transit
+        cx_transit,
+        transit_agent
     ],
     Views = [
         #{

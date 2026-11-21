@@ -41,7 +41,7 @@ the packet AVPs.
     sh_pnr_destination/1
 ]).
 
--doc "Return the mandatory PNR Destination-Host without exposing other AVP values.".
+-doc "Return the mandatory PNR Destination-Host without exposing other AVP values. Introduced in 0.1.0.".
 -spec sh_pnr_destination(#diameter_packet{}) ->
     {ok, binary()} | {error, missing_destination_host | duplicate_destination_host}.
 sh_pnr_destination(#diameter_packet{header = #diameter_header{cmd_code = 309}, avps = Avps}) ->

@@ -77,7 +77,9 @@ decode_and_redact(Dictionary, Bin, Mode) ->
 
 decode_packet(Dictionary, Bin) ->
     case diameter_codec:decode_header(Bin) of
-        #diameter_header{application_id = 16777216, is_error = true, is_request = false} ->
+        #diameter_header{application_id = App, is_error = true, is_request = false} when
+            App =:= 16777216; App =:= 16777217
+        ->
             diameter_codec:decode(
                 {diameter_gen_base_rfc6733, Dictionary},
                 #{decode_format => record, string_decode => true, strict_mbit => true, rfc => 6733},
@@ -103,6 +105,16 @@ capture_policy(Dictionary, 16777216, _Command, _IsRequest, _IsError) when
     Dictionary =:= opendsc_cx_r19; Dictionary =:= ts29229_cx
 ->
     {cx, invalid};
+capture_policy(opendsc_sh_r19, 16777217, Command, false, true) when
+    Command >= 306, Command =< 309
+->
+    {sh, 'answer-message'};
+capture_policy(opendsc_sh_r19 = Dictionary, 16777217, Command, IsRequest, _IsError) when
+    Command >= 306, Command =< 309
+->
+    {sh, Dictionary:msg_name(Command, IsRequest)};
+capture_policy(opendsc_sh_r19, 16777217, _, _, _) ->
+    {sh, invalid};
 capture_policy(_Dictionary, _ApplicationId, _Command, _IsRequest, _IsError) ->
     legacy.
 
@@ -135,6 +147,7 @@ rewrite_avps(Dictionary, Bin, Mode, ForceMask, IsS13Ecr, Policy) ->
                                     SafePadding =
                                         case Policy of
                                             {cx, _} -> binary:copy(<<0>>, byte_size(Padding));
+                                            {sh, _} -> binary:copy(<<0>>, byte_size(Padding));
                                             legacy -> Padding
                                         end,
                                     {ok,
@@ -158,6 +171,8 @@ rewrite_classified(Dictionary, Code, VendorId, Name, Type, Data, Mode, ForceMask
         case Policy of
             {cx, Parent} ->
                 opendsc_capture_cx:classify(Dictionary, Parent, Code, VendorId, Name, Type);
+            {sh, Parent} ->
+                opendsc_capture_sh:classify(Dictionary, Parent, Code, VendorId, Name, Type);
             legacy ->
                 sensitivity(Code, VendorId, Name, Type)
         end,
@@ -203,6 +218,7 @@ rewrite_value(Dictionary, Name, 'Grouped', Data, Mode, ForceMask, Class, IsS13Ec
     NextPolicy =
         case Policy of
             {cx, _} -> {cx, Name};
+            {sh, _} -> {sh, Name};
             legacy -> legacy
         end,
     rewrite_avps(
@@ -254,6 +270,10 @@ rewrite_value(
 ) when is_binary(Data) ->
     {ok, binary:copy(<<0>>, byte_size(Data))};
 rewrite_value(
+    _Dictionary, _Name, _Type, Data, unmasked_subscriber_ids, true, subscriber_id, _IsS13Ecr, {sh, _}
+) when is_binary(Data) ->
+    {ok, binary:copy(<<0>>, byte_size(Data))};
+rewrite_value(
     _Dictionary, _Name, _Type, Data, unmasked_subscriber_ids, true, subscriber_id, _IsS13Ecr, legacy
 ) when
     is_binary(Data)
@@ -274,7 +294,10 @@ avp_info(Dictionary, Code, VendorId, Policy) ->
             is_atom(Name), Name =/= undefined, Name =/= 'AVP', is_atom(Type), Type =/= undefined
         ->
             {ok, Name, Type};
-        _ when element(1, Policy) =:= cx, VendorId =:= undefined ->
+        _ when
+            (element(1, Policy) =:= cx orelse element(1, Policy) =:= sh),
+            VendorId =:= undefined
+        ->
             avp_info(diameter_gen_base_rfc6733, Code, VendorId, legacy);
         _ ->
             {error, unclassifiable_avp}
@@ -291,7 +314,6 @@ sensitivity(264, undefined, 'Origin-Host', 'DiameterIdentity') -> public;
 sensitivity(268, undefined, 'Result-Code', 'Unsigned32') -> public;
 sensitivity(277, undefined, 'Auth-Session-State', 'Enumerated') -> public;
 sensitivity(279, undefined, 'Failed-AVP', 'Grouped') -> public;
-sensitivity(33, undefined, 'Proxy-State', 'OctetString') -> public;
 sensitivity(280, undefined, 'Proxy-Host', 'DiameterIdentity') -> public;
 sensitivity(282, undefined, 'Route-Record', 'DiameterIdentity') -> public;
 sensitivity(283, undefined, 'Destination-Realm', 'DiameterIdentity') -> public;

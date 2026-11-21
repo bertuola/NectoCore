@@ -9,6 +9,7 @@
     "| peers[].local_identity | peer_file | Diameter identity | primary identity | Existing primary or backend-hosted identity; changing an existing peer assignment is cold | warm/cold | document rejection |\n",
     "| peers[].s6a_node_type | peer_file | Enum | optional | mme, sgsn, or combined for requests originated by this peer | warm | document rejection |\n",
     "| peers[].cx_transit | peer_file | Boolean | false | Designates a Cx intermediate; does not grant authorization | warm | document rejection |\n",
+    "| peers[].transit_agent | peer_file | Boolean | false | Designates an intermediate Diameter agent; does not grant authorization | warm | document rejection |\n",
     "| dpa_timeout_ms | bootstrap | Positive integer (ms) | 2000 | Greater than zero | cold | startup failure |\n",
     "| routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | hot | document rejection |\n",
     "| routes[].peer_id | peer_file | Nonempty string | optional | Legacy alternative to peers; exact id of a retained valid peer | hot | document rejection |\n",
@@ -54,7 +55,8 @@
     test_local_backend/3,
     test_cx_push_targets/5,
     test_sh_pnr_destination/1,
-    test_sh_pnr_targets/5
+    test_sh_pnr_targets/5,
+    test_relay_protocol_errors/3
 ]).
 -define(PEER_UP_KEY, {?MODULE, test_peer_up}).
 -define(ATTEMPT_KEY, {?MODULE, test_attempt}).
@@ -86,13 +88,17 @@ test_local_backend(Backends, LocalIdentity, ApplicationId) ->
 test_cx_push_targets(Attempts, Envelope, Header, Routes, Peers) ->
     restrict_cx_push_targets(Attempts, Envelope, Header, Routes, Peers).
 
--doc "Test-build-only: extract PNR's mandatory Destination-Host.".
+-doc "Test-build-only: extract PNR's mandatory Destination-Host. Introduced in 0.1.0.".
 test_sh_pnr_destination(Packet) ->
     opendsc_routing:sh_pnr_destination(Packet).
 
--doc "Test-build-only: apply the Sh PNR named-destination filter.".
+-doc "Test-build-only: apply the Sh PNR named-destination filter. Introduced in 0.1.0.".
 test_sh_pnr_targets(Attempts, Envelope, Header, Routes, Peers) ->
     restrict_sh_pnr_targets(Attempts, Envelope, Header, Routes, Peers).
+
+-doc "Test-build-only: filter protocol errors for a selected relay dictionary. Introduced in 0.1.0.".
+test_relay_protocol_errors(Errors, Dictionary, Role) ->
+    relay_protocol_errors(Errors, Dictionary, Role).
 
 peer_up_gate(Owner) ->
     case persistent_term:get(?PEER_UP_KEY, undefined) of
@@ -281,7 +287,9 @@ error_answer_application_avps(#diameter_header{application_id = ApplicationId}, 
     case persistent_term:get({opendsc, config}, undefined) of
         #{routing := #{application_modules := Modules}} ->
             case maps:get(ApplicationId, Modules, undefined) of
-                #{dictionary := opendsc_cx_r19} ->
+                #{dictionary := Dictionary} when
+                    Dictionary =:= opendsc_cx_r19; Dictionary =:= opendsc_sh_r19
+                ->
                     VendorApplication = #diameter_avp{
                         code = 260,
                         is_mandatory = true,
@@ -658,7 +666,10 @@ handle_admitted_request(
             request_answer(InvalidPacket, Caps, Code, Owner);
         {cx_error, #{result_code := Code} = Error} ->
             emit_validation_failure(Owner, request, Code, maps:get(failed_avp, Error, undefined)),
-            cx_validation_answer(Packet, Caps, Owner, Error)
+            cx_validation_answer(Packet, Caps, Owner, Error);
+        {sh_error, #{result_code := Code} = Error} ->
+            emit_validation_failure(Owner, request, Code, maps:get(failed_avp, Error, undefined)),
+            sh_validation_answer(Packet, Caps, Owner, Error)
     end.
 
 cx_validation_answer(Packet, Caps, Owner, #{result_code := Code, failed_avp := _} = Error) ->
@@ -669,6 +680,16 @@ cx_validation_answer(Packet, Caps, Owner, #{result_code := Code, failed_avp := _
             request_answer(validation_error_packet(Packet, 5012, undefined), Caps, 5012, Owner)
     end;
 cx_validation_answer(Packet, Caps, Owner, #{result_code := Code}) ->
+    request_answer(validation_error_packet(Packet, Code, undefined), Caps, Code, Owner).
+
+sh_validation_answer(Packet, Caps, Owner, #{result_code := Code, failed_avp := _} = Error) ->
+    case opendsc_sh_validation:wire_failed_avp(Packet, Error) of
+        {ok, Avp} ->
+            request_answer(validation_error_packet(Packet, Code, Avp), Caps, Code, Owner);
+        {error, unavailable} ->
+            request_answer(validation_error_packet(Packet, 5012, undefined), Caps, 5012, Owner)
+    end;
+sh_validation_answer(Packet, Caps, Owner, #{result_code := Code}) ->
     request_answer(validation_error_packet(Packet, Code, undefined), Caps, Code, Owner).
 
 validation_error_packet(Packet, Code, #diameter_avp{} = Avp) ->
@@ -697,6 +718,8 @@ request_validation_role(Packet, Header, {_, _, Roles, _, _, _}) ->
             proxy
     end.
 
+relay_protocol_errors(Errors, opendsc_sh_r19, relay) ->
+    [Error || Error <- Errors, not opendsc_sh_validation:relay_ignorable_error(Error)];
 relay_protocol_errors(Errors, opendsc_cx_r19, relay) ->
     [
         Error
@@ -796,8 +819,8 @@ validate_application_request(
     case opendsc_sh_validation:validate(Packet, request, Role) of
         ok ->
             ok;
-        {error, #{result_code := Code} = Error} ->
-            {error, Code, maps:get(failed_avp, Error, undefined)}
+        {error, #{result_code := _} = Error} ->
+            {sh_error, Error}
     end;
 validate_application_request(
     #diameter_packet{} = Packet,
@@ -1099,7 +1122,7 @@ route_request(
                                                         Revisions,
                                                         Application,
                                                         Dictionary,
-                                                        is_cx_push(H, Routes),
+                                                        is_cx_push(H, Routes) orelse is_sh_pnr(H, Routes),
                                                         maps:get(origin_realm, Envelope),
                                                         RequestRef
                                                     );
@@ -1163,7 +1186,7 @@ restrict_cx_push_targets(Attempts, Envelope, Header, Routes, Peers) ->
             ]
     end.
 
-restrict_sh_pnr_targets(Attempts, Envelope, Header, Routes, _Peers) ->
+restrict_sh_pnr_targets(Attempts, Envelope, Header, Routes, Peers) ->
     case is_sh_pnr(Header, Routes) of
         false ->
             Attempts;
@@ -1175,13 +1198,19 @@ restrict_sh_pnr_targets(Attempts, Envelope, Header, Routes, _Peers) ->
                     undefined -> undefined;
                     _ -> maps:get(opendsc_config:identity(Host), PeerHosts, undefined)
                 end,
+            Transit = maps:from_list([
+                {maps:get(id, Peer), true}
+             || #{transit_agent := true} = Peer <- Peers
+            ]),
             [
                 Attempt#{
                     peers => [
                         Candidate
                      || #{peer_id := PeerId} = Candidate <- maps:get(peers, Attempt),
                         Host =/= undefined,
-                        PeerId =:= Target
+                        (PeerId =:= Target orelse
+                            (maps:get(tier, Attempt) =/= direct andalso
+                                maps:is_key(PeerId, Transit)))
                     ]
                 }
              || Attempt <- Attempts
@@ -1580,7 +1609,7 @@ forward(
     Revisions,
     Application,
     Dictionary,
-    CxPush,
+    ReauthorizeAttempt,
     OriginRealm,
     RequestRef
 ) ->
@@ -1588,7 +1617,7 @@ forward(
     Context = #{
         application => Application,
         application_dictionary => Dictionary,
-        cx_push => CxPush,
+        reauthorize_attempt => ReauthorizeAttempt,
         ingress_origin_realm => OriginRealm,
         hosted_service => true,
         ingress => Owner,
@@ -1739,6 +1768,15 @@ forward_result(
 ) ->
     emit_validation_failure(Owner, answer, Code, FailedAvp),
     request_answer(Packet, Caps, 5012, Owner);
+forward_result(
+    {error, {malformed_sh_answer, Code, FailedAvp}},
+    #diameter_packet{} = Packet,
+    Caps,
+    Owner,
+    _Fields
+) ->
+    emit_validation_failure(Owner, answer, Code, FailedAvp),
+    request_answer(Packet, Caps, 5012, Owner);
 forward_result(Result, #diameter_packet{header = H} = Packet, Caps, Owner, Fields) ->
     case Result of
         #diameter_packet{header = AH, avps = Avps} ->
@@ -1775,9 +1813,9 @@ forward_result(Result, #diameter_packet{header = H} = Packet, Caps, Owner, Field
             reject(Packet, Caps, Owner, Code, Category, Fields)
     end.
 
-cx_push_currently_authorized(_, _, not_required) ->
+attempt_currently_authorized(_, _, not_required) ->
     true;
-cx_push_currently_authorized(
+attempt_currently_authorized(
     PeerId,
     #{
         revisions := CapturedRevisions,
@@ -1794,16 +1832,16 @@ cx_push_currently_authorized(
             opendsc_screening:check(
                 outbound, Realm, Application, Command, maps:get(PeerId, Policies, undefined)
             ) =:= allow andalso
-                cx_push_ingress_authorized(Context, CurrentRevisions, Policies);
+                attempt_ingress_authorized(Context, CurrentRevisions, Policies);
         _ ->
             false
     end;
-cx_push_currently_authorized(_, _, _) ->
+attempt_currently_authorized(_, _, _) ->
     false.
 
-cx_push_ingress_authorized(#{ingress := undefined}, _Revisions, _Policies) ->
+attempt_ingress_authorized(#{ingress := undefined}, _Revisions, _Policies) ->
     true;
-cx_push_ingress_authorized(
+attempt_ingress_authorized(
     #{
         ingress := Owner,
         ingress_origin_realm := Realm,
@@ -1822,7 +1860,7 @@ cx_push_ingress_authorized(
         _ ->
             false
     end;
-cx_push_ingress_authorized(_, _, _) ->
+attempt_ingress_authorized(_, _, _) ->
     false.
 
 attempt(_Service, _Request, [], Context, Tried, First, _Trigger) ->
@@ -1835,7 +1873,7 @@ attempt(_Service, _Request, [], Context, Tried, First, _Trigger) ->
 attempt(Service, Request, [Pool | Rest], Context, Tried, First, Trigger) ->
     _ = attempt_gate(Tried, Context),
     CurrentSnapshot =
-        case maps:get(cx_push, Context, false) of
+        case maps:get(reauthorize_attempt, Context, false) of
             true -> opendsc_config:snapshot();
             false -> not_required
         end,
@@ -1853,7 +1891,7 @@ attempt(Service, Request, [Pool | Rest], Context, Tried, First, Trigger) ->
         application_transport_allowed(O, maps:get(application_dictionary, Context, undefined)),
         #{peer_id := Id} <- Candidates,
         route_peer(O, Id, maps:get(revisions, Context, undefined)),
-        cx_push_currently_authorized(Id, Context, CurrentSnapshot)
+        attempt_currently_authorized(Id, Context, CurrentSnapshot)
     ],
     Ids = lists:usort([Id || {_, Id} <- Eligible]),
     Total = opendsc_routing:weight_total(Candidates, Ids),
@@ -1928,6 +1966,8 @@ attempt(Service, Request, [Pool | Rest], Context, Tried, First, Trigger) ->
                             {error, {malformed_s6a_answer, _, _}} ->
                                 Result;
                             {error, {malformed_cx_answer, _, _}} ->
+                                Result;
+                            {error, {malformed_sh_answer, _, _}} ->
                                 Result;
                             {error, {malformed_application_answer, _}} ->
                                 Result;
@@ -2021,7 +2061,8 @@ backend_request(
                             Context = #{
                                 application => Application,
                                 application_dictionary => Dictionary,
-                                cx_push => is_cx_push(Header, Routes),
+                                reauthorize_attempt =>
+                                    is_cx_push(Header, Routes) orelse is_sh_pnr(Header, Routes),
                                 hosted_service => true,
                                 ingress => undefined,
                                 role => relay,

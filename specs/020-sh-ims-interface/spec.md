@@ -164,13 +164,15 @@ and to originate PNR to a test application server.
 
 ### Configuration
 
-F20 introduces no Sh-specific configuration. It uses these existing controls:
+F20 introduces no Sh-specific configuration. It uses the existing controls
+and the generic intermediate-agent designation approved during implementation:
 
 | Existing control | F20 use | Default and change behavior |
 |---|---|---|
 | Application support | Enable Sh by associating Application-Id `16777217` with its Sh application definition | Sh is unavailable when not configured; changing supported applications follows the existing restart-required behavior |
 | Routes and default route | Select eligible destinations using the existing realm/Application-Id routing policy | Routes default to an empty list; route changes follow the existing hot-apply behavior |
 | Peer authorization | Permit only authorized realms, applications, and commands | Missing authorization denies; policy changes follow the existing hot-apply behavior |
+| Peer `transit_agent` designation | Identify a Diameter agent eligible as an intermediate on an applicable route; designation does not grant authorization | Defaults to false; changes are warm and retire the peer revision |
 | Local HSS service binding | Deliver locally addressed Sh requests to the configured HSS service | No binding means no local HSS delivery; binding changes follow the existing cold-change behavior |
 
 The absence of applicable authorization MUST continue to deny the request.

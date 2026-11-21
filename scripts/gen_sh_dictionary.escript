@@ -27,6 +27,7 @@ load_inherited_dictionaries(Out) ->
     Files = [
         "dia/rfc7683_oc.dia",
         "dia/rfc7944.dia",
+        "dia/rfc8583.dia",
         "dia/etsi.dia",
         "dia/ts29229_cx.dia"
     ],

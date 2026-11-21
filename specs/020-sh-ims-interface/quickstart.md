@@ -1,8 +1,7 @@
 # F20 Quickstart Validation
 
-This guide describes the planned local acceptance run after F20
-implementation. It does not claim that the test suite or feature is already
-implemented.
+This guide describes the available local checks and remaining F20
+acceptance scenarios. It does not claim that F20 is complete.
 
 ## Prerequisites
 
@@ -16,31 +15,40 @@ implemented.
   backend behavior.
 - Configuration maps Sh Application-Id `16777217` to the generated Sh
   dictionary and configures authorized routes and peers for the selected
-  test role. No new Sh-specific setting is introduced.
+  test role. An intermediate agent requires the generic `transit_agent` peer
+  designation and separate authorization; no Sh-specific setting is introduced.
 
 ## Focused tests
 
-From the repository root, run the planned Sh validation and loopback tests:
-
-```sh
-rebar3 eunit --module=opendsc_sh_validation_tests
-rebar3 ct --suite=test/diameter/opendsc_sh_SUITE
-```
-
-Implemented foundation selectors currently available:
+From the repository root, run the implemented foundation and capture checks:
 
 ```sh
 escript scripts/gen_sh_dictionary.escript
 rebar3 eunit --module=opendsc_sh_dictionary_tests
 rebar3 eunit --module=opendsc_sh_validation_tests
+rebar3 eunit --module=opendsc_sh_peer_tests
 rebar3 eunit --module=opendsc_role_tests
 rebar3 eunit --module=opendsc_routing_tests
 rebar3 eunit --module=opendsc_config_schema_tests
 rebar3 eunit --module=opendsc_sh_telemetry_tests
+rebar3 ct --suite=test/diameter/opendsc_sh_requests_SUITE
+rebar3 ct --suite=test/diameter/opendsc_sh_notifications_SUITE
+rebar3 ct --suite=test/diameter/opendsc_sh_middleware_SUITE
+rebar3 ct --suite=test/diameter/opendsc_sh_privacy_SUITE
+rebar3 ct --suite=test/observability/opendsc_capture_SUITE --case=sh_capture_protects_profile_and_identifiers,sh_unclassifiable_capture_fails_closed,sh_malformed_capture_fails_closed
+(cd management && mix test test/capture_resources_test.exs --warnings-as-errors)
 ```
 
-The feature's test directory and suite will be registered individually in
-the test profile. Run EUnit and Common Test with the same `REBAR_BASE_DIR`.
+Run EUnit and Common Test with the same `REBAR_BASE_DIR`. The notification
+suite exercises a synthetic intermediate that forwards to the named server,
+including relay, proxy, denial and live designation/authorization revocation.
+The middleware suite uses
+the test HSS backend and originates PNR via the existing backend request API.
+The privacy suite inspects live logs, exported spans, metrics and persisted
+captures in both modes, including fail-closed handling of an unclassified
+authentication marker. The management test exercises audited administrator
+admission and an actual Sh packet with the live capture provider. These checks
+do not replace the remaining standards review or F17 acceptance.
 
 ## End-to-end scenarios
 

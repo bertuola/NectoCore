@@ -22,6 +22,19 @@ non_boolean_designation_rejects_document_test() ->
         [<<"true">>, 1, null, #{}]
     ).
 
+generic_transit_designation_test() ->
+    {ok, Absent, []} = decode(peer()),
+    {ok, Explicit, []} = decode((peer())#{<<"transit_agent">> => false}),
+    ?assertEqual(Absent, Explicit),
+    {ok, #{peers := [Designated]}, []} = decode((peer())#{<<"transit_agent">> => true}),
+    ?assertEqual(true, maps:get(transit_agent, Designated)),
+    lists:foreach(
+        fun(Value) ->
+            ?assertMatch({error, _}, decode((peer())#{<<"transit_agent">> => Value}))
+        end,
+        [<<"true">>, 1, null, #{}]
+    ).
+
 decode(Peer) ->
     Document = opendsc_config_test_support:document([Peer]),
     Context = #{

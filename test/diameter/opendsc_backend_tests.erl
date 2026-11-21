@@ -83,6 +83,52 @@ generic_application_result_answer_construction_test() ->
         )
     end).
 
+sh_backend_answer_validation_test() ->
+    with_diameter(fun() ->
+        Context = #{
+            application_id => 16777217,
+            dictionary => opendsc_sh_r19,
+            local_identity => <<"hss.example.net">>,
+            local_realm => <<"example.net">>
+        },
+        lists:foreach(
+            fun({Command, AnswerName}) ->
+                Request = [Command | #{'Session-Id' => <<"synthetic-sh-session">>}],
+                ?assertMatch(
+                    {ok, {answer, [AnswerName | _]}},
+                    opendsc_backend_dispatch:invoke(
+                        opendsc_sh_backend_fixture, Command, Request, Context, 1000
+                    )
+                ),
+                lists:foreach(
+                    fun(Outcome) ->
+                        ?assertEqual(
+                            {error, invalid_backend_result},
+                            opendsc_backend_dispatch:invoke(
+                                opendsc_sh_backend_fixture,
+                                Command,
+                                Request,
+                                Context#{outcome => Outcome},
+                                1000
+                            )
+                        )
+                    end,
+                    [invalid_answer, uncorrelated_answer]
+                )
+            end,
+            [{'UDR', 'UDA'}, {'PUR', 'PUA'}, {'SNR', 'SNA'}]
+        )
+    end).
+
+sh_backend_pnr_origin_uses_public_request_api_test() ->
+    Message = ['PNR' | #{'Session-Id' => <<"synthetic-session">>}],
+    ?assertEqual(
+        {error, invalid_options},
+        opendsc_sh_backend_fixture:originate_pnr(
+            <<"hss.example.net">>, Message, [{timeout, 1}]
+        )
+    ).
+
 cx_backend_answer_validation_test() ->
     with_diameter(fun() ->
         Request = ['UAR' | #{

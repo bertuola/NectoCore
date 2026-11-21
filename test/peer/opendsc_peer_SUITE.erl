@@ -1459,7 +1459,7 @@ check_capabilities(Msg, Address, Vendor) ->
     ?assertEqual([10415], Get('Supported-Vendor-Id')),
     ?assertEqual("OpenDSC", Get('Product-Name')),
     ?assertEqual(
-        lists:sort([16#FFFFFFFF, 16777251, 16777252]),
+        lists:sort([16#FFFFFFFF, 16777217, 16777251, 16777252]),
         lists:sort(Get('Auth-Application-Id'))
     ),
     lists:foreach(

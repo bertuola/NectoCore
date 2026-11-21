@@ -95,6 +95,8 @@ defmodule OpenDSC.Management.CaptureResourcesTest do
   end
 
   test "management admission starts and stops the live capture provider" do
+    {:ok, started_apps} = :application.ensure_all_started(:diameter)
+
     directory =
       Path.join(
         System.tmp_dir!(),
@@ -147,15 +149,41 @@ defmodule OpenDSC.Management.CaptureResourcesTest do
       assert_receive {:journal, "audit.intent", %{operation: "startCapture", result: :pending}}
       assert_receive {:journal, "audit.outcome", %{operation: "startCapture", result: :success}}
 
+      message = [
+        :PNR
+        | %{
+            :"Session-Id" => "synthetic-capture-session",
+            :"Vendor-Specific-Application-Id" => %{
+              :"Vendor-Id" => 10415,
+              :"Auth-Application-Id" => [16_777_217]
+            },
+            :"Auth-Session-State" => 1,
+            :"Origin-Host" => "hss.example.net",
+            :"Origin-Realm" => "example.net",
+            :"Destination-Host" => "as.example.net",
+            :"Destination-Realm" => "example.net",
+            :"User-Identity" => %{:"Public-Identity" => ["sip:synthetic-capture@example.net"]},
+            :"User-Data" => "synthetic-sh-profile"
+          }
+      ]
+
+      packet = :diameter_codec.encode(:opendsc_sh_r19, message)
+      wire = elem(packet, 4)
+      assert :ok == :opendsc_capture.record("peer-a", :opendsc_sh_r19, wire, :ingress)
+
       stopped =
         request(:delete, "/v1/captures/" <> capture_id, :administrator,
           provider: OpenDSC.Management.CaptureResourcesTest.LiveProvider
         )
 
       assert stopped.status == 200
+      {:ok, captured} = File.read(Path.join(directory, "capture-#{capture_id}.pcapng"))
+      assert :binary.match(captured, "sip:synthetic-capture@example.net") != :nomatch
+      assert :binary.match(captured, "synthetic-sh-profile") == :nomatch
     after
       if Process.alive?(capture_pid), do: GenServer.stop(capture_pid)
       File.rm_rf!(directory)
+      Enum.each(Enum.reverse(started_apps), &:application.stop/1)
     end
   end
 
