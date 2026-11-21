@@ -32,6 +32,12 @@ proxy_only_supports_s6a_test() ->
     ]),
     ?assertEqual(relay, opendsc_roles:select(<<"home.example">>, 1, Roles)).
 
+sh_proxy_mapping_test() ->
+    {ok, Roles} = opendsc_roles:compile([
+        #{realm => <<"ims.example">>, application_id => 16777217, role => proxy}
+    ]),
+    ?assertEqual(proxy, opendsc_roles:select(<<"IMS.EXAMPLE">>, 16777217, Roles)).
+
 role_invalid_application_test() ->
     ?assertError(function_clause, opendsc_roles:select(<<"home.example">>, -1, #{})),
     ?assertError(function_clause, opendsc_roles:select(<<"home.example">>, 16#100000000, #{})).

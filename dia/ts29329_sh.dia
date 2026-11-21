@@ -26,14 +26,17 @@
     Result-Code
     Experimental-Result
 
+;; Compatible Cx AVPs are inherited explicitly. Cx User-Data (606) is
+;; deliberately excluded; Sh defines User-Data locally as 702.
+@inherits ts29229_cx
+    Public-Identity
+    Server-Name
+
 ;; ===========================================================================
 
 @avp_types
 
     DRMP                            301     Enumerated      MV
-
-    Public-Identity                 601     UTF8String      MV
-    Server-Name                     602     UTF8String      MV
 
     OC-Supported-Features           621     Grouped         MV
     OC-Feature-Vector               622     Unsigned64      -
@@ -42,10 +45,12 @@
     OC-Validity-Duration            625     Unsigned32      -
     OC-Report-Type                  626     Enumerated      -
     OC-Reduction-Percentage         627     Unsigned32      -
-	
+
     Supported-Features              628     Grouped         V
     Feature-List-ID                 629     Unsigned32      V
     Feature-List                    630     Unsigned32      V
+
+	
     Supported-Applications          631     Grouped         V
     Wildcarded-Public-Identity      634     UTF8String      V
     Wildcarded-IMPU                 636     UTF8String      V

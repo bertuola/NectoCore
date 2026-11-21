@@ -132,6 +132,13 @@ sensitive even when an administrator enables general unmasked-subscriber
 capture. S13-specific malformed or unclassifiable capture data fails closed
 before persistence.
 
+F20 applies the existing Sh routing, screening, backend and privacy controls
+to UDR/UDA, PUR/PUA, SNR/SNA and PNR/PNA. Sh User-Data (AVP 702) is
+subscriber-profile data and is never logged or captured in clear.
+Public-Identity, MSISDN and External-Identifier are subscriber identifiers
+with masking and capture-exception controls; HSS subscription state remains
+outside OpenDSC.
+
 AVP rules require a supported dictionary for their exact Application-Id; F6
 adds no production 3GPP dictionaries. Unsupported/ambiguous selectors and
 invalid literals reject the complete F10 candidate. Expressions are limited to 32 nodes,

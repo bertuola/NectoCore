@@ -955,6 +955,34 @@ route_decision_property() ->
         end
     ).
 
+sh_pnr_destination_test() ->
+    Named = #diameter_packet{
+        header = #diameter_header{cmd_code = 309},
+        avps = [
+            #diameter_avp{
+                code = 293,
+                vendor_id = undefined,
+                data = <<"as.example.net">>
+            }
+        ]
+    },
+    ?assertEqual({ok, <<"as.example.net">>}, opendsc_routing:sh_pnr_destination(Named)),
+    Missing = Named#diameter_packet{avps = []},
+    ?assertEqual(
+        {error, missing_destination_host},
+        opendsc_routing:sh_pnr_destination(Missing)
+    ),
+    Duplicate = Named#diameter_packet{
+        avps = [
+            #diameter_avp{code = 293, vendor_id = undefined, data = <<"as1.example.net">>},
+            #diameter_avp{code = 293, vendor_id = undefined, data = <<"as2.example.net">>}
+        ]
+    },
+    ?assertEqual(
+        {error, duplicate_destination_host},
+        opendsc_routing:sh_pnr_destination(Duplicate)
+    ).
+
 request() ->
     #diameter_packet{
         header = #diameter_header{

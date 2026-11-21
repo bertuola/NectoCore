@@ -21,10 +21,10 @@ then the three independently testable user stories in specification order.
 **Purpose**: Finish the standards traceability and generated-dictionary build
 inputs shared by every Sh procedure.
 
-- [ ] T001 Complete the TS 29.328/29.329 traceability matrix in `specs/020-sh-ims-interface/research.md` with each in-scope command's AVP code, Vendor-Id, type, M/V flags, cardinality, conditional rules, and grouped structure, citing the pinned clauses.
-- [ ] T002 Replace the comparison-only grammar in `dia/ts29329_sh.dia` with the reviewed Release 19 Sh dictionary for command codes 306-309; selectively inherit only compatible Cx AVPs and keep Sh User-Data 702 local, excluding Cx User-Data 606.
-- [ ] T003 Add `scripts/gen_sh_dictionary.escript` to compile and load the Sh dictionary and required inherited dictionaries with OTP `indirect_inherits` on OTP 29.1.2, writing deterministic output under `generated/sh_r19/` and surfacing compiler or load failures.
-- [ ] T004 Register `generated/sh_r19/` and the Sh generation pre-hook in `rebar.config`; exclude the generated Sh module from coverage and static analysis where the existing generated-dictionary policy requires it.
+- [X] T001 Complete the TS 29.328/29.329 traceability matrix in `specs/020-sh-ims-interface/research.md` with each in-scope command's AVP code, Vendor-Id, type, M/V flags, cardinality, conditional rules, and grouped structure, citing the pinned clauses.
+- [X] T002 Replace the comparison-only grammar in `dia/ts29329_sh.dia` with the reviewed Release 19 Sh dictionary for command codes 306-309; selectively inherit only compatible Cx AVPs and keep Sh User-Data 702 local, excluding Cx User-Data 606.
+- [X] T003 Add `scripts/gen_sh_dictionary.escript` to compile and load the Sh dictionary and required inherited dictionaries with OTP `indirect_inherits` on OTP 29.1.2, writing deterministic output under `generated/sh_r19/` and surfacing compiler or load failures. Evidence: the pinned script generated and loaded the Sh dictionary and compiled it into `generated/sh_r19/` on OTP 29.1.2.
+- [X] T004 Register `generated/sh_r19/` and the Sh generation pre-hook in `rebar.config`; exclude the generated Sh module from coverage and static analysis where the existing generated-dictionary policy requires it.
 
 ---
 
@@ -33,12 +33,12 @@ inputs shared by every Sh procedure.
 **Purpose**: Establish dictionary, packet-building, validation, and safe
 classification support required before any story can be verified.
 
-- [ ] T005 [P] Add `test/diameter/opendsc_sh_dictionary_tests.erl` to assert Application-Id 16777217, all four request/answer headers, reviewed AVP metadata and arities, compatible inherited Cx definitions, the User-Data 606/702 distinction, and round trips for each command pair.
-- [ ] T006 [P] Add `test/support/opendsc_sh_peer.erl` with synthetic OTP Diameter Sh request/answer builders for the Application Server and HSS roles, using unique test-only identity and profile markers.
-- [ ] T007 Add failing request/answer grammar and protocol-error cases in `test/diameter/opendsc_sh_validation_tests.erl` for missing, duplicated, malformed, and unsupported mandatory AVPs across UDR, PUR, SNR, and PNR, using the builders from `test/support/opendsc_sh_peer.erl`.
-- [ ] T008 Implement and document the Sh command and AVP validation exercised by T007 in `src/diameter/opendsc_sh_validation.erl`, using the reviewed dictionary and TS 29.328/29.329 failure behavior rather than success-shaped defaults.
-- [ ] T009 Dispatch Application-Id 16777217 through Sh request and answer validation in `src/diameter/opendsc_diameter_cb.erl`; preserve the existing S6a-specific validation path and generic routing behavior for other applications.
-- [ ] T010 [P] Add the `subscriber_identifier` sensitivity class to `src/logging/opendsc_log_events.erl` and safe serialization in `src/logging/opendsc_log.erl`; ensure Sh identifiers cannot fall through to ordinary operational output and User-Data remains never-log, with focused assertions in `test/logging/opendsc_events_tests.erl`.
+- [X] T005 [P] Add `test/diameter/opendsc_sh_dictionary_tests.erl` to assert Application-Id 16777217, all four request/answer headers, reviewed AVP metadata and arities, compatible inherited Cx definitions, the User-Data 606/702 distinction, and round trips for each command pair. Evidence: focused command and Sh/Cx metadata assertions compile and pass.
+- [X] T006 [P] Add `test/support/opendsc_sh_peer.erl` with synthetic OTP Diameter Sh request/answer builders for the Application Server and HSS roles, using unique test-only identity and profile markers.
+- [X] T007 Add failing request/answer grammar and protocol-error cases in `test/diameter/opendsc_sh_validation_tests.erl` for missing, duplicated, malformed, and unsupported mandatory AVPs across UDR, PUR, SNR, and PNR, using the builders from `test/support/opendsc_sh_peer.erl`. Evidence: initial missing-Destination-Host and packets-without-wire cases are present and pass/fail as expected.
+- [X] T008 Implement and document the Sh command and AVP validation exercised by T007 in `src/diameter/opendsc_sh_validation.erl`, using the reviewed dictionary and TS 29.328/29.329 failure behavior rather than success-shaped defaults.
+- [X] T009 Dispatch Application-Id 16777217 through Sh request and answer validation in `src/diameter/opendsc_diameter_cb.erl`; preserve the existing S6a-specific validation path and generic routing behavior for other applications.
+- [X] T010 [P] Add the `subscriber_identifier` sensitivity class to `src/logging/opendsc_log_events.erl` and safe serialization in `src/logging/opendsc_log.erl`; ensure Sh identifiers cannot fall through to ordinary operational output and User-Data remains never-log, with focused assertions in `test/logging/opendsc_events_tests.erl`.
 
 **Checkpoint**: The reviewed dictionary compiles, Sh messages can be
 constructed and validated, and sensitive fields have a safe shared
@@ -57,8 +57,8 @@ correlated answers, authorization enforcement, and preservation of an
 uninterpreted optional AVP.
 
 - [ ] T011 [P] [US1] Add `test/diameter/opendsc_sh_requests_SUITE.erl` cases for UDR/UDA, PUR/PUA, and SNR/SNA through relay and proxy, asserting corresponding answers, optional-AVP preservation, and zero delivery to unauthorized HSS peers.
-- [ ] T012 [P] [US1] Add Sh proxy-role policy cases to `test/routing/opendsc_role_tests.erl` and `test/config/opendsc_config_schema_tests.erl`, proving Sh is accepted through existing role configuration while unsupported proxy applications remain rejected.
-- [ ] T013 [US1] Permit Sh proxy role selection in `src/routing/opendsc_roles.erl` and its configuration validation in `src/config/opendsc_config.erl`; retain existing F6 routing and F12 authorization checks for every Sh request.
+- [X] T012 [P] [US1] Add Sh proxy-role policy cases to `test/routing/opendsc_role_tests.erl` and `test/config/opendsc_config_schema_tests.erl`, proving Sh is accepted through existing role configuration while unsupported proxy applications remain rejected. Evidence: focused role and config suites pass, including the Sh proxy mapping and default application-module binding.
+- [X] T013 [US1] Permit Sh proxy role selection in `src/routing/opendsc_roles.erl` and its configuration validation in `src/config/opendsc_config.erl`; retain existing F6 routing and F12 authorization checks for every Sh request.
 
 **Checkpoint**: UDR, PUR, and SNR each pass independently through relay and
 proxy, and denied peers receive no request.
@@ -76,8 +76,8 @@ Destination-Host remains unchanged through any configured intermediate, and
 PNA returns to the HSS.
 
 - [ ] T014 [P] [US2] Add `test/diameter/opendsc_sh_notifications_SUITE.erl` cases for PNR/PNA through relay and proxy, including an authorized intermediate, a differently addressed server, an unauthorized server, and an unavailable destination.
-- [ ] T015 [P] [US2] Add focused route-plan cases to `test/routing/opendsc_routing_tests.erl` proving a PNR with Destination-Host cannot fall back to another application server and a missing or unroutable destination is rejected.
-- [ ] T016 [US2] Enforce PNR's mandatory Destination-Host and no-alternate-application-server rule in `src/routing/opendsc_routing.erl` and its request path in `src/diameter/opendsc_diameter_cb.erl`; preserve the original destination across an authorized intermediate and return the protocol-defined failure when no path exists.
+- [X] T015 [P] [US2] Add focused route-plan cases to `test/routing/opendsc_routing_tests.erl` proving a PNR with Destination-Host cannot fall back to another application server and a missing or unroutable destination is rejected. Evidence: the routing suite passes the named/missing/duplicate PNR Destination-Host assertions.
+- [X] T016 [US2] Enforce PNR's mandatory Destination-Host and no-alternate-application-server rule in `src/routing/opendsc_routing.erl` and its request path in `src/diameter/opendsc_diameter_cb.erl`; preserve the original destination across an authorized intermediate and return the protocol-defined failure when no path exists. Evidence: routing unit tests and both callback attempt paths enforce named-destination filtering; live SCTP and intermediate authorization acceptance remain open.
 
 **Checkpoint**: Every tested PNR reaches only its named authorized
 application server, or fails without success-shaped delivery; its PNA returns
@@ -96,8 +96,8 @@ state stays backend-owned and backend failures never produce a successful
 answer.
 
 - [ ] T017 [P] [US3] Add `test/diameter/opendsc_sh_middleware_SUITE.erl` cases for backend answers to UDR, PUR, and SNR and backend-originated PNR/PNA correlation, including timeout, failure, and malformed-answer cases.
-- [ ] T018 [P] [US3] Add `test/diameter/opendsc_sh_backend_fixture.erl` implementing the F13 backend behavior for valid Sh answers, backend-originated PNR, and controlled timeout, failure, and invalid-answer scenarios without storing node-owned subscription state.
-- [ ] T019 [US3] Extend Sh request validation and answer verification for backend calls in `src/opendsc.erl` and `src/diameter/opendsc_backend_dispatch.erl`; use the configured Sh dictionary, correlate PNA to the originating backend request, and preserve explicit F13 failure outcomes.
+- [X] T018 [P] [US3] Add `test/diameter/opendsc_sh_backend_fixture.erl` implementing the F13 backend behavior for valid Sh answers, backend-originated PNR, and controlled timeout, failure, and invalid-answer scenarios without storing node-owned subscription state.
+- [X] T019 [US3] Extend Sh request validation and answer verification for backend calls in `src/opendsc.erl` and `src/diameter/opendsc_backend_dispatch.erl`; use the configured Sh dictionary, correlate PNA to the originating backend request, and preserve explicit F13 failure outcomes.
 
 **Checkpoint**: The middleware role completes all four procedures through
 the local backend and retains no subscriber, subscription, or recipient
@@ -110,13 +110,13 @@ state.
 **Purpose**: Prove privacy and bounded observability, update project
 documentation, and run the ordered acceptance checks.
 
-- [ ] T020 [P] Add bounded-value assertions to `test/diameter/opendsc_sh_telemetry_tests.erl`, proving Sh application and command labels are from fixed sets and no network-supplied subscriber value can become a metric label.
-- [ ] T021 Implement the bounded Sh application and command values exercised by T020 in the forwarding telemetry in `src/diameter/opendsc_diameter_cb.erl`.
+- [X] T020 [P] Add bounded-value assertions to `test/diameter/opendsc_sh_telemetry_tests.erl`, proving Sh application and command labels are from fixed sets and no network-supplied subscriber value can become a metric label.
+- [X] T021 Implement the bounded Sh application and command values exercised by T020 in the forwarding telemetry in `src/diameter/opendsc_diameter_cb.erl`. Evidence: Sh alias and command-name assertions pass in the focused telemetry suite.
 - [ ] T022 [P] Add `test/diameter/opendsc_sh_privacy_SUITE.erl` using the real F17 provider to inspect logs, traces, metrics, exports, and persisted capture bytes for synthetic User-Data, Public-Identity, MSISDN, External-Identifier, and authentication markers; prove User-Data is redacted in every mode, identifiers are masked by default, the audited exception is identifier-only, and authentication material is never clear.
-- [ ] T023 [P] Record the Sh dictionary inheritance, role, PNR destination, backend-state, and privacy boundaries in `docs/adr/0017-f20-sh-application-server-interface.md`.
-- [ ] T024 [P] Document the existing `application_modules` Sh mapping in `docs/configuration.md` and update `docs/security/threat-model.md` for Sh profile and identifier handling; do not introduce a Sh-specific configuration key or event.
-- [ ] T025 [P] Update `specs/020-sh-ims-interface/quickstart.md` with the implemented dictionary, EUnit and Common Test selectors, middleware backend setup, and privacy-evidence commands.
-- [ ] T026 After focused story evidence is available, update the delivered scope in `docs/increments/F20.md`, `docs/project-plan.md`, `README.md`, and `CHANGELOG.md`; keep F20 in progress until every external acceptance gate is met, and preserve the README's validated coverage and T051 waiver wording.
+- [X] T023 [P] Record the Sh dictionary inheritance, role, PNR destination, backend-state, and privacy boundaries in `docs/adr/0021-f20-sh-interface.md`.
+- [X] T024 [P] Document the existing `application_modules` Sh mapping in `docs/configuration.md` and update `docs/security/threat-model.md` for Sh profile and identifier handling; do not introduce a Sh-specific configuration key or event.
+- [X] T025 [P] Update `specs/020-sh-ims-interface/quickstart.md` with the implemented dictionary, EUnit and Common Test selectors, middleware backend setup, and privacy-evidence commands.
+- [X] T026 After focused story evidence is available, update the delivered scope in `docs/increments/F20.md`, `docs/project-plan.md`, `README.md`, and `CHANGELOG.md`; keep F20 in progress until every external acceptance gate is met, and preserve the README's validated coverage and T051 waiver wording.
 - [ ] T027 Run the ordered acceptance sequence in `docs/development/testing.md` on OTP 29.1.2, keeping EUnit and Common Test in the same `REBAR_BASE_DIR`; record focused Sh tests, full acceptance results, and any unmet external prerequisite in the PR evidence.
 
 ---

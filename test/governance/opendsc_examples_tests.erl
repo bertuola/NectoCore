@@ -221,7 +221,15 @@ documentation_inventory_contract() ->
     end,
     {ok, ApplicationModules} = application:get_key(opendsc, modules),
     GeneratedDictionaries = [
-        etsi, opendsc_s6a_r19, opendsc_s13_r19, rfc4004_mip, rfc7683_oc, rfc8583
+        etsi,
+        opendsc_s6a_r19,
+        opendsc_s13_r19,
+        opendsc_sh_r19,
+        rfc4004_mip,
+        rfc7683_oc,
+        rfc8583,
+        rfc7944,
+        ts29229_cx
     ],
     ?assertEqual(
         lists:sort([

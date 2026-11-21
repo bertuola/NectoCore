@@ -37,8 +37,27 @@ the packet AVPs.
     context/1,
     values/2,
     header/1,
-    identity_key/1
+    identity_key/1,
+    sh_pnr_destination/1
 ]).
+
+-doc "Return the mandatory PNR Destination-Host without exposing other AVP values.".
+-spec sh_pnr_destination(#diameter_packet{}) ->
+    {ok, binary()} | {error, missing_destination_host | duplicate_destination_host}.
+sh_pnr_destination(#diameter_packet{header = #diameter_header{cmd_code = 309}, avps = Avps}) ->
+    Hosts = [
+        avp_data(Entry)
+     || Entry <- Avps,
+        avp_code(Entry) =:= 293,
+        avp_vendor(Entry) =:= undefined
+    ],
+    case Hosts of
+        [Host] when is_binary(Host), byte_size(Host) > 0 -> {ok, Host};
+        [] -> {error, missing_destination_host};
+        [_ | _] -> {error, duplicate_destination_host}
+    end;
+sh_pnr_destination(_) ->
+    {error, missing_destination_host}.
 
 -doc "Normalize ASCII Diameter identity bytes for case-insensitive exact matching. Introduced in 0.1.0. Unreleased F12 addition.".
 -spec identity_key(binary()) -> binary().
@@ -1225,6 +1244,26 @@ values(Code, Avps) ->
 -spec header(#diameter_avp{} | nonempty_list()) -> #diameter_avp{}.
 header([A | _]) -> A;
 header(#diameter_avp{} = A) -> A.
+
+avp_header(#diameter_avp{} = Avp) ->
+    Avp;
+avp_header([Avp | _]) ->
+    avp_header(Avp);
+avp_header(_) ->
+    #diameter_avp{}.
+
+avp_code(Avp) ->
+    (avp_header(Avp))#diameter_avp.code.
+
+avp_vendor(Avp) ->
+    (avp_header(Avp))#diameter_avp.vendor_id.
+
+avp_data(#diameter_avp{data = Data}) ->
+    Data;
+avp_data([#diameter_avp{data = Data} | _]) ->
+    Data;
+avp_data(_) ->
+    undefined.
 
 singleton(Code, Avps, Required) ->
     case values(Code, Avps) of

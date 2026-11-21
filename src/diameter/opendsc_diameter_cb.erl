@@ -5,7 +5,7 @@
     "| Parameter | Source | Type | Default | Valid values | Change class | Effect |\n",
     "| --- | --- | --- | --- | --- | --- | --- |\n",
     "| backends | peer_file | Array of backend bindings | [] on migration | Schema 4 and later; each binding names one existing backend module, local identity, application IDs and bounded callback/duplicate policy | cold | document rejection |\n",
-    "    | application_modules | bootstrap | Application-Id to OTP alias/dictionary map | S6a and S13 | Each entry has a unique atom alias and a loaded release dictionary module exporting msg_header/1 and msg_name/2; every backend Application-Id must be mapped | cold | startup failure |\n",
+    "    | application_modules | bootstrap | Application-Id to OTP alias/dictionary map | S6a, S13, and Sh | Each entry has a unique atom alias and a loaded release dictionary module exporting msg_header/1 and msg_name/2; every backend Application-Id must be mapped | cold | startup failure |\n",
     "| peers[].local_identity | peer_file | Diameter identity | primary identity | Existing primary or backend-hosted identity; changing an existing peer assignment is cold | warm/cold | document rejection |\n",
     "| peers[].s6a_node_type | peer_file | Enum | optional | mme, sgsn, or combined for requests originated by this peer | warm | document rejection |\n",
     "| peers[].cx_transit | peer_file | Boolean | false | Designates a Cx intermediate; does not grant authorization | warm | document rejection |\n",
@@ -48,7 +48,14 @@
 %% Release builds never defer peer-up, so that branch is unreachable there.
 -dialyzer({no_match, [peer_up/3]}).
 -ifdef(TEST).
--export([test_peer_up/1, test_attempt/1, test_local_backend/3, test_cx_push_targets/5]).
+-export([
+    test_peer_up/1,
+    test_attempt/1,
+    test_local_backend/3,
+    test_cx_push_targets/5,
+    test_sh_pnr_destination/1,
+    test_sh_pnr_targets/5
+]).
 -define(PEER_UP_KEY, {?MODULE, test_peer_up}).
 -define(ATTEMPT_KEY, {?MODULE, test_attempt}).
 
@@ -78,6 +85,14 @@ test_local_backend(Backends, LocalIdentity, ApplicationId) ->
 -doc "Test-build-only: apply the Cx named-destination and transit candidate filter. Introduced in 0.1.0.".
 test_cx_push_targets(Attempts, Envelope, Header, Routes, Peers) ->
     restrict_cx_push_targets(Attempts, Envelope, Header, Routes, Peers).
+
+-doc "Test-build-only: extract PNR's mandatory Destination-Host.".
+test_sh_pnr_destination(Packet) ->
+    opendsc_routing:sh_pnr_destination(Packet).
+
+-doc "Test-build-only: apply the Sh PNR named-destination filter.".
+test_sh_pnr_targets(Attempts, Envelope, Header, Routes, Peers) ->
+    restrict_sh_pnr_targets(Attempts, Envelope, Header, Routes, Peers).
 
 peer_up_gate(Owner) ->
     case persistent_term:get(?PEER_UP_KEY, undefined) of
@@ -773,6 +788,19 @@ validate_application_request(
     end;
 validate_application_request(
     #diameter_packet{} = Packet,
+    #diameter_header{application_id = 16777217},
+    _,
+    _,
+    Role
+) ->
+    case opendsc_sh_validation:validate(Packet, request, Role) of
+        ok ->
+            ok;
+        {error, #{result_code := Code} = Error} ->
+            {error, Code, maps:get(failed_avp, Error, undefined)}
+    end;
+validate_application_request(
+    #diameter_packet{} = Packet,
     #diameter_header{application_id = ApplicationId},
     _,
     {#{application_modules := Modules}, _, _, _, _, _},
@@ -865,7 +893,10 @@ backend_bindings(Backends, ApplicationModules) ->
     [Backend#{application_modules => ApplicationModules} || Backend <- Backends].
 
 default_application_modules() ->
-    #{16777251 => #{alias => s6a, dictionary => opendsc_s6a_r19}}.
+    #{
+        16777251 => #{alias => s6a, dictionary => opendsc_s6a_r19},
+        16777217 => #{alias => sh, dictionary => opendsc_sh_r19}
+    }.
 
 request_node_type(Packet, Owner, {_, Revisions, _, Policies, Peers, _Backends}) ->
     PeerId = maps:get(peer_id, opendsc_registry:routing_context(Owner), undefined),
@@ -996,12 +1027,15 @@ route_request(
                                     Attempts = restrict_cx_push_targets(
                                         UnfilteredAttempts, Envelope, H, Routes, Peers
                                     ),
+                                    Attempts1 = restrict_sh_pnr_targets(
+                                        Attempts, Envelope, H, Routes, Peers
+                                    ),
                                     {Eligible, Denied} = opendsc_trace:with_span(
                                         <<"opendsc.screening">>,
                                         #{<<"stage">> => screening},
                                         fun(_) ->
                                             screen_attempts(
-                                                Attempts,
+                                                Attempts1,
                                                 Envelope,
                                                 H#diameter_header.application_id,
                                                 H#diameter_header.cmd_code,
@@ -1128,6 +1162,35 @@ restrict_cx_push_targets(Attempts, Envelope, Header, Routes, Peers) ->
              || Attempt <- Attempts
             ]
     end.
+
+restrict_sh_pnr_targets(Attempts, Envelope, Header, Routes, _Peers) ->
+    case is_sh_pnr(Header, Routes) of
+        false ->
+            Attempts;
+        true ->
+            Host = maps:get(host, Envelope, undefined),
+            PeerHosts = maps:get(peer_hosts, Routes, #{}),
+            Target =
+                case Host of
+                    undefined -> undefined;
+                    _ -> maps:get(opendsc_config:identity(Host), PeerHosts, undefined)
+                end,
+            [
+                Attempt#{
+                    peers => [
+                        Candidate
+                     || #{peer_id := PeerId} = Candidate <- maps:get(peers, Attempt),
+                        Host =/= undefined,
+                        PeerId =:= Target
+                    ]
+                }
+             || Attempt <- Attempts
+            ]
+    end.
+
+is_sh_pnr(#diameter_header{application_id = ApplicationId, cmd_code = Code}, Routes) ->
+    Code =:= 309 andalso
+        request_dictionary(ApplicationId, Routes) =:= opendsc_sh_r19.
 
 cx_push_failover(#{tier := direct} = Attempt, Failover) ->
     Attempt#{failover := Failover};
@@ -1934,8 +1997,11 @@ backend_request(
                     Attempts = restrict_cx_push_targets(
                         UnfilteredAttempts, Envelope, Header, Routes, Peers
                     ),
+                    Attempts1 = restrict_sh_pnr_targets(
+                        Attempts, Envelope, Header, Routes, Peers
+                    ),
                     Eligible = outbound_attempts(
-                        Attempts,
+                        Attempts1,
                         Peers,
                         PartnerPolicies,
                         LocalIdentity,
@@ -2046,6 +2112,17 @@ validate_application_answer(
             validate_s6a_answer(Answer, Request);
         {16777252, _, _} ->
             validate_s13_answer(Answer);
+        {16777217, _, opendsc_sh_r19} ->
+            case
+                opendsc_sh_validation:validate(
+                    Answer, answer, maps:get(role, Context, proxy)
+                )
+            of
+                ok ->
+                    Answer;
+                {error, #{result_code := Code} = Error} ->
+                    {error, {malformed_sh_answer, Code, maps:get(failed_avp, Error, undefined)}}
+            end;
         {_, _, opendsc_cx_r19} ->
             case
                 opendsc_cx_validation:validate(

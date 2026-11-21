@@ -732,6 +732,9 @@ safe_value(Value, imsi) ->
 safe_value(Value, msisdn) ->
     _ = Value,
     null;
+safe_value(Value, subscriber_identifier) ->
+    _ = Value,
+    null;
 safe_value(Value, _) when is_atom(Value); is_binary(Value); is_integer(Value); is_float(Value) ->
     Value;
 safe_value(Value, _) when is_boolean(Value) ->

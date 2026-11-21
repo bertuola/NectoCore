@@ -27,6 +27,18 @@ rebar3 eunit --module=opendsc_sh_validation_tests
 rebar3 ct --suite=test/diameter/opendsc_sh_SUITE
 ```
 
+Implemented foundation selectors currently available:
+
+```sh
+escript scripts/gen_sh_dictionary.escript
+rebar3 eunit --module=opendsc_sh_dictionary_tests
+rebar3 eunit --module=opendsc_sh_validation_tests
+rebar3 eunit --module=opendsc_role_tests
+rebar3 eunit --module=opendsc_routing_tests
+rebar3 eunit --module=opendsc_config_schema_tests
+rebar3 eunit --module=opendsc_sh_telemetry_tests
+```
+
 The feature's test directory and suite will be registered individually in
 the test profile. Run EUnit and Common Test with the same `REBAR_BASE_DIR`.
 

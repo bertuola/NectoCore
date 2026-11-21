@@ -1,0 +1,13 @@
+path,command_code,source,clause,wire_avp_code,vendor_id,kind,m_bit,v_bit,cardinality,note
+UDR,306,TS 29.329 V19.1.0,6.1.1,700,10415,Grouped,M,V,1,User-Identity
+UDR,306,TS 29.329 V19.1.0,6.1.1,703,10415,Enumerated,M,V,1-*,Data-Reference
+UDA,306,TS 29.329 V19.1.0,6.1.2,702,10415,OctetString,M,V,0-1,User-Data
+PUR,307,TS 29.329 V19.1.0,6.1.3,702,10415,OctetString,M,V,1,PUR mandatory User-Data
+PUR,307,TS 29.329 V19.1.0,6.1.3,703,10415,Enumerated,M,V,1-*,Data-Reference
+PUA,307,TS 29.329 V19.1.0,6.1.4,715,10415,Grouped,V,V,0-1,Repository-Data-ID
+SNR,308,TS 29.329 V19.1.0,6.1.5,705,10415,Enumerated,M,V,1,Subs-Req-Type
+SNR,308,TS 29.329 V19.1.0,6.1.5,703,10415,Enumerated,M,V,1-*,Data-Reference
+SNA,308,TS 29.329 V19.1.0,6.1.6,702,10415,OctetString,M,V,0-1,User-Data
+PNR,309,TS 29.329 V19.1.0,6.1.7,293,0,DiameterIdentity,M,-,1,Required Destination-Host
+PNR,309,TS 29.329 V19.1.0,6.1.7,702,10415,OctetString,M,V,1,User-Data
+PNA,309,TS 29.329 V19.1.0,6.1.8,263,0,UTF8String,M,-,1,Session-Id

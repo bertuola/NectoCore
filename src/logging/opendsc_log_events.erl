@@ -798,6 +798,7 @@ field_path(Field) -> <<"details.", (atom_to_binary(Field, utf8))/binary>>.
 -spec sensitivity(atom()) -> atom().
 sensitivity(imsi) -> imsi;
 sensitivity(msisdn) -> msisdn;
+sensitivity(subscriber_identifier) -> subscriber_identifier;
 sensitivity(ue_ipv4) -> ue_ipv4;
 sensitivity(ue_ipv6) -> ue_ipv6;
 sensitivity(authentication_material) -> never_log;
@@ -885,6 +886,8 @@ field_meaning(imsi) ->
     <<"Partially masked IMSI; MCC and MNC are retained.">>;
 field_meaning(msisdn) ->
     <<"Partially masked MSISDN; country code is retained.">>;
+field_meaning(subscriber_identifier) ->
+    <<"Never emitted as a raw subscriber identifier.">>;
 field_meaning(ue_ipv4) ->
     <<"Partially masked UE IPv4 address.">>;
 field_meaning(ue_ipv6) ->
@@ -1015,6 +1018,7 @@ allowed_fields() ->
                 imsi_mnc_digits,
                 msisdn,
                 msisdn_country_code_length,
+                subscriber_identifier,
                 ue_ipv4,
                 ue_ipv6,
                 authentication_material,
