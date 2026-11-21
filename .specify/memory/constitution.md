@@ -1,22 +1,3 @@
-<!--
-Sync Impact Report
-Version change: 3.0.0 -> 4.0.0 (MAJOR: principles XI, XII, XIX redefined)
-Modified principles: XI Test-First (coverage and blocking checks now phase-scoped),
-  XII Documentation with the Code (strict builds and checks phase-scoped),
-  XIII Small Increments (Light lane added), XIV Runtime (compatibility run
-  report-only until Operate; VM/systemd production runtime), XV Security by Default
-  (audit defined in XXI), XVIII Operational Lifecycle (upgrade classes, N/N-1,
-  upgrade-safe code), XIX Governance (CI tiers)
-Added: XX Phase Discipline, XXI Audit, Part B Phase-Scoped Quality Gates
-  (Active phase: Build)
-Templates: plan-template.md and tasks-template.md receive the phase gate check
-  through the phase-build Spec Kit preset (tools/speckit-phases); CLAUDE.md,
-  .github/copilot-instructions.md and docs/development/testing.md updated;
-  docs/project-plan.md roadmap updated; ADR 0018 and ADR 0019 added.
-Follow-up: README status validation and the documentation inventory run in the
-  nightly tier.
--->
-
 # OpenDSC Constitution
 
 ## Purpose and Roles
@@ -167,7 +148,19 @@ Part B.
 ### XIII. Small Increments, Refined Before They Are Built
 
 Every feature is first refined into an increment specification (docs/increments/Fn.md) that
-meets the definition of ready in the project plan; only then does it go to /speckit-specify.
+meets the definition of ready in the project plan; only then does it normally go to
+/speckit-specify. If this ordering was missed, before planning or implementation proceeds:
+
+1. Record the missed ordering and the affected artifacts in the increment specification.
+2. Refine the increment specification to meet the definition of ready, reconcile the
+   feature specification with it, and record unresolved items and corrective changes.
+3. Record an explicit project maintainer acceptance of the remediation in the increment
+   specification. The acceptance must identify the reviewer and the reviewed artifacts.
+
+The record must not describe the original ordering as compliant. This recovery applies
+only to the ordering of refinement and specification; it does not waive the definition
+of ready, other principles, or phase gates.
+
 A feature too large to refine in one session is split, and the roadmap is updated in the
 same change. Every feature leaves the system buildable and runnable, and is tagged when
 merged.
@@ -358,4 +351,8 @@ active phase Build) so that production-grade evidence no longer blocks early dev
 add the Light lane, the upgrade classes with N/N-1 compatibility and upgrade-safe code
 rules, and an audit principle covering every interface.
 
-**Version**: 4.0.0 | **Ratified**: 2026-11-01 | **Last Amended**: 2026-11-20
+Amendment rationale (2026-11-21): provide a transparent, reviewed recovery when
+pre-specification refinement ordering was missed, without claiming that the original
+sequence was compliant or waiving substantive readiness and phase gates.
+
+**Version**: 5.0.0 | **Ratified**: 2026-11-01 | **Last Amended**: 2026-11-21
