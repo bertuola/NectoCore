@@ -186,6 +186,7 @@ native_alias_reconciliation_test_() ->
                 hex_package => <<"package">>,
                 version => <<"1.0.0">>,
                 integrity => <<"sha256:", Hash/binary>>,
+                groups => [runtime],
                 dependencies => []
             },
             Parent = #{
@@ -193,6 +194,7 @@ native_alias_reconciliation_test_() ->
                 name => <<"parent">>,
                 version => <<"1.0.0">>,
                 integrity => <<"sha256:", Hash/binary>>,
+                groups => [runtime],
                 dependencies => [{hex, <<"application">>, <<"1.0.0">>}]
             },
             Graph = fun(Cs) ->

@@ -68,6 +68,27 @@ unrelated_network_namespace_mount_test() ->
         opendsc_alarm_history_mount:check(<<"/srv/history">>, <<"/run/netns">>, Info)
     ).
 
+unrelated_mount_namespace_mount_test() ->
+    Info = <<
+        "10 1 8:1 / / rw - ext4 /dev/x rw\n",
+        "11 10 0:5 mnt:[4026532749] /run/snapd/ns/lxd.mnt rw - nsfs nsfs rw\n"
+    >>,
+    ?assertEqual(
+        ok, opendsc_alarm_history_mount:check(<<"/srv/history">>, <<"/opt/release">>, Info)
+    ),
+    ?assertEqual(
+        {error, ambiguous_mount},
+        opendsc_alarm_history_mount:check(
+            <<"/run/snapd/ns/lxd.mnt">>, <<"/opt/release">>, Info
+        )
+    ),
+    ?assertEqual(
+        {error, ambiguous_mount},
+        opendsc_alarm_history_mount:check(
+            <<"/srv/history">>, <<"/run/snapd/ns">>, Info
+        )
+    ).
+
 ambiguous_or_malformed_topology_fails_closed_test() ->
     lists:foreach(
         fun(Info) ->
@@ -80,6 +101,7 @@ ambiguous_or_malformed_topology_fails_closed_test() ->
             <<>>,
             <<"not mountinfo\n">>,
             <<"10 1 8:1 / / rw - ext4 /dev/x rw\n11 10 8:1 /bad\\999 /srv rw - ext4 /dev/x rw\n">>,
+            <<"10 1 8:1 / / rw - ext4 /dev/x rw\n11 10 0:5 mnt:[invalid] /run/ns rw - nsfs nsfs rw\n">>,
             <<
                 "10 1 8:1 / / rw - ext4 /dev/x rw\n",
                 "11 10 8:1 /one /srv/history rw - ext4 /dev/x rw\n",

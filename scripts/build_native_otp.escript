@@ -16,7 +16,9 @@ options(Args) ->
     check(
         lists:sort(
             maps:keys(
-                maps:without([elixir_dir, hex_dir, environment_timeout, reuse_environment], Options)
+                maps:without(
+                    [elixir_dir, hex_dir, rebar3, environment_timeout, reuse_environment], Options
+                )
             )
         ) =:=
             [base_image, ca_bundle, otp_source, project_dir, snapshot, work],
@@ -30,6 +32,10 @@ options(Args) ->
     check(
         not maps:is_key(hex_dir, Options) orelse maps:is_key(elixir_dir, Options),
         "Hex reproduction requires an Elixir source directory"
+    ),
+    check(
+        not maps:is_key(rebar3, Options) orelse maps:is_key(hex_dir, Options),
+        "Project reproduction requires Hex and Elixir source directories"
     ),
     Options#{environment_timeout => environment_timeout(Options)}.
 
@@ -45,6 +51,7 @@ options([Flag, Value | Rest], Acc) when Value =/= [] ->
             "--project-dir" -> project_dir;
             "--elixir-dir" -> elixir_dir;
             "--hex-dir" -> hex_dir;
+            "--rebar3" -> rebar3;
             "--environment-timeout" -> environment_timeout;
             "--reuse-environment" -> reuse_environment;
             "--work" -> work;
@@ -110,6 +117,9 @@ build(Options) ->
     ElixirScript = filename:join(Scripts, "native-elixir-build.sh"),
     HexScript = filename:join(Scripts, "native-hex-build.sh"),
     HexCompare = filename:join(Scripts, "compare_hex_archives.escript"),
+    ProjectScript = filename:join(Scripts, "native-project-build.sh"),
+    CacheReconcileScript = filename:join(Scripts, "reconcile_project_cache.escript"),
+    Rebar = project_rebar(Options, Tooling),
     Coordinator = filename:absname(escript:script_name()),
     InputPaths =
         [
@@ -122,6 +132,10 @@ build(Options) ->
             case maps:is_key(hex_dir, Options) of
                 true -> [HexScript, HexCompare];
                 false -> []
+            end ++
+            case Rebar of
+                undefined -> [];
+                _ -> [ProjectScript, CacheReconcileScript]
             end,
     Inputs = [{P, digest(read(P))} || P <- InputPaths],
     Work = filename:absname(maps:get(work, Options)),
@@ -335,6 +349,9 @@ build(Options) ->
                     <<"comparison_script_sha256">> => proplists:get_value(HexCompare, Inputs)
                 }
         end,
+    ProjectReport = project_builds(
+        Rebar, ProjectScript, Podman, Image, Work, Environment, Snapshot, HexReport, Inputs
+    ),
     check(file_digest(Source) =:= list_to_binary(SourceHash), "OTP source changed during build"),
     check(
         file_digest(SourceCopy) =:= list_to_binary(SourceHash),
@@ -396,7 +413,7 @@ build(Options) ->
                     <<"elixir">> => ElixirReport
                 }
         end,
-    Report =
+    Report2 =
         case HexReport of
             undefined ->
                 Report1;
@@ -406,8 +423,433 @@ build(Options) ->
                     <<"hex">> => HexReport
                 }
         end,
+    Report =
+        case ProjectReport of
+            undefined -> Report2;
+            _ ->
+                Report2#{
+                    <<"scope">> => <<"toolchain-and-project-reproduction-only">>,
+                    <<"project">> => ProjectReport
+                }
+        end,
     write_new(filename:join(Work, "otp-build.json"), [json:encode(Report), $\n]),
-    io:format("Toolchain builds match; not a complete inventory or project build provenance.~n").
+    case ProjectReport of
+        undefined ->
+            io:format(
+                "Toolchain builds match; not a complete inventory or project build provenance.~n"
+            );
+        _ ->
+            io:format(
+                "Toolchain and project builds match; not a complete inventory or audit.~n"
+            )
+    end.
+
+project_rebar(Options, Lock) ->
+    case maps:find(rebar3, Options) of
+        error ->
+            undefined;
+        {ok, Path} ->
+            case maps:get(rebar, Lock, undefined) of
+                #{sha256 := Expected} when is_list(Expected) ->
+                    Bytes = read(Path),
+                    Hash = digest(Bytes),
+                    check(Hash =:= list_to_binary(Expected), "rebar3 digest differs from lock"),
+                    {Bytes, Hash};
+                _ ->
+                    fail("Missing locked rebar3 digest", [])
+            end
+    end.
+
+project_builds(undefined, _, _, _, _, _, _, _, _) ->
+    undefined;
+project_builds(
+    {Rebar, RebarHash}, Script, Podman, Image, Work, Environment, Snapshot, HexReport, Inputs
+) ->
+    StagedRebar = filename:join(Work, "rebar3"),
+    StagedScript = filename:join(Work, "native-project-build.sh"),
+    write_new(StagedRebar, Rebar),
+    file_ok(file:change_mode(StagedRebar, 8#500), "make locked rebar3 executable"),
+    write_new(StagedScript, read(Script)),
+    Ca = filename:join(Environment, "bootstrap-ca.crt"),
+    CaHash = file_digest(Ca),
+    SourceHash = maps:get(<<"archive_sha256">>, Snapshot),
+    [HexHash1, HexHash2] = maps:get(<<"archive_sha256">>, HexReport),
+    BuildInputs = #{
+        "source.tar" => {filename:join(Work, "source.tar"), SourceHash},
+        "rebar3" => {StagedRebar, RebarHash},
+        "ca.crt" => {Ca, CaHash},
+        "build.sh" => {StagedScript, proplists:get_value(Script, Inputs)}
+    },
+    [First, Second] = Artifacts = [
+        project_build(Podman, Image, Work, BuildInputs, N, HexHash)
+     || {N, HexHash} <- [{1, HexHash1}, {2, HexHash2}]
+    ],
+    check(First =:= Second, "Project build artifacts differ"),
+    check(
+        Artifacts =:= [project_artifacts(project_output(Work, N)) || N <- [1, 2]],
+        "Project build artifacts changed during execution"
+    ),
+    First#{
+        <<"native_observation_sha256_by_run">> => [
+            maps:get(<<"native_observation_sha256">>, First),
+            maps:get(<<"native_observation_sha256">>, Second)
+        ],
+        <<"rebar3_sha256">> => RebarHash,
+        <<"ca_sha256">> => CaHash,
+        <<"build_script_sha256">> => proplists:get_value(Script, Inputs),
+        <<"cache_reconciliation_script_sha256">> =>
+            proplists:get_value(filename:join(filename:dirname(Script), "reconcile_project_cache.escript"), Inputs)
+    }.
+
+project_output(Work, N) ->
+    filename:join(Work, "project-run-" ++ integer_to_list(N)).
+
+project_build(Podman, Image, Work, Inputs, N, HexHash) ->
+    Run = integer_to_list(N),
+    Output = project_output(Work, N),
+    Hex = filename:join([Work, "hex-run-" ++ Run, "hex.ez"]),
+    Otp = filename:join([Work, "run-" ++ Run, "otp"]),
+    Elixir = filename:join([Work, "elixir-run-" ++ Run, "elixir"]),
+    Files = Inputs#{"hex.ez" => {Hex, HexHash}},
+    Verify = fun() ->
+        check(
+            lists:all(fun({Path, Hash}) -> file_digest(Path) =:= Hash end, maps:values(Files)),
+            "Project build input changed"
+        )
+    end,
+    Verify(),
+    file_ok(file:make_dir(Output), "create project output directory"),
+    Mounts = lists:append([
+        ["--mount", "type=bind,src=" ++ Path ++ ",dst=/input/" ++ Name ++ ",ro"]
+     || {Name, {Path, _}} <- maps:to_list(Files)
+    ]),
+    Digests = lists:append([
+        ["--env", Env ++ "=" ++ binary_to_list(Hash)]
+     || {Name, Env} <- [
+            {"source.tar", "PROJECT_SOURCE_SHA256"},
+            {"rebar3", "REBAR_SHA256"},
+            {"hex.ez", "HEX_ARCHIVE_SHA256"},
+            {"ca.crt", "CA_SHA256"}
+        ],
+        {_, Hash} <- [maps:get(Name, Files)]
+    ]),
+    Status = run_to_log(
+        Podman,
+        ["run", "--rm", "--pull=never"] ++ Mounts ++ Digests ++
+            [
+                "--mount", "type=bind,src=" ++ Otp ++ ",dst=/opt/otp,ro",
+                "--mount", "type=bind,src=" ++ Elixir ++ ",dst=/opt/elixir,ro",
+                "--mount", "type=bind,src=" ++ Output ++ ",dst=/output,rw",
+                binary_to_list(Image),
+                "sh",
+                "-c",
+                "mkdir /tmp/project-work && exec sh /input/build.sh /input /tmp/project-work /output /opt/otp /opt/elixir"
+            ],
+        1200000,
+        Output ++ ".log"
+    ),
+    check(Status =:= 0, "Project build failed; see retained build log"),
+    Verify(),
+    Artifacts = project_artifacts(Output),
+    CacheWork = Output ++ "-cache-check",
+    file_ok(file:make_dir(CacheWork), "create project cache check directory"),
+    {Script, _} = maps:get("build.sh", Files),
+    CacheStatus = run_to_log(
+        executable("sh"),
+        [Script, "--verify-cache", Output, CacheWork],
+        300000,
+        Output ++ "-cache.log"
+    ),
+    check(CacheStatus =:= 0, "Project cache verification failed; see retained cache log"),
+    Artifacts.
+
+project_artifacts(Output) ->
+    Artifacts = maps:from_list([
+        begin
+            Path = filename:join(Output, Name),
+            case file:read_link_info(Path) of
+                {ok, #file_info{type = regular, size = Size}} when Size > 0 ->
+                    {Key, file_digest(Path)};
+                _ ->
+                    fail("Missing project build artifact: ~ts", [Path])
+            end
+        end
+     || {Key, Name} <- [
+            {<<"normalized_release_sha256">>, "release-normalized.tar"},
+            {<<"lock_manifest_sha256">>, "locks.sha256"},
+            {<<"cache_manifest_sha256">>, "cache-archives.sha256"},
+            {<<"cache_reconciliation_sha256">>, "cache-reconciliation.json"},
+            {<<"native_observation_sha256">>, "native-observation.json"}
+        ]
+    ]),
+    _ = project_native_observation(Output),
+    Artifacts.
+
+project_native_observation(Output) ->
+    Bytes = read(filename:join(Output, "native-observation.json")),
+    Report = try
+        json:decode(Bytes)
+    catch
+        error:Reason -> fail("Invalid native observation report: ~tp", [Reason])
+    end,
+    check(is_map(Report), "Invalid or unsupported per-build native observation"),
+    ReleaseFiles = maps:get(<<"release_files">>, Report, undefined),
+    ReleaseElf = maps:get(<<"elf">>, Report, undefined),
+    check(
+        maps:get(<<"scope">>, Report, undefined) =:= <<"native-release-observation">> andalso
+            maps:get(<<"complete_inventory">>, Report, undefined) =:= false andalso
+            maps:get(<<"audit_performed">>, Report, undefined) =:= false andalso
+            maps:get(<<"source_revision">>, Report, undefined) =:= null andalso
+            maps:get(<<"platform">>, Report, undefined) =:= <<"ubuntu:26.04:amd64">> andalso
+            valid_observation_digest(maps:get(<<"release_manifest_sha256">>, Report, undefined)) andalso
+            valid_observation_digest(maps:get(<<"os_release_sha256">>, Report, undefined)) andalso
+            valid_observation_digest(maps:get(<<"loader_cache_sha256">>, Report, undefined)) andalso
+            valid_observation_files(ReleaseFiles) andalso
+            valid_native_elf_entries(ReleaseElf) andalso
+            observation_elf_paths_in_files(ReleaseElf, ReleaseFiles),
+        "Invalid or unsupported per-build native observation"
+    ),
+    Build = maps:get(<<"build_otp">>, Report, undefined),
+    System = maps:get(<<"native_system_inputs">>, Report, undefined),
+    BuildApplications = case Build of
+        #{<<"applications">> := Apps} -> Apps;
+        _ -> undefined
+    end,
+    BuildErts = case Build of
+        #{<<"erts">> := Runtime} -> Runtime;
+        _ -> undefined
+    end,
+    check(
+        is_map(Build) andalso is_map(System) andalso
+            maps:get(<<"attribution">>, Build, undefined) =:= <<"current-runtime-only">> andalso
+            is_list(BuildApplications) andalso BuildApplications =/= [] andalso
+            lists:all(fun valid_build_application/1, BuildApplications) andalso
+            is_map(BuildErts) andalso
+            valid_observation_digest(maps:get(<<"files_sha256">>, BuildErts, undefined)) andalso
+            is_integer(maps:get(<<"file_count">>, BuildErts, undefined)) andalso
+            maps:get(<<"file_count">>, BuildErts) > 0 andalso
+            valid_native_elf_entries(maps:get(<<"elf">>, BuildErts, undefined)) andalso
+            maps:get(<<"distribution">>, System, undefined) =:= <<"ubuntu">> andalso
+            maps:get(<<"release">>, System, undefined) =:= <<"26.04">> andalso
+            maps:get(<<"architecture">>, System, undefined) =:= <<"amd64">> andalso
+            valid_native_system_inputs(System),
+        "Per-build native observation lacks OTP or native-system evidence"
+    ),
+    Packages = maps:get(<<"packages">>, System, undefined),
+    Libraries = maps:get(<<"libraries">>, System, undefined),
+    check(
+        valid_native_packages(Packages) andalso valid_native_libraries(Libraries),
+        "Per-build native observation has incomplete package or ELF evidence"
+    ),
+    ReleasePackages = maps:get(<<"packages">>, Report, undefined),
+    ReleaseLibraries = maps:get(<<"libraries">>, Report, undefined),
+    check(
+        valid_native_packages(ReleasePackages) andalso valid_native_libraries(ReleaseLibraries),
+        "Per-build native observation has incomplete package or ELF evidence"
+    ),
+    check(
+            native_package_names(ReleasePackages) =:=
+                native_library_package_names(ReleaseLibraries) andalso
+            lists:all(fun(P) -> lists:member(P, Packages) end, ReleasePackages) andalso
+            lists:all(fun(L) -> lists:member(L, Libraries) end, ReleaseLibraries) andalso
+            lists:all(
+                fun(L) ->
+                    lists:member(maps:get(<<"package">>, L), native_package_names(Packages))
+                end,
+                Libraries
+            ),
+        "Per-build native package/source and library closure differ"
+    ),
+    Report.
+
+valid_native_packages(Packages) when is_list(Packages), Packages =/= [] ->
+    lists:all(fun valid_native_package/1, Packages) andalso
+        length(Packages) =:= length(native_package_names(Packages));
+valid_native_packages(_) ->
+    false.
+
+valid_native_system_inputs(System) ->
+    Packages = maps:get(<<"packages">>, System, undefined),
+    Libraries = maps:get(<<"libraries">>, System, undefined),
+    Provider = maps:get(<<"openssl_provider">>, System, undefined),
+    Nss = maps:get(<<"nss">>, System, undefined),
+    Commands = maps:get(<<"launcher_commands">>, System, undefined),
+    valid_native_packages(Packages) andalso
+        valid_native_libraries(Libraries) andalso
+        valid_native_library(Provider) andalso
+        valid_observation_digest(maps:get(<<"configuration_sha256">>, Provider, undefined)) andalso
+        valid_native_nss(Nss) andalso
+        valid_native_commands(Commands) andalso
+        native_system_packages_cover_inputs(Packages, Libraries, Provider, Commands) andalso
+        native_system_dependencies_resolved(Libraries, Provider, Commands).
+
+valid_native_package(Package) when is_map(Package) ->
+    lists:all(
+        fun(Key) ->
+            is_binary(maps:get(Key, Package, undefined)) andalso
+                maps:get(Key, Package) =/= <<>>
+        end,
+        [
+            <<"name">>, <<"version">>, <<"source_package">>,
+            <<"source_version">>
+        ]
+    );
+valid_native_package(_) ->
+    false.
+
+native_package_names(Packages) ->
+    lists:usort([maps:get(<<"name">>, Package) || Package <- Packages]).
+
+valid_native_libraries(Libraries) when is_list(Libraries), Libraries =/= [] ->
+    lists:all(fun valid_native_library/1, Libraries) andalso
+        length(Libraries) =:=
+            length(lists:usort([maps:get(<<"path">>, Library) || Library <- Libraries]));
+valid_native_libraries(_) ->
+    false.
+
+valid_native_nss(Nss) when is_map(Nss) ->
+    valid_observation_digest(maps:get(<<"configuration_sha256">>, Nss, undefined)) andalso
+        valid_native_backend_names(maps:get(<<"built_in_backends">>, Nss, undefined)) andalso
+        valid_native_backend_names(maps:get(<<"external_backends">>, Nss, undefined));
+valid_native_nss(_) ->
+    false.
+
+valid_native_backend_names(Names) when is_list(Names) ->
+    lists:all(fun(Name) -> is_binary(Name) andalso Name =/= <<>> end, Names) andalso
+        length(Names) =:= length(lists:usort(Names));
+valid_native_backend_names(_) ->
+    false.
+
+valid_native_commands(Commands) when is_list(Commands), Commands =/= [] ->
+    lists:all(
+        fun(Command) ->
+            valid_native_library(Command) andalso
+                is_binary(maps:get(<<"name">>, Command, undefined)) andalso
+                maps:get(<<"name">>, Command) =/= <<>>
+        end,
+        Commands
+    ) andalso
+        length(Commands) =:=
+            length(lists:usort([maps:get(<<"name">>, Command) || Command <- Commands]));
+valid_native_commands(_) ->
+    false.
+
+native_library_package_names(Libraries) ->
+    lists:usort([maps:get(<<"package">>, Library) || Library <- Libraries]).
+
+native_system_packages_cover_inputs(Packages, Libraries, Provider, Commands) ->
+    PackageNames = native_package_names(Packages),
+    lists:all(
+        fun(Library) ->
+            lists:member(maps:get(<<"package">>, Library), PackageNames)
+        end,
+        Libraries ++ [Provider | Commands]
+    ).
+
+native_system_dependencies_resolved(Libraries, Provider, Commands) ->
+    Available = [maps:get(<<"name">>, Library) || Library <- Libraries],
+    lists:all(
+        fun(Input) ->
+            lists:all(
+                fun(Name) -> lists:member(Name, Available) end,
+                maps:get(<<"needed">>, Input)
+            )
+        end,
+        Libraries ++ [Provider | Commands]
+    ).
+
+valid_observation_digest(Value) when is_binary(Value) ->
+    re:run(Value, <<"^[0-9a-f]{64}$">>, [{capture, none}]) =:= match;
+valid_observation_digest(_) ->
+    false.
+
+valid_observation_files(Files) when is_list(Files), Files =/= [] ->
+    lists:all(fun valid_observation_file/1, Files) andalso
+        begin
+            Paths = [maps:get(<<"path">>, File) || File <- Files],
+            Paths =:= lists:usort(Paths)
+        end;
+valid_observation_files(_) ->
+    false.
+
+valid_observation_file(File) when is_map(File) ->
+    Path = maps:get(<<"path">>, File, undefined),
+    Mode = maps:get(<<"executable_bits">>, File, undefined),
+    valid_observation_path(Path) andalso
+        valid_observation_digest(maps:get(<<"sha256">>, File, undefined)) andalso
+        is_integer(Mode) andalso Mode >= 0 andalso (Mode band bnot(8#111)) =:= 0;
+valid_observation_file(_) ->
+    false.
+
+valid_observation_path(Path) when is_binary(Path), Path =/= <<>> ->
+    Segments = binary:split(Path, <<"/">>, [global]),
+    binary:match(Path, <<0>>) =:= nomatch andalso
+        lists:all(fun(Segment) -> Segment =/= <<>> andalso Segment =/= <<".">> andalso
+            Segment =/= <<"..">>
+        end, Segments);
+valid_observation_path(_) ->
+    false.
+
+valid_native_elf_entries(Entries) when is_list(Entries), Entries =/= [] ->
+    lists:all(fun valid_native_elf_entry/1, Entries) andalso
+        length(Entries) =:=
+            length(lists:usort([maps:get(<<"path">>, Entry) || Entry <- Entries]));
+valid_native_elf_entries(_) ->
+    false.
+
+valid_native_elf_entry(Entry) when is_map(Entry) ->
+    valid_observation_path(maps:get(<<"path">>, Entry, undefined)) andalso
+        lists:member(maps:get(<<"interpreter">>, Entry, undefined), [
+            <<>>, <<"/lib64/ld-linux-x86-64.so.2">>
+        ]) andalso
+        is_list(maps:get(<<"needed">>, Entry, undefined)) andalso
+        lists:all(
+            fun(Name) -> is_binary(Name) andalso Name =/= <<>> end,
+            maps:get(<<"needed">>, Entry)
+        );
+valid_native_elf_entry(_) ->
+    false.
+
+observation_elf_paths_in_files(Entries, Files) ->
+    FilePaths = [maps:get(<<"path">>, File) || File <- Files],
+    lists:all(
+        fun(Entry) -> lists:member(maps:get(<<"path">>, Entry), FilePaths) end,
+        Entries
+    ).
+
+valid_build_application(App) when is_map(App) ->
+    is_binary(maps:get(<<"name">>, App, undefined)) andalso
+        maps:get(<<"name">>, App) =/= <<>> andalso
+        is_binary(maps:get(<<"version">>, App, undefined)) andalso
+        maps:get(<<"version">>, App) =/= <<>> andalso
+        is_integer(maps:get(<<"file_count">>, App, undefined)) andalso
+        maps:get(<<"file_count">>, App) > 0 andalso
+        valid_observation_digest(maps:get(<<"files_sha256">>, App, undefined)) andalso
+        is_list(maps:get(<<"dependencies">>, App, undefined)) andalso
+        valid_native_elf_entries_or_empty(maps:get(<<"elf">>, App, undefined));
+valid_build_application(_) ->
+    false.
+
+valid_native_elf_entries_or_empty(Entries) when is_list(Entries) ->
+    Entries =:= [] orelse valid_native_elf_entries(Entries);
+valid_native_elf_entries_or_empty(_) ->
+    false.
+
+valid_native_library(Library) when is_map(Library) ->
+    lists:all(
+        fun(Key) ->
+            is_binary(maps:get(Key, Library, undefined)) andalso maps:get(Key, Library) =/= <<>>
+        end,
+        [<<"name">>, <<"path">>, <<"package">>]
+    ) andalso
+        valid_observation_digest(maps:get(<<"sha256">>, Library, undefined)) andalso
+        is_list(maps:get(<<"needed">>, Library, undefined)) andalso
+        lists:all(
+            fun(Name) -> is_binary(Name) andalso Name =/= <<>> end,
+            maps:get(<<"needed">>, Library)
+        );
+valid_native_library(_) ->
+    false.
 
 reuse_environment(Podman, Source, Destination, Options) ->
     Names = [

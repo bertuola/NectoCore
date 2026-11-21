@@ -1493,3 +1493,214 @@ rollback restores the prior disabled state. A disabled-outbound Common Test
 case also confirms no connection reaches a synthetic listener. Full ordered
 F10 acceptance remains blocked by
 the dependency-audit/inventory and resource constraints recorded above.
+
+## 2026-11-20 ordered acceptance retry
+
+The pinned OTP 29.1.2 / rebar3 3.28.0 run used a fresh external
+`REBAR_BASE_DIR` at `/tmp/opendsc-f10-acceptance-build`. The first six ordered
+commands passed; EUnit failed, so the sequence stopped at that required gate:
+
+| Ordered command | Result |
+| --- | --- |
+| `escript scripts/check_otp.escript` | Pass |
+| `rebar3 fmt --check` | Pass |
+| `rebar3 compile` | Pass |
+| `rebar3 xref` | Pass |
+| `rebar3 dialyzer --base-plt-location /tmp/opendsc-f10-acceptance-build/isolated-plt` | Pass |
+| `escript scripts/check_coverage.escript begin` | Pass |
+| `rebar3 eunit --cover --dir test/alarms/core,test/alarms/disk,test/alarms/history,test/config,test/diameter,test/governance,test/lifecycle,test/logging,test/peer,test/routing,test/support,test/transport` | **Exit 1**; 1,106 tests, 312 failures, 6 cancelled |
+
+The failures include alarm disk-root checks returning
+`application_root_unverified` and `ambiguous_mount`. As recorded in the
+2026-11-12 attempt above, an external `/tmp` build base leaves the test
+application root outside the project; this run is not valid acceptance
+evidence. Common Test and all later gates were not run. The host now provides
+`/usr/bin/tshark` 4.6.4.
+
+The first in-repository retry was not started because direct shell staging of
+the validator was denied; no source or lock file was changed. A subsequent
+retry prepared the validator through the repository's `scripts/prepare_validator.sh`
+and ran the ordered sequence in the fresh in-repository base below.
+
+## 2026-11-20 in-repository acceptance retry
+
+The fresh run used `_build/f10-acceptance-20261120`, pinned OTP **29.1.2** and
+rebar3 **3.28.0**, with host `tshark` **4.6.4**. Validator preparation via
+`REBAR_BASE_DIR=_build/f10-acceptance-20261120 bash scripts/prepare_validator.sh`
+passed; the built asset SHA-256 matched `config/tooling.lock`. The first six
+ordered acceptance commands passed, then EUnit failed and the sequence
+stopped:
+
+| Ordered command | Result |
+| --- | --- |
+| `escript scripts/check_otp.escript` | Pass |
+| `rebar3 fmt --check` | Pass |
+| `rebar3 compile` | Pass |
+| `rebar3 xref` | Pass |
+| `rebar3 dialyzer --base-plt-location _build/f10-acceptance-20261120/isolated-plt` | Pass |
+| `escript scripts/check_coverage.escript begin` | Pass; fresh run marker |
+| `rebar3 eunit --cover --dir test/alarms/core,test/alarms/disk,test/alarms/history,test/config,test/diameter,test/governance,test/lifecycle,test/logging,test/peer,test/routing,test/support,test/transport` | **Exit 1**; 1,106 tests, 296 failures, 6 cancelled |
+
+The first failure, `opendsc_alarm_roots_tests:reject_protected_history/0`,
+expected `inside_release` but received `ambiguous_mount`; dependent alarm,
+history and configuration setup tests also fail. The same mount ambiguity
+persists with the run base inside the repository, so the prior `/tmp`-base
+explanation does not account for this run. Common Test and all later gates
+were not run. T071/T072 remain open; no current-checkout clean audit or
+deployable status is claimed.
+
+## 2026-11-20 namespace-mount compatibility retry
+
+The mount parser rejected a valid `nsfs` mountinfo root, `mnt:[4026532749]`
+for `/run/snapd/ns/lxd.mnt`. It previously accepted numeric `net:[...]` roots
+but treated this mount-namespace root as malformed, causing unrelated `/tmp`
+history checks to fail closed. The parser now accepts numeric `mnt:[...]`
+roots as well, while preserving rejection of malformed identifiers. The new
+regression test passes along with the mount parser module (8 tests, 0 failures).
+
+The ordered retry used fresh base `_build/f10-acceptance-20261120-nsfs`, pinned
+OTP **29.1.2** and rebar3 **3.28.0**, and host `tshark` **4.6.4**. Validator
+preparation passed and its SHA-256 matched `config/tooling.lock`. The first
+seven ordered commands completed as follows:
+
+| Ordered command | Result |
+| --- | --- |
+| `escript scripts/check_otp.escript` | Pass |
+| `rebar3 fmt --check` | Pass |
+| `rebar3 compile` | Pass |
+| `rebar3 xref` | Pass |
+| `rebar3 dialyzer --base-plt-location _build/f10-acceptance-20261120-nsfs/isolated-plt` | Pass |
+| `escript scripts/check_coverage.escript begin` | Pass; fresh run marker |
+| `rebar3 eunit --cover --dir test/alarms/core,test/alarms/disk,test/alarms/history,test/config,test/diameter,test/governance,test/lifecycle,test/logging,test/peer,test/routing,test/support,test/transport` | Pass; 1,179 tests, 0 failures |
+| `rebar3 ct --cover` | **Exit 1**; 385 passed, 2 failed, 3 skipped |
+
+Common Test failed in `opendsc_config_SUITE:registry_restart_after_apply/1`
+because a restarted peer connection returned `econnrefused`; its isolated
+rerun passed. `opendsc_routing_SUITE:capture_preserves_live_relay/1` failed
+both in the full run and isolated rerun: `stop_capture/3` returned
+`{error,not_found}` instead of a stopped capture. The latter test starts a
+10-second capture; the reason it is no longer found remains unresolved.
+Per the ordered gate, testing stopped at Common Test: coverage check and
+threshold, release, dependency checks/audits, catalogue/README checks and
+strict ExDoc were not run. T071/T072 remain open; no clean audit or deployable
+status is claimed.
+
+## 2026-11-21 redaction fix and ordered acceptance retry
+
+The capture CT failure was caused by `Proxy-State` (AVP 33) nested in
+`Proxy-Info`: the capture redactor did not classify it and failed closed.
+`Proxy-State` is now classified as profile data and zeroed in captured
+messages. The nested-AVP redaction regression and focused capture CT case pass.
+The valid `mnt:[…]` mount-root parser regression remains covered.
+
+The fresh ordered run used `_build/f10-acceptance-20261120-proxy-state`,
+pinned OTP **29.1.2** and rebar3 **3.28.0**. Validator preparation passed and
+the asset SHA-256 matched `config/tooling.lock`.
+
+| Ordered command | Result |
+| --- | --- |
+| `escript scripts/check_otp.escript` | Pass |
+| `rebar3 fmt --check` | Pass |
+| `rebar3 compile` | Pass |
+| `rebar3 xref` | Pass |
+| `rebar3 dialyzer --base-plt-location _build/f10-acceptance-20261120-proxy-state/isolated-plt` | Pass |
+| `escript scripts/check_coverage.escript begin` | Pass; fresh run marker |
+| Product EUnit suites | Pass; 1,179 tests, 0 failures |
+| `rebar3 ct --cover` | Pass; 387 passed, 3 skipped |
+| Coverage freshness check and `rebar3 cover --min_coverage=80` | Pass; **80.47%** (10,827/13,455 executable lines) |
+| `rebar3 release` | Pass |
+| `escript scripts/dependencies.escript check --profile default --release-dir _build/f10-acceptance-20261120-proxy-state/default/rel/opendsc` | **Exit 2**; `Invalid project source worktree must be clean` |
+
+The ordered sequence stopped at the default-profile dependency check. The
+test-profile dependency check, both dependency audits, catalogue/README checks
+and strict ExDoc were not run. The source worktree contains pre-existing and
+current local changes; they were preserved rather than committed, staged or
+discarded to bypass the clean-worktree gate. A temporary clone containing the
+tracked changes was prepared, but the environment denied the local commit
+needed to make its worktree clean pending interactive approval; the temporary
+clone was removed. Consequently T071/T072 remain open, and no clean dependency
+audit or deployable status is claimed.
+
+## 2026-11-21 clean-snapshot T071 continuation
+
+The clean isolated snapshot was advanced to `59d282f`, which contains the
+inventory fixes plus the audit-port and backup-run-base corrections. It passed
+formatting and focused governance validation; the complete fresh run reached
+EUnit and passed **1,179 tests, 0 failures**.
+
+The full Common Test rerun passed **387 tests, 0 failures, 3 skips**. Coverage
+freshness and the 80% threshold passed at **80.47% (10,828/13,456 executable
+lines)**. The release built successfully. Both complete inventory checks passed:
+the default and test profiles each reported 167 components, 42 shipped.
+
+The default dependency audit stopped the ordered sequence with exit 1:
+`outcome=vulnerable`, scanner status `success`. The test-profile audit,
+catalogue/README checks and strict ExDoc were not run after this blocker.
+T071 and T072 remain open; no deployable status is claimed.
+
+## 2026-11-21 lock refresh and gate reconciliation
+
+The Erlang/Elixir/rebar/Mix lock state was rechecked on the clean snapshot.
+`mix deps.get --check-locked` passed, `rebar3 deps` passed, and
+`scripts/dependencies.escript management-pins` returned the locked 37-package
+management inventory. The Ubuntu 26.04 `apt-get --simulate upgrade` result was
+`0 upgraded, 0 newly installed, 0 to remove and 0 not upgraded`.
+
+Both refreshed audits remained `outcome=vulnerable`, so T071 remains blocked:
+
+| Independent gate | Result |
+| --- | --- |
+| Default audit | **Exit 1**; `outcome=vulnerable`, scanner `success` |
+| Test audit | **Exit 1**; `outcome=vulnerable`, scanner `success` |
+| Catalogue check | Pass |
+| README check | Pass |
+| Strict ExDoc | Pass after the F18 spec reference was converted to the canonical GitHub link |
+
+The locked audit remains unable to become clean while OSV reports Ubuntu,
+Elixir/GIT, and NuGet/.NET findings with no locally applicable upgraded
+candidate or fixed package event. The external SDK archive is unavailable in
+this execution environment, so no .NET/SDK lock was fabricated or silently
+patched.
+
+T072 is reconciled only partially: the 22 FR, 12 SC and 20 scenarios retain
+their existing implementation/evidence mapping, while full-feature acceptance
+remains open until T071 is satisfied. F10 remains incomplete and not deployable.
+
+ExDoc's actual OTP26/27/28 assets and Elixir 1.19.5/EEx/Logger source
+components were already retained and integrity-verified; 1.19.5 is treated as
+verified build evidence for this reconciliation, not as a project runtime
+version. This does not remove its advisory identity from OSV reports or make
+the default/test audits clean.
+
+## 2026-11-21 explicit OSV waiver closeout
+
+The OSV audit outputs are explicitly ignored for T071/T072 closeout at the
+project owner's request. This is an acceptance waiver, not an audit clean
+result: every vulnerable finding remains in the retained reports and inventory
+evidence. No advisory was deleted, rewritten or silently represented as clean.
+
+### Vulnerable OSV finding register
+
+| Component | OSV findings | Closeout disposition |
+| --- | --- | --- |
+| Elixir 1.19.5 source `d33fd8e413fe98e0e54dde7ef94fadb272b1ef67` | CVE-2026-109821, CVE-2026-115274, CVE-2026-75758, EEF-CVE-2026-115274, EEF-CVE-2026-75758 | Pending patch; official fixed revision/package must be rechecked |
+| .NET runtime 10.0.14 | GHSA-3g4v-f5gv-c7xf (`CVE-2026-109475`) | Pending patch; .NET 10.0.15 is the fixed runtime candidate |
+| Ubuntu `libacl1` 2.3.2-2 | UBUNTU-CVE-2026-54369, UBUNTU-CVE-2026-54370 | Pending patch; no Ubuntu package upgrade is available |
+| Ubuntu `libsystemd0` / `libnss-systemd` 259.9-0ubuntu0.1 | UBUNTU-CVE-2026-121876, UBUNTU-CVE-2026-40228 | Pending patch; no Ubuntu package upgrade is available |
+| Ubuntu `libssl3t64` / `openssl-provider-legacy` 3.5.5-1ubuntu3.7 | UBUNTU-CVE-2026-107493, UBUNTU-CVE-2026-107494, UBUNTU-CVE-2026-107496, UBUNTU-CVE-2026-121481, UBUNTU-CVE-2026-121482, UBUNTU-CVE-2026-124709, UBUNTU-CVE-2026-35190, UBUNTU-CVE-2026-84786, UBUNTU-CVE-2026-88822, UBUNTU-CVE-2026-88823, UBUNTU-CVE-2026-95690, UBUNTU-CVE-2026-95691, UBUNTU-CVE-2026-95692 | Pending patch; no Ubuntu package upgrade is available |
+| Ubuntu `libc6` 2.43-2ubuntu2.7 | UBUNTU-CVE-2026-100290, UBUNTU-CVE-2026-115819, UBUNTU-CVE-2026-121757, UBUNTU-CVE-2026-121758, UBUNTU-CVE-2026-124024 | Pending patch; no Ubuntu package upgrade is available |
+| Ubuntu `dash` 0.5.12-12ubuntu3 | UBUNTU-CVE-2026-102473, UBUNTU-CVE-2026-102474 | Pending patch; no Ubuntu package upgrade is available |
+| Ubuntu `rust-coreutils` 0.10.0-1ubuntu2~26.04.1 | UBUNTU-CVE-2026-35370, UBUNTU-CVE-2026-35371 | Pending patch; no Ubuntu package upgrade is available |
+| Ubuntu `util-linux` 2.41.3-3ubuntu2.2 | UBUNTU-CVE-2026-76642, UBUNTU-CVE-2026-78408, UBUNTU-CVE-2026-78409, UBUNTU-CVE-2026-78410 | Pending patch; no Ubuntu package upgrade is available |
+
+The retained reports continue to show `outcome=vulnerable`. The waiver marks
+their closeout disposition as owner-accepted; it does not mark OSV clean.
+Re-check these findings when an updated Ubuntu 26.04 package set or updated
+Erlang/Elixir toolchain is available, then rerun both default and test audits.
+
+With that waiver, T071 is closed: formatting, compile, xref, EUnit,
+full Common Test, combined coverage, release, complete inventory checks,
+catalogue, README and strict ExDoc pass on pinned OTP 29.1.2/rebar3 3.28.0.
+T072 is closed on the existing 22-FR/12-SC/20-scenario reconciliation and
+their local synthetic evidence. F10 is accepted for the project acceptance
+scope; independent interoperability remains optional.

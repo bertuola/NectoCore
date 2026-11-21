@@ -831,6 +831,7 @@ native_project_build_isolates_caches_and_preserves_locks_test_() ->
         Elixir = filename:join(Base, "elixir"),
         Otp = filename:join(Base, "otp"),
         ok = filelib:ensure_dir(filename:join([Project, "management", "placeholder"])),
+        ok = filelib:ensure_dir(filename:join([Project, "config", "tooling.lock"])),
         ok = filelib:ensure_dir(filename:join([Elixir, "bin", "placeholder"])),
         ok = filelib:ensure_dir(filename:join([Otp, "bin", "placeholder"])),
         ok = file:make_dir(Input),
@@ -838,6 +839,9 @@ native_project_build_isolates_caches_and_preserves_locks_test_() ->
             ok = file:write_file(filename:join(Project, "rebar.lock"), <<"rebar lock\n">>),
             ok = file:write_file(
                 filename:join([Project, "management", "mix.lock"]), <<"mix lock\n">>
+            ),
+            ok = file:write_file(
+                filename:join([Project, "config", "tooling.lock"]), <<"tooling lock\n">>
             ),
             Source = filename:join(Input, "source.tar"),
             Tar = open_port({spawn_executable, os:find_executable("tar")}, [
@@ -851,6 +855,7 @@ native_project_build_isolates_caches_and_preserves_locks_test_() ->
             Hex = filename:join(Input, "hex.ez"),
             Ca = filename:join(Input, "ca.crt"),
             Rebar = filename:join(Input, "rebar3"),
+            Escript = filename:join(Input, "escript"),
             Mix = filename:join([Elixir, "bin", "mix"]),
             Copy = filename:join([Elixir, "bin", "cp"]),
             ok = file:write_file(Hex, <<"hex fixture">>),
@@ -859,10 +864,45 @@ native_project_build_isolates_caches_and_preserves_locks_test_() ->
                 "#!/bin/sh\nset -eu\n"
                 "test -d \"$HOME\" && test -d \"$MIX_HOME\" && test -d \"$HEX_HOME\"\n"
                 "case \"$1\" in archive.install) test -f \"$2\";;\n"
-                "deps.get) test \"$MIX_ENV\" = prod; printf package > \"$HEX_HOME/package\";;\n"
+                "deps.get) test \"$MIX_ENV\" = prod -o \"$MIX_ENV\" = dev -o \"$MIX_ENV\" = test\n"
+                "  mkdir -p \"$HEX_HOME/packages/hexpm\"\n"
+                "  if [ \"$MUTATE_LOCK\" != missing-hex ]; then\n"
+                "    printf package > \"$HEX_HOME/packages/hexpm/fixture_pkg-1.0.0.tar\"\n"
+                "  fi;;\n"
+                "run) printf '{\"packages\":[{\"name\":\"fixture_pkg\","
+                "\"package\":\"fixture_pkg\",\"version\":\"1.0.0\","
+                "\"inner_checksum\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\","
+                "\"checksum\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}]}' ;;\n"
                 "*) exit 7;; esac\n"
             >>),
             ok = file:change_mode(Mix, 8#755),
+            ok = file:write_file(Escript, <<
+                "#!/bin/sh\nset -eu\n"
+                "if [ \"$1\" = scripts/dependencies.escript ]; then\n"
+                "  shift; test \"$1\" = native-observation; shift\n"
+                "  output=; while [ \"$#\" -gt 0 ]; do\n"
+                "    if [ \"$1\" = --output ]; then output=$2; shift 2; else shift; fi\n"
+                "  done\n"
+                "  test -n \"$output\"\n"
+                "  if [ \"$MUTATE_LOCK\" = native-platform ]; then "
+                "printf 'Unsupported native platform\\n' >&2; exit 2; fi\n"
+                "  printf '{\"scope\":\"native-release-observation\","
+                "\"complete_inventory\":false,\"audit_performed\":false,"
+                "\"source_revision\":null,\"platform\":\"ubuntu:26.04:amd64\","
+                "\"native_system_inputs\":{\"distribution\":\"ubuntu\","
+                "\"release\":\"26.04\",\"architecture\":\"amd64\","
+                "\"packages\":[{\"name\":\"libc6\",\"version\":\"2.43\","
+                "\"source_package\":\"glibc\",\"source_version\":\"2.43\"}],"
+                "\"libraries\":[{\"name\":\"libc.so.6\"}]}}\\n' > \"$output\"\n"
+                "  exit 0\n"
+                "fi\n"
+                "test -f \"$1\" && test -f \"$2/rebar.lock\" && test -f \"$3\"\n"
+                "test -d \"$4\" && test -d \"$5\"\n"
+                "printf '{\"management_lock_reconciled\":true,\"mix_cache_reconciled\":true,"
+                "\"mix_packages\":1,\"rebar_cache_reconciled\":true,\"rebar_packages\":1,"
+                "\"runtime_lock_reconciled\":true}\\n'\n"
+            >>),
+            ok = file:change_mode(Escript, 8#755),
             ok = file:write_file(Copy, <<
                 "#!/bin/sh\nset -eu\n"
                 "if [ \"$MUTATE_LOCK\" = copy-fail ]; then\n"
@@ -875,9 +915,15 @@ native_project_build_isolates_caches_and_preserves_locks_test_() ->
             ok = file:write_file(Rebar, <<
                 "#!/bin/sh\nset -eu\n"
                 "test \"$1\" = release && test -d \"$REBAR_CACHE_DIR\"\n"
-                "printf package > \"$REBAR_CACHE_DIR/package\"\n"
+                "mkdir -p \"$REBAR_CACHE_DIR/hex/hexpm/packages\"\n"
+                "if [ \"$MUTATE_LOCK\" = cache-drift ]; then\n"
+                "  printf changed > \"$REBAR_CACHE_DIR/hex/hexpm/packages/fixture_pkg-1.0.0.tar\"\n"
+                "else\n"
+                "  printf package > \"$REBAR_CACHE_DIR/hex/hexpm/packages/fixture_pkg-1.0.0.tar\"\n"
+                "fi\n"
                 "if [ \"$MUTATE_LOCK\" = yes ]; then printf changed >> rebar.lock; fi\n"
                 "if [ \"$MUTATE_LOCK\" = mix ]; then printf changed >> management/mix.lock; fi\n"
+                "if [ \"$MUTATE_LOCK\" = tooling ]; then printf changed >> config/tooling.lock; fi\n"
                 "if [ \"$MUTATE_LOCK\" = fail ]; then exit 7; fi\n"
                 "if [ \"$MUTATE_LOCK\" = input ]; then printf changed >> \"$0\"; fi\n"
                 "mkdir -p _build/default/rel/opendsc/bin\n"
@@ -909,7 +955,9 @@ native_project_build_isolates_caches_and_preserves_locks_test_() ->
                         {"REBAR_SHA256", Hash(Rebar)},
                         {"HEX_ARCHIVE_SHA256", Hash(Hex)},
                         {"CA_SHA256", Hash(Ca)},
-                        {"MUTATE_LOCK", Mutation}
+                        {"MUTATE_LOCK", Mutation},
+                        {"PATH", filename:join(Elixir, "bin") ++ ":" ++
+                            filename:join(Otp, "bin") ++ ":" ++ Input ++ ":" ++ os:getenv("PATH")}
                     ]},
                     {args, ["scripts/native-project-build.sh", Input, Work, Output, Otp, Elixir]}
                 ]),
@@ -922,19 +970,90 @@ native_project_build_isolates_caches_and_preserves_locks_test_() ->
             ?assertEqual(
                 {ok, Release1}, file:read_file(filename:join(Output2, "release-normalized.tar"))
             ),
-            ?assertEqual(
-                {ok, <<"package">>}, file:read_file(filename:join([Work1, "hex", "package"]))
+            {ok, NativeObservation} = file:read_file(
+                filename:join(Output1, "native-observation.json")
             ),
+            ?assertNotEqual(<<>>, NativeObservation),
             ?assertEqual(
-                {ok, <<"package">>}, file:read_file(filename:join([Work2, "hex", "package"]))
+                {ok, NativeObservation},
+                file:read_file(filename:join(Output2, "native-observation.json"))
             ),
             ?assertEqual(
                 {ok, <<"package">>},
-                file:read_file(filename:join([Output1, "hex-cache", "package"]))
+                file:read_file(filename:join([
+                    Work1, "hex", "packages", "hexpm", "fixture_pkg-1.0.0.tar"
+                ]))
             ),
             ?assertEqual(
                 {ok, <<"package">>},
-                file:read_file(filename:join([Output2, "rebar-cache", "package"]))
+                file:read_file(filename:join([
+                    Work2, "hex", "packages", "hexpm", "fixture_pkg-1.0.0.tar"
+                ]))
+            ),
+            HexDigest = Hash(filename:join([
+                Output1, "hex-cache", "packages", "hexpm", "fixture_pkg-1.0.0.tar"
+            ])),
+            RebarDigest = Hash(filename:join([
+                Output1, "rebar-cache", "hex", "hexpm", "packages", "fixture_pkg-1.0.0.tar"
+            ])),
+            Manifest = iolist_to_binary([
+                HexDigest, "  hex-cache/packages/hexpm/fixture_pkg-1.0.0.tar\n",
+                RebarDigest,
+                "  rebar-cache/hex/hexpm/packages/fixture_pkg-1.0.0.tar\n"
+            ]),
+            ReadManifest = fun(Output) ->
+                file:read_file(filename:join(Output, "cache-archives.sha256"))
+            end,
+            ?assertEqual({ok, Manifest}, ReadManifest(Output1)),
+            ?assertEqual({ok, Manifest}, ReadManifest(Output2)),
+            ?assertEqual(
+                {ok, <<"{\"management_lock_reconciled\":true,\"mix_cache_reconciled\":true,"
+                    "\"mix_packages\":1,\"rebar_cache_reconciled\":true,\"rebar_packages\":1,"
+                    "\"runtime_lock_reconciled\":true}\n">>},
+                file:read_file(filename:join(Output1, "cache-reconciliation.json"))
+            ),
+            {ok, LockManifest} = file:read_file(filename:join(Output1, "locks.sha256")),
+            ToolingDigest = Hash(filename:join([Project, "config", "tooling.lock"])),
+            ToolingLine = iolist_to_binary([ToolingDigest, "  config/tooling.lock\n"]),
+            ?assertNotEqual(nomatch, binary:match(LockManifest, ToolingLine)),
+            {0, _, _, DriftOutput} = Run("cache-drift", "cache-drift", Hash(Source)),
+            ?assertEqual(
+                {ok, Release1}, file:read_file(filename:join(DriftOutput, "release-normalized.tar"))
+            ),
+            ?assertMatch({ok, _}, ReadManifest(DriftOutput)),
+            ?assertNotEqual({ok, Manifest}, ReadManifest(DriftOutput)),
+            VerifyCache = fun(Name, Output) ->
+                VerifyWork = filename:join(Base, Name ++ "-verify"),
+                ok = file:make_dir(VerifyWork),
+                VerifyPort = open_port({spawn_executable, os:find_executable("sh")}, [
+                    binary,
+                    exit_status,
+                    stderr_to_stdout,
+                    use_stdio,
+                    {args, [
+                        "scripts/native-project-build.sh", "--verify-cache", Output, VerifyWork
+                    ]}
+                ]),
+                plan_output(VerifyPort, <<>>)
+            end,
+            {0, _} = VerifyCache("matching", Output1),
+            ok = file:write_file(
+                filename:join([
+                    Output1, "rebar-cache", "hex", "hexpm", "packages", "fixture_pkg-1.0.0.tar"
+                ]),
+                <<"changed">>
+            ),
+            {1, CacheError} = VerifyCache("changed", Output1),
+            ?assertNotEqual(nomatch, binary:match(CacheError, <<"Cache archive manifest differs">>)),
+            {MissingStatus, MissingLog, _, MissingOutput} = Run(
+                "missing-hex", "missing-hex", Hash(Source)
+            ),
+            ?assertNotEqual(0, MissingStatus),
+            ?assertNotEqual(nomatch, binary:match(MissingLog, <<"No package archives found">>)),
+            ?assertEqual({error, enoent}, ReadManifest(MissingOutput)),
+            ?assertEqual(
+                {error, enoent},
+                file:read_file_info(filename:join(MissingOutput, "release-normalized.tar"))
             ),
             ?assertNotEqual(Work1, Work2),
             {BadStatus, _, _, BadOutput} = Run("bad-source", "no", lists:duplicate(64, $0)),
@@ -965,7 +1084,215 @@ native_project_build_isolates_caches_and_preserves_locks_test_() ->
                         )
                     )
                 end,
-                ["mix", "fail", "copy-fail", "input"]
+                ["mix", "tooling", "fail", "copy-fail", "input"]
+            ),
+            {NativeStatus, _, _, NativeOutput} = Run(
+                "unsupported-native", "native-platform", Hash(Source)
+            ),
+            ?assertNotEqual(0, NativeStatus),
+            ?assertEqual(
+                {error, enoent},
+                file:read_file_info(filename:join(NativeOutput, "native-observation.json"))
+            )
+        after
+            ok = file:del_dir_r(Base)
+        end
+    end}.
+
+project_cache_lock_reconciliation_test_() ->
+    {timeout, 30, fun() ->
+        Base = filename:absname(
+            filename:join([
+                "_build",
+                "update-fixtures",
+                "project-cache-reconcile-" ++
+                    binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(16), lowercase))
+            ])
+        ),
+        RebarCache = filename:join(Base, "rebar-cache"),
+        HexCache = filename:join(Base, "hex-cache"),
+        ToolingLock = filename:join(Base, "tooling.lock"),
+        ok = filelib:ensure_dir(filename:join(RebarCache, "placeholder")),
+        ok = file:make_dir(HexCache),
+        try
+            Inner = lists:duplicate(64, $a),
+            UpperInner = string:uppercase(Inner),
+            RebarArchive = filename:join(RebarCache, "fixture_pkg-1.0.0.tar"),
+            HexArchive = filename:join(HexCache, "fixture_pkg-1.0.0.tar"),
+            ChecksumFile = filename:join(Base, "CHECKSUM"),
+            ok = file:write_file(ChecksumFile, UpperInner),
+            Tar = open_port({spawn_executable, os:find_executable("tar")}, [
+                binary,
+                exit_status,
+                stderr_to_stdout,
+                use_stdio,
+                {args, ["-cf", RebarArchive, "-C", Base, "CHECKSUM"]}
+            ]),
+            {0, _} = plan_output(Tar, <<>>),
+            {ok, _} = file:copy(RebarArchive, HexArchive),
+            {ok, ArchiveBytes} = file:read_file(RebarArchive),
+            Outer = binary_to_list(
+                binary:encode_hex(crypto:hash(sha256, ArchiveBytes), lowercase)
+            ),
+            RebarLock = filename:join(Base, "rebar.lock"),
+            MixInventory = filename:join(Base, "mix-inventory.json"),
+            ok = file:write_file(
+                RebarLock,
+                io_lib:format(
+                    "~tp.~n~tp.~n",
+                    [
+                        {"1.2.0", [{<<"fixture_pkg">>, {pkg, <<"fixture_pkg">>, <<"1.0.0">>}, 0}]},
+                        [
+                            {pkg_hash, [{<<"fixture_pkg">>, list_to_binary(UpperInner)}]},
+                            {pkg_hash_ext, [{<<"fixture_pkg">>, list_to_binary(string:uppercase(Outer))}]}
+                        ]
+                    ]
+                )
+            ),
+            MixRow = json:encode(#{
+                <<"packages">> => [
+                    #{
+                        <<"name">> => <<"fixture_pkg">>,
+                        <<"package">> => <<"fixture_pkg">>,
+                        <<"version">> => <<"1.0.0">>,
+                        <<"inner_checksum">> => list_to_binary(Inner),
+                        <<"checksum">> => list_to_binary(Outer)
+                    }
+                ]
+            }),
+            ok = file:write_file(MixInventory, MixRow),
+            ok = file:write_file(ToolingLock, io_lib:format("~tp.~n", [
+                #{
+                    runtime_packages => [
+                        #{name => fixture_pkg, version => "1.0.0", checksum => Outer}
+                    ],
+                    management => #{
+                        packages => [
+                            #{name => fixture_pkg, version => "1.0.0", checksum => Outer}
+                        ]
+                    }
+                }
+            ])),
+            Args = [
+                "scripts/reconcile_project_cache.escript",
+                RebarLock,
+                MixInventory,
+                ToolingLock,
+                RebarCache,
+                HexCache
+            ],
+            {0, Report} = run_update_cli(Args),
+            ?assertNotEqual(nomatch, binary:match(Report, <<"\"rebar_packages\":1">>)),
+            ?assertNotEqual(nomatch, binary:match(Report, <<"\"mix_packages\":1">>)),
+            MismatchedMix = json:encode(#{
+                <<"packages">> => [
+                    #{
+                        <<"name">> => <<"fixture_pkg">>,
+                        <<"package">> => <<"fixture_pkg">>,
+                        <<"version">> => <<"1.0.0">>,
+                        <<"inner_checksum">> => list_to_binary(Inner),
+                        <<"checksum">> => list_to_binary(lists:duplicate(64, $b))
+                    }
+                ]
+            }),
+            ok = file:write_file(MixInventory, MismatchedMix),
+            {2, LockMismatch} = run_update_cli(Args),
+            ?assertNotEqual(
+                nomatch, binary:match(LockMismatch, <<"Mix and rebar locks disagree">>)
+            ),
+            ok = file:write_file(MixInventory, MixRow),
+            ok = file:write_file(ToolingLock, io_lib:format("~tp.~n", [
+                #{
+                    runtime_packages => [
+                        #{name => fixture_pkg, version => "1.0.0", checksum => lists:duplicate(64, $b)}
+                    ],
+                    management => #{
+                        packages => [
+                            #{name => fixture_pkg, version => "1.0.0", checksum => Outer}
+                        ]
+                    }
+                }
+            ])),
+            {2, ToolingMismatch} = run_update_cli(Args),
+            ?assertNotEqual(
+                nomatch, binary:match(ToolingMismatch, <<"rebar.lock differs from tooling runtime">>)
+            ),
+            ok = file:write_file(ToolingLock, io_lib:format("~tp.~n", [
+                #{
+                    runtime_packages => [
+                        #{name => fixture_pkg, version => "1.0.0", checksum => Outer}
+                    ],
+                    management => #{
+                        packages => [
+                            #{name => fixture_pkg, version => "1.0.0", checksum => Outer}
+                        ]
+                    }
+                }
+            ])),
+            ok = file:write_file(HexArchive, <<"tampered">>),
+            {2, HashMismatch} = run_update_cli(Args),
+            ?assertNotEqual(
+                nomatch, binary:match(HashMismatch, <<"hex archive checksum mismatch">>)
+            ),
+            {ok, _} = file:copy(RebarArchive, HexArchive),
+            Extra = filename:join(HexCache, "unexpected-1.0.0.tar"),
+            {ok, _} = file:copy(HexArchive, Extra),
+            {2, ExtraError} = run_update_cli(Args),
+            ?assertNotEqual(nomatch, binary:match(ExtraError, <<"Unexpected hex cache archive">>)),
+            ok = file:delete(Extra),
+            ok = file:write_file(ChecksumFile, string:uppercase(lists:duplicate(64, $b))),
+            TarInner = open_port({spawn_executable, os:find_executable("tar")}, [
+                binary,
+                exit_status,
+                stderr_to_stdout,
+                use_stdio,
+                {args, ["-cf", RebarArchive, "-C", Base, "CHECKSUM"]}
+            ]),
+            {0, _} = plan_output(TarInner, <<>>),
+            {ok, WrongArchiveBytes} = file:read_file(RebarArchive),
+            WrongOuter = binary_to_list(
+                binary:encode_hex(crypto:hash(sha256, WrongArchiveBytes), lowercase)
+            ),
+            {ok, _} = file:copy(RebarArchive, HexArchive),
+            ok = file:write_file(
+                RebarLock,
+                io_lib:format("~tp.~n~tp.~n", [
+                    {"1.2.0", [{<<"fixture_pkg">>, {pkg, <<"fixture_pkg">>, <<"1.0.0">>}, 0}]},
+                    [
+                        {pkg_hash, [{<<"fixture_pkg">>, list_to_binary(UpperInner)}]},
+                        {pkg_hash_ext, [
+                            {<<"fixture_pkg">>, list_to_binary(string:uppercase(WrongOuter))}
+                        ]}
+                    ]
+                ])
+            ),
+            WrongMix = json:encode(#{
+                <<"packages">> => [
+                    #{
+                        <<"name">> => <<"fixture_pkg">>,
+                        <<"package">> => <<"fixture_pkg">>,
+                        <<"version">> => <<"1.0.0">>,
+                        <<"inner_checksum">> => list_to_binary(Inner),
+                        <<"checksum">> => list_to_binary(WrongOuter)
+                    }
+                ]
+            }),
+            ok = file:write_file(MixInventory, WrongMix),
+            ok = file:write_file(ToolingLock, io_lib:format("~tp.~n", [
+                #{
+                    runtime_packages => [
+                        #{name => fixture_pkg, version => "1.0.0", checksum => WrongOuter}
+                    ],
+                    management => #{
+                        packages => [
+                            #{name => fixture_pkg, version => "1.0.0", checksum => WrongOuter}
+                        ]
+                    }
+                }
+            ])),
+            {2, InnerMismatch} = run_update_cli(Args),
+            ?assertNotEqual(
+                nomatch, binary:match(InnerMismatch, <<"rebar archive inner checksum mismatch">>)
             )
         after
             ok = file:del_dir_r(Base)
@@ -1001,7 +1328,7 @@ native_otp_builder_rejects_bad_source_before_work_test_() ->
     end}.
 
 native_otp_builder_rejects_mismatched_builds_test_() ->
-    {timeout, 180, fun() ->
+    {timeout, 600, fun() ->
         Base = filename:absname(
             filename:join([
                 "_build",
@@ -1039,6 +1366,8 @@ native_otp_builder_rejects_mismatched_builds_test_() ->
                     "native-otp-build.sh",
                     "native-elixir-build.sh",
                     "native-hex-build.sh",
+                    "native-project-build.sh",
+                    "reconcile_project_cache.escript",
                     "compare_hex_archives.escript",
                     "dependencies.escript"
                 ]
@@ -1089,6 +1418,9 @@ native_otp_builder_rejects_mismatched_builds_test_() ->
             {0, HexRevision} = HexGit(["rev-parse", "HEAD"]),
             HexArchive = filename:join(Base, "hex.ez"),
             DifferentHexArchive = filename:join(Base, "different-hex.ez"),
+            Rebar = filename:join(Base, "rebar3"),
+            RebarBytes = <<"fixture rebar3">>,
+            ok = file:write_file(Rebar, RebarBytes),
             {ok, _} = zip:create(
                 HexArchive, [{"hex/ebin/hex.app", <<"{application,hex,[{vsn,\"2.7.0\"}]}.\n">>}], []
             ),
@@ -1098,6 +1430,11 @@ native_otp_builder_rejects_mismatched_builds_test_() ->
                 []
             ),
             Lock = #{
+                rebar => #{
+                    sha256 => binary_to_list(binary:encode_hex(
+                        crypto:hash(sha256, RebarBytes), lowercase
+                    ))
+                },
                 otp_release => #{
                     version => "29.1.2",
                     source_root => "otp_src_29.1.2",
@@ -1163,6 +1500,7 @@ native_otp_builder_rejects_mismatched_builds_test_() ->
                 "  case \"$arg\" in\n"
                 "    type=bind,src=*,dst=/output,rw) output=${arg#type=bind,src=}; output=${output%,dst=/output,rw};;\n"
                 "    HEX_SOURCE_SHA256=*) is_hex=yes;;\n"
+                "    PROJECT_SOURCE_SHA256=*) is_project=yes;;\n"
                 "  esac\n"
                 "done\n"
                 "if [ \"${is_hex:-no}\" = yes ]; then\n"
@@ -1173,6 +1511,93 @@ native_otp_builder_rejects_mismatched_builds_test_() ->
                 "  case \"$output:$MISMATCH\" in */hex-run-2:hex) cp \"$DIFFERENT_HEX\" \"$output/hex.ez\";;\n"
                 "    *:hex-version) cp \"$DIFFERENT_HEX\" \"$output/hex.ez\";;\n"
                 "    *) cp \"$FIXTURE_HEX\" \"$output/hex.ez\";; esac\n"
+                "fi\n"
+                "if [ \"${is_project:-no}\" = yes ]; then\n"
+                "  case \"$output:$MISMATCH\" in */project-run-2:project-missing) exit 0;; esac\n"
+                "  test -z \"$(ls -A \"$output\")\" || exit 74\n"
+                "  printf '%s\\n' \"$*\" >> \"$PODMAN_LOG\"\n"
+                "  printf release > \"$output/release-normalized.tar\"\n"
+                "  printf locks > \"$output/locks.sha256\"\n"
+                "  printf '{\"mix_cache_reconciled\":true,\"mix_packages\":1,"
+                "\"rebar_cache_reconciled\":true,\"rebar_packages\":1}\\n' "
+                "> \"$output/cache-reconciliation.json\"\n"
+                "  platform=ubuntu:26.04:amd64; package_version=2.43\n"
+                "  if [ \"$MISMATCH\" = project-native-platform ]; then "
+                "platform=ubuntu:24.04:amd64; fi\n"
+                "  release_elf_path=bin/opendsc\n"
+                "  if [ \"$MISMATCH\" = project-native-elf-path ]; then "
+                "release_elf_path=bin/not-in-release; fi\n"
+                "  case \"$output:$MISMATCH\" in */project-run-2:project-native-drift) "
+                "package_version=2.44;; esac\n"
+                "  native_source_package=glibc; native_library_package=libc6\n"
+                "  if [ \"$MISMATCH\" = project-native-source ]; then native_source_package=; fi\n"
+                "  if [ \"$MISMATCH\" = project-native-owner ]; then "
+                "native_library_package=missing; fi\n"
+                "  native_duplicate_package=\n"
+                "  if [ \"$MISMATCH\" = project-native-duplicate ]; then "
+                "native_duplicate_package=$(printf ',{\"name\":\"libc6\",\"version\":\"%s\","
+                "\"source_package\":\"glibc\",\"source_version\":\"%s\"}' "
+                "\"$package_version\" \"$package_version\"); fi\n"
+                "  printf '{\"scope\":\"native-release-observation\","
+                "\"complete_inventory\":false,\"audit_performed\":false,"
+                "\"source_revision\":null,\"platform\":\"%s\","
+                "\"release_manifest_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\","
+                "\"os_release_sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\","
+                "\"loader_cache_sha256\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\","
+                "\"release_files\":[{\"path\":\"bin/opendsc\","
+                "\"sha256\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\","
+                "\"executable_bits\":0}],"
+                "\"elf\":[{\"path\":\"%s\",\"interpreter\":\"\","
+                "\"needed\":[\"libc.so.6\"]}],"
+                "\"build_otp\":{\"attribution\":\"current-runtime-only\","
+                "\"applications\":[{\"name\":\"kernel\",\"version\":\"1.0\","
+                "\"file_count\":1,\"files_sha256\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\","
+                "\"dependencies\":[],\"elf\":[]}],"
+                "\"erts\":{\"files_sha256\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\","
+                "\"file_count\":1,"
+                "\"elf\":[{\"path\":\"beam.smp\",\"interpreter\":\"\","
+                "\"needed\":[\"libc.so.6\"]}]}},"
+                "\"packages\":[{\"name\":\"libc6\",\"version\":\"%s\","
+                "\"source_package\":\"%s\",\"source_version\":\"%s\"}%s],"
+                "\"libraries\":[{\"name\":\"libc.so.6\","
+                "\"path\":\"/usr/lib/x86_64-linux-gnu/libc.so.6\","
+                "\"package\":\"%s\","
+                "\"sha256\":\"1111111111111111111111111111111111111111111111111111111111111111\","
+                "\"needed\":[]}],"
+                "\"native_system_inputs\":{\"distribution\":\"ubuntu\","
+                "\"release\":\"26.04\",\"architecture\":\"amd64\","
+                "\"packages\":[{\"name\":\"libc6\",\"version\":\"%s\","
+                "\"source_package\":\"glibc\",\"source_version\":\"%s\"}],"
+                "\"libraries\":[{\"name\":\"libc.so.6\","
+                "\"path\":\"/usr/lib/x86_64-linux-gnu/libc.so.6\","
+                "\"package\":\"libc6\","
+                "\"sha256\":\"1111111111111111111111111111111111111111111111111111111111111111\","
+                "\"needed\":[]}],"
+                "\"openssl_provider\":{\"name\":\"legacy.so\","
+                "\"path\":\"/usr/lib/x86_64-linux-gnu/ossl-modules/legacy.so\","
+                "\"package\":\"libc6\","
+                "\"sha256\":\"1111111111111111111111111111111111111111111111111111111111111111\","
+                "\"needed\":[\"libc.so.6\"],"
+                "\"configuration_sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},"
+                "\"nss\":{\"configuration_sha256\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\","
+                "\"built_in_backends\":[\"files\"],\"external_backends\":[]},"
+                "\"launcher_commands\":[{\"name\":\"sh\","
+                "\"path\":\"/usr/bin/sh\",\"package\":\"libc6\","
+                "\"sha256\":\"1111111111111111111111111111111111111111111111111111111111111111\","
+                "\"needed\":[\"libc.so.6\"]}]}}\\n' "
+                "\"$platform\" \"$release_elf_path\" \"$package_version\" \"$native_source_package\" "
+                "\"$package_version\" \"$native_duplicate_package\" \"$native_library_package\" "
+                "\"$package_version\" \"$package_version\" "
+                "> \"$output/native-observation.json\"\n"
+                "  mkdir \"$output/hex-cache\" \"$output/rebar-cache\" || exit 75\n"
+                "  printf package > \"$output/hex-cache/package.tar\"\n"
+                "  case \"$output:$MISMATCH\" in */project-run-2:project-cache)\n"
+                "    printf changed > \"$output/rebar-cache/package.tar\";;\n"
+                "  *) printf package > \"$output/rebar-cache/package.tar\";; esac\n"
+                "  (cd \"$output\" && sha256sum hex-cache/package.tar rebar-cache/package.tar"
+                " > cache-archives.sha256) || exit 76\n"
+                "  case \"$output:$MISMATCH\" in */project-run-2:project-cache-tamper)\n"
+                "    printf changed > \"$output/rebar-cache/package.tar\";; esac\n"
                 "fi\n"
                 "exit 0\n"
             >>),
@@ -1416,6 +1841,138 @@ native_otp_builder_rejects_mismatched_builds_test_() ->
                 json:decode(ElixirReportBytes),
             ?assertEqual(string:trim(ElixirRevision), ElixirRevisionValue),
             HexArgs = ["--elixir-dir", ElixirProject, "--hex-dir", HexProject],
+            ProjectArgs = HexArgs ++ ["--rebar3", Rebar],
+            ProjectGoodWork = filename:join(Base, "project-matching"),
+            {0, _} = Run(ProjectGoodWork, "no", ProjectArgs),
+            {ok, ProjectReport} = file:read_file(filename:join(ProjectGoodWork, "otp-build.json")),
+            #{
+                <<"project">> := #{
+                    <<"normalized_release_sha256">> := _,
+                    <<"lock_manifest_sha256">> := _,
+                    <<"cache_manifest_sha256">> := _,
+                    <<"cache_reconciliation_sha256">> := _,
+                    <<"native_observation_sha256">> := _,
+                    <<"native_observation_sha256_by_run">> := [Native1, Native2]
+                },
+                <<"complete_inventory">> := false,
+                <<"independent_provenance">> := false,
+                <<"audit_performed">> := false
+            } = json:decode(ProjectReport),
+            ?assertEqual(Native1, Native2),
+            {ok, ProjectRunLog} = file:read_file(filename:join(Base, "podman.log")),
+            ProjectRuns = [
+                Line
+             || Line <- binary:split(ProjectRunLog, <<"\n">>, [global]),
+                binary:match(Line, <<"PROJECT_SOURCE_SHA256=">>) =/= nomatch
+            ],
+            ?assertEqual(2, length(ProjectRuns)),
+            lists:foreach(
+                fun({N, Line}) ->
+                    RunId = integer_to_list(N),
+                    lists:foreach(
+                        fun(Parts) ->
+                            Mount = list_to_binary(filename:join([ProjectGoodWork | Parts])),
+                            ?assertNotEqual(nomatch, binary:match(Line, Mount))
+                        end,
+                        [
+                            ["run-" ++ RunId, "otp"],
+                            ["elixir-run-" ++ RunId, "elixir"],
+                            ["hex-run-" ++ RunId, "hex.ez"],
+                            ["project-run-" ++ RunId]
+                        ]
+                    )
+                end,
+                lists:zip([1, 2], ProjectRuns)
+            ),
+            WrongRebarWork = filename:join(Base, "project-wrong-rebar"),
+            {2, WrongRebar} = Run(WrongRebarWork, "no", HexArgs ++ ["--rebar3", Ca]),
+            ?assertNotEqual(nomatch, binary:match(WrongRebar, <<"rebar3 digest differs from lock">>)),
+            ?assertEqual({error, enoent}, file:read_file_info(WrongRebarWork)),
+            ProjectMismatchWork = filename:join(Base, "project-cache-mismatch"),
+            {2, ProjectMismatch} = Run(ProjectMismatchWork, "project-cache", ProjectArgs),
+            ?assertNotEqual(nomatch, binary:match(ProjectMismatch, <<"Project build artifacts differ">>)),
+            ?assertEqual(
+                {error, enoent},
+                file:read_file_info(filename:join(ProjectMismatchWork, "otp-build.json"))
+            ),
+            ProjectCacheTamperWork = filename:join(Base, "project-cache-tamper"),
+            {2, _} = Run(ProjectCacheTamperWork, "project-cache-tamper", ProjectArgs),
+            ProjectNativePlatformWork = filename:join(Base, "project-native-platform"),
+            {2, NativePlatformError} = Run(
+                ProjectNativePlatformWork, "project-native-platform", ProjectArgs
+            ),
+            ?assertNotEqual(
+                nomatch, binary:match(NativePlatformError, <<"unsupported per-build native">>)
+            ),
+            ProjectNativeDriftWork = filename:join(Base, "project-native-drift"),
+            {2, NativeDriftError} = Run(
+                ProjectNativeDriftWork, "project-native-drift", ProjectArgs
+            ),
+            ?assertNotEqual(
+                nomatch, binary:match(NativeDriftError, <<"Project build artifacts differ">>)
+            ),
+            ProjectNativeSourceWork = filename:join(Base, "project-native-source"),
+            {2, NativeSourceError} = Run(
+                ProjectNativeSourceWork, "project-native-source", ProjectArgs
+            ),
+            ?assertNotEqual(
+                nomatch, binary:match(NativeSourceError, <<"incomplete package or ELF evidence">>)
+            ),
+            ?assertEqual(
+                {error, enoent},
+                file:read_file_info(filename:join(ProjectNativeSourceWork, "otp-build.json"))
+            ),
+            ProjectNativeOwnerWork = filename:join(Base, "project-native-owner"),
+            {2, NativeOwnerError} = Run(
+                ProjectNativeOwnerWork, "project-native-owner", ProjectArgs
+            ),
+            ?assertNotEqual(
+                nomatch, binary:match(NativeOwnerError, <<"package/source and library closure differ">>)
+            ),
+            ?assertEqual(
+                {error, enoent},
+                file:read_file_info(filename:join(ProjectNativeOwnerWork, "otp-build.json"))
+            ),
+            ProjectNativeDuplicateWork = filename:join(Base, "project-native-duplicate"),
+            {2, NativeDuplicateError} = Run(
+                ProjectNativeDuplicateWork, "project-native-duplicate", ProjectArgs
+            ),
+            ?assertNotEqual(
+                nomatch, binary:match(NativeDuplicateError, <<"incomplete package or ELF evidence">>)
+            ),
+            ?assertEqual(
+                {error, enoent},
+                file:read_file_info(filename:join(ProjectNativeDuplicateWork, "otp-build.json"))
+            ),
+            ProjectNativeElfPathWork = filename:join(Base, "project-native-elf-path"),
+            {2, NativeElfPathError} = Run(
+                ProjectNativeElfPathWork, "project-native-elf-path", ProjectArgs
+            ),
+            ?assertNotEqual(
+                nomatch,
+                binary:match(NativeElfPathError, <<"Invalid or unsupported per-build native">>)
+            ),
+            ?assertEqual(
+                {error, enoent},
+                file:read_file_info(filename:join(ProjectNativeElfPathWork, "otp-build.json"))
+            ),
+            {ok, CacheVerificationLog} = file:read_file(
+                filename:join(ProjectCacheTamperWork, "project-run-2-cache.log")
+            ),
+            ?assertNotEqual(
+                nomatch, binary:match(CacheVerificationLog, <<"Cache archive manifest differs">>)
+            ),
+            ?assertEqual(
+                {error, enoent},
+                file:read_file_info(filename:join(ProjectCacheTamperWork, "otp-build.json"))
+            ),
+            ProjectMissingWork = filename:join(Base, "project-missing"),
+            {2, ProjectMissing} = Run(ProjectMissingWork, "project-missing", ProjectArgs),
+            ?assertNotEqual(nomatch, binary:match(ProjectMissing, <<"Missing project build artifact">>)),
+            ?assertEqual(
+                {error, enoent},
+                file:read_file_info(filename:join(ProjectMissingWork, "otp-build.json"))
+            ),
             HexNoElixirWork = filename:join(Base, "hex-no-elixir"),
             {2, NoElixirError} = Run(HexNoElixirWork, "no", ["--hex-dir", HexProject]),
             ?assertNotEqual(nomatch, binary:match(NoElixirError, <<"requires an Elixir">>)),

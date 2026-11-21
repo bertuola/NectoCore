@@ -152,6 +152,31 @@ known_but_unclassified_avps_fail_closed_in_both_modes_test() ->
         )
     end).
 
+proxy_state_is_redacted_inside_proxy_info_test() ->
+    with_diameter(fun() ->
+        ProxyState = <<"opaque-private-proxy-state">>,
+        ProxyInfo = #diameter_avp{
+            code = 284,
+            vendor_id = undefined,
+            type = 'Grouped',
+            data = [
+                #diameter_avp{
+                    code = 280,
+                    vendor_id = undefined,
+                    data = <<"proxy.example.net">>
+                },
+                #diameter_avp{code = 33, vendor_id = undefined, data = ProxyState}
+            ]
+        },
+        Wire = aia_wire([ProxyInfo]),
+        {ok, Redacted} = opendsc_capture_redactor:redact(opendsc_s6a, Wire, masked),
+        ?assertEqual(byte_size(Wire), byte_size(Redacted)),
+        ?assertEqual(
+            [binary:copy(<<0>>, byte_size(ProxyState))],
+            avp_values(33, Redacted)
+        )
+    end).
+
 aia_wire(Extra) ->
     Header = header(318, false),
     Avps =
@@ -240,6 +265,7 @@ avp_stream_values(Code, <<AvpCode:32, Flags:8, Length:24, Rest/binary>>) when Le
         end,
     Nested =
         case AvpCode of
+            284 -> avp_stream_values(Code, Data);
             1400 -> avp_stream_values(Code, Data);
             1413 -> avp_stream_values(Code, Data);
             1414 -> avp_stream_values(Code, Data);

@@ -122,6 +122,47 @@ credentials. Hosted execution has not yet been verified. Automatic regeneration 
 OTP, Ubuntu and supplemental locks and independent candidate reproduction are
 not yet implemented.
 
+## Candidate workflow, evidence and remediation
+
+Candidate update work is isolated from protected `main`. The local candidate
+coordinator resolves project, OTP, Elixir/Hex and cache inputs, compares two
+independent builds, and rejects mismatched artifacts, missing evidence,
+unsupported platforms and partial output. It retains source/image/package
+provenance and candidate reports outside the protected revision. It does not
+publish, push or merge a candidate.
+
+A candidate can be considered for review only after:
+
+1. the exact `.tool-versions`, `rebar.lock`, `config/tooling.lock` and
+   native/build/release identities are independently reconciled;
+2. default and test release inventories are complete and match the candidate;
+3. the candidate BOM and its default/test OSV audit reports are bound to the
+   exact candidate revision;
+4. a clean checkout and exact revision are confirmed before publication;
+5. a maintainer reviews the DCO and dependency diff and adds any required
+   sign-off.
+
+Vulnerable audit findings are remediation evidence, not a clean result. A
+vulnerable candidate may be retained for explicit review only when the
+candidate workflow reports the failed audit separately and no unverified
+finding is hidden. The final revision must be re-audited before merge or
+release. OSV findings with no official patch remain pending: they do not block
+isolated implementation, but they remain visible and must be rechecked when
+updated Ubuntu packages or Erlang/Elixir fixes become available.
+
+Ubuntu 26.04 amd64 native migration is a separate platform/release decision.
+It requires independent native/build/release reconciliation, complete
+both-profile inventories, all-group audit results and applicable F11 lifecycle
+evidence. Historical Ubuntu 24.04 observations are not proof of Ubuntu 26.04.
+No candidate workflow may silently migrate platforms or claim a clean audit.
+
+The proposal workflow is still intentionally fail-closed. It has read-only
+candidate discovery and fail-closed audit/evidence controls, but proposal
+publication is not implemented until isolated build/publication credentials
+and maintainer authorization are available. Hosted branch protection, pull
+request, update-proposal and publication evidence remain separate acceptance
+gates and must not be inferred from local tests.
+
 `escript scripts/check_updates.escript compare-boms <first> <second>` provides
 a diagnostic comparison of two complete-release-shaped BOM graphs. It checks
 component identities, hashes, dependency edges and attribution, ignoring

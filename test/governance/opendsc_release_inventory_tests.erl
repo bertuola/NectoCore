@@ -24,6 +24,21 @@ actual_native_system_reconciliation_test_() ->
         end) end}
     end.
 
+native_system_observation_test_() ->
+    case {os:type(), file:read_file("/etc/os-release")} of
+        {{unix, linux}, {ok, OsRelease}} ->
+            case supported_ubuntu_26_amd64(OsRelease) of
+                true ->
+                    {timeout, 120, fun() ->
+                        release_subject(fun native_system_observation_contract/1)
+                    end};
+                false ->
+                    []
+            end;
+        _ ->
+            []
+    end.
+
 native_observation_cli_test_() ->
     {timeout, 120, fun() -> release_subject(fun native_observation_cli_contract/1) end}.
 
@@ -58,6 +73,9 @@ build_otp_reconciled_manifests_test_() ->
 
 native_system_architecture_test_() ->
     {timeout, 30, fun() -> release_subject(fun native_system_architecture_contract/1) end}.
+
+native_system_platform_test_() ->
+    {timeout, 30, fun() -> release_subject(fun native_system_platform_contract/1) end}.
 
 release_configuration_modes_test_() ->
     case os:type() of
@@ -984,6 +1002,7 @@ release_subject(Contract) ->
             "verify_native_package/1, "
             "native_observed_closure/2, verify_native_library/2, native_elf_roots/1, "
             "native_system_platform/2, native_system_architecture/0, "
+            "native_system_observation/2, "
             "elf_requirements/1, elf_requirements/2, release_native_requirements/3, "
             "release_native_observation/3, capture_tool/2, "
             "native_library_closure/2, native_system_inventory/2, reconcile_profile/2, "
@@ -1062,6 +1081,65 @@ native_system_architecture_contract(Root) ->
         end
     end.
 
+native_system_platform_contract(_Root) ->
+    Subject = opendsc_release_inventory_subject,
+    Platform = #{distribution => "ubuntu", release => "26.04", architecture => "amd64"},
+    ?assertEqual(ok, Subject:native_system_platform(Platform, <<
+        "ID=ubuntu\nVERSION_ID=26.04\n"
+    >>)),
+    ?assertEqual(ok, Subject:native_system_platform(Platform, <<
+        "ID=ubuntu\nVERSION_ID=\"26.04\"\n"
+    >>)),
+    UnsupportedPlatforms = [
+        {Platform#{release => "24.04"}, <<"ID=ubuntu\nVERSION_ID=24.04\n">>},
+        {Platform#{distribution => "debian"}, <<"ID=debian\nVERSION_ID=26.04\n">>},
+        {Platform#{architecture => "arm64"}, <<"ID=ubuntu\nVERSION_ID=26.04\n">>},
+        {Platform, <<"ID=ubuntu\nID=debian\nVERSION_ID=26.04\n">>},
+        {Platform, <<"ID=ubuntu\nVERSION_ID=26.04\nVERSION_ID=24.04\n">>},
+        {Platform, <<"ID=ubuntu\n">>}
+    ],
+    lists:foreach(
+        fun({CandidatePlatform, OsRelease}) ->
+            ?assertThrow(
+                {dependency_error, 2, _},
+                Subject:native_system_platform(CandidatePlatform, OsRelease)
+            )
+        end,
+        UnsupportedPlatforms
+    ).
+
+native_system_observation_contract(_Root) ->
+    Subject = opendsc_release_inventory_subject,
+    {ok, [Lock]} = file:consult("config/tooling.lock"),
+    Otp = maps:get(otp_release, Lock),
+    Roots = lists:usort(
+        maps:get(otp_applications, maps:get(rebar, Lock)) ++
+            [Name || {Name, _} <- maps:get(applications, Otp)]
+    ),
+    Build = Subject:build_otp_observation(
+        code:root_dir(), maps:get(version, Otp), maps:get(erts, Otp), Roots
+    ),
+    BuildManifest = maps:get(<<"elf">>, maps:get(<<"erts">>, Build)) ++ lists:append([
+        maps:get(<<"elf">>, App) || App <- maps:get(<<"applications">>, Build)
+    ]),
+    System = Subject:native_system_observation(BuildManifest, BuildManifest),
+    ?assertEqual("ubuntu", maps:get(distribution, System)),
+    ?assertEqual("26.04", maps:get(release, System)),
+    ?assertEqual("amd64", maps:get(architecture, System)),
+    ?assertNotEqual([], maps:get(packages, System)),
+    ?assertNotEqual([], maps:get(libraries, System)),
+    ?assert(lists:all(
+        fun(Package) ->
+            maps:get(name, Package) =/= "" andalso
+                maps:get(version, Package) =/= "" andalso
+                maps:get(source_package, Package) =/= "" andalso
+                maps:get(source_version, Package) =/= ""
+        end,
+        maps:get(packages, System)
+    )),
+    ?assert(maps:get(openssl_provider, System) =/= #{}),
+    ?assert(maps:get(launcher_commands, System) =/= []).
+
 build_otp_observation_contract(Root) ->
     Subject = opendsc_release_inventory_subject,
     Otp = filename:join(Root, "otp"),
@@ -1085,6 +1163,27 @@ build_otp_observation_contract(Root) ->
     ?assertEqual([<<"stdlib">>], maps:get(<<"dependencies">>, Kernel)),
     [Elf] = maps:get(<<"elf">>, maps:get(<<"erts">>, Observation)),
     ?assertEqual(<<"erts-17.1.1/bin/beam.smp">>, maps:get(<<"path">>, Elf)),
+    OtpLock = #{
+        version => "29.1.2",
+        erts => "17.1.1",
+        source_root => "otp_src_29.1.2",
+        source_repository => "https://github.com/erlang/otp.git",
+        source_ref => "OTP-29.1.2",
+        source_revision => lists:duplicate(40, $a),
+        source_sha256 => lists:duplicate(64, $b),
+        applications => [{kernel, "1.0"}, {stdlib, "1.0"}]
+    },
+    Inventory = Subject:build_otp_inventory(OtpLock, [kernel], Otp, undefined),
+    ?assertEqual([<<"erts">>, <<"kernel">>, <<"stdlib">>], lists:sort([
+        maps:get(name, Component) || Component <- Inventory
+    ])),
+    ?assert(lists:all(
+        fun(Component) ->
+            maps:get(artifact_file_count, Component) =/= undefined andalso
+                maps:get(native_requirements_manifest, Component) =/= undefined
+        end,
+        Inventory
+    )),
     ?assertThrow(
         {dependency_error, 1, _},
         Subject:build_otp_observation(Otp, "29.1.3", "17.1.1", [kernel])
@@ -1105,6 +1204,15 @@ native_observation_cli_contract(Root) ->
     Release = filename:join(Root, "release"),
     Output = filename:join(Root, "observation.json"),
     write(Release, "lib/fixture/priv/library.so", elf_fixture()),
+    Native = opendsc_release_inventory_subject:release_native_requirements(
+        Release, undefined, []
+    ),
+    ?assertEqual(<<"observed-elf-dynamic-declarations">>, maps:get(native_requirements_scope, Native)),
+    [NativeEntry] = json:decode(maps:get(native_requirements_manifest, Native)),
+    ?assertEqual(
+        <<"lib/fixture/priv/library.so">>,
+        maps:get(<<"path">>, NativeEntry)
+    ),
     ok = file:write_file(Output, <<"previous">>),
     Run = fun(ReleaseDir, OutputPath, Extra) ->
         Port = open_port({spawn_executable, os:find_executable("escript")}, [
@@ -2649,7 +2757,14 @@ build_runtime_contract(Otp, Archive, Lock) ->
     ?assertEqual(2, length(maps:get(dependencies, Kernel))),
     [Runtime] = [C || C <- Components, maps:get(name, C) =:= <<"erts">>],
     ?assertEqual(<<"4">>, maps:get(artifact_file_count, Runtime)),
-    ?assertThrow({dependency_error, 2, _}, Run(maps:remove(build_runtime, Input))),
+    ObservedComponents = Run(maps:remove(build_runtime, Input)),
+    ?assertEqual(3, length(ObservedComponents)),
+    ?assertEqual(
+        ok,
+        opendsc_release_inventory_subject:validate_graph(
+            #{profile => test, components => ObservedComponents}, test
+        )
+    ),
     lists:foreach(
         fun(Relocations) ->
             ?assertThrow(
@@ -3284,6 +3399,14 @@ root_contract(Release, Graph) ->
     ?assertEqual(true, maps:get(shipped, C)),
     ?assertEqual(4, length(maps:get(dependencies, C))),
     ?assertEqual(integer_to_binary(length(Files)), maps:get(artifact_file_count, C)),
+    ObservedRoot = opendsc_release_inventory_subject:release_root(
+        Release, "0.1.0", undefined, maps:get(components, Graph), ProjectSource
+    ),
+    ?assertEqual(maps:get(integrity, C), maps:get(integrity, ObservedRoot)),
+    ?assertEqual(
+        maps:get(artifact_file_count, C),
+        maps:get(artifact_file_count, ObservedRoot)
+    ),
     Joined = Graph#{components => maps:get(components, Graph) ++ [C]},
     ?assertEqual(ok, opendsc_release_inventory_subject:validate_graph(Joined, test)),
     Bom = opendsc_release_inventory_subject:bom(Joined, #{resolved => fixture}),

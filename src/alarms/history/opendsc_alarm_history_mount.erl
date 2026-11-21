@@ -101,13 +101,25 @@ parse_line(Line) ->
             error
     end.
 
-valid_mount_root(<<"nsfs">>, <<"net:[", Rest/binary>> = Root) when byte_size(Rest) > 0 ->
-    case binary:last(Rest) of
-        $] -> digits(binary:part(Rest, 0, byte_size(Rest) - 1));
-        _ -> valid_path(Root)
-    end;
+valid_mount_root(<<"nsfs">>, Root) ->
+    valid_namespace_root(Root) orelse valid_path(Root);
 valid_mount_root(_, Root) ->
     valid_path(Root).
+
+valid_namespace_root(<<"net:[", Rest/binary>>) ->
+    valid_namespace_root_id(Rest);
+valid_namespace_root(<<"mnt:[", Rest/binary>>) ->
+    valid_namespace_root_id(Rest);
+valid_namespace_root(_) ->
+    false.
+
+valid_namespace_root_id(Rest) when byte_size(Rest) > 0 ->
+    case binary:last(Rest) of
+        $] -> digits(binary:part(Rest, 0, byte_size(Rest) - 1));
+        _ -> false
+    end;
+valid_namespace_root_id(_) ->
+    false.
 
 digits(<<>>) -> false;
 digits(Value) -> lists:all(fun(C) -> C >= $0 andalso C =< $9 end, binary_to_list(Value)).

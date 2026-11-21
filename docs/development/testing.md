@@ -137,6 +137,29 @@ Dependency inventories must include runtime, build, documentation, and test
 groups; unsupported identities, incomplete inventories, scanner failures, and
 unavailable advisory services are errors, not clean results.
 
+## Dependency candidate validation
+
+Candidate updates use the existing `rebar.lock`, `config/tooling.lock`,
+`.tool-versions`, native/build/release manifests and both Rebar profiles.
+Run the focused candidate contracts with:
+
+```sh
+rebar3 eunit --module=opendsc_update_tests
+```
+
+The suite exercises exact candidate revision, OTP/Ubuntu/new-release
+observation, unsupported and mismatched inputs, partial-output preservation,
+candidate audit/BOM reconciliation and no direct-main/auto-merge behavior.
+Passing it proves test and command contracts only; it does not prove a real
+candidate, hosted proposal or publication.
+
+Before a candidate can be proposed, verify the exact candidate revision is
+clean, assemble a release in the run-specific `REBAR_BASE_DIR`, generate
+default/test inventories and BOMs, run both audits, and retain the reports and
+BOM evidence. A vulnerable, errored or inconsistent audit prevents push and
+proposal publication. Pending findings with no official patch remain documented
+and visible; they do not become clean merely to permit publication.
+
 ## Documentation site and Pages publication
 
 Build and inspect the complete ExDoc site locally after the required

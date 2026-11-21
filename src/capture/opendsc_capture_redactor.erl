@@ -285,6 +285,7 @@ avp_info(Dictionary, Code, VendorId, Policy) ->
 
 %% Classifications are bound to dictionary identity, not just an AVP name.
 sensitivity(1, undefined, 'User-Name', 'UTF8String') -> subscriber_id;
+sensitivity(33, undefined, 'Proxy-State', 'OctetString') -> profile;
 sensitivity(263, undefined, 'Session-Id', 'UTF8String') -> public;
 sensitivity(264, undefined, 'Origin-Host', 'DiameterIdentity') -> public;
 sensitivity(268, undefined, 'Result-Code', 'Unsigned32') -> public;

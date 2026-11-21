@@ -262,16 +262,20 @@ launch(Command, Args, Deadline, Wait) ->
             try
                 collect(Port, Deadline, [], 0)
             after
-                case erlang:port_info(Port) of
-                    undefined -> ok;
-                    _ -> erlang:port_close(Port)
-                end
+                close_port(Port)
             end
     catch
         error:badarg -> {error, audit_failure};
         error:system_limit -> {error, audit_failure};
         error:enoent -> {error, audit_failure};
         error:eacces -> {error, audit_failure}
+    end.
+
+close_port(Port) ->
+    try erlang:port_close(Port) of
+        _ -> ok
+    catch
+        error:badarg -> ok
     end.
 
 collect(Port, Deadline, Chunks, Size) ->

@@ -354,7 +354,7 @@ online_backup_uses_authenticated_loopback_rpc_without_sending_key_bytes(_Config)
         KeyFile = filename:join(Directory, "backup.key"),
         Output = filename:join(Directory, "backup.odsc"),
         CookieFile = filename:join(Home, ".erlang.cookie"),
-        CliPath = filename:join([repository_root(), "_build", "cli", "opendsc-backup"]),
+        CliPath = filename:join([build_root(), "cli", "opendsc-backup"]),
         StubPath = filename:join([
             repository_root(), "test", "fixtures", "f11", "online_rpc", "opendsc_backup.erl"
         ]),
@@ -549,6 +549,12 @@ flip_byte(Binary, Offset) ->
 
 repository_root() ->
     opendsc_config_test_support:repository_root().
+
+build_root() ->
+    case os:getenv("REBAR_BASE_DIR") of
+        false -> filename:join(repository_root(), "_build");
+        Base -> filename:absname(Base)
+    end.
 
 run_online_cli(CliPath, Home, ReleaseRoot, Bootstrap, Peers, State, KeyFile, Output, Node) ->
     Args = [

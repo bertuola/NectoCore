@@ -16,7 +16,9 @@ are in progress. F18 S13/S13' dictionary, routing, synthetic backend and
 privacy-redaction work is also in progress; its dependencies and acceptance
 gates remain open.
 F2 inventory checks pass, but its dependency audits report vulnerabilities.
-F2, F8, F10, and F11 feature-specific acceptance gates remain open. The roadmap
+F2, F8, and F11 feature-specific acceptance gates remain open. F10 T071/T072
+pass under an explicit OSV audit waiver; retained audit findings are not represented
+as clean. The roadmap
 plans three roles, selectable per Diameter application and realm:
 
 - **Relay agent**: F1 exchanges capabilities and maintains peers; F3 adds realm routes to an eligible admitted peer. F6 adds typed decoding only for configured AVP rules, without rewriting payloads. F10 adds a local runtime configuration API, pending acceptance.

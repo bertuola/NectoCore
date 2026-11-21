@@ -5259,3 +5259,104 @@ reported normalized SHA-256
 The archives are in `hex-post-rebase-validation-1`. This separate validation
 does not establish a successful integrated coordinator run, project release
 provenance, complete inventory or audit; T279-T281 remain open.
+
+The corrected coordinator was then run on clean project revision
+`105217545e6cf4011dc488800fdc7dfb30b59454` with the same retained builder
+image and snapshot. Its two OTP, Elixir and Hex builds matched the normalized
+hashes above; `otp-build.json` and the separate logs and outputs are retained
+in `native-toolchain-post-rebase-2`. The report explicitly records that
+inventory, independent provenance and audit are incomplete. The initial
+attempt to start a follow-on isolated project build was denied because command
+approval was unavailable.
+
+On retry, two separate project-build containers used the corresponding OTP,
+Elixir and Hex outputs and fresh dependency caches. Both succeeded, with relx
+warnings about unavailable Elixir source files. Their normalized release
+archives matched SHA-256
+`d39dc867a2d62681bdb76a28c9c88a808f836e87b44b0b7dd61b806e16432b35`,
+and their before/after lock digests matched. Logs, inputs, outputs and caches
+are retained in `project-build-post-rebase-1`. The command to compare the
+dependency-cache archive hashes was denied because interactive approval was
+unavailable, so cache reconciliation has not been verified. These exploratory
+builds share a builder image and are not managed project-build provenance,
+complete inventory or audit evidence. T279-T281 remain open.
+
+The project-build helper now emits `cache-archives.sha256` on successful
+builds, with separate relative paths for the Hex and rebar3 archives. A
+focused fixture verified independent-run equality, package-cache drift
+detection even when release archives match, missing-archive refusal, and
+verification against retained cache bytes. The helper also hashes all three
+lock files before and after resolution, including `config/tooling.lock`.
+
+The managed coordinator accepts `--rebar3 /absolute/path/to/rebar3` together
+with `--elixir-dir` and `--hex-dir` for future project reproduction. It checks
+the rebar3 binary against `config/tooling.lock`, runs the project build in two
+separate containers with their corresponding toolchains, and compares
+release, lock, cache, and lock-reconciliation report digests before writing
+its report. It resolves all three Mix environments and reconciles every
+rebar.lock and Mix.lock package archive against its outer digest and embedded
+CHECKSUM against both `config/tooling.lock` runtime/management pins; missing,
+extra, malformed, tampered, or cross-lock-disagreeing archives fail closed.
+It also recomputes cache manifests from retained cache bytes on the host.
+Fixtures cover these failure paths and report suppression.
+The containers need package repository access and start with empty caches.
+No managed project build has yet run on a clean revision. This evidence does
+not establish independent native provenance, complete BOMs, or audit results;
+T279-T281 remain open.
+
+On 2026-11-20, native inventory platform selection now reads the host's
+`/etc/os-release` and dpkg/machine architecture rather than assigning a fixed
+platform label. It still accepts only Ubuntu 26.04 amd64; Ubuntu 24.04,
+other distributions, malformed/duplicate identity fields and unsupported
+architectures fail closed. Native package inventory evidence now cites the
+observed OS identity, installed package database, loader cache and artifact
+paths instead of a nonexistent static `native_system` lock entry. Missing
+build-runtime, root-file, native-requirement and ERTS-file lock entries can
+now be derived from the actual OTP/release trees; the resulting OTP application,
+ERTS, root-file and ELF manifests are validated against the observed artifacts.
+T279's platform, mismatch, missing-evidence, candidate-BOM and audit-failure
+contracts are complete.
+
+Each isolated project release build now emits a native observation containing
+its release and OTP ELF manifests, Ubuntu/dpkg identity, native libraries and
+source-attributed packages. The coordinator requires Ubuntu 26.04 amd64, checks
+the evidence shape, records the report digest and rejects differing reports
+between the two builds. It also checks unique package/library identities,
+non-empty source package/version attribution, package ownership of observed
+libraries, and that release-level package/library closure is included in the
+broader native-system closure. It validates release ELF paths against the
+release file manifest and checks the OpenSSL provider, NSS configuration,
+launcher commands and their resolved library/package closure. Fixture controls
+verify unsupported-platform rejection, package-observation drift, missing
+source identity, duplicate package identity, mismatched library ownership and
+an ELF path outside the release manifest. These reports explicitly remain
+`complete_inventory=false` and `audit_performed=false`; the fixture results
+are not a clean revision-bound managed build or independent provenance proof.
+The targeted
+`ERL_FLAGS='+S 1:1 +A 0' rebar3 eunit --generator=opendsc_update_tests:native_otp_builder_rejects_mismatched_builds_test_`
+passed after adding those consistency checks, including duplicate package
+identity rejection and suppression of the final report on invalid evidence.
+
+`ERL_FLAGS='+S 1:1 +A 0' rebar3 eunit --module=opendsc_release_inventory_tests`
+passed 21 tests, including synthetic platform rejection cases and a real
+Ubuntu 26.04 observation of installed OTP ELF dependencies, native package
+versions/source identities, launcher commands and OpenSSL provider. The
+candidate/reconciliation suite
+(`ERL_FLAGS='+S 1:1 +A 0' rebar3 eunit --module=opendsc_update_tests`) passed
+65 tests, including managed per-build native-observation mismatch controls.
+These are local tests and current-host observations, not a clean revision-bound
+managed release, independent full native/build/release reconciliation,
+both-profile inventory, or all-group audit. T279 is complete; T280, T281 and
+T010 remain open.
+
+On 2026-11-20, `ERL_FLAGS='+S 1:1 +A 0' rebar3 release` assembled a release
+on the local Ubuntu 26.04 amd64 host. Running
+`escript scripts/dependencies.escript native-observation --release-dir
+_build/default/rel/opendsc --output _build/native-platform-observation.json
+--build-otp current` observed 2,467 release files, 20 ELF inputs, 9 libraries
+and 7 source-attributed native packages. The release manifest digest was
+`9a3412a772d42e989dc8d96f3c47a533c6f8197a171f1583a85db6e3589d7d15`.
+The report has no revision attribution and explicitly retains
+`complete_inventory=false` and `audit_performed=false`; this single local
+build is exploratory evidence, not independent reconciliation or T281
+acceptance.
