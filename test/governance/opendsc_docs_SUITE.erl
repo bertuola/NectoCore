@@ -1160,7 +1160,8 @@ source_files() ->
 source_application_modules() ->
     {ok, ApplicationModules} = application:get_key(opendsc, modules),
     GeneratedDictionaries = [
-        etsi, opendsc_s6a_r19, opendsc_s13_r19, rfc4004_mip, rfc7683_oc, rfc8583
+        etsi, opendsc_cx_r19, opendsc_s6a_r19, opendsc_s13_r19, rfc4004_mip, rfc7683_oc, rfc7944,
+        rfc8583
     ],
     lists:sort([
         Module
@@ -1498,6 +1499,7 @@ validate_schema(Schema, Modules) when is_list(Schema) ->
             sctp_parameter_sets,
             <<"peers[].diameter_host">>,
             <<"peers[].diameter_realm">>,
+            <<"peers[].cx_transit">>,
             <<"peers[].s6a_node_type">>,
             <<"peers[].port">>,
             routes,

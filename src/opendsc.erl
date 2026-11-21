@@ -527,6 +527,14 @@ application_request_code(Dictionary, Command, ApplicationId) ->
     end.
 
 encode_application_request(Dictionary, ApplicationId, Message) ->
+    case ApplicationId =:= 16777216 andalso not valid_cx_originated_request(Message) of
+        true ->
+            {error, invalid_message};
+        false ->
+            encode_application_request_message(Dictionary, ApplicationId, Message)
+    end.
+
+encode_application_request_message(Dictionary, ApplicationId, Message) ->
     try diameter_codec:encode(Dictionary, Message) of
         #diameter_packet{bin = Wire} when is_binary(Wire) ->
             Packet = diameter_codec:decode(Dictionary, Wire),
@@ -535,6 +543,11 @@ encode_application_request(Dictionary, ApplicationId, Message) ->
                     case ApplicationId of
                         16777251 ->
                             case opendsc_s6a_validation:validate(Packet, request) of
+                                ok -> {ok, Packet};
+                                {error, #{result_code := Code}} -> {error, {invalid_message, Code}}
+                            end;
+                        16777216 ->
+                            case opendsc_cx_validation:validate(Packet, request, proxy) of
                                 ok -> {ok, Packet};
                                 {error, #{result_code := Code}} -> {error, {invalid_message, Code}}
                             end;
@@ -548,6 +561,33 @@ encode_application_request(Dictionary, ApplicationId, Message) ->
         error:badarg -> {error, invalid_message};
         error:function_clause -> {error, invalid_command};
         error:{badmatch, _} -> {error, invalid_message}
+    end.
+
+valid_cx_originated_request([Command | Avps]) when is_map(Avps) ->
+    has_nonempty_binary('Destination-Host', Avps) andalso
+        valid_cx_push_fields(Command, Avps);
+valid_cx_originated_request(_) ->
+    false.
+
+valid_cx_push_fields('RTR', Avps) ->
+    has_nonempty_binary('User-Name', Avps) andalso maps:is_key('Deregistration-Reason', Avps);
+valid_cx_push_fields('PPR', Avps) ->
+    has_nonempty_binary('User-Name', Avps) andalso
+        has_nonempty_value('User-Data', Avps);
+valid_cx_push_fields(_, _) ->
+    true.
+
+has_nonempty_binary(Key, Avps) ->
+    case maps:get(Key, Avps, undefined) of
+        Value when is_binary(Value), byte_size(Value) > 0 -> true;
+        _ -> false
+    end.
+
+has_nonempty_value(Key, Avps) ->
+    case maps:get(Key, Avps, undefined) of
+        Value when is_binary(Value), byte_size(Value) > 0 -> true;
+        [Value | _] when is_binary(Value), byte_size(Value) > 0 -> true;
+        _ -> false
     end.
 
 valid_application_request(

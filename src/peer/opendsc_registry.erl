@@ -60,6 +60,7 @@
     routing_peer/3,
     routing_owners/1,
     routing_context/1,
+    routing_transport/1,
     peer_process_context/0,
     peer_snapshot/3,
     transport_context/1,
@@ -142,6 +143,9 @@ routing_owners(Id) -> gen_server:call(?MODULE, {routing_owners, Id}).
 -doc "Snapshot only allowlisted ingress diagnostics for request-local late-failure observations; never return connectivity or payload state. Introduced in 0.1.0. Unreleased F3 addition.".
 -spec routing_context(diameter:peer_ref()) -> map().
 routing_context(Owner) -> gen_server:call(?MODULE, {routing_context, Owner}).
+-doc "Return the observed transport for a registered owner, or undefined if unknown. Introduced in 0.1.0.".
+-spec routing_transport(diameter:peer_ref()) -> tcp | sctp | undefined.
+routing_transport(Owner) -> gen_server:call(?MODULE, {routing_transport, Owner}).
 -doc "Return the current caller's admitted peer context for assigning its internal process label. Introduced in 0.1.0.".
 -spec peer_process_context() -> map().
 peer_process_context() -> gen_server:call(?MODULE, peer_process_context).
@@ -194,7 +198,9 @@ path_context(Transport, Address) ->
 -doc "Emit a routing observation with the actual ingress connection context and safe message fields. Introduced in 0.1.0. Unreleased F3 addition.".
 -spec routing_event(diameter:peer_ref(), binary(), map()) -> ok.
 routing_event(Owner, Event, Fields) ->
-    gen_server:call(?MODULE, {routing_event, Owner, Event, Fields, opendsc_trace:current_context()}).
+    gen_server:call(
+        ?MODULE, {routing_event, Owner, Event, Fields, opendsc_trace:current_context()}
+    ).
 -doc "Stage a configured peer definition and return synchronous transport-start metadata for its generation. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec stage_peer(reference(), opendsc_config:peer(), term()) -> {ok, map()} | {error, atom()}.
 stage_peer(ChangeId, Peer, Revision) ->
@@ -258,6 +264,7 @@ init({C, Peers}) ->
 init(Peers) ->
     proc_lib:set_label(peer_registry),
     {ok, #{
+        state_version => 2,
         table => ets:new(?MODULE, [set, private, {read_concurrency, true}]),
         peers => Peers,
         config => #{},
@@ -326,7 +333,8 @@ handle_call({peer_snapshot, Peers, Revisions, Live}, _, S) ->
         bind_device,
         sctp_parameters,
         local_identity,
-        s6a_node_type
+        s6a_node_type,
+        cx_transit
     ],
     Views = [
         #{
@@ -406,6 +414,9 @@ handle_call({routing_event, Owner, Event, Fields, TraceContext}, _, S) ->
 handle_call({routing_context, Owner}, _, S) ->
     C = lookup(maps:get(table, S), {owner, Owner}),
     {reply, diagnostic_context(C), S};
+handle_call({routing_transport, Owner}, _, S) ->
+    C = lookup(maps:get(table, S), {owner, Owner}),
+    {reply, maps:get(transport_protocol, C, undefined), S};
 handle_call(peer_process_context, {Owner, _}, S) ->
     C = lookup(maps:get(table, S), {owner, Owner}),
     {reply, diagnostic_context(C), S};
@@ -495,6 +506,7 @@ handle_call({begin_owner, Owner, Ref, Type, StartMetadata}, _, S) ->
                             Base = maps:merge(
                                 maps:merge(C, Generation),
                                 #{
+                                    record_version => 2,
                                     ref => Ref,
                                     type => Type,
                                     owner => Owner,
@@ -570,7 +582,7 @@ handle_call({sctp_accepted, Transport}, _, S) ->
     end;
 handle_call({socket_failed, Tcp, R}, _, S) ->
     T = maps:get(table, S),
-    C = (lookup(T, {tcp, Tcp}))#{connect_error => R},
+    C = (lookup(T, {tcp, Tcp}))#{record_version => 2, connect_error => R},
     true = ets:insert(T, {{tcp, Tcp}, C}),
     case C of
         #{owner := _} ->
@@ -628,6 +640,7 @@ handle_call({endpoints, Tcp, Socket, Local, LPort, Remote, RPort}, _, S) ->
             _ -> #{}
         end,
     C = Base#{
+        record_version => 2,
         tcp => Tcp,
         socket => Socket,
         transport_protocol => tcp,
@@ -715,9 +728,7 @@ handle_call({admit, Owner, Host, Realm}, _, S) ->
                             {false, [_ | _]} ->
                                 wrong_direction;
                             {false, []} ->
-                                case
-                                    lists:any(fun(P) -> known_address(P, C) end, CandidatePeers)
-                                of
+                                case lists:any(fun(P) -> known_address(P, C) end, CandidatePeers) of
                                     true -> identity_mismatch;
                                     false -> unknown_address
                                 end
@@ -803,9 +814,10 @@ handle_call({disconnect, Tcp, Direction, Request, Hop, End, Cause}, _, S) ->
             _ ->
                 C
         end,
-    true = ets:insert(T, {{tcp, Tcp}, Updated}),
-    case maps:find(owner, Updated) of
-        {ok, Owner} -> true = ets:insert(T, {{owner, Owner}, Updated});
+    Versioned = Updated#{record_version => 2},
+    true = ets:insert(T, {{tcp, Tcp}, Versioned}),
+    case maps:find(owner, Versioned) of
+        {ok, Owner} -> true = ets:insert(T, {{owner, Owner}, Versioned});
         error -> ok
     end,
     {reply, ok, S};
@@ -1194,7 +1206,33 @@ handle_info(_, S) ->
 -doc "Terminate without introducing a second cleanup path; the service coordinates socket teardown. Returns ok. This is the gen_server callback. Introduced in 0.1.0.".
 terminate(_, _) -> ok.
 -doc "Preserve registry state across a code change. This is the gen_server callback. Introduced in 0.1.0.".
-code_change(_, S, _) -> {ok, S}.
+code_change(_, #{state_version := 2} = S, _) ->
+    {ok, S};
+code_change(_, #{state_version := Version}, _) ->
+    {error, {unsupported_state_version, Version}};
+code_change(_, #{table := T} = S, _) ->
+    Connections = [
+        {Key, Record}
+     || {Key = {Kind, _}, Record} <- ets:tab2list(T),
+        Kind =:= owner orelse Kind =:= tcp
+    ],
+    case
+        lists:all(
+            fun({_, Record}) ->
+                is_map(Record) andalso lists:member(maps:get(record_version, Record, 2), [2])
+            end,
+            Connections
+        )
+    of
+        true ->
+            true = ets:insert(T, [
+                {Key, Record#{record_version => 2}}
+             || {Key, Record} <- Connections
+            ]),
+            {ok, S#{state_version => 2}};
+        false ->
+            {error, unsupported_connection_record_version}
+    end.
 
 terminal_observed(#{owner := _, tcp := _} = C) ->
     _ = erlang:send_after(1000, self(), {evict, C}),
@@ -1768,6 +1806,7 @@ identity_matches(P, H, R) ->
 record_sctp_endpoints(Pid, Socket, Locals, LPort, Remotes, RPort, Device, Existing, S) ->
     T = maps:get(table, S),
     C0 = Existing#{
+        record_version => 2,
         tcp => Pid,
         socket => Socket,
         transport => sctp,

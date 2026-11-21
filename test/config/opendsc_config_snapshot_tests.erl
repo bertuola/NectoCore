@@ -71,6 +71,28 @@ captured_reference_survives_later_commits_test() ->
         ?assertNotEqual(maps:get(routing, Captured), maps:get(routing, persistent_term:get(?KEY)))
     end).
 
+legacy_manager_upgrade_retains_published_peers_and_rollback_test() ->
+    with_manager(fun() ->
+        {ok, Original} = opendsc_config:snapshot(),
+        {ok, #{version := 2}} = opendsc_config:apply(1, doc([<<"c.example.net">>])),
+        {ok, Before} = opendsc_config:snapshot(),
+        _ = sys:replace_state(opendsc_config, fun(State) -> maps:remove(state_version, State) end),
+        ok = sys:suspend(opendsc_config),
+        try
+            ok = sys:change_code(opendsc_config, opendsc_config, legacy, [])
+        after
+            ok = sys:resume(opendsc_config)
+        end,
+        ?assertEqual({ok, Before}, opendsc_config:snapshot()),
+        ?assertEqual(maps:get(peer_revisions, Original), maps:get(peer_revisions, Before)),
+        ?assertMatch({ok, #{version := 3, rollback_source := 1}}, opendsc_config:rollback(2, 1)),
+        {ok, Restored} = opendsc_config:snapshot(),
+        ?assertEqual(
+            maps:get(peers, maps:get(operational, Original)),
+            maps:get(peers, maps:get(operational, Restored))
+        )
+    end).
+
 peer_revisions_are_stable_for_unchanged_definitions_test() ->
     {ok, Operational, _} = opendsc_config_schema:decode(doc([]), #{
         primary_identity => <<"opendsc.example.net">>
@@ -89,6 +111,30 @@ peer_revisions_are_stable_for_unchanged_definitions_test() ->
         maps:get(<<"out">>, maps:get(peer_revisions, Same)),
         maps:get(<<"out">>, maps:get(peer_revisions, Changed))
     ).
+
+cx_transit_change_retires_peer_revision_test() ->
+    {ok, Operational, _} = opendsc_config_schema:decode(doc([]), #{
+        primary_identity => <<"opendsc.example.net">>
+    }),
+    Bootstrap = default_bootstrap(),
+    {ok, First} = opendsc_config:prepare_snapshot(1, Operational, Bootstrap, undefined),
+    Peer = hd(maps:get(peers, Operational)),
+    Designated = Operational#{peers => [Peer#{cx_transit => true}]},
+    {ok, Second} = opendsc_config:prepare_snapshot(2, Designated, Bootstrap, First),
+    {ok, Third} = opendsc_config:prepare_snapshot(3, Operational, Bootstrap, Second),
+    Revision = fun(Snapshot) -> maps:get(<<"out">>, maps:get(peer_revisions, Snapshot)) end,
+    ?assertNotEqual(Revision(First), Revision(Second)),
+    ?assertNotEqual(Revision(Second), Revision(Third)).
+
+cx_transit_invalid_update_is_atomic_test() ->
+    with_manager(fun() ->
+        {ok, Before} = opendsc_config:snapshot(),
+        [Peer] = maps:get(<<"peers">>, doc([])),
+        Invalid = (doc([]))#{<<"peers">> := [Peer#{<<"cx_transit">> => <<"true">>}]},
+        ?assertMatch({error, #{outcome := rejected}}, opendsc_config:apply(1, Invalid)),
+        ?assertEqual(Before, persistent_term:get(?KEY)),
+        ?assertEqual({ok, Before}, opendsc_config:snapshot())
+    end).
 
 policy_compilation_publishes_with_the_matching_generation_test() ->
     with_manager(fun() ->

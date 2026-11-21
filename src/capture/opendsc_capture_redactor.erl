@@ -37,28 +37,31 @@ redact(_, _, _) ->
     {error, invalid_input}.
 
 decode_and_redact(Dictionary, Bin, Mode) ->
-    try diameter_codec:decode(Dictionary, Bin) of
+    try decode_packet(Dictionary, Bin) of
         #diameter_packet{
             header = #diameter_header{
                 application_id = ApplicationId,
                 cmd_code = CommandCode,
-                is_request = IsRequest
+                is_request = IsRequest,
+                is_error = IsError
             },
             errors = []
         } ->
             IsS13Ecr = ApplicationId =:= 16777252 andalso CommandCode =:= 324 andalso IsRequest,
+            Policy = capture_policy(Dictionary, ApplicationId, CommandCode, IsRequest, IsError),
             case
                 rewrite_avps(
                     Dictionary,
                     binary:part(Bin, 20, byte_size(Bin) - 20),
                     Mode,
                     false,
-                    IsS13Ecr
+                    IsS13Ecr,
+                    Policy
                 )
             of
                 {ok, RedactedBody} ->
                     Redacted = <<(binary:part(Bin, 0, 20))/binary, RedactedBody/binary>>,
-                    case diameter_codec:decode(Dictionary, Redacted) of
+                    case decode_packet(Dictionary, Redacted) of
                         #diameter_packet{errors = []} -> {ok, Redacted};
                         _ -> {error, encode_failed}
                     end;
@@ -72,23 +75,70 @@ decode_and_redact(Dictionary, Bin, Mode) ->
             {error, malformed_packet}
     end.
 
-rewrite_avps(_Dictionary, <<>>, _Mode, _ForceMask, _IsS13Ecr) ->
+decode_packet(Dictionary, Bin) ->
+    case diameter_codec:decode_header(Bin) of
+        #diameter_header{application_id = 16777216, is_error = true, is_request = false} ->
+            diameter_codec:decode(
+                {diameter_gen_base_rfc6733, Dictionary},
+                #{decode_format => record, string_decode => true, strict_mbit => true, rfc => 6733},
+                Bin
+            );
+        _ ->
+            diameter_codec:decode(Dictionary, Bin)
+    end.
+
+capture_policy(Dictionary, 16777216, Command, false, true) when
+    (Dictionary =:= opendsc_cx_r19 orelse Dictionary =:= ts29229_cx),
+    Command >= 300,
+    Command =< 305
+->
+    {cx, 'answer-message'};
+capture_policy(Dictionary, 16777216, Command, IsRequest, _IsError) when
+    (Dictionary =:= opendsc_cx_r19 orelse Dictionary =:= ts29229_cx),
+    Command >= 300,
+    Command =< 305
+->
+    {cx, Dictionary:msg_name(Command, IsRequest)};
+capture_policy(Dictionary, 16777216, _Command, _IsRequest, _IsError) when
+    Dictionary =:= opendsc_cx_r19; Dictionary =:= ts29229_cx
+->
+    {cx, invalid};
+capture_policy(_Dictionary, _ApplicationId, _Command, _IsRequest, _IsError) ->
+    legacy.
+
+rewrite_avps(_Dictionary, <<>>, _Mode, _ForceMask, _IsS13Ecr, _Policy) ->
     {ok, <<>>};
-rewrite_avps(Dictionary, Bin, Mode, ForceMask, IsS13Ecr) ->
+rewrite_avps(Dictionary, Bin, Mode, ForceMask, IsS13Ecr, Policy) ->
     case split_avp(Bin) of
         {ok, Code, VendorId, AvpHeader, Data, Padding, Tail} ->
-            case avp_info(Dictionary, Code, VendorId) of
+            case avp_info(Dictionary, Code, VendorId, Policy) of
                 {ok, Name, Type} ->
                     case
                         rewrite_classified(
-                            Dictionary, Code, VendorId, Name, Type, Data, Mode, ForceMask, IsS13Ecr
+                            Dictionary,
+                            Code,
+                            VendorId,
+                            Name,
+                            Type,
+                            Data,
+                            Mode,
+                            ForceMask,
+                            IsS13Ecr,
+                            Policy
                         )
                     of
                         {ok, RedactedData} ->
-                            case rewrite_avps(Dictionary, Tail, Mode, ForceMask, IsS13Ecr) of
+                            case
+                                rewrite_avps(Dictionary, Tail, Mode, ForceMask, IsS13Ecr, Policy)
+                            of
                                 {ok, RedactedTail} ->
+                                    SafePadding =
+                                        case Policy of
+                                            {cx, _} -> binary:copy(<<0>>, byte_size(Padding));
+                                            legacy -> Padding
+                                        end,
                                     {ok,
-                                        <<AvpHeader/binary, RedactedData/binary, Padding/binary,
+                                        <<AvpHeader/binary, RedactedData/binary, SafePadding/binary,
                                             RedactedTail/binary>>};
                                 {error, _} = Error ->
                                     Error
@@ -103,13 +153,20 @@ rewrite_avps(Dictionary, Bin, Mode, ForceMask, IsS13Ecr) ->
             Error
     end.
 
-rewrite_classified(Dictionary, Code, VendorId, Name, Type, Data, Mode, ForceMask, IsS13Ecr) ->
-    case sensitivity(Code, VendorId, Name, Type) of
+rewrite_classified(Dictionary, Code, VendorId, Name, Type, Data, Mode, ForceMask, IsS13Ecr, Policy) ->
+    Class =
+        case Policy of
+            {cx, Parent} ->
+                opendsc_capture_cx:classify(Dictionary, Parent, Code, VendorId, Name, Type);
+            legacy ->
+                sensitivity(Code, VendorId, Name, Type)
+        end,
+    case Class of
         unclassified ->
             {error, unclassifiable_avp};
-        Class ->
+        _ ->
             MustMask = ForceMask orelse (IsS13Ecr andalso s13_sensitive(Code, VendorId, Name)),
-            rewrite_value(Dictionary, Type, Data, Mode, MustMask, Class, IsS13Ecr)
+            rewrite_value(Dictionary, Name, Type, Data, Mode, MustMask, Class, IsS13Ecr, Policy)
     end.
 
 split_avp(
@@ -142,43 +199,83 @@ split_avp(
 split_avp(_) ->
     {error, malformed_avp}.
 
-rewrite_value(Dictionary, 'Grouped', Data, Mode, ForceMask, Class, IsS13Ecr) ->
+rewrite_value(Dictionary, Name, 'Grouped', Data, Mode, ForceMask, Class, IsS13Ecr, Policy) ->
+    NextPolicy =
+        case Policy of
+            {cx, _} -> {cx, Name};
+            legacy -> legacy
+        end,
     rewrite_avps(
         Dictionary,
         Data,
         Mode,
         ForceMask orelse Class =:= profile orelse Class =:= authentication,
-        IsS13Ecr
+        IsS13Ecr,
+        NextPolicy
     );
-rewrite_value(_Dictionary, _Type, Data, _Mode, _ForceMask, Class, _IsS13Ecr) when
+rewrite_value(
+    _Dictionary, _Name, 'DiameterURI', Data, _Mode, false, profile, _IsS13Ecr, {cx, _}
+) when is_binary(Data), byte_size(Data) >= 7 ->
+    {ok, <<"aaa://", (binary:copy(<<"x">>, byte_size(Data) - 6))/binary>>};
+rewrite_value(_Dictionary, _Name, _Type, Data, _Mode, _ForceMask, Class, _IsS13Ecr, _Policy) when
     is_binary(Data),
     (Class =:= authentication orelse Class =:= profile orelse Class =:= ue_network orelse
         Class =:= location)
 ->
     {ok, binary:copy(<<0>>, byte_size(Data))};
-rewrite_value(_Dictionary, _Type, Data, masked, _ForceMask, subscriber_id, _IsS13Ecr) when
+rewrite_value(
+    _Dictionary, _Name, _Type, Data, masked, _ForceMask, subscriber_id, _IsS13Ecr, _Policy
+) when
     is_binary(Data)
 ->
     {ok, binary:copy(<<0>>, byte_size(Data))};
 rewrite_value(
-    _Dictionary, _Type, Data, unmasked_subscriber_ids, _ForceMask, subscriber_id, true
+    _Dictionary,
+    _Name,
+    _Type,
+    Data,
+    unmasked_subscriber_ids,
+    _ForceMask,
+    subscriber_id,
+    true,
+    _Policy
 ) when is_binary(Data) ->
     {ok, binary:copy(<<0>>, byte_size(Data))};
 rewrite_value(
-    _Dictionary, _Type, Data, unmasked_subscriber_ids, true, subscriber_id, _IsS13Ecr
+    _Dictionary,
+    _Name,
+    _Type,
+    Data,
+    unmasked_subscriber_ids,
+    true,
+    subscriber_id,
+    _IsS13Ecr,
+    {cx, _}
+) when is_binary(Data) ->
+    {ok, binary:copy(<<0>>, byte_size(Data))};
+rewrite_value(
+    _Dictionary, _Name, _Type, Data, unmasked_subscriber_ids, true, subscriber_id, _IsS13Ecr, legacy
 ) when
     is_binary(Data)
 ->
     {ok, Data};
-rewrite_value(_Dictionary, _Type, Data, _Mode, true, _Class, _IsS13Ecr) when is_binary(Data) ->
+rewrite_value(_Dictionary, _Name, _Type, Data, _Mode, true, _Class, _IsS13Ecr, _Policy) when
+    is_binary(Data)
+->
     {ok, binary:copy(<<0>>, byte_size(Data))};
-rewrite_value(_Dictionary, _Type, Data, _Mode, false, _Class, _IsS13Ecr) when is_binary(Data) ->
+rewrite_value(_Dictionary, _Name, _Type, Data, _Mode, false, _Class, _IsS13Ecr, _Policy) when
+    is_binary(Data)
+->
     {ok, Data}.
 
-avp_info(Dictionary, Code, VendorId) ->
+avp_info(Dictionary, Code, VendorId, Policy) ->
     try Dictionary:avp_name(Code, VendorId) of
-        {Name, Type} when is_atom(Name), Name =/= undefined, is_atom(Type), Type =/= undefined ->
+        {Name, Type} when
+            is_atom(Name), Name =/= undefined, Name =/= 'AVP', is_atom(Type), Type =/= undefined
+        ->
             {ok, Name, Type};
+        _ when element(1, Policy) =:= cx, VendorId =:= undefined ->
+            avp_info(diameter_gen_base_rfc6733, Code, VendorId, legacy);
         _ ->
             {error, unclassifiable_avp}
     catch

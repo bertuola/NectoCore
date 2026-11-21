@@ -103,6 +103,32 @@ registered_manager_uses_redacted_status_callback_test() ->
         ok = gen_server:stop(Pid)
     end.
 
+legacy_manager_state_upgrade_preserves_readiness_test() ->
+    {ok, Pid} = opendsc_config:start_link(#{
+        bootstrap => #{},
+        store => #{},
+        boot_snapshot => undefined,
+        source => primary,
+        known_versions => #{}
+    }),
+    try
+        Before = opendsc_config:snapshot(),
+        BeforeState = maps:remove(state_version, sys:get_state(Pid)),
+        _ = sys:replace_state(Pid, fun(State) -> maps:remove(state_version, State) end),
+        ok = sys:suspend(Pid),
+        try
+            ok = sys:change_code(Pid, opendsc_config, legacy, [])
+        after
+            ok = sys:resume(Pid)
+        end,
+        AfterState = sys:get_state(Pid),
+        ?assertMatch(#{state_version := 2}, AfterState),
+        ?assertEqual(BeforeState, maps:remove(state_version, AfterState)),
+        ?assertEqual(Before, opendsc_config:snapshot())
+    after
+        ok = gen_server:stop(Pid)
+    end.
+
 manager_rejects_version_content_alias_test() ->
     Operational = #{
         schema_version => 6,

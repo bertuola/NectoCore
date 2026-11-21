@@ -185,6 +185,7 @@ rejected without changing the active version.
 | peers[].diameter_realm | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | warm | document rejection |
 | peers[].direction | peer_file | Enum | required | inbound or outbound; unknown JSON fields reject the complete document | warm | document rejection |
 | peers[].enabled | peer_file | Boolean | true | true enables the peer; false retires outbound attempts and inbound admission; OTP retires active transports | warm | document rejection |
+| peers[].cx_transit | peer_file | Boolean | false | Designates a Cx intermediate; does not grant authorization | warm | document rejection |
 | peers[].s6a_node_type | peer_file | Enum | optional | mme, sgsn, or combined for requests originated by this peer | warm | document rejection |
 | peers[].address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1; exactly one of address or addresses | warm | document rejection |
 | peers[].port | peer_file | Integer | required | Outbound only, 1 through 65535; forbidden for inbound peers | warm | document rejection |
@@ -243,6 +244,15 @@ disconnected, not as connected/connecting/closing. Peer configuration writes,
 including this flag, require a current F10 version and administrator authority
 through the management operation. No direct service or peer-FSM command is an
 alternative configuration path.
+
+`peers[].cx_transit` is an optional peer designation that defaults to `false`
+in current and older documents. Setting it to `true` only permits the peer to
+be considered as a Cx RTR/PPR intermediate when an onward route to the
+unchanged Destination-Host exists. Current peer admission and partner
+authorization are checked independently for every attempt. The designation is
+a warm F10 change with a new peer revision; rollback publishes the prior
+complete generation as a new version. Apply and rollback use the audited
+management configuration path, not a direct peer/service command.
 
 Peer IDs are exact and unique; Origin-Host duplicates are case-insensitive.
 Shared remote IP addresses remain allowed, but inbound peers require distinct

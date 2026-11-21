@@ -1,3 +1,21 @@
+defmodule OpenDSC.Management.CaptureResourcesTest.LiveProvider do
+  alias OpenDSC.Management.TestServices.Provider
+
+  def authenticate(token), do: Provider.authenticate(token)
+  def emit_event(name, fields), do: :opendsc_log.emit(name, fields)
+
+  def execute_audit(context, effect, timeout),
+    do: :opendsc_audit.execute(context, effect, timeout)
+
+  def start_capture(peer_id, owner_id, mode, duration_ms),
+    do: :opendsc_capture.start_capture(peer_id, owner_id, mode, duration_ms)
+
+  def capture_info(capture_id), do: :opendsc_capture.capture_info(capture_id)
+
+  def stop_capture(capture_id, owner_id, administrator?),
+    do: :opendsc_capture.stop_capture(capture_id, owner_id, administrator?)
+end
+
 defmodule OpenDSC.Management.CaptureResourcesTest do
   use OpenDSC.Management.TestServices, async: false
 
@@ -43,6 +61,102 @@ defmodule OpenDSC.Management.CaptureResourcesTest do
     unavailable = request(:post, "/v1/captures", :administrator, body: body)
     assert unavailable.status == 503
     refute_receive {:provider, {:start_capture, _, _, _, _}}
+  end
+
+  test "administrator starts a bounded unmasked capture through audited admission" do
+    capture = %{
+      capture_id: "0123456789abcdef0123456789abcdef",
+      expires_at_ms: 1_800_000_000_000,
+      masking_mode: :unmasked_subscriber_ids
+    }
+
+    set(
+      {:start_capture, "peer-a", "admin", :unmasked_subscriber_ids, 1000},
+      {:ok, capture}
+    )
+
+    response =
+      request(:post, "/v1/captures", :administrator,
+        body: %{
+          peer_id: "peer-a",
+          masking_mode: "unmasked_subscriber_ids",
+          duration_ms: 1000
+        }
+      )
+
+    assert response.status == 201
+    assert JSON.decode!(response.resp_body)["masking_mode"] == "unmasked_subscriber_ids"
+
+    assert_receive {:provider,
+                    {:start_capture, "peer-a", "admin", :unmasked_subscriber_ids, 1000}}
+
+    assert_receive {:journal, "audit.intent", %{operation: "startCapture", result: :pending}}
+    assert_receive {:journal, "audit.outcome", %{operation: "startCapture", result: :success}}
+  end
+
+  test "management admission starts and stops the live capture provider" do
+    directory =
+      Path.join(
+        System.tmp_dir!(),
+        "opendsc-management-capture-#{System.unique_integer([:positive])}"
+      )
+
+    :ok = File.mkdir(directory)
+    :ok = File.chmod(directory, 0o700)
+
+    {:ok, capture_pid} =
+      :opendsc_capture.test_start_link(%{
+        directory: String.to_charlist(directory),
+        quota: 100_000,
+        retention_ms: 10_000,
+        peers: [%{id: "peer-a", enabled: true, transport: :tcp}]
+      })
+
+    Process.unlink(capture_pid)
+
+    try do
+      denied =
+        request(:post, "/v1/captures", :operator,
+          body: %{
+            peer_id: "peer-a",
+            masking_mode: "unmasked_subscriber_ids",
+            duration_ms: 1000
+          },
+          provider: OpenDSC.Management.CaptureResourcesTest.LiveProvider
+        )
+
+      assert denied.status == 403
+      assert {:ok, :none} == :opendsc_capture.status()
+
+      response =
+        request(:post, "/v1/captures", :administrator,
+          body: %{
+            peer_id: "peer-a",
+            masking_mode: "unmasked_subscriber_ids",
+            duration_ms: 1000
+          },
+          provider: OpenDSC.Management.CaptureResourcesTest.LiveProvider
+        )
+
+      assert response.status == 201
+      capture_id = JSON.decode!(response.resp_body)["capture_id"]
+
+      assert {:ok, %{masking_mode: :unmasked_subscriber_ids}} =
+               :opendsc_capture.capture_info(capture_id)
+
+      assert_receive {:journal, "audit.intent", %{operation: "startCapture", result: :pending}}
+      assert_receive {:journal, "audit.outcome", %{operation: "startCapture", result: :success}}
+
+      stopped =
+        request(:delete, "/v1/captures/" <> capture_id, :administrator,
+          provider: OpenDSC.Management.CaptureResourcesTest.LiveProvider
+        )
+
+      assert stopped.status == 200
+    after
+      if Process.alive?(capture_pid), do: GenServer.stop(capture_pid)
+      File.rm_rf!(directory)
+    end
   end
 
   test "capture duration and extra request fields are rejected before the provider runs" do

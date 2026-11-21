@@ -58,6 +58,7 @@
     "| peers[].direction | peer_file | Enum | required | inbound or outbound; unknown JSON fields reject the complete document | warm | document rejection |\n",
     "| peers[].enabled | peer_file | Boolean | true | true enables the peer; false retires outbound attempts and inbound admission; OTP retires active transports | warm | document rejection |\n",
     "| peers[].s6a_node_type | peer_file | Enum | optional | mme, sgsn, or combined for requests originated by this peer | warm | document rejection |\n",
+    "| peers[].cx_transit | peer_file | Boolean | false | Designates a Cx intermediate; does not grant authorization | warm | document rejection |\n",
     "| peers[].address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1; exactly one of address or addresses | warm | document rejection |\n",
     "| peers[].port | peer_file | Integer | required | Outbound only, 1 through 65535; forbidden for inbound peers | warm | document rejection |\n",
     "| peers[].local_address | peer_file | Literal IP address | required | Required for every peer, inbound or outbound; exactly one of local_address or local_addresses; family must match address | warm | document rejection |\n",
@@ -146,6 +147,7 @@
     direction := inbound | outbound,
     enabled := boolean(),
     s6a_node_type => mme | sgsn | combined,
+    cx_transit => true,
     listener_id => binary(),
     transport := tcp | sctp,
     address := inet:ip_address(),
@@ -687,6 +689,14 @@ schema() ->
             optional,
             <<"mme, sgsn, or combined for requests originated by this peer">>,
             [opendsc_config, opendsc_diameter_cb]
+        ),
+        peer_schema(
+            <<"peers[].cx_transit">>,
+            <<"Boolean">>,
+            none,
+            false,
+            <<"Designates a Cx intermediate; does not grant authorization">>,
+            [opendsc_config_schema, opendsc_diameter_cb]
         ),
         manager_reader(
             peer_schema(
@@ -2224,6 +2234,7 @@ safe_field(Key) ->
             <<"origin_realm">> => origin_realm,
             <<"direction">> => direction,
             <<"s6a_node_type">> => s6a_node_type,
+            <<"cx_transit">> => cx_transit,
             <<"origin_node_types">> => origin_node_types,
             <<"node_type">> => node_type,
             <<"address">> => address,
@@ -2701,6 +2712,7 @@ peer(E, Sets, Version) when is_map(E) ->
         <<"direction">>,
         <<"enabled">>,
         <<"s6a_node_type">>,
+        <<"cx_transit">>,
         <<"transport">>,
         <<"address">>,
         <<"addresses">>,
@@ -2773,7 +2785,13 @@ peer(E, Sets, Version) when is_map(E) ->
             {ok, NodeType} -> PIdentity#{s6a_node_type => s6a_node_type(NodeType, s6a_node_type)};
             error -> PIdentity
         end,
-    P1 = device(E, P0),
+    Transit = boolean(maps:get(<<"cx_transit">>, E, false), cx_transit),
+    PTransit =
+        case Transit of
+            true -> P0#{cx_transit => true};
+            false -> P0
+        end,
+    P1 = device(E, PTransit),
     P2 = sctp_parameters(E, Transport, Sets, P1),
     case Direction of
         inbound ->

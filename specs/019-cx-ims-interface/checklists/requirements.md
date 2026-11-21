@@ -1,7 +1,7 @@
 # Specification Quality Checklist: Cx IMS Interface
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning
-**Created**: 2026-11-19
+**Created**: 2026-11-20
 **Feature**: [spec.md](../spec.md)
 
 ## Content Quality
@@ -14,7 +14,7 @@
 ## Requirement Completeness
 
 - [x] No [NEEDS CLARIFICATION] markers remain
-- [ ] Requirements are testable and unambiguous
+- [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
 - [x] All acceptance scenarios are defined
@@ -24,7 +24,7 @@
 
 ## Feature Readiness
 
-- [ ] All functional requirements have clear acceptance criteria
+- [x] All functional requirements have clear acceptance criteria
 - [x] User scenarios cover primary flows
 - [x] Feature meets measurable outcomes defined in Success Criteria
 - [x] No implementation details leak into specification
@@ -50,6 +50,12 @@
   example. F19 does not claim that TS 33.203's pending-state Cx-Put is
   equivalent to TS 29.228's MAR authentication-pending state; that mapping
   is outside the selected acceptance flow and is not a planning gate.
-- Items marked incomplete require specification updates before `/speckit-plan`.
-  Measurable-outcome assessment concerns the specification's criteria, not
-  implementation or deployment acceptance.
+- Functional requirements map to user-story acceptance scenarios and
+  measurable outcomes in the Acceptance Coverage table.
+- Cx-specific exclusions name both Dx and SLF without asserting a generic
+  Diameter classifier or changing generic behavior.
+- This checklist assesses specification quality, not protocol conformance
+  or implementation readiness. Standards traceability, malformed-message
+  behavior, complete sensitive-AVP classification, dictionary validation
+  and real F17 capture evidence remain gates documented in plan.md and
+  research.md.

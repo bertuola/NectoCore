@@ -1,6 +1,54 @@
 -module(opendsc_registry_tests).
 -include_lib("eunit/include/eunit.hrl").
 
+legacy_state_upgrade_preserves_admitted_peer_test() ->
+    with_registry([peer()], fun(Owner, Tcp, _) ->
+        associate(Owner, Tcp, accept, undefined, {127, 0, 0, 1}),
+        ok = opendsc_registry:admit(Owner, <<"in.example.net">>, <<"example.net">>),
+        Before = opendsc_registry:routing_context(Owner),
+        _ = sys:replace_state(opendsc_registry, fun(State) -> maps:remove(state_version, State) end),
+        ok = sys:suspend(opendsc_registry),
+        try
+            ok = sys:change_code(opendsc_registry, opendsc_registry, legacy, [])
+        after
+            ok = sys:resume(opendsc_registry)
+        end,
+        ?assertMatch(#{state_version := 2}, sys:get_state(opendsc_registry)),
+        ?assertEqual(Before, opendsc_registry:routing_context(Owner))
+    end).
+
+legacy_connection_records_upgrade_test() ->
+    Table = ets:new(legacy_connections, [set, private]),
+    Owner = self(),
+    Legacy = #{peer => peer(), admitted => true},
+    true = ets:insert(Table, {{owner, Owner}, Legacy}),
+    {ok, #{state_version := 2}} = opendsc_registry:code_change(legacy, #{table => Table}, []),
+    ?assertEqual(
+        [{{owner, Owner}, Legacy#{record_version => 2}}],
+        ets:lookup(Table, {owner, Owner})
+    ),
+    ets:delete(Table).
+
+unknown_connection_record_version_rejects_upgrade_test() ->
+    Table = ets:new(unknown_connections, [set, private]),
+    true = ets:insert(Table, {{owner, self()}, #{record_version => 999}}),
+    ?assertEqual(
+        {error, unsupported_connection_record_version},
+        opendsc_registry:code_change(legacy, #{table => Table}, [])
+    ),
+    ets:delete(Table).
+
+management_peer_snapshot_exposes_cx_transit_designation_test() ->
+    Peer = (configuration_peer(<<"in">>, <<"tcp-primary">>))#{
+        enabled => true, cx_transit => true
+    },
+    with_configuration_registry([Peer], fun(_, _, _) ->
+        ?assertMatch(
+            {ok, [#{configured := #{cx_transit := true}, state := disconnected}]},
+            opendsc_registry:peer_snapshot([Peer], #{<<"in">> => 1}, #{})
+        )
+    end).
+
 management_peer_snapshot_requires_admission_revision_and_public_liveness_test() ->
     Peer = (configuration_peer(<<"in">>, <<"tcp-primary">>))#{enabled => true},
     with_configuration_registry([Peer], fun(Owner, Tcp, _) ->

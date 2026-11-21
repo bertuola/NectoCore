@@ -13,7 +13,8 @@ main([]) ->
         ) of
             ok ->
                 load_generated_dictionary("opendsc_s6a_r19.dia", Out),
-                generate_s13_dictionary();
+                generate_s13_dictionary(),
+                generate_cx_dictionary();
             Error ->
                 io:format(standard_error, "S6a/S6d dictionary generation failed: ~tp~n", [
                     Error
@@ -40,11 +41,27 @@ generate_s13_dictionary() ->
             halt(1)
     end.
 
+generate_cx_dictionary() ->
+    Out = filename:join(["generated", "cx_r19"]),
+    ok = filelib:ensure_dir(filename:join(Out, "owner")),
+    case diameter_make:codec(
+        filename:join(["dia", "ts29229_cx.dia"]),
+        [{outdir, Out}, {name, "opendsc_cx_r19"}, {prefix, "opendsc_cx_r19"}, indirect_inherits]
+    ) of
+        ok ->
+            ok;
+        Error ->
+            io:format(standard_error, "Cx dictionary generation failed: ~tp~n", [Error]),
+            halt(1)
+    end.
+
 load_inherited_dictionaries(Out) ->
     Files = [
         "dia/rfc7683_oc.dia",
         "dia/rfc8583.dia",
-        "dia/rfc4004_mip.dia"
+        "dia/rfc4004_mip.dia",
+        "dia/rfc7944.dia",
+        "dia/etsi.dia"
     ],
     lists:foreach(
         fun(File) ->

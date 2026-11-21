@@ -11,6 +11,9 @@
     end_per_testcase/2,
     callback_handoff_preserves_live_packet/1,
     callback_uses_configured_dictionary/1,
+    cx_capture_preserves_wire_and_protects_data/1,
+    cx_unclassifiable_capture_fails_closed/1,
+    cx_malformed_capture_fails_closed/1,
     concurrent_start_has_one_winner/1,
     expiry_and_quota_are_bounded/1,
     restart_and_deletion_failures_are_visible/1,
@@ -25,6 +28,9 @@ all() ->
     [
         callback_handoff_preserves_live_packet,
         callback_uses_configured_dictionary,
+        cx_capture_preserves_wire_and_protects_data,
+        cx_unclassifiable_capture_fails_closed,
+        cx_malformed_capture_fails_closed,
         concurrent_start_has_one_winner,
         expiry_and_quota_are_bounded,
         restart_and_deletion_failures_are_visible,
@@ -112,6 +118,98 @@ callback_uses_configured_dictionary(Config) ->
             _ -> persistent_term:put(Key, Previous)
         end
     end.
+
+cx_capture_preserves_wire_and_protects_data(Config) ->
+    Directory = ?config(directory, Config),
+    PeerId = <<"peer-tcp">>,
+    proc_lib:set_label({opendsc_peer, PeerId}),
+    Packet = synthetic_cx_answer(),
+    lists:foreach(
+        fun(Mode) ->
+            {ok, Started} = opendsc_capture:start_capture(PeerId, <<"operator-a">>, Mode, 10000),
+            ?assertEqual(
+                Packet,
+                opendsc_diameter_cb:handle_answer(
+                    Packet,
+                    opendsc,
+                    Packet,
+                    {self(), #diameter_caps{}},
+                    #{application_dictionary => ts29229_cx}
+                )
+            ),
+            CaptureId = maps:get(capture_id, Started),
+            ?assertMatch(
+                {ok, #{state := stopped}},
+                opendsc_capture:stop_capture(CaptureId, <<"operator-a">>, false)
+            ),
+            {ok, Capture} = file:read_file(capture_file(Directory, CaptureId)),
+            ?assert(byte_size(Capture) > byte_size(opendsc_capture_pcapng:header())),
+            lists:foreach(
+                fun(Marker) -> ?assertEqual(nomatch, binary:match(Capture, Marker)) end,
+                [<<"cx-session-marker">>, <<"cx-auth-secret">>, <<"cx-proxy-state">>]
+            ),
+            case Mode of
+                masked ->
+                    ?assertEqual(nomatch, binary:match(Capture, <<"cx-user-identity">>));
+                unmasked_subscriber_ids ->
+                    ?assertNotEqual(nomatch, binary:match(Capture, <<"cx-user-identity">>))
+            end
+        end,
+        [masked, unmasked_subscriber_ids]
+    ).
+
+cx_unclassifiable_capture_fails_closed(Config) ->
+    Directory = ?config(directory, Config),
+    PeerId = <<"peer-tcp">>,
+    proc_lib:set_label({opendsc_peer, PeerId}),
+    {ok, Started} =
+        opendsc_capture:start_capture(PeerId, <<"operator-a">>, unmasked_subscriber_ids, 10000),
+    Packet = synthetic_cx_answer([cx_avp(99999, 10415, <<"unknown-sensitive-marker">>)]),
+    ?assertEqual(
+        Packet,
+        opendsc_diameter_cb:handle_answer(
+            Packet,
+            opendsc,
+            Packet,
+            {self(), #diameter_caps{}},
+            #{application_dictionary => ts29229_cx}
+        )
+    ),
+    await(fun() -> opendsc_capture:status() =:= {ok, none} end, 1000),
+    CaptureId = maps:get(capture_id, Started),
+    ?assertMatch({ok, #{state := failed}}, safe_metadata_file(sidecar_file(Directory, CaptureId))),
+    {ok, Capture} = file:read_file(capture_file(Directory, CaptureId)),
+    ?assertEqual(nomatch, binary:match(Capture, <<"unknown-sensitive-marker">>)),
+    ?assertEqual(nomatch, binary:match(Capture, <<"cx-auth-secret">>)).
+
+cx_malformed_capture_fails_closed(Config) ->
+    Directory = ?config(directory, Config),
+    PeerId = <<"peer-tcp">>,
+    proc_lib:set_label({opendsc_peer, PeerId}),
+    {ok, Started} =
+        opendsc_capture:start_capture(PeerId, <<"operator-a">>, unmasked_subscriber_ids, 10000),
+    #diameter_packet{bin = Wire} = Packet = synthetic_cx_answer(),
+    <<Version:8, _Length:24, Rest/binary>> = Wire,
+    Malformed = <<Version:8, (byte_size(Wire) + 1):24, Rest/binary>>,
+    MalformedPacket = Packet#diameter_packet{bin = Malformed},
+    ?assertEqual(
+        MalformedPacket,
+        opendsc_diameter_cb:handle_answer(
+            MalformedPacket,
+            opendsc,
+            MalformedPacket,
+            {self(), #diameter_caps{}},
+            #{application_dictionary => ts29229_cx}
+        )
+    ),
+    await(fun() -> opendsc_capture:status() =:= {ok, none} end, 1000),
+    CaptureId = maps:get(capture_id, Started),
+    ?assertMatch({ok, #{state := failed}}, safe_metadata_file(sidecar_file(Directory, CaptureId))),
+    {ok, Capture} = file:read_file(capture_file(Directory, CaptureId)),
+    lists:foreach(
+        fun(Marker) -> ?assertEqual(nomatch, binary:match(Capture, Marker)) end,
+        [<<"cx-session-marker">>, <<"cx-user-identity">>, <<"cx-auth-secret">>]
+    ).
 
 concurrent_start_has_one_winner(_Config) ->
     Parent = self(),
@@ -312,6 +410,47 @@ synthetic_ula() ->
 
 large_ulr() ->
     synthetic_ulr(binary:copy(<<"x">>, 2048)).
+
+synthetic_cx_answer() ->
+    synthetic_cx_answer([]).
+
+synthetic_cx_answer(Extra) ->
+    Header = #diameter_header{
+        version = 1,
+        cmd_code = 303,
+        application_id = 16777216,
+        hop_by_hop_id = 1,
+        end_to_end_id = 2,
+        is_request = false,
+        is_proxiable = true
+    },
+    Avps =
+        [
+            cx_avp(263, undefined, <<"cx-session-marker">>),
+            cx_group(260, undefined, [
+                cx_avp(266, undefined, <<10415:32>>),
+                cx_avp(258, undefined, <<16777216:32>>)
+            ]),
+            cx_avp(277, undefined, <<1:32>>),
+            cx_avp(264, undefined, <<"hss.example.net">>),
+            cx_avp(296, undefined, <<"example.net">>),
+            cx_avp(268, undefined, <<2001:32>>),
+            cx_avp(1, undefined, <<"cx-user-identity">>),
+            cx_group(612, 10415, [cx_avp(609, 10415, <<"cx-auth-secret">>)]),
+            cx_group(284, undefined, [
+                cx_avp(280, undefined, <<"proxy.example.net">>),
+                cx_avp(33, undefined, <<"cx-proxy-state">>)
+            ])
+        ] ++ Extra,
+    #diameter_packet{bin = Wire} = diameter_codec:encode(ts29229_cx, [Header | Avps]),
+    #diameter_packet{errors = []} = Packet = diameter_codec:decode(ts29229_cx, Wire),
+    Packet#diameter_packet{bin = Wire}.
+
+cx_avp(Code, Vendor, Data) ->
+    #diameter_avp{code = Code, vendor_id = Vendor, data = Data, is_mandatory = false}.
+
+cx_group(Code, Vendor, Children) ->
+    #diameter_avp{code = Code, vendor_id = Vendor, type = 'Grouped', data = Children}.
 
 synthetic_ulr(UserName) ->
     #diameter_packet{bin = Wire, errors = []} =

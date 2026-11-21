@@ -83,6 +83,91 @@ generic_application_result_answer_construction_test() ->
         )
     end).
 
+cx_backend_answer_validation_test() ->
+    with_diameter(fun() ->
+        Request = ['UAR' | #{
+            'Session-Id' => <<"icscf.example.net;cx;1">>,
+            'Destination-Host' => [<<"hss.example.net">>]
+        }],
+        Context = cx_backend_context(),
+        {ok, {answer, ['UAA' | AnswerAvps]}} = opendsc_backend_dispatch:invoke(
+            opendsc_backend_cx_fixture,
+            'UAR',
+            Request,
+            Context#{outcome => valid_answer},
+            1000
+        ),
+        ?assertEqual(<<"icscf.example.net;cx;1">>, maps:get('Session-Id', AnswerAvps)),
+        ?assertEqual(
+            {error, invalid_backend_result},
+            opendsc_backend_dispatch:invoke(
+                opendsc_backend_cx_fixture,
+                'UAR',
+                Request,
+                Context#{outcome => invalid_answer},
+                1000
+            )
+        ),
+        ?assertEqual(
+            {error, invalid_backend_result},
+            opendsc_backend_dispatch:invoke(
+                opendsc_backend_cx_fixture,
+                'UAR',
+                Request,
+                Context#{outcome => uncorrelated_answer},
+                1000
+            )
+        )
+    end).
+
+cx_backend_result_and_deadline_mapping_test() ->
+    with_diameter(fun() ->
+        Context = cx_backend_context(),
+        NamedRequest = ['UAR' | #{
+            'Session-Id' => <<"icscf.example.net;cx;2">>,
+            'Destination-Host' => [<<"hss.example.net">>]
+        }],
+        RealmRequest = ['UAR' | #{
+            'Session-Id' => <<"icscf.example.net;cx;3">>,
+            'Destination-Realm' => <<"example.net">>
+        }],
+        ?assertMatch(
+            {reply, ['UAA' | _]},
+            opendsc_backend_dispatch:reply(
+                'UAR', NamedRequest, {ok, {result, 2001}}, Context
+            )
+        ),
+        ?assertMatch(
+            {reply, ['UAA' | _]},
+            opendsc_backend_dispatch:reply(
+                'UAR',
+                NamedRequest,
+                {ok, {experimental_result, 10415, 5001}},
+                Context
+            )
+        ),
+        ?assertEqual(
+            {answer_message, 3004},
+            opendsc_backend_dispatch:reply(
+                'UAR', NamedRequest, {error, timeout}, Context
+            )
+        ),
+        ?assertEqual(
+            {answer_message, 5012},
+            opendsc_backend_dispatch:reply(
+                'UAR', RealmRequest, {error, timeout}, Context
+            )
+        )
+    end).
+
+cx_backend_context() ->
+    #{
+        application_id => 16777216,
+        dictionary => opendsc_cx_r19,
+        local_identity => <<"hss.example.net">>,
+        local_realm => <<"example.net">>
+    }.
+
 local_backend_identity_selection_test() ->
     Backend = #{
         id => <<"hss">>,

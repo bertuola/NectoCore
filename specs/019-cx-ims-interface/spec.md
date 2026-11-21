@@ -6,12 +6,17 @@
 
 **Status**: Draft
 
-**Input**: Add Cx between I-CSCF/S-CSCF and HSS in relay, proxy and
-middleware roles inside the home network, using F6 routing. Support
-UAR/UAA, SAR/SAA, LIR/LIA, MAR/MAA, RTR/RTA and PPR/PPA, route
-HSS-originated requests to the authorized S-CSCF named by Destination-Host,
-and protect subscriber identities and authentication material. Dx is
-outside F19 scope.
+**Input**: Add the Cx interface of 3GPP TS 29.228 and TS 29.229 in relay,
+proxy and middleware roles, inside the home network, using the F6 routing
+model. Cx connects the I-CSCF and S-CSCF to the HSS (UAR/UAA, SAR/SAA,
+LIR/LIA, MAR/MAA, RTR/RTA and PPR/PPA); HSS-initiated requests (RTR, PPR)
+are routed to the authorized S-CSCF named in Destination-Host. Dx and SLF
+functionality are out of F19 scope. Private and public user identities are
+subscriber identifiers; authentication material is never logged or
+captured in clear. Acceptance: registration, location query and
+HSS-initiated RTR/PPR flows pass between synthetic CSCFs and HSS through
+the node; a test middleware HSS backend answers; sensitive data is
+protected in logs and captures.
 
 **Refinement**: [F19 increment brief](../../docs/increments/F19.md).
 
@@ -254,6 +259,9 @@ roll back a valid change, and inspect routing and backend failure events.
 - **FR-005**: The system MUST apply existing admission, authorization,
   screening and standards-based validation before delivery. Denied,
   unsupported and malformed requests MUST NOT reach a forbidden target.
+  Protocol errors that require a response MUST take precedence over a
+  screening discard. If no valid response can be formed, the node MUST
+  discard or terminate only as the applicable protocol requires.
   Screening actions and malformed-message outcomes MUST follow the
   applicable F12 and protocol contracts.
 - **FR-006**: Malformed answers MUST NOT receive an answer or complete an
@@ -312,13 +320,27 @@ roll back a valid change, and inspect routing and backend failure events.
 - **FR-014**: The feature MUST provide standards traceability, synthetic
   peer and backend tests, malformed-input and redaction tests,
   denied-target assertions and Linux release evidence before acceptance.
-- **FR-015**: F19 MUST implement Cx only and MUST NOT implement
-  Dx-specific functionality.
+- **FR-015**: F19 MUST implement Cx only. Dx and SLF functionality are out
+  of scope; F19 MUST NOT claim Cx-specific Dx or SLF support. This boundary
+  does not add a generic Diameter classifier or change generic handling.
 - **FR-016**: Cx operation and conformance acceptance MUST use SCTP as
   required by TS 29.229 section 5.4. Cx application-format messages MUST use
   `NO_STATE_MAINTAINED` and MUST NOT contain Authorization-Lifetime or
   Session-Timeout, consistent with TS 29.229 section 5.3. Generic
   protocol-error answers follow their applicable base-protocol grammar.
+
+### Acceptance Coverage
+
+| Requirement | Acceptance coverage |
+|---|---|
+| FR-001–FR-002 | US1 AC1–2 and AC5; US2 AC1; SC-001 |
+| FR-003–FR-004 | US2 AC1–5; US3 AC5–6; SC-002–SC-003 |
+| FR-005–FR-006 | US1 AC4; US2 AC4–5; US3 AC4; SC-002 and SC-007 |
+| FR-007–FR-008 | US3 AC1–6; SC-003 |
+| FR-009–FR-011 | US4 AC1–5; SC-004–SC-005 |
+| FR-012–FR-013 | US5 AC1–3; SC-006 and SC-008 |
+| FR-014 and FR-016 | SC-001–SC-009, including the SCTP and message-format checks in SC-009 |
+| FR-015 | Scope boundary: no Cx-specific Dx or SLF success claim; generic Diameter handling remains unchanged. |
 
 <a id="deferred-postponed-cx-avp-extensions"></a>
 
@@ -419,7 +441,7 @@ and authentication-sensitive data MUST never be exposed in clear.
   privacy capabilities are dependencies, not claims that their acceptance
   is complete. Unavailable capture or tracing evidence blocks F19
   acceptance.
-- The target is the home network and the supported Linux release. Dx,
+- The target is the home network and the supported Linux release. Dx, SLF,
   a production HSS and subscriber database are not delivered by F19.
 - The standards baseline is Release 19 TS 29.228 version 19.2.0 and
   TS 29.229 version 19.1.0, with TS 23.228 version 19.8.0 for Stage-2

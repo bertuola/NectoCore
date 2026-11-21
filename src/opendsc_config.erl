@@ -177,6 +177,7 @@ to `opendsc_config_schema:schema/0`.
     outcome := change_outcome() | undefined
 }.
 -type manager_state() :: #{
+    state_version := 2,
     bootstrap := config(),
     store := map(),
     guard_pid := pid() | undefined,
@@ -596,14 +597,15 @@ init(Options) ->
     _ = persistent_term:erase(?SNAPSHOT_KEY),
     case manager_initial_state(Options) of
         {ok, State} ->
+            VersionedState = State#{state_version => 2},
             case {whereis(opendsc_config_guard), maps:get(require_guard, Options, false)} of
                 {undefined, false} ->
-                    {ok, State};
+                    {ok, VersionedState};
                 {undefined, _} ->
                     {stop, guard_unavailable};
                 {Pid, _} when is_pid(Pid) ->
                     case opendsc_config_guard:bind_authority(self()) of
-                        ok -> {ok, State#{guard_pid => Pid}};
+                        ok -> {ok, VersionedState#{guard_pid => Pid}};
                         {error, Reason} -> {stop, {guard_bind_failed, Reason}}
                     end
             end;
@@ -819,9 +821,13 @@ terminate(_Reason, _State) ->
     ok.
 
 -doc "Preserve the manager state across compatible code upgrades. Introduced in 0.1.0. Unreleased F10 addition.".
--spec code_change(term(), manager_state(), term()) -> {ok, manager_state()}.
+-spec code_change(term(), map(), term()) -> {ok, manager_state()} | {error, term()}.
+code_change(_OldVersion, #{state_version := 2} = State, _Extra) ->
+    {ok, State};
+code_change(_OldVersion, #{state_version := Version}, _Extra) ->
+    {error, {unsupported_state_version, Version}};
 code_change(_OldVersion, State, _Extra) ->
-    {ok, State}.
+    {ok, State#{state_version => 2}}.
 
 manager_initial_state(
     #{bootstrap := Bootstrap, store := Store} = Options
@@ -3363,8 +3369,7 @@ valid_roles(Roles) ->
                     [application_id, realm, role] andalso
                     opendsc_config_schema:valid_identity(Realm) andalso
                     is_integer(App, 0, 16#FFFFFFFF) andalso
-                    (Role =:= relay orelse
-                        (Role =:= proxy andalso (App =:= 16777251 orelse App =:= 16777252)));
+                    (Role =:= relay orelse Role =:= proxy);
             (_) ->
                 false
         end,

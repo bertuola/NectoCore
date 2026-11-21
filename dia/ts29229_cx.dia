@@ -1,5 +1,9 @@
 ;;
-;; 3GPP TS 29.229, Cx and Dx Interfaces based on the Diameter Protocol
+;; 3GPP TS 29.229 V19.1.0, Cx profile (Dx is not implemented).
+;; Project resolutions for RTR Destination-Host and RTA Session-Id, and
+;; deferred extension and Line-Identifier flag limitations, are documented
+;; in specs/019-cx-ims-interface/research.md. This source is not approved
+;; for production use until the F19 dictionary and acceptance gates pass.
 ;;
 
 @id     16777216
@@ -22,6 +26,8 @@
     Vendor-Specific-Application-Id
     Route-Record
     Proxy-Info
+    Proxy-Host
+    Proxy-State
     Failed-AVP
     Result-Code
 ;;   Experimental-Result

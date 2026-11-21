@@ -183,6 +183,8 @@ defmodule OpenDSC.Management.TestServices do
 
     request
     |> Plug.Conn.put_private(:management_settings, options[:settings] || [])
-    |> OpenDSC.Management.Router.call(OpenDSC.Management.Router.init(provider: Provider))
+    |> OpenDSC.Management.Router.call(
+      OpenDSC.Management.Router.init(provider: options[:provider] || Provider)
+    )
   end
 end

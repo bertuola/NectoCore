@@ -3,6 +3,76 @@
 **Status:** In progress. Findings below do not establish full dictionary or
 protocol conformance. Open items block the corresponding design gate.
 
+## Implementation prerequisite check
+
+On 2026-11-20 the Linux host passed `scripts/check_otp.escript` with OTP
+29.1.2 and reported rebar3 3.28.0. The loopback
+`opendsc_sctp_SUITE:sctp_relay` Common Test passed; this confirms that
+fixture's SCTP path, not Cx SCTP acceptance. Direct inspection of the
+kernel SCTP association interface was denied by the command permission
+check. `tshark` and `mix` are available.
+
+F6 local acceptance is recorded as verified in the README. F10, F12 and
+F13 remain in progress with acceptance open. F17 also remains in progress:
+the existing capture suite and S13 privacy suite passed 13 Common Tests,
+including real capture and trace integration, but this is not F19 flow
+acceptance. The Cx capture and trace-focused EUnit selectors passed 17
+tests; their failure-injection logs are not evidence of provider availability
+for every F19 scenario. Cx-specific SCTP, captures and exported trace evidence
+remain mandatory and are not established by these checks.
+
+### Dictionary traceability review
+
+The ETSI TS 129 229 V19.1.0 PDF used for the implementation review has
+SHA-256 `346a451830b3073ba4a03bf037fe0eb08f353eee445dc9776d6bc8fe8c607221`;
+ETSI TS 129 228 V19.2.0 has SHA-256
+`e824a148f24e7043a49dbaf80bfaa851fe406b7e74de7230f7090dec97be4c0e`.
+Their command grammars and Cx AVP metadata table were rechecked against
+the current comparison dictionary. The published RTR omission and malformed
+`RTR-Flags` token, duplicate RTA `Session-Id`, and postponed extension
+differences remain as recorded below.
+
+Dx is not implemented. When the application is explicitly configured as Cx,
+F19 applies its Cx policy to it; the shared Application-Id and command codes
+are not a discriminator and must not be presented as evidence of Dx support.
+Existing generic Diameter handling outside that configured Cx application
+must remain unchanged. The precise configuration and request-context
+propagation must be designed and tested; this decision does not establish
+those details. The capture redactor now selects the Cx policy only for the
+Cx production or comparison dictionary as well as the application ID;
+focused generic-error and authentication-marker tests cover that boundary.
+End-to-end configured-context propagation and capture acceptance remain open.
+
+FR-009 classifies `Line-Identifier` as a subscriber identifier and
+`Alternate-Digest-HA1` as authentication material, even though their
+application-specific handling is deferred. Until those fields are supported
+by the reviewed capture policy, a capture containing them is omitted rather
+than recording them in clear. This classification does not itself permit
+decoding, forwarding, or endpoint processing.
+
+`cx-avp-traceability.csv` is the source-comparison matrix for T002, not
+production dictionary approval. It contains 332 rows for compiled comparison-dictionary
+parent-child entries, base protocol-error grammar and observed source-only
+command and grouped entries, including the deferred nested fields. Generic
+slots and deferred fields have explicit dispositions; the current Cx
+M-bit rule for deferred Line-Identifier remains unresolved. Extracted command and grouped-grammar cardinality
+candidates match the compiled entries except for the recorded RTR
+Destination-Host, RTR-Flags and RTA Session-Id discrepancies. This is a
+source comparison, not a conformance claim. The matrix distinguishes
+source and compiled wire identities, including inherited AVPs and overloaded
+wire codes, and records conditions, value domains, classes and open cases.
+Compiled cardinalities, flags and capture classes describe the comparison
+implementation, not approved Release 19 behavior. T003 and the dictionary,
+validation and privacy tests must resolve the supported-profile runtime
+behavior and preserve unknown extensions safely.
+
+The matrix includes source-linked procedure summaries,
+fixed-position grammar candidates and the deferred `Load` group.
+In particular, the inherited `Auth-Session-State` and `OC-Report-Type`
+values 0 and 1 were each encoded and decoded through the comparison
+dictionary on OTP 29.1.2. This does not verify rejection of other values or
+approve the production dictionary.
+
 ## Cx application and dictionary baseline
 
 **Decision:** Select 3GPP TS 29.229 Release 19 version 19.1.0, published as
@@ -233,17 +303,14 @@ section 6.3.13; the earlier extraction incorrectly missed it. All nested
 extension content in that authentication group remains subject to
 same-length zeroing when safely classifiable, or fail-closed capture.
 
-To close the F19 dictionary gate, compare each command and reachable grouped
-grammar with the pinned standards, identify which optional fields are
-deferred, and verify the codes, types, effective Vendor-Ids, M/V flags,
-cardinalities, conditional rules and enum/flag values needed by the supported
-profile. Include referenced RFC and ETSI definitions. Resolve the apparent
-RTR-Flags and OC-OLR grammar anomalies against the visual sources, verify
-transitive inheritance and compiler output on pinned OTP, and record a
-reviewed sensitivity classification for every AVP the implementation can
-process or persist. Unknown extensions remain fail-closed in captures. This
-work has not been done; neither the extraction nor the synthetic RTR probe
-is conformance evidence.
+The T002 matrix compares command and reachable grouped grammars, wire
+metadata, value domains, conditional rules and privacy classes with the
+referenced sources, and records the deferred extensions and unresolved
+Line-Identifier M-bit rule. The production dictionary gate still requires
+T003's supported-profile decisions, T008's implementation review, and
+decoded-wire, inheritance, validation and privacy tests. Unknown extensions
+remain fail-closed in captures. Neither the matrix nor the synthetic RTR
+probe alone is conformance evidence.
 
 ### F19 disposition for optional extensions
 
@@ -340,9 +407,9 @@ do not establish the complete Cx dictionary review:
 | Overload control | [RFC 7683 sections 7.1-7.8](https://www.rfc-editor.org/rfc/rfc7683#section-7.1): OC-Supported-Features 621, OC-OLR 623 and their child AVPs 622 and 624-627 use no Vendor-Id. RFC 7683 forbids V and leaves M to the application. | TS 29.229 sections 6.3.60-6.3.61 include Cx-specific OC-OLR grammar, including OC-Reg-Timer-Ext. Verify the effective group and its flags rather than inheriting the base RFC grammar unchanged. |
 | Load | [RFC 8583 section 7](https://www.rfc-editor.org/rfc/rfc8583#section-7.1): Load 650 groups optional Load-Type 651, Load-Value 652, SourceID 649 and extension AVPs; V is prohibited. [RFC 8581 section 7.3](https://www.rfc-editor.org/rfc/rfc8581#section-7.3) defines SourceID 649 as a DiameterIdentity identifying the inserting node. | Confirm the applicable SourceID and Cx flag rules, nested privacy treatment and the actual inherited grammar. The current Cx draft does not load the Load dictionary. |
 | DRMP | [RFC 7944 sections 9.1-9.2](https://www.rfc-editor.org/rfc/rfc7944#section-9.1): code 301, Enumerated, values 0-15; V is prohibited. | The draft's RFC 7944 dictionary declares a nonzero default vendor, but the compiled DRMP header in the earlier probe has no V bit or Vendor-Id. Verify the reviewed inheritance graph and Cx-specific flags. |
-| Framed AVPs | [RFC 4005 section 6.11](https://www.rfc-editor.org/rfc/rfc4005#section-6.11): Framed-IP-Address 8 and Framed-IPv6-Prefix 97 are OctetString; Framed-Interface-Id 96 is Unsigned64; M is required and V prohibited. | Verify the full [RFC 3162 section 3.3](https://www.rfc-editor.org/rfc/rfc3162#section-3.3) prefix encoding and nested capture behavior. |
+| Framed AVPs | [RFC 4005 sections 6.11.1 and 6.11.5–6.11.6](https://www.rfc-editor.org/rfc/rfc4005#section-6.11): Framed-IP-Address 8 and Framed-IPv6-Prefix 97 are OctetString; Framed-Interface-Id 96 is Unsigned64; M is required and V prohibited. RFC 4005 is obsoleted by [RFC 7155](https://www.rfc-editor.org/rfc/rfc7155), whose §4.4.10.5 and §4.4 retain these types and flag rules. [RFC 3162 §2.3](https://www.rfc-editor.org/rfc/rfc3162#section-2.3) and [RFC 8044 §3.10](https://www.rfc-editor.org/rfc/rfc8044#section-3.10) describe the prefix value. | Verify compiled headers and nested capture behavior against the reviewed Cx profile. |
 | Digest AVPs | [RFC 4740 section 9.5.6](https://www.rfc-editor.org/rfc/rfc4740#section-9.5.6) imports the RFC 4590 digest attributes; TS 29.229 table 6.3.0.1 gives the Cx types and flags. Digest-HA1 is authentication-sensitive. | The Diameter type treatment in the external specifications and the OTP example's different type and QoP spelling need further review. Do not silently substitute the example dictionary. |
-| Line-Identifier | TS 29.229 section 6.3.42 identifies code 500, OctetString and ETSI Vendor-Id 13019; section 6.3.13 permits repeated instances inside SIP-Auth-Data-Item. The [ETSI allocation registry](https://portal.etsi.org/pnns/Protocol-Specification-Allocation/diameteravpcodeallocation) corroborates the code and vendor namespace. [ETSI ES 283 035 V1.1.1](https://www.etsi.org/deliver/etsi_es/283000_283099/283035/01.01.01_60/es_283035v010101p.pdf) identifies TS 183 033 as the definition source, but describes a different interface. | Determine the Cx-specific M/V flag rules from the applicable source and verify them in OTP; do not assume the rules of another interface apply. |
+| Line-Identifier | TS 29.229 section 6.3.42 identifies code 500, OctetString and ETSI Vendor-Id 13019; section 6.3.13 permits repeated instances inside SIP-Auth-Data-Item. The [ETSI allocation registry](https://portal.etsi.org/pnns/Protocol-Specification-Allocation/diameteravpcodeallocation) corroborates the code and vendor namespace. [ETSI TS 183 033 V2.0.0](https://www.etsi.org/deliver/etsi_TS/183000_183099/183033/02.00.00_60/ts_183033v020000p.pdf) endorses [TS 29.433 V8.1.1](https://www.etsi.org/deliver/etsi_ts/129400_129499/129433/08.01.01_60/ts_129433v080101p.pdf); its §6.3 table requires V and prohibits M for this AVP. | The latter is a historical TISPAN variant, not the pinned Release 19 Cx specification. Do not treat its M-bit rule as verified for current Cx without an applicable source; keep the deferred capture path fail-closed. |
 
 ### Pinned table and value-domain verification
 
@@ -377,7 +444,7 @@ rewrite a transparently forwarded AVP. Apply the Cx procedure's AVP
 conditions separately from enum decoding. The Framed AVPs' codes and
 types are corroborated by RFC 4005, but TS 29.229 §6.3.54 explicitly
 requires the inner IPv6 prefix encoding from RFC 3162. Matching the
-`OctetString` type is not evidence that the inner encoding was reviewed.
+`OctetString` type alone is not evidence of valid inner encoding.
 
 #### Independent Framed-IPv6-Prefix wire check
 
@@ -393,10 +460,30 @@ were zero. These are **AVP value** octets: no RADIUS attribute header is
 included, and Diameter alignment padding sits outside the AVP Length.
 
 This independently checks the layout and sample lengths; it does not
-establish which malformed encodings must be rejected. TS 29.228 V19.2.0
-§7.9.11 refers to TS 29.229 rather than restating the value format. Direct
-normative verification of RFC 3162 §3.3 remains open. This offline probe
-does not establish live SCTP or F17 capture behavior.
+establish live SCTP or F17 capture behavior.
+
+On 2026-11-20, after access was enabled, the full
+[RFC 3162 §2.3](https://www.rfc-editor.org/rfc/rfc3162#section-2.3)
+and its update [RFC 8044 §3.10](https://www.rfc-editor.org/rfc/rfc8044#section-3.10)
+were inspected. The RADIUS attribute's Type and Length octets are not part
+of the Diameter AVP value. The value consists of one reserved octet, one
+prefix-length octet, and up to 16 prefix octets in network order. The
+reserved field is zero, prefix length is 0–128, and included bits outside
+that length are zero. RFC 3162's RADIUS total length is 4–20; RFC 8044's
+value length is 2–18. RFC 8044 says extra prefix octets SHOULD NOT be
+included, not MUST NOT: do not reject a zero-extended value solely because
+it is non-minimal. A prefix length above 128 is invalid. RFC 8044 describes
+RADIUS data types; TS 29.229 §6.3.54 explicitly invokes RFC 3162 for Cx.
+Do not treat RFC 8044's RADIUS error handling as automatically specifying
+a Cx Diameter error.
+
+The inspected [RFC 3162 errata](https://www.rfc-editor.org/errata/rfc3162)
+do not amend §2.3. The earlier reference to §3.3 was incorrect; the
+prefix definition is §2.3. For F19 validation, cover value lengths outside
+2–18, a nonzero reserved octet, a prefix length over 128, and nonzero
+included bits outside the prefix. Test both a minimal and a zero-extended
+`/65` value; confirm the applicable Cx error/discard outcome separately
+instead of assuming one from the RADIUS specification.
 
 ## Transit classification and configuration ownership
 
@@ -474,6 +561,175 @@ requirement to zero every leaf at its original length. Do not equate an
 AVP being known to the dictionary with approval to log its value: the
 existing event allowlist remains the logging boundary.
 
+### Current F17 integration boundary
+
+F17 already has an implementation in
+[`opendsc_capture_redactor`](../../src/capture/opendsc_capture_redactor.erl),
+but full F19 acceptance remains incomplete. The legacy non-Cx classifier
+retains its existing behavior. The Cx-specific classifier now checks the
+effective key, type and enclosing dictionary grammar, masks session and
+proxy data, and disables subscriber unmasking inside authentication,
+restoration and `Failed-AVP` contexts. Unsupported and deferred paths fail
+closed; Cx AVP padding is zeroed before persistence. Charging function
+DiameterURI values are replaced by a same-length synthetic URI: zero bytes
+alone do not decode as a URI. Stricter enclosing contexts still take
+precedence and fail closed if their zeroed value cannot be decoded.
+
+Focused EUnit exercises both modes, nested digest and `Failed-AVP`, generic
+protocol-error answers, restoration, charging URIs, deferred and unexpected
+fields, wire-key collisions, named dictionary paths, and the legacy redactor.
+The F17 Common Test capture service verifies actual
+persisted Cx capture bytes and unchanged live packet handoff in both modes.
+This evidence uses the comparison dictionary and synthetic messages; it
+does not establish F19's complete flow, trace, SCTP or production
+dictionary acceptance.
+
+On the pinned OTP 29.1.2 toolchain, the focused Cx and legacy redactor
+EUnit run passed 16 tests, and the persisted-capture Common Test suite
+passed 10 tests. The final product EUnit run passed 1,117 tests. A broader
+Common Test run, started before the final charging-URI regression fix,
+passed 393 tests but failed two peer-capability assertions: the service
+advertised S13 Application-Id 16777252 in addition to the test's expected
+applications.
+The unchanged default configuration includes S13, while the unchanged
+peer assertions do not. Management format and compile checks passed, as
+did 407 management tests and properties with the locked OpenAPI validator.
+The Common Test failure means the full fast tier did not pass.
+
+**Upgrade class:** hot patch for this isolated stateless redaction change;
+no process state or persisted format changes. Cx capture behavior becomes
+stricter, while non-Cx behavior is preserved.
+
+### High-sensitivity wire paths in the comparison dictionary
+
+The following binding checks the local comparison dictionary, not a
+production dictionary or a complete standards review. Keys are
+`{Vendor-Id, AVP-Code}`; `none` means the V bit is absent. All listed
+paths remain subject to the enclosing-group rules in the policy below.
+
+| Message or group path | Effective comparison keys | F19 treatment |
+|---|---|---|
+| Cx message → Session-Id | `{none, 263}` | Mask in both capture modes. |
+| Cx message → User-Name / Public-Identity | `{none, 1}` / `{10415, 601}` | Mask by default; unmask only at an approved identity path. |
+| Cx message → User-Data | `{10415, 606}` | Mask in both modes. |
+| MAR, MAA or PPR → SIP-Auth-Data-Item | `{10415, 612}` | Recursively zero all safely classified leaves in both modes. |
+| SIP-Auth-Data-Item → SIP-Authenticate / SIP-Authorization / SIP-Authentication-Context | `{10415, 609}` / `{10415, 610}` / `{10415, 611}` | Zero each leaf in both modes. |
+| SIP-Auth-Data-Item → Confidentiality-Key / Integrity-Key | `{10415, 625}` / `{10415, 626}` | Zero each leaf in both modes. |
+| SIP-Auth-Data-Item → SIP-Digest-Authenticate → Digest-Realm / Digest-QoP / Digest-HA1 / Digest-Algorithm | `{10415, 635}` → `{none, 104}` / `{none, 110}` / `{none, 121}` / `{none, 111}` | Zero every leaf in both modes; do not infer these vendorless children from the parent vendor. |
+| SIP-Auth-Data-Item → Framed-IP-Address / Framed-IPv6-Prefix / Framed-Interface-Id | `{none, 8}` / `{none, 97}` / `{none, 96}` | Zero under the authentication ancestor in both modes. |
+| SIP-Auth-Data-Item → Line-Identifier | `{13019, 500}` | Deferred field: omit the record unless independently classified and safely redacted by F17; zero it under the authentication ancestor when accepted. |
+| Proxy-Info → Proxy-State | `{none, 284}` → `{none, 33}` | Mask the opaque state in both modes. |
+| Answer → Failed-AVP → copied child | `{none, 279}` → child wire key | Recurse without the subscriber-unmask exception; omit the record if parsing or classification is unsafe. |
+
+The Cx draft assigns codes 621 and 623 to 3GPP fields, while inherited
+overload groups use the same codes without Vendor-Id; code-only matching
+is therefore insufficient. Generic extension slots remain fail-closed and
+the table does not approve any unlisted path. Verify the effective headers
+against the compiled production dictionary before using it as an allowlist.
+
+### Compiled comparison inventory and review findings
+
+On 2026-11-20, OTP 29.1.2 compiled the comparison dictionary with
+`indirect_inherits`, after loading `rfc7683_oc`, `rfc7944` and `etsi`.
+The input `dia/ts29229_cx.dia` had SHA-256
+`f4d4773c8b693635a17772948e9e0dcc7ce1a02bda06c81e6cc4bb1de760e95d`.
+The compiled arity traversal covered all 12 commands and the named
+comparison groups, including the inherited base and overload groups.
+It found 91 distinct named children across 257 parent/child occurrences;
+this count includes `Supported-Applications`, which is defined but not a
+named child of the 12 commands. All 91 have a proposed class in the
+policy below, but two required child headers did not resolve in that
+revision. After the import fix the dictionary has SHA-256
+`dfff3dfe805bdcca7ee828b7b3d0cfd74b9f1653453fc9103e02fe75d9f5fd70`.
+This is a comparison inventory, not a production allowlist or a full 3GPP
+conformance review.
+
+**Original finding — inherited proxy children:** Every Cx command permits
+`Proxy-Info`, whose inherited grammar requires `Proxy-Host` and
+`Proxy-State`. Before the fix the Cx module's `avp_arity/1` listed both, but
+its `avp_header/1` could not resolve either. Their RFC 6733 keys are `{none,280}`
+and `{none,33}` respectively. A synthetic PPA containing a well-formed
+`Proxy-Info` with both mandatory children produced decoder error 5004
+against the compiled comparison dictionary. The comparison dictionary now
+explicitly imports both children, and the synthetic proxy-bearing answer
+decodes and is captured. Real F19 proxy forwarding and the eventual
+production dictionary remain to be verified; `indirect_inherits` alone did
+not resolve the children.
+
+**Original finding — capture integration:** A synthetic PPA
+without `Proxy-Info` decoded with no errors, but the actual F17 redactor
+returned `{error, unclassifiable_avp}`: the mandatory
+`Vendor-Specific-Application-Id` group `{none,260}` had no F17 sensitivity
+clause. All twelve comparison commands require that group. The
+proxy-bearing PPA instead returned `malformed_packet` because the preceding
+dictionary decode failed. The Cx-specific redactor now handles the group,
+and focused redactor and persisted-capture tests pass.
+These are synthetic comparison-dictionary observations, not live F19
+traffic or proof of a deployed disclosure.
+
+The Cx policy masks peer names and opaque proxy state and forces masking
+under `Failed-AVP`; the unchanged legacy classifier has different rules.
+In particular,
+the restoration subtree is a stricter context: its `User-Name` and other
+children must not become eligible for the subscriber exception merely
+because the child name is normally an identity. A copied AVP inside
+`Failed-AVP` is likewise never an exception path.
+
+#### Wire identities by proposed capture class
+
+Keys below are `{Vendor-Id, AVP-Code}`; `-` means no V bit. The keys
+for `Proxy-Host` and `Proxy-State` came from the base dictionary during
+the initial review and are now imported by the Cx module. The action is the class in the policy table below,
+subject to the full command and ancestor path; these rows do not approve
+every occurrence of a key. The only approved identity exceptions must be
+explicitly selected normal paths, never authentication, restoration or
+`Failed-AVP` paths.
+
+| Class | Comparison names and wire keys |
+|---|---|
+| Subscriber identity | `User-Name` (-,1); `Public-Identity` (10415,601); `Wildcarded-Public-Identity` (10415,634). |
+| Authentication | `SIP-Auth-Data-Item` (10415,612); `SIP-Digest-Authenticate` (10415,635); `SIP-Item-Number` (10415,613); `SIP-Authentication-Scheme` (10415,608); `SIP-Authenticate` (10415,609); `SIP-Authorization` (10415,610); `SIP-Authentication-Context` (10415,611); `Confidentiality-Key` (10415,625); `Integrity-Key` (10415,626); `Digest-Realm` (-,104); `Digest-QoP` (-,110); `Digest-Algorithm` (-,111); `Digest-HA1` (-,121). |
+| Protected data | `Session-Id` (-,263); `User-Data` (10415,606); `Visited-Network-Identifier` (10415,600); `Framed-IP-Address` (-,8); `Framed-IPv6-Prefix` (-,97); `Framed-Interface-Id` (-,96); `Path` (10415,640); `Contact` (10415,641); `Call-ID-SIP-Header` (10415,643); `From-SIP-Header` (10415,644); `To-SIP-Header` (10415,645); `Record-Route` (10415,646); `Initial-CSeq-Sequence-Number` (10415,654); `Reason-Info` (10415,617); `Proxy-State` (-,33); generic-error `Error-Message` (-,281). |
+| Network or subscription identifiers | `Origin-Host` (-,264); `Origin-Realm` (-,296); `Destination-Host` (-,293); `Destination-Realm` (-,283); `Route-Record` (-,282); `Proxy-Host` (-,280); `Error-Reporting-Host` (-,294); `Server-Name` (10415,602); the primary and secondary event charging names (10415,619) and (10415,620); the primary and secondary charging collection names (10415,621) and (10415,622); `WebRTC-Authentication-Function-Name` (10415,657); `WebRTC-Web-Server-Function-Name` (10415,658). |
+| Typed metadata | `Auth-Application-Id` (-,258); `Acct-Application-Id` (-,259); `Vendor-Id` (-,266); `Auth-Session-State` (-,277); `Origin-State-Id` (-,278); `Result-Code` (-,268); `Experimental-Result-Code` (-,298); `Mandatory-Capability` (10415,604); `Optional-Capability` (10415,605); `SIP-Number-Auth-Items` (10415,607); `Server-Assignment-Type` (10415,614); `Reason-Code` (10415,616); `User-Authorization-Type` (10415,623); `User-Data-Already-Available` (10415,624); `Feature-List-ID` (10415,629); `Feature-List` (10415,630); `Originating-Request` (10415,633); `UAR-Flags` (10415,637); `Loose-Route-Indication` (10415,638); `Multiple-Registration-Indication` (10415,648); `Session-Priority` (10415,650); `Priviledged-Sender-Indication` (10415,652); `LIA-Flags` (10415,653); `SAR-Flags` (10415,655); `RTR-Flags` (10415,659); `OC-Feature-Vector` (-,622); `OC-Sequence-Number` (-,624); `OC-Report-Type` (-,626); `OC-Reduction-Percentage` (-,627); `OC-Validity-Duration` (-,625). |
+| Structural containers | `Vendor-Specific-Application-Id` (-,260); `Experimental-Result` (-,297); `Proxy-Info` (-,284); `Server-Capabilities` (10415,603); `Deregistration-Reason` (10415,615); `Charging-Information` (10415,618); `Supported-Features` (10415,628); `Supported-Applications` (10415,631); `Associated-Identities` (10415,632); `Associated-Registered-Identities` (10415,647); `Identity-with-Emergency-Registration` (10415,651); `SCSCF-Restoration-Info` (10415,639); `Restoration-Info` (10415,649); `Subscription-Info` (10415,642); `Allowed-WAF-WWSF-Identities` (10415,656); `OC-Supported-Features` (-,621); `OC-OLR` (-,623); `Failed-AVP` (-,279). |
+| Deferred | `Line-Identifier` (13019,500) is named in the comparison authentication group but remains deferred. Other deferred arrivals and generic extensions follow the fail-closed rule below. |
+
+#### Comparison command and group paths
+
+Every command below also names `Session-Id`, `Vendor-Specific-Application-Id`,
+`Auth-Session-State`, `Origin-Host`, `Origin-Realm`, `Supported-Features`,
+`Proxy-Info` and `Route-Record`. The following lists are the remaining
+named top-level members, not cardinality or conditional rules; those are
+in the dictionary and the pinned procedure tables. The command header and
+request/answer direction are part of the path.
+
+| Command | Additional named members |
+|---|---|
+| UAR | Destination-Realm, User-Name, Public-Identity, Visited-Network-Identifier, Destination-Host, OC-Supported-Features, User-Authorization-Type, UAR-Flags |
+| UAA | Result-Code, Experimental-Result, OC-Supported-Features, OC-OLR, Server-Name, Server-Capabilities, Failed-AVP |
+| SAR | Destination-Realm, Server-Name, Server-Assignment-Type, User-Data-Already-Available, Destination-Host, User-Name, OC-Supported-Features, Public-Identity, Wildcarded-Public-Identity, SCSCF-Restoration-Info, Multiple-Registration-Indication, Session-Priority, SAR-Flags |
+| SAA | Result-Code, Experimental-Result, User-Name, OC-Supported-Features, OC-OLR, User-Data, Charging-Information, Associated-Identities, Loose-Route-Indication, SCSCF-Restoration-Info, Associated-Registered-Identities, Server-Name, Wildcarded-Public-Identity, Priviledged-Sender-Indication, Allowed-WAF-WWSF-Identities, Failed-AVP |
+| LIR | Destination-Realm, Public-Identity, Destination-Host, Originating-Request, OC-Supported-Features, User-Authorization-Type, Session-Priority |
+| LIA | Result-Code, Experimental-Result, OC-Supported-Features, OC-OLR, Server-Name, Server-Capabilities, Wildcarded-Public-Identity, LIA-Flags, Failed-AVP |
+| MAR | Destination-Realm, User-Name, Public-Identity, SIP-Auth-Data-Item, SIP-Number-Auth-Items, Server-Name, Destination-Host, OC-Supported-Features |
+| MAA | Result-Code, Experimental-Result, User-Name, OC-Supported-Features, OC-OLR, Public-Identity, SIP-Number-Auth-Items, SIP-Auth-Data-Item, Failed-AVP |
+| RTR | Destination-Host, Destination-Realm, User-Name, Deregistration-Reason, RTR-Flags, Associated-Identities, Public-Identity |
+| RTA | Result-Code, Experimental-Result, Associated-Identities, Identity-with-Emergency-Registration, Failed-AVP |
+| PPR | Destination-Host, Destination-Realm, User-Name, User-Data, Charging-Information, SIP-Auth-Data-Item, Allowed-WAF-WWSF-Identities |
+| PPA | Result-Code, Experimental-Result, Failed-AVP |
+
+Nested named children and occurrence rules are listed in the
+[grouped-AVP syntax cross-check](#supported-grouped-avp-syntax-cross-check).
+Compose each root path above with those group edges, including inherited
+`Proxy-Info`, `Vendor-Specific-Application-Id`, overload and digest groups.
+`Supported-Applications` is not reachable as a named command member.
+Generic `AVP` slots and `Failed-AVP` copies are not ordinary approved
+edges; unexpected, deferred or unclassifiable paths drop the capture
+record. Review the generic E-bit answer separately: its base grammar
+includes `Origin-State-Id`, `Error-Message` and `Error-Reporting-Host`,
+which are not named by the comparison Cx commands.
+
 ### Capture policy for the comparison profile
 
 The following inventory assigns a capture action to the named command
@@ -490,15 +746,17 @@ identities and group paths, not to names supplied at runtime.
 | Network or subscription identifiers | `Origin-Host`, `Origin-Realm`, `Destination-Host`, `Destination-Realm`, `Route-Record`, `Proxy-Host`, `Error-Reporting-Host`, `Server-Name`, `Primary-Event-Charging-Function-Name`, `Secondary-Event-Charging-Function-Name`, `Primary-Charging-Collection-Function-Name`, `Secondary-Charging-Collection-Function-Name`, `WebRTC-Authentication-Function-Name`, `WebRTC-Web-Server-Function-Name` | Mask / mask. Capture policy does not alter wire routing or the existing allowlist for configured operational metadata. |
 | Typed protocol metadata | `Auth-Application-Id`, `Acct-Application-Id`, `Vendor-Id`, `Auth-Session-State`, `Origin-State-Id`, `Result-Code`, `Experimental-Result-Code`, `Mandatory-Capability`, `Optional-Capability`, `SIP-Number-Auth-Items`, `Server-Assignment-Type`, `Reason-Code`, `User-Authorization-Type`, `User-Data-Already-Available`, `Feature-List-ID`, `Feature-List`, `Originating-Request`, `UAR-Flags`, `Loose-Route-Indication`, `Multiple-Registration-Indication`, `Session-Priority`, `Priviledged-Sender-Indication`, `LIA-Flags`, `SAR-Flags`, `RTR-Flags`, `OC-Feature-Vector`, `OC-Sequence-Number`, `OC-Report-Type`, `OC-Reduction-Percentage`, `OC-Validity-Duration` | Retain / retain only after validating identity, path and encoding, except in stricter group contexts. This is not a log or metrics allowlist. |
 | Structural containers | `Vendor-Specific-Application-Id`, `Experimental-Result`, `Proxy-Info`, `Server-Capabilities`, `Deregistration-Reason`, `Charging-Information`, `Supported-Features`, `Supported-Applications`, `Associated-Identities`, `Associated-Registered-Identities`, `Identity-with-Emergency-Registration`, `SCSCF-Restoration-Info`, `Restoration-Info`, `Subscription-Info`, `Allowed-WAF-WWSF-Identities`, `OC-Supported-Features`, `OC-OLR`, `Failed-AVP` | Recurse / recurse. Under `Failed-AVP` never apply the subscriber exception or assume copied bytes are valid. |
-| Deferred fields | `DRMP`, `Load`, `Load-Type`, `Load-Value`, `SourceID`, `OC-Reg-Timer-Ext`, `Alternate-Digest-Algorithm`, `Alternate-Digest-HA1`, `Line-Identifier`, `Failed-PCSCF`, `PCSCF-FQDN`, `PCSCF-IP-Address`, `P-CSCF-Subscription-Info`, `Registration-Time-Out` | Omit record / omit record unless independently classified and safely redacted by F17. At recognized paths alternate digest values must be zeroed; `Line-Identifier` must not be exposed and is zeroed within the auth group. This does not add feature-specific extension processing. |
+| Deferred fields | `DRMP`, `Load`, `Load-Type`, `Load-Value`, `SourceID`, `OC-Reg-Timer-Ext`, `Alternate-Digest-Algorithm`, `Alternate-Digest-HA1`, `Line-Identifier`, `Failed-PCSCF`, `PCSCF-FQDN`, `PCSCF-IP-Address`, `P-CSCF-Subscription-Info`, `Registration-Time-Out` | Omit record / omit record unless independently classified and safely redacted by F17. If later accepted, alternate digest values and `Line-Identifier` must be zeroed within the auth group. This does not add feature-specific extension processing. |
 | Other extensions or unsafe encodings | Generic `AVP` slots and any unexpected AVP, bad child boundary, unvalidated wire identity or ambiguous type | Omit record / omit record; emit a bounded failure reason. Never persist a partially redacted record or use the parse failure to change wire forwarding. |
 
 Use the strictest applicable enclosing rule; no child can override an
-authentication ancestor. For a structural group, including an error
-wrapper, failure to parse or classify any child drops the entire capture
-record. Preserve decoded AVP boundaries when masking; if the format cannot
-be masked safely, drop instead. The subscriber exception never bypasses
-profile, restoration payload, opaque-state or authentication rules. Assert
+authentication ancestor. Disable subscriber unmasking throughout the
+`SCSCF-Restoration-Info`, `Restoration-Info` and `Subscription-Info`
+subtrees. For a structural group, including an error wrapper, failure to
+parse or classify any child drops the entire capture record. Preserve
+decoded AVP boundaries when masking; if the format cannot be masked
+safely, drop instead. The subscriber exception never bypasses profile,
+restoration payload, opaque-state or authentication rules. Assert
 both modes using synthetic markers in direct leaves, nested groups,
 `Failed-AVP` and generic slots, and compare the emitted and received wire
 messages to prove the capture path does not modify delivery. Actual F17
@@ -596,6 +854,12 @@ none of the four according to the missing-AVP policy. Use a synthetic
 HSS backend PPR with `User-Data` for the required positive acceptance
 exchange, satisfying both readings without adding unrelated data to a
 real update. This is a project resolution, not an official correction.
+Tables 6.1.2.2 and 6.2.2.1 also require a `Charging-Information` group
+in SAA or PPR, when present, to include at least one of the primary
+charging collection or primary event charging function names. The group
+grammar alone marks both children optional; validate this
+procedure-specific constraint without applying it indiscriminately to
+other messages.
 
 For UAA, distinguish returning an assigned `Server-Name` from capability
 information for selection. In LIA, the name can be an AS for PSI direct
@@ -612,7 +876,7 @@ resynchronization from opaque data or generate vectors in the node.
 | Successful MAA | Table 6.3.4 requires public/private identity and the item count; absent or zero count excludes items. TS 29.229 §6.3.8 defines the count as the actual number in the answer. | Compare the explicit count with decoded occurrences without examining secret values. |
 | MAA IMS-AKA item | Table 6.3.5 requires the scheme and confidentiality key, restricts authenticate/authorization/integrity fields to IMS-AKA, and restricts item numbers to IMS-AKA. Item numbers are required when multiple items have significant processing order. | Do not infer ordering significance or add a new ordering to forwarded items. |
 | MAA Digest item | Tables 6.3.5 and 6.3.7 restrict `SIP-Digest-Authenticate` to SIP Digest and define required realm, QoP and HA1, with optional algorithm. Alternate fields remain deferred. | Verify known group structure and zero every leaf in both capture modes. |
-| MAA bundled authentication | Table 6.3.5 restricts Line-Identifier to NASS bundled and Framed fields to GPRS-IMS bundled. IPv4 uses the IPv4 field; IPv6 uses the prefix; interface ID applies only when IPv6 prefix alone is not unique. | Address availability and prefix uniqueness are endpoint facts. The referenced inner prefix encoding remains unverified. Keep all nested values protected. |
+| MAA bundled authentication | Table 6.3.5 restricts Line-Identifier to NASS bundled and Framed fields to GPRS-IMS bundled. IPv4 uses the IPv4 field; IPv6 uses the prefix; interface ID applies only when IPv6 prefix alone is not unique. | Address availability and prefix uniqueness are endpoint facts. Apply the verified prefix encoding above and keep all nested values protected. |
 
 For capture, bind class lookup to the Cx application/header kind, command
 and full enclosing path of effective `{Vendor-Id, AVP-Code}` keys.
@@ -783,25 +1047,25 @@ test any of these live routing, screening, backend or capture paths.
 | FR-012–013 | SC-006 and SC-008: compare whole generations after rejected apply and rollback; compare bounded events and alarms with the existing catalogue contracts. |
 | FR-014–016 | Source-to-dictionary review and the Linux evidence required by SC-001–009, plus check that no Dx-only capability or procedure is configured or advertised. A packet classifier cannot distinguish Cx and Dx solely by their shared application ID. |
 
-This maps the intended assertions; it does not mark the specification
-quality checklist complete. The testability of the full F19 AVP profile
-still depends on the pinned-source review below.
+This maps the intended assertions. The specification quality checklist is
+16/16, but that result does not establish the testability or conformance of
+the complete F19 wire profile; the pinned-source review below remains open.
 
 ## Remaining research and acceptance gates
 
 - **Planning:** The pinned 3GPP/Digest table metadata, Cx enum/flag
-  domains and six procedural tables have been reviewed. The referenced
-  RFC 3162 §3.3 inner prefix encoding was not verified; direct access
-  to that reference was not authorized. The authentication table
-  conditions and capture path policy are recorded above. Final approval
-  of the wire-key/path inventory for a production dictionary and capture
-  allowlist depends on verifying that inner encoding. Successful ETSI
-  PDF reads supersede the earlier HTTP 403 from the first HTTP client;
-  they do not supply the RFC definition.
+  domains and six procedural tables have been reviewed. RFC 3162 §2.3 and
+  RFC 8044 §3.10 now establish the referenced prefix encoding above.
+  The compiled comparison-profile inventory and the resolved proxy
+  child-header issue are recorded above. Final approval of a production
+  dictionary and capture allowlist remains open; the comparison inventory
+  is not an approved production binding.
 - **Acceptance:** Verify live SCTP request/error/answer paths, alternate
   transit and failover flags, backend deadlines and once-only completion,
-  configuration retirement, and F12/F13/F17 integration. F17 is not
-  implemented; mock captures or traces cannot satisfy F19.
+  configuration retirement, and F12/F13/F17 integration. F17 has capture,
+  metrics and tracing implementations, but its acceptance is incomplete
+  and Cx-specific support has not been demonstrated; mock captures or
+  traces cannot satisfy F19.
 
 ## RTR Destination-Host investigation
 
@@ -854,3 +1118,23 @@ transcription of the published RTR ABNF or proof that the omission is an
 acknowledged erratum. The probe did not build and inspect the final Failed-AVP answer,
 exercise a running service, or verify the production dictionary. Those
 checks remain required before implementation acceptance.
+
+### Supported-profile implementation decisions
+
+The source-comparison matrix and the procedure checks above establish the
+following F19 design decisions. They are implementation requirements, not
+claims that the production codec or live node already satisfies them.
+
+| Area | F19 decision and remaining verification |
+|---|---|
+| Known AVP M bit | For a known AVP in a valid Cx context, tolerate the M-bit variants required by TS 29.229 table 6.3.0.1 note 1a. If OTP's strict decoder prevents that, relax decoding only for the Cx application and explicitly validate unknown mandatory and wrong-context AVPs afterward; never relax unrelated applications or rewrite forwarded wire flags. Preserve role-specific RFC behavior for a transparent relay. T010–T013 must demonstrate the actual OTP path. |
+| Inherited groups | Import the vendorless RFC 7683 children and Digest fields using reviewed effective wire keys and `indirect_inherits` where required. `OC-Reg-Timer-Ext` and alternate digest fields remain deferred; do not strip them on relay/proxy paths or persist unclassified content. T007–T009 and privacy tests must verify the generated dictionary and wire behavior. |
+| IPv6 prefix | Apply the reserved-byte, 0–128-bit prefix, value-length and trailing-bit checks documented above; accept a valid zero-extended value. The Diameter error/discard mapping must be verified by the validation tests rather than borrowed from RADIUS. |
+| MAR/MAA | Enforce the observable scheme, identity and count rules in TS 29.228 tables 6.3.2 and 6.3.4–6.3.7. Do not infer AKA synchronization state or invent authentication vectors. |
+| SAR/SAA | Apply the exact-one versus deregistration identity rules and the SAA charging-name constraint documented above. Conditions based on HSS subscription state remain endpoint-owned. |
+| PPR | Require a named destination and at least one of the four update choices in TS 29.228 table 6.2.2.1; a present charging group requires a primary charging name. Accepting a WAF/WWSF-only update is the documented project resolution of the table/prose discrepancy. |
+| RTR/RTA | Require Destination-Host, allow one RTR-Flags, and require exactly one echoed RTA Session-Id. These are project resolutions of the pinned source discrepancies, not official corrections. |
+
+The Release 19 Cx M-bit rule for deferred Line-Identifier remains
+unresolved; its capture stays fail-closed. Live SCTP, validation, extension
+forwarding and privacy acceptance are still open.

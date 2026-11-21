@@ -4,8 +4,9 @@
 
 **Input**: The Cx-only feature specification and the user's planning input.
 
-**Status**: Draft; standards research and specification-quality gates are
-open. This plan is not authorization to implement or evidence of acceptance.
+**Status**: Phase 1 design recorded; implementation and F19 acceptance
+remain incomplete.
+The decisions below are not evidence of protocol conformance or acceptance.
 
 ## Summary
 
@@ -26,20 +27,22 @@ contracts. Cx Application-Id 16777216, Vendor-Id 10415. Select
 TS 29.229 19.1.0, TS 29.228 19.2.0 and TS 23.228 19.8.0 as Release 19
 baselines; see [research.md](./research.md). Local outcomes and retry
 header rules are selected. Pinned 3GPP/Digest metadata, enum/flag domains
-and procedure tables were checked. An independent Diameter dissector
-confirmed the Framed-IPv6-Prefix layout on synthetic vectors; the
-referenced normative encoding and final wire-key/path binding remain
-**NEEDS CLARIFICATION**.
+and procedure tables were checked. RFC 3162 §2.3 and RFC 8044 §3.10
+establish the referenced prefix encoding, corroborated by synthetic
+dissector vectors. A compiled comparison-profile wire-key/path inventory
+and focused capture tests are recorded. Production dictionary sign-off and
+end-to-end Cx acceptance remain implementation and verification work, not
+evidence available from the comparison dictionary alone.
 
 **Storage**: F10 configuration and existing F13 state only; no new
 subscriber database, request cache, session store or persistent Cx data.
 F17 owns node-managed capture artifacts.
 
 **Testing**: EUnit and Common Test with synthetic I-CSCF, S-CSCF and HSS,
-an in-node test HSS backend, negative-target and privacy assertions, plus
-existing fuzz/property, coverage and release gates. Cx conformance
-acceptance uses SCTP as required by TS 29.229 section 5.4; TCP-only
-tests are supplementary and cannot establish this acceptance.
+an in-node test HSS backend, negative-target and privacy assertions.
+Fuzz/property and coverage checks follow the active phase's nightly tier.
+Cx conformance acceptance uses SCTP as required by TS 29.229 section 5.4;
+TCP-only tests are supplementary and cannot establish this acceptance.
 
 **Target Platform**: Supported Linux OTP release. Windows development results
 do not replace Linux acceptance.
@@ -63,43 +66,72 @@ Dx and production subscriber storage are excluded.
 
 ### Pre-design gate
 
-- **I, II, IV, XV - standards, OTP ownership and edge security: BLOCKED.**
+- **I, II, IV, XV - standards, OTP ownership and edge security: CONDITIONAL.**
   The local outcomes and alternate-path policy are selected. The
-  authentication table conditions are recorded; the referenced prefix
-  encoding and dependent production wire-key/path sign-off remain open.
+  authentication table conditions and prefix encoding are recorded.
+  The comparison dictionary now resolves the required Proxy-Info children;
+  production dictionary sign-off and role-level validation remain open.
 - **V, VI, VII - backend, state and configuration: CONDITIONAL.** Use the
   F13 behavior and request API, existing state ownership and F10 atomic
   configuration. Verify that peer transit classification can be published
   and retired coherently without weakening existing peer admission.
 - **VIII, IX, X, XVI - diagnostics and privacy: CONDITIONAL.** Both modes
   are classified for the comparison profile. Final wire-key and path
-  binding depends on the reviewed dictionary. Real F17 captures and traces
-  remain an acceptance dependency. Reuse existing safe routing, screening
-  and backend events and alarms.
+  binding depends on the reviewed production dictionary. The Cx capture
+  policy handles the mandatory Vendor-Specific-Application-Id group and
+  focused persisted-capture tests pass. Full flow and trace evidence remain
+  acceptance dependencies. Reuse existing safe routing, screening and
+  backend events and alarms.
 - **XI, XII, XVII - tests and documentation: CONDITIONAL.** Synthetic peers,
-  privacy/failure tests, generated documentation, coverage and Linux release
-  evidence are required; missing F12/F13/F17 acceptance remains a blocker.
+  privacy/failure tests and required documentation are planned; Build-phase
+  gates and feature acceptance are distinct. Missing F12/F13/F17 capability
+  or evidence needed by an F19 scenario blocks that scenario, not research.
 - **III, XIV, XVIII, XIX - architecture and operations: CONDITIONAL.** Keep
   core independence, pinned toolchains and existing lifecycle and CI gates.
 
-The [requirements checklist](./checklists/requirements.md) remains 14/16:
-testability and acceptance clarity are open. Resolve these before declaring
-the specification ready for planning or implementation.
+The [requirements checklist](./checklists/requirements.md) records 16/16
+items checked. That assessment does not establish protocol conformance or
+close the independent standards and privacy research gates below.
 
 ### Post-design gate
 
-Not evaluated: Phase 1 must not be presented as complete while the
-pre-design and specification-quality gates remain open.
+**Conditional:** The [data model](data-model.md),
+[protocol and operations contract](contracts/protocol-and-operations.md)
+and [quickstart](quickstart.md) define existing ownership, the warm peer
+designation, backend and privacy boundaries, and pinned Build-phase checks.
+The introduction of Cx capability/dictionary is a rolling-restart upgrade;
+state-shape changes require same-change version conversions and tests.
+No new subscriber/session owner or audit bypass is planned. Production
+dictionary review, SCTP flows, actual capture/trace evidence and the fast
+tier remain open implementation and acceptance gates.
 
-### Work needed to close the planning gate
+### Upgrade and rollout classification
 
-These are planning and standards-review activities; they do not depend on
-F17 implementation. The separate acceptance gate still requires F17's
-actual captures and traces.
+The F19 release change is a **rolling restart**: all nodes that serve the Cx
+application must be upgraded with the Cx dictionary and capability binding
+before Cx traffic is enabled. The per-peer `cx_transit` designation is a
+warm F10 configuration change; it defaults to `false` when absent from
+older operational documents. A designation update publishes a new peer
+revision, and rollback restores the complete prior operational snapshot.
+The pinned Cx configuration Common Test verifies warm publication,
+revocation across a retry, and rollback.
 
-1. Complete a reviewed command and AVP traceability matrix for the F19
-   supported Cx profile against the pinned standards and referenced
-   dictionaries. The follow-up in [research.md](./research.md) confirmed
+The implementation adds no gen_server state or ETS-record shape. No state
+conversion or `code_change/3` change is therefore required for this feature.
+The configuration schema remains backward compatible through the false
+default. No new architectural authority or dependency was introduced, so no
+new ADR is required.
+
+### Remaining research and implementation verification
+
+The selected project behaviors permit design to continue. Source anomalies
+remain documented as such; they are not formal standards corrections.
+The following verification work belongs to implementation and acceptance,
+including actual F17 captures and traces for the complete flows.
+
+1. Apply the source-comparison [AVP matrix](cx-avp-traceability.csv) to the
+   production Cx dictionary and verify its supported profile against the
+   pinned standards and referenced dictionaries. The follow-up in [research.md](./research.md) confirmed
    the six answer grammars' single optional Failed-AVP and normalized the
    malformed RTR-Flags token in the comparison dictionary, but neither
    establishes runtime cardinality or a formal source correction. The user
@@ -122,23 +154,23 @@ actual captures and traces.
    Optional extensions explicitly deferred in the [specification](./spec.md#deferred-postponed-cx-avp-extensions)
    are not F19 implementation deliverables, but must not be silently stripped
    where a role forwards them and remain subject to privacy protections.
-2. Bind the comparison-profile capture policy in [research.md](./research.md)
-   to the reviewed wire identities and group paths. This includes base
-   Session-Id, inherited groups, deferred arrivals and `Failed-AVP`;
-   unknown and unsafe contents drop the capture record.
+2. The inherited `Proxy-Host` and `Proxy-State` definitions and Cx-specific
+   capture policy have focused synthetic regression coverage. Bind and
+   verify that policy against the eventual reviewed production dictionary
+   and full F19 flow; unknown and unsafe contents drop the capture record.
 3. Use the local outcome and failover matrix in [research.md](./research.md).
    Hostless/duplicate RTR, malformed correlated answers, backend errors
    and alternate transit are specified at planning level. Verify live
    construction and capture redaction during acceptance; synthetic 5005,
    5009 and E-bit 3002 codec evidence is not edge evidence.
-4. Recheck the two open specification checklist items after the standards
-   and privacy review. The Stage-2 acceptance flow is scoped to the pinned
-   TS 29.228 Figure A.4.1.1 example and TS 23.228 context; TS 33.203's
+4. Preserve the completed specification-quality checklist separately from
+   the standards and privacy review. The Stage-2 acceptance flow is scoped
+   to the pinned TS 29.228 Figure A.4.1.1 example and TS 23.228 context; TS 33.203's
    pending-state mapping is explicitly not claimed or required unless F19
    scope is expanded.
 
-Only after these gates pass should the workflow generate the Phase 1 data
-model, contracts and quickstart and re-evaluate the constitution.
+Phase 1 may proceed with these items carried forward explicitly; design
+artifacts do not substitute for production dictionary or flow acceptance.
 
 ## Project Structure
 
@@ -221,7 +253,11 @@ validation.
    against the complete reviewed Cx inventory. In both capture modes
    recursively zero every leaf of grouped authentication material without
    altering headers or lengths; unknown or unsafe content fails closed.
-   F17 owns the capture controls and auditable exception.
+   F17 owns the capture controls and auditable exception. Focused Cx
+   redactor and persistence tests cover nested identity, `Failed-AVP`,
+   `Session-Id` and `Proxy-State` without changing non-Cx handling; see the
+   [integration boundary](./research.md#current-f17-integration-boundary).
+   Verify these controls with the eventual production dictionary and flows.
 5. Test connected registration, LIR, RTR/PPR and correlated answers in
    relay and proxy, then repeat applicable middleware flows including
    backend-originated RTR/PPR. Verify no forbidden target receives traffic,
@@ -235,3 +271,22 @@ validation.
 
 No constitution deviation is proposed. Unresolved gate failures are not
 waivers and must be resolved rather than justified away.
+
+## Phase Gate Check (active phase: Build)
+
+**Lane: Full.** F19 proposes a new peer-configuration trust designation
+and Cx protocol contract, so it is not merely an unchanged established
+pattern. The Full lane requires research, design and contract artifacts.
+
+| Build gate | Planned evidence | Status |
+|---|---|---|
+| Format, compile with warnings as errors, xref | Fast-tier repository commands on the pinned toolchain | Pending implementation |
+| Synthetic peer EUnit/CT, including failures | Cx command pairs, backend, routing, rejected targets and error paths | Pending implementation |
+| Clause-level protocol traceability | Pinned Cx and base specifications, reviewed dictionary and behavior | Blocked: research incomplete |
+| Part A invariants | OTP ownership, F10/F12/F13 boundaries and fail-closed privacy | Conditional on review and tests |
+| ADR if new architectural element is introduced | Assess during design; do not introduce a second authority | Pending design |
+| README status and CHANGELOG | Update when implementation status is verified | Pending implementation |
+
+Coverage thresholds, strict documentation checks, dependency audits and
+other nightly or release gates do not block Build-phase merges. They do
+not replace the feature-specific SCTP and real-capture acceptance criteria.

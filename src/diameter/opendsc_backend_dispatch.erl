@@ -128,6 +128,8 @@ reply(Command, Request, {ok, {result, Code}}, Context) ->
     result_reply(Command, Request, Code, Context);
 reply(Command, Request, {ok, {experimental_result, VendorId, Code}}, Context) ->
     result_reply(Command, Request, {experimental_result, VendorId, Code}, Context);
+reply(_Command, Request, {error, timeout}, #{application_id := 16777216}) ->
+    {answer_message, timeout_result_code(Request)};
 reply(_Command, _Request, {error, timeout}, _Context) ->
     {answer_message, 3004};
 reply(_Command, _Request, {error, _Reason}, _Context) ->
@@ -150,6 +152,14 @@ result_reply(Command, [Command | RequestAvps], Result, Context) when is_map(Requ
                 case maps:get(application_id, Context, undefined) of
                     16777251 -> Correlated#{'Auth-Session-State' => 1};
                     16777252 -> Correlated#{'Auth-Session-State' => 1};
+                    16777216 ->
+                        Correlated#{
+                            'Auth-Session-State' => 1,
+                            'Vendor-Specific-Application-Id' => #{
+                                'Vendor-Id' => 10415,
+                                'Auth-Application-Id' => [16777216]
+                            }
+                        };
                     _ -> Correlated
                 end,
             Avps = result_avps(Result, ApplicationAvps),
@@ -175,6 +185,15 @@ result_avps({experimental_result, VendorId, Code}, Base) ->
     };
 result_avps(Code, Base) ->
     Base#{'Result-Code' => Code}.
+
+timeout_result_code([_Command | RequestAvps]) when is_map(RequestAvps) ->
+    case maps:get('Destination-Host', RequestAvps, undefined) of
+        [Host] when is_binary(Host), byte_size(Host) > 0 -> 3004;
+        Host when is_binary(Host), byte_size(Host) > 0 -> 3004;
+        _ -> 5012
+    end;
+timeout_result_code(_) ->
+    5012.
 
 -spec diameter_message(atom(), map()) -> opendsc_backend:message().
 diameter_message(Name, Avps) ->
@@ -245,6 +264,7 @@ valid_application_answer(Answer, Context) ->
     case maps:get(application_id, Context, 16777251) of
         16777251 -> valid_s6a_answer(Answer, Dictionary);
         16777252 -> valid_s13_answer(Answer, Dictionary);
+        16777216 -> valid_cx_answer(Answer, Dictionary);
         _ -> valid_dictionary_answer(Answer, Dictionary)
     end.
 
@@ -264,6 +284,15 @@ valid_s13_answer(Answer, Dictionary) ->
         #diameter_packet{bin = Wire} when is_binary(Wire) ->
             Decoded = diameter_codec:decode(Dictionary, Wire),
             opendsc_s13_validation:validate(Decoded, answer) =:= ok
+    catch
+        _:_ -> false
+    end.
+
+valid_cx_answer(Answer, Dictionary) ->
+    try diameter_codec:encode(Dictionary, Answer) of
+        #diameter_packet{bin = Wire} when is_binary(Wire) ->
+            Decoded = diameter_codec:decode(Dictionary, Wire),
+            opendsc_cx_validation:validate(Decoded, answer, proxy) =:= ok
     catch
         _:_ -> false
     end.
