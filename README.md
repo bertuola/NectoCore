@@ -41,7 +41,7 @@ The roadmap builds the routing agent (DRA) first and adds the edge (DEA) functio
 | F6  | Routing model (precedence, selection, failover)  | Implemented locally; F6 acceptance gates verified               |
 | F7  | Interoperability lab                             | Local synthetic suites pass; dependency inventory/audit gates remain unresolved; external interop optional |
 | F8  | SCTP transport                                   | Implemented locally; privileged validation passed; external interop optional |
-| F9  | TLS over TCP with identity validation            | Blocked at T004: no supported public certificate/session-to-Diameter-owner handoff; production implementation not started |
+| F9  | TLS over TCP with identity validation            | Implementation deferred; T004 public certificate/session-to-Diameter-owner handoff remains unresolved |
 | F10 | Runtime configuration with rollback and recovery | In progress; acceptance gates open                             |
 | F11 | Operational lifecycle                            | In progress; acceptance gates open                             |
 | F12 | S6a proxy mode with screening and validation     | In progress; production dictionary and validation gates open   |
@@ -57,7 +57,7 @@ The roadmap builds the routing agent (DRA) first and adds the edge (DEA) functio
 | F22 | SLh (location services, GMLC to HSS)             | Not started                                                    |
 | F23 | Gy/Ro online charging                            | Not started                                                    |
 | F24 | SWx/S6b/SWm/SWd (3GPP EPS AAA interfaces)       | Not started                                                    |
-| F25 | Gx/Rx/S9 with PCRF session binding               | Not started                                                    |
+| F25 | Gx/Rx/S9 with PCRF session binding               | Implementation deferred                                        |
 | F26 | DOIC overload control                            | Not started                                                    |
 
 The full roadmap, with dependencies and the Spec Kit commands for each feature, is in [docs/project-plan.md](https://github.com/bertuola/OpenDSC/blob/main/docs/project-plan.md).
@@ -113,8 +113,9 @@ It delivers peer connectivity:
   latest ordered acceptance attempt failed an EUnit native-closure check.
   Ordered acceptance remains open; external F7 SCTP interoperability is
   optional and unverified.
-  F9 TLS remains blocked at the public pre-admission certificate/session-to-
-  Diameter-owner handoff; no production TLS behavior is enabled. F9 is
+  F9 TLS implementation is deferred while the public pre-admission
+  certificate/session-to-Diameter-owner handoff remains unresolved; no
+  production TLS behavior is enabled. F9 is
   Linux-only with no plaintext fallback for TLS-configured peers. See the
   [F9 blocker and evidence gates](docs/increments/F9.md#acceptance-and-readiness).
 - F12 has partial request-screening and independent role-selection code, but

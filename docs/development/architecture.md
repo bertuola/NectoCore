@@ -144,4 +144,5 @@ a REST or CLI interface. F11 adds readiness and operational lifecycle support.
 F13 implements in-node backend behavior and hosted-identity services in part;
 its alarm, event, documentation and ordered local-acceptance gates remain
 open. Independent-stack interoperability is optional. F15 adds management
-APIs. F9 TLS remains blocked.
+APIs. F9 TLS implementation is deferred while the T004
+certificate/session-to-Diameter-owner handoff blocker remains unresolved.

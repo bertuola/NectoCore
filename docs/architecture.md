@@ -115,7 +115,8 @@ Every alternate sets T. Safe routing events hash Session-Id, never payload
 or configured predicate literals;
 bounded telemetry is send intent, not successful delivery.
 TCP and SCTP use OTP transport ownership; F8 and interoperability acceptance
-remain open. F9 TLS is blocked and must not be enabled as part of F10.
+remain open. F9 TLS implementation is deferred while the T004 handoff blocker
+remains unresolved, and F9 must not be enabled as part of F10.
 
 ## Current and future architecture
 
@@ -129,7 +130,8 @@ remain open. F9 TLS is blocked and must not be enabled as part of F10.
   history-path and independently supervised sampler preflight. The legacy
   Windows compatibility path keeps application startup with F5 disabled;
   Windows is not a supported target. Feature acceptance remains open.
-- F8 SCTP is in progress; F9 TLS remains blocked.
+- F8 SCTP is in progress; F9 TLS implementation is deferred while the T004
+  certificate/session-to-Diameter-owner handoff blocker remains unresolved.
 - F10 implements a local version-checked core configuration API, dedicated
   listener ownership, compensation, persistence and recovery with focused
   evidence. Its complete acceptance gates remain open.
