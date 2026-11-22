@@ -10,7 +10,7 @@ defmodule OpenDSC.Management.CLIArguments do
 
   | Options | Input contract |
   | --- | --- |
-  | `--base-url`, `--ca-cert` | HTTPS endpoint and optional trust bundle |
+  | `--base-url`, `--ca-cert` | HTTP (default listener) or HTTPS endpoint, and optional HTTPS trust bundle |
   | `--token-file`, `--token-output` | Protected input and exclusive output paths; no raw-token switch |
   | `--expected-version` | Positive F10 version |
   | `--format`, `--timeout-ms` | `text`/`json`, 100..300000 ms |
@@ -65,7 +65,7 @@ defmodule OpenDSC.Management.CLIArguments do
           if(type == :boolean, do: "", else: " VALUE")
       end)
 
-    "Usage: opendsc-management --base-url HTTPS-URL [options] COMMAND\n\nCommands:\n" <>
+    "Usage: opendsc-management --base-url URL [options] COMMAND\n\nCommands:\n" <>
       commands <> "\n\nAvailable options:\n" <> switches <> "\n"
   end
 

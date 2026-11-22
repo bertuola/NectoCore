@@ -11,6 +11,17 @@ increment is planned to increase the minor version.
 
 ### Added
 
+- Optional management authentication (spec 030): new `auth` setting /
+  `OPENDSC_MANAGEMENT_AUTH`, default `none`. Tokenless requests run viewer
+  reads as an anonymous viewer without audit, and startup no longer requires
+  provisioned users or the audit journal; privileged operations still require
+  a token. `token` restores mandatory bearer authentication. The CLI sends no
+  Authorization header when no token source is set. Upgrade class: management
+  restart.
+- Management REST API plain HTTP default (spec 029): the listener uses plain
+  HTTP unless `scheme` / `OPENDSC_MANAGEMENT_SCHEME` is `https`, which keeps the
+  TLS 1.3 certificate requirements. The CLI accepts `http://` base URLs.
+  Upgrade class: management restart.
 - Per-peer `advertised_applications` (spec 027): a peer can be served as a
   proxy for Cx, Sh, S6a/S6d and S13/S13'; its CER/CEA advertise exactly the
   listed Auth-Application-Ids instead of the Relay Application-Id. Unbound

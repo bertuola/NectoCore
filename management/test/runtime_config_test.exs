@@ -3,7 +3,7 @@ defmodule OpenDSC.Management.RuntimeConfigTest do
   use ExUnitProperties
 
   @path Path.expand("../config/runtime.exs", __DIR__)
-  @suffixes ~w(ENABLED BIND_ADDRESS PORT CERTFILE KEYFILE REQUEST_MAX_BYTES RESPONSE_MAX_BYTES
+  @suffixes ~w(ENABLED SCHEME AUTH BIND_ADDRESS PORT CERTFILE KEYFILE REQUEST_MAX_BYTES RESPONSE_MAX_BYTES
     JSON_MAX_DEPTH IDENTIFIER_MAX_BYTES PAGE_SIZE PAGE_MAX_SIZE CORE_TIMEOUT_MS)
 
   setup do
@@ -25,12 +25,21 @@ defmodule OpenDSC.Management.RuntimeConfigTest do
 
   test "parses only supplied cold overrides and leaves validation to bootstrap" do
     System.put_env("OPENDSC_MANAGEMENT_ENABLED", "true")
+    System.put_env("OPENDSC_MANAGEMENT_SCHEME", "https")
+    System.put_env("OPENDSC_MANAGEMENT_AUTH", "token")
     System.put_env("OPENDSC_MANAGEMENT_PORT", "9443")
     System.put_env("OPENDSC_MANAGEMENT_BIND_ADDRESS", "::1")
     System.put_env("OPENDSC_MANAGEMENT_CERTFILE", "/protected/server.pem")
 
     assert Config.Reader.read!(@path)[:opendsc_management] ==
-             [enabled: true, bind_address: "::1", port: 9443, certfile: "/protected/server.pem"]
+             [
+               enabled: true,
+               scheme: "https",
+               auth: "token",
+               bind_address: "::1",
+               port: 9443,
+               certfile: "/protected/server.pem"
+             ]
   end
 
   property "malformed overrides fail without reflecting their values" do

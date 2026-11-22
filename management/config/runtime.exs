@@ -2,6 +2,8 @@ import Config
 
 settings = [
   {"ENABLED", :enabled, :boolean},
+  {"SCHEME", :scheme, :string},
+  {"AUTH", :auth, :string},
   {"BIND_ADDRESS", :bind_address, :string},
   {"PORT", :port, :integer},
   {"CERTFILE", :certfile, :string},

@@ -2,7 +2,9 @@ defmodule OpenDSC.Management.Client.Credentials do
   @moduledoc """
   Strict CLI bearer-source handling with bounded, descriptor-verified file reads.
 
-  Exactly one source is accepted: `OPENDSC_TOKEN` or an explicit token file.
+  At most one source is accepted: `OPENDSC_TOKEN` or an explicit token file.
+  With neither, `load/2` returns `{:error, :credentials_required}` and the
+  client sends no Authorization header (servers with `auth` `"none"`).
   Linux token files must be owned by the current process user, regular,
   single-link and exactly mode 0600. Path and open-descriptor identities are
   checked before and after a read of at most 45 bytes. One trailing LF is

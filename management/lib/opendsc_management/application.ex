@@ -2,8 +2,10 @@ defmodule OpenDSC.Management.Application do
   @moduledoc """
   Supervises the separately built OpenDSC management adapter.
 
-  Enabled startup validates cold settings and TLS material, confirms provisioned
-  F10 authority and native synchronized auditing, then binds only HTTPS.
+  Enabled startup validates cold settings (and TLS material when `scheme` is
+  `"https"`), confirms provisioned F10 authority and native synchronized
+  auditing (optional when `auth` is `"none"`, the default), then binds one
+  listener: plain HTTP by default, or HTTPS only.
   Only individually implemented resource routes are available after that gate.
   Disabled startup starts no listener or privileged dispatcher.
 
@@ -62,8 +64,7 @@ defmodule OpenDSC.Management.Application do
   end
 
   defp start_enabled(config, provider) do
-    with {:ok, options} <-
-           TLS.options(Keyword.take(config, [:bind_address, :port, :certfile, :keyfile])) do
+    with {:ok, options} <- listener_options(config) do
       options =
         options
         |> Keyword.put(:plug, {Endpoint, config})
@@ -96,6 +97,25 @@ defmodule OpenDSC.Management.Application do
         {:error, _} ->
           {:error, :management_listener_unavailable}
       end
+    end
+  end
+
+  defp listener_options(config) do
+    case config[:scheme] do
+      "https" ->
+        TLS.options(Keyword.take(config, [:bind_address, :port, :certfile, :keyfile]))
+
+      "http" ->
+        {:ok, ip} = :inet.parse_address(String.to_charlist(config[:bind_address]))
+
+        {:ok,
+         [
+           scheme: :http,
+           ip: ip,
+           port: config[:port],
+           startup_log: false,
+           thousand_island_options: []
+         ]}
     end
   end
 end

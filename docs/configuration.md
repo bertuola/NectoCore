@@ -829,8 +829,10 @@ documents and credential changes still go only through F10.
 | Management release setting | Default | Constraint / optional environment override |
 |---|---|---|
 | `enabled` | `false` | Boolean; `OPENDSC_MANAGEMENT_ENABLED` accepts only `true` or `false` |
+| `scheme` | `"http"` | `"http"` or `"https"`; `OPENDSC_MANAGEMENT_SCHEME` |
+| `auth` | `"none"` | `"none"` (tokenless requests act as an anonymous viewer) or `"token"` (bearer token required); `OPENDSC_MANAGEMENT_AUTH` |
 | `bind_address`, `port` | `127.0.0.1`, `8443` | Literal IPv4/IPv6; 1-65535; `OPENDSC_MANAGEMENT_BIND_ADDRESS`, `OPENDSC_MANAGEMENT_PORT` |
-| `certfile`, `keyfile` | required when enabled | `OPENDSC_MANAGEMENT_CERTFILE`, `OPENDSC_MANAGEMENT_KEYFILE` |
+| `certfile`, `keyfile` | required when enabled with `https`; rejected with `http` | `OPENDSC_MANAGEMENT_CERTFILE`, `OPENDSC_MANAGEMENT_KEYFILE` |
 | `request_max_bytes`, `response_max_bytes` | 1048576 | 1-1048576; `OPENDSC_MANAGEMENT_REQUEST_MAX_BYTES`, `OPENDSC_MANAGEMENT_RESPONSE_MAX_BYTES` |
 | `json_max_depth`, `identifier_max_bytes` | 32, 128 | 1-32 and 1-128; `OPENDSC_MANAGEMENT_JSON_MAX_DEPTH`, `OPENDSC_MANAGEMENT_IDENTIFIER_MAX_BYTES` |
 | `page_size`, `page_max_size` | 50, 100 | 1 <= size <= maximum <= 100; `OPENDSC_MANAGEMENT_PAGE_SIZE`, `OPENDSC_MANAGEMENT_PAGE_MAX_SIZE` |
@@ -842,6 +844,14 @@ Invalid numeric/boolean syntax fails without reflecting the supplied value.
 The release must include that runtime configuration provider before these
 overrides can be used; staging it remains part of F15 release integration.
 Do not pass bearer tokens through these settings.
+
+With `auth` `"none"` (the default) a request without an `Authorization` header
+runs viewer operations (health, peers, routes, policies, versions, alarms,
+backups list, metrics) as the fixed `anonymous` viewer, without audit, and
+startup does not require provisioned users or the audit journal. Privileged
+operations still need a valid token and the audit journal; a presented token
+is always verified. Set `auth` to `"token"` to require a token for every
+request and restore the provisioning/audit startup gate.
 
 Certificate/key paths must be nonempty UTF-8 of at most 4096 bytes without NUL.
 Install material in protected operator-owned directories. PEM files must be

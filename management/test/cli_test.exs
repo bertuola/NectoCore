@@ -126,7 +126,7 @@ defmodule OpenDSC.Management.CLIArgumentsTest do
 
   test "invalid transport, ranges, conflicting switches and unsupported flags fail explicitly" do
     for argv <- [
-          ~w(--base-url http://localhost health live),
+          ~w(--base-url ftp://localhost health live),
           ~w(--base-url https://user:pass@localhost health live),
           ~w(--base-url https://localhost?x=1 health live),
           ~w(--base-url https://localhost --format yaml health live),

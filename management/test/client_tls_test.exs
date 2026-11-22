@@ -306,13 +306,53 @@ defmodule OpenDSC.Management.ClientTLSTest do
     end
   end
 
+  test "plain HTTP sends the request to a plain listener and rejects an HTTPS trust bundle" do
+    pid =
+      start_supervised!(
+        Supervisor.child_spec(
+          {Bandit,
+           scheme: :http,
+           plug: {Server, {self(), :ok}},
+           ip: {127, 0, 0, 1},
+           port: 0,
+           startup_log: false},
+          id: :plain_server
+        )
+      )
+
+    {:ok, {_, port}} = ThousandIsland.listener_info(pid)
+    config = %{base_url: "http://127.0.0.1:#{port}", timeout_ms: 5000}
+    {:ok, command} = CLICommands.resolve(~w(peers list))
+
+    assert {:ok, %{status: 200, body: %{"items" => []}}} =
+             Client.request(config, command, environment_token: @token)
+
+    assert_receive {:https_request, "GET", "/v1/peers", headers, _}
+    assert List.keyfind(headers, "authorization", 0) == {"authorization", "Bearer " <> @token}
+
+    assert {:ok, %{status: 200}} = Client.request(config, command, environment_token: nil)
+    assert_receive {:https_request, "GET", "/v1/peers", headers, _}
+    refute List.keymember?(headers, "authorization", 0)
+
+    assert {:error, %{"code" => "invalid_input"}} =
+             Client.request(Map.put(config, :ca_cert, "/unused/ca.pem"), command,
+               environment_token: @token
+             )
+
+    refute_receive {:https_request, _, _, _, _}
+  end
+
   test "plaintext, untrusted CAs and hostname mismatch never reach the application", context do
     config = server(context, :ok)
     {:ok, command} = CLICommands.resolve(~w(health live))
 
-    assert {:error, %{"code" => "invalid_input"}} =
+    assert {:error, _} =
              Client.request(
-               %{config | base_url: String.replace(config.base_url, "https:", "http:")},
+               %{
+                 config
+                 | base_url: String.replace(config.base_url, "https:", "http:"),
+                   ca_cert: nil
+               },
                command,
                environment_token: @token
              )

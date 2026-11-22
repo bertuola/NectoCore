@@ -7,12 +7,19 @@ defmodule OpenDSC.Management.BootstrapTest do
   test "validates the complete cold configuration without accessing TLS or core services" do
     assert {:ok, disabled} = Bootstrap.validate([])
     refute disabled[:enabled]
+    assert disabled[:scheme] == "http"
+    assert disabled[:auth] == "none"
+    assert {:ok, [_ | _]} = Bootstrap.validate(auth: "token")
     assert disabled[:port] == 8443
+    assert {:ok, plain} = Bootstrap.validate(enabled: true)
+    assert plain[:scheme] == "http"
+    refute plain[:certfile]
     assert disabled[:core_timeout_ms] == 5000
 
     assert {:ok, settings} =
              Bootstrap.validate(
                enabled: true,
+               scheme: "https",
                bind_address: "::1",
                port: 9443,
                certfile: "/protected/server.pem",
@@ -44,7 +51,12 @@ defmodule OpenDSC.Management.BootstrapTest do
           [json_max_depth: 33],
           [identifier_max_bytes: 129],
           [core_timeout_ms: 99],
-          [enabled: true],
+          [enabled: true, scheme: "https"],
+          [enabled: true, certfile: "/protected/server.pem", keyfile: "/protected/server.key"],
+          [scheme: "ftp"],
+          [scheme: :https],
+          [auth: "basic"],
+          [auth: :none],
           [certfile: <<255>>],
           [keyfile: "key" <> <<0>>],
           %{},

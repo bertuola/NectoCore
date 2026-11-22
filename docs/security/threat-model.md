@@ -210,9 +210,15 @@ documentation gate is accepted.
 
 ## F15 management boundary (in progress)
 
-The separately built management service is disabled by default and binds only
-after validated TLS, provisioned F10 authority and native audit recovery.
-Plaintext is not an alternative authentication channel. The first
+The separately built management service is disabled by default. With `auth`
+`"token"` it binds only after provisioned F10 authority and native audit
+recovery (plus validated TLS when `scheme` is `https`). The default `auth`
+`"none"` lets any client that reaches the listener read viewer resources
+(peers, routes, policies, alarms, metrics) without a token or audit record;
+privileged operations still require a token and audit. Use `"token"` whenever
+the listener is reachable by untrusted clients. The default plain HTTP listener exposes bearer
+tokens to network observers; keep it on loopback or a protected network, or
+enable HTTPS. The first
 administrator is provisioned only in a protected initial seed before startup;
 the trusted local `opendsc_config:provision_administrator/2` entry point is
 blocked with `audit_unavailable`. There is no bootstrap REST route, built-in

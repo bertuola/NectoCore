@@ -1,9 +1,11 @@
 defmodule OpenDSC.Management.Client do
   @moduledoc """
-  HTTPS-only management REST client without direct core operations.
+  Management REST client over plain HTTP or HTTPS, without direct core operations.
 
-  OTP performs certificate/hostname verification with system roots and an
-  optional additional CA bundle. Redirects and Retry-After retries are disabled.
+  The URL scheme selects the transport and must match the server listener. For
+  HTTPS, OTP performs certificate/hostname verification with system roots and an
+  optional additional CA bundle. Plain HTTP sends the bearer token unencrypted;
+  use it only on loopback or a protected network. Redirects and Retry-After retries are disabled.
   Mint sends the encoded request target unchanged on one passive HTTP/1
   connection with a single deadline. Closing a timed-out connection does not
   prove a submitted mutation was not applied.
@@ -12,9 +14,9 @@ defmodule OpenDSC.Management.Client do
 
   | Field | Contract |
   | --- | --- |
-  | `base_url` | HTTPS URL without userinfo, query or fragment |
-  | `ca_cert` | Optional bounded PEM certificate bundle |
-  | `token_file` | Protected source; otherwise `OPENDSC_TOKEN` |
+  | `base_url` | HTTP or HTTPS URL without userinfo, query or fragment |
+  | `ca_cert` | Optional bounded PEM certificate bundle; HTTPS only |
+  | `token_file` | Protected source; otherwise `OPENDSC_TOKEN`; with neither, no Authorization header is sent |
   | `expected_version` | Optional positive version sent as strong If-Match |
   | `timeout_ms` | 100..300000, default 5000 |
 
@@ -31,8 +33,9 @@ defmodule OpenDSC.Management.Client do
   def endpoint(value) when is_binary(value) and byte_size(value) in 1..4096 do
     with true <- String.valid?(value) and not Regex.match?(~r/[\x00-\x20\x7f]/, value),
          {:ok,
-          %{scheme: "https", host: host, port: port, userinfo: nil, query: nil, fragment: nil} =
+          %{scheme: scheme, host: host, port: port, userinfo: nil, query: nil, fragment: nil} =
             uri} <- URI.new(value),
+         true <- scheme in ["http", "https"],
          true <- is_binary(host) and byte_size(host) > 0 and port in 1..65535 do
       {:ok, uri}
     else
@@ -57,17 +60,15 @@ defmodule OpenDSC.Management.Client do
          {:ok, body} <- body(command[:body]),
          {:ok, headers} <- headers(config),
          :ok <- start_transport(),
-         {:ok, ssl} <- ssl_options(config[:ca_cert]),
-         {:ok, token} <- Credentials.load(config, options[:environment_token]) do
-      headers = [
-        {"authorization", "Bearer " <> token},
-        {"content-type", "application/json"} | headers
-      ]
+         {:ok, ssl} <- transport_options(origin.scheme, config[:ca_cert]),
+         {:ok, token} <- credential(config, options[:environment_token]) do
+      headers = [{"content-type", "application/json"} | headers]
+      headers = if token, do: [{"authorization", "Bearer " <> token} | headers], else: headers
 
       path = String.trim_trailing(origin.path || "", "/") <> command.path
       perform(origin, command.method, path, headers, body, ssl, timeout, token)
     else
-      {:error, reason} when reason in [:credentials_required, :invalid_credentials] ->
+      {:error, :invalid_credentials} ->
         failure("authentication_failed", 401, "not_applied")
 
       {:error, :credential_source_unavailable} ->
@@ -81,6 +82,13 @@ defmodule OpenDSC.Management.Client do
 
       _ ->
         failure("invalid_input", 400, "not_applied")
+    end
+  end
+
+  defp credential(config, environment_token) do
+    case Credentials.load(config, environment_token) do
+      {:error, :credentials_required} -> {:ok, nil}
+      result -> result
     end
   end
 
@@ -122,6 +130,10 @@ defmodule OpenDSC.Management.Client do
         {:error, :invalid_request}
     end
   end
+
+  defp transport_options("http", nil), do: {:ok, []}
+  defp transport_options("http", _), do: {:error, :invalid_request}
+  defp transport_options("https", path), do: ssl_options(path)
 
   defp ssl_options(path) do
     with {:ok, extra} <- certificates(path) do
@@ -194,11 +206,16 @@ defmodule OpenDSC.Management.Client do
         transport_opts: ssl ++ [timeout: timeout, send_timeout: timeout, send_timeout_close: true]
       ]
 
-      case HTTP1.connect(:https, origin.host, origin.port, options) do
+      case HTTP1.connect(
+             String.to_existing_atom(origin.scheme),
+             origin.host,
+             origin.port,
+             options
+           ) do
         {:ok, connection} ->
           try do
             with timeout when timeout > 0 <- remaining(deadline),
-                 :ok <- :ssl.setopts(HTTP1.get_socket(connection), send_timeout: timeout),
+                 :ok <- set_send_timeout(origin.scheme, connection, timeout),
                  {:ok, connection, reference} <-
                    HTTP1.request(
                      connection,
@@ -229,6 +246,12 @@ defmodule OpenDSC.Management.Client do
       _, _ -> failure("operation_uncertain", 504, "uncertain")
     end
   end
+
+  defp set_send_timeout("https", connection, timeout),
+    do: :ssl.setopts(HTTP1.get_socket(connection), send_timeout: timeout)
+
+  defp set_send_timeout("http", connection, timeout),
+    do: :inet.setopts(HTTP1.get_socket(connection), send_timeout: timeout)
 
   defp remaining(deadline), do: max(0, deadline - System.monotonic_time(:millisecond))
 
@@ -319,7 +342,7 @@ defmodule OpenDSC.Management.Client do
       byte_size(bytes) > @maximum ->
         failure("result_too_large", 502, "uncertain")
 
-      String.contains?(bytes, token) ->
+      is_binary(token) and String.contains?(bytes, token) ->
         failure("operation_failed", 502, "uncertain")
 
       status in 200..299 and type == "application/json" ->

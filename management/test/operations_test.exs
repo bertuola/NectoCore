@@ -132,6 +132,44 @@ defmodule OpenDSC.Management.OperationsTest do
     refute_receive {:journal, _, _}
   end
 
+  test "auth none runs tokenless viewer reads unaudited and still guards privileged operations",
+       %{owner: owner} do
+    effect = fn actor, version -> {:ok, {actor, version}} end
+
+    assert Operations.execute("listPeers", [], effect, provider: Provider, anonymous: true) ==
+             {:ok, {%{user_id: "anonymous", token_id: "anonymous", role: :viewer}, :null}}
+
+    refute_receive {:journal, _, _}
+
+    for operation <- ["createBackup", "listAuditHistory", "not-an-operation"] do
+      assert {:audited, {:error, :unauthenticated}, id} =
+               Operations.execute(operation, [], fn _, _ -> flunk("anonymous effect") end,
+                 provider: Provider,
+                 anonymous: true
+               )
+
+      assert_receive {:journal, "audit.intent", %{operation_id: ^id, actor_id: :null}}
+      assert_receive {:journal, "audit.outcome", %{operation_id: ^id, result: :denied}}
+    end
+
+    assert {:audited, {:error, :unauthenticated}, _} =
+             Operations.execute("listPeers", headers(String.duplicate("x", 43)), effect,
+               provider: Provider,
+               anonymous: true
+             )
+
+    assert {:audited, {:ok, {%{role: :administrator}, :null}}, _} =
+             Operations.execute("createBackup", headers(@admin), effect,
+               provider: Provider,
+               anonymous: true
+             )
+
+    GenServer.stop(owner)
+
+    assert {:ok, {%{user_id: "anonymous"}, :null}} =
+             Operations.execute("getMetrics", [], effect, provider: Provider, anonymous: true)
+  end
+
   test "anonymous audit failures have the same response for known and unknown operations",
        %{owner: owner} do
     GenServer.stop(owner)

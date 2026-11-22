@@ -11,20 +11,28 @@ defmodule OpenDSC.Management.Bootstrap do
   | Setting | Default | Validation |
   | --- | --- | --- |
   | `enabled` | `false` | Boolean |
+  | `scheme` | `"http"` | `"http"` (plain HTTP) or `"https"` (TLS 1.3) |
+  | `auth` | `"none"` | `"none"` (requests without a token act as the anonymous viewer) or `"token"` (bearer token required) |
   | `bind_address`, `port` | `127.0.0.1`, `8443` | Literal IPv4/IPv6; 1..65535 |
-  | `certfile`, `keyfile` | absent | Required when enabled; nonempty UTF-8 paths, at most 4096 bytes, no NUL |
+  | `certfile`, `keyfile` | absent | Required when enabled with `"https"`; forbidden with `"http"`; nonempty UTF-8 paths, at most 4096 bytes, no NUL |
   | `request_max_bytes`, `response_max_bytes` | `1048576` | 1..1048576 |
   | `json_max_depth`, `identifier_max_bytes` | `32`, `128` | 1..32 and 1..128 |
   | `page_size`, `page_max_size` | `50`, `100` | 1 <= size <= maximum <= 100 |
   | `core_timeout_ms` | `5000` | 100..300000 |
 
   All settings require management restart. `audit_timeout_ms` belongs to the
-  Erlang core, not this application. TLS material and current credential/audit
-  readiness are independently checked before binding.
+  Erlang core, not this application. TLS material (for `"https"`) and current
+  credential/audit readiness are independently checked before binding. Plain
+  HTTP carries bearer tokens unencrypted; keep it on loopback or behind an
+  operator-managed network boundary. With `auth` `"none"` startup does not
+  require provisioned users or the audit journal, and any client that reaches
+  the listener can read viewer resources; a presented token is still verified.
   """
 
   @defaults [
     enabled: false,
+    scheme: "http",
+    auth: "none",
     bind_address: "127.0.0.1",
     port: 8443,
     certfile: nil,
@@ -59,8 +67,11 @@ defmodule OpenDSC.Management.Bootstrap do
          true <- valid_address?(config[:bind_address]),
          true <- Enum.all?(@ranges, fn {key, range} -> config[key] in range end),
          true <- config[:page_size] <= config[:page_max_size],
-         true <- valid_path?(config[:certfile], config[:enabled]),
-         true <- valid_path?(config[:keyfile], config[:enabled]) do
+         true <- config[:scheme] in ["http", "https"],
+         true <- config[:auth] in ["none", "token"],
+         tls <- config[:scheme] == "https",
+         true <- valid_path?(config[:certfile], config[:enabled] and tls, tls),
+         true <- valid_path?(config[:keyfile], config[:enabled] and tls, tls) do
       {:ok, config}
     else
       _ -> {:error, :invalid_management_bootstrap}
@@ -72,10 +83,10 @@ defmodule OpenDSC.Management.Bootstrap do
   end
 
   defp valid_address?(_), do: false
-  defp valid_path?(nil, false), do: true
+  defp valid_path?(nil, false, _), do: true
 
-  defp valid_path?(path, _) when is_binary(path) and byte_size(path) in 1..4096,
+  defp valid_path?(path, _, true) when is_binary(path) and byte_size(path) in 1..4096,
     do: String.valid?(path) and not String.contains?(path, <<0>>)
 
-  defp valid_path?(_, _), do: false
+  defp valid_path?(_, _, _), do: false
 end

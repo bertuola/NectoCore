@@ -12,6 +12,11 @@ defmodule OpenDSC.Management.Runtime do
   Receives validated `Bootstrap` settings from application startup and reads no
   environment. `core_timeout_ms` bounds each preparation/readiness check.
   Readiness does not call or override the core's Diameter health API.
+
+  With `auth` `"none"`, missing provisioned users or an unavailable audit
+  journal do not block startup or readiness: anonymous viewer reads need
+  neither, and token-authenticated or privileged requests still fail
+  explicitly when they are unavailable.
   """
 
   use GenServer
@@ -29,24 +34,32 @@ defmodule OpenDSC.Management.Runtime do
 
   @doc "Check current credential/audit availability with the original cold deadline setting."
   def readiness do
-    {provider, timeout} = GenServer.call(__MODULE__, :readiness_parameters, 100)
-    check(fn -> Core.management_readiness(provider) end, timeout)
+    {provider, timeout, auth} = GenServer.call(__MODULE__, :readiness_parameters, 100)
+    auth |> optional(check(fn -> Core.management_readiness(provider) end, timeout))
   end
 
   @impl true
   def init({settings, provider}) do
-    case check(fn -> prepare(provider) end, settings[:core_timeout_ms]) do
-      :ok -> {:ok, %{timeout: settings[:core_timeout_ms], provider: provider}}
+    auth = Keyword.get(settings, :auth, "token")
+
+    case optional(auth, check(fn -> prepare(provider) end, settings[:core_timeout_ms])) do
+      :ok -> {:ok, %{timeout: settings[:core_timeout_ms], provider: provider, auth: auth}}
       {:error, reason} -> {:stop, reason}
     end
   end
 
   @impl true
   def handle_call(:readiness_parameters, _from, state),
-    do: {:reply, {state.provider, state.timeout}, state}
+    do: {:reply, {state.provider, state.timeout, Map.get(state, :auth, "token")}, state}
 
   @impl true
   def format_status(status), do: Map.put(status, :state, :management_runtime)
+
+  defp optional("none", {:error, reason})
+       when reason in [:management_not_provisioned, :management_audit_unavailable],
+       do: :ok
+
+  defp optional(_, result), do: result
 
   defp prepare(provider) do
     case Core.prepare_management(provider) do

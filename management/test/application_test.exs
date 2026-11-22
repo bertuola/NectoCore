@@ -4,13 +4,13 @@ defmodule OpenDSC.Management.ApplicationTest do
   alias OpenDSC.Management.Application, as: ManagementApplication
 
   setup do
-    previous = Application.fetch_env(:opendsc_management, :enabled)
+    previous = Map.new([:enabled, :scheme], &{&1, Application.fetch_env(:opendsc_management, &1)})
 
     on_exit(fn ->
-      case previous do
-        {:ok, value} -> Application.put_env(:opendsc_management, :enabled, value)
-        :error -> Application.delete_env(:opendsc_management, :enabled)
-      end
+      Enum.each(previous, fn
+        {key, {:ok, value}} -> Application.put_env(:opendsc_management, key, value)
+        {key, :error} -> Application.delete_env(:opendsc_management, key)
+      end)
     end)
   end
 
@@ -21,8 +21,9 @@ defmodule OpenDSC.Management.ApplicationTest do
     Supervisor.stop(supervisor)
   end
 
-  test "enabling without TLS configuration fails explicitly before core access" do
+  test "enabling HTTPS without TLS configuration fails explicitly before core access" do
     Application.put_env(:opendsc_management, :enabled, true)
+    Application.put_env(:opendsc_management, :scheme, "https")
     assert {:error, :invalid_management_bootstrap} = ManagementApplication.start(:normal, [])
   end
 

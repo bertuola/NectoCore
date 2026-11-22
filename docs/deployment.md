@@ -141,19 +141,22 @@ snapshot/restore boundary.
 ## F15 management service
 
 The separately built management application is disabled by default and binds
-HTTPS only. When it is explicitly staged and enabled, provision a trusted
-certificate and private key, then configure `OPENDSC_MANAGEMENT_ENABLED=true`,
-`OPENDSC_MANAGEMENT_CERTFILE`, and `OPENDSC_MANAGEMENT_KEYFILE` (or equivalent
-release settings). The default bind is loopback on port 8443; any non-loopback
-exposure requires an operator-managed network boundary. Invalid TLS material,
-missing F10 credential authority or unavailable durable audit prevents the
-listener from starting. Listener and adapter settings are cold and take effect
+plain HTTP unless `OPENDSC_MANAGEMENT_SCHEME=https` (release `scheme`) selects
+HTTPS, which needs `OPENDSC_MANAGEMENT_CERTFILE` and `OPENDSC_MANAGEMENT_KEYFILE`;
+enable with `OPENDSC_MANAGEMENT_ENABLED=true`. The default bind is loopback on
+port 8443; plain HTTP sends bearer tokens unencrypted, so non-loopback exposure
+requires HTTPS or an operator-managed network boundary. Authentication is
+optional by default (`OPENDSC_MANAGEMENT_AUTH=none`): tokenless requests may run
+viewer reads as an anonymous viewer, and privileged operations still need a
+token. With `OPENDSC_MANAGEMENT_AUTH=token`, missing F10 credential authority or
+unavailable durable audit prevents the listener from starting. Invalid TLS
+material always does. Listener and adapter settings are cold and take effect
 only after management restart.
 
 Provision initial administrator authority through the trusted local F10
-bootstrap procedure. Use the HTTPS CLI with a protected token file and the
-server certificate's trusted CA; do not pass tokens on command lines or use
-plain HTTP. Viewer, operator and administrator permissions are enforced by the
+bootstrap procedure. Use the CLI with a protected token file, and with HTTPS
+the server certificate's trusted CA; do not pass tokens on command lines or
+use plain HTTP outside loopback or a protected network. Viewer, operator and administrator permissions are enforced by the
 same operation boundary for REST and CLI. Configuration writes carry the
 current version precondition. A cold candidate is reported as requiring a
 restart and is not represented as active; uncertain outcomes must not be

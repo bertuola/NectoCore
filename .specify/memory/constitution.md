@@ -1,10 +1,12 @@
 <!--
 Sync Impact Report
-Version: 5.0.1 → 5.1.0
-Modified principles: VII. Configuration; XV. Security by Default; XXI. Audit
+Version: 6.0.0 → 7.0.0
+Modified principles: XV. Security by Default (management authentication made optional),
+XXI. Audit (anonymous viewer reads)
 Added sections: none
 Removed sections: none
-Follow-up: implement and validate the approved F10 schema and audit boundary.
+Follow-up: none; docs/deployment.md, docs/configuration.md and
+docs/security/threat-model.md updated with spec 030.
 -->
 # OpenDSC Constitution
 
@@ -209,9 +211,14 @@ the CEA must match the configuration. With TLS, the peer certificate identity mu
 peer's Diameter identity. From F12, each peer is authorized for specific realms,
 applications and commands, and everything else is denied; before that, F1 answers every
 application request with an error and F3 and F6 relay only along configured routes.
-Management access requires authentication and role-based authorization, and every
-change is recorded in the audit trail defined by Principle XXI. The management REST
-API and its REST-backed CLI require TLS; plaintext HTTP is not accepted. Secrets
+Management changes and privileged reads require authentication and role-based
+authorization, and every change is recorded in the audit trail defined by Principle XXI.
+Authentication of viewer reads is optional and off by default: when the management `auth`
+setting is `none`, a request without credentials runs only viewer operations as a fixed
+anonymous viewer; setting `auth` to `token` requires a bearer token for every request. The management REST
+API and its REST-backed CLI use plain HTTP by default and HTTPS (TLS 1.3) when configured;
+plain HTTP carries bearer tokens unencrypted and MUST stay on loopback or a protected
+network. Secrets
 (private keys, pseudonym keys, tokens) never appear in
 logs, configuration exports, captures or the repository. A threat model covering GSMA FS.19
 interconnect threats and the node's own attack surface is maintained in the documentation
@@ -306,7 +313,9 @@ authenticated actor and role used; authentication failures without an establishe
 use an explicit unknown actor and no authenticated role, never a claimed identity. Each
 record also carries the action, target object, outcome, observed source address (or an
 explicit local-origin marker when no network address exists) and a timestamp from a
-synchronized clock. A source address is not proof of a user's identity. Records never
+synchronized clock. A source address is not proof of a user's identity. Unauthenticated
+viewer reads permitted by Principle XV's optional authentication are not security-relevant
+actions and are not audited. Records never
 contain secrets or unmasked subscriber data. Records go to the dedicated opendsc-audit
 journald namespace with its own
 retention, are sequence-numbered so that gaps are detectable, and can be exported to an
@@ -378,4 +387,12 @@ defining specification, including IETF AVPs for which the V flag must be unset.
 Amendment rationale (2026-11-22): define F10's fresh schema baseline without migration,
 require TLS-only management transport, and strengthen the authenticated audit boundary.
 
-**Version**: 5.1.0 | **Ratified**: 2026-11-01 | **Last Amended**: 2026-11-22
+Amendment rationale (2026-11-22): make plain HTTP the default management transport with
+HTTPS optional (spec 029), superseding the TLS-only requirement; authentication, RBAC and
+audit are unchanged.
+
+Amendment rationale (2026-11-22): make management authentication optional with no token
+by default (spec 030); tokenless requests are limited to unaudited viewer reads, and
+privileged operations keep authentication, RBAC and audit.
+
+**Version**: 7.0.0 | **Ratified**: 2026-11-01 | **Last Amended**: 2026-11-22

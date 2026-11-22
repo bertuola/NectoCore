@@ -38,11 +38,8 @@ defmodule OpenDSC.Management.OpenAPITest do
   } do
     assert document["openapi"] == "3.1.0"
 
-    assert document["components"]["securitySchemes"]["BearerToken"] == %{
-             "type" => "http",
-             "scheme" => "bearer",
-             "bearerFormat" => "opaque"
-           }
+    assert Map.delete(document["components"]["securitySchemes"]["BearerToken"], "description") ==
+             %{"type" => "http", "scheme" => "bearer", "bearerFormat" => "opaque"}
 
     assert document["security"] == [%{"BearerToken" => []}]
 

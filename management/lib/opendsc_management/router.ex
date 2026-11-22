@@ -1,10 +1,15 @@
 defmodule OpenDSC.Management.Router do
   @moduledoc """
-  HTTPS-only configuration REST routes and the shared authenticated operation boundary.
+  Configuration REST routes and the shared authenticated operation boundary.
 
-  A validated HTTPS listener serves implemented resources only. Plain HTTP calls
-  fail closed. Unknown HTTPS routes authenticate through the same boundary, so
-  anonymous callers cannot distinguish protected resource existence.
+  The validated listener serves implemented resources only, over the configured
+  scheme (plain HTTP by default, or HTTPS). A request on any other scheme fails
+  closed; without endpoint settings only HTTPS is accepted. Unknown routes
+  authenticate through the same boundary, so
+  anonymous callers cannot distinguish protected resource existence. When the
+  endpoint's `auth` setting is `"none"`, requests without an Authorization
+  header may run viewer reads as the anonymous viewer; without endpoint
+  settings a token is required.
   Trusted controllers use `request/5` for bounded input, authentication, role enforcement,
   audit admission and public response projection. Neither controller callbacks
   nor operation IDs may originate in client input. Body I/O and projection run
@@ -50,10 +55,10 @@ defmodule OpenDSC.Management.Router do
   @impl Plug
   def init(options), do: Keyword.validate!(options, provider: Core.Erlang)
 
-  @doc "Reject plaintext invocation and bind only the server's trusted core provider."
+  @doc "Reject a scheme other than the listener's and bind only the server's trusted core provider."
   @impl Plug
   def call(conn, options) do
-    if conn.scheme == :https do
+    if conn.scheme == listener_scheme(conn) do
       conn
       |> put_private(:management_provider, Keyword.get(options, :provider, Core.Erlang))
       |> super(options)
@@ -61,6 +66,15 @@ defmodule OpenDSC.Management.Router do
       Problem.respond(conn, :management_foundation_not_ready)
     end
   end
+
+  defp listener_scheme(conn) do
+    case conn.private[:management_settings][:scheme] do
+      "http" -> :http
+      _ -> :https
+    end
+  end
+
+  defp anonymous?(conn), do: conn.private[:management_settings][:auth] == "none"
 
   plug(:match)
   plug(:dispatch)
@@ -291,7 +305,11 @@ defmodule OpenDSC.Management.Router do
       when is_function(effect, 2) and is_function(projection, 2) do
     config = operation_options!(options)
     response = response_options!(Keyword.take(config, [:status, :response_max_bytes]))
-    execution = Keyword.take(config, [:timeout_ms, :provider, :context, :native_command])
+
+    execution =
+      config
+      |> Keyword.take([:timeout_ms, :provider, :context, :native_command])
+      |> Keyword.put(:anonymous, anonymous?(conn))
 
     case Operations.execute(operation, conn.req_headers, effect, execution) do
       {:audited, :ok, id} ->
@@ -314,7 +332,11 @@ defmodule OpenDSC.Management.Router do
   @doc "Execute a fixed authenticated read and return bounded Prometheus text."
   def text_operation(conn, operation, effect, options \\ []) when is_function(effect, 0) do
     config = operation_options!(options)
-    execution = Keyword.take(config, [:timeout_ms, :provider, :context])
+
+    execution =
+      config
+      |> Keyword.take([:timeout_ms, :provider, :context])
+      |> Keyword.put(:anonymous, anonymous?(conn))
 
     case Operations.execute(operation, conn.req_headers, fn _, _ -> effect.() end, execution) do
       {:ok, body} when is_binary(body) ->

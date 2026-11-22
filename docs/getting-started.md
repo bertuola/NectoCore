@@ -19,18 +19,18 @@ and full acceptance remain in progress.
 
 ## Management CLI
 
-The F15 management CLI is a REST client and requires the management HTTPS
-listener to be enabled with validated TLS material, provisioned credentials,
+The F15 management CLI is a REST client for the enabled management listener
+(plain HTTP by default); privileged commands also need provisioned credentials
 and the audit service available. Build it from the repository root with
 `bash scripts/build_management.sh .`; the executable is
 `_build/management/opendsc-management`. It does not call core APIs directly.
 
-Use `--base-url https://HOST:PORT` and provide exactly one token source:
-`OPENDSC_TOKEN` or `--token-file PATH`. Token files must be owned by the
-invoking user and mode `0600`; tokens are never accepted as command-line
-arguments or printed. For a private CA, `--ca-cert PATH` adds trust while
+Use `--base-url http://HOST:PORT` (`https://` when TLS is enabled) and at most one token
+source, required when the server sets `auth` to `token` and for privileged commands:
+`OPENDSC_TOKEN` or `--token-file PATH`. Token files must be owned by the invoking user
+and mode `0600`; tokens are never accepted as command-line arguments or printed. With HTTPS, `--ca-cert PATH` adds a private CA while
 system roots, certificate validation, and hostname verification remain
-mandatory. Plain HTTP, redirects, and automatic retries are rejected.
+mandatory; `--ca-cert` with `http://`, redirects, and retries are rejected.
 `--help` and parse errors list available options. Mutations use
 `--expected-version VERSION`; inspect the API result and restart-required or
 uncertain status rather than assuming a timeout canceled an operation.

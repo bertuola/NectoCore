@@ -14,10 +14,12 @@ defmodule OpenDSC.Management.TLSTest do
 
   defmodule Unprovisioned do
     def prepare_management, do: {:error, :management_not_provisioned}
+    def management_readiness, do: {:error, :management_not_provisioned}
   end
 
   defmodule UnavailableAudit do
     def prepare_management, do: {:error, :management_audit_unavailable}
+    def management_readiness, do: {:error, :management_audit_unavailable}
   end
 
   defmodule Slow do
@@ -211,7 +213,7 @@ defmodule OpenDSC.Management.TLSTest do
   test "application starts only HTTPS after prerequisites and preserves peer authentication",
        %{files: files, root: root} do
     port = unused_port()
-    settings = Keyword.merge(files, enabled: true, port: port)
+    settings = Keyword.merge(files, enabled: true, scheme: "https", auth: "token", port: port)
 
     supervisor =
       start_supervised!(%{
@@ -260,9 +262,82 @@ defmodule OpenDSC.Management.TLSTest do
     :gen_tcp.close(plaintext)
   end
 
+  test "application starts plain HTTP by default without TLS material" do
+    port = unused_port()
+
+    supervisor =
+      start_supervised!(%{
+        id: :management_application,
+        start: {ManagementApplication, :start_link, [[enabled: true, port: port], Ready]},
+        type: :supervisor
+      })
+
+    assert ManagementApplication.readiness() == :ok
+    assert Supervisor.which_children(supervisor) |> Enum.any?(&match?({:listener, _, _, _}, &1))
+
+    {:ok, plain} = :gen_tcp.connect({127, 0, 0, 1}, port, [:binary, active: false], 5000)
+
+    try do
+      :ok =
+        :gen_tcp.send(
+          plain,
+          "GET /v1/peers HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+        )
+
+      response = plain_response(plain, System.monotonic_time(:millisecond) + 5000, "")
+      assert response =~ "HTTP/1.1 503"
+      assert response =~ "core_unavailable"
+      refute response =~ "authentication_failed"
+    after
+      :gen_tcp.close(plain)
+    end
+
+    {:ok, plain} = :gen_tcp.connect({127, 0, 0, 1}, port, [:binary, active: false], 5000)
+
+    try do
+      :ok =
+        :gen_tcp.send(
+          plain,
+          "POST /v1/backups HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n" <>
+            "Content-Length: 0\r\n\r\n"
+        )
+
+      response = plain_response(plain, System.monotonic_time(:millisecond) + 5000, "")
+      assert response =~ "HTTP/1.1 503"
+      assert response =~ "audit_unavailable"
+    after
+      :gen_tcp.close(plain)
+    end
+  end
+
+  test "auth none starts without provisioned users or audit, auth token does not" do
+    for provider <- [Unprovisioned, UnavailableAudit] do
+      port = unused_port()
+
+      supervisor =
+        start_supervised!(%{
+          id: :management_application,
+          start: {ManagementApplication, :start_link, [[enabled: true, port: port], provider]},
+          type: :supervisor
+        })
+
+      assert ManagementApplication.readiness() == :ok
+      assert Supervisor.which_children(supervisor) |> Enum.any?(&match?({:listener, _, _, _}, &1))
+      stop_supervised!(:management_application)
+
+      assert {:error, _} =
+               ManagementApplication.start_link(
+                 [enabled: true, auth: "token", port: unused_port()],
+                 provider
+               )
+    end
+  end
+
   test "cold transport deadline closes incomplete HTTP requests", %{files: files, root: root} do
     port = unused_port()
-    settings = Keyword.merge(files, enabled: true, port: port, core_timeout_ms: 100)
+
+    settings =
+      Keyword.merge(files, enabled: true, scheme: "https", port: port, core_timeout_ms: 100)
 
     start_supervised!(%{
       id: :management_application,
@@ -294,7 +369,16 @@ defmodule OpenDSC.Management.TLSTest do
           {InvalidReply, :management_prerequisite_failure}
         ] do
       port = unused_port()
-      settings = Keyword.merge(files, enabled: true, port: port, core_timeout_ms: 100)
+
+      settings =
+        Keyword.merge(files,
+          enabled: true,
+          scheme: "https",
+          auth: "token",
+          port: port,
+          core_timeout_ms: 100
+        )
+
       assert {:error, ^expected} = ManagementApplication.start_link(settings, provider)
       refute Process.whereis(OpenDSC.Management.Supervisor)
       refute Process.whereis(OpenDSC.Management.Runtime)
@@ -311,7 +395,7 @@ defmodule OpenDSC.Management.TLSTest do
     })
 
     port = unused_port()
-    settings = Keyword.merge(files, enabled: true, port: port)
+    settings = Keyword.merge(files, enabled: true, scheme: "https", port: port)
 
     start_supervised!(%{
       id: :management_application,
@@ -324,7 +408,7 @@ defmodule OpenDSC.Management.TLSTest do
   end
 
   test "enabled production startup never bypasses unavailable F10 authority", %{files: files} do
-    settings = Keyword.merge(files, enabled: true, port: unused_port())
+    settings = Keyword.merge(files, enabled: true, scheme: "https", port: unused_port())
 
     assert {:error, :management_authentication_unavailable} =
              ManagementApplication.start_link(settings)
@@ -336,7 +420,8 @@ defmodule OpenDSC.Management.TLSTest do
       start: {Agent, :start_link, [fn -> :ok end, [name: Authority]]}
     })
 
-    settings = Keyword.merge(files, enabled: true, port: unused_port())
+    settings =
+      Keyword.merge(files, enabled: true, scheme: "https", auth: "token", port: unused_port())
 
     start_supervised!(%{
       id: :management_application,
@@ -354,13 +439,20 @@ defmodule OpenDSC.Management.TLSTest do
   end
 
   test "invalid TLS and occupied bind prevent application enablement", %{files: files} do
-    bad = Keyword.merge(files, enabled: true, port: unused_port(), keyfile: "missing-key")
+    bad =
+      Keyword.merge(files,
+        enabled: true,
+        scheme: "https",
+        port: unused_port(),
+        keyfile: "missing-key"
+      )
+
     assert {:error, :invalid_management_tls} = ManagementApplication.start_link(bad, Exploding)
     {:ok, occupied} = :gen_tcp.listen(0, ip: {127, 0, 0, 1})
     {:ok, {_, port}} = :inet.sockname(occupied)
 
     try do
-      settings = Keyword.merge(files, enabled: true, port: port)
+      settings = Keyword.merge(files, enabled: true, scheme: "https", port: port)
 
       assert {:error, :management_listener_unavailable} =
                ManagementApplication.start_link(settings, Ready)
@@ -369,6 +461,13 @@ defmodule OpenDSC.Management.TLSTest do
       refute Process.whereis(OpenDSC.Management.Runtime)
     after
       :gen_tcp.close(occupied)
+    end
+  end
+
+  defp plain_response(socket, deadline, accumulated) do
+    case :gen_tcp.recv(socket, 0, max(0, deadline - System.monotonic_time(:millisecond))) do
+      {:ok, data} -> plain_response(socket, deadline, accumulated <> data)
+      {:error, :closed} -> accumulated
     end
   end
 

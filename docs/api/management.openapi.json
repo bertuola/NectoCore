@@ -8,8 +8,15 @@
   },
   "servers": [
     {
-      "url": "https://{host}/v1",
+      "url": "{scheme}://{host}/v1",
       "variables": {
+        "scheme": {
+          "default": "http",
+          "enum": [
+            "http",
+            "https"
+          ]
+        },
         "host": {
           "default": "localhost:8443"
         }
@@ -2325,7 +2332,8 @@
       "BearerToken": {
         "type": "http",
         "scheme": "bearer",
-        "bearerFormat": "opaque"
+        "bearerFormat": "opaque",
+        "description": "Required for every operation when the server's auth setting is token. With auth none (the default), viewer operations without an Authorization header run as the anonymous viewer; privileged operations still require a token."
       }
     },
     "parameters": {

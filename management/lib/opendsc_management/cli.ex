@@ -1,6 +1,6 @@
 defmodule OpenDSC.Management.CLI do
   @moduledoc """
-  Thin HTTPS escript entry point; never starts or dispatches to the core.
+  Thin REST (HTTP or HTTPS) escript entry point; never starts or dispatches to the core.
 
   All mutations remain REST requests subject to server-owned authentication,
   authorization, version checks, audit and F10 validation. Input, credential

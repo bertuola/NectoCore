@@ -13,6 +13,8 @@ defmodule OpenDSC.Management.Endpoint do
   @behaviour Plug
 
   @limits [
+    :scheme,
+    :auth,
     :request_max_bytes,
     :response_max_bytes,
     :json_max_depth,
@@ -22,11 +24,11 @@ defmodule OpenDSC.Management.Endpoint do
     :core_timeout_ms
   ]
 
-  @doc "Retain only public server-owned limits, not TLS paths or provider context."
+  @doc "Retain only the listener scheme, authentication mode and public limits, not TLS paths or provider context."
   @impl true
   def init(settings), do: Keyword.take(settings, @limits)
 
-  @doc "Attach immutable cold limits and invoke the HTTPS-only authenticated router."
+  @doc "Attach immutable cold limits and invoke the authenticated router."
   @impl true
   def call(conn, settings) do
     conn

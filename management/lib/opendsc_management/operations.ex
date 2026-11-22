@@ -23,12 +23,18 @@ defmodule OpenDSC.Management.Operations do
   ## Configuration
 
   This module reads no application environment. Trusted options are
-  `timeout_ms` (100..300000, default 5000), test-only `provider`, and authoritative
-  capture `context`. Authentication and ordinary reads use bounded calls;
+  `timeout_ms` (100..300000, default 5000), test-only `provider`, authoritative
+  capture `context`, and `anonymous` (default `false`). When the listener's
+  `auth` setting is `"none"`, `anonymous: true` lets a request without an
+  Authorization header run viewer operations as the fixed anonymous viewer,
+  without audit. Privileged and unknown operations without a token take the
+  ordinary authentication-failure path; a presented token is always verified. Authentication and ordinary reads use bounded calls;
   admitted actions share the native owner's single audit deadline.
   """
 
   alias OpenDSC.Management.{Audit, Auth, Authorization, Core, Input}
+
+  @anonymous %{user_id: "anonymous", token_id: "anonymous", role: :viewer}
 
   @viewer ~w(
     getLiveness getReadiness listPeers getRoutes getScreeningPolicies
@@ -73,20 +79,22 @@ defmodule OpenDSC.Management.Operations do
         timeout_ms: 5000,
         provider: Core.Erlang,
         context: %{},
-        native_command: false
+        native_command: false,
+        anonymous: false
       )
 
     timeout = config[:timeout_ms]
 
     unless is_integer(timeout) and timeout >= 100 and timeout <= 300_000 and
-             is_map(config[:context]) and is_boolean(config[:native_command]) do
+             is_map(config[:context]) and is_boolean(config[:native_command]) and
+             is_boolean(config[:anonymous]) do
       raise ArgumentError, "invalid management operation options"
     end
 
     provider = config[:provider]
 
     {actor, result, denied} =
-      case bounded(fn -> Auth.authenticate(headers, provider) end, timeout) do
+      case authenticate(operation, headers, config) do
         {:ok, actor} ->
           {result, denied} = dispatch(actor, operation, headers, effect, config)
           {actor, result, denied}
@@ -106,6 +114,17 @@ defmodule OpenDSC.Management.Operations do
     finish(actor, operation, result, denied, provider)
   end
 
+  defp authenticate(operation, headers, config) do
+    if config[:anonymous] and not List.keymember?(headers, "authorization", 0) do
+      case policy(operation) do
+        {:ok, %{audited: false}} -> {:ok, @anonymous}
+        _ -> {:error, :unauthenticated}
+      end
+    else
+      bounded(fn -> Auth.authenticate(headers, config[:provider]) end, config[:timeout_ms])
+    end
+  end
+
   defp dispatch(actor, operation, headers, effect, config) do
     case policy(operation) do
       {:ok, policy} ->
@@ -119,7 +138,7 @@ defmodule OpenDSC.Management.Operations do
           end
 
         invoke = fn ->
-          if config[:native_command] do
+          if config[:native_command] or actor == @anonymous do
             with :ok <- authorization,
                  {:ok, version} <- expected do
               effect.(actor, version)
