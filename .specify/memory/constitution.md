@@ -32,7 +32,9 @@ Performance is not a goal.
 Erlang/OTP's diameter application is reused for the base protocol (peer state machine,
 CER/DWR/DPR, codec, transport, failover retransmission). It is never reimplemented.
 Generated dictionaries are verified line by line against the defining specification
-(AVP codes, flags, Vendor-Id 10415).
+(AVP codes, flags and any applicable Vendor-Id). Use Vendor-Id 10415 where the defining
+specification assigns it; do not encode a Vendor-Id where the specification requires the
+V flag to be unset.
 
 ### III. Hybrid Architecture
 
@@ -355,4 +357,7 @@ Amendment rationale (2026-11-21): provide a transparent, reviewed recovery when
 pre-specification refinement ordering was missed, without claiming that the original
 sequence was compliant or waiving substantive readiness and phase gates.
 
-**Version**: 5.0.0 | **Ratified**: 2026-11-01 | **Last Amended**: 2026-11-21
+Amendment rationale (2026-11-22): clarify that generated dictionary Vendor-Ids follow the
+defining specification, including IETF AVPs for which the V flag must be unset.
+
+**Version**: 5.0.1 | **Ratified**: 2026-11-01 | **Last Amended**: 2026-11-22
