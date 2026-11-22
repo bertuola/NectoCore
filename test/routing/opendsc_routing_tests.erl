@@ -3,20 +3,16 @@
 -include_lib("diameter/include/diameter.hrl").
 
 operational_routes_test() ->
-    Peer = #{
-        <<"id">> => <<"hss">>,
-        <<"origin_host">> => <<"hss.example.net">>,
-        <<"origin_realm">> => <<"example.net">>,
-        <<"direction">> => <<"inbound">>,
-        <<"address">> => <<"127.0.0.1">>,
-        <<"local_address">> => <<"127.0.0.1">>
-    },
+    Peer = routing_peer(),
     Route = #{<<"realm">> => <<"HOME.example.net">>, <<"peer_id">> => <<"hss">>},
     {ok, #{peers := [_], routes := [#{peers := [#{peer_id := Id}]}]}, []} =
-        decode_operational(json:encode(#{<<"peers">> => [Peer], <<"routes">> => [Route]})),
+        decode_operational(
+            json:encode(#{<<"schema_version">> => 1, <<"peers">> => [Peer], <<"routes">> => [Route]})
+        ),
     {error, #{reasons := Ds}} =
         decode_operational(
             json:encode(#{
+                <<"schema_version">> => 1,
                 <<"peers">> => [Peer],
                 <<"routes">> => [Route, Route, Route#{<<"peer_id">> => <<"missing">>}]
             })
@@ -26,20 +22,29 @@ operational_routes_test() ->
     ?assertMatch(
         {error, _},
         decode_operational(
-            json:encode(#{<<"peers">> => [Peer], <<"routes">> => null})
+            json:encode(#{<<"schema_version">> => 1, <<"peers">> => [Peer], <<"routes">> => null})
         )
     ),
     ?assertMatch(
         {ok, [_], []},
-        opendsc_config:decode(json:encode(#{<<"peers">> => [Peer]}), decode_context())
+        opendsc_config:decode(
+            json:encode(#{<<"schema_version">> => 1, <<"peers">> => [Peer]}), decode_context()
+        )
     ).
 
 decode_operational(Data) -> opendsc_config:decode_operational(Data, decode_context()).
 decode_context() ->
+    #{}.
+
+routing_peer() ->
     #{
-        listener_catalogue => opendsc_config_test_support:catalogue([
-            {<<"tcp-primary">>, tcp, [{127, 0, 0, 1}], 3868}
-        ])
+        <<"id">> => <<"hss">>,
+        <<"diameter_host">> => <<"hss.example.net">>,
+        <<"diameter_realm">> => <<"example.net">>,
+        <<"direction">> => <<"inbound">>,
+        <<"address">> => <<"127.0.0.1">>,
+        <<"local_address">> => <<"127.0.0.1">>,
+        <<"local_port">> => 3868
     }.
 
 envelope_test() ->
@@ -639,14 +644,7 @@ avp_route_configuration_order_test() ->
 
 normalized_route_config_integrates_with_engine_test() ->
     App = 16777251,
-    Peer = #{
-        <<"id">> => <<"hss">>,
-        <<"origin_host">> => <<"hss.example.net">>,
-        <<"origin_realm">> => <<"example.net">>,
-        <<"direction">> => <<"inbound">>,
-        <<"address">> => <<"127.0.0.1">>,
-        <<"local_address">> => <<"127.0.0.1">>
-    },
+    Peer = routing_peer(),
     Route = #{
         <<"realm">> => <<"home.example.net">>,
         <<"application_id">> => App,
@@ -669,6 +667,7 @@ normalized_route_config_integrates_with_engine_test() ->
     {ok, #{peers := Peers, routes := [Normalized]}, []} =
         decode_operational(
             json:encode(#{
+                <<"schema_version">> => 1,
                 <<"peers">> => [Peer],
                 <<"routes">> => [Route]
             })
@@ -820,19 +819,16 @@ config_route_property() ->
             proper_types:elements([<<"hss">>, <<"missing">>])
         ]),
         fun({FirstRealm, FirstPeer}) ->
-            P = #{
-                <<"id">> => <<"hss">>,
-                <<"origin_host">> => <<"hss.example.net">>,
-                <<"origin_realm">> => <<"example.net">>,
-                <<"direction">> => <<"inbound">>,
-                <<"address">> => <<"127.0.0.1">>,
-                <<"local_address">> => <<"127.0.0.1">>
-            },
+            P = routing_peer(),
             First = #{<<"realm">> => FirstRealm, <<"peer_id">> => FirstPeer},
             Second = #{<<"realm">> => <<"other.example.net">>, <<"peer_id">> => <<"hss">>},
             Result = decode_operational(
                 json:encode(
-                    #{<<"peers">> => [P], <<"routes">> => [First, Second]}
+                    #{
+                        <<"schema_version">> => 1,
+                        <<"peers">> => [P],
+                        <<"routes">> => [First, Second]
+                    }
                 )
             ),
             Valid = FirstPeer =:= <<"hss">> andalso opendsc_config:valid_identity(FirstRealm),

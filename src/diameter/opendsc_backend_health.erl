@@ -7,7 +7,7 @@ Track per-backend failures and timeouts in each backend's rolling window.
 
 | Parameter | Source | Type | Default | Valid values | Change class | Effect |
 | --- | --- | --- | --- | --- | --- | --- |
-| backends | peer_file | Array of backend bindings | [] on migration | Schema 4 and later; each binding names one existing backend module, local identity, application IDs and bounded callback/duplicate policy | cold | document rejection |
+| backends | peer_file | Array of backend bindings | [] | Each binding names one existing backend module, local identity, application IDs and bounded callback/duplicate policy | cold | document rejection |
 | backends[].alarm_raise_count | peer_file | Positive integer | 5 | 1 through 100000; failure or timeout count that raises the alarm | hot | document rejection |
 | backends[].alarm_clear_count | peer_file | Positive integer | 2 | 1 through 99999 and below alarm_raise_count; clear when recent count is lower | hot | document rejection |
 | backends[].alarm_window_ms | peer_file | Integer (ms) | 60000 | 1 through 86400000; rolling window for both thresholds | hot | document rejection |

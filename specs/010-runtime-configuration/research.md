@@ -6,6 +6,32 @@ Source references are public contracts unless explicitly labelled otherwise.
 Pinned runtime: OTP 29.1.2, ERTS 17.1.1, Diameter 2.7.2; rebar3 3.28.0.
 No alternative runtime or private API is approved.
 
+## R0: Peer-local endpoint revision (2026-11-22)
+
+**Decision:** Keep the dedicated inbound topology proved in R1, but move
+local address sets and ports into peer definitions. Permit outbound
+local port 0 or a fixed port and support warm per-peer endpoint changes.
+The later initial-deployment decision removes legacy migration. This supersedes R1's
+preconfigured-spare and cold-catalogue decision, not its shared-listener
+limitation. The schema-1 reset is no longer required; the current development
+implementation uses that number, and peer-local acceptance remains open.
+
+**Rationale:** Operators can add/change per-peer endpoints without a node
+restart while retaining independent listener removal. The peer owns desired
+endpoint values; the service and registry continue to own live transport
+refs and admission. Existing rollback and fatal-restoration rules remain.
+
+**Alternatives:** Shared listeners do not provide selective removal via the
+documented transport API. A cold catalogue forces preprovisioning. Private
+OTP calls, socket handoff and a new broker are not approved.
+
+**Evidence and open proof:** Pinned `diameter_tcp` passes remaining connect
+options to its socket module; pinned `diameter_sctp` accepts a `port` option
+when opening the connecting socket. This code inspection is not evidence
+that OpenDSC binds, observes or restores those ports correctly.
+Test real TCP and supported SCTP fixed/ephemeral binds, collisions and warm
+rollback on the pinned runtime before implementation acceptance.
+
 ## R1: Shared inbound removal is a hard STOP
 
 **Original finding:** `B-INBOUND = ERROR unsupported_public_api` for selective
@@ -154,6 +180,10 @@ project-plan sections 9.1/14.9; current callbacks/routing compiler.
 or refreshing the current snapshot before each retry.
 
 ## R5 - One strict schema and migration path
+
+**Historical:** The later initial-deployment decision supersedes this section's
+schema numbering and legacy migration requirements. The new schema is 1 and
+there is no legacy import.
 
 **Decision:** Extract handwritten `opendsc_config_schema`; retain the existing
 `opendsc_config` pure API/type facade while making it the writer process.

@@ -16,7 +16,15 @@ defmodule OpenDSC.Management.AuditTest do
     owner =
       start_supervised!(%{
         id: :audit,
-        start: {:opendsc_audit, :start_link, [%{write: writer, recover: fn _ -> {:ok, []} end}]},
+        start:
+          {:opendsc_audit, :start_link,
+           [
+             %{
+               write: writer,
+               recover: fn _ -> {:ok, []} end,
+               sequence: OpenDSC.Management.TestServices.audit_sequence()
+             }
+           ]},
         restart: :temporary
       })
 
@@ -41,6 +49,7 @@ defmodule OpenDSC.Management.AuditTest do
     assert intent.actor_role == :administrator
     assert intent.version == 7
     assert intent.operation_id == id
+    assert is_integer(intent.sequence) and intent.sequence > 0
     refute Map.has_key?(intent, :token_id)
     assert_receive second
     assert second == :effect
@@ -48,6 +57,7 @@ defmodule OpenDSC.Management.AuditTest do
     assert {:journal, "audit.outcome", outcome} = third
     assert outcome.result == :success
     assert outcome.version == 8
+    assert outcome.sequence == intent.sequence + 1
     refute inspect(outcome) =~ "one-time-secret"
   end
 
@@ -100,7 +110,11 @@ defmodule OpenDSC.Management.AuditTest do
     end
 
     {:ok, replacement} =
-      :opendsc_audit.start_link(%{write: writer, recover: fn _ -> {:ok, []} end})
+      :opendsc_audit.start_link(%{
+        write: writer,
+        recover: fn _ -> {:ok, []} end,
+        sequence: OpenDSC.Management.TestServices.audit_sequence()
+      })
 
     try do
       assert {:error, %{reason: :uncertain}} =

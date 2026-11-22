@@ -34,8 +34,198 @@ canonical_normalized_addresses_test() ->
     [Compressed, Expanded] = Documents,
     ?assertEqual(Compressed, Expanded).
 
+schema1_canonical_roundtrip_preserves_sections_test() ->
+    Seed = schema1_seed(),
+    Context = #{source => seed, primary_identity => <<"opendsc.example.net">>},
+    {ok, Operational, #{source_schema := 1, migrated := false}} =
+        opendsc_config_schema:decode(Seed, Context),
+    {ok, Document} = opendsc_config_store:document(7, Operational),
+    ?assertEqual(ok, opendsc_config_store:verify(Document, stored)),
+    ?assertMatch(
+        #{
+            <<"schema_version">> := 1,
+            <<"peers">> := [
+                #{<<"local_port">> := 3868},
+                #{<<"port">> := 3869, <<"local_port">> := 0}
+            ],
+            <<"routes">> := [_],
+            <<"partners">> := [_],
+            <<"roles">> := [_],
+            <<"backends">> := [_],
+            <<"management_users">> := [_]
+        },
+        Document
+    ),
+    ?assertMatch(
+        {ok,
+            #{
+                schema_version := 1,
+                peers := [_, _],
+                routes := [_],
+                partners := [_],
+                roles := [_],
+                backends := [_],
+                management_users := [_]
+            },
+            #{source_schema := 1, migrated := false}},
+        opendsc_config_schema:decode(
+            opendsc_config_store:canonical(Document), Context#{source => stored}
+        )
+    ),
+    Content = maps:without([<<"history">>, <<"sha256">>], Document),
+    ?assertEqual(digest(Content), maps:get(<<"sha256">>, Document)).
+
+schema1_history_lkg_and_immutable_version_test() ->
+    Seed = schema1_seed(),
+    Context = #{source => seed, primary_identity => <<"opendsc.example.net">>},
+    {ok, Operational, _} = opendsc_config_schema:decode(Seed, Context),
+    {ok, One} = opendsc_config_store:document(1, Operational),
+    {ok, Two} = opendsc_config_store:document(2, Operational),
+    fixture(fun(Fixture, Store0) ->
+        {ok, Store1} = opendsc_config_store:publish(Store0, One, [One]),
+        {ok, Store2} = opendsc_config_store:promote(Store1, One),
+        {ok, Store3} = opendsc_config_store:publish(Store2, Two, [Two, One]),
+        {ok, Primary, [Two, One]} = opendsc_config_store:load_primary(Store3),
+        ?assertEqual([entry(Two), entry(One)], maps:get(<<"history">>, Primary)),
+        ?assertEqual({ok, One}, opendsc_config_store:load_last_known_good(Store3)),
+        ?assertEqual({ok, One}, opendsc_config_store:load_version(Store3, 1)),
+        BeforePrimary = bytes(maps:get(peers_file, Fixture)),
+        BeforeVersion = bytes(version_path(Fixture, 1)),
+        [First, Second] = maps:get(peers, Operational),
+        Changed = Operational#{peers => [First#{local_port => 9999}, Second]},
+        {ok, Conflict} = opendsc_config_store:document(1, Changed),
+        ?assertMatch(
+            {error, #{reason := version_content_conflict}, _},
+            opendsc_config_store:publish(Store3, Two, [Two, Conflict])
+        ),
+        ?assertEqual(BeforePrimary, bytes(maps:get(peers_file, Fixture))),
+        ?assertEqual(BeforeVersion, bytes(version_path(Fixture, 1)))
+    end).
+
+schema1_canonical_addresses_and_ports_test() ->
+    Seed = schema1_seed(),
+    [Inbound, Outbound] = maps:get(<<"peers">>, Seed),
+    Context = #{source => seed, primary_identity => <<"opendsc.example.net">>},
+    Encode = fun(Address) ->
+        Peers = [
+            Peer#{<<"address">> => Address, <<"local_address">> => Address}
+         || Peer <- [Inbound, Outbound]
+        ],
+        {ok, Operational, _} = opendsc_config_schema:decode(Seed#{<<"peers">> => Peers}, Context),
+        {ok, Document} = opendsc_config_store:document(1, Operational),
+        Document
+    end,
+    ?assertEqual(Encode(<<"::1">>), Encode(<<"0:0:0:0:0:0:0:1">>)).
+
+schema1_bad_recovery_documents_are_not_modified_test() ->
+    Seed = schema1_seed(),
+    Context = #{source => seed, primary_identity => <<"opendsc.example.net">>},
+    {ok, Operational, _} = opendsc_config_schema:decode(Seed, Context),
+    {ok, Document} = opendsc_config_store:document(1, Operational),
+    Content = maps:remove(<<"sha256">>, Document),
+    [First | Rest] = maps:get(<<"peers">>, Content),
+    OldPeer = (maps:without(
+        [<<"diameter_host">>, <<"diameter_realm">>, <<"local_port">>], First
+    ))#{
+        <<"origin_host">> => <<"in.example.net">>,
+        <<"origin_realm">> => <<"example.net">>,
+        <<"listener_id">> => <<"old">>
+    },
+    OldContent = Content#{<<"peers">> => [OldPeer | Rest]},
+    UnsupportedContent = Content#{<<"schema_version">> => 6},
+    InvalidPortContent = Content#{<<"peers">> => [First#{<<"local_port">> => 0} | Rest]},
+    InvalidIdentityContent = Content#{
+        <<"peers">> => [First#{<<"local_identity">> => <<"invalid identity">>} | Rest]
+    },
+    Invalid = [
+        Document#{<<"sha256">> => binary:copy(<<"0">>, 64)},
+        OldContent#{<<"sha256">> => digest(OldContent)},
+        UnsupportedContent#{<<"sha256">> => digest(UnsupportedContent)},
+        InvalidPortContent#{<<"sha256">> => digest(InvalidPortContent)},
+        InvalidIdentityContent#{<<"sha256">> => digest(InvalidIdentityContent)}
+    ],
+    fixture(fun(Fixture, _Store) ->
+        Path = maps:get(last_known_good, Fixture),
+        ok = write_private(Path, <<>>),
+        lists:foreach(
+            fun(Bad) ->
+                BadBytes = opendsc_config_store:canonical(Bad),
+                ok = file:write_file(Path, BadBytes),
+                {ok, Store} = opendsc_config_store:prepare(options(Fixture)),
+                ?assertMatch({error, _}, opendsc_config_store:load_last_known_good(Store)),
+                ?assertEqual(BadBytes, bytes(Path))
+            end,
+            Invalid
+        )
+    end).
+
+schema1_seed() ->
+    Inbound = #{
+        <<"id">> => <<"in">>,
+        <<"diameter_host">> => <<"in.example.net">>,
+        <<"diameter_realm">> => <<"example.net">>,
+        <<"direction">> => <<"inbound">>,
+        <<"address">> => <<"127.0.0.2">>,
+        <<"local_address">> => <<"127.0.0.1">>,
+        <<"local_port">> => 3868,
+        <<"local_identity">> => <<"hss.example.net">>
+    },
+    Outbound = Inbound#{
+        <<"id">> => <<"out">>,
+        <<"diameter_host">> => <<"out.example.net">>,
+        <<"direction">> => <<"outbound">>,
+        <<"port">> => 3869,
+        <<"local_port">> => 0
+    },
+    #{
+        <<"schema_version">> => 1,
+        <<"peers">> => [Inbound, Outbound],
+        <<"routes">> => [#{<<"realm">> => <<"home.example.net">>, <<"peer_id">> => <<"in">>}],
+        <<"backends">> => [
+            #{
+                <<"id">> => <<"hss">>,
+                <<"module">> => <<"opendsc_app">>,
+                <<"local_identity">> => <<"hss.example.net">>,
+                <<"applications">> => [16777251]
+            }
+        ],
+        <<"partners">> => [
+            #{
+                <<"id">> => <<"partner-a">>,
+                <<"peer_ids">> => [<<"in">>],
+                <<"inbound_origin_realms">> => [<<"partner.example">>],
+                <<"outbound_destination_realms">> => [<<"home.example.net">>],
+                <<"applications">> => [16777251],
+                <<"commands">> => [316],
+                <<"on_reject">> => #{<<"action">> => <<"answer">>, <<"result_code">> => 5003},
+                <<"remove_avps">> => []
+            }
+        ],
+        <<"roles">> => [
+            #{
+                <<"realm">> => <<"home.example.net">>,
+                <<"application_id">> => 16777251,
+                <<"role">> => <<"proxy">>
+            }
+        ],
+        <<"management_users">> => [
+            #{
+                <<"user_id">> => <<"admin">>,
+                <<"role">> => <<"administrator">>,
+                <<"enabled">> => true,
+                <<"tokens">> => [
+                    #{
+                        <<"token_id">> => <<"first">>,
+                        <<"token_digest">> => binary:copy(<<"a">>, 64),
+                        <<"created_at">> => 0
+                    }
+                ]
+            }
+        ]
+    }.
+
 seed_and_stored_metadata_are_distinct_test() ->
-    Seed = opendsc_config_test_support:document([]),
+    Seed = #{<<"schema_version">> => 1, <<"peers">> => []},
     ?assertEqual(ok, opendsc_config_store:verify(Seed, seed)),
     ?assertMatch({error, _}, opendsc_config_store:verify(Seed, stored)),
     Document = document(1),
@@ -87,7 +277,7 @@ read_only_prepare_leaves_existing_store_unchanged_test() ->
         ?assertEqual(BeforeInfo#file_info.mtime, AfterInfo#file_info.mtime)
     end).
 
-legacy_last_known_good_requires_its_original_digest_test() ->
+last_known_good_requires_supported_schema_and_original_digest_test() ->
     fixture(fun(Fixture, _Store) ->
         Path = maps:get(last_known_good, Fixture),
         Legacy = legacy_document(5, true),
@@ -96,13 +286,11 @@ legacy_last_known_good_requires_its_original_digest_test() ->
         {ok, Store} = opendsc_config_store:prepare(options(Fixture)),
         ?assertEqual({ok, Legacy}, opendsc_config_store:load_last_known_good(Store)),
         ?assertEqual(LegacyBytes, bytes(Path)),
-        ?assertMatch({error, _}, opendsc_config_store:verify(Legacy, stored)),
+        ?assertEqual(ok, opendsc_config_store:verify(Legacy, stored)),
         UnversionedSchema = legacy_document(5, false),
         ok = file:write_file(Path, opendsc_config_store:canonical(UnversionedSchema)),
         {ok, UnversionedStore} = opendsc_config_store:prepare(options(Fixture)),
-        ?assertEqual(
-            {ok, UnversionedSchema}, opendsc_config_store:load_last_known_good(UnversionedStore)
-        ),
+        ?assertMatch({error, _}, opendsc_config_store:load_last_known_good(UnversionedStore)),
         Bad = [
             Legacy#{<<"sha256">> => binary:copy(<<"0">>, 64)},
             Legacy#{<<"peers">> => [outbound()]},
@@ -121,7 +309,7 @@ legacy_last_known_good_requires_its_original_digest_test() ->
         )
     end).
 
-schema2_history_and_last_known_good_preserve_original_bytes_test() ->
+schema2_history_and_last_known_good_are_rejected_without_modification_test() ->
     opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
         {ok, _InitialStore} = opendsc_config_store:prepare(options(Fixture)),
         Current = schema2_document(2),
@@ -139,8 +327,8 @@ schema2_history_and_last_known_good_preserve_original_bytes_test() ->
         LkgBytes = opendsc_config_store:canonical(Lkg),
         ok = write_private(maps:get(last_known_good, Fixture), LkgBytes),
         {ok, Store} = opendsc_config_store:prepare(options(Fixture)),
-        ?assertEqual({ok, Primary, [Current, Older]}, opendsc_config_store:load_primary(Store)),
-        ?assertEqual({ok, Lkg}, opendsc_config_store:load_last_known_good(Store)),
+        ?assertMatch({error, _}, opendsc_config_store:load_primary(Store)),
+        ?assertMatch({error, _}, opendsc_config_store:load_last_known_good(Store)),
         ?assertEqual(PrimaryBytes, bytes(maps:get(peers_file, Fixture))),
         ?assertEqual(CurrentBytes, bytes(filename:join(Versions, "2.json"))),
         ?assertEqual(OlderBytes, bytes(filename:join(Versions, "1.json"))),
@@ -616,7 +804,7 @@ target_replacement_is_not_overwritten_test() ->
         ),
         ?assertEqual(Marker, bytes(Primary)),
         ?assertEqual(
-            opendsc_config_test_support:document([]), json:decode(bytes(Saved))
+            #{<<"schema_version">> => 1, <<"peers">> => []}, json:decode(bytes(Saved))
         )
     end).
 
@@ -657,8 +845,77 @@ replaced_parent_is_not_followed_test() ->
         ?assertEqual({ok, []}, file:list_dir(Versions))
     end).
 
+audit_sequence_reservation_survives_reopen_test() ->
+    fixture(fun(#{config_state_dir := Directory}, _) ->
+        Release = code:lib_dir(opendsc),
+        ?assertMatch(
+            {error, _}, opendsc_config_store:open_audit_sequence(Directory, Release, 0)
+        ),
+        ok = opendsc_config_store:provision_audit_sequence(Directory, Release),
+        ?assertMatch({error, _}, opendsc_config_store:provision_audit_sequence(Directory, Release)),
+        {ok, 0, First} = opendsc_config_store:open_audit_sequence(Directory, Release, 0),
+        {ok, Second} = opendsc_config_store:reserve_audit_sequence(First, 1),
+        ?assertMatch({error, _}, opendsc_config_store:reserve_audit_sequence(Second, 1)),
+        {ok, 1, Reopened} = opendsc_config_store:open_audit_sequence(Directory, Release, 0),
+        {ok, _} = opendsc_config_store:reserve_audit_sequence(Reopened, 2),
+        ?assertMatch({ok, 2, _}, opendsc_config_store:open_audit_sequence(Directory, Release, 1)),
+        ?assertMatch({error, _}, opendsc_config_store:open_audit_sequence(Directory, Release, 3))
+    end).
+
+audit_sequence_corruption_is_not_reinitialized_test() ->
+    fixture(fun(#{config_state_dir := Directory}, _) ->
+        Path = filename:join(Directory, "audit-sequence.json"),
+        ok = write_private(Path, <<"corrupt">>),
+        Release = code:lib_dir(opendsc),
+        ?assertMatch({error, _}, opendsc_config_store:open_audit_sequence(Directory, Release, 0)),
+        ?assertMatch({error, _}, opendsc_config_store:provision_audit_sequence(Directory, Release)),
+        ?assertEqual(<<"corrupt">>, bytes(Path))
+    end).
+
+audit_sequence_oversized_state_is_rejected_test() ->
+    fixture(fun(#{config_state_dir := Directory}, _) ->
+        Path = filename:join(Directory, "audit-sequence.json"),
+        ok = write_private(Path, binary:copy(<<"0">>, 1025)),
+        ?assertMatch(
+            {error, #{reason := invalid_audit_sequence}},
+            opendsc_config_store:open_audit_sequence(Directory, code:lib_dir(opendsc), 0)
+        )
+    end).
+
+audit_sequence_failed_sync_never_confirms_reservation_test() ->
+    fixture(fun(#{config_state_dir := Directory}, _) ->
+        Release = code:lib_dir(opendsc),
+        ok = opendsc_config_store:provision_audit_sequence(Directory, Release),
+        {ok, 0, Store} = opendsc_config_store:open_audit_sequence(Directory, Release, 0),
+        ?assertMatch(
+            {error, _},
+            fail({audit_sequence, sync}, 1, fun() ->
+                opendsc_config_store:reserve_audit_sequence(Store, 1)
+            end)
+        ),
+        ?assertMatch({ok, 0, _}, opendsc_config_store:open_audit_sequence(Directory, Release, 0))
+    end).
+
+audit_sequence_directory_sync_failure_requires_reopen_test() ->
+    fixture(fun(#{config_state_dir := Directory}, _) ->
+        Release = code:lib_dir(opendsc),
+        ok = opendsc_config_store:provision_audit_sequence(Directory, Release),
+        {ok, 0, Store} = opendsc_config_store:open_audit_sequence(Directory, Release, 0),
+        ?assertMatch(
+            {error, #{durability := unknown}},
+            fail({audit_sequence, directory_sync}, 1, fun() ->
+                opendsc_config_store:reserve_audit_sequence(Store, 1)
+            end)
+        ),
+        ?assertMatch({error, _}, opendsc_config_store:reserve_audit_sequence(Store, 1)),
+        ?assertMatch({ok, 1, _}, opendsc_config_store:open_audit_sequence(Directory, Release, 0))
+    end).
+
 fixture(Fun) ->
     opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
+        ok = opendsc_config_test_support:write_document(
+            Fixture, #{<<"schema_version">> => 1, <<"peers">> => []}
+        ),
         {ok, Store} = opendsc_config_store:prepare(options(Fixture)),
         Fun(Fixture, Store)
     end).
@@ -670,12 +927,10 @@ document(Version) ->
     document(Version, []).
 
 document(Version, Peers) ->
-    {ok, Operational, []} = opendsc_config:decode_operational(
-        json:encode(opendsc_config_test_support:document(Peers))
+    {ok, Operational, _} = opendsc_config_schema:decode(
+        #{<<"schema_version">> => 1, <<"peers">> => Peers}, #{}
     ),
-    {ok, Document} = opendsc_config_store:document(
-        Version, Operational#{schema_version => 6, sctp_parameter_sets => #{}}
-    ),
+    {ok, Document} = opendsc_config_store:document(Version, Operational),
     Document.
 
 schema2_document(Version) ->
@@ -707,12 +962,13 @@ digest(Content) ->
 outbound() ->
     #{
         <<"id">> => <<"out">>,
-        <<"origin_host">> => <<"out.example.net">>,
-        <<"origin_realm">> => <<"example.net">>,
+        <<"diameter_host">> => <<"out.example.net">>,
+        <<"diameter_realm">> => <<"example.net">>,
         <<"direction">> => <<"outbound">>,
         <<"address">> => <<"127.0.0.1">>,
         <<"local_address">> => <<"127.0.0.1">>,
-        <<"port">> => 3869
+        <<"port">> => 3869,
+        <<"local_port">> => 0
     }.
 
 entry(#{<<"version">> := Version, <<"sha256">> := Digest}) ->

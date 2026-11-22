@@ -1098,28 +1098,33 @@ restart(_C, Address, Family) ->
     StateDir = filename:join(Root, "state"),
     ok = file:make_dir(StateDir),
     ok = file:change_mode(StateDir, 8#700),
+    CaptureDir = filename:join(Root, "captures"),
+    ok = file:make_dir(CaptureDir),
+    ok = file:change_mode(CaptureDir, 8#700),
     File = filename:join(Root, "restart-peers.json"),
+    Port = free_port(Address, Family),
     Peer = #{
         <<"id">> => <<"in">>,
-        <<"listener_id">> => <<"tcp-primary">>,
-        <<"origin_host">> => <<"in.example.net">>,
-        <<"origin_realm">> => <<"example.net">>,
+        <<"diameter_host">> => <<"in.example.net">>,
+        <<"diameter_realm">> => <<"example.net">>,
         <<"direction">> => <<"inbound">>,
         <<"address">> => list_to_binary(inet:ntoa(Address)),
-        <<"local_address">> => list_to_binary(inet:ntoa(Address))
+        <<"local_address">> => list_to_binary(inet:ntoa(Address)),
+        <<"local_port">> => Port
     },
     case application:load(opendsc) of
         ok -> ok;
         {error, {already_loaded, opendsc}} -> ok
     end,
     Old = application:get_all_env(opendsc),
-    Port = free_port(Address, Family),
     ok = file:write_file(
-        File, json:encode(#{<<"schema_version">> => 2, <<"peers">> => [Peer]})
+        File, json:encode(#{<<"schema_version">> => 1, <<"peers">> => [Peer]})
     ),
     ok = file:change_mode(File, 8#600),
     lists:foreach(fun({K, V}) -> ok = application:set_env(opendsc, K, V) end, [
         {config_state_dir, StateDir},
+        {capture_directory, CaptureDir},
+        {capture_storage_quota_bytes, 1048576},
         {origin_host, <<"opendsc.example.net">>},
         {origin_realm, <<"example.net">>},
         {listen_address, list_to_binary(inet:ntoa(Address))},

@@ -259,6 +259,9 @@ fields() ->
         operation => <<"addPeer">>,
         result => pending,
         version => 1,
+        target => <<"configuration">>,
+        source => <<"local">>,
+        sequence => 1,
         operation_id => id(1),
         event_id => id(1)
     }.

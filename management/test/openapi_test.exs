@@ -18,6 +18,21 @@ defmodule OpenDSC.Management.OpenAPITest do
     {:ok, document: @canonical |> File.read!() |> JSON.decode!()}
   end
 
+  test "peer schema describes the peer-local port rather than a listener reference", %{
+    document: document
+  } do
+    peer = document["components"]["schemas"]["Peer"]
+    assert "local_port" in peer["required"]
+
+    assert peer["properties"]["local_port"] == %{
+             "type" => "integer",
+             "minimum" => 0,
+             "maximum" => 65_535
+           }
+
+    refute Map.has_key?(peer["properties"], "listener_id")
+  end
+
   test "every inventoried operation has exactly one canonical contract entry", %{
     document: document
   } do

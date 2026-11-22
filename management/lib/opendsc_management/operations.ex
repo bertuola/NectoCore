@@ -68,11 +68,18 @@ defmodule OpenDSC.Management.Operations do
 
   @doc "Authenticate, authorize and admit a trusted server effect, never a request-supplied callback."
   def execute(operation, headers, effect, options \\ []) when is_function(effect, 2) do
-    config = Keyword.validate!(options, timeout_ms: 5000, provider: Core.Erlang, context: %{})
+    config =
+      Keyword.validate!(options,
+        timeout_ms: 5000,
+        provider: Core.Erlang,
+        context: %{},
+        native_command: false
+      )
+
     timeout = config[:timeout_ms]
 
     unless is_integer(timeout) and timeout >= 100 and timeout <= 300_000 and
-             is_map(config[:context]) do
+             is_map(config[:context]) and is_boolean(config[:native_command]) do
       raise ArgumentError, "invalid management operation options"
     end
 
@@ -112,26 +119,39 @@ defmodule OpenDSC.Management.Operations do
           end
 
         invoke = fn ->
-          with :ok <- authorization,
-               {:ok, current} <- Auth.authenticate(headers, config[:provider]),
-               true <- current == actor,
-               :ok <- Authorization.authorize(current, operation, config[:context]),
-               {:ok, version} <- expected do
-            effect.(current, version)
+          if config[:native_command] do
+            with :ok <- authorization,
+                 {:ok, version} <- expected do
+              effect.(actor, version)
+            end
           else
-            false -> {:error, :forbidden}
-            {:error, _} = failure -> failure
+            with :ok <- authorization,
+                 {:ok, current} <- Auth.authenticate(headers, config[:provider]),
+                 true <- current == actor,
+                 :ok <- Authorization.authorize(current, operation, config[:context]),
+                 {:ok, version} <- expected do
+              effect.(current, version)
+            else
+              false -> {:error, :forbidden}
+              {:error, _} = failure -> failure
+            end
           end
         end
 
         result =
-          if policy.audited do
-            Audit.execute(actor, operation, version, invoke,
-              timeout_ms: config[:timeout_ms],
-              provider: config[:provider]
-            )
-          else
-            bounded(invoke, config[:timeout_ms])
+          cond do
+            policy.audited and config[:native_command] and authorization == :ok and
+                match?({:ok, _}, expected) ->
+              bounded(invoke, config[:timeout_ms])
+
+            policy.audited ->
+              Audit.execute(actor, operation, version, invoke,
+                timeout_ms: config[:timeout_ms],
+                provider: config[:provider]
+              )
+
+            true ->
+              bounded(invoke, config[:timeout_ms])
           end
 
         {result, authorization != :ok}

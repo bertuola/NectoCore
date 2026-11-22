@@ -141,20 +141,26 @@ duplicates_test() ->
     Entries = [
         P#{<<"direction">> => <<"bad">>},
         P,
-        P#{<<"origin_host">> => <<"other.example.net">>},
-        P#{<<"id">> => <<"other">>, <<"origin_host">> => <<"IN.EXAMPLE.NET">>},
-        P#{<<"id">> => <<"shared">>, <<"origin_host">> => <<"shared.example.net">>}
+        P#{<<"diameter_host">> => <<"other.example.net">>},
+        P#{<<"id">> => <<"other">>, <<"diameter_host">> => <<"IN.EXAMPLE.NET">>},
+        P#{<<"id">> => <<"shared">>, <<"diameter_host">> => <<"shared.example.net">>}
     ],
-    ?assertMatch({error, _}, decode(json:encode(#{<<"peers">> => Entries}))),
+    ?assertMatch(
+        {error, _},
+        decode(json:encode(#{<<"schema_version">> => 1, <<"peers">> => Entries}))
+    ),
     lists:foreach(
         fun(Duplicate) ->
             ?assertMatch(
-                {error, _}, decode(json:encode(#{<<"peers">> => [P, Duplicate]}))
+                {error, _},
+                decode(
+                    json:encode(#{<<"schema_version">> => 1, <<"peers">> => [P, Duplicate]})
+                )
             )
         end,
         [
-            P#{<<"origin_host">> => <<"other.example.net">>},
-            P#{<<"id">> => <<"other">>, <<"origin_host">> => <<"IN.EXAMPLE.NET">>}
+            P#{<<"diameter_host">> => <<"other.example.net">>},
+            P#{<<"id">> => <<"other">>, <<"diameter_host">> => <<"IN.EXAMPLE.NET">>}
         ]
     ).
 
@@ -165,11 +171,14 @@ outbound_test() ->
         <<"address">> => <<"::1">>,
         <<"local_address">> => <<"0:0:0:0:0:0:0:1">>
     },
-    {ok, [C], []} = decode(json:encode(#{<<"peers">> => [P]})),
+    {ok, [C], []} = decode(json:encode(#{<<"schema_version">> => 1, <<"peers">> => [P]})),
     ?assertEqual(maps:get(address, C), maps:get(local_address, C)),
     lists:foreach(
         fun(Bad) ->
-            ?assertMatch({error, _}, decode(json:encode(#{<<"peers">> => [Bad]})))
+            ?assertMatch(
+                {error, _},
+                decode(json:encode(#{<<"schema_version">> => 1, <<"peers">> => [Bad]}))
+            )
         end,
         [
             maps:remove(<<"port">>, P),
@@ -201,7 +210,7 @@ file_policy_test() ->
 
 operational_route_contract_test() ->
     Peer = peer(),
-    PeerOnly = #{<<"peers">> => [Peer]},
+    PeerOnly = #{<<"schema_version">> => 1, <<"peers">> => [Peer]},
     {ok, #{peers := [_], routes := []}, []} =
         decode_operational(json:encode(PeerOnly)),
     {ok, #{peers := [_], routes := []}, []} =
@@ -250,8 +259,13 @@ operational_route_contract_test() ->
 
 routing_model_configuration_test() ->
     Peer = peer(),
-    Backup = Peer#{<<"id">> => <<"backup">>, <<"origin_host">> => <<"backup.example.net">>},
+    Backup = Peer#{
+        <<"id">> => <<"backup">>,
+        <<"diameter_host">> => <<"backup.example.net">>,
+        <<"local_port">> => 3869
+    },
     Config = #{
+        <<"schema_version">> => 1,
         <<"peers">> => [Peer, Backup],
         <<"routes">> => [
             #{
@@ -320,7 +334,7 @@ routing_model_configuration_test() ->
 route_policy_validation_test() ->
     Peer = peer(),
     PeerList = [#{<<"peer_id">> => <<"in">>}],
-    Base = #{<<"peers">> => [Peer]},
+    Base = #{<<"schema_version">> => 1, <<"peers">> => [Peer]},
     GoodRoute = #{
         <<"realm">> => <<"home.example.net">>,
         <<"application_id">> => 4,
@@ -352,7 +366,7 @@ route_policy_validation_test() ->
 
 route_match_validation_test() ->
     Peer = peer(),
-    Base = #{<<"peers">> => [Peer]},
+    Base = #{<<"schema_version">> => 1, <<"peers">> => [Peer]},
     Prefix = #{
         <<"realm">> => <<"home.example.net">>,
         <<"application_id">> => 4,
@@ -436,7 +450,8 @@ default_route_uncapped_pool_test() ->
     Peers = [
         (peer())#{
             <<"id">> => <<"p", (integer_to_binary(N))/binary>>,
-            <<"origin_host">> => <<"p", (integer_to_binary(N))/binary, ".example.net">>
+            <<"diameter_host">> => <<"p", (integer_to_binary(N))/binary, ".example.net">>,
+            <<"local_port">> => 3868 + N
         }
      || N <- lists:seq(1, 5)
     ],
@@ -446,6 +461,7 @@ default_route_uncapped_pool_test() ->
     ],
     {ok, #{default_route := #{peers := Normalized}}, []} = decode_operational(
         json:encode(#{
+            <<"schema_version">> => 1,
             <<"peers">> => Peers,
             <<"default_route">> => #{<<"peers">> => Candidates}
         })
@@ -478,14 +494,16 @@ route_match_operator_syntax_test() ->
     },
     {ok, #{routes := [#{match := #{all := Children}}]}, []} =
         decode_operational(
-            json:encode(#{<<"peers">> => [Peer], <<"routes">> => [Route]})
+            json:encode(
+                #{<<"schema_version">> => 1, <<"peers">> => [Peer], <<"routes">> => [Route]}
+            )
         ),
     ?assertEqual(8, length(Children)),
     ?assertMatch([#{operator := equals, value := 1} | _], Children).
 
 route_match_ordering_test() ->
     Peer = peer(),
-    Base = #{<<"peers">> => [Peer]},
+    Base = #{<<"schema_version">> => 1, <<"peers">> => [Peer]},
     Route = #{
         <<"realm">> => <<"home.example.net">>,
         <<"application_id">> => 4,
@@ -526,7 +544,7 @@ identity_test() ->
 
 invalid_context_test() ->
     P = (peer())#{<<"extra">> => <<"synthetic-config-secret">>},
-    {error, D} = decode(json:encode(#{<<"peers">> => [P]})),
+    {error, D} = decode(json:encode(#{<<"schema_version">> => 1, <<"peers">> => [P]})),
     ?assertEqual(
         nomatch,
         binary:match(
@@ -608,14 +626,17 @@ peer_field_contract_test() ->
     P = peer(),
     Required = [
         <<"id">>,
-        <<"origin_host">>,
-        <<"origin_realm">>,
+        <<"diameter_host">>,
+        <<"diameter_realm">>,
         <<"direction">>,
         <<"address">>,
-        <<"local_address">>
+        <<"local_address">>,
+        <<"local_port">>
     ],
     Missing = [maps:remove(K, P) || K <- Required],
-    BadTypes = [P#{K => V} || K <- Required, V <- [null, false, 1, [], #{}]],
+    BadTypes =
+        [P#{K => V} || K <- lists:delete(<<"local_port">>, Required), V <- [null, false, 1, [], #{}]] ++
+            [P#{<<"local_port">> => V} || V <- [null, false, [], #{}]],
     Empty = [P#{K => <<>>} || K <- Required],
     Invalid = Missing ++ BadTypes ++ Empty ++ [null, [], false, 1],
     reject_peers(Invalid),
@@ -626,7 +647,7 @@ peer_field_contract_test() ->
     reject_peers(InvalidOut),
     {ok, [Last], []} = decode(
         json:encode(
-            #{<<"peers">> => [Out#{<<"port">> => 65535}]}
+            #{<<"schema_version">> => 1, <<"peers">> => [Out#{<<"port">> => 65535}]}
         )
     ),
     ?assertEqual(65535, maps:get(port, Last)).
@@ -648,7 +669,10 @@ identity_boundaries_test() ->
                 {ok, [_], []},
                 decode(
                     json:encode(
-                        #{<<"peers">> => [(peer())#{<<"origin_host">> => H}]}
+                        #{
+                            <<"schema_version">> => 1,
+                            <<"peers">> => [(peer())#{<<"diameter_host">> => H}]
+                        }
                     )
                 )
             )
@@ -661,7 +685,10 @@ identity_boundaries_test() ->
                 {error, _},
                 decode(
                     json:encode(
-                        #{<<"peers">> => [(peer())#{<<"origin_host">> => H}]}
+                        #{
+                            <<"schema_version">> => 1,
+                            <<"peers">> => [(peer())#{<<"diameter_host">> => H}]
+                        }
                     )
                 )
             )
@@ -672,11 +699,12 @@ identity_boundaries_test() ->
     Out = P#{
         <<"id">> => <<"out">>,
         <<"direction">> => <<"outbound">>,
-        <<"origin_host">> => <<"IN.EXAMPLE.NET">>,
+        <<"diameter_host">> => <<"IN.EXAMPLE.NET">>,
         <<"port">> => 3868
     },
     ?assertMatch(
-        {error, _}, decode(json:encode(#{<<"peers">> => [P, Out]}))
+        {error, _},
+        decode(json:encode(#{<<"schema_version">> => 1, <<"peers">> => [P, Out]}))
     ).
 
 read_invalid_document_test() ->
@@ -5453,8 +5481,10 @@ sctp_peer_fields_test() ->
         <<"bind_device">> => <<"vrf-a">>
     },
     Good = maps:remove(<<"local_address">>, maps:remove(<<"address">>, Sctp)),
-    Context = (decode_context())#{legacy_inbound_listener_map => #{<<"in">> => <<"sctp-1">>}},
-    {ok, [P], []} = opendsc_config:decode(json:encode(#{<<"peers">> => [Good]}), Context),
+    Context = decode_context(),
+    {ok, [P], []} = opendsc_config:decode(
+        json:encode(#{<<"schema_version">> => 1, <<"peers">> => [Good]}), Context
+    ),
     ?assertEqual(sctp, maps:get(transport, P)),
     ?assertEqual(2, length(maps:get(addresses, P))),
     ?assertEqual(<<"vrf-a">>, maps:get(bind_device, P)),
@@ -5478,19 +5508,24 @@ reject_peers(Invalid) ->
 reject_peers(Invalid, Valid, Context) ->
     Companion = (peer())#{
         <<"id">> => <<"valid-companion">>,
-        <<"origin_host">> => <<"valid-companion.example.net">>,
+        <<"diameter_host">> => <<"valid-companion.example.net">>,
         <<"direction">> => <<"outbound">>,
         <<"port">> => 3869
     },
     ?assertMatch(
         {ok, [_, _], []},
-        opendsc_config:decode(json:encode(#{<<"peers">> => [Companion, Valid]}), Context)
+        opendsc_config:decode(
+            json:encode(#{<<"schema_version">> => 1, <<"peers">> => [Companion, Valid]}), Context
+        )
     ),
     lists:foreach(
         fun(Bad) ->
             ?assertMatch(
                 {error, _},
-                opendsc_config:decode(json:encode(#{<<"peers">> => [Companion, Bad]}), Context)
+                opendsc_config:decode(
+                    json:encode(#{<<"schema_version">> => 1, <<"peers">> => [Companion, Bad]}),
+                    Context
+                )
             )
         end,
         Invalid
@@ -5521,30 +5556,17 @@ decode(Data) -> opendsc_config:decode(Data, decode_context()).
 decode_operational(Data) -> opendsc_config:decode_operational(Data, decode_context()).
 
 decode_context() ->
-    Ids =
-        [<<"in">>, <<"backup">>] ++
-            [<<"p", (integer_to_binary(N))/binary>> || N <- lists:seq(1, 5)],
-    Entries = [
-        {Id, tcp, [{127, 0, 0, 2}], 3868 + Index}
-     || {Id, Index} <- lists:zip(Ids, lists:seq(1, length(Ids)))
-    ],
-    Catalogue = opendsc_config_test_support:catalogue(
-        Entries ++ [{<<"sctp-1">>, sctp, [{127, 0, 0, 2}, {127, 0, 0, 4}], 3868}]
-    ),
-    Sctp = maps:get(<<"sctp-1">>, Catalogue),
-    #{
-        listener_catalogue => Catalogue#{<<"sctp-1">> => Sctp#{device => <<"vrf-a">>}},
-        legacy_inbound_listener_map => maps:from_list([{Id, Id} || Id <- Ids])
-    }.
+    #{}.
 
 peer() ->
     #{
         <<"id">> => <<"in">>,
-        <<"origin_host">> => <<"in.example.net">>,
-        <<"origin_realm">> => <<"example.net">>,
+        <<"diameter_host">> => <<"in.example.net">>,
+        <<"diameter_realm">> => <<"example.net">>,
         <<"direction">> => <<"inbound">>,
         <<"address">> => <<"127.0.0.1">>,
-        <<"local_address">> => <<"127.0.0.2">>
+        <<"local_address">> => <<"127.0.0.2">>,
+        <<"local_port">> => 3868
     }.
 test_dir() -> filename:dirname(code:which(?MODULE)).
 
@@ -5977,7 +5999,7 @@ event_versions(Name, Events) ->
 
 runtime_document(Routes) ->
     #{
-        <<"schema_version">> => 2,
+        <<"schema_version">> => 1,
         <<"peers">> => [runtime_peer()],
         <<"routes">> => Routes
     }.
@@ -5985,11 +6007,12 @@ runtime_document(Routes) ->
 runtime_peer() ->
     #{
         <<"id">> => <<"out">>,
-        <<"origin_host">> => <<"out.example.net">>,
-        <<"origin_realm">> => <<"example.net">>,
+        <<"diameter_host">> => <<"out.example.net">>,
+        <<"diameter_realm">> => <<"example.net">>,
         <<"direction">> => <<"outbound">>,
         <<"address">> => <<"127.0.0.2">>,
         <<"local_address">> => <<"127.0.0.1">>,
+        <<"local_port">> => 0,
         <<"port">> => 3869
     }.
 

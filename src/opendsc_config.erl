@@ -5,10 +5,10 @@ Single registered configuration-manager process and pure facade over
 
 The manager starts from validated bootstrap and durable-store recovery context.
 Its process status is redacted. Operational decoding rejects an entire invalid
-document. Inbound definitions need an explicit cold listener catalogue: use
-the context-aware variants. Context-free calls never infer endpoints from
-peers or application environment. Startup loads a validated primary, seed or
-last-known-good snapshot. Runtime apply, history inspection, export and
+document. Peer-local endpoints are part of each inbound peer definition;
+decoding does not require a separate listener catalogue or infer endpoints
+from application environment. Startup loads a validated primary, seed or
+last-known-good snapshot. Runtime mutations, history inspection, export and
 rollback are serialized through the manager. Live backup uses the manager's
 durable-generation snapshot API; callers never read its storage or runtime
 state directly.
@@ -34,11 +34,11 @@ to `opendsc_config_schema:schema/0`.
 | capture_retention_ms | bootstrap | Integer (ms) | 86400000 | 1 through 604800000, measured from capture completion | cold | startup failure |
 | otlp_endpoint | bootstrap | HTTPS URI | optional | HTTPS collector endpoint without userinfo or fragment; requires a secret reference | cold | startup failure |
 | otlp_authorization_secret_ref | bootstrap | Deployment secret reference | optional | Uppercase environment-variable reference required with otlp_endpoint; reference only, not secret value | cold | startup failure |
-| legacy_inbound_listener_map | bootstrap | Peer-ID to endpoint-ID map | #{} | Nonempty binary keys/values with valid catalogue references; schema-1 import only | cold | startup failure |
-| backends | peer_file | Array of backend bindings | [] on migration | Schema 4 and later; each binding names one existing backend module, local identity, application IDs and bounded callback/duplicate policy | cold | document rejection |
-| management_users | peer_file | Array of credential records | [] | Schema 5 required; schema 6 optional; unique IDs/digests, explicit roles, retain an enabled administrator | hot | document rejection |
+| legacy_inbound_listener_map | bootstrap | Peer-ID to endpoint-ID map | #{} | Nonempty binary keys/values with valid catalogue references; not used for peer-local endpoints | cold | startup failure |
+| backends | peer_file | Array of backend bindings | [] | Each binding names one existing backend module, local identity, application IDs and bounded callback/duplicate policy | cold | document rejection |
+| management_users | peer_file | Array of credential records | [] | Optional; unique IDs/digests, explicit roles, retain an enabled administrator when nonempty | hot | document rejection |
 | peers[].local_identity | peer_file | Diameter identity | primary identity | Existing primary or backend-hosted identity; changing an existing peer assignment is cold | warm/cold | document rejection |
-| peers[].listener_id | peer_file | Nonempty string | required inbound | Required inbound, forbidden outbound; compatible exclusive bootstrap catalogue reference | warm | document rejection |
+| peers[].local_port | peer_file | Integer | required | Inbound 1 through 65535; outbound 0 through 65535 with 0 selecting an ephemeral port | warm | document rejection |
 | peers[].transport | peer_file | Enum | tcp | tcp or sctp | warm | document rejection |
 | peers[].direction | peer_file | Enum | required | inbound or outbound; unknown JSON fields reject the complete document | warm | document rejection |
 | peers[].enabled | peer_file | Boolean | true | true enables the peer; false retires outbound attempts and inbound admission; OTP retires active transports | warm | document rejection |
@@ -46,7 +46,7 @@ to `opendsc_config_schema:schema/0`.
 | peers[].port | peer_file | Integer | required | Outbound only, 1 through 65535; forbidden for inbound peers | warm | document rejection |
 | peers[].local_address | peer_file | Literal IP address | required | Required for every peer, inbound or outbound; exactly one of local_address or local_addresses; family must match address | warm | document rejection |
 | peers[].addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with address; count must equal local_addresses | warm | document rejection |
-| peers[].local_addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with local_address; inbound addresses must be listener addresses | warm | document rejection |
+| peers[].local_addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with local_address | warm | document rejection |
 | peers[].bind_device | peer_file | Linux interface or VRF device name | optional | 1 to 15 bytes, no slash or whitespace; binds every socket of the peer to the device | warm | document rejection |
 | peers[].sctp_parameters | peer_file | Nonempty string | optional | SCTP peers only; name of a sctp_parameter_sets entry or default; omitted selects the built-in default set | warm | document rejection |
 """.
@@ -57,11 +57,17 @@ to `opendsc_config_schema:schema/0`.
 
 -export([
     start_link/1,
+    command/2,
+    command/3,
+    command_context/2,
+    audit_effect/4,
     apply/2,
     authenticate/1,
+    authenticate/2,
     management_users/0,
     management_status/0,
     provision_administrator/2,
+    register_audit_permit/2,
     update/3,
     history/0,
     export/1,
@@ -146,6 +152,7 @@ to `opendsc_config_schema:schema/0`.
     rejected | rolled_back | applied_persisted | applied_not_persisted | restoration_failed.
 -type mutation_error() ::
     {error, {version_conflict, pos_integer()}}
+    | {error, audit_unavailable}
     | {error, not_ready}
     | {error, #{
         outcome := rejected,
@@ -284,7 +291,8 @@ observability_settings() ->
     manager_call(observability_settings).
 
 -doc """
-Apply a complete replacement document when `ExpectedVersion` is still the
+Direct calls return `{error, audit_unavailable}`. Apply a complete replacement
+document when `ExpectedVersion` is still the
 active version at processing time. Hot route and default-route changes are
 validated and committed as one new version. Peer-definition changes use warm
 transport reconciliation and may require compensation. Bootstrap changes
@@ -293,6 +301,8 @@ version and a warm-phase reason. An uncertain restoration fences traffic and
 stops the node; the caller may receive `restoration_failed` or a call exit.
 A caller timeout does not cancel an executing mutation, so inspect `status/0`
 before resubmitting.
+Use `command(Token, {apply, ExpectedVersion, Document})` for the
+administrator-authenticated audited path.
 Introduced in 0.1.0. Unreleased F10 addition.
 """.
 -spec apply(term(), binary() | iolist() | map()) ->
@@ -310,14 +320,63 @@ without propagating bearer-bearing call contexts. Introduced in 0.1.0. F15 addit
 -spec authenticate(term()) ->
     {ok, opendsc_config_credentials:actor()} | {error, authentication_failed | not_ready}.
 authenticate(Token) ->
-    try manager_call({authenticate, Token}) of
+    authenticate(Token, 5000).
+
+-doc "Verify a management bearer token against the active authority within the supplied positive millisecond budget. Introduced in 0.1.0.".
+-spec authenticate(term(), pos_integer()) ->
+    {ok, opendsc_config_credentials:actor()} | {error, authentication_failed | not_ready}.
+authenticate(Token, Timeout) when is_integer(Timeout), Timeout > 0 ->
+    try gen_server:call(?MODULE, {authenticate, Token}, Timeout) of
         Reply -> Reply
     catch
-        exit:{_Failure, {gen_server, call, _Arguments}} ->
+        exit:{timeout, _} ->
+            {error, not_ready};
+        exit:{noproc, _} ->
             opendsc_log:emit(<<"diameter.integration.error">>, #{
                 reason => management_authentication_unavailable
             }),
             {error, not_ready}
+    end;
+authenticate(_, _) ->
+    {error, not_ready}.
+
+-doc "Submit a typed local configuration command with a local-origin audit marker. The manager consumes a one-use request-bound permit only after synchronized intent. Introduced in 0.1.0. F10/F15.".
+-spec command(binary(), term()) -> term().
+command(Token, Request) when is_binary(Token) ->
+    command(Token, Request, <<"local">>);
+command(_, _) ->
+    {error, invalid_request}.
+
+-doc """
+Submit a typed configuration command with the source observed by a trusted
+ingress boundary and a manager-bound one-use permit. The caller must not pass
+request-controlled source metadata. Introduced in 0.1.0.
+""".
+-spec command(binary(), term(), binary()) -> term().
+command(Token, Request, Source) when is_binary(Token), is_binary(Source) ->
+    case valid_command_source(Source) of
+        false ->
+            {error, invalid_request};
+        true ->
+            command_with_source(Token, Request, Source)
+    end;
+command(_, _, _) ->
+    {error, invalid_request}.
+
+command_with_source(Token, Request, Source) ->
+    case {whereis(opendsc_audit), authenticated_actor(Token)} of
+        {undefined, _} ->
+            {error, audit_unavailable};
+        {_, {error, _} = AuthError} ->
+            unwrap_audited_command(audited_denial(Token, Request, Source, AuthError));
+        {_, {ok, Actor}} ->
+            case command_context(Request, Actor) of
+                {ok, _Context, _Target, _Operation} ->
+                    Reply = opendsc_audit:execute_config_command(Token, Request, Source, 5000),
+                    unwrap_audited_command(Reply);
+                {error, _} = Error ->
+                    unwrap_audited_command(audited_denial(Token, Request, Source, Error))
+            end
     end.
 
 -doc "Return the active version and user identities/roles/enabled states, without token records. In-process query; the management boundary must authorize administrator access. Introduced in 0.1.0. F15 addition.".
@@ -340,13 +399,10 @@ management_status() ->
     manager_call(management_status).
 
 -doc """
-Provision the first administrator through the trusted local Erlang control
-plane, only while the credential authority is empty. Never expose this operation
-as an unauthenticated REST route. The caller must securely save the one-time
-`token` result; do not invoke interactively or print it. Only its SHA-256 digest
-enters configuration history. Expected-version and persistence semantics match
-apply/2. Subsequent issuance requires update/3 with current administrator
-authority. Introduced in 0.1.0. F15 addition.
+Direct runtime provisioning calls return `{error, audit_unavailable}`. Provision the
+first administrator in the protected initial seed before startup; this function
+is not an unauthenticated runtime provisioning path. Introduced in 0.1.0. F15
+addition.
 """.
 -spec provision_administrator(term(), binary()) ->
     {ok, map()} | mutation_error() | {error, already_provisioned | atom()}.
@@ -354,10 +410,24 @@ provision_administrator(ExpectedVersion, UserId) ->
     manager_call({provision_administrator, ExpectedVersion, UserId}).
 
 -doc """
-Apply a manager-owned candidate using a trusted identity returned by
-authenticate/1, never identity fields from client JSON. The identity's current
-role, enabled state and credential revocation are resolved atomically. Requires
-administrator authority.
+Register a short-lived audit permit from the supervised audit owner within
+the remaining audit deadline. This is an internal trusted boundary, not a
+caller-authentication API. Introduced in 0.1.0.
+""".
+register_audit_permit(Permit, Timeout) when is_map(Permit), is_integer(Timeout), Timeout > 0 ->
+    try gen_server:call(?MODULE, {register_audit_permit, Permit}, Timeout) of
+        Reply -> Reply
+    catch
+        exit:{timeout, _} -> {error, audit_unavailable};
+        exit:{noproc, _} -> {error, audit_unavailable}
+    end;
+register_audit_permit(_, _) ->
+    {error, audit_unavailable}.
+
+-doc """
+Direct update calls return `{error, audit_unavailable}`. A caller-supplied
+actor, including one returned by authenticate/1, does not authorize mutation.
+Use `command(Token, {update, ExpectedVersion, Operation})` for the audited path.
 
 Operations are `{set_peer_enabled, PeerId, Boolean}`, `{create_token, UserId, Role}`, `{rotate_token, TokenId}`,
 `{revoke_token, TokenId}`, `{set_role, UserId, Role}`,
@@ -369,11 +439,9 @@ admission, and prevents outbound reconnects. Unedited fields and credentials
 are preserved from the private authoritative snapshot, not reconstructed from
 a redacted export.
 
-Issuance/rotation return a one-time `token` alongside F10's version/persistence
-result. The management boundary must synchronize its audit intent before this
-call and outcome before delivery over authenticated administrator TLS; no raw
-token may enter logs, audit, exports or subsequent reads. Core callers use a
-protected output channel. Introduced in 0.1.0. F15 addition.
+Issuance and rotation require synchronized audit before delivery over a
+protected channel; no raw token may enter logs, audit, exports or subsequent
+reads. Introduced in 0.1.0. F15 addition.
 """.
 -spec update(term(), term(), opendsc_config_credentials:actor()) ->
     {ok, map()} | mutation_error() | {error, atom()}.
@@ -385,12 +453,12 @@ update(ExpectedVersion, Operation, Actor) ->
 history() ->
     manager_call(history).
 
--doc "Return canonical operational content without publication metadata or management credential authority. Schema-5 exports are redacted views, not complete apply/2 candidates; use update/3 to preserve credentials and encrypted backups for recovery. Introduced in 0.1.0. Unreleased F10 addition.".
+-doc "Return canonical operational content without publication metadata or management credential authority. Exports are redacted views, not complete apply/2 candidates; use encrypted backups for recovery. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec export(term()) -> {ok, binary()} | {error, not_ready | unavailable_version}.
 export(Version) ->
     manager_call({export, Version}).
 
--doc "Revalidate and apply a retained or last-known-good version as a new version when ExpectedVersion is still active. Persistence, compensation and timeout semantics match apply/2; successful results include the rollback source version. Introduced in 0.1.0. Unreleased F10 addition.".
+-doc "Direct rollback/2 calls return `{error, audit_unavailable}`; use `command(Token, {rollback, ExpectedVersion, TargetVersion})` for the audited path. Revalidate and apply a retained or last-known-good version as a new version when ExpectedVersion is still active; successful results include the rollback source version. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec rollback(term(), term()) ->
     {ok, #{
         outcome := applied,
@@ -403,13 +471,14 @@ rollback(ExpectedVersion, TargetVersion) ->
     manager_call({rollback, ExpectedVersion, TargetVersion}).
 
 -doc """
-Role-aware rollback for a trusted authenticated management identity. Resolve
+Direct rollback calls return `{error, audit_unavailable}`. The audited command
+path resolves a role-aware identity for each rollback. Resolve
 current authority and compare effective credential records inside the manager:
 operators may roll back only when users, roles, enabled states and credentials
 are unchanged; administrators may change authority but cannot remove the final
 enabled administrator. Viewers and stale/revoked identities are denied before
-effects. The trusted local rollback/2 remains available and retains the same
-administrator invariant. Introduced in 0.1.0. F15 addition.
+effects. Actorless rollback/2 and caller-supplied identities do not authorize
+mutations. Introduced in 0.1.0. F15 addition.
 """.
 -spec rollback(term(), term(), opendsc_config_credentials:actor()) ->
     {ok, map()} | mutation_error() | {error, authorization_denied}.
@@ -736,6 +805,10 @@ handle_call(prepare_stop, _From, State) ->
                     {reply, {error, Reason}, State}
             end
     end;
+handle_call(
+    {apply, _, _}, _From, #{active_snapshot := #{operational := #{schema_version := 1}}} = State
+) ->
+    {reply, {error, audit_unavailable}, State};
 handle_call({apply, Expected, Document}, _From, State) ->
     {Reply, State1} = apply_change(Expected, Document, State),
     {reply, Reply, State1};
@@ -746,6 +819,45 @@ handle_call({authenticate, Token}, _From, State) ->
             false -> {error, not_ready}
         end,
     {reply, Reply, State};
+handle_call({register_audit_permit, Permit}, {Owner, _Tag}, State) when is_map(Permit) ->
+    AuditOwner = whereis(opendsc_audit),
+    Now = erlang:monotonic_time(millisecond),
+    Expiry = maps:get(deadline, Permit, Now),
+    case
+        is_pid(AuditOwner) andalso Owner =:= AuditOwner andalso
+            maps:get(owner, Permit, undefined) =:= AuditOwner andalso
+            valid_audit_permit(Permit) andalso Expiry > Now
+    of
+        true ->
+            Permits = maps:filter(
+                fun(_, Existing) ->
+                    maps:get(expires, Existing, 0) > Now andalso
+                        maps:get(owner, Existing, undefined) =:= AuditOwner
+                end,
+                maps:get(audit_permits, State, #{})
+            ),
+            PermitId = maps:get(operation_id, Permit),
+            {reply, ok, State#{
+                audit_permits => Permits#{PermitId => Permit#{expires => Expiry}}
+            }};
+        false ->
+            {reply, {error, audit_unavailable}, State}
+    end;
+handle_call({register_audit_permit, _}, _From, State) ->
+    {reply, {error, audit_unavailable}, State};
+handle_call(
+    {command_effect, OperationId, Token, Request, Actor}, _From, State
+) when
+    is_binary(Token),
+    is_binary(OperationId),
+    is_map(Actor),
+    is_map_key(user_id, Actor),
+    is_map_key(role, Actor)
+->
+    {Reply, State1} = consume_audit_permit(OperationId, Token, Request, Actor, State),
+    {reply, Reply, State1};
+handle_call({command_effect, _, _, _, _}, _From, State) ->
+    {reply, {error, audit_unavailable}, State};
 handle_call(management_users, _From, State) ->
     Reply =
         case management_ready(State) of
@@ -772,9 +884,19 @@ handle_call(management_status, _From, State) ->
                 {error, not_ready}
         end,
     {reply, Reply, State};
+handle_call(
+    {provision_administrator, _, _},
+    _From,
+    #{active_snapshot := #{operational := #{schema_version := 1}}} = State
+) ->
+    {reply, {error, audit_unavailable}, State};
 handle_call({provision_administrator, Expected, UserId}, _From, State) ->
     {Reply, State1} = provision_administrator_change(Expected, UserId, State),
     {reply, Reply, State1};
+handle_call(
+    {update, _, _, _}, _From, #{active_snapshot := #{operational := #{schema_version := 1}}} = State
+) ->
+    {reply, {error, audit_unavailable}, State};
 handle_call({update, Expected, Operation, Actor}, _From, State) ->
     {Reply, State1} = management_update(Expected, Operation, Actor, State),
     {reply, Reply, State1};
@@ -782,9 +904,19 @@ handle_call(history, _From, State) ->
     {reply, history_summary(State), State};
 handle_call({export, Version}, _From, State) ->
     {reply, export_version(Version, State), State};
+handle_call(
+    {rollback, _, _}, _From, #{active_snapshot := #{operational := #{schema_version := 1}}} = State
+) ->
+    {reply, {error, audit_unavailable}, State};
 handle_call({rollback, Expected, Target}, _From, State) ->
     {Reply, State1} = rollback_change(Expected, Target, State),
     {reply, Reply, State1};
+handle_call(
+    {rollback, _, _, _},
+    _From,
+    #{active_snapshot := #{operational := #{schema_version := 1}}} = State
+) ->
+    {reply, {error, audit_unavailable}, State};
 handle_call({rollback, Expected, Target, Actor}, _From, State) ->
     {Reply, State1} = management_rollback(Expected, Target, Actor, State),
     {reply, Reply, State1};
@@ -823,7 +955,7 @@ terminate(_Reason, _State) ->
 -doc "Preserve the manager state across compatible code upgrades. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec code_change(term(), map(), term()) -> {ok, manager_state()} | {error, term()}.
 code_change(_OldVersion, #{state_version := 2} = State, _Extra) ->
-    {ok, State};
+    {ok, State#{audit_permits => maps:get(audit_permits, State, #{})}};
 code_change(_OldVersion, #{state_version := Version}, _Extra) ->
     {error, {unsupported_state_version, Version}};
 code_change(_OldVersion, State, _Extra) ->
@@ -924,14 +1056,13 @@ manager_state(BootVersion, Bootstrap, Store, BootSnapshot, Source, VersionConten
         retry_timer => undefined,
         alarm_monitor => undefined,
         alarm_pending => #{},
+        audit_permits => #{},
         version_contents => VersionContents,
         last_known_good_contents => []
     }}.
 
 startup_initial_state(Bootstrap, Store) ->
     Context = #{
-        listener_catalogue => maps:get(listener_catalogue, Bootstrap),
-        legacy_inbound_listener_map => maps:get(legacy_inbound_listener_map, Bootstrap),
         primary_identity => maps:get(origin_host, Bootstrap)
     },
     case known_stored_versions(Store) of
@@ -949,7 +1080,29 @@ startup_initial_state(Bootstrap, Store, Context, Known, Recovery) ->
             {error, PrimaryError} ->
                 case opendsc_config_store:load_seed(Store) of
                     {ok, Seed} ->
-                        startup_from_seed(Bootstrap, Store, Context, Seed, Known, Recovery);
+                        case
+                            {
+                                map_size(maps:get(version_identities, Store)),
+                                maps:get(lkg_identity, Store)
+                            }
+                        of
+                            {0, missing} ->
+                                startup_from_seed(Bootstrap, Store, Context, Seed, Known, Recovery);
+                            _ ->
+                                case Recovery of
+                                    {ok, _} ->
+                                        startup_from_recovery(
+                                            Bootstrap,
+                                            Store,
+                                            Context,
+                                            #{reason => existing_configuration_state},
+                                            Known,
+                                            Recovery
+                                        );
+                                    {error, _} ->
+                                        {error, #{reason => existing_configuration_state}}
+                                end
+                        end;
                     {error, _SeedError} ->
                         startup_from_recovery(
                             Bootstrap, Store, Context, PrimaryError, Known, Recovery
@@ -1298,8 +1451,6 @@ startup_resource_fallback(State) ->
     Bootstrap = maps:get(bootstrap, State),
     Store = maps:get(store, State),
     Context = #{
-        listener_catalogue => maps:get(listener_catalogue, Bootstrap),
-        legacy_inbound_listener_map => maps:get(legacy_inbound_listener_map, Bootstrap),
         primary_identity => maps:get(origin_host, Bootstrap)
     },
     case known_stored_versions(Store) of
@@ -2138,6 +2289,277 @@ management_ready(_) ->
 management_authority(State) ->
     maps:get(management_users, maps:get(operational, maps:get(active_snapshot, State)), []).
 
+valid_audit_permit(Permit) ->
+    is_map(Permit) andalso
+        is_binary(maps:get(operation_id, Permit, undefined)) andalso
+        is_binary(maps:get(request_digest, Permit, undefined)) andalso
+        is_binary(maps:get(actor_id, Permit, undefined)) andalso
+        is_atom(maps:get(actor_role, Permit, undefined)) andalso
+        is_binary(maps:get(action, Permit, undefined)) andalso
+        is_positive_version(maps:get(expected_version, Permit, undefined)) andalso
+        is_integer(maps:get(deadline, Permit, undefined)) andalso
+        is_pid(maps:get(owner, Permit, undefined)).
+
+consume_audit_permit(OperationId, Token, Request, Actor, State) ->
+    Permits = maps:get(audit_permits, State, #{}),
+    case maps:find(OperationId, Permits) of
+        {ok, Permit} ->
+            RequestDigest = binary:encode_hex(
+                crypto:hash(sha256, term_to_binary(Request, [deterministic]))
+            ),
+            Valid =
+                valid_audit_permit(Permit) andalso
+                    maps:get(operation_id, Permit) =:= OperationId andalso
+                    maps:get(owner, Permit) =:= whereis(opendsc_audit) andalso
+                    maps:get(request_digest, Permit) =:= RequestDigest andalso
+                    maps:get(actor_id, Permit) =:= maps:get(user_id, Actor) andalso
+                    maps:get(actor_role, Permit) =:= maps:get(role, Actor) andalso
+                    erlang:monotonic_time(millisecond) =< maps:get(expires, Permit),
+            case
+                {
+                    Valid,
+                    opendsc_config_credentials:authenticate(Token, management_authority(State)),
+                    permit_request_matches(Request, Permit)
+                }
+            of
+                {true, {ok, Actor}, true} ->
+                    State1 = State#{audit_permits => maps:remove(OperationId, Permits)},
+                    execute_permitted_command(Permit, Request, Actor, State1);
+                {true, _, _} ->
+                    {{error, authorization_denied}, State};
+                _ ->
+                    {{error, audit_unavailable}, State}
+            end;
+        error ->
+            {{error, audit_unavailable}, State}
+    end.
+
+permit_request_matches({apply, Expected, _Document}, Permit) when is_map(Permit) ->
+    maps:get(action, Permit) =:= <<"replaceConfiguration">> andalso
+        maps:get(expected_version, Permit) =:= Expected;
+permit_request_matches({update, Expected, {audit, Action, Operation}}, Permit) when
+    is_map(Permit)
+->
+    case command_audit_action(Action, Operation) of
+        {ok, Name} ->
+            maps:get(action, Permit) =:= Name andalso
+                maps:get(expected_version, Permit) =:= Expected;
+        error ->
+            false
+    end;
+permit_request_matches({update, Expected, Operation}, Permit) when is_map(Permit) ->
+    Action =
+        case Operation of
+            {set_peer_enabled, _, _} -> <<"setPeerAdministrativeState">>;
+            {create_token, _, _} -> <<"createToken">>;
+            {rotate_token, _} -> <<"rotateToken">>;
+            {revoke_token, _} -> <<"revokeToken">>;
+            {set_role, _, _} -> <<"changeUserRole">>;
+            {set_enabled, _, _} -> <<"changeUserEnabled">>;
+            {replace, _} -> <<"replaceConfiguration">>;
+            _ -> <<"unknown">>
+        end,
+    maps:get(action, Permit) =:= Action andalso maps:get(expected_version, Permit) =:= Expected;
+permit_request_matches({rollback, Expected, _Target}, Permit) when is_map(Permit) ->
+    maps:get(action, Permit) =:= <<"rollbackConfiguration">> andalso
+        maps:get(expected_version, Permit) =:= Expected;
+permit_request_matches(_, _) ->
+    false.
+
+execute_permitted_command(Permit, Request, Actor, State) ->
+    Expected = maps:get(expected_version, Permit),
+    case Request of
+        {apply, Expected, Document} ->
+            case opendsc_config_credentials:actor(Actor, management_authority(State)) of
+                {ok, #{role := administrator}} -> apply_change(Expected, Document, State);
+                _ -> {{error, authorization_denied}, State}
+            end;
+        {update, Expected, {audit, _Action, Operation}} ->
+            management_update(Expected, Operation, Actor, State);
+        {update, Expected, Operation} ->
+            management_update(Expected, Operation, Actor, State);
+        {rollback, Expected, Target} ->
+            management_rollback(Expected, Target, Actor, State);
+        _ ->
+            {{error, invalid_request}, State}
+    end.
+
+authenticated_actor(Token) ->
+    authenticate(Token, 5000).
+
+active_version() ->
+    case snapshot() of
+        {ok, #{version := Version}} -> Version;
+        _ -> null
+    end.
+
+-doc """
+Build the allowlisted audit target and action for a typed command after the
+caller has authenticated. It grants no mutation authority.
+Introduced in 0.1.0.
+""".
+-spec command_context(term(), opendsc_config_credentials:actor()) ->
+    {ok, map(), binary(), tuple()} | {error, invalid_request}.
+command_context({apply, Expected, _Document}, Actor) ->
+    {ok,
+        #{
+            actor_id => maps:get(user_id, Actor),
+            actor_role => maps:get(role, Actor),
+            operation => <<"replaceConfiguration">>,
+            version => Expected
+        },
+        <<"configuration">>, {apply, Expected}};
+command_context({update, Expected, {audit, Action, Operation}} = Request, Actor) ->
+    case command_audit_action(Action, Operation) of
+        {ok, OperationName} ->
+            {ok,
+                #{
+                    actor_id => maps:get(user_id, Actor),
+                    actor_role => maps:get(role, Actor),
+                    operation => OperationName,
+                    version => Expected
+                },
+                <<"configuration">>, Request};
+        error ->
+            {error, invalid_request}
+    end;
+command_context({update, Expected, Operation}, Actor) ->
+    OperationName =
+        case Operation of
+            {set_peer_enabled, _, _} -> <<"setPeerAdministrativeState">>;
+            {create_token, _, _} -> <<"createToken">>;
+            {rotate_token, _} -> <<"rotateToken">>;
+            {revoke_token, _} -> <<"revokeToken">>;
+            {set_role, _, _} -> <<"changeUserRole">>;
+            {set_enabled, _, _} -> <<"changeUserEnabled">>;
+            {replace, _} -> <<"replaceConfiguration">>;
+            _ -> unknown_operation
+        end,
+    {ok,
+        #{
+            actor_id => maps:get(user_id, Actor),
+            actor_role => maps:get(role, Actor),
+            operation => OperationName,
+            version => Expected
+        },
+        <<"configuration">>, {update, Expected, Operation}};
+command_context({rollback, Expected, Target}, Actor) ->
+    TargetText =
+        case is_integer(Target) of
+            true -> iolist_to_binary(io_lib:format("configuration:~B", [Target]));
+            false -> <<"configuration">>
+        end,
+    {ok,
+        #{
+            actor_id => maps:get(user_id, Actor),
+            actor_role => maps:get(role, Actor),
+            operation => <<"rollbackConfiguration">>,
+            version => Expected
+        },
+        TargetText, {rollback, Expected, Target}};
+command_context(_, _Actor) ->
+    {error, invalid_request}.
+
+command_audit_action(add_peer, {replace, Fields}) when is_map(Fields) ->
+    case maps:is_key(<<"peers">>, Fields) of
+        true -> {ok, <<"addPeer">>};
+        false -> error
+    end;
+command_audit_action(remove_peer, {replace, Fields}) when is_map(Fields) ->
+    case maps:is_key(<<"peers">>, Fields) of
+        true -> {ok, <<"removePeer">>};
+        false -> error
+    end;
+command_audit_action(replace_routes, {replace, Fields}) when is_map(Fields) ->
+    case maps:is_key(<<"routes">>, Fields) orelse maps:is_key(<<"default_route">>, Fields) of
+        true -> {ok, <<"replaceRoutes">>};
+        false -> error
+    end;
+command_audit_action(replace_screening_policies, {replace, Fields}) when is_map(Fields) ->
+    case maps:is_key(<<"partners">>, Fields) orelse maps:is_key(<<"roles">>, Fields) of
+        true -> {ok, <<"replaceScreeningPolicies">>};
+        false -> error
+    end;
+command_audit_action(replace_backend_bindings, {replace, Fields}) when is_map(Fields) ->
+    case maps:is_key(<<"backends">>, Fields) of
+        true -> {ok, <<"replaceBackendBindings">>};
+        false -> error
+    end;
+command_audit_action(_, _) ->
+    error.
+
+audited_denial(_Token, _Request, Source, Reason) ->
+    Denial =
+        case Reason of
+            {error, InnerReason} -> InnerReason;
+            InnerReason -> InnerReason
+        end,
+    Context = #{
+        actor_id => null,
+        actor_role => null,
+        operation => unknown_operation,
+        target => <<"configuration">>,
+        source => Source,
+        version => active_version()
+    },
+    Reply = opendsc_audit:execute(
+        Context,
+        fun() -> {{error, Denial}, denied, active_version()} end,
+        5000
+    ),
+    case Reply of
+        {audited, Original, Id} ->
+            {audited, Original, Id};
+        {error, #{reason := uncertain, operation_id := Id}} ->
+            {error, #{reason => uncertain, operation_id => Id}};
+        {error, _} = AuditError ->
+            AuditError
+    end.
+
+valid_command_source(Source) when byte_size(Source) > 0, byte_size(Source) =< 4096 ->
+    lists:all(
+        fun(Character) -> Character >= 32 andalso Character =/= 127 end, binary_to_list(Source)
+    );
+valid_command_source(_) ->
+    false.
+
+unwrap_audited_command({audited, Original, Id}) ->
+    case Original of
+        {ok, Result} -> {ok, Result#{operation_id => Id}};
+        {error, Reason} -> {error, #{reason => Reason, operation_id => Id}}
+    end;
+unwrap_audited_command({error, #{operation_id := Id, reason := Reason}}) ->
+    {error, #{reason => Reason, operation_id => Id}};
+unwrap_audited_command(Error) ->
+    Error.
+
+-doc """
+Execute the fixed typed-command manager operation with the audit owner's
+operation identifier. An active manager permit is still required.
+Introduced in 0.1.0.
+""".
+-spec audit_effect(binary(), term(), opendsc_config_credentials:actor(), binary()) -> tuple().
+audit_effect(Token, Request, Actor, OperationId) ->
+    Reply = manager_call({command_effect, OperationId, Token, Request, Actor}),
+    case Reply of
+        {ok, Result} ->
+            {{ok, Result}, success, active_version()};
+        {error, #{outcome := uncertain}} ->
+            {{error, #{outcome => uncertain}}, uncertain, active_version()};
+        {error, #{outcome := restoration_failed}} ->
+            {{error, #{outcome => restoration_failed}}, uncertain, active_version()};
+        {error, #{reasons := _} = Rejection} ->
+            {{error, Rejection}, failed, active_version()};
+        {error, authorization_denied} ->
+            {{error, authorization_denied}, denied, active_version()};
+        {error, audit_unavailable} ->
+            {{error, audit_unavailable}, failed, active_version()};
+        {error, Reason} ->
+            {{error, Reason}, failed, active_version()};
+        _ ->
+            {{error, uncertain}, uncertain, active_version()}
+    end.
+
 provision_administrator_change(Expected, UserId, State) ->
     case management_ready(State) of
         false ->
@@ -2224,7 +2646,7 @@ management_candidate(Operation, Operational) ->
         opendsc_config_credentials:mutate(Operation, maps:get(management_users, Operational, []))
     of
         {ok, Users, Delivery} ->
-            Candidate = Operational#{schema_version => 6, management_users => Users},
+            Candidate = Operational#{schema_version => 1, management_users => Users},
             {ok, json:decode(opendsc_config_store:canonical_operational(Candidate)), Delivery};
         {error, _} = Error ->
             Error
@@ -3005,29 +3427,17 @@ export_version(Version, State) ->
             {error, unavailable_version}
     end.
 
-export_content(Stored, State) ->
-    case maps:get(<<"schema_version">>, Stored, 1) of
+export_content(Stored, _State) ->
+    case maps:get(<<"schema_version">>, Stored, undefined) of
         1 ->
-            case decode_legacy_recovery(Stored, State) of
-                {ok, Operational, Metadata} ->
-                    report_migration(Metadata, undefined),
-                    {ok, opendsc_config_store:canonical_operational(Operational)};
-                {error, _} ->
-                    {error, unavailable_version}
-            end;
-        Version when
-            Version =:= 2;
-            Version =:= 3;
-            Version =:= 4;
-            Version =:= 5;
-            Version =:= 6
-        ->
             {ok,
                 opendsc_config_store:canonical(
                     maps:without(
                         [<<"version">>, <<"sha256">>, <<"history">>, <<"management_users">>], Stored
                     )
-                )}
+                )};
+        _ ->
+            {error, unavailable_version}
     end.
 
 export_document(Version, Active, State) ->
@@ -3217,29 +3627,19 @@ load_known_last_known_good(State) ->
     end.
 
 legacy_recovery_usable(Document, State) ->
-    case maps:get(<<"schema_version">>, Document, 1) of
+    case maps:get(<<"schema_version">>, Document, undefined) of
         1 ->
             case decode_legacy_recovery(Document, State) of
                 {ok, _, _} -> true;
                 {error, _} -> false
             end;
-        2 ->
-            true;
-        3 ->
-            true;
-        4 ->
-            true;
-        5 ->
-            true;
-        6 ->
-            true
+        _ ->
+            false
     end.
 
 decode_legacy_recovery(Document, State) ->
     Bootstrap = maps:get(bootstrap, State),
     Context = #{
-        listener_catalogue => maps:get(listener_catalogue, Bootstrap),
-        legacy_inbound_listener_map => maps:get(legacy_inbound_listener_map, Bootstrap),
         primary_identity => maps:get(origin_host, Bootstrap)
     },
     decode_startup_document(Document, Context, stored).
@@ -3311,12 +3711,28 @@ valid_operational(
     is_list(Partners),
     is_list(Roles),
     is_map(ParameterSets),
-    Schema =:= 6
+    Schema =:= 1
 ->
     lists:all(
         fun
-            (#{id := Id, origin_host := Host, local_identity := LocalIdentity}) ->
-                is_binary(Id) andalso is_binary(Host) andalso is_binary(LocalIdentity);
+            (
+                #{
+                    id := Id,
+                    origin_host := Host,
+                    local_identity := LocalIdentity,
+                    direction := Direction,
+                    local_addresses := LocalAddresses,
+                    local_port := LocalPort
+                }
+            ) ->
+                is_binary(Id) andalso is_binary(Host) andalso is_binary(LocalIdentity) andalso
+                    is_list(LocalAddresses) andalso LocalAddresses =/= [] andalso
+                    is_integer(LocalPort) andalso LocalPort =< 65535 andalso
+                    case Direction of
+                        inbound -> LocalPort >= 1;
+                        outbound -> LocalPort >= 0;
+                        _ -> false
+                    end;
             (_) ->
                 false
         end,
@@ -3600,40 +4016,40 @@ bootstrap(Input) -> opendsc_config_schema:bootstrap(Input).
 -spec alarm_history(map(), file:filename_all() | undefined) -> {ok, map()} | {error, map()}.
 alarm_history(Input, Root) -> opendsc_config_schema:alarm_history(Input, Root).
 
--doc "Strictly decode peers without an inbound catalogue; inbound documents fail explicitly. Introduced in 0.1.0. Unreleased F10 addition.".
+-doc "Strictly decode peer-local endpoint definitions; no separate inbound listener catalogue is required. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec decode(binary() | iolist() | map()) -> {ok, [peer()], []} | {error, map()}.
 decode(Data) -> decode(Data, #{}).
 
--doc "Strictly decode peers using explicit cold endpoint/import context. Introduced in 0.1.0. Unreleased F10 addition.".
+-doc "Strictly decode peers with explicit trusted bootstrap context; endpoint values remain peer-local. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec decode(binary() | iolist() | map(), opendsc_config_schema:context()) ->
     {ok, [peer()], []} | {error, map()}.
 decode(Data, Context) -> opendsc_config_schema:decode_peers(Data, Context).
 
--doc "Strictly read peers without an inbound catalogue; missing files are errors. Introduced in 0.1.0. Unreleased F10 addition.".
+-doc "Strictly read peer-local endpoint definitions; missing files are errors and no listener catalogue is required. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec read_peers(file:filename_all()) -> {ok, [peer()], [map()]} | {error, map()}.
 read_peers(Path) -> read_peers(Path, #{}).
 
--doc "Strictly read peers using explicit cold endpoint/import context. Introduced in 0.1.0. Unreleased F10 addition.".
+-doc "Strictly read peers with explicit trusted bootstrap context; endpoint values remain peer-local. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec read_peers(file:filename_all(), opendsc_config_schema:context()) ->
     {ok, [peer()], [map()]} | {error, map()}.
 read_peers(Path, Context) -> opendsc_config_schema:read_peers(Path, Context).
 
--doc "Strictly decode operational contents without an inbound catalogue. Introduced in 0.1.0. Unreleased F10 addition.".
+-doc "Strictly decode operational contents with peer-local endpoints and no required listener catalogue. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec decode_operational(binary() | iolist() | map()) ->
     {ok, operational(), []} | {error, map()}.
 decode_operational(Data) -> decode_operational(Data, #{}).
 
--doc "Decode a complete document using explicit cold endpoint/import context. Introduced in 0.1.0. Unreleased F10 addition.".
+-doc "Decode a complete document with explicit trusted bootstrap context; peer endpoints remain local fields. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec decode_operational(binary() | iolist() | map(), opendsc_config_schema:context()) ->
     {ok, operational(), []} | {error, map()}.
 decode_operational(Data, Context) -> opendsc_config_schema:decode_operational(Data, Context).
 
--doc "Strictly read operational contents without an inbound catalogue. Introduced in 0.1.0. Unreleased F10 addition.".
+-doc "Strictly read peer-local operational contents without a listener catalogue; missing files are errors. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec read_operational(file:filename_all()) ->
     {ok, operational(), [map()]} | {error, map()}.
 read_operational(Path) -> read_operational(Path, #{}).
 
--doc "Read a complete document using explicit cold endpoint/import context; no missing-file fallback. Introduced in 0.1.0. Unreleased F10 addition.".
+-doc "Read a complete document with explicit trusted bootstrap context and no missing-file fallback. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec read_operational(file:filename_all(), opendsc_config_schema:context()) ->
     {ok, operational(), [map()]} | {error, map()}.
 read_operational(Path, Context) -> opendsc_config_schema:read_operational(Path, Context).

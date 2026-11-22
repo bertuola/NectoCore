@@ -19,8 +19,9 @@
     "| peers[].address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1; exactly one of address or addresses | warm | document rejection |\n",
     "| peers[].port | peer_file | Integer | required | Outbound only, 1 through 65535; forbidden for inbound peers | warm | document rejection |\n",
     "| peers[].local_address | peer_file | Literal IP address | required | Required for every peer, inbound or outbound; exactly one of local_address or local_addresses; family must match address | warm | document rejection |\n",
+    "| peers[].local_port | peer_file | Integer | required | Inbound 1 through 65535; outbound 0 through 65535 with 0 selecting an ephemeral port | warm | document rejection |\n",
     "| peers[].addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with address; count must equal local_addresses | warm | document rejection |\n",
-    "| peers[].local_addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with local_address; inbound addresses must be listener addresses | warm | document rejection |\n",
+    "| peers[].local_addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with local_address | warm | document rejection |\n",
     "| peers[].transport | peer_file | Enum | tcp | tcp or sctp | warm | document rejection |\n",
     "| peers[].sctp_parameters | peer_file | Nonempty string | optional | SCTP peers only; name of a sctp_parameter_sets entry or default; omitted selects the built-in default set | warm | document rejection |\n",
     "| routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | hot | document rejection |\n",
@@ -328,6 +329,7 @@ handle_call({peer_snapshot, Peers, Revisions, Live}, _, S) ->
         addresses,
         local_address,
         local_addresses,
+        local_port,
         port,
         listener_id,
         bind_device,
@@ -1401,7 +1403,7 @@ stage_generation(ChangeId, Peer, Revision, S) when
                 {ok, _} ->
                     {error, generation_conflict};
                 error ->
-                    case listener_claimed(ListenerId, Key, Generations) of
+                    case listener_claimed(ListenerId, Endpoint, Key, Generations) of
                         true ->
                             {error, listener_in_use};
                         false ->
@@ -1421,6 +1423,27 @@ stage_generation(ChangeId, Peer, Revision, S) when
 stage_generation(_, _, _, _) ->
     {error, invalid_generation}.
 
+generation_listener(
+    #{
+        direction := inbound,
+        id := PeerId,
+        transport := Transport,
+        local_addresses := Addresses,
+        local_port := Port
+    } = Peer,
+    _Config
+) when
+    is_binary(PeerId),
+    (Transport =:= tcp orelse Transport =:= sctp),
+    is_list(Addresses),
+    Addresses =/= [],
+    is_integer(Port),
+    Port >= 1,
+    Port =< 65535
+->
+    Device = maps:get(bind_device, Peer, undefined),
+    Endpoint = #{transport => Transport, addresses => Addresses, port => Port, device => Device},
+    {ok, {peer_endpoint, PeerId, Transport, Addresses, Port, Device}, Endpoint};
 generation_listener(Peer, Config) ->
     case {maps:get(direction, Peer, undefined), maps:find(listener_id, Peer)} of
         {outbound, error} ->
@@ -1465,17 +1488,40 @@ generation_listener(Peer, Config) ->
             {error, invalid_peer}
     end.
 
-listener_claimed(undefined, _, _) ->
+listener_claimed(undefined, _, _, _) ->
     false;
-listener_claimed(ListenerId, CandidateKey, Generations) ->
+listener_claimed(ListenerId, Endpoint, CandidateKey, Generations) ->
     lists:any(
         fun({Key, Generation}) ->
             Key =/= CandidateKey andalso
-                maps:get(listener_id, Generation, undefined) =:= ListenerId andalso
-                maps:get(lifecycle, Generation, terminal) =/= terminal
+                maps:get(lifecycle, Generation, terminal) =/= terminal andalso
+                (maps:get(listener_id, Generation, undefined) =:= ListenerId orelse
+                    endpoints_overlap(Endpoint, maps:get(listener_endpoint, Generation, undefined)))
         end,
         maps:to_list(Generations)
     ).
+
+endpoints_overlap(
+    #{transport := Transport, port := Port, addresses := A} = First,
+    #{transport := Transport, port := Port, addresses := B} = Second
+) ->
+    DeviceA = maps:get(device, First, undefined),
+    DeviceB = maps:get(device, Second, undefined),
+    (DeviceA =:= undefined orelse DeviceB =:= undefined orelse DeviceA =:= DeviceB) andalso
+        lists:any(
+            fun(Address) ->
+                lists:any(
+                    fun(Other) ->
+                        local_address_match(Address, Other) orelse
+                            local_address_match(Other, Address)
+                    end,
+                    B
+                )
+            end,
+            A
+        );
+endpoints_overlap(_, _) ->
+    false.
 
 generation_metadata(#{change_id := ChangeId} = Metadata, S) ->
     PeerId = maps:get(peer_id, Metadata, undefined),
@@ -1938,36 +1984,38 @@ path_match(P, #{remote_address := Remote} = C) ->
             {ok, Local} -> local_address_match(Local, maps:get(local_address, C, Local))
         end andalso listener_binding_valid(P, C).
 listener_binding_valid(P, C) ->
-    case maps:find(listener_id, P) of
-        error ->
+    case {maps:get(direction, P, undefined), maps:find(listener_id, P), maps:find(local_port, P)} of
+        {inbound, error, {ok, _}} ->
+            case generation_listener(P, #{}) of
+                {ok, ListenerId, Expected} ->
+                    listener_endpoint_valid(P, C, ListenerId, Expected);
+                {error, _} ->
+                    false
+            end;
+        {_, error, _} ->
             true;
-        {ok, ListenerId} ->
+        {_, {ok, ListenerId}, _} ->
             Endpoint = maps:get(listener_endpoint, C, #{}),
-            Addresses = maps:get(addresses, Endpoint, []),
-            maps:get(listener_id, C, undefined) =:= ListenerId andalso
-                case maps:get(transport, P, tcp) of
-                    sctp ->
-                        maps:get(transport, Endpoint, undefined) =:= sctp andalso
-                            maps:get(bind_device, P, undefined) =:=
-                                maps:get(device, Endpoint, undefined) andalso
-                            maps:get(local_port, C, undefined) =:=
-                                maps:get(port, Endpoint, undefined) andalso
-                            maps:get(bound_device, C, undefined) =:=
-                                maps:get(device, Endpoint, undefined) andalso
-                            local_addresses_match(Addresses, maps:get(local_addresses, C, []));
-                    tcp ->
-                        maps:get(transport, Endpoint, undefined) =:= tcp andalso
-                            maps:get(bind_device, P, undefined) =:=
-                                maps:get(device, Endpoint, undefined) andalso
-                            maps:get(local_port, C, undefined) =:=
-                                maps:get(port, Endpoint, undefined) andalso
-                            maps:get(bound_device, C, undefined) =:=
-                                maps:get(device, Endpoint, undefined) andalso
-                            local_addresses_match(
-                                Addresses, [maps:get(local_address, C, undefined)]
-                            )
-                end
+            listener_endpoint_valid(P, C, ListenerId, Endpoint)
     end.
+
+listener_endpoint_valid(P, C, ListenerId, Endpoint) ->
+    Addresses = maps:get(addresses, Endpoint, []),
+    maps:get(listener_id, C, undefined) =:= ListenerId andalso
+        maps:get(listener_endpoint, C, undefined) =:= Endpoint andalso
+        maps:get(transport, Endpoint, undefined) =:= maps:get(transport, P, tcp) andalso
+        maps:get(bind_device, P, undefined) =:= maps:get(device, Endpoint, undefined) andalso
+        maps:get(local_port, C, undefined) =:= maps:get(port, Endpoint, undefined) andalso
+        maps:get(bound_device, C, undefined) =:= maps:get(device, Endpoint, undefined) andalso
+        case maps:get(transport, P, tcp) of
+            sctp ->
+                case maps:get(local_addresses, C, []) of
+                    [_ | _] = Observed -> local_addresses_match(Addresses, Observed);
+                    _ -> false
+                end;
+            tcp ->
+                local_addresses_match(Addresses, [maps:get(local_address, C, undefined)])
+        end.
 local_addresses_match(Configured, Observed) ->
     lists:all(
         fun(Address) ->

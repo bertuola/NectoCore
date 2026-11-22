@@ -1,7 +1,7 @@
 -module(opendsc_config_schema).
 -moduledoc <<
-    "Strict F10 bootstrap and operational validation with explicit legacy migration.\n",
-    "Inbound documents require a cold listener catalogue; no endpoint is guessed.\n",
+    "Strict F10 bootstrap and schema-1 operational validation.\n",
+    "Each peer specifies its local endpoint; no endpoint is guessed.\n",
     "Pure validation performs no filesystem writes or network operations.\n\n",
     "## Configuration\n\n",
     "| Parameter | Source | Type | Default | Valid values | Change class | Effect |\n",
@@ -22,9 +22,9 @@
     "    | application_modules | bootstrap | Application-Id to OTP alias/dictionary map | S6a, S13, and Sh | Each entry has a unique atom alias and a loaded release dictionary module exporting msg_header/1 and msg_name/2; every backend Application-Id must be mapped | cold | startup failure |\n",
     "| config_history_limit | bootstrap | Positive integer | 10 | Greater than zero | cold | startup failure |\n",
     "| config_persist_retry_ms | bootstrap | Integer (ms) | 5000 | 1 through 3600000 | cold | startup failure |\n",
-    "| legacy_inbound_listener_map | bootstrap | Peer-ID to endpoint-ID map | #{} | Nonempty binary keys/values with valid catalogue references; schema-1 import only | cold | startup failure |\n",
-    "| schema_version | peer_file | Integer | 1 | Absent or 1-5 imports legacy peer identity fields into 6; 5 adds credential authority; 6 uses diameter_host/diameter_realm; other versions reject | format metadata | document rejection |\n",
-    "| peers[].listener_id | peer_file | Nonempty string | required inbound | Required inbound, forbidden outbound; compatible exclusive bootstrap catalogue reference | warm | document rejection |\n",
+    "| legacy_inbound_listener_map | bootstrap | Peer-ID to endpoint-ID map | #{} | Nonempty binary keys/values with valid catalogue references; not used for peer-local endpoints | cold | startup failure |\n",
+    "| schema_version | peer_file | Integer | required | Only schema 1 is supported; unversioned documents are rejected | format metadata | document rejection |\n",
+    "| peers[].local_port | peer_file | Integer | required | Inbound 1 through 65535; outbound 0 through 65535 with 0 selecting an ephemeral port | warm | document rejection |\n",
     "| listen_port | bootstrap | Integer | 3868 | 1 through 65535 | cold | startup failure |\n",
     "| listen_device | bootstrap | Linux interface or VRF device name | optional | 1 to 15 bytes, no slash or whitespace; binds the TCP listener to the device (SO_BINDTODEVICE) | cold | startup failure |\n",
     "| tcp_listeners | bootstrap | Array of listener maps | [] | Each map has addresses (one literal IP), port (default 3868) and optional device; extra TCP listeners | cold | startup failure |\n",
@@ -48,8 +48,8 @@
     "| alarm_disk_clear_threshold | bootstrap | Number | 0.7 | 0 through 1 and less than the os_mon raise threshold | cold | startup failure |\n",
     "| peers[].id | peer_file | Nonempty string | required | Unique within the file; duplicates and unknown fields reject the complete document | warm | document rejection |\n",
     "| peers[].local_identity | peer_file | Diameter identity | primary identity | Existing primary or backend-hosted identity; changing an existing peer assignment is cold | warm/cold | document rejection |\n",
-    "| backends | peer_file | Array of backend bindings | [] on migration | Schema 4 and later; each binding names one existing backend module, local identity, application IDs and bounded callback/duplicate policy | cold | document rejection |\n",
-    "| management_users | peer_file | Array of credential records | [] | Schema 5 required; schema 6 optional; unique IDs/digests, explicit roles, retain an enabled administrator | hot | document rejection |\n",
+    "| backends | peer_file | Array of backend bindings | [] | Each binding names one existing backend module, local identity, application IDs and bounded callback/duplicate policy | cold | document rejection |\n",
+    "| management_users | peer_file | Array of credential records | [] | Optional; unique IDs/digests, explicit roles, retain an enabled administrator when nonempty | hot | document rejection |\n",
     "| backends[].alarm_raise_count | peer_file | Positive integer | 5 | 1 through 100000; failure or timeout count that raises the alarm | hot | document rejection |\n",
     "| backends[].alarm_clear_count | peer_file | Positive integer | 2 | 1 through 99999 and below alarm_raise_count; clear when recent count is lower | hot | document rejection |\n",
     "| backends[].alarm_window_ms | peer_file | Integer (ms) | 60000 | 1 through 86400000; rolling window for both thresholds | hot | document rejection |\n",
@@ -64,7 +64,7 @@
     "| peers[].port | peer_file | Integer | required | Outbound only, 1 through 65535; forbidden for inbound peers | warm | document rejection |\n",
     "| peers[].local_address | peer_file | Literal IP address | required | Required for every peer, inbound or outbound; exactly one of local_address or local_addresses; family must match address | warm | document rejection |\n",
     "| peers[].addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with address; count must equal local_addresses | warm | document rejection |\n",
-    "| peers[].local_addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with local_address; inbound addresses must be listener addresses | warm | document rejection |\n",
+    "| peers[].local_addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with local_address | warm | document rejection |\n",
     "| peers[].transport | peer_file | Enum | tcp | tcp or sctp | warm | document rejection |\n",
     "| peers[].bind_device | peer_file | Linux interface or VRF device name | optional | 1 to 15 bytes, no slash or whitespace; binds every socket of the peer to the device | warm | document rejection |\n",
     "| peers[].sctp_parameters | peer_file | Nonempty string | optional | SCTP peers only; name of a sctp_parameter_sets entry or default; omitted selects the built-in default set | warm | document rejection |\n",
@@ -150,12 +150,12 @@
     s6a_node_type => mme | sgsn | combined,
     cx_transit => true,
     transit_agent => true,
-    listener_id => binary(),
     transport := tcp | sctp,
     address := inet:ip_address(),
     addresses := [inet:ip_address()],
     local_address := inet:ip_address(),
     local_addresses := [inet:ip_address()],
+    local_port := 0..65535,
     port => 1..65535,
     bind_device => binary(),
     sctp_parameters => binary(),
@@ -186,9 +186,9 @@
     alarm_clear_count := pos_integer(),
     alarm_window_ms := pos_integer()
 }.
--doc "Normalized operational document; schema 6 uses diameter_host/diameter_realm and can contain manager-private credential authority. Runtime projections omit management_users and cannot be reapplied as complete authority-bearing candidates. Introduced in 0.1.0; F15 extension.".
+-doc "Normalized schema-1 operational document with optional manager-private credential authority. Runtime projections omit management_users and cannot be reapplied as complete authority-bearing candidates. Introduced in 0.1.0; F15 extension.".
 -type operational() :: #{
-    schema_version := 6,
+    schema_version := 1,
     peers := [peer()],
     backends := [backend_binding()],
     routes := [route()],
@@ -266,14 +266,13 @@ schema() ->
                 peer_file,
                 <<"Array of backend bindings">>,
                 none,
-                <<"[] on migration">>,
-                <<"Schema 4 and later; each binding names one existing backend module, local identity, application IDs and bounded callback/duplicate policy">>,
+                <<"[]">>,
+                <<"Each binding names one existing backend module, local identity, application IDs and bounded callback/duplicate policy">>,
                 cold,
                 document_rejection,
                 [
                     opendsc,
                     opendsc_backend_health,
-                    opendsc_config_store,
                     opendsc_diameter_cb,
                     opendsc_service
                 ]
@@ -289,7 +288,7 @@ schema() ->
                 <<"Existing primary or backend-hosted identity; changing an existing peer assignment is cold">>,
                 <<"warm/cold">>,
                 document_rejection,
-                [opendsc, opendsc_diameter_cb, opendsc_service]
+                [opendsc, opendsc_config_store, opendsc_diameter_cb, opendsc_service]
             )
         ),
         bootstrap_schema(
@@ -317,7 +316,7 @@ schema() ->
                 none,
                 required,
                 <<"Private absolute directory outside release artifacts; no NUL">>,
-                [opendsc_backup, opendsc_config, opendsc_config_store]
+                [opendsc_audit, opendsc_backup, opendsc_config, opendsc_config_store]
             )
         ),
         manager_reader(
@@ -436,7 +435,7 @@ schema() ->
                 <<"Peer-ID to endpoint-ID map">>,
                 none,
                 #{},
-                <<"Nonempty binary keys/values with valid catalogue references; schema-1 import only">>,
+                <<"Nonempty binary keys/values with valid catalogue references; not used for peer-local endpoints">>,
                 [opendsc_config]
             )
         ),
@@ -445,23 +444,23 @@ schema() ->
             peer_file,
             <<"Integer">>,
             none,
-            1,
-            <<"Absent or 1-5 imports legacy peer identity fields into 6; 5 adds credential authority; 6 uses diameter_host/diameter_realm; other versions reject">>,
+            required,
+            <<"Only schema 1 is supported; unversioned documents are rejected">>,
             format_metadata,
             document_rejection,
             [opendsc_config]
         ),
         manager_reader(
             schema_entry(
-                <<"peers[].listener_id">>,
+                <<"peers[].local_port">>,
                 peer_file,
-                <<"Nonempty string">>,
+                <<"Integer">>,
                 none,
-                required_inbound,
-                <<"Required inbound, forbidden outbound; compatible exclusive bootstrap catalogue reference">>,
+                required,
+                <<"Inbound 1 through 65535; outbound 0 through 65535 with 0 selecting an ephemeral port">>,
                 warm,
                 document_rejection,
-                [opendsc_config, opendsc_service]
+                [opendsc_config, opendsc_registry, opendsc_service]
             )
         ),
         bootstrap_schema(
@@ -760,7 +759,7 @@ schema() ->
                 <<"Array of literal IP addresses">>,
                 none,
                 none,
-                <<"SCTP only; one or two distinct addresses of one family; exclusive with local_address; inbound addresses must be listener addresses">>,
+                <<"SCTP only; one or two distinct addresses of one family; exclusive with local_address">>,
                 [opendsc_config, opendsc_registry, opendsc_service]
             )
         ),
@@ -839,8 +838,8 @@ schema() ->
                 <<"Array of credential records">>,
                 none,
                 [],
-                <<"Schema 5 required; schema 6 optional; unique IDs/digests, explicit roles, retain an enabled administrator">>,
-                [opendsc_config, opendsc_config_store]
+                <<"Optional; unique IDs/digests, explicit roles, retain an enabled administrator when nonempty">>,
+                [opendsc_config]
             )
         ),
         route_schema(
@@ -1723,45 +1722,20 @@ decode_peers(Data, Context) ->
             Error
     end.
 
--doc "Decode one JSON document or binary-key object, migrate schema 1 and return normalized contents plus managed/source metadata. Introduced in 0.1.0. Unreleased F10 addition.".
+-doc "Decode a schema-1 JSON document or binary-key object and return normalized contents plus managed/source metadata. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec decode(binary() | iolist() | map(), context()) ->
     {ok, operational(), map()} | {error, map()}.
 decode(Data, Context) when is_map(Context) ->
     try
         Root = json_object(Data),
         validate_root(Root, Context),
-        Version = maps:get(<<"schema_version">>, Root, 1),
-        ensure(
-            lists:member(Version, [1, 2, 3, 4, 5, 6]),
-            schema_version,
-            unsupported_schema
-        ),
-        ensure(
-            Version >= 3 orelse
-                (not maps:is_key(<<"partners">>, Root) andalso
-                    not maps:is_key(<<"roles">>, Root)),
-            schema_version,
-            unsupported_schema
-        ),
-        ensure(
-            Version >= 4 orelse not maps:is_key(<<"backends">>, Root),
-            schema_version,
-            unsupported_schema
-        ),
+        Version = required(<<"schema_version">>, Root),
+        ensure(Version =:= 1, schema_version, unsupported_schema),
         Peers = required(<<"peers">>, Root),
-        ensure(
-            Version >= 4 orelse not peers_have_local_identity(Peers),
-            local_identity,
-            unsupported_schema
-        ),
         Routes = maps:get(<<"routes">>, Root, []),
         ensure(is_list(Peers) andalso is_list(Routes), document, invalid_structure),
-        Backends =
-            case Version of
-                V when V >= 4 -> backend_entries(required(<<"backends">>, Root));
-                _ -> []
-            end,
-        Users = management_candidates(Version, Root),
+        Backends = backend_entries(maps:get(<<"backends">>, Root, [])),
+        Users = management_candidates(Root),
         RawSets = maps:get(<<"sctp_parameter_sets">>, Root, #{}),
         Sets = parameter_sets(RawSets),
         SetDiagnostics = set_diagnostics(RawSets, Sets),
@@ -1774,11 +1748,11 @@ decode(Data, Context) when is_map(Context) ->
         Diagnostics = Ds ++ RDs ++ DefaultDiagnostics,
         case Diagnostics of
             [] ->
-                BoundPeers = bind_peers(Ps, Version, Context, Backends),
+                BoundPeers = bind_peers(Ps, Context, Backends),
                 Metadata = metadata(Root, Context),
-                {Partners, Roles} = f12_candidates(Version, Root, BoundPeers),
+                {Partners, Roles} = f12_candidates(Root, BoundPeers),
                 Operational = #{
-                    schema_version => 6,
+                    schema_version => 1,
                     peers => BoundPeers,
                     backends => Backends,
                     routes => Rs,
@@ -1796,7 +1770,7 @@ decode(Data, Context) when is_map(Context) ->
                         undefined -> WithUsers;
                         _ -> WithUsers#{default_route => Default}
                     end,
-                {ok, Complete, Metadata#{source_schema => Version, migrated => Version < 6}};
+                {ok, Complete, Metadata#{source_schema => Version, migrated => false}};
             _ ->
                 rejection([maps:with([index, field, reason], D) || D <- Diagnostics])
         end
@@ -1930,12 +1904,7 @@ validate_root(Root, Context) ->
         error -> ok
     end.
 
-management_candidates(5, Root) ->
-    case opendsc_config_credentials:decode(required(<<"management_users">>, Root)) of
-        {ok, Users} -> Users;
-        {error, Reason} -> invalid(management_users, Reason)
-    end;
-management_candidates(6, Root) ->
+management_candidates(Root) ->
     case maps:find(<<"management_users">>, Root) of
         {ok, Users0} ->
             case opendsc_config_credentials:decode(Users0) of
@@ -1944,12 +1913,9 @@ management_candidates(6, Root) ->
             end;
         error ->
             []
-    end;
-management_candidates(_, Root) ->
-    ensure(not maps:is_key(<<"management_users">>, Root), schema_version, unsupported_schema),
-    [].
+    end.
 
-f12_candidates(Version, Root, Peers) when Version >= 3 ->
+f12_candidates(Root, Peers) ->
     case
         validate_f12_candidates(
             maps:get(<<"partners">>, Root, []),
@@ -1963,14 +1929,7 @@ f12_candidates(Version, Root, Peers) when Version >= 3 ->
             invalid(Field, Reason);
         {error, _} ->
             invalid(document, invalid_f12_configuration)
-    end;
-f12_candidates(_, _, _) ->
-    {[], []}.
-
-peers_have_local_identity(Peers) when is_list(Peers) ->
-    lists:any(fun(Peer) -> is_map(Peer) andalso maps:is_key(<<"local_identity">>, Peer) end, Peers);
-peers_have_local_identity(_) ->
-    false.
+    end.
 
 backend_entries(Entries) when is_list(Entries) ->
     Backends = [backend_entry(Entry) || Entry <- Entries],
@@ -2072,9 +2031,7 @@ boolean(Value, _Key) when is_boolean(Value) ->
 boolean(_, Key) ->
     invalid(Key, invalid_type).
 
-bind_peers(Peers, Version, Context, Backends) ->
-    Catalogue = maps:get(listener_catalogue, Context, #{}),
-    ensure(is_map(Catalogue), listener_catalogue, invalid_type),
+bind_peers(Peers, Context, Backends) ->
     PrimaryIdentity =
         case maps:find(primary_identity, Context) of
             {ok, PrimaryValue} -> host_identity(PrimaryValue, primary_identity);
@@ -2089,15 +2046,8 @@ bind_peers(Peers, Version, Context, Backends) ->
             undefined -> HostedIdentities;
             _ -> [identity(PrimaryIdentity) | HostedIdentities]
         end,
-    Legacy =
-        case Version of
-            1 -> legacy_map(maps:get(legacy_inbound_listener_map, Context, #{}), Catalogue);
-            2 -> #{};
-            3 -> #{};
-            V when V >= 4 -> #{}
-        end,
     {Bound, _} = lists:mapfoldl(
-        fun(#{id := Id} = P, Seen) ->
+        fun(P, Seen) ->
             LocalIdentity =
                 case maps:find(local_identity, P) of
                     {ok, PeerIdentity} -> PeerIdentity;
@@ -2122,52 +2072,24 @@ bind_peers(Peers, Version, Context, Backends) ->
                 outbound ->
                     {P0, Seen};
                 inbound ->
-                    bind_inbound_peer(P0, Id, Version, Legacy, Catalogue, Seen)
+                    Endpoint = #{
+                        transport => maps:get(transport, P0),
+                        port => maps:get(local_port, P0),
+                        addresses => maps:get(local_addresses, P0),
+                        device => maps:get(bind_device, P0, undefined)
+                    },
+                    ensure(
+                        not lists:any(fun(Other) -> binds_overlap(Endpoint, Other) end, Seen),
+                        local_port,
+                        overlapping_bind
+                    ),
+                    {P0, [Endpoint | Seen]}
             end
         end,
-        #{},
+        [],
         Peers
     ),
     Bound.
-
-bind_inbound_peer(P, Id, Version, Legacy, Catalogue, Seen) ->
-    ensure(map_size(Catalogue) > 0, listener_id, catalogue_required),
-    EndpointId =
-        case {Version, maps:find(listener_id, P)} of
-            {V, {ok, Ref}} when V >= 2 ->
-                Ref;
-            {V, error} when V >= 2 ->
-                invalid(listener_id, missing_field);
-            {1, {ok, _}} ->
-                invalid(listener_id, requires_schema_2);
-            {1, error} ->
-                case maps:find(Id, Legacy) of
-                    {ok, Ref} ->
-                        Ref;
-                    error ->
-                        Compatible = [
-                            Ref
-                         || {Ref, E} <- maps:to_list(Catalogue), compatible(P, E)
-                        ],
-                        ensure(
-                            length(Compatible) =:= 1, listener_id, ambiguous_assignment
-                        ),
-                        hd(Compatible)
-                end
-        end,
-    ensure(maps:is_key(EndpointId, Catalogue), listener_id, unknown_listener),
-    ensure(
-        compatible(P, maps:get(EndpointId, Catalogue)),
-        listener_id,
-        incompatible_listener
-    ),
-    ensure(not maps:is_key(EndpointId, Seen), listener_id, duplicate_assignment),
-    {P#{listener_id => EndpointId}, Seen#{EndpointId => true}}.
-
-compatible(P, E) ->
-    maps:get(transport, P) =:= maps:get(transport, E) andalso
-        lists:sort(maps:get(local_addresses, P)) =:= lists:sort(maps:get(addresses, E)) andalso
-        maps:get(bind_device, P, undefined) =:= maps:get(device, E, undefined).
 
 metadata(Root, Context) ->
     Managed = maps:with([<<"version">>, <<"history">>, <<"sha256">>], Root),
@@ -2252,6 +2174,9 @@ safe_field(Key) ->
             <<"address">> => address,
             <<"port">> => port,
             <<"local_address">> => local_address,
+            <<"local_addresses">> => local_addresses,
+            <<"local_port">> => local_port,
+            <<"bind_device">> => bind_device,
             <<"listener_id">> => listener_id,
             <<"version">> => version,
             <<"sha256">> => sha256,
@@ -2682,13 +2607,8 @@ entries([Entry | Rest], N, Ids, Hosts, Ps, Ds, Sets, Version) ->
         P = peer(Entry, Sets, Version),
         Id = maps:get(id, P),
         Host = identity(maps:get(origin_host, P)),
-        HostField =
-            case Version of
-                6 -> diameter_host;
-                _ -> origin_host
-            end,
         ensure(not maps:is_key(Id, Ids), id, duplicate_id),
-        ensure(not maps:is_key(Host, Hosts), HostField, duplicate_origin_host),
+        ensure(not maps:is_key(Host, Hosts), diameter_host, duplicate_origin_host),
         entries(
             Rest,
             N + 1,
@@ -2710,12 +2630,9 @@ entries([Entry | Rest], N, Ids, Hosts, Ps, Ds, Sets, Version) ->
             entries(Rest, N + 1, Ids, Hosts, Ps, [D | Ds], Sets, Version)
     end.
 
-peer(E, Sets, Version) when is_map(E) ->
-    {HostKey, RealmKey, HostField, RealmField} =
-        case Version of
-            6 -> {<<"diameter_host">>, <<"diameter_realm">>, diameter_host, diameter_realm};
-            _ -> {<<"origin_host">>, <<"origin_realm">>, origin_host, origin_realm}
-        end,
+peer(E, Sets, _Version) when is_map(E) ->
+    HostKey = <<"diameter_host">>,
+    RealmKey = <<"diameter_realm">>,
     Allowed = [
         <<"id">>,
         HostKey,
@@ -2732,9 +2649,9 @@ peer(E, Sets, Version) when is_map(E) ->
         <<"port">>,
         <<"local_address">>,
         <<"local_addresses">>,
+        <<"local_port">>,
         <<"bind_device">>,
-        <<"sctp_parameters">>,
-        <<"listener_id">>
+        <<"sctp_parameters">>
     ],
     case lists:sort(maps:keys(E) -- Allowed) of
         [] -> ok;
@@ -2778,15 +2695,24 @@ peer(E, Sets, Version) when is_map(E) ->
     ),
     P = #{
         id => peer_identifier(required(<<"id">>, E), id),
-        origin_host => host_identity(required(HostKey, E), HostField),
-        origin_realm => realm_identity(required(RealmKey, E), RealmField),
+        origin_host => host_identity(required(HostKey, E), diameter_host),
+        origin_realm => realm_identity(required(RealmKey, E), diameter_realm),
         direction => Direction,
         enabled => boolean(maps:get(<<"enabled">>, E, true), enabled),
         transport => Transport,
         address => hd(Remote),
         addresses => Remote,
         local_address => hd(Local),
-        local_addresses => Local
+        local_addresses => Local,
+        local_port => integer(
+            required(<<"local_port">>, E),
+            local_port,
+            case Direction of
+                inbound -> 1;
+                outbound -> 0
+            end,
+            65535
+        )
     },
     PIdentity =
         case maps:find(<<"local_identity">>, E) of
@@ -2815,12 +2741,8 @@ peer(E, Sets, Version) when is_map(E) ->
     case Direction of
         inbound ->
             ensure(not maps:is_key(<<"port">>, E), port, forbidden_field),
-            case maps:find(<<"listener_id">>, E) of
-                {ok, ListenerId} -> P2#{listener_id => nonempty(ListenerId, listener_id)};
-                error -> P2
-            end;
+            P2;
         outbound ->
-            ensure(not maps:is_key(<<"listener_id">>, E), listener_id, forbidden_field),
             P2#{port => integer(required(<<"port">>, E), port, 1, 65535)}
     end;
 peer(_, _, _) ->

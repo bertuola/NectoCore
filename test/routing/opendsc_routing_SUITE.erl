@@ -280,17 +280,17 @@ init_per_testcase(TestCase, C) ->
     Peers = [
         #{
             <<"id">> => H,
-            <<"origin_host">> => H,
-            <<"origin_realm">> => <<"example.net">>,
+            <<"diameter_host">> => H,
+            <<"diameter_realm">> => <<"example.net">>,
             <<"direction">> => <<"inbound">>,
-            <<"listener_id">> => H,
             <<"address">> => <<"127.0.0.1">>,
-            <<"local_address">> => <<"127.0.0.1">>
+            <<"local_address">> => <<"127.0.0.1">>,
+            <<"local_port">> => maps:get(H, Ports)
         }
      || H <- Hosts
     ],
     ManagedDocument = #{
-        <<"schema_version">> => 3,
+        <<"schema_version">> => 1,
         <<"peers">> => Peers,
         <<"partners">> => [
             #{
@@ -311,9 +311,16 @@ init_per_testcase(TestCase, C) ->
         <<"routes">> =>
             [#{<<"realm">> => <<"home.example.net">>, <<"peer_id">> => <<"hss.example.net">>}]
     },
-    SeedDocument = (maps:without([<<"schema_version">>, <<"partners">>], ManagedDocument))#{
-        <<"schema_version">> => 2
-    },
+    {AuditToken, ManagementUsers} =
+        case TestCase of
+            hot_apply_routes -> routing_seeded_administrator();
+            _ -> {undefined, undefined}
+        end,
+    SeedDocument =
+        case ManagementUsers of
+            undefined -> ManagedDocument;
+            Users -> ManagedDocument#{<<"management_users">> => Users}
+        end,
     ok = file:write_file(File, json:encode(SeedDocument)),
     ok = file:change_mode(File, 8#600),
     F5Environment =
@@ -369,7 +376,10 @@ init_per_testcase(TestCase, C) ->
     ),
     case opendsc:start() of
         ok ->
-            ok;
+            case AuditToken of
+                undefined -> ok;
+                _ -> start_routing_test_audit_owner()
+            end;
         StartError ->
             _ = opendsc:stop(),
             _ = logger:remove_handler(opendsc_routing_capture),
@@ -381,10 +391,6 @@ init_per_testcase(TestCase, C) ->
             end,
             error({routing_application_start_failed, StartError})
     end,
-    ok = await_config_ready(100),
-    {ok, SeedSnapshot} = opendsc_config:snapshot(),
-    {ok, #{version := 2}} =
-        opendsc_config:apply(maps:get(version, SeedSnapshot), ManagedDocument),
     ok = await_config_ready(100),
     {ok, StartedHandler} = logger:get_handler_config(default),
     true = lists:keymember(opendsc_safety, 1, maps:get(filters, StartedHandler, [])),
@@ -425,6 +431,8 @@ init_per_testcase(TestCase, C) ->
         {routing_env, Environment},
         {routing_telemetry_was_running, TelemetryWasRunning},
         {routing_telemetry_id, TelemetryId},
+        {routing_audit_token, AuditToken},
+        {routing_management_users, ManagementUsers},
         {routing_f5_runtime, F5Runtime}
         | C
     ].
@@ -2960,8 +2968,13 @@ hot_apply_routes(C) ->
     [MME, SGSN, HSS] = ?config(sockets, C),
     {ok, #{version := Current}} = opendsc_config:snapshot(),
     {ok, Original} = opendsc_config:export(Current),
-    NoRoutes = (json:decode(Original))#{<<"routes">> => []},
-    {ok, #{version := NoRoutesVersion}} = opendsc_config:apply(Current, NoRoutes),
+    NoRoutes = (json:decode(Original))#{
+        <<"routes">> => [],
+        <<"management_users">> => ?config(routing_management_users, C)
+    },
+    {ok, #{version := NoRoutesVersion}} = opendsc_config:command(
+        ?config(routing_audit_token, C), {apply, Current, NoRoutes}
+    ),
     %% No route: relay failure 3003, never delivered to any configured peer.
     assert_rejected(MME, request(16777251, 316, 81, 82, false), 3003),
     assert_no_forwarded_request(HSS, 100),
@@ -2970,12 +2983,24 @@ hot_apply_routes(C) ->
     Invalid = (json:decode(Original))#{
         <<"routes">> => [#{<<"realm">> => <<"home.example.net">>, <<"peer_id">> => <<"nope">>}]
     },
-    ?assertMatch({error, #{outcome := rejected}}, opendsc_config:apply(NoRoutesVersion, Invalid)),
+    InvalidCandidate = Invalid#{
+        <<"management_users">> => ?config(routing_management_users, C)
+    },
+    ?assertMatch(
+        {error, #{reason := #{outcome := rejected}}},
+        opendsc_config:command(
+            ?config(routing_audit_token, C), {apply, NoRoutesVersion, InvalidCandidate}
+        )
+    ),
     assert_rejected(MME, request(16777251, 316, 83, 84, false), 3003),
     assert_no_forwarded_request(HSS, 100),
     %% Restoring the original document routes the next request to the HSS.
-    {ok, #{version := RestoredVersion}} =
-        opendsc_config:apply(NoRoutesVersion, json:decode(Original)),
+    Restored = (json:decode(Original))#{
+        <<"management_users">> => ?config(routing_management_users, C)
+    },
+    {ok, #{version := RestoredVersion}} = opendsc_config:command(
+        ?config(routing_audit_token, C), {apply, NoRoutesVersion, Restored}
+    ),
     ?assertEqual(NoRoutesVersion + 1, RestoredVersion),
     P = request(16777251, 316, 85, 86, false),
     ok = peer_send(MME, encode(P)),
@@ -3502,9 +3527,9 @@ init_runtime_test(TestCase, C) ->
             origin_realm => <<"example.net">>,
             direction => inbound,
             transport => Transport,
-            listener_id => H,
             address => {127, 0, 0, 1},
             local_address => {127, 0, 0, 1},
+            local_port => maps:get(H, Ports),
             addresses => [{127, 0, 0, 1}],
             local_addresses => [{127, 0, 0, 1}]
         }
@@ -3572,61 +3597,57 @@ tcp_free_port() ->
 %% Mirrors the manager: the service owns peer revisions and the published
 %% snapshot is the callback's only routing authority.
 start_service(Config, Peers) ->
-    Revisions = maps:from_list([{maps:get(id, Peer), make_ref()} || Peer <- Peers]),
     ServiceConfig = Config#{
         application_modules => maps:get(application_modules, Config, #{
             16777251 => #{alias => s6a, dictionary => opendsc_s6a_r19},
             424242 => #{alias => test_backend, dictionary => opendsc_backend_test}
         })
     },
+    Bootstrap = #{
+        application_modules => maps:get(application_modules, ServiceConfig),
+        application_dictionaries => maps:get(application_dictionaries, ServiceConfig, #{
+            0 => opendsc_routing:base_dictionary()
+        })
+    },
+    Operational = test_manager_operational(ServiceConfig, Peers),
+    case opendsc_config_store:document(1, Operational) of
+        {ok, _Document} -> ok;
+        {error, Reason} -> ct:fail({invalid_test_document, Reason, Operational})
+    end,
+    {ok, Snapshot} = opendsc_config:prepare_snapshot(1, Operational, Bootstrap, undefined),
+    Revisions = maps:get(peer_revisions, Snapshot),
     Result = opendsc_service:start_link(ServiceConfig, Peers, Revisions),
-    {ok, Roles} = opendsc_roles:compile([]),
-    Routing =
-        (opendsc_routing:compile(
-            maps:get(routes, Config, []),
-            Peers,
-            maps:get(default_route, Config, undefined),
-            maps:get(application_dictionaries, Config, #{0 => opendsc_routing:base_dictionary()})
-        ))#{
-            application_modules => maps:get(application_modules, ServiceConfig)
-        },
     persistent_term:put(
         {opendsc, config},
         #{
-            routing => Routing,
+            routing => maps:get(routing, Snapshot),
             peer_revisions => Revisions,
-            roles => Roles,
-            partner_policies => test_partner_policies(Peers, [])
+            roles => maps:get(roles, Snapshot),
+            partner_policies => maps:get(partner_policies, Snapshot)
         }
     ),
-    start_test_config_manager(ServiceConfig, Peers, Routing, Revisions),
+    start_test_config_manager(Bootstrap, Snapshot),
     Result.
 
-start_test_config_manager(Config, Peers, Routing, Revisions) ->
-    Operational = #{
-        schema_version => 6,
+test_manager_operational(Config, Peers) ->
+    Operational0 = #{
+        schema_version => 1,
         backends => [],
         peers => [
             Peer#{local_identity => maps:get(origin_host, Peer)}
          || Peer <- Peers
         ],
-        routes => [
-            maps:remove(compiled_match, Route)
-         || Route <- lists:append(maps:values(maps:get(routes, Routing)))
-        ],
-        default_route => maps:get(default_route, Config, undefined),
+        routes => maps:get(routes, Config, []),
         partners => test_partner_documents(Peers, []),
         roles => [],
         sctp_parameter_sets => #{}
     },
-    Bootstrap = #{
-        application_modules => maps:get(application_modules, Config),
-        application_dictionaries => maps:get(application_dictionaries, Config, #{
-            0 => opendsc_routing:base_dictionary()
-        })
-    },
-    {ok, Snapshot0} = opendsc_config:prepare_snapshot(1, Operational, Bootstrap, undefined),
-    Snapshot = Snapshot0#{peer_revisions => Revisions},
+    case maps:get(default_route, Config, undefined) of
+        undefined -> Operational0;
+        DefaultRoute -> Operational0#{default_route => maps:remove(realm, DefaultRoute)}
+    end.
+
+start_test_config_manager(Bootstrap, Snapshot) ->
     {ok, _Pid} = opendsc_config:start_link(#{
         bootstrap => Bootstrap,
         store => #{},
@@ -4536,6 +4557,37 @@ assert_no_forwarded_request(Socket, Timeout) ->
         {error, closed} ->
             ok
     end.
+
+routing_seeded_administrator() ->
+    Token = base64:encode(crypto:strong_rand_bytes(32), #{mode => urlsafe, padding => false}),
+    Digest = binary:encode_hex(crypto:hash(sha256, Token), lowercase),
+    User = #{
+        <<"user_id">> => <<"route-admin">>,
+        <<"role">> => <<"administrator">>,
+        <<"enabled">> => true,
+        <<"tokens">> => [
+            #{<<"token_id">> => <<"seed">>, <<"token_digest">> => Digest, <<"created_at">> => 1}
+        ]
+    },
+    {Token, [User]}.
+
+start_routing_test_audit_owner() ->
+    Child = #{
+        id => audit,
+        start =>
+            {opendsc_audit, start_link, [
+                #{
+                    write => fun(_, _, _) -> ok end,
+                    recover => fun(_) -> {ok, []} end,
+                    sequence => opendsc_audit:sequence_test()
+                }
+            ]},
+        restart => temporary,
+        type => worker,
+        modules => [opendsc_audit]
+    },
+    {ok, _} = supervisor:start_child(opendsc_audit_sup, Child),
+    ok.
 
 snapshot_env() ->
     [

@@ -12,7 +12,7 @@ defmodule OpenDSC.Management.Resources.Versions do
   environment or private configuration storage. Version continuations bind to
   the active native version and are not authority grants.
   """
-  alias OpenDSC.Management.{Core, Input, Pagination, Router}
+  alias OpenDSC.Management.{Auth, Core, Input, Pagination, Router}
   alias OpenDSC.Management.Configuration, as: Config
   alias OpenDSC.Management.Resources.Configuration
 
@@ -72,18 +72,24 @@ defmodule OpenDSC.Management.Resources.Versions do
     Router.request(
       conn,
       "rollbackConfiguration",
-      fn actor, expected, fields ->
+      fn _actor, expected, fields ->
         with true <- query == "",
              %{"version" => target} when map_size(fields) == 1 <- fields,
              true <-
                is_integer(target) and target > 0 and byte_size(Integer.to_string(target)) <= 126 do
-          Core.rollback_configuration(expected, target, actor, provider)
+          Auth.configuration_command_from_conn(
+            conn,
+            {:rollback, expected, target},
+            provider
+          )
         else
-          _ -> {:error, :invalid_request}
+          _ -> Auth.configuration_command_from_conn(conn, :invalid_request, provider)
         end
       end,
       &Configuration.change/2,
-      Keyword.put(options, :body, :json)
+      options
+      |> Keyword.put(:body, :json)
+      |> Keyword.put(:native_command, true)
     )
   end
 

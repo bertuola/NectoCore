@@ -19,6 +19,7 @@
     missing_bind_device/1,
     wildcard_inbound/1,
     outbound_cer/1,
+    outbound_fixed_source_port/1,
     multihomed_inbound/1,
     wrong_remote_rejected/1,
     extra_remote_rejected/1,
@@ -95,6 +96,7 @@ groups() ->
             missing_bind_device,
             wildcard_inbound,
             outbound_cer,
+            outbound_fixed_source_port,
             multihomed_inbound,
             wrong_remote_rejected,
             extra_remote_rejected,
@@ -386,7 +388,7 @@ tcp_inbound_cer(Config) ->
         <<"address">> => ?REMOTE,
         <<"local_address">> => ?LOCAL
     },
-    Port = start_opendsc(Config, [Peer], []),
+    Port = start_opendsc([{schema1_fixture, true} | Config], [Peer], []),
     {ok, Socket} = gen_tcp:connect(
         {127, 0, 0, 1},
         Port + 1,
@@ -438,7 +440,7 @@ tcp_outbound_cer(Config) ->
         <<"port">> => Port
     },
     try
-        _ = start_opendsc(Config, [Peer], []),
+        _ = start_opendsc([{schema1_fixture, true} | Config], [Peer], []),
         {ok, Socket} = gen_tcp:accept(Listener, 5000),
         try
             {ok, #diameter_packet{header = Header}} = opendsc_test_peer:recv(Socket, 5000),
@@ -463,7 +465,7 @@ tcp_wrong_remote_rejected(Config) ->
         <<"address">> => <<"127.0.0.9">>,
         <<"local_address">> => ?LOCAL
     },
-    Port = start_opendsc(Config, [Peer], []),
+    Port = start_opendsc([{schema1_fixture, true} | Config], [Peer], []),
     {ok, Socket} = gen_tcp:connect(
         {127, 0, 0, 1},
         Port + 1,
@@ -562,7 +564,9 @@ parameter_alarm_at_startup(Config) ->
         #{level => all, config => #{owner => self()}}
     ),
     try
-        start_opendsc(Config, [In], [?LOCAL], [], inconsistent_sets()),
+        start_opendsc(
+            [{schema1_fixture, true} | Config], [In], [?LOCAL], [], inconsistent_sets()
+        ),
         ?assert(parameter_alarm(<<"in">>)),
         Event = await_json_event(
             <<"diameter.sctp.parameters_inconsistent">>,
@@ -762,14 +766,18 @@ held_alarm_apply(Version, Document, Decision, ExpectedAlarm) ->
 inbound_cer(Config) ->
     {Local, Remote, _} = protocol_endpoints(Config),
     Port = start_opendsc(
-        Config, [inbound_peer([ip_text(Remote)], [ip_text(Local)])], [ip_text(Local)]
+        [{schema1_fixture, true} | Config],
+        [inbound_peer([ip_text(Remote)], [ip_text(Local)])],
+        [ip_text(Local)]
     ),
     {Socket, _} = client(Remote, Local, Port, <<"in.example.net">>),
     gen_sctp:close(Socket).
 
 wildcard_inbound(Config) ->
     Port = start_opendsc(
-        Config, [inbound_peer([?REMOTE], [<<"0.0.0.0">>])], [<<"0.0.0.0">>]
+        [{schema1_fixture, true} | Config],
+        [inbound_peer([?REMOTE], [<<"0.0.0.0">>])],
+        [<<"0.0.0.0">>]
     ),
     {ok, S} = gen_sctp:open([{ip, {127, 0, 0, 2}}, {active, false}, binary]),
     try
@@ -782,7 +790,8 @@ wildcard_inbound(Config) ->
 
 multihomed_inbound(Config) ->
     Port = start_opendsc(
-        Config, [inbound_peer([?REMOTE, <<"127.0.0.3">>], [?LOCAL, <<"127.0.0.4">>])], [
+        [{schema1_fixture, true} | Config],
+        [inbound_peer([?REMOTE, <<"127.0.0.3">>], [?LOCAL, <<"127.0.0.4">>])], [
             ?LOCAL, <<"127.0.0.4">>
         ]
     ),
@@ -795,7 +804,9 @@ multihomed_inbound(Config) ->
 wrong_remote_rejected(Config) ->
     with_admission_capture(fun() ->
         Port = start_opendsc(
-            Config, [inbound_peer([<<"127.0.0.9">>], [?LOCAL])], [?LOCAL]
+            [{schema1_fixture, true} | Config],
+            [inbound_peer([<<"127.0.0.9">>], [?LOCAL])],
+            [?LOCAL]
         ),
         {ok, S} = gen_sctp:open([
             {ip, {127, 0, 0, 2}},
@@ -841,7 +852,9 @@ wrong_remote_rejected(Config) ->
 
 extra_remote_rejected(Config) ->
     with_admission_capture(fun() ->
-        Port = start_opendsc(Config, [inbound_peer([?REMOTE], [?LOCAL])], [?LOCAL]),
+        Port = start_opendsc(
+            [{schema1_fixture, true} | Config], [inbound_peer([?REMOTE], [?LOCAL])], [?LOCAL]
+        ),
         {ok, Socket} = gen_sctp:open([
             {ip, {127, 0, 0, 2}},
             {ip, {127, 0, 0, 3}},
@@ -893,7 +906,11 @@ runtime_multihomed_peers(Config) ->
         <<"origin_host">> => <<"other.example.net">>,
         <<"listener_id">> => <<"sctp2">>
     },
-    Port = start_opendsc(Config, [In, Other], Local),
+    {Token, Users} = seeded_administrator(),
+    Port = start_opendsc(
+        [{schema1_fixture, true}, {management_users, Users} | Config], [In, Other], Local
+    ),
+    start_test_audit_owner(),
     {SI, AI} = multihomed_client(
         [{127, 0, 0, 2}, {127, 0, 0, 5}], Port, <<"in.example.net">>
     ),
@@ -907,7 +924,12 @@ runtime_multihomed_peers(Config) ->
             {ok, #{version := Before}} = opendsc_config:snapshot(),
             Parent = self(),
             spawn_link(fun() ->
-                Parent ! {sctp_removed, opendsc_config:apply(Before, sctp_document([Other]))}
+                Parent !
+                    {sctp_removed,
+                        opendsc_config:command(
+                            Token,
+                            {apply, Before, schema1_sctp_document([Other], Port, Users)}
+                        )}
             end),
             {ok, #diameter_packet{header = DH, msg = DPR}} = recv_on(SI, AI),
             ?assertEqual(282, DH#diameter_header.cmd_code),
@@ -924,7 +946,7 @@ runtime_multihomed_peers(Config) ->
             ),
             Removed =
                 receive
-                    {sctp_removed, {ok, #{version := Version}}} -> Version
+                    {sctp_removed, {ok, #{outcome := applied, version := Version}}} -> Version
                 after 5000 -> ct:fail(sctp_removal_timeout)
                 end,
             ?assertEqual(Stable, sctp_listener(Port + 2)),
@@ -934,11 +956,12 @@ runtime_multihomed_peers(Config) ->
                 <<"origin_host">> => <<"replacement.example.net">>,
                 <<"sctp_parameters">> => <<"tuned">>
             },
-            Candidate = (sctp_document([Replacement, Other]))#{
-                <<"sctp_parameter_sets">> => #{
-                    <<"tuned">> => #{<<"heartbeat_ms">> => 5000}
-                }
-            },
+            Candidate = schema1_sctp_document(
+                [Replacement, Other],
+                Port,
+                Users,
+                #{<<"tuned">> => #{<<"heartbeat_ms">> => 5000}}
+            ),
             {ok, Occupied} = gen_sctp:open([
                 {ip, {127, 0, 0, 1}},
                 {ip, {127, 0, 0, 4}},
@@ -949,15 +972,21 @@ runtime_multihomed_peers(Config) ->
             try
                 ok = gen_sctp:listen(Occupied, true),
                 ?assertMatch(
-                    {error, #{outcome := rolled_back, version := Removed}},
-                    opendsc_config:apply(Removed, Candidate)
+                    {error, #{
+                        reason := #{outcome := rolled_back, version := Removed},
+                        operation_id := OperationId
+                    }} when is_binary(OperationId),
+                    opendsc_config:command(Token, {apply, Removed, Candidate})
                 ),
                 ?assertEqual(Stable, sctp_listener(Port + 2)),
                 watchdog(SO, AO, <<"other.example.net">>)
             after
                 gen_sctp:close(Occupied)
             end,
-            ?assertMatch({ok, #{outcome := applied}}, opendsc_config:apply(Removed, Candidate)),
+            ?assertMatch(
+                {ok, #{outcome := applied}},
+                opendsc_config:command(Token, {apply, Removed, Candidate})
+            ),
             ?assertEqual(Stable, sctp_listener(Port + 2)),
             {_, ReplacementOptions} = sctp_listener(Port),
             {_, OtherOptions} = Stable,
@@ -1001,6 +1030,51 @@ runtime_multihomed_peers(Config) ->
 
 sctp_document(Peers) ->
     #{<<"schema_version">> => 2, <<"peers">> => Peers, <<"routes">> => []}.
+
+schema1_sctp_document(Peers, Port, Users) ->
+    schema1_sctp_document(Peers, Port, Users, #{}).
+
+schema1_sctp_document(Peers, Port, Users, ParameterSets) ->
+    #{
+        <<"schema_version">> => 1,
+        <<"peers">> => [schema1_fixture_peer(Peer, Port) || Peer <- Peers],
+        <<"routes">> => [],
+        <<"partners">> => test_partners(Peers),
+        <<"roles">> => [],
+        <<"management_users">> => Users,
+        <<"sctp_parameter_sets">> => ParameterSets
+    }.
+
+seeded_administrator() ->
+    Token = base64:encode(crypto:strong_rand_bytes(32), #{mode => urlsafe, padding => false}),
+    Digest = binary:encode_hex(crypto:hash(sha256, Token), lowercase),
+    User = #{
+        <<"user_id">> => <<"admin">>,
+        <<"role">> => <<"administrator">>,
+        <<"enabled">> => true,
+        <<"tokens">> => [
+            #{<<"token_id">> => <<"seed">>, <<"token_digest">> => Digest, <<"created_at">> => 1}
+        ]
+    },
+    {Token, [User]}.
+
+start_test_audit_owner() ->
+    Child = #{
+        id => audit,
+        start =>
+            {opendsc_audit, start_link, [
+                #{
+                    write => fun(_, _, _) -> ok end,
+                    recover => fun(_) -> {ok, []} end,
+                    sequence => opendsc_audit:sequence_test()
+                }
+            ]},
+        restart => temporary,
+        type => worker,
+        modules => [opendsc_audit]
+    },
+    {ok, _} = supervisor:start_child(opendsc_audit_sup, Child),
+    ok.
 
 sctp_listener(Port) ->
     [Listener] = [
@@ -1072,7 +1146,7 @@ sctp_incoming_maxlen(Config) ->
             <<"application_id">> => 16777251,
             <<"peer_id">> => <<"hss">>
         },
-        Port = start_opendsc(Config, [Mme, Hss], [LocalText], [Route]),
+        Port = start_opendsc([{schema1_fixture, true} | Config], [Mme, Hss], [LocalText], [Route]),
         {SM, AM} = client(Remote, Local, Port, <<"mme.example.net">>),
         try
             {SH, AH} = client(Remote, Local, Port + 2, <<"hss.example.net">>),
@@ -1132,7 +1206,7 @@ sctp_oversized_cea(Config) ->
                 <<"addresses">> => [ip_text(Remote)],
                 <<"local_addresses">> => [ip_text(Local)]
             },
-            start_opendsc(Config, [Peer], []),
+            start_opendsc([{schema1_fixture, true} | Config], [Peer], []),
             {ok, First} = accept(Listener),
             {ok, #diameter_packet{header = FirstHeader}} = recv_on(Listener, First),
             ok = gen_sctp:send(
@@ -1171,7 +1245,7 @@ sctp_relay(Config) ->
         <<"application_id">> => 16777251,
         <<"peer_id">> => <<"hss">>
     },
-    Port = start_opendsc(Config, [Mme, Hss], [?LOCAL], [Route]),
+    Port = start_opendsc([{schema1_fixture, true} | Config], [Mme, Hss], [?LOCAL], [Route]),
     {SM, AM} = client({127, 0, 0, 2}, Port, <<"mme.example.net">>),
     {SH, AH} = client({127, 0, 0, 3}, Port + 2, <<"hss.example.net">>),
     await_live_connections(2, erlang:monotonic_time(millisecond) + 5000),
@@ -1258,7 +1332,7 @@ sctp_unsupported_application(Config) ->
         <<"listener_id">> => <<"sctp2">>
     },
     Route = #{<<"realm">> => <<"home.example.net">>, <<"peer_id">> => <<"hss">>},
-    Port = start_opendsc(Config, [Mme, Hss], [?LOCAL], [Route]),
+    Port = start_opendsc([{schema1_fixture, true} | Config], [Mme, Hss], [?LOCAL], [Route]),
     {SM, AM} = client({127, 0, 0, 2}, Port, <<"mme.example.net">>),
     {SH, _AH} = client({127, 0, 0, 3}, Port + 2, <<"hss.example.net">>),
     try
@@ -1285,7 +1359,7 @@ sctp_destination_host_selection(Config) ->
         <<"origin_host">> => <<"hss.example.net">>,
         <<"listener_id">> => <<"sctp2">>
     },
-    Port = start_opendsc(Config, [Mme, Hss], [?LOCAL]),
+    Port = start_opendsc([{schema1_fixture, true} | Config], [Mme, Hss], [?LOCAL]),
     {SM, AM} = client({127, 0, 0, 2}, Port, <<"mme.example.net">>),
     {SH, AH} = client({127, 0, 0, 3}, Port + 2, <<"hss.example.net">>),
     try
@@ -1321,7 +1395,7 @@ sctp_concurrent_relay(Config) ->
         <<"listener_id">> => <<"sctp2">>
     },
     Route = #{<<"realm">> => <<"home.example.net">>, <<"peer_id">> => <<"hss">>},
-    Port = start_opendsc(Config, [Mme, Hss], [?LOCAL], [Route]),
+    Port = start_opendsc([{schema1_fixture, true} | Config], [Mme, Hss], [?LOCAL], [Route]),
     {SM, AM} = client({127, 0, 0, 2}, Port, <<"mme.example.net">>),
     {SH, AH} = client({127, 0, 0, 3}, Port + 2, <<"hss.example.net">>),
     try
@@ -1379,7 +1453,7 @@ mixed_tcp_to_sctp_relay(Config) ->
         <<"listener_id">> => <<"sctp2">>
     },
     Route = #{<<"realm">> => <<"home.example.net">>, <<"peer_id">> => <<"hss">>},
-    Port = start_opendsc(Config, [Mme, Hss], [?LOCAL], [Route]),
+    Port = start_opendsc([{schema1_fixture, true} | Config], [Mme, Hss], [?LOCAL], [Route]),
     {ok, SM} = gen_tcp:connect(
         {127, 0, 0, 1},
         Port + 1,
@@ -1438,7 +1512,7 @@ mixed_sctp_to_tcp_relay(Config) ->
         <<"local_address">> => ?LOCAL
     },
     Route = #{<<"realm">> => <<"home.example.net">>, <<"peer_id">> => <<"hss">>},
-    Port = start_opendsc(Config, [Mme, Hss], [?LOCAL], [Route]),
+    Port = start_opendsc([{schema1_fixture, true} | Config], [Mme, Hss], [?LOCAL], [Route]),
     {SM, AM} = client({127, 0, 0, 2}, Port, <<"mme.example.net">>),
     {ok, SH} = tcp_client({127, 0, 0, 3}, Port + 1, <<"hss.example.net">>),
     try
@@ -1495,7 +1569,9 @@ sctp_timeout_failover(Config) ->
         <<"timeout_ms">> => 250,
         <<"failover">> => #{<<"on_timeout">> => true, <<"result_codes">> => []}
     },
-    Port = start_opendsc(Config, [Mme, Backup, Primary], [?LOCAL], [Route]),
+    Port = start_opendsc(
+        [{schema1_fixture, true} | Config], [Mme, Backup, Primary], [?LOCAL], [Route]
+    ),
     {SH, AH} = client({127, 0, 0, 5}, Port, <<"primary.example.net">>),
     {ok, MME} = tcp_client({127, 0, 0, 3}, Port + 1, <<"mme.example.net">>),
     {ok, Fallback} = tcp_client({127, 0, 0, 4}, Port + 3, <<"backup.example.net">>),
@@ -1560,7 +1636,9 @@ sctp_connection_failover(Config) ->
             #{<<"peer_id">> => <<"backup">>, <<"priority">> => 99, <<"weight">> => 1}
         ]
     },
-    Port = start_opendsc(Config, [Mme, Primary, Backup], [?LOCAL], [Route]),
+    Port = start_opendsc(
+        [{schema1_fixture, true} | Config], [Mme, Primary, Backup], [?LOCAL], [Route]
+    ),
     {ok, MME} = tcp_client({127, 0, 0, 4}, Port + 1, <<"mme.example.net">>),
     {SH, AH} = client({127, 0, 0, 2}, Port, <<"primary.example.net">>),
     {SS, AS} = client({127, 0, 0, 3}, Port + 2, <<"backup.example.net">>),
@@ -1626,7 +1704,7 @@ sctp_result_code_failover(Config) ->
         <<"timeout_ms">> => 1000,
         <<"failover">> => #{<<"on_timeout">> => true, <<"result_codes">> => [3004]}
     },
-    Port = start_opendsc(Config, [Mme, Hss, Sgsn], [?LOCAL], [Route]),
+    Port = start_opendsc([{schema1_fixture, true} | Config], [Mme, Hss, Sgsn], [?LOCAL], [Route]),
     {ok, MME} = tcp_client({127, 0, 0, 4}, Port + 1, <<"mme.example.net">>),
     {SH, AH} = client({127, 0, 0, 2}, Port, <<"hss.example.net">>),
     {SS, AS} = client({127, 0, 0, 3}, Port + 2, <<"sgsn.example.net">>),
@@ -1758,8 +1836,12 @@ outbound_cer(Config) ->
         <<"addresses">> => [ip_text(Remote)],
         <<"local_addresses">> => [ip_text(Local)]
     },
-    start_opendsc(Config, [Peer], []),
+    start_opendsc([{schema1_fixture, true} | Config], [Peer], []),
     {ok, Assoc} = accept(L),
+    {ok, Addresses} = inet:peernames(L, Assoc),
+    ?assert(
+        lists:any(fun({Address, SourcePort}) -> Address =:= Local andalso SourcePort > 0 end, Addresses)
+    ),
     {ok, #diameter_packet{header = H}} = recv_on(L, Assoc),
     ok = gen_sctp:send(L, Assoc, 0, cea(H, <<"out.example.net">>, Remote)),
     await_live_connections(1, erlang:monotonic_time(millisecond) + 5000),
@@ -1769,11 +1851,32 @@ outbound_cer(Config) ->
     ?assertEqual([Remote], maps:get(sctp_remote_addresses, Context)),
     gen_sctp:close(L).
 
+outbound_fixed_source_port(Config) ->
+    Remote = {127, 0, 0, 2},
+    {ok, Listener} = gen_sctp:open([{ip, Remote}, {port, 0}, {active, false}, binary]),
+    try
+        ok = gen_sctp:listen(Listener, true),
+        {ok, RemotePort} = inet:port(Listener),
+        LocalPort = reserve_test_port(true),
+        Peer = (outbound_peer(RemotePort))#{<<"local_port">> => LocalPort},
+        start_opendsc([{schema1_fixture, true} | Config], [Peer], []),
+        {ok, Assoc} = accept(Listener),
+        {ok, Addresses} = inet:peernames(Listener, Assoc),
+        ?assert(lists:member({{127, 0, 0, 1}, LocalPort}, Addresses)),
+        {ok, #diameter_packet{header = Header}} = recv_on(Listener, Assoc),
+        ok = gen_sctp:send(Listener, Assoc, 0, cea(Header, <<"out.example.net">>, Remote)),
+        await_live_connections(1, erlang:monotonic_time(millisecond) + 5000)
+    after
+        ok = gen_sctp:close(Listener)
+    end.
+
 capabilities_deadlines(Config) ->
     {Local, Remote, Family} = protocol_endpoints(Config),
     with_admission_capture(fun() ->
         Port = start_opendsc(
-            Config, [inbound_peer([ip_text(Remote)], [ip_text(Local)])], [ip_text(Local)]
+            [{schema1_fixture, true} | Config],
+            [inbound_peer([ip_text(Remote)], [ip_text(Local)])],
+            [ip_text(Local)]
         ),
         {ok, Socket} = gen_sctp:open([Family, {ip, Remote}, {active, false}, binary]),
         try
@@ -1806,7 +1909,7 @@ capabilities_deadlines(Config) ->
                 <<"addresses">> => [ip_text(Remote)],
                 <<"local_addresses">> => [ip_text(Local)]
             },
-            start_opendsc(Config, [Peer], []),
+            start_opendsc([{schema1_fixture, true} | Config], [Peer], []),
             {ok, Assoc} = accept(Listener),
             Start = erlang:monotonic_time(millisecond),
             {ok, #diameter_packet{header = #diameter_header{cmd_code = 257}}} =
@@ -1828,7 +1931,9 @@ capabilities_deadlines(Config) ->
 
 concurrent_duplicate_admission(Config) ->
     with_admission_capture(fun() ->
-        Port = start_opendsc(Config, [inbound_peer([?REMOTE], [?LOCAL])], [?LOCAL]),
+        Port = start_opendsc(
+            [{schema1_fixture, true} | Config], [inbound_peer([?REMOTE], [?LOCAL])], [?LOCAL]
+        ),
         {WinnerSocket, WinnerAssoc} = client({127, 0, 0, 2}, Port, <<"in.example.net">>),
         Clients = [
             begin
@@ -1883,7 +1988,9 @@ immediate_close_before_endpoint_registration(Config) ->
     with_admission_capture(fun() ->
         {Local, Remote, _Family} = protocol_endpoints(Config),
         Port = start_opendsc(
-            Config, [inbound_peer([ip_text(Remote)], [ip_text(Local)])], [ip_text(Local)]
+            [{schema1_fixture, true} | Config],
+            [inbound_peer([ip_text(Remote)], [ip_text(Local)])],
+            [ip_text(Local)]
         ),
         {ok, Socket} = gen_sctp:open([{ip, Remote}, {active, false}, binary]),
         Token = make_ref(),
@@ -1939,7 +2046,9 @@ watchdog_suspect_recovery(Config) ->
     {Local, Remote, _} = protocol_endpoints(Config),
     with_admission_capture(fun() ->
         Port = start_opendsc(
-            Config, [inbound_peer([ip_text(Remote)], [ip_text(Local)])], [ip_text(Local)]
+            [{schema1_fixture, true} | Config],
+            [inbound_peer([ip_text(Remote)], [ip_text(Local)])],
+            [ip_text(Local)]
         ),
         {Socket, Assoc} = client(Remote, Local, Port, <<"in.example.net">>),
         try
@@ -2076,7 +2185,9 @@ inbound_dpr_disconnect(Config) ->
         fun(Cause) ->
             with_admission_capture(fun() ->
                 Port = start_opendsc(
-                    Config, [inbound_peer([ip_text(Remote)], [ip_text(Local)])], [ip_text(Local)]
+                    [{schema1_fixture, true} | Config],
+                    [inbound_peer([ip_text(Remote)], [ip_text(Local)])],
+                    [ip_text(Local)]
                 ),
                 {Socket, Assoc} = client(Remote, Local, Port, <<"in.example.net">>),
                 try
@@ -2159,7 +2270,7 @@ with_protocol_outbound(Config, Fun) ->
                 <<"local_addresses">> => [ip_text(Local)]
             },
             Route = #{<<"realm">> => <<"example.net">>, <<"peer_id">> => <<"out">>},
-            start_opendsc(Config, [Peer], [], [Route]),
+            start_opendsc([{schema1_fixture, true} | Config], [Peer], [], [Route]),
             {ok, Assoc} = accept(Socket),
             {ok, #diameter_packet{header = Header}} = recv_on(Socket, Assoc),
             ok = gen_sctp:send(Socket, Assoc, 0, cea(Header, <<"out.example.net">>, Remote)),
@@ -2287,7 +2398,9 @@ parameter_values_readback(Config) ->
 
 lifecycle_admission(Config) ->
     with_admission_capture(fun() ->
-        Port = start_opendsc(Config, [inbound_peer([?REMOTE], [?LOCAL])], [?LOCAL]),
+        Port = start_opendsc(
+            [{schema1_fixture, true} | Config], [inbound_peer([?REMOTE], [?LOCAL])], [?LOCAL]
+        ),
         {Winner, WinnerAssoc} = client({127, 0, 0, 2}, Port, <<"in.example.net">>),
         Up = await_json_event(
             <<"diameter.sctp.association_up">>, erlang:monotonic_time(millisecond) + 2000
@@ -2373,7 +2486,7 @@ rejected_outbound_identity(Config) ->
         try
             ok = gen_sctp:listen(Socket, true),
             {ok, Port} = inet:port(Socket),
-            start_opendsc(Config, [outbound_peer(Port)], []),
+            start_opendsc([{schema1_fixture, true} | Config], [outbound_peer(Port)], []),
             {ok, Assoc} = accept(Socket),
             {ok, #diameter_packet{header = Header}} = recv_on(Socket, Assoc),
             ok = gen_sctp:send(Socket, Assoc, 0, cea(Header, <<"wrong.example.net">>)),
@@ -2400,7 +2513,7 @@ concurrent_sctp_stop(Config) ->
         <<"origin_host">> => <<"second.example.net">>,
         <<"listener_id">> => <<"sctp2">>
     },
-    Port = start_opendsc(Config, [Peer, Second], [?LOCAL]),
+    Port = start_opendsc([{schema1_fixture, true} | Config], [Peer, Second], [?LOCAL]),
     {FirstSocket, FirstAssoc} = client({127, 0, 0, 2}, Port, <<"in.example.net">>),
     {SecondSocket, SecondAssoc} = client(
         {127, 0, 0, 2}, Port + 2, <<"second.example.net">>
@@ -2462,7 +2575,7 @@ rejected_local_address(Config) ->
             <<"origin_host">> => <<"other.example.net">>,
             <<"listener_id">> => <<"unassigned">>
         },
-        Port = start_opendsc(Extra, [Peer, OtherPeer], [?LOCAL]),
+        Port = start_opendsc([{schema1_fixture, true} | Extra], [Peer, OtherPeer], [?LOCAL]),
         {Winner, WinnerAssoc} = client({127, 0, 0, 2}, Port, <<"in.example.net">>),
         try
             await_live_connections(1, erlang:monotonic_time(millisecond) + 2000),
@@ -2577,7 +2690,7 @@ parameter_readback_trial(Config, Direction, Name, Sets, Expected) ->
             case Direction of
                 inbound ->
                     Peer = (inbound_peer([?REMOTE], [?LOCAL]))#{<<"sctp_parameters">> => Name},
-                    Port = start_opendsc(Config, [Peer], [?LOCAL], [], Sets),
+                    Port = start_opendsc([{schema1_fixture, true} | Config], [Peer], [?LOCAL], [], Sets),
                     {ok, Assoc} = gen_sctp:connect(Socket, {127, 0, 0, 1}, Port, []),
                     ok = gen_sctp:send(Socket, Assoc, 0, cer()),
                     ?assertEqual(2001, result_code(recv(Socket))),
@@ -2586,7 +2699,7 @@ parameter_readback_trial(Config, Direction, Name, Sets, Expected) ->
                     ok = gen_sctp:listen(Socket, true),
                     {ok, Port} = inet:port(Socket),
                     Peer = (outbound_peer(Port))#{<<"sctp_parameters">> => Name},
-                    start_opendsc(Config, [Peer], [], [], Sets),
+                    start_opendsc([{schema1_fixture, true} | Config], [Peer], [], [], Sets),
                     {ok, Assoc} = accept(Socket),
                     {ok, #diameter_packet{header = Header}} = recv_on(Socket, Assoc),
                     ok = gen_sctp:send(Socket, Assoc, 0, cea(Header)),
@@ -3435,7 +3548,7 @@ missing_bind_device(Config, Transport) ->
         #{level => all, config => #{owner => self()}}
     ),
     try
-        _ = start_opendsc(Config, [Peer], []),
+        _ = start_opendsc([{schema1_fixture, true} | Config], [Peer], []),
         Failure = await_json_event(
             <<"diameter.peer.connect_failed">>, erlang:monotonic_time(millisecond) + 5000
         ),
@@ -3571,23 +3684,33 @@ start_opendsc(Config, Peers, Listeners, Routes, ParameterSets, SctpListenerDevic
     ok = file:change_mode(CaptureDir, 8#700),
     put(sctp_state_root, StateRoot),
     File = filename:join(StateRoot, "peers.json"),
-    ok = file:write_file(
-        File,
-        json:encode(#{
-            <<"schema_version">> => 3,
-            <<"peers">> => Peers,
-            <<"routes">> => Routes,
-            <<"partners">> => test_partners(Peers),
-            <<"roles">> => [],
-            <<"sctp_parameter_sets">> => ParameterSets
-        })
-    ),
-    ok = file:change_mode(File, 8#600),
-    ListenerIds = [maps:get(<<"listener_id">>, P, <<>>) || P <- Peers],
     SctpRequired =
         Listeners =/= [] orelse
             lists:any(fun(Peer) -> maps:get(<<"transport">>, Peer) =:= <<"sctp">> end, Peers),
     Port = reserve_test_port(SctpRequired),
+    Schema1 = proplists:get_value(schema1_fixture, Config, false),
+    DocumentPeers =
+        case Schema1 of
+            true -> [schema1_fixture_peer(Peer, Port) || Peer <- Peers];
+            false -> Peers
+        end,
+    SchemaVersion = case Schema1 of true -> 1; false -> 3 end,
+    Document0 = #{
+            <<"schema_version">> => SchemaVersion,
+            <<"peers">> => DocumentPeers,
+            <<"routes">> => Routes,
+            <<"partners">> => test_partners(Peers),
+            <<"roles">> => [],
+            <<"sctp_parameter_sets">> => ParameterSets
+        },
+    Document =
+        case proplists:get_value(management_users, Config, undefined) of
+            undefined -> Document0;
+            Users -> Document0#{<<"management_users">> => Users}
+        end,
+    ok = file:write_file(File, json:encode(Document)),
+    ok = file:change_mode(File, 8#600),
+    ListenerIds = [maps:get(<<"listener_id">>, P, <<>>) || P <- Peers],
     SctpListeners0 =
         case SctpListenerDevices of
             [] ->
@@ -3634,6 +3757,25 @@ start_opendsc(Config, Peers, Listeners, Routes, ParameterSets, SctpListenerDevic
     ),
     ?assertEqual(ok, opendsc:start()),
     Port.
+
+schema1_fixture_peer(Peer, Port) ->
+    LocalPort =
+        case maps:get(<<"direction">>, Peer) of
+            <<"inbound">> ->
+                case maps:get(<<"listener_id">>, Peer) of
+                    <<"sctp1">> -> Port;
+                    <<"sctp2">> -> Port + 2;
+                    <<"unassigned">> -> Port + 2;
+                    <<"tcp-primary">> -> Port + 1;
+                    <<"tcp-backup">> -> Port + 3
+                end;
+            <<"outbound">> -> maps:get(<<"local_port">>, Peer, 0)
+        end,
+    (maps:without([<<"origin_host">>, <<"origin_realm">>, <<"listener_id">>], Peer))#{
+        <<"diameter_host">> => maps:get(<<"origin_host">>, Peer),
+        <<"diameter_realm">> => maps:get(<<"origin_realm">>, Peer),
+        <<"local_port">> => LocalPort
+    }.
 
 test_partners(Peers) ->
     [

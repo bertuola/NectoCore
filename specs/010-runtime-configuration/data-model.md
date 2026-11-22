@@ -1,7 +1,7 @@
 # F10 data model
 
-**Status:** Approved dedicated-endpoint design; the core manager and warm
-transport pipeline are implemented, but F10 acceptance remains incomplete.
+**Status:** Per-peer local endpoints are partially implemented; F10 acceptance
+remains incomplete. No particular operational schema number is mandated.
 [Research R1](research.md#r1-shared-inbound-removal-is-a-hard-stop) records
 resolution of the original shared-listener blocker.
 
@@ -11,26 +11,39 @@ Binary JSON keys; one strict schema module handles file and API inputs.
 
 | Field | Constraints |
 | --- | --- |
-| `schema_version` | Integer 6 for current output; absent on legacy input means 1; schemas 1-5 use the legacy peer keys |
-| `peers[].diameter_host` | Required in schema 6; configured remote Diameter host identity |
-| `peers[].diameter_realm` | Required in schema 6; configured remote Diameter realm identity |
+| `schema_version` | Required integer identifying a supported format; absence and unsupported values rejected |
+| `peers[].diameter_host` | Required; configured remote Diameter host identity |
+| `peers[].diameter_realm` | Required; configured remote Diameter realm identity |
 | `version` | Optional on external seed/candidate; positive manager-owned applied version on stored output |
 | `peers` | Existing required array; unique exact IDs and case-insensitive Diameter identities |
 | `peers[].enabled` | Optional Boolean, default true; retained across versions and rollback; false disables the configured peer without removing its definition |
-| `peers[].listener_id` | Required inbound, forbidden outbound; compatible catalogue reference, exclusive across candidate |
+| `peers[].local_address` / `local_addresses` | Required for both directions, using existing TCP/SCTP address forms |
+| `peers[].local_port` | Required; inbound 1-65535, outbound 0-65535; 0 selects an ephemeral source port |
+| `peers[].port` | Required outbound remote port 1-65535; forbidden inbound |
 | `routes` | Existing array, default []; order and F6 expression/pool semantics preserved |
 | `default_route` | Existing optional route; omit when absent, not a silently accepted arbitrary value |
 | `sctp_parameter_sets` | Existing optional object, default empty; validate all names/values/references |
+| `management_users` | Optional credential authority, default empty; a nonempty authority retains an enabled administrator with an unrevoked token |
 | `history` | Manager-owned primary manifest; optional on seeds/exported version documents |
 | `sha256` | Manager-owned canonical version-content digest; required on generated stored documents |
 
-Schemas 1-5 use `peers[].origin_host` and `peers[].origin_realm`; migration
-maps those identities unchanged to the schema-6 names. Schema 6 rejects the
-legacy peer keys. Unknown fields anywhere, duplicate JSON object keys, duplicate configured
+The peer-local format uses `peers[].diameter_host` and `peers[].diameter_realm`; it rejects
+the legacy identity keys and `listener_id`. Unknown fields anywhere, duplicate JSON object keys, duplicate configured
 identities/routes, invalid entries, unsupported features and unresolved
 references reject the complete candidate. Existing configured values,
 defaults, address-family and listener compatibility rules remain authoritative.
 Policy/backend/TLS sections are not opaque extension blobs.
+
+For initial authenticated administration, the protected seed contains
+`management_users` records using the existing credential validator: each user
+has `user_id`, `role`, `enabled` and `tokens`; each token has `token_id`,
+`token_digest` and Unix-second `created_at`, with optional `revoked_at`.
+Identifiers and digests are unique. The initial administrator is enabled and
+has at least one unrevoked token. Generate its 256-bit secret with a
+cryptographically secure source, encode it as unpadded URL-safe base64, and
+store only the lowercase SHA-256 digest of that encoded token in the seed.
+Protect the raw token separately; never include it in the document or logs.
+An empty authority remains valid but cannot authenticate runtime mutations.
 
 Operational contents are distinct from managed metadata. Runtime expected
 version is an API precondition, not the next assigned version. If a candidate
@@ -55,7 +68,7 @@ rewriting by a trusted host owner.
 
 | Field | Meaning / owner |
 | --- | --- |
-| `schema_version` | 6 |
+| `schema_version` | 2 for the current snapshot envelope; the operational document is nested in `operational` |
 | `version` | Reserved next applied version; visible only on commit |
 | `operational` | Complete normalized peer/route/parameter-set contents |
 | `routing` | Output of the existing pure compiler, with zero diagnostics |
@@ -75,29 +88,22 @@ The public peer view keeps `administrative_state` distinct from observed live
 state and reports a disabled peer as disconnected. OTP remains responsible for
 connection shutdown and DPR/DPA.
 
-## Listener catalogue and desired assignment
+## Peer-local endpoint and fresh deployment
 
-The immutable bootstrap catalogue contains endpoint ID, transport, local
-address set, port and optional device. Primary TCP is `tcp-primary`; additional
-listener `id` is optional with legacy defaults `tcp-N` / `sctp-N`. All IDs are
-nonempty binary strings and globally unique. Conflicting physical binds are
-invalid. Existing address/device/SCTP rules remain authoritative.
+Each peer definition owns its local transport, address set, port and optional
+device. Inbound definitions own exclusive dedicated endpoints; reject
+overlapping binds, including wildcard/address-set overlaps. TCP and SCTP may
+use the same numeric port. Disabled peers retain their configured endpoint.
+The desired endpoint belongs to the snapshot and history; live refs and
+accepted owners do not. Defining an endpoint does not reserve an OS port.
 
-Catalogue and `legacy_inbound_listener_map` are cold. The latter is an optional
-peer-ID to endpoint-ID map, default empty, used only for schema-1 import.
-Infer an import assignment only when uniquely compatible and exclusive across
-the complete candidate; otherwise require explicit mappings and reject
-ambiguity or conflicts. Validate all map entries; assignments use only peer
-IDs present in that source, allowing primary/LKG to have different peer sets.
-Formerly shared peers require coordinated cold endpoint/remote migration.
-Schema-2 output stores resolved references.
-
-Each inbound definition includes one `listener_id`; at most one configured
-peer claims an endpoint. This assignment/revision belongs to the operational
-snapshot and history; the live listen Ref and accepted owners do not.
-An unassigned endpoint has no installed Ref and is not an OS reservation.
-Warm addition/reassignment selects declared capacity, checks resources and
-confirms local startup; extending the catalogue requires restart.
+Provision peer-local endpoints directly. There is no required legacy import, bootstrap
+listener catalogue or legacy map. Old development documents with the same
+schema number are accepted only if they independently satisfy the new schema;
+no automatic transformation or provenance distinction is implied. Reject unsupported policy
+sections rather than silently discarding them or retaining opaque data.
+Keep existing unsupported files unchanged; see the
+[persistence contract](contracts/persistence.md#release-baseline-and-future-compatibility).
 
 ## Change attempt
 
@@ -112,7 +118,7 @@ confirms local startup; extending the catalogue requires restart.
 | `phase` | queued, validating, preparing, warming, compensating, committing, persisting, terminal |
 | `outcome` | rejected, rolled_back, applied_persisted, applied_not_persisted, restoration_failed |
 
-Inbound intents/inverses also retain endpoint ID and complete effective listen
+Inbound intents/inverses also retain endpoint identity and complete effective listen
 options. For swaps remove/join all conflicting old refs before installing new
 ones; compensate in reverse, removing new refs before restoring old assignments.
 
@@ -133,7 +139,7 @@ Owned exclusively by registry/service processes, never exported as config.
 | Field | Purpose |
 | --- | --- |
 | `peer_id`, `peer_revision` | Compare selected configuration definition |
-| `listener_id` | Inbound endpoint owning the listen Ref; never inferred from source IP alone |
+| endpoint identity | Inbound endpoint owning the listen Ref; never inferred from source IP alone |
 | `change_id` | Correlate stage/compensation, including pre-return startup |
 | `transport_ref`, `owner` | Existing exact observed association |
 | `lifecycle` | staged, eligible, retiring, terminal |
@@ -182,16 +188,17 @@ A standalone schema/version/operational document plus its integrity digest,
 promoted atomically only after startup success is confirmed. No links to
 prunable history. Successful runtime apply is not promotion.
 
-Primary invalid/unreadable/unusable -> validate/migrate/prepare standalone
+Primary invalid/unreadable/unusable -> validate/prepare standalone
 LKG -> serve recovered configuration with its version/source and major alarm.
 Neither usable -> startup failure. Fallback does not rewrite primary or
 schedule primary retries. Only an explicit successful/persisted update or
 rollback, or later valid-primary startup, clears the recovery condition.
 
-An unversioned valid seed receives a manager version above known durable IDs.
+A valid supported seed without an applied version receives a manager version
+above known durable IDs.
 A source claiming an existing version with different canonical contents is
 invalid, not allowed to alias two configurations. Unreferenced files do not
-select active state. A failed migration never drops just its offending entries.
+select active state. An invalid or unsupported source is rejected as a whole.
 
 ## Invariants and transitions
 

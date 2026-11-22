@@ -6,34 +6,103 @@
 -define(KEY, {opendsc, config}).
 
 hot_change_publishes_one_snapshot_test() ->
-    with_manager(fun() ->
+    with_audited_manager(doc([]), fun() ->
         {ok, #{version := 1}} = opendsc_config:snapshot(),
         ?assertEqual(1, published_version()),
         ?assertMatch(
             {ok, #{outcome := applied, version := 2}},
-            opendsc_config:apply(1, doc([<<"a.example.net">>]))
+            audited_apply(1, doc([<<"a.example.net">>]))
         ),
         {ok, Snapshot} = opendsc_config:snapshot(),
         ?assertEqual(Snapshot, persistent_term:get(?KEY)),
         ?assertEqual(2, maps:get(version, Snapshot))
     end).
 
+audited_route_change_keeps_captured_snapshot_test() ->
+    Token = base64:encode(crypto:strong_rand_bytes(32), #{mode => urlsafe, padding => false}),
+    Digest = binary:encode_hex(crypto:hash(sha256, Token), lowercase),
+    User = #{
+        <<"user_id">> => <<"admin">>,
+        <<"role">> => <<"administrator">>,
+        <<"enabled">> => true,
+        <<"tokens">> => [
+            #{<<"token_id">> => <<"seed">>, <<"token_digest">> => Digest, <<"created_at">> => 1}
+        ]
+    },
+    Seed = (doc([<<"old.example.net">>]))#{<<"management_users">> => [User]},
+    Candidate = Seed#{
+        <<"routes">> => [#{<<"realm">> => <<"new.example.net">>, <<"peer_id">> => <<"out">>}]
+    },
+    with_manager(Seed, fun() ->
+        {ok, AuditSup} = opendsc_audit_sup:start_link(),
+        try
+            {ok, _} = supervisor:start_child(AuditSup, #{
+                id => audit,
+                start =>
+                    {opendsc_audit, start_link, [
+                        #{
+                            write => fun(_, _, _) -> ok end,
+                            recover => fun(_) -> {ok, []} end,
+                            sequence => opendsc_audit:sequence_test()
+                        }
+                    ]},
+                restart => temporary,
+                type => worker,
+                modules => [opendsc_audit]
+            }),
+            {ok, Captured} = opendsc_config:snapshot(),
+            ?assertMatch({ok, [_ | _]}, snapshot_candidates(Captured, <<"old.example.net">>)),
+            ?assertMatch({error, _, _}, snapshot_candidates(Captured, <<"new.example.net">>)),
+            ?assertMatch(
+                {ok, #{outcome := applied, version := 2}},
+                opendsc_config:command(Token, {apply, 1, Candidate})
+            ),
+            {ok, Current} = opendsc_config:snapshot(),
+            ?assertMatch({error, _, _}, snapshot_candidates(Current, <<"old.example.net">>)),
+            ?assertMatch({ok, [_ | _]}, snapshot_candidates(Current, <<"new.example.net">>)),
+            ?assertMatch({ok, [_ | _]}, snapshot_candidates(Captured, <<"old.example.net">>)),
+            ?assertMatch({error, _, _}, snapshot_candidates(Captured, <<"new.example.net">>)),
+            ?assertEqual(maps:get(peer_revisions, Captured), maps:get(peer_revisions, Current)),
+            Invalid = Candidate#{
+                <<"routes">> => [
+                    #{<<"realm">> => <<"invalid.example.net">>, <<"peer_id">> => <<"missing">>}
+                ]
+            },
+            ?assertMatch(
+                {error, #{outcome := rejected}},
+                command_result(opendsc_config:command(Token, {apply, 2, Invalid}))
+            ),
+            ?assertEqual({ok, Current}, opendsc_config:snapshot()),
+            ?assertEqual(Current, persistent_term:get(?KEY))
+        after
+            ok = gen_server:stop(AuditSup)
+        end
+    end).
+
+snapshot_candidates(Snapshot, Realm) ->
+    opendsc_routing:candidates(
+        #{realm => Realm, host => undefined, records => []},
+        16777251,
+        maps:get(routing, Snapshot),
+        <<"opendsc.example.net">>
+    ).
+
 rejected_change_never_publishes_candidate_test() ->
-    with_manager(fun() ->
+    with_audited_manager(doc([]), fun() ->
         {ok, Before} = opendsc_config:snapshot(),
         Invalid = (doc([<<"a.example.net">>]))#{
             <<"routes">> => [#{<<"realm">> => <<"x">>, <<"peer_id">> => <<"missing">>}]
         },
-        ?assertMatch({error, #{outcome := rejected}}, opendsc_config:apply(1, Invalid)),
+        ?assertMatch({error, #{outcome := rejected}}, audited_apply(1, Invalid)),
         ?assertEqual(
-            {error, {version_conflict, 1}}, opendsc_config:apply(7, doc([<<"b.example.net">>]))
+            {error, {version_conflict, 1}}, audited_apply(7, doc([<<"b.example.net">>]))
         ),
         ?assertEqual(Before, persistent_term:get(?KEY)),
         ?assertEqual({ok, Before}, opendsc_config:snapshot())
     end).
 
 concurrent_readers_see_consistent_versions_test() ->
-    with_manager(fun() ->
+    with_audited_manager(doc([]), fun() ->
         Parent = self(),
         Readers = [
             spawn_link(fun() -> reader(Parent, 200, []) end)
@@ -63,18 +132,18 @@ concurrent_readers_see_consistent_versions_test() ->
     end).
 
 captured_reference_survives_later_commits_test() ->
-    with_manager(fun() ->
+    with_audited_manager(doc([]), fun() ->
         Captured = persistent_term:get(?KEY),
-        {ok, _} = opendsc_config:apply(1, doc([<<"c.example.net">>])),
+        {ok, _} = audited_apply(1, doc([<<"c.example.net">>])),
         ?assertEqual(1, maps:get(version, Captured)),
         ?assertEqual(2, published_version()),
         ?assertNotEqual(maps:get(routing, Captured), maps:get(routing, persistent_term:get(?KEY)))
     end).
 
 legacy_manager_upgrade_retains_published_peers_and_rollback_test() ->
-    with_manager(fun() ->
+    with_audited_manager(doc([]), fun() ->
         {ok, Original} = opendsc_config:snapshot(),
-        {ok, #{version := 2}} = opendsc_config:apply(1, doc([<<"c.example.net">>])),
+        {ok, #{version := 2}} = audited_apply(1, doc([<<"c.example.net">>])),
         {ok, Before} = opendsc_config:snapshot(),
         _ = sys:replace_state(opendsc_config, fun(State) -> maps:remove(state_version, State) end),
         ok = sys:suspend(opendsc_config),
@@ -85,7 +154,7 @@ legacy_manager_upgrade_retains_published_peers_and_rollback_test() ->
         end,
         ?assertEqual({ok, Before}, opendsc_config:snapshot()),
         ?assertEqual(maps:get(peer_revisions, Original), maps:get(peer_revisions, Before)),
-        ?assertMatch({ok, #{version := 3, rollback_source := 1}}, opendsc_config:rollback(2, 1)),
+        ?assertMatch({ok, #{version := 3, rollback_source := 1}}, audited_rollback(2, 1)),
         {ok, Restored} = opendsc_config:snapshot(),
         ?assertEqual(
             maps:get(peers, maps:get(operational, Original)),
@@ -103,6 +172,10 @@ peer_revisions_are_stable_for_unchanged_definitions_test() ->
     Peer = hd(maps:get(peers, Operational)),
     ChangedOperational = Operational#{peers => [Peer#{port => 3870}]},
     {ok, Changed} = opendsc_config:prepare_snapshot(3, ChangedOperational, Bootstrap, Same),
+    LocalChangedOperational = Operational#{peers => [Peer#{local_port => 3871}]},
+    {ok, LocalChanged} = opendsc_config:prepare_snapshot(
+        4, LocalChangedOperational, Bootstrap, Same
+    ),
     ?assertEqual(
         maps:get(<<"out">>, maps:get(peer_revisions, First)),
         maps:get(<<"out">>, maps:get(peer_revisions, Same))
@@ -110,7 +183,38 @@ peer_revisions_are_stable_for_unchanged_definitions_test() ->
     ?assertNotEqual(
         maps:get(<<"out">>, maps:get(peer_revisions, Same)),
         maps:get(<<"out">>, maps:get(peer_revisions, Changed))
+    ),
+    ?assertNotEqual(
+        maps:get(<<"out">>, maps:get(peer_revisions, Same)),
+        maps:get(<<"out">>, maps:get(peer_revisions, LocalChanged))
+    ),
+    ?assertEqual(
+        maps:get(peers, maps:get(operational, First)),
+        maps:get(peers, maps:get(operational, Same))
     ).
+
+peer_endpoint_replacement_keeps_old_request_snapshot_test() ->
+    {ok, Operational, _} = opendsc_config_schema:decode(doc([<<"old.example.net">>]), #{
+        primary_identity => <<"opendsc.example.net">>
+    }),
+    Bootstrap = default_bootstrap(),
+    {ok, Captured} = opendsc_config:prepare_snapshot(1, Operational, Bootstrap, undefined),
+    [Peer] = maps:get(peers, Operational),
+    [OldRoute] = maps:get(routes, Operational),
+    Replacement = Operational#{
+        peers => [Peer#{local_address => <<"127.0.0.3">>, local_port => 3871}],
+        routes => [OldRoute#{realm => <<"new.example.net">>}]
+    },
+    {ok, Current} = opendsc_config:prepare_snapshot(2, Replacement, Bootstrap, Captured),
+    CapturedRevision = maps:get(<<"out">>, maps:get(peer_revisions, Captured)),
+    CurrentRevision = maps:get(<<"out">>, maps:get(peer_revisions, Current)),
+    ?assertNotEqual(CapturedRevision, CurrentRevision),
+    ?assertMatch({ok, [_ | _]}, snapshot_candidates(Captured, <<"old.example.net">>)),
+    ?assertMatch({error, _, _}, snapshot_candidates(Captured, <<"new.example.net">>)),
+    ?assertMatch({error, _, _}, snapshot_candidates(Current, <<"old.example.net">>)),
+    ?assertMatch({ok, [_ | _]}, snapshot_candidates(Current, <<"new.example.net">>)),
+    ?assertEqual(CapturedRevision, maps:get(<<"out">>, maps:get(peer_revisions, Captured))),
+    ?assertEqual(CurrentRevision, maps:get(<<"out">>, maps:get(peer_revisions, Current))).
 
 cx_transit_change_retires_peer_revision_test() ->
     {ok, Operational, _} = opendsc_config_schema:decode(doc([]), #{
@@ -141,17 +245,17 @@ generic_transit_change_retires_peer_revision_test() ->
     ?assertNotEqual(Revision(Second), Revision(Third)).
 
 cx_transit_invalid_update_is_atomic_test() ->
-    with_manager(fun() ->
+    with_audited_manager(doc([]), fun() ->
         {ok, Before} = opendsc_config:snapshot(),
         [Peer] = maps:get(<<"peers">>, doc([])),
         Invalid = (doc([]))#{<<"peers">> := [Peer#{<<"cx_transit">> => <<"true">>}]},
-        ?assertMatch({error, #{outcome := rejected}}, opendsc_config:apply(1, Invalid)),
+        ?assertMatch({error, #{outcome := rejected}}, audited_apply(1, Invalid)),
         ?assertEqual(Before, persistent_term:get(?KEY)),
         ?assertEqual({ok, Before}, opendsc_config:snapshot())
     end).
 
 policy_compilation_publishes_with_the_matching_generation_test() ->
-    with_manager(fun() ->
+    with_audited_manager(doc([]), fun() ->
         RemovalRule = #{
             <<"application_id">> => 16777251,
             <<"command_code">> => 316,
@@ -172,7 +276,6 @@ policy_compilation_publishes_with_the_matching_generation_test() ->
             <<"remove_avps">> => [RemovalRule]
         },
         Candidate = (doc([]))#{
-            <<"schema_version">> => 3,
             <<"partners">> => [Partner],
             <<"roles">> => [
                 #{
@@ -182,7 +285,7 @@ policy_compilation_publishes_with_the_matching_generation_test() ->
                 }
             ]
         },
-        ?assertMatch({ok, #{outcome := applied, version := 2}}, opendsc_config:apply(1, Candidate)),
+        ?assertMatch({ok, #{outcome := applied, version := 2}}, audited_apply(1, Candidate)),
         {ok, Snapshot} = opendsc_config:snapshot(),
         ?assertEqual(
             #{{<<"home.example.net">>, 16777251} => proxy},
@@ -225,7 +328,7 @@ policy_compilation_publishes_with_the_matching_generation_test() ->
         },
         ?assertMatch(
             {error, #{outcome := rejected}},
-            opendsc_config:apply(2, Invalid)
+            audited_apply(2, Invalid)
         ),
         DuplicateOrigin = #{
             <<"origin_host">> => <<"node.origin.example">>, <<"node_type">> => <<"mme">>
@@ -238,12 +341,12 @@ policy_compilation_publishes_with_the_matching_generation_test() ->
                 }
             ]
         },
-        ?assertMatch({error, #{outcome := rejected}}, opendsc_config:apply(2, InvalidMapping)),
-        ?assertEqual({error, {version_conflict, 2}}, opendsc_config:apply(1, Candidate)),
+        ?assertMatch({error, #{outcome := rejected}}, audited_apply(2, InvalidMapping)),
+        ?assertEqual({error, {version_conflict, 2}}, audited_apply(1, Candidate)),
         ?assertEqual(Snapshot, persistent_term:get(?KEY)),
         ?assertMatch(
             {ok, #{version := 3, rollback_source := 1}},
-            opendsc_config:rollback(2, 1)
+            audited_rollback(2, 1)
         ),
         {ok, RolledBack} = opendsc_config:snapshot(),
         ?assertEqual(3, maps:get(version, RolledBack)),
@@ -252,7 +355,7 @@ policy_compilation_publishes_with_the_matching_generation_test() ->
     end).
 
 replay_trace_matches_versions_test() ->
-    with_manager(fun() ->
+    with_audited_manager(doc([]), fun() ->
         Trace = [{apply, [<<"a.example.net">>]}, invalid, {apply, [<<"b.example.net">>]}, stale],
         Result = replay(Trace),
         ?assertEqual([1, 2, 3], lists:sort(maps:keys(Result))),
@@ -300,7 +403,7 @@ replay(Trace) ->
 
 step({apply, Realms}, Acc) ->
     {ok, #{version := V}} = opendsc_config:snapshot(),
-    case opendsc_config:apply(V, doc(Realms)) of
+    case audited_apply(V, doc(Realms)) of
         {ok, #{version := New}} ->
             {ok, #{routing := Routing, version := New}} = opendsc_config:snapshot(),
             ?assertEqual(New, published_version()),
@@ -313,13 +416,13 @@ step(invalid, Acc) ->
     Bad = (doc([<<"z.example.net">>]))#{
         <<"routes">> => [#{<<"realm">> => <<"z">>, <<"peer_id">> => <<"missing">>}]
     },
-    ?assertMatch({error, #{outcome := rejected}}, opendsc_config:apply(V, Bad)),
+    ?assertMatch({error, #{outcome := rejected}}, audited_apply(V, Bad)),
     ?assertEqual(Before, persistent_term:get(?KEY)),
     Acc;
 step(stale, Acc) ->
     {ok, #{version := V} = Before} = opendsc_config:snapshot(),
     ?assertEqual(
-        {error, {version_conflict, V}}, opendsc_config:apply(V + 100, doc([<<"s.example.net">>]))
+        {error, {version_conflict, V}}, audited_apply(V + 100, doc([<<"s.example.net">>]))
     ),
     ?assertEqual(Before, persistent_term:get(?KEY)),
     Acc.
@@ -337,20 +440,44 @@ published_version() -> maps:get(version, persistent_term:get(?KEY)).
 
 doc(Realms) ->
     #{
-        <<"schema_version">> => 2,
+        <<"schema_version">> => 1,
         <<"peers">> => [
             #{
                 <<"id">> => <<"out">>,
-                <<"origin_host">> => <<"out.example.net">>,
-                <<"origin_realm">> => <<"example.net">>,
+                <<"diameter_host">> => <<"out.example.net">>,
+                <<"diameter_realm">> => <<"example.net">>,
                 <<"direction">> => <<"outbound">>,
                 <<"address">> => <<"127.0.0.2">>,
                 <<"local_address">> => <<"127.0.0.1">>,
+                <<"local_port">> => 0,
                 <<"port">> => 3869
             }
         ],
         <<"routes">> => [#{<<"realm">> => R, <<"peer_id">> => <<"out">>} || R <- Realms]
     }.
+
+audited_apply(ExpectedVersion, Document) ->
+    Token = get({?MODULE, audit_token}),
+    Users = get({?MODULE, audit_users}),
+    command_result(
+        opendsc_config:command(
+            Token,
+            {apply, ExpectedVersion, Document#{<<"management_users">> => Users}}
+        )
+    ).
+
+audited_rollback(ExpectedVersion, TargetVersion) ->
+    command_result(
+        opendsc_config:command(
+            get({?MODULE, audit_token}),
+            {rollback, ExpectedVersion, TargetVersion}
+        )
+    ).
+
+command_result({error, #{reason := Reason, operation_id := Id}}) when is_binary(Id) ->
+    {error, Reason};
+command_result(Result) ->
+    Result.
 
 default_bootstrap() ->
     #{
@@ -359,14 +486,44 @@ default_bootstrap() ->
         }
     }.
 
-with_manager(Fun) ->
+with_audited_manager(Document, Fun) ->
+    Token = base64:encode(crypto:strong_rand_bytes(32), #{mode => urlsafe, padding => false}),
+    Digest = binary:encode_hex(crypto:hash(sha256, Token), lowercase),
+    Users = [
+        #{
+            <<"user_id">> => <<"admin">>,
+            <<"role">> => <<"administrator">>,
+            <<"enabled">> => true,
+            <<"tokens">> => [
+                #{<<"token_id">> => <<"seed">>, <<"token_digest">> => Digest, <<"created_at">> => 1}
+            ]
+        }
+    ],
+    with_manager(Document#{<<"management_users">> => Users}, fun() ->
+        {ok, Audit} = opendsc_audit:start_link(#{
+            write => fun(_, _, _) -> ok end,
+            recover => fun(_) -> {ok, []} end,
+            sequence => opendsc_audit:sequence_test()
+        }),
+        put({?MODULE, audit_token}, Token),
+        put({?MODULE, audit_users}, Users),
+        try
+            Fun()
+        after
+            erase({?MODULE, audit_token}),
+            erase({?MODULE, audit_users}),
+            ok = gen_server:stop(Audit)
+        end
+    end).
+
+with_manager(Seed, Fun) ->
     opendsc_config_test_support:with_alarm_stub(fun() ->
         opendsc_config_test_support:with_fixture("/tmp", fun(#{directory := Directory} = Fixture) ->
             Primary = maps:get(peers_file, Fixture),
             StateDir = maps:get(config_state_dir, Fixture),
             ReleaseRoot = filename:join(Directory, "release"),
             ok = file:make_dir(ReleaseRoot),
-            ok = opendsc_config_test_support:write_document(Fixture, doc([])),
+            ok = opendsc_config_test_support:write_document(Fixture, Seed),
             {ok, Bootstrap} = opendsc_config:bootstrap(#{
                 origin_host => <<"opendsc.example.net">>,
                 origin_realm => <<"example.net">>,

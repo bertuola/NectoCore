@@ -2,9 +2,29 @@
 
 ## Status
 
-Accepted design, 2026-11-10, with explicit user approval of endpoint migration.
-The topology proof and focused production-path tests pass; complete F10
+Accepted dedicated-endpoint design, 2026-11-10. The initial-deployment
+decision below supersedes the earlier endpoint migration requirement.
+The topology proof and focused production-path tests pass. Complete F10
 implementation verification and deployment acceptance remain outstanding.
+
+## Revision: peer-local endpoint definitions (2026-11-22)
+
+The user retained one dedicated endpoint per inbound peer but requested
+local addresses and ports in operational peer definitions for both
+directions. The first supported release permits outbound local port 0 for an
+ephemeral port and makes peer endpoint changes warm. No reset to schema 1 is
+required; the current development implementation uses that number. It starts
+from fresh configuration; earlier development formats are not migrated.
+The cold bootstrap catalogue, migration and spare-capacity decisions
+below are historical and superseded.
+Shared listeners, private OTP APIs and protocol reimplementation remain
+unapproved. See the [revised F10 plan](../../specs/010-runtime-configuration/plan.md)
+and [transition contract](../../specs/010-runtime-configuration/contracts/peer-transitions.md).
+The peer-local transport, audited warm mutation and rollback paths have focused
+passing production-path tests, including observed source ports, endpoint swaps,
+occupied-bind compensation and persistence retry. The original spike alone
+does not prove those behaviors, and the complete F10 acceptance gate remains
+open.
 
 ## Context
 
@@ -19,7 +39,7 @@ Stock Diameter transports expose no documented accepted-socket/association
 handoff suitable for both TCP and SCTP. Undocumented socket hooks, private
 peer messages or reimplementing framing/base protocol are not acceptable.
 
-## Decision
+## Historical decision
 
 Normalize existing bootstrap listeners into a cold catalogue of identified
 transport/local-address-set/port/device endpoints. Each operational inbound
@@ -56,7 +76,7 @@ responses, endpoint reuse with a fresh Ref and wrong-endpoint identity
 rejection. This isolated proof uses no private OTP transport API.
 
 This resolves the topology-level public-API blocker, not full F10 acceptance.
-The cost is explicit per-peer inbound endpoint capacity and cold migration.
+The cost is explicit per-peer inbound endpoint capacity.
 After startup recovery changes, the warm selection passed 15/15 cases,
 including 100 generated steps and same-ID retry. Six SCTP cases passed 6/6,
 including runtime multihoming, parameter isolation, bind failure and

@@ -112,15 +112,19 @@ Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for
 | `sctp_local_addresses` | `transport.local_addresses` | Every local address of a multihomed SCTP association, when available. | `operational` |
 | `sctp_parameter_set` | `details.sctp_parameter_set` | Configured SCTP parameter-set name; default when omitted. | `operational` |
 | `sctp_remote_addresses` | `transport.remote_addresses` | Every remote address of a multihomed SCTP association, when available. | `operational` |
+| `sequence` | `details.sequence` | Positive per-node audit sequence; retained legacy records may omit it. | `operational` |
 | `service` | `service` | OpenDSC service identity. | `operational` |
 | `session_id` | `details.session_id` | Never emitted; raw Session-Id is prohibited. | `never_log` |
 | `session_id_hash` | `msg.session_id_hash` | Lowercase SHA-256 of Session-Id bytes, or null. | `derived_correlation` |
 | `setting` | `details.setting` | Bootstrap setting that failed validation. | `operational` |
 | `skipped` | `details.skipped` | Number of skipped peer entries. | `operational` |
+| `source` | `details.source` | Trusted local-origin marker or observed network source. | `operational` |
 | `source_schema_version` | `details.source_schema_version` | Input schema version. | `operational` |
 | `span_id` | `details.span_id` | Canonical lowercase hexadecimal OpenTelemetry span identifier. | `derived_correlation` |
 | `state` | `state` | State transition context object. | `operational` |
+| `subscriber_identifier` | `details.subscriber_identifier` | Never emitted as a raw subscriber identifier. | `subscriber_identifier` |
 | `subscriber_profile` | `details.subscriber_profile` | Never emitted; subscriber-profile data is prohibited. | `never_log` |
+| `target` | `details.target` | Bounded configuration or credential target identifier; no contents. | `operational` |
 | `target_schema_version` | `details.target_schema_version` | Current output schema version. | `operational` |
 | `timer_kind` | `connection.timer_kind` | OTP timer responsible for the retry. | `operational` |
 | `timing_kind` | `connection.timing_kind` | Exact or bounded timing classification. | `operational` |
@@ -1213,6 +1217,9 @@ A management request completed or failed; no request payload is emitted.
 | `operation_id` | `details.operation_id` | Random 32-character lowercase hexadecimal operation correlation ID; not a credential. | `derived_correlation` |
 | `reason` | `reason` | Bounded management failure or reconciliation category. | `operational` |
 | `result` | `details.result` | Bounded success, failed, denied, uncertain or pending result. | `operational` |
+| `sequence` | `details.sequence` | Positive per-node audit sequence; retained legacy records may omit it. | `operational` |
+| `source` | `details.source` | Trusted local-origin marker or observed network source. | `operational` |
+| `target` | `details.target` | Bounded configuration or credential target identifier; no contents. | `operational` |
 | `version` | `details.version` | Applicable positive F10 configuration version, or null when unavailable. | `operational` |
 
 ### `authorization.denied`
@@ -1232,6 +1239,9 @@ Management authorization denied an operation before its effect.
 | `operation_id` | `details.operation_id` | Random 32-character lowercase hexadecimal operation correlation ID; not a credential. | `derived_correlation` |
 | `reason` | `reason` | Bounded management failure or reconciliation category. | `operational` |
 | `result` | `details.result` | Bounded success, failed, denied, uncertain or pending result. | `operational` |
+| `sequence` | `details.sequence` | Positive per-node audit sequence; retained legacy records may omit it. | `operational` |
+| `source` | `details.source` | Trusted local-origin marker or observed network source. | `operational` |
+| `target` | `details.target` | Bounded configuration or credential target identifier; no contents. | `operational` |
 | `version` | `details.version` | Applicable positive F10 configuration version, or null when unavailable. | `operational` |
 
 ### `audit.intent`
@@ -1251,6 +1261,9 @@ A privileged management operation requested durable admission; publication alone
 | `operation_id` | `details.operation_id` | Random 32-character lowercase hexadecimal operation correlation ID; not a credential. | `derived_correlation` |
 | `reason` | `reason` | Bounded management failure or reconciliation category. | `operational` |
 | `result` | `details.result` | Bounded success, failed, denied, uncertain or pending result. | `operational` |
+| `sequence` | `details.sequence` | Positive per-node audit sequence; retained legacy records may omit it. | `operational` |
+| `source` | `details.source` | Trusted local-origin marker or observed network source. | `operational` |
+| `target` | `details.target` | Bounded configuration or credential target identifier; no contents. | `operational` |
 | `version` | `details.version` | Applicable positive F10 configuration version, or null when unavailable. | `operational` |
 
 ### `audit.outcome`
@@ -1270,6 +1283,9 @@ A privileged management operation recorded its bounded result; publication alone
 | `operation_id` | `details.operation_id` | Random 32-character lowercase hexadecimal operation correlation ID; not a credential. | `derived_correlation` |
 | `reason` | `reason` | Bounded management failure or reconciliation category. | `operational` |
 | `result` | `details.result` | Bounded success, failed, denied, uncertain or pending result. | `operational` |
+| `sequence` | `details.sequence` | Positive per-node audit sequence; retained legacy records may omit it. | `operational` |
+| `source` | `details.source` | Trusted local-origin marker or observed network source. | `operational` |
+| `target` | `details.target` | Bounded configuration or credential target identifier; no contents. | `operational` |
 | `version` | `details.version` | Applicable positive F10 configuration version, or null when unavailable. | `operational` |
 
 ### `audit.reconciled`
@@ -1289,5 +1305,8 @@ A pending management audit operation was reconciled or explicitly remains unreso
 | `operation_id` | `details.operation_id` | Random 32-character lowercase hexadecimal operation correlation ID; not a credential. | `derived_correlation` |
 | `reason` | `reason` | Bounded management failure or reconciliation category. | `operational` |
 | `result` | `details.result` | Bounded success, failed, denied, uncertain or pending result. | `operational` |
+| `sequence` | `details.sequence` | Positive per-node audit sequence; retained legacy records may omit it. | `operational` |
+| `source` | `details.source` | Trusted local-origin marker or observed network source. | `operational` |
+| `target` | `details.target` | Bounded configuration or credential target identifier; no contents. | `operational` |
 | `version` | `details.version` | Applicable positive F10 configuration version, or null when unavailable. | `operational` |
 

@@ -89,3 +89,20 @@ F1 provides startup-only configuration, inbound/outbound peer connections,
 capabilities admission, bounded shutdown, and payload-free structured logs.
 F3 routing, F5 alarms, F7 synthetic/loopback acceptance, F11 lifecycle, F13
 backends and F15 management remain in progress; F16 and F17 remain future work.
+
+## Running the local shell on Linux
+
+The default `rebar3 shell` starts the core application, not the separately
+built management application. Before starting it, configure the paths and
+listeners in `config/sys.config` for the local host. In particular, provision
+the `alarm_history_path` parent directory for the OpenDSC user with mode
+`0700`, and install the independently supervised disk sampler for that same
+history path using the installer in a built Linux release. Run the installer
+as the same OS user that will run the shell. A working systemd user manager
+and bus are required; see [F5 deployment](deployment.md#f5-alarm-management)
+for the installation command and prerequisites.
+
+`disk_supervision_unavailable` with `service_unavailable` means that the
+sampler socket is missing or the service cannot be contacted. Check the
+per-history systemd user unit and its journal before retrying. The shell
+fails closed rather than running without disk supervision.

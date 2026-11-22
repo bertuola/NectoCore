@@ -497,7 +497,7 @@ configuration_files(Config) ->
     ),
     %% An unprotected primary location is a bounded bootstrap failure that
     %% restores the logger, so a corrected configuration can start afterwards.
-    ok = file:write_file(File, json:encode(#{<<"schema_version">> => 2, <<"peers">> => []})),
+    ok = file:write_file(File, json:encode(#{<<"schema_version">> => 1, <<"peers">> => []})),
     Shared = filename:join(private_root(), "shared"),
     ok = file:make_dir(Shared),
     ok = file:change_mode(Shared, 8#777),
@@ -719,9 +719,8 @@ shutdown_failure(Config, Mode) ->
 occupied_listener(Config) ->
     setup(Config, []),
     {Address, Family} = endpoint(Config),
-    {ok, L} = gen_tcp:listen(0, [Family, {ip, Address}, {active, false}]),
-    {ok, {_, Port}} = inet:sockname(L),
-    ok = application:set_env(opendsc, listen_port, Port),
+    {ok, Port} = application:get_env(opendsc, listen_port),
+    {ok, L} = gen_tcp:listen(Port, [Family, {ip, Address}, {active, false}]),
     try
         ?assertMatch({error, _}, opendsc:start()),
         ?assertEqual(undefined, whereis(opendsc_service))
@@ -1859,8 +1858,8 @@ configuration_snapshot(Config) ->
 peer(Host) ->
     #{
         <<"id">> => Host,
-        <<"origin_host">> => Host,
-        <<"origin_realm">> => <<"example.net">>,
+        <<"diameter_host">> => Host,
+        <<"diameter_realm">> => <<"example.net">>,
         <<"direction">> => <<"inbound">>,
         <<"address">> => <<"127.0.0.1">>,
         <<"local_address">> => <<"127.0.0.1">>
@@ -2247,8 +2246,8 @@ assert_peer_enabled_in_export(Version, Enabled) ->
 configured_inbound(Config) ->
     Peer = #{
         <<"id">> => <<"in">>,
-        <<"origin_host">> => <<"in.example.net">>,
-        <<"origin_realm">> => <<"example.net">>,
+        <<"diameter_host">> => <<"in.example.net">>,
+        <<"diameter_realm">> => <<"example.net">>,
         <<"direction">> => <<"inbound">>,
         <<"address">> => maps:get(<<"address">>, peer(<<"in.example.net">>, Config)),
         <<"local_address">> => maps:get(<<"local_address">>, peer(<<"in.example.net">>, Config))
@@ -2295,7 +2294,7 @@ setup(Config, Peers) ->
     {Address, Family} = endpoint(Config),
     AddressText = list_to_binary(inet:ntoa(Address)),
     Port = free_port(Address, Family),
-    %% F10 opens one dedicated listener per assigned inbound peer (ADR-0011).
+    %% F10 opens one dedicated listener per inbound peer.
     %% The first inbound peer keeps the primary endpoint, so cases that read
     %% listen_port still reach it; every further inbound peer gets its own
     %% endpoint, resolved by connect/2 through peer_port/2. A case without an
@@ -2308,22 +2307,22 @@ setup(Config, Peers) ->
         end,
     {Assigned, Listeners, Ports} = lists:foldl(
         fun
-            (#{<<"direction">> := <<"inbound">>} = P, {Ps, Ls, Map}) when
-                not is_map_key(<<"listener_id">>, P)
-            ->
-                Host = maps:get(<<"origin_host">>, P, undefined),
+            (#{<<"direction">> := <<"inbound">>} = P, {Ps, Ls, Map}) ->
+                Host = maps:get(<<"diameter_host">>, P, undefined),
                 case maps:size(Map) of
                     0 ->
-                        {[P#{<<"listener_id">> => <<"tcp-primary">>} | Ps], Ls, Map#{Host => Port}};
+                        {[P#{<<"local_port">> => Port} | Ps], Ls, Map#{Host => Port}};
                     N ->
                         Id = <<"peer-", (integer_to_binary(N))/binary>>,
                         Extra = free_port(Address, Family),
                         {
-                            [P#{<<"listener_id">> => Id} | Ps],
+                            [P#{<<"local_port">> => Extra} | Ps],
                             [#{id => Id, addresses => [AddressText], port => Extra} | Ls],
                             Map#{Host => Extra}
                         }
                 end;
+            (#{<<"direction">> := <<"outbound">>} = P, {Ps, Ls, Map}) ->
+                {[P#{<<"local_port">> => 0} | Ps], Ls, Map};
             (P, {Ps, Ls, Map}) ->
                 {[P | Ps], Ls, Map}
         end,
@@ -2332,7 +2331,7 @@ setup(Config, Peers) ->
     ),
     persistent_term:put({?MODULE, peer_ports}, Ports),
     ok = file:write_file(
-        File, json:encode(#{<<"schema_version">> => 2, <<"peers">> => lists:reverse(Assigned)})
+        File, json:encode(#{<<"schema_version">> => 1, <<"peers">> => lists:reverse(Assigned)})
     ),
     ok = file:change_mode(File, 8#600),
     lists:foreach(

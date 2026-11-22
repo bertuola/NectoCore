@@ -13,7 +13,7 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
   @operator String.duplicate("o", 43)
   @actor %{user_id: "admin", token_id: "admin-token", role: :administrator}
   @document %{
-    "schema_version" => 6,
+    "schema_version" => 1,
     "peers" => [
       %{
         "id" => "existing",
@@ -21,6 +21,9 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
         "diameter_realm" => "test",
         "direction" => "inbound",
         "enabled" => false,
+        "address" => "127.0.0.2",
+        "local_address" => "127.0.0.1",
+        "local_port" => 3868,
         "local_identity" => "node.test"
       }
     ],
@@ -145,7 +148,8 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
                send(caller, {:journal, name, fields})
                :ok
              end,
-             recover: fn _ -> {:ok, []} end
+             recover: fn _ -> {:ok, []} end,
+             sequence: OpenDSC.Management.TestServices.audit_sequence()
            }
          ]},
       restart: :temporary
@@ -225,6 +229,9 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
                "diameter_realm" => "test",
                "direction" => "inbound",
                "enabled" => true,
+               "address" => "127.0.0.2",
+               "local_address" => "127.0.0.1",
+               "local_port" => 3868,
                "local_identity" => "node.test"
              }
            ]
@@ -480,7 +487,7 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
 
   test "peer HTTP denials, stale versions and invalid inputs never bypass the common boundary" do
     for {method, path, body} <- [
-          {:post, "/v1/peers", %{}},
+          {:post, "/v1/peers", []},
           {:delete, "/v1/peers/existing", nil},
           {:put, "/v1/peers/existing/administrative-state", %{"enabled" => true}}
         ] do
@@ -489,10 +496,19 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
       end
 
       assert peer_request(method, path, @admin, body).status == 428
-      assert peer_request(method, path, @admin, body, [{"if-match", ~s("4")}]).status == 412
     end
 
     refute_received {:update, _, _, _}
+
+    for {method, path, body} <- [
+          {:post, "/v1/peers", hd(@document["peers"])},
+          {:delete, "/v1/peers/existing", nil},
+          {:put, "/v1/peers/existing/administrative-state", %{"enabled" => true}}
+        ] do
+      assert peer_request(method, path, @admin, body, [{"if-match", ~s("4")}]).status == 412
+    end
+
+    assert peer_request(:post, "/v1/peers", @admin, [], [{"if-match", ~s("5")}]).status == 400
 
     assert peer_request(
              :put,
@@ -609,7 +625,16 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
        }}
 
     Agent.update(Provider, &Map.put(&1, :result, rejected))
-    reply = peer_request(:post, "/v1/peers", @admin, %{}, [{"if-match", ~s("5")}])
+
+    reply =
+      peer_request(
+        :post,
+        "/v1/peers",
+        @admin,
+        hd(@document["peers"]),
+        [{"if-match", ~s("5")}]
+      )
+
     assert reply.status == 422
     assert JSON.decode!(reply.resp_body)["code"] == "invalid_input"
     assert JSON.decode!(reply.resp_body)["current_version"] == 5
@@ -618,7 +643,16 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
       {:ok, %{outcome: :applied, version: 6, persisted: false, secret: "synthetic-private"}}
 
     Agent.update(Provider, &Map.put(&1, :result, result))
-    reply = peer_request(:post, "/v1/peers", @admin, %{}, [{"if-match", ~s("5")}])
+
+    reply =
+      peer_request(
+        :post,
+        "/v1/peers",
+        @admin,
+        hd(@document["peers"]),
+        [{"if-match", ~s("5")}]
+      )
+
     assert reply.status == 200
 
     assert Map.keys(JSON.decode!(reply.resp_body)) |> Enum.sort() ==

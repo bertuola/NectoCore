@@ -1,5 +1,42 @@
 # F10 validation guide
 
+## Pending peer-local endpoint revision
+
+The current development implementation uses schema 1; a reset to that number
+is no longer required. Decoding, fresh startup, peer-local socket construction,
+audited warm mutations, rollback and persistence retry have focused passing
+regressions. Whole-feature implementation verification and deployment
+acceptance remain incomplete.
+Older results below describe the schema-6 catalogue design and do not validate
+the new behavior. The first release starts from scratch and has no supported
+previous release to downgrade to. The core-owned audited local command
+boundary is implemented and exercised by focused regressions; full audit
+acceptance remains open.
+Initial authenticated administration requires a protected seed with an
+enabled administrator and unrevoked credential; an empty authority starts
+read-only and has no unauthenticated runtime provisioning shortcut.
+Before claiming acceptance, use private per-test fixtures and
+synthetic loopback peers to verify: fresh supported primary/history/LKG and
+explicit rejection of unsupported or old-shaped inputs; inbound
+endpoint addition and replacement without restart; independent unchanged
+peers; outbound fixed source port and port 0; TCP and supported SCTP;
+conflicting/occupied binds; failed-action compensation and fatal restoration;
+and persistence, restart, rollback and management export/import round trips.
+Verify audit admission before local and management mutation effects. The next
+release must test N/N-1 coexistence and downgrade against this released baseline.
+Observe actual socket addresses/ports, not just accepted configuration.
+Run the Build-phase fast tier with the pinned toolchain; unavailable SCTP is
+an explicit gap. Do not modify real host services or production directories.
+
+The initial supported baseline has no preceding supported release or N/N-1
+test. Its intended reproducible artifact is the pinned Linux release built
+under `_build/default/rel/opendsc` and published by the release procedure.
+No release identifier exists yet: record the eventual tag, source revision,
+artifact SHA-256 and pinned toolchain when published. Retain representative
+released-format primary, history and LKG fixtures with TCP/SCTP endpoints, fixed and
+ephemeral ports and protected management authority for the next release's
+upgrade and downgrade tests. This revision's upgrade class is rolling restart.
+
 Required F10 acceptance uses local synthetic/loopback peer regressions and
 repository gates. External Diameter implementation/version observations below
 are optional or historical evidence and are not an acceptance requirement.
@@ -11,11 +48,11 @@ are optional or historical evidence and are not an acceptance requirement.
 resolves the shared-inbound topology blocker. The standalone topology suite,
 isolated test support and guard feasibility model exist and pass. Strict
 schema, registry-generation, durable-store, observability and real-node CT
-assertions are authored. T020 now integrates the manager, guard, registry,
-alarms and Diameter service at startup/shutdown, with schema-2 bootstrap and
-default-deny dispatch. Runtime mutation, warm peer changes and startup paths are present, but
-persistence recovery and full F10 acceptance remain incomplete. Missing or
-unexecuted suites are not passing evidence.
+assertions are authored. Startup uses schema-1 peer-local configuration and
+default-deny dispatch. Focused warm-change, rollback, persistence retry, SCTP
+and route-snapshot regressions pass; persistence/recovery integration, audit
+acceptance and the full F10 gate remain incomplete. Missing or unexecuted
+suites are not passing evidence.
 
 Use Linux, exact OTP 29.1.2/rebar3 3.28.0, an unprivileged test identity,
 private per-suite files and synthetic loopback peers. Fatal-stop tests must
@@ -44,6 +81,126 @@ OpenDSC service or implement the manager/admission/compensation.
 Independent interoperability, production coverage and F10 acceptance remain open.
 
 ## Implementation evidence
+
+On 2026-11-22, pinned focused implementation checks passed:
+
+- Audit codec 14/14, audit reader 11/11 and Elixir audit wrapper 6/6.
+- Seeded valid and invalid local `opendsc_config:command/2` EUnit cases.
+- REST route mutation and audit-outage fail-closed integration cases.
+- Peer intent-before-transport-before-outcome ordering in the native fixture.
+- The final correlated-error snapshot-test updates passed `rebar3 fmt --check`
+  and `rebar3 eunit --module=opendsc_audit_tests,opendsc_audit_codec_tests,opendsc_config_snapshot_tests`.
+- `rebar3 ct --suite=test/config/opendsc_config_SUITE --case=local_apply_requires_synchronized_audit`
+  passed 1/1, confirming the local typed command's synchronized intent and
+  outcome around the configuration effect.
+- Isolated CT cases also pass 1/1 for seeded administrator authentication,
+  final-administrator denial, invalid credentials, failed intent, uncertain
+  failed outcome, direct-mutation refusal, the schema-1 audit gate, endpoint
+  replacement, occupied-bind rollback and candidate fencing. The full
+  `opendsc_config_SUITE` remains red at 21 passed / 42 failed; warm fatal
+  restoration, persistence, rollback and recovery are not accepted.
+- `cd management && mix test test/core_services_integration_test.exs` passes
+  41/41, including REST/CLI parity, correlated audited results and the single
+  native transaction path.
+- The routing suite's `role_mapping_wire_audit` case passed 1/1 after its
+  fixture was changed to share one prepared snapshot between the service and
+  manager. The full routing suite is not accepted: 23 passed, 4 failed on
+  `audit_unavailable` route mutations, and 25 were automatically skipped.
+- On the same pinned runtime, `rebar3 eunit --module=opendsc_registry_tests`
+  passed 90/90; `rebar3 ct --suite=test/transport/opendsc_service_listener_SUITE`
+  passed 15/15; and the SCTP `outbound_fixed_source_port` and
+  `multihomed_inbound` selectors each passed 1/1 with kernel SCTP available.
+- The F10 lifecycle selectors `schema1_audited_endpoint_replacement`,
+  `schema1_audited_occupied_endpoint` and `schema1_audited_candidate_fenced`
+  passed 1/1 each. This validates known-failure compensation and candidate
+  fencing, but not fail-closed behavior when restoration itself fails.
+
+A subsequent 2026-11-22 rerun closes that focused warm-restoration gap. The
+audited inverse-failure case demonstrated that a synchronous `init:stop/1`
+request could prevent the guard enforcer from reaching its hard-exit deadline.
+The guard now requests graceful shutdown asynchronously while retaining its
+independent deadline owner. On OTP 29.1.2:
+
+- `rebar3 fmt --check` passed.
+- `rebar3 eunit --module=opendsc_config_guard_tests` passed **22/22**.
+- `rebar3 ct --suite=test/config/opendsc_config_SUITE --case=schema1_audited_endpoint_replacement,schema1_audited_occupied_endpoint,schema1_audited_candidate_fenced,schema1_audited_inverse_failure`
+  passed **4/4**. The fatal case confirms dispatch is fenced and the disposable
+  node exits nonzero before success can be reported.
+
+This closes T103's focused warm-failure evidence, not the remaining T106 work
+or full F10 acceptance. The full `opendsc_config_SUITE`, fast tier, and
+persistence/recovery gates remain incomplete.
+
+The SCTP suite now uses the schema-1 peer-local document and an authenticated
+audited command for its manager-driven warm lifecycle case. On OTP 29.1.2 with
+kernel SCTP available, formatting passed and
+`rebar3 ct --suite=test/transport/opendsc_sctp_SUITE --case=runtime_multihomed_peers,outbound_cer,outbound_fixed_source_port,multihomed_inbound`
+passed **4/4**. This verifies observed multihomed local/remote addresses,
+ephemeral and fixed outbound source ports, a manager-driven warm peer removal
+and replacement, occupied-bind compensation without a version change, and
+continued operation of an unaffected peer. This closes T101's focused SCTP
+coverage; it does not close T106 or full F10 acceptance.
+
+On OTP 29.1.2, `rebar3 fmt --check` passed and the focused warm lifecycle
+command
+`rebar3 ct --suite=test/config/opendsc_config_SUITE --case=schema1_audited_endpoint_replacement,schema1_audited_endpoint_swap,schema1_audited_occupied_endpoint,schema1_audited_candidate_fenced,schema1_audited_inverse_failure,warm_step_failures`
+passed **6/6**. It verifies deterministic retirement of both endpoints before
+a port swap, stage-before-commit fencing, known-failure restoration of the
+previous endpoint/version, compensation at each forward action, and fatal
+handling when restoration is unprovable. This closes T106's focused lifecycle
+evidence; the full configuration suite, persistence/recovery gates and fast
+tier remain incomplete.
+
+On OTP 29.1.2, the focused schema-1 audited persistence regressions
+`rebar3 ct --suite=test/config/opendsc_config_SUITE --case=storage_failure_warm,peer_endpoint_stale_retry`
+passed **2/2**. A failed primary publication leaves the changed endpoint and
+active version in service, reports `persisted := false`, raises the persistence
+alarm and later persists without reapplying the change. A second endpoint
+change applied before the delayed retry becomes the durable latest version;
+the stale retry does not overwrite it, and the alarm clears after durability.
+T108/T109 focused evidence is complete; full F10 acceptance is not.
+
+On OTP 29.1.2, `rebar3 eunit --module=opendsc_config_manager_tests` passed
+**34/34**, including the schema-1 peer-local rollback normalization/provenance
+case. `rebar3 ct --suite=test/config/opendsc_config_SUITE --case=schema1_audited_endpoint_rollback`
+passed **1/1**: rollback restored the actual retained endpoint under a new
+version, an occupied target port compensated to the unchanged active version,
+and corrupt or unsupported retained artifacts were rejected without changing
+the active snapshot. T114/T115 focused rollback evidence is complete; F10
+acceptance remains incomplete.
+
+On OTP 29.1.2, `rebar3 eunit --module=opendsc_config_snapshot_tests` passed
+**13/13**, and
+`rebar3 ct --suite=test/routing/opendsc_routing_SUITE --case=role_mapping_wire_audit,hot_apply_routes`
+passed **2/2**. The live route mutation fixture now seeds an administrator and
+native audit owner, so the route assertions execute through the authenticated
+command path: requests observe the committed route, an invalid candidate leaves
+the route unchanged, and forbidden peers receive no request. The complete
+routing suite has not been rerun; these results close T117's focused gate only.
+
+In `management/`, `mix format --check-formatted` passed and
+`mix test test/native_configuration_resources_test.exs test/core_services_integration_test.exs test/openapi_test.exs`
+passed **75 tests**. The focused set exercises peer-local REST listing,
+configuration export, add/validation flows, and native audited command parity.
+T119's management projection evidence is complete; the full management fast
+tier remains part of T121.
+
+The complete audit owner suite completed 27 cases without assertion failures,
+with 3 recovery-process cases cancelled by test-process timeouts. These are
+not acceptance evidence, and the full pinned fast tier remains incomplete.
+
+On 2026-11-22, pinned OTP 29.1.2 focused checks passed: formatting, compile,
+xref, 207 EUnit tests across registry/store/backup/fixture/transit modules,
+15 listener CT cases, 8 schema-1 startup/recovery/relay CT cases and all 11
+backup CT cases. The listener suite exercised real SCTP, including multihomed
+admission, occupied-bind recovery and service-level replacement. These do not
+prove manager-driven warm updates or audit admission.
+
+The fast product EUnit command from `fast.yml` was also run before the latest
+fixture updates: 1,075 tests, 109 failures and 8 cancellations, mostly from
+historical schema/listener fixtures and unavailable schema-1 mutations. The
+affected store, backup, fixture and transit modules subsequently pass focused
+reruns; the full fast tier has not been rerun or accepted.
 
 On 2026-11-10, T001 was rerun on OTP **29.1.2**, ERTS **17.1.1** and
 rebar3 **3.28.0**, using the topology command below and
@@ -1704,3 +1861,68 @@ catalogue, README and strict ExDoc pass on pinned OTP 29.1.2/rebar3 3.28.0.
 T072 is closed on the existing 22-FR/12-SC/20-scenario reconciliation and
 their local synthetic evidence. F10 is accepted for the project acceptance
 scope; independent interoperability remains optional.
+
+## 2026-11-22 initial F10 fast-tier attempt (before fixture updates)
+
+On pinned OTP 29.1.2/rebar3 3.28.0, `rebar3 fmt --check`, `rebar3 compile`
+and `rebar3 xref` passed. The fast EUnit command
+`rebar3 eunit --dir=test/alarms/core,test/alarms/disk,test/alarms/history,test/config,test/diameter,test/lifecycle,test/logging,test/observability,test/peer,test/routing,test/support,test/transport`
+reported 1154 tests, 16 failures and 4 cancellations before the current
+fixture updates. Subsequent focused runs show remaining failures in
+`opendsc_config_tests`: direct mutations still need to use the audited command
+path, and legacy migration expectations still conflict with schema-1
+unsupported-input behavior. The full Common Test groups were not reached in
+that chained attempt.
+
+The management dependency lock check, formatter and warnings-as-errors
+compile passed. Full management `mix test --warnings-as-errors` reported
+418/419 tests; the lone logger-capture test passed when run by itself. This is
+not fast-tier acceptance evidence. The required complete EUnit/CT and clean
+management test runs remain outstanding; F10 remains incomplete.
+
+## 2026-11-22 fast-tier rerun after audit-boundary work
+
+On pinned OTP 29.1.2/rebar3 3.28.0, `escript scripts/check_otp.escript` and
+`rebar3 version` confirmed the required runtime. The core formatting, compile
+and xref sequence passed:
+
+<!-- example: illustrative; executed Build-phase core validation -->
+```sh
+rebar3 fmt --check
+rebar3 compile
+rebar3 xref
+```
+
+The product EUnit and Common Test selectors from the fast workflow were then
+run:
+
+<!-- example: illustrative; executed product fast-tier test selectors -->
+```sh
+rebar3 eunit --dir=test/alarms/core,test/alarms/disk,test/alarms/history,test/config,test/diameter,test/lifecycle,test/logging,test/observability,test/peer,test/routing,test/support,test/transport
+rebar3 ct --dir=test/config,test/diameter,test/lifecycle,test/peer,test/observability,test/routing,test/transport
+```
+
+EUnit exited 1 with **1,198 tests, 33 failures and 4 cancellations**.
+The failures are concentrated in `opendsc_config_tests`, where older tests
+expect direct actorless mutations or legacy migration behavior that conflicts
+with the audited command boundary and current explicit-rejection contract.
+Common Test exited 1 with **427 passed, 64 failed and 28 skipped**. Failures
+include F10 lifecycle cases and cross-feature mutation tests still using the
+actorless API; no routing, admission, privacy or protocol assertions were
+removed or weakened.
+
+The management fast checks passed from `management/`:
+
+<!-- example: illustrative; executed Build-phase management validation -->
+```sh
+mix deps.get --check-locked
+mix format --check-formatted
+mix compile --warnings-as-errors
+mix test --warnings-as-errors
+```
+
+The final command passed **419 tests** (26 properties and 393 ExUnit tests).
+`/usr/bin/tshark` is available. The Build-phase fast tier is still incomplete
+because product EUnit and Common Test fail; T121 and T128 remain open.
+Configuration migration is not required. Unsupported legacy inputs must be
+rejected without converting or altering their source artifacts.

@@ -5,31 +5,83 @@
 **Input**: [F10 refinement](../../docs/increments/F10.md), the six recorded
 user decisions, and the requested `opendsc_config` single-writer design.
 
+## Approved revision: peer-local endpoints (2026-11-22)
+
+**Status: partially implemented; acceptance not validated.** This section and the
+updated [specification](spec.md), [model](data-model.md) and
+[peer contract](contracts/peer-transitions.md) supersede earlier references
+below to a cold listener catalogue, old schemas and legacy migration.
+Historical test results and completed task records remain evidence only for
+the old topology and do not establish this revision's acceptance.
+
+1. **Fresh schema:** Support a versioned format with required peer-local
+   addresses and `local_port`; outbound 0 means ephemeral, and outbound
+   `port` remains remote. No legacy import or bootstrap listener catalogue is
+   required. Reject unversioned input, unsupported schema numbers, old-only
+   fields, missing endpoints and overlapping inbound binds. A reset to schema 1
+   is not required; the present development implementation happens to use it.
+2. **Runtime ownership:** Change schema validation, config store/export and
+   snapshot preparation, registry staging/admission and service transport
+   planning to carry complete peer-local endpoints. Keep one dedicated OTP
+   listen Ref per inbound peer and bind outbound TCP/SCTP using supported
+   socket options. Do not introduce a shared acceptor or private OTP API.
+3. **Warm transaction:** Retire and join replaced refs before installing
+   conflicting new endpoints; validate actual socket startup. Preserve old
+   intent in inverse records, keep candidate traffic fenced until commit,
+   compensate on bind or other failures, and fail closed when restoration
+   cannot be verified. Unaffected peers remain connected and usable.
+4. **Contract and upgrade:** Update management/OpenAPI peer resources and
+   backup/restore handling, bootstrap/sample configuration, operational docs,
+   ADR and fresh-install guidance. All mutations, including local API calls, must
+   use one attributable audited command path before effects; the core must not
+   depend on the management application. The typed core command boundary,
+   synchronized audit intent and one-use manager authorization are defined
+   in [configuration-api.md](contracts/configuration-api.md#audited-mutation-boundary).
+   Pre-provision the first administrator in protected initial configuration;
+   an empty authority can start but admits no runtime mutations. Activate
+   native audit independently of management without holding the config manager.
+   Never treat direct file edits as runtime apply. **Upgrade class: rolling
+   restart** for this incompatible schema/runtime change; the initial install
+   is fresh provisioning, not an upgrade or downgrade. The initial release has no earlier supported release or
+   downgrade target. Preserve its release artifact and fixtures as
+   the N-1 baseline for subsequent releases, which must each test
+   bidirectional compatibility and downgrade. If runtime or ETS state shape changes,
+   version it and provide the matching `code_change/3` conversion.
+5. **Test first:** Add focused schema and canonical storage tests, including
+   generated malformed inputs for the new endpoint validation paths,
+   then loopback TCP and supported SCTP integration tests for fixed and
+   ephemeral outbound ports, inbound port changes, endpoint conflicts,
+   unaffected peers, bind failure, compensation, rollback and restart/LKG.
+   Include malformed/unsupported inputs, backup/history and management
+   round trips. Run pinned OTP 29.1.2 fast-tier checks; report missing SCTP
+   or other unavailable prerequisites as gaps, not passes.
+
 ## Summary
 
 Design `opendsc_config` as the sole configuration-writing `gen_server`.
-Validate/migrate one JSON schema, prepare a coherent snapshot and action plan,
+Validate one JSON schema, prepare a coherent snapshot and action plan,
 perform recorded warm actions, then publish
 `persistent_term:put({opendsc, config}, Snapshot)` **after** all warm actions
 succeed. Persist only after commit. This ordering deliberately supersedes
 the publish-before-warm shorthand in project-plan section 9.1: publishing a
 failed candidate would contradict the user's committed-only decision.
 
-**Planning result: topology blocker resolved; ready for test-first task
-generation, not deployment.** The user approved dedicated inbound listener
-endpoints, preconfigured spare endpoints for warm additions, and one-time
-cold migration of shared endpoints. Each configured inbound peer owns a
-listen Ref, so public removal no longer affects another configured peer.
+**Planning result: topology blocker resolved; peer-local endpoint revision
+awaits test-first implementation and validation.** Each configured inbound
+peer owns a listen Ref, so public removal no longer affects another peer.
+The originally approved spare-endpoint catalogue and migration requirement
+are superseded as described above.
 The standalone pinned TCP/SCTP spike passes eight cases, retaining the
 negative shared-listener characterization. [Research R1](research.md#r1-shared-inbound-removal-is-a-hard-stop)
 and the [peer contract](contracts/peer-transitions.md) record the decision
 and limits of the proof. [ADR-0011](../../docs/adr/0011-f10-dedicated-inbound-listeners.md)
 is registered in ExDoc and the documentation inventory.
 
-The normative spec now records that explicit migration decision. No production
+The normative spec now records the fresh-deployment decision. No production
 module or pin changes are made here. Full manager admission/compensation,
-crash recovery, fatal shutdown and interoperability remain implementation
-acceptance gates; a route-only result is not F10. `setup-plan.sh` reports the
+crash recovery, fatal shutdown and local loopback interoperability remain
+implementation acceptance gates; external interoperability is optional.
+A route-only result is not F10. `setup-plan.sh` reports the
 feature context as BRANCH; actual Git checkout remains `main`.
 
 ## Technical Context
@@ -48,7 +100,8 @@ and independent last-known-good. No network state in snapshots or files.
 
 **Testing**: EUnit, loopback Common Test, PropEr and malformed-input tests.
 Author compensation, fatal-stop and persistence fault assertions before
-their production paths. Independent Diameter interoperability remains required.
+their production paths. Independent external Diameter interoperability is
+optional evidence, not an acceptance gate.
 
 **Target Platform**: Linux with the existing alarm manager and working file
 and directory sync. Other platforms fail explicitly rather than omit alarms.
@@ -67,8 +120,8 @@ no private OTP access, base-protocol reimplementation or F9 TLS activation.
 **Scale/Scope**: Single node, existing peers/realm/default routes and SCTP
 parameter sets; N=10 retained applied versions by default; retry=5000 ms.
 No new configuration-size or throughput promise. Existing field/expression
-bounds remain authoritative. Inbound peer capacity is the cold listener
-catalogue; no hidden fixed slot count. Outbound additions need no listen slot.
+bounds remain authoritative. The target design uses peer-local endpoints;
+no hidden fixed inbound slot count is introduced.
 
 ## Constitution Check
 
@@ -76,7 +129,7 @@ catalogue; no hidden fixed slot count. Outbound additions need no listen slot.
 | --- | --- | --- |
 | I-II: standards and public OTP base-protocol ownership | Original shared topology failed | Dedicated endpoints approved; stock TCP/SCTP public-operation spike 8/8 |
 | III-VI: one core application, explicit owners, no backend dependency | Pass by scope | Pass by design; config authority and lifecycle guard have distinct roles |
-| VII: one schema, snapshot, hot/warm/cold, history/rollback | Required | Design specified, including warm endpoint assignment and explicit cold migration |
+| VII: one schema, snapshot, hot/warm/cold, history/rollback | Required | Fresh versioned baseline and warm endpoint assignment specified; no legacy migration required |
 | VIII-IX, XV-XVI: bounded events, two major alarms, protected data | Required | Contracts specify definitions, failure/clear rules and privacy assertions |
 | X-XIII: refined increment, test-first, coverage and docs | Pass: increment/spec exist | Test-first sequence and documentation work explicit; no acceptance claimed |
 | XIV, XIX: exact runtime, governance and dependencies | Pass | Pins unchanged; no exception approved |
@@ -114,7 +167,7 @@ specs/010-runtime-configuration/
 <!-- example: illustrative; planned integration points; only the lifecycle spike suite exists -->
 ```text
 src/opendsc_config.erl                 single writer plus compatible pure facade
-src/config/opendsc_config_schema.erl   strict decoding, validation and migrations
+src/config/opendsc_config_schema.erl   strict decoding and validation
 src/config/opendsc_config_store.erl    private durable JSON publication
 src/config/opendsc_config_guard.erl    independent fatal lifecycle watchdog
 src/opendsc_app.erl                    bootstrap/startup-confirmation integration
@@ -165,7 +218,7 @@ alarm supervisor, Diameter service. Child start arguments carry bootstrap
 only, not a captured startup peer list. A restarted registry/service obtains
 the latest desired configuration, not stale supervisor arguments.
 
-Manager initialization loads/migrates/prepares primary or last-known-good,
+Manager initialization loads/validates/prepares primary or last-known-good,
 but does not publish an application-ready candidate before all children and
 resources succeed. Registry/service can obtain the prepared boot candidate
 without a registry-to-manager callback cycle. Admission defaults to deny
@@ -217,8 +270,8 @@ application is insufficient and leaves the fatal-stop gate ERROR.
 Update `config/sys.config` and the `config/peers.json` example seed during
 T020 startup integration, not only test fixtures. Declare the required
 private `config_state_dir` and operator-owned operational-file placement
-outside release artifacts, and provide a valid schema-6 seed with compatible
-dedicated listener references. Document initial provisioning in
+outside release artifacts, and provide a valid supported seed with peer-local
+endpoint definitions. Document initial provisioning in
 `docs/configuration.md` with that change; T066 completes the reference.
 T009 authors the startup smoke test before implementation. At T020 it must
 boot an owned disposable node from copies of those shipped templates, with
@@ -228,16 +281,20 @@ production directories for this test.
 
 ### Runtime change sequence
 
-1. Process the next serialized mutation; check `ExpectedVersion` against the
-   active version **at execution**, not when the request was queued.
-2. Strictly decode/migrate/validate the complete document. Reject cold fields,
+1. Authenticate the typed core command and synchronize the attributable audit
+   intent. Register its one-use authorization with the manager before effects.
+   The effect worker submits it to the manager without a synchronous callback
+   from the manager to the busy audit owner.
+2. Consume the authorization and recheck current actor authorization and
+   `ExpectedVersion` against the active version **at execution**, not when
+   the request was queued. Strictly decode/validate the complete document. Reject cold fields,
    unresolved references, unavailable transport features and compile diagnostics.
 3. Compile once with `opendsc_routing:compile/4`; any diagnostic rejects the
    whole candidate. Reuse/extract existing pure dictionary descriptor building
    rather than compiling a second routing interpretation in the service.
 4. Prepare desired peer revisions, resource checks and a deterministic warm
-   action plan. Validate exclusive inbound `listener_id` assignments against
-   the frozen catalogue. Register staging metadata before starting transports.
+   action plan. Validate exclusive peer-local inbound endpoints. Register
+   staging metadata before starting transports.
 5. Execute actions with intent and completion records. For replacements:
    retire old admission, remove/join old resources, then add replacement.
    For endpoint swaps, join all conflicting old refs before any new installs.
@@ -251,6 +308,9 @@ production directories for this test.
 8. Persist the latest active state/history. Return applied/persisted or
    applied/not-persisted accurately. On error retain active state, alarm and
    schedule one version-safe retry; allow subsequent serialized mutations.
+   Synchronize the audit outcome before returning a definite result. If the
+   outcome or effect is uncertain, report uncertainty rather than success or
+   cancellation.
 
 An explicit identical-content apply is still a new application version. This
 lets an operator deliberately repair primary storage after fallback without
@@ -287,10 +347,9 @@ Exact-build callback-window/race proofs remain prerequisites to integration.
 ### Dedicated inbound transport topology
 
 The [peer contract](contracts/peer-transitions.md#dedicated-listener-endpoints)
-is authoritative. Normalize existing primary/additional TCP and SCTP listener
-settings into a cold catalogue of identified endpoints. Assign one endpoint
-to at most one inbound peer using operational `listener_id`. Unassigned
-endpoints are declared spare capacity, not open sockets or OS reservations.
+is authoritative. Peers define local addresses and ports directly;
+each inbound endpoint belongs to at most one configured peer and is not an
+OS reservation before its transport starts.
 Adding a peer creates its dedicated stock Diameter listen Ref; removal retires
 and joins that Ref. A replacement/reassignment removes old before adding new.
 Actual local startup must be checked; remote unavailability is not a failed
@@ -301,11 +360,9 @@ adapter. Existing transport wrappers keep their current responsibilities.
 Service inventory and registry owner/revision bindings remain private live
 state; network accepts do not update the configuration snapshot or its version.
 
-New endpoint addresses/ports/IDs are cold; assignments to already declared
-endpoints are warm. Bootstrap may provision as many spares as needed. Legacy
-shared endpoints require explicit mappings and coordinated remote endpoint
-changes at cold migration; no transparent conversion or shared-ref fallback.
-The normalized schema-6 document persists the resulting references.
+Peer endpoint addresses and ports are warm. Operational documents persist
+peer-local endpoint values rather than legacy `listener_id` references.
+The initial release neither migrates old data nor uses a shared-ref fallback.
 
 ### Persistence, retries and recovery
 
@@ -328,15 +385,20 @@ outcome-unknown, not cancellation or rejection; inspect status before retrying.
 
 ## Test-first delivery and acceptance
 
+The table below records the earlier F10 sequence. For the peer-local revision,
+Phase 15 in [tasks.md](tasks.md#phase-15-schema-1-peer-local-endpoint-revision)
+supplies the new test-first and compatibility prerequisites. Its Build-phase
+fast tier supersedes older full-pipeline acceptance wording in this section.
+
 | Order | Required evidence before the corresponding production path |
 | --- | --- |
 | A | **Done at topology level:** approved dedicated endpoints and eight-case stock TCP/SCTP spike, including shared-listener negative characterization |
-| B | Author strict schema/explicit endpoint migration, exclusive assignment, duplicate-key, AVP-compile, cold/stale rejection and shipped-template startup assertions |
+| B | Author strict schema, unsupported-input rejection, exclusive assignment, duplicate-key, AVP-compile, cold/stale rejection and shipped-template startup assertions |
 | C | Author warm inverse-action, every-step failure, late-result, admission-window, fatal-compensation, guard-loss and clean-stop tests; prove independent fatal-stop lifetime before dependent production work |
 | D | Author file/directory-sync, rename, crash-point, retention, fallback and stale-retry tests |
 | E | Implement schema/store/authority and integrate current-state supervision and startup confirmation |
 | F | Integrate public transport lifecycle only after A and C; integrate request pinning and revision gates |
-| G | Run complete local regression, combined coverage, docs/audits and ordered repository acceptance; external interoperability is optional |
+| G | Run the Build-phase fast tier; review the nightly full pipeline according to Part B. External interoperability is optional |
 
 The C/D tests are prerequisites, not tasks scheduled after compensation or
 persistence implementation. The PropEr property must exercise real F10
@@ -356,13 +418,17 @@ or a waived recovery case.
 | FR-009-FR-010 | SC-005 | Reverse ledger, default-deny/fatal guard, fault and disposable-node tests |
 | FR-011-FR-012 | SC-006-SC-007 | Persistence protocol, serialized latest-state retries, storage faults/crashes |
 | FR-013-FR-015 | SC-008 | Model/history, identical apply, rollback/source/version and retention tests |
-| FR-016-FR-018 | SC-009-SC-010 | Strict migration, startup confirmation, primary preservation and LKG tests |
+| FR-016-FR-018 | SC-009-SC-010 | Strict fresh-schema validation, startup confirmation, primary preservation and LKG tests |
 | FR-019-FR-020 | SC-011 | Generated definitions/catalogues, alarm lifecycle and marker-leakage tests |
 | FR-021-FR-022 | SC-003, SC-012 | Local synthetic-peer regressions; external evidence is optional |
+| FR-023 | SC-013 | Peer-local socket observation, warm replacement and compensation |
+| FR-024 | SC-014 | Attributable local/management audit-before-effect and failure tests |
+| FR-025 | SC-015 | Initial release baseline; actual N/N-1 upgrade/downgrade tests in every subsequent release |
 
-Follow the full ordered acceptance sequence in
-[testing.md](../../docs/development/testing.md), with one `REBAR_BASE_DIR` for
-coverage. Before delivery update public module/type/callback documentation,
+Use the fast tier as the Build-phase definition of done. The full ordered
+sequence in [testing.md](../../docs/development/testing.md) is nightly,
+report-only; when collecting combined coverage use one `REBAR_BASE_DIR`.
+Before delivery update public module/type/callback documentation,
 configuration reference, generated event/alarm catalogues, architecture/ADR,
 threat model, README and CHANGELOG. Preserve the F1 T051 waiver.
 
@@ -384,4 +450,4 @@ because a failed authority cannot reliably execute its own fatal-stop timer.
 The primary history manifest is necessary because several independent renames
 are not an atomic history transaction. Dedicated endpoints are necessary
 because public OTP teardown selects a configured transport Ref, not one
-accepted peer. Their cold migration/capacity cost is explicitly approved.
+accepted peer. Their per-peer endpoint capacity cost is explicitly approved.

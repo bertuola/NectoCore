@@ -21,6 +21,7 @@ defmodule OpenDSC.Management.ParityTest do
     "direction" => "outbound",
     "address" => "127.0.0.2",
     "local_address" => "127.0.0.1",
+    "local_port" => 0,
     "port" => 3868,
     "enabled" => true
   }
@@ -39,12 +40,13 @@ defmodule OpenDSC.Management.ParityTest do
       "direction" => "outbound",
       "address" => "127.0.0.2",
       "local_address" => "127.0.0.1",
+      "local_port" => 0,
       "port" => 3868,
       "enabled" => true
     }
     @alarm_key {:peer_down, {:peer, "matrix-peer"}}
     @initial_configuration %{
-      "schema_version" => 6,
+      "schema_version" => 1,
       "peers" => [@peer],
       "routes" => [],
       "partners" => [],
@@ -375,7 +377,8 @@ defmodule OpenDSC.Management.ParityTest do
                send(observer, {:audit_write, name, Map.put(fields, :timestamp, timestamp)})
                :ok
              end,
-             recover: fn _ -> {:ok, []} end
+             recover: fn _ -> {:ok, []} end,
+             sequence: OpenDSC.Management.TestServices.audit_sequence()
            }
          ]}
     })
@@ -612,7 +615,7 @@ defmodule OpenDSC.Management.ParityTest do
         end),
       audit:
         Enum.map(trace.audit, fn {name, fields} ->
-          {name, Map.drop(fields, [:event_id, :operation_id, :timestamp])}
+          {name, Map.drop(fields, [:event_id, :operation_id, :timestamp, :sequence])}
         end)
     }
   end
@@ -642,10 +645,12 @@ defmodule OpenDSC.Management.ParityTest do
       assert intent.result == :pending
       assert is_binary(intent.operation_id)
       assert is_binary(intent.event_id)
+      assert is_integer(intent.sequence) and intent.sequence > 0
       assert {:ok, _, 0} = DateTime.from_iso8601(intent.timestamp)
 
       assert outcome_name == "audit.outcome"
       assert outcome.operation_id == intent.operation_id
+      assert outcome.sequence > intent.sequence
       assert outcome.actor_id == actor_id
       assert outcome.actor_role == role_atom
       assert outcome.operation == entry.operation

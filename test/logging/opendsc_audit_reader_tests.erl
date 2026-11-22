@@ -135,11 +135,24 @@ recovery_uses_historical_pids_and_reconstructs_only_allowlisted_metadata_test() 
     ?assertEqual(103, length(Records)),
     [{<<"audit.intent">>, First} | _] = Records,
     ?assertEqual(
-        [actor_id, actor_role, event_id, operation, operation_id, result, version],
+        [actor_id, actor_role, event_id, operation, operation_id, result, sequence, source, target, version],
         lists:sort(maps:keys(First))
     ),
     ?assertEqual(pending, maps:get(result, First)),
     ?assertEqual(administrator, maps:get(actor_role, First)).
+
+recovery_preserves_sequenced_context_and_legacy_boundary_test() ->
+    Rows = [legacy_row(1), sequenced_row(2, 1), sequenced_row(3, 3)],
+    {ok, [
+        {<<"audit.intent">>, Legacy},
+        {<<"audit.intent">>, First},
+        {<<"audit.intent">>, Third}
+    ]} = opendsc_audit_reader:recover(query(Rows), sender(), deadline()),
+    ?assertNot(maps:is_key(target, Legacy)),
+    ?assertNot(maps:is_key(source, Legacy)),
+    ?assertNot(maps:is_key(sequence, Legacy)),
+    ?assertMatch(#{target := <<"peer:in">>, source := <<"local">>, sequence := 1}, First),
+    ?assertMatch(#{target := <<"peer:in">>, source := <<"local">>, sequence := 3}, Third).
 
 recovery_preserves_every_stage_role_and_result_test() ->
     Cases = [
@@ -162,7 +175,10 @@ recovery_preserves_every_stage_role_and_result_test() ->
                 event_id => id(1)
             },
             ?assertEqual(
-                {ok, [{Name, Fields}]},
+                {ok, [
+                    {Name,
+                        Fields#{target => <<"configuration">>, source => <<"local">>, sequence => 1}}
+                ]},
                 opendsc_audit_reader:recover(
                     query([row(1, Name, Fields)]), sender(), deadline()
                 )
@@ -232,7 +248,26 @@ row(N) ->
     row(N, <<"audit.intent">>, Fields).
 
 row(N, Name, Fields) ->
-    {ok, _, Message} = opendsc_audit_codec:encode(Name, Fields, 0),
+    {ok, _, Message} =
+        case
+            maps:is_key(target, Fields) andalso maps:is_key(source, Fields) andalso
+                maps:is_key(sequence, Fields)
+        of
+            true -> opendsc_audit_codec:encode(Name, Fields, 0);
+            false ->
+                opendsc_audit_codec:encode(
+                    Name,
+                    maps:merge(
+                        #{
+                            target => <<"configuration">>,
+                            source => <<"local">>,
+                            sequence => N
+                        },
+                        Fields
+                    ),
+                    0
+                )
+        end,
     Cursor = <<"cursor-", (integer_to_binary(N))/binary>>,
     Bytes = iolist_to_binary(
         json:encode(#{
@@ -246,6 +281,30 @@ row(N, Name, Fields) ->
         })
     ),
     {Cursor, Bytes}.
+
+sequenced_row(N, Sequence) ->
+    {Cursor, Bytes} = row(N),
+    Journal = json:decode(Bytes),
+    Message = json:decode(maps:get(<<"MESSAGE">>, Journal)),
+    Details = maps:get(<<"details">>, Message),
+    Updated = Message#{
+        <<"details">> => Details#{
+            <<"target">> => <<"peer:in">>,
+            <<"source">> => <<"local">>,
+            <<"sequence">> => Sequence
+        }
+    },
+    NewMessage = iolist_to_binary(json:encode(Updated)),
+    {Cursor, iolist_to_binary(json:encode(Journal#{<<"MESSAGE">> => NewMessage}))}.
+
+legacy_row(N) ->
+    {Cursor, Bytes} = row(N),
+    Journal = json:decode(Bytes),
+    Message = json:decode(maps:get(<<"MESSAGE">>, Journal)),
+    Details = maps:get(<<"details">>, Message),
+    LegacyDetails = maps:without([<<"target">>, <<"source">>, <<"sequence">>], Details),
+    NewMessage = iolist_to_binary(json:encode(Message#{<<"details">> => LegacyDetails})),
+    {Cursor, iolist_to_binary(json:encode(Journal#{<<"MESSAGE">> => NewMessage}))}.
 
 output(Rows) ->
     iolist_to_binary([[Bytes, "\n"] || {_, Bytes} <- Rows]).

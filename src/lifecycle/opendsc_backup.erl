@@ -74,9 +74,9 @@ reading and validate the encoded archive before publication.
     ; {error, Reason} -> {error, {artifact_write_failed, Reason}}
 ).
 -else.
--define(RESTORE_TEST_IO_ERROR, ).
--define(SOURCE_TEST_IO_ERROR, ).
--define(ARTIFACT_TEST_IO_ERROR, ).
+-define(RESTORE_TEST_IO_ERROR,).
+-define(SOURCE_TEST_IO_ERROR,).
+-define(ARTIFACT_TEST_IO_ERROR,).
 -endif.
 
 -type source_kind() :: bootstrap | operational | version | last_known_good | external.
@@ -162,15 +162,20 @@ offline_snapshot(_) ->
 read_offline_snapshot(Options) ->
     case opendsc_config_store:prepare_read_only(Options) of
         {ok, Store} ->
-            case {
-                opendsc_config_store:load_primary(Store),
-                opendsc_config_store:load_last_known_good(Store)
-            } of
+            case
+                {
+                    opendsc_config_store:load_primary(Store),
+                    opendsc_config_store:load_last_known_good(Store)
+                }
+            of
                 {{ok, Primary, History}, {ok, LastKnownGood}} ->
                     {ok, #{
                         generation => maps:get(<<"version">>, Primary),
                         primary => opendsc_config_store:canonical(Primary),
-                        history => [opendsc_config_store:canonical(Document) || Document <- History],
+                        history => [
+                            opendsc_config_store:canonical(Document)
+                         || Document <- History
+                        ],
                         last_known_good => opendsc_config_store:canonical(LastKnownGood)
                     }};
                 {{error, Reason}, _} ->
@@ -381,8 +386,11 @@ restore_managed_current(BackupId, ExpectedVersion) ->
 
 -doc """
 Restore a fully authenticated backup to explicit local destinations while the
-configuration manager is stopped. The operation journals publication and
-rolls back before returning any publication failure.
+configuration manager is stopped. Only validated schema-1 configuration and
+consistent retained versions may be restored. Unsupported schemas return
+`{error, unsupported_schema_version}` and invalid snapshots return
+`{error, invalid_snapshot}` before publication. The operation journals
+publication and rolls back before returning any publication failure.
 Introduced in 0.1.0.
 """.
 -spec restore(map()) -> {ok, #{backup_id := binary()}} | {error, term()}.
@@ -463,8 +471,11 @@ management_metadata(Directory, KeyFile, BackupId) ->
         ok ->
             Input = filename:join(Directory, binary_to_list(BackupId) ++ ".odsc"),
             case verify(#{input => Input, key_file => KeyFile}) of
-                {ok, #{backup_id := BackupId, created_at := CreatedAt,
-                    config_generation := Generation}} ->
+                {ok, #{
+                    backup_id := BackupId,
+                    created_at := CreatedAt,
+                    config_generation := Generation
+                }} ->
                     {ok, #{
                         backup_id => BackupId,
                         created_at => CreatedAt,
@@ -489,10 +500,12 @@ with_management_paths(Fun) ->
         {ok, #{backup_directory := Directory, backup_key_file := KeyFile}} ->
             Fun(Directory, KeyFile);
         {error, not_ready} ->
-            case {
-                application:get_env(opendsc, backup_directory),
-                application:get_env(opendsc, backup_key_file)
-            } of
+            case
+                {
+                    application:get_env(opendsc, backup_directory),
+                    application:get_env(opendsc, backup_key_file)
+                }
+            of
                 {{ok, Directory}, {ok, KeyFile}} -> Fun(Directory, KeyFile);
                 _ -> {error, backup_not_configured}
             end
@@ -582,24 +595,34 @@ restore_stopped_node(Options) ->
                 Plaintext when is_binary(Plaintext) ->
                     case decode_backup_archive(Plaintext) of
                         {ok, Manifest, Contents} ->
-                            case restore_destinations(Manifest, Contents, Options) of
-                                {ok, Files} ->
-                                    case verify_sources_unchanged([KeyRecord, ArtifactRecord]) of
-                                        ok ->
-                                            publish_restore(
-                                                Files,
-                                                maps:get(backup_id, Manifest),
-                                                maps:get(config_state_dir, Options)
-                                            );
-                                        {error, _} = Error ->
-                                            Error
-                                    end;
+                            case validate_restore_snapshot(Manifest, Contents) of
+                                ok ->
+                                    restore_validated(Manifest, Contents, Options, [
+                                        KeyRecord, ArtifactRecord
+                                    ]);
                                 {error, _} = Error ->
                                     Error
                             end;
                         {error, _} = Error ->
                             Error
                     end
+            end;
+        {error, _} = Error ->
+            Error
+    end.
+
+restore_validated(Manifest, Contents, Options, Sources) ->
+    case restore_destinations(Manifest, Contents, Options) of
+        {ok, Files} ->
+            case verify_sources_unchanged(Sources) of
+                ok ->
+                    publish_restore(
+                        Files,
+                        maps:get(backup_id, Manifest),
+                        maps:get(config_state_dir, Options)
+                    );
+                {error, _} = Error ->
+                    Error
             end;
         {error, _} = Error ->
             Error
@@ -651,8 +674,9 @@ decode_backup_archive(Plaintext) ->
 
 valid_tar_members([], Names) ->
     {ok, Names};
-valid_tar_members([{Name, regular, Size, _Mtime, Mode, _Uid, _Gid} | Rest], Names)
-when is_list(Name), is_integer(Size), Size >= 0, is_integer(Mode) ->
+valid_tar_members([{Name, regular, Size, _Mtime, Mode, _Uid, _Gid} | Rest], Names) when
+    is_list(Name), is_integer(Size), Size >= 0, is_integer(Mode)
+->
     Path = list_to_binary(Name),
     case
         valid_relative_path(Path) andalso (Mode band 8#7000) =:= 0 andalso
@@ -701,7 +725,8 @@ normalize_archive_members(_, _) ->
     {error, invalid_archive}.
 
 decode_manifest(Bytes) ->
-    try validate_decoded_manifest(json:decode(Bytes))
+    try
+        validate_decoded_manifest(json:decode(Bytes))
     catch
         error:unexpected_end -> {error, invalid_manifest};
         error:{invalid_byte, _} -> {error, invalid_manifest};
@@ -750,7 +775,8 @@ decode_manifest_file(_) ->
     error(invalid_manifest).
 
 decode_manifest_digest(Digest) ->
-    try binary:decode_hex(Digest)
+    try
+        binary:decode_hex(Digest)
     catch
         error:badarg -> error(invalid_manifest)
     end.
@@ -835,28 +861,33 @@ restore_destinations(Manifest, Contents, Options) ->
             RestoreOptions = Options#{config_state_dir => StateDir},
             case validate_restore_state_directory(StateDir) of
                 ok ->
-            ManifestFiles = maps:get(files, Manifest),
-            ExpectedExternal = lists:sort([
-                maps:get(relative_path, File)
-             || File <- ManifestFiles,
-                valid_backup_path(maps:get(relative_path, File)) =:= external
-            ]),
-            case lists:sort(maps:keys(External)) =:= ExpectedExternal of
-                false ->
-                    {error, invalid_external_file};
-                true ->
-                    case map_restore_files(ManifestFiles, Contents, RestoreOptions, External, []) of
-                {ok, Files} ->
-                    Paths = [maps:get(path, File) || File <- Files],
-                    case length(Paths) =:= length(lists:usort(Paths)) of
-                        true -> {ok, Files};
-                        false -> {error, invalid_restore_destination}
+                    ManifestFiles = maps:get(files, Manifest),
+                    ExpectedExternal = lists:sort([
+                        maps:get(relative_path, File)
+                     || File <- ManifestFiles,
+                        valid_backup_path(maps:get(relative_path, File)) =:= external
+                    ]),
+                    case lists:sort(maps:keys(External)) =:= ExpectedExternal of
+                        false ->
+                            {error, invalid_external_file};
+                        true ->
+                            case
+                                map_restore_files(
+                                    ManifestFiles, Contents, RestoreOptions, External, []
+                                )
+                            of
+                                {ok, Files} ->
+                                    Paths = [maps:get(path, File) || File <- Files],
+                                    case length(Paths) =:= length(lists:usort(Paths)) of
+                                        true -> {ok, Files};
+                                        false -> {error, invalid_restore_destination}
+                                    end;
+                                {error, _} = Error ->
+                                    Error
+                            end
                     end;
                 {error, _} = Error ->
                     Error
-                    end
-            end;
-                {error, _} = Error -> Error
             end;
         {{error, _} = Error, _} ->
             Error;
@@ -868,8 +899,9 @@ validate_restore_state_directory(StateDir) ->
     case {absolute_path(StateDir), current_uid()} of
         {{ok, Directory}, {ok, Uid}} ->
             case {no_symlink_components(Directory), file:read_link_info(Directory)} of
-                {ok, {ok, #file_info{type = directory, uid = Uid, mode = Mode}}}
-                when Mode band 8#777 =:= 8#700 ->
+                {ok, {ok, #file_info{type = directory, uid = Uid, mode = Mode}}} when
+                    Mode band 8#777 =:= 8#700
+                ->
                     ok;
                 {{error, _} = Error, _} ->
                     Error;
@@ -918,20 +950,54 @@ map_restore_files([ManifestFile | Rest], Contents, Options, External, Files) ->
     RelativePath = maps:get(relative_path, ManifestFile),
     case restore_destination(RelativePath, Options, External) of
         {ok, Path} ->
-            case validate_restore_destination(Path) of
-                {ok, _HadPrior} ->
-                    File = #{
-                        relative_path => RelativePath,
-                        path => Path,
-                        bytes => maps:get(RelativePath, Contents),
-                        mode => maps:get(mode, ManifestFile)
-                    },
-                    map_restore_files(Rest, Contents, Options, External, [File | Files]);
-                {error, _} = Error ->
-                    Error
+            case safe_audit_sequence_destination(Path, maps:get(config_state_dir, Options)) of
+                true ->
+                    map_restore_file(ManifestFile, Rest, Contents, Options, External, Files, Path);
+                false ->
+                    {error, invalid_restore_destination}
             end;
         {error, _} = Error ->
             Error
+    end.
+
+map_restore_file(ManifestFile, Rest, Contents, Options, External, Files, Path) ->
+    RelativePath = maps:get(relative_path, ManifestFile),
+    case validate_restore_destination(Path) of
+        {ok, _HadPrior} ->
+            File = #{
+                relative_path => RelativePath,
+                path => Path,
+                bytes => maps:get(RelativePath, Contents),
+                mode => maps:get(mode, ManifestFile)
+            },
+            map_restore_files(Rest, Contents, Options, External, [File | Files]);
+        {error, _} = Error ->
+            Error
+    end.
+
+safe_audit_sequence_destination(Path, StateDir) ->
+    case filename:basename(Path) of
+        "audit-sequence.json" ->
+            case {file:read_file_info(filename:dirname(Path)), file:read_file_info(StateDir)} of
+                {
+                    {ok, #file_info{type = directory} = Parent},
+                    {ok, #file_info{type = directory} = State}
+                } ->
+                    {
+                        Parent#file_info.major_device,
+                        Parent#file_info.minor_device,
+                        Parent#file_info.inode
+                    } =/=
+                        {
+                            State#file_info.major_device,
+                            State#file_info.minor_device,
+                            State#file_info.inode
+                        };
+                _ ->
+                    false
+            end;
+        _ ->
+            true
     end.
 
 restore_destination(<<"bootstrap/sys.config">>, #{bootstrap_file := Path}, _External) ->
@@ -987,8 +1053,9 @@ restore_parent_is_safe(Parent) ->
             ok,
             {ok, #file_info{type = directory, uid = Uid, mode = ParentMode}},
             {ok, Uid}
-        }
-        when ParentMode band 8#022 =:= 0 ->
+        } when
+            ParentMode band 8#022 =:= 0
+        ->
             true;
         _ ->
             false
@@ -998,7 +1065,9 @@ publish_restore(Files, BackupId, StateDir) ->
     RestoreId = random_suffix(),
     case stage_restore_files(Files, RestoreId, 1, []) of
         {ok, Entries} ->
-            Journal = #{restore_id => list_to_binary(RestoreId), phase => staged, entries => Entries},
+            Journal = #{
+                restore_id => list_to_binary(RestoreId), phase => staged, entries => Entries
+            },
             case write_restore_journal(StateDir, Journal) of
                 ok ->
                     publish_restore_journal(StateDir, Journal, BackupId);
@@ -1043,10 +1112,12 @@ stage_restore_files([File | Rest], RestoreId, Index, Entries) ->
                                 prior_size => maps:get(size, Prior, 0),
                                 prior_hash => maps:get(hash, Prior, <<>>)
                             },
-                            case {
-                                sync_directory(filename:dirname(StageDirectory)),
-                                sync_directory(StageDirectory)
-                            } of
+                            case
+                                {
+                                    sync_directory(filename:dirname(StageDirectory)),
+                                    sync_directory(StageDirectory)
+                                }
+                            of
                                 {ok, ok} ->
                                     case
                                         write_restore_stage(
@@ -1190,15 +1261,20 @@ publish_restore_entries([Entry | Rest]) ->
         ok ->
             case file:make_link(Staged, Destination) of
                 ok ->
-                    case {
-                        sync_directory(maps:get(stage_directory, Entry)),
-                        sync_directory(filename:dirname(Destination)),
-                        test_io(restore_after_publish, Destination)
-                    } of
-                        {ok, ok, continue} -> publish_restore_entries(Rest);
-                        {{error, _} = SyncError, _, _} -> SyncError;
-                        {_, {error, _} = DirectoryError, _} -> DirectoryError
-                        ?RESTORE_TEST_IO_ERROR
+                    case
+                        {
+                            sync_directory(maps:get(stage_directory, Entry)),
+                            sync_directory(filename:dirname(Destination)),
+                            test_io(restore_after_publish, Destination)
+                        }
+                    of
+                        {ok, ok, continue} ->
+                            publish_restore_entries(Rest);
+                        {{error, _} = SyncError, _, _} ->
+                            SyncError;
+                        {_, {error, _} = DirectoryError, _} ->
+                            DirectoryError
+                            ?RESTORE_TEST_IO_ERROR
                     end;
                 {error, Reason} ->
                     {error, {restore_publish_failed, Reason}}
@@ -1240,8 +1316,13 @@ verify_restored_files([Entry | Rest]) ->
     Path = maps:get(destination, Entry),
     ExpectedMode = maps:get(mode, Entry),
     case {file:read_link_info(Path), file:read_file(Path), current_uid()} of
-        {{ok, #file_info{type = regular, links = 2, uid = Uid, mode = Mode}}, {ok, Bytes}, {ok, Uid}}
-        when Mode band 8#777 =:= ExpectedMode ->
+        {
+            {ok, #file_info{type = regular, links = 2, uid = Uid, mode = Mode}},
+            {ok, Bytes},
+            {ok, Uid}
+        } when
+            Mode band 8#777 =:= ExpectedMode
+        ->
             case
                 byte_size(Bytes) =:= maps:get(expected_size, Entry) andalso
                     crypto:hash(sha256, Bytes) =:= maps:get(expected_hash, Entry)
@@ -1271,7 +1352,8 @@ rollback_restore(StateDir, Journal) ->
                 ok -> cleanup_restore_transaction(StateDir, RolledBack);
                 {error, _} = Error -> Error
             end;
-        {error, _} = Error -> Error
+        {error, _} = Error ->
+            Error
     end.
 
 rollback_restore_entries([]) ->
@@ -1280,8 +1362,9 @@ rollback_restore_entries([Entry | Rest]) ->
     Prior = maps:get(prior, Entry),
     HadPrior = maps:get(had_prior, Entry),
     case {HadPrior, file:read_link_info(Prior)} of
-        {true, {ok, #file_info{type = regular, mode = Mode, links = 1}}}
-        when Mode band 8#777 =:= 8#600 ->
+        {true, {ok, #file_info{type = regular, mode = Mode, links = 1}}} when
+            Mode band 8#777 =:= 8#600
+        ->
             case restore_prior_copy(Entry) of
                 ok -> rollback_restore_entries(Rest);
                 {error, _} = Error -> Error
@@ -1310,7 +1393,9 @@ restore_prior_copy(Entry) ->
                 true ->
                     case delete_if_present(Rollback) of
                         ok ->
-                            case write_restore_stage(Rollback, Bytes, maps:get(prior_mode, Entry)) of
+                            case
+                                write_restore_stage(Rollback, Bytes, maps:get(prior_mode, Entry))
+                            of
                                 ok ->
                                     case file:rename(Rollback, Destination) of
                                         ok ->
@@ -1318,7 +1403,8 @@ restore_prior_copy(Entry) ->
                                         {error, Reason} ->
                                             {error, {restore_rollback_failed, Reason}}
                                     end;
-                                {error, _} = Error -> Error
+                                {error, _} = Error ->
+                                    Error
                             end;
                         {error, Reason} ->
                             {error, {restore_rollback_failed, Reason}}
@@ -1336,7 +1422,10 @@ rollback_new_destination(Entry) ->
     Staged = maps:get(staged, Entry),
     Destination = maps:get(destination, Entry),
     case {file:read_link_info(Staged), file:read_link_info(Destination)} of
-        {{ok, #file_info{type = regular} = StagedInfo}, {ok, #file_info{type = regular} = DestInfo}} ->
+        {
+            {ok, #file_info{type = regular} = StagedInfo},
+            {ok, #file_info{type = regular} = DestInfo}
+        } ->
             case same_file_identity(StagedInfo, DestInfo) of
                 true ->
                     case file:delete(Destination) of
@@ -1360,10 +1449,12 @@ same_file_identity(Left, Right) ->
     file_identity(Left) =:= file_identity(Right).
 
 sync_restore_rename(Entry) ->
-    case {
-        sync_directory(maps:get(stage_directory, Entry)),
-        sync_directory(filename:dirname(maps:get(destination, Entry)))
-    } of
+    case
+        {
+            sync_directory(maps:get(stage_directory, Entry)),
+            sync_directory(filename:dirname(maps:get(destination, Entry)))
+        }
+    of
         {ok, ok} -> ok;
         {{error, _} = Error, _} -> Error;
         {_, {error, _} = Error} -> Error
@@ -1407,8 +1498,10 @@ cleanup_restore_stage_entry(Entry, Rest) ->
                         ok -> cleanup_restore_stages(Rest);
                         {error, _} = Error -> Error
                     end;
-                {error, enoent} -> cleanup_restore_stages(Rest);
-                {error, Reason} -> {error, {restore_stage_cleanup_failed, Reason}}
+                {error, enoent} ->
+                    cleanup_restore_stages(Rest);
+                {error, Reason} ->
+                    {error, {restore_stage_cleanup_failed, Reason}}
             end;
         {error, Reason} ->
             {error, {restore_stage_cleanup_failed, Reason}}
@@ -1437,7 +1530,8 @@ write_restore_journal(StateDir, Journal) ->
     case write_temporary(Temporary, Bytes) of
         ok ->
             case file:rename(Temporary, Path) of
-                ok -> sync_directory(StateDir);
+                ok ->
+                    sync_directory(StateDir);
                 {error, Reason} ->
                     _ = delete_if_present(Temporary),
                     {error, {restore_journal_write_failed, Reason}}
@@ -1447,29 +1541,35 @@ write_restore_journal(StateDir, Journal) ->
     end.
 
 encode_restore_journal(Journal) ->
-    iolist_to_binary(json:encode(#{
-        <<"version">> => 1,
-        <<"restore_id">> => maps:get(restore_id, Journal),
-        <<"phase">> => atom_to_binary(maps:get(phase, Journal)),
-        <<"entries">> => [
-            #{
-                <<"destination">> => base64:encode(list_to_binary(maps:get(destination, Entry))),
-                <<"stage_directory">> => base64:encode(list_to_binary(maps:get(stage_directory, Entry))),
-                <<"staged">> => base64:encode(list_to_binary(maps:get(staged, Entry))),
-                <<"prior">> => base64:encode(list_to_binary(maps:get(prior, Entry))),
-                <<"displaced">> => base64:encode(list_to_binary(maps:get(displaced, Entry))),
-                <<"rollback">> => base64:encode(list_to_binary(maps:get(rollback, Entry))),
-                <<"relative_path">> => maps:get(relative_path, Entry),
-                <<"had_prior">> => maps:get(had_prior, Entry),
-                <<"mode">> => maps:get(mode, Entry),
-                <<"prior_mode">> => maps:get(prior_mode, Entry),
-                <<"prior_size">> => maps:get(prior_size, Entry),
-                <<"prior_sha256">> =>
-                    binary:encode_hex(maps:get(prior_hash, Entry), lowercase)
-            }
-         || Entry <- maps:get(entries, Journal)
-        ]
-    })).
+    iolist_to_binary(
+        json:encode(#{
+            <<"version">> => 1,
+            <<"restore_id">> => maps:get(restore_id, Journal),
+            <<"phase">> => atom_to_binary(maps:get(phase, Journal)),
+            <<"entries">> => [
+                #{
+                    <<"destination">> => base64:encode(
+                        list_to_binary(maps:get(destination, Entry))
+                    ),
+                    <<"stage_directory">> => base64:encode(
+                        list_to_binary(maps:get(stage_directory, Entry))
+                    ),
+                    <<"staged">> => base64:encode(list_to_binary(maps:get(staged, Entry))),
+                    <<"prior">> => base64:encode(list_to_binary(maps:get(prior, Entry))),
+                    <<"displaced">> => base64:encode(list_to_binary(maps:get(displaced, Entry))),
+                    <<"rollback">> => base64:encode(list_to_binary(maps:get(rollback, Entry))),
+                    <<"relative_path">> => maps:get(relative_path, Entry),
+                    <<"had_prior">> => maps:get(had_prior, Entry),
+                    <<"mode">> => maps:get(mode, Entry),
+                    <<"prior_mode">> => maps:get(prior_mode, Entry),
+                    <<"prior_size">> => maps:get(prior_size, Entry),
+                    <<"prior_sha256">> =>
+                        binary:encode_hex(maps:get(prior_hash, Entry), lowercase)
+                }
+             || Entry <- maps:get(entries, Journal)
+            ]
+        })
+    ).
 
 recover_restore_journal(JournalPath, StateDir) ->
     case file:read_file(JournalPath) of
@@ -1498,13 +1598,14 @@ decode_restore_journal(Bytes, StateDir) ->
             <<"phase">> := PhaseText,
             <<"entries">> := EncodedEntries
         } when is_binary(RestoreId), is_list(EncodedEntries) ->
-            Phase = case PhaseText of
-                <<"staged">> -> staged;
-                <<"publishing">> -> publishing;
-                <<"committed">> -> committed;
-                <<"rolled_back">> -> rolled_back;
-                _ -> invalid
-            end,
+            Phase =
+                case PhaseText of
+                    <<"staged">> -> staged;
+                    <<"publishing">> -> publishing;
+                    <<"committed">> -> committed;
+                    <<"rolled_back">> -> rolled_back;
+                    _ -> invalid
+                end,
             Entries = [decode_restore_journal_entry(Entry) || Entry <- EncodedEntries],
             Journal = #{restore_id => RestoreId, phase => Phase, entries => Entries},
             case valid_restore_journal(Journal, StateDir) of
@@ -1560,17 +1661,22 @@ decode_restore_journal_entry(_) ->
 valid_restore_journal(
     #{restore_id := RestoreId, phase := Phase, entries := Entries},
     StateDir
-) when is_binary(RestoreId), is_list(Entries), length(Entries) > 0, length(Entries) =< ?MAX_SOURCE_MEMBERS ->
+) when
+    is_binary(RestoreId),
+    is_list(Entries),
+    length(Entries) > 0,
+    length(Entries) =< ?MAX_SOURCE_MEMBERS
+->
     validate_restore_state_directory(StateDir) =:= ok andalso
         valid_token(RestoreId, 64) andalso
-    lists:member(Phase, [staged, publishing, committed, rolled_back]) andalso
-        valid_restore_journal_entries(Entries, RestoreId, Phase, 1, #{});
+        lists:member(Phase, [staged, publishing, committed, rolled_back]) andalso
+        valid_restore_journal_entries(Entries, RestoreId, Phase, StateDir, 1, #{});
 valid_restore_journal(_, _) ->
     false.
 
-valid_restore_journal_entries([], _RestoreId, _Phase, _Index, _Seen) ->
+valid_restore_journal_entries([], _RestoreId, _Phase, _StateDir, _Index, _Seen) ->
     true;
-valid_restore_journal_entries([Entry | Rest], RestoreId, Phase, Index, Seen) ->
+valid_restore_journal_entries([Entry | Rest], RestoreId, Phase, StateDir, Index, Seen) ->
     Destination = maps:get(destination, Entry),
     StageDirectory = maps:get(stage_directory, Entry),
     Staged = maps:get(staged, Entry),
@@ -1589,9 +1695,10 @@ valid_restore_journal_entries([Entry | Rest], RestoreId, Phase, Index, Seen) ->
                 valid_mode(maps:get(prior_mode, Entry)) andalso
                     is_integer(maps:get(prior_size, Entry)) andalso
                     maps:get(prior_size, Entry) >= 0 andalso
-                    maps:get(prior_size, Entry) =< maps:get(
-                        SourceKind, maps:get(source_bytes, limits())
-                    ) andalso byte_size(maps:get(prior_hash, Entry)) =:= 32;
+                    maps:get(prior_size, Entry) =<
+                        maps:get(
+                            SourceKind, maps:get(source_bytes, limits())
+                        ) andalso byte_size(maps:get(prior_hash, Entry)) =:= 32;
             {false, _} ->
                 maps:get(prior_mode, Entry) =:= 0 andalso
                     maps:get(prior_size, Entry) =:= 0 andalso
@@ -1608,12 +1715,13 @@ valid_restore_journal_entries([Entry | Rest], RestoreId, Phase, Index, Seen) ->
             Displaced =:= filename:join(StageDirectory, "displaced") andalso
             Rollback =:= filename:join(StageDirectory, "rollback") andalso
             not maps:is_key(Destination, Seen) andalso
+            safe_audit_sequence_destination(Destination, StateDir) andalso
             restore_journal_destination_is_safe(Entry) andalso
             safe_restore_stage_directory(StageDirectory, Phase)
     of
         true ->
             valid_restore_journal_entries(
-                Rest, RestoreId, Phase, Index + 1, Seen#{Destination => true}
+                Rest, RestoreId, Phase, StateDir, Index + 1, Seen#{Destination => true}
             );
         false ->
             false
@@ -1665,24 +1773,30 @@ backup_files(
     External,
     BackupId
 ) when is_integer(Generation), Generation > 0 ->
-    case {
-        decode_document(PrimaryBytes),
-        decode_document(LkgBytes),
-        decode_history(HistoryBytes)
-    } of
+    case
+        {
+            decode_document(PrimaryBytes),
+            decode_document(LkgBytes),
+            decode_history(HistoryBytes)
+        }
+    of
         {{ok, Primary}, {ok, LastKnownGood}, {ok, History}} ->
             case valid_snapshot(Generation, Primary, LastKnownGood, History) of
                 {ok, SchemaVersion} ->
                     ConfigFiles = [
                         source_file(operational, <<"config/peers.json">>, PrimaryBytes, 8#600),
-                        source_file(last_known_good, <<"config/last-known-good.json">>, LkgBytes, 8#600)
+                        source_file(
+                            last_known_good, <<"config/last-known-good.json">>, LkgBytes, 8#600
+                        )
                     ],
                     Files = [Bootstrap | ConfigFiles] ++ History ++ External,
                     SourceSizes = [
                         {maps:get(kind, File), byte_size(maps:get(bytes, File))}
                      || File <- Files
                     ],
-                    case {validate_sources(SourceSizes), validate_member_count(length(Files) + 1)} of
+                    case
+                        {validate_sources(SourceSizes), validate_member_count(length(Files) + 1)}
+                    of
                         {ok, ok} -> create_manifest(Generation, SchemaVersion, Files, BackupId);
                         {{error, _} = Error, _} -> Error;
                         {_, {error, _} = Error} -> Error
@@ -1721,6 +1835,85 @@ decode_history([Bytes | Rest], Files) when is_binary(Bytes) ->
             {error, invalid_snapshot}
     end.
 
+validate_restore_snapshot(#{schema_version := Schema}, _) when Schema =/= 1 ->
+    {error, unsupported_schema_version};
+validate_restore_snapshot(#{config_generation := Generation, files := Files}, Contents) ->
+    PrimaryBytes = maps:get(<<"config/peers.json">>, Contents),
+    LkgBytes = maps:get(<<"config/last-known-good.json">>, Contents),
+    HistoryPaths = [
+        Path
+     || #{relative_path := Path} <- Files, valid_backup_path(Path) =:= version
+    ],
+    HistoryBytes = [maps:get(Path, Contents) || Path <- HistoryPaths],
+    case {decode_document(PrimaryBytes), decode_document(LkgBytes), decode_history(HistoryBytes)} of
+        {{ok, Primary}, {ok, Lkg}, {ok, History}} ->
+            case
+                valid_snapshot(Generation, Primary, Lkg, History) =:= {ok, 1} andalso
+                    lists:sort(HistoryPaths) =:=
+                        lists:sort([maps:get(relative_path, File) || File <- History]) andalso
+                    valid_restored_documents(Primary, Lkg, History)
+            of
+                true -> ok;
+                false -> {error, invalid_snapshot}
+            end;
+        _ ->
+            {error, invalid_snapshot}
+    end.
+
+valid_restored_documents(#{<<"history">> := Entries} = Primary, Lkg, History) when
+    is_list(Entries)
+->
+    case
+        {
+            opendsc_config_store:verify(Primary, stored),
+            opendsc_config_store:verify(Lkg, stored),
+            decode_restored_history(History, #{})
+        }
+    of
+        {ok, ok, {ok, Documents}} ->
+            ActiveVersion = maps:get(<<"version">>, Primary),
+            LkgVersion = maps:get(<<"version">>, Lkg),
+            not maps:is_key(<<"history">>, Lkg) andalso
+                map_size(Documents) =:= length(Entries) andalso
+                lists:all(
+                    fun(#{<<"version">> := Version, <<"sha256">> := Digest}) ->
+                        case maps:find(Version, Documents) of
+                            {ok, #{<<"sha256">> := Digest}} -> true;
+                            _ -> false
+                        end
+                    end,
+                    Entries
+                ) andalso
+                maps:get(ActiveVersion, Documents, undefined) =:=
+                    maps:remove(<<"history">>, Primary) andalso
+                case maps:find(LkgVersion, Documents) of
+                    {ok, Lkg} -> true;
+                    {ok, _} -> false;
+                    error -> true
+                end;
+        _ ->
+            false
+    end;
+valid_restored_documents(_, _, _) ->
+    false.
+
+decode_restored_history([], Acc) ->
+    {ok, Acc};
+decode_restored_history([#{version := Version, bytes := Bytes} | Rest], Acc) ->
+    case decode_document(Bytes) of
+        {ok, #{<<"version">> := Version} = Document} ->
+            case
+                not maps:is_key(<<"history">>, Document) andalso
+                    opendsc_config_store:verify(Document, stored) =:= ok andalso
+                    not maps:is_key(Version, Acc)
+            of
+                true -> decode_restored_history(Rest, Acc#{Version => Document});
+                false -> error
+            end;
+        _ ->
+            error
+    end.
+
 valid_snapshot(Generation, Primary, LastKnownGood, History) ->
     Version = maps:get(<<"version">>, Primary, undefined),
     SchemaVersion = maps:get(<<"schema_version">>, Primary, undefined),
@@ -1728,8 +1921,7 @@ valid_snapshot(Generation, Primary, LastKnownGood, History) ->
     HistoryVersions = [maps:get(version, File) || File <- History],
     case
         Version =:= Generation andalso
-            (SchemaVersion =:= 1 orelse SchemaVersion =:= 2 orelse SchemaVersion =:= 3 orelse
-                SchemaVersion =:= 4 orelse SchemaVersion =:= 5 orelse SchemaVersion =:= 6) andalso
+            SchemaVersion =:= 1 andalso
             is_integer(LkgVersion) andalso LkgVersion > 0 andalso
             lists:member(Generation, HistoryVersions) andalso
             length(HistoryVersions) =:= length(lists:usort(HistoryVersions))
@@ -1803,10 +1995,12 @@ capture_inputs(
 ) ->
     ExternalFiles = maps:get(external_files, Options, []),
     RepositoryRoot = maps:get(repository_root, Options, find_repository_root()),
-    case {
-        validate_output_location(Output, ReleaseRoot, RepositoryRoot),
-        is_list(ExternalFiles) andalso length(ExternalFiles) =< 12
-    } of
+    case
+        {
+            validate_output_location(Output, ReleaseRoot, RepositoryRoot),
+            is_list(ExternalFiles) andalso length(ExternalFiles) =< 12
+        }
+    of
         {{ok, OutputPath}, true} ->
             case {capture_source(KeyPath, 32), capture_source(BootstrapPath, ?MIB)} of
                 {{ok, KeyRecord}, {ok, BootstrapRecord}} ->
@@ -2032,18 +2226,22 @@ valid_external_path(_) ->
     false.
 
 validate_output_location(Output, ReleaseRoot, RepositoryRoot) ->
-    case {absolute_path(Output), absolute_path(ReleaseRoot), optional_absolute_path(RepositoryRoot)} of
+    case
+        {absolute_path(Output), absolute_path(ReleaseRoot), optional_absolute_path(RepositoryRoot)}
+    of
         {{ok, OutputPath}, {ok, ReleasePath}, {ok, RepositoryPath}} ->
             case outside_roots(OutputPath, ReleasePath, RepositoryPath) of
                 false ->
                     {error, invalid_output_path};
                 true ->
                     Parent = filename:dirname(OutputPath),
-                    case {
-                        no_symlink_components(Parent),
-                        output_directory_info(Parent),
-                        output_does_not_exist(OutputPath)
-                    } of
+                    case
+                        {
+                            no_symlink_components(Parent),
+                            output_directory_info(Parent),
+                            output_does_not_exist(OutputPath)
+                        }
+                    of
                         {ok, ok, ok} -> {ok, OutputPath};
                         {{error, _} = Error, _, _} -> Error;
                         {_, {error, _} = Error, _} -> Error;
@@ -2057,8 +2255,9 @@ validate_output_location(Output, ReleaseRoot, RepositoryRoot) ->
 
 output_directory_info(Parent) ->
     case {file:read_link_info(Parent), current_uid()} of
-        {{ok, #file_info{type = directory, uid = Uid, mode = Mode}}, {ok, Uid}}
-        when Mode band 8#7777 =:= 8#700 ->
+        {{ok, #file_info{type = directory, uid = Uid, mode = Mode}}, {ok, Uid}} when
+            Mode band 8#7777 =:= 8#700
+        ->
             ok;
         {{error, Reason}, _} ->
             {error, {output_directory_unavailable, Reason}};
@@ -2143,7 +2342,8 @@ build_archive(Files, Manifest, Credential) ->
                     end;
                 {error, Reason} ->
                     case file:del_dir(Stage) of
-                        ok -> {error, {staging_permissions_failed, Reason}};
+                        ok ->
+                            {error, {staging_permissions_failed, Reason}};
                         {error, CleanupReason} ->
                             {error, {staging_cleanup_failed, Reason, CleanupReason}}
                     end
@@ -2258,7 +2458,8 @@ publish_backup(Output, ReleaseRoot, RepositoryRoot, Artifact, Manifest) ->
                             end;
                         {error, Reason} ->
                             case delete_if_present(Temporary) of
-                                ok -> {error, {artifact_publish_failed, Reason}};
+                                ok ->
+                                    {error, {artifact_publish_failed, Reason}};
                                 {error, CleanupReason} ->
                                     {error, {artifact_cleanup_failed, Reason, CleanupReason}}
                             end
@@ -2323,7 +2524,11 @@ write_temporary(Path, Artifact) ->
 sync_directory(Directory) ->
     case file:open(Directory, [read, raw, directory]) of
         {ok, Handle} ->
-            try file:sync(Handle) after ok = file:close(Handle) end;
+            try
+                file:sync(Handle)
+            after
+                ok = file:close(Handle)
+            end;
         {error, Reason} ->
             {error, {directory_open_failed, Reason}}
     end.
@@ -2618,7 +2823,10 @@ valid_manifest_files(_, _) ->
     false.
 
 valid_manifest_file_set(Files, Generation) ->
-    Sources = [{valid_backup_path(maps:get(relative_path, File)), maps:get(size, File)} || File <- Files],
+    Sources = [
+        {valid_backup_path(maps:get(relative_path, File)), maps:get(size, File)}
+     || File <- Files
+    ],
     Kinds = [Kind || {Kind, _} <- Sources],
     Counts = lists:foldl(
         fun(Kind, Acc) -> Acc#{Kind => maps:get(Kind, Acc, 0) + 1} end,
@@ -2665,7 +2873,8 @@ valid_backup_path(<<"config/history/", Rest/binary>>) ->
                         true -> version;
                         false -> error
                     end;
-                _ -> error
+                _ ->
+                    error
             catch
                 error:badarg -> error
             end;

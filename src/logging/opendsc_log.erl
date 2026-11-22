@@ -335,6 +335,16 @@ valid_management_field(Field, Value) when Field =:= operation_id; Field =:= even
         );
 valid_management_field(version, Value) ->
     Value =:= null orelse (is_integer(Value) andalso Value > 0);
+valid_management_field(target, Value) ->
+    is_binary(Value) andalso byte_size(Value) >= 1 andalso byte_size(Value) =< 4096 andalso
+        unicode:characters_to_binary(Value, utf8, utf8) =:= Value andalso
+        lists:all(fun(C) -> C >= 32 andalso C =/= 127 end, binary_to_list(Value));
+valid_management_field(source, Value) ->
+    is_binary(Value) andalso byte_size(Value) >= 1 andalso byte_size(Value) =< 4096 andalso
+        unicode:characters_to_binary(Value, utf8, utf8) =:= Value andalso
+        lists:all(fun(C) -> C >= 32 andalso C =/= 127 end, binary_to_list(Value));
+valid_management_field(sequence, Value) ->
+    is_integer(Value) andalso Value > 0;
 valid_management_field(reason, Value) ->
     lists:member(Value, [
         authentication_failed,
@@ -373,6 +383,7 @@ management_operations() ->
         <<"replaceBackendBindings">>,
         <<"listConfigurationVersions">>,
         <<"getConfigurationVersion">>,
+        <<"replaceConfiguration">>,
         <<"rollbackConfiguration">>,
         <<"listActiveAlarms">>,
         <<"listAlarmHistory">>,
@@ -388,6 +399,7 @@ management_operations() ->
         <<"rotateToken">>,
         <<"listManagementUsers">>,
         <<"changeUserRole">>,
+        <<"changeUserEnabled">>,
         <<"listKeyMetadata">>,
         <<"rotateKey">>,
         <<"listAuditHistory">>,

@@ -36,16 +36,13 @@ generic_transit_designation_test() ->
     ).
 
 decode(Peer) ->
-    Document = opendsc_config_test_support:document([Peer]),
-    Context = #{
-        listener_catalogue => opendsc_config_test_support:catalogue([
-            {<<"tcp-primary">>, tcp, [{127, 0, 0, 1}], 3868}
-        ]),
-        legacy_inbound_listener_map => #{},
-        primary_identity => <<"opendsc.example.net">>,
-        source => seed
-    },
-    opendsc_config_schema:decode_operational(Document, Context).
+    Document = #{<<"schema_version">> => 1, <<"peers">> => [Peer]},
+    opendsc_config_schema:decode_operational(Document, #{source => seed}).
 
 peer() ->
-    opendsc_config_test_support:inbound(<<"in">>, <<"tcp-primary">>).
+    Legacy = opendsc_config_test_support:inbound(<<"in">>, <<"tcp-primary">>),
+    (maps:without([<<"listener_id">>, <<"origin_host">>, <<"origin_realm">>], Legacy))#{
+        <<"diameter_host">> => <<"in.example.net">>,
+        <<"diameter_realm">> => <<"example.net">>,
+        <<"local_port">> => 3868
+    }.

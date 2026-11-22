@@ -43,7 +43,7 @@ roadmap_coverage_test() ->
     {ok, Plan} = file:read_file("docs/project-plan.md"),
     ReadmeRows = parse_feature_table(Readme, <<"## Status">>, 3),
     PlanRows = parse_feature_table(Plan, <<"## 7. Roadmap">>, 5),
-    Expected = [list_to_binary("F" ++ integer_to_list(N)) || N <- lists:seq(1, 25)],
+    Expected = [list_to_binary("F" ++ integer_to_list(N)) || N <- lists:seq(1, 26)],
     ?assertEqual(Expected, [Id || {Id, _Status} <- ReadmeRows]),
     ?assertEqual(Expected, [Id || {Id, _Status} <- PlanRows]),
     ?assertEqual(PlanRows, ReadmeRows).

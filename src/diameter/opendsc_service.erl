@@ -5,7 +5,7 @@
     "## Configuration\n\n",
     "| Parameter | Source | Type | Default | Valid values | Change class | Effect |\n",
     "| --- | --- | --- | --- | --- | --- | --- |\n",
-    "| backends | peer_file | Array of backend bindings | [] on migration | Schema 4 and later; each binding names one existing backend module, local identity, application IDs and bounded callback/duplicate policy | cold | document rejection |\n",
+    "| backends | peer_file | Array of backend bindings | [] | Each binding names one existing backend module, local identity, application IDs and bounded callback/duplicate policy | cold | document rejection |\n",
     "| origin_host | bootstrap | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | startup failure |\n",
     "| origin_realm | bootstrap | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | startup failure |\n",
     "| application_modules | bootstrap | Application-Id to OTP alias/dictionary map | S6a, S13, and Sh | Each entry has a unique atom alias and a loaded release dictionary module exporting msg_header/1 and msg_name/2; every backend Application-Id must be mapped | cold | startup failure |\n",
@@ -16,7 +16,7 @@
     "| dpa_timeout_ms | bootstrap | Positive integer (ms) | 2000 | Greater than zero | cold | startup failure |\n",
     "| incoming_maxlen | bootstrap | Integer (bytes) | 4194304 | 20 through 16777215 | cold | startup failure |\n",
     "| drain_timeout_ms | bootstrap | Integer (ms) | 30000 | 1000 through 300000 | cold | startup failure |\n",
-    "| peers[].listener_id | peer_file | Nonempty string | required inbound | Required inbound, forbidden outbound; compatible exclusive bootstrap catalogue reference | warm | document rejection |\n",
+    "| peers[].local_port | peer_file | Integer | required | Inbound 1 through 65535; outbound 0 through 65535 with 0 selecting an ephemeral port | warm | document rejection |\n",
     "| peers[].local_identity | peer_file | Diameter identity | primary identity | Existing primary or backend-hosted identity; changing an existing peer assignment is cold | warm/cold | document rejection |\n",
     "| peers[].id | peer_file | Nonempty string | required | Unique within the file; duplicates and unknown fields reject the complete document | warm | document rejection |\n",
     "| peers[].direction | peer_file | Enum | required | inbound or outbound; unknown JSON fields reject the complete document | warm | document rejection |\n",
@@ -25,7 +25,7 @@
     "| peers[].port | peer_file | Integer | required | Outbound only, 1 through 65535; forbidden for inbound peers | warm | document rejection |\n",
     "| peers[].local_address | peer_file | Literal IP address | required | Required for every peer, inbound or outbound; exactly one of local_address or local_addresses; family must match address | warm | document rejection |\n",
     "| peers[].addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with address; count must equal local_addresses | warm | document rejection |\n",
-    "| peers[].local_addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with local_address; inbound addresses must be listener addresses | warm | document rejection |\n",
+    "| peers[].local_addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with local_address | warm | document rejection |\n",
     "| peers[].transport | peer_file | Enum | tcp | tcp or sctp | warm | document rejection |\n",
     "| peers[].bind_device | peer_file | Linux interface or VRF device name | optional | 1 to 15 bytes, no slash or whitespace; binds every socket of the peer to the device | warm | document rejection |\n",
     "| routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | hot | document rejection |\n",
@@ -297,7 +297,7 @@ Return inconsistent SCTP peer conditions without changing alarms.
 1> Params = (opendsc_sctp_params:default())#{assoc_max_retrans => 10}.
 2> Identity = #{id => <<"p">>, origin_host => <<"p.example">>, origin_realm => <<"example">>}.
 3> Endpoints = #{address => {127,0,0,2}, addresses => [{127,0,0,2}], local_address => {127,0,0,1}, local_addresses => [{127,0,0,1}]}.
-4> Peer = maps:merge(Identity, Endpoints#{direction => inbound, listener_id => <<"sctp1">>, transport => sctp, sctp_params => Params}).
+4> Peer = maps:merge(Identity, Endpoints#{direction => inbound, local_port => 3868, transport => sctp, sctp_params => Params}).
 5> opendsc_service:sctp_parameter_conditions([Peer]).
 #{<<"p">> => {10,5,1}}
 ```
@@ -1272,13 +1272,9 @@ inbound_transports(
 inbound_transports([_ | Rest], C, PeerRevisions, ChangeId, Services, Acc) ->
     inbound_transports(Rest, C, PeerRevisions, ChangeId, Services, Acc).
 
-inbound_transport(Peer, Metadata, Config) ->
-    ListenerId = maps:get(listener_id, Peer),
-    Catalogue = maps:get(listener_catalogue, Config, #{}),
-    case maps:find(ListenerId, Catalogue) of
-        error ->
-            {error, unknown_listener};
-        {ok, #{transport := tcp, addresses := [Address], port := Port} = Endpoint} ->
+inbound_transport(Peer, Metadata, _Config) ->
+    case maps:get(listener_endpoint, Metadata, undefined) of
+        #{transport := tcp, addresses := [Address], port := Port} = Endpoint ->
             Device = maps:get(device, Endpoint, undefined),
             {ok,
                 {listen, opendsc_transport,
@@ -1289,7 +1285,7 @@ inbound_transport(Peer, Metadata, Config) ->
                         {port, Port},
                         family(Address)
                     ] ++ device_options(Device)}};
-        {ok, #{transport := sctp, addresses := Addresses, port := Port} = Endpoint} ->
+        #{transport := sctp, addresses := [_ | _] = Addresses, port := Port} = Endpoint ->
             Device = maps:get(device, Endpoint, undefined),
             Params = maps:get(sctp_params, Peer, opendsc_sctp_params:default()),
             {ok,
@@ -1303,7 +1299,9 @@ inbound_transport(Peer, Metadata, Config) ->
                             {port, Port},
                             family(hd(Addresses)),
                             {opendsc_device, Device}
-                        ] ++ opendsc_sctp_params:socket_options(Params, Device)}}
+                        ] ++ opendsc_sctp_params:socket_options(Params, Device)}};
+        _ ->
+            {error, invalid_listener_endpoint}
     end.
 
 outbound_transports(Peers, Config, PeerRevisions, ChangeId, Services) ->
@@ -1409,6 +1407,7 @@ peer_options(#{transport := sctp} = P, Metadata) ->
     [{opendsc_peer, P}, {opendsc_generation, Metadata}, {opendsc_device, Device}] ++
         [{raddr, A} || A <- maps:get(addresses, P)] ++
         [{rport, maps:get(port, P)}] ++
+        [{port, maps:get(local_port, P, 0)}] ++
         [{ip, L} || L <- maps:get(local_addresses, P)] ++
         [family(maps:get(address, P))] ++
         opendsc_sctp_params:socket_options(maps:get(sctp_params, P), Device);
@@ -1419,6 +1418,7 @@ peer_options(P, Metadata) ->
         {opendsc_generation, Metadata},
         {raddr, A},
         {rport, maps:get(port, P)},
+        {port, maps:get(local_port, P, 0)},
         family(A),
         {ip, maps:get(local_address, P)}
     ] ++

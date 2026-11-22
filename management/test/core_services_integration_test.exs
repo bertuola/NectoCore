@@ -106,14 +106,35 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     File.write!(key_file, :crypto.strong_rand_bytes(32))
     File.chmod!(key_file, 0o600)
 
+    admin_token = Base.url_encode64(:crypto.strong_rand_bytes(32), padding: false)
+    operator_token = Base.url_encode64(:crypto.strong_rand_bytes(32), padding: false)
+
+    seeded_user = fn user_id, role, token ->
+      %{
+        user_id: user_id,
+        role: role,
+        enabled: true,
+        tokens: [
+          %{
+            token_id: user_id <> "-seed",
+            token_digest: Base.encode16(:crypto.hash(:sha256, token), case: :lower),
+            created_at: 1
+          }
+        ]
+      }
+    end
+
     document = %{
-      schema_version: 6,
+      schema_version: 1,
       peers: [],
       routes: [],
       backends: [],
       partners: [],
       roles: [],
-      management_users: [],
+      management_users: [
+        seeded_user.("admin", "administrator", admin_token),
+        seeded_user.("operator", "operator", operator_token)
+      ],
       sctp_parameter_sets: %{}
     }
 
@@ -149,11 +170,8 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
 
     :ok = :opendsc_config.commit_boot()
     {:ok, _} = :opendsc_config.confirm_start()
-    {:ok, %{token: admin_token}} = :opendsc_config.provision_administrator(1, "admin")
     {:ok, admin} = :opendsc_config.authenticate(admin_token)
-
-    {:ok, %{token: operator_token}} =
-      :opendsc_config.update(2, {:create_token, "operator", :operator}, admin)
+    {:ok, %{role: :operator}} = :opendsc_config.authenticate(operator_token)
 
     observer = self()
     failed_audit_outcome = context[:failed_audit_outcome]
@@ -175,7 +193,8 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
                  :ok
                end
              end,
-             recover: fn _ -> {:ok, []} end
+             recover: fn _ -> {:ok, []} end,
+             sequence: OpenDSC.Management.TestServices.audit_sequence()
            }
          ]}
     })
@@ -213,15 +232,93 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
 
     {:ok,
      %{
+       admin: admin,
        admin_token: admin_token,
        operator_token: operator_token,
-       admin: admin,
-       current_version: 3,
+       current_version: 1,
        base_url: "https://localhost:#{port}",
        ca_file: ca_file,
        backup_directory: backup_directory,
        directory: directory
      }}
+  end
+
+  test "protected seed authenticates both roles without runtime provisioning", %{
+    admin: admin,
+    admin_token: admin_token,
+    operator_token: operator_token,
+    current_version: version
+  } do
+    assert %{user_id: "admin", role: :administrator} = admin
+
+    assert {:ok, %{user_id: "operator", role: :operator}} =
+             :opendsc_config.authenticate(operator_token)
+
+    assert {:ok, %{version: ^version, provisioned: true}} =
+             :opendsc_config.management_status()
+
+    refute inspect(:opendsc_config.management_status()) =~ admin_token
+  end
+
+  test "configuration REST mutation uses one core audit transaction", %{
+    admin_token: admin_token,
+    current_version: version
+  } do
+    response = rest(:put, "/v1/routes", %{"routes" => []}, admin_token, version)
+    assert response.status == 200
+
+    assert %{"version" => updated, "operation_id" => operation_id} =
+             JSON.decode!(response.resp_body)
+
+    assert updated > version
+
+    assert_received {:audit_write, "audit.intent",
+                     %{
+                       operation_id: ^operation_id,
+                       operation: "replaceRoutes",
+                       actor_id: "admin",
+                       actor_role: :administrator,
+                       version: ^version,
+                       target: target,
+                       source: source,
+                       sequence: intent_sequence
+                     } = intent}
+
+    assert target not in [nil, :null]
+    assert source not in [nil, :null]
+    assert is_integer(intent_sequence) and intent_sequence > 0
+
+    assert_received {:audit_write, "audit.outcome",
+                     %{
+                       operation_id: ^operation_id,
+                       operation: "replaceRoutes",
+                       version: ^updated,
+                       result: :success,
+                       sequence: outcome_sequence
+                     } = outcome}
+
+    assert outcome_sequence == intent_sequence + 1
+    refute inspect({intent, outcome}) =~ admin_token
+    refute_received {:audit_write, "audit.intent", %{operation: "replaceRoutes"}}
+    refute_received {:audit_write, "audit.outcome", %{operation: "replaceRoutes"}}
+  end
+
+  test "configuration REST mutation fails closed when audit is unavailable", %{
+    admin_token: admin_token,
+    current_version: version,
+    directory: directory
+  } do
+    {:ok, before_snapshot} = :opendsc_config.snapshot()
+    primary = Path.join(directory, "peers.json")
+    before_primary = File.read!(primary)
+    :ok = GenServer.stop(:opendsc_audit)
+
+    response = rest(:put, "/v1/routes", %{"routes" => []}, admin_token, version)
+
+    assert response.status == 503
+    assert JSON.decode!(response.resp_body)["code"] == "audit_unavailable"
+    assert {:ok, ^before_snapshot} = :opendsc_config.snapshot()
+    assert File.read!(primary) == before_primary
   end
 
   test "F10 rollback and the HTTPS CLI observe the same versioned core state", %{
@@ -277,20 +374,19 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     test "#{interface} enforces and persists credential-role rollback from the same F10 state",
          %{
            rollback_interface: interface,
-           admin: admin,
            admin_token: admin_token,
            operator_token: operator_token,
            current_version: initial
          } = context do
       assert {:ok, %{version: target, token: subject_token}} =
-               :opendsc_config.update(
+               audited_update(
+                 admin_token,
                  initial,
-                 {:create_token, "rollback-subject", :operator},
-                 admin
+                 {:create_token, "rollback-subject", :operator}
                )
 
       assert {:ok, %{version: current}} =
-               :opendsc_config.update(target, {:set_role, "rollback-subject", :viewer}, admin)
+               audited_update(admin_token, target, {:set_role, "rollback-subject", :viewer})
 
       assert {:ok, %{role: :viewer}} = :opendsc_config.authenticate(subject_token)
       assert {:ok, %{generation: ^current} = before_rollback} = :opendsc_config.backup_snapshot()
@@ -307,7 +403,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
           "admin",
           :administrator,
           target,
-          target,
+          current,
           :failed
         )
       end
@@ -363,9 +459,10 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
   for interface <- [:native, :rest, :cli] do
     @tag route_interface: interface
     test "#{interface} enforces and persists route replacement from the same F10 state",
-         %{route_interface: interface, admin: admin, current_version: initial} = context do
+         %{route_interface: interface, admin_token: admin_token, current_version: initial} =
+           context do
       assert {:ok, %{token: viewer_token, version: viewer_version}} =
-               :opendsc_config.update(initial, {:create_token, "route-viewer", :viewer}, admin)
+               audited_update(admin_token, initial, {:create_token, "route-viewer", :viewer})
 
       start_supervised!(%{id: :opendsc_registry, start: {:opendsc_registry, :start_link, []}})
       start_supervised!({PeerTransport, self()})
@@ -377,11 +474,16 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
         "direction" => "outbound",
         "address" => "127.0.0.2",
         "local_address" => "127.0.0.1",
+        "local_port" => 0,
         "port" => 3868
       }
 
       assert {:ok, %{version: version}} =
-               :opendsc_config.update(viewer_version, {:replace, %{"peers" => [peer]}}, admin)
+               audited_update(
+                 admin_token,
+                 viewer_version,
+                 {:replace, %{"peers" => [peer]}}
+               )
 
       fields = %{"routes" => [%{"realm" => "home.example.net", "peer_id" => "route-peer"}]}
       assert {:ok, %{generation: ^version} = before_change} = :opendsc_config.backup_snapshot()
@@ -472,7 +574,6 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
 
   @tag durable_alarm_history: true
   test "available resource reads agree with native state for each permitted role", %{
-    admin: admin,
     admin_token: admin_token,
     operator_token: operator_token,
     current_version: initial_version,
@@ -480,7 +581,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     ca_file: ca_file
   } do
     {:ok, %{token: viewer_token}} =
-      :opendsc_config.update(initial_version, {:create_token, "read-viewer", :viewer}, admin)
+      audited_update(admin_token, initial_version, {:create_token, "read-viewer", :viewer})
 
     start_supervised!(%{id: :opendsc_lifecycle, start: {:opendsc_lifecycle, :start_link, []}})
     start_supervised!(%{id: :opendsc_registry, start: {:opendsc_registry, :start_link, []}})
@@ -653,14 +754,14 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
   end
 
   test "peer mutation denials match across F10, REST and HTTPS CLI without changing state", %{
-    admin: admin,
+    admin_token: admin_token,
     operator_token: operator_token,
     current_version: initial_version,
     base_url: base_url,
     ca_file: ca_file
   } do
     {:ok, %{token: viewer_token, version: version}} =
-      :opendsc_config.update(initial_version, {:create_token, "peer-viewer", :viewer}, admin)
+      audited_update(admin_token, initial_version, {:create_token, "peer-viewer", :viewer})
 
     start_supervised!(%{id: :opendsc_registry, start: {:opendsc_registry, :start_link, []}})
     start_supervised!({PeerTransport, self()})
@@ -672,6 +773,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
       "direction" => "outbound",
       "address" => "127.0.0.2",
       "local_address" => "127.0.0.1",
+      "local_port" => 0,
       "port" => 3868,
       "enabled" => true
     }
@@ -680,7 +782,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     new_peer = %{peer | "id" => "denied-add", "diameter_host" => "denied-add.example.net"}
 
     assert {:ok, %{version: version}} =
-             :opendsc_config.update(version, {:replace, %{"peers" => [existing]}}, admin)
+             audited_update(admin_token, version, {:replace, %{"peers" => [existing]}})
 
     assert {:ok, %{generation: ^version, primary: primary} = snapshot} =
              :opendsc_config.backup_snapshot()
@@ -703,10 +805,8 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
           {:operator, operator_token, "operator"}
         ],
         {method, path, command, operation, body, native_operation} <- cases do
-      assert {:ok, actor} = :opendsc_config.authenticate(token)
-
       assert {:error, :authorization_denied} =
-               :opendsc_config.update(version, native_operation, actor)
+               audited_update(token, version, native_operation)
 
       assert {:ok, ^snapshot} = :opendsc_config.backup_snapshot()
 
@@ -759,14 +859,13 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
   end
 
   test "real F10 peer mutations can be chained across REST and HTTPS CLI", %{
-    admin: admin,
     admin_token: admin_token,
     current_version: initial_version,
     base_url: base_url,
     ca_file: ca_file
   } do
     {:ok, %{token: viewer_token}} =
-      :opendsc_config.update(initial_version, {:create_token, "peer-reader", :viewer}, admin)
+      audited_update(admin_token, initial_version, {:create_token, "peer-reader", :viewer})
 
     {:ok, %{versions: versions}} = :opendsc_config.history()
     initial_version = Enum.find(versions, & &1.active).version
@@ -786,6 +885,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
       "direction" => "outbound",
       "address" => "127.0.0.2",
       "local_address" => "127.0.0.1",
+      "local_port" => 0,
       "port" => 3868,
       "enabled" => true
     }
@@ -1019,10 +1119,10 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
       start_supervised!({PeerTransport, self()})
 
       assert {:ok, %{token: viewer, version: version}} =
-               :opendsc_config.update(
+               audited_update(
+                 context.admin_token,
                  initial,
-                 {:create_token, "peer-viewer", :viewer},
-                 context.admin
+                 {:create_token, "peer-viewer", :viewer}
                )
 
       peer_id = "reset-peer"
@@ -1034,6 +1134,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
         "direction" => "outbound",
         "address" => "127.0.0.2",
         "local_address" => "127.0.0.1",
+        "local_port" => 0,
         "port" => 3868,
         "enabled" => true
       }
@@ -1115,7 +1216,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
   end
 
   defp apply_versioned_change(:native, version, operation, _, _, _, context) do
-    native_versioned_result(:opendsc_config.update(version, operation, context.admin))
+    native_versioned_result(audited_update(context.admin_token, version, operation))
   end
 
   defp apply_versioned_change(:rest, version, _, {method, path, body}, _, _, context) do
@@ -1146,12 +1247,13 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
   for interface <- [:native, :rest, :cli] do
     @tag credential_interface: interface
     test "#{interface} denies viewer and operator credential mutations from the same F10 state",
-         %{credential_interface: interface, admin: admin, current_version: initial} = context do
+         %{credential_interface: interface, admin_token: admin_token, current_version: initial} =
+           context do
       assert {:ok, %{version: version, token: viewer, token_id: viewer_id}} =
-               :opendsc_config.update(
+               audited_update(
+                 admin_token,
                  initial,
-                 {:create_token, "credential-viewer", :viewer},
-                 admin
+                 {:create_token, "credential-viewer", :viewer}
                )
 
       assert {:ok, %{generation: ^version} = snapshot} = :opendsc_config.backup_snapshot()
@@ -1177,8 +1279,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
         outcome =
           case interface do
             :native ->
-              assert {:ok, actor} = :opendsc_config.authenticate(token)
-              native_versioned_result(:opendsc_config.update(version, native, actor))
+              native_versioned_result(audited_update(token, version, native))
 
             :rest ->
               response = rest(method, path, body, token, version)
@@ -1288,7 +1389,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
       case interface do
         :native ->
           assert {:ok, %{outcome: :applied, persisted: true} = result} =
-                   :opendsc_config.update(version, native, context.admin)
+                   audited_update(context.admin_token, version, native)
 
           result
 
@@ -1359,10 +1460,22 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
 
       case interface do
         :native ->
-          assert {:ok, %{version: ^active_version, persisted: true, token: token}} =
-                   :opendsc_config.update(initial, {:create_token, user, :viewer}, context.admin)
+          assert {:error, %{reason: :uncertain, operation_id: operation_id}} =
+                   audited_update(
+                     context.admin_token,
+                     initial,
+                     {:create_token, user, :viewer}
+                   )
 
-          assert {:ok, %{user_id: ^user, role: :viewer}} = :opendsc_config.authenticate(token)
+          assert_versioned_audit(
+            "createToken",
+            operation_id,
+            "admin",
+            :administrator,
+            initial,
+            active_version,
+            :success
+          )
 
         :rest ->
           response =
@@ -1401,8 +1514,6 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
 
       assert [%{"role" => "viewer"}] =
                Enum.filter(JSON.decode!(primary)["management_users"], &(&1["user_id"] == user))
-
-      refute_received {:audit_write, "audit.intent", %{operation: "createToken"}}
     end
   end
 
@@ -1654,13 +1765,13 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
   end
 
   defp check_alarm_acknowledgement(interface, role, context) do
-    %{admin: admin, current_version: initial_version} = context
+    %{current_version: initial_version} = context
 
     assert {:ok, %{token: viewer_token, version: version}} =
-             :opendsc_config.update(
+             audited_update(
+               context.admin_token,
                initial_version,
-               {:create_token, "alarm-viewer", :viewer},
-               admin
+               {:create_token, "alarm-viewer", :viewer}
              )
 
     {actor, token} =
@@ -1778,11 +1889,16 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
         "direction" => "outbound",
         "address" => "127.0.0.2",
         "local_address" => "127.0.0.1",
+        "local_port" => 0,
         "port" => 3868
       }
 
       assert {:ok, %{version: version, persisted: true}} =
-               :opendsc_config.update(initial, {:replace, %{"peers" => [peer]}}, context.admin)
+               audited_update(
+                 context.admin_token,
+                 initial,
+                 {:replace, %{"peers" => [peer]}}
+               )
 
       partner = %{
         "id" => "reset-partner",
@@ -1845,7 +1961,6 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
   end
 
   test "F10 screening and cold backend outcomes match native, REST and HTTPS CLI", %{
-    admin: admin,
     admin_token: admin_token,
     operator_token: operator_token,
     current_version: boot_version,
@@ -1853,10 +1968,10 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     ca_file: ca_file
   } do
     assert {:ok, %{token: viewer, version: initial_version}} =
-             :opendsc_config.update(
+             audited_update(
+               admin_token,
                boot_version,
-               {:create_token, "policy-viewer", :viewer},
-               admin
+               {:create_token, "policy-viewer", :viewer}
              )
 
     screening = %{"partners" => [], "roles" => []}
@@ -1892,13 +2007,13 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     assert_received {:audit_write, "audit.outcome", %{result: :success}}
 
     assert {:ok, %{version: native_version, persisted: true}} =
-             :opendsc_config.update(cli_version, {:replace, screening}, admin)
+             audited_update(admin_token, cli_version, {:replace, screening})
 
     assert native_version == cli_version + 1
     assert {:ok, %{generation: ^native_version} = snapshot} = :opendsc_config.backup_snapshot()
 
     assert {:error, {:version_conflict, ^native_version}} =
-             :opendsc_config.update(initial_version, {:replace, screening}, admin)
+             audited_update(admin_token, initial_version, {:replace, screening})
 
     stale_rest =
       rest(
@@ -1951,7 +2066,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     invalid_screening = %{"partners" => false, "roles" => []}
 
     assert {:error, %{outcome: :rejected, version: ^native_version, reasons: [_ | _]}} =
-             :opendsc_config.update(native_version, {:replace, invalid_screening}, admin)
+             audited_update(admin_token, native_version, {:replace, invalid_screening})
 
     invalid_rest =
       rest(
@@ -2018,7 +2133,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
               phase: :preparing,
               version: ^native_version,
               reasons: [%{reason: :cold_backend_change}]
-            }} = :opendsc_config.update(native_version, {:replace, backends}, admin)
+            }} = audited_update(admin_token, native_version, {:replace, backends})
 
     rest_backend = rest(:put, "/v1/backend-bindings", backends, admin_token, native_version)
 
@@ -2067,10 +2182,8 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
            screening},
           {"replaceBackendBindings", "/v1/backend-bindings", ~w(backends replace), backends}
         ] do
-      assert {:ok, actor} = :opendsc_config.authenticate(token)
-
       assert {:error, :authorization_denied} =
-               :opendsc_config.update(native_version, {:replace, fields}, actor)
+               audited_update(token, native_version, {:replace, fields})
 
       assert {:ok, ^snapshot} = :opendsc_config.backup_snapshot()
 
@@ -2102,7 +2215,6 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
 
   test "native, REST, and HTTPS CLI backups agree on metadata and offline-only restore",
        %{
-         admin: admin,
          admin_token: admin_token,
          operator_token: operator_token,
          current_version: initial,
@@ -2111,7 +2223,11 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
          backup_directory: backup_directory
        } do
     assert {:ok, %{token: viewer, version: version}} =
-             :opendsc_config.update(initial, {:create_token, "backup-viewer", :viewer}, admin)
+             audited_update(
+               admin_token,
+               initial,
+               {:create_token, "backup-viewer", :viewer}
+             )
 
     assert {:ok, %{backup_id: native_backup_id, generation: ^version}} =
              :opendsc_backup.create_managed()
@@ -2279,7 +2395,6 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
   end
 
   test "every absent F14 capability matches REST and HTTPS CLI outcomes by role", %{
-    admin: admin,
     admin_token: admin_token,
     operator_token: operator_token,
     current_version: initial_version,
@@ -2287,10 +2402,10 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     ca_file: ca_file
   } do
     {:ok, %{token: viewer_token, version: version}} =
-      :opendsc_config.update(
+      audited_update(
+        admin_token,
         initial_version,
-        {:create_token, "capability-viewer", :viewer},
-        admin
+        {:create_token, "capability-viewer", :viewer}
       )
 
     assert {:ok, %{generation: ^version} = snapshot} = :opendsc_config.backup_snapshot()
@@ -2341,8 +2456,9 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
   end
 
   defp rollback(:native, token, current, target, _context) do
-    assert {:ok, actor} = :opendsc_config.authenticate(token)
-    native_versioned_result(:opendsc_config.rollback(current, target, actor))
+    native_versioned_result(
+      :opendsc_config.command(token, {:rollback, current, target}, <<"127.0.0.1">>)
+    )
   end
 
   defp rollback(:rest, token, current, target, _context) do
@@ -2356,8 +2472,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
   end
 
   defp replace_routes(:native, token, current, fields, _context) do
-    assert {:ok, actor} = :opendsc_config.authenticate(token)
-    native_versioned_result(:opendsc_config.update(current, {:replace, fields}, actor))
+    native_versioned_result(audited_update(token, current, {:replace, fields}))
   end
 
   defp replace_routes(:rest, token, current, fields, _context) do
@@ -2377,12 +2492,35 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
   end
 
   defp native_versioned_result({:error, :authorization_denied}), do: {:denied, nil}
+  defp native_versioned_result({:error, %{reason: :authorization_denied}}), do: {:denied, nil}
 
   defp native_versioned_result({:error, {:version_conflict, version}}),
     do: {:stale, version, nil}
 
+  defp native_versioned_result({:error, %{reason: {:version_conflict, version}}}),
+    do: {:stale, version, nil}
+
   defp native_versioned_result({:ok, %{outcome: :applied, version: version, persisted: true}}),
     do: {:applied, version, nil}
+
+  defp audited_update(token, version, operation) do
+    case :opendsc_config.command(token, {:update, version, operation}, <<"127.0.0.1">>) do
+      {:error, %{reason: :uncertain} = error} ->
+        {:error, error}
+
+      {:error, %{reason: {:version_conflict, version}}} ->
+        {:error, {:version_conflict, version}}
+
+      {:error, %{reason: :authorization_denied}} ->
+        {:error, :authorization_denied}
+
+      {:error, %{reason: reason}} ->
+        {:error, reason}
+
+      result ->
+        result
+    end
+  end
 
   defp cli_versioned_response(output) do
     case cli_json(output) do
@@ -2401,6 +2539,13 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
          "outcome" => "not_applied"
        }),
        do: {:stale, version, id}
+
+  defp versioned_response(412, %{
+         "code" => "stale_configuration_version",
+         "current_version" => version,
+         "outcome" => "not_applied"
+       }),
+       do: {:stale, version, nil}
 
   defp versioned_response(200, %{
          "outcome" => "applied",

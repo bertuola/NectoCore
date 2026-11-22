@@ -260,7 +260,20 @@ defmodule OpenDSC.Management.Router do
       end
     end
 
-    operation(updated, operation, invoke, projection, config)
+    provider_has_native_command? =
+      Code.ensure_loaded?(config[:provider]) and
+        function_exported?(config[:provider], :configuration_command, 3)
+
+    native_command =
+      config[:native_command] and provider_has_native_command? and match?({:ok, _}, prepared)
+
+    operation(
+      updated,
+      operation,
+      invoke,
+      projection,
+      Keyword.put(config, :native_command, native_command)
+    )
   end
 
   @doc """
@@ -278,7 +291,7 @@ defmodule OpenDSC.Management.Router do
       when is_function(effect, 2) and is_function(projection, 2) do
     config = operation_options!(options)
     response = response_options!(Keyword.take(config, [:status, :response_max_bytes]))
-    execution = Keyword.take(config, [:timeout_ms, :provider, :context])
+    execution = Keyword.take(config, [:timeout_ms, :provider, :context, :native_command])
 
     case Operations.execute(operation, conn.req_headers, effect, execution) do
       {:audited, :ok, id} ->
@@ -332,7 +345,8 @@ defmodule OpenDSC.Management.Router do
         response_max_bytes: 1_048_576,
         timeout_ms: 5000,
         provider: OpenDSC.Management.Core.Erlang,
-        context: %{}
+        context: %{},
+        native_command: false
       )
 
     response_options!(Keyword.take(config, [:status, :response_max_bytes]))

@@ -26,7 +26,7 @@ defmodule OpenDSC.Management.Configuration do
   configuration, never request input.
   """
 
-  alias OpenDSC.Management.{Core, Input}
+  alias OpenDSC.Management.{Auth, Core, Input}
 
   @fields %{
     peers: ~w(peers),
@@ -56,10 +56,55 @@ defmodule OpenDSC.Management.Configuration do
     end
   end
 
+  @doc "Replace selected fields through the native typed command and synchronized audit boundary."
+  def replace_command(resource, version, fields, conn, provider \\ Core.Erlang) do
+    action =
+      case resource do
+        :routes -> :replace_routes
+        :screening -> :replace_screening_policies
+        :backends -> :replace_backend_bindings
+        _ -> :replace_configuration
+      end
+
+    replace_command(resource, version, fields, conn, provider, action)
+  end
+
+  defp replace_command(resource, version, fields, conn, provider, action) do
+    with {:ok, allowed} <- resource_fields(resource),
+         true <- is_map(fields) and map_size(fields) > 0 and Map.keys(fields) -- allowed == [] do
+      Auth.configuration_command_from_conn(
+        conn,
+        {:update, version, {:audit, action, {:replace, fields}}},
+        provider
+      )
+    else
+      false -> Auth.configuration_command_from_conn(conn, :invalid_request, provider)
+      {:error, _} -> Auth.configuration_command_from_conn(conn, :invalid_request, provider)
+    end
+  end
+
   @doc "Append a peer without overwriting an existing definition; F10 validates the resulting list."
   def add_peer(version, peer, actor, provider \\ Core.Erlang) do
     with {:ok, peers} <- peer_candidate(version, provider) do
       replace(:peers, version, %{"peers" => peers ++ [peer]}, actor, provider)
+    end
+  end
+
+  @doc "Add a peer by modifying an exact-version export through the audited native command."
+  def add_peer_command(version, peer, conn, provider \\ Core.Erlang) do
+    with {:ok, peers} <- peer_candidate_at(version, provider),
+         true <- is_map(peer) do
+      replace_command(
+        :peers,
+        version,
+        %{"peers" => peers ++ [peer]},
+        conn,
+        provider,
+        :add_peer
+      )
+    else
+      false -> Auth.configuration_command_from_conn(conn, :invalid_request, provider)
+      {:error, _} -> Auth.configuration_command_from_conn(conn, :invalid_request, provider)
     end
   end
 
@@ -80,6 +125,26 @@ defmodule OpenDSC.Management.Configuration do
     end
   end
 
+  @doc "Remove a configured peer from an exact-version export through the audited native command."
+  def remove_peer_command(version, id, conn, provider \\ Core.Erlang) do
+    with {:ok, peers} <- peer_candidate_at(version, provider) do
+      if Enum.any?(peers, &(&1["id"] == id)) do
+        replace_command(
+          :peers,
+          version,
+          %{"peers" => Enum.reject(peers, &(&1["id"] == id))},
+          conn,
+          provider,
+          :remove_peer
+        )
+      else
+        Auth.configuration_command_from_conn(conn, :invalid_request, provider)
+      end
+    else
+      {:error, _} -> Auth.configuration_command_from_conn(conn, :invalid_request, provider)
+    end
+  end
+
   @doc "Set a configured peer's administrative enabled state through F10's versioned operation."
   def set_peer_enabled(version, id, enabled, actor, provider \\ Core.Erlang)
 
@@ -96,6 +161,21 @@ defmodule OpenDSC.Management.Configuration do
 
   def set_peer_enabled(_, _, _, _, _), do: {:error, :invalid_request}
 
+  @doc "Change peer administrative state through the native typed command and synchronized audit boundary."
+  def set_peer_enabled_command(version, id, enabled, conn, provider \\ Core.Erlang)
+
+  def set_peer_enabled_command(version, id, enabled, conn, provider)
+      when is_integer(version) and version > 0 and is_binary(id) and is_boolean(enabled) do
+    Auth.configuration_command_from_conn(
+      conn,
+      {:update, version, {:set_peer_enabled, id, enabled}},
+      provider
+    )
+  end
+
+  def set_peer_enabled_command(_version, _id, _enabled, conn, provider),
+    do: Auth.configuration_command_from_conn(conn, :invalid_request, provider)
+
   defp peer_candidate(expected, provider) do
     with {:ok, version} <- active_version(provider),
          :ok <- current_version(expected, version),
@@ -108,6 +188,19 @@ defmodule OpenDSC.Management.Configuration do
         else: {:error, :invalid_response}
     end
   end
+
+  defp peer_candidate_at(version, provider) when is_integer(version) and version > 0 do
+    with {:ok, document} <- document(version, provider),
+         :ok <- readable_fields(document, ["peers"]) do
+      peers = document["peers"]
+
+      if Enum.all?(peers, &(is_map(&1) and is_binary(&1["id"]))),
+        do: {:ok, peers},
+        else: {:error, :invalid_response}
+    end
+  end
+
+  defp peer_candidate_at(_, _), do: {:error, :invalid_request}
 
   @doc "Read public history with exactly one active version and credential-free summary fields."
   def history(provider \\ Core.Erlang) do

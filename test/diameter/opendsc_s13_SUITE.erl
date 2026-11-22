@@ -281,7 +281,10 @@ setup(TestCase, Peers, DiskContext) ->
             _ -> <<"relay">>
         end,
     HostIds = maps:map(fun(_Role, Peer) -> maps:get(identity, Peer) end, Peers),
-    PeerDocs = [peer_document(Role, maps:get(Role, Peers)) || Role <- Roles],
+    PeerDocs = [
+        peer_document(Role, maps:get(Role, Peers), maps:get(Role, ListenerPorts))
+     || Role <- Roles
+    ],
     Partners = [partner_document(Role, TestCase) || Role <- Roles],
     BaseRoutes = [
         #{
@@ -333,7 +336,7 @@ setup(TestCase, Peers, DiskContext) ->
                 BaseRoles
         end,
     Document = #{
-        <<"schema_version">> => 4,
+        <<"schema_version">> => 1,
         <<"peers">> => PeerDocs,
         <<"partners">> => Partners,
         <<"routes">> => Routes,
@@ -399,17 +402,17 @@ setup(TestCase, Peers, DiskContext) ->
         disk_context => DiskContext
     }.
 
-peer_document(Role, Peer) ->
+peer_document(Role, Peer, LocalPort) ->
     Id = atom_to_binary(Role),
     #{
         <<"id">> => Id,
-        <<"origin_host">> => maps:get(identity, Peer),
-        <<"origin_realm">> => <<"example.net">>,
+        <<"diameter_host">> => maps:get(identity, Peer),
+        <<"diameter_realm">> => <<"example.net">>,
         <<"direction">> => <<"inbound">>,
         <<"address">> => <<"127.0.0.1">>,
         <<"local_address">> => <<"127.0.0.1">>,
         <<"local_identity">> => <<"opendsc.example.net">>,
-        <<"listener_id">> => Id
+        <<"local_port">> => LocalPort
     }.
 
 partner_document(Role, TestCase) ->

@@ -967,6 +967,9 @@ allowed_fields() ->
                 setting,
                 previous_version,
                 version,
+                target,
+                source,
+                sequence,
                 changes,
                 persisted,
                 rollback_source,
@@ -1106,6 +1109,10 @@ management_fields() ->
         {event_id,
             <<"Random 32-character lowercase hexadecimal event ID used for journal receipt confirmation.">>},
         {version, <<"Applicable positive F10 configuration version, or null when unavailable.">>},
+        {target, <<"Bounded configuration or credential target identifier; no contents.">>},
+        {source, <<"Trusted local-origin marker or observed network source.">>},
+        {sequence,
+            <<"Positive per-node audit sequence; retained legacy records may omit it.">>},
         {reason, <<"Bounded management failure or reconciliation category.">>}
     ].
 

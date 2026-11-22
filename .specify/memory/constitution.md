@@ -1,3 +1,11 @@
+<!--
+Sync Impact Report
+Version: 5.0.1 → 5.1.0
+Modified principles: VII. Configuration; XV. Security by Default; XXI. Audit
+Added sections: none
+Removed sections: none
+Follow-up: implement and validate the approved F10 schema and audit boundary.
+-->
 # OpenDSC Constitution
 
 ## Purpose and Roles
@@ -92,8 +100,9 @@ configuration manager, the persistent_term snapshot, change classes, all-or-noth
 application, version history, last-known-good recovery and the schema version apply from
 F10. Until then (F1 to F9), operational data is read once at start-up from the JSON file:
 invalid entries are skipped and logged, a missing file starts the node with no peers and a
-warning, and the file carries no schema version; F10 reads such a file as schema version 1
-and decides, during its refinement, whether the skip-and-log rule is kept. No YAML.
+warning, and the file carries no schema version. The first supported F10 release starts
+from a freshly provisioned, explicitly versioned schema 1; it rejects unversioned inputs
+and does not migrate pre-release configurations. No YAML.
 
 ### VIII. Structured Logging
 
@@ -200,8 +209,10 @@ the CEA must match the configuration. With TLS, the peer certificate identity mu
 peer's Diameter identity. From F12, each peer is authorized for specific realms,
 applications and commands, and everything else is denied; before that, F1 answers every
 application request with an error and F3 and F6 relay only along configured routes.
-Management access requires authentication and role-based authorization, and every change is recorded in the audit trail defined by
-Principle XXI. Secrets (private keys, pseudonym keys, tokens) never appear in
+Management access requires authentication and role-based authorization, and every
+change is recorded in the audit trail defined by Principle XXI. The management REST
+API and its REST-backed CLI require TLS; plaintext HTTP is not accepted. Secrets
+(private keys, pseudonym keys, tokens) never appear in
 logs, configuration exports, captures or the repository. A threat model covering GSMA FS.19
 interconnect threats and the node's own attack surface is maintained in the documentation
 from F2, which back-fills it for F1.
@@ -291,9 +302,13 @@ unmasking of subscriber data and capture or trace activation, upgrades and downg
 backup and restore, key and certificate changes, user and role changes, and interactive
 access to the running node. This applies to every interface, REST, CLI, the web UI and any
 northbound interface, which share one management command path. Each record carries the
-authenticated actor, the role used, the action, the target object, the outcome, the source
-address and a timestamp from a synchronized clock, and never contains secrets or unmasked
-subscriber data. Records go to the dedicated opendsc-audit journald namespace with its own
+authenticated actor and role used; authentication failures without an established identity
+use an explicit unknown actor and no authenticated role, never a claimed identity. Each
+record also carries the action, target object, outcome, observed source address (or an
+explicit local-origin marker when no network address exists) and a timestamp from a
+synchronized clock. A source address is not proof of a user's identity. Records never
+contain secrets or unmasked subscriber data. Records go to the dedicated opendsc-audit
+journald namespace with its own
 retention, are sequence-numbered so that gaps are detectable, and can be exported to an
 external collector. An action whose audit record cannot be written is refused.
 
@@ -360,4 +375,7 @@ sequence was compliant or waiving substantive readiness and phase gates.
 Amendment rationale (2026-11-22): clarify that generated dictionary Vendor-Ids follow the
 defining specification, including IETF AVPs for which the V flag must be unset.
 
-**Version**: 5.0.1 | **Ratified**: 2026-11-01 | **Last Amended**: 2026-11-22
+Amendment rationale (2026-11-22): define F10's fresh schema baseline without migration,
+require TLS-only management transport, and strengthen the authenticated audit boundary.
+
+**Version**: 5.1.0 | **Ratified**: 2026-11-01 | **Last Amended**: 2026-11-22

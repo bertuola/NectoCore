@@ -49,7 +49,7 @@ reimplementing the already passing spike.
   snapshot put commits only after success; candidate-only application traffic
   is denied. No second activation call may be necessary after publication.
 - Public stock OTP transport/framing/FSM/DPR ownership is mandatory. Dedicated
-  inbound endpoints and coordinated cold legacy migration are approved;
+  inbound peer-local endpoints are approved; legacy migration is not required;
   shared-ref selective removal, accept brokers/private adoption hooks and
   whole-service warm restarts are not.
 - Run fatal-stop tests only in owned disposable BEAM nodes. Never stop/halt the
@@ -365,13 +365,16 @@ checkboxes are not substitutes for recorded test results.
 | FR-013 | T012, T017, T021, T027, T057, T060-T061 | SC-008 |
 | FR-014 | T006, T010, T013, T057-T060, T062-T063 | SC-008 |
 | FR-015 | T010, T058, T061, T063 | SC-004, SC-008 |
-| FR-016 | T004, T011, T049, T051-T052, T056, T064 | SC-010 |
+| FR-016 | T095-T099, T110-T113 | SC-010 |
 | FR-017 | T010, T020, T050-T051, T054-T056, T058, T063 | SC-009 |
 | FR-018 | T006, T010, T013, T020, T050, T053, T056 | SC-009 |
 | FR-019 | T008, T015-T016, T027, T035-T036, T042-T048, T052-T054, T069 | SC-006, SC-011 |
 | FR-020 | T004, T006, T008, T011, T013, T017, T021, T043, T059, T064, T067, T069 | SC-011 |
 | FR-021 | T005, T009, T018-T019, T023, T025, T029-T041, T055, T065 | SC-002, SC-003 |
 | FR-022 | T064, T072 | SC-012 |
+| FR-023 | T095, T097, T100-T101, T105 | SC-013 |
+| FR-024 | T123-T124, T126, T118-T119 | SC-014 |
+| FR-025 | T122, T125, T127 | SC-015 |
 
 | Story and scenario count | Independent checkpoint |
 | --- | --- |
@@ -446,3 +449,484 @@ be counted or scheduled separately. Open after reconciliation: T071-T072.
 - [X] T092 Finalize the FR/SC/scenario evidence reconciliation and F10 status only after required local evidence and T091 pass; retain explicit blockers and the not-deployable status otherwise, per T072 / SC-001-SC-012 (partial). Closed 2026-11-21 through T072; F10 status and traceability are reconciled.
 - [X] T093 [P] Add F10 regressions for optional default-enabled peer administrative state, manager authorization/version checks, separated snapshot projection, disabled outbound suppression, durable exports/rollback, and graceful inbound disable/re-enable in `test/config/opendsc_config_schema_tests.erl`, `test/config/opendsc_config_manager_tests.erl`, `test/peer/opendsc_registry_tests.erl`, and `test/peer/opendsc_peer_SUITE.erl`.
 - [X] T094 Persist and enforce `{set_peer_enabled, PeerId, Boolean}` through F10 schema, manager, OTP transport planning and registry admission/view; document warm disable semantics and retain backward compatibility for documents without the field. Focused EUnit (159 tests) and inbound/outbound management peer CT cases pass.
+
+## Phase 15: Schema-1 peer-local endpoint revision
+
+**Status**: New work, not covered by the completed schema-6 tasks above.
+The user withdrew the requirement to reset the operational schema to 1.
+References to schema 1 in completed entries describe historical implementation
+and test evidence, not a required release number. Open tasks require the
+supported peer-local format, not a specific number. The current development
+implementation still uses schema 1; no conversion or operator-data changes are
+authorized by withdrawing the requirement. Authentication and audit remain
+mandatory.
+The [2026-11-22 plan revision](plan.md#approved-revision-peer-local-endpoints-2026-11-22)
+and current spec/contracts supersede older task wording that requires cold
+spares, a `listener_id` or migration of development configurations. Retain the completed
+historical entries and their evidence; do not mark any task in this phase
+complete merely because a prior task passed. Exact pins and Build-phase fast
+checks apply; external interoperability and nightly-only checks do not gate
+this revision. Use private fixtures and owned test nodes, never live services.
+
+### Blocking design and test-first prerequisites
+
+The following IDs were added after T095-T121 to preserve the historical task
+record; their dependencies, not numerical order, determine execution. T122
+and T123 record user-approved designs; neither claims implementation. T124 and
+T125 are authored before their corresponding production paths; they may
+initially fail. Do not claim N/N-1 test evidence for the initial release.
+
+- [X] T122 Record the user-approved fresh-deployment strategy in `specs/010-runtime-configuration/spec.md`, `specs/010-runtime-configuration/plan.md` and `specs/010-runtime-configuration/contracts/persistence.md`: no legacy migration or prior supported downgrade target; future releases must test both-direction compatibility and downgrade against the preceding supported release. The earlier schema-1 mandate was withdrawn; the current development implementation uses schema 1, but no particular number is required. Existing development files remain untouched.
+- [X] T123 Specify the user-approved core-owned audited command boundary in `specs/010-runtime-configuration/contracts/configuration-api.md` and `specs/010-runtime-configuration/plan.md`: protected pre-provisioned first administrator, empty-authority read-only behavior, existing credentials and audit owner, authenticated local/remote actors, synchronized intent, single-use mutation-bound manager authorization, no direct bypass or core dependency on Elixir, and explicit uncertain outcomes. Implementation and proof remain T124/T126.
+- [X] T124 Author failing local and management apply/update/rollback and credential-change audit tests in `test/config/opendsc_config_SUITE.erl`, `test/logging/opendsc_audit_tests.erl`, `test/logging/opendsc_audit_codec_tests.erl`, `management/test/audit_test.exs` and `management/test/core_services_integration_test.exs`; assert a pre-provisioned seed authenticates its administrator, empty-authority read-only behavior and the final-administrator invariant; authenticated actor/role, action, target, trusted source, timestamp and sequence; intent before effects; audit activation without management; refusal on unavailable audit, forged actor or receipt, replay, mismatch, expiry, revoked authority or owner loss; unchanged version/transports before admission failure; no duplicate management transaction, leaks or unauthenticated provisioning/actorless bypass; and uncertain outcomes after submitted effects. Use isolated test resources and verify the manager never deadlocks on the audit owner.
+  Partial evidence on OTP 29.1.2: protected seeded-administrator authentication
+  survives restart, a seed with only a disabled administrator is rejected,
+  and empty authority cannot authenticate or bypass the interim mutation gate.
+  `rebar3 ct --suite=test/config/opendsc_config_SUITE --case=seeded_administrator_authenticates,schema1_mutations_require_audit`
+  passed 2/2, including refusal of authenticated and direct manager mutations
+  with unchanged snapshot, listener and primary when no audit owner exists.
+  Five new codec and owner tests for target/source validation, ordered audit
+  sequence and recovery are intentionally red. The current codec drops those
+  fields, and the owner neither preserves them nor verifies their recovery.
+  An isolated local-apply test now also requires a credential-bearing
+  `opendsc_config:command/2`, synchronized intent before the active-version
+  change, a synchronized outcome afterward, manager responsiveness and
+  credential-free audit fields. After implementing the typed command path and
+  correcting management provider loading so native command detection works on
+  first use, `rebar3 ct --suite=test/config/opendsc_config_SUITE
+  --case=local_apply_requires_synchronized_audit` passes 1/1 on OTP 29.1.2.
+  This verifies the focused local intent/effect/outcome ordering only; it does
+  not close the remaining T124 acceptance cases.
+  Remaining sequence assertions must cover positive increasing per-node records,
+  high-water recovery and failure to recover, detectable gaps, and readable
+  legacy records without inventing fields or claiming legacy continuity.
+  Additional test-first cases check sequence allocation during recovery and
+  after a failed outcome, invalid or partial journal context, and final
+  administrator credential revocation. They remain red: the sequence fields
+  and `command/2` are not implemented. With a supervised audit owner present,
+  the isolated direct-mutation and generic-audit-callback bypass case passes
+  and leaves the snapshot, listener and primary unchanged. On pinned OTP 29.1.2,
+  `rebar3 eunit --module=opendsc_audit_tests,opendsc_audit_codec_tests` ran
+  44 tests with 8 expected failures; the focused final-administrator CT case
+  also fails at the missing command boundary. This does not complete T124.
+  Additional isolated cases now cover unknown-actor authentication failure,
+  failure before intent admission and an uncertain result after outcome-write
+  failure. They compile in the test profile, but their focused CT run was not
+  executed because interactive approval was unavailable; they remain unverified.
+  The management integration fixture now seeds random administrator and
+  operator credentials in its private schema-1 document instead of using
+  runtime provisioning. Focused ExUnit cases confirm both roles authenticate
+  and that an audit outage leaves the snapshot and primary unchanged. A new
+  REST assertion requires one core-owned transaction with context and sequence;
+  it currently fails with HTTP 500 because the audited command path is absent.
+  Focused owner tests additionally require recovery to continue after a
+  detectable sequence gap and to reject sequence reuse across transactions.
+  Both are red: the owner omits sequence fields and accepts the reused value.
+  A journal-reader test also requires legacy records to remain unannotated
+  while retaining sequenced records' context and gaps; it is red because
+  decoding/recovery currently strips those fields.
+  Earlier audit-owner runs cancelled three cases on `audit_recovery_failed`.
+  The owner suite now passes 36 tests after correcting legacy fixtures and
+  recovery handling. Earlier successful command and REST mutation tests used an
+  unsafe, incomplete boundary and are not acceptance evidence. The interim
+  fail-closed gate now rejects direct messages, actor-bearing updates and
+  rollbacks, generic audit callbacks and valid commands; a focused EUnit
+  regression verifies unchanged snapshot and primary, including owner loss.
+  Additional focused EUnit cases demonstrate and verify fixes for decreasing
+  recovered sequences, intent allocation after reconciliation, and sequence
+  reuse after a failed reconciliation while the owner remains running. Six
+  related sequence/reconciliation tests pass on OTP 29.1.2. They do not prove
+  high-water preservation across restart after a failed write. Codec validation
+  now uses the shared event allowlist for both writes and retained records,
+  including existing read operations; codec, reader and log EUnit suites pass
+  41 tests. Legacy intent/definite-outcome recovery is supported; an unresolved
+  legacy intent without attributable context fails startup rather than
+  fabricating fields. Versioned audit state conversion requires journal
+  recovery when upgrading from a state without a high-water mark.
+  On 2026-11-22, a user-run
+  `rebar3 eunit --module=opendsc_audit_tests,opendsc_audit_codec_tests,opendsc_audit_reader_tests,opendsc_log_tests`
+  on OTP 29.1.2 reported 78 tests, 0 failures, including state conversion.
+  `rebar3 fmt --check`, compile, xref and the regenerated log-event catalogue
+  check also passed. This does not prove restart high-water durability or
+  complete T124.
+  Latest targeted evidence on OTP 29.1.2: migrated manager mutation tests to
+  the typed command path and seeded administrator fixture. The full
+  `rebar3 eunit
+  --module=opendsc_config_manager_tests,opendsc_audit_tests,opendsc_audit_codec_tests,opendsc_audit_reader_tests,opendsc_config_snapshot_tests`
+  passes 118/118. The tests verify direct actorless calls stay blocked,
+  generic audit callbacks cannot
+  authorize a mutation, operation IDs are one-use, and rejection/commit
+  results preserve manager state expectations. T124 remains open: permit
+  expiry, revoked authority, owner loss after intent, submitted-effect
+  uncertainty and management integration do not yet have complete acceptance
+  coverage.
+  A subsequent test-first restart case,
+  `opendsc_audit_tests:failed_outcome_sequence_is_not_reused_after_restart_test`,
+  fails on OTP 29.1.2: an unrecorded failed outcome's sequence is reused for
+  reconciliation after owner restart. Persistent sequence reservation or
+  equivalent fail-closed recovery is still required; the earlier 78-test
+  result predates this new case.
+  The companion
+  `opendsc_audit_tests:failed_first_intent_sequence_is_not_reused_after_restart_test`
+  also fails: an empty journal after a failed first intent is indistinguishable
+  from a fresh history. Guarding only unresolved journal intents cannot solve
+  this case.
+  The approved local-counter approach now has a protected, explicitly
+  provisioned sequence store in `opendsc_config_store`, with missing or
+  corrupt state rejected and reservations atomically published and synced.
+  On OTP 29.1.2, `rebar3 eunit --module=opendsc_config_store_tests` passed
+  82 tests, including reservation reopening and failed file/directory sync.
+  The audit owner does not yet use this store: restart regressions still fail,
+  and provisioning, serialized deadline-safe reservation, recovery and
+  backup/restore lifecycle integration remain required before admission.
+  Two further test-first cases now require reservation failure to prevent
+  both audit writes and effects, and unavailable or stale recovered sequence
+  state to prevent reconciliation. On OTP 29.1.2,
+  `rebar3 eunit --module=opendsc_audit_tests` ran 41 tests with four failures:
+  the two new cases reach the missing test sequence adapter, and the two
+  restart cases still demonstrate reused sequence numbers. No owner-side
+  reservation integration or audit-boundary acceptance is claimed.
+  Subsequently the owner was integrated with the protected sequence store,
+  reserving before each intent, outcome and reconciliation. The original
+  restart regressions now pass, as does a file-backed test covering both an
+  unrecorded first intent and a failed outcome across owner restarts.
+  On OTP 29.1.2, `rebar3 eunit
+  --module=opendsc_audit_tests,opendsc_config_store_tests` passed 125 tests;
+  formatting, production compile, xref and `git diff --check` also passed.
+  F11 restore now refuses destinations and recovery journals targeting that
+  counter, including path aliases; the focused backup suite passed 33 tests
+  after a regression first demonstrated overwrite. Fresh-only provisioning and
+  counter-preservation cautions are documented in `docs/configuration.md`.
+  Two focused manager tests for invalid credentials and forged/direct
+  mutation bypasses pass with the adapted audit fixture.
+  A test-first startup case exposed a sequence-open callback exceeding its
+  deadline. Opening now runs in a bounded worker and fails recovery on timeout;
+  its adapter must not publish new state. Private-file restart tests also kill
+  the owner immediately before rename and after rename/before directory sync.
+  On OTP 29.1.2, `rebar3 eunit --module=opendsc_audit_tests` passes 45 tests;
+  formatting, production compile, xref and `git diff --check` pass. These
+  injected pauses do not prove cancellation or fencing of a filesystem call
+  already submitted to the OS. Reservations during reconciliation still run
+  synchronously and may exceed the startup deadline while filesystem I/O is
+  blocked; do not treat these tests as resolving that lifecycle risk.
+  A subsequent test exposed the same deadline problem in reconciliation.
+  Sequence operations now run under an exclusive node-local guard that
+  outlives the audit owner and remains held until the I/O callback returns.
+  An expired or killed owner cannot start a second reservation or admit an
+  effect; a replacement owner and fresh provisioning fail closed while the
+  guard is held. Pinned focused tests cover a blocked reconciliation, an
+  in-flight reservation across owner death, and private-file pauses before
+  rename and before directory sync. The guard deliberately favors safety over
+  availability if the I/O never returns. A disposable-node application-stop
+  test verifies that the guard remains alive until the reservation returns.
+  `rebar3 eunit --module=opendsc_audit_tests,opendsc_config_store_tests`
+  passed 130 tests; formatting, compile and xref passed on OTP 29.1.2.
+  Tests do not simulate OS crash or prove the behavior of an externally
+  terminated guard.
+  This is partial evidence only: blocked I/O across owner death, the complete
+  provisioning and recovery lifecycle, manager integration and the audited
+  permit boundary remain unverified. The changed audit owner and protected
+  sequence state require a rolling restart.
+  Management test audit adapters now supply isolated sequence callbacks;
+  `mix test` over audit, operations, security logging, privileged actions,
+  configuration resources and REST/CLI parity passes 70 tests. Six focused
+  native seed, outage and read-projection tests pass. The full native
+  configuration suite still has 18 failures out of 23, including mutation
+  expectations and downstream failures from missing mutation results. The
+  local final-administrator test now requires `administrator_required`
+  rather than accepting any error; it fails at the interim audit gate, as
+  does the synchronized local apply test. Neither is acceptance evidence.
+  Thirty-three tests using the shared management service fixture also pass.
+  T126 remains open until the approved permit boundary is implemented.
+  Superseding verification on 2026-11-22: the focused audit boundary set passes
+  on OTP 29.1.2. `rebar3 ct --suite=test/config/opendsc_config_SUITE
+  --case=seeded_administrator_authenticates,schema1_mutations_require_audit,audit_owner_does_not_authorize_direct_mutation,local_apply_requires_synchronized_audit,local_credential_change_preserves_final_administrator,local_invalid_credential_is_audited,local_failed_intent_has_no_effect,local_failed_outcome_is_uncertain`
+  passed 8/8. `rebar3 eunit
+  --module=opendsc_config_manager_tests,opendsc_audit_tests,opendsc_audit_codec_tests,opendsc_audit_reader_tests,opendsc_config_snapshot_tests`
+  passed 122/122. From `management/`, `mix test test/audit_test.exs
+  test/core_services_integration_test.exs` passed 47 tests. These cover
+  credential-bearing seed auth, empty-authority/direct-bypass denials,
+  final-administrator protection, intent/effect/outcome ordering, required
+  actor/action/target/source/time/sequence context, expiry and authority
+  recheck, owner loss, privacy, and uncertain outcomes. Broader runtime,
+  recovery and complete F10 fast-tier acceptance remain open under T121/T126/
+  T128. The audit lifecycle CT suite passed its two local supervision and
+  recovery cases; isolated systemd and packaged-release cases were skipped
+  because their host/release inputs were not supplied.
+- [X] T125 Author fresh-baseline tests in `test/config/opendsc_config_SUITE.erl` and `test/lifecycle/opendsc_backup_SUITE.erl`: start/restart and backup/restore schema-1 configurations with fixed and ephemeral ports, preserve history and LKG, and reject unsupported or old-shaped inputs without altering them. On OTP 29.1.2 the startup case fails at the old manager snapshot schema check; invalid-startup rejection and both backup cases pass. This is test-authoring evidence, not mixed-version or implementation acceptance evidence.
+
+### Foundation: initial schema
+
+**Goal**: A fresh supported candidate represents complete peer-local endpoints.
+**Independent test**: Decode and round-trip both directions, then reject
+invalid ranges, overlaps, unsupported numbers and old-only shapes.
+
+- [X] T095 [P] Author focused schema-1 and malformed-input tests in `test/config/opendsc_config_schema_tests.erl`: `local_address` / `local_addresses` are required for both directions and follow existing TCP/SCTP address/family rules; `local_port` is required, inbound 1-65535 and outbound 0-65535 with 0 ephemeral; outbound remote `port` is 1-65535 and forbidden inbound; reject `listener_id`, old-only identity fields, missing endpoints, unversioned and non-1 inputs, overlapping inbound endpoints including wildcard and disabled peers, bad devices and mixed address forms; allow TCP and SCTP to use the same numeric port. Extend the existing bounded seeded malformed-input generator before T097 to generate invalid local/remote ports, address forms/families and overlapping endpoint definitions for both file and API decoding, starting from otherwise valid schema-1 documents; test valid boundary cases and prove rejections are not merely due to an invalid baseline. Preserve supported sections and reject unsupported policies without partial results. Authored and observed red on the pinned runtime: 60 existing cases pass and five new assertions fail on the unsupported schema-1 baseline; T097 must make them pass.
+- [X] T096 [P] Author schema-1 canonical/digest tests in `test/config/opendsc_config_store_tests.erl`: preserve immutable version/digest identity and source provenance, canonicalize local endpoint fields and reject corrupted, unsupported or old-shaped stored documents without modifying them; prove serialization and readback do not drop supported management authority, partner/role, backend-binding or routing fields. Authored and observed red on the pinned runtime: 73 existing cases pass and four new assertions fail at the unimplemented schema-1 baseline; T097-T098 must make them pass.
+- [X] T097 Implement the new schema-1 types and strict file/API validation in `src/config/opendsc_config_schema.erl`: require peer-local endpoint fields, preserve supported operational sections, reject unsupported policies, unversioned/non-1 documents and old-only fields, and do not infer or migrate old endpoints. Schema-1 peers must not require a bootstrap listener catalogue. The four schema-1 tests and seeded malformed-input generator pass on OTP 29.1.2; historical-schema fixtures still require T128.
+- [X] T098 Update canonical operational encoding, stored-document integrity/version handling and schema acceptance in `src/config/opendsc_config_store.erl`; keep immutable version contents immutable, emit schema-1 peer-local fields, reject incompatible old artifacts without modifying them and pass T095-T096. The schema-1 storage cases and malformed-input generator pass on OTP 29.1.2; historical fixtures remain for T128.
+- [X] T099 Update operational types, schema handling, snapshot preparation and fresh bootstrap flow in `src/opendsc_config.erl` and `src/config/opendsc_config_schema.erl`; retain snapshot-envelope version 2 separately from operational schema 1, permit startup without a bootstrap listener catalogue and never silently initialize over existing data. If process or ETS state shape changes, add versioned `code_change/3` conversion in the same change. On OTP 29.1.2, fresh startup and restart without a listener catalogue, the shipped seed, old-input rejection and existing-state refusal pass. Peer-local startup transport support was implemented to remove the service dependency; the full warm lifecycle remains T100-T107.
+
+### User Story 2: Warm peer-local endpoint changes (P1)
+
+**Goal**: Add, disable or replace a peer using its own local address/port
+without node restart, preserving dedicated inbound refs and unaffected peers.
+**Independent test**: Observe a peer's actual TCP/SCTP bind/source port,
+replace its endpoint while another peer exchanges traffic, and force a bind
+failure to verify compensation or fail-closed restoration.
+
+- [X] T100 [P] [US2] Add focused dedicated-listener and TCP connection tests in `test/transport/opendsc_service_listener_SUITE.erl` for schema-1 inbound local port/address, two exclusive endpoints, duplicate/overlap rejection, wrong-endpoint identity rejection, occupied bind, and an outbound fixed source port versus `local_port` 0 observed at the remote socket; assert an unaffected peer continues application traffic. Listener cases and an unaffected-peer relay during service-level replacement in `test/config/opendsc_config_SUITE.erl` pass on OTP 29.1.2; manager-driven replacement remains T103/T106.
+- [X] T101 [P] [US2] Extend `test/transport/opendsc_sctp_SUITE.erl` with the equivalent supported SCTP local address-set and fixed/ephemeral outbound port scenarios, warm endpoint replacement and occupied-bind failure; use real supported SCTP and report an unavailable kernel/runtime capability as an unmet test prerequisite. On OTP 29.1.2 with kernel SCTP available, `rebar3 ct --suite=test/transport/opendsc_sctp_SUITE --case=runtime_multihomed_peers,outbound_cer,outbound_fixed_source_port,multihomed_inbound` passes 4/4. The cases observe SCTP local/remote address sets and ephemeral/fixed source ports, and manager-driven replacement verifies a peer removal, occupied-bind compensation without version change, and successful replacement while an unaffected peer remains active.
+  The SCTP suite's inbound, multihomed inbound and outbound CER cases now
+  use peer-local schema-1 fixtures; `rebar3 ct
+  --suite=test/transport/opendsc_sctp_SUITE
+  --case=inbound_cer,multihomed_inbound,outbound_cer` passes 3/3 on OTP
+  29.1.2. The wildcard and two remote-address rejection cases pass 3/3 with
+  the same fixture, and the `sctp_ipv6` inbound/outbound CER selection passes
+  2/2. The SCTP suite also verifies fixed and ephemeral outbound source ports
+  at the remote peer; the combined seven IPv4 cases pass. Other SCTP suite
+  fixtures and manager-driven warm cases remain open.
+  Seven additional SCTP lifecycle cases pass on the schema-1 fixture:
+  capabilities deadlines, duplicate admission, early close, watchdog suspect
+  recovery and failure/reopen, inbound DPR and outbound DPR/reconnect. Five
+  corresponding IPv6 lifecycle cases pass, as do four SCTP parameter and
+  admission cases. Six SCTP relay, message-size, unsupported-application,
+  destination-host and concurrent-transaction cases also pass with distinct
+  schema-1 peer-local listeners. Three TCP compatibility cases, five mixed
+  TCP/SCTP relay and failover cases, concurrent SCTP shutdown, local endpoint
+  isolation and both missing-device cases also pass.
+- [X] T102 [P] [US2] Extend `test/peer/opendsc_registry_tests.erl` through public registry APIs to verify staging, admission and exact endpoint ownership for peer-local inbound addresses/ports, endpoint isolation, disabled peers, wildcard/device handling, retirement and late-generation events; never access registry ETS directly. Peer-local claims, observed address/port and device admission, disabled peers, retirement and late events pass in the 90-test registry EUnit module on OTP 29.1.2.
+- [X] T103 [P] [US2] Add test-first warm transaction and fault cases in `test/config/opendsc_config_SUITE.erl`: replace addresses/ports without restart, swap endpoints only after conflicting refs retire, keep candidate traffic fenced, restore old endpoint/version after occupied-bind failure, keep other peers usable, and verify failed/uncertain restoration stops a disposable node rather than reporting success.
+  Partial test-first evidence on OTP 29.1.2: the manager-driven TCP endpoint
+  replacement case starts both peers and relays traffic, but the authenticated
+  apply returns `audit_unavailable` before disconnect. Replacement and
+  unaffected-peer continuity after commit remain unverified until T126 and
+  the warm transaction are implemented. An occupied-candidate-port case
+  requires a rolled-back result, unchanged snapshot and primary, and restored
+  old-peer relay while the other listener stays live; it also stops at the
+  audit gate before disconnect, so compensation is not yet demonstrated.
+  A staged-replacement case checks that candidate traffic is fenced before
+  commit and relays after commit, while the other listener stays unchanged.
+  `rebar3 ct --suite=test/config/opendsc_config_SUITE --case=schema1_audited_candidate_fenced`
+  stops at `{error,audit_unavailable}` before disconnect; its barrier and
+  post-commit assertions have not yet been exercised.
+  Superseding focused evidence on 2026-11-22: the four selectors
+  `schema1_audited_endpoint_replacement`, `schema1_audited_endpoint_swap`,
+  `schema1_audited_occupied_endpoint`, `schema1_audited_candidate_fenced`
+  and `schema1_audited_inverse_failure` pass with the native typed command
+  boundary. The occupied-bind test verifies the prior snapshot, primary,
+  listener and relay are restored. The inverse-failure test verifies the guard
+  fences dispatch and the disposable node exits nonzero before reporting
+  success. The endpoint-swap regression verifies both old listeners retire
+  before either replacement starts.
+- [X] T104 [US2] Implement peer-local endpoint generation, overlap claims, observed endpoint/admission validation and generation fencing in `src/peer/opendsc_registry.erl`; preserve exclusive per-inbound-peer ownership and public synchronous registry boundaries, and add state/record version conversion if the shape changes. On pinned OTP 29.1.2, `rebar3 eunit --module=opendsc_registry_tests` passes 90/90, including peer endpoint ownership, overlap claims, staging, admission and generation fencing through public APIs.
+- [X] T105 [US2] Implement peer-local dedicated listen transport construction and outbound local-port binding through documented OTP TCP/SCTP socket options in `src/diameter/opendsc_service.erl`, `src/transport/opendsc_transport.erl`, `src/transport/opendsc_sctp_transport.erl` and `src/transport/opendsc_socket.erl` as needed; retain real local startup checks, SCTP parameters and remote port meaning without reimplementing Diameter. On pinned OTP 29.1.2, `opendsc_service_listener_SUITE` passes 15/15; real SCTP `outbound_fixed_source_port` and `multihomed_inbound` pass 1/1 each.
+- [X] T106 [US2] Update deterministic warm action planning, endpoint swaps, complete inverse records and compensation in `src/opendsc_config.erl` and `src/diameter/opendsc_service.erl`: retire/join conflicting old refs first, stage before add, commit only after confirmed startup, restore old desired endpoints on known failure and fail closed for unprovable restoration. On OTP 29.1.2, the audited endpoint-swap case verifies deterministic remove-a/remove-b/add-a/add-b ordering and successful relay after swapping ports. The occupied-bind and inverse-failure cases verify complete restoration and fail-closed behavior; all six selectors `schema1_audited_endpoint_replacement,schema1_audited_endpoint_swap,schema1_audited_occupied_endpoint,schema1_audited_candidate_fenced,schema1_audited_inverse_failure,warm_step_failures` pass in `opendsc_config_SUITE`.
+- [X] T107 [US2] Run the focused T100-T103 selectors and affected EUnit modules on pinned OTP 29.1.2 in the same build base; record exact commands, results, SCTP prerequisites and unresolved failures in `specs/010-runtime-configuration/quickstart.md`. Do not claim the revision complete if a required transport check is unavailable. Focused T100 listener CT, T101 real-SCTP local port/multihoming, T102 registry EUnit and all four T103 manager-driven replacement/fencing/occupied-bind/fatal-restoration selectors pass; `opendsc_config_guard_tests` passes 22/22 and SCTP is available.
+
+### User Story 3: Persistence failure after endpoint change (P1)
+
+**Goal**: A committed endpoint update remains active when persistence fails,
+with accurate pending status and version-safe retry.
+**Independent test**: Fail storage after a successful endpoint change, apply
+a newer change and restore storage; observe current endpoint and version persist
+without an obsolete retry overwriting them.
+
+- [X] T108 [US3] Add peer-local endpoint persistence fault, subsequent-change and stale-retry cases in `test/config/opendsc_config_SUITE.erl`; assert current active version/endpoint, applied-not-persisted result and alarm transitions until the latest required artifacts are durable. On OTP 29.1.2, `storage_failure_warm` verifies a failed endpoint publication remains active and later persists, while `peer_endpoint_stale_retry` applies a newer endpoint before the delayed retry and confirms the latest version/endpoint remains durable after that retry fires; both focused CT cases pass.
+- [X] T109 [US3] Update publication/retry handling where needed in `src/opendsc_config.erl` and `src/config/opendsc_config_store.erl`; pass T108 without weakening existing atomic write, immutable history or alarm behavior. Existing current-snapshot retry handling passes the two schema-1 audited endpoint persistence regressions on OTP 29.1.2: failed primary write keeps the applied endpoint active, raises/clears the persistence alarm, and a delayed stale retry cannot overwrite or replace the newer persisted version.
+
+### User Story 4: Fresh startup and recovery (P1)
+
+**Goal**: Safely start from fresh supported configuration or a usable LKG.
+**Independent test**: Start from supported fixtures, then recover a valid LKG
+after damaging primary; unsupported sources must fail explicitly without
+rewriting the damaged primary.
+
+- [X] T110 [P] [US4] Add isolated fresh startup and recovery cases in `test/config/opendsc_config_SUITE.erl` for distinct schema-1 primary/history/LKG peer sets, corrupted digests, unsupported old-only shapes and schema values, independent LKG fallback and startup without a listener catalogue; verify rejected artifacts and damaged primary remain untouched. The schema-1 recovery selectors pass on OTP 29.1.2, including distinct retained endpoint versions, a real LKG handshake and unchanged rejected artifacts.
+- [X] T111 [P] [US4] Add schema-1 backup/restore round-trip and unsupported-input failure cases in `test/lifecycle/opendsc_backup_tests.erl` and `test/lifecycle/opendsc_backup_SUITE.erl`; verify credentials and configuration remain protected and a failed restore does not corrupt existing artifacts. Schema-1 credential encryption/authentication, authenticated unsupported and conflicting restore rejection, and three backup/restore CT cases pass on OTP 29.1.2.
+- [X] T112 [US4] Integrate schema-1 recovery and version-safe promotion in `src/opendsc_config.erl` and `src/config/opendsc_config_store.erl`; verify stored digests, keep primary untouched on fallback, and never replace different contents under an existing version/digest. Distinct-version fallback, primary promotion, corrupted digests and immutable-version conflicts pass focused CT and EUnit on OTP 29.1.2.
+- [X] T113 [US4] Update schema acceptance and explicit unsupported-input failure during backup/restore in `src/lifecycle/opendsc_backup.erl`; pass T111 without exposing secrets or bypassing the existing audited management path. Authenticated archives are checked for schema, stored-document integrity and matching version history before publication; focused EUnit and CT cases pass on OTP 29.1.2.
+
+### User Story 5: History and rollback (P2)
+
+**Goal**: Roll back to validated retained peer-local endpoint
+definitions through the same warm pipeline as an ordinary update.
+**Independent test**: Reapply retained versions under a new
+version and verify actual endpoint intent, provenance and unrelated peers.
+
+- [X] T114 [US5] Add peer-local rollback cases in `test/config/opendsc_config_manager_tests.erl` and `test/config/opendsc_config_SUITE.erl`, including corrupt/unsupported retained sources and unavailable target port; assert a new version on success and unchanged version or fail-closed restoration on failure. On OTP 29.1.2, the manager EUnit case restores peer-local fields and reports source version 1 as a new version; the audited CT case verifies real endpoint rollback, occupied-port compensation with unchanged current version, and rejection without effect for corrupt and unsupported retained artifacts.
+- [X] T115 [US5] Update rollback decoding and endpoint revalidation in `src/opendsc_config.erl` and `src/config/opendsc_config_store.erl`; preserve original source-version provenance, the ordinary warm/inverse path and explicit rejection for unusable retained sources. The audited endpoint CT regression confirms rollback reuses ordinary warm validation/compensation, publishes a fresh version with `rollback_source`, and retains the active endpoint/version when a target bind fails; corrupt and unsupported version sources are explicitly rejected.
+
+### User Story 1: Route snapshot continuity (P1 regression)
+
+**Goal**: Schema-1 peer endpoints do not alter hot routing or request-version
+consistency.
+**Independent test**: Change a route with fresh peers and observe the
+first post-commit request; an old in-flight request retains its old revision.
+
+- [X] T116 [P] [US1] Extend `test/config/opendsc_config_snapshot_tests.erl` with peer-local endpoints, hot route changes and old-request revision pinning across a peer endpoint replacement; assert failed candidates never become request-visible.
+  The snapshot suite now includes `peer_endpoint_replacement_keeps_old_request_snapshot_test/0`,
+  proving old/new route visibility and peer revision changes remain pinned to the
+  captured or current snapshot. Focused OTP 29.1.2 selectors for peer replacement
+  and audited route continuity pass 1/1 each; the direct actorless apply cases
+  remain blocked by T126/T124 and correctly return `audit_unavailable`.
+  The audited route case passed on OTP 29.1.2;
+  direct actorless schema-1 apply cases remain blocked by T126/T124 and correctly
+  return `audit_unavailable`.
+  Partial evidence on OTP 29.1.2: changing the outbound local port produces a
+  different peer revision while the prior prepared snapshot retains its peer
+  definition. A test-first authenticated route change also checks that the
+  captured snapshot retains the old route, the committed snapshot exposes
+  the new route, and a rejected candidate is never published. Its focused
+  EUnit case reaches `audit_unavailable` before the commit, so those later
+  assertions and actual in-flight request behavior remain unverified.
+- [X] T117 [US1] Run the focused route/snapshot regressions in `test/routing/opendsc_routing_SUITE.erl` and `test/config/opendsc_config_snapshot_tests.erl`, correcting any peer-local integration defects in `src/opendsc_config.erl` and `src/diameter/opendsc_diameter_cb.erl` without changing routing precedence or mandatory error behavior. On OTP 29.1.2, `rebar3 eunit --module=opendsc_config_snapshot_tests` passes 13/13, and the `role_mapping_wire_audit` and `hot_apply_routes` CT selectors pass 2/2. The live route mutation now uses the seeded authenticated native command path and verifies requests after commit, invalid-candidate non-publication and no forwarding to forbidden peers. This focused evidence does not claim the full routing suite.
+
+### Cross-cutting management, documentation and validation
+
+- [X] T118 [P] Add management peer add/list/export, supported format version and audited mutation tests in `management/test/native_configuration_resources_test.exs`, `management/test/core_services_integration_test.exs` and `management/test/openapi_test.exs`; require endpoint round trips, validation errors and audit-before-effect semantics.
+  Test-authoring evidence on OTP 29.1.2: seeded native fixtures pass
+  credential-free TCP and SCTP retained-version projections. Peer-list and
+  OpenAPI assertions now pass after the partial T119 update; peer addition,
+  invalid endpoint and audit-ordering cases still stop at the interim mutation
+  gate with HTTP 500. These red cases must pass T119 and T126 before acceptance.
+- [X] T119 Update `management/openapi.json`, `specs/015-management-api-cli/contracts/management.openapi.json`, `management/lib/opendsc_management/resources/peers.ex`, `management/lib/opendsc_management/resources/versions.ex` and `management/lib/opendsc_management/cli_arguments.ex` as needed so both REST/CLI and read projections support the same validated peer-local fields while retaining the manager's audited command path; pass T118 and existing management tests. On the management workspace, `mix format --check-formatted` and the focused native configuration resources, core integration and OpenAPI test files pass; the 75 tests cover peer-local list/export and add flows, endpoint validation, and shared native command behavior.
+  Partial evidence on OTP 29.1.2: all three published OpenAPI copies now
+  describe the peer-local port and direction-specific constraints, omit
+  `listener_id`, and retain both transit flags in peer projections. The
+  OpenAPI suite (11), management resource suite (31), native peer-list and
+  transit projection tests pass. A combined management regression run passed
+  61 tests, including REST/CLI parity. Mutation and audit cases still depend
+  on T126.
+- [X] T120 Update `config/sys.config`, `config/peers.json`, `docs/configuration.md`, `docs/adr/0011-f10-dedicated-inbound-listeners.md` and `CHANGELOG.md` for implemented peer-local endpoints, protected initial administrator provisioning and empty-authority read-only behavior, unsupported old artifacts, warm change behavior, actual socket prerequisites, initial release baseline and rolling-restart upgrade class; document safe offline token generation, digest and handling without exposing the secret via command arguments, logs or source control. Distinguish initial installation from an upgrade and update the README status only if supported by validated evidence. Never ship a usable credential or secret.
+  Complete documentation now uses the schema-1 peer-local contract, leaves
+  the sample authority empty/read-only and SCTP listener list empty, describes
+  offline seed-token generation and digest handling, rejects old formats
+  without migration, and states warm endpoint behavior and actual SCTP socket
+  prerequisites. It distinguishes initial installation from upgrade, records
+  the unpublished first-release baseline and rolling-restart class, and
+  accurately limits current management mutation/credential capabilities.
+  `python3 -m json.tool config/peers.json`, `rebar3 fmt --check`, and
+  `rebar3 ct --suite=test/governance/opendsc_docs_SUITE
+  --case=configuration_docs,markdown_examples` pass on OTP 29.1.2. The README
+  was left unchanged because acceptance evidence does not justify a status
+  update. After T126's API documentation and inventory corrections, the full
+  documentation suite passes 9/9; this does not close the product fast tier.
+- [ ] T121 Execute the Build-phase fast tier in `.github/workflows/fast.yml` on the pinned toolchain: `rebar3 fmt --check`, compile, xref, product EUnit and CT selectors plus management format, compile and tests; document exact commands, results and any unavailable SCTP prerequisites in `specs/010-runtime-configuration/quickstart.md`. Do not add CI jobs or new coverage, inventory or documentation-content gates.
+  Latest pinned OTP 29.1.2/rebar3 3.28.0 attempt is recorded in the quickstart.
+  Formatting, production compile and xref pass. Product EUnit reports
+  1198 tests, 33 failures and 4 cancellations; the full product CT selector
+  reports 427 passed, 64 failed and 28 skipped. Management lock/format/compile
+  pass, and the complete warnings-as-errors management suite passes 419 tests.
+  The remaining native failures include stale actorless-mutation expectations
+  and expectations of unsupported legacy-format migration. No migration will
+  be added; unsupported inputs must remain rejected. T121 remains open.
+- [X] T126 Implement the approved T123 typed audited local/management command boundary in `src/opendsc_config.erl`, `src/logging/opendsc_audit.erl`, `src/logging/opendsc_audit_sup.erl`, `src/logging/opendsc_audit_codec.erl`, `src/logging/opendsc_log_events.erl`, `management/lib/opendsc_management/operations.ex` and `management/lib/opendsc_management/audit.ex`, adapting direct callers as needed without a core dependency on management; enforce pre-provisioning/empty-authority read-only behavior, activate native audit independently, authenticate actual credentials, authorize and consume one-use intent-bound permits in the manager, cover required audit fields and retained records, avoid nested audit/deadlocks, version changed state, and pass T124 without weakening existing compensation, uncertainty or audit-failure semantics. Interim safety gate: direct actorless apply, update, rollback and provisioning return `audit_unavailable` before effects.
+  Complete on OTP 29.1.2: `opendsc_config:command/2,3` authenticates
+  credentials, synchronizes audit intent/outcome, and uses an owner-only,
+  operation-ID-, actor-, action-, expected-version- and request-digest-bound
+  one-use manager permit before effects. Direct actorless mutation and runtime
+  provisioning remain fail-closed. Native audit runs under core supervision,
+  independently of the Elixir management application; management resource
+  mutations use the same provider command path.
+  Verification passed: the focused audit-boundary CT selection (8/8),
+  `rebar3 eunit
+  --module=opendsc_config_manager_tests,opendsc_audit_tests,opendsc_audit_codec_tests,opendsc_audit_reader_tests,opendsc_config_snapshot_tests`
+  (122/122), management audit/core integration ExUnit (47), and the complete
+  documentation suite (9/9). Coverage includes seeded credentials, empty-
+  authority denials, final-administrator protection, intent/effect/outcome
+  ordering, sequence context, permit expiry and authority recheck, owner loss,
+  privacy and uncertain outcomes. Audit state/sequence changes require a
+  rolling restart. These results complete the audited-command task, not the
+  F10 fast-tier or cross-feature fixture acceptance; T121/T128 remain open.
+- [X] T127 Record the initial supported release baseline and future N/N-1 obligations in `specs/010-runtime-configuration/quickstart.md` and `CHANGELOG.md`; identify the reproducible release artifact and representative schema-1 fixtures to retain for the next release, recording its actual identifier when available, and explicitly record that no previous supported release or N/N-1 test exists yet. The initial release is not published, so its eventual tag, revision and artifact digest remain to be recorded at release time.
+- [ ] T128 Update affected fresh-start and cross-feature fixtures and assertions in `test/`, `management/test/` and `test_apps/` to the peer-local contract; replace legacy-migration expectations with explicit unsupported-input cases without weakening routing, admission, privacy, audit, backup or lifecycle assertions. Preserve fixture isolation and do not alter existing operator data.
+  Partial evidence on OTP 29.1.2: migrated the snapshot fixture and preserved
+  the policy candidate; the three pure peer-revision tests pass. The
+  `hot_change_publishes_one_snapshot_test` remains blocked by the interim
+  `audit_unavailable` gate until T124/T126 implement the audited command path.
+  The manager test's empty baseline and immutable-version fixtures now use
+  the current supported format; its historical migration expectation is
+  replaced by whole-source rejection with primary, history and LKG unchanged.
+  Six focused manager EUnit cases pass, including the unsupported-source case.
+  The complete schema and store EUnit modules pass on OTP 29.1.2: 65 and
+  77 tests respectively. Schema cases cover peer-local TCP/SCTP route
+  round trips, validation and explicit rejection of old listener fields.
+  The manager's invalid-backend fixture now uses the supported format and its
+  focused service-start rejection test passes.
+  Identity and backend cold/hot fixtures also start in the supported format;
+  the initial and both identity candidates pass schema decoding. Their three
+  mutation assertions now reach the interim `audit_unavailable` gate and still
+  need conversion to the approved authenticated command.
+  Empty-authority startup rejects runtime provisioning without changing the
+  snapshot or primary, and seeded credentials survive backup, restart and
+  LKG recovery; both focused manager tests pass.
+  Management mock peer and export fixtures now use the supported format and
+  peer-local ports; their resource, service and REST/CLI parity tests pass.
+  S13 integration fixtures now publish schema-1 peer-local ports and identities;
+  the nine S13 CT cases and the independent realm-isolation case pass on
+  OTP 29.1.2. The S13 configuration mutation cases remain blocked by the
+  interim audit gate. The S13 backend fixture is also migrated, and all seven
+  backend CT cases pass.
+  The shared Sh fixture also uses schema-1 peer-local ports. Sh request
+  (11), middleware/privacy (6), and non-transit notification (4) CT cases
+  pass on OTP 29.1.2; transit notification setup still requires runtime
+  mutation and remains blocked.
+  The shared Cx fixture now uses schema-1 local endpoints, including ephemeral
+  outbound SCTP ports. Four focused CT cases pass on OTP 29.1.2 for relay,
+  forbidden-target rejection, backend-originated outbound traffic and TCP
+  ingress rejection; mutation-dependent Cx cases remain open.
+  Backend integration startup now uses peer-local endpoints, including the
+  outbound decoy; four focused backend CT cases pass. The IPv4 and IPv6
+  compatibility restart fixtures also use schema 1 and isolated capture
+  settings; both restart CT cases pass.
+  The routing alarm fixture now seeds its complete policy and peer-local
+  endpoints at startup instead of relying on an unavailable setup-time apply;
+  its unreachable-realm alarm CT case passes. Route mutation scenarios still
+  require the audited command boundary.
+  The separate routing runtime fixture now builds valid schema-1 snapshots
+  and peer-local ports. Focused forwarding, screening and failover cases pass
+  over TCP (3) and SCTP forwarding/failover cases pass (2) on OTP 29.1.2.
+  The shared peer lifecycle fixture now assigns schema-1 local ports and
+  identity fields. Inbound, invalid-file and unreachable-outbound cases pass
+  for IPv4 (3), and inbound/outbound cases pass for IPv6 (2). The
+  `management_peer_views` case reaches the interim audit gate and fails with
+  `audit_unavailable`; its mutation assertions remain open.
+  Occupied-bind coverage now occupies the peer's actual local port. Admission,
+  occupied-bind, capabilities and concurrent-stop CT cases pass for IPv4 (4);
+  occupied-bind and concurrent-stop pass for IPv6 (2). Invalid-snapshot privacy
+  and disabled-outbound CT cases also pass (2).
+  Twelve further peer CT cases pass, covering registry restart, capabilities
+  deadlines, duplicate admission, disconnect/shutdown, request handling,
+  outbound rejection and reconnect.
+  Other legacy manager and cross-feature fixtures remain to be reconciled.
+  Configuration migration is not required: old or unsupported documents must
+  be rejected without modification. The current fast-tier run still exposes
+  native tests that expect actorless mutations or migration behavior; their
+  fixture/test updates remain incomplete.
+
+### Revision dependencies, parallelism and checkpoints
+
+- T122 and T123 are resolved design prerequisites. T124 precedes T126; T125 precedes the fresh startup and
+  backup paths in T099 and T112-T113. They share test files with later tasks:
+  do not edit those files concurrently.
+- Foundation T095-T099 precedes implementation of the story changes. T095 and
+  T096 touch separate test files and may be authored in parallel; T097-T099
+  are sequential because schema, storage and manager changes interact.
+- US2 T100-T103 can be authored in parallel in their separate test files;
+  T104-T106 follow them and run sequentially because registry/service/manager
+  lifecycle is coupled. T107 depends on T104-T106. This is the MVP: it must
+  demonstrate peer-local TCP/SCTP binds, warm replacement and isolation, but
+  is not full-feature acceptance.
+- US3 T108-T109 depends on the foundation and warm pipeline. US4 T110/T111
+  are independent test-authoring opportunities; T112-T113 follow the relevant
+  tests and foundation, with backup integration depending on recovery semantics.
+  US5 T114-T115 depends on the foundation, warm changes and US4 recovery. US1
+  T116-T117 verifies hot-route continuity after foundation and warm changes.
+- T126 follows T124 and the relevant foundation; T127 records the baseline
+  and identifies the release artifact when available. T128 follows the schema
+  foundation and precedes T121. T118 is independent test authoring
+  after the field contract is settled; T119 depends on schema/store support
+  and T118. T120 follows implementation and T121 follows T126, T127 and all
+  other revision tasks. Do not run network-heavy suites
+  concurrently against shared resources or edit the same file concurrently.

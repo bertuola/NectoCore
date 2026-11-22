@@ -10,6 +10,26 @@
     bootstrap_failed_start_no_lkg/1,
     bootstrap_missing_state/1,
     bootstrap_invalid_state/1,
+    schema1_fresh_restart/1,
+    schema1_recovery_preserves_artifacts/1,
+    schema1_distinct_version_recovery/1,
+    schema1_rejects_old_inputs/1,
+    schema1_seed_does_not_replace_existing_state/1,
+    schema1_mutations_require_audit/1,
+    seeded_administrator_authenticates/1,
+    audit_owner_does_not_authorize_direct_mutation/1,
+    local_apply_requires_synchronized_audit/1,
+    local_credential_change_preserves_final_administrator/1,
+    local_invalid_credential_is_audited/1,
+    local_failed_intent_has_no_effect/1,
+    local_failed_outcome_is_uncertain/1,
+    schema1_service_replacement_preserves_relay/1,
+    schema1_audited_endpoint_replacement/1,
+    schema1_audited_endpoint_swap/1,
+    schema1_audited_endpoint_rollback/1,
+    schema1_audited_occupied_endpoint/1,
+    schema1_audited_candidate_fenced/1,
+    schema1_audited_inverse_failure/1,
     warm_step_failures/1,
     candidate_before_peer_up/1,
     same_id_replacement/1,
@@ -37,7 +57,7 @@
 ]).
 -export([
     publication_crashes/1,
-    permission_stale_retry/1,
+    peer_endpoint_stale_retry/1,
     storage_failure_matrix/1,
     storage_failure_warm/1,
     fallback_untouched/1,
@@ -67,6 +87,26 @@ all() ->
         bootstrap_failed_start_no_lkg,
         bootstrap_missing_state,
         bootstrap_invalid_state,
+        schema1_fresh_restart,
+        schema1_recovery_preserves_artifacts,
+        schema1_distinct_version_recovery,
+        schema1_rejects_old_inputs,
+        schema1_seed_does_not_replace_existing_state,
+        schema1_mutations_require_audit,
+        seeded_administrator_authenticates,
+        audit_owner_does_not_authorize_direct_mutation,
+        local_apply_requires_synchronized_audit,
+        local_credential_change_preserves_final_administrator,
+        local_invalid_credential_is_audited,
+        local_failed_intent_has_no_effect,
+        local_failed_outcome_is_uncertain,
+        schema1_service_replacement_preserves_relay,
+        schema1_audited_endpoint_replacement,
+        schema1_audited_endpoint_swap,
+        schema1_audited_endpoint_rollback,
+        schema1_audited_occupied_endpoint,
+        schema1_audited_candidate_fenced,
+        schema1_audited_inverse_failure,
         warm_step_failures,
         candidate_before_peer_up,
         same_id_replacement,
@@ -92,7 +132,7 @@ all() ->
         warm_condition_retry,
         warm_condition_recovery_snapshot,
         publication_crashes,
-        permission_stale_retry,
+        peer_endpoint_stale_retry,
         storage_failure_matrix,
         storage_failure_warm,
         fallback_untouched,
@@ -115,6 +155,38 @@ bootstrap_clean_stop(C) -> run(bootstrap_clean_stop, #{}, normal, C).
 bootstrap_failed_start_no_lkg(C) -> run(bootstrap_failed_start_no_lkg, #{}, normal, C).
 bootstrap_missing_state(C) -> run(bootstrap_missing_state, #{}, normal, C).
 bootstrap_invalid_state(C) -> run(bootstrap_invalid_state, #{}, normal, C).
+schema1_fresh_restart(C) -> run(schema1_fresh_restart, #{}, normal, C).
+schema1_recovery_preserves_artifacts(C) ->
+    run(schema1_recovery_preserves_artifacts, #{}, normal, C).
+schema1_distinct_version_recovery(C) -> run(schema1_distinct_version_recovery, #{}, normal, C).
+schema1_rejects_old_inputs(C) -> run(schema1_rejects_old_inputs, #{}, normal, C).
+schema1_seed_does_not_replace_existing_state(C) ->
+    run(schema1_seed_does_not_replace_existing_state, #{}, normal, C).
+schema1_audited_endpoint_replacement(C) ->
+    run(schema1_audited_endpoint_replacement, #{}, normal, C).
+schema1_audited_endpoint_swap(C) ->
+    run(schema1_audited_endpoint_swap, #{}, normal, C).
+schema1_audited_endpoint_rollback(C) ->
+    run(schema1_audited_endpoint_rollback, #{}, normal, C).
+schema1_audited_occupied_endpoint(C) ->
+    run(schema1_audited_occupied_endpoint, #{}, normal, C).
+schema1_audited_candidate_fenced(C) ->
+    run(schema1_audited_candidate_fenced, #{}, normal, C).
+schema1_audited_inverse_failure(C) ->
+    run(schema1_audited_inverse_failure, #{}, fatal, C).
+schema1_mutations_require_audit(C) -> run(schema1_mutations_require_audit, #{}, normal, C).
+seeded_administrator_authenticates(C) -> run(seeded_administrator_authenticates, #{}, normal, C).
+audit_owner_does_not_authorize_direct_mutation(C) ->
+    run(audit_owner_does_not_authorize_direct_mutation, #{}, normal, C).
+local_apply_requires_synchronized_audit(C) ->
+    run(local_apply_requires_synchronized_audit, #{}, normal, C).
+local_credential_change_preserves_final_administrator(C) ->
+    run(local_credential_change_preserves_final_administrator, #{}, normal, C).
+local_invalid_credential_is_audited(C) -> run(local_invalid_credential_is_audited, #{}, normal, C).
+local_failed_intent_has_no_effect(C) -> run(local_failed_intent_has_no_effect, #{}, normal, C).
+local_failed_outcome_is_uncertain(C) -> run(local_failed_outcome_is_uncertain, #{}, normal, C).
+schema1_service_replacement_preserves_relay(C) ->
+    run(schema1_service_replacement_preserves_relay, #{}, normal, C).
 warm_step_failures(C) ->
     lists:foreach(
         fun(Index) ->
@@ -198,7 +270,7 @@ publication_crashes(C) ->
             {cleanup, directory_close}
         ]
     ).
-permission_stale_retry(C) -> run(permission_stale_retry, #{}, normal, C).
+peer_endpoint_stale_retry(C) -> run(peer_endpoint_stale_retry, #{}, normal, C).
 storage_failure_matrix(C) ->
     lists:foreach(
         fun({Point, Visible}) ->
@@ -311,16 +383,19 @@ child_case(bootstrap_template, Fixture) ->
     Ports = maps:get(ports, Fixture),
     {Environment, Seed} = template(Fixture, Ports),
     ?assert(maps:is_key(config_state_dir, Environment)),
-    ?assertEqual(6, maps:get(<<"schema_version">>, Seed)),
+    ?assertEqual(1, maps:get(<<"schema_version">>, Seed)),
     lists:foreach(
         fun(Peer) ->
-            case maps:get(<<"direction">>, Peer) of
-                <<"inbound">> -> ?assert(maps:is_key(<<"listener_id">>, Peer));
-                <<"outbound">> -> ?assertNot(maps:is_key(<<"listener_id">>, Peer))
-            end
+            ?assert(maps:is_key(<<"local_port">>, Peer)),
+            ?assertNot(maps:is_key(<<"listener_id">>, Peer))
         end,
         maps:get(<<"peers">>, Seed)
     ),
+    Peers = [
+        Peer#{<<"local_port">> => maps:get(a, Ports)}
+     || Peer <- maps:get(<<"peers">>, Seed)
+    ],
+    ok = opendsc_config_test_support:write_document(Fixture, Seed#{<<"peers">> => Peers}),
     start(Environment, Fixture),
     #{version := Version} = snapshot(),
     ?assert(Version > 0),
@@ -362,73 +437,980 @@ child_case(bootstrap_invalid_state, Fixture) ->
     configure(Environment#{config_state_dir => "relative/not-private"}),
     ?assertMatch({error, _}, application:ensure_all_started(opendsc)),
     ?assertEqual(undefined, whereis(opendsc_config));
-child_case(warm_step_failures, #{fail_after := Index} = Fixture) ->
-    with_runtime(Fixture, fun(Ports, Before, A, B) ->
-        Stable = listener_ref(Ports, b),
-        OldRef = listener_ref(Ports, a),
-        PreviousIntent = transport_intent(Ports),
-        Parent = self(),
-        Hook = fun(Event, Context) ->
-            case {Event, Context} of
-                {{before_action, I}, #{direction := forward}} ->
-                    Parent ! {action_ledger, before, I, Context},
-                    continue;
-                {{after_action, I}, #{direction := forward}} ->
-                    Parent ! {action_ledger, after_effect, I, Context},
-                    case I =:= Index of
-                        true -> {error, injected_action_failure};
-                        false -> continue
-                    end;
-                _ ->
-                    continue
-            end
+child_case(schema1_fresh_restart, Fixture) ->
+    Ports = maps:get(ports, Fixture),
+    Seed = schema1_startup_seed(Ports),
+    ok = opendsc_config_test_support:write_document(Fixture, Seed),
+    Environment = maps:without([tcp_listeners, sctp_listeners], runtime_environment(Fixture)),
+    start(Environment, Fixture),
+    #{version := Version, operational := Operational} = snapshot(),
+    ?assertMatch(
+        #{
+            schema_version := 1,
+            peers := [
+                #{direction := inbound, local_port := _},
+                #{direction := outbound, local_port := 0},
+                #{direction := outbound, local_port := _}
+            ]
+        },
+        Operational
+    ),
+    [Inbound, _, Fixed] = maps:get(peers, Operational),
+    ?assertEqual(maps:get(b, Ports), maps:get(local_port, Inbound)),
+    ?assertEqual(maps:get(c, Ports), maps:get(local_port, Fixed)),
+    with_peer(maps:get(b, Ports), in, fun(_) -> ok end),
+    {ok, History} = opendsc_config:history(),
+    Primary = bytes(maps:get(peers_file, Fixture)),
+    Lkg = bytes(maps:get(last_known_good, Fixture)),
+    ok = application:stop(opendsc),
+    start(Environment, Fixture),
+    ?assertMatch(#{version := Version, operational := Operational}, snapshot()),
+    ?assertEqual({ok, History}, opendsc_config:history()),
+    ?assertEqual(Primary, bytes(maps:get(peers_file, Fixture))),
+    ?assertEqual(Lkg, bytes(maps:get(last_known_good, Fixture))),
+    with_peer(maps:get(b, Ports), in, fun(_) -> ok end),
+    ok = application:stop(opendsc);
+child_case(schema1_recovery_preserves_artifacts, Fixture) ->
+    Ports = maps:get(ports, Fixture),
+    Seed = schema1_startup_seed(Ports),
+    ok = opendsc_config_test_support:write_document(Fixture, Seed),
+    Environment = maps:without([tcp_listeners, sctp_listeners], runtime_environment(Fixture)),
+    start(Environment, Fixture),
+    Before = maps:with([version, operational], snapshot()),
+    Primary = bytes(maps:get(peers_file, Fixture)),
+    Recovery = bytes(maps:get(last_known_good, Fixture)),
+    {ok, History} = opendsc_config:history(),
+    ok = application:stop(opendsc),
+    Broken = <<"synthetic corrupted schema-1 primary">>,
+    ok = file:write_file(maps:get(peers_file, Fixture), Broken),
+    start(Environment, Fixture),
+    ?assertEqual(Before, maps:with([version, operational], snapshot())),
+    ?assertMatch({ok, #{source := last_known_good}}, opendsc_config:status()),
+    ?assertEqual({ok, History}, opendsc_config:history()),
+    with_peer(maps:get(b, Ports), in, fun(_) -> ok end),
+    ?assertEqual(Broken, bytes(maps:get(peers_file, Fixture))),
+    ?assertEqual(Recovery, bytes(maps:get(last_known_good, Fixture))),
+    ok = application:stop(opendsc),
+    DamagedPrimary = corrupt_document_digest(Primary),
+    ok = file:write_file(maps:get(peers_file, Fixture), DamagedPrimary),
+    start(Environment, Fixture),
+    ?assertEqual(Before, maps:with([version, operational], snapshot())),
+    ?assertMatch({ok, #{source := last_known_good}}, opendsc_config:status()),
+    ?assertEqual(DamagedPrimary, bytes(maps:get(peers_file, Fixture))),
+    ?assertEqual(Recovery, bytes(maps:get(last_known_good, Fixture))),
+    ok = application:stop(opendsc),
+    DamagedRecovery = corrupt_document_digest(Recovery),
+    ok = file:write_file(maps:get(last_known_good, Fixture), DamagedRecovery),
+    configure(Environment),
+    ?assertMatch({error, _}, application:ensure_all_started(opendsc)),
+    ?assertEqual(DamagedPrimary, bytes(maps:get(peers_file, Fixture))),
+    ?assertEqual(DamagedRecovery, bytes(maps:get(last_known_good, Fixture))),
+    RecoveryDocument = json:decode(Recovery),
+    [First | Rest] = maps:get(<<"peers">>, RecoveryDocument),
+    OldPeer = (maps:without(
+        [<<"diameter_host">>, <<"diameter_realm">>, <<"local_port">>], First
+    ))#{
+        <<"origin_host">> => <<"in.example.net">>,
+        <<"origin_realm">> => <<"example.net">>,
+        <<"listener_id">> => <<"old">>
+    },
+    Unsupported = [
+        reseal_document(RecoveryDocument#{<<"schema_version">> => 6}),
+        reseal_document(RecoveryDocument#{<<"peers">> => [OldPeer | Rest]})
+    ],
+    lists:foreach(
+        fun(Invalid) ->
+            ok = file:write_file(maps:get(last_known_good, Fixture), Invalid),
+            ?assertMatch({error, _}, application:ensure_all_started(opendsc)),
+            ?assertEqual(DamagedPrimary, bytes(maps:get(peers_file, Fixture))),
+            ?assertEqual(Invalid, bytes(maps:get(last_known_good, Fixture)))
         end,
-        ok = opendsc_config:test_hook(Hook),
-        Worker = apply_async(Before, document([b, c, d])),
-        dpr(A),
-        reject_unrouted(B, b),
-        PreviousVersion = maps:get(version, Before),
+        Unsupported
+    );
+child_case(schema1_distinct_version_recovery, Fixture) ->
+    Ports = maps:get(ports, Fixture),
+    Seed = schema1_startup_seed(Ports),
+    [Inbound | Outbound] = maps:get(<<"peers">>, Seed),
+    Seeds = [
+        Seed#{<<"peers">> => [Inbound#{<<"local_port">> => Port} | Outbound]}
+     || Port <- [maps:get(b, Ports), maps:get(c, Ports), maps:get(d, Ports)]
+    ],
+    Documents = [
+        begin
+            {ok, Operational, _} = opendsc_config_schema:decode(Document, #{}),
+            {ok, Stored} = opendsc_config_store:document(Version, Operational),
+            Stored
+        end
+     || {Version, Document} <- lists:zip([1, 2, 3], Seeds)
+    ],
+    [One, Two, Three] = Documents,
+    ok = opendsc_config_test_support:write_document(Fixture, Seed),
+    {ok, Store0} = opendsc_config_store:prepare(Fixture#{release_root => code:lib_dir(opendsc)}),
+    {ok, Store1} = opendsc_config_store:publish(Store0, Three, [Three, Two, One]),
+    {ok, _} = opendsc_config_store:promote(Store1, One),
+    VersionDir = filename:join(maps:get(config_state_dir, Fixture), "versions"),
+    VersionPaths = [filename:join(VersionDir, integer_to_list(V) ++ ".json") || V <- [1, 2, 3]],
+    VersionBytes = [bytes(Path) || Path <- VersionPaths],
+    Recovery = bytes(maps:get(last_known_good, Fixture)),
+    Primary = bytes(maps:get(peers_file, Fixture)),
+    Broken = corrupt_document_digest(Primary),
+    ok = file:write_file(maps:get(peers_file, Fixture), Broken),
+    Environment = maps:without([tcp_listeners, sctp_listeners], runtime_environment(Fixture)),
+    start(Environment, Fixture),
+    ?assertMatch(#{version := 1}, snapshot()),
+    ?assertMatch(
+        {ok, #{source := last_known_good, high_water_version := 3}}, opendsc_config:status()
+    ),
+    with_peer(maps:get(b, Ports), in, fun(_) -> ok end),
+    ?assertEqual(Broken, bytes(maps:get(peers_file, Fixture))),
+    ?assertEqual(Recovery, bytes(maps:get(last_known_good, Fixture))),
+    ?assertEqual(VersionBytes, [bytes(Path) || Path <- VersionPaths]),
+    ok = application:stop(opendsc),
+    ok = file:write_file(maps:get(peers_file, Fixture), Primary),
+    start(Environment, Fixture),
+    ?assertMatch(#{version := 3}, snapshot()),
+    ?assertMatch({ok, #{source := primary, high_water_version := 3}}, opendsc_config:status()),
+    await(fun() -> recovery_version(Fixture) =:= 3 end),
+    with_peer(maps:get(d, Ports), in, fun(_) -> ok end),
+    ?assertEqual(Primary, bytes(maps:get(peers_file, Fixture))),
+    ?assertEqual(Three, json:decode(bytes(maps:get(last_known_good, Fixture)))),
+    ?assertEqual(VersionBytes, [bytes(Path) || Path <- VersionPaths]),
+    ok = application:stop(opendsc);
+child_case(schema1_rejects_old_inputs, Fixture) ->
+    Seed = schema1_startup_seed(maps:get(ports, Fixture)),
+    [First | Rest] = maps:get(<<"peers">>, Seed),
+    OldPeer = (maps:without(
+        [<<"diameter_host">>, <<"diameter_realm">>, <<"local_port">>], First
+    ))#{
+        <<"origin_host">> => <<"in.example.net">>,
+        <<"origin_realm">> => <<"example.net">>,
+        <<"listener_id">> => <<"old">>
+    },
+    Invalid = [
+        maps:remove(<<"schema_version">>, Seed),
+        Seed#{<<"schema_version">> => 6},
+        Seed#{<<"peers">> => [OldPeer | Rest]}
+    ],
+    Environment = maps:without([tcp_listeners, sctp_listeners], runtime_environment(Fixture)),
+    configure(Environment),
+    ?assertMatch({ok, _, _}, opendsc_config_schema:decode(Seed, #{})),
+    lists:foreach(
+        fun(Document) ->
+            ?assertMatch({error, _}, opendsc_config_schema:decode(Document, #{})),
+            ok = opendsc_config_test_support:write_document(Fixture, Document),
+            Original = bytes(maps:get(peers_file, Fixture)),
+            ?assertMatch({error, _}, application:ensure_all_started(opendsc)),
+            ?assertEqual(Original, bytes(maps:get(peers_file, Fixture))),
+            ?assertNot(filelib:is_regular(maps:get(last_known_good, Fixture)))
+        end,
+        Invalid
+    );
+child_case(schema1_seed_does_not_replace_existing_state, Fixture) ->
+    Seed = schema1_startup_seed(maps:get(ports, Fixture)),
+    ok = opendsc_config_test_support:write_document(Fixture, Seed),
+    Primary = bytes(maps:get(peers_file, Fixture)),
+    Versions = filename:join(maps:get(config_state_dir, Fixture), "versions"),
+    ok = file:make_dir(Versions),
+    ok = file:change_mode(Versions, 8#700),
+    Existing = filename:join(Versions, "1.json"),
+    ok = write_private(Existing, <<"invalid retained version">>),
+    Environment = maps:without([tcp_listeners, sctp_listeners], runtime_environment(Fixture)),
+    configure(Environment),
+    {error, Failure} = application:ensure_all_started(opendsc),
+    ?assertNotEqual(
+        nomatch,
+        binary:match(
+            iolist_to_binary(io_lib:format("~p", [Failure])), <<"existing_configuration_state">>
+        )
+    ),
+    ?assertEqual(Primary, bytes(maps:get(peers_file, Fixture))),
+    ?assertEqual(<<"invalid retained version">>, bytes(Existing)),
+    ?assertNot(filelib:is_regular(maps:get(last_known_good, Fixture)));
+child_case(schema1_mutations_require_audit, Fixture) ->
+    Seed = schema1_startup_seed(maps:get(ports, Fixture)),
+    ok = opendsc_config_test_support:write_document(Fixture, Seed),
+    Environment = maps:without([tcp_listeners, sctp_listeners], runtime_environment(Fixture)),
+    start(Environment, Fixture),
+    #{version := Version} = Before = snapshot(),
+    Primary = bytes(maps:get(peers_file, Fixture)),
+    Actor = #{user_id => <<"forged">>, role => administrator},
+    ?assertEqual(
+        {error, authentication_failed}, opendsc_config:authenticate(binary:copy(<<"a">>, 43))
+    ),
+    ?assertEqual({error, audit_unavailable}, opendsc_config:apply(Version, Seed)),
+    ?assertEqual(
+        {error, audit_unavailable}, opendsc_config:provision_administrator(Version, <<"admin">>)
+    ),
+    ?assertEqual(
+        {error, audit_unavailable},
+        opendsc_config:update(Version, {set_peer_enabled, <<"in">>, false}, Actor)
+    ),
+    ?assertEqual({error, audit_unavailable}, opendsc_config:rollback(Version, Version)),
+    ?assertEqual({error, audit_unavailable}, opendsc_config:rollback(Version, Version, Actor)),
+    ?assertEqual(Before, snapshot()),
+    ?assertEqual(Primary, bytes(maps:get(peers_file, Fixture))),
+    ok = application:stop(opendsc);
+child_case(seeded_administrator_authenticates, Fixture) ->
+    Token = base64:encode(crypto:strong_rand_bytes(32), #{mode => urlsafe, padding => false}),
+    Digest = binary:encode_hex(crypto:hash(sha256, Token), lowercase),
+    User = #{
+        <<"user_id">> => <<"admin">>,
+        <<"role">> => <<"administrator">>,
+        <<"enabled">> => true,
+        <<"tokens">> => [
+            #{<<"token_id">> => <<"seed">>, <<"token_digest">> => Digest, <<"created_at">> => 1}
+        ]
+    },
+    Seed = (schema1_startup_seed(maps:get(ports, Fixture)))#{<<"management_users">> => [User]},
+    ?assertMatch(
+        {error, _},
+        opendsc_config_schema:decode(
+            Seed#{<<"management_users">> => [User#{<<"enabled">> => false}]}, #{}
+        )
+    ),
+    ok = opendsc_config_test_support:write_document(Fixture, Seed),
+    Environment = maps:without([tcp_listeners, sctp_listeners], runtime_environment(Fixture)),
+    start(Environment, Fixture),
+    #{version := Version} = snapshot(),
+    ?assertMatch(
+        {ok, #{version := Version, provisioned := true}}, opendsc_config:management_status()
+    ),
+    {ok, Actor} = opendsc_config:authenticate(Token),
+    ?assertMatch(#{user_id := <<"admin">>, token_id := <<"seed">>, role := administrator}, Actor),
+    ?assertEqual(undefined, whereis(opendsc_audit)),
+    Before = snapshot(),
+    Ref = listener_ref(maps:get(ports, Fixture), b),
+    Primary = bytes(maps:get(peers_file, Fixture)),
+    ?assertEqual(
+        {error, audit_unavailable},
+        opendsc_config:update(Version, {set_peer_enabled, <<"in">>, false}, Actor)
+    ),
+    ?assertEqual(
+        {error, audit_unavailable},
+        opendsc_config:update(Version, {revoke_token, <<"seed">>}, Actor)
+    ),
+    ?assertEqual(
+        {error, audit_unavailable},
+        gen_server:call(opendsc_config, {apply, Version, Seed})
+    ),
+    ?assertEqual(
+        {error, audit_unavailable},
+        gen_server:call(opendsc_config, {update, Version, {revoke_token, <<"seed">>}, Actor})
+    ),
+    ?assertEqual({error, audit_unavailable}, opendsc_config:rollback(Version, Version, Actor)),
+    ?assertEqual(Before, snapshot()),
+    ?assertEqual(Ref, listener_ref(maps:get(ports, Fixture), b)),
+    ?assertEqual(Primary, bytes(maps:get(peers_file, Fixture))),
+    ?assertEqual(nomatch, binary:match(bytes(maps:get(peers_file, Fixture)), Token)),
+    ok = application:stop(opendsc),
+    start(Environment, Fixture),
+    ?assertMatch({ok, #{user_id := <<"admin">>}}, opendsc_config:authenticate(Token)),
+    ok = application:stop(opendsc);
+child_case(audit_owner_does_not_authorize_direct_mutation, Fixture) ->
+    Token = base64:encode(crypto:strong_rand_bytes(32), #{mode => urlsafe, padding => false}),
+    Digest = binary:encode_hex(crypto:hash(sha256, Token), lowercase),
+    User = #{
+        <<"user_id">> => <<"admin">>,
+        <<"role">> => <<"administrator">>,
+        <<"enabled">> => true,
+        <<"tokens">> => [
+            #{<<"token_id">> => <<"seed">>, <<"token_digest">> => Digest, <<"created_at">> => 1}
+        ]
+    },
+    Seed = (schema1_startup_seed(maps:get(ports, Fixture)))#{<<"management_users">> => [User]},
+    ok = opendsc_config_test_support:write_document(Fixture, Seed),
+    Environment = maps:without([tcp_listeners, sctp_listeners], runtime_environment(Fixture)),
+    start(Environment, Fixture),
+    #{version := Version} = Before = snapshot(),
+    {ok, Actor} = opendsc_config:authenticate(Token),
+    Ref = listener_ref(maps:get(ports, Fixture), b),
+    Primary = bytes(maps:get(peers_file, Fixture)),
+    AuditChild = #{
+        id => audit,
+        start =>
+            {opendsc_audit, start_link, [
+                #{
+                    write => fun(_, _, _) -> ok end,
+                    recover => fun(_) -> {ok, []} end,
+                    sequence => opendsc_audit:sequence_test()
+                }
+            ]},
+        restart => temporary,
+        type => worker,
+        modules => [opendsc_audit]
+    },
+    {ok, Audit} = supervisor:start_child(opendsc_audit_sup, AuditChild),
+    ?assertEqual(Audit, whereis(opendsc_audit)),
+    Operation = {set_peer_enabled, <<"in">>, false},
+    ?assertMatch({error, _}, opendsc_config:apply(Version, Seed)),
+    ?assertMatch({error, _}, opendsc_config:update(Version, Operation, Actor)),
+    ?assertMatch({error, _}, opendsc_config:rollback(Version, Version, Actor)),
+    ?assertMatch({error, _}, gen_server:call(opendsc_config, {apply, Version, Seed})),
+    ?assertMatch({error, _}, gen_server:call(opendsc_config, {update, Version, Operation, Actor})),
+    Context = #{
+        actor_id => <<"admin">>,
+        actor_role => administrator,
+        operation => <<"setPeerAdministrativeState">>,
+        target => <<"peer:in">>,
+        source => <<"local">>,
+        version => Version
+    },
+    ?assertMatch(
+        {audited, {error, _}, _},
+        opendsc_audit:execute(
+            Context,
+            fun() ->
+                {opendsc_config:update(Version, Operation, Actor), denied, Version}
+            end,
+            1000
+        )
+    ),
+    ?assertEqual(Before, snapshot()),
+    ?assertEqual(Ref, listener_ref(maps:get(ports, Fixture), b)),
+    ?assertEqual(Primary, bytes(maps:get(peers_file, Fixture))),
+    ok = application:stop(opendsc);
+child_case(local_apply_requires_synchronized_audit, Fixture) ->
+    Token = base64:encode(crypto:strong_rand_bytes(32), #{mode => urlsafe, padding => false}),
+    Digest = binary:encode_hex(crypto:hash(sha256, Token), lowercase),
+    User = #{
+        <<"user_id">> => <<"admin">>,
+        <<"role">> => <<"administrator">>,
+        <<"enabled">> => true,
+        <<"tokens">> => [
+            #{<<"token_id">> => <<"seed">>, <<"token_digest">> => Digest, <<"created_at">> => 1}
+        ]
+    },
+    Seed = (schema1_startup_seed(maps:get(ports, Fixture)))#{<<"management_users">> => [User]},
+    ok = opendsc_config_test_support:write_document(Fixture, Seed),
+    Environment = maps:without([tcp_listeners, sctp_listeners], runtime_environment(Fixture)),
+    start(Environment, Fixture),
+    #{version := Version} = Before = snapshot(),
+    Parent = self(),
+    Write = fun(Name, Fields, _) ->
+        {ok, Current} = opendsc_config:status(),
+        Parent ! {audit_write, Name, Fields, Current},
+        ok
+    end,
+    AuditChild = #{
+        id => audit,
+        start =>
+            {opendsc_audit, start_link, [
+                #{
+                    write => Write,
+                    recover => fun(_) -> {ok, []} end,
+                    sequence => opendsc_audit:sequence_test()
+                }
+            ]},
+        restart => temporary,
+        type => worker,
+        modules => [opendsc_audit]
+    },
+    {ok, _} = supervisor:start_child(opendsc_audit_sup, AuditChild),
+    ?assert(erlang:function_exported(opendsc_config, command, 2)),
+    ?assertMatch(
+        {ok, #{outcome := applied, version := New}} when New =:= Version + 1,
+        opendsc_config:command(Token, {apply, Version, Seed})
+    ),
+    Intent =
+        receive
+            {audit_write, <<"audit.intent">>, IntentFields, IntentStatus} ->
+                ?assertEqual(Version, maps:get(active_version, IntentStatus)),
+                IntentFields
+        after 1000 -> error(missing_audit_intent)
+        end,
+    Outcome =
+        receive
+            {audit_write, <<"audit.outcome">>, OutcomeFields, OutcomeStatus} ->
+                ?assertEqual(Version + 1, maps:get(active_version, OutcomeStatus)),
+                OutcomeFields
+        after 1000 -> error(missing_audit_outcome)
+        end,
+    ?assertMatch(
+        #{actor_id := <<"admin">>, actor_role := administrator, source := <<"local">>},
+        Intent
+    ),
+    ?assertEqual(maps:get(operation_id, Intent), maps:get(operation_id, Outcome)),
+    ?assert(maps:get(sequence, Outcome) > maps:get(sequence, Intent)),
+    ?assertEqual(nomatch, binary:match(term_to_binary([Intent, Outcome]), Token)),
+    ?assertEqual(nomatch, binary:match(term_to_binary([Intent, Outcome]), Digest)),
+    ?assertNotEqual(Before, snapshot()),
+    ok = application:stop(opendsc);
+child_case(local_credential_change_preserves_final_administrator, Fixture) ->
+    Token = base64:encode(crypto:strong_rand_bytes(32), #{mode => urlsafe, padding => false}),
+    Digest = binary:encode_hex(crypto:hash(sha256, Token), lowercase),
+    User = #{
+        <<"user_id">> => <<"admin">>,
+        <<"role">> => <<"administrator">>,
+        <<"enabled">> => true,
+        <<"tokens">> => [
+            #{<<"token_id">> => <<"seed">>, <<"token_digest">> => Digest, <<"created_at">> => 1}
+        ]
+    },
+    Seed = (schema1_startup_seed(maps:get(ports, Fixture)))#{<<"management_users">> => [User]},
+    ok = opendsc_config_test_support:write_document(Fixture, Seed),
+    Environment = maps:without([tcp_listeners, sctp_listeners], runtime_environment(Fixture)),
+    start(Environment, Fixture),
+    #{version := Version} = Before = snapshot(),
+    Primary = bytes(maps:get(peers_file, Fixture)),
+    Parent = self(),
+    AuditChild = #{
+        id => audit,
+        start =>
+            {opendsc_audit, start_link, [
+                #{
+                    write => fun(Name, Fields, _) ->
+                        Parent ! {audit_write, Name, Fields},
+                        ok
+                    end,
+                    recover => fun(_) -> {ok, []} end,
+                    sequence => opendsc_audit:sequence_test()
+                }
+            ]},
+        restart => temporary,
+        type => worker,
+        modules => [opendsc_audit]
+    },
+    {ok, _} = supervisor:start_child(opendsc_audit_sup, AuditChild),
+    ?assert(erlang:function_exported(opendsc_config, command, 2)),
+    Rejected = opendsc_config:command(
+        Token, {update, Version, {revoke_token, <<"seed">>}}
+    ),
+    {error, #{
+        reason := #{reasons := [#{reason := administrator_required}]},
+        operation_id := OperationId
+    }} = Rejected,
+    ?assert(is_binary(OperationId)),
+    Intent =
+        receive
+            {audit_write, <<"audit.intent">>, IntentFields} -> IntentFields
+        after 1000 -> error(missing_audit_intent)
+        end,
+    Outcome =
+        receive
+            {audit_write, <<"audit.outcome">>, OutcomeFields} -> OutcomeFields
+        after 1000 -> error(missing_audit_outcome)
+        end,
+    ?assertMatch(#{actor_id := <<"admin">>, actor_role := administrator}, Intent),
+    ?assert(lists:member(maps:get(result, Outcome), [failed, denied])),
+    ?assertEqual(OperationId, maps:get(operation_id, Intent)),
+    ?assertEqual(maps:get(operation_id, Intent), maps:get(operation_id, Outcome)),
+    ?assertEqual(nomatch, binary:match(term_to_binary([Intent, Outcome]), Token)),
+    ?assertEqual(nomatch, binary:match(term_to_binary([Intent, Outcome]), Digest)),
+    ?assertEqual(Before, snapshot()),
+    ?assertEqual(Primary, bytes(maps:get(peers_file, Fixture))),
+    ?assertMatch({ok, #{user_id := <<"admin">>}}, opendsc_config:authenticate(Token)),
+    ok = application:stop(opendsc);
+child_case(local_invalid_credential_is_audited, Fixture) ->
+    Parent = self(),
+    Write = fun(Name, Fields, _) ->
+        Parent ! {audit_write, Name, Fields},
+        ok
+    end,
+    {Token, Digest, Seed, Version, Before} = seeded_audit_fixture(Fixture, Write),
+    Invalid = base64:encode(crypto:strong_rand_bytes(32), #{mode => urlsafe, padding => false}),
+    ?assert(erlang:function_exported(opendsc_config, command, 2)),
+    ?assertMatch({error, _}, opendsc_config:command(Invalid, {apply, Version, Seed})),
+    Intent =
+        receive
+            {audit_write, <<"audit.intent">>, IntentFields} -> IntentFields
+        after 1000 -> error(missing_authentication_failure_audit)
+        end,
+    Outcome =
+        receive
+            {audit_write, <<"audit.outcome">>, OutcomeFields} -> OutcomeFields
+        after 1000 -> error(missing_authentication_failure_outcome)
+        end,
+    ?assertMatch(#{actor_id := null, actor_role := null}, Intent),
+    ?assertEqual(denied, maps:get(result, Outcome)),
+    ?assertEqual(maps:get(operation_id, Intent), maps:get(operation_id, Outcome)),
+    Audit = term_to_binary([Intent, Outcome]),
+    ?assertEqual(nomatch, binary:match(Audit, Invalid)),
+    ?assertEqual(nomatch, binary:match(Audit, Token)),
+    ?assertEqual(nomatch, binary:match(Audit, Digest)),
+    ?assertEqual(Before, snapshot()),
+    ok = application:stop(opendsc);
+child_case(local_failed_intent_has_no_effect, Fixture) ->
+    Parent = self(),
+    Write = fun(Name, Fields, _) ->
+        Parent ! {audit_write, Name, Fields},
+        {error, audit_failure}
+    end,
+    {Token, _Digest, Seed, Version, Before} = seeded_audit_fixture(Fixture, Write),
+    Ref = listener_ref(maps:get(ports, Fixture), b),
+    Primary = bytes(maps:get(peers_file, Fixture)),
+    ?assert(erlang:function_exported(opendsc_config, command, 2)),
+    ?assertMatch({error, _}, opendsc_config:command(Token, {apply, Version, Seed})),
+    receive
+        {audit_write, <<"audit.intent">>, _} -> ok
+    after 1000 -> error(missing_audit_intent)
+    end,
+    ?assertEqual(Before, snapshot()),
+    ?assertEqual(Ref, listener_ref(maps:get(ports, Fixture), b)),
+    ?assertEqual(Primary, bytes(maps:get(peers_file, Fixture))),
+    ok = application:stop(opendsc);
+child_case(local_failed_outcome_is_uncertain, Fixture) ->
+    Parent = self(),
+    Write = fun(Name, Fields, _) ->
+        Parent ! {audit_write, Name, Fields},
+        case Name of
+            <<"audit.outcome">> -> {error, audit_failure};
+            _ -> ok
+        end
+    end,
+    {Token, _Digest, Seed, Version, _Before} = seeded_audit_fixture(Fixture, Write),
+    ?assert(erlang:function_exported(opendsc_config, command, 2)),
+    Reply = opendsc_config:command(Token, {apply, Version, Seed}),
+    ?assert(
+        case Reply of
+            {error, #{reason := uncertain}} -> true;
+            {error, #{outcome := uncertain}} -> true;
+            _ -> false
+        end
+    ),
+    receive
+        {audit_write, <<"audit.intent">>, _} -> ok
+    after 1000 -> error(missing_audit_intent)
+    end,
+    receive
+        {audit_write, <<"audit.outcome">>, _} -> ok
+    after 1000 -> error(missing_audit_outcome)
+    end,
+    ?assertMatch(#{version := New} when New =:= Version + 1, snapshot()),
+    ok = application:stop(opendsc);
+child_case(schema1_service_replacement_preserves_relay, Fixture) ->
+    Ports = maps:get(ports, Fixture),
+    [Template | _] = maps:get(<<"peers">>, schema1_startup_seed(Ports)),
+    Peers = [
+        Template#{
+            <<"id">> => atom_to_binary(Id),
+            <<"diameter_host">> => <<(atom_to_binary(Id))/binary, ".example.net">>,
+            <<"local_port">> => maps:get(Id, Ports)
+        }
+     || Id <- [a, b, c]
+    ],
+    Seed = #{
+        <<"schema_version">> => 1,
+        <<"peers">> => Peers,
+        <<"partners">> => [screening_partner(Id) || Id <- [a, b, c]],
+        <<"routes">> => [
+            #{<<"realm">> => <<"target.example.net">>, <<"peer_id">> => <<"b">>}
+        ]
+    },
+    ok = opendsc_config_test_support:write_document(Fixture, Seed),
+    Environment = maps:without([tcp_listeners, sctp_listeners], runtime_environment(Fixture)),
+    start(Environment, Fixture),
+    Before = snapshot(),
+    [PeerC] = [
+        Peer
+     || #{id := <<"c">>} = Peer <- maps:get(peers, maps:get(operational, Before))
+    ],
+    Revision = maps:get(<<"c">>, maps:get(peer_revisions, Before)),
+    with_peer(maps:get(a, Ports), a, fun(A) ->
+        with_peer(maps:get(b, Ports), b, fun(B) ->
+            relay(A, B),
+            RefB = listener_ref(Ports, b),
+            Deadline = now_ms() + 5000,
+            {ok, [_]} = opendsc_service:remove_peer(<<"c">>, Deadline),
+            relay(A, B),
+            {ok, _} = opendsc_service:add_peer(
+                PeerC#{local_port => maps:get(d, Ports)}, Revision, make_ref(), Deadline
+            ),
+            ?assertEqual(RefB, listener_ref(Ports, b)),
+            ?assertEqual(Before, snapshot()),
+            relay(A, B)
+        end)
+    end),
+    ok = application:stop(opendsc);
+child_case(schema1_audited_endpoint_replacement, Fixture) ->
+    Ports = maps:get(ports, Fixture),
+    Seed = schema1_two_peer_seed(Ports),
+    Write = fun(_, _, _) -> ok end,
+    {Token, _, AuthenticatedSeed, Version, Before} = seeded_audit_fixture(Fixture, Seed, Write),
+    [PeerA, PeerB] = maps:get(<<"peers">>, AuthenticatedSeed),
+    Candidate = AuthenticatedSeed#{
+        <<"peers">> := [PeerA#{<<"local_port">> := maps:get(c, Ports)}, PeerB]
+    },
+    with_peer(maps:get(a, Ports), a, fun(A) ->
+        with_peer(maps:get(b, Ports), b, fun(B) ->
+            relay(A, B),
+            Stable = listener_ref(Ports, b),
+            ?assertMatch(
+                {ok, #{outcome := applied, version := New}} when New =:= Version + 1,
+                audited_replacement_result(A, Token, Version, Candidate)
+            ),
+            ?assertNotEqual(Before, snapshot()),
+            ?assertEqual(Stable, listener_ref(Ports, b)),
+            with_peer(maps:get(c, Ports), a, fun(Replacement) ->
+                relay(Replacement, B)
+            end)
+        end)
+    end),
+    ok = application:stop(opendsc);
+child_case(schema1_audited_endpoint_swap, Fixture) ->
+    Ports = maps:get(ports, Fixture),
+    Write = fun(_, _, _) -> ok end,
+    {Token, _, Seed, Version, _Before} =
+        seeded_audit_fixture(Fixture, schema1_two_peer_seed(Ports), Write),
+    [PeerA, PeerB] = maps:get(<<"peers">>, Seed),
+    Candidate = Seed#{
+        <<"peers">> := [
+            PeerA#{<<"local_port">> := maps:get(b, Ports)},
+            PeerB#{<<"local_port">> := maps:get(a, Ports)}
+        ]
+    },
+    Parent = self(),
+    ok = opendsc_config:test_hook(fun
+        ({before_action, Index}, #{direction := forward, action := #{intent := Action}}) ->
+            Parent ! {endpoint_swap_action, Index, Action},
+            continue;
+        (_, _) ->
+            continue
+    end),
+    try
+        ?assertMatch(
+            {ok, #{outcome := applied, version := New}} when New =:= Version + 1,
+            opendsc_config:command(Token, {apply, Version, Candidate})
+        ),
+        ?assertEqual(
+            [
+                {1, remove, <<"a">>},
+                {2, remove, <<"b">>},
+                {3, add, <<"a">>},
+                {4, add, <<"b">>}
+            ],
+            [
+                receive
+                    {endpoint_swap_action, Index, {remove, Id, _, _}} ->
+                        {Index, remove, Id};
+                    {endpoint_swap_action, Index, {add, Peer, _}} ->
+                        {Index, add, maps:get(id, Peer)}
+                after 1000 ->
+                    error({missing_endpoint_swap_action, Index})
+                end
+             || Index <- lists:seq(1, 4)
+            ]
+        ),
+        ?assertNotEqual(listener_ref(Ports, a), listener_ref(Ports, b)),
+        with_peer(maps:get(b, Ports), a, fun(SwappedA) ->
+            with_peer(maps:get(a, Ports), b, fun(SwappedB) ->
+                relay(SwappedA, SwappedB)
+            end)
+        end)
+    after
+        ok = opendsc_config:test_hook(undefined)
+    end,
+    ok = application:stop(opendsc);
+child_case(schema1_audited_endpoint_rollback, Fixture) ->
+    Ports = maps:get(ports, Fixture),
+    Write = fun(_, _, _) -> ok end,
+    Seed0 = schema1_two_peer_seed(Ports),
+    {Token, _, Seed, Version, _Before} = seeded_audit_fixture(Fixture, Seed0, Write),
+    [PeerA, PeerB] = maps:get(<<"peers">>, Seed),
+    Changed = Seed#{
+        <<"peers">> := [
+            PeerA#{<<"local_port">> := maps:get(c, Ports)},
+            PeerB
+        ]
+    },
+    {ok, #{version := ChangedVersion, persisted := true}} =
+        opendsc_config:command(Token, {apply, Version, Changed}),
+    {ok, #{version := RestoredVersion, rollback_source := Version, persisted := true}} =
+        opendsc_config:command(Token, {rollback, ChangedVersion, Version}),
+    ?assert(RestoredVersion > ChangedVersion),
+    ?assertEqual(maps:get(a, Ports), peer_local_port(<<"a">>, snapshot())),
+    ?assert(is_reference(listener_ref(Ports, a))),
+    ?assertEqual({error, econnrefused}, connect(maps:get(c, Ports))),
+    ChangedAgain = Changed#{
+        <<"peers">> := [
+            PeerA#{<<"local_port">> := maps:get(c, Ports)},
+            PeerB
+        ]
+    },
+    {ok, #{version := CurrentVersion, persisted := true}} =
+        opendsc_config:command(Token, {apply, RestoredVersion, ChangedAgain}),
+    Active = snapshot(),
+    {ok, Occupied} = gen_tcp:listen(
+        maps:get(a, Ports), [{ip, ?IP}, {active, false}, {reuseaddr, true}]
+    ),
+    try
         ?assertMatch(
             {error, #{
-                outcome := rolled_back,
-                version := PreviousVersion,
-                phase := warm,
-                reason := injected_action_failure
-            }},
-            applied(Worker)
+                reason := #{
+                    outcome := rolled_back,
+                    version := CurrentVersion
+                },
+                operation_id := OperationId
+            }} when is_binary(OperationId),
+            opendsc_config:command(Token, {rollback, CurrentVersion, RestoredVersion})
         ),
-        lists:foreach(
-            fun(I) ->
-                receive
-                    {action_ledger, before, I, #{action := #{completion := in_progress}}} -> ok
-                after 1000 -> error({missing_action_intent, I})
+        ?assertEqual(Active, snapshot()),
+        ?assertEqual(maps:get(c, Ports), peer_local_port(<<"a">>, snapshot())),
+        ?assert(is_reference(listener_ref(Ports, c))),
+        Unsupported = unsupported_retained_document(Fixture, RestoredVersion),
+        ?assertMatch(
+            {error, #{
+                reason := #{outcome := rejected, version := CurrentVersion},
+                operation_id := UnsupportedOperation
+            }} when is_binary(UnsupportedOperation),
+            opendsc_config_store:with_io_test_hook(
+                fun
+                    ({version, read}, ReadVersion) when ReadVersion =:= RestoredVersion ->
+                        {return, {ok, Unsupported}};
+                    (_, _) ->
+                        continue
                 end,
-                receive
-                    {action_ledger, after_effect, I, #{
-                        action := #{completion := completed, result := Effect, inverse := Inverse}
-                    }} ->
-                        case I of
-                            1 ->
-                                ?assertEqual([OldRef], Effect),
-                                ?assertMatch(#{action := add_transport, options := #{}}, Inverse);
-                            _ ->
-                                ?assert(is_reference(Effect)),
-                                ?assertMatch(
-                                    #{action := remove_transport, transport_ref := Effect}, Inverse
-                                )
-                        end
-                after 1000 -> error({missing_action_completion, I})
+                fun() ->
+                    opendsc_config:command(Token, {rollback, CurrentVersion, RestoredVersion})
+                end
+            )
+        ),
+        ?assertMatch(
+            {error, #{
+                reason := #{outcome := rejected, version := CurrentVersion},
+                operation_id := CorruptOperation
+            }} when is_binary(CorruptOperation),
+            opendsc_config_store:with_io_test_hook(
+                fun
+                    ({version, read}, ReadVersion) when ReadVersion =:= RestoredVersion ->
+                        {return, {ok, <<"corrupt">>}};
+                    (_, _) ->
+                        continue
+                end,
+                fun() ->
+                    opendsc_config:command(Token, {rollback, CurrentVersion, RestoredVersion})
+                end
+            )
+        ),
+        ?assertEqual(Active, snapshot())
+    after
+        ok = gen_tcp:close(Occupied)
+    end,
+    with_peer(maps:get(c, Ports), a, fun(A) ->
+        with_peer(maps:get(b, Ports), b, fun(B) -> relay(A, B) end)
+    end),
+    ok = application:stop(opendsc);
+child_case(schema1_audited_occupied_endpoint, Fixture) ->
+    Ports = maps:get(ports, Fixture),
+    Write = fun(_, _, _) -> ok end,
+    {Token, _, Seed, Version, Before} =
+        seeded_audit_fixture(Fixture, schema1_two_peer_seed(Ports), Write),
+    [PeerA, PeerB] = maps:get(<<"peers">>, Seed),
+    Candidate = Seed#{<<"peers">> := [PeerA#{<<"local_port">> := maps:get(c, Ports)}, PeerB]},
+    Primary = bytes(maps:get(peers_file, Fixture)),
+    with_peer(maps:get(a, Ports), a, fun(A) ->
+        with_peer(maps:get(b, Ports), b, fun(B) ->
+            relay(A, B),
+            Stable = listener_ref(Ports, b),
+            {ok, Occupied} = gen_tcp:listen(maps:get(c, Ports), [{ip, ?IP}, {active, false}]),
+            try
+                {error, #{
+                    reason := #{outcome := rolled_back, version := Version},
+                    operation_id := OperationId
+                }} = audited_replacement_result(A, Token, Version, Candidate),
+                ?assert(is_binary(OperationId)),
+                ?assertEqual(Before, snapshot()),
+                ?assertEqual(Primary, bytes(maps:get(peers_file, Fixture))),
+                ?assertEqual(Stable, listener_ref(Ports, b)),
+                with_peer(maps:get(a, Ports), a, fun(Restored) -> relay(Restored, B) end)
+            after
+                ok = gen_tcp:close(Occupied)
+            end
+        end)
+    end),
+    ok = application:stop(opendsc);
+child_case(schema1_audited_candidate_fenced, Fixture) ->
+    Ports = maps:get(ports, Fixture),
+    Write = fun(_, _, _) -> ok end,
+    {Token, _, Seed, Version, Before} =
+        seeded_audit_fixture(Fixture, schema1_two_peer_seed(Ports), Write),
+    [PeerA, PeerB] = maps:get(<<"peers">>, Seed),
+    Candidate = Seed#{<<"peers">> := [PeerA#{<<"local_port">> := maps:get(c, Ports)}, PeerB]},
+    with_peer(maps:get(a, Ports), a, fun(A) ->
+        with_peer(maps:get(b, Ports), b, fun(B) ->
+            relay(A, B),
+            Stable = listener_ref(Ports, b),
+            Barrier = barrier(before_commit),
+            DuringCommit = fun() ->
+                Gate = reached(Barrier),
+                try
+                    ?assertEqual(Before, persistent_term:get({opendsc, config})),
+                    ?assertEqual(Stable, listener_ref(Ports, b)),
+                    with_peer(maps:get(c, Ports), a, fun(Staged) ->
+                        reject_without_forward(Staged, B, a)
+                    end)
+                after
+                    release(Gate, Barrier)
                 end
             end,
-            lists:seq(1, Index)
-        ),
-        ?assertEqual(Before, snapshot()),
-        ?assertEqual(PreviousIntent, transport_intent(Ports)),
-        ?assertEqual(Stable, listener_ref(Ports, b)),
-        ?assertNotEqual(OldRef, listener_ref(Ports, a)),
-        ?assertEqual([a, b], installed(Ports)),
-        with_peer(maps:get(a, Ports), a, fun(Restored) -> relay(Restored, B) end),
-        reject_unrouted(B, b)
+            try
+                ?assertMatch(
+                    {ok, #{outcome := applied, version := New}} when New =:= Version + 1,
+                    audited_replacement_result(A, Token, Version, Candidate, DuringCommit)
+                )
+            after
+                ok = opendsc_config:test_hook(undefined)
+            end,
+            ?assertNotEqual(Before, snapshot()),
+            ?assertEqual(Stable, listener_ref(Ports, b)),
+            with_peer(maps:get(c, Ports), a, fun(Replacement) ->
+                relay(Replacement, B)
+            end)
+        end)
+    end),
+    ok = application:stop(opendsc);
+child_case(schema1_audited_inverse_failure, Fixture) ->
+    Ports = maps:get(ports, Fixture),
+    Parent = self(),
+    Write = fun(Name, Fields, _) ->
+        Parent ! {audit_write, Name, Fields},
+        ok
+    end,
+    {Token, _, Seed, Version, _Before} =
+        seeded_audit_fixture(Fixture, schema1_two_peer_seed(Ports), Write),
+    ?assert(is_pid(whereis(opendsc_config_guard))),
+    ?assertMatch(#{ready := true}, opendsc_config_guard:status()),
+    [PeerA, PeerB] = maps:get(<<"peers">>, Seed),
+    Candidate = Seed#{<<"peers">> := [PeerA#{<<"local_port">> := maps:get(c, Ports)}, PeerB]},
+    with_peer(maps:get(a, Ports), a, fun(A) ->
+        with_peer(maps:get(b, Ports), b, fun(B) ->
+            relay(A, B),
+            {ok, Controller} = opendsc_config_fault_transport:plan([fail, inverse_fail]),
+            ok = opendsc_service:test_transport(Controller),
+            ok = opendsc_config:test_hook(fun
+                (restoration_failed, #{change_id := ChangeId}) ->
+                    Parent ! {restoration_failed, ChangeId},
+                    erlang:display(f10_fatal),
+                    continue;
+                (_, _) ->
+                    continue
+            end),
+            spawn(fun() ->
+                Parent !
+                    {
+                        command_result,
+                        opendsc_config:command(Token, {apply, Version, Candidate})
+                    }
+            end),
+            receive
+                {audit_write, <<"audit.intent">>, _} -> ok
+            after 1000 ->
+                error(missing_audit_intent)
+            end,
+            dpr(A),
+            ChangeId = await_restoration_failure(),
+            await(fun() ->
+                case opendsc_config_guard:status() of
+                    #{fenced := true, armed := ChangeId} -> true;
+                    _ -> false
+                end
+            end),
+            erlang:display(f10_dispatch_fenced),
+            await_fatal()
+        end)
+    end);
+child_case(warm_step_failures, #{fail_after := Index} = Fixture) ->
+    Ports = maps:get(ports, Fixture),
+    Write = fun(_, _, _) -> ok end,
+    {Token, _, Seed, Version, Before} =
+        seeded_audit_fixture(Fixture, schema1_two_peer_seed(Ports), Write),
+    [PeerA, PeerB] = maps:get(<<"peers">>, Seed),
+    PeerC = PeerA#{
+        <<"id">> := <<"c">>,
+        <<"diameter_host">> := <<"c.example.net">>,
+        <<"local_port">> := maps:get(c, Ports)
+    },
+    PeerD = PeerA#{
+        <<"id">> := <<"d">>,
+        <<"diameter_host">> := <<"d.example.net">>,
+        <<"local_port">> := maps:get(d, Ports)
+    },
+    Candidate = Seed#{
+        <<"peers">> := [PeerB, PeerC, PeerD],
+        <<"partners">> := [screening_partner(Id) || Id <- [b, c, d]]
+    },
+    with_peer(maps:get(a, Ports), a, fun(A) ->
+        with_peer(maps:get(b, Ports), b, fun(B) ->
+            relay(A, B),
+            Stable = listener_ref(Ports, b),
+            OldRef = listener_ref(Ports, a),
+            PreviousIntent = transport_intent(Ports),
+            Parent = self(),
+            Hook = fun(Event, Context) ->
+                case {Event, Context} of
+                    {{before_action, I}, #{direction := forward}} ->
+                        Parent ! {action_ledger, before, I, Context},
+                        continue;
+                    {{after_action, I}, #{direction := forward}} ->
+                        Parent ! {action_ledger, after_effect, I, Context},
+                        case I =:= Index of
+                            true -> {error, injected_action_failure};
+                            false -> continue
+                        end;
+                    _ ->
+                        continue
+                end
+            end,
+            ok = opendsc_config:test_hook(Hook),
+            PreviousVersion = maps:get(version, Before),
+            ?assertMatch(
+                {error, #{
+                    reason := #{
+                        outcome := rolled_back,
+                        version := PreviousVersion,
+                        phase := warm,
+                        reason := injected_action_failure
+                    },
+                    operation_id := OperationId
+                }} when is_binary(OperationId),
+                audited_replacement_result(A, Token, Version, Candidate)
+            ),
+            reject_unrouted(B, b),
+            lists:foreach(
+                fun(I) ->
+                    receive
+                        {action_ledger, before, I, #{action := #{completion := in_progress}}} -> ok
+                    after 1000 -> error({missing_action_intent, I})
+                    end,
+                    receive
+                        {action_ledger, after_effect, I, #{
+                            action := #{
+                                completion := completed, result := Effect, inverse := Inverse
+                            }
+                        }} ->
+                            case I of
+                                1 ->
+                                    ?assertEqual([OldRef], Effect),
+                                    ?assertMatch(
+                                        #{
+                                            action := add_transport,
+                                            options := #{id := <<"a">>, local_port := _}
+                                        },
+                                        Inverse
+                                    ),
+                                    ?assertEqual(
+                                        maps:get(a, Ports),
+                                        maps:get(local_port, maps:get(options, Inverse))
+                                    );
+                                _ ->
+                                    ?assert(is_reference(Effect)),
+                                    ?assertMatch(
+                                        #{action := remove_transport, transport_ref := Effect},
+                                        Inverse
+                                    )
+                            end
+                    after 1000 -> error({missing_action_completion, I})
+                    end
+                end,
+                lists:seq(1, Index)
+            ),
+            ?assertEqual(Before, snapshot()),
+            ?assertEqual(PreviousIntent, transport_intent(Ports)),
+            ?assertEqual(Stable, listener_ref(Ports, b)),
+            ?assertNotEqual(OldRef, listener_ref(Ports, a)),
+            ?assertEqual([a, b], installed(Ports)),
+            with_peer(maps:get(a, Ports), a, fun(Restored) -> relay(Restored, B) end),
+            reject_unrouted(B, b)
+        end)
     end);
 child_case(warm_unavailable_sctp_spare, Fixture) ->
     SctpPort = maps:get(d, maps:get(ports, Fixture)),
@@ -1402,51 +2384,84 @@ child_case(restart_after_crash, Fixture) ->
         end,
         maps:get(<<"history">>, Primary)
     );
-child_case(permission_stale_retry, Fixture) ->
-    with_runtime(Fixture, fun(_Ports, Before, A, B) ->
-        Directory = maps:get(directory, Fixture),
-        Probe = filename:join(Directory, "permission-probe"),
-        ok = opendsc_config:test_hook(fun
-            (after_commit, _) ->
-                ok = file:change_mode(Directory, 8#500),
-                ?assertEqual({error, eacces}, file:open(Probe, [write, exclusive])),
-                continue;
-            (_, _) ->
-                continue
-        end),
-        _ = logs(),
-        try
+child_case(peer_endpoint_stale_retry, Fixture) ->
+    Ports = maps:get(ports, Fixture),
+    Write = fun(_, _, _) -> ok end,
+    Seed0 = schema1_two_peer_seed(Ports),
+    {Token, _, Seed, Version, _Before} = seeded_audit_fixture(
+        Fixture, Seed0, Write, #{config_persist_retry_ms => 2000}
+    ),
+    [PeerA, PeerB] = maps:get(<<"peers">>, Seed),
+    Candidate1 = Seed#{
+        <<"peers">> := [
+            PeerA#{<<"local_port">> := maps:get(c, Ports)},
+            PeerB
+        ]
+    },
+    Point = {primary, temporary_open},
+    Parent = self(),
+    Hook = fun
+        (At, Current) when At =:= Point ->
+            Parent ! {persistence_fault, At, Current},
+            {return, {error, enospc}};
+        (_, _) ->
+            continue
+    end,
+    _ = logs(),
+    with_peer(maps:get(a, Ports), a, fun(A) ->
+        with_peer(maps:get(b, Ports), b, fun(B) ->
+            relay(A, B),
             {ok, #{version := First, persisted := false}} =
-                opendsc_config:apply(maps:get(version, Before), changed_document(1)),
+                opendsc_config_store:with_io_test_hook(Hook, fun() ->
+                    audited_replacement_result(A, Token, Version, Candidate1)
+                end),
+            receive
+                {persistence_fault, Point, First} -> ok
+            after 1000 ->
+                error(peer_endpoint_persistence_fault_not_reached)
+            end,
             ?assertEqual(First, maps:get(version, snapshot())),
-            relay(A, B),
+            ?assertEqual(maps:get(c, Ports), peer_local_port(<<"a">>, snapshot())),
+            ?assert(is_reference(listener_ref(Ports, c))),
             await(fun() -> alarm(configuration_persistence_failed) end),
-            Token = barrier(after_persist_failure),
-            Worker = apply_async(snapshot(), changed_document(2)),
-            Gate = reached(Token),
-            Latest = maps:get(version, snapshot()),
-            ?assert(Latest > First),
-            relay(A, B),
-            timer:sleep(150),
-            ok = file:change_mode(Directory, 8#700),
-            release(Gate, Token),
-            ?assertMatch({ok, #{version := Latest, persisted := false}}, applied(Worker)),
-            ok = opendsc_config:test_hook(undefined),
-            await_persisted(Latest),
-            ?assertEqual(
-                Latest,
-                maps:get(<<"version">>, json:decode(bytes(maps:get(peers_file, Fixture))))
+            FailureEvents = logs(),
+            ?assertEqual([First], config_event_versions(<<"config.applied">>, FailureEvents)),
+            ?assert(
+                lists:member(
+                    First, config_event_versions(<<"config.persistence_failed">>, FailureEvents)
+                )
             ),
+            ?assertEqual([], config_event_versions(<<"config.persisted">>, FailureEvents)),
+            Candidate2 = Candidate1#{
+                <<"peers">> := [
+                    PeerA#{<<"local_port">> := maps:get(d, Ports)},
+                    PeerB
+                ]
+            },
+            _ = logs(),
+            Latest = with_peer(maps:get(c, Ports), a, fun(NewA) ->
+                relay(NewA, B),
+                {ok, #{version := Latest, persisted := true}} =
+                    audited_replacement_result(NewA, Token, First, Candidate2),
+                ?assert(Latest > First),
+                ?assertEqual(Latest, maps:get(version, snapshot())),
+                ?assertEqual(maps:get(d, Ports), peer_local_port(<<"a">>, snapshot())),
+                ?assert(is_reference(listener_ref(Ports, d))),
+                ?assertEqual({error, econnrefused}, connect(maps:get(c, Ports))),
+                Latest
+            end),
+            with_peer(maps:get(d, Ports), a, fun(NewA) -> relay(NewA, B) end),
+            await_persisted(Latest),
             await(fun() -> not alarm(configuration_persistence_failed) end),
-            ?assertEqual([], [
-                Event
-             || #{<<"event">> := <<"config.persisted">>} = Event <- logs(),
-                opendsc_log_test_helpers:field(Event, <<"version">>) =:= First
-            ]),
-            relay(A, B)
-        after
-            ok = file:change_mode(Directory, 8#700)
-        end
+            timer:sleep(2200),
+            ?assertEqual(
+                Latest, maps:get(<<"version">>, json:decode(bytes(maps:get(peers_file, Fixture))))
+            ),
+            RetryEvents = logs(),
+            ?assertEqual([Latest], config_event_versions(<<"config.persisted">>, RetryEvents)),
+            ?assertEqual([], config_event_versions(<<"config.persistence_failed">>, RetryEvents)),
+            ?assertEqual([Latest], config_event_versions(<<"config.applied">>, RetryEvents))
+        end)
     end);
 child_case(storage_failure, #{fault_point := Point, visible_version := Visible} = Fixture) ->
     with_runtime(Fixture, fun(_Ports, Before, A, B) ->
@@ -1513,56 +2528,66 @@ child_case(storage_failure, #{fault_point := Point, visible_version := Visible} 
         relay(A, B)
     end);
 child_case(storage_failure_warm, Fixture) ->
-    with_runtime(Fixture, fun(Ports, Before, A, _B) ->
-        Previous = maps:get(version, Before),
-        Recovery = bytes(maps:get(last_known_good, Fixture)),
-        Point = {primary, temporary_open},
-        Parent = self(),
-        Hook = fun
-            (At, Version) when At =:= Point ->
-                Parent ! {persistence_fault, At, Version},
-                {return, {error, enospc}};
-            (_, _) ->
-                continue
-        end,
-        _ = logs(),
-        Candidate = (document([a, b, c]))#{
-            <<"routes">> => [#{<<"realm">> => <<"target.example.net">>, <<"peer_id">> => <<"c">>}]
-        },
-        Applied = opendsc_config_store:with_io_test_hook(Hook, fun() ->
-            {ok, #{version := Version, persisted := false}} = opendsc_config:apply(
-                Previous, Candidate
-            ),
+    Ports = maps:get(ports, Fixture),
+    Write = fun(_, _, _) -> ok end,
+    Seed0 = schema1_two_peer_seed(Ports),
+    {Token, _, Seed, Version, _Before} = seeded_audit_fixture(Fixture, Seed0, Write),
+    [PeerA, PeerB] = maps:get(<<"peers">>, Seed),
+    Candidate = Seed#{
+        <<"peers">> := [
+            PeerA#{<<"local_port">> := maps:get(c, Ports)},
+            PeerB
+        ]
+    },
+    PreviousPrimary = bytes(maps:get(peers_file, Fixture)),
+    Recovery = bytes(maps:get(last_known_good, Fixture)),
+    Point = {primary, temporary_open},
+    Parent = self(),
+    Hook = fun
+        (At, Current) when At =:= Point ->
+            Parent ! {persistence_fault, At, Current},
+            {return, {error, enospc}};
+        (_, _) ->
+            continue
+    end,
+    _ = logs(),
+    with_peer(maps:get(a, Ports), a, fun(A) ->
+        with_peer(maps:get(b, Ports), b, fun(B) ->
+            relay(A, B),
+            {ok, #{version := Applied, persisted := false}} =
+                opendsc_config_store:with_io_test_hook(Hook, fun() ->
+                    audited_replacement_result(A, Token, Version, Candidate)
+                end),
             receive
-                {persistence_fault, Point, _} -> ok
+                {persistence_fault, Point, Applied} -> ok
             after 1000 ->
-                error(warm_persistence_fault_not_reached)
+                error(peer_endpoint_persistence_fault_not_reached)
             end,
+            ?assertEqual(Applied, maps:get(version, snapshot())),
+            ?assertEqual(maps:get(c, Ports), peer_local_port(<<"a">>, snapshot())),
+            ?assert(is_reference(listener_ref(Ports, c))),
             {ok, #{
-                active_version := Version,
-                persisted_version := Previous,
+                active_version := Applied,
+                persisted_version := Version,
                 pending := Pending
             }} = opendsc_config:status(),
             ?assert(lists:member(primary, Pending)),
             Primary = json:decode(bytes(maps:get(peers_file, Fixture))),
-            ?assertEqual(Previous, maps:get(<<"version">>, Primary)),
+            ?assertEqual(PreviousPrimary, bytes(maps:get(peers_file, Fixture))),
             ?assertEqual(ok, opendsc_config_store:verify(Primary, stored)),
             ?assertEqual(Recovery, bytes(maps:get(last_known_good, Fixture))),
             await(fun() -> alarm(configuration_persistence_failed) end),
             FailureEvents = logs(),
-            ?assertEqual([Version], config_event_versions(<<"config.applied">>, FailureEvents)),
+            ?assertEqual([Applied], config_event_versions(<<"config.applied">>, FailureEvents)),
             ?assert(
                 lists:member(
-                    Version,
+                    Applied,
                     config_event_versions(<<"config.persistence_failed">>, FailureEvents)
                 )
             ),
             ?assertEqual([], config_event_versions(<<"config.persisted">>, FailureEvents)),
-            Version
-        end),
-        with_peer(maps:get(c, Ports), c, fun(C) ->
             Ref = listener_ref(Ports, c),
-            relay(A, C, <<"c.example.net">>),
+            with_peer(maps:get(c, Ports), a, fun(NewA) -> relay(NewA, B) end),
             await_persisted(Applied),
             ?assertEqual(Ref, listener_ref(Ports, c)),
             ?assertEqual(
@@ -1573,8 +2598,7 @@ child_case(storage_failure_warm, Fixture) ->
             await(fun() -> not alarm(configuration_persistence_failed) end),
             RetryEvents = logs(),
             ?assertEqual([], config_event_versions(<<"config.applied">>, RetryEvents)),
-            ?assertEqual([Applied], config_event_versions(<<"config.persisted">>, RetryEvents)),
-            relay(A, C, <<"c.example.net">>)
+            ?assertEqual([Applied], config_event_versions(<<"config.persisted">>, RetryEvents))
         end)
     end);
 child_case(fallback_untouched, Fixture) ->
@@ -2290,6 +3314,23 @@ snapshot() ->
     {ok, Snapshot} = opendsc_config:snapshot(),
     Snapshot.
 
+peer_local_port(Id, #{operational := #{peers := Peers}}) ->
+    [#{local_port := Port}] = [Peer || #{id := PeerId} = Peer <- Peers, PeerId =:= Id],
+    Port.
+
+unsupported_retained_document(Fixture, Version) ->
+    Path = filename:join([
+        maps:get(config_state_dir, Fixture),
+        "versions",
+        integer_to_list(Version) ++ ".json"
+    ]),
+    Document = json:decode(bytes(Path)),
+    Content = (maps:remove(<<"sha256">>, Document))#{<<"schema_version">> => 2},
+    Digest = binary:encode_hex(
+        crypto:hash(sha256, opendsc_config_store:canonical(Content)), lowercase
+    ),
+    opendsc_config_store:canonical(Content#{<<"sha256">> => Digest}).
+
 document(Ids) ->
     (opendsc_config_test_support:document([peer(Id) || Id <- Ids]))#{
         <<"schema_version">> => 3,
@@ -2300,6 +3341,131 @@ document(Ids) ->
         ],
         <<"partners">> => [screening_partner(Id) || Id <- Ids]
     }.
+
+schema1_two_peer_seed(Ports) ->
+    [Template | _] = maps:get(<<"peers">>, schema1_startup_seed(Ports)),
+    Peers = [
+        Template#{
+            <<"id">> => atom_to_binary(Id),
+            <<"diameter_host">> => <<(atom_to_binary(Id))/binary, ".example.net">>,
+            <<"local_port">> => maps:get(Id, Ports)
+        }
+     || Id <- [a, b]
+    ],
+    #{
+        <<"schema_version">> => 1,
+        <<"peers">> => Peers,
+        <<"partners">> => [screening_partner(Id) || Id <- [a, b]],
+        <<"routes">> => [#{<<"realm">> => <<"target.example.net">>, <<"peer_id">> => <<"b">>}]
+    }.
+
+audited_replacement_result(Socket, Token, Version, Candidate) ->
+    audited_replacement_result(Socket, Token, Version, Candidate, fun() -> ok end).
+
+audited_replacement_result(Socket, Token, Version, Candidate, DuringCommit) ->
+    Parent = self(),
+    Tag = make_ref(),
+    {CommandWorker, CommandMonitor} = spawn_monitor(fun() ->
+        Parent ! {Tag, opendsc_config:command(Token, {apply, Version, Candidate})}
+    end),
+    {DisconnectWorker, DisconnectMonitor} = spawn_monitor(fun() ->
+        dpr(Socket),
+        Parent ! {Tag, dpa_sent}
+    end),
+    try
+        receive
+            {Tag, dpa_sent} ->
+                ok;
+            {Tag, EarlyResult} ->
+                error({replacement_before_disconnect, EarlyResult});
+            {'DOWN', DisconnectMonitor, process, DisconnectWorker, Reason} ->
+                error({replacement_disconnect_failed, Reason});
+            {'DOWN', CommandMonitor, process, CommandWorker, Reason} ->
+                error({replacement_command_failed, Reason})
+        after 5000 ->
+            error(replacement_disconnect_timeout)
+        end,
+        ok = DuringCommit(),
+        receive
+            {Tag, CommandResult} ->
+                CommandResult;
+            {'DOWN', CommandMonitor, process, CommandWorker, Reason2} ->
+                error({replacement_command_failed, Reason2})
+        after 5000 ->
+            error(replacement_command_timeout)
+        end
+    after
+        exit(CommandWorker, kill),
+        exit(DisconnectWorker, kill),
+        erlang:demonitor(CommandMonitor, [flush]),
+        erlang:demonitor(DisconnectMonitor, [flush])
+    end.
+
+schema1_startup_seed(Ports) ->
+    Inbound = #{
+        <<"id">> => <<"in">>,
+        <<"diameter_host">> => <<"in.example.net">>,
+        <<"diameter_realm">> => <<"example.net">>,
+        <<"direction">> => <<"inbound">>,
+        <<"address">> => <<"127.0.0.1">>,
+        <<"local_address">> => <<"127.0.0.1">>,
+        <<"local_port">> => maps:get(b, Ports)
+    },
+    Outbound = Inbound#{
+        <<"id">> => <<"out-ephemeral">>,
+        <<"diameter_host">> => <<"out-ephemeral.example.net">>,
+        <<"direction">> => <<"outbound">>,
+        <<"enabled">> => false,
+        <<"port">> => maps:get(d, Ports),
+        <<"local_port">> => 0
+    },
+    Fixed = Outbound#{
+        <<"id">> => <<"out-fixed">>,
+        <<"diameter_host">> => <<"out-fixed.example.net">>,
+        <<"local_port">> => maps:get(c, Ports)
+    },
+    #{<<"schema_version">> => 1, <<"peers">> => [Inbound, Outbound, Fixed]}.
+
+seeded_audit_fixture(Fixture, Write) ->
+    seeded_audit_fixture(Fixture, schema1_startup_seed(maps:get(ports, Fixture)), Write).
+
+seeded_audit_fixture(Fixture, InitialSeed, Write) ->
+    seeded_audit_fixture(Fixture, InitialSeed, Write, #{}).
+
+seeded_audit_fixture(Fixture, InitialSeed, Write, Overrides) ->
+    Token = base64:encode(crypto:strong_rand_bytes(32), #{mode => urlsafe, padding => false}),
+    Digest = binary:encode_hex(crypto:hash(sha256, Token), lowercase),
+    User = #{
+        <<"user_id">> => <<"admin">>,
+        <<"role">> => <<"administrator">>,
+        <<"enabled">> => true,
+        <<"tokens">> => [
+            #{<<"token_id">> => <<"seed">>, <<"token_digest">> => Digest, <<"created_at">> => 1}
+        ]
+    },
+    Seed = InitialSeed#{<<"management_users">> => [User]},
+    ok = opendsc_config_test_support:write_document(Fixture, Seed),
+    Environment = maps:merge(
+        maps:without([tcp_listeners, sctp_listeners], runtime_environment(Fixture)), Overrides
+    ),
+    start(Environment, Fixture),
+    #{version := Version} = Before = snapshot(),
+    AuditChild = #{
+        id => audit,
+        start =>
+            {opendsc_audit, start_link, [
+                #{
+                    write => Write,
+                    recover => fun(_) -> {ok, []} end,
+                    sequence => opendsc_audit:sequence_test()
+                }
+            ]},
+        restart => temporary,
+        type => worker,
+        modules => [opendsc_audit]
+    },
+    {ok, _} = supervisor:start_child(opendsc_audit_sup, AuditChild),
+    {Token, Digest, Seed, Version, Before}.
 
 seed_document(Ids) ->
     (opendsc_config_test_support:document([peer(Id) || Id <- Ids]))#{
@@ -2701,6 +3867,18 @@ await_fatal() -> receive
     after 12000 -> error(node_did_not_fail_closed)
     end.
 
+await_restoration_failure() ->
+    receive
+        {restoration_failed, ChangeId} ->
+            ChangeId;
+        {command_result, {error, #{reason := uncertain}}} ->
+            await_restoration_failure();
+        {command_result, Result} ->
+            error({unexpected_command_result, Result})
+    after 20000 ->
+        error(missing_restoration_failure)
+    end.
+
 listener_ref(Ports, Id) ->
     [Ref] = [
         proplists:get_value(ref, Transport)
@@ -2967,6 +4145,21 @@ persistence_alarm_transition(_, _) ->
 bytes(Path) ->
     {ok, Bytes} = file:read_file(Path),
     Bytes.
+corrupt_document_digest(Bytes) ->
+    Document = json:decode(Bytes),
+    <<First, Rest/binary>> = maps:get(<<"sha256">>, Document),
+    Replacement =
+        case First of
+            $0 -> $1;
+            _ -> $0
+        end,
+    iolist_to_binary(json:encode(Document#{<<"sha256">> => <<Replacement, Rest/binary>>})).
+reseal_document(Document) ->
+    Content = maps:remove(<<"sha256">>, Document),
+    Digest = binary:encode_hex(
+        crypto:hash(sha256, opendsc_config_store:canonical(Content)), lowercase
+    ),
+    opendsc_config_store:canonical(Content#{<<"sha256">> => Digest}).
 now_ms() -> erlang:monotonic_time(millisecond).
 await(Fun) -> await(Fun, now_ms() + 3000).
 await(Fun, Deadline) ->

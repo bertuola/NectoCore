@@ -3,7 +3,8 @@
 **Normative contract; feature acceptance remains pending.** The approved
 [dedicated-endpoint design](peer-transitions.md#dedicated-listener-endpoints)
 resolves the topology blocker, not full production acceptance.
-No REST/CLI or new remote endpoint.
+The per-peer endpoint revision is partially implemented; acceptance is pending.
+No new REST/CLI or remote endpoint is required.
 
 ## Authority and types
 
@@ -12,14 +13,12 @@ Its existing pure bootstrap/identity/schema functions remain documented public
 facades; operational decode/read functions deliberately gain strict F10
 semantics. No legacy permissive loading path may remain the startup authority.
 
-**Approved implementation refinement, 2026-11-11:** pure operational
-decode/read facades retain their one-argument forms and gain context-aware
-two-argument forms. Context supplies the validated cold listener catalogue
-and legacy import mapping. Context-free inbound decoding rejects explicitly;
-it never invents endpoints, reads application environment or returns
-syntax-only success. Startup supplies the context from validated bootstrap.
-File/API validation shares the extracted schema module. These pure functions
-do not apply changes or replace the version-checked mutation APIs below.
+Peer-local endpoint validation needs no bootstrap listener reference. The
+initial deployment does not migrate unversioned or pre-release formats;
+a document is accepted based on the released schema and validation rules,
+not on an unverifiable claim about where it originated.
+File/API validation shares the extracted schema module. Pure decoding
+functions do not apply changes or replace the version-checked mutation APIs.
 
 | Proposed function | Contract |
 | --- | --- |
@@ -27,9 +26,113 @@ do not apply changes or replace the version-checked mutation APIs below.
 | `status/0` | Active version/source, latest acknowledged persistence, pending obligations and bounded phase/outcome |
 | `history/0` | Newest N version summaries, persistence progress and separate LKG availability |
 | `export/1` | Protected canonical document for an available applied version; no live state or secrets |
-| `apply/2` | `apply(ExpectedVersion, Document)`; complete document replacement, not an implicit patch |
-| `update/3` | `update(ExpectedVersion, Operation, Actor)`; manager-owned operation with candidate validation and actor authorization. `{set_peer_enabled, PeerId, Boolean}` changes one peer's persisted administrative state without removing its configuration |
-| `rollback/2` | `rollback(ExpectedVersion, TargetVersion)`; revalidate retained contents/resources and apply as a new version |
+| audited apply | Complete document replacement, not an implicit patch; carries attributable actor/context and expected version |
+| audited update | Manager-owned, version-checked operation with candidate validation and audit admission; `{set_peer_enabled, PeerId, Boolean}` changes one peer's persisted administrative state without removing its configuration |
+| audited rollback | Revalidate retained contents/resources and apply as a new version with attributable actor/context and expected version |
+
+## Audited mutation boundary
+
+**Partially implemented; acceptance remains pending.** The Erlang core owns one typed
+configuration command boundary for local callers and the REST/CLI adapters.
+It authenticates using the existing management credentials, derives the actor
+and role from current authority, and uses the existing `opendsc_audit` owner
+for synchronized intent and outcome. The core does not depend on Elixir.
+An actor map, role, source, effect callback or audit receipt supplied by a
+caller is not proof of authentication or admission. A local command accepts
+credentials through a protected channel, without exposing them in arguments
+visible to untrusted processes, logs, status reports or audit records.
+
+Provision the first enabled administrator and its active credential record in
+the protected fresh seed before starting the node, using the
+[credential record format](../data-model.md#operational-document). An empty management
+authority may start but is read-only: it does not permit configuration
+mutations, an unauthenticated first-administrator operation or an invented
+system actor. The existing `provision_administrator/2` bypass must be removed
+or made incapable of mutation. Provisioning is not exposed as an unauthenticated
+REST or local runtime command. Recovery from an empty authority requires
+secure offline reprovisioning of a fresh installation or restoring an
+authorized backup by the existing recovery procedure, not automatic replacement
+or deletion of existing state. Provisioning is outside the runtime command
+boundary; its attribution and access controls are the deployment operator's
+responsibility, not an internally audited operation.
+
+The core starts or activates its supervised native audit owner independently
+of the Elixir application when an audited command is needed. Activation and
+recovery must complete before admission; unavailable audit leaves mutation
+unavailable, not unaudited. Do not hold the configuration manager while
+activation obtains bootstrap state.
+
+1. Authenticate the caller and derive bounded, trusted source metadata at
+   the interface boundary. Record a local-origin marker when no network
+   source address exists; never invent an IP address. Determine the operation,
+   target and expected version from the typed request. Reject unsupported
+   operations; never accept arbitrary provider functions from a request.
+2. The core audit owner synchronizes an intent using the authenticated actor,
+   role, action, target, source and correlation ID before any configuration
+   or transport effect. Extend the existing audit envelope and allowlist as
+   needed to carry constitution XXI fields, synchronized timestamp and
+   detectable sequence, without breaking retained audit records.
+3. Only after synchronized intent, the audit owner registers a short-lived,
+   single-use authorization with `opendsc_config`. Registration is accepted
+   only from the current supervised audit owner for a typed, authenticated
+   command, not from its generic public callback API. Bind it to the audit
+   operation ID, authenticated identity, action, expected version and exact
+   request digest. A failed registration admits no effect.
+4. The owner invokes the manager through its effect worker with that
+   authorization. The manager consumes it atomically, rejects missing,
+   expired, reused or mismatched authorizations, rechecks current authority
+   and expected version at execution, and only then prepares/applies the
+   mutation. The manager never synchronously calls the busy audit owner
+   while its effect is running. Owner loss invalidates unused authorizations.
+5. The audit owner synchronizes the outcome before reporting a definite
+   result. If outcome synchronization or an already-submitted effect times
+   out, return an explicit uncertain outcome and preserve existing pending
+   reconciliation; never claim the effect was cancelled or replay it.
+
+The local `command/2,3` path implements synchronized intent/outcome,
+manager-bound one-use permits, operation-ID binding, actor reauthentication,
+request digests and deadline-bounded registration. Management resource
+mutations use the same native provider command path; adapters do not open a
+second audit transaction. Actorless `apply/2`, `update/3`, `rollback/2` and
+runtime provisioning remain blocked. Focused audit-boundary CT, core EUnit and
+management ExUnit cover expiry, current-authority recheck, owner loss, privacy
+and uncertain outcomes. The full F10 fast tier and remaining cross-feature
+fixture acceptance are still open under T121/T128.
+
+Existing actorless `apply/2` and `rollback/2` and direct manager messages
+must not provide an alternative mutation path; remove or adapt their
+callers. Actor-bearing `update/3` and `rollback/3` alone do not prove audit
+admission. Authentication and authorization failures, including local ones,
+use the audited denial path; an unavailable audit owner refuses mutation
+without changing version or transports. No duplicate audit transaction is
+created by the REST/CLI adapter around this core configuration command.
+The [F15 operation inventory](../../015-management-api-cli/contracts/operations.md)
+defines the role required for each supported resource change. Local commands
+use the same effective-change rules: a complete apply touching multiple
+resources requires permission for every effective change, and an operator
+rollback may not change credential authority. Authorization uses the current
+authority, not the authority in a rollback target.
+
+The interface boundary does not accept a claimed internal PID or receipt.
+The BEAM node and its privileged in-process code are trusted; this contract
+does not claim that arbitrary code execution inside the VM is sandboxed.
+Protect distributed Erlang and interactive node access under their existing
+security controls. Audit records follow constitution XXI and exclude secrets,
+raw candidates and request digests.
+
+For each newly written record, the source is the address observed at the
+trusted network boundary, or an explicit local-origin marker where no address
+exists. The target identifies the affected configuration or credential object
+without embedding its contents. Authentication failures use an unknown actor
+and no authenticated role, never an identity claimed by the caller.
+Within a node, newly written records have positive sequence numbers allocated
+in increasing consecutive order; a failed write may consume a number and
+leave a detectable gap. Recovery preserves the high-water mark so numbers are
+not reused after restart and missing numbers are detectable. When the sequence
+cannot be recovered reliably, audit admission fails closed. Retained older
+records without these fields remain readable as historical records; missing
+fields are not fabricated and continuity across that boundary is not claimed.
+The exact wire encoding is not prescribed.
 
 `ExpectedVersion` is positive and mandatory. `Document` accepts JSON binary or
 the equivalent binary-key decoded JSON object through one validator; arbitrary
@@ -51,13 +154,13 @@ paths, documents or stack traces. Cold settings return `restart_required`;
 unknown future fields/transports return an explicit unsupported/validation
 reason, never a downgrade. State/version/transports remain unchanged.
 
-Dynamic configured peers are included in F10 `apply/2`: add, edit or remove
-definitions together with dependent routes. Inbound definitions require an
-exclusive compatible `listener_id` from the cold bootstrap catalogue.
-Reassignment to a declared endpoint is warm; unknown/conflicting references
-reject before effects. New endpoint definitions remain cold/restart-required.
-Outbound additions need no inbound slot. Unknown incoming peers are not
-automatically discovered or trusted.
+Dynamic configured peers are included in audited apply: add, edit or remove
+definitions together with dependent routes. Peers specify local
+addresses and `local_port`; an inbound endpoint is exclusive, and `listener_id`
+is not a peer-local field. Adding or changing peer-local endpoints is warm.
+Conflicting inbound binds and invalid candidates reject before effects;
+runtime bind failures follow ordinary compensation/fail-closed rules.
+Unknown incoming peers are not automatically discovered or trusted.
 
 The manager-authorized `update/3` operation `{set_peer_enabled, PeerId,
 Boolean}` is version checked and persisted as a normal warm configuration
@@ -128,7 +231,7 @@ events; test exceptional termination with privacy markers.
 
 - Two updates queued from V: first success creates W; second conflicts on W
   without warm actions, even if W is not yet persisted. The same holds for rollback.
-- Invalid root/nested fields, duplicate JSON keys, malformed legacy entries,
+- Invalid root/nested fields, duplicate JSON keys, unsupported older schemas,
   cold mixed updates and compiler diagnostics reject the entire document.
 - Next request after applied acknowledgement uses its version; concurrent and
   retried requests never combine versions or use a failed candidate.
@@ -136,3 +239,14 @@ events; test exceptional termination with privacy markers.
 - Fallback primary changes only after explicit apply/rollback persistence or
   deliberate operator repair/restart, not through background retry.
 - Events, alarms, history/source/status and privacy markers match every outcome.
+- Seeded administrator authentication permits an authorized command; an empty
+  authority permits no runtime mutation or first-administrator shortcut.
+- Local and management commands share one audit transaction; a synchronized
+  intent precedes effects, and forged, expired, reused or mismatched admission,
+  revoked authority and owner loss cannot authorize them.
+- Credential changes and rollback cannot remove the final enabled administrator
+  with an active credential. Outcome or submitted-effect uncertainty is reported
+  without automatic replay.
+- Inspect local and remote audit records for all required fields and privacy;
+  verify increasing sequences and gap detection across restart, including
+  failure to recover the sequence and reading retained legacy records.

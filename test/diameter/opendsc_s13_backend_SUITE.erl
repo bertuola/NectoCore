@@ -229,13 +229,13 @@ setup(TestCase, Mme, DiskContext) ->
     ListenerPort = free_port(),
     Peer = #{
         <<"id">> => <<"mme">>,
-        <<"origin_host">> => maps:get(identity, Mme),
-        <<"origin_realm">> => <<"example.net">>,
+        <<"diameter_host">> => maps:get(identity, Mme),
+        <<"diameter_realm">> => <<"example.net">>,
         <<"direction">> => <<"inbound">>,
         <<"address">> => <<"127.0.0.1">>,
         <<"local_address">> => <<"127.0.0.1">>,
         <<"local_identity">> => <<"opendsc.example.net">>,
-        <<"listener_id">> => <<"mme">>
+        <<"local_port">> => ListenerPort
     },
     Applications =
         case TestCase of
@@ -273,7 +273,7 @@ setup(TestCase, Mme, DiskContext) ->
         <<"alarm_window_ms">> => 250
     },
     Document = #{
-        <<"schema_version">> => 4,
+        <<"schema_version">> => 1,
         <<"peers">> => [Peer],
         <<"partners">> => [Partner],
         <<"routes">> => [],

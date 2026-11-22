@@ -28,6 +28,7 @@ Introduced in 0.1.0. F15 addition.
 -define(MAX_MESSAGE, 16384).
 -define(MAX_JOURNAL_RECORD, 32768).
 -define(FIELDS, [actor_id, actor_role, operation, result, operation_id, event_id, version]).
+-define(CONFIG_FIELDS, [target, source, sequence]).
 
 -doc "Encode one complete audit event through the shared JSON formatter into a native journal packet and its exact message. Returns a bounded validation error. Introduced in 0.1.0.".
 -spec encode(term(), term(), term()) ->
@@ -127,10 +128,62 @@ valid_cursor(_) ->
 
 valid_fields(Name, Fields) ->
     Required = maps:with(?FIELDS, Fields),
+    Context = maps:with(?CONFIG_FIELDS, Fields),
+    lists:member(Name, [<<"audit.intent">>, <<"audit.outcome">>, <<"audit.reconciled">>]) andalso
+        map_size(Required) =:= length(?FIELDS) andalso
+        map_size(Context) =:= length(?CONFIG_FIELDS) andalso
+        maps:get(details, opendsc_log:event(Name, maps:merge(Required, Context))) =:=
+            maps:merge(Required, Context) andalso
+        valid_configuration_context(Context) andalso
+        erlang:external_size(maps:get(version, Required)) =< 64.
+
+valid_configuration_context(Context) ->
+    case
+        {
+            maps:get(target, Context, undefined),
+            maps:get(source, Context, undefined),
+            maps:get(sequence, Context, undefined)
+        }
+    of
+        {Target, Source, Sequence} when
+            is_binary(Target),
+            byte_size(Target) >= 1,
+            byte_size(Target) =< 4096,
+            is_binary(Source),
+            byte_size(Source) >= 1,
+            byte_size(Source) =< 4096,
+            is_integer(Sequence),
+            Sequence > 0
+        ->
+            lists:all(fun(C) -> C >= 32 andalso C =/= 127 end, binary_to_list(Target)) andalso
+                lists:all(fun(C) -> C >= 32 andalso C =/= 127 end, binary_to_list(Source));
+        _ ->
+            false
+    end.
+
+valid_decoded_fields(Name, Fields) ->
+    Required = maps:with(?FIELDS, Fields),
     lists:member(Name, [<<"audit.intent">>, <<"audit.outcome">>, <<"audit.reconciled">>]) andalso
         map_size(Required) =:= length(?FIELDS) andalso
         maps:get(details, opendsc_log:event(Name, Required)) =:= Required andalso
         erlang:external_size(maps:get(version, Required)) =< 64.
+
+valid_decoded_configuration(Details) ->
+    Target = maps:find(<<"target">>, Details),
+    Source = maps:find(<<"source">>, Details),
+    Sequence = maps:find(<<"sequence">>, Details),
+    case {Target, Source, Sequence} of
+        {error, error, error} ->
+            true;
+        {{ok, TargetValue}, {ok, SourceValue}, {ok, SequenceValue}} ->
+            valid_configuration_context(#{
+                target => TargetValue,
+                source => SourceValue,
+                sequence => SequenceValue
+            });
+        _ ->
+            false
+    end.
 
 sender_matches(Record, #{uid := Uid, unit := Unit} = Sender) when
     is_map(Record),
@@ -180,16 +233,20 @@ project(Record, #{<<"event">> := Name, <<"details">> := Details, <<"ts">> := Tim
         result => result(maps:get(<<"result">>, Details, undefined)),
         operation_id => maps:get(<<"operation_id">>, Details, undefined),
         event_id => maps:get(<<"event_id">>, Details, undefined),
-        version => maps:get(<<"version">>, Details, undefined)
+        version => maps:get(<<"version">>, Details, undefined),
+        target => maps:get(<<"target">>, Details, undefined),
+        source => maps:get(<<"source">>, Details, undefined),
+        sequence => maps:get(<<"sequence">>, Details, undefined)
     },
     case
-        valid_fields(Name, Fields) andalso valid_timestamp(Time) andalso
+        valid_decoded_fields(Name, Fields) andalso valid_decoded_configuration(Details) andalso
+            valid_timestamp(Time) andalso
             maps:get(<<"OPENDSC_AUDIT_EVENT_ID">>, Record, undefined) =:= maps:get(event_id, Fields) andalso
             maps:get(<<"OPENDSC_AUDIT_OPERATION_ID">>, Record, undefined) =:=
                 maps:get(operation_id, Fields)
     of
         true ->
-            {ok, #{
+            View0 = #{
                 event_id => maps:get(event_id, Fields),
                 operation_id => maps:get(operation_id, Fields),
                 actor_id => maps:get(actor_id, Fields),
@@ -199,7 +256,21 @@ project(Record, #{<<"event">> := Name, <<"details">> := Details, <<"ts">> := Tim
                 timestamp => Time,
                 stage => stage(Name),
                 result => maps:get(<<"result">>, Details)
-            }};
+            },
+            View =
+                case
+                    {
+                        maps:find(<<"target">>, Details),
+                        maps:find(<<"source">>, Details),
+                        maps:find(<<"sequence">>, Details)
+                    }
+                of
+                    {{ok, Target}, {ok, Source}, {ok, Sequence}} ->
+                        View0#{target => Target, source => Source, sequence => Sequence};
+                    _ ->
+                        View0
+                end,
+            {ok, View};
         false ->
             {error, invalid_audit_record}
     end;

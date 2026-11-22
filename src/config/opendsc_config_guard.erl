@@ -467,7 +467,8 @@ fatal(State, Reason) ->
     _ = fence_authority(maps:get(authority, State), Reason),
     Budget = maps:get(budget, State),
     _ = erlang:send_after(Budget + 1000, self(), hard_exit),
-    _ = init:stop(1),
+    %% Keep the deadline owner responsive while OTP drains applications.
+    _ = spawn(fun() -> init:stop(1) end),
     fatal_wait(Started).
 
 fatal_wait(Started) ->

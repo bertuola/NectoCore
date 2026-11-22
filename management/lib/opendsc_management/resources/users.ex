@@ -11,7 +11,7 @@ defmodule OpenDSC.Management.Resources.Users do
   Uses trusted router options and endpoint identifier/page/deadline limits.
   No environment, private storage or local bootstrap operations are accessed.
   """
-  alias OpenDSC.Management.{Core, Credentials, Input, Pagination, Router}
+  alias OpenDSC.Management.{Auth, Core, Credentials, Input, Pagination, Router}
   alias OpenDSC.Management.Resources.Configuration
 
   @doc "Read bounded, version-bound credential-free native users after administrator audit admission."
@@ -49,13 +49,15 @@ defmodule OpenDSC.Management.Resources.Users do
     Router.request(
       conn,
       "changeUserRole",
-      fn actor, version, fields ->
+      fn _actor, version, fields ->
         if query == "",
-          do: Credentials.set_role(version, id, fields, actor, config),
-          else: {:error, :invalid_request}
+          do: Credentials.set_role_command(version, id, fields, conn, config),
+          else: Auth.configuration_command_from_conn(conn, :invalid_request, config[:provider])
       end,
       &Configuration.change/2,
-      Keyword.put(options, :body, :json)
+      options
+      |> Keyword.put(:body, :json)
+      |> Keyword.put(:native_command, true)
     )
   end
 

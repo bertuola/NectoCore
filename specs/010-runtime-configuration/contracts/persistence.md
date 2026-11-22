@@ -5,6 +5,27 @@ follows successful warm actions under the
 [dedicated-endpoint contract](peer-transitions.md#dedicated-listener-endpoints);
 the topology spike is not production acceptance.
 
+**Initial deployment:** No particular schema number is required. Unversioned
+documents, unsupported schema numbers and obsolete development-only fields are not
+imported or converted. Reject an invalid source explicitly without overwriting,
+deleting or partially accepting it. Provision a fresh supported seed and
+private state directory; do not silently initialize over
+existing data.
+
+## Release baseline and future compatibility
+
+The initial release has no earlier supported release and therefore no
+pre-release downgrade target or N/N-1 test result. The earlier schema-6
+development implementation is not evidence of a supported deployment.
+Retain the released artifact and test fixtures as the N-1 baseline
+for the next release. For every subsequent release, design, implement and
+test compatible reads and writes in both directions, mixed-version operation,
+interrupted recovery, upgrade and downgrade against the actual preceding
+supported release. Never silently lose endpoint intent or persisted history.
+Any future incompatible schema change needs its own explicit compatibility
+and migration design before that release; it cannot assume this initial-release
+decision waives constitution XVIII.
+
 ## Layout and ownership
 
 `peers_file` remains the cold reference to the current operational JSON.
@@ -76,8 +97,8 @@ put, new applied version or new apply event on retry.
 ## Startup and promotion
 
 1. Validate primary JSON/schema, all managed metadata and referenced history,
-   migrate if supported, then prepare resources/compile without partial use.
-2. If unusable, validate/migrate/prepare standalone LKG. Preserve primary
+   then prepare resources/compile without partial use.
+2. If unusable, validate and prepare standalone LKG. Preserve primary
    bytes/nonexistence, expose recovery source/version, raise its major alarm.
    Do not schedule primary repair merely because fallback succeeded.
 3. If both unusable, fail startup. Never substitute empty peers.
@@ -90,8 +111,9 @@ put, new applied version or new apply event on retry.
 Recovered immutable history may be validated/indexed, but orphan files are
 never selected as active automatically. IDs found valid are considered for
 version high-water, not authority. A source aliasing a known version to
-different contents is invalid. Supported unversioned seeds are assigned a
-manager version; invalid legacy entries reject the whole source.
+different contents is invalid. A valid seed without an applied version is
+assigned one by the manager; invalid or unsupported source documents are
+rejected whole. A seed still requires a supported `schema_version`.
 
 Explicit applied/persisted runtime update/rollback repairs primary and can
 clear the recovery alarm. Manual repair alone is not observed until a valid

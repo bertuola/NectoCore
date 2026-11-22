@@ -1508,8 +1508,11 @@ setup(TestCase, Peers, Disk) ->
             _ -> <<"relay">>
         end,
     Document0 = #{
-        <<"schema_version">> => 4,
-        <<"peers">> => [peer_document(Role, maps:get(Role, Peers), TestCase) || Role <- Roles],
+        <<"schema_version">> => 1,
+        <<"peers">> => [
+            peer_document(Role, maps:get(Role, Peers), TestCase, maps:get(Role, Ports))
+         || Role <- Roles
+        ],
         <<"partners">> => [partner_document(Role, TestCase) || Role <- Roles],
         <<"routes">> => [route_document(TestCase)],
         <<"roles">> => [
@@ -1585,7 +1588,7 @@ setup(TestCase, Peers, Disk) ->
         end,
     #{root => Root, previous => Previous, listeners => Ports, disk => Disk, role => Role}.
 
-peer_document(Role, Peer, TestCase) ->
+peer_document(Role, Peer, TestCase, Port) ->
     Id = atom_to_binary(Role),
     LocalIdentity =
         case TestCase of
@@ -1602,11 +1605,10 @@ peer_document(Role, Peer, TestCase) ->
         end,
     Common = #{
         <<"id">> => Id,
-        <<"origin_host">> => maps:get(identity, Peer),
-        <<"origin_realm">> => <<"example.net">>,
+        <<"diameter_host">> => maps:get(identity, Peer),
+        <<"diameter_realm">> => <<"example.net">>,
         <<"direction">> => peer_direction(Role, TestCase),
-        <<"local_identity">> => LocalIdentity,
-        <<"listener_id">> => Id
+        <<"local_identity">> => LocalIdentity
     },
     PeerCommon =
         case {Role, TestCase} of
@@ -1631,23 +1633,26 @@ peer_document(Role, Peer, TestCase) ->
         end,
     case {peer_direction(Role, TestCase), peer_transport(Role, TestCase)} of
         {<<"outbound">>, sctp} ->
-            (maps:remove(<<"listener_id">>, PeerCommon))#{
+            PeerCommon#{
                 <<"transport">> => <<"sctp">>,
                 <<"address">> => <<"127.0.0.1">>,
                 <<"local_address">> => <<"127.0.0.1">>,
+                <<"local_port">> => 0,
                 <<"port">> => maps:get(port, Peer)
             };
         {_, sctp} ->
             PeerCommon#{
                 <<"transport">> => <<"sctp">>,
                 <<"addresses">> => [<<"127.0.0.1">>],
-                <<"local_addresses">> => [<<"127.0.0.1">>]
+                <<"local_addresses">> => [<<"127.0.0.1">>],
+                <<"local_port">> => Port
             };
         {_, tcp} ->
             PeerCommon#{
                 <<"transport">> => <<"tcp">>,
                 <<"address">> => <<"127.0.0.1">>,
-                <<"local_address">> => <<"127.0.0.1">>
+                <<"local_address">> => <<"127.0.0.1">>,
+                <<"local_port">> => Port
             }
     end.
 

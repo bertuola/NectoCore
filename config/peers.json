@@ -1,5 +1,5 @@
 {
-  "schema_version": 6,
+  "schema_version": 1,
   "peers": [
     {
       "id": "loopback-in",
@@ -8,10 +8,11 @@
       "direction": "inbound",
       "address": "127.0.0.1",
       "local_address": "127.0.0.1",
-      "listener_id": "tcp-primary"
+      "local_port": 3868
     }
   ],
   "roles": [],
   "partners": [],
-  "backends": []
+  "backends": [],
+  "management_users": []
 }

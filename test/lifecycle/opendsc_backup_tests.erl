@@ -29,7 +29,7 @@ offline_snapshot_reads_one_durable_generation_test() ->
         )
     end).
 
-schema3_backup_preserves_original_configuration_bytes_test() ->
+schema3_backup_rejects_without_modifying_configuration_test() ->
     opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
         Options = Fixture#{release_root => code:lib_dir(opendsc)},
         {ok, _Store} = opendsc_config_store:prepare(Options),
@@ -56,22 +56,22 @@ schema3_backup_preserves_original_configuration_bytes_test() ->
         Lkg = maps:get(last_known_good, Fixture),
         ok = write_private(Versions, VersionBytes),
         ok = write_private(Lkg, LkgBytes),
-        {ok, _Snapshot} = opendsc_backup:offline_snapshot(Options),
+        ?assertMatch({error, _}, opendsc_backup:offline_snapshot(Options)),
         ?assertEqual(PrimaryBytes, read_private(maps:get(peers_file, Fixture))),
         ?assertEqual(VersionBytes, read_private(Versions)),
         ?assertEqual(LkgBytes, read_private(Lkg))
     end).
 
-schema5_encrypted_restore_preserves_credential_authority_test() ->
+schema1_encrypted_restore_preserves_credential_authority_test() ->
     opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
         Options = Fixture#{release_root => code:lib_dir(opendsc)},
-        {ok, Operational, []} = opendsc_config:decode_operational(
-            json:encode(opendsc_config_test_support:document([]))
+        {ok, Operational, _} = opendsc_config_schema:decode(
+            #{<<"schema_version">> => 1, <<"peers">> => []}, #{}
         ),
         {ok, Users, #{token := Secret}} = opendsc_config_credentials:mutate(
             {create_token, <<"admin">>, administrator}, []
         ),
-        Authority = Operational#{schema_version => 6, management_users => Users},
+        Authority = Operational#{management_users => Users},
         prepare_operational_snapshot(Options, Authority),
         Bootstrap = filename:join(maps:get(directory, Fixture), "sys.config"),
         KeyFile = filename:join(maps:get(directory, Fixture), "backup.key"),
@@ -109,6 +109,219 @@ schema5_encrypted_restore_preserves_credential_authority_test() ->
             opendsc_config_credentials:authenticate(Secret, RestoredUsers)
         )
     end).
+
+restore_cannot_replace_audit_sequence_via_external_destination_test() ->
+    opendsc_config_test_support:with_fixture("/tmp", fun(#{directory := Directory} = Fixture) ->
+        Release = code:lib_dir(opendsc),
+        State = maps:get(config_state_dir, Fixture),
+        Options = Fixture#{release_root => Release},
+        prepare_durable_snapshot(Options),
+        ok = opendsc_config_store:provision_audit_sequence(State, Release),
+        {ok, 0, Store} = opendsc_config_store:open_audit_sequence(State, Release, 0),
+        {ok, _} = opendsc_config_store:reserve_audit_sequence(Store, 1),
+        Sequence = filename:join(State, "audit-sequence.json"),
+        Original = read_private(Sequence),
+        Bootstrap = filename:join(Directory, "sys.config"),
+        KeyFile = filename:join(Directory, "backup.key"),
+        External = filename:join(Directory, "external"),
+        Output = filename:join(Directory, "backup.odsc"),
+        ok = write_private(Bootstrap, <<"bootstrap">>),
+        ok = write_private(KeyFile, crypto:strong_rand_bytes(32)),
+        ok = write_private(External, <<"old counter">>),
+        Relative = <<"external/test">>,
+        Backup = Options#{
+            mode => offline,
+            bootstrap_file => Bootstrap,
+            key_file => KeyFile,
+            output => Output,
+            external_files => [#{relative_path => Relative, path => External}]
+        },
+        {ok, _} = opendsc_backup:create(Backup),
+        Alias = filename:join([State, "..", "state", "audit-sequence.json"]),
+        lists:foreach(
+            fun(Destination) ->
+                Restore = Backup#{
+                    input => Output,
+                    external_files => [#{relative_path => Relative, path => Destination}]
+                },
+                ?assertMatch({error, _}, opendsc_backup:restore(Restore)),
+                ?assertEqual(Original, read_private(Sequence))
+            end,
+            [Sequence, Alias]
+        )
+    end).
+
+restore_recovery_rejects_journal_targeting_audit_sequence_test() ->
+    opendsc_config_test_support:with_fixture("/tmp", fun(#{config_state_dir := State} = Fixture) ->
+        Release = code:lib_dir(opendsc),
+        ok = opendsc_config_store:provision_audit_sequence(State, Release),
+        Sequence = filename:join(State, "audit-sequence.json"),
+        Original = read_private(Sequence),
+        Journal = filename:join(State, ".restore-journal.json"),
+        Id = <<"test">>,
+        Stage = filename:join(State, ".opendsc-restore-test-1"),
+        Enc = fun(Path) -> base64:encode(list_to_binary(Path)) end,
+        Entry = #{
+            <<"destination">> => Enc(Sequence),
+            <<"stage_directory">> => Enc(Stage),
+            <<"staged">> => Enc(filename:join(Stage, "new")),
+            <<"prior">> => Enc(filename:join(Stage, "prior")),
+            <<"displaced">> => Enc(filename:join(Stage, "displaced")),
+            <<"rollback">> => Enc(filename:join(Stage, "rollback")),
+            <<"relative_path">> => <<"external/test">>,
+            <<"had_prior">> => false,
+            <<"mode">> => 8#600,
+            <<"prior_mode">> => 0,
+            <<"prior_size">> => 0,
+            <<"prior_sha256">> => <<>>
+        },
+        Document = #{
+            <<"version">> => 1,
+            <<"restore_id">> => Id,
+            <<"phase">> => <<"committed">>,
+            <<"entries">> => [Entry]
+        },
+        SafeEntry = Entry#{<<"destination">> => Enc(filename:join(State, "ordinary.json"))},
+        ok = write_private(Journal, json:encode(Document#{<<"entries">> => [SafeEntry]})),
+        ?assertEqual(ok, opendsc_backup:recover_restore(Fixture)),
+        ok = write_private(Journal, json:encode(Document)),
+        ?assertEqual({error, invalid_restore_journal}, opendsc_backup:recover_restore(Fixture)),
+        ?assertEqual(Original, read_private(Sequence))
+    end).
+
+restore_rejects_authenticated_unsupported_configuration_test() ->
+    opendsc_config_test_support:with_fixture("/tmp", fun(#{directory := Directory} = Fixture) ->
+        Options = Fixture#{release_root => code:lib_dir(opendsc)},
+        {ok, Operational, _} = opendsc_config_schema:decode(
+            #{<<"schema_version">> => 1, <<"peers">> => []}, #{}
+        ),
+        prepare_operational_snapshot(Options, Operational),
+        Bootstrap = filename:join(Directory, "sys.config"),
+        KeyFile = filename:join(Directory, "backup.key"),
+        Source = filename:join(Directory, "source.odsc"),
+        Input = filename:join(Directory, "unsupported.odsc"),
+        Tar = filename:join(Directory, "payload.tar"),
+        Key = crypto:strong_rand_bytes(32),
+        ok = write_private(KeyFile, Key),
+        ok = write_private(Bootstrap, <<"original bootstrap">>),
+        Backup = Options#{bootstrap_file => Bootstrap, key_file => KeyFile, external_files => []},
+        {ok, _} = opendsc_backup:create(Backup#{mode => offline, output => Source}),
+        Plaintext = opendsc_backup:decrypt_payload(read_private(Source), Key),
+        {ok, Members} = erl_tar:extract({binary, Plaintext}, [memory]),
+        Manifest = json:decode(proplists:get_value("manifest.json", Members)),
+        Files = lists:keydelete("manifest.json", 1, Members),
+        Primary = json:decode(proplists:get_value("config/peers.json", Files)),
+        OldPeer = #{
+            <<"id">> => <<"old">>,
+            <<"origin_host">> => <<"old.example.net">>,
+            <<"origin_realm">> => <<"example.net">>,
+            <<"direction">> => <<"inbound">>,
+            <<"listener_id">> => <<"old">>,
+            <<"address">> => <<"127.0.0.1">>,
+            <<"local_address">> => <<"127.0.0.1">>
+        },
+        OldContent = (maps:without([<<"history">>, <<"sha256">>], Primary))#{
+            <<"peers">> => [OldPeer]
+        },
+        OldDigest = binary:encode_hex(
+            crypto:hash(sha256, opendsc_config_store:canonical(OldContent)), lowercase
+        ),
+        OldVersion = OldContent#{<<"sha256">> => OldDigest},
+        OldVersionBytes = opendsc_config_store:canonical(OldVersion),
+        InvalidPrimary = opendsc_config_store:canonical(
+            OldVersion#{
+                <<"history">> => [#{<<"version">> => 1, <<"sha256">> => OldDigest}]
+            }
+        ),
+        OldManifest = Manifest#{<<"schema_version">> => 6},
+        InvalidFiles0 = lists:keyreplace("config/peers.json", 1, Files, {
+            "config/peers.json", InvalidPrimary
+        }),
+        InvalidFiles1 = lists:keyreplace("config/history/1.json", 1, InvalidFiles0, {
+            "config/history/1.json", OldVersionBytes
+        }),
+        InvalidFiles = lists:keyreplace("config/last-known-good.json", 1, InvalidFiles1, {
+            "config/last-known-good.json", OldVersionBytes
+        }),
+        InvalidManifest0 = replace_manifest_file(Manifest, <<"config/peers.json">>, InvalidPrimary),
+        InvalidManifest1 = replace_manifest_file(
+            InvalidManifest0, <<"config/history/1.json">>, OldVersionBytes
+        ),
+        InvalidManifest = replace_manifest_file(
+            InvalidManifest1, <<"config/last-known-good.json">>, OldVersionBytes
+        ),
+        MissingHistory = opendsc_config_store:canonical(maps:remove(<<"history">>, Primary)),
+        MissingHistoryFiles = lists:keyreplace("config/peers.json", 1, Files, {
+            "config/peers.json", MissingHistory
+        }),
+        MissingHistoryManifest = replace_manifest_file(
+            Manifest, <<"config/peers.json">>, MissingHistory
+        ),
+        ValidPeer = #{
+            <<"id">> => <<"alternate">>,
+            <<"diameter_host">> => <<"alternate.example.net">>,
+            <<"diameter_realm">> => <<"example.net">>,
+            <<"direction">> => <<"inbound">>,
+            <<"address">> => <<"127.0.0.1">>,
+            <<"local_address">> => <<"127.0.0.1">>,
+            <<"local_port">> => 3868
+        },
+        {ok, Alternate, _} = opendsc_config_schema:decode(
+            #{<<"schema_version">> => 1, <<"peers">> => [ValidPeer]}, #{}
+        ),
+        {ok, ConflictingLkg} = opendsc_config_store:document(1, Alternate),
+        ConflictingLkgBytes = opendsc_config_store:canonical(ConflictingLkg),
+        ConflictingFiles = lists:keyreplace("config/last-known-good.json", 1, Files, {
+            "config/last-known-good.json", ConflictingLkgBytes
+        }),
+        ConflictingManifest = replace_manifest_file(
+            Manifest, <<"config/last-known-good.json">>, ConflictingLkgBytes
+        ),
+        Archives = [
+            {unsupported_schema_version, OldManifest, Files},
+            {invalid_snapshot, InvalidManifest, InvalidFiles},
+            {invalid_snapshot, MissingHistoryManifest, MissingHistoryFiles},
+            {invalid_snapshot, ConflictingManifest, ConflictingFiles}
+        ],
+        ok = write_private(Input, <<>>),
+        Paths = [
+            Bootstrap,
+            maps:get(peers_file, Fixture),
+            filename:join([maps:get(config_state_dir, Fixture), "versions", "1.json"]),
+            maps:get(last_known_good, Fixture)
+        ],
+        Before = [read_private(Path) || Path <- Paths],
+        lists:foreach(
+            fun({Expected, ArchiveManifest, ArchiveFiles}) ->
+                Archive = [
+                    {"manifest.json", iolist_to_binary(json:encode(ArchiveManifest))}
+                    | ArchiveFiles
+                ],
+                ok = erl_tar:create(Tar, Archive, []),
+                {ok, Encrypted} = opendsc_backup:encrypt_payload(read_private(Tar), Key),
+                ok = file:write_file(Input, Encrypted),
+                ?assertEqual({error, Expected}, opendsc_backup:restore(Backup#{input => Input})),
+                ?assertEqual(Before, [read_private(Path) || Path <- Paths])
+            end,
+            Archives
+        )
+    end).
+
+replace_manifest_file(Manifest, Path, Bytes) ->
+    Files = [
+        case Entry of
+            #{<<"relative_path">> := Path} ->
+                Entry#{
+                    <<"size">> => byte_size(Bytes),
+                    <<"sha256">> =>
+                        binary:encode_hex(crypto:hash(sha256, Bytes), lowercase)
+                };
+            _ ->
+                Entry
+        end
+     || Entry <- maps:get(<<"files">>, Manifest)
+    ],
+    Manifest#{<<"files">> => Files}.
 
 offline_snapshot_surfaces_injected_store_read_failure_test() ->
     opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
@@ -694,8 +907,8 @@ restore_recovery_rejects_malformed_journal_test() ->
     end).
 
 prepare_durable_snapshot(Options) ->
-    {ok, Operational, []} = opendsc_config:decode_operational(
-        json:encode(opendsc_config_test_support:document([]))
+    {ok, Operational, _} = opendsc_config_schema:decode(
+        #{<<"schema_version">> => 1, <<"peers">> => []}, #{}
     ),
     prepare_operational_snapshot(Options, Operational).
 

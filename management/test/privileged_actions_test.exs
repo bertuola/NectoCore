@@ -45,7 +45,8 @@ defmodule OpenDSC.Management.PrivilegedActionsTest do
                send(caller, {:journal, name, fields})
                :ok
              end,
-             recover: fn _ -> {:ok, []} end
+             recover: fn _ -> {:ok, []} end,
+             sequence: OpenDSC.Management.TestServices.audit_sequence()
            }
          ]},
       restart: :temporary

@@ -11,7 +11,7 @@ defmodule OpenDSC.Management.Resources.Tokens do
   Uses trusted router options and endpoint identifier/body/deadline limits.
   Reads no environment and exposes no local bootstrap provisioning route.
   """
-  alias OpenDSC.Management.{Credentials, Router}
+  alias OpenDSC.Management.{Auth, Credentials, Router}
   alias OpenDSC.Management.Resources.Configuration
 
   @doc "Create a credential using the approved one-time administrator TLS channel."
@@ -22,11 +22,17 @@ defmodule OpenDSC.Management.Resources.Tokens do
     Router.request(
       conn,
       "createToken",
-      fn actor, version, fields ->
-        with :ok <- no_query(query), do: Credentials.create(version, fields, actor, config)
+      fn _actor, version, fields ->
+        case no_query(query) do
+          :ok -> Credentials.create_command(version, fields, conn, config)
+          _ -> Auth.configuration_command_from_conn(conn, :invalid_request, config[:provider])
+        end
       end,
       &Credentials.issued/2,
-      options |> Keyword.put(:body, :json) |> Keyword.put(:status, 201)
+      options
+      |> Keyword.put(:body, :json)
+      |> Keyword.put(:status, 201)
+      |> Keyword.put(:native_command, true)
     )
   end
 
@@ -53,11 +59,14 @@ defmodule OpenDSC.Management.Resources.Tokens do
     Router.request(
       conn,
       operation,
-      fn actor, version, _ ->
-        with :ok <- no_query(query), do: Credentials.token(native, version, id, actor, config)
+      fn _actor, version, _ ->
+        case no_query(query) do
+          :ok -> Credentials.token_command(native, version, id, conn, config)
+          _ -> Auth.configuration_command_from_conn(conn, :invalid_request, config[:provider])
+        end
       end,
       projection,
-      options
+      Keyword.put(options, :native_command, true)
     )
   end
 

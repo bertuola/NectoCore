@@ -11,7 +11,7 @@ defmodule OpenDSC.Management.Credentials do
   Trusted options are `provider` and `identifier_max_bytes` (1..128).
   Callers must use the authenticated, audited HTTPS router boundary.
   """
-  alias OpenDSC.Management.{Core, Input}
+  alias OpenDSC.Management.{Auth, Core, Input}
   @roles %{"viewer" => :viewer, "operator" => :operator, "administrator" => :administrator}
 
   @doc "Issue one native token to a bounded user under the exact requested role."
@@ -27,6 +27,23 @@ defmodule OpenDSC.Management.Credentials do
     end
   end
 
+  @doc "Issue one native token through the typed audited command rather than a generic audit callback."
+  def create_command(version, fields, conn, options \\ []) do
+    config = options!(options)
+
+    with %{"user_id" => user, "role" => role} when map_size(fields) == 2 <- fields,
+         {:ok, id} <- identifier(user, config[:identifier_max_bytes]),
+         {:ok, role} <- Map.fetch(@roles, role) do
+      Auth.configuration_command_from_conn(
+        conn,
+        {:update, version, {:create_token, id, role}},
+        config[:provider]
+      )
+    else
+      _ -> Auth.configuration_command_from_conn(conn, :invalid_request, config[:provider])
+    end
+  end
+
   @doc "Rotate or revoke a bounded token identifier without reimplementing native ownership rules."
   def token(operation, version, id, actor, options \\ [])
       when operation in [:rotate_token, :revoke_token] do
@@ -34,6 +51,24 @@ defmodule OpenDSC.Management.Credentials do
 
     with {:ok, id} <- Input.identifier(id) do
       Core.update_configuration(version, {operation, id}, actor, config[:provider])
+    end
+  end
+
+  @doc "Rotate or revoke a token using the typed native audited command."
+  def token_command(operation, version, id, conn, options \\ [])
+      when operation in [:rotate_token, :revoke_token] do
+    config = options!(options)
+
+    case Input.identifier(id) do
+      {:ok, id} ->
+        Auth.configuration_command_from_conn(
+          conn,
+          {:update, version, {operation, id}},
+          config[:provider]
+        )
+
+      _ ->
+        Auth.configuration_command_from_conn(conn, :invalid_request, config[:provider])
     end
   end
 
@@ -47,6 +82,23 @@ defmodule OpenDSC.Management.Credentials do
       Core.update_configuration(version, {:set_role, id, role}, actor, config[:provider])
     else
       _ -> {:error, :invalid_request}
+    end
+  end
+
+  @doc "Change one user role through the typed native audited command."
+  def set_role_command(version, user, fields, conn, options \\ []) do
+    config = options!(options)
+
+    with %{"role" => role} when map_size(fields) == 1 <- fields,
+         {:ok, id} <- identifier(user, config[:identifier_max_bytes]),
+         {:ok, role} <- Map.fetch(@roles, role) do
+      Auth.configuration_command_from_conn(
+        conn,
+        {:update, version, {:set_role, id, role}},
+        config[:provider]
+      )
+    else
+      _ -> Auth.configuration_command_from_conn(conn, :invalid_request, config[:provider])
     end
   end
 

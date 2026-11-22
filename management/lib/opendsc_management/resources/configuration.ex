@@ -12,7 +12,7 @@ defmodule OpenDSC.Management.Resources.Configuration do
   and trusted router options. HTTP input cannot select a provider or operation.
   """
 
-  alias OpenDSC.Management.{Capabilities, Core, Router}
+  alias OpenDSC.Management.{Auth, Capabilities, Core, Router}
   alias OpenDSC.Management.Configuration, as: Config
 
   @required %{routes: ~w(routes), screening: ~w(partners roles), backends: ~w(backends)}
@@ -51,17 +51,18 @@ defmodule OpenDSC.Management.Resources.Configuration do
     Router.request(
       conn,
       operation,
-      fn actor, version, fields ->
+      fn _actor, version, fields ->
         with :ok <- no_query(query),
              true <- Enum.all?(Map.fetch!(@required, resource), &Map.has_key?(fields, &1)) do
-          Config.replace(resource, version, fields, actor, provider)
+          Config.replace_command(resource, version, fields, conn, provider)
         else
-          false -> {:error, :invalid_request}
-          {:error, _} = failure -> failure
+          _ -> Auth.configuration_command_from_conn(conn, :invalid_request, provider)
         end
       end,
       &change/2,
-      Keyword.put(options, :body, :json)
+      options
+      |> Keyword.put(:body, :json)
+      |> Keyword.put(:native_command, true)
     )
   end
 

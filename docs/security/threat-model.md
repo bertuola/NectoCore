@@ -212,10 +212,13 @@ documentation gate is accepted.
 
 The separately built management service is disabled by default and binds only
 after validated TLS, provisioned F10 authority and native audit recovery.
-Plaintext is not an alternative authentication channel. Trusted local
-`opendsc_config:provision_administrator/2` creates the first administrator;
-there is no bootstrap REST route, built-in token or password. Administrators
-create individually attributable users/tokens through authenticated TLS.
+Plaintext is not an alternative authentication channel. The first
+administrator is provisioned only in a protected initial seed before startup;
+the trusted local `opendsc_config:provision_administrator/2` entry point is
+blocked with `audit_unavailable`. There is no bootstrap REST route, built-in
+token or password. Runtime credential-change commands and management mutation
+adapters remain incomplete; do not assume administrators can currently create
+users or tokens through HTTP or CLI.
 
 | Role | Permitted operation classes |
 |---|---|

@@ -1124,13 +1124,13 @@ setup(TestCase) ->
         end,
     Peer = #{
         <<"id">> => <<"mme">>,
-        <<"origin_host">> => <<"mme.example.net">>,
-        <<"origin_realm">> => <<"example.net">>,
+        <<"diameter_host">> => <<"mme.example.net">>,
+        <<"diameter_realm">> => <<"example.net">>,
         <<"direction">> => <<"inbound">>,
         <<"address">> => Address,
         <<"local_address">> => Address,
         <<"local_identity">> => <<"hss.example.net">>,
-        <<"listener_id">> => <<"tcp-primary">>,
+        <<"local_port">> => Port,
         <<"s6a_node_type">> => <<"mme">>
     },
     Backend = #{
@@ -1166,11 +1166,12 @@ setup(TestCase) ->
     },
     DecoyPeer = #{
         <<"id">> => <<"primary-identity-decoy">>,
-        <<"origin_host">> => <<"decoy.example.net">>,
-        <<"origin_realm">> => <<"example.net">>,
+        <<"diameter_host">> => <<"decoy.example.net">>,
+        <<"diameter_realm">> => <<"example.net">>,
         <<"direction">> => <<"outbound">>,
         <<"address">> => Address,
         <<"local_address">> => Address,
+        <<"local_port">> => 0,
         <<"port">> => free_port(),
         <<"local_identity">> => <<"opendsc.example.net">>
     },
@@ -1190,7 +1191,7 @@ setup(TestCase) ->
                 [#{<<"peer_id">> => <<"mme">>}]
         end,
     PeerDocument = #{
-        <<"schema_version">> => 4,
+        <<"schema_version">> => 1,
         <<"peers">> => Peers,
         <<"partners">> => [
             #{

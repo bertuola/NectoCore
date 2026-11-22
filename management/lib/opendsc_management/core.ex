@@ -102,6 +102,10 @@ defmodule OpenDSC.Management.Core do
   def update_configuration(version, operation, actor, provider \\ OpenDSC.Management.Core.Erlang),
     do: provider.update_configuration(version, operation, actor)
 
+  @doc "Submit an authenticated F10 request through the native intent/permit boundary with socket-observed source attribution."
+  def configuration_command(token, request, source, provider \\ OpenDSC.Management.Core.Erlang),
+    do: dispatch_configuration_command(provider, token, request, source)
+
   @doc "Emit an allowlisted operational event through the shared core logger, not a durability barrier."
   def emit_event(name, fields, provider \\ OpenDSC.Management.Core.Erlang),
     do: provider.emit_event(name, fields)
@@ -109,6 +113,34 @@ defmodule OpenDSC.Management.Core do
   @doc "Run a trusted effect through core-owned synchronized audit admission, never an async logger flush."
   def execute_audit(context, effect, timeout, provider \\ OpenDSC.Management.Core.Erlang),
     do: provider.execute_audit(context, effect, timeout)
+
+  defp dispatch_configuration_command(provider, token, request, source) do
+    if function_exported?(provider, :configuration_command, 3) do
+      provider.configuration_command(token, request, source)
+    else
+      test_provider_command(provider, token, request)
+    end
+  end
+
+  defp test_provider_command(provider, token, {:update, version, {:audit, _action, operation}}) do
+    with {:ok, actor} <- provider.authenticate(token) do
+      provider.update_configuration(version, operation, actor)
+    end
+  end
+
+  defp test_provider_command(provider, token, {:update, version, operation}) do
+    with {:ok, actor} <- provider.authenticate(token) do
+      provider.update_configuration(version, operation, actor)
+    end
+  end
+
+  defp test_provider_command(provider, token, {:rollback, version, target}) do
+    with {:ok, actor} <- provider.authenticate(token) do
+      provider.rollback_configuration(version, target, actor)
+    end
+  end
+
+  defp test_provider_command(_, _, _), do: {:error, :invalid_request}
 end
 
 defmodule OpenDSC.Management.Core.Erlang do
@@ -206,6 +238,22 @@ defmodule OpenDSC.Management.Core.Erlang do
   @doc "Keep candidate construction, authority checks, validation and publication inside F10."
   def update_configuration(version, operation, actor),
     do: :opendsc_config.update(version, operation, actor)
+
+  def configuration_command(token, request, source) do
+    case :opendsc_config.command(token, request, source) do
+      {:ok, %{operation_id: id} = result} when is_binary(id) ->
+        {:audited, {:ok, Map.delete(result, :operation_id)}, id}
+
+      {:error, %{operation_id: id, reason: reason}} when is_binary(id) ->
+        {:audited, {:error, reason}, id}
+
+      {:error, :audit_unavailable} ->
+        {:error, %{reason: :audit_failure}}
+
+      other ->
+        other
+    end
+  end
 
   @doc "Emit a registered operational event through the shared core logging pipeline."
   def emit_event(name, fields), do: :opendsc_log.emit(name, fields)

@@ -6,12 +6,13 @@
 transport, not an accepted peer. Removing a shared listen Ref disconnects
 unaffected peers; `disconnect_cb=ignore` cannot preserve them.
 
-**B-INBOUND: resolved for the approved dedicated-endpoint design.** On
-2026-11-10 the user approved one endpoint per inbound peer, preconfigured
-spares and explicit cold migration of existing shared endpoints. The pinned
+**B-INBOUND: resolved for the dedicated-endpoint topology.** On 2026-11-22
+the user retained one endpoint per inbound peer but replaced preconfigured
+spares with peer-local endpoints and added warm endpoint changes. The later
+first-deployment decision removes the legacy migration requirement. The pinned
 standalone TCP/SCTP spike passes eight cases using stock transports and
-documented operations. Production F10 lifecycle/admission/compensation remains
-unimplemented and subject to the proof gates below.
+documented operations. It does not validate the new peer-local design,
+or warm endpoint changes; those remain unimplemented.
 
 Sources and alternatives: [research R1](../research.md#r1-shared-inbound-removal-is-a-hard-stop).
 No private peer functions/messages, accepted-socket injection, handcrafted
@@ -20,46 +21,62 @@ authorized.
 
 ## Dedicated listener endpoints
 
-A listener endpoint is a **cold configured resource**, not an accepted socket
-or a preallocated OS file descriptor. Normalize the existing primary TCP,
-additional TCP and SCTP settings into one bootstrap catalogue:
+A listener endpoint is a peer-local operational definition, not an accepted
+socket or a preallocated OS file descriptor. Each inbound peer defines:
 
 | Field | Rule |
 | --- | --- |
-| `id` | Globally unique nonempty binary string; primary TCP is `tcp-primary` |
 | `transport` | Existing supported TCP or SCTP; no TLS activation |
-| `addresses`, `port`, optional `device` | Existing listener validity rules; TCP one address, SCTP existing multihoming rules |
+| `local_address` / `local_addresses` | TCP one address; SCTP existing multihoming rules |
+| `local_port` | Required integer 1-65535 |
+| `bind_device` | Optional existing device binding |
 
-Additional listener maps gain an optional `id`. When importing older bootstrap
-settings, generate `tcp-N` / `sctp-N` from their one-based list positions.
-Explicit IDs may not collide with generated/reserved IDs. Catalogue changes,
-including list reordering that changes generated IDs, remain cold.
 Reject overlapping binds for one transport, including wildcard/address-set
 overlap; sharing a numeric port between TCP and SCTP is not itself a conflict.
+Check remote-address/identity/realm rules and **at most one inbound peer per
+endpoint** across the complete candidate, including disabled peers.
+Outbound `local_port` is required and permits 0 for an ephemeral source port;
+outbound `port` remains the remote destination port. SCTP parameter sets are
+resolved for that peer's transport, not silently merged across peers.
 
-Schema-2 inbound peers require operational `listener_id`; outbound peers
-forbid it. Check transport, local addresses and bound device compatibility,
-existing remote-address/identity/realm rules, and **at most one peer per
-endpoint** across the complete candidate. The selected endpoint supplies
-the local listen port; existing outbound-only `peers[].port` stays unchanged.
-SCTP parameter sets are resolved for that peer's dedicated transport, not
-silently merged across peers.
+For example, the following uses the current development schema number; that
+number is illustrative and not mandated:
 
-An unassigned endpoint has no installed Diameter listen Ref. It is declared
-capacity, **not an OS port reservation**; another process can occupy the port.
+<!-- example: illustrative; development schema number is not a requirement -->
+```json
+{
+  "schema_version": 1,
+  "peers": [
+    {
+      "id": "mme", "diameter_host": "mme.example.net",
+      "diameter_realm": "example.net", "direction": "inbound",
+      "address": "192.0.2.20", "local_address": "192.0.2.10",
+      "local_port": 3868
+    },
+    {
+      "id": "hss", "diameter_host": "hss.example.net",
+      "diameter_realm": "example.net", "direction": "outbound",
+      "address": "192.0.2.30", "port": 3868,
+      "local_address": "192.0.2.10", "local_port": 0
+    }
+  ],
+  "roles": [], "partners": [], "backends": []
+}
+```
+
+A configured endpoint is **not an OS port reservation** while not installed;
+another process can occupy the port.
 Preparation checks resource availability, and apply confirms actual local
 startup. Bind failure must reject/compensate, never mean installed success.
 Adding a peer creates its listen Ref; removing it retires/joins that Ref and
-frees the assignment. The cold catalogue entry remains available for reuse.
+frees the assignment.
 Disabling a configured peer retains its endpoint assignment but retires its
 peer-specific transport and blocks admission; re-enabling recreates the
 transport. Existing connected owners are shut down through the OTP Diameter
 service (including its DPR/DPA exchange), not by manually closing sockets or
 implementing a second peer FSM.
-Changing endpoint assignment is a warm replacement, not a change to the
-endpoint's frozen addresses/port. Adding/changing a catalogue resource requires
-restart. An unknown endpoint reference or conflicting assignment rejects the
-whole operational candidate before warm effects.
+Changing local addresses or port is a warm replacement. Conflicting endpoint
+definitions reject the whole candidate before warm effects.
 
 Each assigned endpoint has one listen Ref and one expected peer definition
 revision. That Ref may still have several pending/duplicate accepted owners;
@@ -69,27 +86,13 @@ may close those pending attempts but cannot disconnect a different configured
 peer. Same-source-IP peers remain valid on different destination endpoints;
 neither IP uniqueness nor early CER parsing is required.
 
-## Explicit legacy migration
+## Initial deployment
 
-The cold `legacy_inbound_listener_map` maps legacy peer IDs to catalogue IDs;
-it defaults to empty and is consulted only for schema-1 import. Preserve all
-peer identities/routes and existing valid address forms. Infer an assignment
-only when a peer has exactly one compatible endpoint and the complete imported
-document assigns it exclusively. Otherwise require explicit mappings and
-dedicated endpoints; never choose the first free endpoint or drop a peer.
-Validate all mapping key/value types and endpoint references, rejecting
-incompatible/duplicate assignments in the imported document. Entries for
-peers absent from that source do not participate in assignment: primary and
-LKG may contain different legacy peer sets. The import map is never copied
-into operational contents.
-Schema-2 output stores resolved `listener_id`, so ordinary updates and rollback
-do not depend on reapplying an import map.
-
-Peers formerly sharing a local endpoint must be moved to distinct endpoints
-in a coordinated cold deployment; remote peers must change their destination
-where necessary. This explicitly approved network migration is not advertised
-as a transparent warm conversion. Both primary and LKG must be independently
-usable under the catalogue; incompatible history/rollback fails revalidation.
+Provision peer-local endpoints directly. There is no required import of the
+development listener catalogue or automatic conversion of older definitions.
+Reject missing endpoint fields, old-only identity fields, `listener_id`,
+unversioned documents and unsupported schema numbers without modifying their
+source.
 
 ## Ownership and stage preparation
 
@@ -109,8 +112,8 @@ but may not replace exact owner/ref identity.
 ## Desired versus actual
 
 An outbound desired peer owns its connect Ref; an inbound desired peer owns
-the listen Ref for its assigned dedicated endpoint. Catalogue and desired
-assignment are configuration; current refs/owners remain network-driven state.
+the listen Ref for its peer-local dedicated endpoint. Desired endpoints are
+configuration; current refs/owners remain network-driven state.
 The service owns the endpoint-to-Ref inventory, the registry owns owner
 admission, and the manager owns desired assignments and action ordering.
 No accept broker or per-accepted-socket Diameter Ref is introduced.
@@ -191,7 +194,7 @@ only part of actual fatal/node stop, never a routine warm operation.
   The spike is not the manager or production admission/compensation.
 - Production TCP and SCTP: free endpoint activation, every accepted/pending
   owner joined, duplicate admission, SCTP multihoming/parameter sets, bind
-  failure, endpoint swaps/reuse, and explicit migration/rollback validation.
+  failure, endpoint swaps/reuse, and rollback validation.
 - Two outbound peers: remove one, cause-2 DPR/DPA and no-DPA deadline, no
   service stop/unaffected-peer disconnect.
 - New owner before up-event delivery; valid application requests before

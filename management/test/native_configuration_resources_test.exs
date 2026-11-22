@@ -10,9 +10,11 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
 
   defmodule Provider do
     defdelegate authenticate(token), to: Core.Erlang
+    defdelegate peers(), to: Core.Erlang
     defdelegate configuration_history(), to: Core.Erlang
     defdelegate configuration_export(version), to: Core.Erlang
     defdelegate update_configuration(version, operation, actor), to: Core.Erlang
+    defdelegate configuration_command(token, request, source), to: Core.Erlang
     defdelegate management_users(), to: Core.Erlang
     defdelegate rollback_configuration(version, target, actor), to: Core.Erlang
     defdelegate status(), to: Core.Erlang
@@ -62,7 +64,10 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
 
     def init(observer), do: {:ok, observer}
 
+    def handle_call(:peer_connections, _, observer), do: {:reply, {:ok, %{}}, observer}
+
     def handle_call({:add_peer, %{id: id}, _, _, _}, _, observer) do
+      send(observer, {:transport_observed, :add, id, System.monotonic_time()})
       send(observer, {:transport_added, id})
       {:reply, {:ok, make_ref()}, observer}
     end
@@ -95,19 +100,46 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
     File.mkdir!(capture)
     File.chmod!(capture, 0o700)
 
+    token = Base.url_encode64(:crypto.strong_rand_bytes(32), padding: false)
+    digest = Base.encode16(:crypto.hash(:sha256, token), case: :lower)
+
     document = %{
-      schema_version: 6,
+      schema_version: 1,
       peers: [],
       routes: [],
       backends: [],
       partners: [],
       roles: [],
-      management_users: [],
+      management_users: [
+        %{
+          user_id: "admin",
+          role: "administrator",
+          enabled: true,
+          tokens: [%{token_id: "admin-seed", token_digest: digest, created_at: 1}]
+        }
+      ],
       sctp_parameter_sets: %{}
     }
 
     document =
-      if context[:disabled_peer], do: %{document | peers: [disabled_peer()]}, else: document
+      cond do
+        context[:sctp_peer] ->
+          %{document | peers: [sctp_peer()]}
+
+        context[:transit_peer] ->
+          %{
+            document
+            | peers: [
+                Map.merge(disabled_peer(), %{"cx_transit" => true, "transit_agent" => true})
+              ]
+          }
+
+        context[:disabled_peer] ->
+          %{document | peers: [disabled_peer()]}
+
+        true ->
+          document
+      end
 
     File.write!(primary, JSON.encode!(document))
 
@@ -141,12 +173,11 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
     :ok = :opendsc_config.commit_boot()
     {:ok, _} = :opendsc_config.confirm_start()
 
-    {:ok, %{token: token, version: version}} =
-      :opendsc_config.provision_administrator(1, "admin")
-
     {:ok, actor} = :opendsc_config.authenticate(token)
+    version = 1
 
     caller = self()
+    hold_intent = context[:hold_intent]
 
     start_supervised!(%{
       id: :opendsc_audit,
@@ -156,10 +187,22 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
          [
            %{
              write: fn name, fields, _ ->
+               send(caller, {:audit_observed, name, fields.operation, System.monotonic_time()})
                send(caller, {:journal, name, fields})
+
+               if hold_intent == true and name == "audit.intent" and
+                    fields.operation == "addPeer" do
+                 send(caller, {:intent_waiting, self()})
+
+                 receive do
+                   :release_intent -> :ok
+                 end
+               end
+
                :ok
              end,
-             recover: fn _ -> {:ok, []} end
+             recover: fn _ -> {:ok, []} end,
+             sequence: OpenDSC.Management.TestServices.audit_sequence()
            }
          ]}
     })
@@ -174,6 +217,144 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
       release: release,
       bootstrap: bootstrap
     }
+  end
+
+  @tag :disabled_peer
+  test "retained configuration exposes current peer-local format without credentials", %{
+    token: token,
+    version: version
+  } do
+    response = request(:get, "/v1/configuration/versions/#{version}", token)
+    assert response.status == 200
+
+    assert %{
+             "version" => ^version,
+             "configuration" => %{
+               "schema_version" => 1,
+               "peers" => [%{"id" => "out", "local_port" => 0, "enabled" => false}]
+             }
+           } = JSON.decode!(response.resp_body)
+
+    refute response.resp_body =~ "management_users"
+    refute response.resp_body =~ "token_digest"
+    refute response.resp_body =~ token
+  end
+
+  @tag :sctp_peer
+  test "retained configuration preserves SCTP address sets and local port", %{
+    token: token,
+    version: version
+  } do
+    response = request(:get, "/v1/configuration/versions/#{version}", token)
+    assert response.status == 200
+
+    assert %{
+             "configuration" => %{
+               "peers" => [
+                 %{
+                   "transport" => "sctp",
+                   "addresses" => ["127.0.0.2", "127.0.0.3"],
+                   "local_addresses" => ["127.0.0.1", "127.0.0.4"],
+                   "local_port" => 3869
+                 }
+               ]
+             }
+           } = JSON.decode!(response.resp_body)
+  end
+
+  @tag :disabled_peer
+  test "peer list includes the configured peer-local endpoint", %{token: token} do
+    start_supervised!(%{id: :opendsc_registry, start: {:opendsc_registry, :start_link, []}})
+    start_supervised!({SuccessfulTransport, self()})
+
+    response = request(:get, "/v1/peers", token)
+    assert response.status == 200
+
+    assert %{
+             "items" => [
+               %{
+                 "administrative_state" => "disabled",
+                 "configured" => %{
+                   "id" => "out",
+                   "local_address" => "127.0.0.1",
+                   "local_port" => 0
+                 }
+               }
+             ]
+           } = JSON.decode!(response.resp_body)
+
+    refute response.resp_body =~ "listener_id"
+  end
+
+  @tag :transit_peer
+  test "peer list retains configured transit designations", %{token: token} do
+    start_supervised!(%{id: :opendsc_registry, start: {:opendsc_registry, :start_link, []}})
+    start_supervised!({SuccessfulTransport, self()})
+
+    response = request(:get, "/v1/peers", token)
+    assert response.status == 200
+
+    assert %{
+             "items" => [
+               %{"configured" => %{"cx_transit" => true, "transit_agent" => true}}
+             ]
+           } = JSON.decode!(response.resp_body)
+  end
+
+  @tag :hold_intent
+  test "peer add synchronizes audit intent before transport and outcome afterward", %{
+    token: token,
+    version: version
+  } do
+    start_supervised!(%{id: :opendsc_registry, start: {:opendsc_registry, :start_link, []}})
+    start_supervised!({SuccessfulTransport, self()})
+    peer = Map.put(disabled_peer(), "enabled", true)
+
+    task = Task.async(fn -> request(:post, "/v1/peers", token, peer, version) end)
+    assert_receive {:intent_waiting, writer}, 1_000
+
+    try do
+      refute_received {:transport_added, _}
+      assert {:ok, %{version: ^version}} = :opendsc_config.snapshot()
+    after
+      send(writer, :release_intent)
+    end
+
+    response = Task.await(task, 5_000)
+    assert response.status == 200
+    assert_received {:audit_observed, "audit.intent", "addPeer", intent_at}
+    assert_received {:transport_observed, :add, "out", transport_at}
+    assert_received {:audit_observed, "audit.outcome", "addPeer", outcome_at}
+    assert intent_at <= transport_at and transport_at <= outcome_at
+  end
+
+  test "invalid peer-local endpoints are rejected without effects", %{
+    token: token,
+    version: version,
+    primary: primary
+  } do
+    start_supervised!(%{id: :opendsc_registry, start: {:opendsc_registry, :start_link, []}})
+    start_supervised!({SuccessfulTransport, self()})
+    {:ok, before_snapshot} = :opendsc_config.snapshot()
+    before_primary = File.read!(primary)
+    outbound = disabled_peer()
+
+    inbound =
+      outbound
+      |> Map.delete("port")
+      |> Map.put("direction", "inbound")
+
+    for peer <- [
+          Map.delete(outbound, "local_port"),
+          inbound,
+          Map.put(outbound, "listener_id", "legacy")
+        ] do
+      response = request(:post, "/v1/peers", token, peer, version)
+      assert response.status == 422
+      assert {:ok, ^before_snapshot} = :opendsc_config.snapshot()
+      assert File.read!(primary) == before_primary
+      refute_received {:transport_added, _}
+    end
   end
 
   test "registered routes preserve real F10 persistence, validation, CAS and credential authority",
@@ -237,6 +418,7 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
       "direction" => "outbound",
       "address" => "127.0.0.2",
       "local_address" => "127.0.0.1",
+      "local_port" => 0,
       "port" => 3868,
       "enabled" => true
     }
@@ -247,7 +429,9 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
     assert add_result["persisted"]
     assert add_result["version"] > version
     assert {:ok, added_bytes} = :opendsc_config.export(add_result["version"])
-    assert [%{"id" => "out", "enabled" => true}] = JSON.decode!(added_bytes)["peers"]
+
+    assert [%{"id" => "out", "enabled" => true, "local_port" => 0}] =
+             JSON.decode!(added_bytes)["peers"]
 
     assert {0, removed_output, ""} =
              OpenDSC.Management.CLI.run(
@@ -280,7 +464,7 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
     cli_add_result = JSON.decode!(IO.iodata_to_binary(cli_added_output))
     assert cli_add_result["persisted"]
     assert {:ok, cli_added_bytes} = :opendsc_config.export(cli_add_result["version"])
-    assert [%{"id" => "out"}] = JSON.decode!(cli_added_bytes)["peers"]
+    assert [%{"id" => "out", "local_port" => 0}] = JSON.decode!(cli_added_bytes)["peers"]
 
     rest_removed =
       request(
@@ -502,7 +686,7 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
        %{token: admin, version: version, actor: actor} do
     body = %{"user_id" => "new", "role" => "viewer"}
     assert request(:post, "/v1/tokens", admin, body).status == 428
-    assert request(:post, "/v1/tokens", admin, body, version - 1).status == 412
+    assert request(:post, "/v1/tokens", admin, body, version + 1).status == 412
 
     assert request(:post, "/v1/tokens", admin, Map.put(body, "role", "root"), version).status ==
              400
@@ -580,14 +764,17 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
   end
 
   test "disabled native users lose HTTP access immediately without concealing administrator state",
-       %{token: admin, version: version, actor: actor} do
+       %{token: admin, version: version} do
     created =
       request(:post, "/v1/tokens", admin, %{"user_id" => "viewer", "role" => "viewer"}, version)
 
     issued = JSON.decode!(created.resp_body)
 
     assert {:ok, _} =
-             :opendsc_config.update(issued["version"], {:set_enabled, "viewer", false}, actor)
+             :opendsc_config.command(
+               admin,
+               {:update, issued["version"], {:set_enabled, "viewer", false}}
+             )
 
     assert request(:get, "/v1/routes", issued["token"]).status == 401
     read = request(:get, "/v1/users", admin)
@@ -599,7 +786,7 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
   end
 
   test "native rollback rechecks historical administrator roles, credential changes and revoked actors",
-       %{token: admin, version: version, actor: actor} do
+       %{token: admin, version: version} do
     created =
       request(
         :post,
@@ -610,25 +797,25 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
       )
 
     issued = JSON.decode!(created.resp_body)
-    {:ok, historical_actor} = :opendsc_config.authenticate(issued["token"])
     role = request(:put, "/v1/users/operator", admin, %{"role" => "operator"}, issued["version"])
     current = JSON.decode!(role.resp_body)["version"]
-    {:ok, operator} = :opendsc_config.authenticate(issued["token"])
+    assert {:ok, %{role: :operator}} = :opendsc_config.authenticate(issued["token"])
 
-    assert {:error, :authorization_denied} =
-             :opendsc_config.rollback(current, issued["version"], historical_actor)
+    assert_command_error(
+      :opendsc_config.command(issued["token"], {:rollback, current, issued["version"]}),
+      :authorization_denied
+    )
 
-    assert {:error, :authorization_denied} =
-             :opendsc_config.rollback(current, issued["version"], operator)
-
-    assert {:error, :authorization_denied} =
-             :opendsc_config.rollback(current, version, operator)
+    assert_command_error(
+      :opendsc_config.command(issued["token"], {:rollback, current, version}),
+      :authorization_denied
+    )
 
     changed = request(:put, "/v1/routes", admin, %{"routes" => []}, current)
     changed_version = JSON.decode!(changed.resp_body)["version"]
 
     assert {:ok, %{version: rolled_version}} =
-             :opendsc_config.rollback(changed_version, current, operator)
+             :opendsc_config.command(issued["token"], {:rollback, changed_version, current})
 
     assert rolled_version > changed_version
 
@@ -644,10 +831,18 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
     viewer_version = JSON.decode!(viewer.resp_body)["version"]
 
     assert {:ok, %{version: enabled_version}} =
-             :opendsc_config.update(viewer_version, {:set_enabled, "viewer", false}, actor)
+             :opendsc_config.command(
+               admin,
+               {:update, viewer_version, {:set_enabled, "viewer", false}}
+             )
 
-    assert {:error, :authorization_denied} =
-             :opendsc_config.rollback(enabled_version, viewer_version, operator)
+    assert_command_error(
+      :opendsc_config.command(
+        issued["token"],
+        {:rollback, enabled_version, viewer_version}
+      ),
+      :authorization_denied
+    )
 
     rotated =
       request(
@@ -660,23 +855,35 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
 
     replacement = JSON.decode!(rotated.resp_body)
 
-    assert {:error, :authorization_denied} =
-             :opendsc_config.rollback(replacement["version"], current, operator)
+    assert_command_error(
+      :opendsc_config.command(
+        issued["token"],
+        {:rollback, replacement["version"], current}
+      ),
+      :authentication_failed
+    )
 
-    {:ok, current_actor} = :opendsc_config.authenticate(replacement["token"])
-
-    assert {:error, :authorization_denied} =
-             :opendsc_config.rollback(replacement["version"], current, current_actor)
+    assert_command_error(
+      :opendsc_config.command(
+        replacement["token"],
+        {:rollback, replacement["version"], current}
+      ),
+      :authorization_denied
+    )
 
     assert {:ok, %{version: disabled_version}} =
-             :opendsc_config.update(
-               replacement["version"],
-               {:set_enabled, "operator", false},
-               actor
+             :opendsc_config.command(
+               admin,
+               {:update, replacement["version"], {:set_enabled, "operator", false}}
              )
 
-    assert {:error, :authorization_denied} =
-             :opendsc_config.rollback(disabled_version, replacement["version"], current_actor)
+    assert_command_error(
+      :opendsc_config.command(
+        replacement["token"],
+        {:rollback, disabled_version, replacement["version"]}
+      ),
+      :authentication_failed
+    )
   end
 
   test "version REST and HTTPS CLI preserve real F10 authority, new versions and stale rejection",
@@ -890,9 +1097,21 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
       "direction" => "outbound",
       "address" => "127.0.0.2",
       "local_address" => "127.0.0.1",
+      "local_port" => 0,
       "port" => 3868,
       "enabled" => false
     }
+  end
+
+  defp sctp_peer do
+    disabled_peer()
+    |> Map.drop(["address", "local_address"])
+    |> Map.merge(%{
+      "transport" => "sctp",
+      "addresses" => ["127.0.0.2", "127.0.0.3"],
+      "local_addresses" => ["127.0.0.1", "127.0.0.4"],
+      "local_port" => 3869
+    })
   end
 
   defp https(%{directory: directory}) do
@@ -926,6 +1145,11 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
 
     {:ok, {_, port}} = ThousandIsland.listener_info(pid)
     ["--base-url", "https://localhost:#{port}", "--ca-cert", ca, "--format", "json"]
+  end
+
+  defp assert_command_error({:error, %{reason: reason, operation_id: id}}, expected_reason) do
+    assert reason == expected_reason
+    assert is_binary(id)
   end
 
   defp request(method, path, token, body \\ nil, version \\ nil, settings \\ []) do

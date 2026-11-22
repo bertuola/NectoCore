@@ -288,8 +288,11 @@ setup(Case, Peers, Disk) ->
                 ]
         end,
     Document = #{
-        <<"schema_version">> => 4,
-        <<"peers">> => [peer_document(Id, Peer, Case) || {Id, Peer} <- maps:to_list(Peers)],
+        <<"schema_version">> => 1,
+        <<"peers">> => [
+            peer_document(Id, Peer, Case, maps:get(Id, Ports))
+         || {Id, Peer} <- maps:to_list(Peers)
+        ],
         <<"partners">> => [partner_document(Id, Case) || Id <- maps:keys(Peers)],
         <<"routes">> => [
             #{
@@ -335,7 +338,7 @@ setup(Case, Peers, Disk) ->
     lists:foreach(fun({Key, Value}) -> ok = application:set_env(opendsc, Key, Value) end, Values),
     #{root => Root, previous => Previous, ports => Ports, disk => Disk}.
 
-peer_document(Id, Peer, Case) ->
+peer_document(Id, Peer, Case, LocalPort) ->
     Name = atom_to_binary(Id),
     LocalIdentity =
         case is_middleware(Case) of
@@ -344,11 +347,11 @@ peer_document(Id, Peer, Case) ->
         end,
     Base = #{
         <<"id">> => Name,
-        <<"origin_host">> => maps:get(identity, Peer),
-        <<"origin_realm">> => <<"example.net">>,
+        <<"diameter_host">> => maps:get(identity, Peer),
+        <<"diameter_realm">> => <<"example.net">>,
         <<"direction">> => <<"inbound">>,
         <<"local_identity">> => LocalIdentity,
-        <<"listener_id">> => Name,
+        <<"local_port">> => LocalPort,
         <<"transport">> => <<"tcp">>,
         <<"address">> => <<"127.0.0.1">>,
         <<"local_address">> => <<"127.0.0.1">>

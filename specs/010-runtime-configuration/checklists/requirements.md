@@ -32,19 +32,51 @@
 
 ## Notes
 
-- All 16 criteria pass after review. Corrections added explicit unsupported
-  coverage to increment AC-004 and aligned recovery-write alarm obligations.
-  Every FR maps to numbered acceptance.
-- The core Erlang API, JSON and Diameter are explicit user/project interface
-  constraints, not newly selected implementation mechanisms. Internal process,
-  storage and filesystem publication mechanisms belong in planning.
-- Three high-impact user decisions are recorded in the specification's
-  Clarifications section; no unanswered marker remains.
-- Defaults, strict legacy rejection and last-known-good promotion are explicit
-  assumptions. Engineering evidence is not feature acceptance.
-- The specification contains 22 functional requirements, 12 measurable success
-  criteria and 19 scenarios across five user stories. The increment's 15
-  numbered acceptance scenarios cover all 22 requirements.
-- Scope includes hot routes, compensated warm peers, durability/retry,
-  startup migration/recovery and history/rollback. Remote management and
-  unavailable future transport/policy/backend features remain excluded.
+- The review covers FR-001–FR-025 and SC-001–SC-015. The mapping below
+  identifies acceptance scenarios and criteria; detailed failure assertions
+  are in the linked contracts and [task traceability](../tasks.md#traceability-and-local-acceptance).
+- Dependencies and assumptions now identify protected initial authority, native
+  audit and clock, alarms, TCP/SCTP test prerequisites, REST TLS and optional
+  external interoperability. The first release has no supported predecessor
+  or mandated schema number; subsequent releases have N/N-1 obligations.
+- Audit acceptance covers identity, role, target, trusted source, timestamp,
+  sequence/recovery, admission before effects, denial and uncertain outcomes.
+  The F15 inventory defers to the revised F10 boundary.
+- Technical interface and protocol constraints are project requirements;
+  technology-neutral checklist items are interpreted with that exception.
+- Checked items assess the specification, not feature completion. Peer-local
+  warm changes and the audited boundary remain incomplete; T124 and T126
+  still require implementation and proof. No F10 acceptance is claimed.
+
+## Functional requirement traceability
+
+`USn.m` refers to acceptance scenario m in user story n; event/alarm,
+peer-transition and persistence details are specified in the linked contracts.
+
+| Requirement | Acceptance evidence specified |
+| --- | --- |
+| FR-001 | US1.3, US5.2–5.4; SC-004, SC-008; API processing/results contract |
+| FR-002 | US4.8; SC-004, SC-010 |
+| FR-003 | US1.3, US4.3–4.4; SC-004, SC-010 |
+| FR-004 | US1.3, US2.5; SC-004; API processing/results contract |
+| FR-005 | US1.1; SC-001 |
+| FR-006 | US2.1, US2.5–2.8; SC-003, SC-013; peer-transition contract |
+| FR-007 | US1.3; SC-004 |
+| FR-008 | US1.2, US2.2–2.3; SC-002 |
+| FR-009 | US2.2, US2.8; SC-005 |
+| FR-010 | US2.4, US2.8; SC-005 |
+| FR-011 | US3.1, US3.3; SC-006; persistence contract |
+| FR-012 | US3.2–3.3; SC-007 |
+| FR-013 | US5.1–5.3; SC-008 |
+| FR-014 | US5.1; SC-008; persistence contract |
+| FR-015 | US5.2–5.3; SC-008 |
+| FR-016 | US4.3–4.4, US4.8; SC-010 |
+| FR-017 | US4.1–4.2, US4.6; SC-009 |
+| FR-018 | US4.5; SC-009; persistence contract |
+| FR-019 | US3.1–3.3, US4.1, US4.5–4.6; SC-011; spec event/alarm tables |
+| FR-020 | US5.9; SC-011; API observability/privacy contract |
+| FR-021 | US1.2, US2.3, US2.9; SC-002–SC-003; peer-transition contract |
+| FR-022 | US1.1, US2.1; SC-012 |
+| FR-023 | US2.5, US2.7–2.8; SC-013; peer-transition contract |
+| FR-024 | US5.4–5.9; SC-014; audited mutation boundary contract |
+| FR-025 | US4.7; SC-015 |

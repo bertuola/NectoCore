@@ -25,6 +25,7 @@ defmodule OpenDSC.Management.CoreBoundaryTest do
                        {"opendsc_config", "export"},
                        {"opendsc_config", "rollback"},
                        {"opendsc_config", "update"},
+                       {"opendsc_config", "command"},
                        {"opendsc_config", "management_status"},
                        {"opendsc_audit_sup", "activate"},
                        {"opendsc_log", "emit"},

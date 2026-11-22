@@ -70,7 +70,7 @@ F11 archive can restore the same bootstrap.
 | application_modules | bootstrap | Application-Id to OTP alias/dictionary map | S6a, S13, and Sh | Each entry has a unique atom alias and a loaded release dictionary module exporting `msg_header/1` and `msg_name/2`; every backend Application-Id must be mapped | cold | startup failure |
 | config_history_limit | bootstrap | Positive integer | 10 | Greater than zero | cold | startup failure |
 | config_persist_retry_ms | bootstrap | Integer (ms) | 5000 | 1 through 3600000 | cold | startup failure |
-| legacy_inbound_listener_map | bootstrap | Peer-ID to endpoint-ID map | #{} | Nonempty binary keys/values with valid catalogue references; schema-1 import only | cold | startup failure |
+| legacy_inbound_listener_map | bootstrap | Peer-ID to endpoint-ID map | #{} | Nonempty binary keys/values with valid catalogue references; not used for peer-local endpoints | cold | startup failure |
 | listen_port | bootstrap | Integer | 3868 | 1 through 65535 | cold | startup failure |
 | listen_device | bootstrap | Linux interface or VRF device name | optional | 1 to 15 bytes, no slash or whitespace; binds the TCP listener to the device (SO_BINDTODEVICE) | cold | startup failure |
 | tcp_listeners | bootstrap | Array of listener maps | [] | Each map has addresses (one literal IP), port (default 3868) and optional device; extra TCP listeners | cold | startup failure |
@@ -146,29 +146,25 @@ candidate documents do not partially change the active snapshot.
 ## Peer file
 
 The root is a JSON object containing a required `peers` array.
-`schema_version` 6 is the current format and uses `diameter_host` and
-`diameter_realm` for peer identities. Absent or versions 1-5 import legacy
-peer fields (`origin_host` and `origin_realm`) and normalize them to version 6.
-Version 5 may contain F15 authority; version 6 preserves it when present.
+`schema_version` 1 is the current fresh-install format and uses
+`diameter_host` and `diameter_realm` for peer identities. Missing or
+unsupported versions and obsolete peer fields are rejected, not imported.
 The optional sibling `routes` array defaults to `[]`; `default_route` is optional.
 Unknown fields, duplicate JSON keys, non-whitespace trailing data, invalid
-entries and unresolved references reject the complete document. Schema 3
-recognizes `partners` and `roles`; schema 4 adds the optional `backends` array.
-Schema 5 requires `management_users`; schema 6 uses the renamed peer identity
-fields and preserves authority when present. TLS fields remain unsupported.
+entries and unresolved references reject the complete document. The optional
+`partners`, `roles`, `backends` and `management_users` sections are validated;
+TLS fields remain unsupported.
 See [the peer example](../config/peers.json).
 
-Bootstrap settings and listener catalogue capacity are cold. Peer definitions
-and their assignments to preconfigured listener endpoints are warm; routes and
-the default route are hot. Hosted identities and backend bindings are cold.
-`schema_version` is import-format metadata, not a runtime setting. Invalid
-peer-file fields reject the complete document; invalid runtime candidates are
-rejected without changing the active version.
+Bootstrap settings are cold. Peer definitions and their local endpoints are
+warm; routes and the default route are hot. Hosted identities and backend
+bindings are cold. Runtime mutation remains blocked until the audited command
+boundary is complete. Invalid peer-file fields reject the complete document.
 
 | Parameter | Source | Type | Default | Valid values | Change class | Effect |
 |---|---|---|---|---|---|---|
-| schema_version | peer_file | Integer | 1 | Absent or 1-5 imports legacy peer identity fields into 6; 5 adds credential authority; 6 uses diameter_host/diameter_realm; other versions reject | format metadata | document rejection |
-| backends | peer_file | Array | [] | Schema 4 and later; each binding names one existing backend module, local identity, application IDs and bounded callback/duplicate policy | cold | document rejection |
+| schema_version | peer_file | Integer | required | Only schema 1 is supported; unversioned documents are rejected | format metadata | document rejection |
+| backends | peer_file | Array of backend bindings | [] | Each binding names one existing backend module, local identity, application IDs and bounded callback/duplicate policy | cold | document rejection |
 | backends[].module | peer_file | Module name | required | Resolved only to an existing atom; module must implement `opendsc_backend` | cold | hosted service startup failure |
 | backends[].local_identity | peer_file | Diameter identity | required | Must not conflict with a different identity's application ownership | cold | document rejection |
 | backends[].applications | peer_file | Application-Id array | required | Nonempty, unique supported application IDs; conflicts reject the candidate | cold | document rejection |
@@ -179,7 +175,6 @@ rejected without changing the active version.
 | backends[].alarm_raise_count | peer_file | Positive integer | 5 | 1 through 100000; failure or timeout count that raises the alarm | hot | document rejection |
 | backends[].alarm_clear_count | peer_file | Positive integer | 2 | 1 through 99999 and below alarm_raise_count; clear when recent count is lower | hot | document rejection |
 | backends[].alarm_window_ms | peer_file | Integer (ms) | 60000 | 1 through 86400000; rolling window for both thresholds | hot | document rejection |
-| peers[].listener_id | peer_file | Nonempty string | required inbound | Required inbound, forbidden outbound; compatible exclusive bootstrap catalogue reference | warm | document rejection |
 | peers[].id | peer_file | Nonempty string | required | Unique within the file; duplicates and unknown fields reject the complete document | warm | document rejection |
 | peers[].diameter_host | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot; duplicate hosts are case-insensitive | warm | document rejection |
 | peers[].diameter_realm | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | warm | document rejection |
@@ -191,8 +186,9 @@ rejected without changing the active version.
 | peers[].address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1; exactly one of address or addresses | warm | document rejection |
 | peers[].port | peer_file | Integer | required | Outbound only, 1 through 65535; forbidden for inbound peers | warm | document rejection |
 | peers[].local_address | peer_file | Literal IP address | required | Required for every peer, inbound or outbound; exactly one of local_address or local_addresses; family must match address | warm | document rejection |
+| peers[].local_port | peer_file | Integer | required | Inbound 1 through 65535; outbound 0 through 65535 with 0 selecting an ephemeral port | warm | document rejection |
 | peers[].addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with address; count must equal local_addresses | warm | document rejection |
-| peers[].local_addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with local_address; inbound addresses must be listener addresses | warm | document rejection |
+| peers[].local_addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with local_address | warm | document rejection |
 | peers[].transport | peer_file | Enum | tcp | tcp or sctp | warm | document rejection |
 | peers[].bind_device | peer_file | Linux interface or VRF device name | optional | 1 to 15 bytes, no slash or whitespace; binds every socket of the peer to the device | warm | document rejection |
 | peers[].sctp_parameters | peer_file | Nonempty string | optional | SCTP peers only; name of a sctp_parameter_sets entry or default; omitted selects the built-in default set | warm | document rejection |
@@ -209,8 +205,7 @@ means the field may remain absent, with the behavior described below.
 - `local_identity` defaults to the bootstrap `origin_host` (the primary local
   Diameter identity).
 - `s6a_node_type` has no default node-type declaration.
-- `bind_device` has no default device binding. For inbound peers, its absence
-  requires the selected listener's `device` to be absent too.
+- `bind_device` has no default device binding.
 - `sctp_parameters`, when omitted for an SCTP peer, selects the built-in
   `default` set. Its seven numeric defaults are listed in
   [SCTP options, defaults and migration](#sctp-options-defaults-and-migration).
@@ -219,14 +214,10 @@ means the field may remain absent, with the behavior described below.
 - Remote and local addresses have no defaults: supply `address` and
   `local_address`, or the corresponding SCTP address arrays. Neither address
   form supplies a default for the other.
-- **Inbound local port:** the port of the listener selected by `listener_id`.
-  The primary TCP listener uses bootstrap `listen_port`, default **3868**.
-  Additional TCP and SCTP listener maps also default their `port` to **3868**.
-  An explicitly configured listener port overrides that default.
-- **Outbound local/source port:** an **OS-selected ephemeral port**, for both
-  TCP and SCTP; it does **not** default to 2001. There is no supported peer
-  `local_port` field. Outbound `port` is the **remote destination port**, is
-  required and has no default; inbound peers must omit it.
+- **Inbound local port:** required `local_port` from 1 through 65535.
+- **Outbound local/source port:** required `local_port` from 0 through 65535;
+  0 requests an OS-selected ephemeral port. Outbound `port` is the remote
+  destination port, is required and has no default; inbound peers omit it.
 
 `peers[].enabled` is an optional per-peer administrative setting. Omitting it
 preserves legacy behavior and normalizes to `true`; it is valid across supported
@@ -263,36 +254,17 @@ Cx-only meaning of `cx_transit`. Changing it is a warm, revision-retiring F10
 update. Upgrade class: rolling restart; remove the flag before downgrading to a
 version that does not recognize it.
 
-Peer IDs are exact and unique; Origin-Host duplicates are case-insensitive.
-Shared remote IP addresses remain allowed, but inbound peers require distinct
-compatible catalogue endpoints. An inbound peer's `bind_device` must match the
-listener's `device`; when either is absent, both must be absent. This also
-applies when inferring a legacy endpoint. Primary TCP is `tcp-primary`;
-additional listener maps may specify nonempty binary `id`, otherwise their IDs are
-`tcp-N`/`sctp-N` by list position. Duplicate IDs and overlapping binds reject
-bootstrap. Different transports may share a numeric port.
+Peer IDs are exact and unique; Diameter host duplicates are case-insensitive.
+Shared remote IP addresses are allowed, but inbound peers require exclusive
+local endpoints. Overlapping inbound binds, including wildcard overlaps, reject
+the candidate. Different transports may share a numeric port. There is no
+listener assignment or legacy endpoint import.
 
-Schema-1 imports use the cold `legacy_inbound_listener_map`, or infer an
-endpoint only when exactly one compatible endpoint exists and no other peer
-claims it. Shared or ambiguous legacy assignments require explicit cold
-migration and coordinated remote endpoint changes. Schema-2 documents retain
-resolved `listener_id` values and ignore import mappings.
-
-A schema-1 through schema-5 last-known-good must have a valid version and
-digest. Migration assigns a new version and attempts schema-6 promotion after
-successful startup; fallback never rewrites primary. `config.migrated` records
-conversions without implying activation. Managed schema-1 primaries and their referenced history
-are also digest-validated and migrated together during startup. The cold
-listener map is applied independently to each schema-1 source; successful
-startup publishes schema-6 current and retained history at new versions above
-the managed versions. Remote endpoint changes still require coordinated cold
-migration; this is not a warm conversion.
-
-The pure `opendsc_config` decode/read functions accept an optional explicit
-context argument carrying the validated bootstrap catalogue and import map.
-Without context, inbound documents fail explicitly rather than guessing an
-assignment. JSON and binary-key objects use the same schema; diagnostics carry
-bounded field/index/reason codes, not paths, raw entries or values.
+The pure `opendsc_config` decode/read functions accept JSON and binary-key
+objects through the same schema. Diagnostics carry bounded field/index/reason
+codes, not paths, raw entries or values. Stored history and last-known-good
+documents require valid version and digest metadata; fallback never rewrites
+the damaged primary.
 
 An invalid primary or unavailable SCTP capability can fall back to a validated
 last-known-good copy; neither usable source causes startup failure, not empty
@@ -407,14 +379,14 @@ service. Never place subscriber data in examples or log predicate literals.
 <!-- example: illustrative; reason: synthetic startup route shape; does not replace the inbound-only shipped peer file -->
 ```json
 {
-  "schema_version": 6,
+  "schema_version": 1,
   "peers": [
     {"id": "test-hss", "diameter_host": "hss.example.net",
      "diameter_realm": "example.net", "direction": "outbound",
-     "address": "127.0.0.1", "local_address": "127.0.0.1", "port": 13869},
+     "address": "127.0.0.1", "local_address": "127.0.0.1", "local_port": 0, "port": 13869},
     {"id": "test-hss-backup", "diameter_host": "hss-backup.example.net",
      "diameter_realm": "example.net", "direction": "outbound",
-     "address": "127.0.0.1", "local_address": "127.0.0.1", "port": 13870}
+     "address": "127.0.0.1", "local_address": "127.0.0.1", "local_port": 0, "port": 13870}
   ],
   "roles": [],
   "partners": [],
@@ -443,31 +415,40 @@ Invalid routes reject the entire candidate with bounded field/index/reason
 diagnostics; the strict manager does not retain a partially valid source.
 Startup selects a coherent primary, seed or last-known-good document.
 Editing the external seed does not change running service state or override
-an existing managed primary. See the [routing reference](operations/routing.md) for
-Destination-Host precedence, eligibility, weighted selection and failover.
+an existing managed primary. The shipped peer example has an empty
+`management_users` array and therefore starts read-only; provision an
+administrator before expecting runtime mutations. See the
+[routing reference](operations/routing.md) for Destination-Host precedence,
+eligibility, weighted selection and failover.
 
 ## Core runtime configuration API
 
-The local `opendsc_config` manager is the sole mutation authority.
-`apply(ExpectedVersion, Document)` replaces the complete operational document;
-it is not a patch. Supply a JSON binary or equivalent binary-key JSON map.
-`ExpectedVersion` must be the positive current active version. A stale call
-returns `{error, {version_conflict, CurrentVersion}}` before side effects,
-including when the current version is not yet persisted.
+The local `opendsc_config` manager is the sole mutation authority. Its
+authenticated, audited `command/2` path supports schema-1 apply, update and
+rollback; actorless mutation calls and the legacy
+`provision_administrator/2` entry point return `audit_unavailable`. Caller-
+supplied actor maps are not authorization. Management mutation adapters and
+runtime credential-change commands are not yet complete; do not treat them as
+available through HTTP or CLI. Complete-document apply takes a positive
+expected active version and a JSON binary or equivalent binary-key JSON map.
+It is not a patch.
 
-Route changes are hot. Peer changes are warm and may assign only compatible
-exclusive endpoints from the cold listener catalogue. Changing bootstrap
-settings or adding endpoint capacity requires restart. Requests pin one
-committed snapshot and peer-definition revisions across retries; candidate
-resources cannot authorize application traffic before commit.
+Route changes are hot; peer-local endpoint changes are warm. Bootstrap changes
+require restart. Requests pin one committed snapshot and peer-definition
+revisions across retries; candidate resources cannot authorize application
+traffic before commit. SCTP endpoints require a supported OTP build and Linux
+kernel SCTP; bind actual configured local addresses and verify them at the
+socket, not only in the accepted document.
 
-Successful mutation returns `{ok, #{outcome => applied, version => V,
-persisted => Boolean}}`. An applied-but-not-persisted result means running
-state changed: inspect `status/0` rather than retrying blindly. The manager
-retries the latest pending primary/history publication and keeps captured
-startup recovery promotion as a separate obligation. Known compensated warm
-failure reports `rolled_back`; uncertain effects or failed restoration fence
-traffic and stop the node. A caller timeout does not cancel an executing change.
+A successful command returns a correlated result containing
+`{ok, #{outcome => applied, version => V, persisted => Boolean}}`.
+An applied-but-not-persisted result means running state changed: inspect
+`status/0` rather than retrying blindly. The manager retries the latest pending
+primary/history publication and keeps captured startup recovery promotion as
+a separate obligation. Known compensated warm failure reports `rolled_back`;
+uncertain effects or failed restoration fence traffic and stop the node. A
+caller timeout does not cancel an executing change. Focused endpoint, rollback,
+and stale-retry regressions pass; full F10 acceptance is still incomplete.
 
 `snapshot/0` returns `{ok, Snapshot}` for the committed immutable snapshot.
 `status/0` returns `{ok, Status}` with active and persisted versions, source,
@@ -482,11 +463,6 @@ removal or directory sync of reserved temporary files, including files
 rediscovered on restart; unexpected replacements are not deleted. It can
 remain alongside a newer pending publication. No path or filesystem error
 is included in these reasons.
-
-For migrated recovery, `recovery_source_version` records the original legacy
-source for this startup. Initially, `active_version` identifies the newly
-assigned version; subsequent updates can advance it. The recovery provenance
-remains visible until restart, even after primary repair.
 
 `persisted_version` and `config.persisted` describe acknowledged primary,
 history and retention publication; independent recovery or temporary cleanup
@@ -713,21 +689,15 @@ ERROR/ABORT parsing fix (CVE-2026-49759); this project still requires **exact
 OTP 29.1.2**, rebar3 3.28.0, an SCTP-enabled build and Linux SCTP support.
 The minimum is not permission to relax the exact toolchain pin.
 
-F8 supersedes F1's optional outbound/forbidden inbound `local_address` rule:
-add an explicit local side to every peer, matching its actual listener or
-outbound bind. TCP uses scalar addresses; SCTP may use either scalars or
-equal-length one/two-address arrays, never both forms for one side. Current
-schema-3 inbound peers also need their exclusive `listener_id`. With F10,
-invalid entries reject the whole document; the old skip-invalid-entry policy
-is historical, not a current migration fallback. Coordinate listener,
-address and remote endpoint changes before activating migrated peers.
+F10 requires an explicit local address and port for every peer. TCP uses
+scalar addresses; SCTP may use either scalars or equal-length one/two-address
+arrays, never both forms for one side. Invalid entries reject the entire
+document; the old skip-invalid-entry policy is not a migration fallback.
 
-## Schema 3 policy foundation (F12, incomplete)
+## Policy foundation (F12, incomplete)
 
-Schema 3 adds optional `roles` and `partners` arrays; both default to empty.
-This section records the schema-3 policy format introduced by F12. Schema 6 is
-the current operational format; schemas 1-5 migrate to it, preserving their
-policy data and converting legacy peer identity keys as documented above.
+The optional `roles` and `partners` arrays default to empty in the current
+schema. Obsolete development formats are not migrated.
 Bootstrap settings, including `incoming_maxlen`, remain separate from this
 operational JSON.
 
@@ -776,7 +746,7 @@ and synchronized audit remain separate required startup gates.
 
 | Parameter | Source | Type/default | Validation | Change class |
 |---|---|---|---|---|
-| management_users | Operational schema 5 required; schema 6 optional | Array; empty before provisioning | Unique user IDs; nonempty authority retains an enabled administrator with an active token | hot |
+| management_users | Operational schema 1 | Optional array; default empty | Unique user IDs; nonempty authority retains an enabled administrator with an active token | hot |
 | user_id | Each user | UTF-8 string | 1-128 bytes, no ASCII control characters | hot |
 | role | Each user | Required enum | viewer, operator, administrator; unrelated to Diameter relay/proxy roles | hot |
 | enabled | Each user | Required boolean | Disabled users cannot authenticate or authorize cached identities | hot |
@@ -785,69 +755,46 @@ and synchronized audit remain separate required startup gates.
 | token_digest | Each token | Required string | Lowercase, 64-character SHA-256 digest; no raw credential is persisted | hot |
 | created_at, revoked_at | Each token | Unix seconds; revocation optional | Nonnegative integers; revocation cannot predate creation; a revoked token cannot authenticate | hot |
 
-Schemas 1-3 predate the schema-4 backend array. Schema-4 contents and
-historical hashes are not rewritten simply by installing F15. Schema 5 adds
-required credential authority. Schema 6 renames peer identities to
-`diameter_host` and `diameter_realm`, while retaining management authority
-when present. Schemas 1-4 reject `management_users`; schema 5 requires it and
-schema 6 preserves it when present.
-Provisioned authority cannot be cleared, disabled or demoted to remove its
-final active administrator, including through complete candidate replacement
-or rollback.
+The current fresh-install format is schema 1. Unsupported or obsolete
+development formats are rejected, not migrated. A nonempty credential authority
+must retain an enabled administrator with an unrevoked token; an empty
+authority is valid but read-only.
 
-`opendsc_config:provision_administrator/2` is a trusted **local** bootstrap
-operation, not a REST operation. It requires the current configuration version
-and a user ID, succeeds only while authority is empty, generates a 256-bit
-opaque token and returns it exactly once. Invoke it only from a trusted local
-bootstrap program using a protected output channel that saves the token to a
-new, exclusively created mode-0600 file; do not invoke it interactively, print
-its result, or place tokens in shell arguments, command history or logs.
-Preserve the returned `persisted` flag and inspect F10 status after a timeout
-instead of blindly retrying. No unauthenticated bootstrap REST route,
-default credential or recoverable server-side secret exists.
+Provision the first administrator in the protected initial seed before
+starting the node. Generate 32 cryptographically random bytes offline, encode
+them as unpadded URL-safe base64, and store the encoded token in a newly
+created, service-account-owned mode-0600 file. Compute lowercase SHA-256 over
+the encoded token bytes and put only that digest in the seed's `token_digest`.
+The seed's `management_users` entry requires `user_id`, `role`
+(`administrator`), `enabled` (`true`) and `tokens`; each token requires a
+unique `token_id`, `token_digest` and Unix-second `created_at`. Protect the
+seed as described above. Use an offline program that writes the token directly
+to its protected file; do not print it or put it in command arguments, shell
+history, logs or source control. No default credential exists.
 
-`authenticate/1` returns user ID, token ID and current role, never a digest.
-`management_users/0` returns versioned user identities/roles/enabled states,
-without token records; its management endpoint must require administrator
-authorization. `update/3` accepts only trusted in-process authenticated identity
-context, never client-supplied actor fields. The manager rechecks current role,
-enabled state and revocation atomically rather than trusting a cached role.
-Its documented credential operations create, rotate, revoke, change roles or
-enabled states. Administrator resource replacements preserve all unedited
-fields and private credentials without an export/reapply round trip.
+This procedure is for initial installation, not an upgrade or credential
+reset. Existing managed primary/history/LKG state is never silently replaced
+from the seed; unsupported earlier development formats are rejected rather
+than migrated. Back up the credential file separately from configuration
+artifacts and restrict it to the service account.
 
-Rotation atomically revokes the previous credential and generates a new token.
-Only one-way digests, token IDs and timestamps enter version history. Except
-for trusted local first provisioning, the management boundary must deliver
-issuance/rotation secrets only once over authenticated administrator TLS after
-the required audit barriers; the CLI must save them exclusively to a new
-mode-0600 file, never stdout or stderr. No listener or such delivery path is
-enabled by the credential foundation alone.
+The native audited command path is required for subsequent apply, update and
+rollback. Runtime credential-change commands and management mutation adapters
+are not yet complete. `opendsc_config:provision_administrator/2` and actorless
+manager calls remain blocked with `audit_unavailable`; an actor map or direct
+manager call is not authorization. The management listener is a separate TLS
+deployment setting and is not enabled by the Erlang core.
 
-`rollback/3` performs role-aware rollback inside F10. An operator can roll back
-only when normalized credential authority is unchanged; restoration of users,
-roles, enabled states, digests or revocation requires a current administrator.
-Revoked tokens and cached roles do not authorize a rollback. Trusted local
-`rollback/2` is retained; both forms preserve the administrator invariant.
+`authenticate/1` returns the authenticated user ID, token ID and role, never
+the digest. `management_users/0` returns versioned user identities, roles and
+enabled states without token records. Exports and public snapshots are
+redacted views, not complete replacement candidates.
 
-Configuration exports, public runtime snapshots, supervised-child views and
-process-status diagnostics omit all credential authority. Schema-5 exports
-are therefore **redacted views, not complete replacement candidates**.
-Use manager-owned updates for online edits, not a redacted export passed to
-`apply/2`.
-
-Encrypted F11 backups deliberately preserve the complete private authority,
-including history, digests, roles and revocations, so a schema-6 restore restores
-access exactly as of the selected backup. F10 contributes no raw tokens;
-operators must retain protected token files outside the backup sources. Backup metadata
-and encrypted artifact bytes disclose neither tokens nor digests. Treat restore
-as an administrator authority change: it can revive formerly revoked tokens
-and roles, so rotate affected credentials after recovery if necessary.
-Existing F11 restore remains offline-only; this foundation does not introduce
-an online restore bypass. A pre-provisioning/legacy backup contains no management
-authority: keep the listener disabled and securely provision a new first
-administrator before enabling access. It must not be used as an online update
-to clear an already-provisioned authority.
+Encrypted F11 backups preserve private authority, including digests, roles and
+revocations, but not raw tokens. Store token files separately and protect
+backup keys. An offline restore can revive revoked credentials and roles;
+review and rotate affected credentials once audited mutations are available.
+Do not use a backup with empty authority as an online way to clear users.
 
 ### F15 cold management listener bootstrap
 
@@ -970,3 +917,28 @@ Topology-hiding has no documented F14 provider/schema yet: its authenticated
 read and administrator-only versioned/audited change return
 `unsupported_capability`, with no invented policies or accepted update.
 The CLI, deployed-release parity and complete F15 acceptance remain pending.
+
+## Audit sequence state
+
+The unfinished F10 audit integration requires a protected
+`audit-sequence.json` in `config_state_dir`. For a **verified fresh
+installation only**, with all OpenDSC instances and audit owners stopped,
+the deployment operator can call
+`opendsc_config_store:provision_audit_sequence(StateDir, ReleaseRoot)` in a
+trusted Erlang environment as the service account. Both arguments are
+absolute paths; `ReleaseRoot` is the OpenDSC application directory returned
+by `code:lib_dir(opendsc)`. Check for `ok`; an error is not successful
+provisioning. The operator must independently verify that no prior audit
+sequence exists: an empty journal or missing file is not proof of freshness.
+
+Preserve the counter across restarts. F11's configuration inventory does not
+include it; do not add it as an external backup file or restore an older
+counter. If the file is missing, corrupt, uncertain or older than retained
+audit history, audit admission fails closed; do not reinitialize it as a repair.
+Recovery from lost or rolled-back sequence state remains unresolved. F10
+mutation admission and full deployment acceptance remain incomplete.
+
+An in-flight sequence operation may outlive the audit owner or application
+stop. While it remains blocked, audit recovery and fresh provisioning fail
+closed. Do not terminate its guard or reset the counter to restore availability;
+investigate the underlying storage failure.

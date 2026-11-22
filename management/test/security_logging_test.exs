@@ -57,7 +57,8 @@ defmodule OpenDSC.Management.SecurityLoggingTest do
                  do: {:error, :synthetic_journal_failure},
                  else: :ok
              end,
-             recover: fn _ -> {:ok, []} end
+             recover: fn _ -> {:ok, []} end,
+             sequence: OpenDSC.Management.TestServices.audit_sequence()
            }
          ]}
     })

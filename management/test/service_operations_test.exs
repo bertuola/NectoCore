@@ -27,7 +27,7 @@ defmodule OpenDSC.Management.ServiceOperationsTest do
 
     assert JSON.decode!(reply.resp_body) == %{
              "version" => 2,
-             "configuration" => %{"schema_version" => 6, "peers" => [], "routes" => []}
+             "configuration" => %{"schema_version" => 1, "peers" => [], "routes" => []}
            }
 
     refute reply.resp_body =~ "private-digest"
@@ -79,7 +79,7 @@ defmodule OpenDSC.Management.ServiceOperationsTest do
 
     for document <- [
           %{"schema_version" => false, "peers" => []},
-          %{"schema_version" => 6, "peers" => %{}}
+          %{"schema_version" => 1, "peers" => %{}}
         ] do
       set({:export, 2}, {:ok, JSON.encode!(document)})
       assert request(:get, "/v1/configuration/versions/2").status == 500

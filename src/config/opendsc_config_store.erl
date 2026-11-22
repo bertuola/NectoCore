@@ -9,8 +9,7 @@ The caller serializes all writers; this module owns no live configuration.
 | --- | --- | --- | --- | --- | --- | --- |
 | peers_file | bootstrap | Nonempty filesystem path | required | Nonempty path without NUL; unreadable or invalid sources fail explicitly | cold | startup failure |
 | config_state_dir | bootstrap | Absolute filesystem path | required | Private absolute directory outside release artifacts; no NUL | cold | startup failure |
-| backends | peer_file | Array of backend bindings | [] on migration | Schema 4 and later; each binding names one existing backend module, local identity, application IDs and bounded callback/duplicate policy | cold | document rejection |
-| management_users | peer_file | Array of credential records | [] | Schema 5 required; schema 6 optional; unique IDs/digests, explicit roles, retain an enabled administrator | hot | document rejection |
+| peers[].local_identity | peer_file | Diameter identity | primary identity | Existing primary or backend-hosted identity; changing an existing peer assignment is cold | warm/cold | document rejection |
 | peers[].diameter_host | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot; duplicate hosts are case-insensitive | warm | document rejection |
 | peers[].diameter_realm | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | warm | document rejection |
 | peers[].transport | peer_file | Enum | tcp | tcp or sctp | warm | document rejection |
@@ -30,7 +29,10 @@ The caller serializes all writers; this module owns no live configuration.
     load_seed/1,
     load_primary/1,
     load_last_known_good/1,
-    load_version/2
+    load_version/2,
+    provision_audit_sequence/2,
+    open_audit_sequence/3,
+    reserve_audit_sequence/2
 ]).
 -ifdef(TEST).
 -export([with_io_test_hook/2]).
@@ -38,6 +40,140 @@ The caller serializes all writers; this module owns no live configuration.
 
 -define(HOOK_KEY, {?MODULE, io_test_hook}).
 -define(CHUNK, 65536).
+
+-doc """
+Provision the audit sequence for a verified fresh installation only, while the
+audit owner is stopped. Never use this to replace missing or restored state.
+The deployment operator is responsible for ensuring no prior audit sequence
+exists. Introduced in 0.1.0.
+""".
+-spec provision_audit_sequence(file:filename_all(), file:filename_all()) -> ok | {error, map()}.
+provision_audit_sequence(Directory, Release) ->
+    case
+        {
+            whereis(opendsc_audit),
+            whereis(opendsc_audit_sequence_guard),
+            audit_sequence_context(Directory, Release)
+        }
+    of
+        {undefined, undefined, {ok, #{audit_sequence_identity := missing} = Store}} ->
+            provision_audit_sequence_file(Store);
+        {undefined, undefined, {ok, _}} ->
+            {error, #{reason => audit_sequence_exists}};
+        {undefined, undefined, {error, _} = Error} ->
+            Error;
+        _ ->
+            {error, #{reason => audit_owner_active}}
+    end.
+
+-doc """
+Open an already provisioned audit sequence, refusing a missing, invalid or
+older-than-journal high-water mark. The caller serializes all access.
+Introduced in 0.1.0.
+""".
+-spec open_audit_sequence(file:filename_all(), file:filename_all(), non_neg_integer()) ->
+    {ok, non_neg_integer(), map()} | {error, map()}.
+open_audit_sequence(Directory, Release, JournalHigh) when
+    is_integer(JournalHigh), JournalHigh >= 0
+->
+    case audit_sequence_context(Directory, Release) of
+        {ok, #{audit_sequence_identity := missing}} ->
+            {error, #{reason => audit_sequence_missing}};
+        {ok, #{audit_sequence_identity := #file_info{size = Size}}} when Size > 1024 ->
+            {error, #{reason => invalid_audit_sequence}};
+        {ok, #{audit_sequence := Path, audit_sequence_identity := Info} = Store} ->
+            case sync_directory(Store, audit_sequence, 0, Directory) of
+                ok ->
+                    case read_target(Store, audit_sequence, Path, Info) of
+                        {ok, Bytes} -> read_audit_sequence(Bytes, JournalHigh, Store);
+                        {error, _} = Error -> Error
+                    end;
+                {error, _} = Error ->
+                    Error
+            end;
+        {error, _} = Error ->
+            Error
+    end;
+open_audit_sequence(_, _, _) ->
+    {error, #{reason => invalid_audit_sequence}}.
+
+-doc """
+Durably reserve the next sequence before its audit write. A failure must stop
+admission until the store is reopened and recovered. Introduced in 0.1.0.
+""".
+-spec reserve_audit_sequence(map(), pos_integer()) -> {ok, map()} | {error, map()}.
+reserve_audit_sequence(
+    #{audit_high_water := Previous, audit_sequence := Path} = Store, Sequence
+) when
+    is_integer(Sequence), Sequence =:= Previous + 1
+->
+    case write_target(Store, audit_sequence, Sequence, Path, audit_sequence_bytes(Sequence)) of
+        {ok, Next} -> {ok, Next#{audit_high_water => Sequence}};
+        {error, Reason, _} -> {error, Reason}
+    end;
+reserve_audit_sequence(_, _) ->
+    {error, #{reason => invalid_audit_sequence}}.
+
+audit_sequence_context(Directory, Release) when is_list(Directory); is_binary(Directory) ->
+    Path = filename:join(Directory, "audit-sequence.json"),
+    case opendsc_alarm_history_path:validate(Path, Release) of
+        ok ->
+            case {directory_info(Directory), target_initial_info(Path)} of
+                {{ok, Parent}, {ok, Target}} ->
+                    {ok, #{
+                        audit_sequence => Path,
+                        audit_sequence_identity => Target,
+                        state_identity => directory_identity_info(Parent)
+                    }};
+                _ ->
+                    {error, #{reason => inaccessible}}
+            end;
+        {error, Reason} ->
+            {error, #{reason => Reason}}
+    end;
+audit_sequence_context(_, _) ->
+    {error, #{reason => invalid_path}}.
+
+provision_audit_sequence_file(#{audit_sequence := Path} = Store) ->
+    Parent = filename:dirname(Path),
+    case parent_identity(Store, audit_sequence, Parent) of
+        ok ->
+            case file:open(Path, [write, raw, binary, exclusive]) of
+                {ok, File} ->
+                    Result = run_steps([
+                        fun() -> file:change_mode(Path, 8#600) end,
+                        fun() -> file:write(File, audit_sequence_bytes(0)) end,
+                        fun() -> file:sync(File) end
+                    ]),
+                    Close = file:close(File),
+                    case {Result, Close} of
+                        {ok, ok} -> sync_directory(Store, audit_sequence, 0, Parent);
+                        {{error, Reason}, _} -> {error, reason_map(Reason)};
+                        {_, {error, Reason}} -> {error, reason_map(Reason)}
+                    end;
+                {error, Reason} ->
+                    {error, reason_map(Reason)}
+            end;
+        {error, _} = Error ->
+            Error
+    end.
+
+audit_sequence_bytes(Sequence) ->
+    Content = #{<<"format">> => 1, <<"high_water">> => Sequence},
+    canonical(Content#{<<"sha256">> => digest(Content)}).
+
+read_audit_sequence(Bytes, JournalHigh, Store) ->
+    case decode_document(Bytes) of
+        {ok, #{<<"format">> := 1, <<"high_water">> := High, <<"sha256">> := Hash} = Document} when
+            is_integer(High), High >= JournalHigh, map_size(Document) =:= 3
+        ->
+            case Hash =:= digest(maps:remove(<<"sha256">>, Document)) of
+                true -> {ok, High, Store#{audit_high_water => High}};
+                false -> {error, #{reason => invalid_audit_sequence}}
+            end;
+        _ ->
+            {error, #{reason => invalid_audit_sequence}}
+    end.
 
 -doc "Validate and retain a private primary/state directory context; create only the managed versions directory. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec prepare(map()) -> {ok, map()} | {error, map()}.
@@ -85,7 +221,7 @@ document(Version, #{schema_version := Schema, peers := Peers, routes := Routes} 
     Version > 0,
     is_list(Peers),
     is_list(Routes),
-    (Schema =:= 6)
+    (Schema =:= 1)
 ->
     JsonOperational = operational_json(Operational),
     Content = JsonOperational#{<<"version">> => Version},
@@ -207,7 +343,7 @@ preserve_durability(Reason, false) ->
 -spec promote(map(), map()) -> {ok, map()} | {error, map(), map()}.
 promote(Store, Document) when is_map(Store), is_map(Document) ->
     case
-        (verify(Document, stored) =:= ok orelse valid_legacy_managed(Document)) andalso
+        verify(Document, stored) =:= ok andalso
             not maps:is_key(<<"history">>, Document)
     of
         true ->
@@ -255,7 +391,7 @@ deleted. Introduced in 0.1.0. Unreleased F10 addition.
 cleanup(Store) when is_map(Store) ->
     cleanup_temporaries(Store, [version, primary, lkg]).
 
--doc "Load and validate the primary as an external schema-2 seed without modifying it. Introduced in 0.1.0. Unreleased F10 addition.".
+-doc "Load and validate the primary as an external schema-1 seed without modifying it. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec load_seed(map()) -> {ok, map()} | {error, map()}.
 load_seed(Store) when is_map(Store) ->
     case read_target(Store, primary, maps:get(primary, Store), maps:get(primary_identity, Store)) of
@@ -275,7 +411,7 @@ load_seed(Store) when is_map(Store) ->
 load_seed(_) ->
     {error, #{reason => invalid_store}}.
 
--doc "Load the primary and exactly its manifest-referenced immutable versions; digest-verified managed schema-1 sources are returned for explicit startup migration and orphan files are ignored. Introduced in 0.1.0. Unreleased F10 addition.".
+-doc "Load the primary and exactly its manifest-referenced immutable schema-1 versions; orphan files are ignored. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec load_primary(map()) -> {ok, map(), [map()]} | {error, map()}.
 load_primary(Store) when is_map(Store) ->
     case read_target(Store, primary, maps:get(primary, Store), maps:get(primary_identity, Store)) of
@@ -292,7 +428,7 @@ load_primary(Store) when is_map(Store) ->
 load_primary(_) ->
     {error, #{reason => invalid_store}}.
 
--doc "Load and verify the independent last-known-good version, including a digest-verified schema-1 source for migration, without touching the primary. Introduced in 0.1.0. Unreleased F10 addition.".
+-doc "Load and verify the independent last-known-good version without touching the primary. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec load_last_known_good(map()) -> {ok, map()} | {error, map()}.
 load_last_known_good(Store) when is_map(Store) ->
     case
@@ -305,8 +441,7 @@ load_last_known_good(Store) when is_map(Store) ->
                 {ok, Document} ->
                     case
                         not maps:is_key(<<"history">>, Document) andalso
-                            (verify(Document, stored) =:= ok orelse
-                                valid_legacy_recovery(Document))
+                            verify(Document, stored) =:= ok
                     of
                         true -> {ok, Document};
                         false -> {error, #{reason => invalid_last_known_good}}
@@ -809,74 +944,29 @@ digest(Content) ->
     binary:encode_hex(crypto:hash(sha256, canonical(Content)), lowercase).
 
 valid_operational_document(Document) ->
-    Allowed = [
-        <<"schema_version">>,
-        <<"version">>,
-        <<"history">>,
-        <<"sha256">>,
-        <<"peers">>,
-        <<"routes">>,
-        <<"default_route">>,
-        <<"sctp_parameter_sets">>,
-        <<"partners">>,
-        <<"roles">>,
-        <<"backends">>,
-        <<"management_users">>
-    ],
-    SchemaVersion = maps:get(<<"schema_version">>, Document, 1),
-    F12FieldsValid =
-        case SchemaVersion of
-            Version when Version >= 3 ->
-                valid_object_list(maps:get(<<"partners">>, Document, invalid)) andalso
-                    valid_object_list(maps:get(<<"roles">>, Document, invalid));
-            _ ->
-                not maps:is_key(<<"partners">>, Document) andalso
-                    not maps:is_key(<<"roles">>, Document)
-        end,
-    F13FieldsValid =
-        case SchemaVersion of
-            V when V >= 4 -> valid_object_list(maps:get(<<"backends">>, Document, invalid));
-            _ -> not maps:is_key(<<"backends">>, Document)
-        end,
-    F15FieldsValid =
-        case SchemaVersion of
-            5 ->
-                case
-                    opendsc_config_credentials:decode(
-                        maps:get(<<"management_users">>, Document, invalid)
-                    )
-                of
-                    {ok, _} -> true;
-                    {error, _} -> false
-                end;
-            6 ->
-                case maps:find(<<"management_users">>, Document) of
-                    error ->
-                        true;
-                    {ok, Users} ->
-                        case opendsc_config_credentials:decode(Users) of
-                            {ok, _} -> true;
-                            {error, _} -> false
-                        end
-                end;
-            _ ->
-                not maps:is_key(<<"management_users">>, Document)
-        end,
-    lists:all(fun(Key) -> lists:member(Key, Allowed) end, maps:keys(Document)) andalso
-        lists:all(fun json_object/1, [Document]) andalso
-        lists:member(SchemaVersion, [1, 2, 3, 4, 5, 6]) andalso
-        is_list(maps:get(<<"peers">>, Document, invalid)) andalso
-        lists:all(fun is_map/1, maps:get(<<"peers">>, Document, [])) andalso
-        is_list(maps:get(<<"routes">>, Document, [])) andalso
-        is_map(maps:get(<<"sctp_parameter_sets">>, Document, #{})) andalso
-        F12FieldsValid andalso
-        F13FieldsValid andalso
-        F15FieldsValid.
+    Peers = maps:get(<<"peers">>, Document, invalid),
+    json_object(Document) andalso is_list(Peers) andalso
+        lists:all(fun valid_peer_identity/1, Peers) andalso
+        valid_operational_without_bootstrap_identity(Document, Peers).
 
-valid_object_list(Values) when is_list(Values) ->
-    lists:all(fun is_map/1, Values);
-valid_object_list(_) ->
+valid_peer_identity(Peer) when is_map(Peer) ->
+    case maps:find(<<"local_identity">>, Peer) of
+        {ok, Identity} -> opendsc_config_schema:valid_identity(Identity);
+        error -> true
+    end;
+valid_peer_identity(_) ->
     false.
+
+%% The bootstrap identity is not available in the store. Validate its syntax
+%% here; the manager validates ownership against bootstrap during decoding.
+valid_operational_without_bootstrap_identity(Document, Peers) ->
+    Shape = Document#{
+        <<"peers">> => [maps:remove(<<"local_identity">>, Peer) || Peer <- Peers]
+    },
+    case opendsc_config_schema:decode(Shape, #{source => stored}) of
+        {ok, _, _} -> true;
+        {error, _} -> false
+    end.
 
 json_object(Value) when is_map(Value) ->
     lists:all(
@@ -902,7 +992,7 @@ stored_document(Document) ->
     Content = maps:without([<<"history">>, <<"sha256">>], Document),
     case
         valid_operational_document(Document) andalso
-            lists:member(maps:get(<<"schema_version">>, Document, undefined), [4, 5, 6]) andalso
+            maps:get(<<"schema_version">>, Document, undefined) =:= 1 andalso
             is_integer(Version) andalso Version > 0 andalso
             valid_digest(Digest) andalso Digest =:= digest(Content) andalso
             valid_manifest_optional(Document, Version, Digest)
@@ -912,26 +1002,7 @@ stored_document(Document) ->
     end.
 
 valid_stored_source(Document) ->
-    verify(Document, stored) =:= ok orelse valid_legacy_managed(Document).
-
-valid_legacy_managed(Document) ->
-    Version = maps:get(<<"version">>, Document, invalid),
-    Digest = maps:get(<<"sha256">>, Document, invalid),
-    Content = maps:without([<<"history">>, <<"sha256">>], Document),
-    valid_operational_document(Document) andalso
-        lists:member(maps:get(<<"schema_version">>, Document, 1), [1, 2, 3]) andalso
-        is_integer(Version) andalso Version > 0 andalso
-        valid_digest(Digest) andalso Digest =:= digest(Content) andalso
-        valid_manifest_optional(Document, Version, Digest).
-
-valid_legacy_recovery(Document) ->
-    Version = maps:get(<<"version">>, Document, invalid),
-    Digest = maps:get(<<"sha256">>, Document, invalid),
-    Content = maps:without([<<"history">>, <<"sha256">>], Document),
-    valid_operational_document(Document) andalso
-        lists:member(maps:get(<<"schema_version">>, Document, 1), [1, 2, 3]) andalso
-        is_integer(Version) andalso Version > 0 andalso
-        valid_digest(Digest) andalso Digest =:= digest(Content).
+    verify(Document, stored) =:= ok.
 
 valid_manifest_optional(Document, Version, Digest) ->
     case maps:find(<<"history">>, Document) of
@@ -1360,6 +1431,8 @@ target_identity(Store, primary, _) ->
     maps:get(primary_identity, Store);
 target_identity(Store, lkg, _) ->
     maps:get(lkg_identity, Store);
+target_identity(Store, audit_sequence, _) ->
+    maps:get(audit_sequence_identity, Store);
 target_identity(Store, version, Version) ->
     maps:get(Version, maps:get(version_identities, Store), missing).
 
@@ -1367,6 +1440,8 @@ set_target_identity(Store, primary, _, Info) ->
     Store#{primary_identity => Info};
 set_target_identity(Store, lkg, _, Info) ->
     Store#{lkg_identity => Info};
+set_target_identity(Store, audit_sequence, _, Info) ->
+    Store#{audit_sequence_identity => Info};
 set_target_identity(Store, version, Version, Info) ->
     Store#{version_identities => (maps:get(version_identities, Store))#{Version => Info}}.
 
@@ -1375,7 +1450,9 @@ mark_pending(Store, version, Version) ->
 mark_pending(Store, primary, _) ->
     Store#{pending_primary_uncertain => true};
 mark_pending(Store, lkg, _) ->
-    Store#{pending_lkg_uncertain => true}.
+    Store#{pending_lkg_uncertain => true};
+mark_pending(Store, audit_sequence, _) ->
+    Store#{pending_audit_sequence_uncertain => true}.
 
 clear_pending(Store, Kind, _) ->
     clear_directory_uncertainty(Store, Kind).
@@ -1390,12 +1467,16 @@ clear_directory_uncertainty(Store, primary) ->
     Store#{pending_primary_uncertain => false};
 clear_directory_uncertainty(Store, lkg) ->
     Store#{pending_lkg_uncertain => false};
+clear_directory_uncertainty(Store, audit_sequence) ->
+    Store#{pending_audit_sequence_uncertain => false};
 clear_directory_uncertainty(Store, _) ->
     Store.
 
 parent_identity(Store, primary, Parent) ->
     match_directory(Parent, maps:get(primary_parent_identity, Store));
 parent_identity(Store, lkg, Parent) ->
+    match_directory(Parent, maps:get(state_identity, Store));
+parent_identity(Store, audit_sequence, Parent) ->
     match_directory(Parent, maps:get(state_identity, Store));
 parent_identity(Store, version, Parent) ->
     match_directory(Parent, maps:get(versions_identity, Store));
@@ -1710,6 +1791,7 @@ directory_steps(startup) ->
 
 directory_identity(Store, primary) -> maps:get(primary_parent_identity, Store);
 directory_identity(Store, lkg) -> maps:get(state_identity, Store);
+directory_identity(Store, audit_sequence) -> maps:get(state_identity, Store);
 directory_identity(Store, version) -> maps:get(versions_identity, Store);
 directory_identity(Store, cleanup) -> maps:get(versions_identity, Store).
 

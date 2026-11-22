@@ -6,13 +6,15 @@
 
 **Created**: 2026-11-10
 
-**Status**: Core implementation tasks complete; required local acceptance and ordered repository gates remain open; external interoperability is optional; F10 is not accepted or deployable
+**Status**: The peer-local revision is partially implemented; F10 acceptance
+remains open. No particular operational schema number is required by this
+specification. The current development implementation uses schema 1.
 
 **Input**: User description: "Allow operational configuration (peers, routing
 table, and later policies and backends) to be changed at run time without
 restarting the node." Validate, prepare, apply and atomically persist through
 one owner; compensate failed apply, distinguish applied-but-not-persisted
-changes, keep version history, support rollback, migrate schemas and recover
+changes, keep version history, support rollback and recover
 from last-known-good at startup. The refinement record is
 [F10](../../docs/increments/F10.md).
 
@@ -44,6 +46,31 @@ from last-known-good at startup. The refinement record is
   IP address set and port, not an accepted socket. Each endpoint serves at
   most one configured inbound peer. Existing shared-endpoint deployments
   require explicit endpoint mapping and remote-peer reconfiguration.
+
+### Session 2026-11-22
+
+- Q: Where are local endpoints configured? A: Each inbound and outbound peer
+  carries its local address or address set and `local_port` in the operational
+  document. Outbound `local_port` may be 0 to request an ephemeral source port;
+  its existing `port` continues to mean the remote destination port.
+- Q: May inbound peers share an endpoint? A: No. Preserve dedicated inbound
+  endpoints and independent peer teardown.
+- Q: What happens to existing configurations and endpoint changes? A: Support
+  and migrate existing configurations, and apply per-peer endpoint changes
+  warmly without a node restart. **Superseded:** the later first-deployment
+  decision below removes the migration requirement.
+- Q: Is an older deployment to be migrated or downgraded to? A: No. This is
+  the first implementation and starts from scratch. Pre-release data and
+  binaries are not supported upgrade or downgrade targets. Warm endpoint
+  changes and dedicated inbound endpoints remain required.
+- Q: Must the first implementation reset its operational schema to 1? A: No.
+  The earlier schema-1 mandate is withdrawn. The implementation's current
+  choice of 1 is not a feature requirement, nor does its removal authorize
+  automatic migration or alteration of existing data.
+- Q: How is the first administrator established? A: Pre-provision an enabled
+  administrator and credential record in the protected initial configuration.
+  An empty authority may start but remains read-only; there is no unaudited
+  runtime first-administrator shortcut.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -79,8 +106,8 @@ requests each use exactly one complete configuration version.
 An operator adds, replaces or removes a peer without a node restart. Removal
 is graceful. A partially failed operation restores the previous configuration
 and transport intent rather than leaving half of a change installed.
-Inbound additions select an unused endpoint from the cold bootstrap listener
-catalogue; increasing that catalogue requires restart, not a warm peer update.
+Inbound additions define an unused dedicated local endpoint in the peer
+document. Adding or changing that endpoint is a warm peer operation.
 
 **Why this priority**: Peer lifecycle changes must not invalidate routing
 consistency or silently damage other peer connections.
@@ -104,16 +131,27 @@ and verify compensation with the old version still request-visible.
 4. **Given** compensation also fails, **When** the previous state cannot be
    restored, **Then** the node stops fail-closed, emits an explicit restoration
    failure and does not report a successful rollback.
-5. **Given** an unused preconfigured listener endpoint, **When** an inbound
-   peer referring to it is added, **Then** its transport is established
-   without restart and other peers remain usable. Unknown or multiply assigned
-   endpoint references reject the whole candidate without side effects.
+5. **Given** a valid unused local endpoint in an inbound peer definition,
+   **When** that peer is added or its endpoint is changed, **Then** its
+   dedicated transport is established without restart and other peers remain
+   usable. Conflicting inbound endpoints reject the candidate without effects.
 6. **Given** a configured peer, **When** an administrator disables it through
    the version-checked manager operation, **Then** the peer remains in the
    committed configuration with `enabled` false, its active transport is
    retired by OTP, and no new outbound connection or peer-specific inbound
    admission is allowed; its public view reports administrative state disabled
    and live state disconnected. Re-enabling restores normal behavior.
+7. **Given** an outbound peer with a fixed local port or port 0, **When**
+   it connects, **Then** the observed source port is respectively the configured
+   port or an OS-assigned port; its remote destination port is unchanged.
+8. **Given** a warm endpoint replacement whose new local bind fails, **When**
+   compensation succeeds, **Then** the prior endpoint intent and active version
+   are restored and unaffected peers remain usable. Unverifiable restoration
+   instead triggers the existing fail-closed outcome.
+9. **Given** an existing route, peer or mandatory protocol rejection,
+   **When** another peer or route is changed, **Then** the unaffected routing
+   precedence, eligibility, admission and protocol behavior remain as defined
+   by the existing routing and peer features.
 
 ### User Story 3 - Keep service active through persistence failure (Priority: P1)
 
@@ -143,15 +181,15 @@ confirm only current state and its required history become durable.
 ### User Story 4 - Start safely from valid recoverable configuration (Priority: P1)
 
 An operator can restart a node with a damaged primary configuration and
-understand which recovery copy was used. Older supported documents remain
-usable through migration, but no invalid entries are silently discarded.
+understand which recovery copy was used. New installations start from a
+valid operational document; invalid or unsupported inputs are never discarded.
 
 **Why this priority**: A live configuration manager is incomplete without
 honest startup recovery and compatibility behavior.
 
 **Independent Test**: Corrupt the primary file and start from a valid
 last-known-good copy; then invalidate both and verify refusal to start.
-Load supported legacy documents and compare their operational meaning.
+Reject older formats without changing them.
 
 **Acceptance Scenarios**:
 
@@ -161,13 +199,11 @@ Load supported legacy documents and compare their operational meaning.
    and raises a major alarm without scheduling automatic primary repair.
 2. **Given** neither source is valid and usable, **When** startup occurs,
    **Then** the node refuses to start rather than inventing an empty configuration.
-3. **Given** a valid unversioned or supported older-schema document, **When**
-   it is loaded with the required explicit inbound endpoint mapping, **Then**
-   migration preserves identities/routes, adds dedicated endpoint references
-   and records source/target schema versions before normal use. Formerly
-   shared endpoints require the approved one-time cold network migration;
-   ambiguous or missing assignments reject the source, never silently remap it.
-4. **Given** an invalid entry, failed migration or unsupported future schema,
+3. **Given** an unversioned document, an unsupported schema number, or a
+   document with obsolete fields or missing required endpoint fields, **When**
+   it is loaded, **Then** it is rejected explicitly, never converted, partially
+   accepted, overwritten or deleted.
+4. **Given** an invalid entry or unsupported schema,
    **When** a source is loaded, **Then** it is rejected as a whole; fallback
    or startup refusal follows, never skip-and-log partial recovery.
 5. **Given** a persisted runtime change, **When** no successful startup has
@@ -178,6 +214,14 @@ Load supported legacy documents and compare their operational meaning.
    starts successfully or an explicit valid runtime update/rollback is applied
    and persisted, **Then** the recovery condition clears; fallback alone,
    failed changes and unpersisted changes do not clear it.
+7. **Given** the initial release, **When** it is deployed from fresh
+   configuration, **Then** no pre-release binary or data is treated as a
+   supported downgrade target. Future releases must test mixed N/N-1
+   operation and downgrade against the preceding supported release.
+8. **Given** supported partner/role, backend-binding or management-authority
+   sections, **When** a valid document is stored and reloaded, **Then** those
+   sections are preserved. Unsupported sections, transports and unknown
+   fields reject the whole document without modifying the source.
 
 ### User Story 5 - Inspect history and explicitly roll back (Priority: P2)
 
@@ -195,13 +239,39 @@ identifiable history of the rollback.
 
 1. **Given** more than N applied versions, **When** history is inspected,
    **Then** the last N, including active, are retained, and last-known-good
-   remains separately available even outside that window.
+   remains separately available even outside that window. Each applied
+   version is positive and greater than all versions previously known to
+   the node; rejected or compensated changes do not advance the active version.
 2. **Given** a retained configuration, **When** explicit rollback succeeds,
    **Then** its contents become active under a newly assigned version,
    the source version is identified and normal persistence rules apply.
 3. **Given** an unavailable version or currently unusable rollback resources,
    **When** rollback is requested, **Then** it fails explicitly without
    altering the active version or bypassing validation/compensation.
+4. **Given** a configuration mutation or rollback from any interface,
+   **When** audit admission fails, **Then** the action is refused before
+   configuration or transport effects; a successful admission identifies
+   the actor and precedes those effects.
+5. **Given** a protected fresh configuration containing an enabled administrator
+   and active credential, **When** that administrator authenticates, **Then**
+   an authorized mutation can be submitted. With an empty authority, startup
+   may succeed but all runtime mutations, including administrator provisioning,
+   are refused.
+6. **Given** an authenticated command, **When** its current authority is
+   insufficient or its authorization is expired, reused, mismatched or
+   invalidated by audit-owner loss, **Then** it is refused without configuration
+   or transport effects. Denials are audited when the audit service is available.
+7. **Given** a credential or role change, **When** it would leave no enabled
+   administrator with an active credential, **Then** it is rejected without
+   effects. Credential-changing rollback is subject to the same invariant.
+8. **Given** an admitted mutation, **When** its effect has been submitted but
+   its result or audit outcome cannot be confirmed, **Then** any available
+   response reports an uncertain outcome rather than a definite rejection;
+   a lost response is also uncertain and the effect is not replayed automatically.
+9. **Given** local and REST/CLI mutations, **When** their audit records are
+   inspected, **Then** the records identify the authenticated actor and role,
+   action, target, trusted source, timestamp and sequence; they contain neither
+   credentials nor configuration payloads. An address is not proof of identity.
 
 ### Edge Cases
 
@@ -214,15 +284,18 @@ identifiable history of the rollback.
 - Missing DPA, transport add/remove failure and failed compensation.
 - Successful persistence of an older version while a newer one is active.
 - Read-only/full storage, interrupted atomic replacement and partial history.
-- Legacy invalid entries, unsupported schema versions and migration failure.
-- Missing, conflicting or ambiguous legacy inbound endpoint assignments;
-  no spare preconfigured endpoint for a proposed inbound peer.
+- Unversioned or unsupported schema inputs; overlapping inbound binds,
+  occupied local ports and endpoint swaps.
+- Fixed outbound source-port conflicts, ephemeral port 0, and socket options
+  that differ between TCP and SCTP.
 - Last-known-good missing, damaged, older than retained history or unusable
   with current bootstrap resources.
 - Startup fallback must not overwrite the damaged primary or silently turn
   into an automatic primary-repair retry.
 - Rollback while persistence is pending; invalid history limit or retry interval.
 - Missing alarm support or unsupported transport configuration.
+- Missing, unsynchronized or unrecoverable audit service; revoked credentials,
+  lost audit-owner authorization and uncertainty after effect submission.
 
 ## Requirements *(mandatory)*
 
@@ -238,9 +311,11 @@ identifiable history of the rollback.
   the current active version and leave state unchanged. This precondition
   does not assign the candidate's new version.
 - **FR-002**: F10 MUST cover existing peer definitions, realm routes and the
-  default route. Future policy/backend sections MUST remain unsupported until
-  their owning features exist; unsupported transports, including currently
-  blocked TLS, MUST NOT be silently enabled or downgraded.
+  default route and retain the existing, validated F12 partner/role and F13
+  backend-binding sections and F15 management authority where present.
+  Unsupported policy sections, unknown fields and unsupported transports,
+  including currently blocked TLS, MUST NOT be accepted as opaque extensions
+  or silently enabled or downgraded.
 - **FR-003**: File and API inputs MUST use the same normalized schema and
   semantic constraints. Any invalid entry, duplicate, unknown field or
   unresolved reference MUST reject the complete candidate. F10 MUST NOT
@@ -255,16 +330,15 @@ identifiable history of the rollback.
   5.4.2-5.4.5). Replacement MUST not overlap usable connections for one peer.
   Unchanged peers MUST not be unnecessarily disconnected. Installed transport
   is not synonymous with a peer having completed capabilities exchange.
-  Each inbound peer MUST reference one dedicated bootstrap listener endpoint;
-  an endpoint MUST NOT be assigned to multiple configured peers. Warm additions
-  and reassignment MUST use existing endpoints, including configured spares.
+  Each inbound peer MUST define its own dedicated local endpoint in the
+  operational document; overlapping inbound endpoints MUST be rejected.
+  Adding or changing peer-local addresses and ports MUST be warm.
   Admission MUST check identity and existing endpoint constraints, not treat
   the destination port alone as authentication.
-- **FR-007**: Runtime attempts to change local identity, listen addresses or
-  other bootstrap-only settings MUST reject the whole request as requiring
+- **FR-007**: Runtime attempts to change local identity or other remaining
+  bootstrap-only settings MUST reject the whole request as requiring
   restart, including requests also containing valid hot/warm changes.
-  Listener endpoint IDs, transport/address/port/device definitions and legacy
-  import mappings are cold; operational peer-to-endpoint assignments are warm.
+  This refers to remaining bootstrap-only settings, not peer-local endpoints.
 - **FR-008**: Requests MUST retain the old complete configuration until every
   required warm action succeeds; commit MUST make the complete new version
   visible as one change. Each request MUST use a single version for its
@@ -302,18 +376,15 @@ identifiable history of the rollback.
   an identified source version. Unavailable or unusable targets MUST fail
   explicitly without changing the current version.
 - **FR-016**: Operational documents MUST carry an integer `schema_version`;
-  JSON object/number syntax follows RFC 8259 sections 4 and 6.
-  Unversioned pre-F10 files mean schema 1; the current schema is 6.
-  Supported schemas 1-5 MUST migrate before current-schema validation without
-  silently dropping entries or changing peer identities/routes. Schema 6 MUST
-  use `diameter_host` and `diameter_realm` for peer identities; migration from
-  older schemas MUST preserve those identity values exactly.
-  The approved topology migration is explicit: retain peer identities/routes,
-  resolve each legacy inbound peer to a unique dedicated bootstrap endpoint,
-  and require remote endpoint changes where peers previously shared one.
-  Never invent an ambiguous assignment or silently preserve shared-listener
-  behavior. Unsupported versions and failed migration MUST be rejected explicitly.
-- **FR-017**: Startup MUST validate, migrate and prepare the primary source;
+  JSON object/number syntax follows RFC 8259 sections 4 and 6. No specific
+  schema number is mandated; each release MUST document which schema numbers
+  it accepts. Unversioned documents, unsupported schema
+  numbers and documents with obsolete development-only fields MUST be rejected
+  explicitly without conversion, partial acceptance or alteration of source
+  artifacts. Supported partner/role,
+  backend-binding and management authority data remain validated;
+  unsupported policy data MUST be rejected, not silently discarded.
+- **FR-017**: Startup MUST validate and prepare the primary source;
   if unusable, it MUST try last-known-good through the same checks, report
   fallback and raise its major alarm. If neither source is usable, startup
   MUST fail. Missing configuration MUST not silently mean no peers.
@@ -341,6 +412,37 @@ identifiable history of the rollback.
   with local synthetic/loopback Diameter peers and recorded in regression
   tests. External interoperability is optional evidence and is not an
   acceptance gate.
+- **FR-023**: Peers MUST specify local address(es) and `local_port`.
+  Inbound `local_port` is 1-65535; outbound `local_port` is 0-65535, where
+  0 requests an OS-assigned ephemeral source port. Outbound `port` remains
+  the required remote port; inbound peers MUST NOT specify it. TCP and SCTP
+  address-family, multihoming and device constraints remain enforced. New
+  peers MUST NOT depend on defining a listener catalogue in bootstrap.
+- **FR-024**: Configuration commits and rollbacks from every interface,
+  including local callers, MUST use one management command path that
+  authenticates and attributes the actor and durably admits the required
+  audit record before effects. If audit admission fails, the action MUST be
+  refused without changing configuration or transports. A trusted local API
+  MUST NOT provide an unaudited alternate mutation path. An initial enabled
+  administrator and credential record MUST be pre-provisioned in protected
+  configuration before authenticated mutations are allowed; an empty
+  authority MAY start but remains read-only. Credential and role changes
+  use this same path and MUST preserve at least one enabled administrator
+  with an active credential. Audit records MUST identify actor, role, action,
+  target, observed source or local-origin marker, synchronized timestamp and
+  a sequence that makes gaps detectable, without secrets or payloads. If a
+  submitted effect or its audit outcome cannot be confirmed, any response MUST
+  report uncertainty rather than a definite rejection. A lost response is also
+  uncertain; the effect MUST NOT be replayed automatically.
+- **FR-025**: The initial release has no
+  supported N-1 release or downgrade to a pre-release binary for that initial
+  deployment. Every subsequent release MUST support its N and N-1 nodes
+  concurrently, version configuration and persisted formats so both
+  directions work, and test upgrade and downgrade without silently losing
+  endpoint intent or data. The release upgrade class is rolling restart for
+  the incompatible schema/runtime change; initial installation is fresh
+  provisioning, not a downgrade. No N/N-1 result is claimed for the initial
+  release.
 
 ### Configuration and change classes
 
@@ -350,20 +452,22 @@ identifiable history of the rollback.
 | `config_state_dir` | Required private absolute directory outside release artifacts; no NUL | Cold |
 | `config_history_limit` | Positive integer; default 10, including active | Cold |
 | `config_persist_retry_ms` | Integer milliseconds; default 5000, range 1-3600000; no overlapping retries | Cold |
-| `schema_version` | Current 6; absent means legacy 1; schemas 1-5 migrate; unsupported values rejected | Format metadata |
+| `schema_version` | Required integer identifying a supported operational format; absence and unsupported values rejected | Format metadata |
 | Applied version | Positive manager-assigned number, not operator-assigned | Managed metadata |
 | `peers` | Existing peer field constraints/defaults; whole-candidate validation | Warm |
 | `peers[].enabled` | Optional Boolean; absent defaults to true; false retains the peer definition but disables its active transport and admission | Warm |
-| `peers[].listener_id` | Required for schema-2 inbound peers; references one compatible, exclusively assigned bootstrap endpoint; forbidden for outbound | Warm |
-| Listener IDs | Primary TCP: `tcp-primary`; additional listener `id`: nonempty string, unique across transports; legacy defaults `tcp-N` / `sctp-N` in list order | Cold |
-| `legacy_inbound_listener_map` | Optional peer-ID to listener-ID bootstrap map, default empty; explicit legacy import assignments | Cold |
+| `peers[].local_address` / `local_addresses` | Required for each peer; existing TCP/SCTP address forms and family checks apply | Warm |
+| `peers[].local_port` | Required; inbound 1-65535, outbound 0-65535 with 0 for ephemeral | Warm |
+| `peers[].port` | Required outbound remote port 1-65535; forbidden inbound | Warm |
+| `listener_id` and legacy import maps | Not peer-local fields; no legacy import required | Unsupported |
 | `routes`, `default_route` | Existing routing constraints/defaults and reference integrity | Hot |
-| Local identity, listeners, credential paths | Existing bootstrap types/defaults | Cold; reject at runtime |
-| Policies/backends | No F10 implementation or opaque acceptance | Later owning feature |
+| Local identity, credential paths and remaining bootstrap settings | Existing bootstrap types/defaults | Cold; reject at runtime |
+| Partner/role, backend bindings, management authority | Existing supported, validated sections; preserve when present | Owning features' existing rules |
+| Unsupported policies and transports | Reject; no opaque acceptance or silent removal | Later owning feature |
 
 Only supported operational sections are mutable. Direct file edits are not
-automatically watched; runtime changes enter through the core Erlang API.
-Future management interfaces must use this same authority.
+automatically watched; all runtime changes enter through the audited command
+path and the same core authority.
 
 ### Events and alarms
 
@@ -381,7 +485,7 @@ existing full peer context.
 | `config.persisted` | Successful durable write; exact persisted version |
 | `config.persistence_failed` | Failed initial write/retry/recovery-copy write; affected version, bounded reason and pending status |
 | `config.loaded_last_known_good` | Startup fallback; recovered version, bounded primary-source failure |
-| `config.migrated` | Successful format conversion, not necessarily activation; source/target schema versions and known configuration version |
+| `config.migrated` | Reserved for a future supported migration; no conversion occurs in the initial release |
 
 | Alarm | Object / severity | Raise condition | Clear condition / operator action |
 | --- | --- | --- | --- |
@@ -390,8 +494,10 @@ existing full peer context.
 
 ### Security and privacy
 
-The core API is a trusted local interface, not a new remotely exposed
-management endpoint. Remote authentication/RBAC belongs to F15. Configuration
+The core remains usable without a remote management endpoint, but local
+mutation callers must also be attributable and pass audit admission. The
+audited command path must not create a core dependency on the management
+application. Configuration
 contains protected references, not key contents; snapshots/history exclude
 peer liveness, transaction/session state and captured traffic. File and API
 validation reject rather than partially sanitize invalid input. F10 does not
@@ -445,11 +551,11 @@ weaken the existing admission or routing restrictions during transitions.
   Recovery startup performs zero automatic primary-file rewrites/retries;
   its alarm remains until an explicit valid update/rollback is applied and
   persisted or a later startup uses a valid primary.
-- **SC-010**: Every supported legacy fixture retains its valid operational
-  identities/routes after migration with dedicated inbound endpoint mapping;
-  ambiguous/shared assignments require explicit cold topology migration.
-  All invalid-entry and unsupported-schema cases are rejected without partial
-  acceptance.
+- **SC-010**: Fresh supported documents round-trip with their complete supported
+  contents, including supported partner/role, backend-binding and management
+  authority sections. Unversioned, unsupported and invalid documents,
+  including old-only fields or missing required endpoints, are rejected
+  without partial acceptance or modification of source artifacts.
 - **SC-011**: Required configuration events and alarm transitions contain
   their defined version/outcome fields and zero secret/payload/raw-value
   markers in privacy tests.
@@ -457,14 +563,45 @@ weaken the existing admission or routing restrictions during transitions.
   activation and graceful removal, with the outcome and regression evidence
   recorded before F10 acceptance. Optional external results are recorded
   separately and are not required.
+- **SC-013**: TCP and supported SCTP tests observe configured inbound ports
+  and outbound fixed/ephemeral source ports. Warm endpoint replacement and
+  injected bind failures preserve unaffected peers and satisfy rollback rules.
+- **SC-014**: For local and management apply, update and rollback, tests verify
+  an attributable audit record precedes effects; failed audit admission leaves
+  the active version and transport intent unchanged, with no bypass. Tests
+  also exercise seeded and empty authorities, current authorization,
+  credential changes and the final-administrator invariant, invalid or reused
+  admission, and uncertain outcomes after submission. Audit records contain
+  the FR-024 fields and exclude credentials and payloads.
+- **SC-015**: Initial deployment and restart use the release baseline without
+  depending on an older release. For each subsequent release, tested N/N-1
+  coexistence, format exchange and upgrade/downgrade preserve supported
+  endpoint intent, history and recovery data. Initial-release validation
+  does not claim that a nonexistent prior release was tested.
 
 ## Assumptions
 
 - F10 is a single-node operational configuration feature. Existing F6 routing
   and peer lifecycle are prerequisites, not reimplemented protocols.
+- The protected initial document, private state directory and enabled
+  administrator credential are provisioned by the deployment operator before
+  authenticated mutations. An empty authority is supported only read-only.
+- Mutations require the native audit owner and a writable dedicated audit
+  journal with a synchronized clock; failure to admit an audit record blocks
+  the mutation. The core must work without the management application. REST
+  and CLI adapters, when present, use the same boundary and existing REST TLS
+  and authentication; their role rules are specified by
+  [F15](../015-management-api-cli/contracts/operations.md).
 - The supported acceptance environment has the existing alarm manager
   available (currently Linux). Porting alarm support or silently degrading
   unsupported platforms is not part of F10.
+- TCP loopback is required for local interoperability tests; SCTP tests require
+  an OTP build and host with SCTP support. An unavailable required test
+  prerequisite is reported as a validation gap, not a pass. Independent
+  external Diameter interoperability is optional, not an acceptance gate.
+- The initial deployment has no supported predecessor or migration input.
+  Each released format is documented and becomes the compatibility baseline
+  for subsequent N/N-1 releases; no particular schema number is prescribed.
 - Defaults chosen for unspecified operational policy are N=10, a required
   protected state-directory reference, and a 5000-ms persistence retry interval.
   They remain startup settings, not additional hot-change APIs.
@@ -478,13 +615,14 @@ weaken the existing admission or routing restrictions during transitions.
   They cannot undo already completed network exchanges or resurrect an old
   connection; unchanged peer service and version-consistent decisions remain
   required.
-- F9 TLS remains blocked; F10 neither enables it nor approves another runtime.
-  Future credential operations must join the same configuration authority
-  after their own integration/security gates pass.
-- Performance benchmarking, remote management, automatic file watching,
-  application policies/backends and distributed configuration are out of
-  scope. Existing release, documentation, test-first, coverage, audit and
-  interoperability gates remain mandatory.
+- Diameter TLS (F9) remains blocked; F10 neither enables it nor changes
+  management REST TLS. Supported credential operations use the audited
+  configuration authority; future operations must use that boundary too.
+- Performance benchmarking, new remote management interfaces, automatic file
+  watching, new policy/backend features and distributed configuration are out
+  of scope. Existing supported sections and the audited management path remain
+  in scope. The Build-phase fast tier is blocking; nightly and release checks
+  follow their phase-specific status in the constitution.
 - This specification is not deployment approval. Public transport lifecycle,
   committed-only visibility, durable recovery and fatal-stop feasibility must
   be proven during planning before production changes.

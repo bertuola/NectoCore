@@ -86,7 +86,15 @@ defmodule OpenDSC.Management.OperationsTest do
     owner =
       start_supervised!(%{
         id: :audit,
-        start: {:opendsc_audit, :start_link, [%{write: writer, recover: fn _ -> {:ok, []} end}]},
+        start:
+          {:opendsc_audit, :start_link,
+           [
+             %{
+               write: writer,
+               recover: fn _ -> {:ok, []} end,
+               sequence: OpenDSC.Management.TestServices.audit_sequence()
+             }
+           ]},
         restart: :temporary
       })
 
@@ -734,7 +742,11 @@ defmodule OpenDSC.Management.OperationsTest do
         end
 
         {:ok, admitted} =
-          :opendsc_audit.start_link(%{write: writer, recover: fn _ -> {:ok, []} end})
+          :opendsc_audit.start_link(%{
+            write: writer,
+            recover: fn _ -> {:ok, []} end,
+            sequence: OpenDSC.Management.TestServices.audit_sequence()
+          })
 
         try do
           expected = if change == :revoked, do: :unauthenticated, else: :forbidden

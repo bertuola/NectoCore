@@ -735,6 +735,13 @@ configuration_readers(_Config) ->
                     <<"opendsc_log reads local_address from event context; it does not read peer-file configuration.">>
             },
             #{
+                parameter => <<"peers[].local_port">>,
+                module => opendsc_log,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_log reads local_port from event context; it does not read peer-file configuration.">>
+            },
+            #{
                 parameter => vendor_id,
                 module => opendsc_routing,
                 classification => context_key_collision,
@@ -1481,7 +1488,7 @@ validate_schema(Schema, Modules) when is_list(Schema) ->
             schema_version,
             backends,
             management_users,
-            <<"peers[].listener_id">>,
+            <<"peers[].local_port">>,
             <<"peers[].local_identity">>,
             <<"backends[].alarm_raise_count">>,
             <<"backends[].alarm_clear_count">>,

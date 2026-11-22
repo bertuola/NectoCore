@@ -225,7 +225,7 @@ owner_record(View) ->
             <<"unknown_operation">> -> unknown_operation;
             Value -> Value
         end,
-    {Name, #{
+    Record = #{
         actor_id => maps:get(actor_id, View),
         actor_role => Role,
         operation => Operation,
@@ -233,7 +233,16 @@ owner_record(View) ->
         version => maps:get(configuration_version, View),
         operation_id => maps:get(operation_id, View),
         event_id => maps:get(event_id, View)
-    }}.
+    },
+    Context =
+        case
+            {maps:find(target, View), maps:find(source, View), maps:find(sequence, View)}
+        of
+            {{ok, Target}, {ok, Source}, {ok, Sequence}} ->
+                #{target => Target, source => Source, sequence => Sequence};
+            _ -> #{}
+        end,
+    {Name, maps:merge(Record, Context)}.
 
 valid_cursor(Cursor) when is_binary(Cursor), byte_size(Cursor) > 0, byte_size(Cursor) =< 4096 ->
     lists:all(fun(C) -> C >= 32 andalso C =< 126 end, binary_to_list(Cursor));

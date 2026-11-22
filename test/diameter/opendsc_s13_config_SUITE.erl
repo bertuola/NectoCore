@@ -74,7 +74,7 @@ request_keeps_snapshot_across_commit(Config) ->
 
 cold_peer_identity_change_is_rejected(Config) ->
     {ok, Before} = opendsc_config:snapshot(),
-    Document = schema_six_document(operational_document(Config)),
+    Document = operational_document(Config),
     [Mme | Rest] = maps:get(<<"peers">>, Document),
     HostedIdentity = <<"eir.example.net">>,
     ChangedMme = Mme#{<<"local_identity">> => HostedIdentity},
@@ -106,26 +106,6 @@ operational_document(Config) ->
     Fixture = ?config(fixture, Config),
     {ok, Bytes} = file:read_file(maps:get(peers_file, Fixture)),
     json:decode(Bytes).
-
-schema_six_document(Document) ->
-    Peers = [
-        begin
-            Host = identity_value(<<"diameter_host">>, <<"origin_host">>, Peer),
-            Realm = identity_value(<<"diameter_realm">>, <<"origin_realm">>, Peer),
-            (maps:without([<<"origin_host">>, <<"origin_realm">>], Peer))#{
-                <<"diameter_host">> => Host,
-                <<"diameter_realm">> => Realm
-            }
-        end
-     || Peer <- maps:get(<<"peers">>, Document)
-    ],
-    Document#{<<"schema_version">> => 6, <<"peers">> => Peers}.
-
-identity_value(CurrentKey, LegacyKey, Peer) ->
-    case maps:find(CurrentKey, Peer) of
-        {ok, Value} -> Value;
-        error -> maps:get(LegacyKey, Peer)
-    end.
 
 eir_backend(Identity) ->
     #{

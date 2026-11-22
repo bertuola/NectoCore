@@ -19,7 +19,7 @@ defmodule OpenDSC.Management.Resources.Peers do
   options; provider injection is for in-process tests, never request fields.
   """
 
-  alias OpenDSC.Management.{Configuration, Core, Input, Pagination, Router}
+  alias OpenDSC.Management.{Auth, Configuration, Core, Input, Pagination, Router}
   alias OpenDSC.Management.Resources.Configuration, as: HTTPConfiguration
 
   @external_resource Path.expand("../../../openapi.json", __DIR__)
@@ -57,11 +57,16 @@ defmodule OpenDSC.Management.Resources.Peers do
     Router.request(
       conn,
       "addPeer",
-      fn actor, version, peer ->
-        with :ok <- no_query(query), do: Configuration.add_peer(version, peer, actor, provider)
+      fn _actor, version, peer ->
+        case no_query(query) do
+          :ok -> Configuration.add_peer_command(version, peer, conn, provider)
+          _ -> Auth.configuration_command_from_conn(conn, :invalid_request, provider)
+        end
       end,
       &HTTPConfiguration.change/2,
-      Keyword.put(options, :body, :json)
+      options
+      |> Keyword.put(:body, :json)
+      |> Keyword.put(:native_command, true)
     )
   end
 
@@ -73,11 +78,14 @@ defmodule OpenDSC.Management.Resources.Peers do
     Router.request(
       conn,
       "removePeer",
-      fn actor, version, _ ->
-        with {:ok, id} <- target, do: Configuration.remove_peer(version, id, actor, provider)
+      fn _actor, version, _ ->
+        case target do
+          {:ok, id} -> Configuration.remove_peer_command(version, id, conn, provider)
+          _ -> Auth.configuration_command_from_conn(conn, :invalid_request, provider)
+        end
       end,
       &HTTPConfiguration.change/2,
-      options
+      Keyword.put(options, :native_command, true)
     )
   end
 
@@ -89,17 +97,18 @@ defmodule OpenDSC.Management.Resources.Peers do
     Router.request(
       conn,
       "setPeerAdministrativeState",
-      fn actor, version, body ->
+      fn _actor, version, body ->
         with {:ok, id} <- target,
              %{"enabled" => enabled} when map_size(body) == 1 and is_boolean(enabled) <- body do
-          Configuration.set_peer_enabled(version, id, enabled, actor, provider)
+          Configuration.set_peer_enabled_command(version, id, enabled, conn, provider)
         else
-          {:error, _} = failure -> failure
-          _ -> {:error, :invalid_request}
+          _ -> Auth.configuration_command_from_conn(conn, :invalid_request, provider)
         end
       end,
       &HTTPConfiguration.change/2,
-      Keyword.put(options, :body, :json)
+      options
+      |> Keyword.put(:body, :json)
+      |> Keyword.put(:native_command, true)
     )
   end
 

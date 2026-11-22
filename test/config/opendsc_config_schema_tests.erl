@@ -4,25 +4,27 @@
 
 file_and_api_share_validation_test() ->
     opendsc_config_test_support:with_fixture("/tmp", fun(#{peers_file := Path}) ->
-        Document = document(),
-        Expected = opendsc_config_schema:decode(Document, context()),
+        Peer = schema1_peer(<<"in">>, <<"inbound">>),
+        Document = schema1_document([Peer]),
+        Context = schema1_context(),
+        Expected = opendsc_config_schema:decode(Document, Context),
         ?assertMatch({ok, #{peers := [_], routes := []}, _}, Expected),
-        ?assertEqual(Expected, opendsc_config_schema:decode(json:encode(Document), context())),
+        ?assertEqual(Expected, opendsc_config_schema:decode(json:encode(Document), Context)),
         ok = file:write_file(Path, json:encode(Document)),
-        ?assertEqual(Expected, opendsc_config_schema:read(Path, context())),
-        Bad = Document#{<<"peers">> => [peer(), null]},
-        ?assertMatch({error, _}, opendsc_config_schema:decode(Bad, context())),
-        ?assertMatch({error, _}, opendsc_config_schema:decode(json:encode(Bad), context())),
+        ?assertEqual(Expected, opendsc_config_schema:read(Path, Context)),
+        Bad = Document#{<<"peers">> => [Peer, null]},
+        ?assertMatch({error, _}, opendsc_config_schema:decode(Bad, Context)),
+        ?assertMatch({error, _}, opendsc_config_schema:decode(json:encode(Bad), Context)),
         ok = file:write_file(Path, json:encode(Bad)),
-        ?assertMatch({error, _}, opendsc_config_schema:read(Path, context())),
+        ?assertMatch({error, _}, opendsc_config_schema:read(Path, Context)),
         ok = file:delete(Path),
-        ?assertMatch({error, _}, opendsc_config_schema:read(Path, context()))
+        ?assertMatch({error, _}, opendsc_config_schema:read(Path, Context))
     end).
 
 partner_origin_node_types_test() ->
-    TypedPeer = (peer())#{<<"s6a_node_type">> => <<"mme">>},
+    TypedPeer = (schema1_peer(<<"in">>, <<"inbound">>))#{<<"s6a_node_type">> => <<"mme">>},
     {ok, #{peers := Peers}, _} = opendsc_config_schema:decode(
-        (document())#{<<"peers">> => [TypedPeer]}, context()
+        schema1_document([TypedPeer]), schema1_context()
     ),
     Mapping = #{<<"origin_host">> => <<"Relay-Origin.Example">>, <<"node_type">> => <<"sgsn">>},
     Partner = #{
@@ -70,34 +72,30 @@ partner_origin_node_types_test() ->
             Peers
         )
     ),
-    Managed = (document())#{
-        <<"schema_version">> => 3,
-        <<"peers">> => [TypedPeer],
-        <<"partners">> => [Partner],
-        <<"roles">> => []
-    },
-    {ok, Operational, _} = opendsc_config_schema:decode(Managed, (context())#{source => runtime}),
+    Managed = (schema1_document([TypedPeer]))#{<<"partners">> => [Partner]},
+    {ok, Operational, _} = opendsc_config_schema:decode(
+        Managed, (schema1_context())#{source => runtime}
+    ),
     ?assertMatch(
         {ok, #{partners := [#{origin_node_types := [#{node_type := sgsn}]}]}, _},
         opendsc_config_schema:decode(
             opendsc_config_store:canonical_operational(Operational),
-            (context())#{source => runtime}
+            (schema1_context())#{source => runtime}
         )
     ).
 
 peer_s6a_node_type_test() ->
     lists:foreach(
         fun({Input, Expected}) ->
-            Document = (document())#{
-                <<"peers">> => [(peer())#{<<"s6a_node_type">> => Input}]
-            },
+            Peer = (schema1_peer(<<"in">>, <<"inbound">>))#{<<"s6a_node_type">> => Input},
+            Document = schema1_document([Peer]),
             {ok, #{peers := [#{s6a_node_type := Expected}]} = Operational, _} =
-                opendsc_config_schema:decode(Document, context()),
+                opendsc_config_schema:decode(Document, schema1_context()),
             ?assertMatch(
                 {ok, #{peers := [#{s6a_node_type := Expected}]}, _},
                 opendsc_config_schema:decode(
                     opendsc_config_store:canonical_operational(Operational),
-                    (context())#{source => runtime}
+                    (schema1_context())#{source => runtime}
                 )
             )
         end,
@@ -107,15 +105,16 @@ peer_s6a_node_type_test() ->
             {<<"combined">>, combined}
         ]
     ),
-    Bad = (document())#{<<"peers">> => [(peer())#{<<"s6a_node_type">> => <<"hss">>}]},
-    ?assertMatch({error, _}, opendsc_config_schema:decode(Bad, context())).
+    Bad = (schema1_peer(<<"in">>, <<"inbound">>))#{<<"s6a_node_type">> => <<"hss">>},
+    ?assertMatch({error, _}, opendsc_config_schema:decode(schema1_document([Bad]), schema1_context())).
 
 peer_administrative_state_defaults_enabled_and_validates_boolean_test() ->
-    Base = document(),
-    {ok, #{peers := [DefaultPeer]}, _} = opendsc_config_schema:decode(Base, context()),
+    Peer = schema1_peer(<<"in">>, <<"inbound">>),
+    Base = schema1_document([Peer]),
+    {ok, #{peers := [DefaultPeer]}, _} = opendsc_config_schema:decode(Base, schema1_context()),
     ?assertEqual(true, maps:get(enabled, DefaultPeer)),
     {ok, #{peers := [DisabledPeer]}, _} = opendsc_config_schema:decode(
-        Base#{<<"peers">> => [(peer())#{<<"enabled">> => false}]}, context()
+        Base#{<<"peers">> => [Peer#{<<"enabled">> => false}]}, schema1_context()
     ),
     ?assertEqual(false, maps:get(enabled, DisabledPeer)),
     lists:foreach(
@@ -123,66 +122,49 @@ peer_administrative_state_defaults_enabled_and_validates_boolean_test() ->
             ?assertMatch(
                 {error, _},
                 opendsc_config_schema:decode(
-                    Base#{<<"peers">> => [(peer())#{<<"enabled">> => Invalid}]}, context()
+                    Base#{<<"peers">> => [Peer#{<<"enabled">> => Invalid}]}, schema1_context()
                 )
             )
         end,
         [null, 0, <<"false">>, []]
     ).
 
-peer_diameter_identity_keys_migrate_and_round_trip_test() ->
+peer_diameter_identity_keys_round_trip_and_reject_legacy_test() ->
     LegacyPeer = peer(),
-    CurrentPeer =
-        (maps:without([<<"origin_host">>, <<"origin_realm">>], LegacyPeer))#{
-            <<"diameter_host">> => <<"in.example.net">>,
-            <<"diameter_realm">> => <<"example.net">>
-        },
-    Legacy = document(),
-    {ok, LegacyOperational, #{source_schema := 2, migrated := true}} =
-        opendsc_config_schema:decode(Legacy, context()),
-    ?assertMatch(#{schema_version := 6}, LegacyOperational),
-    LegacyExport = json:decode(
-        opendsc_config_store:canonical_operational(LegacyOperational)
-    ),
-    [MigratedPeer] = maps:get(<<"peers">>, LegacyExport),
-    ?assertEqual(<<"in.example.net">>, maps:get(<<"diameter_host">>, MigratedPeer)),
-    ?assertEqual(<<"example.net">>, maps:get(<<"diameter_realm">>, MigratedPeer)),
-    ?assertNot(maps:is_key(<<"origin_host">>, MigratedPeer)),
-    ?assertNot(maps:is_key(<<"origin_realm">>, MigratedPeer)),
-
-    Current = Legacy#{
-        <<"schema_version">> => 6,
-        <<"peers">> => [CurrentPeer],
-        <<"backends">> => [],
-        <<"partners">> => [],
-        <<"roles">> => []
-    },
-    {ok, CurrentOperational, #{source_schema := 6, migrated := false}} =
-        opendsc_config_schema:decode(Current, context()),
+    CurrentPeer = schema1_peer(<<"in">>, <<"inbound">>),
+    Current = schema1_document([CurrentPeer]),
+    {ok, CurrentOperational, #{source_schema := 1, migrated := false}} =
+        opendsc_config_schema:decode(Current, schema1_context()),
     ?assertMatch(
-        #{schema_version := 6, peers := [#{origin_host := <<"in.example.net">>}]},
+        #{schema_version := 1, peers := [#{origin_host := <<"in.example.net">>}]},
         CurrentOperational
     ),
+    Export = json:decode(opendsc_config_store:canonical_operational(CurrentOperational)),
+    [ExportedPeer] = maps:get(<<"peers">>, Export),
+    ?assertEqual(<<"in.example.net">>, maps:get(<<"diameter_host">>, ExportedPeer)),
+    ?assertEqual(<<"example.net">>, maps:get(<<"diameter_realm">>, ExportedPeer)),
+    ?assertNot(maps:is_key(<<"origin_host">>, ExportedPeer)),
+    ?assertNot(maps:is_key(<<"origin_realm">>, ExportedPeer)),
+    ?assertMatch({ok, _, _}, opendsc_config_schema:decode(Export, schema1_context())),
     ?assertMatch(
         {error, _},
         opendsc_config_schema:decode(
-            Current#{<<"peers">> => [LegacyPeer]}, context()
+            Current#{<<"peers">> => [LegacyPeer]}, schema1_context()
         )
     ),
     ?assertMatch(
         {error, _},
-        opendsc_config_schema:decode(
-            Legacy#{<<"peers">> => [CurrentPeer]}, context()
-        )
+        opendsc_config_schema:decode(document(), context())
     ),
     DuplicatePeer = CurrentPeer#{
         <<"id">> => <<"duplicate">>,
-        <<"diameter_host">> => <<"IN.EXAMPLE.NET">>
+        <<"diameter_host">> => <<"IN.EXAMPLE.NET">>,
+        <<"local_port">> => 3869
     },
     ?assertMatch(
         {error, _},
         opendsc_config_schema:decode(
-            Current#{<<"peers">> => [CurrentPeer, DuplicatePeer]}, context()
+            Current#{<<"peers">> => [CurrentPeer, DuplicatePeer]}, schema1_context()
         )
     ).
 
@@ -190,12 +172,14 @@ shipped_peer_file_uses_current_schema_test() ->
     {ok, Bytes} = file:read_file("config/peers.json"),
     Document = json:decode(Bytes),
     ?assertMatch(
-        {ok, #{schema_version := 6}, #{source_schema := 6, migrated := false}},
+        {ok, #{schema_version := 1}, #{source_schema := 1, migrated := false}},
         opendsc_config_schema:decode(Document, context())
     ).
 
 f12_policy_candidate_validation_test() ->
-    {ok, #{peers := Peers}, _} = opendsc_config_schema:decode(document(), context()),
+    {ok, #{peers := Peers}, _} = opendsc_config_schema:decode(
+        schema1_document([schema1_peer(<<"in">>, <<"inbound">>)]), schema1_context()
+    ),
     ?assertEqual(
         {'DRMP', {0, 1}},
         lists:keyfind('DRMP', 1, opendsc_s6a_r19:avp_arity('ULR'))
@@ -426,7 +410,7 @@ f12_policy_candidate_validation_test() ->
     ),
     ?assertEqual(nomatch, binary:match(term_to_binary(Diagnostic), <<"sensitive-marker">>)).
 
-schema3_operational_decodes_partner_and_role_test() ->
+operational_decodes_partner_and_role_test() ->
     Partner = #{
         <<"id">> => <<"partner-a">>,
         <<"peer_ids">> => [<<"in">>],
@@ -442,51 +426,38 @@ schema3_operational_decodes_partner_and_role_test() ->
         <<"application_id">> => 16777251,
         <<"role">> => <<"proxy">>
     },
-    Candidate = (document())#{
-        <<"schema_version">> => 3,
+    Candidate = (schema1_document([schema1_peer(<<"in">>, <<"inbound">>)]))#{
         <<"partners">> => [Partner],
         <<"roles">> => [Role]
     },
     ?assertMatch(
         {ok,
             #{
-                schema_version := 6,
+                schema_version := 1,
                 backends := [],
                 partners := [#{id := <<"partner-a">>}],
                 roles := [#{realm := <<"home.example.net">>, role := proxy}]
             },
-            #{source_schema := 3, migrated := true}},
-        opendsc_config_schema:decode(Candidate, context())
+            #{source_schema := 1, migrated := false}},
+        opendsc_config_schema:decode(Candidate, schema1_context())
     ).
 
-schema1_to3_migrate_to_schema6_with_empty_backends_and_primary_peer_identity_test() ->
+obsolete_formats_and_peer_fields_are_rejected_test() ->
     LegacyPeer = legacy_peer(<<"in">>),
-    Candidates = [
-        {LegacyPeer, 1, #{}},
-        {peer(), 2, #{}},
-        {peer(), 3, #{<<"partners">> => [], <<"roles">> => []}}
-    ],
+    Current = schema1_document([schema1_peer(<<"in">>, <<"inbound">>)]),
+    ?assertMatch({ok, _, _}, opendsc_config_schema:decode(Current, schema1_context())),
     lists:foreach(
-        fun({Peer, Version, Extra}) ->
-            Root = maps:merge(
-                Extra,
-                #{<<"schema_version">> => Version, <<"peers">> => [Peer], <<"routes">> => []}
-            ),
-            {ok, Operational, #{source_schema := Version, migrated := true}} =
-                opendsc_config_schema:decode(Root, context()),
-            ?assertMatch(
-                #{
-                    schema_version := 6,
-                    backends := [],
-                    peers := [#{local_identity := <<"opendsc.example.net">>}]
-                },
-                Operational
-            )
+        fun(Candidate) ->
+            ?assertMatch({error, _}, opendsc_config_schema:decode(Candidate, schema1_context()))
         end,
-        Candidates
+        [
+            Current#{<<"peers">> => [LegacyPeer]},
+            Current#{<<"schema_version">> => 2},
+            Current#{<<"schema_version">> => 3}
+        ]
     ).
 
-schema4_accepts_backend_binding_and_identity_qualified_peer_test() ->
+current_schema_accepts_backend_binding_and_primary_peer_identity_test() ->
     Backend = #{
         <<"id">> => <<"hss">>,
         <<"module">> => <<"opendsc_app">>,
@@ -496,16 +467,13 @@ schema4_accepts_backend_binding_and_identity_qualified_peer_test() ->
         <<"alarm_clear_count">> => 3,
         <<"alarm_window_ms">> => 30000
     },
-    Peer = (peer())#{<<"local_identity">> => <<"hss.example.net">>},
-    Root = (document())#{
-        <<"schema_version">> => 4,
-        <<"peers">> => [Peer],
+    Root = (schema1_document([schema1_peer(<<"in">>, <<"inbound">>)]))#{
         <<"backends">> => [Backend]
     },
     ?assertMatch(
         {ok,
             #{
-                schema_version := 6,
+                schema_version := 1,
                 backends := [
                     #{
                         id := <<"hss">>,
@@ -517,25 +485,27 @@ schema4_accepts_backend_binding_and_identity_qualified_peer_test() ->
                         alarm_window_ms := 30000
                     }
                 ],
-                peers := [#{local_identity := <<"hss.example.net">>}]
+                peers := [#{local_identity := <<"opendsc.example.net">>}]
             },
-            #{source_schema := 4, migrated := true}},
-        opendsc_config_schema:decode(Root, context())
+            #{source_schema := 1, migrated := false}},
+        opendsc_config_schema:decode(Root, schema1_context())
     ).
 
-schema4_rejects_unknown_modules_conflicting_owners_and_unhosted_peers_test() ->
+current_schema_rejects_unknown_modules_conflicting_owners_and_legacy_peer_identity_test() ->
     Backend = #{
         <<"id">> => <<"hss">>,
         <<"module">> => <<"opendsc_app">>,
         <<"local_identity">> => <<"hss.example.net">>,
         <<"applications">> => [16777251]
     },
-    Base = (document())#{<<"schema_version">> => 4, <<"backends">> => [Backend]},
+    Peer = schema1_peer(<<"in">>, <<"inbound">>),
+    Base = (schema1_document([Peer]))#{<<"backends">> => [Backend]},
+    ?assertMatch({ok, _, _}, opendsc_config_schema:decode(Base, schema1_context())),
     ?assertMatch(
         {error, _},
         opendsc_config_schema:decode(
             Base#{<<"backends">> => [Backend#{<<"module">> => <<"f13_unloaded_backend_xyz">>}]},
-            context()
+            schema1_context()
         )
     ),
     ?assertMatch(
@@ -547,14 +517,14 @@ schema4_rejects_unknown_modules_conflicting_owners_and_unhosted_peers_test() ->
                     Backend#{<<"id">> => <<"other">>, <<"module">> => <<"opendsc_app">>}
                 ]
             },
-            context()
+            schema1_context()
         )
     ),
     ?assertMatch(
         {error, _},
         opendsc_config_schema:decode(
-            Base#{<<"peers">> => [(peer())#{<<"local_identity">> => <<"unknown.example.net">>}]},
-            context()
+            Base#{<<"peers">> => [Peer#{<<"local_identity">> => <<"unknown.example.net">>}]},
+            schema1_context()
         )
     ),
     ?assertMatch(
@@ -568,35 +538,45 @@ schema4_rejects_unknown_modules_conflicting_owners_and_unhosted_peers_test() ->
                     }
                 ]
             },
-            context()
+            schema1_context()
         )
     ).
 
-schema2_migrates_to_schema6_with_deny_default_policy_test() ->
-    Candidate = (document())#{<<"schema_version">> => 2},
+current_schema_defaults_empty_policy_and_rejects_old_version_test() ->
+    Candidate = maps:without(
+        [<<"backends">>, <<"partners">>, <<"roles">>],
+        schema1_document([schema1_peer(<<"in">>, <<"inbound">>)])
+    ),
     ?assertMatch(
-        {ok, #{schema_version := 6, backends := [], partners := [], roles := []}, #{
-            source_schema := 2, migrated := true
+        {ok, #{schema_version := 1, backends := [], partners := [], roles := []}, #{
+            source_schema := 1, migrated := false
         }},
-        opendsc_config_schema:decode(Candidate, context())
+        opendsc_config_schema:decode(Candidate, schema1_context())
+    ),
+    ?assertMatch(
+        {error, _},
+        opendsc_config_schema:decode(Candidate#{<<"schema_version">> => 2}, schema1_context())
     ).
 
-contextless_inbound_requires_catalogue_test() ->
+peer_local_endpoints_do_not_require_catalogue_test() ->
     Legacy = #{<<"peers">> => [maps:remove(<<"listener_id">>, peer())]},
     ?assertMatch({error, _}, opendsc_config:decode(json:encode(Legacy))),
     ?assertMatch({error, _}, opendsc_config:decode_operational(json:encode(document()))),
     ?assertMatch({error, _}, opendsc_config_schema:decode(document(), #{})),
-    ?assertMatch({ok, [_], []}, opendsc_config:decode(json:encode(Legacy), context())),
-    Outbound = (maps:remove(<<"listener_id">>, peer()))#{
-        <<"direction">> => <<"outbound">>, <<"port">> => 3869
-    },
+    ?assertMatch({error, _}, opendsc_config:decode(json:encode(Legacy), context())),
+    Inbound = schema1_document([schema1_peer(<<"in">>, <<"inbound">>)]),
+    ?assertMatch({ok, [_], []}, opendsc_config:decode(json:encode(Inbound))),
+    ?assertMatch({ok, _, []}, opendsc_config:decode_operational(json:encode(Inbound))),
+    Outbound = schema1_peer(<<"out">>, <<"outbound">>),
     ?assertMatch(
-        {ok, [_], []}, opendsc_config:decode(json:encode((document())#{<<"peers">> => [Outbound]}))
+        {ok, [_], []}, opendsc_config:decode(json:encode(schema1_document([Outbound])))
     ).
 
 duplicate_keys_and_remainder_test() ->
-    Valid = iolist_to_binary(json:encode(document())),
-    Peer = iolist_to_binary(json:encode(peer())),
+    Peer = iolist_to_binary(json:encode(schema1_peer(<<"in">>, <<"inbound">>))),
+    Valid = iolist_to_binary(
+        json:encode(schema1_document([schema1_peer(<<"in">>, <<"inbound">>)]))
+    ),
     ?assertMatch(
         {ok, _, _},
         opendsc_config_schema:decode(<<Valid/binary, " \r\n\t">>, context())
@@ -605,9 +585,9 @@ duplicate_keys_and_remainder_test() ->
         fun(Bytes) -> ?assertMatch({error, _}, opendsc_config_schema:decode(Bytes, context())) end,
         [
             <<"{\"schema_version\":1,\"schema_version\":2,\"peers\":[]}">>,
-            <<"{\"schema_version\":2,\"peers\":[],\"peers\":[]}">>,
-            <<"{\"peers\":[],\"sctp_parameter_sets\":{\"unused\":{\"heartbeat_ms\":1,\"heartbeat_ms\":2}}}">>,
-            <<"{\"schema_version\":2,\"peers\":[", Peer/binary,
+            <<"{\"schema_version\":1,\"peers\":[],\"peers\":[]}">>,
+            <<"{\"schema_version\":1,\"peers\":[],\"sctp_parameter_sets\":{\"unused\":{\"heartbeat_ms\":1,\"heartbeat_ms\":2}}}">>,
+            <<"{\"schema_version\":1,\"peers\":[", Peer/binary,
                 "],\"default_route\":{\"peers\":[{\"peer_id\":\"in\"}],\"failover\":{\"on_timeout\":false,\"on_timeout\":true}}}">>,
             <<Valid/binary, "{}">>,
             <<Valid/binary, " null">>,
@@ -617,25 +597,25 @@ duplicate_keys_and_remainder_test() ->
     ).
 
 unknown_fields_and_future_features_test() ->
-    Good = document(),
+    Peer = schema1_peer(<<"in">>, <<"inbound">>),
+    Good = schema1_document([Peer]),
+    ?assertMatch({ok, _, _}, opendsc_config_schema:decode(Good, schema1_context())),
     lists:foreach(
-        fun(Bad) -> ?assertMatch({error, _}, opendsc_config_schema:decode(Bad, context())) end,
+        fun(Bad) -> ?assertMatch({error, _}, opendsc_config_schema:decode(Bad, schema1_context())) end,
         [
             Good#{<<"unknown">> => false},
             Good#{<<"tls">> => #{}},
             Good#{<<"policies">> => []},
-            Good#{<<"backends">> => []},
             Good#{
-                <<"schema_version">> => 3,
                 <<"partners">> => [#{<<"id">> => <<"partner-a">>}]
             },
             Good#{peers => []},
             Good#{<<"peers">> => self()},
-            Good#{<<"peers">> => [(peer())#{<<"direction">> => inbound}]},
-            Good#{<<"peers">> => [(peer())#{<<"id">> => make_ref()}]},
-            Good#{<<"peers">> => [(peer())#{<<"id">> => fun() -> ok end}]},
-            Good#{<<"peers">> => [(peer())#{<<"transport">> => <<"tls">>}]},
-            Good#{<<"peers">> => [(peer())#{<<"extra">> => true}]},
+            Good#{<<"peers">> => [Peer#{<<"direction">> => inbound}]},
+            Good#{<<"peers">> => [Peer#{<<"id">> => make_ref()}]},
+            Good#{<<"peers">> => [Peer#{<<"id">> => fun() -> ok end}]},
+            Good#{<<"peers">> => [Peer#{<<"transport">> => <<"tls">>}]},
+            Good#{<<"peers">> => [Peer#{<<"extra">> => true}]},
             Good#{<<"routes">> => [(route())#{<<"extra">> => true}]},
             Good#{<<"routes">> => [(route())#{<<"failover">> => #{<<"extra">> => false}}]},
             Good#{
@@ -653,12 +633,14 @@ unknown_fields_and_future_features_test() ->
     ).
 
 unknown_input_is_neither_interned_nor_echoed_test() ->
+    Good = schema1_document([schema1_peer(<<"in">>, <<"inbound">>)]),
+    ?assertMatch({ok, _, _}, opendsc_config_schema:decode(Good, schema1_context())),
     lists:foreach(
         fun(_) ->
             Key = <<"f10-unknown-", (binary:encode_hex(crypto:strong_rand_bytes(16)))/binary>>,
             ?assertError(badarg, binary_to_existing_atom(Key, utf8)),
             {error, Diagnostic} = opendsc_config_schema:decode(
-                json:encode((document())#{Key => <<"synthetic-private-value">>}), context()
+                json:encode(Good#{Key => <<"synthetic-private-value">>}), schema1_context()
             ),
             ?assertError(badarg, binary_to_existing_atom(Key, utf8)),
             Bytes = term_to_binary(Diagnostic),
@@ -669,95 +651,66 @@ unknown_input_is_neither_interned_nor_echoed_test() ->
     ).
 
 duplicates_and_references_reject_complete_documents_test() ->
-    Other = (peer())#{<<"id">> => <<"other">>, <<"origin_host">> => <<"other.example.net">>},
+    Peer = schema1_peer(<<"in">>, <<"inbound">>),
+    Good = schema1_document([Peer]),
+    Other = (schema1_peer(<<"other">>, <<"inbound">>))#{<<"local_port">> => 3869},
+    ?assertMatch({ok, _, _}, opendsc_config_schema:decode(Good, schema1_context())),
+    ?assertMatch(
+        {ok, _, _}, opendsc_config_schema:decode(Good#{<<"peers">> => [Peer, Other]}, schema1_context())
+    ),
     lists:foreach(
-        fun(Bad) -> ?assertMatch({error, _}, opendsc_config_schema:decode(Bad, context())) end,
+        fun(Bad) -> ?assertMatch({error, _}, opendsc_config_schema:decode(Bad, schema1_context())) end,
         [
-            (document())#{<<"peers">> => [peer(), peer()]},
-            (document())#{
-                <<"peers">> => [peer(), Other#{<<"origin_host">> => <<"IN.EXAMPLE.NET">>}]
+            Good#{<<"peers">> => [Peer, Peer]},
+            Good#{
+                <<"peers">> => [Peer, Other#{<<"diameter_host">> => <<"IN.EXAMPLE.NET">>}]
             },
-            (document())#{<<"routes">> => [route(), route()]},
-            (document())#{<<"routes">> => [(route())#{<<"peer_id">> => <<"missing">>}]},
-            (document())#{<<"peers">> => [peer(), null]},
-            (document())#{<<"routes">> => [route(), null]},
-            (document())#{<<"peers">> => [maps:remove(<<"local_address">>, peer())]},
-            (document())#{<<"peers">> => [(peer())#{<<"listener_id">> => <<"missing">>}]},
-            (document())#{<<"peers">> => [peer(), Other]},
-            (document())#{<<"peers">> => [maps:remove(<<"listener_id">>, peer())]},
-            (document())#{
+            Good#{<<"routes">> => [route(), route()]},
+            Good#{<<"routes">> => [(route())#{<<"peer_id">> => <<"missing">>}]},
+            Good#{<<"peers">> => [Peer, null]},
+            Good#{<<"routes">> => [route(), null]},
+            Good#{<<"peers">> => [maps:remove(<<"local_address">>, Peer)]},
+            Good#{<<"peers">> => [Peer#{<<"listener_id">> => <<"missing">>}]},
+            Good#{<<"peers">> => [Peer, Other#{<<"local_port">> => 3868}]},
+            Good#{<<"peers">> => [maps:remove(<<"local_port">>, Peer)]},
+            Good#{
                 <<"peers">> => [
-                    (peer())#{
-                        <<"direction">> => <<"outbound">>, <<"port">> => 3869
+                    Peer#{
+                        <<"direction">> => <<"outbound">>
                     }
                 ]
             }
         ]
     ).
 
-legacy_migration_requires_unique_exclusive_assignment_test() ->
+legacy_listener_mapping_cannot_enable_import_test() ->
     LegacyPeer = maps:remove(<<"listener_id">>, peer()),
     Legacy = #{<<"peers">> => [LegacyPeer], <<"routes">> => [route()]},
-    lists:foreach(
-        fun(Input) ->
-            ?assertMatch(
-                {ok,
-                    #{
-                        schema_version := 6,
-                        peers := [#{id := <<"in">>, listener_id := <<"tcp-primary">>}],
-                        routes := [#{peers := [#{peer_id := <<"in">>}]}]
-                    },
-                    _},
-                opendsc_config_schema:decode(Input, context())
-            )
-        end,
-        [Legacy, Legacy#{<<"schema_version">> => 1}]
-    ),
     Ambiguous = (context())#{
         listener_catalogue => catalogue([
             {<<"tcp-primary">>, tcp, [{127, 0, 0, 1}], 3868},
             {<<"spare">>, tcp, [{127, 0, 0, 1}], 3869}
         ])
     },
-    ?assertMatch({error, _}, opendsc_config_schema:decode(Legacy, Ambiguous)),
     Explicit = Ambiguous#{legacy_inbound_listener_map => #{<<"in">> => <<"spare">>}},
-    ?assertMatch(
-        {ok, #{peers := [#{listener_id := <<"spare">>}]}, _},
-        opendsc_config_schema:decode(Legacy, Explicit)
-    ),
-    Absent = Explicit#{
-        legacy_inbound_listener_map => #{
-            <<"in">> => <<"spare">>, <<"absent-from-this-source">> => <<"spare">>
-        }
-    },
-    ?assertMatch({ok, _, _}, opendsc_config_schema:decode(Legacy, Absent)),
     lists:foreach(
-        fun(BadMap) ->
+        fun(Context) ->
+            ?assertMatch({error, _}, opendsc_config_schema:decode(Legacy, Context)),
             ?assertMatch(
-                {error, _},
-                opendsc_config_schema:decode(Legacy, Ambiguous#{
-                    legacy_inbound_listener_map => BadMap
-                })
+                {error, _}, opendsc_config_schema:decode(Legacy#{<<"schema_version">> => 1}, Context)
             )
         end,
-        [[], #{in => <<"spare">>}, #{<<"in">> => 1}, #{<<"in">> => <<"missing">>}]
+        [context(), Ambiguous, Explicit]
     ),
+    Current = (schema1_document([schema1_peer(<<"in">>, <<"inbound">>)]))#{
+        <<"routes">> => [route()]
+    },
     ?assertMatch(
-        {error, _},
-        opendsc_config_schema:decode(
-            Legacy#{
-                <<"peers">> => [
-                    LegacyPeer,
-                    LegacyPeer#{
-                        <<"id">> => <<"other">>, <<"origin_host">> => <<"other.example.net">>
-                    }
-                ]
-            },
-            context()
-        )
+        {ok, #{peers := [#{local_port := 3868}], routes := [_]}, _},
+        opendsc_config_schema:decode(Current, Explicit)
     ).
 
-legacy_migration_preserves_transport_and_routes_test() ->
+peer_local_transport_and_routes_round_trip_test() ->
     opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
         Import = #{
             <<"tcp4">> => <<"tcp-1">>,
@@ -778,26 +731,32 @@ legacy_migration_preserves_transport_and_routes_test() ->
         Context = (maps:with([listener_catalogue, legacy_inbound_listener_map], Bootstrap))#{
             source => seed
         },
-        Tcp4 = (legacy_peer(<<"tcp4">>))#{<<"address">> => <<"127.0.0.2">>},
-        Tcp6 = (legacy_peer(<<"tcp6">>))#{
+        Tcp4 = (schema1_peer(<<"tcp4">>, <<"inbound">>))#{
+            <<"address">> => <<"127.0.0.2">>, <<"local_port">> => 3869
+        },
+        Tcp6 = (schema1_peer(<<"tcp6">>, <<"inbound">>))#{
             <<"address">> => <<"2001:db8::2">>, <<"local_address">> => <<"::1">>
         },
-        Sctp2 = (maps:without([<<"address">>, <<"local_address">>], legacy_peer(<<"sctp2">>)))#{
+        Sctp2 = (maps:without(
+            [<<"address">>, <<"local_address">>], schema1_peer(<<"sctp2">>, <<"inbound">>)
+        ))#{
             <<"transport">> => <<"sctp">>,
             <<"addresses">> => [<<"127.0.0.5">>, <<"127.0.0.6">>],
             <<"local_addresses">> => [<<"127.0.0.3">>, <<"127.0.0.4">>],
             <<"sctp_parameters">> => <<"tuned">>
         },
-        Sctp1 = (maps:without([<<"address">>, <<"local_address">>], legacy_peer(<<"sctp1">>)))#{
+        Sctp1 = (maps:without(
+            [<<"address">>, <<"local_address">>], schema1_peer(<<"sctp1">>, <<"inbound">>)
+        ))#{
             <<"transport">> => <<"sctp">>,
             <<"addresses">> => [<<"127.0.0.8">>],
             <<"local_addresses">> => [<<"127.0.0.7">>]
         },
-        Outbound = (legacy_peer(<<"sctp-out">>))#{
-            <<"direction">> => <<"outbound">>,
+        Outbound = (schema1_peer(<<"sctp-out">>, <<"outbound">>))#{
             <<"transport">> => <<"sctp">>,
             <<"sctp_parameters">> => <<"default">>,
-            <<"port">> => 3868
+            <<"port">> => 3868,
+            <<"local_port">> => 0
         },
         Legacy = #{
             <<"peers">> => [Tcp4, Tcp6, Sctp2, Sctp1, Outbound],
@@ -816,46 +775,38 @@ legacy_migration_preserves_transport_and_routes_test() ->
             <<"default_route">> => #{<<"peer_id">> => <<"sctp1">>},
             <<"sctp_parameter_sets">> => #{<<"tuned">> => #{<<"heartbeat_ms">> => 5000}}
         },
-        CurrentDocument = Legacy#{
-            <<"schema_version">> => 2,
-            <<"peers">> => [
-                Tcp4#{<<"listener_id">> => <<"tcp-1">>},
-                Tcp6#{<<"listener_id">> => <<"tcp-v6">>},
-                Sctp2#{<<"listener_id">> => <<"sctp-1">>},
-                Sctp1#{<<"listener_id">> => <<"sctp-explicit">>},
-                Outbound
-            ]
-        },
-        {ok, Expected, #{source_schema := 2, migrated := true}} =
+        CurrentDocument = Legacy#{<<"schema_version">> => 1},
+        {ok, Expected, #{source_schema := 1, migrated := false}} =
             opendsc_config_schema:decode(CurrentDocument, Context),
         ?assertMatch(
             #{
-                schema_version := 6,
+                schema_version := 1,
                 peers := [
                     #{
                         id := <<"tcp4">>,
                         origin_host := <<"tcp4.example.net">>,
                         origin_realm := <<"example.net">>,
-                        listener_id := <<"tcp-1">>,
+                        local_port := 3869,
                         address := {127, 0, 0, 2}
                     },
-                    #{id := <<"tcp6">>, listener_id := <<"tcp-v6">>},
+                    #{id := <<"tcp6">>, local_port := 3868},
                     #{
                         id := <<"sctp2">>,
-                        listener_id := <<"sctp-1">>,
+                        local_port := 3868,
                         addresses := [{127, 0, 0, 5}, {127, 0, 0, 6}],
                         local_addresses := [{127, 0, 0, 3}, {127, 0, 0, 4}],
                         sctp_params := #{heartbeat_ms := 5000}
                     },
                     #{
                         id := <<"sctp1">>,
-                        listener_id := <<"sctp-explicit">>,
+                        local_port := 3868,
                         sctp_params := #{heartbeat_ms := 30000}
                     },
                     #{
                         id := <<"sctp-out">>,
                         direction := outbound,
                         sctp_parameters := <<"default">>,
+                        local_port := 0,
                         sctp_params := #{heartbeat_ms := 30000}
                     }
                 ],
@@ -876,20 +827,30 @@ legacy_migration_preserves_transport_and_routes_test() ->
         ),
         lists:foreach(
             fun(Input) ->
-                {ok, Migrated, Metadata} = opendsc_config_schema:decode(Input, Context),
-                ?assertEqual(Expected, Migrated),
-                ?assertMatch(#{source_schema := 1, migrated := true}, Metadata)
+                {ok, Decoded, Metadata} = opendsc_config_schema:decode(Input, Context),
+                ?assertEqual(Expected, Decoded),
+                ?assertMatch(#{source_schema := 1, migrated := false}, Metadata)
             end,
-            [Legacy, Legacy#{<<"schema_version">> => 1}, json:encode(Legacy)]
+            [CurrentDocument, json:encode(CurrentDocument)]
+        ),
+        ?assertMatch({error, _}, opendsc_config_schema:decode(Legacy, Context)),
+        ?assertMatch(
+            {error, _},
+            opendsc_config_schema:decode(
+                CurrentDocument#{
+                    <<"peers">> => [Tcp4#{<<"listener_id">> => <<"tcp-1">>}, Tcp6, Sctp2, Sctp1, Outbound]
+                },
+                Context
+            )
         ),
         OtherImport = Context#{legacy_inbound_listener_map => #{<<"tcp4">> => <<"tcp-primary">>}},
         ?assertMatch(
-            {ok, Expected, #{source_schema := 2, migrated := true}},
+            {ok, Expected, #{source_schema := 1, migrated := false}},
             opendsc_config_schema:decode(CurrentDocument, OtherImport)
         )
     end).
 
-legacy_sources_use_independent_mapping_test() ->
+peer_local_sources_are_independent_test() ->
     Import = #{<<"primary">> => <<"tcp-primary">>, <<"fallback">> => <<"spare">>},
     Context = (context())#{
         listener_catalogue => catalogue([
@@ -899,55 +860,41 @@ legacy_sources_use_independent_mapping_test() ->
         ]),
         legacy_inbound_listener_map => Import
     },
-    Primary = #{<<"peers">> => [legacy_peer(<<"primary">>)]},
-    Fallback = #{<<"peers">> => [legacy_peer(<<"fallback">>)]},
+    PrimaryPeer = schema1_peer(<<"primary">>, <<"inbound">>),
+    FallbackPeer = (schema1_peer(<<"fallback">>, <<"inbound">>))#{<<"local_port">> => 3869},
+    Primary = schema1_document([PrimaryPeer]),
+    Fallback = schema1_document([FallbackPeer]),
     ?assertMatch(
-        {ok, #{peers := [#{id := <<"primary">>, listener_id := <<"tcp-primary">>}]}, _},
+        {ok, #{peers := [#{id := <<"primary">>, local_port := 3868}]}, _},
         opendsc_config_schema:decode(Primary, Context)
     ),
     ?assertMatch(
-        {ok, #{peers := [#{id := <<"fallback">>, listener_id := <<"spare">>}]}, _},
+        {ok, #{peers := [#{id := <<"fallback">>, local_port := 3869}]}, _},
         opendsc_config_schema:decode(Fallback, Context#{source => stored})
     ),
-    Both = #{<<"peers">> => [legacy_peer(<<"primary">>), legacy_peer(<<"fallback">>)]},
+    Both = schema1_document([PrimaryPeer, FallbackPeer]),
     ?assertMatch({ok, #{peers := [_, _]}, _}, opendsc_config_schema:decode(Both, Context)),
     ?assertMatch(
-        {error, #{reasons := [#{reason := duplicate_assignment}]}},
-        opendsc_config_schema:decode(Both, Context#{
-            legacy_inbound_listener_map => Import#{<<"fallback">> => <<"tcp-primary">>}
-        })
+        {error, _},
+        opendsc_config_schema:decode(
+            Both#{<<"peers">> => [PrimaryPeer, FallbackPeer#{<<"local_port">> => 3868}]}, Context
+        )
     ),
     ?assertMatch(
-        {error, #{reasons := [#{reason := incompatible_listener}]}},
-        opendsc_config_schema:decode(Primary, Context#{
-            legacy_inbound_listener_map => Import#{<<"primary">> => <<"sctp-1">>}
-        })
-    ),
-    ?assertMatch(
-        {error, #{reasons := [#{reason := unknown_listener}]}},
-        opendsc_config_schema:decode(Primary, Context#{
-            legacy_inbound_listener_map => Import#{<<"absent">> => <<"missing">>}
-        })
-    ),
-    ?assertMatch(
-        {error, #{reasons := [#{reason := requires_schema_2}]}},
+        {error, _},
         opendsc_config_schema:decode(
             Primary#{
-                <<"peers">> => [
-                    (legacy_peer(<<"primary">>))#{
-                        <<"listener_id">> => <<"tcp-primary">>
-                    }
-                ]
+                <<"peers">> => [PrimaryPeer#{<<"listener_id">> => <<"tcp-primary">>}]
             },
             Context
         )
     ).
 
-legacy_generated_address_and_route_forms_test() ->
+peer_local_generated_address_and_route_forms_test() ->
     Seed = 1701,
-    lists:foreach(fun(Trial) -> legacy_form_trial(Seed, Trial) end, lists:seq(0, 127)).
+    lists:foreach(fun(Trial) -> peer_local_form_trial(Seed, Trial) end, lists:seq(0, 127)).
 
-legacy_form_trial(Seed, Trial) ->
+peer_local_form_trial(Seed, Trial) ->
     {Octet, _} = rand:uniform_s(253, rand:seed_s(exsplus, {Seed, Trial + 1, 29})),
     First = integer_to_binary(Octet),
     Next = integer_to_binary(Octet + 1),
@@ -982,7 +929,9 @@ legacy_form_trial(Seed, Trial) ->
         end,
     Id = <<"legacy-", (integer_to_binary(Trial))/binary>>,
     Peer = maps:merge(
-        maps:without([<<"address">>, <<"local_address">>], legacy_peer(Id)),
+        maps:without(
+            [<<"address">>, <<"local_address">>], schema1_peer(Id, <<"inbound">>)
+        ),
         AddressFields#{<<"transport">> => atom_to_binary(Transport)}
     ),
     Route =
@@ -995,16 +944,7 @@ legacy_form_trial(Seed, Trial) ->
                     <<"peers">> => [#{<<"peer_id">> => Id, <<"priority">> => 3, <<"weight">> => 2}]
                 }
         end,
-    Version =
-        case (Trial div 8) rem 2 of
-            0 -> #{};
-            1 -> #{<<"schema_version">> => 1}
-        end,
-    Legacy = Version#{<<"peers">> => [Peer], <<"routes">> => [Route]},
-    Current = Legacy#{
-        <<"schema_version">> => 2,
-        <<"peers">> => [Peer#{<<"listener_id">> => <<"endpoint">>}]
-    },
+    Current = (schema1_document([Peer]))#{<<"routes">> => [Route]},
     ParsedLocal = [
         begin
             {ok, Address} = inet:parse_address(binary_to_list(A)),
@@ -1012,23 +952,20 @@ legacy_form_trial(Seed, Trial) ->
         end
      || A <- LocalInput
     ],
-    Context = #{
-        source => seed,
-        listener_catalogue => catalogue([{<<"endpoint">>, Transport, ParsedLocal, 3868}])
-    },
+    Context = schema1_context(),
     {ok, Expected, _} = opendsc_config_schema:decode(Current, Context),
-    {ok, Actual, Metadata} = opendsc_config_schema:decode(json:encode(Legacy), Context),
+    {ok, Actual, Metadata} = opendsc_config_schema:decode(json:encode(Current), Context),
     ?assertEqual(Expected, Actual, #{seed => Seed, trial => Trial}),
     ?assertMatch(
         #{
-            peers := [#{id := Id, listener_id := <<"endpoint">>, local_addresses := ParsedLocal}],
+            peers := [#{id := Id, local_port := 3868, local_addresses := ParsedLocal}],
             routes := [#{peers := [#{peer_id := Id}]}]
         },
         Actual,
         #{seed => Seed, trial => Trial}
     ),
-    ?assertMatch(#{source_schema := 1, migrated := true}, Metadata, #{seed => Seed, trial => Trial}),
-    Invalid = Legacy#{
+    ?assertMatch(#{source_schema := 1, migrated := false}, Metadata, #{seed => Seed, trial => Trial}),
+    Invalid = Current#{
         <<"routes">> => [
             Route,
             #{<<"realm">> => <<"invalid.example.net">>, <<"peer_id">> => <<"missing">>}
@@ -1038,63 +975,61 @@ legacy_form_trial(Seed, Trial) ->
         {error, _}, opendsc_config_schema:decode(Invalid, Context), #{seed => Seed, trial => Trial}
     ).
 
-inbound_listener_requires_matching_device_test() ->
-    Context = context(),
-    Catalogue = maps:get(listener_catalogue, Context),
-    Endpoint = maps:get(<<"tcp-primary">>, Catalogue),
-    BoundContext = Context#{
-        listener_catalogue => Catalogue#{
-            <<"tcp-primary">> => Endpoint#{device => <<"vrf-a">>}
-        }
-    },
-    BoundPeer = (peer())#{<<"bind_device">> => <<"vrf-a">>},
-    OtherPeer = BoundPeer#{<<"bind_device">> => <<"vrf-b">>},
+inbound_peer_device_controls_bind_overlap_test() ->
+    BoundPeer = (schema1_peer(<<"in">>, <<"inbound">>))#{<<"bind_device">> => <<"vrf-a">>},
+    OtherPeer = (schema1_peer(<<"other">>, <<"inbound">>))#{<<"bind_device">> => <<"vrf-b">>},
     ?assertMatch(
-        {error, #{reasons := [#{reason := incompatible_listener}]}},
-        opendsc_config_schema:decode(document(), BoundContext)
+        {ok, #{peers := [#{bind_device := <<"vrf-a">>}, #{bind_device := <<"vrf-b">>}]}, _},
+        opendsc_config_schema:decode(schema1_document([BoundPeer, OtherPeer]), schema1_context())
     ),
     ?assertMatch(
-        {error, #{reasons := [#{reason := incompatible_listener}]}},
-        opendsc_config_schema:decode((document())#{<<"peers">> => [OtherPeer]}, BoundContext)
-    ),
-    ?assertMatch(
-        {error, #{reasons := [#{reason := incompatible_listener}]}},
-        opendsc_config_schema:decode((document())#{<<"peers">> => [BoundPeer]}, Context)
-    ),
-    ?assertMatch({ok, _, _}, opendsc_config_schema:decode(document(), Context)),
-    ?assertMatch(
-        {ok, _, _},
-        opendsc_config_schema:decode((document())#{<<"peers">> => [BoundPeer]}, BoundContext)
-    ).
-
-sctp_multihomed_listener_requires_matching_device_test() ->
-    SctpPeer = (maps:without([<<"address">>, <<"local_address">>], peer()))#{
-        <<"transport">> => <<"sctp">>,
-        <<"addresses">> => [<<"127.0.0.1">>, <<"127.0.0.2">>],
-        <<"local_addresses">> => [<<"127.0.0.1">>, <<"127.0.0.2">>],
-        <<"listener_id">> => <<"sctp1">>
-    },
-    Endpoint = #{
-        transport => sctp,
-        addresses => [{127, 0, 0, 1}, {127, 0, 0, 2}],
-        port => 3868,
-        device => <<"vrf-a">>
-    },
-    BaseContext = context(),
-    Catalogue = maps:get(listener_catalogue, BaseContext),
-    Context = BaseContext#{listener_catalogue => Catalogue#{<<"sctp1">> => Endpoint}},
-    ?assertMatch(
-        {error, #{reasons := [#{reason := incompatible_listener}]}},
-        opendsc_config_schema:decode((document())#{<<"peers">> => [SctpPeer]}, Context)
-    ),
-    ?assertMatch(
-        {ok, _, _},
+        {error, _},
         opendsc_config_schema:decode(
-            (document())#{<<"peers">> => [SctpPeer#{<<"bind_device">> => <<"vrf-a">>}]}, Context
+            schema1_document([BoundPeer, OtherPeer#{<<"bind_device">> => <<"vrf-a">>}]),
+            schema1_context()
+        )
+    ),
+    ?assertMatch(
+        {error, _},
+        opendsc_config_schema:decode(
+            schema1_document([BoundPeer, maps:remove(<<"bind_device">>, OtherPeer)]),
+            schema1_context()
         )
     ).
 
-legacy_listener_inference_respects_device_test() ->
+sctp_multihomed_peer_device_controls_bind_overlap_test() ->
+    SctpPeer = (maps:without(
+        [<<"address">>, <<"local_address">>], schema1_peer(<<"in">>, <<"inbound">>)
+    ))#{
+        <<"transport">> => <<"sctp">>,
+        <<"addresses">> => [<<"127.0.0.1">>, <<"127.0.0.2">>],
+        <<"local_addresses">> => [<<"127.0.0.1">>, <<"127.0.0.2">>],
+        <<"bind_device">> => <<"vrf-a">>
+    },
+    Other = SctpPeer#{
+        <<"id">> => <<"other">>,
+        <<"diameter_host">> => <<"other.example.net">>,
+        <<"bind_device">> => <<"vrf-b">>
+    },
+    ?assertMatch(
+        {ok, #{peers := [#{bind_device := <<"vrf-a">>}, #{bind_device := <<"vrf-b">>}]}, _},
+        opendsc_config_schema:decode(schema1_document([SctpPeer, Other]), schema1_context())
+    ),
+    ?assertMatch(
+        {error, _},
+        opendsc_config_schema:decode(
+            schema1_document([SctpPeer, Other#{<<"bind_device">> => <<"vrf-a">>}]),
+            schema1_context()
+        )
+    ),
+    ?assertMatch(
+        {error, _},
+        opendsc_config_schema:decode(
+            schema1_document([SctpPeer#{<<"bind_device">> => <<"vrf/a">>}]), schema1_context()
+        )
+    ).
+
+legacy_listener_inference_is_not_enabled_by_device_test() ->
     Context = context(),
     Catalogue = maps:get(listener_catalogue, Context),
     Endpoint = maps:get(<<"tcp-primary">>, Catalogue),
@@ -1104,26 +1039,23 @@ legacy_listener_inference_respects_device_test() ->
     },
     LegacyPeer = legacy_peer(<<"in">>),
     Legacy = #{<<"peers">> => [LegacyPeer]},
+    ?assertMatch({error, _}, opendsc_config_schema:decode(Legacy, BothContext)),
     ?assertMatch(
-        {ok, #{peers := [#{listener_id := <<"tcp-primary">>}]}, _},
-        opendsc_config_schema:decode(Legacy, BothContext)
-    ),
-    ?assertMatch(
-        {ok, #{peers := [#{listener_id := <<"device-bound">>}]}, _},
+        {error, _},
         opendsc_config_schema:decode(
             Legacy#{<<"peers">> => [LegacyPeer#{<<"bind_device">> => <<"vrf-a">>}]},
             BothContext
         )
     ),
     ?assertMatch(
-        {error, #{reasons := [#{reason := incompatible_listener}]}},
+        {error, _},
         opendsc_config_schema:decode(
             Legacy,
             BothContext#{legacy_inbound_listener_map => #{<<"in">> => <<"device-bound">>}}
         )
     ),
     ?assertMatch(
-        {error, #{reasons := [#{reason := ambiguous_assignment}]}},
+        {error, _},
         opendsc_config_schema:decode(
             Legacy, Context#{listener_catalogue => #{<<"device-bound">> => BoundEndpoint}}
         )
@@ -1240,11 +1172,14 @@ drain_timeout_bootstrap_default_and_range_test() ->
             end,
             [0, 999, 300001, -1, <<"30000">>]
         ),
-        ?assertMatch({ok, _, []}, opendsc_config_schema:decode_operational(document(), context())),
+        Document = schema1_document([schema1_peer(<<"in">>, <<"inbound">>)]),
+        ?assertMatch(
+            {ok, _, []}, opendsc_config_schema:decode_operational(Document, schema1_context())
+        ),
         ?assertMatch(
             {error, _},
             opendsc_config_schema:decode_operational(
-                (document())#{<<"drain_timeout_ms">> => 1000}, context()
+                Document#{<<"drain_timeout_ms">> => 1000}, schema1_context()
             )
         )
     end).
@@ -1278,8 +1213,10 @@ runtime_metadata_asserts_base_not_edited_contents_test() ->
         <<"sha256">> => Digest,
         <<"history">> => [#{<<"version">> => 7, <<"sha256">> => Digest}]
     },
-    Context = (context())#{source => runtime, current_metadata => Metadata},
-    Edited = (document())#{<<"routes">> => [route()]},
+    Context = (schema1_context())#{source => runtime, current_metadata => Metadata},
+    Edited = (schema1_document([schema1_peer(<<"in">>, <<"inbound">>)]))#{
+        <<"routes">> => [route()]
+    },
     ?assertMatch(
         {ok, #{routes := [_]}, _},
         opendsc_config_schema:decode(maps:merge(Edited, Metadata), Context)
@@ -1304,11 +1241,13 @@ runtime_metadata_asserts_base_not_edited_contents_test() ->
     ).
 
 cold_mixed_change_is_not_silently_discarded_test() ->
+    Good = schema1_document([schema1_peer(<<"in">>, <<"inbound">>)]),
+    ?assertMatch({ok, _, _}, opendsc_config_schema:decode(Good, schema1_context())),
     lists:foreach(
         fun({Setting, Value}) ->
-            Candidate = (document())#{<<"routes">> => [route()], Setting => Value},
+            Candidate = Good#{<<"routes">> => [route()], Setting => Value},
             {error, #{reasons := Reasons}} = opendsc_config_schema:decode(
-                Candidate, (context())#{source => runtime}
+                Candidate, (schema1_context())#{source => runtime}
             ),
             ?assert(lists:any(fun(#{reason := Reason}) -> Reason =:= restart_required end, Reasons))
         end,
@@ -1324,7 +1263,7 @@ compiler_diagnostics_cannot_produce_a_snapshot_test() ->
     opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
         {ok, Bootstrap} = opendsc_config:bootstrap(bootstrap(Fixture)),
         {ok, Operational, _} = opendsc_config_schema:decode(
-            (document())#{
+            (schema1_document([schema1_peer(<<"in">>, <<"inbound">>)]))#{
                 <<"routes">> => [
                     (route())#{
                         <<"application_id">> => 4,
@@ -1334,7 +1273,7 @@ compiler_diagnostics_cannot_produce_a_snapshot_test() ->
                     }
                 ]
             },
-            context()
+            schema1_context()
         ),
         Dictionary = #{avps => [#{name => <<"known-avp">>, code => 1, type => octet_string}]},
         Compiled = opendsc_routing:compile(
@@ -1357,7 +1296,9 @@ compiler_diagnostics_cannot_produce_a_snapshot_test() ->
 prepared_snapshot_captures_complete_configuration_test() ->
     opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
         {ok, Bootstrap} = opendsc_config:bootstrap(bootstrap(Fixture)),
-        {ok, Operational, _} = opendsc_config_schema:decode(document(), context()),
+        {ok, Operational, _} = opendsc_config_schema:decode(
+            schema1_document([schema1_peer(<<"in">>, <<"inbound">>)]), schema1_context()
+        ),
         {ok, Snapshot} = opendsc_config:prepare_snapshot(7, Operational, Bootstrap, undefined),
         ?assertEqual(
             [
@@ -1396,20 +1337,22 @@ prepared_snapshot_captures_complete_configuration_test() ->
 unchanged_peer_preserves_revision_and_edits_get_fresh_revision_test() ->
     opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
         {ok, Bootstrap} = opendsc_config:bootstrap(bootstrap(Fixture)),
-        {ok, Initial, _} = opendsc_config_schema:decode(document(), context()),
+        Peer = schema1_peer(<<"in">>, <<"inbound">>),
+        Document = schema1_document([Peer]),
+        {ok, Initial, _} = opendsc_config_schema:decode(Document, schema1_context()),
         {ok, First} = opendsc_config:prepare_snapshot(1, Initial, Bootstrap, undefined),
         FirstRevision = maps:get(<<"in">>, maps:get(peer_revisions, First)),
         {ok, RouteOnly, _} = opendsc_config_schema:decode(
-            (document())#{<<"routes">> => [route()]}, context()
+            Document#{<<"routes">> => [route()]}, schema1_context()
         ),
         {ok, Second} = opendsc_config:prepare_snapshot(2, RouteOnly, Bootstrap, First),
         SecondRevision = maps:get(<<"in">>, maps:get(peer_revisions, Second)),
         ?assertEqual(FirstRevision, SecondRevision),
         {ok, Edited, _} = opendsc_config_schema:decode(
-            (document())#{
-                <<"peers">> => [(peer())#{<<"address">> => <<"127.0.0.2">>}]
+            Document#{
+                <<"peers">> => [Peer#{<<"address">> => <<"127.0.0.3">>}]
             },
-            context()
+            schema1_context()
         ),
         {ok, Third} = opendsc_config:prepare_snapshot(3, Edited, Bootstrap, Second),
         ThirdRevision = maps:get(<<"in">>, maps:get(peer_revisions, Third)),
@@ -1621,7 +1564,7 @@ application_modules_bootstrap_test() ->
 management_authority_schema_test() ->
     Document = management_document(),
     ?assertMatch(
-        {ok, #{schema_version := 6, management_users := [#{role := administrator}]}, _},
+        {ok, #{schema_version := 1, management_users := [#{role := administrator}]}, _},
         opendsc_config_schema:decode(Document, context())
     ),
     {ok, Operational, _} = opendsc_config_schema:decode(Document, context()),
@@ -1679,7 +1622,7 @@ management_authority_rejects_malformed_records_test_() ->
 
 management_document() ->
     #{
-        <<"schema_version">> => 5,
+        <<"schema_version">> => 1,
         <<"peers">> => [],
         <<"backends">> => [],
         <<"partners">> => [],
@@ -1917,7 +1860,8 @@ malformed_inputs_test_() ->
 
 -doc "Replay bounded test-only malformed inputs; the generator imposes no production configuration-size limit.".
 malformed_trials(Seed, Count) when is_integer(Seed), is_integer(Count), Count >= 0 ->
-    malformed_trials(Count, rand:seed_s(exsplus, {Seed, 17, 29}), Seed, 1).
+    ok = malformed_trials(Count, rand:seed_s(exsplus, {Seed, 17, 29}), Seed, 1),
+    schema1_endpoint_trials(Seed, Count).
 
 malformed_trials(0, _, _, _) ->
     ok;
@@ -1944,6 +1888,226 @@ malformed_trials(Count, State, Seed, Index) ->
         {error, _}, opendsc_config_schema:decode(Bad, context()), #{seed => Seed, trial => Index}
     ),
     malformed_trials(Count - 1, Next, Seed, Index + 1).
+
+schema1_peer_local_endpoint_boundaries_test() ->
+    Inbound = schema1_peer(<<"in">>, <<"inbound">>),
+    Outbound = schema1_peer(<<"out">>, <<"outbound">>),
+    lists:foreach(
+        fun({Peer, Port}) ->
+            assert_schema1_valid(schema1_document([Peer#{<<"local_port">> => Port}]))
+        end,
+        [{Inbound, 1}, {Inbound, 65535}, {Outbound, 0}, {Outbound, 1}, {Outbound, 65535}]
+    ),
+    assert_schema1_valid(
+        schema1_document([Outbound#{<<"port">> => 1}, Inbound#{<<"local_port">> => 65535}])
+    ),
+    assert_schema1_valid(schema1_document([Outbound#{<<"port">> => 65535}])).
+
+schema1_peer_local_endpoint_required_and_legacy_fields_test() ->
+    Inbound = schema1_peer(<<"in">>, <<"inbound">>),
+    Outbound = schema1_peer(<<"out">>, <<"outbound">>),
+    Base = schema1_document([Inbound]),
+    assert_schema1_valid(Base),
+    Invalid = [
+        maps:remove(<<"schema_version">>, Base),
+        Base#{<<"schema_version">> => 2},
+        Base#{<<"peers">> => [maps:remove(<<"local_port">>, Inbound)]},
+        Base#{<<"peers">> => [maps:remove(<<"local_address">>, Inbound)]},
+        Base#{<<"peers">> => [maps:remove(<<"local_port">>, Outbound)]},
+        Base#{<<"peers">> => [maps:remove(<<"local_address">>, Outbound)]},
+        Base#{<<"peers">> => [maps:remove(<<"port">>, Outbound)]},
+        Base#{<<"peers">> => [Inbound#{<<"local_port">> => 0}]},
+        Base#{<<"peers">> => [Outbound#{<<"local_port">> => 65536}]},
+        Base#{<<"peers">> => [Outbound#{<<"port">> => 0}]},
+        Base#{<<"peers">> => [Inbound#{<<"port">> => 3868}]},
+        Base#{<<"peers">> => [Inbound#{<<"listener_id">> => <<"old">>}]},
+        Base#{
+            <<"peers">> => [
+                (maps:without([<<"diameter_host">>, <<"diameter_realm">>], Inbound))#{
+                    <<"origin_host">> => <<"in.example.net">>,
+                    <<"origin_realm">> => <<"example.net">>
+                }
+            ]
+        },
+        Base#{<<"policies">> => #{}}
+    ],
+    lists:foreach(fun assert_schema1_invalid/1, Invalid).
+
+schema1_endpoint_conflicts_and_address_forms_test() ->
+    First = schema1_peer(<<"in">>, <<"inbound">>),
+    Second = schema1_peer(<<"other">>, <<"inbound">>),
+    assert_schema1_valid(schema1_document([First, Second#{<<"local_port">> => 3869}])),
+    assert_schema1_valid(
+        schema1_document([First, Second#{<<"transport">> => <<"sctp">>}])
+    ),
+    Invalid = [
+        schema1_document([First, Second]),
+        schema1_document([First, Second#{<<"enabled">> => false}]),
+        schema1_document([First#{<<"local_address">> => <<"0.0.0.0">>}, Second]),
+        schema1_document([First#{<<"local_address">> => <<"::1">>}]),
+        schema1_document([First#{<<"bind_device">> => <<"bad/device">>}]),
+        schema1_document([First#{<<"local_addresses">> => [<<"127.0.0.1">>]}]),
+        schema1_document([
+            (maps:remove(<<"local_address">>, First))#{
+                <<"transport">> => <<"sctp">>,
+                <<"local_addresses">> => [<<"127.0.0.1">>, <<"::1">>]
+            }
+        ])
+    ],
+    lists:foreach(fun assert_schema1_invalid/1, Invalid),
+    Sctp = (maps:without([<<"address">>, <<"local_address">>], First))#{
+        <<"transport">> => <<"sctp">>,
+        <<"addresses">> => [<<"127.0.0.2">>, <<"127.0.0.3">>],
+        <<"local_addresses">> => [<<"127.0.0.1">>, <<"127.0.0.4">>]
+    },
+    assert_schema1_valid(schema1_document([Sctp])),
+    SctpOther = Sctp#{
+        <<"id">> => <<"other">>,
+        <<"diameter_host">> => <<"other.example.net">>,
+        <<"local_addresses">> => [<<"127.0.0.4">>, <<"127.0.0.5">>]
+    },
+    assert_schema1_invalid(schema1_document([Sctp, SctpOther])),
+    IPv6First = First#{<<"address">> => <<"::1">>, <<"local_address">> => <<"::">>},
+    IPv6Second = Second#{<<"address">> => <<"::1">>, <<"local_address">> => <<"::1">>},
+    assert_schema1_invalid(schema1_document([IPv6First, IPv6Second])).
+
+schema1_preserves_supported_sections_test() ->
+    Peer = (schema1_peer(<<"in">>, <<"inbound">>))#{
+        <<"local_identity">> => <<"hss.example.net">>
+    },
+    Backend = #{
+        <<"id">> => <<"hss">>,
+        <<"module">> => <<"opendsc_app">>,
+        <<"local_identity">> => <<"hss.example.net">>,
+        <<"applications">> => [16777251]
+    },
+    Partner = #{
+        <<"id">> => <<"partner-a">>,
+        <<"peer_ids">> => [<<"in">>],
+        <<"inbound_origin_realms">> => [<<"partner.example">>],
+        <<"outbound_destination_realms">> => [<<"home.example.net">>],
+        <<"applications">> => [16777251],
+        <<"commands">> => [316],
+        <<"on_reject">> => #{<<"action">> => <<"answer">>, <<"result_code">> => 5003},
+        <<"remove_avps">> => []
+    },
+    Role = #{
+        <<"realm">> => <<"home.example.net">>,
+        <<"application_id">> => 16777251,
+        <<"role">> => <<"proxy">>
+    },
+    Document = (schema1_document([Peer]))#{
+        <<"routes">> => [route()],
+        <<"backends">> => [Backend],
+        <<"partners">> => [Partner],
+        <<"roles">> => [Role],
+        <<"management_users">> => maps:get(<<"management_users">>, management_document())
+    },
+    assert_schema1_valid(Document),
+    ?assertMatch(
+        {ok,
+            #{
+                peers := [#{local_identity := <<"hss.example.net">>}],
+                routes := [_],
+                backends := [#{id := <<"hss">>}],
+                partners := [#{id := <<"partner-a">>}],
+                roles := [#{role := proxy}],
+                management_users := [#{role := administrator}]
+            },
+            _},
+        opendsc_config_schema:decode(Document, schema1_context())
+    ).
+
+schema1_endpoint_trials(Seed, Count) ->
+    Inbound = schema1_peer(<<"in">>, <<"inbound">>),
+    Outbound = schema1_peer(<<"out">>, <<"outbound">>),
+    Base = schema1_document([Inbound, Outbound]),
+    assert_schema1_valid(Base),
+    opendsc_config_test_support:with_fixture("/tmp", fun(#{peers_file := Path}) ->
+        schema1_endpoint_trials(Count, rand:seed_s(exsplus, {Seed, 17, 29}), Seed, 1, Path)
+    end).
+
+schema1_endpoint_trials(0, _, _, _, _) ->
+    ok;
+schema1_endpoint_trials(Count, State, Seed, Index, Path) ->
+    {N, Next} = rand:uniform_s(1024, State),
+    Inbound = schema1_peer(<<"in">>, <<"inbound">>),
+    Outbound = schema1_peer(<<"out">>, <<"outbound">>),
+    Other = schema1_peer(<<"other">>, <<"inbound">>),
+    Peers =
+        case N rem 8 of
+            0 -> [Inbound#{<<"local_port">> => -N}, Outbound];
+            1 -> [Inbound#{<<"local_port">> => 65535 + N}, Outbound];
+            2 -> [Inbound, Outbound#{<<"local_port">> => -N}];
+            3 -> [Inbound, Outbound#{<<"port">> => 65535 + N}];
+            4 -> [Inbound#{<<"local_address">> => <<"not-an-ip">>}, Outbound];
+            5 -> [Inbound#{<<"local_address">> => <<"::1">>}, Outbound];
+            6 -> [Inbound#{<<"local_addresses">> => [<<"127.0.0.1">>]}, Outbound];
+            7 -> [Inbound#{<<"local_address">> => <<"0.0.0.0">>}, Other]
+        end,
+    Document = schema1_document(Peers),
+    Context = schema1_context(),
+    ?assertMatch(
+        {error, _},
+        opendsc_config_schema:decode(Document, Context#{source => runtime}),
+        #{seed => Seed, trial => Index}
+    ),
+    ok = file:write_file(Path, json:encode(Document)),
+    ?assertMatch(
+        {error, _},
+        opendsc_config_schema:read(Path, Context),
+        #{seed => Seed, trial => Index}
+    ),
+    schema1_endpoint_trials(Count - 1, Next, Seed, Index + 1, Path).
+
+schema1_peer(Id, Direction) ->
+    Base = #{
+        <<"id">> => Id,
+        <<"diameter_host">> => <<Id/binary, ".example.net">>,
+        <<"diameter_realm">> => <<"example.net">>,
+        <<"direction">> => Direction,
+        <<"address">> => <<"127.0.0.2">>,
+        <<"local_address">> => <<"127.0.0.1">>,
+        <<"local_port">> => 3868
+    },
+    case Direction of
+        <<"inbound">> -> Base;
+        <<"outbound">> -> Base#{<<"port">> => 3868}
+    end.
+
+schema1_document(Peers) ->
+    #{
+        <<"schema_version">> => 1,
+        <<"peers">> => Peers,
+        <<"routes">> => [],
+        <<"partners">> => [],
+        <<"roles">> => [],
+        <<"backends">> => [],
+        <<"management_users">> => []
+    }.
+
+schema1_context() ->
+    #{primary_identity => <<"opendsc.example.net">>, source => seed}.
+
+assert_schema1_valid(Document) ->
+    Context = schema1_context(),
+    ?assertMatch({ok, #{schema_version := 1}, _}, opendsc_config_schema:decode(Document, Context)),
+    ?assertMatch(
+        {ok, #{schema_version := 1}, _},
+        opendsc_config_schema:decode(json:encode(Document), Context#{source => runtime})
+    ),
+    opendsc_config_test_support:with_fixture("/tmp", fun(#{peers_file := Path}) ->
+        ok = file:write_file(Path, json:encode(Document)),
+        ?assertMatch({ok, #{schema_version := 1}, _}, opendsc_config_schema:read(Path, Context))
+    end).
+
+assert_schema1_invalid(Document) ->
+    Context = schema1_context(),
+    ?assertMatch({error, _}, opendsc_config_schema:decode(Document, Context#{source => runtime})),
+    opendsc_config_test_support:with_fixture("/tmp", fun(#{peers_file := Path}) ->
+        ok = file:write_file(Path, json:encode(Document)),
+        ?assertMatch({error, _}, opendsc_config_schema:read(Path, Context))
+    end).
 
 document() -> opendsc_config_test_support:document([peer()]).
 peer() -> opendsc_config_test_support:inbound(<<"in">>, <<"tcp-primary">>).

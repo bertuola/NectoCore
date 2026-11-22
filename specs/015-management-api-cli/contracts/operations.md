@@ -13,23 +13,26 @@ version. All writes and all administrator-only reads require synchronized
 audit intent/outcome; ordinary reads emit `management.request` without being
 substituted for the audit stream. Denied privileged actions are also audited.
 
-`update/3` and `rollback/3` are documented F10 credential-foundation entry points:
-`update(ExpectedVersion, ResourceOperation, Actor)` constructs a candidate
-inside the manager without exporting credentials, and
-`rollback(ExpectedVersion, TargetVersion, Actor)` authorizes the effective
-credential change atomically. `Actor` is authenticated context supplied by
-the trusted in-process adapter, never request JSON. Existing trusted Erlang
-`apply/2` and `rollback/2` remain available with their current semantics.
-Credential operations, version-bound field replacement, configuration REST,
-user/token REST, configuration versions/rollback, health and audit-history
-adapters, alarm operations and scoped backup operations are implemented. The
-HTTPS CLI dispatches all inventoried commands; real-provider integration,
-release staging, and full REST/CLI parity remain pending.
+The [F10 audited command boundary](../../010-runtime-configuration/contracts/configuration-api.md#audited-mutation-boundary)
+supersedes the earlier actor-bearing and actorless mutation contracts. All
+local and management configuration mutations must authenticate and obtain
+core-owned audit admission; an adapter-supplied actor or receipt alone is not
+proof. The existing `update/3`, `rollback/3`, `apply/2` and `rollback/2`
+must be adapted or disabled as needed, and the final administrator invariant
+is checked atomically. The current interim mutation gate is not the completed
+audited boundary.
+
+Credential, configuration, health and audit-history adapters, alarm operations
+and scoped backup operations have existing implementations; their presence
+does not establish acceptance of the revised F10 boundary. The HTTPS CLI
+dispatches inventoried commands; real-provider integration, release staging,
+and full REST/CLI parity remain pending.
 `authenticate/1` resolves
 current authority and `management_users/0` returns credential-free user views.
-`provision_administrator/2` is trusted local bootstrap only and is deliberately
-excluded from this HTTP inventory. No route can be enabled before the complete
-TLS/RBAC/durable-audit foundation is validated.
+The existing runtime `provision_administrator/2` must be removed or made
+incapable of mutation. The initial administrator is instead provisioned in the
+protected fresh seed, outside the running node. No route can be enabled before
+the complete TLS/RBAC/durable-audit foundation is validated.
 
 | Operation ID | Method/path | CLI | Role | Provider | V | Audit |
 |---|---|---|---|---|---|---|
@@ -136,7 +139,7 @@ returns the explicit `incompatible_state` result without publishing files.
 | Peer enable/disable | `PUT /peers/{peer_id}/administrative-state`; `peers enable/disable` | administrator | Version-bound `opendsc_config:update/3` operation `{set_peer_enabled, PeerId, Boolean}`; persists administrative state and retires/recreates OTP transports |
 | Routes, screening, topology-hiding policies, backend bindings | `GET/PUT` resource routes; `routes`, `screening`, `topology`, `backends` commands | viewer read; administrator write | Reads use `opendsc_config:history/0` and `export/1`; writes use `update/3` and active F10/F12/F13/F14 schemas |
 | Configuration versions and view | `GET /configuration/versions*`; `config versions/view` | viewer | `opendsc_config:history/0` and `export/1`, with secret redaction in the management projection |
-| Rollback | `POST /configuration/rollback`; `config rollback` | operator only when credential authority is unchanged; administrator otherwise | Manager-serialized `opendsc_config:rollback/3` effective-change authorization; trusted Erlang `rollback/2` retained; returns a new version and the core's persistence/outcome |
+| Rollback | `POST /configuration/rollback`; `config rollback` | operator only when credential authority is unchanged; administrator otherwise | Core-audited, manager-serialized effective-change authorization; returns a new version and the core's persistence/outcome |
 | Active alarms/history | `GET /alarms/active`, `GET /alarms/history`; `alarms active/history` | viewer | `opendsc_alarm:active/0`, `history_query/1` |
 | Acknowledge alarm | `POST /alarms/{alarm_id}/acknowledge`; `alarms acknowledge` | operator | `opendsc_alarm:ack/2`, with the authenticated user ID as operator |
 | Backup list/view | `GET /backups*`; `backup list/view` | viewer | `opendsc_backup:list/1` and `metadata/1`, scoped to the configured protected directory |

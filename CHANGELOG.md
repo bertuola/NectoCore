@@ -45,11 +45,14 @@ increment is planned to increase the minor version.
   acceptance gates remain open. See the
   [lifecycle guide](docs/operations/lifecycle.md); F11 acceptance is not claimed.
 - F10 runtime configuration work in progress: a serialized, version-checked
-  local Erlang API, immutable request snapshots, warm peer reconciliation,
-  protected history and startup recovery. Focused configuration and SCTP
-  tests pass; independent interoperability, generated warm traces and full
-  acceptance remain open. F15's separate HTTPS management adapter is in
-  progress and sends operational changes through this core API.
+  local Erlang API, immutable request snapshots, schema-1 peer-local endpoints,
+  protected history and startup recovery. Authenticated audited apply/update/
+  rollback commands, warm reconciliation, persistence retry and management
+  peer-local projections have focused passing regressions. Full integration,
+  recovery and repository acceptance remain open. This initial schema has no
+  supported predecessor or migration; future releases must test N/N-1 upgrade
+  and downgrade. The intended release artifact and pending identifier are
+  recorded in the F10 validation guide. Upgrade class: rolling restart.
 - F7 placeholder-only canonical report, reusable report template, fail-closed
   evidence foundations, local lifecycle, and six mandatory subset scenario
   paths. Synthetic checks are not independent acceptance. The full scenario
@@ -102,8 +105,8 @@ increment is planned to increase the minor version.
   compatibility behavior and historical Windows validation are retained.
   Linux feature, service/reboot, interoperability and release gates remain open.
 - F10 uses dedicated inbound listener endpoints and whole-document validation.
-  Existing shared-endpoint deployments require coordinated cold migration and
-  compatible remote endpoint changes; invalid entries are not silently dropped.
+  Old development configurations are unsupported and are not migrated;
+  invalid entries are not silently dropped.
 - F6 route timeouts default to 1000 ms per peer attempt (100..5000 ms),
   including legacy F3 single-peer routes, replacing their 5000 ms default.
   There is no separate total request deadline. Result-Code retry exhaustion

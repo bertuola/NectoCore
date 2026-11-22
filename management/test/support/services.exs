@@ -7,6 +7,13 @@ defmodule OpenDSC.Management.TestServices do
   @viewer String.duplicate("v", 43)
   @operator String.duplicate("o", 43)
 
+  def audit_sequence do
+    %{
+      open: fn high, _deadline -> {:ok, high, high} end,
+      reserve: fn previous, next, _deadline when next == previous + 1 -> {:ok, next} end
+    }
+  end
+
   defmodule Provider do
     @admin String.duplicate("a", 43)
     @viewer String.duplicate("v", 43)
@@ -111,7 +118,7 @@ defmodule OpenDSC.Management.TestServices do
                {:export, 2} =>
                  {:ok,
                   JSON.encode!(%{
-                    schema_version: 6,
+                    schema_version: 1,
                     peers: [],
                     routes: [],
                     management_users: [%{token_digest: "private-digest"}]
@@ -138,7 +145,8 @@ defmodule OpenDSC.Management.TestServices do
                send(observer, {:journal, name, fields})
                :ok
              end,
-             recover: fn _ -> {:ok, []} end
+             recover: fn _ -> {:ok, []} end,
+             sequence: audit_sequence()
            }
          ]}
     })

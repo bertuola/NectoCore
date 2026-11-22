@@ -18,9 +18,76 @@ native_packet_and_public_projection_test() ->
             configuration_version => 1,
             timestamp => <<"1970-01-01T00:00:00.000000Z">>,
             stage => <<"intent">>,
-            result => <<"pending">>
+            result => <<"pending">>,
+            target => <<"configuration">>,
+            source => <<"local">>,
+            sequence => 1
         },
         View
+    ).
+
+configuration_context_survives_journal_roundtrip_test() ->
+    Fields = (fields())#{target => <<"peer:in">>, source => <<"local">>, sequence => 17},
+    {ok, _Packet, Message} = opendsc_audit_codec:encode(<<"audit.intent">>, Fields, 0),
+    {ok, View} = opendsc_audit_codec:decode(record(Message), sender()),
+    ?assertMatch(
+        #{
+            actor_id := <<"alice">>,
+            role := <<"administrator">>,
+            operation := <<"addPeer">>,
+            target := <<"peer:in">>,
+            source := <<"local">>,
+            sequence := 17,
+            timestamp := <<"1970-01-01T00:00:00.000000Z">>
+        },
+        View
+    ).
+
+invalid_configuration_context_is_rejected_test() ->
+    Fields = (fields())#{target => <<"peer:in">>, source => <<"local">>, sequence => 17},
+    Invalid = [
+        maps:remove(target, Fields),
+        maps:remove(source, Fields),
+        maps:remove(sequence, Fields),
+        Fields#{target => <<"peer\nin">>},
+        Fields#{source => <<"local\n">>},
+        Fields#{sequence => 0},
+        Fields#{sequence => -1}
+    ],
+    lists:foreach(
+        fun(Record) ->
+            ?assertEqual(
+                {error, invalid_audit_record},
+                opendsc_audit_codec:encode(<<"audit.intent">>, Record, 0)
+            )
+        end,
+        Invalid
+    ).
+
+invalid_journal_configuration_context_is_rejected_test() ->
+    {ok, _, Message} = opendsc_audit_codec:encode(<<"audit.intent">>, fields(), 0),
+    Document = json:decode(Message),
+    Details = maps:get(<<"details">>, Document),
+    Valid = Details#{
+        <<"target">> => <<"peer:in">>, <<"source">> => <<"local">>, <<"sequence">> => 17
+    },
+    Invalid = [
+        Valid#{<<"target">> => <<"peer\nin">>},
+        Valid#{<<"source">> => <<"local\n">>},
+        Valid#{<<"sequence">> => 0},
+        Valid#{<<"sequence">> => -1},
+        maps:remove(<<"target">>, Valid),
+        maps:remove(<<"source">>, Valid),
+        maps:remove(<<"sequence">>, Valid)
+    ],
+    lists:foreach(
+        fun(Fields) ->
+            Record = record(json:encode(Document#{<<"details">> => Fields})),
+            ?assertEqual(
+                {error, invalid_audit_record}, opendsc_audit_codec:decode(Record, sender())
+            )
+        end,
+        Invalid
     ).
 
 unknown_actors_and_audit_stages_test() ->
@@ -94,6 +161,48 @@ invalid_required_fields_and_timestamp_test() ->
     ?assertEqual(
         {error, invalid_audit_record},
         opendsc_audit_codec:decode(record(json:encode(Invalid)), sender())
+    ).
+
+encoding_rejects_fields_dropped_by_the_shared_allowlist_test() ->
+    lists:foreach(
+        fun({Key, Value}) ->
+            ?assertEqual(
+                {error, invalid_audit_record},
+                opendsc_audit_codec:encode(<<"audit.intent">>, (fields())#{Key => Value}, 0)
+            )
+        end,
+        [
+            {actor_id, <<"alice\n">>},
+            {actor_role, root},
+            {operation, <<"inventedOperation">>},
+            {result, ok},
+            {event_id, binary:copy(<<"B">>, 32)},
+            {version, 0},
+            {source, <<255>>}
+        ]
+    ).
+
+all_supported_management_operations_roundtrip_test() ->
+    lists:foreach(
+        fun(Operation) ->
+            {ok, _, Message} = opendsc_audit_codec:encode(
+                <<"audit.intent">>, (fields())#{operation => Operation}, 0
+            ),
+            ?assertMatch(
+                {ok, #{operation := Operation}},
+                opendsc_audit_codec:decode(record(Message), sender())
+            )
+        end,
+        [
+            <<"getReadiness">>,
+            <<"listPeers">>,
+            <<"listConfigurationVersions">>,
+            <<"listActiveAlarms">>,
+            <<"listManagementUsers">>,
+            <<"listKeyMetadata">>,
+            <<"replaceConfiguration">>,
+            <<"changeUserEnabled">>
+        ]
     ).
 
 valid_envelope_cannot_hide_malformed_json_test() ->
@@ -272,7 +381,10 @@ fields() ->
         operation_id => binary:copy(<<"a">>, 32),
         event_id => binary:copy(<<"b">>, 32),
         version => 1,
-        result => pending
+        result => pending,
+        target => <<"configuration">>,
+        source => <<"local">>,
+        sequence => 1
     }.
 
 sender() ->

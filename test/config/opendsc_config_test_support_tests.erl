@@ -4,14 +4,18 @@
 
 peer_fixture_retains_existing_address_constraints_test() ->
     Peer = opendsc_config_test_support:inbound(<<"synthetic">>, <<"tcp-primary">>),
-    LegacyFields = maps:remove(<<"listener_id">>, Peer),
+    SchemaPeer = (maps:without(
+        [<<"listener_id">>, <<"origin_host">>, <<"origin_realm">>], Peer
+    ))#{
+        <<"diameter_host">> => <<"synthetic.example.net">>,
+        <<"diameter_realm">> => <<"example.net">>,
+        <<"local_port">> => 3868
+    },
     ?assertMatch(
         {ok, [#{id := <<"synthetic">>, local_address := {127, 0, 0, 1}}], []},
-        opendsc_config:decode(json:encode(#{<<"peers">> => [LegacyFields]}), #{
-            listener_catalogue => opendsc_config_test_support:catalogue([
-                {<<"tcp-primary">>, tcp, [{127, 0, 0, 1}], 3868}
-            ])
-        })
+        opendsc_config:decode(
+            json:encode(#{<<"schema_version">> => 1, <<"peers">> => [SchemaPeer]}), #{}
+        )
     ).
 
 fixture_cleanup_after_failure_test() ->
