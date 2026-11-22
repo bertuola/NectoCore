@@ -1508,6 +1508,7 @@ validate_schema(Schema, Modules) when is_list(Schema) ->
             <<"peers[].diameter_realm">>,
             <<"peers[].cx_transit">>,
             <<"peers[].transit_agent">>,
+            <<"peers[].advertised_applications">>,
             <<"peers[].s6a_node_type">>,
             <<"peers[].port">>,
             routes,

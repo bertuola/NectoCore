@@ -536,6 +536,39 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
     end
   end
 
+  test "connected peer views project only the negotiated Application-Id lists" do
+    applications = %{local: [16_777_251], remote: [16_777_216, 16_777_251], common: [16_777_251]}
+
+    view = %{
+      configured: %{id: "existing"},
+      administrative_state: :enabled,
+      state: :connected,
+      negotiated_applications: applications
+    }
+
+    Agent.update(Provider, &Map.put(&1, :live, {:ok, %{version: 5, items: [view]}}))
+    reply = peer_request(:get, "/v1/peers")
+    assert reply.status == 200
+    assert %{"items" => [projected]} = JSON.decode!(reply.resp_body)
+
+    assert projected["negotiated_applications"] == %{
+             "local" => [16_777_251],
+             "remote" => [16_777_216, 16_777_251],
+             "common" => [16_777_251]
+           }
+
+    for invalid <- [
+          %{view | state: :disconnected},
+          %{view | negotiated_applications: Map.put(applications, :vendor_id, 10_415)},
+          %{view | negotiated_applications: %{applications | remote: [-1]}},
+          %{view | negotiated_applications: %{applications | common: "16777251"}},
+          %{view | negotiated_applications: Map.delete(applications, :common)}
+        ] do
+      Agent.update(Provider, &Map.put(&1, :live, {:ok, %{version: 5, items: [invalid]}}))
+      assert peer_request(:get, "/v1/peers").status == 500
+    end
+  end
+
   test "peer joins reject malformed, duplicate or unmatched public observations" do
     view = %{
       configured: %{id: "existing"},

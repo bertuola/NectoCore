@@ -182,6 +182,7 @@ boundary is complete. Invalid peer-file fields reject the complete document.
 | peers[].enabled | peer_file | Boolean | true | true enables the peer; false retires outbound attempts and inbound admission; OTP retires active transports | warm | document rejection |
 | peers[].cx_transit | peer_file | Boolean | false | Designates a Cx intermediate; does not grant authorization | warm | document rejection |
 | peers[].transit_agent | peer_file | Boolean | false | Designates an intermediate Diameter agent; does not grant authorization | warm | document rejection |
+| peers[].advertised_applications | peer_file | Array of Application-Ids | optional | Nonempty, unique; each 16777216, 16777217, 16777251 or 16777252 with an application_modules binding; replaces the Relay Application-Id in this peer's CER/CEA | warm | document rejection |
 | peers[].s6a_node_type | peer_file | Enum | optional | mme, sgsn, or combined for requests originated by this peer | warm | document rejection |
 | peers[].address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1; exactly one of address or addresses | warm | document rejection |
 | peers[].port | peer_file | Integer | required | Outbound only, 1 through 65535; forbidden for inbound peers | warm | document rejection |
@@ -232,7 +233,12 @@ configured transport and resumes normal connection/admission behavior.
 
 The public `opendsc:peers/0` view returns `administrative_state` (`enabled` or
 `disabled`) separately from observed `state`. A disabled peer is reported as
-disconnected, not as connected/connecting/closing. Peer configuration writes,
+disconnected, not as connected/connecting/closing. A connected peer also
+reports `negotiated_applications` with the sorted `local` (advertised by
+OpenDSC), `remote` (advertised by the peer) and `common` Application-Id lists
+from its CER/CEA exchange (RFC 6733 section 5.3); Relay (4294967295) on one
+side makes `common` equal to the other side's list. The same field appears in
+REST `GET /v1/peers` and CLI `peers list`. Peer configuration writes,
 including this flag, require a current F10 version and administrator authority
 through the management operation. No direct service or peer-FSM command is an
 alternative configuration path.
@@ -253,6 +259,19 @@ does not grant admission or partner authorization and does not change the
 Cx-only meaning of `cx_transit`. Changing it is a warm, revision-retiring F10
 update. Upgrade class: rolling restart; remove the flag before downgrading to a
 version that does not recognize it.
+
+`peers[].advertised_applications` makes OpenDSC act as a proxy towards that
+peer for the listed applications (RFC 6733 sections 2.4 and 5.3). Its CER/CEA
+carry the listed Auth-Application-Ids instead of the Relay Application-Id 4294967295, so
+the peer negotiates only those applications; OTP answers other applications
+with 3007. Only Cx 16777216, Sh 16777217, S6a/S6d 16777251 and S13/S13'
+16777252 are accepted, without duplicates, and each needs an
+`application_modules` binding (Cx requires an explicit one). An unbound
+Application-Id fails startup or the warm apply instead of being dropped.
+Omitting the field keeps the Relay advertisement. Changing it is a warm F10
+peer change that recreates the peer's transport; the new set applies at the
+next capabilities exchange. Upgrade class: rolling restart; remove the field
+before downgrading to a version that does not recognize it.
 
 Peer IDs are exact and unique; Diameter host duplicates are case-insensitive.
 Shared remote IP addresses are allowed, but inbound peers require exclusive
@@ -525,8 +544,11 @@ Result-Code exhaustion preserves its first triggering error answer.
 Generated errors preserve Session-Id, ordered Proxy-Info and required
 Failed-AVP, with the original incoming identifiers.
 
-CER/CEA advertise only Relay Auth-Application-Id 4294967295, configured local
-identity/Vendor-Id, Supported-Vendor-Id 10415, Product-Name OpenDSC and the
+By default CER/CEA advertise only Relay Auth-Application-Id 4294967295
+(RFC 6733 section 2.4). A peer with `advertised_applications` instead
+advertises exactly that proxy list, plus applications of backends hosted on its
+local identity; backend identities advertise their bound applications. All
+CER/CEA carry the configured local identity/Vendor-Id, Supported-Vendor-Id 10415, Product-Name OpenDSC and the
 connection's actual local IP. Firmware-Revision and Origin-State-Id are absent.
 
 ## Timers and stop

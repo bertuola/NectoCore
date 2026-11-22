@@ -25,6 +25,8 @@
     unreachable_outbound/1,
     occupied_listener/1,
     production_capabilities/1,
+    proxy_capabilities/1,
+    inbound_proxy_capabilities/1,
     admission_matrix/1,
     outbound_mismatch/1,
     outbound_capx_timeout/1,
@@ -77,6 +79,8 @@ all() ->
         unreachable_outbound,
         occupied_listener,
         production_capabilities,
+        proxy_capabilities,
+        inbound_proxy_capabilities,
         admission_matrix,
         outbound_mismatch,
         outbound_capx_timeout,
@@ -1449,6 +1453,67 @@ forged_host_ip(Config) ->
         gen_tcp:close(S)
     end.
 
+%% A proxy peer advertises exactly its configured applications instead of Relay;
+%% an application without a dictionary binding fails startup explicitly.
+inbound_proxy_capabilities(Config) ->
+    setup(Config, [
+        (peer(<<"in.example.net">>, Config))#{<<"advertised_applications">> => [16777251]}
+    ]),
+    ok = opendsc:start(),
+    {ok, Port} = application:get_env(opendsc, listen_port),
+    try
+        Socket = connect(Port, <<"in.example.net">>, [16777251, 16777216]),
+        try
+            View = await_peer_item(<<"in.example.net">>, connected),
+            ?assertEqual(inbound, maps:get(direction, maps:get(configured, View))),
+            ?assertEqual(
+                #{local => [16777251], remote => [16777216, 16777251], common => [16777251]},
+                maps:get(negotiated_applications, View)
+            )
+        after
+            gen_tcp:close(Socket)
+        end
+    after
+        opendsc:stop()
+    end.
+
+proxy_capabilities(Config) ->
+    Address = {127, 0, 0, 1},
+    {ok, L} = gen_tcp:listen(0, [inet, binary, {ip, Address}, {active, false}]),
+    {ok, {_, Port}} = inet:sockname(L),
+    try
+        setup(Config, [
+            (outbound_peer(Address, Port))#{<<"advertised_applications">> => [16777216]}
+        ]),
+        ?assertMatch({error, _}, opendsc:start()),
+        opendsc:stop(),
+        setup(Config, [
+            (outbound_peer(Address, Port))#{<<"advertised_applications">> => [16777251]}
+        ]),
+        ok = opendsc:start(),
+        {ok, S} = gen_tcp:accept(L, 2000),
+        try
+            {ok, #diameter_packet{header = H, msg = CER}} = opendsc_test_peer:recv(S, 2000),
+            ?assertEqual(
+                [16777251],
+                diameter_gen_base_rfc6733:'#get-'('Auth-Application-Id', CER)
+            ),
+            ok = send_cea(
+                S, H, <<"out.example.net">>, <<"example.net">>, Address, [16777251, 16777216]
+            ),
+            View = await_peer_item(<<"out.example.net">>, connected),
+            ?assertEqual(
+                #{local => [16777251], remote => [16777216, 16777251], common => [16777251]},
+                maps:get(negotiated_applications, View)
+            )
+        after
+            gen_tcp:close(S)
+        end
+    after
+        opendsc:stop(),
+        gen_tcp:close(L)
+    end.
+
 check_capabilities(Msg, Address, Vendor) ->
     Get = fun(Key) -> diameter_gen_base_rfc6733:'#get-'(Key, Msg) end,
     ?assertEqual("opendsc.example.net", Get('Origin-Host')),
@@ -1457,10 +1522,8 @@ check_capabilities(Msg, Address, Vendor) ->
     ?assertEqual(Vendor, Get('Vendor-Id')),
     ?assertEqual([10415], Get('Supported-Vendor-Id')),
     ?assertEqual("OpenDSC", Get('Product-Name')),
-    ?assertEqual(
-        lists:sort([16#FFFFFFFF, 16777217, 16777251, 16777252]),
-        lists:sort(Get('Auth-Application-Id'))
-    ),
+    %% RFC 6733 section 2.4 and F1 FR-6: the relay advertises only Relay.
+    ?assertEqual([16#FFFFFFFF], Get('Auth-Application-Id')),
     lists:foreach(
         fun(Key) -> ?assertEqual([], Get(Key)) end,
         [
@@ -1479,6 +1542,9 @@ outbound_peer(Address, Port) ->
         <<"local_address">> => list_to_binary(inet:ntoa(Address))
     }.
 send_cea(S, H, Host, Realm, Address) ->
+    send_cea(S, H, Host, Realm, Address, [16#FFFFFFFF]).
+
+send_cea(S, H, Host, Realm, Address, Applications) ->
     gen_tcp:send(
         S,
         opendsc_test_peer:answer(
@@ -1491,7 +1557,7 @@ send_cea(S, H, Host, Realm, Address) ->
                 {'Host-IP-Address', [Address]},
                 {'Vendor-Id', 10415},
                 {'Product-Name', <<"test">>},
-                {'Auth-Application-Id', [16#FFFFFFFF]}
+                {'Auth-Application-Id', Applications}
             ]
         )
     ).
@@ -1885,6 +1951,9 @@ client_socket(Port) ->
         end,
     gen_tcp:connect(Address, Port, [Family, binary, {active, false}], 1000).
 connect(Port, Host) ->
+    connect(Port, Host, [16#FFFFFFFF]).
+
+connect(Port, Host, Applications) ->
     {ok, S} = client_socket(peer_port(Host, Port)),
     {ok, {Address, _}} = inet:sockname(S),
     ok = gen_tcp:send(
@@ -1897,7 +1966,7 @@ connect(Port, Host) ->
                 {'Host-IP-Address', [Address]},
                 {'Vendor-Id', 10415},
                 {'Product-Name', <<"test">>},
-                {'Auth-Application-Id', [16#FFFFFFFF]}
+                {'Auth-Application-Id', Applications}
             ]
         )
     ),
@@ -2059,13 +2128,19 @@ management_peer_views(Config) ->
                     configured := Configured,
                     administrative_state := enabled,
                     state := disconnected
-                }
+                } = Disconnected
             ]
         }} = opendsc:peers(),
+        ?assertNot(maps:is_key(negotiated_applications, Disconnected)),
         ?assertEqual(<<"in.example.net">>, maps:get(id, Configured)),
         Socket = connect(Port, <<"in.example.net">>),
         try
             await_peer_view(connected),
+            {ok, #{items := [Connected]}} = opendsc:peers(),
+            ?assertEqual(
+                #{local => [16#FFFFFFFF], remote => [16#FFFFFFFF], common => [16#FFFFFFFF]},
+                maps:get(negotiated_applications, Connected)
+            ),
             {ok, #{token := AdminToken}} =
                 opendsc_config:provision_administrator(Version, <<"peer-admin">>),
             {ok, Admin} = opendsc_config:authenticate(AdminToken),
@@ -2182,6 +2257,24 @@ management_peer_views(Config) ->
         ?assertEqual({error, unavailable}, opendsc:peers())
     after
         opendsc:stop()
+    end.
+
+await_peer_item(Id, State) ->
+    await_peer_item(Id, State, erlang:monotonic_time(millisecond) + 5000).
+
+await_peer_item(Id, State, Deadline) ->
+    {ok, #{items := Items}} = opendsc:peers(),
+    case [I || #{configured := #{id := I0}, state := S} = I <- Items, I0 =:= Id, S =:= State] of
+        [Item] ->
+            Item;
+        [] ->
+            case Deadline > erlang:monotonic_time(millisecond) of
+                true ->
+                    timer:sleep(10),
+                    await_peer_item(Id, State, Deadline);
+                false ->
+                    ct:fail({peer_item_not_observed, Id, State, Items})
+            end
     end.
 
 await_peer_view(State) ->

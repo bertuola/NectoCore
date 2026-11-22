@@ -16,7 +16,8 @@ cx_capability_requires_explicit_dictionary_binding_test() ->
         application_modules => #{16777216 => #{alias => cx, dictionary => opendsc_cx_r19}}
     },
     [Spec] = opendsc_service:test_hosted_service_specs(Enabled, []),
-    ?assertEqual(1, length([Id || Id <- maps:get(applications, Spec), Id =:= 16777216])),
+    %% The binding installs Cx; the primary still advertises only Relay.
+    ?assertEqual([16#FFFFFFFF], maps:get(applications, Spec)),
     Applications = opendsc_service:test_service_applications(Spec, Enabled),
     Cx = [
         Options

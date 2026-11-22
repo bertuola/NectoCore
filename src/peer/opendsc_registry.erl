@@ -162,6 +162,8 @@ connecting, including watchdog recovery; absent/terminal owners are
 disconnected. An inbound acceptor waiting for a socket is not a connection.
 The caller must fence configuration/service-owner changes
 around this query, as `opendsc:peers/0` does. Stopping is explicitly not ready.
+A connected peer also carries `negotiated_applications`: the sorted local,
+remote and common Application-Id lists from its CER/CEA exchange.
 Introduced in 0.1.0. F15 addition.
 """.
 -spec peer_snapshot([opendsc_config:peer()], map(), #{pid() => true}) ->
@@ -169,7 +171,12 @@ Introduced in 0.1.0. F15 addition.
         #{
             configured := map(),
             administrative_state := enabled | disabled,
-            state := connected | disconnected | connecting | closing
+            state := connected | disconnected | connecting | closing,
+            negotiated_applications => #{
+                local := [non_neg_integer()],
+                remote := [non_neg_integer()],
+                common := [non_neg_integer()]
+            }
         }
     ]}
     | {error, invalid_request | not_ready}.
@@ -337,15 +344,11 @@ handle_call({peer_snapshot, Peers, Revisions, Live}, _, S) ->
         local_identity,
         s6a_node_type,
         cx_transit,
-        transit_agent
+        transit_agent,
+        advertised_applications
     ],
     Views = [
-        #{
-            configured => maps:with(Fields, Peer),
-            administrative_state => peer_administrative_state(Peer),
-            state =>
-                peer_observed_state(Peer, maps:get(maps:get(id, Peer), ByPeer, []), Live, S)
-        }
+        peer_view(Peer, maps:with(Fields, Peer), maps:get(maps:get(id, Peer), ByPeer, []), Live, S)
      || Peer <- Peers
     ],
     {reply, {ok, Views}, S};
@@ -1595,6 +1598,40 @@ peer_administrative_state(#{enabled := false}) ->
 peer_administrative_state(_) ->
     enabled.
 
+peer_view(Peer, Configured, Owners, Live, S) ->
+    View = #{
+        configured => Configured,
+        administrative_state => peer_administrative_state(Peer),
+        state => peer_observed_state(Peer, Owners, Live, S)
+    },
+    case {maps:get(state, View), connected_owners(Owners, Live, S)} of
+        {connected, [#{local_applications := _} = Connection | _]} ->
+            View#{negotiated_applications => negotiated_applications(Connection)};
+        _ ->
+            View
+    end.
+
+%% Application-Ids from the CER/CEA exchange (RFC 6733 section 5.3); Relay
+%% (0xFFFFFFFF) on either side supports every application of the other side.
+negotiated_applications(Connection) ->
+    Local = lists:usort(maps:get(local_applications, Connection, [])),
+    Remote = lists:usort(maps:get(applications, Connection, [])),
+    Relay = 16#FFFFFFFF,
+    Common =
+        case {lists:member(Relay, Local), lists:member(Relay, Remote)} of
+            {true, _} -> Remote;
+            {false, true} -> Local;
+            {false, false} -> [Id || Id <- Local, lists:member(Id, Remote)]
+        end,
+    #{local => Local, remote => Remote, common => Common}.
+
+connected_owners(Owners, Live, S) ->
+    [C || {Owner, C} <- Owners, owner_connected(Owner, C, Live, S)].
+
+owner_connected(Owner, C, Live, S) ->
+    maps:get(Owner, Live, false) =:= true andalso maps:get(condition_up, C, false) =:= true andalso
+        generation_eligible(C, maps:get(peer_id, C), maps:get(peer_revision, C), S).
+
 peer_observed_state(#{enabled := false}, _, _, _) ->
     disconnected;
 peer_observed_state(_, Owners, Live, S) ->
@@ -1603,13 +1640,7 @@ peer_observed_state(_, Owners, Live, S) ->
 peer_view_state([], _, _) ->
     disconnected;
 peer_view_state(Owners, Live, S) ->
-    Connected = lists:any(
-        fun({Owner, C}) ->
-            maps:get(Owner, Live, false) =:= true andalso maps:get(condition_up, C, false) =:= true andalso
-                generation_eligible(C, maps:get(peer_id, C), maps:get(peer_revision, C), S)
-        end,
-        Owners
-    ),
+    Connected = lists:any(fun({Owner, C}) -> owner_connected(Owner, C, Live, S) end, Owners),
     case Connected of
         true ->
             connected;

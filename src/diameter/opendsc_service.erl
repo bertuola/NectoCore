@@ -27,6 +27,7 @@
     "| peers[].addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with address; count must equal local_addresses | warm | document rejection |\n",
     "| peers[].local_addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with local_address | warm | document rejection |\n",
     "| peers[].transport | peer_file | Enum | tcp | tcp or sctp | warm | document rejection |\n",
+    "| peers[].advertised_applications | peer_file | Array of Application-Ids | optional | Nonempty, unique; each 16777216, 16777217, 16777251 or 16777252 with an application_modules binding; replaces the Relay Application-Id in this peer's CER/CEA | warm | document rejection |\n",
     "| peers[].bind_device | peer_file | Linux interface or VRF device name | optional | 1 to 15 bytes, no slash or whitespace; binds every socket of the peer to the device | warm | document rejection |\n",
     "| routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | hot | document rejection |\n",
     "| default_route | peer_file | Route object | optional | Same peer, timeout and failover rules; uncapped candidate count; AVP match forbidden | hot | document rejection |\n"
@@ -110,9 +111,9 @@ validate_backend_applications(Applications, ApplicationModules) ->
 hosted_service_specs(Config, Backends) ->
     PrimaryIdentity = maps:get(origin_host, Config),
     PrimaryKey = opendsc_routing:identity_key(PrimaryIdentity),
-    PrimaryApplications = lists:usort(
-        [16777251, 16#FFFFFFFF | maps:keys(maps:get(application_modules, Config, #{}))]
-    ),
+    %% RFC 6733 section 2.4 and F1 FR-6: the primary relay identity advertises
+    %% only the Relay Application-Id; proxy peers override it per transport.
+    PrimaryApplications = [16#FFFFFFFF],
     Initial = #{
         PrimaryKey => #{
             identity => PrimaryIdentity,
@@ -1014,7 +1015,7 @@ add_one({Service, Type, Module, Config}, C, Deadline) ->
         {dpa_timeout, maps:get(dpa_timeout_ms, C)},
         {disconnect_cb, {opendsc_diameter_cb, disconnect, [maps:get(dpa_timeout_ms, C)]}},
         {capabilities_cb, {opendsc_diameter_cb, capabilities, []}}
-    ],
+    ] ++ capability_options(Service, Config),
     Type =:= listen andalso (ok = opendsc_registry:prepare_listener()),
     Result =
         try diameter:add_transport(Service, {Type, Opts}) of
@@ -1046,6 +1047,22 @@ add_one({Service, Type, Module, Config}, C, Deadline) ->
         {error, R} ->
             opendsc_log:emit(<<"diameter.integration.error">>, #{reason => transport_start_failed}),
             {error, R}
+    end.
+
+%% A peer with advertised_applications acts as a proxy for those applications
+%% (RFC 6733 section 2.4): its CER/CEA lists them instead of the Relay
+%% Application-Id, together with applications of backends hosted on the identity.
+capability_options(Service, Config) ->
+    case proplists:get_value(opendsc_peer, Config) of
+        #{advertised_applications := Advertised} ->
+            Hosted = [
+                Application
+             || Application <- diameter:service_info(Service, 'Auth-Application-Id'),
+                Application =/= 16#FFFFFFFF
+            ],
+            [{capabilities, [{'Auth-Application-Id', Advertised ++ (Hosted -- Advertised)}]}];
+        _ ->
+            []
     end.
 
 await_connect_start(Ref, Deadline) ->
@@ -1189,8 +1206,10 @@ refresh_listeners(S) ->
 
 transport_plan(C, Peers, PeerRevisions, ChangeId, Services) ->
     ActivePeers = [Peer || Peer <- Peers, maps:get(enabled, Peer, true)],
-    case missing_peer_revisions(Peers, PeerRevisions) of
-        [] ->
+    case {missing_peer_revisions(Peers, PeerRevisions), unbound_advertised(ActivePeers, C)} of
+        {_, [Application | _]} ->
+            {error, {unsupported_advertised_application, Application}};
+        {[], []} ->
             case check_transport_availability(ActivePeers) of
                 ok ->
                     case inbound_transports(ActivePeers, C, PeerRevisions, ChangeId, Services) of
@@ -1212,6 +1231,16 @@ transport_plan(C, Peers, PeerRevisions, ChangeId, Services) ->
         _ ->
             {error, missing_peer_revision}
     end.
+
+%% OTP diameter needs an installed application for every advertised Application-Id.
+unbound_advertised(Peers, C) ->
+    Bound = maps:get(application_modules, C, #{}),
+    [
+        Application
+     || Peer <- Peers,
+        Application <- maps:get(advertised_applications, Peer, []),
+        not maps:is_key(Application, Bound)
+    ].
 
 missing_peer_revisions(Peers, PeerRevisions) ->
     [

@@ -2712,6 +2712,14 @@
           },
           "transit_agent": {
             "type": "boolean"
+          },
+          "advertised_applications": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "enum": [16777216, 16777217, 16777251, 16777252]
+            }
           }
         },
         "required": [
@@ -2755,6 +2763,45 @@
               "connecting",
               "closing"
             ]
+          },
+          "negotiated_applications": {
+            "description": "Application-Ids from the CER/CEA exchange of a connected peer (RFC 6733 section 5.3). Present only when state is connected. Relay (4294967295) on either side makes common equal to the other side's list.",
+            "type": "object",
+            "properties": {
+              "local": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4294967295
+                }
+              },
+              "remote": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4294967295
+                }
+              },
+              "common": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4294967295
+                }
+              }
+            },
+            "required": [
+              "local",
+              "remote",
+              "common"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [

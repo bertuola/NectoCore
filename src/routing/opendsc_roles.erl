@@ -7,7 +7,7 @@ Pure realm and Application-Id role selection independent of peer routing.
 This module reads no configuration. Callers supply validated role data.
 """.
 
--export([compile/1, select/3]).
+-export([compile/1, select/3, proxy_applications/0]).
 -export_type([roles/0, role/0]).
 
 -define(S6A, 16777251).
@@ -41,8 +41,7 @@ compile(
     is_integer(App, 0, 16#FFFFFFFF),
     (Role =:= relay orelse Role =:= proxy)
 ->
-    case Role =:= proxy andalso
-         App =/= ?S6A andalso App =/= ?S13 andalso App =/= ?CX andalso App =/= ?SH of
+    case Role =:= proxy andalso not lists:member(App, proxy_applications()) of
         true ->
             {error, unsupported_proxy_application};
         false ->
@@ -52,6 +51,15 @@ compile(
                 false -> compile(Rest, Roles#{Key => Role})
             end
     end.
+
+-doc """
+Return the Application-Ids that may be handled in the proxy role: Cx, Sh,
+S6a/S6d and S13/S13', in ascending order.
+Introduced in 0.1.0. Unreleased F12 addition.
+""".
+-spec proxy_applications() -> [0..16#FFFFFFFF, ...].
+proxy_applications() ->
+    [?CX, ?SH, ?S6A, ?S13].
 
 -doc """
 Select the mapped role for an exact realm and application, defaulting to

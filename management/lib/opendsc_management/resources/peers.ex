@@ -5,7 +5,9 @@ defmodule OpenDSC.Management.Resources.Peers do
   Live/admin state comes from `opendsc:peers/0`; configured JSON comes from a
   credential-free F10 export at the same version. Missing rows, malformed
   providers and version changes fail explicitly. No registry internals,
-  normalized sockets, capabilities or arbitrary provider fields are projected.
+  normalized sockets or arbitrary provider fields are projected; from the
+  capabilities exchange only the negotiated Application-Id lists of a connected
+  peer are shown.
 
   Continuations encode only a configuration version and offset, not live state
   or credentials. Every page reauthenticates and observes current connectivity.
@@ -150,17 +152,41 @@ defmodule OpenDSC.Management.Resources.Peers do
 
   defp live_index(live) do
     Enum.reduce_while(live, {:ok, %{}}, fn
-      %{configured: %{id: id}, administrative_state: admin, state: state}, {:ok, index}
+      %{configured: %{id: id}, administrative_state: admin, state: state} = item, {:ok, index}
       when is_binary(id) and admin in [:enabled, :disabled] and
              state in [:connected, :disconnected, :connecting, :closing] ->
-        if Map.has_key?(index, id),
-          do: {:halt, {:error, :invalid_response}},
-          else: {:cont, {:ok, Map.put(index, id, %{administrative_state: admin, state: state})}}
+        with false <- Map.has_key?(index, id),
+             {:ok, view} <- negotiated(item, %{administrative_state: admin, state: state}) do
+          {:cont, {:ok, Map.put(index, id, view)}}
+        else
+          _ -> {:halt, {:error, :invalid_response}}
+        end
 
       _, _ ->
         {:halt, {:error, :invalid_response}}
     end)
   end
+
+  # Only the three fixed Application-Id lists from the CER/CEA exchange of a
+  # connected peer are projected; any other capability field is never exposed.
+  defp negotiated(%{negotiated_applications: applications}, %{state: :connected} = view) do
+    with %{local: local, remote: remote, common: common} when map_size(applications) == 3 <-
+           applications,
+         true <- Enum.all?([local, remote, common], &application_ids?/1) do
+      {:ok,
+       Map.put(view, :negotiated_applications, %{local: local, remote: remote, common: common})}
+    else
+      _ -> {:error, :invalid_response}
+    end
+  end
+
+  defp negotiated(%{negotiated_applications: _}, _), do: {:error, :invalid_response}
+  defp negotiated(_, view), do: {:ok, view}
+
+  defp application_ids?(ids) when is_list(ids),
+    do: Enum.all?(ids, &(is_integer(&1) and &1 >= 0 and &1 <= 0xFFFFFFFF))
+
+  defp application_ids?(_), do: false
 
   defp same_version(version, version), do: :ok
   defp same_version(_, _), do: {:error, :configuration_changed}

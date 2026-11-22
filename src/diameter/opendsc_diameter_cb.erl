@@ -130,7 +130,8 @@ capabilities(
     ok = opendsc_registry:metadata(self(), #{
         vendor_id => Vendor,
         product_name => iolist_to_binary(Product),
-        applications => remote_applications(Caps)
+        applications => remote_applications(Caps),
+        local_applications => local_applications(Caps)
     }),
     opendsc_registry:admit(
         self(),
@@ -252,7 +253,10 @@ request_answer(
      || Entry <- Avps,
         A <- [avp_header(Entry)],
         A#diameter_avp.vendor_id =:= undefined,
-        A#diameter_avp.code =:= 263 orelse A#diameter_avp.code =:= 284
+        A#diameter_avp.code =:= 263 orelse A#diameter_avp.code =:= 284,
+        %% The relay codec marks a malformed AVP as {ResultCode, Data}; it cannot
+        %% be re-encoded and is reported through Failed-AVP (RFC 6733 §7.5).
+        is_binary(A#diameter_avp.data)
     ],
     Failed =
         case [A || {Code, #diameter_avp{} = A} <- Errors, Code =:= Result] of
@@ -2363,6 +2367,19 @@ remote_applications(
         vendor_specific_application_id = {_, Vendor}
     }
 ) ->
+    capability_applications(Auth, Acct, Vendor).
+
+%% Application-Ids OpenDSC itself advertised in this CER/CEA exchange.
+local_applications(
+    #diameter_caps{
+        auth_application_id = {Auth, _},
+        acct_application_id = {Acct, _},
+        vendor_specific_application_id = {Vendor, _}
+    }
+) ->
+    capability_applications(Auth, Acct, Vendor).
+
+capability_applications(Auth, Acct, Vendor) ->
     Auth ++ Acct ++
         lists:flatmap(
             fun

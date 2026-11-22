@@ -37,7 +37,7 @@ hosted_service_specs_test() ->
             #{
                 identity => Primary,
                 service => opendsc,
-                applications => [16777251, 16#FFFFFFFF]
+                applications => [16#FFFFFFFF]
             },
             #{
                 identity => Hosted,

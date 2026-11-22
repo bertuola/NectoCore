@@ -163,7 +163,10 @@ Configuration or owner changes during collection return `configuration_changed`;
 missing services/registry return `unavailable`, never fabricated disconnected
 peers. This is an observation, not a connection reservation. Each public owner
 call has its normal bounded timeout; adapters must also bound their whole call.
-No token, socket, owner PID, capability or protocol payload is exposed.
+A connected peer also reports `negotiated_applications` (`local`, `remote`
+and `common` Application-Id lists from its CER/CEA exchange); no other
+capability field is exposed.
+No token, socket, owner PID or protocol payload is exposed.
 Introduced in 0.1.0. F15 addition.
 """.
 -spec peers() ->

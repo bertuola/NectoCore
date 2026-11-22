@@ -60,6 +60,7 @@
     "| peers[].s6a_node_type | peer_file | Enum | optional | mme, sgsn, or combined for requests originated by this peer | warm | document rejection |\n",
     "| peers[].cx_transit | peer_file | Boolean | false | Designates a Cx intermediate; does not grant authorization | warm | document rejection |\n",
     "| peers[].transit_agent | peer_file | Boolean | false | Designates an intermediate Diameter agent; does not grant authorization | warm | document rejection |\n",
+    "| peers[].advertised_applications | peer_file | Array of Application-Ids | optional | Nonempty, unique; each 16777216, 16777217, 16777251 or 16777252 with an application_modules binding; replaces the Relay Application-Id in this peer's CER/CEA | warm | document rejection |\n",
     "| peers[].address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1; exactly one of address or addresses | warm | document rejection |\n",
     "| peers[].port | peer_file | Integer | required | Outbound only, 1 through 65535; forbidden for inbound peers | warm | document rejection |\n",
     "| peers[].local_address | peer_file | Literal IP address | required | Required for every peer, inbound or outbound; exactly one of local_address or local_addresses; family must match address | warm | document rejection |\n",
@@ -150,6 +151,7 @@
     s6a_node_type => mme | sgsn | combined,
     cx_transit => true,
     transit_agent => true,
+    advertised_applications => [0..16#FFFFFFFF, ...],
     transport := tcp | sctp,
     address := inet:ip_address(),
     addresses := [inet:ip_address()],
@@ -706,6 +708,18 @@ schema() ->
             false,
             <<"Designates an intermediate Diameter agent; does not grant authorization">>,
             [opendsc_config_schema, opendsc_diameter_cb]
+        ),
+        peer_schema(
+            <<"peers[].advertised_applications">>,
+            <<"Array of Application-Ids">>,
+            none,
+            optional,
+            <<
+                "Nonempty, unique; each 16777216, 16777217, 16777251 or 16777252 with an "
+                "application_modules binding; replaces the Relay Application-Id in this "
+                "peer's CER/CEA"
+            >>,
+            [opendsc_config_schema, opendsc_service]
         ),
         manager_reader(
             peer_schema(
@@ -2169,6 +2183,7 @@ safe_field(Key) ->
             <<"s6a_node_type">> => s6a_node_type,
             <<"cx_transit">> => cx_transit,
             <<"transit_agent">> => transit_agent,
+            <<"advertised_applications">> => advertised_applications,
             <<"origin_node_types">> => origin_node_types,
             <<"node_type">> => node_type,
             <<"address">> => address,
@@ -2643,6 +2658,7 @@ peer(E, Sets, _Version) when is_map(E) ->
         <<"s6a_node_type">>,
         <<"cx_transit">>,
         <<"transit_agent">>,
+        <<"advertised_applications">>,
         <<"transport">>,
         <<"address">>,
         <<"addresses">>,
@@ -2736,7 +2752,7 @@ peer(E, Sets, _Version) when is_map(E) ->
             true -> PTransit#{transit_agent => true};
             false -> PTransit
         end,
-    P1 = device(E, PAgent),
+    P1 = device(E, advertised_applications(E, PAgent)),
     P2 = sctp_parameters(E, Transport, Sets, P1),
     case Direction of
         inbound ->
@@ -2764,6 +2780,25 @@ address_side(Found, Scalar, {ScalarKey, ArrayKey}, Transport) ->
             As = [ip(A, ArrayKey) || A <- L],
             ensure(length(lists:usort(As)) =:= length(As), ArrayKey, duplicate_address),
             As
+    end.
+
+%% RFC 6733 section 2.4: a proxy advertises the applications it supports
+%% instead of the Relay Application-Id.
+advertised_applications(E, P) ->
+    case maps:find(<<"advertised_applications">>, E) of
+        error ->
+            P;
+        {ok, L} ->
+            Key = advertised_applications,
+            ensure(is_list(L) andalso L =/= [], Key, invalid_advertised_applications),
+            ensure(lists:all(fun is_integer/1, L), Key, invalid_advertised_applications),
+            ensure(
+                lists:all(fun(A) -> lists:member(A, opendsc_roles:proxy_applications()) end, L),
+                Key,
+                unsupported_proxy_application
+            ),
+            ensure(length(lists:usort(L)) =:= length(L), Key, duplicate_application),
+            P#{Key => L}
     end.
 
 device(E, P) ->

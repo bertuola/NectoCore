@@ -11,6 +11,14 @@ increment is planned to increase the minor version.
 
 ### Added
 
+- Per-peer `advertised_applications` (spec 027): a peer can be served as a
+  proxy for Cx, Sh, S6a/S6d and S13/S13'; its CER/CEA advertise exactly the
+  listed Auth-Application-Ids instead of the Relay Application-Id. Unbound
+  applications fail startup or the warm apply. Upgrade class: rolling restart.
+- Negotiated Application-Ids in the peer view (spec 028): `opendsc:peers/0`,
+  REST `GET /v1/peers` and CLI `peers list` report `negotiated_applications`
+  (`local`, `remote`, `common`) for connected peers. Upgrade class: rolling
+  restart (core callback metadata and management projection).
 - F20 Sh application-server interface work in progress: generated Sh
   dictionary and validation dispatch, Sh proxy role and application binding,
   named-destination PNR filtering, the generic `transit_agent` designation,
@@ -94,6 +102,9 @@ increment is planned to increase the minor version.
 
 ### Changed
 
+- The primary identity now advertises only Relay Auth-Application-Id
+  4294967295 in CER/CEA (RFC 6733 section 2.4, F1 FR-6) instead of also
+  listing the installed S6a, Sh and S13 applications.
 - Governance: constitution 4.0.0 (2026-11-20). Quality gates are scoped to an explicit
   project phase (Build); CI runs as a fast blocking tier, a nightly report-only tier and
   a release tier; the Spec Kit `phase-build` preset adds the phase gate check to plans
