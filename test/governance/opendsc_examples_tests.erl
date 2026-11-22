@@ -208,7 +208,15 @@ documentation_inventory_contract() ->
             <<"specs/014-topology-hiding/quickstart.md">>,
             <<"specs/014-topology-hiding/research.md">>,
             <<"specs/014-topology-hiding/spec.md">>,
-            <<"specs/014-topology-hiding/tasks.md">>
+            <<"specs/014-topology-hiding/tasks.md">>,
+            <<"specs/026-doic-overload-control/checklists/requirements.md">>,
+            <<"specs/026-doic-overload-control/contracts/diameter-doic.md">>,
+            <<"specs/026-doic-overload-control/data-model.md">>,
+            <<"specs/026-doic-overload-control/plan.md">>,
+            <<"specs/026-doic-overload-control/quickstart.md">>,
+            <<"specs/026-doic-overload-control/research.md">>,
+            <<"specs/026-doic-overload-control/spec.md">>,
+            <<"specs/026-doic-overload-control/tasks.md">>
         ]),
         lists:sort(DesignMaterial)
     ),

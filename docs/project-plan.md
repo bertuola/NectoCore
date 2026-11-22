@@ -804,6 +804,8 @@ Draft texts from the earlier plan: refine this feature (section 5) before runnin
 
 ### F26 — DOIC overload control
 
+The pre-specification refinement brief is [docs/increments/F26.md](increments/F26.md).
+
 ```
 /speckit-specify Add Diameter overload control per RFC 7683, including the agent overload extension and peer overload report of RFC 8581. The node advertises and negotiates overload control support, honours overload reports received from peers by reducing traffic toward them, and reports its own overload to peers when local admission thresholds are exceeded. Log events: overload report received, overload report sent, abatement applied, abatement ended. Alarms: peer overloaded (major), local overload (major), each cleared when the condition ends. Acceptance: an overload report from the test HSS reduces traffic toward it by the requested amount for its validity period, then traffic returns to normal.
 ```
