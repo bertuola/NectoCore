@@ -9,6 +9,8 @@
 **Status**: The peer-local revision is partially implemented; F10 acceptance
 remains open. No particular operational schema number is required by this
 specification. The current development implementation uses schema 1.
+Named Diameter timer sets in this refinement are requirements only and are
+not implemented.
 
 **Input**: User description: "Allow operational configuration (peers, routing
 table, and later policies and backends) to be changed at run time without
@@ -294,6 +296,62 @@ identifiable history of the rollback.
    action, target, trusted source, timestamp and sequence; they contain neither
    credentials nor configuration payloads. An address is not proof of identity.
 
+### User Story 6 - Assign Diameter timers to configured peers (Priority: P2)
+
+An operator can define reusable Diameter timer profiles in the versioned
+operational configuration and assign them to configured peers. Peers without
+an assignment, and omitted fields in an assigned profile, retain the current
+bootstrap timer settings.
+
+**Why this priority**: Operators need to tune OTP-owned connection lifecycle
+timers by configured peer without changing application request deadlines or
+transport-specific SCTP association parameters.
+
+**Independent Test**: Assign a partial profile to multiple synthetic peers,
+verify inherited values and direction-specific timer behavior, then update the
+shared profile and inject a failure during its warm fan-out to verify
+transactional visibility, compensation and diagnostics.
+
+**Acceptance Scenarios**:
+
+1. **Given** an optional root `diameter_timer_sets` object and a peer's
+   `diameter_timer_set` reference, **When** a valid candidate is applied,
+   **Then** supplied profile values override only their corresponding
+   bootstrap values; absent assignments and absent profile fields use the
+   current global bootstrap values, with no new defaults or ranges.
+2. **Given** an unknown timer-set key or reference, an invalid supplied value,
+   or removal of a referenced set, **When** a candidate is submitted,
+   **Then** the complete candidate is rejected before transport or version
+   effects. Each timer value uses the existing validation of its corresponding
+   bootstrap setting.
+3. **Given** multiple peers reference one profile, **When** that profile is
+   changed, **Then** every affected peer is included in one warm configuration
+   version; the old transport retires under its old timer settings and each
+   replacement uses the candidate settings. An unreferenced profile change
+   requires no transport replacement.
+4. **Given** inbound and outbound peers use a profile, **When** OTP runs their
+   connection/watchdog timers, **Then** Tc follows its direction-specific
+   lifecycle (including outbound initial-connect behavior versus inbound
+   accepted-connection retention), Tw retains OTP's jitter and minimum-delay
+   behavior, and Capx is selected from the configured transport/endpoint
+   before its deadline starts, without relying on peer identity learned only
+   after CER.
+5. **Given** an outgoing DPR or incoming DPR, **When** its relevant wait is
+   applied, **Then** `dpa_timeout_ms` governs the outgoing DPR's DPA wait only;
+   the incoming-DPR closure grace, application request/route timeout, and SCTP
+   heartbeat/RTO remain outside the timer set.
+6. **Given** a failure during a profile's multi-peer warm replacement,
+   **When** compensation succeeds, **Then** the previous configuration
+   version and transport intent are restored; if compensation fails, the
+   existing fail-closed behavior applies. Diagnostics identify the affected
+   peer changes and outcome without exposing timer values or candidate data.
+   Inbound reconnects and in-flight requests on retired transports may be
+   disrupted; rollback does not restore old sockets or requests.
+7. **Given** the new optional document fields, **When** F10 is planned for a
+   release, **Then** its schema-version and compatibility impact is determined
+   and documented before implementation. No schema migration or compatibility
+   result is assumed by this requirement.
+
 ### Edge Cases
 
 - Concurrent mutations with stale expected versions, shutdown during a change
@@ -317,6 +375,16 @@ identifiable history of the rollback.
 - Missing alarm support or unsupported transport configuration.
 - Missing, unsynchronized or unrecoverable audit service; revoked credentials,
   lost audit-owner authorization and uncertainty after effect submission.
+- Partial timer profiles, missing peer assignments, unknown profile keys or
+  references, invalid timer values, and deleting a profile still in use.
+- Timer-profile fan-out to peers with inbound reconnects or in-flight requests;
+  retirement under old timers, failure partway through replacement, and failed
+  compensation.
+- Capx selection before CER/CEA completion, direction-specific Tc behavior,
+  OTP Tw jitter/minimum behavior, and keeping incoming-DPR grace,
+  application-request timeouts and SCTP heartbeat/RTO separate.
+- Schema compatibility for the optional timer fields across supported
+  document versions and subsequent N/N-1 releases.
 
 ## Requirements *(mandatory)*
 
@@ -476,6 +544,40 @@ identifiable history of the rollback.
   configuration examples and canonical configuration/API representations
   SHOULD prefer the string aliases, while existing numeric configurations
   remain valid and preserve their meaning.
+- **FR-027**: The versioned operational document MAY contain a root
+  `diameter_timer_sets` object mapping names to profile objects with optional
+  `tc_ms`, `tw_ms`, `capx_timeout_ms` and `dpa_timeout_ms` integer fields.
+  A peer MAY reference one named profile with `diameter_timer_set`. If the
+  peer assignment is absent, all four values use their current bootstrap
+  global settings; an omitted profile field inherits only its corresponding
+  bootstrap value. Each supplied value MUST use the existing validation for
+  that bootstrap setting; F10 adds no timer defaults or bounds. The schema
+  MUST reject unknown timer fields, invalid values, unresolved references and
+  removal of a referenced set as a whole-candidate failure before effects.
+  Profiles and assignments MUST be exposed and changed through the audited,
+  versioned F10 configuration authority; management CLI/REST adapters use
+  that authority and remain F15 surface dependencies.
+- **FR-028**: Timer-profile changes affecting configured peers MUST fan out
+  to every referencing peer as one warm change and one configuration version.
+  Unreferenced profile changes require no transport replacement. A retiring
+  transport MUST use its old timer settings and its replacement MUST use the
+  candidate settings. OTP remains authoritative for direction-specific
+  behavior (RFC 6733 sections 5.1, 5.3 and 5.4.2-5.4.5):
+  Tc's outbound initial-connect behavior differs from retention of an
+  accepted inbound connection; Tw retains OTP's jitter and minimum-delay
+  behavior; Capx is selected from the configured transport/endpoint before
+  its deadline starts and MUST NOT depend on peer identity learned only after
+  CER; `dpa_timeout_ms` bounds the DPA wait for an outgoing DPR, not the
+  incoming-DPR closure grace. Application request/route timeouts,
+  incoming-DPR closure grace and SCTP heartbeat/RTO are excluded.
+  Inbound reconnects and in-flight requests on retired transports may be
+  disrupted. Successful compensation restores the old configuration and
+  transport intent, not old sockets or in-flight requests; failed compensation
+  uses the existing fail-closed outcome. Bounded diagnostics MUST identify the
+  affected peer changes and outcome without exposing candidate data or timer
+  values. Planning MUST determine and document the schema-version/compatibility
+  impact before implementation; no schema change, migration, compatibility
+  result or implementation is presumed.
 
 ### Configuration and change classes
 
@@ -492,6 +594,8 @@ identifiable history of the rollback.
 | `peers[].local_address` / `local_addresses` | Required for each peer; existing TCP/SCTP address forms and family checks apply | Warm |
 | `peers[].local_port` | Required; inbound 1-65535, outbound 0-65535 with 0 for ephemeral | Warm |
 | `peers[].port` | Required outbound remote port 1-65535; forbidden inbound | Warm |
+| `diameter_timer_sets` | Optional object mapping profile names to timer fields | Optional `tc_ms`, `tw_ms`, `capx_timeout_ms`, `dpa_timeout_ms`; each supplied value uses the corresponding existing bootstrap validation; omitted fields inherit current bootstrap values | Warm when a referenced peer is affected; otherwise configuration-only |
+| `peers[].diameter_timer_set` | Optional named-profile reference | Must resolve in `diameter_timer_sets`; absence uses current bootstrap timer values | Warm |
 | `listener_id` and legacy import maps | Not peer-local fields; no legacy import required | Unsupported |
 | `routes`, `default_route` | Existing routing constraints/defaults and reference integrity | Hot |
 | Local identity, credential paths and remaining bootstrap settings | Existing bootstrap types/defaults | Cold; reject at runtime |
@@ -547,6 +651,9 @@ weaken the existing admission or routing restrictions during transitions.
   attempt also carries an expected-active-version precondition.
 - **Retained version**: Immutable contents/status available within the N
   version retention window, distinct from a new rollback application.
+- **Diameter timer profile**: A named set of optional OTP Diameter timer
+  overrides, selectable by a configured peer, with omitted values inherited
+  from the corresponding bootstrap settings.
 - **Last-known-good copy**: Separately retained configuration proven by a
   successful startup, subject to validation again on recovery.
 - **Persistence obligation**: Current state/history or recovery data awaiting
@@ -615,6 +722,23 @@ weaken the existing admission or routing restrictions during transitions.
   form round-trips through shared file/API validation to the same integer
   runtime identifier; unknown or field-inappropriate names fail explicitly,
   and existing numeric configuration remains accepted.
+- **SC-017**: Every tested omitted timer assignment/field resolves to the
+  corresponding current bootstrap value; every tested unknown field/reference,
+  invalid timer value or referenced-profile deletion rejects the whole
+  candidate without changing the active version or transports.
+- **SC-018**: For each tested profile referenced by multiple peers, a valid
+  edit applies all affected peers under one configuration version, retires
+  transports using old timer settings and starts replacements with candidate
+  settings; an unreferenced profile edit causes no transport replacement.
+- **SC-019**: Synthetic inbound and outbound peer tests verify the specified
+  Tc, Tw, Capx and outgoing-DPR DPA behavior, including that Capx selection
+  does not depend on post-CER identity and that incoming-DPR grace,
+  application request deadlines and SCTP heartbeat/RTO are unaffected.
+- **SC-020**: Injected failure at each timer-profile fan-out step either
+  restores the prior version and transport intent or enters the existing
+  fail-closed outcome; bounded diagnostics identify affected peers and outcome
+  without timer values or candidate data. The schema compatibility impact is
+  documented before implementation, without presuming migration or results.
 
 ## Assumptions
 
@@ -639,6 +763,9 @@ weaken the existing admission or routing restrictions during transitions.
 - The initial deployment has no supported predecessor or migration input.
   Each released format is documented and becomes the compatibility baseline
   for subsequent N/N-1 releases; no particular schema number is prescribed.
+- The schema-version and compatibility impact of the optional Diameter timer
+  profile fields is determined and documented during F10 planning; no
+  migration or release compatibility result is presumed.
 - Defaults chosen for unspecified operational policy are N=10, a required
   protected state-directory reference, and a 5000-ms persistence retry interval.
   They remain startup settings, not additional hot-change APIs.
