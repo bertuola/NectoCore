@@ -18,13 +18,32 @@ privacy-safe observability, without new alarms.
 
 - Q: Which policy-driven changes should F12 allow on proxied S6a/S6d requests? → A: Remove explicitly configured optional AVPs only; reject a policy that would remove a required AVP.
 - Q: How should OpenDSC choose relay or proxy mode when a request names a directly connected destination or uses the default route? → A: Use a separate realm-and-application mode mapping for every request, including direct-host and default-route requests; unmapped traffic uses relay.
-- Q: What should happen when a request arrives without a usable partner screening policy? → A: Return DIAMETER_AUTHORIZATION_REJECTED (5003) when a valid answer can be formed; never forward the request.
+- Q: What should happen when a request arrives without a usable partner screening policy? → A: Return DIAMETER_AUTHORIZATION_REJECTED (5003) when a valid answer can be formed, except when the later topology-symmetry clarification explicitly infers partner-screening allow-all; never forward a denied request.
 - Q: How should partner realm permissions apply when OpenDSC sends a request to an outgoing peer? → A: Use separate inbound origin-realm and outbound destination-realm allowlists; check application and command permissions in both directions.
 - Q: How much of S6a/S6d should F12 validate and proxy, beyond the Update-Location Request used in its acceptance example? → A: Support all S6a/S6d commands in the selected standards release, with standard extension handling.
 - Q: What should OpenDSC do when a destination peer returns a malformed S6a/S6d answer to a proxied request? → A: Discard the malformed answer, do not retry, and return a standards-compliant local error for the original request when possible.
 - Q: Should the same malformed-answer protection apply when the request uses relay mode rather than proxy mode? → A: Apply malformed-answer validation and failure handling in both relay and proxy modes.
 - Q: What should happen if an AVP-removal rule cannot be proven safe for every message it might match? → A: Reject the configuration unless the rule is provably safe for its entire declared scope.
 - Q: If a message becomes invalid after an AVP-removal rule is applied despite the rule's safety check, how should OpenDSC handle the original request? → A: Do not forward; fail the original request with a standards-compliant local error when possible.
+
+### Session 2026-11-23
+
+- Q: What is the default screening behavior when inbound and outbound realm
+  topology is symmetric? → A: When `partners` is empty, derive the inbound
+  realm set from enabled configured inbound peers and the outbound destination
+  realm set from explicit routes with at least one enabled configured outbound
+  peer candidate. Compare nonempty sets using case-insensitive exact Diameter
+  identity matching. Equal sets default to allow-all at the partner-screening
+  layer; asymmetric topology without a policy denies. A `default_route` is
+  unbounded and cannot establish finite symmetry. With partner policies
+  configured, infer the default separately for each partner from its own
+  nonempty realm sets. An explicit allow-all override is scoped to one
+  configured partner and its realm relationship.
+- Q: How should Application-Ids and command codes appear in screening
+  configuration? → A: Prefer case-insensitive string names; continue accepting
+  numeric values and decimal numeric strings. Resolve command names through
+  the registered dictionary and Application-Id context, reject unknown or
+  ambiguous names, and preserve application scope for named commands.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -91,10 +110,11 @@ including a spoofed origin on an otherwise admitted connection.
    allowlist and a discard action, **When** it is received, **Then** it is not
    forwarded, no answer is generated for that request, and the rejection is
    recorded.
-3. **Given** an admitted connection without a usable partner policy, or an
-   empty allowlist, **When** an application request is received, **Then**
-   it is denied and never reaches a destination peer; if no usable policy
-   exists, the originator receives 5003 when a valid answer can be formed.
+3. **Given** an admitted connection without a usable partner policy and
+   asymmetric or indeterminate realm topology, or an empty allowlist while
+   policy is enforced, **When** an application request is received, **Then**
+   it is denied and never reaches a destination peer; the originator receives
+   5003 when a valid answer can be formed.
 4. **Given** a policy for one partner, **When** another partner sends the
    same request without equivalent authorization, **Then** that other
    partner's request is denied.
@@ -102,6 +122,25 @@ including a spoofed origin on an otherwise admitted connection.
    destination realm, application or command, **When** a destination is
    selected or retried, **Then** that peer receives nothing; only peers
    authorized for all three may be selected.
+6. **Given** `partners` is empty and enabled inbound peer realms exactly equal
+   the finite realms of routes with enabled outbound peer candidates, **When**
+   an application request uses that realm relationship, **Then** partner
+   screening defaults to allow-all without a partner entry, but normal peer
+   admission, validation, route existence/eligibility and loop checks remain
+   in force.
+7. **Given** `partners` is empty and the derived inbound and outbound realm
+   sets differ, are empty or are unbounded because of a `default_route`,
+   **When** an application request arrives, **Then** it is denied before
+   forwarding.
+8. **Given** an explicit allow-all mode on one partner policy with nonempty
+   inbound/outbound realm scopes, **When** a request falls within that
+   relationship, **Then** application and command screening is bypassed only
+   for that partner and relationship; requests outside the realm scopes and
+   requests from other partners remain subject to policy.
+9. **Given** a symmetric allow-all relationship, **When** the request is
+   malformed, has no eligible route or peer, targets a loop, or is unauthorized
+   at peer admission, **Then** the corresponding protocol, routing, loop or
+   admission guard still prevents forwarding.
 
 ### User Story 3 - Reject malformed S6a/S6d messages (Priority: P1)
 
@@ -181,7 +220,16 @@ traffic, then roll back through the existing configuration authority.
 ### Edge Cases
 
 - An unassociated peer, absent policy, empty allowlist or unknown partner
-  must not gain access through a default route or relay selection.
+  must not gain access through a default route or relay selection when partner
+  policies are configured or topology does not establish the defined
+  symmetric default.
+- When `partners` is empty, topology symmetry may provide the default
+  partner-screening decision only when both derived realm sets are finite,
+  nonempty and equal. An empty side, no usable explicit route, or unbounded
+  default route cannot imply allow-all.
+- A nonempty `partners` list disables the empty-policy topology fallback.
+  Each admitted peer must resolve to its own policy; an unassociated peer
+  remains denied even if some configured policy or topology is symmetric.
 - Role selection is independent of the selected destination: an unmatched
   realm/application defaults to relay, but remains subject to authorization
   and validation. Ambiguous duplicate mappings are invalid configuration.
@@ -206,8 +254,9 @@ traffic, then roll back through the existing configuration authority.
   outgoing destination realm, application or command; it is ineligible,
   including on failover. If no eligible peer remains, existing routing failure
   behavior applies rather than forwarding to the unauthorized peer.
-- Existing configurations without F12 policies require explicit authorization;
-  migration must never silently turn absence of policy into permission.
+- Missing policy fails closed except for the precisely defined symmetric,
+  finite, nonempty topology default. Migration must not treat missing or
+  indeterminate realm sets as symmetric.
 - Commands outside the selected S6a/S6d standards release must not be treated
   as validated by assuming that a test-only subset is complete; standard
   extensibility rules still apply to supported commands.
@@ -233,7 +282,13 @@ traffic, then roll back through the existing configuration authority.
   command, and each candidate outgoing partner against its Destination-Realm,
   Application-Id and command. Inbound and outbound realm allowlists MUST be
   separate; application and command permissions apply in both directions.
-  Missing authorization or a mismatch MUST deny by default. An unauthorized
+  When partner policies exist, a peer MUST have its associated policy and a
+  mismatch MUST deny by default. When `partners` is empty, the node MUST derive
+  enabled inbound-origin realms from enabled inbound peer definitions and
+  outbound destination realms from explicit routes with at least one enabled
+  outbound peer candidate. Nonempty case-insensitive exact set equality
+  defaults partner screening to allow-all within those realm sets; asymmetric,
+  empty or unbounded topology MUST deny without a policy. An unauthorized
   outgoing peer is ineligible for initial selection and failover; existing
   routing failure behavior applies if no eligible peer remains.
 - **FR-003**: The node MUST associate each admitted connection with its
@@ -242,9 +297,14 @@ traffic, then roll back through the existing configuration authority.
   case-insensitive Diameter identity comparison.
 - **FR-004**: A partner screening policy MUST support an explicit rejection
   action of either an error answer with a configured valid Result-Code or
-  discard. A request without a usable policy MUST fail closed and receive
-  DIAMETER_AUTHORIZATION_REJECTED (5003) when a valid answer can be formed
-  (RFC 6733 sections 2.9 and 7.1.5); otherwise it MUST NOT be forwarded.
+  discard. A request without a usable policy MUST fail closed unless
+  `partners` is empty and finite, nonempty derived inbound/outbound realm sets
+  are equal. In that case only partner screening defaults to allow-all within
+  the inferred realm relationship; protocol validation, peer admission,
+  routing/peer eligibility and loop protection remain mandatory. A denied
+  request receives DIAMETER_AUTHORIZATION_REJECTED (5003) when a valid answer
+  can be formed (RFC 6733 sections 2.9 and 7.1.5); otherwise it MUST NOT be
+  forwarded.
 - **FR-005**: The node MUST support and validate requests for every S6a/S6d
   command in the selected 3GPP standards release against a standards-verified
   dictionary before forwarding, including standard extension handling, return
@@ -295,15 +355,39 @@ traffic, then roll back through the existing configuration authority.
   malformed input, negative assertions that forbidden local synthetic peers
   receive nothing, and regression evidence from local synthetic Diameter
   tests. External interoperability is optional evidence.
+- **FR-012**: For a configured partner policy, omitted screening mode MUST
+  infer allow-all only when its nonempty inbound-origin and
+  outbound-destination realm sets are equal after case-insensitive exact
+  Diameter identity normalization; otherwise the configured application and
+  command policy is enforced. An   explicit `allow_all` mode MUST be scoped to that policy's associated peers
+  and nonempty realm sets. If `partners` is empty, topology inference MUST use
+  enabled inbound peer realms and finite explicit route realms with enabled
+  outbound candidates. An empty set, asymmetric topology or `default_route`
+  without a finite realm scope MUST NOT grant access by inference. No allow-all
+  mode may bypass admission, application
+  capabilities, message validation, route existence or peer eligibility, loop
+  protection, protocol errors, management authentication or audit controls.
+- **FR-013**: Application-Id and command-code configuration MUST accept
+  unsigned numeric values, decimal numeric strings and documented
+  case-insensitive names. Application names MUST resolve through the
+  registered application configuration. Command names MUST resolve to one
+  unique `{Application-Id, command code}` in the configured application
+  context; unknown or ambiguous names MUST be rejected without guessing.
+  Named commands MUST remain scoped to their resolved Application-Id, while
+  numeric command values retain their legacy code-based meaning. The TS
+  29.272 Release 19 names MUST include ULR=316, CLR=317, AIR=318, IDR=319,
+  DSR=320, PUR=321, RSR=322 and NOR=323; request and answer use the same
+  command code.
 
 ### Configuration, Security and Standards
 
 The logical configuration fields, defaults, change classes and consumers
 are recorded in the [F12 increment](../../docs/increments/F12.md#decisions-and-configuration).
-Absent authorization means deny; an empty allowlist grants no permission.
-All runtime changes follow F10 validation, versioning, atomicity, history
-and rollback. Existing configurations require explicit authorization for
-traffic after migration.
+Asymmetric or unresolvable topology without an applicable partner policy means
+deny; an empty enforced allowlist grants no permission. Symmetric inferred
+allow-all is limited to the configured realm relationship and does not bypass
+other guards. All runtime changes follow F10 validation, versioning, atomicity,
+history and rollback.
 
 The role table is the project reference; any conflict with RFC 6733 or
 3GPP TS 29.272 must be resolved against the applicable standard before
@@ -317,7 +401,11 @@ delivery or F15 management interfaces.
 
 - **Partner policy**: A partner identity, its associated admitted peers,
   separate allowed inbound origin and outbound destination realms, allowed
-  applications and commands in both directions, and rejection action.
+  applications and commands in both directions, inferred screening mode,
+  optional relationship-scoped allow-all override and rejection action.
+- **Inferred topology**: The normalized set of enabled inbound peer realms and
+  the finite set of explicit destination realms having an enabled outbound
+  route candidate; it is symmetric only when both nonempty sets are equal.
 - **Role selection**: A separate mapping of destination realm and application
   to relay or proxy behavior, independent of destination routing; an absent
   mapping selects relay.
@@ -366,7 +454,9 @@ delivery or F15 management interfaces.
 - Existing admission, routing, failover and transport behavior remain in
   effect except for F12's explicit authorization and proxy additions.
 - Operators configure any necessary partner associations and policy before
-  sending traffic; preserving implicit pre-F12 access is not a valid default.
+  sending traffic when topology is asymmetric or cannot be inferred. For an
+  empty partner list, only a finite symmetric peer/route realm topology
+  provides the allow-all partner-screening default.
 - Application dictionary coverage includes every S6a/S6d command in the
   applicable TS 29.272 Release 19, or the latest earlier release if it has no
   Release 19 version, and is verified before implementation; the exact
