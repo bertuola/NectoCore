@@ -72,6 +72,22 @@ from last-known-good at startup. The refinement record is
   An empty authority may start but remains read-only; there is no unaudited
   runtime first-administrator shortcut.
 
+### Session 2026-11-23
+
+- Q: How should Application-Ids be represented in configuration and management
+  input? → A: Prefer stable, case-insensitive string aliases for supported
+  Application-Ids, including `s6a` for `16777251` and `relay` for
+  `4294967295`. Continue accepting numeric JSON values and decimal numeric
+  strings for backward compatibility. Resolve all forms through the common
+  F10 schema and normalize runtime identifiers to integers; human-facing
+  canonical configuration and responses prefer the string aliases.
+- Q: Which feature owns the aliases? → A: F1 owns peer-definition and
+  capability semantics, F12 owns screening-policy identifiers and command
+  names, and F10 owns the shared alias mapping, parsing, validation and
+  normalization. CLI or REST inputs that expose these fields use the same
+  accepted representations and errors; their broader interface behavior
+  remains owned by F15.
+
 ## User Scenarios & Testing *(mandatory)*
 
 Priorities describe validation order. A successful route-only demonstration
@@ -100,6 +116,11 @@ requests each use exactly one complete configuration version.
    change mixing routes and cold local settings, **When** it is submitted,
    **Then** the entire change is rejected with bounded reasons and no change
    to the running version.
+4. **Given** a candidate containing supported Application-Ids as names,
+   decimal strings or numeric values, **When** the same candidate is supplied
+   through file and API validation, **Then** all supported forms normalize to
+   the same runtime IDs, while unknown or ambiguous names reject the complete
+   candidate without changing the active version.
 
 ### User Story 2 - Change peers with reversible warm actions (Priority: P1)
 
@@ -443,6 +464,18 @@ identifiable history of the rollback.
   the incompatible schema/runtime change; initial installation is fresh
   provisioning, not a downgrade. No N/N-1 result is claimed for the initial
   release.
+- **FR-026**: The shared configuration authority MUST accept each supported
+  Application-Id as its unsigned numeric value, a decimal numeric string, or
+  its documented case-insensitive string alias wherever that field permits
+  the identifier. The alias set MUST cover the registered applications
+  (`cx`, `sh`, `s6a`/`s6d`, `s13`) and the special Relay Application-Id
+  (`relay`, `4294967295`) where Relay is valid. Unknown, unsupported or
+  field-inappropriate aliases MUST reject the complete candidate; parsing
+  MUST NOT guess. File, local API and management inputs MUST use the same
+  mapping. Runtime configuration MUST normalize IDs to integers. Human-facing
+  configuration examples and canonical configuration/API representations
+  SHOULD prefer the string aliases, while existing numeric configurations
+  remain valid and preserve their meaning.
 
 ### Configuration and change classes
 
@@ -578,6 +611,10 @@ weaken the existing admission or routing restrictions during transitions.
   coexistence, format exchange and upgrade/downgrade preserve supported
   endpoint intent, history and recovery data. Initial-release validation
   does not claim that a nonexistent prior release was tested.
+- **SC-016**: Every supported Application-Id alias, decimal string and numeric
+  form round-trips through shared file/API validation to the same integer
+  runtime identifier; unknown or field-inappropriate names fail explicitly,
+  and existing numeric configuration remains accepted.
 
 ## Assumptions
 
