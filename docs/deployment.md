@@ -182,3 +182,6 @@ The repository's `specs/015-management-api-cli/contracts/operations.md` and
 `specs/015-management-api-cli/quickstart.md` record the current provider
 boundaries and acceptance status. Management release staging and deployed-host
 acceptance remain incomplete.
+
+For Ubuntu Server 26.04 lab host preparation, see the
+[Ubuntu 26.04 guide](deployment-ubuntu-26.04.md).
