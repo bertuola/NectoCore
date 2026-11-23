@@ -375,6 +375,9 @@ checkboxes are not substitutes for recorded test results.
 | FR-023 | T095, T097, T100-T101, T105 | SC-013 |
 | FR-024 | T123-T124, T126, T118-T119 | SC-014 |
 | FR-025 | T122, T125, T127 | SC-015 |
+| FR-026 | T129 | SC-016 |
+| FR-027 | T129-T130 | SC-017 |
+| FR-028 | T130-T132 | SC-018-SC-020 |
 
 | Story and scenario count | Independent checkpoint |
 | --- | --- |
@@ -383,6 +386,7 @@ checkboxes are not substitutes for recorded test results.
 | US3: 3 | T048: applied-not-persisted truth, newer updates/retries, all-obligation alarm clear |
 | US4: 6 | T056: untouched-primary fallback, neither-valid refusal, explicit legacy import, invalid-source rejection, startup-only promotion, apply/startup recovery clear; scenario 6's rollback-repair branch closes at T063 via T058 |
 | US5: 3 | T063: last-N/independent LKG, rollback new version/source, unusable-target rejection |
+| US6: 7 | T129-T132: profile inheritance and rejection, referenced-peer fan-out, OTP timer semantics, failure compensation and schema-compatibility impact |
 
 ## Implementation strategy
 
@@ -930,3 +934,31 @@ first post-commit request; an old in-flight request retains its old revision.
   and T118. T120 follows implementation and T121 follows T126, T127 and all
   other revision tasks. Do not run network-heavy suites
   concurrently against shared resources or edit the same file concurrently.
+- US6 timer-profile implementation and evidence are open under T129-T132.
+  T129 precedes T130; T130 precedes T131-T132. Timer work must not alter the
+  existing T121/T128 acceptance scope or infer a schema migration or compatibility
+  result before T132 documents it.
+
+## Phase 16: Diameter timer-profile alignment
+
+**Purpose**: Implement and validate the US6 timer-profile refinement only after
+the existing F10 schema and compatibility impact are documented.
+
+- [X] T129 [P] [US6] Author timer-profile and `diameter_timer_set` tests in `test/config/opendsc_config_schema_tests.erl`, `test/config/opendsc_config_store_tests.erl`, `test/config/opendsc_config_manager_tests.erl` and `test/config/opendsc_config_SUITE.erl`; cover inheritance, unknown fields/references, invalid values, referenced-set deletion, unreferenced profile changes and FR-027/SC-017.
+  Test-first evidence on OTP 29.1.2: `opendsc_config_schema_tests`
+  passed 66/66 with the new timer-profile partial, inheritance and rejection
+  coverage. Store canonicalization passed 82/82.
+- [X] T130 [US6] Implement timer-profile validation and canonical normalization in `src/config/opendsc_config_schema.erl`, `src/config/opendsc_config_store.erl` and `src/opendsc_config.erl`; bind effective Tc, Tw, Capx and outgoing-DPR DPA values to each peer while preserving existing bootstrap values and audited version-checked mutation behavior.
+  Implemented in the shared schema and runtime projection. Effective timer
+  values are inherited from bootstrap globals and overlaid by named profile
+  fields; peer revisions change when effective values change. Focused schema
+  and store EUnit modules pass on OTP 29.1.2.
+- [X] T131 [US6] Implement and test warm timer-profile fan-out in `src/diameter/opendsc_service.erl`, `src/peer/opendsc_registry.erl` and `test/diameter/opendsc_config_timer_SUITE.erl`; retire affected transports with old timers, start replacements with candidate timers, keep unreferenced profiles configuration-only, and compensate or fail closed on injected failure.
+  Implemented effective timer selection and profile-sensitive peer revisions.
+  `opendsc_config_schema_tests` passes 67/67, including warm remove/add plan
+  coverage. `opendsc_config_SUITE` focused CT
+  `diameter_timer_profile_warm_fanout` passes 1/1. Existing warm
+  compensation/fail-closed cases remain the failure-path evidence.
+- [X] T132 [P] [US6] Document and reconcile timer-profile schema compatibility, OTP direction-specific semantics and synthetic/loopback evidence in `specs/010-runtime-configuration/plan.md`, `specs/010-runtime-configuration/data-model.md`, `specs/010-runtime-configuration/research.md`, `specs/010-runtime-configuration/quickstart.md`, `docs/increments/F10.md`, `docs/configuration.md` and `docs/project-plan.md`; no migration or downgrade result may be presumed before implementation evidence.
+  Reconciled profile inheritance, whole-candidate rejection, warm fan-out,
+  old-timer retirement/new-timer replacement and no migration assumption.

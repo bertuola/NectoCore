@@ -162,6 +162,18 @@ Conflicting inbound binds and invalid candidates reject before effects;
 runtime bind failures follow ordinary compensation/fail-closed rules.
 Unknown incoming peers are not automatically discovered or trusted.
 
+The operational document may also contain `diameter_timer_sets` and
+`peers[].diameter_timer_set`. Profile names are bounded identifiers; a profile
+may contain only `tc_ms`, `tw_ms`, `capx_timeout_ms`, and `dpa_timeout_ms`.
+Supplied values reuse the existing bootstrap validation for that timer field;
+omitted fields and peer assignments inherit the corresponding bootstrap value.
+Unknown fields, invalid values, unresolved references, and removal of a
+referenced profile reject the complete candidate before effects. An unreferenced
+profile change is configuration-only; changes affecting peers are warm
+transport replacements under one version. Existing transports retire with old
+timer intent and replacements start with candidate intent. Compensation restores
+configuration and transport intent, not sockets or in-flight requests.
+
 The manager-authorized `update/3` operation `{set_peer_enabled, PeerId,
 Boolean}` is version checked and persisted as a normal warm configuration
 change. Disabling retains the peer definition, prevents new outbound attempts

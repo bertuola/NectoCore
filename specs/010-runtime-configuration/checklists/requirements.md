@@ -32,7 +32,7 @@
 
 ## Notes
 
-- The review covers FR-001–FR-025 and SC-001–SC-015. The mapping below
+- The review covers FR-001–FR-028 and SC-001–SC-020. The mapping below
   identifies acceptance scenarios and criteria; detailed failure assertions
   are in the linked contracts and [task traceability](../tasks.md#traceability-and-local-acceptance).
 - Dependencies and assumptions now identify protected initial authority, native
@@ -45,8 +45,9 @@
 - Technical interface and protocol constraints are project requirements;
   technology-neutral checklist items are interpreted with that exception.
 - Checked items assess the specification, not feature completion. Peer-local
-  warm changes and the audited boundary remain incomplete; T124 and T126
-  still require implementation and proof. No F10 acceptance is claimed.
+  warm changes, the audited boundary and US6 timer profiles remain incomplete;
+  T121, T128 and T129-T132 still require implementation or proof. No F10
+  acceptance is claimed.
 
 ## Functional requirement traceability
 
@@ -80,3 +81,6 @@ peer-transition and persistence details are specified in the linked contracts.
 | FR-023 | US2.5, US2.7–2.8; SC-013; peer-transition contract |
 | FR-024 | US5.4–5.9; SC-014; audited mutation boundary contract |
 | FR-025 | US4.7; SC-015 |
+| FR-026 | US1.4; SC-016; shared Application-Id parser |
+| FR-027 | US6.1–US6.2, US6.7; SC-017; timer-profile configuration contract |
+| FR-028 | US6.3–US6.6; SC-018–SC-020; timer-profile warm fan-out contract |

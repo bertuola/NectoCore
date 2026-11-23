@@ -55,6 +55,7 @@
     warm_condition_retry/1,
     warm_condition_recovery_snapshot/1
 ]).
+-export([diameter_timer_profile_warm_fanout/1]).
 -export([
     publication_crashes/1,
     peer_endpoint_stale_retry/1,
@@ -131,6 +132,7 @@ all() ->
         warm_condition_hot_route,
         warm_condition_retry,
         warm_condition_recovery_snapshot,
+        diameter_timer_profile_warm_fanout,
         publication_crashes,
         peer_endpoint_stale_retry,
         storage_failure_matrix,
@@ -209,6 +211,8 @@ warm_condition_generation(C) -> run(warm_condition_generation, #{}, normal, C).
 warm_condition_hot_route(C) -> run(warm_condition_hot_route, #{}, normal, C).
 warm_condition_retry(C) -> run(warm_condition_retry, #{}, normal, C).
 warm_condition_recovery_snapshot(C) -> run(warm_condition_recovery_snapshot, #{}, normal, C).
+diameter_timer_profile_warm_fanout(C) ->
+    run(diameter_timer_profile_warm_fanout, #{}, normal, C).
 wildcard_ipv4(C) ->
     run(
         wildcard_inbound,
@@ -1020,6 +1024,61 @@ child_case(schema1_service_replacement_preserves_relay, Fixture) ->
             relay(A, B)
         end)
     end),
+    ok = application:stop(opendsc);
+child_case(diameter_timer_profile_warm_fanout, Fixture) ->
+    Ports = maps:get(ports, Fixture),
+    Seed0 = schema1_two_peer_seed(Ports),
+    Write = fun(_, _, _) -> ok end,
+    {Token, _, Seed, Version, _Before} = seeded_audit_fixture(Fixture, Seed0, Write),
+    [PeerA, PeerB] = maps:get(<<"peers">>, Seed),
+    PeerAProfile = PeerA#{<<"diameter_timer_set">> => <<"edge">>},
+    PeerBProfile = PeerB#{<<"diameter_timer_set">> => <<"edge">>},
+    Candidate = Seed#{
+        <<"diameter_timer_sets">> => #{<<"edge">> => #{<<"tc_ms">> => 45000}},
+        <<"peers">> := [PeerAProfile, PeerBProfile]
+    },
+    Parent = self(),
+    ok = opendsc_config:test_hook(fun
+        ({before_action, Index}, #{direction := forward, action := #{intent := Intent}}) ->
+            Parent ! {timer_warm_action, Index, Intent},
+            continue;
+        (_, _) ->
+            continue
+    end),
+    try
+        with_peer(maps:get(a, Ports), a, fun(A) ->
+            with_peer(maps:get(b, Ports), b, fun(B) ->
+                relay(A, B),
+                ?assertMatch(
+                    {ok, #{outcome := applied, version := New}} when New =:= Version + 1,
+                    opendsc_config:command(Token, {apply, Version, Candidate})
+                )
+            end)
+        end),
+        Actions =
+            [
+                receive
+                    {timer_warm_action, Index, Intent} -> {Index, Intent}
+                after 1000 ->
+                    error({missing_timer_warm_action, Index})
+                end
+             || Index <- lists:seq(1, 4)
+            ],
+        ?assert(lists:any(
+            fun({_, {remove, <<"a">>, _, _}}) -> true; (_) -> false end, Actions
+        )),
+        ?assert(lists:any(
+            fun({_, {remove, <<"b">>, _, _}}) -> true; (_) -> false end, Actions
+        )),
+        ?assert(lists:any(
+            fun({_, {add, #{id := <<"a">>}, _}}) -> true; (_) -> false end, Actions
+        )),
+        ?assert(lists:any(
+            fun({_, {add, #{id := <<"b">>}, _}}) -> true; (_) -> false end, Actions
+        ))
+    after
+        ok = opendsc_config:test_hook(undefined)
+    end,
     ok = application:stop(opendsc);
 child_case(schema1_audited_endpoint_replacement, Fixture) ->
     Ports = maps:get(ports, Fixture),

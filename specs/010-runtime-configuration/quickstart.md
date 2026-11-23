@@ -1497,7 +1497,7 @@ audit failed; the ordered sequence stopped there. F10 remains not deployable.
 
 ## Local requirements and acceptance-scenario evidence reconciliation
 
-The FR-to-task/SC table in `tasks.md` maps all 22 functional requirements to
+The FR-to-task/SC table in `tasks.md` maps all 28 functional requirements to
 their implementation and assertion tasks. Review of those task records finds
 local test evidence for FR-001 through FR-021; this is not a claim that the
 ordered acceptance gate passed. FR-022 remains incomplete: the report lacks
@@ -1819,7 +1819,8 @@ candidate or fixed package event. The external SDK archive is unavailable in
 this execution environment, so no .NET/SDK lock was fabricated or silently
 patched.
 
-T072 is reconciled only partially: the 22 FR, 12 SC and 20 scenarios retain
+T072 is reconciled only partially: the historical 22-FR/12-SC reconciliation and
+20 scenarios retain
 their existing implementation/evidence mapping, while full-feature acceptance
 remains open until T071 is satisfied. F10 remains incomplete and not deployable.
 
@@ -1861,6 +1862,10 @@ catalogue, README and strict ExDoc pass on pinned OTP 29.1.2/rebar3 3.28.0.
 T072 is closed on the existing 22-FR/12-SC/20-scenario reconciliation and
 their local synthetic evidence. F10 is accepted for the project acceptance
 scope; independent interoperability remains optional.
+
+This closeout predates US6 and FR-027/FR-028 plus SC-016 through SC-020.
+The 2026-11-23 specification refinement supersedes that reconciliation for
+timer-profile acceptance; those new requirements remain open until T129-T132.
 
 ## 2026-11-22 initial F10 fast-tier attempt (before fixture updates)
 
@@ -1926,3 +1931,57 @@ The final command passed **419 tests** (26 properties and 393 ExUnit tests).
 because product EUnit and Common Test fail; T121 and T128 remain open.
 Configuration migration is not required. Unsupported legacy inputs must be
 rejected without converting or altering their source artifacts.
+
+## 2026-11-23 specification alignment
+
+The F10 specification now includes US6 and FR-027/FR-028 plus SC-016 through
+SC-020 for timer profiles and Application-Id alias normalization. The earlier
+22-FR/12-SC/20-scenario reconciliation is historical evidence for the
+pre-refinement scope; it does not include US6 or FR-027/FR-028. Timer-profile
+planning and implementation evidence remain open under T129-T132. No schema
+compatibility, migration or N/N-1 result is claimed by this documentation
+alignment.
+
+## 2026-11-23 implementation rerun
+
+On pinned OTP 29.1.2/rebar3 3.28.0, `rebar3 fmt --check`, `rebar3 compile`
+and `rebar3 xref` passed. The focused `opendsc_config_tests` migration work
+reduced stale legacy-migration assertions and added authenticated fixture
+helpers, but the module is not yet green: remaining failures include stale
+direct-`apply/2` expectations and unsupported startup/recovery cases.
+T128 remains open.
+
+The management gates reached ExUnit completion but passed 422/424 tests.
+One failure was an unavailable `openapi-spec-validator` executable; the
+second was an oversized-log JSON capture assertion in `ProblemTest`. T121
+remains open because product and complete management fast-tier acceptance
+are not green.
+
+## 2026-11-23 Diameter timer-profile implementation
+
+Pinned OTP 29.1.2/rebar3 3.28.0 timer-profile evidence:
+
+- `opendsc_config_schema_tests`: 67/67, including partial profiles, inheritance
+  effective values and whole-candidate rejection.
+- `opendsc_config_store_tests`: 82/82 for canonical storage compatibility.
+- `opendsc_config_SUITE`: focused
+  `diameter_timer_profile_warm_fanout` passes 1/1 and proves profile changes
+  fan out to all referencing peers as remove/add warm actions.
+- `rebar3 fmt --check`, `rebar3 compile` and `rebar3 xref` pass.
+
+No migration or compatibility claim is made for the optional timer fields.
+
+## 2026-11-23 T128/T121 implementation stop
+
+T128 remains open. The cross-feature Cx, Sh and S13 suites contain direct
+`opendsc_config:apply/2` mutation calls, but their setup fixtures do not
+currently provision a shared seeded administrator and audit owner. Replacing
+those calls with `audit_unavailable` expectations would weaken the suites and
+must not be used as migration evidence. T128 requires consistent fixture-local
+credential/audit setup followed by `opendsc_config:command/2` mutations while
+preserving routing, privacy and lifecycle assertions.
+
+T121 remains open. Core `fmt --check`, `compile` and `xref` pass; product
+EUnit/CT and complete management acceptance are still required. Generated
+dictionary artifacts from unrelated SLH/Cx work must not be deleted or used
+as clean evidence.

@@ -197,15 +197,13 @@ also omit invalid AVP expressions with diagnostics. Both behaviors must become
 whole-candidate rejection at the manager boundary. Reusing the compiler is
 correct only if every diagnostic rejects preparation.
 
-Unversioned input means schema 1; normalize legacy peer address forms and
-`peer_id` route shorthand into schema 2 without dropping data. Reject invalid
+Unversioned input is rejected; the initial supported operational format is
+fresh schema 1 and legacy import/migration is not required. Reject invalid
 named SCTP sets even if unreferenced, and reject unknown root/nested fields.
 File and API inputs use the same normalized operational validator and
 resource/reference rules; managed metadata is separated from operational data.
-The approved redesign adds required inbound `listener_id` and explicit cold
-legacy import mappings. Infer only uniquely compatible exclusive assignments;
-reject ambiguous/shared assignments until the operator supplies the required
-cold topology mapping. Persist resolved references in schema-2 output.
+Existing development documents remain unchanged and are accepted only when
+they independently satisfy the supported schema and peer-local fields.
 
 **Source:** [OTP JSON documentation](https://www.erlang.org/doc/apps/stdlib/json.html#decode/3),
 whose source link identifies OTP-29.1.2. `object_push` receives Key/Value/Acc;
@@ -308,6 +306,32 @@ order. External implementation results are optional evidence.
 
 **Alternatives considered:** Success-shaped fallback, raw exception/JSON
 logging, silent unsupported-platform alarm omission or skipping interop.
+
+## R11 - Diameter timer profiles are audited warm configuration
+
+**Decision:** Add optional `diameter_timer_sets` and peer
+`diameter_timer_set` fields to the operational schema. Effective values inherit
+the corresponding current bootstrap settings for omitted assignments or fields.
+Validate the complete candidate, resolve every reference and reject referenced-
+profile deletion before effects. A profile change affecting peers is a warm
+fan-out in one configuration version. The transport lifecycle uses old timers
+for retirement and candidate timers for replacements. Unreferenced profiles
+require no transport replacement.
+
+**Rationale:** Tc, Tw, Capx and outgoing-DPR DPA are OTP-owned connection/
+watchdog lifecycle timers, not application request deadlines or SCTP
+association parameters. Candidate timers must not be applied during old
+transport retirement, and Capx must be selected from configured
+transport/endpoint intent before CER identity is learned.
+
+**Alternatives considered:** Applying timer values directly to live socket
+options, treating an unreferenced profile as a peer restart, or adding timer
+defaults outside existing bootstrap validation. None is approved.
+
+**Open proof:** Schema compatibility and schema-version impact remain open
+before implementation. Test-first work must cover inheritance, invalid and
+unknown entries, multi-peer fan-out, old/new timer retirement/replacement,
+bind and compensation failures, and bounded privacy-safe diagnostics.
 
 ## Actual planning evidence
 

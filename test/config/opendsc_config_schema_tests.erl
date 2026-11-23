@@ -108,6 +108,103 @@ peer_s6a_node_type_test() ->
     Bad = (schema1_peer(<<"in">>, <<"inbound">>))#{<<"s6a_node_type">> => <<"hss">>},
     ?assertMatch({error, _}, opendsc_config_schema:decode(schema1_document([Bad]), schema1_context())).
 
+diameter_timer_profile_warm_plan_test() ->
+    Bootstrap = #{
+        tc_ms => 30000,
+        tw_ms => 30000,
+        capx_timeout_ms => 5000,
+        dpa_timeout_ms => 2000
+    },
+    Peer = #{
+        <<"id">> => <<"in">>,
+        <<"diameter_host">> => <<"in.example.net">>,
+        <<"diameter_realm">> => <<"example.net">>,
+        <<"direction">> => <<"inbound">>,
+        <<"address">> => <<"127.0.0.2">>,
+        <<"local_address">> => <<"127.0.0.1">>,
+        <<"local_port">> => 3868,
+        <<"diameter_timer_set">> => <<"edge">>
+    },
+    Document = (schema1_document([Peer]))#{
+        <<"diameter_timer_sets">> => #{<<"edge">> => #{<<"tc_ms">> => 30000}}
+    },
+    {ok, Decoded, _} = opendsc_config_schema:decode(Document, schema1_context()),
+    PeerAtom = maps:get(peers, Decoded),
+    OldOperational =
+        #{
+            peers => PeerAtom,
+            diameter_timer_sets => #{<<"edge">> => #{tc_ms => 30000}}
+        },
+    NewOperational =
+        #{
+            peers => PeerAtom,
+            diameter_timer_sets => #{<<"edge">> => #{tc_ms => 45000}}
+        },
+    OldRevision = make_ref(),
+    NewRevision = make_ref(),
+    Active = #{operational => OldOperational, peer_revisions => #{<<"in">> => OldRevision}},
+    Snapshot = #{operational => NewOperational, peer_revisions => #{<<"in">> => NewRevision}},
+    Plan = opendsc_config:test_warm_plan(Active, Snapshot, Bootstrap),
+    ?assertMatch(
+        [{remove, <<"in">>, _, OldRevision}, {add, _, NewRevision}],
+        Plan
+    ),
+    Unreferenced = NewOperational#{diameter_timer_sets => #{<<"edge">> => #{tw_ms => 10000}}},
+    Unchanged = #{operational => OldOperational, peer_revisions => #{<<"in">> => OldRevision}},
+    UnchangedSnapshot = #{
+        operational => (OldOperational#{
+            diameter_timer_sets => #{<<"unused">> => #{tc_ms => 45000}}
+        }),
+        peer_revisions => #{<<"in">> => OldRevision}
+    },
+    ?assertEqual([], opendsc_config:test_warm_plan(Unchanged, UnchangedSnapshot, Bootstrap)),
+    ?assertEqual(
+        45000,
+        maps:get(tc_ms, opendsc_config:test_effective_timer_values(hd(PeerAtom), NewOperational, Bootstrap))
+    ),
+    ?assertNotEqual(
+        Unreferenced,
+        NewOperational
+    ).
+
+diameter_timer_profile_partial_and_rejection_test() ->
+    Inbound = (schema1_peer(<<"in">>, <<"inbound">>))#{
+        <<"diameter_timer_set">> => <<"edge">>
+    },
+    Document = (schema1_document([Inbound]))#{
+        <<"diameter_timer_sets">> => #{
+            <<"edge">> => #{
+                <<"tc_ms">> => 45000,
+                <<"dpa_timeout_ms">> => 2500
+            }
+        }
+    },
+    ?assertMatch(
+        {ok, #{
+            peers := [#{diameter_timer_set := <<"edge">>}],
+            diameter_timer_sets := #{<<"edge">> := #{tc_ms := 45000, dpa_timeout_ms := 2500}}
+        }, _},
+        opendsc_config_schema:decode(Document, schema1_context())
+    ),
+    lists:foreach(
+        fun(Bad) ->
+            ?assertMatch(
+                {error, _},
+                opendsc_config_schema:decode(Bad, schema1_context())
+            )
+        end,
+        [
+            Document#{
+                <<"peers">> => [Inbound#{<<"diameter_timer_set">> => <<"missing">>}]
+            },
+            Document#{<<"diameter_timer_sets">> => #{<<"edge">> => #{<<"unknown_ms">> => 1}}},
+            Document#{<<"diameter_timer_sets">> => #{<<"edge">> => #{<<"tc_ms">> => 0}}},
+            Document#{<<"diameter_timer_sets">> => #{<<"edge">> => #{<<"tw_ms">> => 5999}}},
+            Document#{<<"diameter_timer_sets">> => #{<<"edge">> => #{<<"capx_timeout_ms">> => 0}}},
+            Document#{<<"diameter_timer_sets">> => #{<<"edge">> => #{<<"dpa_timeout_ms">> => 0}}}
+        ]
+    ).
+
 peer_administrative_state_defaults_enabled_and_validates_boolean_test() ->
     Peer = schema1_peer(<<"in">>, <<"inbound">>),
     Base = schema1_document([Peer]),

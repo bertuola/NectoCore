@@ -106,7 +106,12 @@ to `opendsc_config_schema:schema/0`.
     schema/0
 ]).
 -ifdef(TEST).
--export([test_hook/1, backup_snapshot_test/1]).
+-export([
+    test_hook/1,
+    backup_snapshot_test/1,
+    test_warm_plan/3,
+    test_effective_timer_values/3
+]).
 -endif.
 -export_type([
     listener/0,
@@ -1529,7 +1534,8 @@ runtime_config_reply(State, Snapshot) ->
     Operational = maps:remove(management_users, maps:get(operational, Snapshot)),
     Config = Bootstrap#{
         routes => maps:get(routes, Operational),
-        default_route => maps:get(default_route, Operational, undefined)
+        default_route => maps:get(default_route, Operational, undefined),
+        diameter_timer_sets => maps:get(diameter_timer_sets, Operational, #{})
     },
     {ok, Config, Operational, maps:get(peer_revisions, Snapshot)}.
 
@@ -2808,7 +2814,7 @@ identities_differ(OldIdentity, NewIdentity) ->
 warm_candidate(Snapshot, State) ->
     ChangeId = make_ref(),
     Active = maps:get(active_snapshot, State),
-    Plan = warm_plan(Active, Snapshot),
+    Plan = warm_plan(Active, Snapshot, maps:get(bootstrap, State)),
     Count = max(1, length(Plan)),
     StepBudget = opendsc_service:shutdown_budget(maps:get(bootstrap, State)),
     Deadline = erlang:monotonic_time(millisecond) + 2 * Count * StepBudget + 1000,
@@ -2850,20 +2856,33 @@ finish_warm(Done, Snapshot, Context, State) ->
             {Reply, State1#{active_change => undefined}}
     end.
 
-warm_plan(Active, Snapshot) ->
+warm_plan(Active, Snapshot, Bootstrap) ->
     Old = peers_by_id(maps:get(operational, Active)),
     New = peers_by_id(maps:get(operational, Snapshot)),
     OldRevisions = maps:get(peer_revisions, Active),
     NewRevisions = maps:get(peer_revisions, Snapshot),
-    Changed = fun(Id, Peer, Other) -> maps:get(Id, Other, undefined) =/= Peer end,
+    OldOperational = maps:get(operational, Active),
+    NewOperational = maps:get(operational, Snapshot),
+    Changed =
+        fun(Id, Peer, PeerOperational, Other, OtherOperational) ->
+            case maps:find(Id, Other) of
+                {ok, OtherPeer} ->
+                    OtherPeer =/= Peer orelse
+                        effective_timer_values(Peer, PeerOperational, Bootstrap) =/=
+                            effective_timer_values(OtherPeer, OtherOperational, Bootstrap);
+                error ->
+                    true
+            end
+        end,
     Removes = [
         {remove, Id, Peer, maps:get(Id, OldRevisions)}
-     || {Id, Peer} <- lists:sort(maps:to_list(Old)), Changed(Id, Peer, New)
+     || {Id, Peer} <- lists:sort(maps:to_list(Old)),
+        Changed(Id, Peer, OldOperational, New, NewOperational)
     ],
     Adds = [
         {add, Peer, maps:get(Id, NewRevisions)}
      || {Id, Peer} <- lists:sort(maps:to_list(New)),
-        Changed(Id, Peer, Old),
+        Changed(Id, Peer, NewOperational, Old, OldOperational),
         maps:get(enabled, Peer, true)
     ],
     Removes ++ Adds.
@@ -3681,7 +3700,7 @@ prepare_valid_snapshot(Version, Operational, Bootstrap, Previous) ->
                 routing => Routing,
                 roles => Roles,
                 partner_policies => PartnerPolicies,
-                peer_revisions => peer_revisions(Peers, Previous)
+                peer_revisions => peer_revisions(Peers, Operational, Bootstrap, Previous)
             }};
         Diagnostics ->
             {error, #{
@@ -3985,7 +4004,7 @@ valid_previous(_) ->
 previous_version(undefined) -> 0;
 previous_version(#{version := Version}) -> Version.
 
-peer_revisions(Peers, Previous) ->
+peer_revisions(Peers, Operational, Bootstrap, Previous) ->
     {PreviousPeers, PreviousRevisions} =
         case Previous of
             #{operational := #{peers := OldPeers}, peer_revisions := OldRevisions} ->
@@ -3993,13 +4012,27 @@ peer_revisions(Peers, Previous) ->
             undefined ->
                 {#{}, #{}}
         end,
+    PreviousOperational =
+        case Previous of
+            #{operational := PreviousOperationalValue} -> PreviousOperationalValue;
+            undefined -> #{diameter_timer_sets => #{}}
+        end,
     maps:from_list([
         begin
             Id = maps:get(id, Peer),
             Revision =
                 case {maps:find(Id, PreviousPeers), maps:find(Id, PreviousRevisions)} of
-                    {{ok, Peer}, {ok, Existing}} when is_reference(Existing) ->
-                        Existing;
+                    {{ok, PreviousPeer}, {ok, Existing}} when is_reference(Existing) ->
+                        case
+                            Peer =:= PreviousPeer andalso
+                                effective_timer_values(Peer, Operational, Bootstrap) =:=
+                                    effective_timer_values(
+                                        PreviousPeer, PreviousOperational, Bootstrap
+                                    )
+                        of
+                            true -> Existing;
+                            false -> make_ref()
+                        end;
                     _ ->
                         make_ref()
                 end,
@@ -4007,6 +4040,31 @@ peer_revisions(Peers, Previous) ->
         end
      || Peer <- Peers
     ]).
+
+-ifdef(TEST).
+test_warm_plan(Active, Snapshot, Bootstrap) ->
+    warm_plan(Active, Snapshot, Bootstrap).
+
+test_effective_timer_values(Peer, Operational, Bootstrap) ->
+    effective_timer_values(Peer, Operational, Bootstrap).
+-endif.
+
+effective_timer_values(Peer, Operational, Bootstrap) ->
+    Profile =
+        case maps:find(diameter_timer_set, Peer) of
+            {ok, Name} ->
+                maps:get(Name, maps:get(diameter_timer_sets, Operational, #{}), #{});
+            error ->
+                #{}
+        end,
+    #{
+        tc_ms => maps:get(tc_ms, Profile, maps:get(tc_ms, Bootstrap)),
+        tw_ms => maps:get(tw_ms, Profile, maps:get(tw_ms, Bootstrap)),
+        capx_timeout_ms =>
+            maps:get(capx_timeout_ms, Profile, maps:get(capx_timeout_ms, Bootstrap)),
+        dpa_timeout_ms =>
+            maps:get(dpa_timeout_ms, Profile, maps:get(dpa_timeout_ms, Bootstrap))
+    }.
 
 -doc "Validate bootstrap values without creating resources. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec bootstrap(map()) -> {ok, config()} | {error, map()}.

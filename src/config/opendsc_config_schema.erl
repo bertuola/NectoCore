@@ -60,7 +60,7 @@
     "| peers[].s6a_node_type | peer_file | Enum | optional | mme, sgsn, or combined for requests originated by this peer | warm | document rejection |\n",
     "| peers[].cx_transit | peer_file | Boolean | false | Designates a Cx intermediate; does not grant authorization | warm | document rejection |\n",
     "| peers[].transit_agent | peer_file | Boolean | false | Designates an intermediate Diameter agent; does not grant authorization | warm | document rejection |\n",
-    "| peers[].advertised_applications | peer_file | Array of Application-Ids | optional | Nonempty, unique; each 16777216, 16777217, 16777251 or 16777252 with an application_modules binding; replaces the Relay Application-Id in this peer's CER/CEA | warm | document rejection |\n",
+    "| peers[].advertised_applications | peer_file | Array of Application-Ids | optional | Nonempty, unique after normalization; accepts case-insensitive cx, sh, s6a/s6d, s13, decimal strings or numeric IDs for 16777216, 16777217, 16777251 or 16777252 with an application_modules binding; replaces Relay in this peer's CER/CEA | warm | document rejection |\n",
     "| peers[].address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1; exactly one of address or addresses | warm | document rejection |\n",
     "| peers[].port | peer_file | Integer | required | Outbound only, 1 through 65535; forbidden for inbound peers | warm | document rejection |\n",
     "| peers[].local_address | peer_file | Literal IP address | required | Required for every peer, inbound or outbound; exactly one of local_address or local_addresses; family must match address | warm | document rejection |\n",
@@ -70,6 +70,8 @@
     "| peers[].bind_device | peer_file | Linux interface or VRF device name | optional | 1 to 15 bytes, no slash or whitespace; binds every socket of the peer to the device | warm | document rejection |\n",
     "| peers[].sctp_parameters | peer_file | Nonempty string | optional | SCTP peers only; name of a sctp_parameter_sets entry or default; omitted selects the built-in default set | warm | document rejection |\n",
     "| sctp_parameter_sets | peer_file | Object of named sets | #{} | Names other than default; keys heartbeat_ms 1-3600000, path_max_retrans 1-20, assoc_max_retrans 1-40, rto_initial_ms/rto_min_ms/rto_max_ms 1-3600000 with min <= initial <= max, sack_delay_ms 1-500; omitted keys take the default set | warm | document rejection |\n",
+    "| diameter_timer_sets | peer_file | Object of named timer profiles | optional | Optional tc_ms, tw_ms, capx_timeout_ms and dpa_timeout_ms fields use existing bootstrap validation; unknown fields and invalid values reject the document | warm if referenced | document rejection |\n",
+    "| peers[].diameter_timer_set | peer_file | Profile name | optional | Must resolve in diameter_timer_sets; omitted assignment inherits bootstrap timer values | warm | document rejection |\n",
     "| routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | hot | document rejection |\n",
     "| routes[].realm | peer_file | Diameter identity | required | Case-insensitive realm key; same Application-Id may have distinct ordered match expressions | hot | document rejection |\n",
     "| routes[].peer_id | peer_file | Nonempty string | optional | Legacy alternative to peers; exact id of a retained valid peer | hot | document rejection |\n",
@@ -162,7 +164,8 @@
     bind_device => binary(),
     sctp_parameters => binary(),
     sctp_params => opendsc_sctp_params:params(),
-    local_identity => host()
+    local_identity => host(),
+    diameter_timer_set => binary()
 }.
 -doc "Startup relay route keyed by realm and optionally Application-Id. Introduced in 0.1.0. Unreleased F10 addition.".
 -type route() :: #{
@@ -198,7 +201,8 @@
     roles := [map()],
     management_users => [opendsc_config_credentials:user()],
     default_route => map(),
-    sctp_parameter_sets := map()
+    sctp_parameter_sets := map(),
+    diameter_timer_sets := map()
 }.
 -doc "Cold endpoint/import context and source-specific managed-envelope assertions; no live state. Introduced in 0.1.0. Unreleased F10 addition.".
 -type context() :: #{
@@ -715,9 +719,10 @@ schema() ->
             none,
             optional,
             <<
-                "Nonempty, unique; each 16777216, 16777217, 16777251 or 16777252 with an "
-                "application_modules binding; replaces the Relay Application-Id in this "
-                "peer's CER/CEA"
+                "Nonempty, unique after normalization; accepts case-insensitive cx, sh, s6a/s6d, "
+                "s13, decimal strings or numeric IDs for 16777216, 16777217, 16777251 or "
+                "16777252 with an application_modules binding; replaces Relay in this peer's "
+                "CER/CEA"
             >>,
             [opendsc_config_schema, opendsc_service]
         ),
@@ -1754,7 +1759,9 @@ decode(Data, Context) when is_map(Context) ->
         Sets = parameter_sets(RawSets),
         SetDiagnostics = set_diagnostics(RawSets, Sets),
         ensure(SetDiagnostics =:= [], sctp_parameter_sets, invalid_parameter_set),
+        TimerProfiles = timer_profiles(maps:get(<<"diameter_timer_sets">>, Root, #{})),
         {ok, Ps, Ds} = entries(Peers, 1, #{}, #{}, [], [], Sets, Version),
+        timer_profile_references(Ps, TimerProfiles),
         {Rs, RDs} = route_entries(Routes, Ps, 1, #{}, [], []),
         {Default, DefaultDiagnostics} = default_route(
             maps:get(<<"default_route">>, Root, undefined), Ps
@@ -1772,7 +1779,8 @@ decode(Data, Context) when is_map(Context) ->
                     routes => Rs,
                     partners => Partners,
                     roles => Roles,
-                    sctp_parameter_sets => maps:map(fun(_, {ok, Params}) -> Params end, Sets)
+                    sctp_parameter_sets => maps:map(fun(_, {ok, Params}) -> Params end, Sets),
+                    diameter_timer_sets => TimerProfiles
                 },
                 WithUsers =
                     case maps:is_key(<<"management_users">>, Root) of
@@ -1888,6 +1896,7 @@ validate_root(Root, Context) ->
         <<"routes">>,
         <<"default_route">>,
         <<"sctp_parameter_sets">>,
+        <<"diameter_timer_sets">>,
         <<"partners">>,
         <<"roles">>,
         <<"backends">>,
@@ -2192,6 +2201,8 @@ safe_field(Key) ->
             <<"local_addresses">> => local_addresses,
             <<"local_port">> => local_port,
             <<"bind_device">> => bind_device,
+            <<"diameter_timer_set">> => diameter_timer_set,
+            <<"diameter_timer_sets">> => diameter_timer_sets,
             <<"listener_id">> => listener_id,
             <<"version">> => version,
             <<"sha256">> => sha256,
@@ -2667,7 +2678,8 @@ peer(E, Sets, _Version) when is_map(E) ->
         <<"local_addresses">>,
         <<"local_port">>,
         <<"bind_device">>,
-        <<"sctp_parameters">>
+        <<"sctp_parameters">>,
+        <<"diameter_timer_set">>
     ],
     case lists:sort(maps:keys(E) -- Allowed) of
         [] -> ok;
@@ -2754,12 +2766,19 @@ peer(E, Sets, _Version) when is_map(E) ->
         end,
     P1 = device(E, advertised_applications(E, PAgent)),
     P2 = sctp_parameters(E, Transport, Sets, P1),
+    P3 =
+        case maps:find(<<"diameter_timer_set">>, E) of
+            {ok, Name} ->
+                P2#{diameter_timer_set => nonempty(Name, diameter_timer_set)};
+            error ->
+                P2
+        end,
     case Direction of
         inbound ->
             ensure(not maps:is_key(<<"port">>, E), port, forbidden_field),
-            P2;
+            P3;
         outbound ->
-            P2#{port => integer(required(<<"port">>, E), port, 1, 65535)}
+            P3#{port => integer(required(<<"port">>, E), port, 1, 65535)}
     end;
 peer(_, _, _) ->
     invalid(entry, invalid_type).
@@ -2791,14 +2810,64 @@ advertised_applications(E, P) ->
         {ok, L} ->
             Key = advertised_applications,
             ensure(is_list(L) andalso L =/= [], Key, invalid_advertised_applications),
-            ensure(lists:all(fun is_integer/1, L), Key, invalid_advertised_applications),
+            Applications = [advertised_application_id(Value) || Value <- L],
             ensure(
-                lists:all(fun(A) -> lists:member(A, opendsc_roles:proxy_applications()) end, L),
+                lists:all(
+                    fun(A) -> lists:member(A, opendsc_roles:proxy_applications()) end,
+                    Applications
+                ),
                 Key,
                 unsupported_proxy_application
             ),
-            ensure(length(lists:usort(L)) =:= length(L), Key, duplicate_application),
-            P#{Key => L}
+            ensure(
+                length(lists:usort(Applications)) =:= length(Applications),
+                Key,
+                duplicate_application
+            ),
+            P#{Key => Applications}
+    end.
+
+advertised_application_id(Value) when
+    is_integer(Value),
+    Value >= 0,
+    Value =< 16#FFFFFFFF
+->
+    Value;
+advertised_application_id(Value) when is_binary(Value), byte_size(Value) > 0 ->
+    case application_alias(Value) of
+        undefined ->
+            decimal_application_id(Value);
+        ApplicationId ->
+            ApplicationId
+    end;
+advertised_application_id(_) ->
+    invalid(advertised_applications, invalid_advertised_applications).
+
+application_alias(Value) when byte_size(Value) =< 5 ->
+    case string:lowercase(binary_to_list(Value)) of
+        "cx" -> 16777216;
+        "sh" -> 16777217;
+        "s6a" -> 16777251;
+        "s6d" -> 16777251;
+        "s13" -> 16777252;
+        "relay" -> 16#FFFFFFFF;
+        _ -> undefined
+    end;
+application_alias(_) ->
+    undefined.
+
+decimal_application_id(Value) ->
+    case re:run(Value, <<"^[0-9]+$">>, [{capture, none}]) of
+        match ->
+            ApplicationId = binary_to_integer(Value),
+            ensure(
+                ApplicationId =< 16#FFFFFFFF,
+                advertised_applications,
+                invalid_advertised_applications
+            ),
+            ApplicationId;
+        nomatch ->
+            invalid(advertised_applications, invalid_advertised_applications)
     end.
 
 device(E, P) ->
@@ -2849,6 +2918,54 @@ sctp_parameters(E, Transport, Sets, P) ->
                     invalid(sctp_parameters, unknown_parameter_set)
             end
     end.
+
+timer_profiles(Raw) when is_map(Raw) ->
+    maps:fold(
+        fun(Name, Profile, Acc) ->
+            _ = nonempty(Name, diameter_timer_sets),
+            ensure(is_map(Profile), Name, invalid_entry),
+            Allowed = [<<"tc_ms">>, <<"tw_ms">>, <<"capx_timeout_ms">>, <<"dpa_timeout_ms">>],
+            case maps:keys(Profile) -- Allowed of
+                [] -> ok;
+                [Unknown | _] -> invalid(Unknown, unknown_field)
+            end,
+            Normalized =
+                maps:fold(
+                    fun
+                        (<<"tc_ms">>, Value, Out) ->
+                            Out#{tc_ms => integer(Value, tc_ms, 1, 16#FFFFFFFF)};
+                        (<<"tw_ms">>, Value, Out) ->
+                            Out#{tw_ms => integer(Value, tw_ms, 6000, 16#FFFFFFFF)};
+                        (<<"capx_timeout_ms">>, Value, Out) ->
+                            Out#{capx_timeout_ms => integer(Value, capx_timeout_ms, 1, 16#FFFFFFFF)};
+                        (<<"dpa_timeout_ms">>, Value, Out) ->
+                            Out#{dpa_timeout_ms => integer(Value, dpa_timeout_ms, 1, 16#FFFFFFFF)};
+                        (_, _, Out) ->
+                            Out
+                    end,
+                    #{},
+                    Profile
+                ),
+            Acc#{Name => Normalized}
+        end,
+        #{},
+        Raw
+    );
+timer_profiles(_) ->
+    invalid(diameter_timer_sets, invalid_type).
+
+timer_profile_references(Peers, Profiles) ->
+    lists:foreach(
+        fun(Peer) ->
+            case maps:find(diameter_timer_set, Peer) of
+                {ok, Name} ->
+                    ensure(maps:is_key(Name, Profiles), diameter_timer_set, unknown_timer_set);
+                error ->
+                    ok
+            end
+        end,
+        Peers
+    ).
 
 set_diagnostics(Raw, Sets) when is_map(Raw) ->
     Invalid = [

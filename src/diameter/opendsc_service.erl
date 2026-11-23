@@ -27,7 +27,7 @@
     "| peers[].addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with address; count must equal local_addresses | warm | document rejection |\n",
     "| peers[].local_addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with local_address | warm | document rejection |\n",
     "| peers[].transport | peer_file | Enum | tcp | tcp or sctp | warm | document rejection |\n",
-    "| peers[].advertised_applications | peer_file | Array of Application-Ids | optional | Nonempty, unique; each 16777216, 16777217, 16777251 or 16777252 with an application_modules binding; replaces the Relay Application-Id in this peer's CER/CEA | warm | document rejection |\n",
+    "| peers[].advertised_applications | peer_file | Array of Application-Ids | optional | Nonempty, unique after normalization; accepts case-insensitive cx, sh, s6a/s6d, s13, decimal strings or numeric IDs for 16777216, 16777217, 16777251 or 16777252 with an application_modules binding; replaces Relay in this peer's CER/CEA | warm | document rejection |\n",
     "| peers[].bind_device | peer_file | Linux interface or VRF device name | optional | 1 to 15 bytes, no slash or whitespace; binds every socket of the peer to the device | warm | document rejection |\n",
     "| routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | hot | document rejection |\n",
     "| default_route | peer_file | Route object | optional | Same peer, timeout and failover rules; uncapped candidate count; AVP match forbidden | hot | document rejection |\n"
@@ -1004,16 +1004,39 @@ add_transports([Transport | Rest], C, Deadline, Inventory) ->
     end.
 
 %% Returns {error, Reason, Entry} when the transport exists but did not become ready.
+effective_timer_config(C, Config) ->
+    Peer =
+        case lists:keyfind(opendsc_peer, 1, Config) of
+            {opendsc_peer, PeerValue} -> PeerValue;
+            false -> #{}
+        end,
+    Profile =
+        case maps:find(diameter_timer_set, Peer) of
+            {ok, Name} ->
+                maps:get(Name, maps:get(diameter_timer_sets, C, #{}), #{});
+            error ->
+                #{}
+        end,
+    C#{
+        tc_ms => maps:get(tc_ms, Profile, maps:get(tc_ms, C)),
+        tw_ms => maps:get(tw_ms, Profile, maps:get(tw_ms, C)),
+        capx_timeout_ms => maps:get(
+            capx_timeout_ms, Profile, maps:get(capx_timeout_ms, C)
+        ),
+        dpa_timeout_ms => maps:get(dpa_timeout_ms, Profile, maps:get(dpa_timeout_ms, C))
+    }.
+
 add_one({Service, Type, Module, Config}, C, Deadline) ->
     {StartModule, StartConfig} = start_transport(Module, Config),
+    EffectiveC = effective_timer_config(C, Config),
     Opts = [
         {transport_module, StartModule},
         {transport_config, StartConfig},
-        {connect_timer, maps:get(tc_ms, C)},
-        {watchdog_timer, maps:get(tw_ms, C)},
-        {capx_timeout, maps:get(capx_timeout_ms, C)},
-        {dpa_timeout, maps:get(dpa_timeout_ms, C)},
-        {disconnect_cb, {opendsc_diameter_cb, disconnect, [maps:get(dpa_timeout_ms, C)]}},
+        {connect_timer, maps:get(tc_ms, EffectiveC)},
+        {watchdog_timer, maps:get(tw_ms, EffectiveC)},
+        {capx_timeout, maps:get(capx_timeout_ms, EffectiveC)},
+        {dpa_timeout, maps:get(dpa_timeout_ms, EffectiveC)},
+        {disconnect_cb, {opendsc_diameter_cb, disconnect, [maps:get(dpa_timeout_ms, EffectiveC)]}},
         {capabilities_cb, {opendsc_diameter_cb, capabilities, []}}
     ] ++ capability_options(Service, Config),
     Type =:= listen andalso (ok = opendsc_registry:prepare_listener()),

@@ -23,6 +23,12 @@ Binary JSON keys; one strict schema module handles file and API inputs.
 | `routes` | Existing array, default []; order and F6 expression/pool semantics preserved |
 | `default_route` | Existing optional route; omit when absent, not a silently accepted arbitrary value |
 | `sctp_parameter_sets` | Existing optional object, default empty; validate all names/values/references |
+| `diameter_timer_sets` | Optional object mapping profile names to timer profiles |
+| `diameter_timer_sets.*.tc_ms` | Optional integer; uses existing bootstrap `tc_ms` validation when supplied |
+| `diameter_timer_sets.*.tw_ms` | Optional integer; uses existing bootstrap `tw_ms` validation when supplied |
+| `diameter_timer_sets.*.capx_timeout_ms` | Optional integer; uses existing bootstrap `capx_timeout_ms` validation when supplied |
+| `diameter_timer_sets.*.dpa_timeout_ms` | Optional integer; uses existing bootstrap `dpa_timeout_ms` validation when supplied |
+| `peers[].diameter_timer_set` | Optional profile name; must resolve to `diameter_timer_sets`; omitted uses bootstrap timer values |
 | `management_users` | Optional credential authority, default empty; a nonempty authority retains an enabled administrator with an unrevoked token |
 | `history` | Manager-owned primary manifest; optional on seeds/exported version documents |
 | `sha256` | Manager-owned canonical version-content digest; required on generated stored documents |
@@ -87,6 +93,15 @@ with `enabled => false`. Re-enabling restores the configured transport behavior.
 The public peer view keeps `administrative_state` distinct from observed live
 state and reports a disabled peer as disconnected. OTP remains responsible for
 connection shutdown and DPR/DPA.
+
+A peer may reference a named Diameter timer profile. Effective peer timers are
+computed as bootstrap value plus profile override: omitted peer assignment
+uses all bootstrap values; omitted profile fields inherit only the corresponding
+bootstrap value. Profile fields are schema values, not default-bearing network
+state. An unreferenced profile change is configuration-only; a change affecting
+configured peers is warm fan-out. Warm teardown uses old timers and replacement
+startup uses candidate timers. The application deadline, incoming-DPR grace,
+and SCTP heartbeat/RTO fields are outside this model.
 
 ## Peer-local endpoint and fresh deployment
 

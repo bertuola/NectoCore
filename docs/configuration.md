@@ -182,7 +182,7 @@ boundary is complete. Invalid peer-file fields reject the complete document.
 | peers[].enabled | peer_file | Boolean | true | true enables the peer; false retires outbound attempts and inbound admission; OTP retires active transports | warm | document rejection |
 | peers[].cx_transit | peer_file | Boolean | false | Designates a Cx intermediate; does not grant authorization | warm | document rejection |
 | peers[].transit_agent | peer_file | Boolean | false | Designates an intermediate Diameter agent; does not grant authorization | warm | document rejection |
-| peers[].advertised_applications | peer_file | Array of Application-Ids | optional | Nonempty, unique; each 16777216, 16777217, 16777251 or 16777252 with an application_modules binding; replaces the Relay Application-Id in this peer's CER/CEA | warm | document rejection |
+| peers[].advertised_applications | peer_file | Array of Application-Ids | optional | Nonempty, unique after normalization; accepts case-insensitive cx, sh, s6a/s6d, s13, decimal strings or numeric IDs for 16777216, 16777217, 16777251 or 16777252 with an application_modules binding; replaces Relay in this peer's CER/CEA | warm | document rejection |
 | peers[].s6a_node_type | peer_file | Enum | optional | mme, sgsn, or combined for requests originated by this peer | warm | document rejection |
 | peers[].address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1; exactly one of address or addresses | warm | document rejection |
 | peers[].port | peer_file | Integer | required | Outbound only, 1 through 65535; forbidden for inbound peers | warm | document rejection |
@@ -194,6 +194,8 @@ boundary is complete. Invalid peer-file fields reject the complete document.
 | peers[].bind_device | peer_file | Linux interface or VRF device name | optional | 1 to 15 bytes, no slash or whitespace; binds every socket of the peer to the device | warm | document rejection |
 | peers[].sctp_parameters | peer_file | Nonempty string | optional | SCTP peers only; name of a sctp_parameter_sets entry or default; omitted selects the built-in default set | warm | document rejection |
 | sctp_parameter_sets | peer_file | Object of named sets | #{} | Names other than default; keys heartbeat_ms 1-3600000, path_max_retrans 1-20, assoc_max_retrans 1-40, rto_initial_ms/rto_min_ms/rto_max_ms 1-3600000 with min <= initial <= max, sack_delay_ms 1-500; omitted keys take the default set | warm | document rejection |
+| diameter_timer_sets | peer_file | Object of named timer profiles | optional | Names are bounded profile identifiers; fields are optional tc_ms, tw_ms, capx_timeout_ms and dpa_timeout_ms; unknown fields and invalid values reject the complete document | warm only when referenced by a peer; otherwise configuration-only | document rejection |
+| peers[].diameter_timer_set | peer_file | Profile name | optional | Must resolve in diameter_timer_sets; omitted assignment uses all bootstrap timer values; omitted profile fields inherit only their corresponding bootstrap value | warm | document rejection |
 
 ### Peer defaults and local ports
 
@@ -215,6 +217,16 @@ means the field may remain absent, with the behavior described below.
 - Remote and local addresses have no defaults: supply `address` and
   `local_address`, or the corresponding SCTP address arrays. Neither address
   form supplies a default for the other.
+- A `diameter_timer_sets` profile supplies only the timer fields it declares.
+  An omitted `peers[].diameter_timer_set` or omitted profile field inherits
+  the corresponding bootstrap global timer. Unknown fields, invalid values,
+  unresolved peer references and removal of a referenced profile reject the
+  complete candidate; this profile mechanism adds no timer defaults or ranges.
+- Timer-profile changes affecting peers are warm fan-out changes. Transport
+  retirement uses old timer intent and replacements use candidate timer intent.
+  Profile changes that no configured peer references require no transport
+  replacement. Application request deadlines, incoming-DPR closure grace and
+  SCTP heartbeat/RTO are separate from these profiles.
 - **Inbound local port:** required `local_port` from 1 through 65535.
 - **Outbound local/source port:** required `local_port` from 0 through 65535;
   0 requests an OS-selected ephemeral port. Outbound `port` is the remote
@@ -266,7 +278,12 @@ carry the listed Auth-Application-Ids instead of the Relay Application-Id 429496
 the peer negotiates only those applications; OTP answers other applications
 with 3007. Only Cx 16777216, Sh 16777217, S6a/S6d 16777251 and S13/S13'
 16777252 are accepted, without duplicates, and each needs an
-`application_modules` binding (Cx requires an explicit one). An unbound
+`application_modules` binding (Cx requires an explicit one). The list accepts
+case-insensitive aliases (`cx`, `sh`, `s6a`/`s6d`, `s13`), decimal numeric
+strings and legacy numeric IDs; aliases and numeric forms normalize to integer
+IDs before duplicate checks. `relay`/`4294967295` is not valid inside this
+application-specific list: Relay remains the separate default capability when
+`advertised_applications` is absent. An unbound
 Application-Id fails startup or the warm apply instead of being dropped.
 Omitting the field keeps the Relay advertisement. Changing it is a warm F10
 peer change that recreates the peer's transport; the new set applies at the

@@ -56,6 +56,18 @@ the old topology and do not establish this revision's acceptance.
    round trips. Run pinned OTP 29.1.2 fast-tier checks; report missing SCTP
    or other unavailable prerequisites as gaps, not passes.
 
+6. **Diameter timer profiles:** Keep profile schema and compatibility impact
+   open until the implementation design is validated. The operational
+   document may define optional named profiles and peer references; effective
+   values inherit current bootstrap timers when fields or assignments are
+   omitted. Whole-candidate validation rejects unknown fields, invalid values,
+   unresolved references and in-use profile deletion. Profile fan-out is one
+   warm peer replacement set: retire old transports with old timers, start
+   replacements with candidate timers, and preserve compensation/fail-closed
+   behavior. CLI/REST presentation remains F15. Capx and OTP ownership,
+   including direction-specific Tc/Tw behavior and outgoing-DPR DPA, must be
+   tested without changing application deadlines or SCTP heartbeat/RTO.
+
 ## Summary
 
 Design `opendsc_config` as the sole configuration-writing `gen_server`.
@@ -424,6 +436,9 @@ or a waived recovery case.
 | FR-023 | SC-013 | Peer-local socket observation, warm replacement and compensation |
 | FR-024 | SC-014 | Attributable local/management audit-before-effect and failure tests |
 | FR-025 | SC-015 | Initial release baseline; actual N/N-1 upgrade/downgrade tests in every subsequent release |
+| FR-026 | SC-016 | Shared Application-Id alias/numeric validation and canonical normalization |
+| FR-027 | SC-017 | Timer-profile schema, inheritance and whole-candidate rejection tests |
+| FR-028 | SC-018-SC-020 | Timer-profile warm fan-out, OTP timer semantics and compensation tests |
 
 Use the fast tier as the Build-phase definition of done. The full ordered
 sequence in [testing.md](../../docs/development/testing.md) is nightly,
