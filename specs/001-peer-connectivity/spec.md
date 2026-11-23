@@ -32,6 +32,14 @@ description, and [constitution v1.0.0](../../.specify/memory/constitution.md).
 - Q: May the design use a narrow source-visible socket-delegation option pinned to OTP 29.1.2? -> A: Yes. Preserve gen_tcp/diameter_tcp machinery, require compatibility tests, and exclude private process dictionaries and FSM tracing.
 - Implementation clarification for T057: The user confirmed "3002 for valid requests; preserve mandatory protocol errors." Otherwise valid application requests, including P-cleared requests, receive 3002; invalid request/header errors retain their RFC result and use a separate payload-free validation event.
 
+### Session 2026-11-23
+
+- Q: How should configured peer capability Application-Ids be represented?
+  → A: Prefer case-insensitive string aliases, including `s6a` instead of
+  `16777251` and `relay` instead of `4294967295`, while continuing to accept
+  legacy numeric values and decimal strings. The shared F10 configuration
+  authority defines the aliases and normalizes them to numeric IDs internally.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Connect to Configured Peers (Priority: P1)
@@ -186,6 +194,11 @@ compare admitted peers and configuration events.
    the file is loaded, **Then** that entry is skipped and `config.peer_invalid` identifies
    `unknown_field` and the offending field name, while other valid peers remain available
    (A14 extension; FR-017).
+7. **Given** a peer capability definition using a registered Application-Id alias,
+   its decimal string, or its numeric value, **When** the peer configuration is
+   validated, **Then** each accepted form identifies the same capability, the
+   canonical string form is preferred for new configuration, and an unknown or
+   field-inappropriate alias is rejected.
 
 ### Edge Cases
 
@@ -224,11 +237,15 @@ compare admitted peers and configuration events.
   Recovery within an existing watchdog after an established connection fails MUST
   follow RFC 3539 and OTP's jittered Tw instead of a fixed Tc. Both global settings
   default to 30 seconds. The node MUST NOT initiate connections to inbound peers.
-- **FR-006**: CER and successful CEA MUST advertise only Auth-Application-Id
-  0xFFFFFFFF (Relay), configured Origin-Host and Origin-Realm, Host-IP-Address equal
-  to that connection's local address, configured Vendor-Id (default 10415),
-  Supported-Vendor-Id 10415 and Product-Name "OpenDSC". Firmware-Revision and
-  Origin-State-Id MUST be absent.
+- **FR-006**: By default, CER and successful CEA MUST advertise only
+  Auth-Application-Id 0xFFFFFFFF (Relay). When a peer explicitly configures
+  `advertised_applications`, advertise those application IDs instead of Relay
+  for that peer; a Relay-only capability MUST remain distinct from
+  application-specific capabilities. CER and successful CEA also carry
+  configured Origin-Host and Origin-Realm, Host-IP-Address equal to that
+  connection's local address, configured Vendor-Id (default 10415),
+  Supported-Vendor-Id 10415 and Product-Name "OpenDSC".
+  Firmware-Revision and Origin-State-Id MUST be absent.
 - **FR-007**: The capabilities exchange MUST complete within one globally configured
   deadline, default 5 seconds: wait for CER from inbound TCP acceptance and for CEA
   from outbound CER transmission. On expiry the node MUST close and log the timeout.
@@ -300,6 +317,17 @@ compare admitted peers and configuration events.
   startup, peer configuration, defaults, current capabilities and exclusions.
 - **FR-021**: F1 MUST remain startable interactively and as a plain release; it MUST
   introduce no management interface, metrics, tracing, alarms or systemd dependency.
+- **FR-022**: Where peer definitions configure advertised Application-Ids, the
+  configuration MUST accept supported case-insensitive string aliases, unsigned
+  numeric values and decimal numeric strings. `relay` MUST represent
+  `4294967295` only where the Relay Application-Id is valid; a Relay-only
+  capability MUST remain distinct from a list of application-specific
+  capabilities. Numeric input MUST remain backward compatible. Supported
+  aliases MUST include the registered application names, including `cx`,
+  `sh`, `s6a`/`s6d` and `s13`, with `relay` for the special Relay identifier.
+  Their exact numeric mapping is owned by F10's shared configuration
+  normalization. Names are preferred in operator configuration and in
+  human-facing capability views.
 
 ### Configuration Items
 
@@ -328,6 +356,7 @@ all timers are global, and the reference must explain their units and validation
 | `address` | One IPv4 or IPv6 literal; may be shared by multiple peers | Yes |
 | `port` | Integer, 1-65535; forbidden for inbound peers | Outbound only |
 | `local_address` | IP literal of same family as `address`; forbidden for inbound peers | No |
+| `advertised_applications` | Nonempty, unique list of Application-Ids with an application-module binding | No |
 
 Missing/malformed required fields, duplicate ids/Origin-Host, inbound `port`/`local_address`,
 unknown fields, invalid ports and mismatched bind-address family are invalid entries (FR-017).
@@ -462,6 +491,10 @@ No 3GPP application-specific behaviour is introduced by F1.
   coverage is at least 80%, local constitution quality gates pass, and the README and
   configuration reference describe the delivered behaviour. Specification checklist
   completion alone does not mean these implementation outcomes have passed.
+- **SC-009**: Each supported peer capability alias, decimal string and numeric
+  value resolves to the same Application-Id; invalid names and invalid
+  Relay/application combinations are rejected without changing peer
+  capabilities.
 
 ## Assumptions
 
