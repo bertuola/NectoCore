@@ -206,7 +206,7 @@
       },
       "post": {
         "operationId": "addPeer",
-        "summary": "Add a peer through F10",
+        "summary": "Add a peer through the configuration manager",
         "x-required-role": "administrator",
         "parameters": [
           {
@@ -218,7 +218,7 @@
         },
         "responses": {
           "200": {
-            "description": "F10 change result and resulting version",
+            "description": "Configuration change result and resulting version",
             "content": {
               "application/json": {
                 "schema": {
@@ -275,7 +275,7 @@
       ],
       "delete": {
         "operationId": "removePeer",
-        "summary": "Remove a peer through F10",
+        "summary": "Remove a peer through the configuration manager",
         "x-required-role": "administrator",
         "parameters": [
           {
@@ -284,7 +284,7 @@
         ],
         "responses": {
           "200": {
-            "description": "F10 change result and resulting version",
+            "description": "Configuration change result and resulting version",
             "content": {
               "application/json": {
                 "schema": {
@@ -341,7 +341,7 @@
       ],
       "put": {
         "operationId": "setPeerAdministrativeState",
-        "summary": "Enable or disable a peer through F10",
+        "summary": "Enable or disable a peer through the configuration manager",
         "x-required-role": "administrator",
         "parameters": [
           {
@@ -353,7 +353,7 @@
         },
         "responses": {
           "200": {
-            "description": "F10 change result and resulting version",
+            "description": "Configuration change result and resulting version",
             "content": {
               "application/json": {
                 "schema": {
@@ -464,7 +464,7 @@
       },
       "put": {
         "operationId": "replaceRoutes",
-        "summary": "Replace routing configuration through F10",
+        "summary": "Replace routing configuration through the configuration manager",
         "x-required-role": "administrator",
         "parameters": [
           {
@@ -476,7 +476,7 @@
         },
         "responses": {
           "200": {
-            "description": "F10 change result",
+            "description": "Configuration change result",
             "content": {
               "application/json": {
                 "schema": {
@@ -587,7 +587,7 @@
       },
       "put": {
         "operationId": "replaceScreeningPolicies",
-        "summary": "Replace screening policies through F10",
+        "summary": "Replace screening policies through the configuration manager",
         "x-required-role": "administrator",
         "parameters": [
           {
@@ -599,7 +599,7 @@
         },
         "responses": {
           "200": {
-            "description": "F10 change result",
+            "description": "Configuration change result",
             "content": {
               "application/json": {
                 "schema": {
@@ -693,12 +693,11 @@
         },
         "x-audit-required": false,
         "x-provider-state": "unavailable",
-        "x-provider-increment": "F14",
         "description": "The documented owning core provider is not yet available. Authorization still applies; this contract does not promise a successful response or invent a provider-owned schema. Add success schemas with the documented provider before claiming this capability is supported."
       },
       "put": {
         "operationId": "replaceTopologyHidingPolicies",
-        "summary": "Replace topology-hiding policies through F10",
+        "summary": "Replace topology-hiding policies through the configuration manager",
         "x-required-role": "administrator",
         "parameters": [
           {
@@ -745,7 +744,6 @@
         },
         "x-audit-required": true,
         "x-provider-state": "unavailable",
-        "x-provider-increment": "F14",
         "description": "The documented owning core provider is not yet available. Authorization still applies; this contract does not promise a successful response or invent a provider-owned schema. Add success schemas with the documented provider before claiming this capability is supported."
       }
     },
@@ -811,7 +809,7 @@
       },
       "put": {
         "operationId": "replaceBackendBindings",
-        "summary": "Replace backend bindings through F10",
+        "summary": "Replace backend bindings through the configuration manager",
         "x-required-role": "administrator",
         "parameters": [
           {
@@ -823,7 +821,7 @@
         },
         "responses": {
           "200": {
-            "description": "F10 change result",
+            "description": "Configuration change result",
             "content": {
               "application/json": {
                 "schema": {
@@ -1006,7 +1004,7 @@
     "/configuration/rollback": {
       "post": {
         "operationId": "rollbackConfiguration",
-        "summary": "Roll back through F10 as a new configuration version",
+        "summary": "Roll back through the configuration manager as a new configuration version",
         "x-required-role": "operator",
         "parameters": [
           {
@@ -1035,7 +1033,7 @@
         },
         "responses": {
           "200": {
-            "description": "F10 rollback result and new version",
+            "description": "Configuration rollback result and new version",
             "content": {
               "application/json": {
                 "schema": {
@@ -1083,8 +1081,8 @@
         },
         "x-audit-required": true,
         "x-role-policy": {
-          "operator": "Effective users, roles, enabled states and credential records must be unchanged; F10 checks and applies atomically.",
-          "administrator": "Credential-changing rollback permitted subject to F10 invariants."
+          "operator": "Effective users, roles, enabled states and credential records must be unchanged; the configuration manager checks and applies atomically.",
+          "administrator": "Credential-changing rollback permitted subject to configuration invariants."
         }
       }
     },
@@ -1357,7 +1355,7 @@
       },
       "post": {
         "operationId": "createBackup",
-        "summary": "Create a backup through F11",
+        "summary": "Create a backup through the backup service",
         "x-required-role": "administrator",
         "responses": {
           "201": {
@@ -1497,7 +1495,7 @@
       ],
       "post": {
         "operationId": "restoreBackup",
-        "summary": "Restore a backup through F11",
+        "summary": "Restore a backup through the backup service",
         "x-required-role": "administrator",
         "responses": {
           "200": {
@@ -1623,7 +1621,6 @@
           }
         },
         "x-audit-required": true,
-        "x-provider-increment": "F17",
         "description": "The authenticated actor supplies the owner identity; clients may select only a configured peer, masking mode and bounded duration. Unmasked capture is administrator-only, requires an explicit 1,000–300,000 ms duration and remains subject to audit admission. A masked duration is optional and, when supplied, must be 1–300,000 ms."
       }
     },
@@ -1699,7 +1696,6 @@
           }
         },
         "x-audit-required": true,
-        "x-provider-increment": "F17",
         "description": "The authenticated actor may stop their own capture; administrators may stop any capture. Ownership is read from the core provider and cannot be supplied by the request."
       }
     },
@@ -1851,7 +1847,7 @@
       ],
       "delete": {
         "operationId": "revokeToken",
-        "summary": "Revoke a token through F10",
+        "summary": "Revoke a token through the configuration manager",
         "x-required-role": "administrator",
         "parameters": [
           {
@@ -1860,7 +1856,7 @@
         ],
         "responses": {
           "200": {
-            "description": "F10 change result",
+            "description": "Configuration change result",
             "content": {
               "application/json": {
                 "schema": {
@@ -1924,7 +1920,7 @@
       ],
       "post": {
         "operationId": "rotateToken",
-        "summary": "Rotate a token through F10; raw value is returned once",
+        "summary": "Rotate a token through the configuration manager; raw value is returned once",
         "x-required-role": "administrator",
         "parameters": [
           {
@@ -1933,7 +1929,7 @@
         ],
         "responses": {
           "201": {
-            "description": "F10 change result and one-time raw token value",
+            "description": "Configuration change result and one-time raw token value",
             "content": {
               "application/json": {
                 "schema": {
@@ -2068,7 +2064,7 @@
       ],
       "put": {
         "operationId": "changeUserRole",
-        "summary": "Change a user's role through F10",
+        "summary": "Change a user's role through the configuration manager",
         "x-required-role": "administrator",
         "parameters": [
           {
@@ -2100,7 +2096,7 @@
         },
         "responses": {
           "200": {
-            "description": "F10 change result; the last enabled administrator cannot be removed",
+            "description": "Configuration change result; the last enabled administrator cannot be removed",
             "content": {
               "application/json": {
                 "schema": {
@@ -2194,14 +2190,13 @@
         },
         "x-audit-required": true,
         "x-provider-state": "unavailable",
-        "x-provider-increment": "F14",
         "description": "The documented owning core provider is not yet available. Authorization still applies; this contract does not promise a successful response or invent a provider-owned schema. Add success schemas with the documented provider before claiming this capability is supported."
       }
     },
     "/keys/rotate": {
       "post": {
         "operationId": "rotateKey",
-        "summary": "Invoke a supported F14 key-rotation operation",
+        "summary": "Invoke a supported key-rotation operation",
         "x-required-role": "administrator",
         "responses": {
           "503": {
@@ -2243,7 +2238,6 @@
         },
         "x-audit-required": true,
         "x-provider-state": "unavailable",
-        "x-provider-increment": "F14",
         "description": "The documented owning core provider is not yet available. Authorization still applies; this contract does not promise a successful response or invent a provider-owned schema. Add success schemas with the documented provider before claiming this capability is supported.",
         "parameters": [
           {
@@ -2320,7 +2314,7 @@
   "components": {
     "headers": {
       "ConfigurationVersion": {
-        "description": "Strong F10 source-version validator; send unchanged as If-Match for a change.",
+        "description": "Strong configuration source-version validator; send unchanged as If-Match for a change.",
         "required": true,
         "schema": {
           "type": "string",
@@ -2341,7 +2335,7 @@
         "name": "If-Match",
         "in": "header",
         "required": true,
-        "description": "Current F10 configuration version; stale versions are rejected.",
+        "description": "Current configuration version; stale versions are rejected.",
         "schema": {
           "type": "string",
           "pattern": "^\"[1-9][0-9]*\"$",
@@ -2458,7 +2452,7 @@
     },
     "responses": {
       "Problem": {
-        "description": "RFC 9457 error. 400 malformed input; 401 authentication; 403 authorization; 404 missing resource; 409 restart-required/incompatible state; 412 stale version; 413 excessive body; 422 F10 validation; 428 missing If-Match; 503 unavailable core/audit/provider; 504 uncertain timeout. An operation ID and explicit pending/uncertain outcome identify potentially completed effects. No success-shaped fallback, raw errors or secret fields.",
+        "description": "RFC 9457 error. 400 malformed input; 401 authentication; 403 authorization; 404 missing resource; 409 restart-required/incompatible state; 412 stale version; 413 excessive body; 422 configuration validation; 428 missing If-Match; 503 unavailable core/audit/provider; 504 uncertain timeout. An operation ID and explicit pending/uncertain outcome identify potentially completed effects. No success-shaped fallback, raw errors or secret fields.",
         "x-problem-codes": [
           "authentication_failed",
           "authorization_denied",
@@ -2553,7 +2547,7 @@
           },
           "reasons": {
             "type": "array",
-            "description": "Complete F10 validation labels and optional indexes, never rejected values or payloads. Subject to the total response byte limit; oversized diagnostics return an explicit failure, not a truncated list.",
+            "description": "Complete configuration validation labels and optional indexes, never rejected values or payloads. Subject to the total response byte limit; oversized diagnostics return an explicit failure, not a truncated list.",
             "items": {
               "type": "object",
               "required": [
@@ -2583,7 +2577,7 @@
         "additionalProperties": false
       },
       "JsonValue": {
-        "description": "JSON-only core-owned fields; parser depth <=32 and total request/result <=1048576 bytes. F10 remains the authoritative field and semantic validator.",
+        "description": "JSON-only core-owned fields; parser depth <=32 and total request/result <=1048576 bytes. The configuration manager remains the authoritative field and semantic validator.",
         "oneOf": [
           {
             "type": [

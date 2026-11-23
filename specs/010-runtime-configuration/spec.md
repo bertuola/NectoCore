@@ -555,8 +555,9 @@ transactional visibility, compensation and diagnostics.
   MUST reject unknown timer fields, invalid values, unresolved references and
   removal of a referenced set as a whole-candidate failure before effects.
   Profiles and assignments MUST be exposed and changed through the audited,
-  versioned F10 configuration authority; management CLI/REST adapters use
-  that authority and remain F15 surface dependencies.
+  versioned F10 configuration authority; management CLI/REST assignment
+  updates depend on the general peer-update capability specified in F15,
+  which is not yet implemented.
 - **FR-028**: Timer-profile changes affecting configured peers MUST fan out
   to every referencing peer as one warm change and one configuration version.
   Unreferenced profile changes require no transport replacement. A retiring

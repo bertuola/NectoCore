@@ -6,6 +6,11 @@
 
 **Status**: Draft
 
+**Peer-update refinement**: General peer-field update is a requirement below,
+not an implemented REST or CLI operation. Peer add, remove and administrative
+enable/disable operations already exist; route and screening collection
+reads and replacements also exist.
+
 **Input**: User description: "Add a management interface for operators: a REST API and a command-line tool covering peers (list with live status, add, remove), the routing table, screening and topology-hiding policies, backend bindings, configuration versions (list, view, roll back), alarms (list active, view history, acknowledge), backup and restore, and liveness and readiness. All changes go through the core's configuration manager, so validation, rollback, persistence and logging behave exactly as in F10. Cold changes are reported as requiring a restart. Access requires authentication with a per-user token over TLS and is authorized by role: viewer (read only), operator (acknowledge alarms, start packet captures, roll back to a previous configuration) and administrator (all changes, unmasked captures, key operations). Every change and every privileged action is written to an audit log (who, what, when, configuration version, result). The API is described by an OpenAPI document and returns errors as problem details. Log events: management request (user, role, operation, result), authorization denied. Alarm: none new. Acceptance: every operation available through the core's Erlang API is available through REST and the CLI with the same results; each role can perform exactly its permitted operations; every change appears in the audit log."
 
 ## Clarifications
@@ -51,6 +56,23 @@ active version and behavior are equivalent.
    **When** a configuration change is submitted, **Then** the operation is
    rejected without a partial change and the current active version remains
    authoritative.
+5. **Given** an administrator and a current version, **When** supported
+   fields of an existing peer are updated, **Then** only the requested fields
+   change, other peer and configuration fields remain intact, and REST and
+   CLI report the same version and core outcome. Explicitly clearing an
+   optional timer-set assignment restores the F10 bootstrap inheritance.
+6. **Given** a missing peer, unsupported or read-only field, invalid value,
+   unresolved timer-set reference, stale version, denied role, or unavailable
+   audit admission, **When** a peer update is requested, **Then** it fails
+   explicitly without an unintended configuration or transport change.
+7. **Given** an administrator and a current version, **When** routes or
+   screening entries are changed or removed by replacing their collection,
+   **Then** the entire candidate is validated and published as one version;
+   unrelated configuration is preserved and REST and CLI agree on the result.
+8. **Given** a peer change requiring warm replacement, **When** the core
+   applies it, **Then** the response reflects the actual lifecycle and
+   compensation outcome, including possible connection and in-flight request
+   disruption; cold changes are not reported as active.
 
 ### User Story 2 - Authenticate and act within a role (Priority: P1)
 
@@ -208,7 +230,9 @@ configuration version and audit outcome.
   an explicit unsupported result after required authorization and audit checks;
   F15 MUST NOT implement those underlying provider capabilities.
 - **FR-007**: The system MUST allow authorized users to list configured peers
-  with live status and, when authorized, add and remove peers.
+  with live status and, when authorized, add and remove peers and change
+  their administrative state. It MUST also provide general peer-field update
+  through REST and CLI as specified by FR-026.
 - **FR-008**: The system MUST allow authorized users to inspect and change the
   routing table, screening policies, topology-hiding policies, and backend
   bindings through the documented management operations when their public
@@ -289,6 +313,44 @@ configuration version and audit outcome.
   history and MUST deny audit-history access to viewers and operators. Audit
   responses MUST omit tokens, key material, subscriber data, and application
   payloads. Audit-history access MUST itself be audited.
+- **FR-026**: REST and CLI MUST provide an administrator-only general update
+  for an existing peer, distinct from add, remove and administrative-state
+  operations. The target peer ID identifies the peer and MUST NOT be changed
+  by this operation; observed state and negotiated capabilities are read-only.
+  The contract MUST identify the writable peer fields supported by F10,
+  preserve every unspecified field and unrelated configuration, define an
+  explicit way to remove an optional field, and reject unknown, read-only,
+  ambiguous or invalid fields. When F10 timer sets are available, updating or
+  clearing `diameter_timer_set` MUST follow F10 validation and inheritance.
+  Administrative state remains controlled by its existing operation.
+  The update MUST use the same strong configuration-version ETag and
+  `If-Match` precondition as other REST mutations, with equivalent CLI
+  behavior; F10 MUST validate and apply the whole candidate atomically.
+  Durable audit intent MUST be confirmed before any effect and an outcome
+  recorded before success. Warm changes follow F10 transport replacement and
+  compensation; they may disrupt connections and in-flight requests, which
+  compensation cannot restore. Cold changes report restart-required, not
+  active. Missing peers, authorization failures, missing or stale
+  preconditions, invalid candidates, unavailable audit or core services,
+  failed compensation and uncertain timeouts MUST produce the corresponding
+  existing problem-details or CLI failure outcome, never a fabricated
+  success or an assertion that an uncertain operation had no effect.
+  This operation is not yet implemented.
+- **FR-027**: REST and CLI MUST allow administrators to change or remove
+  Diameter routes, including the default route, and screening configuration.
+  Existing resource-level replacements replace supplied root fields while
+  preserving omitted root fields. A supplied routes or screening collection
+  replaces that collection; an entry is removed by omitting it from the
+  supplied collection. Omission of `default_route` preserves it, so F15 MUST
+  provide an explicit, validated way to remove it; that removal capability is
+  not established by the current replacement contract. Unrelated configuration
+  MUST be preserved.
+  The same strong version precondition, audit-before-effect, whole-candidate
+  validation, atomicity and explicit error and uncertain-outcome rules apply.
+  Committed changes take effect according to F10 and the owning routing or
+  screening provider; they MUST NOT be represented as active before the core
+  commits them. No individual update or delete endpoint is required where
+  replacement supplies the requested semantics.
 
 ### Key Entities
 
