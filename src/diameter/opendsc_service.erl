@@ -27,7 +27,7 @@
     "| peers[].addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with address; count must equal local_addresses | warm | document rejection |\n",
     "| peers[].local_addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with local_address | warm | document rejection |\n",
     "| peers[].transport | peer_file | Enum | tcp | tcp or sctp | warm | document rejection |\n",
-    "| peers[].advertised_applications | peer_file | Array of Application-Ids | optional | Nonempty, unique after normalization; accepts case-insensitive cx, sh, s6a/s6d, s13, slg, decimal strings or numeric IDs for 16777216, 16777217, 16777251, 16777252 or 16777255 with an application_modules binding; replaces Relay in this peer's CER/CEA | warm | document rejection |\n",
+    "| peers[].advertised_applications | peer_file | Array of Application-Ids | optional | Nonempty, unique after normalization; accepts case-insensitive cx, sh, s6a/s6d, s13, slg, slh, decimal strings or numeric IDs for 16777216, 16777217, 16777251, 16777252, 16777255 or 16777291 with an application_modules binding; replaces Relay in this peer's CER/CEA | warm | document rejection |\n",
     "| peers[].bind_device | peer_file | Linux interface or VRF device name | optional | 1 to 15 bytes, no slash or whitespace; binds every socket of the peer to the device | warm | document rejection |\n",
     "| routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | hot | document rejection |\n",
     "| default_route | peer_file | Route object | optional | Same peer, timeout and failover rules; uncapped candidate count; AVP match forbidden | hot | document rejection |\n"
@@ -186,7 +186,8 @@ test_validate_backends(Backends) ->
         16777251 => #{alias => s6a, dictionary => opendsc_s6a_r19},
         16777252 => #{alias => s13, dictionary => opendsc_s13_r19},
         16777217 => #{alias => sh, dictionary => opendsc_sh_r19},
-        16777255 => #{alias => slg, dictionary => opendsc_slg_r19}
+        16777255 => #{alias => slg, dictionary => opendsc_slg_r19},
+        16777291 => #{alias => slh, dictionary => opendsc_slh_r19}
     }).
 -doc "Test-build-only: validate backend modules against supplied OTP application dictionaries. Introduced in 0.1.0.".
 -spec test_validate_backends(

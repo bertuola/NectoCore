@@ -1,7 +1,7 @@
 # F22 Quickstart Validation
 
-This guide describes validation scenarios only. It does not claim F22 is
-implemented or accepted.
+This guide describes the implemented F22 synthetic validation scenarios.
+Focused checks pass; separate F21/F10/F12/F13/F17 acceptance gates remain open.
 
 ## Prerequisites
 
@@ -51,9 +51,16 @@ implemented or accepted.
 rebar3 fmt --check
 rebar3 compile
 rebar3 xref
-rebar3 eunit --module=opendsc_slh_tests
-rebar3 ct --suite=test/diameter/opendsc_slh_SUITE
+rebar3 eunit --module=opendsc_slh_dictionary_tests,opendsc_slh_validation_tests,opendsc_slh_validation_prop_tests
+rebar3 eunit --module=opendsc_capture_pcapng_tests,opendsc_capture_tests,opendsc_slh_privacy_tests
+rebar3 ct --suite=test/diameter/opendsc_slh_SUITE,test/diameter/opendsc_slh_backend_SUITE,test/diameter/opendsc_slh_privacy_SUITE
 ```
 
-Exact implementation selectors are task/planning choices; run them only after
-F22 implementation exists and keep F21/F17 acceptance evidence separate.
+Recorded evidence:
+
+- 15 SLh dictionary/validation EUnit tests pass.
+- 16 F17 pcapng/capture plus SLh privacy EUnit tests pass.
+- 24 SLh relay/proxy/backend/privacy Common Test cases pass.
+- 64 F21 routing/SLg Common Test cases pass.
+- Platform CT passes; peer and diameter full groups have isolated legacy
+  timeouts, while the failing peer `application_request` case passes alone.

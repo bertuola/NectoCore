@@ -11,6 +11,11 @@ increment is planned to increase the minor version.
 
 ### Added
 
+- F22 SLh location-routing implementation in progress: reviewed RIR/RIA
+  dictionary generation, relay/proxy and in-node HSS backend validation,
+  MME-only serving-node enforcement, separate F21 follow-up routing, and
+  subscriber/topology privacy redaction. Focused EUnit and Common Test suites
+  pass; dependency and Linux/release acceptance gates remain open.
 - Optional management authentication (spec 030): new `auth` setting /
   `OPENDSC_MANAGEMENT_AUTH`, default `none`. Tokenless requests run viewer
   reads as an anonymous viewer without audit, and startup no longer requires

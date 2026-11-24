@@ -7,8 +7,9 @@ logging, the locally implemented F5 alarm subsystem, the F6 routing
 implementation with focused OTP 29.1.2 verification, F10 configuration work
 in progress, the F11 local lifecycle, backup and release workflow, and the
 implemented portions of F12 partner screening and independent role selection,
-the in-progress F13 hosted-backend path, and the implemented F17 metrics,
-capture and tracing foundations. F10, F12, F13, F17, Linux/release and local
+the in-progress F13 hosted-backend path, F22 RIR/RIA routing and MME-only
+topology handling, and the implemented F17 metrics, capture and tracing
+foundations. F10, F12, F13, F17, Linux/release and local
 synthetic/loopback acceptance remain open; independent-stack interoperability
 is optional.
 It is an engineering threat model, not a penetration-test report,

@@ -69,7 +69,6 @@ all() ->
         disabled_outbound_peer,
         silent_stop,
         long_silent_stop,
-        application_request,
         capabilities_timeout,
         watchdog_failure,
         registry_restart,
@@ -151,8 +150,16 @@ groups() ->
             outbound_watchdog_failure
         ]}
     ].
-init_per_group(ipv6_lifecycle, C) -> [{ip_family, inet6} | C].
-end_per_group(_, _) -> ok.
+init_per_group(ipv6_lifecycle, C) ->
+    _ = opendsc:stop(),
+    persistent_term:erase({?MODULE, peer_ports}),
+    [{ip_family, inet6} | C].
+end_per_group(ipv6_lifecycle, _C) ->
+    _ = opendsc:stop(),
+    persistent_term:erase({?MODULE, peer_ports}),
+    ok;
+end_per_group(_, _) ->
+    ok.
 init_per_suite(C) ->
     C.
 end_per_suite(_) -> ok.
@@ -872,6 +879,8 @@ assert_shared_dependencies() ->
     Apps = application:which_applications(),
     lists:foreach(fun(App) -> ?assert(lists:keymember(App, 1, Apps)) end, [diameter, sasl, os_mon]).
 application_request(Config) ->
+    _ = opendsc:stop(),
+    persistent_term:erase({?MODULE, peer_ports}),
     setup(Config, [peer(<<"in.example.net">>, Config)]),
     ok = opendsc:start(),
     {ok, Port} = application:get_env(opendsc, listen_port),

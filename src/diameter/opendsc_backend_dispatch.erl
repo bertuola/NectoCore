@@ -158,6 +158,8 @@ result_reply(Command, [Command | RequestAvps], Result, Context) when is_map(Requ
                         Correlated#{'Auth-Session-State' => 1};
                     16777255 ->
                         Correlated#{'Auth-Session-State' => 1};
+                    16777291 ->
+                        Correlated#{'Auth-Session-State' => 1};
                     16777216 ->
                         Correlated#{
                             'Auth-Session-State' => 1,
@@ -280,6 +282,7 @@ valid_application_answer(Answer, Context) ->
         16777251 -> valid_s6a_answer(Answer, Dictionary);
         16777252 -> valid_s13_answer(Answer, Dictionary);
         16777255 -> valid_slg_answer(Answer, Dictionary);
+        16777291 -> valid_slh_answer(Answer, Dictionary);
         16777216 -> valid_cx_answer(Answer, Dictionary);
         16777217 -> valid_sh_answer(Answer, Dictionary);
         _ -> valid_dictionary_answer(Answer, Dictionary)
@@ -310,6 +313,15 @@ valid_slg_answer(Answer, Dictionary) ->
         #diameter_packet{bin = Wire} when is_binary(Wire) ->
             Decoded = diameter_codec:decode(Dictionary, Wire),
             opendsc_slg_validation:validate(Decoded, answer) =:= ok
+    catch
+        _:_ -> false
+    end.
+
+valid_slh_answer(Answer, Dictionary) ->
+    try diameter_codec:encode(Dictionary, Answer) of
+        #diameter_packet{bin = Wire} when is_binary(Wire) ->
+            Decoded = diameter_codec:decode(Dictionary, Wire),
+            opendsc_slh_validation:validate(Decoded, answer) =:= ok
     catch
         _:_ -> false
     end.

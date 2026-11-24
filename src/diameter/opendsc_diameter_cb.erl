@@ -828,6 +828,19 @@ validate_application_request(
     end;
 validate_application_request(
     #diameter_packet{} = Packet,
+    #diameter_header{application_id = 16777291},
+    _,
+    _,
+    _
+) ->
+    case opendsc_slh_validation:validate(Packet, request) of
+        ok ->
+            ok;
+        {error, #{result_code := Code} = Error} ->
+            {error, Code, maps:get(failed_avp, Error, undefined)}
+    end;
+validate_application_request(
+    #diameter_packet{} = Packet,
     #diameter_header{application_id = 16777217},
     _,
     _,
@@ -936,7 +949,8 @@ default_application_modules() ->
     #{
         16777251 => #{alias => s6a, dictionary => opendsc_s6a_r19},
         16777217 => #{alias => sh, dictionary => opendsc_sh_r19},
-        16777255 => #{alias => slg, dictionary => opendsc_slg_r19}
+        16777255 => #{alias => slg, dictionary => opendsc_slg_r19},
+        16777291 => #{alias => slh, dictionary => opendsc_slh_r19}
     }.
 
 request_node_type(Packet, Owner, {_, Revisions, _, Policies, Peers, _Backends}) ->
@@ -1186,6 +1200,25 @@ routing_attempt_plan(
                     failover => #{on_timeout => false, result_codes => []}
                 }
             ]};
+        {error, _Code, _Reason} = Error ->
+            Error
+    end;
+routing_attempt_plan(
+    Envelope,
+    #diameter_header{application_id = 16777291, cmd_code = 8388622} = Header,
+    Routes,
+    Local
+) ->
+    ApplicationId = Header#diameter_header.application_id,
+    FixedEnvelope = Envelope#{application_id => ApplicationId},
+    case opendsc_routing:fixed_destination(FixedEnvelope, Routes) of
+        {ok, Candidate} ->
+            Timeout =
+                case opendsc_routing:attempt_plan(FixedEnvelope, ApplicationId, Routes, Local) of
+                    {ok, [#{timeout_ms := Value} | _]} -> Value;
+                    _ -> 1000
+                end,
+            {ok, [#{tier => direct, peers => [Candidate], timeout_ms => Timeout}]};
         {error, _Code, _Reason} = Error ->
             Error
     end;
@@ -2203,6 +2236,13 @@ validate_application_answer(
                     Answer;
                 {error, #{result_code := Code} = Error} ->
                     {error, {malformed_slg_answer, Code, maps:get(failed_avp, Error, undefined)}}
+            end;
+        {16777291, _, _} ->
+            case opendsc_slh_validation:validate(Answer, answer) of
+                ok ->
+                    Answer;
+                {error, #{result_code := Code} = Error} ->
+                    {error, {malformed_slh_answer, Code, maps:get(failed_avp, Error, undefined)}}
             end;
         {16777217, _, opendsc_sh_r19} ->
             case

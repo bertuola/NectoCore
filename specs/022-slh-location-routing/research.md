@@ -62,6 +62,29 @@ unreviewed AVP import.
 4. Verify all cardinalities, optional/mandatory flags and result/error AVPs.
 5. Verify `indirect_inherits` metadata under OTP 29.1.2.
 
+## Reviewed traceability matrix
+
+| Area | Review result | Normative reference | Implementation evidence |
+|---|---|---|---|
+| SLh application identity | Application-Id `16777291`, 3GPP Vendor-Id `10415` | TS 29.173 V19.0.0 §§6.1, 6.4 | `dia/ts29173_slh_r19.dia`; `opendsc_slh_validation.erl` |
+| RIR command | Command code `8388622`, request, PXY | TS 29.173 V19.0.0 §6.2.2; RFC 6733 §3.1 | `opendsc_slh_r19:msg_header('RIR')`; RIR suite |
+| RIA command | Command code `8388622`, answer, PXY | TS 29.173 V19.0.0 §6.2.2; RFC 6733 §3.1 | `opendsc_slh_r19:msg_header('RIA')`; RIA suite |
+| Session state | `Auth-Session-State` is required and must be `NO_STATE_MAINTAINED` (`1`) | TS 29.173 V19.0.0 §6.2.2–6.2.4 | `opendsc_slh_validation:validate_common/2` |
+| RIR subscriber identity | IMSI is `User-Name` and/or MSISDN AVP 701, 10415; at least one identity is required | TS 29.173 V19.0.0 §6.4 | Dictionary AVPs 1 and 701; `validate_request/1` |
+| GMLC routing fields | `GMLC-Number` 1474 is OctetString, M/V; `Destination-Realm` and optional `Destination-Host` follow base routing | TS 29.173 V19.0.0 §§6.2.2, 6.4; RFC 6733 §6.1 | `dia/ts29173_slh_r19.dia`; fixed-destination routing |
+| RIA serving node | `Serving-Node` 2401 and `Additional-Serving-Node` 2406 are 3GPP grouped AVPs; MME-only F22 acceptance requires MME-Name 2402 and MME-Realm 2408 | TS 29.173 V19.0.0 §6.4 | `validate_mme_result/1`; privacy classifier |
+| MME identity | `MME-Name` 2402 is DiameterIdentity, M/V; `MME-Realm` 2408 is DiameterIdentity, V | TS 29.173 V19.0.0 §6.4 | Dictionary metadata tests; MME-only suite cases |
+| LMSI and RIA-Flags | LMSI is inherited as `LMSI`; RIA-Flags 2411 is Unsigned32, V | TS 29.173 V19.0.0 §6.4 | Dictionary metadata and round-trip tests |
+| Base AVP cardinalities | Session-Id, Auth-Session-State, Origin/Realm fields and answer result fields follow the reviewed RIR/RIA `.dia` grammar | TS 29.173 V19.0.0 §§6.2.2–6.2.4; RFC 6733 | `opendsc_slh_r19:avp_arity/2`; grammar tests |
+| Result handling | Duplicate/missing and conflicting Result-Code/Experimental-Result AVPs are rejected; success answers require MME serving-node identity | TS 29.173 V19.0.0 §6.3; RFC 6733 §§7.1–7.2 | `validate_answer/1`, `validate_result/2`, `validate_mme_result/1` |
+| Stage-2 flow | GMLC obtains the current MME by RIR/RIA, then sends a separate SLg PLR; F22 creates no subscriber affinity | TS 23.271 Release 19; clarification 2026-11-20 | F21/F22 loopback suite; no RIA cache or ETS binding |
+| Optional AVPs and unknown mandatory AVPs | Relay/proxy preserve permitted optional AVPs; unknown mandatory AVPs use standards-base protocol error handling | RFC 6733 §3.2; TS 29.173 V19.0.0 §6.4 | Common relay forward/mandatory-error path; no F22 AVP stripping |
+
+This matrix replaces the previous open gate for command, application, vendor,
+session-state, grouped serving-node and result-handling metadata. Independent
+interoperability remains optional and is not treated as evidence of
+conformance.
+
 ## Routing and middleware
 
 **Decision**: RIA is request-local. It does not create affinity or persistent

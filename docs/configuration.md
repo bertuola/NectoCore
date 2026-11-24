@@ -67,7 +67,7 @@ F11 archive can restore the same bootstrap.
 | capture_retention_ms | bootstrap | Integer (ms) | 86400000 | 1 through 604800000, measured from capture completion | cold | startup failure |
 | otlp_endpoint | bootstrap | HTTPS URI | optional | HTTPS collector endpoint without userinfo or fragment; requires a secret reference | cold | tracing export disabled |
 | otlp_authorization_secret_ref | bootstrap | Environment-variable reference | optional | Uppercase environment-variable name required with `otlp_endpoint`; resolved value never enters snapshots or logs | cold | tracing export disabled |
-| application_modules | bootstrap | Application-Id to OTP alias/dictionary map | S6a, S13, Sh, and SLg | Each entry has a unique atom alias and a loaded release dictionary module exporting `msg_header/1` and `msg_name/2`; every backend Application-Id must be mapped | cold | startup failure |
+| application_modules | bootstrap | Application-Id to OTP alias/dictionary map | S6a, S13, Sh, SLg, and SLh | Each entry has a unique atom alias and a loaded release dictionary module exporting `msg_header/1` and `msg_name/2`; every backend Application-Id must be mapped | cold | startup failure |
 | config_history_limit | bootstrap | Positive integer | 10 | Greater than zero | cold | startup failure |
 | config_persist_retry_ms | bootstrap | Integer (ms) | 5000 | 1 through 3600000 | cold | startup failure |
 | legacy_inbound_listener_map | bootstrap | Peer-ID to endpoint-ID map | #{} | Nonempty binary keys/values with valid catalogue references; not used for peer-local endpoints | cold | startup failure |
@@ -131,8 +131,8 @@ diagnostic; F10's required behavior when alarm support is unavailable remains
 an open acceptance item.
 
 `application_modules` is a cold bootstrap map from numeric Application-Id to
-an OTP application alias and dictionary module. S6a, S13, Sh, and SLg are
-supplied by default (Application-Ids 16777251, 16777252, 16777217, and
+an OTP application alias and dictionary module. S6a, S13, Sh, SLg, and SLh are
+supplied by default (Application-Ids 16777251, 16777252, 16777217, 16777255, and
 16777255, respectively); the SLg binding uses the reviewed
 `opendsc_slg_r19` dictionary. Any additional entry in `sys.config` must use a
 distinct alias, for example

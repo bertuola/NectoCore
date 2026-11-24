@@ -54,7 +54,7 @@ The roadmap builds the routing agent (DRA) first and adds the edge (DEA) functio
 | F19 | Cx (IMS CSCF to HSS)                             | Not started                                                    |
 | F20 | Sh (application server to HSS)                     | Implementation started; foundation and focused tests in place; relay/proxy/middleware and privacy acceptance remain open |
 | F21 | SLg (location services, GMLC to MME)             | Implementation started; focused relay/proxy/middleware/privacy tests pass; dependency and acceptance gates remain open |
-| F22 | SLh (location services, GMLC to HSS)             | Not started                                                    |
+| F22 | SLh (location services, GMLC to HSS)             | Implementation in progress; focused relay/proxy/middleware, F21 end-to-end and privacy checks pass; acceptance gates remain open |
 | F23 | Gy/Ro online charging                            | Not started                                                    |
 | F24 | SWx/S6b/SWm/SWd (3GPP EPS AAA interfaces)       | Not started                                                    |
 | F25 | Gx/Rx/S9 with PCRF session binding               | Implementation deferred                                        |

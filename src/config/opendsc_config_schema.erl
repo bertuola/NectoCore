@@ -60,7 +60,7 @@
     "| peers[].s6a_node_type | peer_file | Enum | optional | mme, sgsn, or combined for requests originated by this peer | warm | document rejection |\n",
     "| peers[].cx_transit | peer_file | Boolean | false | Designates a Cx intermediate; does not grant authorization | warm | document rejection |\n",
     "| peers[].transit_agent | peer_file | Boolean | false | Designates an intermediate Diameter agent; does not grant authorization | warm | document rejection |\n",
-    "| peers[].advertised_applications | peer_file | Array of Application-Ids | optional | Nonempty, unique after normalization; accepts case-insensitive cx, sh, s6a/s6d, s13, slg, decimal strings or numeric IDs for 16777216, 16777217, 16777251, 16777252 or 16777255 with an application_modules binding; replaces Relay in this peer's CER/CEA | warm | document rejection |\n",
+    "| peers[].advertised_applications | peer_file | Array of Application-Ids | optional | Nonempty, unique after normalization; accepts case-insensitive cx, sh, s6a/s6d, s13, slg, slh, decimal strings or numeric IDs for 16777216, 16777217, 16777251, 16777252, 16777255 or 16777291 with an application_modules binding; replaces Relay in this peer's CER/CEA | warm | document rejection |\n",
     "| peers[].address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1; exactly one of address or addresses | warm | document rejection |\n",
     "| peers[].port | peer_file | Integer | required | Outbound only, 1 through 65535; forbidden for inbound peers | warm | document rejection |\n",
     "| peers[].local_address | peer_file | Literal IP address | required | Required for every peer, inbound or outbound; exactly one of local_address or local_addresses; family must match address | warm | document rejection |\n",
@@ -720,8 +720,8 @@ schema() ->
             optional,
             <<
                 "Nonempty, unique after normalization; accepts case-insensitive cx, sh, s6a/s6d, "
-                "s13, slg, decimal strings or numeric IDs for 16777216, 16777217, 16777251, "
-                "16777252 or 16777255 with an application_modules binding; replaces Relay in this peer's "
+                "s13, slg, slh, decimal strings or numeric IDs for 16777216, 16777217, 16777251, "
+                "16777252, 16777255 or 16777291 with an application_modules binding; replaces Relay in this peer's "
                 "CER/CEA"
             >>,
             [opendsc_config_schema, opendsc_service]
@@ -1231,7 +1231,8 @@ application_modules(Overrides) when is_map(Overrides) ->
         16777251 => #{alias => s6a, dictionary => opendsc_s6a_r19},
         16777252 => #{alias => s13, dictionary => opendsc_s13_r19},
         16777217 => #{alias => sh, dictionary => opendsc_sh_r19},
-        16777255 => #{alias => slg, dictionary => opendsc_slg_r19}
+        16777255 => #{alias => slg, dictionary => opendsc_slg_r19},
+        16777291 => #{alias => slh, dictionary => opendsc_slh_r19}
     },
     Modules = maps:merge(Defaults, Overrides),
     Normalized = maps:map(
@@ -2852,6 +2853,7 @@ application_alias(Value) when byte_size(Value) =< 5 ->
         "s6d" -> 16777251;
         "s13" -> 16777252;
         "slg" -> 16777255;
+        "slh" -> 16777291;
         "relay" -> 16#FFFFFFFF;
         _ -> undefined
     end;

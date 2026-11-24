@@ -1610,7 +1610,8 @@ application_modules_bootstrap_test() ->
                 16777251 => #{alias => s6a, dictionary => opendsc_s6a_r19},
                 16777252 => #{alias => s13, dictionary => opendsc_s13_r19},
                 16777217 => #{alias => sh, dictionary => opendsc_sh_r19},
-                16777255 => #{alias => slg, dictionary => opendsc_slg_r19}
+                16777255 => #{alias => slg, dictionary => opendsc_slg_r19},
+                16777291 => #{alias => slh, dictionary => opendsc_slh_r19}
             },
             maps:get(application_modules, Default)
         ),

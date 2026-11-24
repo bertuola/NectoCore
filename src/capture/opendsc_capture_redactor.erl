@@ -115,6 +115,8 @@ capture_policy(opendsc_sh_r19 = Dictionary, 16777217, Command, IsRequest, _IsErr
     {sh, Dictionary:msg_name(Command, IsRequest)};
 capture_policy(opendsc_sh_r19, 16777217, _, _, _) ->
     {sh, invalid};
+capture_policy(opendsc_slh_r19 = Dictionary, 16777291, Command, IsRequest, _IsError) ->
+    {slh, Dictionary:msg_name(Command, IsRequest)};
 capture_policy(opendsc_slg_r19, 16777255, Command, false, true) when
     Command =:= 8388620; Command =:= 8388621
 ->
@@ -158,6 +160,7 @@ rewrite_avps(Dictionary, Bin, Mode, ForceMask, IsS13Ecr, Policy) ->
                                         case Policy of
                                             {cx, _} -> binary:copy(<<0>>, byte_size(Padding));
                                             {sh, _} -> binary:copy(<<0>>, byte_size(Padding));
+                                            {slh, _} -> binary:copy(<<0>>, byte_size(Padding));
                                             {slg, _} -> binary:copy(<<0>>, byte_size(Padding));
                                             legacy -> Padding
                                         end,
@@ -184,6 +187,8 @@ rewrite_classified(Dictionary, Code, VendorId, Name, Type, Data, Mode, ForceMask
                 opendsc_capture_cx:classify(Dictionary, Parent, Code, VendorId, Name, Type);
             {sh, Parent} ->
                 opendsc_capture_sh:classify(Dictionary, Parent, Code, VendorId, Name, Type);
+            {slh, Parent} ->
+                slh_sensitivity(Dictionary, Parent, Code, VendorId, Name, Type);
             {slg, Parent} ->
                 slg_sensitivity(Dictionary, Parent, Code, VendorId, Name, Type);
             legacy ->
@@ -232,6 +237,7 @@ rewrite_value(Dictionary, Name, 'Grouped', Data, Mode, ForceMask, Class, IsS13Ec
         case Policy of
             {cx, _} -> {cx, Name};
             {sh, _} -> {sh, Name};
+            {slh, _} -> {slh, Name};
             {slg, _} -> {slg, Name};
             legacy -> legacy
         end,
@@ -330,6 +336,21 @@ avp_info(Dictionary, Code, VendorId, Policy) ->
     end.
 
 %% Classifications are bound to dictionary identity, not just an AVP name.
+slh_sensitivity(opendsc_slh_r19, _, 2401, 10415, 'Serving-Node', 'Grouped') ->
+    profile;
+slh_sensitivity(opendsc_slh_r19, _, 2402, 10415, 'MME-Name', 'DiameterIdentity') ->
+    profile;
+slh_sensitivity(opendsc_slh_r19, _, 2408, 10415, 'MME-Realm', 'DiameterIdentity') ->
+    profile;
+slh_sensitivity(opendsc_slh_r19, _, 1, undefined, 'User-Name', 'UTF8String') ->
+    subscriber_id;
+slh_sensitivity(opendsc_slh_r19, _, 701, 10415, 'MSISDN', 'OctetString') ->
+    subscriber_id;
+slh_sensitivity(opendsc_slh_r19, _, 1402, 10415, 'IMEI', 'UTF8String') ->
+    subscriber_id;
+slh_sensitivity(opendsc_slh_r19, _, Code, VendorId, Name, Type) ->
+    sensitivity(Code, VendorId, Name, Type).
+
 slg_sensitivity(opendsc_slg_r19, _, 1, undefined, 'User-Name', 'UTF8String') ->
     subscriber_id;
 slg_sensitivity(opendsc_slg_r19, _, 701, 10415, 'MSISDN', 'OctetString') ->
