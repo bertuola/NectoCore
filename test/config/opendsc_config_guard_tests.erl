@@ -32,17 +32,45 @@ parent_vm_is_not_a_proof_node_test() ->
 owned_configuration_runner_roundtrip_test_() ->
     {timeout, 70, fun() ->
         opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
-            #{exit_status := 0, output := Output, fatal_elapsed_ms := undefined} =
+            #{exit_status := 0, completion := complete, fatal_elapsed_ms := undefined} =
                 opendsc_config_node:run_config(
                     runner_control, Fixture#{marker => <<"owned-case-roundtrip">>}
                 ),
-            ?assertNotEqual(nomatch, binary:match(Output, <<"f10_config_case_passed">>)),
             ?assertEqual(
                 {error, enoent},
                 file:read_file(
                     filename:join(maps:get(directory, Fixture), "child-arguments.config")
                 )
+            ),
+            ?assertEqual(
+                {error, enoent},
+                file:read_file(
+                    filename:join(maps:get(directory, Fixture), "child-arguments.config.completed")
+                )
             )
+        end)
+    end}.
+
+owned_configuration_runner_requires_completion_proof_test_() ->
+    {timeout, 70, fun() ->
+        opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
+            ?assertMatch(
+                #{exit_status := 0, completion := missing},
+                opendsc_config_node:run_config(runner_without_completion, Fixture)
+            ),
+            ?assertMatch(
+                #{exit_status := 74, completion := missing},
+                opendsc_config_node:run_config(runner_fails, Fixture)
+            ),
+            Completion =
+                filename:join(maps:get(directory, Fixture), "child-arguments.config.completed"),
+            ok = file:write_file(Completion, <<"stale">>),
+            ?assertError(
+                {completion_file_already_exists, Completion},
+                opendsc_config_node:run_config(runner_control, Fixture)
+            ),
+            ?assertEqual({ok, <<"stale">>}, file:read_file(Completion)),
+            ok = file:delete(Completion)
         end)
     end}.
 

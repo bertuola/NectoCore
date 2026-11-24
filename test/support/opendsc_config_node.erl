@@ -102,6 +102,12 @@ case_child([Module, Scenario]) ->
 -doc "Run a production configuration assertion in an owned node; the caller owns the private fixture and sampler.".
 run_config(Scenario, #{directory := Directory} = Fixture) ->
     Arguments = filename:join(Directory, "child-arguments.config"),
+    Completion = Arguments ++ ".completed",
+    case file:read_link_info(Completion) of
+        {error, enoent} -> ok;
+        {ok, _} -> error({completion_file_already_exists, Completion});
+        {error, Reason} -> error({completion_file_check_failed, Reason})
+    end,
     {ok, File} = file:open(Arguments, [write, exclusive]),
     try
         ok = file:change_mode(Arguments, 8#600),
@@ -115,17 +121,33 @@ run_config(Scenario, #{directory := Directory} = Fixture) ->
                 {ok, SysConfig} -> ["-config", SysConfig];
                 error -> []
             end,
-        run_node(
+        Result = run_node(
             Directory,
             ConfigArgs ++
                 ["-s", atom_to_list(?MODULE), "config_child", atom_to_list(Scenario)],
-            [{"OPENDSC_F10_CASE_FILE", Arguments}],
+            [
+                {"OPENDSC_F10_CASE_FILE", Arguments},
+                {"OPENDSC_F10_COMPLETION_FILE", Completion}
+            ],
             code:get_path(),
             60000
-        )
+        ),
+        ok = file:change_mode(Directory, 8#700),
+        Proof =
+            case file:read_file(Completion) of
+                {ok, <<"complete">>} -> complete;
+                {error, enoent} -> missing;
+                Other -> error({invalid_completion_file, Other})
+            end,
+        Result#{completion => Proof}
     after
         ok = file:change_mode(Directory, 8#700),
-        ok = file:delete(Arguments)
+        ok = file:delete(Arguments),
+        case file:delete(Completion) of
+            ok -> ok;
+            {error, enoent} -> ok;
+            {error, DeleteReason} -> error({completion_file_cleanup_failed, DeleteReason})
+        end
     end.
 
 run_node(Directory, Entry, Environment, Paths, Timeout) ->
@@ -178,7 +200,9 @@ config_child([Scenario]) ->
     try
         {ok, [Fixture]} = file:consult(os:getenv("OPENDSC_F10_CASE_FILE")),
         ok = opendsc_config_SUITE:child_case(Scenario, Fixture),
-        erlang:display(f10_config_case_passed),
+        ok = file:write_file(os:getenv("OPENDSC_F10_COMPLETION_FILE"), <<"complete">>, [
+            write, exclusive
+        ]),
         erlang:halt(0)
     catch
         Class:Reason:Stack ->

@@ -356,10 +356,10 @@ check_result(crash, #{exit_status := 75, output := Output} = Result) ->
     ?assertNotEqual(nomatch, binary:match(Output, <<"f10_publication_crash">>), Result);
 check_result({fatal, Bound}, Result) ->
     check_fatal_result(Bound, fatal, Result);
-check_result(Expected, #{exit_status := 0, output := Output} = Result) ->
+check_result(Expected, #{exit_status := 0, completion := Completion} = Result) ->
     ?assert(Expected =/= crash, Result),
     ?assert(Expected =/= fatal, Result),
-    ?assertNotEqual(nomatch, binary:match(Output, <<"f10_config_case_passed">>), Result);
+    ?assertEqual(complete, Completion, Result);
 check_result(Expected, Result) ->
     ?assert(Expected =/= normal, Result),
     ?assert(Expected =/= crash, Result),
@@ -386,6 +386,11 @@ check_fatal_result(
     ?assertEqual(nomatch, binary:match(AfterFatal, <<"config.applied">>), Result),
     ?assertEqual(nomatch, binary:match(AfterFatal, <<"rolled_back">>), Result).
 
+child_case(runner_without_completion, _Fixture) ->
+    erlang:display(f10_config_case_passed),
+    erlang:halt(0);
+child_case(runner_fails, _Fixture) ->
+    error(synthetic_runner_failure);
 child_case(runner_control, #{marker := <<"owned-case-roundtrip">>} = Fixture) ->
     protected(maps:get(directory, Fixture), directory, 8#700),
     protected(os:getenv("OPENDSC_F10_CASE_FILE"), regular, 8#600),

@@ -562,9 +562,7 @@ write_outcome(
 unresolved(#{operation_id := Id, sequence := Sequence}, State) ->
     {reply, {error, #{reason => uncertain, operation_id => Id}}, State#{
         high_water => max(maps:get(high_water, State, 0), Sequence)
-    }};
-unresolved(#{operation_id := Id}, State) ->
-    {reply, {error, #{reason => uncertain, operation_id => Id}}, State}.
+    }}.
 
 replay([], Pending, HighWater, _Seen) ->
     {ok, Pending, HighWater};

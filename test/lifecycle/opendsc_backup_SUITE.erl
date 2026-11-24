@@ -680,7 +680,7 @@ repository_root() ->
 build_root() ->
     case os:getenv("REBAR_BASE_DIR") of
         false -> filename:join(repository_root(), "_build");
-        Base -> filename:absname(Base)
+        Base -> filename:absname(Base, repository_root())
     end.
 
 run_online_cli(CliPath, Home, ReleaseRoot, Bootstrap, Peers, State, KeyFile, Output, Node) ->

@@ -659,3 +659,106 @@ gate: this build produced digest
 The second independent build was blocked by command approval, so this
 digest is not yet a replacement lock value. No advisory scan ran with
 the recovered installation.
+
+**F15 acceptance checkpoint (2026-11-24)**: On the dirty worktree based on
+`68e75f74dd9e6dd1381962ffacc10534e306b303`, the strict OTP 29.1.2 check,
+`rebar3 fmt --check`, `rebar3 compile`, `rebar3 xref`,
+`mix format --check-formatted`, and `mix compile --warnings-as-errors`
+exited 0. `rebar3 dialyzer --base-plt-location _build/isolated-plt`
+exited 1 with 24 warnings in generated SLg/SLh dictionaries and core audit
+and configuration modules, stopping the ordered native sequence.
+
+`mix test --cover --warnings-as-errors --seed 151` exited 2: 423 of 424
+checks passed (26 properties and 397 tests), and the OpenAPI validator test
+failed because `openapi-spec-validator` was unavailable. The reported 86.33%
+coverage is not passing suite evidence. Installation of the locked validator
+in the session workspace was denied by the command approval environment;
+the independent Mix Dialyzer, documentation and advisory audit commands
+were likewise denied. The 36 uncommitted paths present before this checkpoint
+also prevent the required clean-source inventory and audit. T068, T078, T085
+and T100 remain open; earlier passing coverage and release walkthroughs do
+not replace acceptance of this worktree.
+
+The F15 audit and configuration command paths subsequently removed two
+unreachable fallback branches: admitted audit fields always carry a sequence,
+and both denial callers supply an error tuple. This is a hot-patch-class
+change with no state or persisted-format change. Formatting, compilation,
+xref and the combined audit/configuration-manager EUnit selection exited 0
+(82 tests). The audit Common Test suite passed two cases and skipped the
+two opt-in systemd and packaged-release cases; those skips are not new host
+or release evidence. Dialyzer still exits 1 with 22 warnings in F10 migration
+paths and generated SLg/SLh dictionaries. The four acceptance tasks remain
+open.
+
+The current F2 native-platform transition removed the previous Ubuntu-specific
+release and runtime baselines; the earlier locked-root observations above are
+historical, not the current gate. A diagnostic run of
+`OPENDSC_REQUIRE_RELEASE_INVENTORY=1 rebar3 eunit --generator=opendsc_release_inventory_tests:management_release_artifact_test_`
+on the existing build artifacts exited 1 with two failures. The packaged
+management escript differed from the current build artifact, and the root
+manifest test reported `verified_per_build_native_evidence_unavailable`.
+These artifacts were not rebuilt from a clean source revision. Per-build
+native evidence and a freshly built matching release are required before
+the gated inventory can pass; neither a historical lock nor this diagnostic
+run supplies that evidence. F2 task T280 remains open for independently
+reconciled, revision-bound native/build/release manifests.
+
+An isolated dirty-worktree build using
+`REBAR_BASE_DIR=_build/f15-acceptance-20261124` subsequently passed
+`rebar3 compile` and `rebar3 release`; relx reported missing Elixir source
+warnings. The gated management release-artifact selection passed its
+packaging/CLI check and failed its native-evidence check (one pass, one
+failure), so the earlier executable mismatch was specific to stale build
+artifacts. The default-profile dependency check exited 2 before provenance
+or scanning because the isolated base lacked `tools/cyclonedx-linux-x64`.
+Reusing the existing validator from another build base was denied by the
+command approval environment. This diagnostic release is not clean-source
+or independently verified native evidence.
+
+After the audit-path cleanup, the management parity and native service
+integration selection passed 42 tests with seed 151 using
+`mix test --warnings-as-errors --seed 151 test/parity_test.exs test/core_services_integration_test.exs`.
+This focused result does not replace the validator-dependent full Mix suite.
+The product EUnit fast-tier selection in the isolated base was stopped by
+its 240-second deadline (exit 124) without a final test summary. It is not
+a pass or a fresh combined-coverage result. A subsequent diagnostic run
+with a 1200-second deadline finished in 289.110 seconds: 1,316 tests ran
+and 15 failed, all in the untracked SLh dictionary, backend, privacy and
+validation test modules. This was not a coverage run and does not close
+the fast-tier or ordered acceptance gates.
+
+The F15 peer-management Common Test suite passed 2/2 on the current worktree.
+The configuration Common Test suite passed 66 cases and failed
+`fallback_untouched`: its proof node exited 0 without the required success
+marker. The same case passed when rerun alone. The isolated pass does not
+replace the failed suite result or establish why the marker was absent.
+
+Inspection of the failed child output showed the completion marker split by
+an interleaved JSON log. The configuration proof runner now uses an exclusive
+file in its private fixture rather than searching mixed output. Regression
+controls reject an early zero exit even if it prints the old marker, reject
+failed children, and preserve a pre-existing completion file. The guard EUnit
+selection passed 23 tests and the complete configuration Common Test suite
+subsequently passed 67/67. Formatting and compilation passed in the isolated
+base. Its xref run exited 1 on missing `opendsc_slh_r19:avp_arity/1` and
+`avp_header/1` references from the separate untracked SLh work; the earlier
+default-base xref pass does not establish a fresh-base pass.
+
+The F11 backup Common Test suite initially passed 10 cases and failed the
+online CLI case because its fixture resolved a relative `REBAR_BASE_DIR`
+against Common Test's log directory. Resolving the base against the
+repository root fixed the fixture. The suite then passed 11/11 using the
+relative isolated base, and the online CLI case also passed with an absolute
+base. Catalogue and README consistency checks exited 0.
+
+The strict native ExDoc command exited 0 in the isolated base. The separate
+documentation Common Test suite passed six cases and failed three:
+`public_api_docs` reported undocumented test-only configuration exports,
+`configuration_docs` reported schema documentation drift, and
+`configuration_readers` reported a `tc_ms` reader mismatch. The ExDoc pass
+does not replace this failing governance suite. The two missing API entries
+are exported only under `TEST`. The configuration schema's documentation
+lists `diameter_timer_sets` and `peers[].diameter_timer_set`, but its
+`schema/0` metadata does not; the timer metadata also omits the
+`opendsc_config` reader. These are configuration-feature governance gaps,
+not evidence that F15's documentation gate passed.

@@ -2494,12 +2494,7 @@ command_audit_action(replace_backend_bindings, {replace, Fields}) when is_map(Fi
 command_audit_action(_, _) ->
     error.
 
-audited_denial(_Token, _Request, Source, Reason) ->
-    Denial =
-        case Reason of
-            {error, InnerReason} -> InnerReason;
-            InnerReason -> InnerReason
-        end,
+audited_denial(_Token, _Request, Source, {error, Denial}) ->
     Context = #{
         actor_id => null,
         actor_role => null,
