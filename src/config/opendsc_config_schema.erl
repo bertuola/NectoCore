@@ -19,7 +19,7 @@
     "| capture_retention_ms | bootstrap | Integer (ms) | 86400000 | 1 through 604800000, measured from capture completion | cold | startup failure |\n",
     "| otlp_endpoint | bootstrap | HTTPS URI | optional | HTTPS collector endpoint without userinfo or fragment; requires a secret reference | cold | startup failure |\n",
     "| otlp_authorization_secret_ref | bootstrap | Deployment secret reference | optional | Uppercase environment-variable reference required with otlp_endpoint; reference only, not secret value | cold | startup failure |\n",
-    "    | application_modules | bootstrap | Application-Id to OTP alias/dictionary map | S6a, S13, and Sh | Each entry has a unique atom alias and a loaded release dictionary module exporting msg_header/1 and msg_name/2; every backend Application-Id must be mapped | cold | startup failure |\n",
+    "| application_modules | bootstrap | Application-Id to OTP alias/dictionary map | S6a, S13, Sh, and SLg | Each entry has a unique atom alias and a loaded release dictionary module exporting msg_header/1 and msg_name/2; every backend Application-Id must be mapped | cold | startup failure |\n",
     "| config_history_limit | bootstrap | Positive integer | 10 | Greater than zero | cold | startup failure |\n",
     "| config_persist_retry_ms | bootstrap | Integer (ms) | 5000 | 1 through 3600000 | cold | startup failure |\n",
     "| legacy_inbound_listener_map | bootstrap | Peer-ID to endpoint-ID map | #{} | Nonempty binary keys/values with valid catalogue references; not used for peer-local endpoints | cold | startup failure |\n",
@@ -60,7 +60,7 @@
     "| peers[].s6a_node_type | peer_file | Enum | optional | mme, sgsn, or combined for requests originated by this peer | warm | document rejection |\n",
     "| peers[].cx_transit | peer_file | Boolean | false | Designates a Cx intermediate; does not grant authorization | warm | document rejection |\n",
     "| peers[].transit_agent | peer_file | Boolean | false | Designates an intermediate Diameter agent; does not grant authorization | warm | document rejection |\n",
-    "| peers[].advertised_applications | peer_file | Array of Application-Ids | optional | Nonempty, unique after normalization; accepts case-insensitive cx, sh, s6a/s6d, s13, decimal strings or numeric IDs for 16777216, 16777217, 16777251 or 16777252 with an application_modules binding; replaces Relay in this peer's CER/CEA | warm | document rejection |\n",
+    "| peers[].advertised_applications | peer_file | Array of Application-Ids | optional | Nonempty, unique after normalization; accepts case-insensitive cx, sh, s6a/s6d, s13, slg, decimal strings or numeric IDs for 16777216, 16777217, 16777251, 16777252 or 16777255 with an application_modules binding; replaces Relay in this peer's CER/CEA | warm | document rejection |\n",
     "| peers[].address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1; exactly one of address or addresses | warm | document rejection |\n",
     "| peers[].port | peer_file | Integer | required | Outbound only, 1 through 65535; forbidden for inbound peers | warm | document rejection |\n",
     "| peers[].local_address | peer_file | Literal IP address | required | Required for every peer, inbound or outbound; exactly one of local_address or local_addresses; family must match address | warm | document rejection |\n",
@@ -410,7 +410,7 @@ schema() ->
                 application_modules,
                 <<"Application-Id to OTP alias/dictionary map">>,
                 none,
-                <<"S6a, S13, and Sh">>,
+                <<"S6a, S13, Sh, and SLg">>,
                 <<"Each entry has a unique atom alias and a loaded release dictionary module exporting msg_header/1 and msg_name/2; every backend Application-Id must be mapped">>,
                 [opendsc, opendsc_config_schema, opendsc_service, opendsc_diameter_cb]
             )
@@ -720,8 +720,8 @@ schema() ->
             optional,
             <<
                 "Nonempty, unique after normalization; accepts case-insensitive cx, sh, s6a/s6d, "
-                "s13, decimal strings or numeric IDs for 16777216, 16777217, 16777251 or "
-                "16777252 with an application_modules binding; replaces Relay in this peer's "
+                "s13, slg, decimal strings or numeric IDs for 16777216, 16777217, 16777251, "
+                "16777252 or 16777255 with an application_modules binding; replaces Relay in this peer's "
                 "CER/CEA"
             >>,
             [opendsc_config_schema, opendsc_service]
@@ -1230,7 +1230,8 @@ application_modules(Overrides) when is_map(Overrides) ->
     Defaults = #{
         16777251 => #{alias => s6a, dictionary => opendsc_s6a_r19},
         16777252 => #{alias => s13, dictionary => opendsc_s13_r19},
-        16777217 => #{alias => sh, dictionary => opendsc_sh_r19}
+        16777217 => #{alias => sh, dictionary => opendsc_sh_r19},
+        16777255 => #{alias => slg, dictionary => opendsc_slg_r19}
     },
     Modules = maps:merge(Defaults, Overrides),
     Normalized = maps:map(
@@ -2850,6 +2851,7 @@ application_alias(Value) when byte_size(Value) =< 5 ->
         "s6a" -> 16777251;
         "s6d" -> 16777251;
         "s13" -> 16777252;
+        "slg" -> 16777255;
         "relay" -> 16#FFFFFFFF;
         _ -> undefined
     end;

@@ -32,6 +32,26 @@ cx_capability_requires_explicit_dictionary_binding_test() ->
         )
     ).
 
+slg_application_callback_is_registered_test() ->
+    Config = #{
+        origin_host => <<"opendsc.example.net">>,
+        application_modules => #{
+            16777255 => #{alias => slg, dictionary => opendsc_slg_r19}
+        }
+    },
+    [Spec] = opendsc_service:test_hosted_service_specs(Config, []),
+    Applications = opendsc_service:test_service_applications(Spec, Config),
+    [Slg] = [
+        Options
+     || {application, Options} <- Applications,
+        proplists:get_value(alias, Options) =:= slg
+    ],
+    ?assertEqual(opendsc_slg_r19, proplists:get_value(dictionary, Slg)),
+    ?assertMatch(
+        [opendsc_diameter_cb, #{application_modules := #{16777255 := _}}],
+        proplists:get_value(module, Slg)
+    ).
+
 cx_f6_precedence_and_eligibility_test() ->
     Peers = [
         #{id => <<"hss-a">>, origin_host => <<"hss-a.example.net">>},

@@ -342,6 +342,8 @@ peer_application_alias(16777251) ->
     <<"s6a">>;
 peer_application_alias(16777252) ->
     <<"s13">>;
+peer_application_alias(16777255) ->
+    <<"slg">>;
 peer_application_alias(Id) when is_integer(Id), Id >= 0, Id =< 16#FFFFFFFF ->
     Id.
 
@@ -578,6 +580,11 @@ encode_application_request_message(Dictionary, ApplicationId, Message) ->
                             end;
                         16777216 ->
                             case opendsc_cx_validation:validate(Packet, request, proxy) of
+                                ok -> {ok, Packet};
+                                {error, #{result_code := Code}} -> {error, {invalid_message, Code}}
+                            end;
+                        16777255 ->
+                            case opendsc_slg_validation:validate(Packet, request) of
                                 ok -> {ok, Packet};
                                 {error, #{result_code := Code}} -> {error, {invalid_message, Code}}
                             end;

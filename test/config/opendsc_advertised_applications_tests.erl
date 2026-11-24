@@ -11,15 +11,18 @@ proxy_list_is_retained_in_order_test() ->
     ?assertEqual(Apps, maps:get(advertised_applications, Peer)).
 
 application_aliases_and_decimal_strings_are_normalized_test() ->
-    Apps = [<<"CX">>, <<"Sh">>, <<"s6a">>, <<"s6D">>, <<"s13">>, <<"16777251">>],
+    Apps = [<<"CX">>, <<"Sh">>, <<"s6a">>, <<"s6D">>, <<"s13">>, <<"slg">>, <<"16777251">>],
     ?assertMatch(
         {error, #{reasons := [#{reason := duplicate_application}]}},
         decode((peer())#{<<"advertised_applications">> => Apps})
     ),
-    DistinctApps = [<<"CX">>, <<"Sh">>, <<"s6a">>, <<"s13">>],
+    DistinctApps = [<<"CX">>, <<"Sh">>, <<"s6a">>, <<"s13">>, <<"slg">>],
     {ok, #{peers := [Peer]}, []} =
         decode((peer())#{<<"advertised_applications">> => DistinctApps}),
-    ?assertEqual([16777216, 16777217, 16777251, 16777252], maps:get(advertised_applications, Peer)),
+    ?assertEqual(
+        [16777216, 16777217, 16777251, 16777252, 16777255],
+        maps:get(advertised_applications, Peer)
+    ),
     {ok, #{peers := [NumericPeer]}, []} =
         decode((peer())#{<<"advertised_applications">> => [<<"00016777216">>, 16777217]}),
     ?assertEqual([16777216, 16777217], maps:get(advertised_applications, NumericPeer)).

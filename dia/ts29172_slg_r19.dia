@@ -1,0 +1,438 @@
+;;
+;; 3GPP TS 29.172 V19.0.0, SLg interface
+;;
+
+@id 16777255
+@vendor 10415 3GPP
+@name opendsc_slg_r19
+@prefix opendsc_slg_r19
+
+@inherits diameter_gen_base_rfc6733
+  Acct-Application-Id
+  Auth-Application-Id
+  Auth-Session-State
+  Destination-Host
+  Destination-Realm
+  Experimental-Result
+  Failed-AVP
+  Origin-Host
+  Origin-Realm
+  Proxy-Info
+  Proxy-Host
+  Proxy-State
+  Result-Code
+  Route-Record
+  Session-Id
+  User-Name
+  Vendor-Id
+  Vendor-Specific-Application-Id
+
+@inherits rfc7944
+  DRMP
+
+@avp_types
+  MSISDN                              701  OctetString      MV
+  IMEI                               1402  UTF8String       MV
+  Visited-PLMN-Id                    1407  OctetString      MV
+  SGSN-Number                       1489  OctetString      MV
+  Cell-Global-Identity              1604  OctetString       V
+  Service-Area-Identity             1607  OctetString       V
+  3GPP-AAA-Server-Name               318  DiameterIdentity MV
+  Supported-Features                628  Grouped           V
+  Feature-List-ID                   629  Unsigned32         V
+  Feature-List                      630  Unsigned32         V
+  LCS-Format-Indicator             1237  Enumerated        MV
+  LCS-Name-String                  1238  UTF8String        MV
+  LCS-Requestor-Id-String          1240  UTF8String        MV
+  LCS-Client-Type                  1241  Enumerated        MV
+  Location-Estimate                1242  OctetString       MV
+  Serving-Node                    2401  Grouped           MV
+  MME-Name                        2402  DiameterIdentity  MV
+  MSC-Number                      2403  OctetString       MV
+  LCS-Capabilities-Sets           2404  Unsigned32        MV
+  GMLC-Address                    2405  Address            V
+  MME-Realm                       2408  DiameterIdentity   V
+  SGSN-Name                       2409  DiameterIdentity   V
+  SGSN-Realm                      2410  DiameterIdentity   V
+  SLg-Location-Type               2500  Enumerated        MV
+  LCS-EPS-Client-Name             2501  Grouped           MV
+  LCS-Requestor-Name              2502  Grouped           MV
+  LCS-Priority                    2503  Unsigned32        MV
+  LCS-QoS                         2504  Grouped           MV
+  Horizontal-Accuracy             2505  Unsigned32        MV
+  Vertical-Accuracy               2506  Unsigned32        MV
+  Vertical-Requested              2507  Enumerated        MV
+  Velocity-Requested              2508  Enumerated        MV
+  Response-Time                   2509  Enumerated        MV
+  Supported-GAD-Shapes            2510  Unsigned32        MV
+  LCS-Codeword                     2511  UTF8String        MV
+  LCS-Privacy-Check               2512  Enumerated        MV
+  Accuracy-Fulfilment-Indicator   2513  Enumerated        MV
+  Age-Of-Location-Estimate        2514  Unsigned32        MV
+  Velocity-Estimate               2515  OctetString       MV
+  EUTRAN-Positioning-Data         2516  OctetString       MV
+  ECGI                            2517  OctetString       MV
+  Location-Event                  2518  Enumerated        MV
+  Pseudonym-Indicator             2519  Enumerated        MV
+  LCS-Service-Type-ID             2520  Unsigned32        MV
+  LCS-Privacy-Check-Non-Session   2521  Grouped           MV
+  LCS-Privacy-Check-Session       2522  Grouped           MV
+  LCS-QoS-Class                   2523  Enumerated        MV
+  GERAN-Positioning-Info          2524  Grouped            V
+  GERAN-Positioning-Data          2525  OctetString        V
+  GERAN-GANSS-Positioning-Data    2526  OctetString        V
+  UTRAN-Positioning-Info          2527  Grouped            V
+  UTRAN-Positioning-Data          2528  OctetString        V
+  UTRAN-GANSS-Positioning-Data    2529  OctetString        V
+  LRR-Flags                       2530  Unsigned32         V
+  LCS-Reference-Number            2531  OctetString        V
+  Deferred-Location-Type          2532  Unsigned32         V
+  Area-Event-Info                 2533  Grouped            V
+  Area-Definition                 2534  Grouped            V
+  Area                            2535  Grouped            V
+  Area-Type                       2536  Unsigned32         V
+  Area-Identification             2537  OctetString        V
+  Occurrence-Info                 2538  Enumerated         V
+  Interval-Time                   2539  Unsigned32         V
+  Periodic-LDR-Information        2540  Grouped            V
+  Reporting-Amount                2541  Unsigned32         V
+  Reporting-Interval              2542  Unsigned32         V
+  Reporting-PLMN-List             2543  Grouped            V
+  PLMN-ID-List                    2544  Grouped            V
+  PLR-Flags                       2545  Unsigned32         V
+  PLA-Flags                       2546  Unsigned32         V
+  Deferred-MT-LR-Data             2547  Grouped            V
+  Termination-Cause               2548  Unsigned32         V
+  LRA-Flags                       2549  Unsigned32         V
+  Periodic-Location-Support-Indicator 2550 Enumerated      V
+  Prioritized-List-Indicator      2551  Enumerated         V
+  ESMLC-Cell-Info                 2552  Grouped            V
+  Cell-Portion-ID                 2553  Unsigned32         V
+  1xRTT-RCID                      2554  OctetString        V
+  Delayed-Location-Reporting-Data 2555  Grouped            V
+  Civic-Address                   2556  UTF8String         V
+  Barometric-Pressure             2557  Unsigned32         V
+  UTRAN-Additional-Positioning-Data 2558 OctetString       V
+  Motion-Event-Info               2559  Grouped            V
+  Linear-Distance                 2560  Unsigned32         V
+  Maximum-Interval                2561  Unsigned32         V
+  Sampling-Interval               2562  Unsigned32         V
+  Reporting-Duration              2563  Unsigned32         V
+  Reporting-Location-Requirements 2564 Unsigned32         V
+  Additional-Area                 2565  Grouped            V
+
+  Service-Selection                493  UTF8String         M
+
+@messages
+  Provide-Location-Request ::= < Diameter Header: 8388620, REQ, PXY >
+    < Session-Id >
+    { Auth-Session-State }
+    { Origin-Host }
+    { Origin-Realm }
+    { Destination-Host }
+    { Destination-Realm }
+    { SLg-Location-Type }
+    { LCS-EPS-Client-Name }
+    { LCS-Client-Type }
+    [ DRMP ]
+    [ Vendor-Specific-Application-Id ]
+    [ User-Name ]
+    [ MSISDN ]
+    [ IMEI ]
+    [ LCS-Requestor-Name ]
+    [ LCS-Priority ]
+    [ LCS-QoS ]
+    [ Velocity-Requested ]
+    [ Supported-GAD-Shapes ]
+    [ LCS-Service-Type-ID ]
+    [ LCS-Codeword ]
+    [ LCS-Privacy-Check-Non-Session ]
+    [ LCS-Privacy-Check-Session ]
+    [ Service-Selection ]
+    [ Deferred-Location-Type ]
+    [ LCS-Reference-Number ]
+    [ Area-Event-Info ]
+    [ GMLC-Address ]
+    [ PLR-Flags ]
+    [ Periodic-LDR-Information ]
+    [ Reporting-PLMN-List ]
+    [ Motion-Event-Info ]
+  * [ Supported-Features ]
+  * [ AVP ]
+  * [ Proxy-Info ]
+  * [ Route-Record ]
+
+  Provide-Location-Answer ::= < Diameter Header: 8388620, PXY >
+    < Session-Id >
+    { Auth-Session-State }
+    { Origin-Host }
+    { Origin-Realm }
+    [ DRMP ]
+    [ Vendor-Specific-Application-Id ]
+    [ Result-Code ]
+    [ Experimental-Result ]
+    [ Location-Estimate ]
+    [ Accuracy-Fulfilment-Indicator ]
+    [ Age-Of-Location-Estimate ]
+    [ Velocity-Estimate ]
+    [ EUTRAN-Positioning-Data ]
+    [ ECGI ]
+    [ GERAN-Positioning-Info ]
+    [ Cell-Global-Identity ]
+    [ UTRAN-Positioning-Info ]
+    [ Service-Area-Identity ]
+    [ Serving-Node ]
+    [ PLA-Flags ]
+    [ ESMLC-Cell-Info ]
+    [ Civic-Address ]
+    [ Barometric-Pressure ]
+  * [ Supported-Features ]
+  * [ AVP ]
+    [ Failed-AVP ]
+  * [ Proxy-Info ]
+  * [ Route-Record ]
+
+  Location-Report-Request ::= < Diameter Header: 8388621, REQ, PXY >
+    < Session-Id >
+    { Auth-Session-State }
+    { Origin-Host }
+    { Origin-Realm }
+    { Destination-Host }
+    { Destination-Realm }
+    { Location-Event }
+    [ DRMP ]
+    [ Vendor-Specific-Application-Id ]
+    [ LCS-EPS-Client-Name ]
+    [ User-Name ]
+    [ MSISDN ]
+    [ IMEI ]
+    [ Location-Estimate ]
+    [ Accuracy-Fulfilment-Indicator ]
+    [ Age-Of-Location-Estimate ]
+    [ Velocity-Estimate ]
+    [ EUTRAN-Positioning-Data ]
+    [ ECGI ]
+    [ GERAN-Positioning-Info ]
+    [ Cell-Global-Identity ]
+    [ UTRAN-Positioning-Info ]
+    [ Service-Area-Identity ]
+    [ LCS-Service-Type-ID ]
+    [ Pseudonym-Indicator ]
+    [ LCS-QoS-Class ]
+    [ Serving-Node ]
+    [ LRR-Flags ]
+    [ LCS-Reference-Number ]
+    [ Deferred-MT-LR-Data ]
+    [ GMLC-Address ]
+    [ Reporting-Amount ]
+    [ Periodic-LDR-Information ]
+    [ ESMLC-Cell-Info ]
+    [ 1xRTT-RCID ]
+    [ Delayed-Location-Reporting-Data ]
+    [ Civic-Address ]
+    [ Barometric-Pressure ]
+  * [ Supported-Features ]
+  * [ AVP ]
+  * [ Proxy-Info ]
+  * [ Route-Record ]
+
+  Location-Report-Answer ::= < Diameter Header: 8388621, PXY >
+    < Session-Id >
+    { Auth-Session-State }
+    { Origin-Host }
+    { Origin-Realm }
+    [ DRMP ]
+    [ Vendor-Specific-Application-Id ]
+    [ Result-Code ]
+    [ Experimental-Result ]
+    [ GMLC-Address ]
+    [ LRA-Flags ]
+    [ Reporting-PLMN-List ]
+    [ LCS-Reference-Number ]
+  * [ Supported-Features ]
+  * [ AVP ]
+    [ Failed-AVP ]
+  * [ Proxy-Info ]
+  * [ Route-Record ]
+
+@enum LCS-QoS-Class
+  ASSURED     0
+  BEST_EFFORT 1
+
+@enum SLg-Location-Type
+  CURRENT_LOCATION                 0
+  CURRENT_OR_LAST_KNOWN_LOCATION   1
+  INITIAL_LOCATION                 2
+  ACTIVATE_DEFERRED_LOCATION       3
+  CANCEL_DEFERRED_LOCATION         4
+  NOTIFICATION_VERIFICATION_ONLY   5
+
+@enum Vertical-Requested
+  VERTICAL_COORDINATE_IS_NOT_REQUESTED 0
+  VERTICAL_COORDINATE_IS_REQUESTED     1
+
+@enum Velocity-Requested
+  VELOCITY_IS_NOT_REQUESTED 0
+  VELOCITY_IS_REQUESTED     1
+
+@enum Response-Time
+  LOW_DELAY      0
+  DELAY_TOLERANT 1
+
+@enum LCS-Privacy-Check
+  ALLOWED_WITHOUT_NOTIFICATION 0
+  ALLOWED_WITH_NOTIFICATION    1
+  ALLOWED_IF_NO_RESPONSE       2
+  RESTRICTED_IF_NO_RESPONSE    3
+  NOT_ALLOWED                  4
+
+@enum Accuracy-Fulfilment-Indicator
+  REQUESTED_ACCURACY_FULFILLED     0
+  REQUESTED_ACCURACY_NOT_FULFILLED 1
+
+@enum Location-Event
+  EMERGENCY_CALL_ORIGINATION        0
+  EMERGENCY_CALL_RELEASE            1
+  MO_LR                             2
+  EMERGENCY_CALL_HANDOVER           3
+  DEFERRED_MT_LR_RESPONSE           4
+  DEFERRED_MO_LR_TTTP_INITIATION    5
+  DELAYED_LOCATION_REPORTING       6
+  HANDOVER_TO_5GC                   7
+
+@enum Pseudonym-Indicator
+  PSEUDONYM_NOT_REQUESTED 0
+  PSEUDONYM_REQUESTED     1
+
+@enum Occurrence-Info
+  ONE_TIME_EVENT     0
+  MULTIPLE_TIME_EVENT 1
+
+@enum Periodic-Location-Support-Indicator
+  NOT_SUPPORTED 0
+  SUPPORTED     1
+
+@enum Prioritized-List-Indicator
+  NOT_PRIORITIZED 0
+  PRIORITIZED     1
+
+@enum LCS-Client-Type
+  EMERGENCY_SERVICES         0
+  VALUE_ADDED_SERVICES       1
+  PLMN_OPERATOR_SERVICES     2
+  LAWFUL_INTERCEPT_SERVICES  3
+
+@grouped
+  Supported-Features ::= < AVP Header: 628 10415 >
+    { Feature-List-ID }
+    { Feature-List }
+
+  LCS-EPS-Client-Name ::= < AVP Header: 2501 10415 >
+    [ LCS-Name-String ]
+    [ LCS-Format-Indicator ]
+
+  LCS-Requestor-Name ::= < AVP Header: 2502 10415 >
+    [ LCS-Requestor-Id-String ]
+    [ LCS-Format-Indicator ]
+
+  LCS-QoS ::= < AVP Header: 2504 10415 >
+    [ LCS-QoS-Class ]
+    [ Horizontal-Accuracy ]
+    [ Vertical-Accuracy ]
+    [ Vertical-Requested ]
+    [ Response-Time ]
+
+  LCS-Privacy-Check-Non-Session ::= < AVP Header: 2521 10415 >
+    { LCS-Privacy-Check }
+
+  LCS-Privacy-Check-Session ::= < AVP Header: 2522 10415 >
+    { LCS-Privacy-Check }
+
+  Serving-Node ::= < AVP Header: 2401 10415 >
+    [ SGSN-Number ]
+    [ SGSN-Name ]
+    [ SGSN-Realm ]
+    [ MME-Name ]
+    [ MME-Realm ]
+    [ MSC-Number ]
+    [ 3GPP-AAA-Server-Name ]
+    [ LCS-Capabilities-Sets ]
+    [ GMLC-Address ]
+  * [ AVP ]
+
+  GERAN-Positioning-Info ::= < AVP Header: 2524 10415 >
+    [ GERAN-Positioning-Data ]
+    [ GERAN-GANSS-Positioning-Data ]
+  * [ AVP ]
+
+  UTRAN-Positioning-Info ::= < AVP Header: 2527 10415 >
+    [ UTRAN-Positioning-Data ]
+    [ UTRAN-GANSS-Positioning-Data ]
+    [ UTRAN-Additional-Positioning-Data ]
+  * [ AVP ]
+
+  Area-Event-Info ::= < AVP Header: 2533 10415 >
+    { Area-Definition }
+    [ Occurrence-Info ]
+    [ Interval-Time ]
+    [ Maximum-Interval ]
+    [ Sampling-Interval ]
+    [ Reporting-Duration ]
+    [ Reporting-Location-Requirements ]
+  * [ AVP ]
+
+  Area-Definition ::= < AVP Header: 2534 10415 >
+    1*10 { Area }
+  *240 [ Additional-Area ]
+  * [ AVP ]
+
+  Area ::= < AVP Header: 2535 10415 >
+    { Area-Type }
+    { Area-Identification }
+  * [ AVP ]
+
+  Additional-Area ::= < AVP Header: 2565 10415 >
+    { Area-Type }
+    { Area-Identification }
+  * [ AVP ]
+
+  Periodic-LDR-Information ::= < AVP Header: 2540 10415 >
+    { Reporting-Amount }
+    { Reporting-Interval }
+  * [ AVP ]
+
+  Reporting-PLMN-List ::= < AVP Header: 2543 10415 >
+    1*20 { PLMN-ID-List }
+    [ Prioritized-List-Indicator ]
+  * [ AVP ]
+
+  PLMN-ID-List ::= < AVP Header: 2544 10415 >
+    { Visited-PLMN-Id }
+    [ Periodic-Location-Support-Indicator ]
+  * [ AVP ]
+
+  Deferred-MT-LR-Data ::= < AVP Header: 2547 10415 >
+    { Deferred-Location-Type }
+    [ Termination-Cause ]
+    [ Serving-Node ]
+  * [ AVP ]
+
+  ESMLC-Cell-Info ::= < AVP Header: 2552 10415 >
+    [ ECGI ]
+    [ Cell-Portion-ID ]
+  * [ AVP ]
+
+  Delayed-Location-Reporting-Data ::= < AVP Header: 2555 10415 >
+    [ Termination-Cause ]
+    [ Serving-Node ]
+  * [ AVP ]
+
+  Motion-Event-Info ::= < AVP Header: 2559 10415 >
+    { Linear-Distance }
+    [ Occurrence-Info ]
+    [ Interval-Time ]
+    [ Maximum-Interval ]
+    [ Sampling-Interval ]
+    [ Reporting-Duration ]
+    [ Reporting-Location-Requirements ]
+  * [ AVP ]

@@ -173,7 +173,9 @@ test/fixtures/backend/generated/
 /generated/s13_r19/
 /generated/cx_r19/
 /generated/sh_r19/
+/generated/slg_r19/
 /generated/.sh_inherited/
+/generated/.slg_inherited/
 
 # ============================================================
 # F7 interoperability lab (real identifiers and captures stay local)

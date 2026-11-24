@@ -12,6 +12,7 @@ This module reads no configuration. Callers supply validated role data.
 
 -define(S6A, 16777251).
 -define(S13, 16777252).
+-define(SLG, 16777255).
 -define(CX, 16777216).
 -define(SH, 16777217).
 
@@ -22,7 +23,7 @@ This module reads no configuration. Callers supply validated role data.
 
 -doc """
 Compile validated role entries, rejecting duplicate normalized keys and
-proxy mappings outside Cx, S6a/S6d, S13/S13' and Sh.
+proxy mappings outside Cx, S6a/S6d, S13/S13', Sh and SLg.
 Introduced in 0.1.0. Unreleased F12 addition.
 """.
 -spec compile([map()]) ->
@@ -54,12 +55,12 @@ compile(
 
 -doc """
 Return the Application-Ids that may be handled in the proxy role: Cx, Sh,
-S6a/S6d and S13/S13', in ascending order.
+S6a/S6d, S13/S13' and SLg, in ascending order.
 Introduced in 0.1.0. Unreleased F12 addition.
 """.
 -spec proxy_applications() -> [0..16#FFFFFFFF, ...].
 proxy_applications() ->
-    [?CX, ?SH, ?S6A, ?S13].
+    [?CX, ?SH, ?S6A, ?S13, ?SLG].
 
 -doc """
 Select the mapped role for an exact realm and application, defaulting to

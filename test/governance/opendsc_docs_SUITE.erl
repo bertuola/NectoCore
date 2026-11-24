@@ -1167,8 +1167,17 @@ source_files() ->
 source_application_modules() ->
     {ok, ApplicationModules} = application:get_key(opendsc, modules),
     GeneratedDictionaries = [
-        etsi, opendsc_cx_r19, opendsc_s6a_r19, opendsc_s13_r19, opendsc_sh_r19, rfc4004_mip,
-        rfc7683_oc, rfc7944, rfc8583, ts29229_cx
+        etsi,
+        opendsc_cx_r19,
+        opendsc_s6a_r19,
+        opendsc_s13_r19,
+        opendsc_sh_r19,
+        opendsc_slg_r19,
+        rfc4004_mip,
+        rfc7683_oc,
+        rfc7944,
+        rfc8583,
+        ts29229_cx
     ],
     lists:sort([
         Module

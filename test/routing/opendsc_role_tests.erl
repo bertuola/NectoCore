@@ -38,6 +38,12 @@ sh_proxy_mapping_test() ->
     ]),
     ?assertEqual(proxy, opendsc_roles:select(<<"IMS.EXAMPLE">>, 16777217, Roles)).
 
+slg_proxy_mapping_test() ->
+    {ok, Roles} = opendsc_roles:compile([
+        #{realm => <<"lcs.example">>, application_id => 16777255, role => proxy}
+    ]),
+    ?assertEqual(proxy, opendsc_roles:select(<<"LCS.EXAMPLE">>, 16777255, Roles)).
+
 role_invalid_application_test() ->
     ?assertError(function_clause, opendsc_roles:select(<<"home.example">>, -1, #{})),
     ?assertError(function_clause, opendsc_roles:select(<<"home.example">>, 16#100000000, #{})).

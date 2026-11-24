@@ -5,7 +5,7 @@
     "| Parameter | Source | Type | Default | Valid values | Change class | Effect |\n",
     "| --- | --- | --- | --- | --- | --- | --- |\n",
     "| backends | peer_file | Array of backend bindings | [] | Each binding names one existing backend module, local identity, application IDs and bounded callback/duplicate policy | cold | document rejection |\n",
-    "    | application_modules | bootstrap | Application-Id to OTP alias/dictionary map | S6a, S13, and Sh | Each entry has a unique atom alias and a loaded release dictionary module exporting msg_header/1 and msg_name/2; every backend Application-Id must be mapped | cold | startup failure |\n",
+    "| application_modules | bootstrap | Application-Id to OTP alias/dictionary map | S6a, S13, Sh, and SLg | Each entry has a unique atom alias and a loaded release dictionary module exporting msg_header/1 and msg_name/2; every backend Application-Id must be mapped | cold | startup failure |\n",
     "| peers[].local_identity | peer_file | Diameter identity | primary identity | Existing primary or backend-hosted identity; changing an existing peer assignment is cold | warm/cold | document rejection |\n",
     "| peers[].s6a_node_type | peer_file | Enum | optional | mme, sgsn, or combined for requests originated by this peer | warm | document rejection |\n",
     "| peers[].cx_transit | peer_file | Boolean | false | Designates a Cx intermediate; does not grant authorization | warm | document rejection |\n",
@@ -815,6 +815,19 @@ validate_application_request(
     end;
 validate_application_request(
     #diameter_packet{} = Packet,
+    #diameter_header{application_id = 16777255},
+    _,
+    _,
+    _
+) ->
+    case opendsc_slg_validation:validate(Packet, request) of
+        ok ->
+            ok;
+        {error, #{result_code := Code} = Error} ->
+            {error, Code, maps:get(failed_avp, Error, undefined)}
+    end;
+validate_application_request(
+    #diameter_packet{} = Packet,
     #diameter_header{application_id = 16777217},
     _,
     _,
@@ -922,7 +935,8 @@ backend_bindings(Backends, ApplicationModules) ->
 default_application_modules() ->
     #{
         16777251 => #{alias => s6a, dictionary => opendsc_s6a_r19},
-        16777217 => #{alias => sh, dictionary => opendsc_sh_r19}
+        16777217 => #{alias => sh, dictionary => opendsc_sh_r19},
+        16777255 => #{alias => slg, dictionary => opendsc_slg_r19}
     }.
 
 request_node_type(Packet, Owner, {_, Revisions, _, Policies, Peers, _Backends}) ->
@@ -1038,9 +1052,9 @@ route_request(
                             );
                         none ->
                             case
-                                opendsc_routing:attempt_plan(
+                                routing_attempt_plan(
                                     Envelope,
-                                    H#diameter_header.application_id,
+                                    H,
                                     Routes,
                                     iolist_to_binary(Local)
                                 )
@@ -1126,7 +1140,8 @@ route_request(
                                                         Revisions,
                                                         Application,
                                                         Dictionary,
-                                                        is_cx_push(H, Routes) orelse is_sh_pnr(H, Routes),
+                                                        is_cx_push(H, Routes) orelse
+                                                            is_sh_pnr(H, Routes),
                                                         maps:get(origin_realm, Envelope),
                                                         RequestRef
                                                     );
@@ -1147,6 +1162,35 @@ route_request(
                     screening_reject(Packet, Caps, Owner, Policy, Rule, Action)
             end
     end.
+
+routing_attempt_plan(
+    Envelope,
+    #diameter_header{application_id = 16777255, cmd_code = Command} = Header,
+    Routes,
+    Local
+) when Command =:= 8388620; Command =:= 8388621 ->
+    ApplicationId = Header#diameter_header.application_id,
+    FixedEnvelope = Envelope#{application_id => ApplicationId},
+    case opendsc_routing:fixed_destination(FixedEnvelope, Routes) of
+        {ok, Candidate} ->
+            Timeout =
+                case opendsc_routing:attempt_plan(FixedEnvelope, ApplicationId, Routes, Local) of
+                    {ok, [#{timeout_ms := Value} | _]} -> Value;
+                    _ -> 1000
+                end,
+            {ok, [
+                #{
+                    peers => [Candidate],
+                    tier => direct,
+                    timeout_ms => Timeout,
+                    failover => #{on_timeout => false, result_codes => []}
+                }
+            ]};
+        {error, _Code, _Reason} = Error ->
+            Error
+    end;
+routing_attempt_plan(Envelope, #diameter_header{application_id = ApplicationId}, Routes, Local) ->
+    opendsc_routing:attempt_plan(Envelope, ApplicationId, Routes, Local).
 
 is_cx_push(#diameter_header{application_id = ApplicationId, cmd_code = Code}, Routes) ->
     (Code =:= 304 orelse Code =:= 305) andalso
@@ -2032,17 +2076,13 @@ backend_request(
     {Routes, Revisions, _Roles, PartnerPolicies, Peers, _Backends} = captured_routes(undefined),
     case opendsc_routing:envelope(Packet) of
         {ok, Envelope} ->
-            case
-                opendsc_routing:attempt_plan(
-                    Envelope, Header#diameter_header.application_id, Routes, LocalIdentity
-                )
-            of
+            case routing_attempt_plan(Envelope, Header, Routes, LocalIdentity) of
                 {ok, UnfilteredAttempts} ->
-                    Attempts = restrict_cx_push_targets(
+                    Attempts0 = restrict_cx_push_targets(
                         UnfilteredAttempts, Envelope, Header, Routes, Peers
                     ),
                     Attempts1 = restrict_sh_pnr_targets(
-                        Attempts, Envelope, Header, Routes, Peers
+                        Attempts0, Envelope, Header, Routes, Peers
                     ),
                     Eligible = outbound_attempts(
                         Attempts1,
@@ -2157,6 +2197,13 @@ validate_application_answer(
             validate_s6a_answer(Answer, Request);
         {16777252, _, _} ->
             validate_s13_answer(Answer);
+        {16777255, _, _} ->
+            case opendsc_slg_validation:validate(Answer, answer) of
+                ok ->
+                    Answer;
+                {error, #{result_code := Code} = Error} ->
+                    {error, {malformed_slg_answer, Code, maps:get(failed_avp, Error, undefined)}}
+            end;
         {16777217, _, opendsc_sh_r19} ->
             case
                 opendsc_sh_validation:validate(

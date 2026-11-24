@@ -1,7 +1,7 @@
 # F21 Quickstart Validation
 
-This guide describes validation scenarios only. It does not claim the feature
-is implemented or accepted.
+This guide provides the focused F21 synthetic test selectors. Passing these
+tests does not mean F10/F12/F13/F17 or F21 deployment acceptance is complete.
 
 ## Prerequisites
 
@@ -11,6 +11,23 @@ is implemented or accepted.
 - Synthetic GMLC and MME OTP Diameter peers
 - An in-node GMLC/MME test backend
 - Existing F17 capture support for persisted-artifact checks
+
+## Setup
+
+The default cold application mapping already binds Application-Id `16777255`
+to `opendsc_slg_r19`. Configure the existing F6 route, F12 peer authorization
+and, when testing local middleware, an F13 backend binding that includes the
+application ID. To override the mapping explicitly:
+
+<!-- example: illustrative; reason: sys.config application environment fragment -->
+```erlang
+{opendsc, [{application_modules, #{16777255 => #{alias => slg, dictionary => opendsc_slg_r19}}}]}.
+```
+
+No SLg-specific route, authorization or backend setting is introduced.
+PLR/LRR destinations are required to be directly eligible named peers; the
+controller does not route them through an intermediate peer or select a
+differently named destination.
 
 ## Scenario 1: PLR/PLA relay and proxy
 
@@ -45,16 +62,19 @@ is implemented or accepted.
    subscriber identifiers are masked except where the identifier-only
    audited exception explicitly permits them.
 
-## Existing validation commands
+## Focused validation commands
 
+<!-- example: manual; reason: runs contributor-operated focused F21 synthetic and provider-backed suites -->
 ```sh
 rebar3 fmt --check
-rebar3 compile
-rebar3 xref
-rebar3 eunit --module=opendsc_slg_tests
+rebar3 eunit --module=opendsc_slg_dictionary_tests,opendsc_slg_validation_tests,opendsc_slg_validation_prop_tests,opendsc_slg_backend_tests,opendsc_slg_privacy_tests,opendsc_slg_routing_tests
 rebar3 ct --suite=test/diameter/opendsc_slg_SUITE
+rebar3 ct --suite=test/diameter/opendsc_slg_backend_SUITE
+rebar3 ct --suite=test/diameter/opendsc_slg_privacy_SUITE
 ```
 
-Run the repository's pinned fast-tier sequence only after implementation
-lands. The exact suite/module names are implementation choices recorded in
-`tasks.md`, not planning assumptions.
+The privacy CT suite uses the F17 provider and checks persisted pcapng bytes,
+logs, traces, metrics and exports. Run it with the other focused tests on the
+pinned OTP 29.1.2 environment. These checks do not replace the repository's
+supported Linux fast-tier sequence or the separate dependency acceptance
+gates.

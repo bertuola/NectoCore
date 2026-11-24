@@ -152,8 +152,12 @@ result_reply(Command, [Command | RequestAvps], Result, Context) when is_map(Requ
                 end,
             ApplicationAvps =
                 case maps:get(application_id, Context, undefined) of
-                    16777251 -> Correlated#{'Auth-Session-State' => 1};
-                    16777252 -> Correlated#{'Auth-Session-State' => 1};
+                    16777251 ->
+                        Correlated#{'Auth-Session-State' => 1};
+                    16777252 ->
+                        Correlated#{'Auth-Session-State' => 1};
+                    16777255 ->
+                        Correlated#{'Auth-Session-State' => 1};
                     16777216 ->
                         Correlated#{
                             'Auth-Session-State' => 1,
@@ -170,7 +174,8 @@ result_reply(Command, [Command | RequestAvps], Result, Context) when is_map(Requ
                                 'Auth-Application-Id' => [16777217]
                             }
                         };
-                    _ -> Correlated
+                    _ ->
+                        Correlated
                 end,
             Avps = result_avps(Result, ApplicationAvps),
             Answer = diameter_message(AnswerName, Avps),
@@ -274,6 +279,7 @@ valid_application_answer(Answer, Context) ->
     case maps:get(application_id, Context, 16777251) of
         16777251 -> valid_s6a_answer(Answer, Dictionary);
         16777252 -> valid_s13_answer(Answer, Dictionary);
+        16777255 -> valid_slg_answer(Answer, Dictionary);
         16777216 -> valid_cx_answer(Answer, Dictionary);
         16777217 -> valid_sh_answer(Answer, Dictionary);
         _ -> valid_dictionary_answer(Answer, Dictionary)
@@ -295,6 +301,15 @@ valid_s13_answer(Answer, Dictionary) ->
         #diameter_packet{bin = Wire} when is_binary(Wire) ->
             Decoded = diameter_codec:decode(Dictionary, Wire),
             opendsc_s13_validation:validate(Decoded, answer) =:= ok
+    catch
+        _:_ -> false
+    end.
+
+valid_slg_answer(Answer, Dictionary) ->
+    try diameter_codec:encode(Dictionary, Answer) of
+        #diameter_packet{bin = Wire} when is_binary(Wire) ->
+            Decoded = diameter_codec:decode(Dictionary, Wire),
+            opendsc_slg_validation:validate(Decoded, answer) =:= ok
     catch
         _:_ -> false
     end.

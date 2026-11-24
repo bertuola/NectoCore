@@ -115,6 +115,16 @@ capture_policy(opendsc_sh_r19 = Dictionary, 16777217, Command, IsRequest, _IsErr
     {sh, Dictionary:msg_name(Command, IsRequest)};
 capture_policy(opendsc_sh_r19, 16777217, _, _, _) ->
     {sh, invalid};
+capture_policy(opendsc_slg_r19, 16777255, Command, false, true) when
+    Command =:= 8388620; Command =:= 8388621
+->
+    {slg, 'answer-message'};
+capture_policy(opendsc_slg_r19 = Dictionary, 16777255, Command, IsRequest, _IsError) when
+    Command =:= 8388620; Command =:= 8388621
+->
+    {slg, Dictionary:msg_name(Command, IsRequest)};
+capture_policy(opendsc_slg_r19, 16777255, _, _, _) ->
+    {slg, invalid};
 capture_policy(_Dictionary, _ApplicationId, _Command, _IsRequest, _IsError) ->
     legacy.
 
@@ -148,6 +158,7 @@ rewrite_avps(Dictionary, Bin, Mode, ForceMask, IsS13Ecr, Policy) ->
                                         case Policy of
                                             {cx, _} -> binary:copy(<<0>>, byte_size(Padding));
                                             {sh, _} -> binary:copy(<<0>>, byte_size(Padding));
+                                            {slg, _} -> binary:copy(<<0>>, byte_size(Padding));
                                             legacy -> Padding
                                         end,
                                     {ok,
@@ -173,6 +184,8 @@ rewrite_classified(Dictionary, Code, VendorId, Name, Type, Data, Mode, ForceMask
                 opendsc_capture_cx:classify(Dictionary, Parent, Code, VendorId, Name, Type);
             {sh, Parent} ->
                 opendsc_capture_sh:classify(Dictionary, Parent, Code, VendorId, Name, Type);
+            {slg, Parent} ->
+                slg_sensitivity(Dictionary, Parent, Code, VendorId, Name, Type);
             legacy ->
                 sensitivity(Code, VendorId, Name, Type)
         end,
@@ -219,13 +232,15 @@ rewrite_value(Dictionary, Name, 'Grouped', Data, Mode, ForceMask, Class, IsS13Ec
         case Policy of
             {cx, _} -> {cx, Name};
             {sh, _} -> {sh, Name};
+            {slg, _} -> {slg, Name};
             legacy -> legacy
         end,
     rewrite_avps(
         Dictionary,
         Data,
         Mode,
-        ForceMask orelse Class =:= profile orelse Class =:= authentication,
+        ForceMask orelse Class =:= profile orelse Class =:= authentication orelse
+            Class =:= location,
         IsS13Ecr,
         NextPolicy
     );
@@ -270,7 +285,15 @@ rewrite_value(
 ) when is_binary(Data) ->
     {ok, binary:copy(<<0>>, byte_size(Data))};
 rewrite_value(
-    _Dictionary, _Name, _Type, Data, unmasked_subscriber_ids, true, subscriber_id, _IsS13Ecr, {sh, _}
+    _Dictionary,
+    _Name,
+    _Type,
+    Data,
+    unmasked_subscriber_ids,
+    true,
+    subscriber_id,
+    _IsS13Ecr,
+    {sh, _}
 ) when is_binary(Data) ->
     {ok, binary:copy(<<0>>, byte_size(Data))};
 rewrite_value(
@@ -307,6 +330,57 @@ avp_info(Dictionary, Code, VendorId, Policy) ->
     end.
 
 %% Classifications are bound to dictionary identity, not just an AVP name.
+slg_sensitivity(opendsc_slg_r19, _, 1, undefined, 'User-Name', 'UTF8String') ->
+    subscriber_id;
+slg_sensitivity(opendsc_slg_r19, _, 701, 10415, 'MSISDN', 'OctetString') ->
+    subscriber_id;
+slg_sensitivity(opendsc_slg_r19, _, 1402, 10415, 'IMEI', 'UTF8String') ->
+    subscriber_id;
+slg_sensitivity(opendsc_slg_r19, _, Code, 10415, Name, Type) when
+    (Code =:= 1242 andalso Name =:= 'Location-Estimate' andalso Type =:= 'OctetString');
+    (Code =:= 1407 andalso Name =:= 'Visited-PLMN-Id' andalso Type =:= 'OctetString');
+    (Code =:= 1604 andalso Name =:= 'Cell-Global-Identity' andalso Type =:= 'OctetString');
+    (Code =:= 1607 andalso Name =:= 'Service-Area-Identity' andalso Type =:= 'OctetString');
+    (Code =:= 2401 andalso Name =:= 'Serving-Node' andalso Type =:= 'Grouped');
+    (Code =:= 2513 andalso Name =:= 'Accuracy-Fulfilment-Indicator' andalso
+        Type =:= 'Enumerated');
+    (Code =:= 2514 andalso Name =:= 'Age-Of-Location-Estimate' andalso Type =:= 'Unsigned32');
+    (Code =:= 2515 andalso Name =:= 'Velocity-Estimate' andalso Type =:= 'OctetString');
+    (Code =:= 2516 andalso Name =:= 'EUTRAN-Positioning-Data' andalso Type =:= 'OctetString');
+    (Code =:= 2517 andalso Name =:= 'ECGI' andalso Type =:= 'OctetString');
+    (Code =:= 2524 andalso Name =:= 'GERAN-Positioning-Info' andalso Type =:= 'Grouped');
+    (Code =:= 2527 andalso Name =:= 'UTRAN-Positioning-Info' andalso Type =:= 'Grouped');
+    (Code =:= 2533 andalso Name =:= 'Area-Event-Info' andalso Type =:= 'Grouped');
+    (Code =:= 2534 andalso Name =:= 'Area-Definition' andalso Type =:= 'Grouped');
+    (Code =:= 2535 andalso Name =:= 'Area' andalso Type =:= 'Grouped');
+    (Code =:= 2537 andalso Name =:= 'Area-Identification' andalso Type =:= 'OctetString');
+    (Code =:= 2539 andalso Name =:= 'Interval-Time' andalso Type =:= 'Unsigned32');
+    (Code =:= 2538 andalso Name =:= 'Occurrence-Info' andalso Type =:= 'Enumerated');
+    (Code =:= 2543 andalso Name =:= 'Reporting-PLMN-List' andalso Type =:= 'Grouped');
+    (Code =:= 2544 andalso Name =:= 'PLMN-ID-List' andalso Type =:= 'Grouped');
+    (Code =:= 2547 andalso Name =:= 'Deferred-MT-LR-Data' andalso Type =:= 'Grouped');
+    (Code =:= 2552 andalso Name =:= 'ESMLC-Cell-Info' andalso Type =:= 'Grouped');
+    (Code =:= 2553 andalso Name =:= 'Cell-Portion-ID' andalso Type =:= 'Unsigned32');
+    (Code =:= 2554 andalso Name =:= '1xRTT-RCID' andalso Type =:= 'OctetString');
+    (Code =:= 2555 andalso Name =:= 'Delayed-Location-Reporting-Data' andalso
+        Type =:= 'Grouped');
+    (Code =:= 2556 andalso Name =:= 'Civic-Address' andalso Type =:= 'UTF8String');
+    (Code =:= 2557 andalso Name =:= 'Barometric-Pressure' andalso Type =:= 'Unsigned32');
+    (Code =:= 2558 andalso Name =:= 'UTRAN-Additional-Positioning-Data' andalso
+        Type =:= 'OctetString');
+    (Code =:= 2559 andalso Name =:= 'Motion-Event-Info' andalso Type =:= 'Grouped');
+    (Code =:= 2560 andalso Name =:= 'Linear-Distance' andalso Type =:= 'Unsigned32');
+    (Code =:= 2561 andalso Name =:= 'Maximum-Interval' andalso Type =:= 'Unsigned32');
+    (Code =:= 2562 andalso Name =:= 'Sampling-Interval' andalso Type =:= 'Unsigned32');
+    (Code =:= 2563 andalso Name =:= 'Reporting-Duration' andalso Type =:= 'Unsigned32');
+    (Code =:= 2564 andalso Name =:= 'Reporting-Location-Requirements' andalso
+        Type =:= 'Unsigned32');
+    (Code =:= 2565 andalso Name =:= 'Additional-Area' andalso Type =:= 'Grouped')
+->
+    location;
+slg_sensitivity(opendsc_slg_r19, _, _, _, _, _) ->
+    public.
+
 sensitivity(1, undefined, 'User-Name', 'UTF8String') -> subscriber_id;
 sensitivity(33, undefined, 'Proxy-State', 'OctetString') -> profile;
 sensitivity(263, undefined, 'Session-Id', 'UTF8String') -> public;

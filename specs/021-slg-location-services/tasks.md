@@ -17,10 +17,10 @@ delivery tasks.
 
 ## Phase 1: Setup
 
-- [ ] T001 Complete the TS 29.172 V19.0.0 traceability matrix in `specs/021-slg-location-services/research.md` for PLR/PLA and LRR/LRA command grammar, AVP codes, Vendor-Id 10415, M/V flags, cardinalities, grouped structure, conditional rules and TS 23.271 stage-2 flows.
-- [ ] T002 Add the reviewed SLg source dictionary `dia/ts29172_slg_r19.dia` with Application-Id 16777255, Vendor-Id 10415, commands 8388620 and 8388621, and only standards-compatible shared 3GPP AVPs.
-- [ ] T003 Add `scripts/gen_slg_r19.escript` to generate and load `generated/slg_r19/opendsc_slg_r19.erl` and explicit inherited dictionaries with OTP 29.1.2 `indirect_inherits`, failing clearly on compiler or load errors.
-- [ ] T004 Update `rebar.config` to register `generated/slg_r19/`, the F21 generation pre-hook, and the generated-module coverage/Dialyzer exclusions required by repository policy.
+- [X] T001 Complete the TS 29.172 V19.0.0 traceability matrix in `specs/021-slg-location-services/research.md` for PLR/PLA and LRR/LRA command grammar, AVP codes, Vendor-Id 10415, M/V flags, cardinalities, grouped structure, conditional rules and TS 23.271 stage-2 flows.
+- [X] T002 Add the reviewed SLg source dictionary `dia/ts29172_slg_r19.dia` with Application-Id 16777255, Vendor-Id 10415, commands 8388620 and 8388621, and only standards-compatible shared 3GPP AVPs.
+- [X] T003 Add `scripts/gen_slg_r19.escript` to generate and load `generated/slg_r19/opendsc_slg_r19.erl` and explicit inherited dictionaries with OTP 29.1.2 `indirect_inherits`, failing clearly on compiler or load errors.
+- [X] T004 Update `rebar.config` to register `generated/slg_r19/`, the F21 generation pre-hook, and the generated-module coverage/Dialyzer exclusions required by repository policy.
 
 ## Phase 2: Foundational
 
@@ -29,14 +29,14 @@ and privacy classification required before any role-specific story.
 
 **CRITICAL**: No user-story implementation begins until this phase passes.
 
-- [ ] T005 [P] Add failing dictionary/round-trip tests in `test/diameter/opendsc_slg_dictionary_tests.erl` for Application-Id 16777255, Vendor-Id 10415, PLR/PLA 8388620, LRR/LRA 8388621, inherited AVP metadata and reviewed optional AVPs.
-- [ ] T006 [P] Add synthetic OTP GMLC/MME peer helpers in `test/diameter/opendsc_slg_peer.erl`, with unique synthetic identity/location markers, direct target counters and relay/proxy service callbacks.
-- [ ] T007 [P] Add failing request/answer grammar and failure tests in `test/diameter/opendsc_slg_validation_tests.erl` and `test/diameter/opendsc_slg_validation_prop_tests.erl` for missing, duplicate, malformed, unsupported-mandatory and duplicate-AVP cases.
-- [ ] T008 Implement and document `src/diameter/opendsc_slg_validation.erl` for reviewed PLR/PLA and LRR/LRA request/answer envelopes, result/experimental-result rules and mandatory AVP failures.
-- [ ] T009 Dispatch Application-Id 16777255 through SLg validation in `src/diameter/opendsc_diameter_cb.erl` before routing or backend delivery, preserving existing S6a/S13 behavior.
-- [ ] T010 [P] Add F21 sensitivity cases to `test/observability/opendsc_capture_redactor_tests.erl` for Location-Estimate, Velocity-Estimate, ECGI, cell/area identities, IMSI, MSISDN and IMEI in masked and identifier-only capture modes.
-- [ ] T011 Extend `src/capture/opendsc_capture_redactor.erl` to classify reviewed SLg location AVPs as `location`, subscriber identities as `subscriber_identifier`, and never reveal location values in any capture mode.
-- [ ] T012 [P] Add failing denied-fixed-destination routing tests in `test/routing/opendsc_slg_routing_tests.erl` asserting PLR/LRR never use an intermediate peer or a differently named MME/GMLC.
+- [X] T005 [P] Add failing dictionary/round-trip tests in `test/diameter/opendsc_slg_dictionary_tests.erl` for Application-Id 16777255, Vendor-Id 10415, PLR/PLA 8388620, LRR/LRA 8388621, inherited AVP metadata and reviewed optional AVPs.
+- [X] T006 [P] Add synthetic OTP GMLC/MME peer helpers in `test/diameter/opendsc_slg_peer.erl`, with unique synthetic identity/location markers, direct target counters and relay/proxy service callbacks.
+- [X] T007 [P] Add failing request/answer grammar and failure tests in `test/diameter/opendsc_slg_validation_tests.erl` and `test/diameter/opendsc_slg_validation_prop_tests.erl` for missing, duplicate, malformed, unsupported-mandatory and duplicate-AVP cases.
+- [X] T008 Implement and document `src/diameter/opendsc_slg_validation.erl` for reviewed PLR/PLA and LRR/LRA request/answer envelopes, result/experimental-result rules and mandatory AVP failures.
+- [X] T009 Dispatch Application-Id 16777255 through SLg validation in `src/diameter/opendsc_diameter_cb.erl` before routing or backend delivery, preserving existing S6a/S13 behavior.
+- [X] T010 [P] Add F21 sensitivity cases to `test/observability/opendsc_capture_redactor_tests.erl` for Location-Estimate, Velocity-Estimate, ECGI, cell/area identities, IMSI, MSISDN and IMEI in masked and identifier-only capture modes.
+- [X] T011 Extend `src/capture/opendsc_capture_redactor.erl` to classify reviewed SLg location AVPs as `location`, subscriber identities as `subscriber_identifier`, and never reveal location values in any capture mode.
+- [X] T012 [P] Add failing denied-fixed-destination routing tests in `test/routing/opendsc_slg_routing_tests.erl` asserting PLR/LRR never use an intermediate peer or a differently named MME/GMLC.
 
 **Checkpoint**: Dictionary metadata, PLR/LRR packet fixtures, validation,
 fixed-destination routing and privacy classifications are ready.
@@ -53,15 +53,15 @@ forbidden MMEs.
 
 ### Tests first
 
-- [ ] T013 [P] [US1] Add failing relay/proxy loopback cases in `test/diameter/opendsc_slg_SUITE.erl` for valid PLR/PLA, correlated answers, role-preserved AVPs and direct named-MME delivery.
-- [ ] T014 [P] [US1] Add PLR negative-target cases to `test/diameter/opendsc_slg_SUITE.erl` for denied, malformed, missing-destination, unreachable named MME and no-intermediate-fallback behavior.
-- [ ] T015 [P] [US1] Add F6 precedence and direct-host cases to `test/routing/opendsc_slg_routing_tests.erl` proving SLg Application-Id routes, named-host selection and no alternate MME candidate.
+- [X] T013 [P] [US1] Add failing relay/proxy loopback cases in `test/diameter/opendsc_slg_SUITE.erl` for valid PLR/PLA, correlated answers, role-preserved AVPs and direct named-MME delivery.
+- [X] T014 [P] [US1] Add PLR negative-target cases to `test/diameter/opendsc_slg_SUITE.erl` for denied, malformed, missing-destination, unreachable named MME and no-intermediate-fallback behavior.
+- [X] T015 [P] [US1] Add F6 precedence and direct-host cases to `test/routing/opendsc_slg_routing_tests.erl` proving SLg Application-Id routes, named-host selection and no alternate MME candidate.
 
 ### Implementation
 
-- [ ] T016 [US1] Register the SLg application and relay/proxy capabilities in `src/diameter/opendsc_service.erl` and existing F10 application mapping in `src/config/opendsc_config_schema.erl`, without changing S6a/S13 mappings.
-- [ ] T017 [US1] Add direct named-MME PLR selection to `src/diameter/opendsc_diameter_cb.erl` and `src/routing/opendsc_routing.erl`, rejecting missing direct eligible peers without selecting another MME.
-- [ ] T018 [US1] Correlate valid PLA answers and reject malformed or late answers in `src/diameter/opendsc_diameter_cb.erl` using `src/diameter/opendsc_slg_validation.erl` and existing failure events.
+- [X] T016 [US1] Register the SLg application and relay/proxy capabilities in `src/diameter/opendsc_service.erl` and existing F10 application mapping in `src/config/opendsc_config_schema.erl`, without changing S6a/S13 mappings.
+- [X] T017 [US1] Add direct named-MME PLR selection to `src/diameter/opendsc_diameter_cb.erl` and `src/routing/opendsc_routing.erl`, rejecting missing direct eligible peers without selecting another MME.
+- [X] T018 [US1] Correlate valid PLA answers and reject malformed or late answers in `src/diameter/opendsc_diameter_cb.erl` using `src/diameter/opendsc_slg_validation.erl` and existing failure events.
 
 **Checkpoint**: US1 is independently functional when the synthetic GMLC
 receives one correlated PLA and every forbidden or malformed target counter
@@ -78,15 +78,15 @@ destinations fail without fallback.
 
 ### Tests first
 
-- [ ] T019 [P] [US2] Add failing relay/proxy loopback cases to `test/diameter/opendsc_slg_SUITE.erl` for valid LRR/LRA, named Destination-Host preservation and correlated answers.
-- [ ] T020 [P] [US2] Add forbidden-destination cases to `test/diameter/opendsc_slg_SUITE.erl` for missing Destination-Host, unauthorized GMLC, unavailable named GMLC and differently addressed GMLC peers.
-- [ ] T021 [P] [US2] Add fixed-destination route-plan cases to `test/routing/opendsc_slg_routing_tests.erl` proving LRR cannot fall back to another GMLC or pass through an intermediate peer.
+- [X] T019 [P] [US2] Add failing relay/proxy loopback cases to `test/diameter/opendsc_slg_SUITE.erl` for valid LRR/LRA, named Destination-Host preservation and correlated answers.
+- [X] T020 [P] [US2] Add forbidden-destination cases to `test/diameter/opendsc_slg_SUITE.erl` for missing Destination-Host, unauthorized GMLC, unavailable named GMLC and differently addressed GMLC peers.
+- [X] T021 [P] [US2] Add fixed-destination route-plan cases to `test/routing/opendsc_slg_routing_tests.erl` proving LRR cannot fall back to another GMLC or pass through an intermediate peer.
 
 ### Implementation
 
-- [ ] T022 [US2] Add named-GMLC LRR selection and fixed-destination enforcement to `src/routing/opendsc_routing.erl` and `src/diameter/opendsc_diameter_cb.erl`.
-- [ ] T023 [US2] Correlate valid LRA answers and discard malformed, late or uncorrelated answers in `src/diameter/opendsc_diameter_cb.erl` with standards-valid failure outcomes.
-- [ ] T024 [US2] Reuse existing bounded routing and validation events in `src/logging/opendsc_log_events.erl` and `src/diameter/opendsc_diameter_cb.erl`; add no F21-specific event or alarm.
+- [X] T022 [US2] Add named-GMLC LRR selection and fixed-destination enforcement to `src/routing/opendsc_routing.erl` and `src/diameter/opendsc_diameter_cb.erl`.
+- [X] T023 [US2] Correlate valid LRA answers and discard malformed, late or uncorrelated answers in `src/diameter/opendsc_diameter_cb.erl` with standards-valid failure outcomes.
+- [X] T024 [US2] Reuse existing bounded routing and validation events in `src/logging/opendsc_log_events.erl` and `src/diameter/opendsc_diameter_cb.erl`; add no F21-specific event or alarm.
 
 **Checkpoint**: US2 is independently functional when only the named GMLC
 receives LRR and the MME receives a correlated LRA or explicit failure.
@@ -102,16 +102,16 @@ and duplicate-store failures return no success-shaped response.
 
 ### Tests first
 
-- [ ] T025 [P] [US3] Add failing middleware loopback cases to `test/diameter/opendsc_slg_backend_SUITE.erl` for backend answers, backend-originated PLR/LRR, correlation and direct named destinations.
-- [ ] T026 [P] [US3] Add backend failure cases to `test/diameter/opendsc_slg_backend_tests.erl` for crash, timeout, invalid answer, full duplicate store and forbidden local binding.
-- [ ] T027 [P] [US3] Create `test/diameter/opendsc_slg_backend_fixture.erl` implementing the F13 backend behavior with controlled valid, failure, timeout and invalid-answer outcomes and no location-state storage.
+- [X] T025 [P] [US3] Add failing middleware loopback cases to `test/diameter/opendsc_slg_backend_SUITE.erl` for backend answers, backend-originated PLR/LRR, correlation and direct named destinations.
+- [X] T026 [P] [US3] Add backend failure cases to `test/diameter/opendsc_slg_backend_tests.erl` for crash, timeout, invalid answer, full duplicate store and forbidden local binding.
+- [X] T027 [P] [US3] Create `test/diameter/opendsc_slg_backend_fixture.erl` implementing the F13 backend behavior with controlled valid, failure, timeout and invalid-answer outcomes and no location-state storage.
 
 ### Implementation
 
-- [ ] T028 [US3] Add SLg application answer validation and backend-originated correlation in `src/diameter/opendsc_backend_dispatch.erl`, preserving existing F13 3004/5012 and crash/deadline outcomes.
-- [ ] T029 [US3] Integrate local SLg bindings and `opendsc:request/5` originations with `src/diameter/opendsc_diameter_cb.erl` and the existing F13 binding model.
-- [ ] T030 [US3] Ensure backend-originated PLR/LRR remain subject to authorization and direct named-destination rules in `src/routing/opendsc_routing.erl` and `src/diameter/opendsc_diameter_cb.erl`.
-- [ ] T031 [US3] Run US3 loopback and existing F13 backend/duplicate regressions, proving no F21 location or recipient state is retained.
+- [X] T028 [US3] Add SLg application answer validation and backend-originated correlation in `src/diameter/opendsc_backend_dispatch.erl`, preserving existing F13 3004/5012 and crash/deadline outcomes.
+- [X] T029 [US3] Integrate local SLg bindings and `opendsc:request/5` originations with `src/diameter/opendsc_diameter_cb.erl` and the existing F13 binding model.
+- [X] T030 [US3] Ensure backend-originated PLR/LRR remain subject to authorization and direct named-destination rules in `src/routing/opendsc_routing.erl` and `src/diameter/opendsc_diameter_cb.erl`.
+- [X] T031 [US3] Run US3 loopback and existing F13 backend/duplicate regressions, proving no F21 location or recipient state is retained.
 
 **Checkpoint**: US3 is independently functional when local delivery and
 backend originations complete with correlated answers or explicit failures.
@@ -128,14 +128,14 @@ not persisted.
 
 ### Tests first
 
-- [ ] T032 [P] [US4] Add failing privacy cases to `test/diameter/opendsc_slg_privacy_tests.erl` for grouped location AVPs, unknown/malformed AVPs, location fail-closed behavior and identifier-only capture exceptions.
-- [ ] T033 [P] [US4] Add real persisted-capture and diagnostic cases to `test/diameter/opendsc_slg_privacy_SUITE.erl`, using the F17 provider and inspecting logs, traces, metrics, exports and pcapng bytes in both capture modes.
+- [X] T032 [P] [US4] Add failing privacy cases to `test/diameter/opendsc_slg_privacy_tests.erl` for grouped location AVPs, unknown/malformed AVPs, location fail-closed behavior and identifier-only capture exceptions.
+- [X] T033 [P] [US4] Add real persisted-capture and diagnostic cases to `test/diameter/opendsc_slg_privacy_SUITE.erl`, using the F17 provider and inspecting logs, traces, metrics, exports and pcapng bytes in both capture modes.
 
 ### Implementation
 
-- [ ] T034 [US4] Complete the reviewed SLg AVP sensitivity inventory in `src/capture/opendsc_capture_redactor.erl`, including grouped and inherited location/cell identities and identifier-only handling.
-- [ ] T035 [US4] Prevent F21 AVP values, location estimates and message payloads from entering events, spans or metric labels in `src/logging/opendsc_log_events.erl`, `src/logging/opendsc_log.erl` and `src/diameter/opendsc_diameter_cb.erl`.
-- [ ] T036 [US4] Run real F17 privacy/capture suites and fail closed for unavailable provider, capture, trace or inspection evidence; do not replace the provider with a mock.
+- [X] T034 [US4] Complete the reviewed SLg AVP sensitivity inventory in `src/capture/opendsc_capture_redactor.erl`, including grouped and inherited location/cell identities and identifier-only handling.
+- [X] T035 [US4] Prevent F21 AVP values, location estimates and message payloads from entering events, spans or metric labels in `src/logging/opendsc_log_events.erl`, `src/logging/opendsc_log.erl` and `src/diameter/opendsc_diameter_cb.erl`.
+- [X] T036 [US4] Run real F17 privacy/capture suites and fail closed for unavailable provider, capture, trace or inspection evidence; do not replace the provider with a mock.
 
 **Checkpoint**: US4 is independently functional when all persisted
 diagnostic artifacts exclude location and payload markers and malformed
@@ -143,11 +143,11 @@ location content is not persisted raw.
 
 ## Phase 7: Polish and Cross-Cutting Delivery
 
-- [ ] T037 [P] Update `docs/configuration.md` only for the existing SLg `application_modules`, route, authorization and backend-binding controls; add no F21-specific setting or key.
-- [ ] T038 [P] Update `docs/security/threat-model.md` for SLg location/privacy exposure and fixed-destination authorization behavior.
-- [ ] T039 [P] Update `docs/increments/F21.md` and `specs/021-slg-location-services/quickstart.md` with implementation selectors, verified dictionary metadata, backend setup and real privacy evidence commands.
-- [ ] T040 [P] Update `README.md`, `CHANGELOG.md`, and `docs/project-plan.md` feature status only after F21 behavior is delivered and verified; preserve validated coverage/T051 wording.
-- [ ] T041 [P] Run `rebar3 fmt --check`, `rebar3 compile`, `rebar3 xref`, focused F21 EUnit/CT suites and existing F6/S6a/S13/F13 regressions on OTP 29.1.2.
+- [X] T037 [P] Update `docs/configuration.md` only for the existing SLg `application_modules`, route, authorization and backend-binding controls; add no F21-specific setting or key.
+- [X] T038 [P] Update `docs/security/threat-model.md` for SLg location/privacy exposure and fixed-destination authorization behavior.
+- [X] T039 [P] Update `docs/increments/F21.md` and `specs/021-slg-location-services/quickstart.md` with implementation selectors, verified dictionary metadata, backend setup and real privacy evidence commands.
+- [X] T040 [P] Update `README.md`, `CHANGELOG.md`, and `docs/project-plan.md` feature status only after F21 behavior is delivered and verified; preserve validated coverage/T051 wording.
+- [X] T041 [P] Run `rebar3 fmt --check`, `rebar3 compile`, `rebar3 xref`, focused F21 EUnit/CT suites and existing F6/S6a/S13/F13 regressions on OTP 29.1.2.
 - [ ] T042 Run the supported Linux fast-tier sequence and record focused story evidence plus any unmet F12/F13/F17 dependency gate; do not mark F21 accepted until the relevant gates pass.
 
 ## Dependencies and Execution Order

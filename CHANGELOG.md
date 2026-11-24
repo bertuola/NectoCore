@@ -36,6 +36,12 @@ increment is planned to increase the minor version.
   and synthetic Sh peer/backend fixtures. Focused relay/proxy/middleware and
   persisted-capture checks pass; ordered and independent prerequisite
   acceptance remain open. F20 is not accepted or deployable.
+- F21 SLg location-services implementation in progress: reviewed Release 19
+  dictionary, PLR/PLA and LRR/LRA relay/proxy and middleware paths, direct
+  named-destination enforcement, and location/subscriber privacy redaction.
+  Focused synthetic peer, backend, and persisted-capture checks pass;
+  prerequisite and supported-Linux acceptance gates remain open. F21 is not
+  accepted or deployable.
 - F18 S13/S13' equipment-check work in progress: separate S13 dictionary,
   relay/proxy paths, synthetic in-node EIR backend and mandatory ECR capture
   redaction in masked and generally-unmasked modes. Focused synthetic privacy

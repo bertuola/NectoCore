@@ -375,6 +375,108 @@ sh_reviewed_optional_data_is_protected_in_both_modes_test() ->
         )
     end).
 
+slg_location_and_subscriber_markers_follow_capture_policy_test() ->
+    with_diameter(fun() ->
+        ImA = <<"001010123456789">>,
+        Msisdn = <<"15551234567">>,
+        Imei = <<"356789012345678">>,
+        Area = grouped(2535, [
+            avp(2536, <<1:32>>),
+            avp(2537, <<"synthetic-area-marker">>)
+        ]),
+        AreaDefinition = grouped(2534, [Area]),
+        AreaEvent = grouped(2533, [AreaDefinition]),
+        MotionEvent = grouped(2559, [
+            avp(2560, <<16#A1, 16#B2, 16#C3, 7>>),
+            avp(2561, <<16#A1, 16#B2, 16#C3, 8>>),
+            avp(2562, <<16#A1, 16#B2, 16#C3, 9>>),
+            avp(2563, <<16#A1, 16#B2, 16#C3, 10>>),
+            avp(2564, <<16#A1, 16#B2, 16#C3, 11>>)
+        ]),
+        Plr = slg_request_wire([
+            avp(1, ImA),
+            avp(701, Msisdn),
+            avp(1402, Imei),
+            AreaEvent,
+            MotionEvent
+        ]),
+        CellInfo = grouped(2552, [
+            avp(2517, <<"synthetic-nested-ecgi-marker">>),
+            avp(2553, <<7:32>>)
+        ]),
+        Pla = slg_answer_wire([
+            avp(1242, <<"synthetic-location-estimate">>),
+            avp(2515, <<"synthetic-velocity-estimate">>),
+            avp(2517, <<"synthetic-ecgi-marker">>),
+            avp(1604, <<"synthetic-cell-global-marker">>),
+            avp(1607, <<"synthetic-service-area-marker">>),
+            avp(2556, <<"synthetic-civic-address">>),
+            CellInfo
+        ]),
+        ?assertMatch(#diameter_packet{errors = []}, diameter_codec:decode(opendsc_slg_r19, Plr)),
+        ?assertMatch(#diameter_packet{errors = []}, diameter_codec:decode(opendsc_slg_r19, Pla)),
+        lists:foreach(
+            fun(Mode) ->
+                {ok, RedactedRequest} =
+                    opendsc_capture_redactor:redact(opendsc_slg_r19, Plr, Mode),
+                {ok, RedactedAnswer} =
+                    opendsc_capture_redactor:redact(opendsc_slg_r19, Pla, Mode),
+                ?assertEqual(byte_size(Plr), byte_size(RedactedRequest)),
+                ?assertEqual(byte_size(Pla), byte_size(RedactedAnswer)),
+                ?assertMatch(
+                    #diameter_packet{errors = []},
+                    diameter_codec:decode(opendsc_slg_r19, RedactedRequest)
+                ),
+                ?assertMatch(
+                    #diameter_packet{errors = []},
+                    diameter_codec:decode(opendsc_slg_r19, RedactedAnswer)
+                ),
+                lists:foreach(
+                    fun(Marker) ->
+                        ?assertEqual(
+                            {Marker, nomatch}, {Marker, binary:match(RedactedRequest, Marker)}
+                        ),
+                        ?assertEqual(
+                            {Marker, nomatch}, {Marker, binary:match(RedactedAnswer, Marker)}
+                        )
+                    end,
+                    [
+                        <<"synthetic-area-marker">>,
+                        <<"synthetic-location-estimate">>,
+                        <<"synthetic-velocity-estimate">>,
+                        <<"synthetic-ecgi-marker">>,
+                        <<"synthetic-nested-ecgi-marker">>,
+                        <<"synthetic-cell-global-marker">>,
+                        <<"synthetic-service-area-marker">>,
+                        <<"synthetic-civic-address">>,
+                        <<16#A1, 16#B2, 16#C3, 7>>,
+                        <<16#A1, 16#B2, 16#C3, 8>>,
+                        <<16#A1, 16#B2, 16#C3, 9>>,
+                        <<16#A1, 16#B2, 16#C3, 10>>,
+                        <<16#A1, 16#B2, 16#C3, 11>>
+                    ]
+                ),
+                case Mode of
+                    masked ->
+                        lists:foreach(
+                            fun(Marker) ->
+                                ?assertEqual(nomatch, binary:match(RedactedRequest, Marker))
+                            end,
+                            [ImA, Msisdn, Imei]
+                        );
+                    unmasked_subscriber_ids ->
+                        lists:foreach(
+                            fun(Marker) ->
+                                ?assertNotEqual(nomatch, binary:match(RedactedRequest, Marker))
+                            end,
+                            [ImA, Msisdn, Imei]
+                        )
+                end
+            end,
+            [masked, unmasked_subscriber_ids]
+        )
+    end).
+
 sh_pnr_wire(IdentityCode, Identifier, Extra) ->
     Header = (header(309, true))#diameter_header{application_id = 16777217},
     App = #diameter_avp{
@@ -435,6 +537,55 @@ ulr_wire(UserName, Extra) ->
         ] ++ Extra,
     #diameter_packet{bin = Wire, errors = []} =
         diameter_codec:encode(opendsc_s6a, [Header | Avps]),
+    Wire.
+
+slg_request_wire(Extra) ->
+    Header = #diameter_header{
+        version = 1,
+        application_id = 16777255,
+        cmd_code = 8388620,
+        hop_by_hop_id = 1,
+        end_to_end_id = 2,
+        is_request = true,
+        is_proxiable = true
+    },
+    ClientName = grouped(2501, [avp(1238, <<"synthetic-gmlc">>)]),
+    Avps =
+        [
+            avp(263, <<"gmlc.example.net;slg;capture">>),
+            avp(277, <<1:32>>),
+            avp(264, <<"gmlc.example.net">>),
+            avp(296, <<"example.net">>),
+            #diameter_avp{code = 293, vendor_id = undefined, data = <<"mme.example.net">>},
+            avp(283, <<"example.net">>),
+            avp(2500, <<0:32>>),
+            ClientName,
+            avp(1241, <<0:32>>)
+        ] ++ Extra,
+    #diameter_packet{bin = Wire, errors = []} =
+        diameter_codec:encode(opendsc_slg_r19, [Header | Avps]),
+    Wire.
+
+slg_answer_wire(Extra) ->
+    Header = #diameter_header{
+        version = 1,
+        application_id = 16777255,
+        cmd_code = 8388620,
+        hop_by_hop_id = 1,
+        end_to_end_id = 2,
+        is_request = false,
+        is_proxiable = true
+    },
+    Avps =
+        [
+            avp(263, <<"gmlc.example.net;slg;capture">>),
+            avp(277, <<1:32>>),
+            avp(264, <<"mme.example.net">>),
+            avp(296, <<"example.net">>),
+            avp(268, <<2001:32>>)
+        ] ++ Extra,
+    #diameter_packet{bin = Wire, errors = []} =
+        diameter_codec:encode(opendsc_slg_r19, [Header | Avps]),
     Wire.
 
 header(Command, IsRequest) ->
@@ -504,6 +655,7 @@ vendor_id(Code) when
     Code =:= 264;
     Code =:= 268;
     Code =:= 277;
+    Code =:= 293;
     Code =:= 283;
     Code =:= 296
 ->
