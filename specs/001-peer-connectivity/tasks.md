@@ -7,7 +7,7 @@
 
 **Status**: Implementation/local acceptance complete; T051 completed on
 2026-11-09 on Linux with OTP 29.1.2.
-Current progress: **58 completed, 0 skipped, 0 pending tasks**. Latest validation: **41 EUnit,
+Current progress: **63 completed, 0 skipped, 0 pending tasks**. Recorded full validation: **41 EUnit,
 99 Common Test, 91% combined coverage**, static checks and rebuilt packaged wire/file
 smoke. Compatibility, delayed/reordered terminal cleanup, crash/restart and multi-peer
 public/direct shutdown deadline/envelope gates pass in both IP families.
@@ -303,7 +303,8 @@ Do not merge/tag/claim completion merely because the task list exists.
 ### Summary
 
 Original 52 tasks: Setup 3, Foundation 12, US1 6, US2 6, US3 7, US4 7, US5 6, Polish 5.
-Convergence adds six tasks, for 58 total; all 58 are now completed.
+Phases 9 and 10 add six convergence tasks, for 58; Phase 11 adds T059 for the
+2026-11-23 Application-Id alias clarification, for 59 completed tasks.
 14 tasks have `[P]` markers in seven independent pairs. All story tasks have
 their `[USn]` label; every task has a sequential ID, checkbox and exact file paths.
 
@@ -340,3 +341,26 @@ dependency preservation (`PHASE10_PACKAGED_REQUEST_TIMEOUT_STOP_OK`).
 The user confirmed valid-request 3002 with mandatory protocol errors preserved;
 the specification and related contracts record this boundary. T051 remained skipped
 at the time of this 2026-11-02 validation; it was completed on 2026-11-09.
+
+## Phase 11: Convergence
+
+- [X] T059 Normalize F1 peer `advertised_applications` in `src/config/opendsc_config_schema.erl`: accept case-insensitive `cx`, `sh`, `s6a`/`s6d`, and `s13` aliases, decimal strings, and legacy numeric IDs; normalize before duplicate/proxy validation, reject unknown/out-of-range or field-inappropriate values, and keep Relay distinct from application-specific lists. Add regression coverage in `test/config/opendsc_advertised_applications_tests.erl` and align schema documentation in `src/diameter/opendsc_service.erl` and `docs/configuration.md` per FR-022. Focused configuration EUnit passes 70/70, including alias and numeric normalization.
+
+Pre-Phase-12 snapshot (superseded by T060/T061 below): `escript scripts/check_otp.escript`, formatting and
+compilation pass. F1 peer plus compatibility Common Test reports 103 passed,
+2 failed and 1 skipped; both failures are `management_peer_views` variants
+returning `audit_unavailable` while directly provisioning an administrator.
+`rebar3 xref` fails because ignored `generated/sh_r19/opendsc_sh_r19.erl`
+calls missing `ts29229_cx:avp_header/1`; the full docs suite also encounters
+untracked SLG/SLH generated modules absent from its source inventory. The
+targeted alias EUnit passes 5/5.
+
+## Phase 12: Convergence
+
+- [X] T060 Restore the SC-008/T050 Common Test gate: seed the F15 peer-view test administrator in the test configuration and perform mutations through audited `opendsc_config:command/2`; run the management-view cases from `opendsc_f15_management_SUITE` rather than the F1 suite. The F1 peer suite passes 81 tests with one Windows-only skip; the F15 suite passes 2/2 (partial).
+- [X] T061 Resolve the SC-008/T001/T050 xref failure: generate the inherited `ts29229_cx` dictionary into the existing `generated/cx_r19` source directory and remove the duplicate test-fixture source directory/hook. Pinned compile and `rebar3 xref` pass without new xref exclusions (partial).
+- [X] T062 Keep the F15 peer-view acceptance cases out of the F1 suite and render registered negotiated Application-Ids as lowercase aliases (`s6a` canonical for S6a/S6d); preserve unknown IDs numerically. The F15 suite verifies Relay, Cx, Sh, S6a, S13 and an unknown ID in both IP families (unrequested).
+
+## Phase 13: Convergence
+
+- [X] T063 Reconcile current F1 completion summaries per T052/SC-008: update the task and quickstart progress counts to reflect all 63 completed tasks, and distinguish retained Phase 11 validation results from the resolved Phase 12 follow-up so current status is unambiguous (partial).

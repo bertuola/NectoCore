@@ -6,9 +6,11 @@ main([]) ->
     try
         Out = filename:join(["generated", "sh_r19"]),
         Temp = filename:join(["generated", ".sh_inherited"]),
+        CxOut = filename:join(["generated", "cx_r19"]),
         ok = filelib:ensure_dir(filename:join(Out, "owner")),
         ok = filelib:ensure_dir(filename:join(Temp, "owner")),
-        load_inherited_dictionaries(Temp),
+        ok = filelib:ensure_dir(filename:join(CxOut, "owner")),
+        load_inherited_dictionaries(Temp, CxOut),
         case diameter_make:codec(
             filename:join(["dia", "ts29329_sh.dia"]),
             [{outdir, Out}, {name, "opendsc_sh_r19"}, {prefix, "opendsc_sh_r19"}]
@@ -23,7 +25,7 @@ main([]) ->
         lists:foreach(fun application:stop/1, lists:reverse(Started))
     end.
 
-load_inherited_dictionaries(Out) ->
+load_inherited_dictionaries(Temp, CxOut) ->
     Files = [
         "dia/rfc7683_oc.dia",
         "dia/rfc7944.dia",
@@ -33,14 +35,19 @@ load_inherited_dictionaries(Out) ->
     ],
     lists:foreach(
         fun(File) ->
-            case diameter_make:codec(File, [{outdir, Out}, indirect_inherits]) of
+            OutputDir =
+                case File of
+                    "dia/ts29229_cx.dia" -> CxOut;
+                    _ -> Temp
+                end,
+            case diameter_make:codec(File, [{outdir, OutputDir}, indirect_inherits]) of
                 ok ->
                     ModuleName =
                         case File of
                             "dia/ts29229_cx.dia" -> "ts29229_cx";
                             _ -> filename:basename(File, ".dia")
                         end,
-                    load_generated_dictionary(ModuleName, Out);
+                    load_generated_dictionary(ModuleName, OutputDir);
                 Error ->
                     io:format(standard_error, "Sh inherited dictionary failed (~ts): ~tp~n",
                               [File, Error]),

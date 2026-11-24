@@ -164,8 +164,9 @@ missing services/registry return `unavailable`, never fabricated disconnected
 peers. This is an observation, not a connection reservation. Each public owner
 call has its normal bounded timeout; adapters must also bound their whole call.
 A connected peer also reports `negotiated_applications` (`local`, `remote`
-and `common` Application-Id lists from its CER/CEA exchange); no other
-capability field is exposed.
+and `common` values from its CER/CEA exchange). Registered Application-Ids
+are rendered as lowercase aliases (`s6d` uses `s6a`); unknown ids remain
+numeric. No other capability field is exposed.
 No token, socket, owner PID or protocol payload is exposed.
 Introduced in 0.1.0. F15 addition.
 """.
@@ -304,7 +305,10 @@ collect_peer_views(Sources) ->
                         {ok, Views} ->
                             case {peer_view_sources(), opendsc_config:snapshot()} of
                                 {Sources, {ok, #{version := Version}}} ->
-                                    {ok, #{version => Version, items => Views}};
+                                    {ok, #{
+                                        version => Version,
+                                        items => [peer_view_aliases(View) || View <- Views]
+                                    }};
                                 _ ->
                                     {error, configuration_changed}
                             end;
@@ -317,6 +321,29 @@ collect_peer_views(Sources) ->
         {error, _} = Error ->
             Error
     end.
+
+peer_view_aliases(#{negotiated_applications := Applications} = View) ->
+    View#{
+        negotiated_applications := maps:map(
+            fun(_Direction, Ids) -> [peer_application_alias(Id) || Id <- Ids] end,
+            Applications
+        )
+    };
+peer_view_aliases(View) ->
+    View.
+
+peer_application_alias(16#FFFFFFFF) ->
+    <<"relay">>;
+peer_application_alias(16777216) ->
+    <<"cx">>;
+peer_application_alias(16777217) ->
+    <<"sh">>;
+peer_application_alias(16777251) ->
+    <<"s6a">>;
+peer_application_alias(16777252) ->
+    <<"s13">>;
+peer_application_alias(Id) when is_integer(Id), Id >= 0, Id =< 16#FFFFFFFF ->
+    Id.
 
 -doc """
 Read the dedicated persistent audit journal with bounded `limit`, opaque

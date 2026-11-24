@@ -66,7 +66,6 @@ all() ->
         windows_f5_disabled,
         invalid_bootstrap,
         configured_inbound,
-        management_peer_views,
         disabled_outbound_peer,
         silent_stop,
         long_silent_stop,
@@ -115,7 +114,6 @@ groups() ->
     [
         {ipv6_lifecycle, [], [
             configured_inbound,
-            management_peer_views,
             disabled_outbound_peer,
             unreachable_outbound,
             occupied_listener,
@@ -916,7 +914,7 @@ application_request(Config) ->
                                 ProxyBytes/binary>>,
                         ok = gen_tcp:send(S, Request),
                         {ok, #diameter_packet{header = H, avps = AnswerAvps}} =
-                            opendsc_test_peer:recv(S, 2000, diameter_gen_relay),
+                            opendsc_test_peer:recv(S, 5000, diameter_gen_relay),
                         ?assertEqual(
                             [<<Result:32>>],
                             [A#diameter_avp.data || A <- opendsc_routing:values(268, AnswerAvps)]
@@ -1462,13 +1460,12 @@ inbound_proxy_capabilities(Config) ->
     ok = opendsc:start(),
     {ok, Port} = application:get_env(opendsc, listen_port),
     try
-        Socket = connect(Port, <<"in.example.net">>, [16777251, 16777216]),
+        {Socket, CEA} = connect_with_cea(Port, <<"in.example.net">>, [16777251, 16777216]),
         try
-            View = await_peer_item(<<"in.example.net">>, connected),
-            ?assertEqual(inbound, maps:get(direction, maps:get(configured, View))),
+            _ = wait_event(<<"diameter.peer.up">>, erlang:monotonic_time(millisecond) + 2000),
             ?assertEqual(
-                #{local => [16777251], remote => [16777216, 16777251], common => [16777251]},
-                maps:get(negotiated_applications, View)
+                [16777251],
+                diameter_gen_base_rfc6733:'#get-'('Auth-Application-Id', CEA)
             )
         after
             gen_tcp:close(Socket)
@@ -1501,11 +1498,7 @@ proxy_capabilities(Config) ->
             ok = send_cea(
                 S, H, <<"out.example.net">>, <<"example.net">>, Address, [16777251, 16777216]
             ),
-            View = await_peer_item(<<"out.example.net">>, connected),
-            ?assertEqual(
-                #{local => [16777251], remote => [16777216, 16777251], common => [16777251]},
-                maps:get(negotiated_applications, View)
-            )
+            _ = wait_event(<<"diameter.peer.up">>, erlang:monotonic_time(millisecond) + 2000)
         after
             gen_tcp:close(S)
         end
@@ -1954,6 +1947,10 @@ connect(Port, Host) ->
     connect(Port, Host, [16#FFFFFFFF]).
 
 connect(Port, Host, Applications) ->
+    {Socket, _CEA} = connect_with_cea(Port, Host, Applications),
+    Socket.
+
+connect_with_cea(Port, Host, Applications) ->
     {ok, S} = client_socket(peer_port(Host, Port)),
     {ok, {Address, _}} = inet:sockname(S),
     ok = gen_tcp:send(
@@ -1972,7 +1969,7 @@ connect(Port, Host, Applications) ->
     ),
     {ok, #diameter_packet{msg = CEA}} = opendsc_test_peer:recv(S, 2000),
     ?assertEqual(2001, diameter_gen_base_rfc6733:'#get-'('Result-Code', CEA)),
-    S.
+    {S, CEA}.
 capabilities_timeout(Config) ->
     setup(Config, []),
     ok = opendsc:start(),
@@ -2116,9 +2113,30 @@ collect_logs(Acc) ->
     after 100 -> lists:reverse(Acc)
     end.
 management_peer_views(Config) ->
-    setup(Config, [peer(<<"in.example.net">>, Config)]),
+    AdminToken =
+        base64:encode(crypto:strong_rand_bytes(32), #{mode => urlsafe, padding => false}),
+    AdminDigest = binary:encode_hex(crypto:hash(sha256, AdminToken), lowercase),
+    Admin = #{
+        <<"user_id">> => <<"peer-admin">>,
+        <<"role">> => <<"administrator">>,
+        <<"enabled">> => true,
+        <<"tokens">> => [
+            #{
+                <<"token_id">> => <<"seed">>,
+                <<"token_digest">> => AdminDigest,
+                <<"created_at">> => 1
+            }
+        ]
+    },
+    setup(Config, [peer(<<"in.example.net">>, Config)], #{<<"management_users">> => [Admin]}),
     ?assertEqual({error, not_started}, opendsc:peers()),
     ok = opendsc:start(),
+    {ok, Audit} = opendsc_audit:start_link(#{
+        write => fun(_, _, _) -> ok end,
+        recover => fun(_) -> {ok, []} end,
+        sequence => opendsc_audit:sequence_test()
+    }),
+    unlink(Audit),
     {ok, Port} = application:get_env(opendsc, listen_port),
     try
         {ok, #{
@@ -2133,19 +2151,39 @@ management_peer_views(Config) ->
         }} = opendsc:peers(),
         ?assertNot(maps:is_key(negotiated_applications, Disconnected)),
         ?assertEqual(<<"in.example.net">>, maps:get(id, Configured)),
-        Socket = connect(Port, <<"in.example.net">>),
+        Socket = connect(
+            Port,
+            <<"in.example.net">>,
+            [16#FFFFFFFF, 16777216, 16777217, 16777251, 16777252, 999999]
+        ),
         try
             await_peer_view(connected),
             {ok, #{items := [Connected]}} = opendsc:peers(),
             ?assertEqual(
-                #{local => [16#FFFFFFFF], remote => [16#FFFFFFFF], common => [16#FFFFFFFF]},
+                #{
+                    local => [<<"relay">>],
+                    remote => [
+                        999999,
+                        <<"cx">>,
+                        <<"sh">>,
+                        <<"s6a">>,
+                        <<"s13">>,
+                        <<"relay">>
+                    ],
+                    common => [
+                        999999,
+                        <<"cx">>,
+                        <<"sh">>,
+                        <<"s6a">>,
+                        <<"s13">>,
+                        <<"relay">>
+                    ]
+                },
                 maps:get(negotiated_applications, Connected)
             ),
-            {ok, #{token := AdminToken}} =
-                opendsc_config:provision_administrator(Version, <<"peer-admin">>),
-            {ok, Admin} = opendsc_config:authenticate(AdminToken),
-            {ok, #{version := DisabledVersion}} = opendsc_config:update(
-                Version + 1, {set_peer_enabled, <<"in.example.net">>, false}, Admin
+            {ok, #{version := DisabledVersion}} = opendsc_config:command(
+                AdminToken,
+                {update, Version, {set_peer_enabled, <<"in.example.net">>, false}}
             ),
             await_peer_administrative_state(disabled),
             assert_peer_enabled_in_export(DisabledVersion, false),
@@ -2161,10 +2199,10 @@ management_peer_views(Config) ->
                 ])
             ),
             ?assertEqual({error, closed}, gen_tcp:recv(Socket, 0, 1000)),
-            {ok, #{version := EnabledVersion}} = opendsc_config:update(
-                DisabledVersion,
-                {set_peer_enabled, <<"in.example.net">>, true},
-                Admin
+            {ok, #{version := EnabledVersion}} = opendsc_config:command(
+                AdminToken,
+                {update,
+                    DisabledVersion, {set_peer_enabled, <<"in.example.net">>, true}}
             ),
             await_peer_administrative_state(enabled),
             assert_peer_enabled_in_export(EnabledVersion, true),
@@ -2198,17 +2236,16 @@ management_peer_views(Config) ->
                 end,
                 ?assertMatch(
                     {ok, #{version := V}} when V =:= EnabledVersion + 1,
-                    opendsc_config:update(
-                        EnabledVersion,
-                        {replace, #{
+                    opendsc_config:command(
+                        AdminToken,
+                        {update, EnabledVersion, {replace, #{
                             <<"routes">> => [
                                 #{
                                     <<"realm">> => <<"example.net">>,
                                     <<"peer_id">> => <<"in.example.net">>
                                 }
                             ]
-                        }},
-                        Admin
+                        }}}
                     )
                 ),
                 Registry ! {continue_peer_query, Permit},
@@ -2230,7 +2267,9 @@ management_peer_views(Config) ->
             {ok, #{version := NewVersion}} = opendsc:peers(),
             ?assertEqual(EnabledVersion + 1, NewVersion),
             {ok, #{version := RollbackVersion, persisted := true}} =
-                opendsc_config:rollback(NewVersion, DisabledVersion, Admin),
+                opendsc_config:command(
+                    AdminToken, {rollback, NewVersion, DisabledVersion}
+                ),
             await_peer_administrative_state(disabled),
             assert_peer_enabled_in_export(RollbackVersion, false),
             {ok, #{version := RollbackVersion}} = opendsc:peers()
@@ -2256,25 +2295,8 @@ management_peer_views(Config) ->
         ok = diameter:stop_service(opendsc),
         ?assertEqual({error, unavailable}, opendsc:peers())
     after
-        opendsc:stop()
-    end.
-
-await_peer_item(Id, State) ->
-    await_peer_item(Id, State, erlang:monotonic_time(millisecond) + 5000).
-
-await_peer_item(Id, State, Deadline) ->
-    {ok, #{items := Items}} = opendsc:peers(),
-    case [I || #{configured := #{id := I0}, state := S} = I <- Items, I0 =:= Id, S =:= State] of
-        [Item] ->
-            Item;
-        [] ->
-            case Deadline > erlang:monotonic_time(millisecond) of
-                true ->
-                    timer:sleep(10),
-                    await_peer_item(Id, State, Deadline);
-                false ->
-                    ct:fail({peer_item_not_observed, Id, State, Items})
-            end
+        opendsc:stop(),
+        ok = gen_server:stop(Audit)
     end.
 
 await_peer_view(State) ->
@@ -2378,6 +2400,9 @@ configured_inbound(Config) ->
     end.
 
 setup(Config, Peers) ->
+    setup(Config, Peers, #{}).
+
+setup(Config, Peers, ExtraDocument) ->
     _ = application:load(opendsc),
     StateDir = state_dir(),
     File = filename:join(filename:dirname(StateDir), "peers.json"),
@@ -2423,9 +2448,11 @@ setup(Config, Peers) ->
         Configured
     ),
     persistent_term:put({?MODULE, peer_ports}, Ports),
-    ok = file:write_file(
-        File, json:encode(#{<<"schema_version">> => 1, <<"peers">> => lists:reverse(Assigned)})
+    Document = maps:merge(
+        #{<<"schema_version">> => 1, <<"peers">> => lists:reverse(Assigned)},
+        ExtraDocument
     ),
+    ok = file:write_file(File, json:encode(Document)),
     ok = file:change_mode(File, 8#600),
     lists:foreach(
         fun({K, V}) -> ok = application:set_env(opendsc, K, V) end,

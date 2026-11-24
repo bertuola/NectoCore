@@ -12,6 +12,7 @@ acceptance. Windows interactive shell startup and the supplied 2026-11-06
 inbound loopback CER/CEA handshake were also user-verified as historical
 compatibility/development checks, not supported-platform evidence.
 F1 is not tagged/released.
+Current task-ledger progress as of 2026-11-23: **63 completed, 0 skipped, 0 pending tasks**.
 
 ## Prerequisites
 
@@ -145,7 +146,8 @@ inbound/outbound 200ms timeout direction/context, cause-2 DPR/DPA/closure and sh
 dependency preservation (`PHASE10_PACKAGED_REQUEST_TIMEOUT_STOP_OK`).
 All 67 packaged log events parse as JSON objects.
 The final configuration-direction change also passed a focused 11-test unit run.
-Progress is **58 completed, 0 skipped, 0 pending tasks**. All locally executable
+At the time of this validation, **59 tasks were complete**; subsequent convergence work
+is recorded in `tasks.md`. All locally executable
 A1-A21/G1-G3 connectivity, admission, lifecycle, shutdown, configuration and privacy
 gates pass. T051 is complete; production deployment acceptance remains open.
 
@@ -309,7 +311,7 @@ trees); consumers must retain duplicate members or decode `tcp.payload` to inspe
 all AVPs. Ordinary map-based JSON parsing may retain only the last AVP tree.
 This capture contains no DPR/DPA, socket-close/restart or peer-file failure-policy
 evidence. Shared dependencies booting does not prove they remain running after stop.
-Progress is **58 completed, 0 skipped, 0 pending tasks**.
+At the time of this historical capture, **59 tasks were complete**.
 
 ### T051 shell and plain-release validation
 
@@ -378,3 +380,23 @@ then stopped successfully and the transient sampler was stopped. The history
 file remained present. This is a local configured-path release smoke, not
 persistent sampler, reboot, independent interoperability, or production
 deployment acceptance.
+
+### F1 convergence follow-up and current worktree verification (2026-11-23)
+
+The F1 clarification now accepts case-insensitive `cx`, `sh`, `s6a`/`s6d` and
+`s13` aliases, decimal numeric strings and legacy numeric IDs for
+`advertised_applications`; normalization occurs before duplicate checks.
+`relay` remains distinct from this application-specific list. The focused
+configuration EUnit selection passes 70/70, including 5/5 alias tests.
+
+The F15 peer-view test now seeds an administrator and uses the audited F10
+command path; the two IPv4/IPv6 cases run in a separate F15 suite and pass 2/2.
+Registered negotiated Application-Ids display as aliases, while unknown IDs
+remain numeric. The F1 peer suite passes 81 tests with one Windows-only skip.
+Pinned compilation, formatting and `rebar3 xref` pass; the inherited Cx
+dictionary is generated into the existing production source directory so xref
+can resolve the Sh dictionary call without an exclusion.
+
+The full documentation suite has not been rerun in this follow-up. Its earlier
+run encountered local generated SLG/SLH modules absent from the source
+inventory; that result is not passing documentation-suite evidence.
