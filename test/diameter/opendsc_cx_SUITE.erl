@@ -170,6 +170,7 @@ init_per_testcase(TestCase, Config) ->
     Fixture = setup(TestCase, Peers, Disk),
     try
         ok = opendsc:start(),
+        ok = opendsc_audit_test_support:start_owner(),
         Connected = maps:map(
             fun(Role, Peer) ->
                 case {Role, TestCase} of
@@ -193,6 +194,7 @@ init_per_testcase(TestCase, Config) ->
     catch
         Class:Reason:Stack ->
             stop_peers(Peers),
+            _ = opendsc:stop(),
             cleanup(Fixture),
             stop_disk(Disk),
             erlang:raise(Class, Reason, Stack)
@@ -552,7 +554,7 @@ role_change_preserves_exchange(Config) ->
     Candidate = Document#{<<"roles">> := [Role#{<<"role">> := <<"proxy">>}]},
     ?assertMatch(
         {ok, #{outcome := applied}},
-        opendsc_config:apply(maps:get(version, Snapshot), Candidate)
+        opendsc_audit_test_support:apply(maps:get(version, Snapshot), Candidate)
     ),
     assert_role_exchange(Origin, Hss, proxy),
     ?assertEqual(2, opendsc_cx_peer:request_count(Hss)).
@@ -1317,7 +1319,7 @@ cx_transit_warm_apply_and_rollback(Config) ->
     ],
     Candidate = Document#{<<"peers">> := Peers},
     {ok, #{outcome := applied, version := Version1}} =
-        opendsc_config:apply(Version0, Candidate),
+        opendsc_audit_test_support:apply(Version0, Candidate),
     {ok, Applied} = opendsc_config:snapshot(),
     ?assertEqual(Version1, maps:get(version, Applied)),
     ?assertNotEqual(Revision0, maps:get(<<"scscf">>, maps:get(peer_revisions, Applied))),
@@ -1327,11 +1329,12 @@ cx_transit_warm_apply_and_rollback(Config) ->
         maps:get(id, Peer) =:= <<"scscf">>
     ],
     ?assertEqual(true, maps:get(cx_transit, AppliedPeer)),
-    ?assertEqual(
-        {error, {version_conflict, Version1}},
-        opendsc_config:apply(Version0, Candidate)
+    ?assertMatch(
+        {error, #{reason := {version_conflict, Version1}}},
+        opendsc_audit_test_support:apply(Version0, Candidate)
     ),
-    {ok, #{rollback_source := Version0}} = opendsc_config:rollback(Version1, Version0),
+    {ok, #{rollback_source := Version0}} =
+        opendsc_audit_test_support:rollback(Version1, Version0),
     {ok, Restored} = opendsc_config:snapshot(),
     ?assertEqual(maps:get(operational, Before), maps:get(operational, Restored)),
     ?assertEqual(Restored, persistent_term:get({opendsc, config})),
@@ -1534,7 +1537,9 @@ setup(TestCase, Peers, Disk) ->
             _ ->
                 Document0
         end,
-    ok = file:write_file(File, json:encode(Document)),
+    ok = file:write_file(
+        File, json:encode(opendsc_audit_test_support:seed_administrator(Document))
+    ),
     ok = file:change_mode(File, 8#600),
     Dictionary =
         case TestCase of

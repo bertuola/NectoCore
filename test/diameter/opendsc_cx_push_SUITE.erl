@@ -235,7 +235,9 @@ revoke_transit_designation(Config, PeerId) ->
     ],
     ?assertMatch(
         {ok, #{outcome := applied}},
-        opendsc_config:apply(maps:get(version, Snapshot), Document#{<<"peers">> := Peers})
+        opendsc_audit_test_support:apply(
+            maps:get(version, Snapshot), Document#{<<"peers">> := Peers}
+        )
     ).
 
 assert_push_failover(Config, Trigger, RetriedT, IncomingT) ->
@@ -351,7 +353,9 @@ revoke_policy(Config, PartnerId) ->
         ],
         ?assertMatch(
             {ok, #{outcome := applied}},
-            opendsc_config:apply(maps:get(version, Snapshot), Document#{<<"partners">> := Partners})
+            opendsc_audit_test_support:apply(
+                maps:get(version, Snapshot), Document#{<<"partners">> := Partners}
+            )
         )
     after
         Attempt ! {transit_attempt_continue, Parent}

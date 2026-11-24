@@ -110,9 +110,15 @@ run_config(Scenario, #{directory := Directory} = Fixture) ->
         ok = file:close(File)
     end,
     try
+        ConfigArgs =
+            case maps:find(sys_config, Fixture) of
+                {ok, SysConfig} -> ["-config", SysConfig];
+                error -> []
+            end,
         run_node(
             Directory,
-            ["-s", atom_to_list(?MODULE), "config_child", atom_to_list(Scenario)],
+            ConfigArgs ++
+                ["-s", atom_to_list(?MODULE), "config_child", atom_to_list(Scenario)],
             [{"OPENDSC_F10_CASE_FILE", Arguments}],
             code:get_path(),
             60000

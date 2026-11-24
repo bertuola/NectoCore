@@ -59,7 +59,7 @@ request_keeps_snapshot_across_commit(Config) ->
         Candidate = (operational_document(Config))#{<<"routes">> => []},
         ?assertMatch(
             {ok, #{outcome := applied, version := _}},
-            opendsc_config:apply(maps:get(version, Before), Candidate)
+            opendsc_audit_test_support:apply(maps:get(version, Before), Candidate)
         )
     after
         Attempt ! {s13_attempt_continue, Parent}
@@ -83,8 +83,8 @@ cold_peer_identity_change_is_rejected(Config) ->
         <<"backends">> => [eir_backend(HostedIdentity)]
     },
     ?assertMatch(
-        {error, #{reasons := [#{reason := cold_identity_change}]}},
-        opendsc_config:apply(maps:get(version, Before), Candidate)
+        {error, #{reason := #{reasons := [#{reason := cold_identity_change}]}}},
+        opendsc_audit_test_support:apply(maps:get(version, Before), Candidate)
     ),
     ?assertEqual({ok, Before}, opendsc_config:snapshot()),
     Origin = maps:get(mme, ?config(synthetic_peers, Config)),

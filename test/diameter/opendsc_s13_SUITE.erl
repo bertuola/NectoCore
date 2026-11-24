@@ -58,6 +58,7 @@ init_per_testcase(TestCase, Config) ->
     Fixture = setup(TestCase, Peers, DiskContext),
     try
         ok = opendsc:start(),
+        ok = opendsc_audit_test_support:start_owner(),
         Connected = maps:map(
             fun
                 (mme, Peer) when TestCase =:= uncorrelated_malformed_answer_is_ignored ->
@@ -71,6 +72,7 @@ init_per_testcase(TestCase, Config) ->
     catch
         Class:Reason:Stack ->
             stop_peers(Peers),
+            _ = opendsc:stop(),
             cleanup(Fixture),
             stop_disk_context(DiskContext),
             erlang:raise(Class, Reason, Stack)
@@ -343,7 +345,9 @@ setup(TestCase, Peers, DiskContext) ->
         <<"roles">> => ConfiguredRoles,
         <<"backends">> => []
     },
-    ok = file:write_file(PeersFile, json:encode(Document)),
+    ok = file:write_file(
+        PeersFile, json:encode(opendsc_audit_test_support:seed_administrator(Document))
+    ),
     ok = file:change_mode(PeersFile, 8#600),
     EnvKeys = [
         origin_host,

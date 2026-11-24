@@ -77,6 +77,7 @@ init_per_testcase(Case, Config) ->
     Fixture = setup(Case, Peers, Disk),
     try
         ok = opendsc:start(),
+        ok = opendsc_audit_test_support:start_owner(),
         Connected0 = maps:map(
             fun(Id, Peer) ->
                 case Id =:= as andalso is_transit_case(Case) of
@@ -311,7 +312,9 @@ setup(Case, Peers, Disk) ->
         ],
         <<"backends">> => backend_documents(Case)
     },
-    ok = file:write_file(File, json:encode(Document)),
+    ok = file:write_file(
+        File, json:encode(opendsc_audit_test_support:seed_administrator(Document))
+    ),
     ok = file:change_mode(File, 8#600),
     Values = [
         {origin_host, <<"opendsc.example.net">>},

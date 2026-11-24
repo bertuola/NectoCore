@@ -18,8 +18,8 @@ from fresh configuration; earlier development formats are not migrated.
 The cold bootstrap catalogue, migration and spare-capacity decisions
 below are historical and superseded.
 Shared listeners, private OTP APIs and protocol reimplementation remain
-unapproved. See the [revised F10 plan](../../specs/010-runtime-configuration/plan.md)
-and [transition contract](../../specs/010-runtime-configuration/contracts/peer-transitions.md).
+unapproved. See the [revised F10 plan](https://github.com/bertuola/OpenDSC/blob/main/specs/010-runtime-configuration/plan.md)
+and [transition contract](https://github.com/bertuola/OpenDSC/blob/main/specs/010-runtime-configuration/contracts/peer-transitions.md).
 The peer-local transport, audited warm mutation and rollback paths have focused
 passing production-path tests, including observed source ports, endpoint swaps,
 occupied-bind compensation and persistence retry. The original spike alone

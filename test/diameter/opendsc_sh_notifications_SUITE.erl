@@ -175,7 +175,7 @@ revoke_transit(Config, Kind) ->
         end,
     ?assertMatch(
         {ok, #{outcome := applied}},
-        opendsc_config:apply(maps:get(version, Snapshot), Updated)
+        opendsc_audit_test_support:apply(maps:get(version, Snapshot), Updated)
     ).
 
 assert_failure(#diameter_packet{msg = [_ | Answer], errors = []}) ->

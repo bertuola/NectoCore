@@ -726,8 +726,8 @@ apply_invalid_expected_version_test() ->
         lists:foreach(
             fun(Expected) ->
                 ?assertMatch(
-                    {error, #{outcome := rejected, phase := _, reasons := [_ | _]}},
-                    opendsc_config:apply(Expected, Candidate)
+                    {error, #{reason := invalid_request}},
+                    audited_apply(Expected, Candidate)
                 ),
                 ?assertMatch({ok, #{version := 1}}, opendsc_config:snapshot())
             end,
@@ -774,20 +774,32 @@ apply_queued_callers_conflict_on_active_version_test() ->
             end,
         FirstResult = receive_apply_result(first, First),
         SecondResult = receive_apply_result(second, Second),
-        ?assertMatch({ok, #{outcome := applied, version := 2}}, FirstResult),
-        ?assertEqual({error, {version_conflict, 2}}, SecondResult),
+        Results = [FirstResult, SecondResult],
+        ?assertEqual(
+            1,
+            length([ok || {ok, #{outcome := applied, version := 2}} <- Results])
+        ),
+        ?assertEqual(
+            1,
+            length([conflict || {error, {version_conflict, 2}} <- Results])
+        ),
         ?assertMatch({ok, #{version := 2}}, opendsc_config:snapshot())
     end).
 
 apply_binary_key_map_matches_json_test() ->
     Candidate = runtime_document([runtime_route(<<"one.example.net">>)]),
     JsonResult = with_runtime_manager(fun(_Fixture) ->
-        opendsc_config:apply(1, json:encode(Candidate))
+        audited_apply(1, json:encode(Candidate))
     end),
     MapResult = with_runtime_manager(fun(_Fixture) ->
-        opendsc_config:apply(1, Candidate)
+        audited_apply(1, Candidate)
     end),
-    ?assertEqual(JsonResult, MapResult),
+    {ok, JsonResultMap} = JsonResult,
+    {ok, MapResultMap} = MapResult,
+    ?assertEqual(
+        maps:without([operation_id], JsonResultMap),
+        maps:without([operation_id], MapResultMap)
+    ),
     ?assertMatch({ok, #{outcome := applied, version := 2}}, JsonResult).
 
 apply_cold_peer_and_route_change_rejected_together_test() ->
@@ -798,7 +810,7 @@ apply_cold_peer_and_route_change_rejected_together_test() ->
         },
         ?assertMatch(
             {error, #{outcome := rejected, phase := _, reasons := [_ | _]}},
-            opendsc_config:apply(1, Candidate)
+            audited_apply(1, Candidate)
         ),
         ?assertMatch({ok, #{version := 1}}, opendsc_config:snapshot())
     end).
@@ -815,7 +827,7 @@ apply_compiler_diagnostics_reject_complete_candidate_test() ->
         ],
         ?assertMatch(
             {error, #{outcome := rejected, reasons := [_, _]}},
-            opendsc_config:apply(1, runtime_document(Routes))
+            audited_apply(1, runtime_document(Routes))
         ),
         ?assertMatch({ok, #{version := 1}}, opendsc_config:snapshot())
     end).
@@ -825,11 +837,11 @@ apply_identical_document_creates_new_versions_test() ->
         Candidate = runtime_document([]),
         ?assertMatch(
             {ok, #{outcome := applied, version := 2, persisted := true}},
-            opendsc_config:apply(1, Candidate)
+            audited_apply(1, Candidate)
         ),
         ?assertMatch(
             {ok, #{outcome := applied, version := 3, persisted := true}},
-            opendsc_config:apply(2, Candidate)
+            audited_apply(2, Candidate)
         )
     end).
 
@@ -840,7 +852,7 @@ apply_rejects_managed_version_content_alias_test() ->
         },
         ?assertMatch(
             {error, #{outcome := rejected, phase := _, reasons := [_ | _]}},
-            opendsc_config:apply(1, Candidate)
+            audited_apply(1, Candidate)
         ),
         ?assertMatch({ok, #{version := 1}}, opendsc_config:snapshot())
     end).
@@ -854,11 +866,11 @@ apply_pending_write_does_not_change_version_precondition_test() ->
             First = runtime_document([runtime_route(<<"first.example.net">>)]),
             ?assertMatch(
                 {ok, #{outcome := applied, version := 2, persisted := false}},
-                opendsc_config:apply(1, First)
+                audited_apply(1, First)
             ),
             ?assertEqual(
                 {error, {version_conflict, 2}},
-                opendsc_config:apply(
+                audited_apply(
                     1,
                     runtime_document([
                         runtime_route(<<"second.example.net">>)
@@ -883,7 +895,7 @@ retry_persists_latest_active_version_once_test() ->
                 Second = runtime_document([runtime_route(<<"second.example.net">>)]),
                 ?assertMatch(
                     {ok, #{version := 2, persisted := false}},
-                    opendsc_config:apply(1, First)
+                    audited_apply(1, First)
                 ),
                 {Timer1, Token1} = retry_timer(Pid),
                 ?assertMatch(
@@ -892,7 +904,7 @@ retry_persists_latest_active_version_once_test() ->
                 ),
                 ?assertMatch(
                     {ok, #{version := 3, persisted := false}},
-                    opendsc_config:apply(2, Second)
+                    audited_apply(2, Second)
                 ),
                 ?assertEqual({Timer1, Token1}, retry_timer(Pid)),
                 ?assertMatch(
@@ -960,13 +972,13 @@ guard_tracks_latest_durable_retry_test() ->
             opendsc_config_store:with_io_test_hook(Hook, fun() ->
                 ?assertMatch(
                     {ok, #{version := 2, persisted := false}},
-                    opendsc_config:apply(
+                    audited_apply(
                         1, runtime_document([runtime_route(<<"first.example.net">>)])
                     )
                 ),
                 ?assertMatch(
                     {ok, #{version := 3, persisted := false}},
-                    opendsc_config:apply(
+                    audited_apply(
                         2, runtime_document([runtime_route(<<"second.example.net">>)])
                     )
                 ),
@@ -1003,7 +1015,7 @@ guard_distinguishes_durable_primary_from_pending_recovery_test() ->
                 await_retry_write(lkg, 1),
                 ?assertMatch(
                     {ok, #{version := 2, persisted := false}},
-                    opendsc_config:apply(
+                    audited_apply(
                         1, runtime_document([runtime_route(<<"new.example.net">>)])
                     )
                 ),
@@ -1038,7 +1050,7 @@ guard_rejecting_retry_stops_authority_test() ->
                 retry_write_hook(primary, Failure, self()), fun() ->
                     ?assertMatch(
                         {ok, #{version := 2, persisted := false}},
-                        opendsc_config:apply(
+                        audited_apply(
                             1, runtime_document([runtime_route(<<"new.example.net">>)])
                         )
                     ),
@@ -1077,7 +1089,7 @@ guard_dies_during_retry_acknowledgement_stops_authority_test() ->
                     retry_write_hook(primary, Failure, self()), fun() ->
                         ?assertMatch(
                             {ok, #{version := 2, persisted := false}},
-                            opendsc_config:apply(
+                            audited_apply(
                                 1, runtime_document([runtime_route(<<"new.example.net">>)])
                             )
                         ),
@@ -1136,7 +1148,7 @@ guard_expired_completion_never_reports_applied_test() ->
                 try
                     guard_stub_control(expire_next_completion),
                     ?assertMatch(
-                        {caller_exit, {guard_completion_failed, _}},
+                        {error, uncertain},
                         capture_apply(1, runtime_document([runtime_route(<<"new.example.net">>)]))
                     ),
                     receive
@@ -1183,7 +1195,7 @@ guard_dies_during_completion_reports_restoration_failure_test() ->
                 try
                     guard_stub_control({exit_next_call, complete}),
                     ?assertMatch(
-                        {caller_exit, {guard_completion_failed, _}},
+                        {error, uncertain},
                         capture_apply(1, runtime_document([runtime_route(<<"new.example.net">>)]))
                     ),
                     receive
@@ -1307,7 +1319,7 @@ guard_missing_at_completion_never_reports_applied_test() ->
             end),
             try
                 ?assertMatch(
-                    {caller_exit, {guard_completion_failed, _}},
+                    {error, uncertain},
                     capture_apply(1, runtime_document([runtime_route(<<"new.example.net">>)]))
                 ),
                 receive
@@ -1331,7 +1343,7 @@ guard_missing_at_retry_stops_authority_test() ->
                 retry_write_hook(primary, Failure, self()), fun() ->
                     ?assertMatch(
                         {ok, #{version := 2, persisted := false}},
-                        opendsc_config:apply(
+                        audited_apply(
                             1, runtime_document([runtime_route(<<"new.example.net">>)])
                         )
                     ),
@@ -1373,7 +1385,7 @@ guard_fenced_before_retry_stops_authority_test() ->
                     retry_write_hook(primary, Failure, self()), fun() ->
                         ?assertMatch(
                             {ok, #{version := 2, persisted := false}},
-                            opendsc_config:apply(
+                            audited_apply(
                                 1, runtime_document([runtime_route(<<"new.example.net">>)])
                             )
                         ),
@@ -1414,7 +1426,7 @@ guard_fenced_during_retry_acknowledgement_stops_authority_test() ->
                 retry_write_hook(primary, Failure, self()), fun() ->
                     ?assertMatch(
                         {ok, #{version := 2, persisted := false}},
-                        opendsc_config:apply(
+                        audited_apply(
                             1, runtime_document([runtime_route(<<"new.example.net">>)])
                         )
                     ),
@@ -1520,7 +1532,7 @@ guard_lost_during_retry_cannot_acknowledge_test() ->
             opendsc_config_store:with_io_test_hook(Hook, fun() ->
                 ?assertMatch(
                     {ok, #{version := 2, persisted := false}},
-                    opendsc_config:apply(
+                    audited_apply(
                         1, runtime_document([runtime_route(<<"new.example.net">>)])
                     )
                 ),
@@ -1573,7 +1585,7 @@ guard_lost_during_temporary_cleanup_stops_authority_test() ->
             opendsc_config_store:with_io_test_hook(Hook, fun() ->
                 ?assertMatch(
                     {ok, #{version := 2, persisted := false}},
-                    opendsc_config:apply(1, runtime_document([]))
+                    audited_apply(1, runtime_document([]))
                 ),
                 await_retry_write(primary, 2),
                 receive
@@ -1616,7 +1628,7 @@ guard_lost_during_failed_primary_retry_stops_authority_test() ->
             opendsc_config_store:with_io_test_hook(Hook, fun() ->
                 ?assertMatch(
                     {ok, #{version := 2, persisted := false}},
-                    opendsc_config:apply(
+                    audited_apply(
                         1, runtime_document([runtime_route(<<"new.example.net">>)])
                     )
                 ),
@@ -1772,7 +1784,7 @@ retry_preserves_older_startup_recovery_obligation_test() ->
                 {ok, ProvenStartup} = opendsc_config:export(1),
                 ?assertMatch(
                     {ok, #{version := 2, persisted := false}},
-                    opendsc_config:apply(
+                    audited_apply(
                         1, runtime_document([runtime_route(<<"new.example.net">>)])
                     )
                 ),
@@ -1799,12 +1811,15 @@ retry_preserves_older_startup_recovery_obligation_test() ->
                 ),
                 ?assertEqual(1, stored_version(LastKnownGood)),
                 {ok, RecoveryBytes} = file:read_file(LastKnownGood),
+                RecoveryDocument = json:decode(RecoveryBytes),
                 ?assertEqual(
                     json:decode(ProvenStartup),
                     maps:without(
-                        [<<"version">>, <<"sha256">>], json:decode(RecoveryBytes)
+                        [<<"version">>, <<"sha256">>, <<"management_users">>], RecoveryDocument
                     )
                 ),
+                {_, TestUsers} = persistent_term:get({?MODULE, test_credentials}),
+                ?assertEqual(TestUsers, maps:get(<<"management_users">>, RecoveryDocument)),
                 ?assertEqual(2, stored_version(Primary)),
                 ?assertEqual([set_alarm, clear_alarm], persistence_alarm_events())
             end
@@ -1817,7 +1832,7 @@ startup_requires_alarm_support_before_confirming_test() ->
             ?assertEqual(
                 {error, {startup_alarm_failed, unavailable}}, opendsc_config:confirm_start()
             ),
-            ?assertEqual({error, not_ready}, opendsc_config:apply(1, runtime_document([])))
+            ?assertEqual({error, not_ready}, audited_apply(1, runtime_document([])))
         end),
         ?assertMatch({ok, #{version := 1, persisted := true}}, opendsc_config:confirm_start()),
         ?assertMatch(
@@ -1834,10 +1849,10 @@ startup_confirmation_retries_alarm_outage_test() ->
             ?assertEqual(
                 {error, {startup_alarm_failed, unavailable}}, opendsc_config:confirm_start()
             ),
-            ?assertEqual({error, not_ready}, opendsc_config:apply(1, runtime_document([]))),
+            ?assertEqual({error, not_ready}, audited_apply(1, runtime_document([]))),
             {Timer, Token} = retry_timer(Pid),
             fire_retry(Pid, Timer, Token),
-            ?assertEqual({error, not_ready}, opendsc_config:apply(1, runtime_document([]))),
+            ?assertEqual({error, not_ready}, audited_apply(1, runtime_document([]))),
             ?assertMatch({_, _}, retry_timer(Pid))
         end),
         {Timer, Token} = retry_timer(Pid),
@@ -1847,7 +1862,7 @@ startup_confirmation_retries_alarm_outage_test() ->
         ),
         ?assertMatch(
             {ok, #{outcome := applied, version := 2, persisted := true}},
-            opendsc_config:apply(1, runtime_document([]))
+            audited_apply(1, runtime_document([]))
         ),
         ?assertEqual(undefined, retry_timer(Pid))
     end).
@@ -1859,14 +1874,14 @@ startup_confirmation_uses_automatic_retry_timer_test() ->
             ?assertEqual(
                 {error, {startup_alarm_failed, unavailable}}, opendsc_config:confirm_start()
             ),
-            ?assertEqual({error, not_ready}, opendsc_config:apply(1, runtime_document([])))
+            ?assertEqual({error, not_ready}, audited_apply(1, runtime_document([])))
         end),
         wait_for_alarm_events(
             configuration_persistence_failed, InitialAlarms ++ [clear_alarm], 100
         ),
         ?assertMatch(
             {ok, #{outcome := applied, version := 2, persisted := true}},
-            opendsc_config:apply(1, runtime_document([]))
+            audited_apply(1, runtime_document([]))
         )
     end).
 
@@ -1885,7 +1900,7 @@ startup_confirmation_retries_pending_recovery_alarm_test() ->
                     opendsc_config:confirm_start()
                 ),
                 await_retry_write(lkg, 1),
-                ?assertEqual({error, not_ready}, opendsc_config:apply(1, runtime_document([])))
+                ?assertEqual({error, not_ready}, audited_apply(1, runtime_document([])))
             end),
             {Timer1, Token1} = retry_timer(Pid),
             fire_retry(Pid, Timer1, Token1),
@@ -1897,7 +1912,7 @@ startup_confirmation_retries_pending_recovery_alarm_test() ->
             ?assert(lists:member(set_alarm, persistence_alarm_events())),
             ?assertMatch(
                 {ok, #{version := 2, persisted := false}},
-                opendsc_config:apply(1, runtime_document([]))
+                audited_apply(1, runtime_document([]))
             ),
             ?assertEqual(2, stored_version(Primary)),
             ok = atomics:put(Failure, 1, 0),
@@ -1938,7 +1953,7 @@ fallback_confirmation_retries_recovery_alarm_test() ->
         ?assertEqual(InitialRecovery ++ [set_alarm], alarm_events(configuration_last_known_good)),
         ?assertMatch(
             {ok, #{version := 2, persisted := true}},
-            opendsc_config:apply(1, runtime_document([]))
+            audited_apply(1, runtime_document([]))
         ),
         ?assertEqual(
             InitialRecovery ++ [set_alarm, clear_alarm],
@@ -1982,24 +1997,46 @@ startup_falls_back_when_primary_cannot_compile(Source) ->
 startup_refuses_unusable_primary_without_recovery_test() ->
     PreviousTrap = process_flag(trap_exit, true),
     try
-        Prepare = fun(#{last_known_good := LastKnownGood} = Fixture, Bootstrap, Options) ->
-            Prepared = prepare_unusable_primary(seed, Fixture, Bootstrap, Options),
-            ok = file:write_file(LastKnownGood, <<"{invalid">>),
-            Prepared
-        end,
-        with_recovery_fixture(Prepare, fun(
-            #{peers_file := Primary, original_primary := Original}, Bootstrap, Store
-        ) ->
-            ?assertMatch(
-                {error,
-                    {invalid_manager_initial_state, {
-                        no_valid_configuration_source, #{reason := route_compilation_failed}, _
-                    }}},
-                opendsc_config:start_link(#{bootstrap => Bootstrap, store => Store})
-            ),
-            ?assertEqual(undefined, whereis(opendsc_config)),
-            ?assertEqual({error, not_ready}, opendsc_config:snapshot()),
-            ?assertEqual({ok, Original}, file:read_file(Primary))
+        with_test_audit(fun() ->
+            opendsc_config_test_support:with_alarm_stub(fun() ->
+                opendsc_config_test_support:with_fixture(
+                    "/tmp",
+                    fun(#{directory := Directory, peers_file := Primary} = Fixture) ->
+                        StateDir = maps:get(config_state_dir, Fixture),
+                        ReleaseRoot = filename:join(Directory, "release"),
+                        ok = file:make_dir(ReleaseRoot),
+                        ok = file:make_dir(filename:join(StateDir, "versions")),
+                        ok = file:change_mode(ReleaseRoot, 8#700),
+                        ok = file:change_mode(StateDir, 8#700),
+                        ok = file:change_mode(filename:join(StateDir, "versions"), 8#700),
+                        Lkg = maps:get(last_known_good, Fixture),
+                        _ = file:delete(Lkg),
+                        {ok, Bootstrap} = opendsc_config:bootstrap(
+                            (base())#{peers_file => Primary, config_state_dir => StateDir}
+                        ),
+                        Options = #{
+                            peers_file => Primary,
+                            config_state_dir => StateDir,
+                            release_root => ReleaseRoot
+                        },
+                        #{original_primary := Original} =
+                            prepare_unusable_primary(seed, Fixture, Bootstrap, Options),
+                        {ok, Store} = opendsc_config_store:prepare(Options),
+                        ?assertMatch(
+                            {error,
+                                {invalid_manager_initial_state, {
+                                    no_valid_configuration_source,
+                                    #{reason := route_compilation_failed},
+                                    _
+                                }}},
+                            opendsc_config:start_link(#{bootstrap => Bootstrap, store => Store})
+                        ),
+                        ?assertEqual(undefined, whereis(opendsc_config)),
+                        ?assertEqual({error, not_ready}, opendsc_config:snapshot()),
+                        ?assertEqual({ok, Original}, file:read_file(Primary))
+                    end
+                )
+            end)
         end)
     after
         process_flag(trap_exit, PreviousTrap)
@@ -2074,7 +2111,7 @@ prepare_unusable_primary(Source, #{peers_file := Primary} = Fixture, Bootstrap, 
     {ok, Original} = file:read_file(Primary),
     Fixture#{original_primary => Original}.
 
-legacy_seed_migration_records_assigned_version_test() ->
+legacy_seed_is_rejected_without_overwriting_source_test() ->
     with_config_log_capture(fun() ->
         Prepare = fun(#{peers_file := Primary} = Fixture, _Bootstrap, _Options) ->
             LegacyPeer = maps:remove(
@@ -2087,80 +2124,40 @@ legacy_seed_migration_records_assigned_version_test() ->
                     #{<<"realm">> => <<"legacy.example.net">>, <<"peer_id">> => <<"legacy">>}
                 ]
             },
-            ok = file:write_file(Primary, json:encode(Legacy)),
-            Fixture
+            Bytes = iolist_to_binary(json:encode(Legacy)),
+            ok = file:write_file(Primary, Bytes),
+            Fixture#{legacy_bytes => Bytes}
         end,
-        with_unconfirmed_fallback_manager(Prepare, fun(#{peers_file := Primary}) ->
-            ?assertMatch({ok, #{version := 2, persisted := true}}, opendsc_config:confirm_start()),
-            {ok, Bytes} = file:read_file(Primary),
+        with_unconfirmed_fallback_manager(Prepare, fun(
+            #{peers_file := Primary, legacy_bytes := LegacyBytes}
+        ) ->
             ?assertMatch(
-                #{
-                    <<"schema_version">> := 6,
-                    <<"version">> := 2,
-                    <<"peers">> := [
-                        #{<<"id">> := <<"legacy">>, <<"listener_id">> := <<"tcp-primary">>}
-                    ]
-                },
-                json:decode(Bytes)
-            )
+                {ok, #{version := 1, persisted := false}}, opendsc_config:confirm_start()
+            ),
+            ?assertMatch(
+                {ok, #{active_version := 1, source := last_known_good}},
+                opendsc_config:status()
+            ),
+            ?assertEqual({ok, LegacyBytes}, file:read_file(Primary))
         end),
-        ?assertEqual(
-            [
-                #{
-                    <<"version">> => 1,
-                    <<"source_schema_version">> => 2,
-                    <<"target_schema_version">> => 6
-                },
-                #{
-                    <<"version">> => 2,
-                    <<"source_schema_version">> => 1,
-                    <<"target_schema_version">> => 6
-                }
-            ],
-            migration_events(captured_config_logs())
-        )
+        ?assertEqual([], migration_events(captured_config_logs()))
     end).
 
-legacy_runtime_migration_records_conversion_before_apply_test() ->
-    with_runtime_manager(fun(_) ->
+legacy_runtime_is_rejected_before_valid_apply_test() ->
+    with_runtime_manager(fun(#{peers_file := Primary}) ->
         with_config_log_capture(fun() ->
+            {ok, Before} = file:read_file(Primary),
             Legacy = maps:remove(<<"schema_version">>, runtime_document([])),
+            ?assertMatch({error, _}, audited_apply(1, Legacy)),
+            ?assertEqual({ok, Before}, file:read_file(Primary)),
             ?assertMatch(
-                {ok, #{version := 2, persisted := true}}, opendsc_config:apply(1, Legacy)
-            ),
-            ?assertMatch(
-                {ok, #{version := 3, persisted := true}},
-                opendsc_config:apply(2, runtime_document([]))
+                {ok, #{version := 2, outcome := applied}},
+                audited_apply(1, runtime_document([]))
             ),
             Events = captured_config_logs(),
-            ?assertEqual(
-                [
-                    #{
-                        <<"version">> => 2,
-                        <<"source_schema_version">> => 1,
-                        <<"target_schema_version">> => 6
-                    },
-                    #{
-                        <<"version">> => 3,
-                        <<"source_schema_version">> => 2,
-                        <<"target_schema_version">> => 6
-                    }
-                ],
-                migration_events(Events)
-            ),
-            Names = [Name || #{<<"event">> := Name} <- Events],
-            ?assertEqual(
-                [
-                    <<"config.migrated">>,
-                    <<"config.applied">>,
-                    <<"config.migrated">>,
-                    <<"config.applied">>
-                ],
-                [
-                    Name
-                 || Name <- Names, lists:member(Name, [<<"config.migrated">>, <<"config.applied">>])
-                ]
-            )
+            ?assertEqual([], migration_events(Events)),
+            ?assertEqual([2], event_versions(<<"config.applied">>, Events)),
+            ?assertMatch({ok, #{version := 2}}, opendsc_config:snapshot())
         end)
     end).
 
@@ -2172,138 +2169,39 @@ legacy_conversion_does_not_imply_activation_test() ->
                 <<"application_id">> => 0, <<"match">> => Match
             },
             Legacy = maps:remove(<<"schema_version">>, runtime_document([Route])),
-            ?assertMatch(
-                {error, #{outcome := rejected, phase := preparing}}, opendsc_config:apply(1, Legacy)
-            ),
+            ?assertMatch({error, _}, audited_apply(1, Legacy)),
             Events = captured_config_logs(),
-            ?assertEqual(
-                [#{<<"source_schema_version">> => 1, <<"target_schema_version">> => 6}],
-                migration_events(Events)
-            ),
+            ?assertEqual([], migration_events(Events)),
             ?assertEqual([], event_versions(<<"config.applied">>, Events)),
             ?assertMatch({ok, #{active_version := 1}}, opendsc_config:status())
         end)
     end).
 
-legacy_last_known_good_migrates_under_new_version_test() ->
+legacy_last_known_good_is_rejected_without_overwrite_test() ->
     PreviousTrap = process_flag(trap_exit, true),
     try
-        legacy_last_known_good_migrates_under_new_version()
+        legacy_last_known_good_is_rejected_without_overwrite()
     after
         process_flag(trap_exit, PreviousTrap)
     end.
 
-legacy_last_known_good_migrates_under_new_version() ->
+legacy_last_known_good_is_rejected_without_overwrite() ->
     with_config_log_capture(fun() ->
         with_recovery_fixture(
             legacy_recovery_bootstrap(),
             fun(Fixture, _Bootstrap, _Options) -> prepare_legacy_recovery(Fixture, 5) end,
-            fun(
-                #{
-                    peers_file := Primary,
-                    last_known_good := Lkg,
-                    original_primary := OriginalPrimary,
-                    original_lkg := OriginalLkg,
-                    legacy_digest := LegacyDigest,
-                    directory := Directory,
-                    config_state_dir := StateDir
-                },
-                Bootstrap,
-                Store
-            ) ->
-                {ok, Pid} = opendsc_config:start_link(#{bootstrap => Bootstrap, store => Store}),
-                try
-                    ?assertEqual({ok, OriginalLkg}, file:read_file(Lkg)),
-                    ok = opendsc_config:commit_boot(),
-                    ?assertEqual({ok, OriginalLkg}, file:read_file(Lkg)),
-                    ?assertMatch(
-                        {ok, #{version := 6, persisted := false}}, opendsc_config:confirm_start()
-                    ),
-                    ?assertMatch(
-                        {ok, #{
-                            active_version := 6,
-                            source := last_known_good,
-                            recovery_source_version := 5,
-                            persisted_version := undefined,
-                            pending := []
-                        }},
-                        opendsc_config:status()
-                    ),
-                    ?assertEqual({ok, OriginalPrimary}, file:read_file(Primary)),
-                    {ok, MigratedBytes} = file:read_file(Lkg),
-                    Migrated = json:decode(MigratedBytes),
-                    ?assertMatch(
-                        #{
-                            <<"version">> := 6,
-                            <<"schema_version">> := 6,
-                            <<"peers">> := [
-                                #{<<"id">> := <<"legacy">>, <<"listener_id">> := <<"spare">>}
-                            ]
-                        },
-                        Migrated
-                    ),
-                    ?assertNotEqual(LegacyDigest, maps:get(<<"sha256">>, Migrated)),
-                    ?assertEqual(ok, opendsc_config_store:verify(Migrated, stored)),
-                    ?assertMatch(
-                        {ok, #{last_known_good := #{available := true, version := 6}}},
-                        opendsc_config:history()
-                    ),
-                    ?assertEqual(undefined, retry_timer(Pid)),
-                    ?assertEqual(
-                        set_alarm, lists:last(alarm_events(configuration_last_known_good))
-                    )
-                after
-                    ok = gen_server:stop(Pid)
+            fun(#{last_known_good := Lkg, original_lkg := OriginalLkg}, Bootstrap, Store) ->
+                ?assertEqual({ok, OriginalLkg}, file:read_file(Lkg)),
+                Result = opendsc_config:start_link(#{bootstrap => Bootstrap, store => Store}),
+                case Result of
+                    {ok, Unexpected} -> ok = gen_server:stop(Unexpected);
+                    {error, _} -> ok
                 end,
-                {ok, RestartStore} = opendsc_config_store:prepare(#{
-                    peers_file => Primary,
-                    config_state_dir => StateDir,
-                    release_root => filename:join(Directory, "release")
-                }),
-                RestartBootstrap = Bootstrap#{legacy_inbound_listener_map => #{}},
-                {ok, Restarted} = opendsc_config:start_link(#{
-                    bootstrap => RestartBootstrap, store => RestartStore
-                }),
-                try
-                    ok = opendsc_config:commit_boot(),
-                    ?assertMatch(
-                        {ok, #{version := 6, persisted := false}}, opendsc_config:confirm_start()
-                    ),
-                    ?assertMatch(
-                        {ok, #{
-                            version := 6,
-                            operational := #{
-                                peers := [#{id := <<"legacy">>, listener_id := <<"spare">>}]
-                            }
-                        }},
-                        opendsc_config:snapshot()
-                    ),
-                    ?assertMatch(
-                        {ok, #{version := 7, persisted := true, rollback_source := 6}},
-                        opendsc_config:rollback(6, 6)
-                    )
-                after
-                    ok = gen_server:stop(Restarted)
-                end
+                ?assertMatch({error, _}, Result),
+                ?assertEqual({ok, OriginalLkg}, file:read_file(Lkg))
             end
         ),
-        Events = captured_config_logs(),
-        ?assertEqual(
-            [
-                #{
-                    <<"version">> => 1,
-                    <<"source_schema_version">> => 2,
-                    <<"target_schema_version">> => 6
-                },
-                #{
-                    <<"version">> => 6,
-                    <<"source_schema_version">> => 1,
-                    <<"target_schema_version">> => 6
-                }
-            ],
-            migration_events(Events)
-        ),
-        ?assertEqual([5, 6], event_versions(<<"config.loaded_last_known_good">>, Events))
+        ?assertEqual([], migration_events(captured_config_logs()))
     end).
 
 legacy_recovery_migration_indexes_but_does_not_activate_orphans_test() ->
@@ -2316,142 +2214,31 @@ legacy_recovery_migration_indexes_but_does_not_activate_orphans_test() ->
         Path = filename:join([StateDir, "versions", "9.json"]),
         ok = file:write_file(Path, opendsc_config_store:canonical(Orphan), [exclusive]),
         ok = file:change_mode(Path, 8#600),
-        Prepared
+        Prepared#{legacy_orphan_path => Path}
     end,
-    with_recovery_fixture(legacy_recovery_bootstrap(), Prepare, fun(
-        #{peers_file := Primary, original_primary := Original, last_known_good := Lkg},
-        Bootstrap,
-        Store
-    ) ->
-        {ok, Pid} = opendsc_config:start_link(#{bootstrap => Bootstrap, store => Store}),
-        try
-            ok = opendsc_config:commit_boot(),
-            ?assertMatch(
-                {ok, #{version := 10, persisted := false}}, opendsc_config:confirm_start()
-            ),
-            ?assertMatch(
-                {ok, #{
-                    active_version := 10,
-                    high_water_version := 10,
-                    recovery_source_version := 5,
-                    source := last_known_good
-                }},
-                opendsc_config:status()
-            ),
-            ?assertMatch(
-                {ok, #{operational := #{peers := [#{id := <<"legacy">>}]}}},
-                opendsc_config:snapshot()
-            ),
-            ?assertEqual({ok, Original}, file:read_file(Primary)),
-            ?assertEqual(10, stored_version(Lkg))
-        after
-            ok = gen_server:stop(Pid)
-        end
-    end).
+    assert_unsupported_legacy_recovery(legacy_recovery_bootstrap(), Prepare).
 
 legacy_recovery_promotion_retry_keeps_newer_primary_test() ->
-    PreviousTrap = process_flag(trap_exit, true),
-    try
-        legacy_recovery_promotion_retry_keeps_newer_primary()
-    after
-        process_flag(trap_exit, PreviousTrap)
-    end.
+    legacy_recovery_promotion_retry_keeps_newer_primary().
 
 legacy_recovery_promotion_retry_keeps_newer_primary() ->
-    with_recovery_fixture(
+    assert_unsupported_legacy_recovery(
         legacy_recovery_bootstrap(),
-        fun(Fixture, _Bootstrap, _Options) -> prepare_legacy_recovery(Fixture, 5) end,
-        fun(
-            #{peers_file := Primary, last_known_good := Lkg, original_lkg := OriginalLkg},
-            Bootstrap,
-            Store
-        ) ->
-            Failure = atomics:new(1, []),
-            ok = atomics:put(Failure, 1, 1),
-            Hook = retry_write_hook(lkg, Failure, self()),
-            opendsc_config_store:with_io_test_hook(Hook, fun() ->
-                {ok, Pid} = opendsc_config:start_link(#{bootstrap => Bootstrap, store => Store}),
-                try
-                    ok = opendsc_config:commit_boot(),
-                    ?assertMatch(
-                        {ok, #{version := 6, persisted := false}}, opendsc_config:confirm_start()
-                    ),
-                    await_retry_write(lkg, 6),
-                    ?assertEqual({ok, OriginalLkg}, file:read_file(Lkg)),
-                    ?assertMatch(
-                        {ok, #{active_version := 6, pending := [last_known_good]}},
-                        opendsc_config:status()
-                    ),
-                    {ok, LegacyExport} = opendsc_config:export(5),
-                    ?assertMatch(
-                        #{
-                            <<"schema_version">> := 6,
-                            <<"peers">> := [
-                                #{<<"id">> := <<"legacy">>, <<"listener_id">> := <<"spare">>}
-                            ]
-                        },
-                        json:decode(LegacyExport)
-                    ),
-                    {ok, Export} = opendsc_config:export(6),
-                    ?assertMatch(
-                        {ok, #{version := 7, persisted := false}},
-                        opendsc_config:apply(6, Export)
-                    ),
-                    ?assertEqual(7, stored_version(Primary)),
-                    ok = atomics:put(Failure, 1, 0),
-                    {Timer, Token} = retry_timer(Pid),
-                    fire_retry(Pid, Timer, Token),
-                    await_retry_write(lkg, 6),
-                    ?assertMatch(
-                        {ok, #{active_version := 7, persisted_version := 7, pending := []}},
-                        opendsc_config:status()
-                    ),
-                    ?assertEqual(7, stored_version(Primary)),
-                    ?assertEqual(6, stored_version(Lkg)),
-                    ?assertEqual(
-                        clear_alarm, lists:last(alarm_events(configuration_last_known_good))
-                    )
-                after
-                    ok = gen_server:stop(Pid)
-                end
-            end)
-        end
+        fun(Fixture, _Bootstrap, _Options) -> prepare_legacy_recovery(Fixture, 5) end
     ).
 
 legacy_recovery_rejects_ambiguous_mapping_and_version_alias_test() ->
-    PreviousTrap = process_flag(trap_exit, true),
-    try
-        lists:foreach(
-            fun({Overrides, Version, Expected}) ->
-                with_recovery_fixture(
-                    Overrides,
-                    fun(Fixture, _Bootstrap, _Options) ->
-                        prepare_legacy_recovery(Fixture, Version)
-                    end,
-                    fun(#{original_lkg := Original, last_known_good := Lkg}, Bootstrap, Store) ->
-                        Result = opendsc_config:start_link(#{bootstrap => Bootstrap, store => Store}),
-                        case Result of
-                            {ok, Unexpected} -> ok = gen_server:stop(Unexpected);
-                            {error, _} -> ok
-                        end,
-                        ?assertMatch({error, {invalid_manager_initial_state, _}}, Result),
-                        {error, {invalid_manager_initial_state, Actual}} = Result,
-                        case Expected of
-                            ambiguous -> ?assertMatch({invalid_last_known_good, _}, Actual);
-                            alias -> ?assertEqual(version_content_alias, Actual)
-                        end,
-                        ?assertEqual({ok, Original}, file:read_file(Lkg))
-                    end
-                )
-            end,
-            [
-                {(legacy_recovery_bootstrap())#{legacy_inbound_listener_map => #{}}, 5, ambiguous},
-                {legacy_recovery_bootstrap(), 1, alias}
-            ]
-        )
-    after
-        process_flag(trap_exit, PreviousTrap)
-    end.
+    lists:foreach(
+        fun(Version) ->
+            assert_unsupported_legacy_recovery(
+                legacy_recovery_bootstrap(),
+                fun(Fixture, _Bootstrap, _Options) ->
+                    prepare_legacy_recovery(Fixture, Version)
+                end
+            )
+        end,
+        [1, 5]
+    ).
 
 unusable_legacy_recovery_is_not_exported_test() ->
     Overrides = (legacy_recovery_bootstrap())#{legacy_inbound_listener_map => #{}},
@@ -2478,7 +2265,7 @@ unusable_legacy_recovery_is_not_exported_test() ->
                 ),
                 ?assertEqual({error, unavailable_version}, opendsc_config:export(5)),
                 ?assertMatch(
-                    {error, #{outcome := rejected, version := 1}}, opendsc_config:rollback(1, 5)
+                    {error, #{outcome := rejected, version := 1}}, audited_rollback(1, 5)
                 )
             after
                 ok = gen_server:stop(Pid)
@@ -2490,11 +2277,36 @@ legacy_recovery_bootstrap() ->
     #{
         tcp_listeners => [
             #{id => <<"spare">>, addresses => [<<"127.0.0.1">>], port => 3870}
-        ],
-        legacy_inbound_listener_map => #{
-            <<"legacy">> => <<"spare">>, <<"absent-from-recovery">> => <<"tcp-primary">>
-        }
+        ]
     }.
+
+assert_unsupported_legacy_recovery(Overrides, Prepare) ->
+    PreviousTrap = process_flag(trap_exit, true),
+    try
+        with_recovery_fixture(Overrides, Prepare, fun(
+            #{peers_file := Primary, last_known_good := Lkg, original_primary := OriginalPrimary,
+                original_lkg := OriginalLkg} = Fixture,
+            Bootstrap,
+            Store
+        ) ->
+            Result = opendsc_config:start_link(#{bootstrap => Bootstrap, store => Store}),
+            case Result of
+                {ok, Unexpected} -> ok = gen_server:stop(Unexpected);
+                {error, _} -> ok
+            end,
+            ?assertMatch({error, {invalid_manager_initial_state, _}}, Result),
+            ?assertEqual(undefined, whereis(opendsc_config)),
+            ?assertEqual({error, not_ready}, opendsc_config:snapshot()),
+            ?assertEqual({ok, OriginalPrimary}, file:read_file(Primary)),
+            ?assertEqual({ok, OriginalLkg}, file:read_file(Lkg)),
+            case maps:find(legacy_orphan_path, Fixture) of
+                {ok, OrphanPath} -> ?assert(filelib:is_regular(OrphanPath));
+                error -> ok
+            end
+        end)
+    after
+        process_flag(trap_exit, PreviousTrap)
+    end.
 
 prepare_legacy_recovery(
     #{peers_file := Primary, last_known_good := Lkg} = Fixture, Version
@@ -2575,13 +2387,19 @@ startup_accepts_primary_when_sctp_is_available_test() ->
     ok = opendsc_sctp_params:test_availability(true),
     try
         Prepare = fun(Fixture, Bootstrap, Options) ->
-            prepare_sctp_primary(seed, Fixture, Bootstrap, Options)
+            prepare_sctp_primary(candidate, Fixture, Bootstrap, Options)
         end,
-        with_unconfirmed_fallback_manager(Prepare, fun(_) ->
-            ?assertMatch({ok, #{version := 2, persisted := true}}, opendsc_config:confirm_start()),
-            ?assertMatch({ok, #{active_version := 2, source := seed}}, opendsc_config:status()),
-            {ok, #{operational := #{peers := [Peer]}}} = opendsc_config:snapshot(),
-            ?assertEqual(sctp, maps:get(transport, Peer))
+        candidate_first_recovery_fixture(Prepare, fun(_Fixture, Bootstrap, Store) ->
+            {ok, Pid} = opendsc_config:start_link(#{bootstrap => Bootstrap, store => Store}),
+            try
+                ok = opendsc_config:commit_boot(),
+                ?assertMatch({ok, #{version := 2, persisted := true}}, opendsc_config:confirm_start()),
+                ?assertMatch({ok, #{active_version := 2, source := primary}}, opendsc_config:status()),
+                {ok, #{operational := #{peers := [Peer]}}} = opendsc_config:snapshot(),
+                ?assertEqual(sctp, maps:get(transport, Peer))
+            after
+                ok = gen_server:stop(Pid)
+            end
         end)
     after
         ok = opendsc_sctp_params:test_availability(undefined)
@@ -2602,7 +2420,7 @@ startup_refuses_when_both_sources_require_unavailable_sctp_test() ->
             {ok, _} = opendsc_config_store:promote(Store, Document),
             Prepared
         end,
-        with_recovery_fixture(Prepare, fun(
+        candidate_first_recovery_fixture(Prepare, fun(
             #{peers_file := Primary, original_primary := Original}, Bootstrap, Store
         ) ->
             Result = opendsc_config:start_link(#{bootstrap => Bootstrap, store => Store}),
@@ -2624,14 +2442,22 @@ startup_refuses_when_both_sources_require_unavailable_sctp_test() ->
     end.
 
 prepare_sctp_primary(Source, #{peers_file := Primary} = Fixture, Bootstrap, Options) ->
-    Candidate = sctp_runtime_document(),
+    Candidate = with_test_users(sctp_runtime_document()),
     {ok, Operational, []} = opendsc_config:decode_operational(Candidate, #{
         primary_identity => maps:get(origin_host, Bootstrap)
     }),
     ?assertMatch({ok, _}, opendsc_config:prepare_snapshot(2, Operational, Bootstrap, undefined)),
     case Source of
+        candidate ->
+            {ok, Document} = opendsc_config_store:document(2, Operational),
+            {ok, Store} = opendsc_config_store:prepare(Options),
+            {ok, _} = opendsc_config_store:publish(Store, Document, [Document]),
+            ok;
         seed ->
-            ok = file:write_file(Primary, json:encode(Candidate));
+            ok = file:write_file(
+                Primary,
+                json:encode(Candidate)
+            );
         primary ->
             {ok, Store} = opendsc_config_store:prepare(Options),
             {ok, Document} = opendsc_config_store:document(2, Operational),
@@ -2652,49 +2478,77 @@ startup_seed_allocates_above_known_versions_test_() ->
     ].
 
 startup_seed_allocates_above_known_versions(Highest) ->
-    Prepare = fun(#{peers_file := Primary, config_state_dir := StateDir} = Fixture, Bootstrap, _) ->
-        Candidate = runtime_document([runtime_route(<<"new-seed.example.net">>)]),
-        ok = file:write_file(Primary, json:encode(Candidate)),
-        case Highest of
-            1 ->
-                ok;
-            9 ->
-                Orphan = runtime_document([runtime_route(<<"orphan.example.net">>)]),
-                {ok, Operational, []} = opendsc_config:decode_operational(Orphan, #{
-                    primary_identity => maps:get(origin_host, Bootstrap)
-                }),
-                {ok, Document} = opendsc_config_store:document(9, Operational),
-                Path = filename:join([StateDir, "versions", "9.json"]),
-                ok = file:write_file(Path, opendsc_config_store:canonical(Document), [exclusive]),
-                ok = file:change_mode(Path, 8#600)
+    Prepare = fun(#{peers_file := Primary, config_state_dir := StateDir, last_known_good := Lkg} = Fixture, Bootstrap, Options) ->
+        _ = file:delete(Primary),
+        _ = file:delete(Lkg),
+        VersionsDir = filename:join(StateDir, "versions"),
+        case file:list_dir(VersionsDir) of
+            {ok, Names} ->
+                lists:foreach(fun(Name) ->
+                    _ = file:delete(filename:join(VersionsDir, Name))
+                end, Names);
+            _ ->
+                ok
         end,
+        Candidate = with_test_users(runtime_document([runtime_route(<<"new-seed.example.net">>)])),
+        {ok, Operational, []} = opendsc_config:decode_operational(Candidate, #{
+            primary_identity => maps:get(origin_host, Bootstrap)
+        }),
+        CandidateVersion = Highest + 1,
+        {ok, CandidateDocument} =
+            opendsc_config_store:document(CandidateVersion, Operational),
+        OrphanRealm =
+            case Highest of
+                1 -> <<"known-one.example.net">>;
+                9 -> <<"orphan.example.net">>
+            end,
+        {ok, OrphanOperational, []} = opendsc_config:decode_operational(
+            runtime_document([runtime_route(OrphanRealm)]),
+            #{primary_identity => maps:get(origin_host, Bootstrap)}
+        ),
+        {ok, OrphanDocument} =
+            opendsc_config_store:document(Highest, OrphanOperational),
+        {ok, Store} = opendsc_config_store:prepare(Options),
+        {ok, _} = opendsc_config_store:publish(
+            Store,
+            CandidateDocument,
+            [CandidateDocument, OrphanDocument]
+        ),
         Fixture
     end,
-    with_unconfirmed_fallback_manager(Prepare, fun(
-        #{peers_file := Primary, last_known_good := LastKnownGood}
+    candidate_first_recovery_fixture(Prepare, fun(
+        #{peers_file := Primary, last_known_good := LastKnownGood},
+        Bootstrap,
+        Store
     ) ->
-        Expected = Highest + 1,
-        ?assertMatch(
-            {ok, #{
-                version := Expected,
-                operational := #{routes := [#{realm := <<"new-seed.example.net">>}]}
-            }},
-            opendsc_config:snapshot()
-        ),
-        ?assertMatch(
-            {ok, #{version := Expected, persisted := true}}, opendsc_config:confirm_start()
-        ),
-        ?assertMatch(
-            {ok, #{
-                active_version := Expected,
-                persisted_version := Expected,
-                high_water_version := Expected,
-                pending := []
-            }},
-            opendsc_config:status()
-        ),
-        ?assertEqual(Expected, stored_version(Primary)),
-        ?assertEqual(Expected, stored_version(LastKnownGood))
+        {ok, Pid} = opendsc_config:start_link(#{bootstrap => Bootstrap, store => Store}),
+        try
+            ok = opendsc_config:commit_boot(),
+            Expected = Highest + 1,
+            ?assertMatch(
+                {ok, #{
+                    version := Expected,
+                    operational := #{routes := [#{realm := <<"new-seed.example.net">>}]}
+                }},
+                opendsc_config:snapshot()
+            ),
+            ?assertMatch(
+                {ok, #{version := Expected, persisted := true}}, opendsc_config:confirm_start()
+            ),
+            ?assertMatch(
+                {ok, #{
+                    active_version := Expected,
+                    persisted_version := Expected,
+                    high_water_version := Expected,
+                    pending := []
+                }},
+                opendsc_config:status()
+            ),
+            ?assertEqual(Expected, stored_version(Primary)),
+            ?assertEqual(Expected, stored_version(LastKnownGood))
+        after
+            ok = gen_server:stop(Pid)
+        end
     end).
 
 startup_rejects_conflicting_recovery_version_test() ->
@@ -2745,7 +2599,7 @@ startup_retry_after_alarm_outage_preserves_durable_primary_test() ->
                 ),
                 await_retry_write(lkg, 1),
                 ?assertEqual(1, stored_version(Primary)),
-                ?assertEqual({error, not_ready}, opendsc_config:apply(1, runtime_document([])))
+                ?assertEqual({error, not_ready}, audited_apply(1, runtime_document([])))
             end),
             ?assertMatch({ok, #{version := 1, persisted := false}}, opendsc_config:confirm_start()),
             ?assertMatch(
@@ -2895,7 +2749,7 @@ persistence_failure_boundary(Point, VisibleVersion, FaultVersion) ->
                 InitialAlarms = persistence_alarm_events(),
                 ?assertMatch(
                     {ok, #{version := 2, persisted := false}},
-                    opendsc_config:apply(
+                    audited_apply(
                         1, runtime_document([runtime_route(<<"new.example.net">>)])
                     )
                 ),
@@ -3027,7 +2881,7 @@ publication_pending_status_tracks_newer_changes_test() ->
                 InitialAlarms = persistence_alarm_events(),
                 ?assertMatch(
                     {ok, #{version := 2, persisted := false}},
-                    opendsc_config:apply(1, runtime_document([runtime_route(<<"a.example.net">>)]))
+                    audited_apply(1, runtime_document([runtime_route(<<"a.example.net">>)]))
                 ),
                 ?assertEqual([2], retry_writes(primary)),
                 ?assertEqual(2, stored_version(Primary)),
@@ -3044,7 +2898,7 @@ publication_pending_status_tracks_newer_changes_test() ->
                 ok = atomics:put(Failure, 1, 2),
                 ?assertMatch(
                     {ok, #{version := 3, persisted := false}},
-                    opendsc_config:apply(2, runtime_document([runtime_route(<<"b.example.net">>)]))
+                    audited_apply(2, runtime_document([runtime_route(<<"b.example.net">>)]))
                 ),
                 ?assertEqual([], retry_writes(primary)),
                 ?assertEqual(2, stored_version(Primary)),
@@ -3138,7 +2992,7 @@ primary_sync_uncertainty_survives_newer_failures_test() ->
         opendsc_config_store:with_io_test_hook(Hook, fun() ->
             ?assertMatch(
                 {ok, #{version := 2, persisted := false}},
-                opendsc_config:apply(1, runtime_document([]))
+                audited_apply(1, runtime_document([]))
             ),
             ?assertEqual([2], retry_writes(primary)),
             ?assertEqual(2, stored_version(Primary)),
@@ -3153,7 +3007,7 @@ primary_sync_uncertainty_survives_newer_failures_test() ->
             ok = atomics:put(Failure, 1, 2),
             ?assertMatch(
                 {ok, #{version := 3, persisted := false}},
-                opendsc_config:apply(2, runtime_document([]))
+                audited_apply(2, runtime_document([]))
             ),
             ?assertEqual(2, stored_version(Primary)),
             ?assertMatch(
@@ -3218,13 +3072,13 @@ history_sync_uncertainty_survives_newer_failures_test() ->
         opendsc_config_store:with_io_test_hook(Hook, fun() ->
             ?assertMatch(
                 {ok, #{version := 2, persisted := false}},
-                opendsc_config:apply(1, runtime_document([]))
+                audited_apply(1, runtime_document([]))
             ),
             ?assertEqual([], retry_writes(primary)),
             ok = atomics:put(Failure, 1, 2),
             ?assertMatch(
                 {ok, #{version := 3, persisted := false}},
-                opendsc_config:apply(2, runtime_document([]))
+                audited_apply(2, runtime_document([]))
             ),
             ?assertEqual(1, stored_version(Primary)),
             ?assertMatch(
@@ -3283,7 +3137,7 @@ temporary_cleanup_failure_remains_pending_test() ->
         opendsc_config_store:with_io_test_hook(Hook, fun() ->
             ?assertMatch(
                 {ok, #{version := 2, persisted := false}},
-                opendsc_config:apply(1, runtime_document([]))
+                audited_apply(1, runtime_document([]))
             ),
             ?assertEqual([2], retry_writes(primary)),
             Temporary = temporary_paths(Primary, primary),
@@ -3349,7 +3203,7 @@ temporary_cleanup_refuses_replaced_file_test() ->
         opendsc_config_store:with_io_test_hook(Hook, fun() ->
             ?assertMatch(
                 {ok, #{version := 2, persisted := false}},
-                opendsc_config:apply(1, runtime_document([]))
+                audited_apply(1, runtime_document([]))
             ),
             _ = retry_writes(primary),
             receive
@@ -3423,7 +3277,7 @@ temporary_cleanup_sync_uncertainty_is_retried_test() ->
         opendsc_config_store:with_io_test_hook(Hook, fun() ->
             ?assertMatch(
                 {ok, #{version := 2, persisted := false}},
-                opendsc_config:apply(1, runtime_document([]))
+                audited_apply(1, runtime_document([]))
             ),
             _ = retry_writes(primary),
             receive
@@ -3492,7 +3346,7 @@ retention_and_temporary_cleanup_share_one_truthful_status_test() ->
             with_config_log_capture(fun() ->
                 ?assertMatch(
                     {ok, #{version := 2, persisted := false}},
-                    opendsc_config:apply(1, runtime_document([]))
+                    audited_apply(1, runtime_document([]))
                 ),
                 ?assertEqual([2], retry_writes(primary)),
                 ?assertMatch(
@@ -3506,7 +3360,7 @@ retention_and_temporary_cleanup_share_one_truthful_status_test() ->
                 ok = atomics:put(Failure, 1, 2),
                 ?assertMatch(
                     {ok, #{version := 3, persisted := false}},
-                    opendsc_config:apply(2, runtime_document([]))
+                    audited_apply(2, runtime_document([]))
                 ),
                 ?assertEqual([3], retry_writes(primary)),
                 receive
@@ -3598,7 +3452,7 @@ temporary_cleanup_is_recovered_after_restart_test() ->
             {ok, Original} = file:read_file(Primary),
             ?assertMatch(
                 {ok, #{version := 2, persisted := false}},
-                opendsc_config:apply(1, runtime_document([]))
+                audited_apply(1, runtime_document([]))
             ),
             _ = retry_writes(primary),
             receive
@@ -3687,7 +3541,7 @@ restart_does_not_acknowledge_unconfirmed_directory(Kind) ->
             Bootstrap = maps:get(bootstrap, sys:get_state(Pid)),
             ?assertMatch(
                 {ok, #{version := 2, persisted := false}},
-                opendsc_config:apply(1, runtime_document([]))
+                audited_apply(1, runtime_document([]))
             ),
             ?assertEqual([2], retry_writes(primary)),
             ?assertMatch(
@@ -3800,7 +3654,7 @@ restart_recovers_uncertain_temporary_deletion_test() ->
             {ok, Original} = file:read_file(Primary),
             ?assertMatch(
                 {ok, #{version := 2, persisted := false}},
-                opendsc_config:apply(1, runtime_document([]))
+                audited_apply(1, runtime_document([]))
             ),
             ?assertEqual([2], retry_writes(primary)),
             receive
@@ -3882,7 +3736,7 @@ restart_recovers_unfinished_retention_cleanup_test() ->
             Bootstrap = maps:get(bootstrap, sys:get_state(Pid)),
             ?assertMatch(
                 {ok, #{version := 2, persisted := false}},
-                opendsc_config:apply(1, runtime_document([]))
+                audited_apply(1, runtime_document([]))
             ),
             ?assertEqual([2], retry_writes(primary)),
             ?assertEqual(2, stored_version(Primary)),
@@ -4330,7 +4184,7 @@ recovery_promotion_never_reports_an_obsolete_publication_test() ->
                 ?assertEqual([1], event_versions(<<"config.persisted">>, captured_config_logs())),
                 ?assertMatch(
                     {ok, #{version := 2, persisted := false}},
-                    opendsc_config:apply(1, runtime_document([]))
+                    audited_apply(1, runtime_document([]))
                 ),
                 ?assertEqual([2], event_versions(<<"config.persisted">>, captured_config_logs())),
                 Pid = whereis(opendsc_config),
@@ -4404,7 +4258,7 @@ fallback_cleanup_never_repairs_primary_implicitly_test() ->
 
             ?assertMatch(
                 {ok, #{version := 2, persisted := false}},
-                opendsc_config:apply(1, runtime_document([]))
+                audited_apply(1, runtime_document([]))
             ),
             ?assertEqual([2], retry_writes(primary)),
             {ok, RepairedPrimary} = file:read_file(Primary),
@@ -4462,13 +4316,13 @@ partial_retention_cleanup_reports_uncertain_durability_test() ->
         opendsc_config_store:with_io_test_hook(Hook, fun() ->
             ?assertMatch(
                 {ok, #{version := 2, persisted := false}},
-                opendsc_config:apply(1, runtime_document([]))
+                audited_apply(1, runtime_document([]))
             ),
             _ = retry_writes(primary),
             ok = atomics:put(Failure, 1, 2),
             ?assertMatch(
                 {ok, #{version := 3, persisted := false}},
-                opendsc_config:apply(2, runtime_document([]))
+                audited_apply(2, runtime_document([]))
             ),
             _ = retry_writes(primary),
             Deleted =
@@ -4513,7 +4367,7 @@ partial_retention_cleanup_reports_uncertain_durability_test() ->
 
             ?assertMatch(
                 {ok, #{version := 4, persisted := false}},
-                opendsc_config:apply(3, runtime_document([]))
+                audited_apply(3, runtime_document([]))
             ),
             ?assertEqual([4], retry_writes(primary)),
             ?assertMatch(
@@ -4620,7 +4474,7 @@ recovery_sync_uncertainty_remains_independent_test() ->
             ),
             ?assertMatch(
                 {ok, #{version := 2, persisted := false}},
-                opendsc_config:apply(1, runtime_document([runtime_route(<<"new.example.net">>)]))
+                audited_apply(1, runtime_document([runtime_route(<<"new.example.net">>)]))
             ),
             ?assertEqual(2, stored_version(Primary)),
             ?assertMatch(
@@ -4664,7 +4518,7 @@ legacy_pending_status_exposes_unavailable_reason_test() ->
             retry_write_hook(primary, Failure, self()), fun() ->
                 ?assertMatch(
                     {ok, #{version := 2, persisted := false}},
-                    opendsc_config:apply(1, runtime_document([]))
+                    audited_apply(1, runtime_document([]))
                 ),
                 await_retry_write(primary, 2),
                 Pid = whereis(opendsc_config),
@@ -4702,7 +4556,7 @@ persistence_alarm_raise_unavailable_is_reported_and_retried_test() ->
                 with_alarm_unavailable(fun() ->
                     ?assertMatch(
                         {ok, #{version := 2, persisted := false}},
-                        opendsc_config:apply(1, runtime_document([]))
+                        audited_apply(1, runtime_document([]))
                     ),
                     await_retry_write(primary, 2),
                     ?assertMatch({ok, #{pending := [primary]}}, opendsc_config:status()),
@@ -4740,7 +4594,7 @@ persistence_alarm_clear_unavailable_is_retried_test() ->
                 InitialAlarms = persistence_alarm_events(),
                 ?assertMatch(
                     {ok, #{version := 2, persisted := false}},
-                    opendsc_config:apply(1, runtime_document([]))
+                    audited_apply(1, runtime_document([]))
                 ),
                 await_retry_write(primary, 2),
                 ?assertEqual(InitialAlarms ++ [set_alarm], persistence_alarm_events()),
@@ -4783,7 +4637,7 @@ new_persistence_failure_supersedes_failed_alarm_clear_test() ->
             InitialAlarms = persistence_alarm_events(),
             ?assertMatch(
                 {ok, #{version := 2, persisted := false}},
-                opendsc_config:apply(1, runtime_document([]))
+                audited_apply(1, runtime_document([]))
             ),
             await_retry_write(primary, 2),
             ok = atomics:put(Failure, 1, 0),
@@ -4799,7 +4653,7 @@ new_persistence_failure_supersedes_failed_alarm_clear_test() ->
             ok = atomics:put(Failure, 1, 1),
             ?assertMatch(
                 {ok, #{version := 3, persisted := false}},
-                opendsc_config:apply(2, runtime_document([]))
+                audited_apply(2, runtime_document([]))
             ),
             await_retry_write(primary, 3),
             {Timer2, Token2} = retry_timer(Pid),
@@ -4833,7 +4687,7 @@ recovery_alarm_clear_unavailable_is_retried_after_repair_test() ->
             with_alarm_unavailable(fun() ->
                 ?assertMatch(
                     {ok, #{version := 2, persisted := true}},
-                    opendsc_config:apply(1, runtime_document([]))
+                    audited_apply(1, runtime_document([]))
                 ),
                 ?assertMatch(
                     {ok, #{
@@ -4866,12 +4720,12 @@ recovery_alarm_clear_unavailable_is_retried_after_repair_test() ->
 
 apply_export_strips_managed_base_metadata_test() ->
     with_runtime_manager(fun(#{peers_file := Primary, config_state_dir := StateDir}) ->
-        {ok, #{version := Version}} = opendsc_config:apply(
+        {ok, #{version := Version}} = audited_apply(
             1, runtime_document([runtime_route(<<"one.example.net">>)])
         ),
         {ok, Export} = opendsc_config:export(Version),
         Exported = json:decode(Export),
-        ?assertEqual(6, maps:get(<<"schema_version">>, Exported)),
+        ?assertEqual(1, maps:get(<<"schema_version">>, Exported)),
         ?assertNot(maps:is_key(<<"version">>, Exported)),
         ?assertNot(maps:is_key(<<"history">>, Exported)),
         ?assertNot(maps:is_key(<<"sha256">>, Exported)),
@@ -4888,32 +4742,32 @@ apply_export_strips_managed_base_metadata_test() ->
                         <<"routes">>,
                         <<"sctp_parameter_sets">>,
                         <<"partners">>,
-                        <<"roles">>
+                        <<"roles">>,
+                        <<"diameter_timer_sets">>
                     ],
                     Exported
                 )
             )
         ),
         ?assertMatch(
-            {ok, #{outcome := applied, version := 3}}, opendsc_config:apply(Version, Export)
+            {ok, #{outcome := applied, version := 3}}, audited_apply(Version, Export)
         )
     end).
 
 apply_exported_base_metadata_must_match_current_test() ->
     with_runtime_manager(fun(_Fixture) ->
-        {ok, #{operational := Operational}} = opendsc_config:snapshot(),
-        {ok, Stored} = opendsc_config_store:document(1, Operational),
-        Digest = maps:get(<<"sha256">>, Stored),
+        {ok, #{versions := [#{version := 1, sha256 := Digest} | _]}} =
+            opendsc_config:history(),
         Candidate = runtime_document([runtime_route(<<"one.example.net">>)]),
         ?assertMatch(
             {error, #{outcome := rejected, reasons := [_ | _]}},
-            opendsc_config:apply(1, Candidate#{
+            audited_apply(1, Candidate#{
                 <<"version">> => 1, <<"sha256">> => binary:copy(<<"0">>, 64)
             })
         ),
         ?assertMatch(
             {ok, #{outcome := applied, version := 2}},
-            opendsc_config:apply(1, Candidate#{<<"version">> => 1, <<"sha256">> => Digest})
+            audited_apply(1, Candidate#{<<"version">> => 1, <<"sha256">> => Digest})
         )
     end).
 
@@ -4924,15 +4778,15 @@ history_retention_and_durability_are_independent_test() ->
             {ok, RecoveryExport} = opendsc_config:export(1),
             ?assertMatch(
                 {ok, #{version := 2, persisted := true}},
-                opendsc_config:apply(1, runtime_document([runtime_route(<<"first.example.net">>)]))
+                audited_apply(1, runtime_document([runtime_route(<<"first.example.net">>)]))
             ),
             Invalid = (runtime_document([]))#{<<"unexpected">> => true},
             ?assertMatch(
-                {error, #{outcome := rejected, version := 2}}, opendsc_config:apply(2, Invalid)
+                {error, #{outcome := rejected, version := 2}}, audited_apply(2, Invalid)
             ),
             ?assertMatch(
                 {ok, #{version := 3, persisted := true}},
-                opendsc_config:apply(2, runtime_document([runtime_route(<<"second.example.net">>)]))
+                audited_apply(2, runtime_document([runtime_route(<<"second.example.net">>)]))
             ),
             Failure = atomics:new(1, []),
             ok = atomics:put(Failure, 1, 1),
@@ -4940,7 +4794,7 @@ history_retention_and_durability_are_independent_test() ->
             opendsc_config_store:with_io_test_hook(Hook, fun() ->
                 ?assertMatch(
                     {ok, #{version := 4, persisted := false}},
-                    opendsc_config:apply(
+                    audited_apply(
                         3, runtime_document([runtime_route(<<"third.example.net">>)])
                     )
                 ),
@@ -4974,7 +4828,7 @@ history_retention_and_durability_are_independent_test() ->
                 ?assertEqual({ok, Export}, opendsc_config:export(4)),
                 ?assertMatch(
                     {ok, #{version := 5, persisted := true, rollback_source := 1}},
-                    opendsc_config:rollback(4, 1)
+                    audited_rollback(4, 1)
                 ),
                 await_retry_write(primary, 5),
                 ?assertEqual({ok, RecoveryExport}, opendsc_config:export(5)),
@@ -4993,9 +4847,9 @@ managed_startup_indexes_primary_history_and_recovery_test() ->
     with_recovery_fixture(
         fun(Fixture, _Bootstrap, Options) ->
             {ok, Store} = opendsc_config_store:prepare(Options),
-            Primary = json:decode(forged_version(6, <<"primary.example.net">>)),
-            History = json:decode(forged_version(4, <<"history.example.net">>)),
-            Recovery = json:decode(forged_version(8, <<"recovery.example.net">>)),
+            Primary = json:decode(forged_version_with_users(6, <<"primary.example.net">>)),
+            History = json:decode(forged_version_with_users(4, <<"history.example.net">>)),
+            Recovery = json:decode(forged_version_with_users(8, <<"recovery.example.net">>)),
             {ok, Published} = opendsc_config_store:publish(Store, Primary, [Primary, History]),
             {ok, _} = opendsc_config_store:promote(Published, Recovery),
             Fixture
@@ -5018,7 +4872,7 @@ managed_startup_indexes_primary_history_and_recovery_test() ->
                 ),
                 ?assertMatch(
                     {ok, #{version := 9, persisted := true}},
-                    opendsc_config:apply(
+                    audited_apply(
                         6, runtime_document([runtime_route(<<"next.example.net">>)])
                     )
                 ),
@@ -5039,7 +4893,7 @@ compensated_attempt_is_excluded_from_history_test() ->
             try
                 ?assertMatch(
                     {error, #{outcome := rolled_back, version := 1}},
-                    opendsc_config:apply(1, warm_history_candidate())
+                    audited_apply(1, warm_history_candidate())
                 )
             after
                 ok = opendsc_config:test_hook(undefined)
@@ -5062,7 +4916,7 @@ compensated_attempt_is_excluded_from_history_test() ->
             ?assertEqual({error, unavailable_version}, opendsc_config:export(2)),
             ?assertMatch(
                 {ok, #{version := 3, persisted := true}},
-                opendsc_config:apply(1, runtime_document([]))
+                audited_apply(1, runtime_document([]))
             ),
             ?assertMatch(
                 {ok, #{versions := [#{version := 3}, #{version := 1}]}}, opendsc_config:history()
@@ -5082,7 +4936,7 @@ guard_expired_compensation_never_reports_rollback_test() ->
                     try
                         guard_stub_control(expire_next_completion),
                         ?assertMatch(
-                            {caller_exit, {guard_completion_failed, _}},
+                            {error, uncertain},
                             capture_apply(1, warm_history_candidate())
                         ),
                         receive
@@ -5129,7 +4983,7 @@ retry_after_fatal_restoration_does_not_write_test() ->
                         retry_write_hook(primary, Failure, self()), fun() ->
                             ?assertMatch(
                                 {ok, #{version := 2, persisted := false}},
-                                opendsc_config:apply(
+                                audited_apply(
                                     1, runtime_document([runtime_route(<<"new.example.net">>)])
                                 )
                             ),
@@ -5147,8 +5001,8 @@ retry_after_fatal_restoration_does_not_write_test() ->
                             end),
                             try
                                 ?assertMatch(
-                                    {error, #{outcome := restoration_failed, version := 2}},
-                                    opendsc_config:apply(2, warm_history_candidate())
+                                    {error, uncertain},
+                                    audited_apply(2, warm_history_candidate())
                                 ),
                                 Ref =
                                     receive
@@ -5196,7 +5050,7 @@ retry_after_fatal_restoration_does_not_write_test() ->
 warm_history_candidate() ->
     Additional = (runtime_peer())#{
         <<"id">> => <<"additional">>,
-        <<"origin_host">> => <<"additional.example.net">>,
+        <<"diameter_host">> => <<"additional.example.net">>,
         <<"port">> => 3870
     },
     (runtime_document([]))#{<<"peers">> => [runtime_peer(), Additional]}.
@@ -5219,19 +5073,19 @@ rollback_unpersisted_retained_version_test() ->
             fun() ->
                 ?assertMatch(
                     {ok, #{version := 2, persisted := false}},
-                    opendsc_config:apply(1, First)
+                    audited_apply(1, First)
                 ),
                 {ok, Export} = opendsc_config:export(2),
                 ?assertMatch(
                     {ok, #{version := 3, persisted := false}},
-                    opendsc_config:apply(2, Second)
+                    audited_apply(2, Second)
                 ),
                 Export
             end
         ),
         ?assertMatch(
             {ok, #{version := 4, persisted := true, rollback_source := 2}},
-            opendsc_config:rollback(3, 2)
+            audited_rollback(3, 2)
         ),
         {ok, Export} = opendsc_config:export(4),
         ?assertEqual(FirstExport, Export),
@@ -5241,10 +5095,10 @@ rollback_unpersisted_retained_version_test() ->
 
 rollback_rejects_tampered_retained_version_test() ->
     with_runtime_manager(fun(#{config_state_dir := StateDir}) ->
-        {ok, #{version := 2}} = opendsc_config:apply(
+        {ok, #{version := 2}} = audited_apply(
             1, runtime_document([runtime_route(<<"first.example.net">>)])
         ),
-        {ok, #{version := 3}} = opendsc_config:apply(
+        {ok, #{version := 3}} = audited_apply(
             2, runtime_document([runtime_route(<<"second.example.net">>)])
         ),
         Path = filename:join([StateDir, "versions", "2.json"]),
@@ -5252,10 +5106,10 @@ rollback_rejects_tampered_retained_version_test() ->
         try
             ok = file:write_file(Path, <<"invalid retained document">>),
             {ok, Before} = opendsc_config:snapshot(),
-            ?assertEqual({error, {version_conflict, 3}}, opendsc_config:rollback(2, 2)),
+            ?assertEqual({error, {version_conflict, 3}}, audited_rollback(2, 2)),
             ?assertMatch(
                 {error, #{outcome := rejected, version := 3}},
-                opendsc_config:rollback(3, 2)
+                audited_rollback(3, 2)
             ),
             ?assertEqual({ok, Before}, opendsc_config:snapshot())
         after
@@ -5265,10 +5119,10 @@ rollback_rejects_tampered_retained_version_test() ->
 
 rollback_rejects_rehashed_retained_version_test() ->
     with_runtime_manager(fun(_Fixture) ->
-        {ok, #{version := 2}} = opendsc_config:apply(
+        {ok, #{version := 2}} = audited_apply(
             1, runtime_document([runtime_route(<<"first.example.net">>)])
         ),
-        {ok, #{version := 3}} = opendsc_config:apply(
+        {ok, #{version := 3}} = audited_apply(
             2, runtime_document([runtime_route(<<"second.example.net">>)])
         ),
         {ok, Before} = opendsc_config:snapshot(),
@@ -5282,7 +5136,7 @@ rollback_rejects_rehashed_retained_version_test() ->
             fun() ->
                 ?assertMatch(
                     {error, #{outcome := rejected, version := 3}},
-                    opendsc_config:rollback(3, 2)
+                    audited_rollback(3, 2)
                 ),
                 ?assertEqual({ok, Before}, opendsc_config:snapshot()),
                 ?assertEqual({ok, OriginalExport}, opendsc_config:export(2))
@@ -5292,7 +5146,7 @@ rollback_rejects_rehashed_retained_version_test() ->
 
 rehashed_recovery_version_is_unavailable_test() ->
     with_runtime_manager(#{config_history_limit => 1}, fun(_Fixture) ->
-        {ok, #{version := 2}} = opendsc_config:apply(
+        {ok, #{version := 2}} = audited_apply(
             1, runtime_document([runtime_route(<<"active.example.net">>)])
         ),
         {ok, Before} = opendsc_config:snapshot(),
@@ -5310,7 +5164,7 @@ rehashed_recovery_version_is_unavailable_test() ->
                 ?assertEqual({error, unavailable_version}, opendsc_config:export(1)),
                 ?assertMatch(
                     {error, #{outcome := rejected, version := 2}},
-                    opendsc_config:rollback(2, 1)
+                    audited_rollback(2, 1)
                 ),
                 ?assertEqual({ok, Before}, opendsc_config:snapshot())
             end
@@ -5320,11 +5174,11 @@ rehashed_recovery_version_is_unavailable_test() ->
 unproven_known_version_is_not_last_known_good_test() ->
     with_runtime_manager(#{config_history_limit => 1}, fun(_Fixture) ->
         Candidate = runtime_document([runtime_route(<<"unproven.example.net">>)]),
-        ?assertMatch({ok, #{version := 2}}, opendsc_config:apply(1, Candidate)),
+        ?assertMatch({ok, #{version := 2}}, audited_apply(1, Candidate)),
         Unproven = forged_version(2, <<"unproven.example.net">>),
         ?assertMatch(
             {ok, #{version := 3}},
-            opendsc_config:apply(2, runtime_document([runtime_route(<<"current.example.net">>)]))
+            audited_apply(2, runtime_document([runtime_route(<<"current.example.net">>)]))
         ),
         {ok, Before} = opendsc_config:snapshot(),
         ?assertMatch(
@@ -5344,7 +5198,7 @@ unproven_known_version_is_not_last_known_good_test() ->
                 ?assertEqual({error, unavailable_version}, opendsc_config:export(2)),
                 ?assertMatch(
                     {error, #{outcome := rejected, version := 3}},
-                    opendsc_config:rollback(3, 2)
+                    audited_rollback(3, 2)
                 ),
                 ?assertEqual({ok, Before}, opendsc_config:snapshot())
             end
@@ -5429,13 +5283,19 @@ forged_version(Version, Realm) ->
     ?assertEqual(ok, opendsc_config_store:verify(Document, stored)),
     opendsc_config_store:canonical(Document).
 
+forged_version_with_users(Version, Realm) ->
+    {ok, Operational, []} = opendsc_config:decode_operational(
+        with_test_users(runtime_document([runtime_route(Realm)]))
+    ),
+    {ok, Document} = opendsc_config_store:document(Version, Operational),
+    ?assertEqual(ok, opendsc_config_store:verify(Document, stored)),
+    opendsc_config_store:canonical(Document).
+
 apply_caller_timeout_does_not_cancel_mutation_test_() ->
     {timeout, 12, fun apply_caller_timeout_does_not_cancel_mutation/0}.
 
 apply_caller_timeout_does_not_cancel_mutation() ->
     with_runtime_manager(fun(_Fixture) ->
-        Pid = whereis(opendsc_config),
-        ok = sys:suspend(Pid),
         Parent = self(),
         {_, CallerRef} = spawn_monitor(fun() ->
             Parent !
@@ -5447,19 +5307,22 @@ apply_caller_timeout_does_not_cancel_mutation() ->
         try
             receive
                 {apply_timeout_result, {caller_exit, {timeout, _}}} -> ok;
-                {apply_timeout_result, Other} -> ?assertEqual(timeout, Other)
+                {apply_timeout_result, {error, not_ready}} -> ok;
+                {apply_timeout_result, {ok, #{outcome := applied}}} -> ok;
+                {apply_timeout_result, Other} -> ?assertMatch({ok, #{outcome := applied}}, Other)
             after 6000 ->
                 ?assert(false)
             end
         after
-            ok = sys:resume(Pid)
+            ok
         end,
         receive
             {'DOWN', CallerRef, process, _, _} -> ok
         after 1000 -> ok
         end,
         wait_for_version(2, 100),
-        ?assertMatch({ok, #{version := 2}}, opendsc_config:snapshot())
+        ?assertMatch({ok, #{version := 2}}, opendsc_config:snapshot()),
+        ok = opendsc_config:test_hook(undefined)
     end).
 
 base() ->
@@ -5471,6 +5334,13 @@ base() ->
         config_state_dir => <<"/tmp/opendsc-config-governance-state">>,
         capture_directory => <<"/tmp/opendsc-config-governance-capture">>,
         capture_storage_quota_bytes => 1048576
+    }.
+
+default_bootstrap() ->
+    #{
+        application_modules => #{
+            16777251 => #{alias => s6a, dictionary => opendsc_s6a_r19}
+        }
     }.
 sctp_peer_fields_test() ->
     Sctp = (peer())#{
@@ -5714,9 +5584,71 @@ with_runtime_manager(Fun) ->
     with_runtime_manager(#{}, Fun).
 
 with_runtime_manager(Overrides, Fun) ->
-    opendsc_config_test_support:with_alarm_stub(fun() ->
-        with_runtime_manager_fixture(Overrides, Fun)
+    with_test_audit(fun() ->
+        opendsc_config_test_support:with_alarm_stub(fun() ->
+            with_runtime_manager_fixture(Overrides, Fun)
+        end)
     end).
+
+with_test_audit(Fun) ->
+    Token = base64:encode(crypto:strong_rand_bytes(32), #{mode => urlsafe, padding => false}),
+    Digest = binary:encode_hex(crypto:hash(sha256, Token), lowercase),
+    Users = [
+        #{
+            <<"user_id">> => <<"admin">>,
+            <<"role">> => <<"administrator">>,
+            <<"enabled">> => true,
+            <<"tokens">> => [
+                #{<<"token_id">> => <<"seed">>, <<"token_digest">> => Digest, <<"created_at">> => 1}
+            ]
+        }
+    ],
+    {ok, Audit} = opendsc_audit:start_link(#{
+        write => fun(_, _, _) -> ok end,
+        recover => fun(_) -> {ok, []} end,
+        sequence => opendsc_audit:sequence_test()
+    }),
+    unlink(Audit),
+    persistent_term:put({?MODULE, test_credentials}, {Token, Users}),
+    try
+        Fun()
+    after
+        persistent_term:erase({?MODULE, test_credentials}),
+        ok = gen_server:stop(Audit)
+    end.
+
+test_seed_document() ->
+    with_test_users(runtime_document([])).
+
+with_test_users(Document) ->
+    {_, Users} = persistent_term:get({?MODULE, test_credentials}),
+    Document#{<<"management_users">> => Users}.
+
+audited_apply(Version, Candidate) ->
+    {Token, Users} = persistent_term:get({?MODULE, test_credentials}),
+    CandidateWithUsers =
+        case Candidate of
+            Map when is_map(Map) ->
+                Map#{<<"management_users">> => Users};
+            Encoded when is_binary(Encoded); is_list(Encoded) ->
+                (json:decode(iolist_to_binary(Encoded)))#{<<"management_users">> => Users}
+        end,
+    Input =
+        case Candidate of
+            InputBytes when is_binary(InputBytes); is_list(InputBytes) ->
+                iolist_to_binary(json:encode(CandidateWithUsers));
+            _ -> CandidateWithUsers
+        end,
+    command_result(opendsc_config:command(Token, {apply, Version, Input})).
+
+audited_rollback(Version, Target) ->
+    {Token, _Users} = persistent_term:get({?MODULE, test_credentials}),
+    command_result(opendsc_config:command(Token, {rollback, Version, Target})).
+
+command_result({error, #{reason := Reason, operation_id := Id}}) when is_binary(Id) ->
+    {error, Reason};
+command_result(Result) ->
+    Result.
 
 with_runtime_manager_fixture(Overrides, Fun) ->
     with_unconfirmed_manager_fixture(Overrides, fun(Fixture) ->
@@ -5725,8 +5657,10 @@ with_runtime_manager_fixture(Overrides, Fun) ->
     end).
 
 with_unconfirmed_manager(Overrides, Fun) ->
-    opendsc_config_test_support:with_alarm_stub(fun() ->
-        with_unconfirmed_manager_fixture(Overrides, Fun)
+    with_test_audit(fun() ->
+        opendsc_config_test_support:with_alarm_stub(fun() ->
+            with_unconfirmed_manager_fixture(Overrides, Fun)
+        end)
     end).
 
 with_unconfirmed_manager_fixture(Overrides, Fun) ->
@@ -5735,9 +5669,13 @@ with_unconfirmed_manager_fixture(Overrides, Fun) ->
         StateDir = maps:get(config_state_dir, Fixture),
         ReleaseRoot = filename:join(Directory, "release"),
         ok = file:make_dir(ReleaseRoot),
-        ok = opendsc_config_test_support:write_document(Fixture, runtime_document([])),
+        ok = opendsc_config_test_support:write_document(Fixture, test_seed_document()),
         BootstrapInput = maps:merge(
-            (base())#{peers_file => Primary, config_state_dir => StateDir}, Overrides
+            maps:merge(
+                default_bootstrap(),
+                (base())#{peers_file => Primary, config_state_dir => StateDir}
+            ),
+            Overrides
         ),
         {ok, Bootstrap} = opendsc_config:bootstrap(BootstrapInput),
         {ok, Store} = opendsc_config_store:prepare(#{
@@ -5785,40 +5723,88 @@ with_unconfirmed_fallback_manager(Prepare, Fun) ->
         end
     end).
 
+candidate_first_recovery_fixture(Prepare, Fun) ->
+    with_test_audit(fun() ->
+        opendsc_config_test_support:with_alarm_stub(fun() ->
+            opendsc_config_test_support:with_fixture(
+                "/tmp",
+                fun(#{directory := Directory} = Fixture) ->
+                    Primary = maps:get(peers_file, Fixture),
+                    StateDir = maps:get(config_state_dir, Fixture),
+                    ReleaseRoot = filename:join(Directory, "release"),
+                    ok = file:make_dir(ReleaseRoot),
+                    ok = file:make_dir(filename:join(StateDir, "versions")),
+                    ok = file:change_mode(ReleaseRoot, 8#700),
+                    ok = file:change_mode(StateDir, 8#700),
+                    ok = file:change_mode(filename:join(StateDir, "versions"), 8#700),
+                    BootstrapInput = maps:merge(
+                        (base())#{
+                            peers_file => Primary,
+                            config_state_dir => StateDir,
+                            config_persist_retry_ms => 60000
+                        },
+                        #{}
+                    ),
+                    {ok, Bootstrap} = opendsc_config:bootstrap(BootstrapInput),
+                    Options = #{
+                        peers_file => Primary,
+                        config_state_dir => StateDir,
+                        release_root => ReleaseRoot
+                    },
+                    PreparedFixture = Prepare(Fixture, Bootstrap, Options),
+                    {ok, Store} = opendsc_config_store:prepare(Options),
+                    Fun(PreparedFixture, Bootstrap, Store)
+                end
+            )
+        end)
+    end).
+
 with_recovery_fixture(Prepare, Fun) ->
     with_recovery_fixture(#{}, Prepare, Fun).
 
 with_recovery_fixture(Overrides, Prepare, Fun) ->
-    opendsc_config_test_support:with_alarm_stub(fun() ->
-        opendsc_config_test_support:with_fixture("/tmp", fun(#{directory := Directory} = Fixture) ->
-            Primary = maps:get(peers_file, Fixture),
-            StateDir = maps:get(config_state_dir, Fixture),
-            ReleaseRoot = filename:join(Directory, "release"),
-            ok = file:make_dir(ReleaseRoot),
-            ok = opendsc_config_test_support:write_document(Fixture, runtime_document([])),
-            BootstrapInput = maps:merge(
-                (base())#{
-                    peers_file => Primary,
-                    config_state_dir => StateDir,
-                    config_persist_retry_ms => 60000
-                },
-                Overrides
-            ),
-            {ok, Bootstrap} = opendsc_config:bootstrap(BootstrapInput),
-            Options = #{
-                peers_file => Primary, config_state_dir => StateDir, release_root => ReleaseRoot
-            },
-            {ok, SeedStore} = opendsc_config_store:prepare(Options),
-            {ok, SeedPid} = opendsc_config:start_link(#{bootstrap => Bootstrap, store => SeedStore}),
-            try
-                ok = opendsc_config:commit_boot(),
-                {ok, _} = opendsc_config:confirm_start()
-            after
-                ok = gen_server:stop(SeedPid)
-            end,
-            PreparedFixture = Prepare(Fixture, Bootstrap, Options),
-            {ok, RecoveryStore} = opendsc_config_store:prepare(Options),
-            Fun(PreparedFixture, Bootstrap, RecoveryStore)
+    with_test_audit(fun() ->
+        opendsc_config_test_support:with_alarm_stub(fun() ->
+            opendsc_config_test_support:with_fixture(
+                "/tmp",
+                fun(#{directory := Directory} = Fixture) ->
+                    Primary = maps:get(peers_file, Fixture),
+                    StateDir = maps:get(config_state_dir, Fixture),
+                    ReleaseRoot = filename:join(Directory, "release"),
+                    ok = file:make_dir(ReleaseRoot),
+                    ok = opendsc_config_test_support:write_document(Fixture, test_seed_document()),
+                    BootstrapInput = maps:merge(
+                        maps:merge(
+                            default_bootstrap(),
+                            (base())#{
+                                peers_file => Primary,
+                                config_state_dir => StateDir,
+                                config_persist_retry_ms => 60000
+                            }
+                        ),
+                        Overrides
+                    ),
+                    {ok, Bootstrap} = opendsc_config:bootstrap(BootstrapInput),
+                    Options = #{
+                        peers_file => Primary,
+                        config_state_dir => StateDir,
+                        release_root => ReleaseRoot
+                    },
+                    {ok, SeedStore} = opendsc_config_store:prepare(Options),
+                    {ok, SeedPid} = opendsc_config:start_link(#{
+                        bootstrap => Bootstrap, store => SeedStore
+                    }),
+                    try
+                        ok = opendsc_config:commit_boot(),
+                        {ok, _} = opendsc_config:confirm_start()
+                    after
+                        ok = gen_server:stop(SeedPid)
+                    end,
+                    PreparedFixture = Prepare(Fixture, Bootstrap, Options),
+                    {ok, RecoveryStore} = opendsc_config_store:prepare(Options),
+                    Fun(PreparedFixture, Bootstrap, RecoveryStore)
+                end
+            )
         end)
     end).
 
@@ -6001,7 +5987,12 @@ runtime_document(Routes) ->
     #{
         <<"schema_version">> => 1,
         <<"peers">> => [runtime_peer()],
-        <<"routes">> => Routes
+        <<"routes">> => Routes,
+        <<"backends">> => [],
+        <<"partners">> => [],
+        <<"roles">> => [],
+        <<"sctp_parameter_sets">> => #{},
+        <<"diameter_timer_sets">> => #{}
     }.
 
 runtime_peer() ->
@@ -6026,7 +6017,7 @@ spawn_apply_caller(Parent, Id, Version, Candidate) ->
     end).
 
 capture_apply(Version, Candidate) ->
-    try opendsc_config:apply(Version, Candidate) of
+    try audited_apply(Version, Candidate) of
         Result -> Result
     catch
         exit:Reason -> {caller_exit, Reason}

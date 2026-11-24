@@ -485,30 +485,34 @@ tcp_missing_bind_device(Config) ->
 
 parameter_alarm_candidate_isolation(Config) ->
     In = inbound_peer([?REMOTE], [?LOCAL]),
-    start_opendsc(Config, [In], [?LOCAL]),
+    {Token, Users} = seeded_administrator(),
+    Port = start_opendsc([{management_users, Users} | Config], [In], [?LOCAL]),
+    start_test_audit_owner(),
     {ok, #{version := Before}} = opendsc_config:snapshot(),
-    Bad = inconsistent_document(In),
+    Bad = inconsistent_document(In, Port, Users),
     ?assertNot(parameter_alarm(<<"in">>)),
     ?assertMatch(
-        {error, #{outcome := rolled_back, version := Before}},
-        held_alarm_apply(Before, Bad, {error, injected_failure}, false)
+        {error, #{reason := #{outcome := rolled_back, version := Before}}},
+        held_alarm_apply(Token, Before, Bad, {error, injected_failure}, false)
     ),
     ?assertNot(parameter_alarm(<<"in">>)),
-    {ok, #{version := BadVersion}} = held_alarm_apply(Before, Bad, continue, false),
+    {ok, #{version := BadVersion}} = held_alarm_apply(Token, Before, Bad, continue, false),
     ?assert(parameter_alarm(<<"in">>)),
-    Good = sctp_document([In]),
+    Good = sctp_document([In], Port, Users),
     ?assertMatch(
-        {error, #{outcome := rolled_back, version := BadVersion}},
-        held_alarm_apply(BadVersion, Good, {error, injected_failure}, true)
+        {error, #{reason := #{outcome := rolled_back, version := BadVersion}}},
+        held_alarm_apply(Token, BadVersion, Good, {error, injected_failure}, true)
     ),
     ?assert(parameter_alarm(<<"in">>)),
-    {ok, _} = held_alarm_apply(BadVersion, Good, continue, true),
+    {ok, _} = held_alarm_apply(Token, BadVersion, Good, continue, true),
     ?assertNot(parameter_alarm(<<"in">>)).
 
 parameter_alarm_added_and_removed(Config) ->
-    Port = start_opendsc(Config, [], [?LOCAL]),
+    {Token, Users} = seeded_administrator(),
+    Port = start_opendsc([{management_users, Users} | Config], [], [?LOCAL]),
+    start_test_audit_owner(),
     In = inbound_peer([?REMOTE], [?LOCAL]),
-    Bad = inconsistent_document(In),
+    Bad = inconsistent_document(In, Port, Users),
     {ok, #{version := Before}} = opendsc_config:snapshot(),
     {ok, Occupied} = gen_sctp:open([
         {ip, {127, 0, 0, 1}}, {port, Port}, {active, false}, binary
@@ -516,16 +520,16 @@ parameter_alarm_added_and_removed(Config) ->
     try
         ok = gen_sctp:listen(Occupied, true),
         ?assertMatch(
-            {error, #{outcome := rolled_back, version := Before}},
-            opendsc_config:apply(Before, Bad)
+            {error, #{reason := #{outcome := rolled_back, version := Before}}},
+            opendsc_config:command(Token, {apply, Before, Bad})
         ),
         ?assertNot(parameter_alarm(<<"in">>))
     after
         ok = gen_sctp:close(Occupied)
     end,
-    {ok, #{version := Added}} = opendsc_config:apply(Before, Bad),
+    {ok, #{version := Added}} = opendsc_config:command(Token, {apply, Before, Bad}),
     ?assert(parameter_alarm(<<"in">>)),
-    {ok, _} = opendsc_config:apply(Added, sctp_document([])),
+    {ok, _} = opendsc_config:command(Token, {apply, Added, sctp_document([], Port, Users)}),
     ?assertNot(parameter_alarm(<<"in">>)),
     ?assertEqual(
         {error, invalid_alarm},
@@ -539,9 +543,13 @@ parameter_alarm_added_and_removed(Config) ->
 
 parameter_alarm_transport_change(Config) ->
     In = inbound_peer([?REMOTE], [?LOCAL]),
-    start_opendsc(Config, [In], [?LOCAL]),
+    {Token, Users} = seeded_administrator(),
+    Port = start_opendsc([{management_users, Users} | Config], [In], [?LOCAL]),
+    start_test_audit_owner(),
     {ok, #{version := Before}} = opendsc_config:snapshot(),
-    {ok, #{version := BadVersion}} = opendsc_config:apply(Before, inconsistent_document(In)),
+    {ok, #{version := BadVersion}} = opendsc_config:command(
+        Token, {apply, Before, inconsistent_document(In, Port, Users)}
+    ),
     ?assert(parameter_alarm(<<"in">>)),
     Tcp = #{
         <<"id">> => <<"in">>,
@@ -553,7 +561,7 @@ parameter_alarm_transport_change(Config) ->
         <<"local_address">> => ?LOCAL,
         <<"port">> => 9
     },
-    {ok, _} = opendsc_config:apply(BadVersion, sctp_document([Tcp])),
+    {ok, _} = opendsc_config:command(Token, {apply, BadVersion, sctp_document([Tcp], Port, Users)}),
     ?assertNot(parameter_alarm(<<"in">>)).
 
 parameter_alarm_at_startup(Config) ->
@@ -590,20 +598,24 @@ parameter_alarm_delivery_retry(Config) ->
     ok = application:set_env(opendsc, config_persist_retry_ms, 50),
     try
         In = inbound_peer([?REMOTE], [?LOCAL]),
-        start_opendsc(Config, [In], [?LOCAL]),
+        {Token, Users} = seeded_administrator(),
+        Port = start_opendsc([{management_users, Users} | Config], [In], [?LOCAL]),
+        start_test_audit_owner(),
         {ok, #{version := Before}} = opendsc_config:snapshot(),
-        Bad = inconsistent_document(In),
-        Good = sctp_document([In]),
+        Bad = inconsistent_document(In, Port, Users),
+        Good = sctp_document([In], Port, Users),
         {ok, #{version := BadVersion}} = without_alarm(fun() ->
-            opendsc_config:apply(Before, Bad)
+            opendsc_config:command(Token, {apply, Before, Bad})
         end),
         await_parameter_alarm(true, erlang:monotonic_time(millisecond) + 5000),
         {ok, #{version := GoodVersion}} = without_alarm(fun() ->
-            opendsc_config:apply(BadVersion, Good)
+            opendsc_config:command(Token, {apply, BadVersion, Good})
         end),
         await_parameter_alarm(false, erlang:monotonic_time(millisecond) + 5000),
         {ok, #{version := LatestGood}} = without_alarm(fun() ->
-            {ok, #{version := NextBad}} = opendsc_config:apply(GoodVersion, Bad),
+            {ok, #{version := NextBad}} = opendsc_config:command(
+                Token, {apply, GoodVersion, Bad}
+            ),
             ?assertMatch(
                 #{action := raise},
                 maps:get(
@@ -611,7 +623,7 @@ parameter_alarm_delivery_retry(Config) ->
                     maps:get(alarm_pending, sys:get_state(opendsc_config))
                 )
             ),
-            Result = opendsc_config:apply(NextBad, Good),
+            Result = opendsc_config:command(Token, {apply, NextBad, Good}),
             ?assertMatch(
                 #{action := clear},
                 maps:get(
@@ -624,8 +636,12 @@ parameter_alarm_delivery_retry(Config) ->
         await_parameter_delivery(erlang:monotonic_time(millisecond) + 5000),
         ?assertNot(parameter_alarm(<<"in">>)),
         without_alarm(fun() ->
-            {ok, #{version := NextBad}} = opendsc_config:apply(LatestGood, Bad),
-            {ok, _} = opendsc_config:apply(NextBad, sctp_document([])),
+            {ok, #{version := NextBad}} = opendsc_config:command(
+                Token, {apply, LatestGood, Bad}
+            ),
+            {ok, _} = opendsc_config:command(
+                Token, {apply, NextBad, sctp_document([], Port, Users)}
+            ),
             ?assertMatch(
                 #{action := clear},
                 maps:get(
@@ -649,9 +665,13 @@ parameter_alarm_store_restart(Config) ->
     ok = application:set_env(opendsc, config_persist_retry_ms, 50),
     try
         In = inbound_peer([?REMOTE], [?LOCAL]),
-        start_opendsc(Config, [In], [?LOCAL]),
+        {Token, Users} = seeded_administrator(),
+        Port = start_opendsc([{management_users, Users} | Config], [In], [?LOCAL]),
+        start_test_audit_owner(),
         {ok, #{version := Before}} = opendsc_config:snapshot(),
-        {ok, _} = opendsc_config:apply(Before, inconsistent_document(In)),
+        {ok, _} = opendsc_config:command(
+            Token, {apply, Before, inconsistent_document(In, Port, Users)}
+        ),
         ?assert(parameter_alarm(<<"in">>)),
         Store = whereis(opendsc_alarm_store),
         Monitor = monitor(process, Store),
@@ -707,10 +727,13 @@ await_parameter_delivery(Deadline) ->
             end
     end.
 
-inconsistent_document(Peer) ->
-    (sctp_document([Peer#{<<"sctp_parameters">> => <<"inconsistent">>}]))#{
-        <<"sctp_parameter_sets">> => inconsistent_sets()
-    }.
+inconsistent_document(Peer, Port, Users) ->
+    schema1_sctp_document(
+        [Peer#{<<"sctp_parameters">> => <<"inconsistent">>}],
+        Port,
+        Users,
+        inconsistent_sets()
+    ).
 
 inconsistent_sets() ->
     #{<<"inconsistent">> => #{<<"path_max_retrans">> => 3, <<"assoc_max_retrans">> => 10}}.
@@ -731,35 +754,40 @@ parameter_alarm(Id) ->
             )
     end.
 
-held_alarm_apply(Version, Document, Decision, ExpectedAlarm) ->
+held_alarm_apply(Token, Version, Document, Decision, ExpectedAlarm) ->
     Parent = self(),
-    Token = make_ref(),
+    GateToken = make_ref(),
     ok = opendsc_config:test_hook(fun
         (before_commit, _) ->
-            Parent ! {parameter_alarm_gate, Token, self()},
+            Parent ! {parameter_alarm_gate, GateToken, self()},
             receive
-                {parameter_alarm_release, Token} -> Decision
+                {parameter_alarm_release, GateToken} -> Decision
             after 10000 -> error(parameter_alarm_gate_timeout)
             end;
         (_, _) ->
             continue
     end),
     Worker = spawn(fun() ->
-        Parent ! {parameter_alarm_applied, Token, self(), opendsc_config:apply(Version, Document)}
+        Parent ! {
+            parameter_alarm_applied,
+            GateToken,
+            self(),
+            opendsc_config:command(Token, {apply, Version, Document})
+        }
     end),
     Gate =
         receive
-            {parameter_alarm_gate, Token, Pid} -> Pid
+            {parameter_alarm_gate, GateToken, Pid} -> Pid
         after 10000 -> error(parameter_alarm_gate_not_reached)
         end,
     try
         ?assertEqual(ExpectedAlarm, parameter_alarm(<<"in">>))
     after
-        Gate ! {parameter_alarm_release, Token},
+        Gate ! {parameter_alarm_release, GateToken},
         ok = opendsc_config:test_hook(undefined)
     end,
     receive
-        {parameter_alarm_applied, Token, Worker, Result} -> Result
+        {parameter_alarm_applied, GateToken, Worker, Result} -> Result
     after 10000 -> error(parameter_alarm_apply_timeout)
     end.
 
@@ -1028,8 +1056,8 @@ runtime_multihomed_peers(Config) ->
         gen_sctp:close(SI)
     end.
 
-sctp_document(Peers) ->
-    #{<<"schema_version">> => 2, <<"peers">> => Peers, <<"routes">> => []}.
+sctp_document(Peers, Port, Users) ->
+    schema1_sctp_document(Peers, Port, Users).
 
 schema1_sctp_document(Peers, Port, Users) ->
     schema1_sctp_document(Peers, Port, Users, #{}).
@@ -1282,7 +1310,9 @@ sctp_hot_apply_routes(Config) ->
         <<"listener_id">> => <<"sctp2">>
     },
     Route = #{<<"realm">> => <<"home.example.net">>, <<"peer_id">> => <<"hss">>},
-    Port = start_opendsc(Config, [Mme, Hss], [?LOCAL]),
+    {Token, Users} = seeded_administrator(),
+    Port = start_opendsc([{management_users, Users} | Config], [Mme, Hss], [?LOCAL]),
+    start_test_audit_owner(),
     {SM, AM} = client({127, 0, 0, 2}, Port, <<"mme.example.net">>),
     {SH, AH} = client({127, 0, 0, 3}, Port + 2, <<"hss.example.net">>),
     try
@@ -1294,14 +1324,10 @@ sctp_hot_apply_routes(Config) ->
         ?assertEqual(3003, result_code(NoRouteAnswer)),
         ?assertEqual({error, timeout}, gen_sctp:recv(SH, 100)),
         {ok, #{version := Version}} = opendsc_config:snapshot(),
-        Document = #{
-            <<"schema_version">> => 3,
-            <<"peers">> => [Mme, Hss],
-            <<"routes">> => [Route],
-            <<"partners">> => test_partners([Mme, Hss]),
-            <<"roles">> => []
+        Document = (schema1_sctp_document([Mme, Hss], Port, Users))#{
+            <<"routes">> => [Route]
         },
-        {ok, _} = opendsc_config:apply(Version, Document),
+        {ok, _} = opendsc_config:command(Token, {apply, Version, Document}),
         await_dispatch_ready(erlang:monotonic_time(millisecond) + 5000),
         ok = gen_sctp:send(SM, AM, 0, relay_request(567, 678)),
         {ok, #diameter_packet{header = ForwardHeader} = Forward} = recv_relay_request(SH, AH),
@@ -3688,7 +3714,7 @@ start_opendsc(Config, Peers, Listeners, Routes, ParameterSets, SctpListenerDevic
         Listeners =/= [] orelse
             lists:any(fun(Peer) -> maps:get(<<"transport">>, Peer) =:= <<"sctp">> end, Peers),
     Port = reserve_test_port(SctpRequired),
-    Schema1 = proplists:get_value(schema1_fixture, Config, false),
+    Schema1 = proplists:get_value(schema1_fixture, Config, true),
     DocumentPeers =
         case Schema1 of
             true -> [schema1_fixture_peer(Peer, Port) || Peer <- Peers];
@@ -3767,7 +3793,8 @@ schema1_fixture_peer(Peer, Port) ->
                     <<"sctp2">> -> Port + 2;
                     <<"unassigned">> -> Port + 2;
                     <<"tcp-primary">> -> Port + 1;
-                    <<"tcp-backup">> -> Port + 3
+                    <<"tcp-backup">> -> Port + 3;
+                    <<"tcp-wrong">> -> Port + 4
                 end;
             <<"outbound">> -> maps:get(<<"local_port">>, Peer, 0)
         end,
