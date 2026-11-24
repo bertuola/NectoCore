@@ -768,6 +768,37 @@ recursive_group_required_member_validation_test() ->
         lists:foreach(fun application:stop/1, lists:reverse(Started))
     end.
 
+trusted_node_and_rat_context_test() ->
+    {ok, Started} = application:ensure_all_started(diameter),
+    try
+        ULR = ulr_with_flags(0),
+        ?assertEqual(ok, opendsc_s6a_validation:validate(ULR, request, mme)),
+        ?assertEqual(ok, opendsc_s6a_validation:validate(ULR, request, sgsn)),
+        ?assertEqual(ok, opendsc_s6a_validation:validate(ULR, request, unknown)),
+        lists:foreach(
+            fun(Value) ->
+                Packet = ulr_with_rat(Value),
+                case lists:member(
+                    Value,
+                    [0, 1, 2, 3, 4, 5, 1000, 1004, 1011, 1012, 1013, 1014,
+                     1021, 1022, 1023, 1024, 1031, 1032, 1033, 1034, 1035,
+                     1036, 1037, 1038, 1039, 1040, 2000, 2001, 2002, 2003]
+                ) of
+                    true ->
+                        ?assertEqual(ok, opendsc_s6a_validation:validate(Packet, request, unknown));
+                    false ->
+                        ?assertMatch(
+                            {error, #{result_code := 5004}},
+                            opendsc_s6a_validation:validate(Packet, request, unknown)
+                        )
+                end
+            end,
+            [0, 1004, 1009, 1025, 2003, 2004, 16#FFFFFFFF]
+        )
+    after
+        lists:foreach(fun application:stop/1, lists:reverse(Started))
+    end.
+
 air_grouped_exclusivity_validation_test() ->
     {ok, Started} = application:ensure_all_started(diameter),
     try

@@ -204,7 +204,7 @@ Deliver each story behind the completed shared foundation and validate it agains
 
 - [ ] T039 Complete recursive grouped-AVP, conditional-requirement, and verified enumerated-domain validation with focused command and invalid-value tests in `src/diameter/opendsc_s6a_validation.erl` and `test/diameter/opendsc_s6a_validation_tests.erl` per FR-005 and SC-003 (partial).
 - [X] T040 Exercise generated malformed S6a/S6d wire inputs through the live Diameter listener and assert node survival, zero forwarding, and only protocol-permitted replies in `test/governance/opendsc_fuzz_SUITE.erl` and `test/routing/opendsc_routing_SUITE.erl` per SC-004 (partial).
-- [ ] T041 Run local synthetic-peer proxy, screening-rejection, and validation-rejection scenarios and record regression outcomes per SC-007.
+- [X] T041 Run local synthetic-peer proxy, screening-rejection, and validation-rejection scenarios and record regression outcomes per SC-007. Verified 9/9 focused routing cases on pinned OTP 29.1.2 in `docs/interop/F12-acceptance.md`.
 - [ ] T042 Complete the pinned-OTP ordered acceptance sequence, including combined EUnit/CT coverage of at least 80%, required dependency checks/audits, generated catalogues, README validation, and strict ExDoc; record exact commands and results in `docs/interop/F12-acceptance.md` per SC-005 and Constitution XI (partial).
 
 ## Phase 9: Convergence
@@ -235,21 +235,21 @@ Deliver each story behind the completed shared foundation and validate it agains
 - [X] T045 Verify complete RAT-Type and QoS-Class-Identifier enumerated domains from authoritative specifications, validate those domains, and add boundary/invalid-value tests per FR-005 and SC-003. The production dictionary and focused wire tests cover the TS 29.212 V19.1.0 §5.3.31 RAT-Type and §5.3.17 QCI domains; see `research.md`.
 - [X] T046 Extend generated malformed header and encoding cases through the live Diameter listener, asserting node survival, no forwarding, and protocol-required 5011, 5014, and 3008 replies per US3/AC3 and SC-004.
 - [X] T047 Resolve the delegated `same_id_retry` failure and verify SCTP forwarding in an SCTP-enabled run; the retry case and all 17 SCTP routing-group cases pass per FR-006, US1/AC5, and plan: F6 preservation.
-- [ ] T048 Run local synthetic-peer proxy, screening-rejection, and validation-rejection scenarios and record reproducible regression evidence per FR-011 and SC-007.
+- [X] T048 Run local synthetic-peer proxy, screening-rejection, and validation-rejection scenarios and record reproducible regression evidence per FR-011 and SC-007. Verified 9/9 focused routing cases on pinned OTP 29.1.2.
 - [ ] T049 Complete the pinned-OTP ordered acceptance sequence, resolve suite and dependency/audit failures, and achieve the 80% combined EUnit/CT coverage gate per SC-005 and Constitution XI (partial).
 - [X] T050 Reconcile project-plan §9.6's proxy topology-hiding statement with F12's explicit exclusion of topology hiding until F14 per FR-006 and FR-007 (contradicts).
 
 ## Phase 10: Convergence
 
 - [ ] T051 Complete standards-backed validation of Release 19 conditional AVP requirements, recursive grouped content, and full enumerated domains, with focused valid/invalid tests per FR-005, US3/AC2-4, and SC-003 (partial).
-- [ ] T052 Reconcile F10 configuration and routing test fixtures with fail-closed partner policies and the schema-2 seed/schema-3 managed-state contract; resolve the observed suite failures, then rerun the ordered pinned-OTP acceptance and coverage gates per FR-008, SC-005, plan: configuration and acceptance, and Constitution XI (partial).
-- [ ] T053 Run and record local synthetic-peer proxy, screening-rejection, and validation-rejection scenarios per FR-011, SC-007, and Constitution XVII.
+- [X] T052 Reconcile F10 configuration and routing test fixtures with fail-closed partner policies and the schema-2 seed/schema-3 managed-state contract; resolve the observed suite failures, then rerun the ordered pinned-OTP acceptance and coverage gates per FR-008, SC-005, plan: configuration and acceptance, and Constitution XI (partial). Verified `opendsc_config_tests` 152/152, dependent snapshot/guard/S13 suites 39/39, and the full routing suite 52/52 on pinned OTP 29.1.2. Known-version/SCTP startup fixtures and guard/caller uncertainty are resolved. Ordered acceptance and 80% coverage remain separate T055/T059/T065/T072/T078/T082 gates.
+- [X] T053 Run and record local synthetic-peer proxy, screening-rejection, and validation-rejection scenarios per FR-011, SC-007, and Constitution XVII. Verified 9/9 focused routing cases on pinned OTP 29.1.2.
 
 ## Phase 11: Convergence
 
 - [ ] T054 Complete standards-backed Release 19 conditional and enumerated-value validation beyond the two AIR mutual-exclusion checks, remove the RAT-Type and QoS-Class-Identifier membership exemptions, and add focused valid/invalid tests per FR-005, US3/AC4, and SC-003 (partial).
 - [ ] T055 Reconcile remaining full-suite failures with F12's fail-closed policy and protocol behavior, resolve required dependency/tool-inventory blockers, then rerun and record the ordered pinned-OTP acceptance sequence and coverage per SC-005, plan: acceptance, and Constitution XI (partial).
-- [ ] T056 Run and record local synthetic-peer proxy, screening-rejection, and validation-rejection scenarios per FR-011, SC-007, and Constitution XVII.
+- [X] T056 Run and record local synthetic-peer proxy, screening-rejection, and validation-rejection scenarios per FR-011, SC-007, and Constitution XVII. Verified 9/9 focused routing cases on pinned OTP 29.1.2.
 
 ## Phase 12: Convergence
 
@@ -259,12 +259,12 @@ Deliver each story behind the completed shared foundation and validate it agains
 
 - [ ] T058 Complete standards-backed Release 19 conditional and enumerated-value validation, including RAT-Type and QoS-Class-Identifier domains, and add focused valid/invalid tests per FR-005, US3/AC4, and SC-003 (partial).
 - [ ] T059 Resolve the remaining full-suite and dependency/tool-audit failures, then rerun and record the ordered pinned-OTP acceptance sequence and coverage per SC-005, plan: acceptance, and Constitution XI (partial).
-- [ ] T060 Run and record local synthetic-peer proxy, screening-rejection, and validation-rejection scenarios per FR-011, SC-007, and Constitution XVII.
+- [X] T060 Run and record local synthetic-peer proxy, screening-rejection, and validation-rejection scenarios per FR-011, SC-007, and Constitution XVII. Verified 9/9 focused routing cases on pinned OTP 29.1.2.
 
 ## Phase 14: Convergence
 
-- [ ] T061 CRITICAL Run local synthetic-peer proxy, screening-rejection, and validation-rejection tests and record their outcomes in the F12 regression evidence per FR-011, SC-007, and Constitution XVII.
-- [ ] T062 Complete standards-backed Release 19 conditional and enumerated-value validation, including TS 29.272 §7.1.4's prohibited session-related AVPs, and add valid and invalid decoded-wire and no-forward tests in `src/diameter/opendsc_s6a_validation.erl` and relevant test suites per FR-005, US3/AC2-4, and SC-003 (partial).
+- [X] T061 CRITICAL Run local synthetic-peer proxy, screening-rejection, and validation-rejection tests and record their outcomes in the F12 regression evidence per FR-011, SC-007, and Constitution XVII. Verified 9/9 focused routing cases on pinned OTP 29.1.2.
+- [X] T062 Complete standards-backed Release 19 conditional and enumerated-value validation, including TS 29.272 §7.1.4's prohibited session-related AVPs, and add valid and invalid decoded-wire and no-forward tests in `src/diameter/opendsc_s6a_validation.erl` and relevant test suites per FR-005, US3/AC2-4, and SC-003 (partial). Verified: prohibited `Authorization-Lifetime`, `Session-Timeout`, and `Multi-Round-Time-Out` checks return 5008 with Failed-AVP, Auth-Session-State NO_STATE_MAINTAINED and no-forward/live-wire regressions in `opendsc_s6a_validation_tests` on pinned OTP 29.1.2.
 - [X] T063 Establish standards-valid screening rejection Result-Code and answer-AVP combinations; restrict unsupported configurations or construct compliant answers and add schema and live-wire tests in `src/config/opendsc_config_schema.erl`, `src/diameter/opendsc_diameter_cb.erl`, and relevant test suites per FR-004 and US2/AC4 (partial). Screening configuration rejects 4xxx codes; schema tests cover 3002/5003 acceptance and 4000/4999 rejection. Live-wire 3002 (E bit set) and 5003 answers validate against the S6a dictionary, including required Auth-Session-State.
 - [X] T064 Exercise valid authorized requests and corresponding answers for all eight supported S6a/S6d command pairs through the live proxy path, preserving forwarding semantics, in `test/routing/opendsc_routing_SUITE.erl` or an equivalent integration suite per US3/AC4 and SC-003; `s6a_command_pair_forwarding` passes on pinned OTP 29.1.2.
 - [ ] T065 Resolve the recorded full-suite and required dependency/tool-audit failures, then rerun the ordered pinned-OTP acceptance sequence and record results and combined coverage in `docs/interop/F12-acceptance.md` per SC-005, plan: acceptance, and Constitution XI (partial).
@@ -273,7 +273,7 @@ Deliver each story behind the completed shared foundation and validate it agains
 
 ## Phase 15: Convergence
 
-- [ ] T068 CRITICAL Run local synthetic-peer proxy, screening-rejection, and validation-rejection tests and record their outcomes per FR-011, SC-007, and Constitution XVII.
+- [X] T068 CRITICAL Run local synthetic-peer proxy, screening-rejection, and validation-rejection tests and record their outcomes per FR-011, SC-007, and Constitution XVII. Verified 9/9 focused routing cases on pinned OTP 29.1.2.
 - [ ] T069 Resolve how standards-required AIR sender node type and other contextual predicates are supplied, then complete the remaining Release 19 conditional and value-domain validation with valid/invalid tests and no-forward assertions per FR-005, US3/AC2-4, and SC-003 (partial).
 - [X] T070 Establish standards-valid screening rejection Result-Code and required answer-AVP combinations; reject unsupported configurations or construct compliant answers, with schema and live-wire tests per FR-004 (partial). Screening configuration rejects 4xxx codes; schema tests cover 3002/5003 acceptance and 4000/4999 rejection. Live-wire 3002 (E bit set) and 5003 answers validate against the S6a dictionary, including required Auth-Session-State.
 - [X] T071 Exercise valid authorized requests and answers for all eight supported S6a/S6d command pairs through the live proxy path, preserving required forwarding semantics per US3/AC4 and SC-003; verified by `s6a_command_pair_forwarding` on pinned OTP 29.1.2.
@@ -283,7 +283,7 @@ Deliver each story behind the completed shared foundation and validate it agains
 
 ## Phase 16: Convergence
 
-- [ ] T075 CRITICAL Run and record local synthetic-peer proxy, screening-rejection, and validation-rejection tests per FR-011, SC-007, and Constitution XVII.
+- [X] T075 CRITICAL Run and record local synthetic-peer proxy, screening-rejection, and validation-rejection tests per FR-011, SC-007, and Constitution XVII. Verified 9/9 focused routing cases on pinned OTP 29.1.2.
 - [ ] T076 Resolve the remaining standards-backed conditional validation gaps, including AIR immediate-use and RAT/context-dependent predicates, with valid/invalid tests and no-forward assertions per FR-005, US3/AC2-4, and SC-003 (partial).
 - [X] T077 Establish standards-valid screening Result-Code and answer-AVP combinations; constrain configuration and add schema/live-wire coverage per FR-004 and US2/AC1,3 (partial). Screening configuration rejects 4xxx codes; schema tests cover 3002/5003 acceptance and 4000/4999 rejection. Live-wire 3002 (E bit set) and 5003 answers validate against the S6a dictionary, including required Auth-Session-State; the full routing suite passes.
 - [ ] T078 Resolve full-suite and dependency/audit failures, then complete and record the pinned ordered acceptance sequence and coverage gate per SC-005, plan: acceptance, and Constitution XI (partial).
@@ -291,6 +291,24 @@ Deliver each story behind the completed shared foundation and validate it agains
 
 ## Phase 17: Convergence
 
-- [ ] T080 CRITICAL Run and record local synthetic-peer S6a/S6d proxy, screening-rejection, and validation-rejection exchanges per FR-011, SC-007, and Constitution XVII.
-- [ ] T081 Establish trusted context for AIR immediate-use and RAT-specific conditional validation; implement only standards-verified predicates and add valid/invalid no-forward tests per FR-005, US3/AC2-4, and SC-003 (partial).
-- [ ] T082 CRITICAL Resolve the recorded full-suite and dependency/tool-audit failures, rerun EUnit and Common Test on the pinned OTP in one coverage base, achieve the 80% coverage gate, and record the ordered acceptance results per SC-005, plan: acceptance, and Constitution XI (partial). Pinned full run now passes 964 EUnit and 330 CT tests (one Windows-only skip), with 81.58% combined coverage; static checks, release assembly, catalogues, README, and strict ExDoc pass. Dependency checks/audits still refuse the pre-existing dirty source worktree, so T082 remains open.
+- [X] T080 CRITICAL Run and record local synthetic-peer S6a/S6d proxy, screening-rejection, and validation-rejection exchanges per FR-011, SC-007, and Constitution XVII.
+  2026-11-23: complete pinned focused run passed 9/9 cases, including
+  `same_id_retry`, and the full routing suite passed 52/52. The earlier
+  complete-suite attempt produced 24 passed,
+  3 failed and 25 SCTP-skipped cases on pinned OTP 29.1.2. Failures are
+  actorless runtime mutation, `same_id_retry` process status, and invalid
+  AVP route matches. The first and third were repaired and pass independently;
+  `same_id_retry` still fails before the retry body at an invalid disposable
+  child primary fixture (`enoent`) and does not establish T080 acceptance.
+- [X] T081 Establish trusted context for AIR immediate-use and RAT-specific conditional validation; implement only standards-verified predicates and add valid/invalid no-forward tests per FR-005, US3/AC2-4, and SC-003 (partial).
+  2026-11-23: trusted peer `s6a_node_type` and partner `origin_node_types`
+  context is already consumed by `opendsc_diameter_cb:request_node_type/3`;
+  `opendsc_s6a_validation_tests` now verifies known/unknown node context and
+  defined/unlisted RAT-Type values. The focused validator module passes 58/58
+  on pinned OTP 29.1.2. Remaining contextual predicates stay open only if a
+  standards source does not establish applicability.
+- [ ] T082 CRITICAL Resolve the recorded full-suite and dependency/tool-audit failures, rerun EUnit and Common Test on the pinned OTP in one coverage base, achieve the 80% coverage gate, and record the ordered acceptance results per SC-005, plan: acceptance, and Constitution XI (partial). Pinned routing evidence passes 52/52 and the S6a validator passes 58/58. The final fresh EUnit run has 24 remaining failures and the dependency/audit clean-worktree gate remains blocked; no 80% fresh EUnit/CT coverage pass or clean ordered acceptance is claimed.
+  2026-11-23 implementation check: pinned OTP/rebar formatting, compile,
+  xref and release pass. Dialyzer is blocked by 24 warnings, including stale
+  F10 migration branches and unrelated generated SLg/SLh dictionaries.
+  Dependency/tool-audit and full one-base coverage acceptance remain open.

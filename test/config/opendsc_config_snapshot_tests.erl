@@ -483,7 +483,11 @@ default_bootstrap() ->
     #{
         application_modules => #{
             16777251 => #{alias => s6a, dictionary => opendsc_s6a_r19}
-        }
+        },
+        tc_ms => 30000,
+        tw_ms => 30000,
+        capx_timeout_ms => 5000,
+        dpa_timeout_ms => 2000
     }.
 
 with_audited_manager(Document, Fun) ->

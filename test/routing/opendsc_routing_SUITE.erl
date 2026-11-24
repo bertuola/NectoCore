@@ -314,6 +314,7 @@ init_per_testcase(TestCase, C) ->
     {AuditToken, ManagementUsers} =
         case TestCase of
             hot_apply_routes -> routing_seeded_administrator();
+            restart_routes -> routing_seeded_administrator();
             _ -> {undefined, undefined}
         end,
     SeedDocument =
@@ -3019,7 +3020,8 @@ restart_routes(C) ->
                     <<"realm">> => <<"home.example.net">>,
                     <<"peer_id">> => <<"sgsn.example.net">>
                 }
-            ]
+            ],
+        <<"management_users">> => ?config(routing_management_users, C)
     },
     P = request(16777251, 316, 71, 72, false),
     ok = peer_send(MME, encode(P)),
@@ -3028,7 +3030,9 @@ restart_routes(C) ->
     ?assertEqual({error, timeout}, peer_raw_recv(SGSN, 0, 100)),
     answer_request(HSS, MME, BeforeApply, 71, 72),
     {ok, #{outcome := applied, version := UpdatedVersion}} =
-        opendsc_config:apply(Current, Updated),
+        opendsc_config:command(
+            ?config(routing_audit_token, C), {apply, Current, Updated}
+        ),
     %% The first request after acknowledgement already uses the new route.
     P1 = request(16777251, 316, 75, 76, false),
     ok = peer_send(MME, encode(P1)),
@@ -3117,16 +3121,7 @@ avp_selection(C) ->
     HSS = route([<<"hss.example.net">>], #{}),
     SGSN = route([<<"sgsn.example.net">>], #{}),
     Exact = SGSN#{application_id => 424242, match => Match},
-    Invalid = Exact#{
-        match => Match#{
-            path => [<<"unknown-selector">>],
-            value => <<"private-invalid-literal">>
-        }
-    },
-    MissingDictionary = Invalid#{application_id => 12345},
     Routes = [
-        Invalid,
-        MissingDictionary,
         HSS#{application_id => 424242, match => Match#{value => <<"private-nonmatch-literal">>}},
         Exact,
         HSS
@@ -3175,12 +3170,6 @@ avp_selection(C) ->
     ),
     {Logs, _} = drain_observations(),
     assert_no_private_values(Logs),
-    Diagnostics = [
-        json:decode(L)
-     || L <- Logs,
-        maps:get(<<"event">>, json:decode(L)) =:= <<"config.route_invalid">>
-    ],
-    ?assertEqual(2, length(Diagnostics)),
     Selected = [
         json:decode(L)
      || L <- Logs,

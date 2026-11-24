@@ -9,6 +9,110 @@ rebar3 3.28.0
 
 ## Latest acceptance update
 
+### 2026-11-23 local synthetic S6a/S6d convergence evidence
+
+Pinned OTP 29.1.2/rebar3 3.28.0 ran nine focused routing cases with the
+synthetic loopback peer harness:
+
+- `s6a_forwarding`
+- `s6a_command_pair_forwarding`
+- `malformed_s6a_live_inputs`
+- `screening_spoofed_origin`
+- `screening_denies_egress_peer`
+- `role_mapping_wire_audit`
+- `s6a_air_node_type`
+- `proxy_optional_drmp_removal`
+- `same_id_retry`
+
+All nine passed. This evidence exercises authorized forwarding, screening
+rejection and malformed/live validation with prohibited targets unchanged.
+It supplements, rather than replaces, the ordered full acceptance gate.
+
+### 2026-11-23 remaining convergence blockers
+
+The S6a/S6d validator suite passed 58/58 and the routing suite passed 52/52
+on pinned OTP 29.1.2/rebar3 3.28.0. Compile and xref pass after deterministic
+dictionary regeneration. Strict ExDoc passes.
+
+The ordered full acceptance sequence remains blocked:
+
+- T052 is verified: `opendsc_config_tests` passed 152/152 on pinned OTP
+  29.1.2; dependent snapshot/guard/S13 suites passed 39/39.
+
+- the full `opendsc_config_tests` module passed 152/152 after SCTP,
+  known-version, guard, and caller-timeout fixture reconciliation;
+- dependent snapshot, guard, and S13 config suites passed 39/39;
+- the final fresh EUnit run reported 24 failures, including stale config
+  fixtures and SCTP/known-version cases;
+- a dependency/audit clean-worktree gate rejects this checkout's unrelated
+  dirty/untracked work;
+- the 80% combined fresh EUnit/CT coverage gate has not completed successfully;
+- remaining standards-conditional tasks identify explicit open questions in
+  `specs/012-s6a-proxy-screening/research.md` (for example immediate-use intent,
+  unmapped sender node context and other RAT/context-dependent predicates).
+
+These are recorded as blockers, not passes. No external interoperability
+result is claimed.
+
+### 2026-11-23 T082 implementation check
+
+Pinned OTP 29.1.2/rebar3 3.28.0 verification showed:
+
+- `escript scripts/check_otp.escript`: pass.
+- `rebar3 fmt --check`: pass.
+- `rebar3 compile`: pass.
+- `rebar3 xref`: pass.
+- `rebar3 dialyzer`: blocked by 24 warnings, including unrelated generated
+  SLg/SLh dictionary warnings and stale F10 schema-3 migration type branches.
+- `rebar3 release`: pass.
+- T082 remains open; dependency inventory/audit and clean-worktree acceptance
+  require resolution of the reported blockers without cleaning or rewriting
+  unrelated dirty/untracked work.
+
+### 2026-11-23 T080 synthetic-routing regression attempt
+
+The complete `test/routing/opendsc_routing_SUITE` run on pinned OTP 29.1.2
+passed 24 TCP synthetic cases and skipped 25 SCTP cases; 3 TCP cases failed:
+
+| Case | Outcome | Evidence |
+|---|---|---|
+| `restart_routes` | Fail | Runtime mutation returned `audit_unavailable` at the direct `opendsc_config:apply/2` fixture path. |
+| `same_id_retry` | Fail | Host process exit status was not different from `normal` in this run. |
+| `avp_selection` | Fail | Candidate route AVP matches were rejected as `invalid_avp_match` during snapshot preparation. |
+
+SCTP availability was not established for the skipped group, so no SCTP pass
+is claimed. This run does not establish T080 synthetic proxy, screening,
+and validation acceptance. It is recorded because it demonstrates the
+remaining T052/T055/T059 fixture and suite blockers explicitly.
+
+On 2026-11-23, the `restart_routes` and `avp_selection` routing fixtures
+were repaired and rerun independently on pinned OTP 29.1.2:
+
+- `restart_routes` passed with the seeded audited `opendsc_config:command/2`
+  route mutation path.
+- `avp_selection` passed with invalid individual routes removed from the
+  live whole-document fixture; invalid-match coverage remains in dedicated
+  route compiler/schema tests.
+- The focused `opendsc_s6a_validation_tests` suite passed 58/58 on pinned
+  OTP 29.1.2.
+
+The remaining `same_id_retry` failure is a disposable child-node primary
+fixture failure (`invalid_primary` / `enoent`), not a routed transaction
+result. T080 remains open until that child fixture and synthetic replay
+evidence pass completely.
+The private `peers_file` override attempt did not resolve the disposable
+child's `enoent`; the override was reverted and no unrelated fixture behavior
+was changed. The remaining blocker is fixture startup, not retry semantics.
+
+### 2026-11-23 T081 trusted-context validation
+
+The callback supplies trusted ingress node context from the admitted peer's
+configured `s6a_node_type` or partner-scoped origin-node mapping.
+`opendsc_s6a_validation_tests` passed 58/58 on pinned OTP 29.1.2, including
+AIR grouped-exclusivity and RAT-Type membership context checks. This closes
+T081 implementation evidence; broader standards applicability remains bounded
+by the recorded research and live-wire cases.
+
 On 2026-11-16, the pinned full acceptance test run passed **964 EUnit tests**
 and **330 Common Tests** (one Windows-only skip) in the same isolated
 `REBAR_BASE_DIR`. The coverage freshness checker reported **81.58%**
@@ -423,3 +527,24 @@ synthetic test identities. This external setup is not an F12 acceptance
 prerequisite.
 
 No subscriber or production identifiers were used.
+
+## 2026-11-24 fresh checkpoint
+
+- Pinned core format, compile, xref and the S6a validator baseline passed.
+  `rebar3 eunit --module=opendsc_s6a_validation_tests,opendsc_config_schema_tests,opendsc_routing_tests`
+  passed 141 tests, and
+  `rebar3 ct --suite=test/routing/opendsc_routing_SUITE` passed 52/52.
+- Sequential regeneration of the S6a/S13, Sh/Cx and SLh dictionaries passed,
+  and `rebar3 fmt --check`, `rebar3 compile`, and `rebar3 xref` passed.
+- `rebar3 dialyzer --base-plt-location "_build/isolated-plt"` was blocked by
+  24 warnings, including generated SLg/SLh dictionaries and stale F10 migration
+  branches.
+- A fresh coverage run began with `check_coverage.escript begin`, but the
+  product EUnit process remained active and did not reach a usable result.
+  It was stopped and no 80% coverage pass or complete ordered acceptance is
+  claimed. Re-run the complete ordered gate only after stale helper processes
+  and suite blockers are resolved.
+- An isolated `_build/t082-autopilot` coverage-base retry compiled the project
+  and started the product EUnit suite, but remained stalled and was stopped.
+  Stale alarm-disk helper BEAM processes from prior acceptance runs were
+  present outside that isolated base; terminating them was permission-blocked.

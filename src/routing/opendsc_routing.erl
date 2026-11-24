@@ -38,8 +38,44 @@ the packet AVPs.
     values/2,
     header/1,
     identity_key/1,
+    fixed_destination/2,
     sh_pnr_destination/1
 ]).
+
+-doc "Resolve an envelope's exact named Destination-Host to one configured route candidate. Missing, unknown or local fixed destinations produce a base-protocol error. Introduced in 0.1.0. Unreleased F21/F22 addition.".
+-spec fixed_destination(map(), map()) ->
+    {ok, map()} | {error, 3002, atom()}.
+fixed_destination(#{host := Host} = Envelope, #{peer_hosts := PeerHosts} = Compiled)
+        when is_binary(Host), byte_size(Host) > 0 ->
+    Key = identity_key(Host),
+    case maps:find(Key, PeerHosts) of
+        {ok, PeerId} ->
+            case
+                [
+                    Candidate
+                 || Candidate <- fixed_destination_candidates(Envelope, Compiled),
+                    maps:get(peer_id, Candidate) =:= PeerId
+                ]
+            of
+                [Candidate | _] -> {ok, Candidate};
+                [] -> {error, 3002, unknown_destination_host}
+            end;
+        error ->
+            {error, 3002, unknown_destination_host}
+    end;
+fixed_destination(#{host := undefined}, _Compiled) ->
+    {error, 3002, missing_destination_host};
+fixed_destination(#{}, _Compiled) ->
+    {error, 3002, missing_destination_host}.
+
+fixed_destination_candidates(Envelope, Compiled) ->
+    ApplicationId = maps:get(application_id, Envelope, 0),
+    case attempt_plan(Envelope, ApplicationId, Compiled, <<>> ) of
+        {ok, Attempts} ->
+            lists:append([maps:get(peers, Attempt) || Attempt <- Attempts]);
+        _ ->
+            []
+    end.
 
 -doc "Return the mandatory PNR Destination-Host without exposing other AVP values. Introduced in 0.1.0.".
 -spec sh_pnr_destination(#diameter_packet{}) ->
