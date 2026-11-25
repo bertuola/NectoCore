@@ -1,12 +1,20 @@
 # F10 validation guide
 
-## Pending peer-local endpoint revision
+## Current status — 2026-11-25
 
-The current development implementation uses schema 1; a reset to that number
-is no longer required. Decoding, fresh startup, peer-local socket construction,
-audited warm mutations, rollback and persistence retry have focused passing
-regressions. Whole-feature implementation verification and deployment
-acceptance remain incomplete.
+Implementation and current pinned Build-tier acceptance evidence for the
+schema-1 peer-local scope are recorded in the current reconciliation near the
+end of this guide. All implementation tasks are complete; formal F10 acceptance
+remains open pending maintainer sign-off. This report does not claim release
+publication or future N/N-1 compatibility evidence. Independent external
+Diameter interoperability remains optional.
+
+## Historical validation guidance — peer-local revision pending
+
+At this earlier checkpoint, the development implementation used schema 1;
+whole-feature implementation verification and deployment acceptance were
+incomplete. The following guidance and interim status are superseded by the
+current reconciliation near the end of this guide.
 Older results below describe the schema-6 catalogue design and do not validate
 the new behavior. The first release starts from scratch and has no supported
 previous release to downgrade to. The core-owned audited local command
@@ -41,9 +49,10 @@ Required F10 acceptance uses local synthetic/loopback peer regressions and
 repository gates. External Diameter implementation/version observations below
 are optional or historical evidence and are not an acceptance requirement.
 
-## Current state and prerequisites
+## Historical state and prerequisites (superseded by the current reconciliation)
 
-**F10 remains incomplete and not deployable.** The approved
+The following status records an earlier implementation checkpoint; it is not
+the current F10 status. At that checkpoint, the approved
 [dedicated-endpoint design](contracts/peer-transitions.md#dedicated-listener-endpoints)
 resolves the shared-inbound topology blocker. The standalone topology suite,
 isolated test support and guard feasibility model exist and pass. Strict
@@ -1495,7 +1504,14 @@ The final in-repository run resolved these setup issues and passed EUnit,
 Common Test and coverage. T079 remains open because the required dependency
 audit failed; the ordered sequence stopped there. F10 remains not deployable.
 
-## Local requirements and acceptance-scenario evidence reconciliation
+## Historical 2026-11-21 traceability (superseded)
+
+This checkpoint predates the schema-1 peer-local revision and US6 timer
+profiles. Its 22-FR/12-SC/20-scenario counts and its external-correlation and
+lab-SCTP gaps are historical, not current acceptance criteria. The current
+28-FR/20-SC/40-scenario reconciliation and the Build-gate result are recorded
+at the end of this guide. Current policy requires local synthetic-peer
+regressions; independent external interoperability is optional.
 
 The FR-to-task/SC table in `tasks.md` maps all 28 functional requirements to
 their implementation and assertion tasks. Review of those task records finds
@@ -1885,7 +1901,7 @@ compile passed. Full management `mix test --warnings-as-errors` reported
 not fast-tier acceptance evidence. The required complete EUnit/CT and clean
 management test runs remain outstanding; F10 remains incomplete.
 
-## 2026-11-22 fast-tier rerun after audit-boundary work
+## 2026-11-22 fast-tier rerun after audit-boundary work (historical)
 
 On pinned OTP 29.1.2/rebar3 3.28.0, `escript scripts/check_otp.escript` and
 `rebar3 version` confirmed the required runtime. The core formatting, compile
@@ -1942,7 +1958,7 @@ planning and implementation evidence remain open under T129-T132. No schema
 compatibility, migration or N/N-1 result is claimed by this documentation
 alignment.
 
-## 2026-11-23 implementation rerun
+## 2026-11-23 implementation rerun (historical)
 
 On pinned OTP 29.1.2/rebar3 3.28.0, `rebar3 fmt --check`, `rebar3 compile`
 and `rebar3 xref` passed. The focused `opendsc_config_tests` migration work
@@ -1971,17 +1987,202 @@ Pinned OTP 29.1.2/rebar3 3.28.0 timer-profile evidence:
 
 No migration or compatibility claim is made for the optional timer fields.
 
-## 2026-11-23 T128/T121 implementation stop
+## 2026-11-23 T128/T121 implementation stop (historical)
 
-T128 remains open. The cross-feature Cx, Sh and S13 suites contain direct
-`opendsc_config:apply/2` mutation calls, but their setup fixtures do not
-currently provision a shared seeded administrator and audit owner. Replacing
-those calls with `audit_unavailable` expectations would weaken the suites and
-must not be used as migration evidence. T128 requires consistent fixture-local
-credential/audit setup followed by `opendsc_config:command/2` mutations while
-preserving routing, privacy and lifecycle assertions.
+At this checkpoint T128 and T121 remained open: cross-feature fixtures lacked
+seeded authority, and product acceptance was not green. The following
+2026-11-24 reconciliation and acceptance run supersede that status. Generated
+dictionary artifacts from unrelated SLH/Cx work were not deleted or used as
+clean evidence.
 
-T121 remains open. Core `fmt --check`, `compile` and `xref` pass; product
-EUnit/CT and complete management acceptance are still required. Generated
-dictionary artifacts from unrelated SLH/Cx work must not be deleted or used
-as clean evidence.
+## 2026-11-24 T128 fixture reconciliation and T121 fast-tier acceptance
+
+On pinned OTP 29.1.2 / ERTS 17.1.1 and rebar3 3.28.0, with
+`OPENDSC_OTP_MODE=strict`, `rebar3 fmt --check`, `rebar3 compile` and
+`rebar3 xref` passed. The fast product EUnit selector
+`rebar3 eunit --dir=test/alarms/core,test/alarms/disk,test/alarms/history,test/config,test/diameter,test/lifecycle,test/logging,test/observability,test/peer,test/routing,test/support,test/transport`
+passed **1302 tests**.
+
+The three Build-phase Common Test selectors passed on rerun:
+`rebar3 ct --dir=test/peer` passed **83**, with the Windows-only case skipped;
+`rebar3 ct --dir=test/diameter` passed **192**; and
+`rebar3 ct --dir=test/config,test/lifecycle,test/observability,test/routing,test/transport`
+passed **252**, with two external acceptance cases skipped (isolated systemd
+and packaged-release inputs were not supplied). The first Diameter attempt
+had one timeout in `unmatched_application_rejected`; that case passed alone
+and the complete Diameter selector then passed. SCTP prerequisites were
+available; `/usr/bin/tshark` 4.6.4 was present.
+
+From `management/`, `mix deps.get --check-locked`,
+`mix format --check-formatted`, `mix compile --warnings-as-errors` and
+`mix test --warnings-as-errors` passed. The management suite passed
+**424 tests** (26 properties and 398 ExUnit tests); the locked OpenAPI
+validator setup and validation also passed.
+
+T128 is complete: relevant fixtures use the supported schema-1 peer-local
+format and seeded fixture authority for audited mutations. Legacy formats are
+rejected without changing primary, history or LKG. Routing, admission, privacy,
+audit, backup, lifecycle and protocol assertions remain enabled. The full
+fast-tier evidence closes T121; the only CT skips are the documented
+platform-specific or unavailable external acceptance cases above.
+
+## 2026-11-24 T135 timer-profile acceptance
+
+On pinned OTP 29.1.2/rebar3 3.28.0:
+
+- `rebar3 eunit --module=opendsc_config_schema_tests,opendsc_config_manager_tests,opendsc_config_tests`
+  passed **258 tests**.
+- `rebar3 ct --suite=test/config/opendsc_config_SUITE --case=diameter_timer_profile_warm_fanout,diameter_timer_profile_fanout_failures,diameter_timer_profile_synthetic`
+  passed **3 cases**. The failure-injection case exercises four fan-out
+  failure points; synthetic assertions cover inherited timer behavior,
+  application/SCTP setting isolation and payload-free compensation diagnostics.
+- `rebar3 fmt --check` passed.
+
+The documentation selector
+`rebar3 ct --suite=test/governance/opendsc_docs_SUITE --case=configuration_docs`
+passes **1/1** after aligning the `opendsc_config` timer rows and
+`opendsc_config_schema` reader table with their canonical schema assignments.
+Timer profile definitions and behavior remain documented in the configuration
+reference and F10 data model.
+
+## Current F10 acceptance reconciliation — 2026-11-25
+
+This is the current evidence summary for the schema-1 peer-local F10 scope,
+including US6. The one-to-one FR/task/SC mapping remains in the Traceability
+table in `tasks.md`; all **28 FRs**, **20 success criteria**, and **40
+acceptance scenarios** were checked against that map, the implementation
+checkpoints and the current Build-tier run below. Earlier dated checkpoint
+results remain historical. This report does not claim release publication or
+future N/N-1 compatibility evidence.
+
+### Current Build-phase fast-tier result
+
+Pinned environment: OTP 29.1.2 / ERTS 17.1.1, rebar3 3.28.0, strict OTP mode.
+The final post-fix Common Test rerun exited 0; the reported
+`test_sampler_not_ready` symptom did not recur.
+
+| Check | Command | Result |
+|---|---|---|
+| Format | `rebar3 fmt --check` | Pass |
+| Production compile | `rebar3 compile` | Pass |
+| Xref | `rebar3 xref` | Pass |
+| Product EUnit | `rebar3 eunit --dir=test/alarms/core,test/alarms/disk,test/alarms/history,test/config,test/diameter,test/lifecycle,test/logging,test/observability,test/peer,test/routing,test/support,test/transport` | 1,313 passed |
+| Peer CT | `rebar3 ct --dir=test/peer` | 83 passed; one Windows-only skip |
+| Diameter CT | `rebar3 ct --dir=test/diameter` | 193 passed |
+| Platform CT | `rebar3 ct --dir=test/config,test/lifecycle,test/observability,test/routing,test/transport` | 257 passed; two host/release acceptance skips |
+| Management lock | `cd management && mix deps.get --check-locked` | Pass |
+| Management format | `cd management && mix format --check-formatted` | Pass |
+| Management compile | `cd management && mix compile --warnings-as-errors` | Pass |
+| Management tests | `cd management && mix test --warnings-as-errors` | 426 passed (26 properties, 400 ExUnit) |
+
+SCTP prerequisites were available. The earlier product EUnit failures came
+from `connection_timer/4` receiving a connection with no peer map; it now
+falls back to the configured/default timer values. The earlier Diameter
+`overlapping_bind` came from the CX fixture selecting its primary port without
+excluding peer-listener ports; its allocator now selects distinct ports. The
+final full selectors above pass. The independent nightly dependency audit and
+other report-only checks are not part of the Build-phase blocking gate.
+
+The timer-profile follow-up
+`rebar3 ct --suite=test/config/opendsc_config_SUITE --case=diameter_timer_profile_warm_fanout,diameter_timer_profile_synthetic`
+passed **2 cases** on the pinned toolchain. It verifies outbound initial-connect
+Tc retry timing, inbound connection liveness beyond Tc, inbound and outbound Tw
+with OTP jitter bounds, and that application-route deadlines plus SCTP
+heartbeat/RTO configuration remain unchanged by timer-profile application.
+
+The separate report-only full EUnit/CT run's `test_sampler_not_ready` came
+from F5 alarm-disk test support: its `systemd-run --user` helper returned
+success, but the private sampler socket did not appear within the helper's
+five-second wait. This is a host user-systemd/sampler readiness prerequisite,
+not an F10 fast-selector failure. The platform fast selector completed with
+its two documented host/release skips; no systemd acceptance is claimed.
+
+### Functional-requirement disposition
+
+| Requirements | Current evidence and disposition |
+|---|---|
+| FR-001–FR-005 | Manager serialization, expected-version validation, shared schema and hot route activation: T021–T028, T116–T117; focused regressions and current fast selectors pass. |
+| FR-006–FR-010 | Warm peer transitions, atomic request visibility, compensation and fail-closed restoration: T100–T107; loopback/SCTP and fault-injection regressions pass. |
+| FR-011–FR-015 | Persistence retry, version history, rollback and retention: T108–T115 plus the earlier history checkpoints; current product selectors pass. |
+| FR-016–FR-018 | Strict schema-1 input, startup recovery and LKG promotion: T095–T099, T110–T113; unsupported-input, fallback and restart regressions are recorded. |
+| FR-019–FR-021 | Bounded events/alarms, privacy and preservation of routing/admission behavior: T008, T015–T016, T124–T128; focused tests and current selectors pass. |
+| FR-022 | Local synthetic/loopback route, peer-removal and SCTP regressions: T100–T107 and T116–T117. This is the required evidence; independent interoperability is optional. |
+| FR-023 | Peer-local addresses/ports, endpoint isolation, fixed/ephemeral source ports and warm replacement: T095–T107; real TCP and supported SCTP tests pass. |
+| FR-024 | Audited local/management mutation boundary and audit-before-effect: T124 and T126; focused CT, EUnit and management integration results are recorded there. |
+| FR-025 | Initial fresh schema-1 baseline and future compatibility obligation: T122, T125 and T127. No prior supported release exists; no N/N-1 result is claimed or required for this initial baseline. |
+| FR-026 | Shared Application-Id normalization: schema tests cover aliases, decimal strings and numeric forms for peer applications, roles, commands and routes, including rejection of unknown/ambiguous names; current EUnit passes. |
+| FR-027–FR-028 | Timer-profile schema/inheritance and warm fan-out with OTP-owned semantics: T129–T132 and T135–T138; focused EUnit/CT evidence passes and compatibility limits are documented. |
+
+### Success-criterion disposition
+
+| Criterion | Evidence and disposition |
+|---|---|
+| SC-001 | T117 `hot_apply_routes`; post-acknowledgement route activation passes. |
+| SC-002 | T022, T116 and T117; snapshot/revision tests preserve one configuration version per request. |
+| SC-003 | T100–T107; bounded graceful removal and unaffected-peer behavior pass on supported TCP/SCTP paths. |
+| SC-004 | T021, T095–T099 and T110–T115; invalid, stale, unsupported and cold changes reject without active-version effects. |
+| SC-005 | T103, T106 and T107; injected warm and inverse failures restore or stop fail-closed. |
+| SC-006 | T108–T109; applied-not-persisted outcomes, alarm transitions and retry are covered. |
+| SC-007 | T108–T109; newer changes are not overwritten by stale retry work. |
+| SC-008 | T057–T063 and T114–T115; retention, independent LKG and new-version rollback evidence is recorded. |
+| SC-009 | T110–T113; fallback, refusal, primary preservation and promotion behavior are covered. |
+| SC-010 | T095–T099 and T110–T113; supported sections round-trip and unsupported sources reject whole. |
+| SC-011 | T008, T015–T016, T124 and T126; bounded events, alarm transitions and privacy assertions pass. |
+| SC-012 | T100–T107 and T116–T117; local synthetic-peer evidence is present. External correlation and independent-stack results are optional. |
+| SC-013 | T100–T107; observed inbound endpoints and fixed/ephemeral outbound ports pass for TCP and available SCTP. |
+| SC-014 | T124 and T126; audited admission, authority, uncertainty and privacy regressions pass. |
+| SC-015 | T122, T125 and T127; initial release baseline is documented. Later N/N-1 and downgrade tests belong to a subsequent release. |
+| SC-016 | Schema tests normalize supported aliases, decimal strings and numeric IDs to the same runtime values; unknown and field-inappropriate names reject. |
+| SC-017 | T129–T130; inherited timer fields and whole-candidate validation are covered. |
+| SC-018 | T131 and T135; referenced-peer fan-out uses one warm configuration version; unreferenced changes do not replace transports. |
+| SC-019 | T135; synthetic inbound/outbound assertions cover Tc, Tw, Capx and outgoing-DPR DPA without changing excluded deadlines or SCTP timers. |
+| SC-020 | T131–T132 and T135–T138; fan-out failure, compensation, bounded diagnostics and schema-compatibility limits are recorded. |
+
+### Acceptance-scenario disposition
+
+All 40 numbered scenarios across US1–US6 have evidence references below.
+“Covered” means the targeted regression is recorded in its task checkpoint;
+the current product and management fast selectors also pass.
+
+| Scenario | Evidence | Disposition |
+|---|---|---|
+| US1/1 — route change visible after acknowledgement | T023–T028, T117 | Covered by local route CT. |
+| US1/2 — concurrent requests use one complete version | T022, T116 | Covered by snapshot and revision regressions. |
+| US1/3 — invalid, stale or cold candidate has no effect | T021, T024, T117 | Covered by rejection and non-publication regressions. |
+| US1/4 — Application-Id forms normalize consistently | Schema tests `f12_dictionary_names_and_numeric_scope_test`, `f12_named_routes_and_removal_rules_test` | Covered; unknown/ambiguous names reject. |
+| US2/1 — graceful bounded removal | T100–T107 | Covered by synthetic TCP/SCTP lifecycle tests. |
+| US2/2 — failed warm action compensates | T103, T106, T107 | Covered by per-step failure tests. |
+| US2/3 — candidate transports are fenced | T103, T106 | Covered by candidate-before-commit and unaffected-peer assertions. |
+| US2/4 — failed compensation stops fail-closed | T103, T107 | Covered by disposable-node inverse-failure test. |
+| US2/5 — inbound endpoint addition/replacement | T100–T107 | Covered by dedicated endpoint and warm-change tests. |
+| US2/6 — administrative disable/re-enable | T093–T094 | Covered by manager and peer lifecycle regressions. |
+| US2/7 — fixed and ephemeral outbound source ports | T100–T101 | Covered by observed TCP/SCTP socket tests. |
+| US2/8 — failed bind restores previous intent | T103, T106 | Covered by occupied-bind compensation tests. |
+| US2/9 — unrelated routing/protocol behavior preserved | T107, T116–T117, current peer/Diameter CT | Covered by regression selectors. |
+| US3/1 — applied state remains active when persistence fails | T108–T109 | Covered by `storage_failure_warm`. |
+| US3/2 — stale retry cannot overwrite newer version | T108–T109 | Covered by `peer_endpoint_stale_retry`. |
+| US3/3 — durable current state clears persistence condition | T108–T109 | Covered by retry and alarm-clear assertions. |
+| US4/1 — valid LKG fallback leaves primary untouched | T110–T112 | Covered by schema-1 recovery regressions. |
+| US4/2 — startup refuses if neither source is usable | T110–T112 | Covered by startup refusal tests. |
+| US4/3 — unsupported/old-shaped input is rejected unchanged | T095–T099, T110–T113 | Covered; no migration is claimed. |
+| US4/4 — invalid source rejects as a whole | T095–T099, T110–T113 | Covered by schema and recovery tests. |
+| US4/5 — LKG promotion follows successful startup | T110–T112 | Covered by startup-promotion cases. |
+| US4/6 — recovery condition clears only after valid persisted recovery | T110–T112 and rollback checkpoints | Covered by recovery obligation tests. |
+| US4/7 — fresh initial baseline; future N/N-1 obligation | T122, T125, T127 | Initial baseline documented; future release tests are not claimed. |
+| US4/8 — supported sections round-trip; unsupported ones reject | T095–T099, T111, T128 | Covered by schema, store and backup regressions. |
+| US5/1 — last N and independent LKG retained | T057–T063 | Covered by history/retention tests. |
+| US5/2 — rollback creates new version with source identity | T114–T115 | Covered by manager and endpoint rollback regressions. |
+| US5/3 — unusable rollback target has no effect | T114–T115 | Covered by corrupt/unsupported target and occupied-port cases. |
+| US5/4 — audit admission precedes mutation effects | T124, T126 | Covered by synchronized intent/effect tests. |
+| US5/5 — seeded administrator works; empty authority is read-only | T124, T126 | Covered by credential and empty-authority cases. |
+| US5/6 — authorization/permit failures refuse effects | T124, T126 | Covered by expiry, replay, mismatch, revocation and owner-loss cases. |
+| US5/7 — final administrator invariant is preserved | T124, T126 | Covered by credential-change and rollback checks. |
+| US5/8 — uncertain submitted outcomes are not replayed | T124, T126 | Covered by uncertain-outcome regressions. |
+| US5/9 — audit records carry context without secrets | T124, T126 | Covered by codec, owner and management privacy tests. |
+| US6/1 — partial profiles inherit bootstrap values | T129–T130 | Covered by schema and effective-timer tests. |
+| US6/2 — invalid timer profile rejects before effects | T129–T130 | Covered by whole-candidate validation cases. |
+| US6/3 — referenced peers update in one warm version | T131, T135 | Covered by timer-profile fan-out test. |
+| US6/4 — direction-specific Tc/Tw and pre-CER Capx | T135, T146 | Covered by synthetic inbound/outbound timer assertions, including initial-connect retry, accepted-connection liveness and OTP Tw jitter bounds. |
+| US6/5 — DPA scope excludes other deadlines/timers | T135, T146 | Covered by DPA checks, an application-route deadline assertion and SCTP heartbeat/RTO configuration isolation. |
+| US6/6 — fan-out failure compensates or fails closed | T131, T135 | Covered by injected fan-out failures and payload-free diagnostics. |
+| US6/7 — timer-field compatibility impact documented | T132, T138 | Covered; no migration or N/N-1 result is presumed. |

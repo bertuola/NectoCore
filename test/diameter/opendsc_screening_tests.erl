@@ -25,6 +25,26 @@ independent_realm_permissions_test() ->
         opendsc_screening:check(inbound, <<"evil.partner.example">>, 16777251, 316, Policy)
     ).
 
+named_commands_remain_application_scoped_test() ->
+    Scoped = opendsc_screening:compile((policy())#{
+        applications => [16777251, 16777252],
+        commands => [#{application_id => 16777251, command_code => 316}]
+    }),
+    lists:foreach(
+        fun({Direction, Realm}) ->
+            ?assertEqual(allow, opendsc_screening:check(Direction, Realm, 16777251, 316, Scoped)),
+            ?assertMatch(
+                {deny, command, _},
+                opendsc_screening:check(Direction, Realm, 16777252, 316, Scoped)
+            ),
+            Legacy = opendsc_screening:compile((policy())#{
+                applications => [16777251, 16777252], commands => [316]
+            }),
+            ?assertEqual(allow, opendsc_screening:check(Direction, Realm, 16777252, 316, Legacy))
+        end,
+        [{inbound, <<"partner.example">>}, {outbound, <<"visited.example">>}]
+    ).
+
 application_and_command_denial_test() ->
     Policy = opendsc_screening:compile((policy())#{on_reject => #{action => discard}}),
     lists:foreach(
@@ -92,19 +112,27 @@ peer_policy_index_test() ->
     {ok, Index} = opendsc_screening:compile_partners([First, Second]),
     ?assertEqual(
         allow,
-        opendsc_screening:check(inbound, <<"partner.example">>, 16777251, 316, maps:get(<<"in-a">>, Index))
+        opendsc_screening:check(
+            inbound, <<"partner.example">>, 16777251, 316, maps:get(<<"in-a">>, Index)
+        )
     ),
     ?assertEqual(
         allow,
-        opendsc_screening:check(outbound, <<"visited.example">>, 16777251, 316, maps:get(<<"out-a">>, Index))
+        opendsc_screening:check(
+            outbound, <<"visited.example">>, 16777251, 316, maps:get(<<"out-a">>, Index)
+        )
     ),
     ?assertEqual(
         {deny, origin_realm, {answer, 5003}},
-        opendsc_screening:check(inbound, <<"partner.example">>, 16777251, 316, maps:get(<<"in-b">>, Index))
+        opendsc_screening:check(
+            inbound, <<"partner.example">>, 16777251, 316, maps:get(<<"in-b">>, Index)
+        )
     ),
     ?assertEqual(
         {deny, missing_policy, {answer, 5003}},
-        opendsc_screening:check(inbound, <<"partner.example">>, 16777251, 316, maps:get(<<"missing">>, Index, undefined))
+        opendsc_screening:check(
+            inbound, <<"partner.example">>, 16777251, 316, maps:get(<<"missing">>, Index, undefined)
+        )
     ),
     ?assertEqual({ok, #{}}, opendsc_screening:compile_partners([])),
     ?assertEqual(
@@ -131,6 +159,127 @@ invalid_ranges_are_not_accepted_test() ->
     ),
     ?assertError(function_clause, opendsc_screening:compile((policy())#{applications => [-1]})),
     ?assertError(function_clause, opendsc_screening:compile((policy())#{commands => [16777216]})).
+
+symmetric_partner_modes_keep_realm_scopes_test() ->
+    Symmetric = (policy())#{
+        outbound_destination_realms => [<<"PARTNER.EXAMPLE">>],
+        applications => [],
+        commands => []
+    },
+    Inferred = opendsc_screening:compile(Symmetric),
+    Explicit = opendsc_screening:compile(Symmetric#{screening_mode => allow_all}),
+    lists:foreach(
+        fun(Policy) ->
+            ?assertEqual(
+                allow, opendsc_screening:check(inbound, <<"partner.example">>, 999, 318, Policy)
+            ),
+            ?assertEqual(
+                allow, opendsc_screening:check(outbound, <<"PARTNER.EXAMPLE">>, 999, 318, Policy)
+            ),
+            ?assertMatch(
+                {deny, origin_realm, _},
+                opendsc_screening:check(inbound, <<"evil.partner.example">>, 999, 318, Policy)
+            ),
+            ?assertMatch(
+                {deny, destination_realm, _},
+                opendsc_screening:check(outbound, <<"other.example">>, 999, 318, Policy)
+            )
+        end,
+        [Inferred, Explicit]
+    ),
+    Enforced = opendsc_screening:compile(Symmetric#{screening_mode => enforce}),
+    ?assertMatch(
+        {deny, application, _},
+        opendsc_screening:check(inbound, <<"partner.example">>, 999, 318, Enforced)
+    ),
+    Asymmetric = opendsc_screening:compile((policy())#{
+        screening_mode => allow_all, applications => [], commands => []
+    }),
+    ?assertEqual(
+        allow, opendsc_screening:check(outbound, <<"visited.example">>, 999, 318, Asymmetric)
+    ).
+
+topology_default_uses_enabled_route_targets_in_either_direction_test() ->
+    Peers = topology_peers(),
+    Routes = [#{realm => <<"PARTNER.EXAMPLE">>, peers => [#{peer_id => <<"target">>}]}],
+    lists:foreach(
+        fun(Direction) ->
+            [Ingress, Target] = Peers,
+            {ok, Policies} = opendsc_screening:compile_partners(
+                [], [Ingress, Target#{direction => Direction}], Routes, undefined
+            ),
+            ?assertEqual(
+                allow,
+                opendsc_screening:check(
+                    inbound, <<"partner.example">>, 999, 318, maps:get(<<"ingress">>, Policies)
+                )
+            ),
+            ?assertEqual(
+                allow,
+                opendsc_screening:check(
+                    outbound, <<"partner.example">>, 999, 318, maps:get(<<"target">>, Policies)
+                )
+            ),
+            ?assertMatch(
+                {deny, destination_realm, _},
+                opendsc_screening:check(
+                    outbound, <<"evil.partner.example">>, 999, 318, maps:get(<<"target">>, Policies)
+                )
+            )
+        end,
+        [inbound, outbound]
+    ).
+
+indeterminate_topologies_and_unassociated_peers_deny_test() ->
+    Peers = topology_peers(),
+    [Ingress, Target] = Peers,
+    Route = #{realm => <<"partner.example">>, peers => [#{peer_id => <<"target">>}]},
+    Cases = [
+        {Peers, [], undefined},
+        {Peers, [Route#{realm => <<"other.example">>}], undefined},
+        {Peers, [Route], #{}},
+        {[Ingress, Target#{enabled => false}], [Route], undefined},
+        {[Ingress#{enabled => false}, Target#{direction => outbound}], [Route], undefined},
+        {Peers, [Route#{peers => [#{peer_id => <<"missing">>}]}], undefined},
+        {Peers, [Route#{peers => []}], undefined}
+    ],
+    lists:foreach(
+        fun({Configured, Routes, Default}) ->
+            ?assertEqual(
+                {ok, #{}},
+                opendsc_screening:compile_partners([], Configured, Routes, Default)
+            )
+        end,
+        Cases
+    ),
+    Partner = (policy())#{peer_ids => [<<"ingress">>]},
+    {ok, Policies} = opendsc_screening:compile_partners([Partner], Peers, [Route], undefined),
+    ?assertMatch(
+        {deny, missing_policy, _},
+        opendsc_screening:check(
+            outbound,
+            <<"partner.example">>,
+            16777251,
+            316,
+            maps:get(<<"target">>, Policies, undefined)
+        )
+    ).
+
+topology_peers() ->
+    [
+        #{
+            id => <<"ingress">>,
+            origin_realm => <<"partner.example">>,
+            direction => inbound,
+            enabled => true
+        },
+        #{
+            id => <<"target">>,
+            origin_realm => <<"partner.example">>,
+            direction => inbound,
+            enabled => true
+        }
+    ].
 
 policy() ->
     #{

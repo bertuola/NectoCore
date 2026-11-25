@@ -1905,8 +1905,9 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
         "peer_ids" => ["screening-peer"],
         "inbound_origin_realms" => ["example.net"],
         "outbound_destination_realms" => ["target.example.net"],
-        "applications" => [16_777_251],
-        "commands" => [316],
+        "applications" => ["S6a"],
+        "commands" => [%{"application_id" => "s6A", "command_code" => "ulr"}],
+        "screening_mode" => "enforce",
         "on_reject" => %{"action" => "answer", "result_code" => 3003}
       }
 
@@ -1928,15 +1929,32 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
       assert {:ok, %{generation: ^changed, primary: primary}} = :opendsc_config.backup_snapshot()
       persisted = Map.take(JSON.decode!(primary), ~w(partners roles))
 
-      assert %{"partners" => [%{"id" => "reset-partner", "peer_ids" => ["screening-peer"]}]} =
+      assert %{
+               "partners" => [
+                 %{
+                   "id" => "reset-partner",
+                   "peer_ids" => ["screening-peer"],
+                   "screening_mode" => "enforce",
+                   "applications" => [16_777_251],
+                   "commands" => [%{"application_id" => 16_777_251, "command_code" => 316}]
+                 }
+               ]
+             } =
                persisted
 
       response = rest(:get, path, context.operator_token)
       assert response.status == 200
       assert get_resp_header(response, "etag") == [~s("#{changed}")]
-      assert JSON.decode!(response.resp_body) == persisted
+      presented = JSON.decode!(response.resp_body)
 
-      assert {0, ^persisted} =
+      assert [
+               %{
+                 "applications" => ["s6a"],
+                 "commands" => [%{"application_id" => "s6a", "command_code" => "ULR"}]
+               }
+             ] = presented["partners"]
+
+      assert {0, ^presented} =
                cli_json(
                  cli(
                    ~w(screening show),

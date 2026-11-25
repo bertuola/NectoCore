@@ -5,12 +5,12 @@ follows successful warm actions under the
 [dedicated-endpoint contract](peer-transitions.md#dedicated-listener-endpoints);
 the topology spike is not production acceptance.
 
-**Initial deployment:** No particular schema number is required. Unversioned
-documents, unsupported schema numbers and obsolete development-only fields are not
-imported or converted. Reject an invalid source explicitly without overwriting,
-deleting or partially accepting it. Provision a fresh supported seed and
-private state directory; do not silently initialize over
-existing data.
+**Initial deployment:** The first supported F10 release uses explicitly
+versioned schema 1. Unversioned documents, unsupported schema numbers and
+obsolete development-only fields are not imported or converted. Reject an
+invalid source explicitly without overwriting, deleting or partially
+accepting it. Provision a fresh supported seed and private state directory;
+do not silently initialize over existing data.
 
 ## Release baseline and future compatibility
 

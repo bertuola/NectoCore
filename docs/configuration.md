@@ -165,8 +165,9 @@ See [the peer example](../config/peers.json).
 
 Bootstrap settings are cold. Peer definitions and their local endpoints are
 warm; routes and the default route are hot. Hosted identities and backend
-bindings are cold. Runtime mutation remains blocked until the audited command
-boundary is complete. Invalid peer-file fields reject the complete document.
+bindings are cold. Runtime mutation uses the audited F10 command boundary;
+direct peer-file edits do not hot-reload the running node. Invalid peer-file
+fields reject the complete document.
 
 | Parameter | Source | Type | Default | Valid values | Change class | Effect |
 |---|---|---|---|---|---|---|
@@ -191,6 +192,7 @@ boundary is complete. Invalid peer-file fields reject the complete document.
 | peers[].transit_agent | peer_file | Boolean | false | Designates an intermediate Diameter agent; does not grant authorization | warm | document rejection |
 | peers[].advertised_applications | peer_file | Array of Application-Ids | optional | Nonempty, unique after normalization; accepts case-insensitive cx, sh, s6a/s6d, s13, decimal strings or numeric IDs for 16777216, 16777217, 16777251 or 16777252 with an application_modules binding; replaces Relay in this peer's CER/CEA | warm | document rejection |
 | peers[].s6a_node_type | peer_file | Enum | optional | mme, sgsn, or combined for requests originated by this peer | warm | document rejection |
+| peers[].validation_mode | peer_file | Enum | strict | `strict` or `non_strict`; omission defaults to strict; non-strict tolerates only safely decoded S6a/S6d application-validator findings from this peer and emits a payload-free warning | warm | validation disposition |
 | peers[].address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1; exactly one of address or addresses | warm | document rejection |
 | peers[].port | peer_file | Integer | required | Outbound only, 1 through 65535; forbidden for inbound peers | warm | document rejection |
 | peers[].local_address | peer_file | Literal IP address | required | Required for every peer, inbound or outbound; exactly one of local_address or local_addresses; family must match address | warm | document rejection |
@@ -238,6 +240,24 @@ means the field may remain absent, with the behavior described below.
 - **Outbound local/source port:** required `local_port` from 0 through 65535;
   0 requests an OS-selected ephemeral port. Outbound `port` is the remote
   destination port, is required and has no default; inbound peers omit it.
+
+`peers[].validation_mode` defaults to `strict`. In strict mode, S6a/S6d
+application-validator findings retain the existing request rejection or
+correlated-answer discard behavior. `non_strict` tolerates only safely decoded
+application-validator findings with a bounded AVP identifier; it emits
+`diameter.validation.tolerated` without AVP values or application payloads.
+The mode belongs to the peer that sent the message, including the selected
+outbound peer for a correlated answer. Decoder failures, non-application
+protocol errors, uncorrelated answers, and admission, screening, routing and
+loop-protection checks remain hard failures. A tolerated answer is forwarded
+once and is not retried.
+
+Changing the mode is a warm peer-revision change. Apply and rollback use the
+existing atomic F10 configuration path, and requests already using a captured
+generation retain its peer-mode decision. The persisted schema-1 document and
+process state shape require no migration. Because older binaries reject this
+field as unknown, upgrade all nodes before applying `non_strict`; upgrade
+class: rolling restart.
 
 `peers[].enabled` is an optional per-peer administrative setting. Omitting it
 preserves legacy behavior and normalizes to `true`; it is valid across supported
@@ -747,7 +767,7 @@ schema. Obsolete development formats are not migrated.
 Bootstrap settings, including `incoming_maxlen`, remain separate from this
 operational JSON.
 
-A role entry has `realm`, unsigned 32-bit `application_id`, and `role`
+A role entry has `realm`, `application_id`, and `role`
 (`relay` or `proxy`). Realm/application keys are unique after case-insensitive
 Diameter identity normalization. Proxy is currently accepted only for S6a/S6d
 Application-Id 16777251; an absent mapping defaults to relay.
@@ -755,9 +775,15 @@ Application-Id 16777251; an absent mapping defaults to relay.
 A partner entry has a unique `id`, `peer_ids`, separate
 `inbound_origin_realms` and `outbound_destination_realms`, `applications`,
 `commands`, `on_reject`, and `remove_avps`. A configured peer may belong to
-only one partner. Realm matching is exact and case-insensitive; applications
-are unsigned 32-bit values and commands are unsigned 24-bit values. Empty
-allowlists grant no permission. `on_reject` is `{"action":"discard"}` or
+only one partner. Realm matching is exact and case-insensitive; application
+identities are unsigned 32-bit and command codes are unsigned 24-bit. Empty
+realm scopes always grant no permission. The optional `screening_mode` is
+`enforce` or `allow_all`. Explicit `enforce` checks all four lists, including
+when realm scopes are symmetric. `allow_all` requires both realm scopes to
+be nonempty and bypasses only application and command lists. If the mode is
+omitted, equal nonempty realm sets infer allow-all; otherwise all four lists
+are enforced. Unknown modes or an empty explicit allow-all realm scope reject
+the entire candidate. `on_reject` is `{"action":"discard"}` or
 `{"action":"answer","result_code":N}`; the decoder currently bounds N to
 3xxx or 5xxx, but that syntactic check does not resolve standards-valid answer
 semantics. The only currently supported removal is the root-level DRMP AVP
@@ -765,12 +791,52 @@ semantics. The only currently supported removal is the root-level DRMP AVP
 command grammar marks it optional; nested paths and other AVPs are rejected.
 Removing DRMP deliberately removes explicit message-priority signaling.
 
+With empty `partners`, the configured topology supplies a default only when
+the origin realms of enabled inbound peers equal the explicit-route realms
+having an enabled configured target, and both sets are nonempty. Route targets
+can use either connection direction: inbound/outbound identifies who initiates
+the connection, not request flow. Matching is exact and case-insensitive.
+Any `default_route` disables this inference. Disabled/missing targets cannot
+establish destination scope. Nonempty partners disable the global default and
+unassociated peers deny. The default does not bypass admission, capabilities,
+message validation, route selection, loop prevention or retry reauthorization.
+
+Application IDs and command codes accept numbers, decimal strings and
+case-insensitive registered names, bounded to 1024 bytes. `ULR` and `ulr`
+both resolve to 316. Application fields in routes, roles, peer advertisements,
+partners, backends and removal rules accept names. Peer advertisement lists
+also retain their legacy standard application aliases. A named command in
+`commands` must resolve uniquely among the partner's applications and remains
+application-scoped. Explicit scope objects, such as
+`{"application_id":"s6a","command_code":"ULR"}`, disambiguate names.
+Unknown names, ambiguous scopes and duplicate resolved permissions reject.
+Native exports and CLI/REST reads present registered aliases and canonical
+request names in scoped objects. Internal snapshots, history and backups use
+numeric identities. Unknown numeric IDs and legacy unscoped numeric command
+permissions stay numeric on round-trip, preserving their original scope.
+An ID whose registered aliases collide case-insensitively is also presented
+numerically; ambiguous name input is rejected.
+
+**Upgrade class: rolling restart.** The durable schema remains 1; omitted
+`validation_mode` compiles to `strict` and is explicit in canonical exports.
+Complete core deployment before publishing new `screening_mode`,
+`validation_mode` fields or scoped command objects, which older cores reject.
+No gen_server/ETS state shape is changed, and no live conversion of in-flight
+compiled policies is promised. Restrictive symmetric deployments must stage
+explicit `enforce` with the new core's startup configuration; do not apply
+that field to a still-running older core.
+
 The request path consumes the captured policy generation for ingress and
 egress screening, selects relay or proxy behavior independently of routing,
-and applies only the proven DRMP removal profile in proxy mode. The F12 feature
-remains incomplete: conditional AVP semantics, full enum domains, broader
-removal proofs, and full local acceptance are still open gates. Independent
-stack interoperability is optional.
+and applies only the proven DRMP removal profile in proxy mode. The optional
+per-peer `validation_mode` is implemented: omitted or `strict` rejects
+S6a/S6d application-validator failures; `non_strict` logs and permits safely
+decoded validator findings from that peer to continue. It never bypasses
+decoding, answer correlation, admission, partner screening, route eligibility
+or loop protection. This is an interoperability exception, not a conformance
+claim. The F12 feature remains incomplete: conditional AVP semantics, full
+enum domains, broader removal proofs and full local acceptance are still open
+gates. Independent stack interoperability is optional.
 
 An optional peer `s6a_node_type` may be `mme`, `sgsn`, or `combined`.
 Only set it for the configured peer itself: OpenDSC uses it when the admitted

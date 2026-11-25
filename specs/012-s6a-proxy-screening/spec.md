@@ -12,6 +12,10 @@ privacy-safe observability, without new alarms.
 
 **Refinement**: [F12 increment](../../docs/increments/F12.md).
 
+**Review baseline (2026-11-24)**: Requirements review is separate from
+implementation verification. Constitution Part B's Build gates determine
+completion; the nightly 80% coverage/audit report is not a Build merge gate.
+
 ## Clarifications
 
 ### Session 2026-11-13
@@ -31,7 +35,7 @@ privacy-safe observability, without new alarms.
 - Q: What is the default screening behavior when inbound and outbound realm
   topology is symmetric? → A: When `partners` is empty, derive the inbound
   realm set from enabled configured inbound peers and the outbound destination
-  realm set from explicit routes with at least one enabled configured outbound
+  realm set from explicit routes with at least one enabled configured
   peer candidate. Compare nonempty sets using case-insensitive exact Diameter
   identity matching. Equal sets default to allow-all at the partner-screening
   layer; asymmetric topology without a policy denies. A `default_route` is
@@ -44,6 +48,27 @@ privacy-safe observability, without new alarms.
   numeric values and decimal numeric strings. Resolve command names through
   the registered dictionary and Application-Id context, reject unknown or
   ambiguous names, and preserve application scope for named commands.
+
+### Session 2026-11-24
+
+- The maintainer confirmed that outbound destination-realm inference counts
+  any enabled configured peer referenced by an explicit route, regardless of
+  connection direction. `inbound` means the remote peer opens the connection;
+  `outbound` means OpenDSC opens it. Either connection carries requests and
+  answers in both directions. Traffic direction is not connection direction.
+- `screening_mode` is an optional partner field: `enforce` always checks the
+  application/command lists; `allow_all` bypasses only those lists within
+  nonempty configured realm scopes. Omission infers allow-all only for equal,
+  nonempty realm sets; otherwise it enforces the lists. A nonempty partner
+  list never authorizes unassociated peers.
+- The maintainer selected peer-level S6a/S6d validation modes: omitted mode
+  means `strict`; `non_strict` records validator findings and permits a
+  successfully decoded message to continue. The mode applies to messages
+  received from that peer, including requests and correlated answers. It does
+  not relax decoding, answer correlation, admission, partner screening,
+  routing eligibility or loop protection. This is an explicit
+  interoperability policy, not a claim that forwarded messages conform to
+  3GPP requirements.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -98,7 +123,9 @@ to send every request.
 
 **Independent Test**: Exercise both configured screening actions against
 requests with disallowed origin realms, applications and command codes,
-including a spoofed origin on an otherwise admitted connection.
+including a spoofed origin on an otherwise admitted connection. Also verify
+FR-013 name normalization and round-trip presentation through native export
+and the existing F15 configuration-version REST/CLI reads.
 
 **Acceptance Scenarios**:
 
@@ -123,7 +150,8 @@ including a spoofed origin on an otherwise admitted connection.
    selected or retried, **Then** that peer receives nothing; only peers
    authorized for all three may be selected.
 6. **Given** `partners` is empty and enabled inbound peer realms exactly equal
-   the finite realms of routes with enabled outbound peer candidates, **When**
+   the finite realms of routes with enabled peer candidates, irrespective of
+   connection direction, **When**
    an application request uses that realm relationship, **Then** partner
    screening defaults to allow-all without a partner entry, but normal peer
    admission, validation, route existence/eligibility and loop checks remain
@@ -141,42 +169,76 @@ including a spoofed origin on an otherwise admitted connection.
    malformed, has no eligible route or peer, targets a loop, or is unauthorized
    at peer admission, **Then** the corresponding protocol, routing, loop or
    admission guard still prevents forwarding.
+10. **Given** a supported configuration containing registered application
+    aliases, dictionary command names, legacy numeric commands and unknown
+    numeric IDs, **When** the operator reads it through native export or the
+    existing F15 configuration-version REST/CLI operations, **Then**
+    unambiguous aliases and scoped command names are presented while legacy
+    and unknown numeric values remain numeric; re-import preserves the same
+    numeric identities and stored history/digests, without adding an endpoint
+    or writer.
 
-### User Story 3 - Reject malformed S6a/S6d messages (Priority: P1)
+### User Story 3 - Validate S6a/S6d messages by peer policy (Priority: P1)
 
-An operator relies on validation to prevent malformed S6a/S6d messages from
-reaching peers and to return the protocol-required error where an answer can
-be constructed.
+An operator selects strict validation by default and may explicitly configure
+a peer to tolerate decoded S6a/S6d validation failures for interoperability.
+Strict peers reject malformed messages; non-strict peers produce a warning
+and allow a safely decoded, correlated message to continue.
 
-**Why this priority**: Malformed traffic must not propagate or compromise the
-service.
+**Why this priority**: Operators need strict protocol enforcement by default,
+with a bounded way to interoperate with known peers that send non-conforming
+application messages.
 
-**Independent Test**: Send messages with missing mandatory AVPs, invalid AVP
-values and generated malformed encodings; observe the response, destination
-peer, node liveness and validation events.
+**Independent Test**: Send the same S6a/S6d validation failures from strict
+and non-strict synthetic peers. Verify rejection versus warning-and-forward,
+and verify that malformed Diameter framing, uncorrelated answers and unrelated
+authorization/routing failures remain blocked in both modes.
 
 **Acceptance Scenarios**:
 
-1. **Given** an S6a/S6d request missing a mandatory AVP, **When** it is
-   received, **Then** the originator receives DIAMETER_MISSING_AVP with
-   Failed-AVP information as required by RFC 6733, and no peer receives it.
-2. **Given** an S6a/S6d request with an invalid AVP value, **When** it is
-   received, **Then** the applicable protocol error is returned, including
-   Failed-AVP when required, and no peer receives it.
+1. **Given** an S6a/S6d request missing a mandatory AVP from a peer whose
+   mode is omitted or `strict`, **When** it is received, **Then** the originator
+   receives DIAMETER_MISSING_AVP with Failed-AVP information as required by
+   RFC 6733, and no peer receives it.
+2. **Given** an S6a/S6d request with an invalid AVP value from a peer whose
+   mode is omitted or `strict`, **When** it is received, **Then** the
+   applicable protocol error is returned, including Failed-AVP when required,
+   and no peer receives it.
 3. **Given** generated malformed input including malformed headers and
    encodings, **When** it is sent, **Then** the node remains available and
-   the input is not forwarded; an answer is sent only when the protocol
-   permits one to be formed.
+   input that cannot be safely decoded is never forwarded in either mode; an
+   answer is sent only when the protocol permits one to be formed. Safely
+   decoded application-validator failures follow the peer's configured mode.
 4. **Given** each S6a/S6d command defined by the selected standards release,
    **When** a valid authorized request is received, **Then** it is validated
    and can be proxied, including extensions permitted by that standard.
 5. **Given** a malformed S6a/S6d answer correlated to an outstanding
-   relayed or proxied request, **When** it is received, **Then** it is not
-   forwarded, no retry is attempted, and the original sender receives a
-   standards-compliant local error for the request when possible.
+   relayed or proxied request from a peer whose mode is omitted or `strict`,
+   **When** it is received, **Then** it is not forwarded, no retry is
+   attempted, and the original sender receives a standards-compliant local
+   error for the request when possible.
 6. **Given** a malformed S6a/S6d answer that cannot be correlated to an
    outstanding request, **When** it is received, **Then** it is discarded
    without sending an answer to the answer or inventing a request.
+7. **Given** a peer with no `validation_mode` or with `validation_mode:
+   strict`, **When** it sends an S6a/S6d message rejected by application
+   validation, **Then** strict handling applies: the request is not forwarded,
+   or the correlated answer is discarded without retry and the original
+   request receives the local error when possible.
+8. **Given** a peer with `validation_mode: non_strict`, **When** it sends a
+   successfully decoded S6a/S6d request rejected by application validation,
+   **Then** OpenDSC emits a payload-free tolerated-validation warning and
+   continues through normal admission, screening and routing checks.
+9. **Given** a peer with `validation_mode: non_strict`, **When** it returns a
+   successfully decoded but application-invalid answer for an outstanding
+   request, **Then** the answer is forwarded once to the originator without
+   retry; the warning identifies the validator finding without exposing AVP
+   values.
+10. **Given** a message that cannot be decoded safely, an answer that cannot
+    be correlated, a denied peer/partner, or a request with no eligible route,
+    **When** `validation_mode` is `non_strict`, **Then** the existing hard
+    failure still prevents forwarding and does not create an answer to an
+    answer.
 
 ### User Story 4 - Change policy safely at runtime (Priority: P2)
 
@@ -237,7 +299,15 @@ traffic, then roll back through the existing configuration authority.
   substring or wildcard match.
 - A request fails both validation and authorization; it is never forwarded,
   and protocol-required validation handling is not replaced by a configured
-  discard where a required answer can be formed.
+  discard where a required answer can be formed when the source peer is strict.
+- A `non_strict` peer does not relax partner screening, admission, route
+  eligibility, loop checks, protocol transaction correlation or message-size
+  limits; it only changes disposition for decoded S6a/S6d application
+  validator findings.
+- A mode omitted from a peer in a supported configuration document defaults
+  to `strict`. Unsupported pre-release configuration formats are rejected by
+  F10 without migration or rewrite. A mode change during a transaction does
+  not mix configuration generations for that transaction.
 - A malformed header or a lost transport prevents an answer; the failure
   remains visible without inventing a success or forwarding malformed data.
 - A malformed answer arrives after the original request has already
@@ -283,14 +353,11 @@ traffic, then roll back through the existing configuration authority.
   Application-Id and command. Inbound and outbound realm allowlists MUST be
   separate; application and command permissions apply in both directions.
   When partner policies exist, a peer MUST have its associated policy and a
-  mismatch MUST deny by default. When `partners` is empty, the node MUST derive
-  enabled inbound-origin realms from enabled inbound peer definitions and
-  outbound destination realms from explicit routes with at least one enabled
-  outbound peer candidate. Nonempty case-insensitive exact set equality
-  defaults partner screening to allow-all within those realm sets; asymmetric,
-  empty or unbounded topology MUST deny without a policy. An unauthorized
-  outgoing peer is ineligible for initial selection and failover; existing
-  routing failure behavior applies if no eligible peer remains.
+  mismatch MUST deny by default. The exact empty-partner and per-policy
+  topology inference rules are defined
+  in FR-012. An unauthorized outgoing peer is ineligible for initial selection
+  and failover; existing routing failure behavior applies if no eligible peer
+  remains.
 - **FR-003**: The node MUST associate each admitted connection with its
   configured peer and partner, and detect and screen an Origin-Realm that
   does not exactly match an allowed realm for that partner, using
@@ -305,20 +372,29 @@ traffic, then roll back through the existing configuration authority.
   request receives DIAMETER_AUTHORIZATION_REJECTED (5003) when a valid answer
   can be formed (RFC 6733 sections 2.9 and 7.1.5); otherwise it MUST NOT be
   forwarded.
-- **FR-005**: The node MUST support and validate requests for every S6a/S6d
+- **FR-005**: The node MUST validate requests and answers for every S6a/S6d
   command in the selected 3GPP standards release against a standards-verified
-  dictionary before forwarding, including standard extension handling, return
-  the applicable RFC 6733 error and Failed-AVP when required and feasible,
-  and never forward malformed requests. The protocol-required error takes
-  precedence over a screening discard for a malformed request when an answer
-  is required and can be formed. For S6a/S6d answers in relay and proxy modes,
-  the node MUST validate before forwarding; on a malformed answer it MUST
-  discard the answer and emit a payload-free validation event. If the answer
-  is correlated to an outstanding relayed or proxied request, the node MUST
-  NOT retry that request and MUST complete it with a standards-compliant local
-  error when possible. An uncorrelated answer MUST NOT affect unrelated
-  requests or their existing timeout and failover behavior. The node MUST NOT
-  send an answer to an answer or complete a request more than once.
+  dictionary, including standard extension handling. Each peer's optional
+  `validation_mode` MUST be `strict` or `non_strict`; omission MUST mean
+  `strict`. In strict mode, a validator-rejected request MUST NOT be forwarded
+  and receives the applicable RFC 6733 error and Failed-AVP when required and
+  feasible. A malformed correlated answer MUST be discarded without retry,
+  and the original request MUST receive the standards-compliant local error
+  when possible. Protocol-required request errors take precedence over a
+  screening discard when an answer is required and can be formed.
+
+  In `non_strict` mode, a successfully decoded S6a/S6d request or correlated
+  answer received from that peer MAY continue despite a failure reported by
+  the application validator. OpenDSC MUST still emit a payload-free warning
+  that distinguishes tolerated-and-forwarded messages from rejected ones.
+  Non-strict handling MUST NOT permit a message that cannot be safely
+  decoded, an uncorrelated/late answer, an unauthorized peer or partner, a
+  denied request, an ineligible route target or a loop. It MUST NOT change
+  request correlation, retry, timeout or exactly-once behavior. It applies
+  only to S6a/S6d relay/proxy traffic, not other applications or local
+  middleware delivery. Forwarding under this mode is an explicit
+  interoperability exception and MUST NOT be described as standards
+  compliance.
 - **FR-006**: Relay and proxy changes MUST conform to the single protocol
   behavior table in [project plan section 9.6](../../docs/project-plan.md#96-protocol-behaviour-by-role)
   and RFC 6733 sections 6.1-6.3 and 7. The node MUST preserve existing
@@ -338,17 +414,20 @@ traffic, then roll back through the existing configuration authority.
   and replacement are outside F12; topology hiding is excluded until F14.
 - **FR-008**: Role selection, peer/partner associations, inbound origin and
   outbound destination realm allowlists, application and command allowlists,
-  screening actions and supported policy actions MUST be validated and
-  managed as part of the F10 runtime configuration.
+  screening actions, per-peer `validation_mode` and supported policy actions
+  MUST be validated and managed as part of the F10 runtime configuration.
   Invalid candidates MUST be rejected without partial publication; each
   request MUST use one coherent committed configuration generation.
 - **FR-009**: The node MUST produce structured events for screening rejection
   with partner, rule category and action; spoofing detection with peer
-  context; validation failures with bounded error details; and each applied
-  modification at debug level. Events MUST NOT include application AVP
-  values, offending message values, subscriber identifiers, authentication
-  material or application payloads. Peer events MUST carry the existing
-  required peer context, including configured or CER/CEA peer identities.
+  context; validation rejection and tolerated validation with bounded error
+  details; and each applied modification at debug level. A tolerated event
+  MUST identify the configured peer, message direction, application,
+  command, safe AVP code/vendor identifiers and the forwarding action.
+  Events MUST NOT include application AVP values, offending message values,
+  subscriber identifiers, authentication material or application payloads.
+  Peer events MUST carry the existing required peer context, including
+  configured or CER/CEA peer identities.
 - **FR-010**: F12 MUST introduce no new alarms and MUST preserve existing
   alarm definitions and behavior.
 - **FR-011**: Acceptance MUST include role-change comparisons, generated
@@ -359,11 +438,14 @@ traffic, then roll back through the existing configuration authority.
   infer allow-all only when its nonempty inbound-origin and
   outbound-destination realm sets are equal after case-insensitive exact
   Diameter identity normalization; otherwise the configured application and
-  command policy is enforced. An   explicit `allow_all` mode MUST be scoped to that policy's associated peers
-  and nonempty realm sets. If `partners` is empty, topology inference MUST use
-  enabled inbound peer realms and finite explicit route realms with enabled
-  outbound candidates. An empty set, asymmetric topology or `default_route`
-  without a finite realm scope MUST NOT grant access by inference. No allow-all
+  command policy is enforced. Explicit `screening_mode: enforce` MUST retain
+  list enforcement even for equal realm sets. Explicit `allow_all` MUST be
+  scoped to that policy's associated peers and nonempty realm sets.
+  If `partners` is empty, topology inference MUST use enabled inbound peer
+  realms and finite explicit route realms with enabled candidates, regardless
+  of connection direction. An empty set, asymmetric topology or any configured
+  `default_route` MUST NOT grant access by inference: the current default-route
+  schema has no finite realm scope. No allow-all
   mode may bypass admission, application
   capabilities, message validation, route existence or peer eligibility, loop
   protection, protocol errors, management authentication or audit controls.
@@ -378,6 +460,15 @@ traffic, then roll back through the existing configuration authority.
   29.272 Release 19 names MUST include ULR=316, CLR=317, AIR=318, IDR=319,
   DSR=320, PUR=321, RSR=322 and NOR=323; request and answer use the same
   command code.
+  Configuration reads through native export, CLI and REST MUST present
+  unambiguous registered application aliases and dictionary request names. A scoped
+  command is presented as an object with `application_id` and `command_code`;
+  both fields accept numbers, decimal strings or case-insensitive names.
+  Durable state retains numeric identities. Legacy unscoped numeric commands
+  and unknown numeric IDs MUST remain numeric on round-trip, rather than
+  changing their scope. An ID with case-insensitively colliding aliases also
+  stays numeric on presentation; ambiguous name input is rejected.
+  Name/decimal-string inputs are bounded to 1024 bytes.
 
 ### Configuration, Security and Standards
 
@@ -395,7 +486,10 @@ implementation. Screening categories are guided by GSMA FS.19 and the DEA
 role by GSMA IR.88; specific clauses and dictionary completeness must be
 verified during planning. Error diagnostics use codes and safe identifiers,
 not offending values. F12 does not implement F14 topology hiding, F13 backend
-delivery or F15 management interfaces.
+delivery, or new F15 management endpoints, authentication, RBAC or audit
+behavior. FR-013 defines name normalization and presentation for native
+exports consumed by the existing F15 configuration-version REST/CLI reads;
+F15 retains ownership of those interfaces and their access controls.
 
 ### Key Entities
 
@@ -404,8 +498,9 @@ delivery or F15 management interfaces.
   applications and commands in both directions, inferred screening mode,
   optional relationship-scoped allow-all override and rejection action.
 - **Inferred topology**: The normalized set of enabled inbound peer realms and
-  the finite set of explicit destination realms having an enabled outbound
-  route candidate; it is symmetric only when both nonempty sets are equal.
+  the finite set of explicit destination realms having an enabled route
+  candidate, regardless of connection direction; it is symmetric only when
+  both nonempty sets are equal and no default route is configured.
 - **Role selection**: A separate mapping of destination realm and application
   to relay or proxy behavior, independent of destination routing; an absent
   mapping selects relay.
@@ -413,8 +508,9 @@ delivery or F15 management interfaces.
   scoped to applicable messages and associated with a proxy policy.
 - **Configuration generation**: One committed F10 version containing
   mutually consistent peers, routes and policies.
-- **Validation outcome**: An allow or protocol-error decision with safe,
-  bounded diagnostic identifiers and no application payload.
+- **Validation outcome**: An allow, strict rejection or non-strict tolerated
+  finding with safe, bounded diagnostic identifiers and no application
+  payload.
 
 ## Success Criteria *(mandatory)*
 
@@ -428,13 +524,21 @@ delivery or F15 management interfaces.
   realm, application and command case, zero requests reach a forbidden peer;
   the configured answer or discard action is observed for inbound screening.
 - **SC-003**: Each S6a/S6d command in the selected release has a valid
-  request acceptance case; every tested missing mandatory AVP and invalid AVP
-  value produces the applicable protocol error and required Failed-AVP
-  information, and zero malformed test requests reach a peer.
+  request acceptance case; in omitted/strict mode, every tested missing
+  mandatory AVP and invalid AVP value produces the applicable protocol error
+  and required Failed-AVP information, and zero validator-rejected requests
+  reach a peer.
 - **SC-004**: In the defined malformed-input corpus and generated fuzz runs,
-  zero malformed requests or answers crash the node or reach a peer. Every
-  tested malformed answer for an outstanding relayed or proxied request is
-  discarded without retry, and produces a local error when possible.
+  zero messages that cannot be safely decoded or correlated crash the node or
+  reach a peer in either validation mode. In strict mode, validator-rejected
+  requests and answers are not forwarded. In non-strict mode, only
+  successfully decoded S6a/S6d validator-rejected messages from the configured
+  peer may be forwarded, and each produces a tolerated-validation warning.
+- **SC-009**: An omitted peer validation mode behaves exactly like `strict`;
+  changing one peer to `non_strict` does not alter another peer's disposition,
+  partner screening, route eligibility or non-S6a/S6d traffic. Applying or
+  rolling back a mode update leaves each in-flight request on one coherent
+  configuration generation.
 - **SC-005**: All tested invalid and stale configuration updates leave the
   prior active configuration intact; concurrent-request tests observe no
   mixed configuration generations.
@@ -442,9 +546,111 @@ delivery or F15 management interfaces.
   events contain their required safe fields and no injected sensitive
   markers; the alarm catalogue remains unchanged.
 - **SC-007**: Local synthetic Diameter peers complete the authorized proxy
-  exchange and exercise screening and validation rejection, with outcomes
-  recorded in regression tests. Optional external interoperability results
-  are supplementary and are not an acceptance requirement.
+  exchange and exercise screening, strict validation rejection and non-strict
+  tolerated forwarding, with outcomes recorded in regression tests. Optional
+  external interoperability results are supplementary and are not an
+  acceptance requirement.
+- **SC-008**: Build completion requires the pinned fast tier in
+  `docs/development/testing.md`: core format, warning-fatal compile, xref,
+  product EUnit/CT and management format/compile/test. Nightly results are
+  reviewed and recorded separately; failures are not passes but do not block
+  Build merging. Release-tag requirements remain separate.
+
+## Requirements review and closure criteria
+
+### Screening decision and topology boundaries
+
+For an empty `partners` list, derive the origin set from enabled configured
+`inbound` peer realms, and the destination set from explicit route realms
+with at least one referenced enabled peer. Disabled, missing or unreferenced
+peers cannot establish destination scope. Connection direction does not
+restrict a route target. This is a configured-topology calculation, not a
+live-connectivity calculation; connection loss makes a target ineligible but
+does not silently widen or replace the configured scopes.
+
+| Situation | Partner-screening requirement |
+|---|---|
+| Empty partners; finite, nonempty equal sets; no default route | Permit within both inferred realm scopes only. |
+| Empty partners; unequal/empty sets or any default route | Deny; 5003 at ingress when a valid answer can be formed. |
+| Nonempty partners; peer has no association | Deny; another partner's symmetry never supplies a fallback. |
+| Associated policy; omitted mode; equal nonempty sets | Bypass application/command lists only inside that policy's realm scopes. |
+| Associated policy; omitted mode; unequal/empty sets, or explicit `enforce` | Check each realm, application and command list; absent/empty lists deny. |
+| Associated policy; explicit `allow_all` | Require both nonempty realm scopes, match the applicable realm, and bypass only application/command lists. |
+| Invalid mode, unknown association or empty realm scope with explicit allow-all | Reject the entire configuration candidate before publication. |
+
+Acceptance covers exact mixed-case matches, nonmatching suffixes, disabled
+targets, default routes, inbound-connected route targets, non-S6a requests,
+unassociated peers, and explicit enforcement on a symmetric policy. Initial
+and retry targets must satisfy the captured decision and current authority's
+authorization/revision guards; authority failure never falls back to a
+startup policy. A rollback publishes a new version, not an old version number.
+No default grants route existence, capabilities, live admission or loop access.
+
+### Validation and wire evidence
+
+The eight command pairs and authoritative clauses are fixed by research R1:
+ULR/ULA 316, CLR/CLA 317, AIR/AIA 318, IDR/IDA 319, DSR/DSA 320,
+PUR/PUA 321, RSR/RSA 322 and NOR/NOA 323. Each remaining predicate uses
+the [current verification register](research.md#current-verification-register)
+to distinguish confirmed rules from unresolved applicability.
+
+A predicate closes only with its source release/clause, request/answer and
+group path, observable or trusted inputs, permitted and prohibited states,
+specific result/Failed-AVP rule, focused valid/invalid tests and local wire
+evidence. Cover each affected command and role, absence and invalid values,
+alternative groups, recursive nesting and interacting conditions. Every
+invalid request test observes zero delivery to every initial and failover
+target when its ingress peer is strict. For non-strict peers, tests must
+identify the exact validator-rejected message that is forwarded and prove
+admission, screening, routing and loop guards still hold. Strict malformed
+correlated answers are discarded, produce local 5012 for the original request
+when possible, and never trigger retry; 5012 is the documented local policy,
+not an RFC-mandated mapping. Non-strict correlated answers are delivered once
+without retry and produce a tolerated-validation warning. Uncorrelated/late
+answers are always discarded, produce no new terminal result and leave
+unrelated timers and retry state unchanged. Generated header/encoding
+failures separately prove node liveness and no forwarding in both modes, even
+when no valid answer can be formed.
+
+RAT-Type and QCI membership are resolved by research's dated domain reviews;
+context-specific applicability is separate. Missing trusted sender type,
+immediate-use intent, RAT selection or subscriber history cannot be inferred
+from adjacent peer type or plausible AVPs. An unresolved rule remains visibly
+open with its closure inputs; documenting it does not establish full semantic
+validation or permit claiming FR-005 complete.
+
+Removal acceptance covers each command in the root-DRMP proof profile, all
+applicable rule combinations and repeat occurrences. Required, protected,
+unknown and nested paths reject the candidate. Injected invalid post-removal
+output produces zero forwards/retries and a protocol-valid local error where
+possible. Whole-message comparisons cover original Proxy-Info order,
+End-to-End identifiers, permitted unknown extensions, Route-Record and T-bit
+behavior across direct-host, realm and default routing in both roles.
+Forward duplicate requests as required by RFC 6733; duplicate/late answers
+cannot complete the original request twice.
+
+### Privacy, ownership and completion evidence
+
+FR-009/SC-006 apply to validation, screening, malformed answers, exceptions,
+status reports and evidence artifacts alike. Inject synthetic sensitive
+markers and require zero occurrences in operational logs, traces, exports
+and crash diagnostics; retain safe codes/vendor IDs and configured identities.
+Authentication vectors/keys are never retained in clear, even if synthetic.
+Wire assertions may examine synthetic Failed-AVP in memory; published evidence
+contains case names and sanitized outcomes, not payload dumps.
+
+The implementation author owns code/tests and task evidence; the standards
+reviewer owns clause/applicability decisions; the maintainer owns requirements
+decisions and phase acceptance; the acceptance runner records exact commands,
+versions and outcomes. Names are recorded when those reviews/runs occur, not
+invented here. Each convergence phase gets its own checkpoint; older task
+markers or subset results cannot close a wider task.
+
+Build and nightly/release evidence follow the
+[plan's evidence contract](plan.md#phase-scoped-evidence-contract).
+Tasks define the closure/alias map. Requirements checklist completion means
+these criteria are testable and consistent, not that their code, standards
+investigation, full test run or nightly report has passed.
 
 ## Assumptions
 
@@ -458,11 +664,14 @@ delivery or F15 management interfaces.
   empty partner list, only a finite symmetric peer/route realm topology
   provides the allow-all partner-screening default.
 - Application dictionary coverage includes every S6a/S6d command in the
-  applicable TS 29.272 Release 19, or the latest earlier release if it has no
-  Release 19 version, and is verified before implementation; the exact
-  version remains to be verified, and the existing test-only subset is not
-  presumed complete.
+  selected TS 29.272 V19.6.0 Release 19. Research R1 records the reviewed
+  dictionary inventory; the test-only subset is not presumed complete.
 - Permitted configured Result-Codes and exact error-answer construction must
-  be verified against the applicable standards during planning.
+  follow research R3 and require schema and local-wire evidence.
 - The standards-compliant local error for a malformed answer and handling
-  where an answer cannot be correlated must be verified during planning.
+  where an answer cannot be correlated follow research R3; remaining
+  semantic applicability is tracked in the current verification register.
+- Per-peer `validation_mode` is an explicit interoperability control:
+  omitted means `strict`; `non_strict` permits decoded S6a/S6d validator
+  findings to continue with a warning but does not permit undecodable or
+  uncorrelated messages. It is not a waiver of TS 29.272 conformance.

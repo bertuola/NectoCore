@@ -244,6 +244,68 @@ generic_transit_change_retires_peer_revision_test() ->
     ?assertNotEqual(Revision(First), Revision(Second)),
     ?assertNotEqual(Revision(Second), Revision(Third)).
 
+native_export_presents_names_without_rewriting_history_test() ->
+    ApplicationModules = #{
+        16777251 => #{alias => s6a, dictionary => opendsc_s6a_r19}
+    },
+    with_manager(
+        named_export_document(),
+        #{application_modules => ApplicationModules},
+        fun(_Bootstrap, Store, _Fixture) ->
+            VersionPath = filename:join(maps:get(versions_dir, Store), "1.json"),
+            {ok, StoredBefore} = file:read_file(VersionPath),
+            {ok, HistoryBefore} = opendsc_config:history(),
+            {ok, Export} = opendsc_config:export(1),
+            Presented = json:decode(Export),
+            [Partner] = maps:get(<<"partners">>, Presented),
+            ?assertEqual([<<"s6a">>, 4294967294], maps:get(<<"applications">>, Partner)),
+            ?assertEqual(
+                [
+                    #{
+                        <<"application_id">> => <<"s6a">>,
+                        <<"command_code">> => <<"ULR">>
+                    },
+                    321,
+                    #{
+                        <<"application_id">> => <<"s6a">>,
+                        <<"command_code">> => 16777215
+                    }
+                ],
+                maps:get(<<"commands">>, Partner)
+            ),
+            [Role] = maps:get(<<"roles">>, Presented),
+            ?assertEqual(<<"s6a">>, maps:get(<<"application_id">>, Role)),
+            {ok, Decoded, _} = opendsc_config_schema:decode(Presented, #{
+                application_modules => ApplicationModules,
+                primary_identity => <<"opendsc.example.net">>
+            }),
+            {ok, Snapshot} = opendsc_config:snapshot(),
+            ?assertEqual(maps:get(operational, Snapshot), Decoded),
+            {ok, StoredAfter} = file:read_file(VersionPath),
+            {ok, HistoryAfter} = opendsc_config:history(),
+            ?assertEqual(StoredBefore, StoredAfter),
+            ?assertEqual(HistoryBefore, HistoryAfter)
+        end
+    ).
+
+native_export_keeps_colliding_alias_numeric_test() ->
+    ApplicationModules = #{
+        16777251 => #{alias => base, dictionary => opendsc_s6a_r19}
+    },
+    with_manager(
+        named_export_document(),
+        #{application_modules => ApplicationModules},
+        fun(_Bootstrap, _Store, _Fixture) ->
+            {ok, Export} = opendsc_config:export(1),
+            Presented = json:decode(Export),
+            [Partner] = maps:get(<<"partners">>, Presented),
+            ?assertEqual([16777251, 4294967294], maps:get(<<"applications">>, Partner)),
+            [Scoped | _] = maps:get(<<"commands">>, Partner),
+            ?assertEqual(16777251, maps:get(<<"application_id">>, Scoped)),
+            ?assertEqual(<<"ULR">>, maps:get(<<"command_code">>, Scoped))
+        end
+    ).
+
 cx_transit_invalid_update_is_atomic_test() ->
     with_audited_manager(doc([]), fun() ->
         {ok, Before} = opendsc_config:snapshot(),
@@ -362,6 +424,176 @@ replay_trace_matches_versions_test() ->
         ?assertEqual(3, published_version())
     end).
 
+topology_defaults_follow_captured_generation_test() ->
+    {ok, Operational, _} = opendsc_config_schema:decode(topology_doc(), #{
+        primary_identity => <<"opendsc.example.net">>
+    }),
+    {ok, Captured} = opendsc_config:prepare_snapshot(
+        1, Operational, default_bootstrap(), undefined
+    ),
+    [Route] = maps:get(routes, Operational),
+    Asymmetric = Operational#{routes => [Route#{realm => <<"other.example.net">>}]},
+    {ok, Current} = opendsc_config:prepare_snapshot(
+        2, Asymmetric, default_bootstrap(), Captured
+    ),
+    ?assertEqual(allow, topology_decision(Captured)),
+    ?assertMatch({deny, missing_policy, _}, topology_decision(Current)),
+    ?assertEqual(allow, topology_decision(Captured)),
+    ?assertEqual(maps:get(peer_revisions, Captured), maps:get(peer_revisions, Current)).
+
+topology_default_apply_rollback_and_persistence_test() ->
+    with_audited_manager(topology_doc(), fun() ->
+        {ok, Captured} = opendsc_config:snapshot(),
+        ?assertEqual(allow, topology_decision(Captured)),
+        Candidate = (topology_doc())#{
+            <<"routes">> => [#{<<"realm">> => <<"other.example.net">>, <<"peer_id">> => <<"out">>}]
+        },
+        ?assertMatch({ok, #{version := 2}}, audited_apply(1, Candidate)),
+        {ok, Current} = opendsc_config:snapshot(),
+        ?assertMatch({deny, missing_policy, _}, topology_decision(Current)),
+        ?assertEqual(allow, topology_decision(Captured)),
+        ?assertMatch({ok, #{version := 3, rollback_source := 1}}, audited_rollback(2, 1)),
+        {ok, Restored} = opendsc_config:snapshot(),
+        ?assertEqual(allow, topology_decision(Restored)),
+        {ok, Bytes} = opendsc_config:export(3),
+        {ok, Recovered, _} = opendsc_config_schema:decode(Bytes, #{
+            primary_identity => <<"opendsc.example.net">>, source => stored
+        }),
+        {ok, Snapshot} = opendsc_config:prepare_snapshot(
+            4, Recovered, default_bootstrap(), undefined
+        ),
+        ?assertEqual(allow, topology_decision(Snapshot))
+    end).
+
+explicit_screening_mode_survives_export_and_rollback_test() ->
+    with_audited_manager(topology_doc(), fun() ->
+        Partner = #{
+            <<"id">> => <<"restricted">>,
+            <<"peer_ids">> => [<<"out">>],
+            <<"inbound_origin_realms">> => [<<"example.net">>],
+            <<"outbound_destination_realms">> => [<<"example.net">>],
+            <<"applications">> => [],
+            <<"commands">> => [],
+            <<"screening_mode">> => <<"enforce">>,
+            <<"on_reject">> => #{<<"action">> => <<"answer">>, <<"result_code">> => 5003}
+        },
+        Candidate = (topology_doc())#{<<"partners">> => [Partner]},
+        ?assertMatch({ok, #{version := 2}}, audited_apply(1, Candidate)),
+        {ok, Enforced} = opendsc_config:snapshot(),
+        ?assertMatch({deny, application, _}, topology_decision(Enforced)),
+        {ok, Bytes} = opendsc_config:export(2),
+        ?assertEqual(
+            <<"enforce">>,
+            maps:get(<<"screening_mode">>, hd(maps:get(<<"partners">>, json:decode(Bytes))))
+        ),
+        Invalid = Candidate#{
+            <<"partners">> => [Partner#{<<"screening_mode">> => <<"unsupported">>}]
+        },
+        ?assertMatch({error, #{outcome := rejected}}, audited_apply(2, Invalid)),
+        ?assertEqual({ok, Enforced}, opendsc_config:snapshot()),
+        ?assertMatch({ok, #{version := 3}}, audited_rollback(2, 1)),
+        {ok, Restored} = opendsc_config:snapshot(),
+        ?assertEqual(allow, topology_decision(Restored)),
+        ?assertMatch({ok, #{version := 4}}, audited_rollback(3, 2)),
+        {ok, Reenforced} = opendsc_config:snapshot(),
+        ?assertMatch({deny, application, _}, topology_decision(Reenforced))
+    end).
+
+topology_default_recovers_from_last_known_good_test() ->
+    with_manager(topology_doc(), fun(Bootstrap, _Store, Fixture) ->
+        {ok, Captured} = opendsc_config:snapshot(),
+        ?assertEqual(allow, topology_decision(Captured)),
+        ok = gen_server:stop(opendsc_config),
+        ok = file:write_file(maps:get(peers_file, Fixture), <<"invalid JSON">>),
+        {ok, Store} = opendsc_config_store:prepare(#{
+            peers_file => maps:get(peers_file, Fixture),
+            config_state_dir => maps:get(config_state_dir, Fixture),
+            release_root => filename:join(maps:get(directory, Fixture), "release")
+        }),
+        {ok, _} = opendsc_config:start_link(#{bootstrap => Bootstrap, store => Store}),
+        ok = opendsc_config:commit_boot(),
+        {ok, _} = opendsc_config:confirm_start(),
+        ?assertMatch({ok, #{source := last_known_good}}, opendsc_config:status()),
+        {ok, Recovered} = opendsc_config:snapshot(),
+        ?assertEqual(allow, topology_decision(Recovered)),
+        ?assertNotEqual(maps:get(peer_revisions, Captured), maps:get(peer_revisions, Recovered))
+    end).
+
+named_scope_export_preserves_storage_and_rollback_test() ->
+    with_audited_manager(topology_doc(), fun() ->
+        Partner = #{
+            <<"id">> => <<"named">>,
+            <<"peer_ids">> => [<<"out">>],
+            <<"inbound_origin_realms">> => [<<"example.net">>],
+            <<"outbound_destination_realms">> => [<<"example.net">>],
+            <<"applications">> => [<<"s6a">>, <<"s13">>],
+            <<"commands">> => [<<"AIR">>, 316],
+            <<"screening_mode">> => <<"enforce">>,
+            <<"on_reject">> => #{<<"action">> => <<"answer">>, <<"result_code">> => 5003}
+        },
+        Candidate = (topology_doc())#{<<"partners">> => [Partner]},
+        ?assertMatch({ok, #{version := 2}}, audited_apply(1, Candidate)),
+        {ok, Snapshot} = opendsc_config:snapshot(),
+        ?assertEqual(allow, topology_decision(Snapshot)),
+        [StoredPartner] = maps:get(partners, maps:get(operational, Snapshot)),
+        ?assertEqual([16777251, 16777252], maps:get(applications, StoredPartner)),
+        ?assertEqual(
+            [#{application_id => 16777251, command_code => 318}, 316],
+            maps:get(commands, StoredPartner)
+        ),
+        {ok, Bytes} = opendsc_config:export(2),
+        [Presented] = maps:get(<<"partners">>, json:decode(Bytes)),
+        ?assertEqual([<<"s6a">>, <<"s13">>], maps:get(<<"applications">>, Presented)),
+        ?assertEqual(
+            [#{<<"application_id">> => <<"s6a">>, <<"command_code">> => <<"AIR">>}, 316],
+            maps:get(<<"commands">>, Presented)
+        ),
+        {ok, Recovered, _} = opendsc_config_schema:decode(Bytes, #{
+            primary_identity => <<"opendsc.example.net">>, source => stored
+        }),
+        ?assertEqual(StoredPartner, hd(maps:get(partners, Recovered))),
+        ?assertMatch({ok, #{version := 3}}, audited_rollback(2, 1)),
+        ?assertMatch({ok, #{version := 4}}, audited_rollback(3, 2)),
+        {ok, Restored} = opendsc_config:snapshot(),
+        ?assertEqual(StoredPartner, hd(maps:get(partners, maps:get(operational, Restored))))
+    end).
+
+peer_validation_mode_changes_snapshot_and_warm_plan_test() ->
+    with_manager(doc([]), fun(Bootstrap, _Store, _Fixture) ->
+        [Peer] = maps:get(<<"peers">>, doc([])),
+        Candidate = (doc([]))#{
+            <<"peers">> => [Peer#{<<"validation_mode">> => <<"non_strict">>}]
+        },
+        {ok, Previous} = opendsc_config:snapshot(),
+        {ok, Operational, _} = opendsc_config_schema:decode(Candidate, #{
+            primary_identity => <<"opendsc.example.net">>, source => peer_file
+        }),
+        {ok, Next} = opendsc_config:prepare_snapshot(2, Operational, Bootstrap, Previous),
+        [NextPeer] = maps:get(peers, maps:get(operational, Next)),
+        ?assertEqual(non_strict, maps:get(validation_mode, NextPeer)),
+        ?assertNotEqual(maps:get(peer_revisions, Previous), maps:get(peer_revisions, Next)),
+        ?assertMatch(
+            [{remove, <<"out">>, _, _}, {add, _, _}],
+            opendsc_config:test_warm_plan(Previous, Next, Bootstrap)
+        )
+    end).
+
+topology_decision(Snapshot) ->
+    opendsc_screening:check(
+        outbound,
+        <<"example.net">>,
+        16777251,
+        318,
+        maps:get(<<"out">>, maps:get(partner_policies, Snapshot), undefined)
+    ).
+
+topology_doc() ->
+    [Peer] = maps:get(<<"peers">>, doc([])),
+    Inbound = (maps:remove(<<"port">>, Peer))#{
+        <<"direction">> => <<"inbound">>, <<"local_port">> => 3869
+    },
+    (doc([<<"example.net">>]))#{<<"peers">> => [Inbound]}.
+
 %% Bounded deterministic trace generator; US2 warm traces extend the step kinds.
 -spec generate(integer(), pos_integer()) -> [term()].
 generate(Seed, Count) when Count > 0, Count =< 64 ->
@@ -456,6 +688,33 @@ doc(Realms) ->
         <<"routes">> => [#{<<"realm">> => R, <<"peer_id">> => <<"out">>} || R <- Realms]
     }.
 
+named_export_document() ->
+    (doc([]))#{
+        <<"partners">> => [
+            #{
+                <<"id">> => <<"named">>,
+                <<"peer_ids">> => [],
+                <<"inbound_origin_realms">> => [<<"partner.example">>],
+                <<"outbound_destination_realms">> => [<<"home.example">>],
+                <<"applications">> => [16777251, 4294967294],
+                <<"commands">> => [
+                    #{<<"application_id">> => 16777251, <<"command_code">> => 316},
+                    321,
+                    #{<<"application_id">> => 16777251, <<"command_code">> => 16777215}
+                ],
+                <<"screening_mode">> => <<"enforce">>,
+                <<"on_reject">> => #{<<"action">> => <<"answer">>, <<"result_code">> => 5003}
+            }
+        ],
+        <<"roles">> => [
+            #{
+                <<"realm">> => <<"home.example">>,
+                <<"application_id">> => 16777251,
+                <<"role">> => <<"proxy">>
+            }
+        ]
+    }.
+
 audited_apply(ExpectedVersion, Document) ->
     Token = get({?MODULE, audit_token}),
     Users = get({?MODULE, audit_users}),
@@ -520,7 +779,13 @@ with_audited_manager(Document, Fun) ->
         end
     end).
 
-with_manager(Seed, Fun) ->
+with_manager(Seed, Fun) when is_function(Fun, 0) ->
+    with_manager(Seed, #{}, fun(_, _, _) -> Fun() end);
+with_manager(Seed, Fun) when is_function(Fun, 3) ->
+    with_manager(Seed, #{}, Fun).
+with_manager(Seed, BootstrapOverrides, Fun) when
+    is_map(BootstrapOverrides), is_function(Fun, 3)
+->
     opendsc_config_test_support:with_alarm_stub(fun() ->
         opendsc_config_test_support:with_fixture("/tmp", fun(#{directory := Directory} = Fixture) ->
             Primary = maps:get(peers_file, Fixture),
@@ -528,27 +793,31 @@ with_manager(Seed, Fun) ->
             ReleaseRoot = filename:join(Directory, "release"),
             ok = file:make_dir(ReleaseRoot),
             ok = opendsc_config_test_support:write_document(Fixture, Seed),
-            {ok, Bootstrap} = opendsc_config:bootstrap(#{
-                origin_host => <<"opendsc.example.net">>,
-                origin_realm => <<"example.net">>,
-                listen_address => <<"127.0.0.1">>,
-                peers_file => Primary,
-                config_state_dir => StateDir,
-                capture_directory => filename:join(Directory, "capture"),
-                capture_storage_quota_bytes => 1048576
-            }),
+            BootstrapInput = maps:merge(
+                #{
+                    origin_host => <<"opendsc.example.net">>,
+                    origin_realm => <<"example.net">>,
+                    listen_address => <<"127.0.0.1">>,
+                    peers_file => Primary,
+                    config_state_dir => StateDir,
+                    capture_directory => filename:join(Directory, "capture"),
+                    capture_storage_quota_bytes => 1048576
+                },
+                BootstrapOverrides
+            ),
+            {ok, Bootstrap} = opendsc_config:bootstrap(BootstrapInput),
             {ok, Store} = opendsc_config_store:prepare(#{
                 peers_file => Primary,
                 config_state_dir => StateDir,
                 release_root => ReleaseRoot
             }),
-            {ok, Pid} = opendsc_config:start_link(#{bootstrap => Bootstrap, store => Store}),
+            {ok, _} = opendsc_config:start_link(#{bootstrap => Bootstrap, store => Store}),
             try
                 ok = opendsc_config:commit_boot(),
                 {ok, _} = opendsc_config:confirm_start(),
-                Fun()
+                Fun(Bootstrap, Store, Fixture)
             after
-                ok = gen_server:stop(Pid)
+                ok = gen_server:stop(opendsc_config)
             end
         end)
     end).

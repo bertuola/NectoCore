@@ -984,12 +984,13 @@ silently block valid deployments.
 ## R5. Configuration, proof and failure policy
 
 **Decision:** Extend F10's single schema and versioned snapshot with exact
-realm/application role mappings and partner policies (schema 3), preserving
-version-1/2 migration, history, rollback, LKG and F11 backup/restore. Old
-configurations retain routes and peers but acquire no implicit authorization.
-Compile the policies and immutable proof metadata before commit. Capture
-one snapshot for an entire request and all its attempts; enforce egress
-authorization again when selecting each live, revision-bound peer.
+realm/application role mappings and partner policies in schema 1, the initial
+fresh-install format required by Constitution VII. Do not migrate unsupported
+pre-release development documents or rewrite them. Supported documents retain
+F10's history, rollback, LKG and F11 backup/restore rules. Compile the policies
+and immutable proof metadata before commit. Capture one snapshot for an
+entire request and all its attempts; enforce egress authorization again when
+selecting each live, revision-bound peer.
 
 Accept an AVP-removal rule only when its entire declared message scope and
 interacting rules are statically proven safe against the reviewed grammar and
@@ -997,13 +998,15 @@ documented cross-field conditions. A conservative, explicitly reviewed
 allowlist is acceptable; unknown contexts or extensions fail compilation.
 Runtime revalidation is a second barrier, not a substitute for proof.
 
-**Implementation evidence (foundation only):** Schema decoding now accepts
-schema 3 and migrates schema 1/2 into schema 3 with empty `partners` and
-`roles`. The managed store writes schema 3 and preserves the bytes and digests
-of retained legacy history/LKG documents. `opendsc_config` validates the
-normalized policies and publishes compiled roles and partner policies in the
-same immutable snapshot as routes and peer revisions. Focused schema, store,
-snapshot and backup tests cover this foundation.
+**Historical implementation evidence (foundation only, 2026-11-14):** The
+then-current implementation accepted schema 3 and migrated schema 1/2 into
+schema 3 with empty `partners` and `roles`; the managed store preserved
+retained legacy bytes/digests. This records prior development behavior, not
+supported upgrade behavior. F10's later fresh-deployment decision supersedes
+that migration path and requires the first supported release to use schema 1;
+T128 remains open to reconcile code and fixtures with unsupported-format
+rejection. Focused schema, store, snapshot and backup
+results from that checkpoint do not establish current acceptance.
 
 **Runtime authorization evidence:** The Diameter callback now reads partner
 policies, routes and peer revisions from one captured configuration
@@ -1049,7 +1052,9 @@ T024's remaining value-domain or conditional-semantic gates.
 The
 accepted `on_reject.result_code` check only bounds values to the 3xxx/5xxx
 classes and does not prove that a particular code or answer grammar is
-standards-valid. The schema migration Common Test case remains unverified
+standards-valid. The historical schema-migration Common Test case remains
+unverified and is no longer an acceptance criterion; current acceptance must
+prove rejection of unsupported formats without rewriting them.
 because its alarm sampler was not ready.
 
 **Validation implementation status:** The production Release 19 application
@@ -1168,3 +1173,129 @@ reports AVP 493. On pinned OTP 29.1.2,
 `rebar3 fmt --check` passes. This closes only the predecoded required-member
 gap; standards-backed conditional predicates and overall T039/T051 scope
 remain open.
+
+## Current verification register
+
+**Requirements review, 2026-11-24.** This register distinguishes known
+implementation evidence from remaining standards questions. It supersedes
+earlier statements that QCI/RAT-Type membership, the public forwarding API
+choice or the local error mapping are still undecided. It does not erase
+historical results or claim full conditional validation.
+
+The standards reviewer owns applicability; the implementation author owns
+focused and wire tests. T088 is the canonical remaining semantic task; older
+T039/T044/T051/T054/T058/T069/T076 refer to that same unfinished scope.
+For every open row, closure requires the cited source to establish
+applicability, a documented trusted/observable input, disposition for missing
+context, and valid/invalid/no-forward evidence for each affected command and
+role. If a source cannot establish applicability, keep the row open: neither
+a nearby membership test nor a note about absent context closes FR-005.
+
+| ID | Scope, source and inputs | Current distinction and closure requirement |
+|---|---|---|
+| V001 | AIR/AIA, TS 29.272 V19.6.0 §§5.2.3.1.2-3; sender type, requested groups, vectors | Group exclusivity, trusted direct/partner node type and multi-vector Item-Number have focused evidence. Unknown relayed sender type remains contextual: never inherit the adjacent peer's type. Reviewer disposition (2026-11-25): accept and log the unresolved type-dependent validation exception when no trusted mapping exists; do not infer the adjacent peer's type. Standards applicability and any mandated error mapping remain open. |
+| V002 | AIR, §5.2.3.1.2; whether vectors are needed for immediate use | Immediate-Response-Preferred applicability remains open; intent is not implied by group presence. Define how authoritative request-local intent is supplied and which group requires the flag; test true/false/unavailable intent, missing flag and both groups. Do not add a guessed protocol error. |
+| V003 | ULR/PUR and MDT groups; TS 29.272 §§7.3.7, 7.3.13, 7.3.149; TS 32.422 V19.7.0 §§5.10.3-7 | Known node flags and RAT membership are distinct from RAT-specific applicability. Establish trusted LTE/UMTS/NR selection before trigger/threshold exclusions; do not enforce a union of incompatible RAT rules. |
+| V004 | NR MDT in ULA/IDR; TS 29.272 §§7.3.139-140; TS 32.422 §§5.10.3, 5.10.30 | M4/M5 RRM periods and selected NR rules have evidence. Applicability to separate UL M4/M5 bits remains open; require a cited rule and direction-specific/combined wire cases. |
+| V005 | RSR subscription/deletion groups; TS 29.272 table 5.2.4.1.1/1 and §5.2.4.1.2 | Reset-ID and mutual exclusion have evidence. Resolve which IDR/DSR command-specific conditions carry into RSR; inventory each inherited condition, permitted context and required/error case. |
+| V006 | ULA/IDR APN and barring data; TS 29.272 §§5.2.1.1.3, 5.2.2.1.3, 7.3.35-36 | Presence/value rules have evidence. Prior subscriber state/default-change intent is not observable in a partial IDR. Enumerate remaining state-dependent clauses and obtain authoritative context or a documented standards disposition; do not invent a session store. |
+| V007 | IDA response fields; table 5.2.2.1.1/2 and §5.2.2.1.2 | IDR flag/status-reference correlation has evidence. Remaining fields depending on unavailable state need a per-field clause/input/condition entry and correlated request/answer cases. |
+| V008 | PDN report, monitoring and PDP groups; TS 29.336 V19.1.0 §§8.4.2, 8.4.24, 8.4.77; TS 29.272 §§7.3.74-75A, 7.3.195-196 | Selected dependencies and domains have evidence, not exhaustive closure. Address-versus-prefix interpretation is not encoded by Address alone; establish context before enforcing prefix lower-bit restrictions. Inventory remaining report/PDP conditions with their alternatives and recursive scope. |
+| V009 | Generic E-bit answers/extensions, RFC 6733 §7.2; application-specific reachable definitions in R1 | Base projection/grouped-extension evidence is not all-extension coverage. Inventory known scalar/grouped and unknown optional/mandatory cases and prove malformed correlated answers discard without retry in both roles. |
+| V010 | All eight pairs and reachable groups, R1's clause matrix and referenced standards | Complete the residual conditional/value-rule audit. Every reachable rule is classified implemented, not applicable with citation, or open with context/owner/test criterion. Unenumerated “other conditions” cannot count as completion. |
+
+### Resolved boundaries and decisions
+
+Reviewer disposition (2026-11-25): for V001–V010, accept requests when an
+open conditional rule's applicability cannot be established from the request
+and trusted captured context, and emit a payload-free, allowlisted exception
+diagnostic identifying the bounded validation stage and unavailable context.
+Keep independent protocol and authorization guards in force. Before adding a
+new rejection solely for an open point, obtain reviewer direction with the
+exact standards clause and Result-Code/Failed-AVP rationale. This behavior
+decision does not close the predicate audit or establish a standards-mandated
+error mapping.
+
+RAT-Type membership is TS 29.212 V19.1.0 §5.3.31:
+0-5, 1000-1008, 1011-1014, 1021-1024, 1031-1040 and 2000-2003.
+QCI is §5.3.17: 1-9, 65-67, 69-76, 79-80, 82-85 and 128-254;
+pre-emption values are 0/1 under §§5.3.46-47. T045 and the dated reviews
+record domain closure. Do not reopen these as membership exemptions under
+T054/T058; operational context restrictions remain V003/V010.
+
+R2 selects explicit public `diameter:call/4` to preserve F6 retry/F11 drain.
+R3 defines request errors, Failed-AVP and 5012 for the original request after
+a malformed correlated answer. V009 concerns remaining validation coverage,
+not an unresolved result-code choice. Root DRMP is the only approved removal
+profile; expanding it requires a new proof, not an assumption of optionality.
+
+F12's symmetric default and `screening_mode` are operator requirements, not
+claims from 3GPP. The maintainer confirmed on 2026-11-24 that route targets
+qualify regardless of connection initiation direction. FR-012 and the
+configuration contract define finite scopes, default-route denial, explicit
+enforcement and no cross-partner fallback. T084-T086 are implemented with the
+scoped evidence in the acceptance register; the requirements review itself
+did not create a runtime permit.
+
+The 4 MiB incoming bound remains an operator-adjustable assumption. No
+throughput/latency target is specified. Constitution Part B governs Build
+completion; nightly 80% coverage and audit errors remain separately visible.
+
+### Selected conditional-source review, 2026-11-24
+
+Copilot reviewed the supplied local Release 19 references while implementing
+T087. This is an implementation-author review, not standards-reviewer
+sign-off or completion of T088's whole reachable-closure audit.
+
+- V002: TS 29.272 V19.6.0 §5.2.3.1.2 distinguishes standalone-node
+  recommendations from the combined-node immediate-use condition. Group
+  presence does not establish immediate-use intent when the flag is absent.
+  The current relay has no authoritative request-local intent input; retain
+  this question rather than invent a missing-AVP error or peer-wide intent.
+- V004: TS 32.422 V19.7.0 §5.10.30 explicitly references the NR measurement
+  list's bits 3/4 for the Immediate-MDT RRM-period condition. Together with
+  §5.10.3 this supports the existing DL-bit checks, not an assumed extension
+  to separate UL bits. Direction-specific applicability and wire proof stay
+  open; no broader mask was implemented.
+- V008: TS 29.336 V19.1.0 §8.4.77 permits zero, one or two served-party
+  addresses and constrains a dual-family pair to IPv4v6. It also requires a
+  delivery mechanism when the Non-IP indicator is true and excludes the
+  Non-IP fields when PDN-Type is present. Existing
+  `validate_pdn_report_type/1`, `pdn_status_report_conditions_test/0` and
+  `pdn_status_report_addresses_test/0` cover selected observable constraints.
+  The Address value itself does not distinguish an IPv6 address from a
+  prefix; no unconditional lower-64-bit check or unsupported single-family
+  pairing rule was added.
+
+V001/V003/V005-V010 still need their specified per-predicate classification,
+authoritative context or cited disposition, and affected command/role wire
+evidence. The existing named-policy and generic validator tests do not close
+those rows. T088 and its aliases remain unchecked.
+
+## R5. Peer-level application-validation compatibility mode
+
+The maintainer selected a per-peer `validation_mode` with `strict` and
+`non_strict` values; omission in a supported configuration means `strict`.
+Selection is an OpenDSC interoperability policy, not a behavior prescribed by
+RFC 6733 or TS 29.272. Both modes run application validation on safely decoded
+S6a/S6d messages. Strict mode retains validator-rejection behavior.
+Non-strict mode may continue a safely decoded request or correlated answer
+despite application-validator findings and emits a privacy-safe warning.
+
+The mode is captured with the request's configuration generation and applies
+to messages received from the configured peer, including correlated answers.
+It does not relax framing/decoding, transaction correlation, admission,
+partner screening, route eligibility, loop checks, exactly-once completion or
+handling of uncorrelated/late answers. Other applications and local backend
+delivery are outside its scope. The warning records only bounded peer and
+validation context plus safe AVP code/vendor identifiers; it must not include
+AVP values or application payloads.
+
+The mode intentionally permits forwarding an application-validator-rejected
+message and therefore is not a standards-compliance claim. The receiving
+Diameter application may still reject it. The observed `PDN-GW-Allocation-Type`
+case is one example of a validator finding that an operator may choose to
+tolerate; this mode is general and does not add a one-AVP exception or a global
+validation bypass. T090-T095 implement and verify the peer-scoped behavior and
+its focused regressions. Those results do not close the conditional standards
+audit or establish full F12 acceptance.

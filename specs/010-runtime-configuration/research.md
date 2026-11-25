@@ -328,10 +328,17 @@ transport/endpoint intent before CER identity is learned.
 options, treating an unreferenced profile as a peer restart, or adding timer
 defaults outside existing bootstrap validation. None is approved.
 
-**Open proof:** Schema compatibility and schema-version impact remain open
-before implementation. Test-first work must cover inheritance, invalid and
-unknown entries, multi-peer fan-out, old/new timer retirement/replacement,
-bind and compensation failures, and bounded privacy-safe diagnostics.
+**Implementation evidence:** The optional profile and peer-reference fields
+are implemented in operational schema 1. Omitted assignments and profile
+fields inherit the corresponding bootstrap values; complete-candidate
+validation and warm fan-out use the existing configuration transaction.
+Synthetic tests cover timer selection, old/new transport behavior, failure
+compensation and payload-free diagnostics.
+
+**Compatibility limit:** No migration, downgrade or cross-release N/N-1
+compatibility result is claimed for these fields. The initial schema-1 release
+has no supported predecessor; future releases must test against the preserved
+N-1 baseline.
 
 ## Actual planning evidence
 

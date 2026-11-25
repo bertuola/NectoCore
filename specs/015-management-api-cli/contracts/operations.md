@@ -150,6 +150,12 @@ returns the explicit `incompatible_state` result without publishing files.
 | Key metadata and rotation | `/keys*`; `keys` | administrator | Documented F14 key API when present; otherwise explicit unsupported; never return key material |
 | Audit history | `GET /audit`; `audit history` | administrator | New bounded `opendsc:audit_history/1` over the dedicated journald namespace |
 
+Configuration-version REST/CLI reads return the credential-free native
+configuration export. F12 owns name normalization and presentation for its
+configuration fields; these existing F15 reads do not independently rewrite
+the representation or durable numeric identities. F15 continues to own the
+read operations and their access-control behavior.
+
 ## Result mapping
 
 The native peer provider returns all configured peers as

@@ -410,6 +410,7 @@ policy_event_fields(Name, Fields) when
     Name =:= <<"diameter.screening.rejected">>;
     Name =:= <<"diameter.screening.spoofed">>;
     Name =:= <<"diameter.validation.failed">>;
+    Name =:= <<"diameter.validation.tolerated">>;
     Name =:= <<"diameter.policy.modified">>
 ->
     EventFields = policy_fields(Name),
@@ -429,6 +430,8 @@ policy_fields(<<"diameter.screening.spoofed">>) ->
     [partner_id, screening_rule];
 policy_fields(<<"diameter.validation.failed">>) ->
     [validation_stage, result_code, avp_code, avp_vendor_id];
+policy_fields(<<"diameter.validation.tolerated">>) ->
+    [validation_stage, avp_code, avp_vendor_id];
 policy_fields(<<"diameter.policy.modified">>) ->
     [partner_id, rule_index, avp_code, avp_vendor_id].
 

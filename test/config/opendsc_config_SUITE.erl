@@ -11,6 +11,7 @@
     bootstrap_missing_state/1,
     bootstrap_invalid_state/1,
     schema1_fresh_restart/1,
+    peer_validation_mode_apply_rollback/1,
     schema1_recovery_preserves_artifacts/1,
     schema1_distinct_version_recovery/1,
     schema1_rejects_old_inputs/1,
@@ -55,7 +56,11 @@
     warm_condition_retry/1,
     warm_condition_recovery_snapshot/1
 ]).
--export([diameter_timer_profile_warm_fanout/1]).
+-export([
+    diameter_timer_profile_warm_fanout/1,
+    diameter_timer_profile_fanout_failures/1,
+    diameter_timer_profile_synthetic/1
+]).
 -export([
     publication_crashes/1,
     peer_endpoint_stale_retry/1,
@@ -89,6 +94,7 @@ all() ->
         bootstrap_missing_state,
         bootstrap_invalid_state,
         schema1_fresh_restart,
+        peer_validation_mode_apply_rollback,
         schema1_recovery_preserves_artifacts,
         schema1_distinct_version_recovery,
         schema1_rejects_old_inputs,
@@ -133,6 +139,8 @@ all() ->
         warm_condition_retry,
         warm_condition_recovery_snapshot,
         diameter_timer_profile_warm_fanout,
+        diameter_timer_profile_fanout_failures,
+        diameter_timer_profile_synthetic,
         publication_crashes,
         peer_endpoint_stale_retry,
         storage_failure_matrix,
@@ -158,6 +166,8 @@ bootstrap_failed_start_no_lkg(C) -> run(bootstrap_failed_start_no_lkg, #{}, norm
 bootstrap_missing_state(C) -> run(bootstrap_missing_state, #{}, normal, C).
 bootstrap_invalid_state(C) -> run(bootstrap_invalid_state, #{}, normal, C).
 schema1_fresh_restart(C) -> run(schema1_fresh_restart, #{}, normal, C).
+peer_validation_mode_apply_rollback(C) ->
+    run(peer_validation_mode_apply_rollback, #{}, normal, C).
 schema1_recovery_preserves_artifacts(C) ->
     run(schema1_recovery_preserves_artifacts, #{}, normal, C).
 schema1_distinct_version_recovery(C) -> run(schema1_distinct_version_recovery, #{}, normal, C).
@@ -213,6 +223,15 @@ warm_condition_retry(C) -> run(warm_condition_retry, #{}, normal, C).
 warm_condition_recovery_snapshot(C) -> run(warm_condition_recovery_snapshot, #{}, normal, C).
 diameter_timer_profile_warm_fanout(C) ->
     run(diameter_timer_profile_warm_fanout, #{}, normal, C).
+diameter_timer_profile_fanout_failures(C) ->
+    lists:foreach(
+        fun(Index) ->
+            run(diameter_timer_profile_fanout_failure, #{fail_after => Index}, normal, C)
+        end,
+        lists:seq(1, 4)
+    ).
+diameter_timer_profile_synthetic(C) ->
+    run(diameter_timer_profile_synthetic, #{}, normal, C).
 wildcard_ipv4(C) ->
     run(
         wildcard_inbound,
@@ -407,10 +426,7 @@ child_case(bootstrap_template, Fixture) ->
         end,
         maps:get(<<"peers">>, Seed)
     ),
-    Peers = [
-        Peer#{<<"local_port">> => maps:get(a, Ports)}
-     || Peer <- maps:get(<<"peers">>, Seed)
-    ],
+    Peers = sample_peers_with_local_ports(Seed, Ports),
     ok = opendsc_config_test_support:write_document(Fixture, Seed#{<<"peers">> => Peers}),
     start(Environment, Fixture),
     #{version := Version} = snapshot(),
@@ -431,10 +447,11 @@ child_case(bootstrap_clean_stop, Fixture) ->
 child_case(bootstrap_failed_start_no_lkg, Fixture) ->
     Ports = maps:get(ports, Fixture),
     {Environment, Seed} = template(Fixture, Ports),
-    Peers = [Peer#{<<"local_port">> => maps:get(a, Ports)} || Peer <- maps:get(<<"peers">>, Seed)],
+    Peers = sample_peers_with_local_ports(Seed, Ports),
     ok = opendsc_config_test_support:write_document(Fixture, Seed#{<<"peers">> => Peers}),
+    OccupiedPort = maps:get(a, maps:get(ports, Fixture)),
     {ok, Occupied} = gen_tcp:listen(
-        maps:get(a, maps:get(ports, Fixture)),
+        OccupiedPort,
         [{ip, ?IP}, {active, false}, {reuseaddr, true}]
     ),
     try
@@ -458,7 +475,15 @@ child_case(bootstrap_invalid_state, Fixture) ->
     ?assertEqual(undefined, whereis(opendsc_config));
 child_case(schema1_fresh_restart, Fixture) ->
     Ports = maps:get(ports, Fixture),
-    Seed = schema1_startup_seed(Ports),
+    Seed0 = schema1_startup_seed(Ports),
+    [InboundSeed, OutboundSeed, FixedSeed] = maps:get(<<"peers">>, Seed0),
+    Seed = Seed0#{
+        <<"peers">> => [
+            InboundSeed,
+            OutboundSeed#{<<"validation_mode">> => <<"non_strict">>},
+            FixedSeed
+        ]
+    },
     ok = opendsc_config_test_support:write_document(Fixture, Seed),
     Environment = maps:without([tcp_listeners, sctp_listeners], runtime_environment(Fixture)),
     start(Environment, Fixture),
@@ -475,19 +500,69 @@ child_case(schema1_fresh_restart, Fixture) ->
         Operational
     ),
     [Inbound, _, Fixed] = maps:get(peers, Operational),
+    [_, Outbound, _] = maps:get(peers, Operational),
+    ?assertEqual(non_strict, maps:get(validation_mode, Outbound)),
     ?assertEqual(maps:get(b, Ports), maps:get(local_port, Inbound)),
     ?assertEqual(maps:get(c, Ports), maps:get(local_port, Fixed)),
     with_peer(maps:get(b, Ports), in, fun(_) -> ok end),
     {ok, History} = opendsc_config:history(),
     Primary = bytes(maps:get(peers_file, Fixture)),
+    [StoredOutbound] = [
+        Peer
+     || Peer <- maps:get(<<"peers">>, json:decode(Primary)),
+        maps:get(<<"id">>, Peer) =:= <<"out-ephemeral">>
+    ],
+    ?assertEqual(<<"non_strict">>, maps:get(<<"validation_mode">>, StoredOutbound)),
     Lkg = bytes(maps:get(last_known_good, Fixture)),
     ok = application:stop(opendsc),
     start(Environment, Fixture),
     ?assertMatch(#{version := Version, operational := Operational}, snapshot()),
+    [_, RestartedOutbound, _] = maps:get(peers, maps:get(operational, snapshot())),
+    ?assertEqual(non_strict, maps:get(validation_mode, RestartedOutbound)),
     ?assertEqual({ok, History}, opendsc_config:history()),
     ?assertEqual(Primary, bytes(maps:get(peers_file, Fixture))),
     ?assertEqual(Lkg, bytes(maps:get(last_known_good, Fixture))),
     with_peer(maps:get(b, Ports), in, fun(_) -> ok end),
+    ok = application:stop(opendsc);
+child_case(peer_validation_mode_apply_rollback, Fixture) ->
+    Ports = maps:get(ports, Fixture),
+    Seed = schema1_startup_seed(Ports),
+    Write = fun(_, _, _) -> ok end,
+    {Token, _, AuthenticatedSeed, Version, _Before} =
+        seeded_audit_fixture(Fixture, Seed, Write),
+    [Inbound, Outbound, Fixed] = maps:get(<<"peers">>, AuthenticatedSeed),
+    Candidate = AuthenticatedSeed#{
+        <<"peers">> := [
+            Inbound#{<<"validation_mode">> => <<"non_strict">>},
+            Outbound,
+            Fixed
+        ]
+    },
+    {ok, #{version := ChangedVersion, outcome := applied, persisted := true}} =
+        opendsc_config:command(Token, {apply, Version, Candidate}),
+    {ok, Applied} = opendsc_config:snapshot(),
+    [AppliedInbound, _, _] = maps:get(peers, maps:get(operational, Applied)),
+    ?assertEqual(non_strict, maps:get(validation_mode, AppliedInbound)),
+    {ok, Exported} = opendsc_config:export(ChangedVersion),
+    [ExportedInbound | _] = maps:get(<<"peers">>, json:decode(Exported)),
+    ?assertEqual(<<"non_strict">>, maps:get(<<"validation_mode">>, ExportedInbound)),
+    {ok, #{version := StrictVersion, rollback_source := Version, persisted := true}} =
+        opendsc_config:command(Token, {rollback, ChangedVersion, Version}),
+    {ok, Strict} = opendsc_config:snapshot(),
+    [StrictInbound | _] = maps:get(peers, maps:get(operational, Strict)),
+    ?assertEqual(strict, maps:get(validation_mode, StrictInbound)),
+    {ok, #{version := RestoredVersion, rollback_source := ChangedVersion, persisted := true}} =
+        opendsc_config:command(Token, {rollback, StrictVersion, ChangedVersion}),
+    {ok, Restored} = opendsc_config:snapshot(),
+    [RestoredInbound | _] = maps:get(peers, maps:get(operational, Restored)),
+    ?assertEqual(non_strict, maps:get(validation_mode, RestoredInbound)),
+    Environment = maps:without([tcp_listeners, sctp_listeners], runtime_environment(Fixture)),
+    ok = application:stop(opendsc),
+    start(Environment, Fixture),
+    {ok, Restarted} = opendsc_config:snapshot(),
+    ?assertEqual(RestoredVersion, maps:get(version, Restarted)),
+    [RestartedInbound | _] = maps:get(peers, maps:get(operational, Restarted)),
+    ?assertEqual(non_strict, maps:get(validation_mode, RestartedInbound)),
     ok = application:stop(opendsc);
 child_case(schema1_recovery_preserves_artifacts, Fixture) ->
     Ports = maps:get(ports, Fixture),
@@ -1043,14 +1118,53 @@ child_case(schema1_service_replacement_preserves_relay, Fixture) ->
 child_case(diameter_timer_profile_warm_fanout, Fixture) ->
     Ports = maps:get(ports, Fixture),
     Seed0 = schema1_two_peer_seed(Ports),
+    [PeerA0, PeerB0] = maps:get(<<"peers">>, Seed0),
+    SctpPeer = (maps:without([<<"address">>, <<"local_address">>], PeerA0))#{
+        <<"id">> => <<"c">>,
+        <<"diameter_host">> => <<"c.example.net">>,
+        <<"transport">> => <<"sctp">>,
+        <<"addresses">> => [<<"127.0.0.1">>],
+        <<"local_addresses">> => [<<"127.0.0.1">>],
+        <<"local_port">> => maps:get(c, Ports),
+        <<"sctp_parameters">> => <<"stable">>
+    },
+    SeedWithSctpPeer = Seed0#{
+        <<"peers">> := [PeerA0, PeerB0, SctpPeer],
+        <<"partners">> := maps:get(<<"partners">>, Seed0) ++ [screening_partner(c)]
+    },
+    SeedWithUnrelatedTimers = SeedWithSctpPeer#{
+        <<"routes">> => [
+            Route#{<<"timeout_ms">> => 1750}
+         || Route <- maps:get(<<"routes">>, SeedWithSctpPeer)
+        ],
+        <<"sctp_parameter_sets">> => #{
+            <<"stable">> => #{
+                <<"heartbeat_ms">> => 7000,
+                <<"path_max_retrans">> => 5,
+                <<"assoc_max_retrans">> => 10,
+                <<"rto_initial_ms">> => 3000,
+                <<"rto_min_ms">> => 1000,
+                <<"rto_max_ms">> => 60000,
+                <<"sack_delay_ms">> => 200
+            }
+        }
+    },
     Write = fun(_, _, _) -> ok end,
-    {Token, _, Seed, Version, _Before} = seeded_audit_fixture(Fixture, Seed0, Write),
-    [PeerA, PeerB] = maps:get(<<"peers">>, Seed),
+    {Token, _, Seed, Version, _Before} =
+        seeded_audit_fixture(Fixture, SeedWithUnrelatedTimers, Write),
+    [PeerA, PeerB, PeerC] = maps:get(<<"peers">>, Seed),
     PeerAProfile = PeerA#{<<"diameter_timer_set">> => <<"edge">>},
     PeerBProfile = PeerB#{<<"diameter_timer_set">> => <<"edge">>},
     Candidate = Seed#{
-        <<"diameter_timer_sets">> => #{<<"edge">> => #{<<"tc_ms">> => 45000}},
-        <<"peers">> := [PeerAProfile, PeerBProfile]
+        <<"diameter_timer_sets">> => #{
+            <<"edge">> => #{
+                <<"tc_ms">> => 45000,
+                <<"tw_ms">> => 6000,
+                <<"capx_timeout_ms">> => 1300,
+                <<"dpa_timeout_ms">> => 350
+            }
+        },
+        <<"peers">> := [PeerAProfile, PeerBProfile, PeerC]
     },
     Parent = self(),
     ok = opendsc_config:test_hook(fun
@@ -1061,14 +1175,46 @@ child_case(diameter_timer_profile_warm_fanout, Fixture) ->
             continue
     end),
     try
-        with_peer(maps:get(a, Ports), a, fun(A) ->
-            with_peer(maps:get(b, Ports), b, fun(B) ->
-                relay(A, B),
-                ?assertMatch(
-                    {ok, #{outcome := applied, version := New}} when New =:= Version + 1,
-                    opendsc_config:command(Token, {apply, Version, Candidate})
-                )
-            end)
+        with_sctp_connection(maps:get(c, Ports), c, fun(SctpSocket, SctpAssoc) ->
+            AssociationUp = await_timer_event(
+                <<"inbound">>,
+                <<"c">>,
+                <<"diameter.sctp.association_up">>,
+                now_ms() + 5000
+            ),
+            Details = maps:get(<<"details">>, AssociationUp),
+            ?assertEqual(<<"stable">>, maps:get(<<"sctp_parameter_set">>, Details)),
+            ?assertEqual(7000, maps:get(<<"heartbeat_ms">>, Details)),
+            ?assertEqual(3000, maps:get(<<"rto_initial_ms">>, Details)),
+            ?assertEqual(1000, maps:get(<<"rto_min_ms">>, Details)),
+            ?assertEqual(60000, maps:get(<<"rto_max_ms">>, Details)),
+            SctpOptionsBefore = sctp_listener_options(maps:get(c, Ports)),
+            with_peer(maps:get(a, Ports), a, fun(A) ->
+                with_peer(maps:get(b, Ports), b, fun(B) ->
+                    relay(A, B),
+                    ?assertMatch(
+                        {ok, #{outcome := applied, version := New}} when New =:= Version + 1,
+                        opendsc_config:command(Token, {apply, Version, Candidate})
+                    )
+                end)
+            end),
+            ?assertEqual(SctpOptionsBefore, sctp_listener_options(maps:get(c, Ports))),
+            sctp_watchdog(SctpSocket, SctpAssoc),
+            ?assertEqual(
+                [],
+                [
+                    Event
+                 || Event <- logs(),
+                    lists:member(
+                        maps:get(<<"event">>, Event, undefined),
+                        [
+                            <<"diameter.sctp.association_up">>,
+                            <<"diameter.sctp.association_down">>
+                        ]
+                    ),
+                    opendsc_log_test_helpers:field(Event, <<"peer_id">>) =:= <<"c">>
+                ]
+            )
         end),
         Actions =
             [
@@ -1114,11 +1260,343 @@ child_case(diameter_timer_profile_warm_fanout, Fixture) ->
                 end,
                 Actions
             )
+        ),
+        ?assertEqual(
+            {45000, 6000, 1300, 350, {opendsc_diameter_cb, disconnect, [350]}},
+            timer_profile_options(listen, port, maps:get(a, Ports))
+        ),
+        ?assertEqual(
+            {45000, 6000, 1300, 350, {opendsc_diameter_cb, disconnect, [350]}},
+            timer_profile_options(listen, port, maps:get(b, Ports))
+        ),
+        ?assertEqual(
+            maps:get(routes, maps:get(operational, _Before)),
+            maps:get(routes, maps:get(operational, snapshot()))
+        ),
+        ?assertEqual(
+            maps:get(sctp_parameter_sets, maps:get(operational, _Before)),
+            maps:get(sctp_parameter_sets, maps:get(operational, snapshot()))
         )
     after
         ok = opendsc_config:test_hook(undefined)
     end,
     ok = application:stop(opendsc);
+child_case(diameter_timer_profile_fanout_failure, #{fail_after := Index} = Fixture) ->
+    Ports = maps:get(ports, Fixture),
+    Write = fun(_, _, _) -> ok end,
+    {Token, _, Seed, Version, Before} =
+        seeded_audit_fixture(Fixture, schema1_two_peer_seed(Ports), Write),
+    [PeerA, PeerB] = maps:get(<<"peers">>, Seed),
+    Candidate = Seed#{
+        <<"diameter_timer_sets">> => #{
+            <<"edge">> => #{
+                <<"tc_ms">> => 45000,
+                <<"tw_ms">> => 6000,
+                <<"capx_timeout_ms">> => 1300,
+                <<"dpa_timeout_ms">> => 350
+            }
+        },
+        <<"peers">> := [
+            PeerA#{<<"diameter_timer_set">> => <<"edge">>},
+            PeerB#{<<"diameter_timer_set">> => <<"edge">>}
+        ]
+    },
+    _ = logs(),
+    with_peer(maps:get(a, Ports), a, fun(A) ->
+        with_peer(maps:get(b, Ports), b, fun(B) ->
+            relay(A, B),
+            PreviousIntent = transport_intent(Ports),
+            Parent = self(),
+            Hook = fun(Event, Context) ->
+                case {Event, Context} of
+                    {{after_action, Index}, #{direction := forward}} ->
+                        Parent ! {timer_failure_action, Index, Context},
+                        {error, injected_timer_action_failure};
+                    {{after_action, ActionIndex}, #{direction := forward}} ->
+                        Parent ! {timer_failure_action, ActionIndex, Context},
+                        continue;
+                    _ ->
+                        continue
+                end
+            end,
+            ok = opendsc_config:test_hook(Hook),
+            try
+                PreviousVersion = maps:get(version, Before),
+                ?assertMatch(
+                    {error, #{
+                        reason := #{
+                            outcome := rolled_back,
+                            version := PreviousVersion,
+                            phase := warm,
+                            reason := injected_timer_action_failure
+                        }
+                    }},
+                    opendsc_config:command(Token, {apply, Version, Candidate})
+                ),
+                lists:foreach(
+                    fun(ActionIndex) ->
+                        receive
+                            {timer_failure_action, ActionIndex, #{
+                                action := #{completion := completed, inverse := _}
+                            }} ->
+                                ok
+                        after 1000 ->
+                            error({missing_timer_failure_action, ActionIndex})
+                        end
+                    end,
+                    lists:seq(1, Index)
+                ),
+                ?assertEqual(Before, snapshot()),
+                ?assertEqual(PreviousIntent, transport_intent(Ports)),
+                Events = logs(),
+                [Failure] = [
+                    Event
+                 || #{<<"event">> := <<"config.apply_failed">>} = Event <- Events
+                ],
+                ?assertEqual(
+                    <<"rolled_back">>,
+                    opendsc_log_test_helpers:field(Failure, <<"outcome">>)
+                ),
+                ?assertEqual(
+                    <<"warm">>,
+                    opendsc_log_test_helpers:field(Failure, <<"phase">>)
+                ),
+                EncodedFailure = iolist_to_binary(json:encode(Failure)),
+                ?assertEqual(nomatch, binary:match(EncodedFailure, <<"edge">>)),
+                ?assertEqual(nomatch, binary:match(EncodedFailure, <<"45000">>)),
+                ?assertEqual(nomatch, binary:match(EncodedFailure, <<"1300">>))
+            after
+                ok = opendsc_config:test_hook(undefined)
+            end
+        end)
+    end),
+    ok = application:stop(opendsc);
+child_case(diameter_timer_profile_synthetic, Fixture) ->
+    Ports = maps:get(ports, Fixture),
+    {ok, CapxListener} = gen_tcp:listen(
+        maps:get(c, Ports), [binary, {active, false}, {ip, ?IP}, {reuseaddr, true}]
+    ),
+    {ok, DpaListener} = gen_tcp:listen(
+        maps:get(d, Ports), [binary, {active, false}, {ip, ?IP}, {reuseaddr, true}]
+    ),
+    Seed0 = schema1_two_peer_seed(Ports),
+    SeedWithUnrelatedTimers = Seed0#{
+        <<"routes">> => [
+            Route#{<<"timeout_ms">> => 1750}
+         || Route <- maps:get(<<"routes">>, Seed0)
+        ],
+        <<"sctp_parameter_sets">> => #{
+            <<"stable">> => #{
+                <<"heartbeat_ms">> => 7000,
+                <<"path_max_retrans">> => 5,
+                <<"assoc_max_retrans">> => 10,
+                <<"rto_initial_ms">> => 3000,
+                <<"rto_min_ms">> => 1000,
+                <<"rto_max_ms">> => 60000,
+                <<"sack_delay_ms">> => 200
+            }
+        }
+    },
+    [PeerA, PeerB] = maps:get(<<"peers">>, SeedWithUnrelatedTimers),
+    Seed = SeedWithUnrelatedTimers#{
+        <<"diameter_timer_sets">> => #{
+            <<"edge">> => #{
+                <<"tc_ms">> => 700,
+                <<"tw_ms">> => 6000,
+                <<"capx_timeout_ms">> => 1300,
+                <<"dpa_timeout_ms">> => 350
+            }
+        },
+        <<"peers">> := [
+            PeerA#{<<"diameter_timer_set">> => <<"edge">>},
+            PeerB#{<<"diameter_timer_set">> => <<"edge">>}
+        ]
+    },
+    _ = logs(),
+    try
+        {Token, _, Seeded, Version, Before} = seeded_audit_fixture(
+            Fixture, Seed, fun(_, _, _) -> ok end
+        ),
+        {ok, TcProbe} = gen_tcp:listen(0, [binary, {active, false}, {ip, ?IP}]),
+        {ok, {_, TcPort}} = inet:sockname(TcProbe),
+        ok = gen_tcp:close(TcProbe),
+        OutboundCapxPeer = outbound_document_peer(<<"out-capx">>, maps:get(c, Ports)),
+        OutboundDpaPeer = outbound_document_peer(<<"out-dpa">>, maps:get(d, Ports)),
+        OutboundTcPeer = outbound_document_peer(<<"out-tc">>, TcPort),
+        CandidateWithOutbound = Seeded#{
+            <<"peers">> := maps:get(<<"peers">>, Seeded) ++
+                [OutboundCapxPeer, OutboundDpaPeer, OutboundTcPeer]
+        },
+        OutboundCapxStart = now_ms(),
+        {ok, #{outcome := applied, version := OutboundVersion}} = opendsc_config:command(
+            Token, {apply, Version, CandidateWithOutbound}
+        ),
+        _ = await_peer_connect_failed(<<"out-tc">>, <<"econnrefused">>, now_ms() + 3000),
+        ConnectFailedAt = now_ms(),
+        {ok, TcListener} = gen_tcp:listen(
+            TcPort, [binary, {active, false}, {ip, ?IP}, {reuseaddr, true}]
+        ),
+        try
+            with_outbound_connection_started(TcListener, <<"out-tc">>, fun(
+                _TcSocket, ConnectedAt
+            ) ->
+                TcRetryElapsed = ConnectedAt - ConnectFailedAt,
+                ?assert(TcRetryElapsed >= 500 andalso TcRetryElapsed < 2500)
+            end)
+        after
+            ok = gen_tcp:close(TcListener)
+        end,
+        ?assertEqual(
+            {700, 6000, 1300, 350, {opendsc_diameter_cb, disconnect, [350]}},
+            timer_profile_options(listen, port, maps:get(a, Ports))
+        ),
+        ?assertEqual(
+            {700, 6000, 1300, 350, {opendsc_diameter_cb, disconnect, [350]}},
+            timer_profile_options(connect, rport, maps:get(c, Ports))
+        ),
+        ?assertEqual(
+            {700, 6000, 1300, 350, {opendsc_diameter_cb, disconnect, [350]}},
+            timer_profile_options(connect, rport, maps:get(d, Ports))
+        ),
+        ?assertEqual(
+            {700, 6000, 1300, 350, {opendsc_diameter_cb, disconnect, [350]}},
+            timer_profile_options(connect, rport, TcPort)
+        ),
+        with_outbound_connection_started(DpaListener, <<"out-dpa">>, fun(
+            DpaSocket, OutboundConnectedAt
+        ) ->
+            {ok, CapxSocket} = gen_tcp:accept(CapxListener, 3000),
+            try
+                {ok, #diameter_packet{header = CapxHeader}} = opendsc_test_peer:recv(
+                    CapxSocket, 2000
+                ),
+                ?assertEqual(257, CapxHeader#diameter_header.cmd_code),
+                OutboundCapx = await_timer_event(
+                    <<"outbound">>,
+                    <<"out-capx">>,
+                    <<"diameter.peer.capx_timeout">>,
+                    now_ms() + 5000
+                ),
+                ?assertEqual(1300, opendsc_log_test_helpers:field(OutboundCapx, <<"deadline_ms">>)),
+                ?assert(now_ms() - OutboundCapxStart >= 800),
+                ?assert(now_ms() - OutboundCapxStart < 5000),
+                _ = logs()
+            after
+                ok = gen_tcp:close(CapxSocket)
+            end,
+            InboundCapxStart = now_ms(),
+            {ok, InboundCapxSocket} = connect(maps:get(a, Ports)),
+            InboundCapx = await_timer_event(
+                <<"inbound">>, undefined, <<"diameter.peer.capx_timeout">>, now_ms() + 5000
+            ),
+            ?assertEqual(1300, opendsc_log_test_helpers:field(InboundCapx, <<"deadline_ms">>)),
+            ?assertEqual(null, opendsc_log_test_helpers:field(InboundCapx, <<"peer_id">>)),
+            ?assert(now_ms() - InboundCapxStart >= 800),
+            ?assert(now_ms() - InboundCapxStart < 5000),
+            ok = gen_tcp:close(InboundCapxSocket),
+            _ = logs(),
+            {ok, OutboundDwrPacket} = recv_dwr(DpaSocket, now_ms() + 10000),
+            OutboundDwr = OutboundDwrPacket#diameter_packet.header,
+            OutboundTwElapsed = now_ms() - OutboundConnectedAt,
+            ?assertEqual(280, OutboundDwr#diameter_header.cmd_code),
+            ?assert(OutboundTwElapsed >= 3800 andalso OutboundTwElapsed < 9000),
+            ok = gen_tcp:send(
+                DpaSocket,
+                opendsc_test_peer:answer(OutboundDwr, 'DWA', [
+                    {'Result-Code', 2001},
+                    {'Origin-Host', <<"out-dpa.example.net">>},
+                    {'Origin-Realm', <<"example.net">>}
+                ])
+            ),
+            with_peer(maps:get(a, Ports), a, fun(Inbound) ->
+                with_peer(maps:get(b, Ports), b, fun(Target) ->
+                    timer:sleep(900),
+                    relay(Inbound, Target),
+                    RequestStart = now_ms(),
+                    ok = gen_tcp:send(Inbound, request(29, <<"target.example.net">>)),
+                    {ok, #diameter_packet{header = TimedRequest}} = opendsc_test_peer:recv(
+                        Target, 1000
+                    ),
+                    ?assert(TimedRequest#diameter_header.is_request),
+                    ?assertEqual(316, TimedRequest#diameter_header.cmd_code),
+                    {ok, #diameter_packet{msg = TimedAnswer}} = opendsc_test_peer:recv(
+                        Inbound, 3000
+                    ),
+                    RequestElapsed = now_ms() - RequestStart,
+                    ?assert(RequestElapsed >= 1400 andalso RequestElapsed < 3000),
+                    ?assertEqual(
+                        3002,
+                        diameter_gen_base_rfc6733:'#get-'('Result-Code', TimedAnswer)
+                    )
+                end),
+                TwStart = now_ms(),
+                {ok, #diameter_packet{header = DwrHeader}} = opendsc_test_peer:recv(Inbound, 10000),
+                ?assertEqual(280, DwrHeader#diameter_header.cmd_code),
+                TwElapsed = now_ms() - TwStart,
+                ?assert(TwElapsed >= 3800 andalso TwElapsed < 9000),
+                ok = gen_tcp:send(
+                    Inbound,
+                    opendsc_test_peer:answer(DwrHeader, 'DWA', [
+                        {'Result-Code', 2001},
+                        {'Origin-Host', <<"a.example.net">>},
+                        {'Origin-Realm', <<"example.net">>}
+                    ])
+                ),
+                ok = gen_tcp:send(
+                    Inbound,
+                    opendsc_test_peer:packet([
+                        'DPR',
+                        {'Origin-Host', <<"a.example.net">>},
+                        {'Origin-Realm', <<"example.net">>},
+                        {'Disconnect-Cause', 1}
+                    ])
+                ),
+                {ok, #diameter_packet{msg = Dpa}} = opendsc_test_peer:recv(Inbound, 1000),
+                ?assertEqual(2001, diameter_gen_base_rfc6733:'#get-'('Result-Code', Dpa)),
+                GraceStart = now_ms(),
+                ?assertEqual({error, closed}, gen_tcp:recv(Inbound, 0, 6500)),
+                GraceElapsed = now_ms() - GraceStart,
+                ?assert(GraceElapsed >= 4800 andalso GraceElapsed < 6500),
+                _ = logs()
+            end),
+            ?assertMatch(#{version := OutboundVersion}, snapshot()),
+            ?assertEqual(
+                maps:get(routes, maps:get(operational, Before)),
+                maps:get(routes, maps:get(operational, snapshot()))
+            ),
+            ?assertEqual(
+                maps:get(sctp_parameter_sets, maps:get(operational, Before)),
+                maps:get(sctp_parameter_sets, maps:get(operational, snapshot()))
+            ),
+            Parent = self(),
+            Tag = make_ref(),
+            _ = spawn(fun() ->
+                Parent !
+                    {
+                        Tag,
+                        opendsc_service:remove_peer(<<"out-dpa">>, now_ms() + 5000)
+                    }
+            end),
+            DprHeader = recv_outgoing_dpr(DpaSocket, now_ms() + 5000),
+            ?assertEqual(282, DprHeader#diameter_header.cmd_code),
+            DpaStart = now_ms(),
+            ?assertEqual({error, closed}, gen_tcp:recv(DpaSocket, 0, 2000)),
+            DpaElapsed = now_ms() - DpaStart,
+            ?assert(DpaElapsed >= 200 andalso DpaElapsed < 1500),
+            receive
+                {Tag, {ok, [_]}} -> ok;
+                {Tag, OtherResult} -> error({timer_profile_dpa_removal_result, OtherResult})
+            after 3000 ->
+                error(timer_profile_dpa_removal_timed_out)
+            end,
+            _ = logs()
+        end)
+    after
+        ok = application:stop(opendsc),
+        ok = gen_tcp:close(CapxListener),
+        ok = gen_tcp:close(DpaListener)
+    end,
+    ok;
 child_case(schema1_audited_endpoint_replacement, Fixture) ->
     Ports = maps:get(ports, Fixture),
     Seed = schema1_two_peer_seed(Ports),
@@ -3055,12 +3533,13 @@ child_case(history_pending_rollback, Fixture) ->
             opendsc_config:history(),
         ?assertEqual(lists:sublist(Versions, 3), [maps:get(version, V) || V <- Retained]),
         {ok, Export} = opendsc_config:export(Boot),
+        #{operational := #{peers := [#{local_identity := PrimaryIdentity} | _]}} = Before,
+        Context = #{primary_identity => PrimaryIdentity},
+        {ok, RecoveryOperational, _} = opendsc_config_schema:decode(Recovery, Context),
+        {ok, ExportOperational, _} = opendsc_config_schema:decode(Export, Context),
         ?assertEqual(
-            maps:without(
-                [<<"version">>, <<"sha256">>, <<"history">>, <<"management_users">>],
-                json:decode(Recovery)
-            ),
-            json:decode(Export)
+            maps:without([management_users], RecoveryOperational),
+            maps:without([management_users], ExportOperational)
         ),
         ?assertEqual(Recovery, bytes(maps:get(last_known_good, Fixture))),
         Latest = opendsc_config_store:with_io_test_hook(
@@ -3402,7 +3881,7 @@ template_environment(Fixture, Ports) ->
         peers_file => maps:get(peers_file, Fixture),
         alarm_history_path => maps:get(alarm_history_path, Fixture),
         listen_address => <<"127.0.0.1">>,
-        listen_port => maps:get(a, Ports)
+        listen_port => maps:get(primary, Ports)
     },
     Environment1 = maps:merge(Environment0, Paths),
     case maps:is_key(config_state_dir, Environment0) of
@@ -3706,6 +4185,20 @@ sctp_cer_result(Port, Id) ->
         ok = gen_sctp:close(Socket)
     end.
 
+with_sctp_connection(Port, Id, Fun) ->
+    {ok, Socket} = gen_sctp:open([{ip, ?IP}, {active, false}, binary]),
+    try
+        {ok, Assoc} = gen_sctp:connect(Socket, ?IP, Port, [{active, false}]),
+        ok = gen_sctp:send(Socket, Assoc, 0, cer(Id, ?IP)),
+        ?assertEqual(
+            2001,
+            recv_sctp_cer_result(Socket, erlang:monotonic_time(millisecond) + 5000)
+        ),
+        Fun(Socket, Assoc)
+    after
+        ok = gen_sctp:close(Socket)
+    end.
+
 recv_sctp_cer_result(Socket, Deadline) ->
     case gen_sctp:recv(Socket, max(0, Deadline - erlang:monotonic_time(millisecond))) of
         {ok, {_, _, _, Data}} when is_binary(Data) ->
@@ -3715,6 +4208,33 @@ recv_sctp_cer_result(Socket, Deadline) ->
             recv_sctp_cer_result(Socket, Deadline);
         Error ->
             error({sctp_cea_failed, Error})
+    end.
+
+sctp_watchdog(Socket, Assoc) ->
+    ok = gen_sctp:send(
+        Socket,
+        Assoc,
+        0,
+        opendsc_test_peer:packet([
+            'DWR',
+            {'Origin-Host', <<"test.example.net">>},
+            {'Origin-Realm', <<"example.net">>},
+            {'Origin-State-Id', 1}
+        ])
+    ),
+    #diameter_packet{header = Header, msg = DWA} =
+        recv_sctp_packet(Socket, erlang:monotonic_time(millisecond) + 3000),
+    ?assertEqual(280, Header#diameter_header.cmd_code),
+    ?assertEqual(2001, diameter_gen_base_rfc6733:'#get-'('Result-Code', DWA)).
+
+recv_sctp_packet(Socket, Deadline) ->
+    case gen_sctp:recv(Socket, max(0, Deadline - erlang:monotonic_time(millisecond))) of
+        {ok, {_, _, _, Data}} when is_binary(Data) ->
+            diameter_codec:decode(diameter_gen_base_rfc6733, Data);
+        {ok, _} ->
+            recv_sctp_packet(Socket, Deadline);
+        Error ->
+            error({sctp_packet_failed, Error})
     end.
 
 outbound_peer(Port) ->
@@ -3776,11 +4296,11 @@ ports() ->
             {ok, S} = gen_tcp:listen(0, [{ip, ?IP}, {active, false}]),
             S
         end
-     || _ <- lists:seq(1, 4)
+     || _ <- lists:seq(1, 5)
     ],
     try
         maps:from_list(
-            lists:zip([a, b, c, d], [
+            lists:zip([primary, a, b, c, d], [
                 begin
                     {ok, {_, Port}} = inet:sockname(S),
                     Port
@@ -3791,6 +4311,12 @@ ports() ->
     after
         lists:foreach(fun(S) -> ok = gen_tcp:close(S) end, Sockets)
     end.
+
+sample_peers_with_local_ports(#{<<"peers">> := [First, Second]}, Ports) ->
+    [
+        First#{<<"local_address">> => <<"127.0.0.1">>, <<"local_port">> => maps:get(a, Ports)},
+        Second#{<<"local_address">> => <<"127.0.0.1">>, <<"local_port">> => maps:get(b, Ports)}
+    ].
 
 connect(Port) -> connect(Port, ?IP).
 
@@ -3840,6 +4366,11 @@ with_tcp_server(Fun) ->
     end.
 
 with_outbound_connection(Listener, Id, Fun) ->
+    with_outbound_connection_started(Listener, Id, fun(Socket, _ConnectedAt) ->
+        Fun(Socket)
+    end).
+
+with_outbound_connection_started(Listener, Id, Fun) ->
     {ok, Socket} = gen_tcp:accept(Listener, 3000),
     try
         {ok, #diameter_packet{header = Header}} = opendsc_test_peer:recv(Socket, 2000),
@@ -3857,9 +4388,59 @@ with_outbound_connection(Listener, Id, Fun) ->
                 {'Auth-Application-Id', [16#FFFFFFFF]}
             ])
         ),
-        Fun(Socket)
+        Fun(Socket, now_ms())
     after
         ok = gen_tcp:close(Socket)
+    end.
+
+await_timer_event(Direction, PeerId, EventName, Deadline) ->
+    receive
+        {json_log, Bytes} ->
+            Event = json:decode(Bytes),
+            DirectionMatches =
+                opendsc_log_test_helpers:field(Event, <<"direction">>) =:= Direction,
+            PeerMatches =
+                PeerId =:= undefined orelse
+                    opendsc_log_test_helpers:field(Event, <<"peer_id">>) =:= PeerId,
+            case
+                maps:get(<<"event">>, Event, undefined) =:= EventName andalso
+                    DirectionMatches andalso PeerMatches
+            of
+                true -> Event;
+                false -> await_timer_event(Direction, PeerId, EventName, Deadline)
+            end
+    after max(0, Deadline - now_ms()) ->
+        error({timer_event_timeout, Direction, PeerId, EventName})
+    end.
+
+recv_outgoing_dpr(Socket, Deadline) ->
+    case opendsc_test_peer:recv(Socket, max(0, Deadline - now_ms())) of
+        {ok, #diameter_packet{header = Header}} when Header#diameter_header.cmd_code =:= 280 ->
+            ok = gen_tcp:send(
+                Socket,
+                opendsc_test_peer:answer(Header, 'DWA', [
+                    {'Result-Code', 2001},
+                    {'Origin-Host', <<"out-dpa.example.net">>},
+                    {'Origin-Realm', <<"example.net">>}
+                ])
+            ),
+            recv_outgoing_dpr(Socket, Deadline);
+        {ok, #diameter_packet{header = Header}} when Header#diameter_header.cmd_code =:= 282 ->
+            Header;
+        {ok, #diameter_packet{header = Header}} ->
+            error({unexpected_outgoing_packet, Header#diameter_header.cmd_code});
+        Error ->
+            error({outgoing_dpr_not_received, Error})
+    end.
+
+recv_dwr(Socket, Deadline) ->
+    case opendsc_test_peer:recv(Socket, max(0, Deadline - now_ms())) of
+        {ok, #diameter_packet{header = #diameter_header{cmd_code = 280}} = Packet} ->
+            {ok, Packet};
+        {ok, #diameter_packet{header = Header}} ->
+            {error, {unexpected_outbound_packet, Header#diameter_header.cmd_code}};
+        Error ->
+            Error
     end.
 
 await_outbound(Id) ->
@@ -4138,8 +4719,10 @@ transport_intent(Ports) ->
                         not (is_tuple(Option) andalso element(1, Option) =:= opendsc_peer)
                     ]
                 )},
+            {connect_timer, proplists:get_value(connect_timer, Options)},
             {watchdog_timer, proplists:get_value(watchdog_timer, Options)},
             {capx_timeout, proplists:get_value(capx_timeout, Options)},
+            {dpa_timeout, proplists:get_value(dpa_timeout, Options)},
             {disconnect_cb, proplists:get_value(disconnect_cb, Options)}
         ]}
      || Id <- [a, b, c, d],
@@ -4149,9 +4732,56 @@ transport_intent(Ports) ->
             maps:get(Id, Ports)
     ]).
 
+timer_profile_options(Type, PortKey, Port) ->
+    [Options] = [
+        Options
+     || Transport <- diameter:service_info(opendsc, transport),
+        proplists:get_value(type, Transport) =:= Type,
+        Options <- [proplists:get_value(options, Transport)],
+        Config <- [proplists:get_value(transport_config, Options)],
+        proplists:get_value(PortKey, Config) =:= Port
+    ],
+    {
+        proplists:get_value(connect_timer, Options),
+        proplists:get_value(watchdog_timer, Options),
+        proplists:get_value(capx_timeout, Options),
+        proplists:get_value(dpa_timeout, Options),
+        proplists:get_value(disconnect_cb, Options)
+    }.
+
+sctp_listener_options(Port) ->
+    [Config] = [
+        proplists:get_value(transport_config, Options)
+     || Transport <- diameter:service_info(opendsc, transport),
+        proplists:get_value(type, Transport) =:= listen,
+        Options <- [proplists:get_value(options, Transport)],
+        Config <- [proplists:get_value(transport_config, Options)],
+        proplists:get_value(port, Config) =:= Port
+    ],
+    lists:sort([
+        Option
+     || Option = {Name, _} <- Config,
+        lists:member(Name, [sctp_rtoinfo, sctp_associnfo, sctp_peer_addr_params])
+    ]).
+
+outbound_document_peer(Id, Port) ->
+    Outbound = outbound_peer(Id, Port),
+    (maps:without([<<"origin_host">>, <<"origin_realm">>], Outbound))#{
+        <<"diameter_host">> => maps:get(<<"origin_host">>, Outbound),
+        <<"diameter_realm">> => maps:get(<<"origin_realm">>, Outbound),
+        <<"local_port">> => 0,
+        <<"diameter_timer_set">> => <<"edge">>
+    }.
+
 %% A restored peer keeps its revision but is staged under a fresh change id.
 normalize_generation({opendsc_generation, Metadata}) when is_map(Metadata) ->
-    {opendsc_generation, maps:without([change_id], Metadata)};
+    Peer = maps:get(peer, Metadata, undefined),
+    Normalized =
+        case is_map(Peer) of
+            true -> Metadata#{peer => maps:remove(diameter_timer_values, Peer)};
+            false -> Metadata
+        end,
+    {opendsc_generation, maps:without([change_id], Normalized)};
 normalize_generation(Option) ->
     Option.
 

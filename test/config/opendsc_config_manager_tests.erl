@@ -138,12 +138,23 @@ legacy_manager_state_upgrade_preserves_readiness_test() ->
             ok = sys:resume(Pid)
         end,
         AfterState = sys:get_state(Pid),
-        ?assertMatch(#{state_version := 2}, AfterState),
+        ?assertMatch(#{state_version := 3}, AfterState),
         ?assertEqual(BeforeState, maps:remove(state_version, AfterState)),
         ?assertEqual(Before, opendsc_config:snapshot())
     after
         ok = gen_server:stop(Pid)
     end.
+
+manager_state_v2_upgrade_removes_recovery_migration_field_test() ->
+    Legacy = #{
+        state_version => 2,
+        audit_permits => #{},
+        recovery_source_version => 1
+    },
+    ?assertEqual(
+        {ok, #{state_version => 3, audit_permits => #{}}},
+        opendsc_config:code_change(old, Legacy, [])
+    ).
 
 manager_rejects_version_content_alias_test() ->
     Operational = #{

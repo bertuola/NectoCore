@@ -9,10 +9,12 @@ unaffected peers; `disconnect_cb=ignore` cannot preserve them.
 **B-INBOUND: resolved for the dedicated-endpoint topology.** On 2026-11-22
 the user retained one endpoint per inbound peer but replaced preconfigured
 spares with peer-local endpoints and added warm endpoint changes. The later
-first-deployment decision removes the legacy migration requirement. The pinned
-standalone TCP/SCTP spike passes eight cases using stock transports and
-documented operations. It does not validate the new peer-local design,
-or warm endpoint changes; those remain unimplemented.
+first-deployment decision removes the legacy migration requirement. The pinned standalone TCP/SCTP spike passes eight cases using stock transports
+and documented operations; it is topology evidence, not by itself proof of the
+production implementation. Peer-local endpoints and warm endpoint changes
+are implemented and covered by the current Build-tier evidence in
+[quickstart.md](../quickstart.md). Formal F10 acceptance remains pending
+maintainer sign-off.
 
 Sources and alternatives: [research R1](../research.md#r1-shared-inbound-removal-is-a-hard-stop).
 No private peer functions/messages, accepted-socket injection, handcrafted
@@ -39,10 +41,9 @@ Outbound `local_port` is required and permits 0 for an ephemeral source port;
 outbound `port` remains the remote destination port. SCTP parameter sets are
 resolved for that peer's transport, not silently merged across peers.
 
-For example, the following uses the current development schema number; that
-number is illustrative and not mandated:
+For example, the following uses the required initial F10 schema version:
 
-<!-- example: illustrative; development schema number is not a requirement -->
+<!-- example: illustrative; schema 1 is required for the initial supported F10 release -->
 ```json
 {
   "schema_version": 1,

@@ -198,6 +198,10 @@ diameter_timer_profile_partial_and_rejection_test() ->
                 <<"peers">> => [Inbound#{<<"diameter_timer_set">> => <<"missing">>}]
             },
             Document#{<<"diameter_timer_sets">> => #{<<"edge">> => #{<<"unknown_ms">> => 1}}},
+            Document#{<<"diameter_timer_sets">> => #{<<"edge">> => #{<<"timeout_ms">> => 1750}}},
+            Document#{
+                <<"diameter_timer_sets">> => #{<<"edge">> => #{<<"heartbeat_ms">> => 7000}}
+            },
             Document#{<<"diameter_timer_sets">> => #{<<"edge">> => #{<<"tc_ms">> => 0}}},
             Document#{<<"diameter_timer_sets">> => #{<<"edge">> => #{<<"tw_ms">> => 5999}}},
             Document#{<<"diameter_timer_sets">> => #{<<"edge">> => #{<<"capx_timeout_ms">> => 0}}},
@@ -271,6 +275,358 @@ shipped_peer_file_uses_current_schema_test() ->
     ?assertMatch(
         {ok, #{schema_version := 1}, #{source_schema := 1, migrated := false}},
         opendsc_config_schema:decode(Document, context())
+    ).
+
+f12_dictionary_names_and_numeric_scope_test() ->
+    Partner = named_partner(),
+    Names = [
+        <<"ulr">>, <<"CLR">>, <<"Air">>, <<"IDR">>, <<"DSR">>, <<"PUR">>, <<"RSR">>, <<"NOR">>
+    ],
+    {ok, #{partners := [Normalized], roles := [Role]}, _} =
+        opendsc_config_schema:decode(
+            (schema1_document([]))#{
+                <<"partners">> => [Partner#{<<"commands">> => Names}],
+                <<"roles">> => [
+                    #{
+                        <<"realm">> => <<"home.example">>,
+                        <<"application_id">> => <<"S6D">>,
+                        <<"role">> => <<"proxy">>
+                    }
+                ],
+                <<"routes">> => []
+            },
+            schema1_context()
+        ),
+    ?assertEqual([16777251, 16777252], maps:get(applications, Normalized)),
+    ?assertEqual(16777251, maps:get(application_id, Role)),
+    ?assertEqual(
+        [
+            #{application_id => 16777251, command_code => Code}
+         || Code <- [316, 317, 318, 319, 320, 321, 322, 323]
+        ],
+        maps:get(commands, Normalized)
+    ),
+    {ok, #{partners := [Numeric]}, _} = opendsc_config_schema:decode(
+        (schema1_document([]))#{
+            <<"partners">> => [
+                Partner#{
+                    <<"applications">> => [<<"16777251">>],
+                    <<"commands">> => [<<"00316">>, 16#FFFFFF]
+                }
+            ]
+        },
+        schema1_context()
+    ),
+    ?assertEqual([316, 16#FFFFFF], maps:get(commands, Numeric)),
+    RelayContext = (schema1_context())#{
+        application_modules => #{
+            16#FFFFFFFF => #{alias => unused_binding, dictionary => opendsc_s6a_r19}
+        }
+    },
+    ?assertMatch(
+        {ok, #{partners := [#{applications := [16#FFFFFFFF]}]}, _},
+        opendsc_config_schema:decode(
+            (schema1_document([]))#{
+                <<"partners">> => [
+                    Partner#{<<"applications">> => [<<"relay">>], <<"commands">> => [316]}
+                ]
+            },
+            RelayContext
+        )
+    ),
+    Canonical = opendsc_config_store:canonical_operational(#{
+        schema_version => 1, peers => [], routes => [], partners => [Normalized], roles => [Role]
+    }),
+    ?assertMatch(
+        {ok, #{partners := [Normalized], roles := [Role]}, _},
+        opendsc_config_schema:decode(Canonical, schema1_context())
+    ).
+
+f12_named_scope_rejects_unknown_ambiguous_and_duplicate_test() ->
+    Base = (schema1_document([]))#{<<"partners">> => [named_partner()]},
+    Context = (schema1_context())#{
+        application_modules => #{
+            99 => #{alias => other_s6a, dictionary => opendsc_s6a_r19}
+        }
+    },
+    lists:foreach(
+        fun({Partner, SelectedContext}) ->
+            ?assertMatch(
+                {error, _},
+                opendsc_config_schema:decode(
+                    Base#{<<"partners">> => [Partner]}, SelectedContext
+                )
+            )
+        end,
+        [
+            {(named_partner())#{<<"commands">> => [<<"unknown-command">>]}, schema1_context()},
+            {
+                (named_partner())#{<<"applications">> => [<<"unknown-application">>]},
+                schema1_context()
+            },
+            {(named_partner())#{<<"commands">> => [<<"ULR">>, <<"ula">>]}, schema1_context()},
+            {(named_partner())#{<<"applications">> => [<<"s6a">>, 16777251]}, schema1_context()},
+            {(named_partner())#{<<"applications">> => [16777251, 99]}, Context},
+            {(named_partner())#{<<"applications">> => [<<"4294967296">>]}, schema1_context()},
+            {(named_partner())#{<<"commands">> => [<<"16777216">>]}, schema1_context()},
+            {
+                (named_partner())#{
+                    <<"commands">> => [
+                        #{<<"application_id">> => <<"s13">>, <<"command_code">> => <<"ULR">>}
+                    ]
+                },
+                schema1_context()
+            }
+        ]
+    ),
+    {ok, #{partners := [Scoped]}, _} = opendsc_config_schema:decode(
+        Base#{
+            <<"partners">> => [
+                (named_partner())#{
+                    <<"applications">> => [16777251, 99],
+                    <<"commands">> => [
+                        #{<<"application_id">> => <<"s6a">>, <<"command_code">> => <<"ULR">>}
+                    ]
+                }
+            ]
+        },
+        Context
+    ),
+    ?assertEqual([#{application_id => 16777251, command_code => 316}], maps:get(commands, Scoped)),
+    AliasContext = (schema1_context())#{
+        application_modules => #{
+            99 => #{alias => 'S6A', dictionary => opendsc_s6a_r19}
+        }
+    },
+    ?assertMatch({error, _}, opendsc_config_schema:decode(Base, AliasContext)),
+    {ok, AliasNormalized, _} = opendsc_config_schema:decode(
+        Base#{
+            <<"partners">> => [
+                (named_partner())#{
+                    <<"applications">> => [16777251, 99],
+                    <<"commands">> => [
+                        #{<<"application_id">> => 16777251, <<"command_code">> => 316}
+                    ]
+                }
+            ]
+        },
+        AliasContext
+    ),
+    {ok, AliasView} = opendsc_config_schema:present_names(
+        json:decode(opendsc_config_store:canonical_operational(AliasNormalized)), AliasContext
+    ),
+    ?assertMatch(
+        {ok, AliasNormalized, _}, opendsc_config_schema:decode(AliasView, AliasContext)
+    ),
+    Custom = (schema1_context())#{
+        application_modules => #{
+            16777251 => #{alias => subscriber, dictionary => opendsc_s6a_r19}
+        }
+    },
+    ?assertMatch(
+        {ok, _, _},
+        opendsc_config_schema:decode(
+            Base#{<<"partners">> => [(named_partner())#{<<"applications">> => [<<"SUBSCRIBER">>]}]},
+            Custom
+        )
+    ),
+    LongAlias =
+        'application_alias_exceeding_the_former_128_byte_limit_but_within_the_supported_UTF8_atom_bound_for_registered_dictionary_context_round_trips',
+    LongContext = (schema1_context())#{
+        application_modules => #{
+            16777251 => #{alias => LongAlias, dictionary => opendsc_s6a_r19}
+        }
+    },
+    {ok, LongNormalized, _} = opendsc_config_schema:decode(
+        Base#{
+            <<"peers">> => [
+                (schema1_peer(<<"in">>, <<"inbound">>))#{
+                    <<"advertised_applications">> => [atom_to_binary(LongAlias)]
+                }
+            ],
+            <<"partners">> => [
+                (named_partner())#{<<"applications">> => [atom_to_binary(LongAlias)]}
+            ]
+        },
+        LongContext
+    ),
+    {ok, Presented} = opendsc_config_schema:present_names(
+        json:decode(opendsc_config_store:canonical_operational(LongNormalized)), LongContext
+    ),
+    ?assertMatch(
+        {ok, LongNormalized, _},
+        opendsc_config_schema:decode(Presented, LongContext#{source => stored})
+    ).
+
+f12_name_input_size_boundaries_test() ->
+    Partner = named_partner(),
+    MaxApplicationId = <<(binary:copy(<<"0">>, 1016))/binary, "16777251">>,
+    MaxCommandCode = <<(binary:copy(<<"0">>, 1021))/binary, "316">>,
+    {ok, #{partners := [Normalized]}, _} = opendsc_config_schema:decode(
+        (schema1_document([]))#{
+            <<"partners">> => [
+                Partner#{
+                    <<"applications">> => [MaxApplicationId],
+                    <<"commands">> => [MaxCommandCode]
+                }
+            ]
+        },
+        schema1_context()
+    ),
+    ?assertEqual([16777251], maps:get(applications, Normalized)),
+    ?assertEqual([316], maps:get(commands, Normalized)),
+    TooLongName = binary:copy(<<"x">>, 1025),
+    TooLongNumeric = <<(binary:copy(<<"0">>, 1017))/binary, "16777251">>,
+    lists:foreach(
+        fun(Invalid) ->
+            ?assertMatch(
+                {error, _},
+                opendsc_config_schema:decode(
+                    (schema1_document([]))#{
+                        <<"partners">> => [
+                            Partner#{<<"applications">> => [Invalid], <<"commands">> => [316]}
+                        ]
+                    },
+                    schema1_context()
+                )
+            ),
+            ?assertMatch(
+                {error, _},
+                opendsc_config_schema:decode(
+                    (schema1_document([]))#{
+                        <<"partners">> => [
+                            Partner#{<<"applications">> => [16777251], <<"commands">> => [Invalid]}
+                        ]
+                    },
+                    schema1_context()
+                )
+            )
+        end,
+        [TooLongName, TooLongNumeric]
+    ).
+
+f12_named_routes_and_removal_rules_test() ->
+    Peer = schema1_peer(<<"in">>, <<"inbound">>),
+    Partner = (named_partner())#{
+        <<"peer_ids">> => [<<"in">>],
+        <<"remove_avps">> => [
+            #{
+                <<"application_id">> => <<"s6a">>,
+                <<"command_code">> => <<"ULR">>,
+                <<"max_depth">> => 1,
+                <<"path">> => [#{<<"vendor_id">> => 0, <<"code">> => 301}]
+            }
+        ]
+    },
+    {ok, #{routes := [Route], partners := [Normalized]}, _} =
+        opendsc_config_schema:decode(
+            (schema1_document([Peer]))#{
+                <<"partners">> => [Partner],
+                <<"routes">> => [
+                    #{
+                        <<"realm">> => <<"home.example">>,
+                        <<"application_id">> => <<"S6a">>,
+                        <<"peer_id">> => <<"in">>
+                    }
+                ]
+            },
+            schema1_context()
+        ),
+    ?assertEqual(16777251, maps:get(application_id, Route)),
+    ?assertMatch(
+        [#{application_id := 16777251, command_code := 316}],
+        maps:get(remove_avps, Normalized)
+    ).
+
+named_partner() ->
+    #{
+        <<"id">> => <<"named">>,
+        <<"peer_ids">> => [],
+        <<"inbound_origin_realms">> => [<<"partner.example">>],
+        <<"outbound_destination_realms">> => [<<"home.example">>],
+        <<"applications">> => [<<"S6a">>, <<"s13">>],
+        <<"commands">> => [<<"ULR">>],
+        <<"screening_mode">> => <<"enforce">>,
+        <<"on_reject">> => #{<<"action">> => <<"answer">>, <<"result_code">> => 5003}
+    }.
+
+validation_mode_defaults_to_strict_and_rejects_unknown_values_test() ->
+    Peer = schema1_peer(<<"in">>, <<"inbound">>),
+    {ok, #{peers := [Omitted]}, _} =
+        opendsc_config_schema:decode(schema1_document([Peer]), schema1_context()),
+    {ok, #{peers := [ExplicitStrict]}, _} = opendsc_config_schema:decode(
+        schema1_document([Peer#{<<"validation_mode">> => <<"strict">>}]), schema1_context()
+    ),
+    ?assertEqual(ExplicitStrict, Omitted),
+    ?assertEqual(strict, maps:get(validation_mode, Omitted)),
+    {ok, #{peers := [NonStrict]}, _} = opendsc_config_schema:decode(
+        schema1_document([Peer#{<<"validation_mode">> => <<"non_strict">>}]), schema1_context()
+    ),
+    ?assertEqual(non_strict, maps:get(validation_mode, NonStrict)),
+    lists:foreach(
+        fun(Value) ->
+            ?assertMatch(
+                {error, _},
+                opendsc_config_schema:decode(
+                    schema1_document([Peer#{<<"validation_mode">> => Value}]), schema1_context()
+                )
+            )
+        end,
+        [<<"permissive">>, <<"NON_STRICT">>, null, true, 1]
+    ).
+
+f12_screening_modes_validate_and_preserve_omission_test() ->
+    {ok, #{peers := Peers}, _} = opendsc_config_schema:decode(
+        schema1_document([schema1_peer(<<"in">>, <<"inbound">>)]), schema1_context()
+    ),
+    Partner = #{
+        <<"id">> => <<"partner-a">>,
+        <<"peer_ids">> => [<<"in">>],
+        <<"inbound_origin_realms">> => [<<"Partner.Example">>],
+        <<"outbound_destination_realms">> => [<<"home.example">>],
+        <<"on_reject">> => #{<<"action">> => <<"answer">>, <<"result_code">> => 5003}
+    },
+    {ok, #{partners := [Omitted]}} =
+        opendsc_config_schema:validate_f12_candidates([Partner], [], Peers),
+    ?assertNot(maps:is_key(screening_mode, Omitted)),
+    lists:foreach(
+        fun({Value, Expected}) ->
+            {ok, #{partners := [Normalized]}} =
+                opendsc_config_schema:validate_f12_candidates(
+                    [Partner#{<<"screening_mode">> => Value}], [], Peers
+                ),
+            ?assertEqual(Expected, maps:get(screening_mode, Normalized)),
+            {ok, Document} = opendsc_config_store:document(1, #{
+                schema_version => 1,
+                peers => Peers,
+                routes => [],
+                partners => [Normalized],
+                roles => [],
+                backends => [],
+                sctp_parameter_sets => #{}
+            }),
+            ?assertEqual(
+                Value, maps:get(<<"screening_mode">>, hd(maps:get(<<"partners">>, Document)))
+            )
+        end,
+        [{<<"enforce">>, enforce}, {<<"allow_all">>, allow_all}]
+    ),
+    lists:foreach(
+        fun(Invalid) ->
+            ?assertMatch(
+                {error, _},
+                opendsc_config_schema:validate_f12_candidates([Invalid], [], Peers)
+            )
+        end,
+        [
+            Partner#{<<"screening_mode">> => <<"unknown">>},
+            Partner#{<<"screening_mode">> => null},
+            Partner#{<<"screening_mode">> => true},
+            Partner#{<<"screening_mode">> => <<"allow_all">>, <<"inbound_origin_realms">> => []},
+            Partner#{
+                <<"screening_mode">> => <<"allow_all">>, <<"outbound_destination_realms">> => []
+            }
+        ]
     ).
 
 f12_policy_candidate_validation_test() ->

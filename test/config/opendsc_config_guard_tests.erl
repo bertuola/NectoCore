@@ -29,6 +29,32 @@ parent_vm_is_not_a_proof_node_test() ->
         opendsc_config_node:config_child([bootstrap_template])
     ).
 
+guard_state_code_change_versions_legacy_state_test() ->
+    LegacyState = #{
+        budget => 1000,
+        enforcer => self(),
+        enforcer_monitor => make_ref(),
+        authority => undefined,
+        authority_monitor => undefined,
+        armed => undefined,
+        armed_deadline => undefined,
+        active_version => undefined,
+        persisted_version => undefined,
+        ready => false,
+        quiescing => false,
+        prepared => false,
+        fenced => false
+    },
+    ?assertMatch({ok, #{state_version := 1}}, opendsc_config_guard:code_change(old, LegacyState, [])),
+    {ok, Upgraded} = opendsc_config_guard:code_change(old, LegacyState, []),
+    ?assertEqual(LegacyState, maps:remove(state_version, Upgraded)).
+
+guard_state_code_change_rejects_unknown_version_test() ->
+    ?assertEqual(
+        {error, {unsupported_state_version, 2}},
+        opendsc_config_guard:code_change(old, #{state_version => 2}, [])
+    ).
+
 owned_configuration_runner_roundtrip_test_() ->
     {timeout, 70, fun() ->
         opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->

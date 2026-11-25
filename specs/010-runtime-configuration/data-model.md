@@ -1,7 +1,10 @@
 # F10 data model
 
-**Status:** Per-peer local endpoints are partially implemented; F10 acceptance
-remains incomplete. No particular operational schema number is mandated.
+**Status:** Schema-1 runtime configuration and peer-local endpoints are
+implemented; current Build-tier evidence is recorded in
+[quickstart.md](quickstart.md). Formal F10 acceptance remains open pending
+maintainer sign-off. No release publication or future N/N-1 compatibility
+result is claimed.
 [Research R1](research.md#r1-shared-inbound-removal-is-a-hard-stop) records
 resolution of the original shared-listener blocker.
 
@@ -11,7 +14,7 @@ Binary JSON keys; one strict schema module handles file and API inputs.
 
 | Field | Constraints |
 | --- | --- |
-| `schema_version` | Required integer identifying a supported format; absence and unsupported values rejected |
+| `schema_version` | Required integer; the first supported F10 release requires `1`; absence and unsupported values rejected |
 | `peers[].diameter_host` | Required; configured remote Diameter host identity |
 | `peers[].diameter_realm` | Required; configured remote Diameter realm identity |
 | `version` | Optional on external seed/candidate; positive manager-owned applied version on stored output |

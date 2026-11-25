@@ -64,6 +64,11 @@ before this separator.
 | `keys rotate` | POST `/v1/keys/rotate` | administrator; returns `unsupported_capability` while the F14 provider is absent |
 | `audit history` | GET `/v1/audit` | administrator |
 
+`config view VERSION` displays the credential-free native export returned by
+the existing configuration-version REST operation. F12 defines name
+presentation for its fields; the CLI does not rewrite durable numeric
+identities or add a separate configuration writer.
+
 Capture routes likewise return an explicit unavailable result while F17's
 provider is absent; the CLI does not claim capture success or provide capture
 engine behavior. These unavailable outcomes satisfy F15; future provider

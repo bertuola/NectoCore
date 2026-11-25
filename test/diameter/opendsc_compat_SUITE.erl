@@ -30,7 +30,8 @@
     incoming_disconnect_ipv4/1,
     incoming_disconnect_ipv6/1,
     silent_watchdog_ipv4/1,
-    silent_watchdog_ipv6/1
+    silent_watchdog_ipv6/1,
+    service_state_code_change/1
 ]).
 
 all() ->
@@ -56,7 +57,8 @@ all() ->
         incoming_disconnect_ipv4,
         incoming_disconnect_ipv6,
         silent_watchdog_ipv4,
-        silent_watchdog_ipv6
+        silent_watchdog_ipv6,
+        service_state_code_change
     ].
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(diameter),
@@ -100,6 +102,24 @@ incoming_disconnect_ipv4(_) -> incoming_disconnect({127, 0, 0, 1}, inet).
 incoming_disconnect_ipv6(_) -> incoming_disconnect({0, 0, 0, 0, 0, 0, 0, 1}, inet6).
 silent_watchdog_ipv4(_) -> silent_watchdog({127, 0, 0, 1}, inet).
 silent_watchdog_ipv6(_) -> silent_watchdog({0, 0, 0, 0, 0, 0, 0, 1}, inet6).
+service_state_code_change(_) ->
+    LegacyState = #{
+        config => #{},
+        backends => [],
+        services => #{},
+        stopping => false,
+        stopped => false,
+        waiters => [],
+        transport_refs => #{},
+        listener_refs => #{}
+    },
+    {ok, Upgraded} = opendsc_service:code_change(old, LegacyState, []),
+    ?assertEqual(1, maps:get(state_version, Upgraded)),
+    ?assertEqual(LegacyState, maps:remove(state_version, Upgraded)),
+    ?assertEqual(
+        {error, {unsupported_state_version, 2}},
+        opendsc_service:code_change(old, #{state_version => 2}, [])
+    ).
 reserve_then_reject(Ref, Caps) ->
     ok = opendsc_diameter_cb:capabilities(Ref, Caps),
     5010.

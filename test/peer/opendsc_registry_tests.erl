@@ -118,16 +118,53 @@ legacy_state_upgrade_preserves_admitted_peer_test() ->
         after
             ok = sys:resume(opendsc_registry)
         end,
-        ?assertMatch(#{state_version := 2}, sys:get_state(opendsc_registry)),
+        ?assertMatch(#{state_version := 3}, sys:get_state(opendsc_registry)),
         ?assertEqual(Before, opendsc_registry:routing_context(Owner))
     end).
+
+legacy_route_records_upgrade_test() ->
+    Table = ets:new(legacy_routes, [set, private]),
+    Realm = <<"example.net">>,
+    Legacy = #{
+        realm => Realm,
+        peer_ids => [<<"in">>],
+        peer_states => #{<<"in">> => false},
+        usable => false
+    },
+    true = ets:insert(Table, {{route, Realm}, Legacy}),
+    {ok, #{state_version := 3}} = opendsc_registry:code_change(
+        previous, #{state_version => 2, table => Table}, []
+    ),
+    ?assertEqual(
+        [{{route, Realm}, Legacy#{record_version => 1}}],
+        ets:lookup(Table, {route, Realm})
+    ),
+    ets:delete(Table).
+
+unknown_route_record_version_rejects_upgrade_test() ->
+    Table = ets:new(unknown_routes, [set, private]),
+    Realm = <<"example.net">>,
+    Unknown = #{
+        record_version => 999,
+        realm => Realm,
+        peer_ids => [<<"in">>],
+        peer_states => #{<<"in">> => false},
+        usable => false
+    },
+    true = ets:insert(Table, {{route, Realm}, Unknown}),
+    ?assertEqual(
+        {error, unsupported_route_record_version},
+        opendsc_registry:code_change(previous, #{state_version => 2, table => Table}, [])
+    ),
+    ?assertEqual([{{route, Realm}, Unknown}], ets:lookup(Table, {route, Realm})),
+    ets:delete(Table).
 
 legacy_connection_records_upgrade_test() ->
     Table = ets:new(legacy_connections, [set, private]),
     Owner = self(),
     Legacy = #{peer => peer(), admitted => true},
     true = ets:insert(Table, {{owner, Owner}, Legacy}),
-    {ok, #{state_version := 2}} = opendsc_registry:code_change(legacy, #{table => Table}, []),
+    {ok, #{state_version := 3}} = opendsc_registry:code_change(legacy, #{table => Table}, []),
     ?assertEqual(
         [{{owner, Owner}, Legacy#{record_version => 2}}],
         ets:lookup(Table, {owner, Owner})

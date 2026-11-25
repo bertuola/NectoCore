@@ -24,8 +24,19 @@ before implementing the fix. Existing topology evidence is not manager acceptanc
 The former independent-peer acceptance requirement is superseded: local
 synthetic-peer regressions satisfy the interoperability verification policy;
 independent external F10 evidence does not gate acceptance.
-All checkboxes start unchecked: T001 verifies existing evidence rather than
-reimplementing the already passing spike.
+
+**Historical task record**: Phases 1-14 preserve completed implementation and
+validation evidence from the earlier schema-2/listener-catalogue design,
+including migration work. That evidence is not current acceptance scope.
+Constitution VII and the later schema-1 decision in T122 govern the first
+supported release: fresh provisioning only, with unsupported pre-release
+formats rejected unchanged. Phase 15 records the current schema-1 contract;
+the final fixture-reconciliation and fast-tier acceptance tasks, T128 and
+T121, are now complete.
+
+Checkbox states preserve recorded completion; newly added tasks start
+unchecked. T001 verifies existing evidence rather than reimplementing the
+already passing spike.
 
 ## Format and execution rules
 
@@ -375,17 +386,17 @@ checkboxes are not substitutes for recorded test results.
 | FR-023 | T095, T097, T100-T101, T105 | SC-013 |
 | FR-024 | T123-T124, T126, T118-T119 | SC-014 |
 | FR-025 | T122, T125, T127 | SC-015 |
-| FR-026 | T129 | SC-016 |
+| FR-026 | T097, T145 | SC-016 |
 | FR-027 | T129-T130 | SC-017 |
 | FR-028 | T130-T132 | SC-018-SC-020 |
 
 | Story and scenario count | Independent checkpoint |
 | --- | --- |
-| US1: 3 | T028: next-request route, coherent concurrent reads, stale/invalid/cold rejection |
-| US2: 5 | T041: targeted graceful teardown, every-step compensation, candidate traffic exclusion, fatal restoration, spare-endpoint addition |
+| US1: 4 | T028: next-request route, coherent concurrent reads, stale/invalid/cold rejection |
+| US2: 9 | T041: targeted graceful teardown, every-step compensation, candidate traffic exclusion, fatal restoration, spare-endpoint addition |
 | US3: 3 | T048: applied-not-persisted truth, newer updates/retries, all-obligation alarm clear |
-| US4: 6 | T056: untouched-primary fallback, neither-valid refusal, explicit legacy import, invalid-source rejection, startup-only promotion, apply/startup recovery clear; scenario 6's rollback-repair branch closes at T063 via T058 |
-| US5: 3 | T063: last-N/independent LKG, rollback new version/source, unusable-target rejection |
+| US4: 8 | T056: startup fallback/refusal, unsupported-input rejection, recovery promotion and repair; T063/T125: rollback and fresh-release compatibility disposition. Earlier legacy-import evidence is superseded by the fresh-deployment decision. |
+| US5: 9 | T063/T124-T127: history and rollback, audit admission, authority and credential invariants, uncertain outcomes, and audit records |
 | US6: 7 | T129-T132: profile inheritance and rejection, referenced-peer fan-out, OTP timer semantics, failure compensation and schema-compatibility impact |
 
 ## Implementation strategy
@@ -422,7 +433,7 @@ is tracked on the original tasks named in each entry, and nothing here should
 be counted or scheduled separately. Open after reconciliation: T071-T072.
 
 - [X] T073 Diagnose and fix the `sctp_relay` case in `test/transport/opendsc_sctp_SUITE.erl` (two dedicated inbound SCTP listeners answered 3002). Fixed; the SCTP suite passes.
-- [X] T074 Verify the already-implemented US2 warm pipeline against T029-T041. Superseded by the 2026-11-12 reconciliation: status is tracked only on T029-T041, where T034 and T041 remain open.
+- [X] T074 Verify the already-implemented US2 warm pipeline against T029-T041 in `specs/010-runtime-configuration/tasks.md`. Superseded by the 2026-11-12 reconciliation: status is tracked only on T029-T041, where T034 and T041 remain open.
 - [X] T075 Implement the US3-US5 behaviour that failed in `opendsc_config_SUITE` (`permission_stale_retry`, `fallback_untouched`, `recovery_obligation`, `history_pending_rollback`). Those cases pass; remaining US3-US5 work is tracked only on T048, T051, T052, T055, T056, T058 and T063.
 - [X] T076 Re-run `rebar3 eunit`, `rebar3 ct` and `rebar3 fmt --check` in one `REBAR_BASE_DIR` and record exact results in `specs/010-runtime-configuration/quickstart.md`. On OTP 29.1.2/rebar3 3.28.0 with the repository's default `_build` base: EUnit 759/759, Common Test 203 passed with one Windows-only skip, and formatting check passed.
 
@@ -430,40 +441,39 @@ be counted or scheduled separately. Open after reconciliation: T071-T072.
 
 - [X] T077 Resolve the strict ExDoc references to excluded F9/F10 specification artifacts by correcting links or making the referenced documentation available to ExDoc; require `rebar3 ex_doc --ex_doc scripts/ex_doc_strict.escript` to pass without unresolved links, per Constitution XII (partial; CRITICAL). The four affected documentation files now use canonical GitHub links; strict ExDoc passes on OTP 29.1.2/rebar3 3.28.0 (2026-11-12; see quickstart).
 - [X] T079 Resolve acceptance blockers and run the complete ordered acceptance sequence from `docs/development/testing.md` on pinned OTP 29.1.2/rebar3 3.28.0, including fresh combined coverage and threshold, dependency checks/audit and strict ExDoc; record every command, exit status, coverage result and unavailable external service in the quickstart, per plan: ordered acceptance (partial). Closed 2026-11-21 under the explicit project-owner OSV waiver: EUnit 1,179/1,179, CT 387 passed/3 skipped, coverage 80.47%, release, inventory checks, catalogue, README and strict ExDoc pass; retained OSV findings remain ignored by waiver, not clean.
-- [X] T080 Reconcile all 22 functional requirements, 12 buildable success criteria and 20 acceptance scenarios against recorded implementation and acceptance evidence; update final status only after T079 gates are satisfied, per T072 (partial). Closed 2026-11-21 through T072: FR-001-FR-022, SC-001-SC-012 and all 20 scenarios are reconciled under the explicit OSV waiver.
+- [X] T080 Reconcile all 22 functional requirements, 12 buildable success criteria and 20 acceptance scenarios against recorded implementation and acceptance evidence in `specs/010-runtime-configuration/quickstart.md`; update final status in `docs/increments/F10.md` only after T079 gates are satisfied, per T072 (partial). Closed 2026-11-21 through T072: FR-001-FR-022, SC-001-SC-012 and all 20 scenarios are reconciled under the explicit OSV waiver.
 
 ## Phase 11: Convergence
 
 - [X] T082 Resolve F2-owned dependency readiness blockers (T007 inventory is complete; T010's valid all-group scan reports unresolved vulnerabilities), then rerun the complete ordered acceptance sequence from `docs/development/testing.md` on pinned OTP 29.1.2/rebar3 3.28.0 and record every result in `specs/010-runtime-configuration/quickstart.md`, per plan: ordered acceptance (partial). Closed 2026-11-21 under the explicit OSV waiver; unresolved findings remain retained and are not represented as clean.
-- [X] T083 Finalize the 22-FR/12-SC/20-scenario traceability and update final feature-status wording after T082 and all required local acceptance gates pass; record any remaining blocker and keep F10 not deployable otherwise, per T072 (partial). Closed 2026-11-21: T072 reconciliation and F10 status are complete under the explicit OSV waiver.
+- [X] T083 Finalize the 22-FR/12-SC/20-scenario traceability in `specs/010-runtime-configuration/quickstart.md` and update final feature-status wording in `docs/increments/F10.md` after T082 and all required local acceptance gates pass; record any remaining blocker and keep F10 not deployable otherwise, per T072 (partial). Closed 2026-11-21: T072 reconciliation and F10 status are complete under the explicit OSV waiver.
 
 ## Phase 12: Convergence
 
 - [X] T085 Resolve the remaining F2 T010 advisory blockers (F2 T007 inventory is complete; the latest valid all-group scan reports vulnerable), then run every remaining step of the ordered acceptance sequence and record command results in `specs/010-runtime-configuration/quickstart.md`, per plan: ordered acceptance / Constitution XIX (partial). Closed 2026-11-21 under the explicit OSV waiver; the vulnerable findings remain retained.
-- [X] T086 Finalize the 22-FR/12-SC/20-scenario evidence reconciliation and F10 status only after required local evidence and T085 pass; retain explicit blockers and the not-deployable status otherwise, per T072 / SC-001-SC-012 (partial). Closed 2026-11-21 through T072; F10 acceptance scope is reconciled and OSV findings are explicitly waived.
+- [X] T086 Finalize the 22-FR/12-SC/20-scenario evidence reconciliation in `specs/010-runtime-configuration/quickstart.md` and F10 status in `docs/increments/F10.md` only after required local evidence and T085 pass; retain explicit blockers and the not-deployable status otherwise, per T072 / SC-001-SC-012 (partial). Closed 2026-11-21 through T072; F10 acceptance scope is reconciled and OSV findings are explicitly waived.
 
 ## Phase 13: Convergence
 
 - [X] T088 Resolve remaining F2 T010 advisory blockers (F2 T007 inventory is complete; the latest valid all-group scan reports vulnerable), then run the full ordered acceptance sequence on pinned OTP 29.1.2/rebar3 3.28.0 and record commands, exits, coverage and blockers in `specs/010-runtime-configuration/quickstart.md`, per plan: ordered acceptance / Constitution XIX (partial). Closed 2026-11-21 under the explicit OSV waiver.
-- [X] T089 Finalize the FR/SC/scenario evidence reconciliation and F10 status only after required local evidence and T088 pass; retain the explicit not-deployable status otherwise and verify affected documentation/README/catalogues, per T072 / SC-001-SC-012 (partial). Closed 2026-11-21 through T072; documentation and status reconciled with retained audit findings.
+- [X] T089 Finalize the FR/SC/scenario evidence reconciliation in `specs/010-runtime-configuration/quickstart.md` and F10 status in `docs/increments/F10.md` only after required local evidence and T088 pass; retain the explicit not-deployable status otherwise and verify `README.md` and generated catalogues, per T072 / SC-001-SC-012 (partial). Closed 2026-11-21 through T072; documentation and status reconciled with retained audit findings.
 
 ## Phase 14: Convergence
 
 - [X] T091 Resolve remaining F2 T010 advisory blockers (F2 T007 inventory is complete; the latest valid all-group scan reports vulnerable), then complete the ordered acceptance sequence on pinned OTP 29.1.2/rebar3 3.28.0 and record results in `specs/010-runtime-configuration/quickstart.md`, per plan: ordered acceptance / Constitution XIX (partial). Closed 2026-11-21 under the explicit OSV waiver.
-- [X] T092 Finalize the FR/SC/scenario evidence reconciliation and F10 status only after required local evidence and T091 pass; retain explicit blockers and the not-deployable status otherwise, per T072 / SC-001-SC-012 (partial). Closed 2026-11-21 through T072; F10 status and traceability are reconciled.
+- [X] T092 Finalize the FR/SC/scenario evidence reconciliation in `specs/010-runtime-configuration/quickstart.md` and F10 status in `docs/increments/F10.md` only after required local evidence and T091 pass; retain explicit blockers and the not-deployable status otherwise, per T072 / SC-001-SC-012 (partial). Closed 2026-11-21 through T072; F10 status and traceability are reconciled.
 - [X] T093 [P] Add F10 regressions for optional default-enabled peer administrative state, manager authorization/version checks, separated snapshot projection, disabled outbound suppression, durable exports/rollback, and graceful inbound disable/re-enable in `test/config/opendsc_config_schema_tests.erl`, `test/config/opendsc_config_manager_tests.erl`, `test/peer/opendsc_registry_tests.erl`, and `test/peer/opendsc_peer_SUITE.erl`.
 - [X] T094 Persist and enforce `{set_peer_enabled, PeerId, Boolean}` through F10 schema, manager, OTP transport planning and registry admission/view; document warm disable semantics and retain backward compatibility for documents without the field. Focused EUnit (159 tests) and inbound/outbound management peer CT cases pass.
 
 ## Phase 15: Schema-1 peer-local endpoint revision
 
-**Status**: New work, not covered by the completed schema-6 tasks above.
-The user withdrew the requirement to reset the operational schema to 1.
-References to schema 1 in completed entries describe historical implementation
-and test evidence, not a required release number. Open tasks require the
-supported peer-local format, not a specific number. The current development
-implementation still uses schema 1; no conversion or operator-data changes are
-authorized by withdrawing the requirement. Authentication and audit remain
-mandatory.
+**Status**: Current schema-1 work, not covered by the completed historical
+tasks above.
+Constitution VII requires the first supported F10 release to use explicitly
+versioned schema 1. References to other schema numbers in completed entries
+describe historical development evidence, not supported migration sources.
+Open tasks require schema 1 with peer-local endpoints and no pre-release data
+migration. Authentication and audit remain mandatory.
 The [2026-11-22 plan revision](plan.md#approved-revision-peer-local-endpoints-2026-11-22)
 and current spec/contracts supersede older task wording that requires cold
 spares, a `listener_id` or migration of development configurations. Retain the completed
@@ -480,7 +490,7 @@ and T123 record user-approved designs; neither claims implementation. T124 and
 T125 are authored before their corresponding production paths; they may
 initially fail. Do not claim N/N-1 test evidence for the initial release.
 
-- [X] T122 Record the user-approved fresh-deployment strategy in `specs/010-runtime-configuration/spec.md`, `specs/010-runtime-configuration/plan.md` and `specs/010-runtime-configuration/contracts/persistence.md`: no legacy migration or prior supported downgrade target; future releases must test both-direction compatibility and downgrade against the preceding supported release. The earlier schema-1 mandate was withdrawn; the current development implementation uses schema 1, but no particular number is required. Existing development files remain untouched.
+- [X] T122 Record the fresh-deployment strategy in `specs/010-runtime-configuration/spec.md`, `specs/010-runtime-configuration/plan.md` and `specs/010-runtime-configuration/contracts/persistence.md`: the first supported release uses explicitly versioned schema 1, with no legacy migration or prior supported downgrade target; future releases must test both-direction compatibility and downgrade against the preceding supported release. Existing pre-release development files remain unsupported and untouched. Reconciled 2026-11-24 with Constitution VII.
 - [X] T123 Specify the user-approved core-owned audited command boundary in `specs/010-runtime-configuration/contracts/configuration-api.md` and `specs/010-runtime-configuration/plan.md`: protected pre-provisioned first administrator, empty-authority read-only behavior, existing credentials and audit owner, authenticated local/remote actors, synchronized intent, single-use mutation-bound manager authorization, no direct bypass or core dependency on Elixir, and explicit uncertain outcomes. Implementation and proof remain T124/T126.
 - [X] T124 Author failing local and management apply/update/rollback and credential-change audit tests in `test/config/opendsc_config_SUITE.erl`, `test/logging/opendsc_audit_tests.erl`, `test/logging/opendsc_audit_codec_tests.erl`, `management/test/audit_test.exs` and `management/test/core_services_integration_test.exs`; assert a pre-provisioned seed authenticates its administrator, empty-authority read-only behavior and the final-administrator invariant; authenticated actor/role, action, target, trusted source, timestamp and sequence; intent before effects; audit activation without management; refusal on unavailable audit, forged actor or receipt, replay, mismatch, expiry, revoked authority or owner loss; unchanged version/transports before admission failure; no duplicate management transaction, leaks or unauthenticated provisioning/actorless bypass; and uncertain outcomes after submitted effects. Use isolated test resources and verify the manager never deadlocks on the audit owner.
   Partial evidence on OTP 29.1.2: protected seeded-administrator authentication
@@ -653,10 +663,11 @@ initially fail. Do not claim N/N-1 test evidence for the initial release.
   final-administrator protection, intent/effect/outcome ordering, required
   actor/action/target/source/time/sequence context, expiry and authority
   recheck, owner loss, privacy, and uncertain outcomes. Broader runtime,
-  recovery and complete F10 fast-tier acceptance remain open under T121/T126/
-  T128. The audit lifecycle CT suite passed its two local supervision and
-  recovery cases; isolated systemd and packaged-release cases were skipped
-  because their host/release inputs were not supplied.
+  recovery and complete F10 fast-tier acceptance are now covered by T121 and
+  T128; T126's command-boundary acceptance is complete. The audit lifecycle
+  CT suite passed its two local supervision and recovery cases; isolated
+  systemd and packaged-release cases were skipped because their host/release
+  inputs were not supplied.
 - [X] T125 Author fresh-baseline tests in `test/config/opendsc_config_SUITE.erl` and `test/lifecycle/opendsc_backup_SUITE.erl`: start/restart and backup/restore schema-1 configurations with fixed and ephemeral ports, preserve history and LKG, and reject unsupported or old-shaped inputs without altering them. On OTP 29.1.2 the startup case fails at the old manager snapshot schema check; invalid-startup rejection and both backup cases pass. This is test-authoring evidence, not mixed-version or implementation acceptance evidence.
 
 ### Foundation: initial schema
@@ -667,8 +678,8 @@ invalid ranges, overlaps, unsupported numbers and old-only shapes.
 
 - [X] T095 [P] Author focused schema-1 and malformed-input tests in `test/config/opendsc_config_schema_tests.erl`: `local_address` / `local_addresses` are required for both directions and follow existing TCP/SCTP address/family rules; `local_port` is required, inbound 1-65535 and outbound 0-65535 with 0 ephemeral; outbound remote `port` is 1-65535 and forbidden inbound; reject `listener_id`, old-only identity fields, missing endpoints, unversioned and non-1 inputs, overlapping inbound endpoints including wildcard and disabled peers, bad devices and mixed address forms; allow TCP and SCTP to use the same numeric port. Extend the existing bounded seeded malformed-input generator before T097 to generate invalid local/remote ports, address forms/families and overlapping endpoint definitions for both file and API decoding, starting from otherwise valid schema-1 documents; test valid boundary cases and prove rejections are not merely due to an invalid baseline. Preserve supported sections and reject unsupported policies without partial results. Authored and observed red on the pinned runtime: 60 existing cases pass and five new assertions fail on the unsupported schema-1 baseline; T097 must make them pass.
 - [X] T096 [P] Author schema-1 canonical/digest tests in `test/config/opendsc_config_store_tests.erl`: preserve immutable version/digest identity and source provenance, canonicalize local endpoint fields and reject corrupted, unsupported or old-shaped stored documents without modifying them; prove serialization and readback do not drop supported management authority, partner/role, backend-binding or routing fields. Authored and observed red on the pinned runtime: 73 existing cases pass and four new assertions fail at the unimplemented schema-1 baseline; T097-T098 must make them pass.
-- [X] T097 Implement the new schema-1 types and strict file/API validation in `src/config/opendsc_config_schema.erl`: require peer-local endpoint fields, preserve supported operational sections, reject unsupported policies, unversioned/non-1 documents and old-only fields, and do not infer or migrate old endpoints. Schema-1 peers must not require a bootstrap listener catalogue. The four schema-1 tests and seeded malformed-input generator pass on OTP 29.1.2; historical-schema fixtures still require T128.
-- [X] T098 Update canonical operational encoding, stored-document integrity/version handling and schema acceptance in `src/config/opendsc_config_store.erl`; keep immutable version contents immutable, emit schema-1 peer-local fields, reject incompatible old artifacts without modifying them and pass T095-T096. The schema-1 storage cases and malformed-input generator pass on OTP 29.1.2; historical fixtures remain for T128.
+- [X] T097 Implement the new schema-1 types and strict file/API validation in `src/config/opendsc_config_schema.erl`: require peer-local endpoint fields, preserve supported operational sections, reject unsupported policies, unversioned/non-1 documents and old-only fields, and do not infer or migrate old endpoints. Schema-1 peers must not require a bootstrap listener catalogue. The four schema-1 tests and seeded malformed-input generator pass on OTP 29.1.2; historical-schema fixtures were reconciled under T128.
+- [X] T098 Update canonical operational encoding, stored-document integrity/version handling and schema acceptance in `src/config/opendsc_config_store.erl`; keep immutable version contents immutable, emit schema-1 peer-local fields, reject incompatible old artifacts without modifying them and pass T095-T096. The schema-1 storage cases and malformed-input generator pass on OTP 29.1.2; historical fixtures were reconciled under T128.
 - [X] T099 Update operational types, schema handling, snapshot preparation and fresh bootstrap flow in `src/opendsc_config.erl` and `src/config/opendsc_config_schema.erl`; retain snapshot-envelope version 2 separately from operational schema 1, permit startup without a bootstrap listener catalogue and never silently initialize over existing data. If process or ETS state shape changes, add versioned `code_change/3` conversion in the same change. On OTP 29.1.2, fresh startup and restart without a listener catalogue, the shipped seed, old-input rejection and existing-state refusal pass. Peer-local startup transport support was implemented to remove the service dependency; the full warm lifecycle remains T100-T107.
 
 ### User Story 2: Warm peer-local endpoint changes (P1)
@@ -816,15 +827,17 @@ first post-commit request; an old in-flight request retains its old revision.
   was left unchanged because acceptance evidence does not justify a status
   update. After T126's API documentation and inventory corrections, the full
   documentation suite passes 9/9; this does not close the product fast tier.
-- [ ] T121 Execute the Build-phase fast tier in `.github/workflows/fast.yml` on the pinned toolchain: `rebar3 fmt --check`, compile, xref, product EUnit and CT selectors plus management format, compile and tests; document exact commands, results and any unavailable SCTP prerequisites in `specs/010-runtime-configuration/quickstart.md`. Do not add CI jobs or new coverage, inventory or documentation-content gates.
-  Latest pinned OTP 29.1.2/rebar3 3.28.0 attempt is recorded in the quickstart.
-  Formatting, production compile and xref pass. Product EUnit reports
-  1198 tests, 33 failures and 4 cancellations; the full product CT selector
-  reports 427 passed, 64 failed and 28 skipped. Management lock/format/compile
-  pass, and the complete warnings-as-errors management suite passes 419 tests.
-  The remaining native failures include stale actorless-mutation expectations
-  and expectations of unsupported legacy-format migration. No migration will
-  be added; unsupported inputs must remain rejected. T121 remains open.
+- [X] T121 Execute the Build-phase fast tier in `.github/workflows/fast.yml` on the pinned toolchain: `rebar3 fmt --check`, compile, xref, product EUnit and CT selectors plus management format, compile and tests; document exact commands, results and any unavailable SCTP prerequisites in `specs/010-runtime-configuration/quickstart.md`. Do not add CI jobs or new coverage, inventory or documentation-content gates.
+  Complete on OTP 29.1.2/rebar3 3.28.0 under strict OTP mode: format,
+  production compile and xref pass; product EUnit passes 1302/1302. Common
+  Test passes: peer 83 with the Windows-only case skipped, Diameter 192/192,
+  and platform 252 with two documented host/release acceptance skips. The
+  first Diameter run had one timeout in `unmatched_application_rejected`;
+  both its isolated rerun and the full Diameter rerun passed. Management
+  locked dependencies, format and warnings-as-errors compile pass; tests pass
+  424 (26 properties and 398 ExUnit tests). The locked validator and tshark
+  4.6.4 are available; no SCTP prerequisite was unavailable. Exact commands
+  and skips are recorded in the quickstart.
 - [X] T126 Implement the approved T123 typed audited local/management command boundary in `src/opendsc_config.erl`, `src/logging/opendsc_audit.erl`, `src/logging/opendsc_audit_sup.erl`, `src/logging/opendsc_audit_codec.erl`, `src/logging/opendsc_log_events.erl`, `management/lib/opendsc_management/operations.ex` and `management/lib/opendsc_management/audit.ex`, adapting direct callers as needed without a core dependency on management; enforce pre-provisioning/empty-authority read-only behavior, activate native audit independently, authenticate actual credentials, authorize and consume one-use intent-bound permits in the manager, cover required audit fields and retained records, avoid nested audit/deadlocks, version changed state, and pass T124 without weakening existing compensation, uncertainty or audit-failure semantics. Interim safety gate: direct actorless apply, update, rollback and provisioning return `audit_unavailable` before effects.
   Complete on OTP 29.1.2: `opendsc_config:command/2,3` authenticates
   credentials, synchronizes audit intent/outcome, and uses an owner-only,
@@ -841,73 +854,21 @@ first post-commit request; an old in-flight request retains its old revision.
   authority denials, final-administrator protection, intent/effect/outcome
   ordering, sequence context, permit expiry and authority recheck, owner loss,
   privacy and uncertain outcomes. Audit state/sequence changes require a
-  rolling restart. These results complete the audited-command task, not the
-  F10 fast-tier or cross-feature fixture acceptance; T121/T128 remain open.
+  rolling restart. These results complete the audited-command task; final
+  fast-tier and cross-feature fixture acceptance are recorded under T121/T128.
 - [X] T127 Record the initial supported release baseline and future N/N-1 obligations in `specs/010-runtime-configuration/quickstart.md` and `CHANGELOG.md`; identify the reproducible release artifact and representative schema-1 fixtures to retain for the next release, recording its actual identifier when available, and explicitly record that no previous supported release or N/N-1 test exists yet. The initial release is not published, so its eventual tag, revision and artifact digest remain to be recorded at release time.
-- [ ] T128 Update affected fresh-start and cross-feature fixtures and assertions in `test/`, `management/test/` and `test_apps/` to the peer-local contract; replace legacy-migration expectations with explicit unsupported-input cases without weakening routing, admission, privacy, audit, backup or lifecycle assertions. Preserve fixture isolation and do not alter existing operator data.
-  Partial evidence on OTP 29.1.2: migrated the snapshot fixture and preserved
-  the policy candidate; the three pure peer-revision tests pass. The
-  `hot_change_publishes_one_snapshot_test` remains blocked by the interim
-  `audit_unavailable` gate until T124/T126 implement the audited command path.
-  The manager test's empty baseline and immutable-version fixtures now use
-  the current supported format; its historical migration expectation is
-  replaced by whole-source rejection with primary, history and LKG unchanged.
-  Six focused manager EUnit cases pass, including the unsupported-source case.
-  The complete schema and store EUnit modules pass on OTP 29.1.2: 65 and
-  77 tests respectively. Schema cases cover peer-local TCP/SCTP route
-  round trips, validation and explicit rejection of old listener fields.
-  The manager's invalid-backend fixture now uses the supported format and its
-  focused service-start rejection test passes.
-  Identity and backend cold/hot fixtures also start in the supported format;
-  the initial and both identity candidates pass schema decoding. Their three
-  mutation assertions now reach the interim `audit_unavailable` gate and still
-  need conversion to the approved authenticated command.
-  Empty-authority startup rejects runtime provisioning without changing the
-  snapshot or primary, and seeded credentials survive backup, restart and
-  LKG recovery; both focused manager tests pass.
-  Management mock peer and export fixtures now use the supported format and
-  peer-local ports; their resource, service and REST/CLI parity tests pass.
-  S13 integration fixtures now publish schema-1 peer-local ports and identities;
-  the nine S13 CT cases and the independent realm-isolation case pass on
-  OTP 29.1.2. The S13 configuration mutation cases remain blocked by the
-  interim audit gate. The S13 backend fixture is also migrated, and all seven
-  backend CT cases pass.
-  The shared Sh fixture also uses schema-1 peer-local ports. Sh request
-  (11), middleware/privacy (6), and non-transit notification (4) CT cases
-  pass on OTP 29.1.2; transit notification setup still requires runtime
-  mutation and remains blocked.
-  The shared Cx fixture now uses schema-1 local endpoints, including ephemeral
-  outbound SCTP ports. Four focused CT cases pass on OTP 29.1.2 for relay,
-  forbidden-target rejection, backend-originated outbound traffic and TCP
-  ingress rejection; mutation-dependent Cx cases remain open.
-  Backend integration startup now uses peer-local endpoints, including the
-  outbound decoy; four focused backend CT cases pass. The IPv4 and IPv6
-  compatibility restart fixtures also use schema 1 and isolated capture
-  settings; both restart CT cases pass.
-  The routing alarm fixture now seeds its complete policy and peer-local
-  endpoints at startup instead of relying on an unavailable setup-time apply;
-  its unreachable-realm alarm CT case passes. Route mutation scenarios still
-  require the audited command boundary.
-  The separate routing runtime fixture now builds valid schema-1 snapshots
-  and peer-local ports. Focused forwarding, screening and failover cases pass
-  over TCP (3) and SCTP forwarding/failover cases pass (2) on OTP 29.1.2.
-  The shared peer lifecycle fixture now assigns schema-1 local ports and
-  identity fields. Inbound, invalid-file and unreachable-outbound cases pass
-  for IPv4 (3), and inbound/outbound cases pass for IPv6 (2). The
-  `management_peer_views` case reaches the interim audit gate and fails with
-  `audit_unavailable`; its mutation assertions remain open.
-  Occupied-bind coverage now occupies the peer's actual local port. Admission,
-  occupied-bind, capabilities and concurrent-stop CT cases pass for IPv4 (4);
-  occupied-bind and concurrent-stop pass for IPv6 (2). Invalid-snapshot privacy
-  and disabled-outbound CT cases also pass (2).
-  Twelve further peer CT cases pass, covering registry restart, capabilities
-  deadlines, duplicate admission, disconnect/shutdown, request handling,
-  outbound rejection and reconnect.
-  Other legacy manager and cross-feature fixtures remain to be reconciled.
-  Configuration migration is not required: old or unsupported documents must
-  be rejected without modification. The current fast-tier run still exposes
-  native tests that expect actorless mutations or migration behavior; their
-  fixture/test updates remain incomplete.
+- [X] T128 Reconcile the stale actorless-mutation and legacy-format fixtures reported in `specs/010-runtime-configuration/quickstart.md`: locate the failing F10, Cx, Sh and S13 cases under `test/`, `management/test/` and `test_apps/`; provision fixture-local seeded-administrator and audit-owner setup; replace direct `opendsc_config:apply/2` mutations with `opendsc_config:command/2`; and replace legacy-migration expectations with explicit unsupported-input rejection that leaves primary, history and LKG unchanged. Preserve routing, admission, privacy, audit, backup and lifecycle assertions, fixture isolation, and existing operator data.
+  Complete on OTP 29.1.2. Affected fixtures now use schema-1 peer-local
+  endpoints and fixture-local seeded authority; mutation scenarios use the
+  audited command path, while remaining direct mutation calls in configuration
+  suites assert fail-closed behavior. Legacy-format cases explicitly reject
+  unsupported input and verify source/history/LKG remain unchanged. Routing,
+  admission, privacy, audit, backup, lifecycle and protocol assertions remain
+  intact. Full product EUnit passes 1302/1302; the three fast-tier CT groups
+  pass 83 peer cases (one Windows-only skip), 192 Diameter cases, and 252
+  platform cases (two host/release acceptance skips). Management fast-tier
+  tests pass 424/424. Cross-feature fixture reconciliation and complete
+  acceptance evidence are recorded in the quickstart.
 
 ### Revision dependencies, parallelism and checkpoints
 
@@ -934,8 +895,8 @@ first post-commit request; an old in-flight request retains its old revision.
   and T118. T120 follows implementation and T121 follows T126, T127 and all
   other revision tasks. Do not run network-heavy suites
   concurrently against shared resources or edit the same file concurrently.
-- US6 timer-profile implementation and evidence are open under T129-T132.
-  T129 precedes T130; T130 precedes T131-T132. Timer work must not alter the
+- US6 timer-profile implementation and evidence are complete under T129-T132.
+  Their dependency order is T129 before T130, then T131-T132. Timer work must not alter the
   existing T121/T128 acceptance scope or infer a schema migration or compatibility
   result before T132 documents it.
 
@@ -943,6 +904,10 @@ first post-commit request; an old in-flight request retains its old revision.
 
 **Purpose**: Implement and validate the US6 timer-profile refinement only after
 the existing F10 schema and compatibility impact are documented.
+**Independent test**: Assign a partial profile to multiple synthetic peers
+and verify inherited, direction-specific timer behavior; update the shared
+profile and inject a warm-fan-out failure to verify transactional visibility,
+compensation and payload-free diagnostics.
 
 - [X] T129 [P] [US6] Author timer-profile and `diameter_timer_set` tests in `test/config/opendsc_config_schema_tests.erl`, `test/config/opendsc_config_store_tests.erl`, `test/config/opendsc_config_manager_tests.erl` and `test/config/opendsc_config_SUITE.erl`; cover inheritance, unknown fields/references, invalid values, referenced-set deletion, unreferenced profile changes and FR-027/SC-017.
   Test-first evidence on OTP 29.1.2: `opendsc_config_schema_tests`
@@ -960,5 +925,62 @@ the existing F10 schema and compatibility impact are documented.
   `diameter_timer_profile_warm_fanout` passes 1/1. Existing warm
   compensation/fail-closed cases remain the failure-path evidence.
 - [X] T132 [P] [US6] Document and reconcile timer-profile schema compatibility, OTP direction-specific semantics and synthetic/loopback evidence in `specs/010-runtime-configuration/plan.md`, `specs/010-runtime-configuration/data-model.md`, `specs/010-runtime-configuration/research.md`, `specs/010-runtime-configuration/quickstart.md`, `docs/increments/F10.md`, `docs/configuration.md` and `docs/project-plan.md`; no migration or downgrade result may be presumed before implementation evidence.
-  Reconciled profile inheritance, whole-candidate rejection, warm fan-out,
-  old-timer retirement/new-timer replacement and no migration assumption.
+
+## Phase 17: Convergence
+
+- [X] T133 [CRITICAL] Version the gen_server state in `src/config/opendsc_config_guard.erl` and `src/diameter/opendsc_service.erl`, add `code_change/3` conversions from the current unversioned maps and reject unsupported versions; cover both conversions in `test/config/opendsc_config_guard_tests.erl` and `test/diameter/opendsc_compat_SUITE.erl`, per Constitution XVIII (contradicts). On OTP 29.1.2, guard EUnit passed 25/25 and the focused service upgrade Common Test passed 1/1.
+- [X] T134 [CRITICAL] Replace function-valued `persistent_term` hooks in `src/opendsc_config.erl`, `src/config/opendsc_config_store.erl` and `src/diameter/opendsc_diameter_cb.erl` with `{Module, Function, Args}` references or equivalent non-fun dispatch; update test callers/support and preserve hook cleanup, per Constitution XVIII (contradicts). Test-only callback closures now execute in their calling process through a hook-owner process reference; `persistent_term` stores only the owner pid. Formatting passes; the hook/config/storage/audit EUnit selection passes 318/318, and focused F10/S13/Cx/Sh Common Test selectors pass 8/8 on OTP 29.1.2.
+- [X] T135 [HIGH] Complete US6 acceptance with synthetic inbound/outbound assertions for effective Tc, Tw, Capx and outgoing-DPR DPA behavior, explicit checks that incoming-DPR grace, application deadlines and SCTP heartbeat/RTO are unaffected, and per-action timer-profile fan-out failure tests proving compensation or fail-closed behavior with payload-free diagnostics, per SC-019/SC-020 (partial).
+  On OTP 29.1.2, schema/manager/config EUnit passes 258/258 and the focused
+  warm fan-out, four failure points and synthetic timer CT cases pass 3/3.
+  The synthetic assertions cover inherited timer behavior, unaffected
+  application/SCTP settings, and payload-free compensation diagnostics.
+- [X] T136 [MEDIUM] Reconcile timer-profile status claims in `specs/010-runtime-configuration/spec.md`, `docs/increments/F10.md` and `README.md`: distinguish implemented schema-1 profile behavior and test-backed SC-019/SC-020 evidence from the still-open overall F10 acceptance, per Constitution XII / SC-019/SC-020 (partial).
+  Updated all three status descriptions; removed claims that timer profiles
+  are wholly unimplemented. README validation and the focused public-API and
+  Markdown example documentation cases pass.
+- [X] T137 [MEDIUM] Remove or justify the unreachable schema-3 migration branches and schema-6 `config.migrated` reporting in `src/opendsc_config.erl`; retain explicit rejection coverage for pre-release schemas as required by FR-016 (unrequested).
+  Removed schema-3 and generic migration startup paths, schema-6 event
+  emission, and migration-only recovery provenance. The reserved event
+  catalogue remains documented as not emitted by the initial release.
+  Manager state is now version 3; `code_change/3` converts state version 2
+  and unversioned states. Schema-3 rejection and unchanged recovery-source
+  tests pass within the 258/258 focused EUnit run; xref passes.
+
+## Phase 18: Convergence
+
+- [X] T138 Reconcile the timer-profile design and acceptance record in `specs/010-runtime-configuration/plan.md`, `specs/010-runtime-configuration/research.md`, `specs/010-runtime-configuration/quickstart.md` and `CHANGELOG.md`: replace the stale open-design statement with the implemented schema-1 profile behavior, retain explicit limits on unproven migration/N-1 compatibility, record exact pinned commands and results for synthetic timer semantics and fan-out failure tests, and update the unreleased F10 entry without claiming overall F10 acceptance, per plan §6 / SC-019–SC-020 (partial). On OTP 29.1.2/rebar3 3.28.0, schema/manager/config EUnit passes 258/258 and the warm-fanout, failure-injection and synthetic timer CT selectors pass 3/3; exact commands and compatibility limits are recorded in the plan, research note, quickstart and changelog.
+- [X] T139 Document `tc_ms`, `tw_ms`, `capx_timeout_ms` and `dpa_timeout_ms` in the `opendsc_config` moduledoc Configuration table with values matching the canonical schema, then verify `rebar3 ct --suite=test/governance/opendsc_docs_SUITE --case=configuration_docs`, per SC-019–SC-020 / Constitution XII (partial). The timer rows match the canonical schema; after T140 reconciled the other reader table, the configuration documentation selector passes 1/1.
+
+## Phase 19: Convergence
+
+- [X] T140 Reconcile the `## Configuration` table in `src/config/opendsc_config_schema.erl` with the canonical configuration schema and this module's reader assignments; ensure documented parameters, defaults, validity, change class and effect are complete and current, then rerun `rebar3 ct --suite=test/governance/opendsc_docs_SUITE --case=configuration_docs`, per Constitution XII / plan: public module documentation (partial). Removed two timer-profile rows absent from this module's canonical reader assignments; timer profiles remain described in the operational reference and data model. On pinned OTP 29.1.2, the documentation selector passes 1/1 and `rebar3 fmt --check` passes.
+
+## Phase 20: Convergence
+
+- [X] T141 Reconcile current F10 Build-gate evidence against the 2026-11-25 product run, which reported 26 EUnit failures and 4 cancellations and stopped CT after repeated `test_sampler_not_ready` failures despite T121's 2026-11-24 pass. Diagnose the failure source or record an explicit external blocker, then rerun and record the pinned product and management fast-tier results without treating historical T121 results as current acceptance, per SC-012 and Constitution XI (partial). Closed 2026-11-25: the EUnit crash was `connection_timer/4` receiving a connection without a peer map, and the Diameter `overlapping_bind` was a test-fixture port collision; both were fixed. The separate sampler timeout is traced to the F5 test helper's user-systemd sampler socket not appearing within its five-second wait and is recorded as a host prerequisite, not a fast-tier blocker. The post-fix Build selectors pass; see the current quickstart reconciliation.
+- [X] T142 Reconcile the `peers[].diameter_realm` reader declaration with source-derived behavior: `opendsc_config_schema` lists `opendsc_screening`, while `opendsc_docs_SUITE:configuration_readers` reports it absent. Determine whether screening consumes the realm through a classified helper/context or whether the declaration is stale; align the schema and documentation inventory, then rerun `configuration_readers`, per Constitution XII / plan: public configuration documentation (partial). `opendsc_config` passes normalized peers to `opendsc_screening:compile_partners/4`, which reads inbound peer realms for topology inference; the inventory classifies that helper input and request-context `application_id` separately. The focused reader case passes 1/1 on pinned OTP 29.1.2.
+
+## Phase 21: Convergence
+
+- [X] T143 Complete the current pinned F10 Build-gate run after the fixes tracked by T141; run the remaining full Diameter and platform CT selectors, reconcile them with the current EUnit, peer CT and management results, and record exact commands, counts, skips and any unresolved blocker in `specs/010-runtime-configuration/quickstart.md`. Do not treat the historical 2026-11-24 run as current acceptance, per SC-012 / Constitution XI (partial). Closed 2026-11-25: Diameter CT passed 193/193 and platform CT passed 257 with two documented host/release skips; current EUnit, peer CT and management results are reconciled in the quickstart.
+- [X] T144 Reconcile the current F10 acceptance traceability in `specs/010-runtime-configuration/quickstart.md` against all 28 FRs, 20 SCs and 40 acceptance scenarios; replace stale 22-FR/12-SC/20-scenario counts, add evidence and disposition for SC-013–SC-020 / US6, and align SC-012 with the required local synthetic-peer evidence and optional external interoperability. Keep any unverified evidence or deployment blocker explicit, per SC-012 / Constitution XII and XVII (contradicts). Closed 2026-11-25: the superseded historical checkpoint is labeled and the current Build-gate result, all 20 SCs and all 40 scenarios are reconciled; external interop is correctly optional and host-systemd skips remain explicit.
+
+## Phase 22: Final artifact reconciliation
+
+- [X] T145 Reconcile current F10 status and traceability artifacts: distinguish completed implementation/Build evidence from pending maintainer acceptance without claiming release publication or future N/N-1 evidence; correct the US1-US6 scenario counts and closed US6 dependency note; map FR-026/SC-016 to schema-1 validation and alias-normalization evidence rather than timer-profile work; and label superseded quickstart status as historical. Verified the 40 scenarios against `spec.md`, FR-026 against the schema-1 schema tests and advertised-application alias tests, and all referenced task IDs against the current task list. Documentation-only change; no new behavior introduced.
+
+## Phase 23: Convergence
+
+- [X] T146 Complete the remaining US6 timer acceptance assertions in `test/config/opendsc_config_SUITE.erl`: exercise outbound initial-connect Tc versus inbound accepted-connection retention, direction-specific Tw behavior including OTP jitter/minimum semantics, an application-request deadline, and SCTP heartbeat/RTO isolation alongside the existing Capx and DPR/DPA checks; keep tests synthetic, bounded and isolated, and correct runtime behavior if an assertion fails, per SC-019 / US6-AC4 (partial). Closed: the focused timer-profile CT selector passes 2/2; it verifies a bounded outbound Tc retry, inbound liveness beyond Tc, inbound/outbound Tw jitter ranges, a 1750-ms route deadline and unchanged SCTP parameter configuration. `rebar3 fmt --check` passes.
+- [X] T147 Reconcile the stale implementation-status narrative in `specs/010-runtime-configuration/plan.md` §Summary and §Post-design gate with the current schema-1 implementation and Build-tier evidence, preserving the pending maintainer sign-off and explicit absence of release/N-1 claims, per plan: approved revision / current status (contradicts). Closed: both sections now point to current quickstart evidence, distinguish completed implementation from pending maintainer acceptance, and make no release-publication or N/N-1 claim.
+
+## Phase 24: Convergence
+
+- [X] T148 Add active SCTP association-level isolation coverage for timer-profile application: keep an SCTP association with explicit heartbeat/RTO parameters active while applying a Diameter timer-profile change, then verify the effective association parameters remain unchanged through a supported test-observation boundary, per SC-019 / US6-AC4 (partial). The warm-fanout CT case observes the association-up parameter event, compares public `diameter:service_info/2` SCTP listener options before and after the profile apply, and completes a DWR/DWA exchange over that same active association with no association-up/down lifecycle event during the change. `rebar3 ct --suite=test/config/opendsc_config_SUITE --case=diameter_timer_profile_warm_fanout` passes 1/1; `rebar3 fmt --check` and `git diff --check` pass.
+- [X] T149 Reconcile stale current-status claims in `specs/010-runtime-configuration/plan.md` §Constitution Check / §Project Structure and `specs/010-runtime-configuration/data-model.md`: replace claims that production acceptance gates remain, only the lifecycle spike exists, or peer-local endpoints are partially implemented with status consistent with the current Build evidence, while preserving pending maintainer sign-off and the absence of release/N-1 claims, per plan: current status / Constitution XII (contradicts). Also corrected the related stale peer-transition status. Documentation-only reconciliation; no release-publication or N/N-1 claim added.
+
+## Phase 25: Convergence
+
+- [X] T150 [CRITICAL] Version every private route record stored in `src/peer/opendsc_registry.erl` ETS, preserve its version when route usability changes, and add an explicit `code_change/3` conversion/rejection path with focused tests in `test/peer/opendsc_registry_tests.erl`, per Constitution XVIII (contradicts). Registry state advances to version 3; route records carry record version 1, legacy route records convert atomically, and unsupported versions are rejected without mutation. On pinned OTP 29.1.2, `rebar3 eunit --module=opendsc_registry_tests` passes 92/92; `rebar3 fmt --check` passes.
+- [X] T151 Reconcile stale current-tense gate claims in `specs/010-runtime-configuration/plan.md` Phase 0 and the Request and admission consistency section: label the statements that production lifecycle/crash/fatal-stop proofs have not run and callback-window/race proofs remain prerequisites as historical planning context, and point to current Build evidence while retaining the limitation of the standalone topology spike and pending maintainer sign-off, per plan: current status / Constitution XII (contradicts). Updated the planning checkpoint wording and linked current evidence; no code or release/N-1 claim changed.

@@ -1097,6 +1097,20 @@ A request, answer or modified request failed validation.
 | `result_code` | `msg.result_code` | Diameter error code, when available. | `protocol_metadata` |
 | `validation_stage` | `details.validation_stage` | Bounded request, answer or modification stage. | `operational` |
 
+### `diameter.validation.tolerated`
+
+A safely decoded S6a/S6d validation finding was tolerated for a peer.
+
+**Trigger:** A safely decoded S6a/S6d validation finding was tolerated for a peer.
+
+**Level:** `warning`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `avp_code` | `details.avp_code` | Offending AVP code, when available. | `protocol_metadata` |
+| `avp_vendor_id` | `details.avp_vendor_id` | Offending AVP vendor identifier, when available. | `protocol_metadata` |
+| `validation_stage` | `details.validation_stage` | Bounded request or answer validation stage. | `operational` |
+
 ### `diameter.policy.modified`
 
 A configured proxy policy removed an AVP.

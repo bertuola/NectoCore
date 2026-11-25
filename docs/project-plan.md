@@ -450,7 +450,7 @@ The order is DRA first, DEA second: F1–F11 build the routing agent inside the 
 | F9  | TLS over TCP with identity validation                                                                                                     | RFC 6733 §13, RFC 8446, RFC 9325, RFC 9525 | F7                                                                                                                                                                             | Implementation deferred; T004 public certificate/session-to-Diameter-owner handoff remains unresolved                     |
 | F10 | Runtime configuration manager with rollback, recovery and peer Diameter timer sets                                                         | RFC 8259                                   | F6                                                                                                                                                                             | In progress; acceptance gates open                                                                                        |
 | F11 | Operational lifecycle (readiness, graceful shutdown, backup, upgrade, rollback)                                                           | RFC 6733 §5.4                              | F10                                                                                                                                                                            | In progress; acceptance gates open                                                                                        |
-| F12 | S6a/S6d proxy mode with screening, validation, realm defaults and named identifiers (DEA)                                                  | IR.88, FS.19                               | F10                                                                                                                                                                            | In progress; production dictionary and validation gates open                                                              |
+| F12 | S6a/S6d proxy mode with screening, validation, realm defaults and named identifiers (DEA)                                                  | IR.88, FS.19                               | F10                                                                                                                                                                            | In progress; peer validation mode implemented; production dictionary and standards gates open                            |
 | F13 | Edge middleware with in-node backends                                                                                                     | RFC 6733, TS 29.272                        | F12                                                                                                                                                                            | In progress; implementation and acceptance gates open                                                                     |
 | F14 | Topology hiding (DEA)                                                                                                                     | IR.88                                      | F12                                                                                                                                                                            | Not started                                                                                                               |
 | F15 | Elixir management API and CLI (RBAC, audit)                                                                                               | RFC 9110, RFC 9457                         | F10, F11                                                                                                                                                                       | In progress; release integration and acceptance gates open                                                                |
@@ -635,7 +635,7 @@ Changes use the versioned core API. Acceptance includes coherent snapshots, vali
 ### F12 — S6a proxy mode with screening and validation
 
 ```
-/speckit-specify Add proxy agent behaviour for S6a/S6d, selectable per application and realm instead of relay. In proxy mode the node inspects each request, applies per-roaming-partner screening, and can then forward, modify or reject it. The identifiers and AVPs each role may add, change or remove are exactly those in the protocol behaviour reference: in relay mode only what RFC 6733 requires of relays; in proxy mode additionally the modifications defined by configured policy (topology hiding from F14, screening actions), each of which is logged at debug level; Proxy-Info AVPs are preserved and returned in answers. Screening rules per partner, following the categories of GSMA FS.19 and the DEA role in GSMA IR.88: allowed origin realms, allowed Application-Ids, allowed command codes, and the action for a rejected message (answer with a configured Result-Code, or discard). Anti-spoofing: a request received from a partner's connection whose Origin-Realm is not among the realms configured for that partner is screened out. Messages are validated against the S6a/S6d dictionary; malformed messages are answered with the error required by RFC 6733 (for example DIAMETER_MISSING_AVP or DIAMETER_INVALID_AVP_VALUE). Screening rules are part of the runtime configuration. Log events: request screened out (partner, rule, action), Origin-Realm spoofing detected, request failed validation (error details). Alarm: none new. Acceptance: a ULR from an allowed partner is proxied with only the permitted changes; a ULR from a realm not allowed for that partner is rejected with the configured action; a request with a spoofed Origin-Realm is screened out; a request missing a mandatory AVP is answered with the correct error; fuzzed malformed messages never crash the node or reach a peer.
+/speckit-specify Add proxy agent behaviour for S6a/S6d, selectable per application and realm instead of relay. In proxy mode the node inspects each request, applies per-roaming-partner screening, and can then forward, modify or reject it. The identifiers and AVPs each role may add, change or remove are exactly those in the protocol behaviour reference: in relay mode only what RFC 6733 requires of relays; in proxy mode additionally the modifications defined by configured policy (topology hiding from F14, screening actions), each of which is logged at debug level; Proxy-Info AVPs are preserved and returned in answers. Screening rules per partner, following the categories of GSMA FS.19 and the DEA role in GSMA IR.88: allowed origin realms, allowed Application-Ids, allowed command codes, and the action for a rejected message (answer with a configured Result-Code, or discard). Anti-spoofing: a request received from a partner's connection whose Origin-Realm is not among the realms configured for that partner is screened out. Messages are validated against the S6a/S6d dictionary; each peer has an optional `validation_mode` (`strict` by default, or `non_strict`). Strict mode preserves validator rejection. Non-strict mode logs and may forward safely decoded messages rejected by application validation, including correlated answers; it does not relax decoding, correlation, admission, screening, routing eligibility or loop protection. This is an explicit interoperability exception, not standards compliance. Screening rules are part of runtime configuration. Log events: request screened out (partner, rule, action), Origin-Realm spoofing detected, request failed validation, and tolerated validation (safe peer and AVP identifiers only). Alarm: none new. Acceptance: a ULR from an allowed partner is proxied with only the permitted changes; a ULR from a realm not allowed for that partner is rejected with the configured action; a request with a spoofed Origin-Realm is screened out; a strict-mode request missing a mandatory AVP is answered with the correct error; non-strict mode forwards a safely decoded validator-rejected message with a warning but never forwards undecodable input; fuzzed malformed messages never crash the node or bypass independent authorization/routing guards.
 ```
 
 ```
@@ -654,6 +654,12 @@ decimal-string compatibility; resolve command names within the configured
 Application-Id and dictionary context. The S6a/S6d command names are
 ULR/CLR/AIR/IDR/DSR/PUR/RSR/NOR (316-323 respectively). These are F12
 requirements; they do not imply production dictionary or acceptance status.
+Each peer also has an optional `validation_mode`: `strict` by default or
+`non_strict`. Non-strict logs and may pass safely decoded S6a/S6d messages
+rejected by application validation, while retaining decoding, correlation,
+admission, screening, route and loop guards. Peer validation-mode
+configuration and request/answer handling are implemented; production
+dictionary and broader standards/acceptance gates remain open.
 
 ### F13 — Edge middleware with in-node backends
 
@@ -848,7 +854,7 @@ Rules:
 
 - JSON, not YAML: YAML 1.1 implicit typing turns `mnc: 001` into `1`.
 - Change sequence: validate → prepare (compile snapshot, check resources) → apply (publish snapshot, warm actions, each recorded for compensation) → persist (temporary file, fsync, rename) → log `config.applied` with the version. A failed apply step compensates the completed ones and returns to the previous version; a failed persist keeps the change running, reports it as not persisted and raises an alarm.
-- The last N versions and a last-known-good copy are kept; start-up falls back to last-known-good if the current file is invalid. Each release explicitly documents supported `schema_version` values and rejects unsupported or obsolete formats. The initial F10 deployment is fresh provisioning; determine and document schema compatibility for optional timer-set fields and subsequent N/N-1 releases before implementation rather than assuming migration.
+- The last N versions and a last-known-good copy are kept; start-up falls back to last-known-good if the current file is invalid. Each release explicitly documents supported `schema_version` values and rejects unsupported or obsolete formats. The initial F10 deployment is fresh provisioning with schema 1; determine and document compatibility for optional timer-set fields and subsequent N/N-1 releases before implementation rather than assuming migration.
 - F10 may define named `diameter_timer_sets` with optional Tc, Tw, Capx and outgoing-DPR DPA overrides; peers may select a set. Missing assignments or fields retain current bootstrap global timers and existing validation. A change to a referenced set is a warm fan-out to its peers: retire old transports under their old timers, start replacements with candidate timers, and report disruption/compensation outcomes without promising restoration of old sockets or in-flight requests. Capx selection is based on configured transport/endpoint before its deadline starts, not on peer identity learned after CER. Application request timers, incoming-DPR closure grace, and SCTP heartbeat/RTO are separate.
 - F12 partner-screening default is allow-all only for a finite, nonempty, symmetric realm relationship; asymmetric, empty, missing/indeterminate or unbounded topology is default-deny. Configured policies and overrides remain partner/realm scoped. Application-Id and S6a/S6d command names are accepted alongside numeric and decimal-string forms; named commands resolve only within their application/dictionary context.
 - For an empty partner-policy set, F12 infers partner-screening allow-all only when enabled inbound-origin realms equal the finite explicit destination-realm set with enabled outbound route candidates, using case-insensitive exact identity matching. Otherwise, including asymmetric, empty, missing/indeterminate or unbounded topology, the default is deny. A configured partner policy infers allow-all only from its own equal, nonempty realm sets; an explicit override is scoped to that partner/realm relationship.
@@ -1116,14 +1122,14 @@ Failover (RFC 6733 section 5.5.4): when a connection fails with requests pending
 
 Peer admission: CER Origin-Host and Origin-Realm must match a configured peer and the source address must be allowed for it; otherwise DIAMETER_UNKNOWN_PEER (3010). With TLS the certificate identity must also match (F9).
 
-Illustrative legacy schema-3 routing, role, and partner-policy fragment
+Illustrative initial schema-1 routing, role, and partner-policy fragment
 (peer definitions omitted):
 
-<!-- example: illustrative; reason: peer definitions are omitted from this schema-3 fragment -->
+<!-- example: illustrative; reason: peer definitions are omitted from this schema-1 fragment -->
 
 ```json
 {
-  "schema_version": 3,
+  "schema_version": 1,
   "routes": [
     {
       "realm": "epc.mnc010.mcc262.3gppnetwork.org",
@@ -1161,10 +1167,10 @@ Illustrative legacy schema-3 routing, role, and partner-policy fragment
 }
 ```
 
-Schema 3 introduced these policy fields. Schema 6 is current for managed
-configuration; schema-1/2 imports migrate with empty `roles` and `partners`,
-which grants no application permission, while later schema migrations retain
-the configured policies. The only proven removal profile is the root DRMP AVP
+Schema 1 is the first supported F10/F12 format for fresh provisioning, as
+required by Constitution VII. Unsupported pre-release document shapes are
+rejected unchanged, not migrated.
+The only proven removal profile is the root DRMP AVP
 (vendor 0, code 301) for supported S6a/S6d request commands where Release 19
 and the production dictionary mark it optional. Nested paths and all other
 removal candidates are rejected; this is distinct from screening
@@ -1176,6 +1182,7 @@ answer/discard actions and does not implement F14 topology hiding.
 | ------------------------------ | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
 | Advertised in CER/CEA          | Relay Application-Id (0xFFFFFFFF)                                             | Applications it proxies                                                                                                                                         | Applications of the hosted backends                     |
 | Decoding                       | Header and routing AVPs; S6a/S6d validation from F12                          | Full application dictionary                                                                                                                                     | Full application dictionary                             |
+| Application validation         | F12 peer mode: `strict` rejects validator findings; `non_strict` logs and may pass safely decoded findings | Same as relay | Full validation; peer mode does not apply to local backend delivery |
 | Route-Record                   | Added (identity of the peer the request came from)                            | Added                                                                                                                                                           | Not applicable (request terminates)                     |
 | Hop-by-Hop Identifier          | Replaced on each hop, original restored in the answer                         | Same as relay                                                                                                                                                   | Answer carries the request's identifier                 |
 | End-to-End Identifier          | Preserved                                                                     | Preserved                                                                                                                                                       | Copied into the answer                                  |
@@ -1215,7 +1222,7 @@ S6a/S6d sessions are stateless (Auth-Session-State NO_STATE_MAINTAINED), so S6a 
 | TLS identity        | Certificate SAN must match the configured Diameter identity and the CER Origin-Host (RFC 9525); TLS per RFC 9325         | F9      |
 | Peer authorization  | Per partner: allowed origin realms, Application-Ids and commands; default deny                                           | F12     |
 | Anti-spoofing       | Origin-Realm must belong to the partner of the connection                                                                | F12     |
-| Malformed input     | Validation and fuzzing; nothing malformed is forwarded; the node never crashes on input                                  | F12     |
+| Malformed input     | Strict is the peer default; non-strict may pass safely decoded application-validator findings with a warning. Undecodable input is never forwarded; admission, screening and routing remain enforced. | F12 |
 | Topology protection | No internal host name leaves the network toward partners                                                                 | F14     |
 | Management          | Token authentication over TLS, roles viewer / operator / administrator, audit log                                        | F15     |
 | Secrets             | Private keys, pseudonym keys and tokens never in logs, exports, captures or the repository; restrictive file permissions | All     |

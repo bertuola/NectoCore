@@ -272,7 +272,7 @@ init({C, Peers}) ->
 init(Peers) ->
     proc_lib:set_label(peer_registry),
     {ok, #{
-        state_version => 2,
+        state_version => 3,
         table => ets:new(?MODULE, [set, private, {read_concurrency, true}]),
         peers => Peers,
         config => #{},
@@ -1212,33 +1212,47 @@ handle_info(_, S) ->
 -doc "Terminate without introducing a second cleanup path; the service coordinates socket teardown. Returns ok. This is the gen_server callback. Introduced in 0.1.0.".
 terminate(_, _) -> ok.
 -doc "Preserve registry state across a code change. This is the gen_server callback. Introduced in 0.1.0.".
-code_change(_, #{state_version := 2} = S, _) ->
+code_change(_, #{state_version := 3} = S, _) ->
     {ok, S};
+code_change(_, #{state_version := 2, table := T} = S, _) ->
+    upgrade_registry_records(T, S);
 code_change(_, #{state_version := Version}, _) ->
     {error, {unsupported_state_version, Version}};
 code_change(_, #{table := T} = S, _) ->
-    Connections = [
-        {Key, Record}
-     || {Key = {Kind, _}, Record} <- ets:tab2list(T),
-        Kind =:= owner orelse Kind =:= tcp
-    ],
-    case
-        lists:all(
-            fun({_, Record}) ->
-                is_map(Record) andalso lists:member(maps:get(record_version, Record, 2), [2])
-            end,
-            Connections
-        )
-    of
-        true ->
-            true = ets:insert(T, [
-                {Key, Record#{record_version => 2}}
-             || {Key, Record} <- Connections
-            ]),
-            {ok, S#{state_version => 2}};
-        false ->
-            {error, unsupported_connection_record_version}
+    upgrade_registry_records(T, S).
+
+upgrade_registry_records(T, S) ->
+    case upgrade_registry_entries(ets:tab2list(T), []) of
+        {ok, Records} ->
+            true = ets:insert(T, Records),
+            {ok, S#{state_version => 3}};
+        Error ->
+            Error
     end.
+
+upgrade_registry_entries([], Acc) ->
+    {ok, lists:reverse(Acc)};
+upgrade_registry_entries([Record | Rest], Acc) ->
+    case upgrade_registry_record(Record) of
+        {ok, Upgraded} ->
+            upgrade_registry_entries(Rest, [Upgraded | Acc]);
+        Error ->
+            Error
+    end.
+
+upgrade_registry_record({{Kind, _} = Key, Record}) when Kind =:= owner; Kind =:= tcp ->
+    case is_map(Record) andalso maps:get(record_version, Record, 2) =:= 2 of
+        true -> {ok, {Key, Record#{record_version => 2}}};
+        false -> {error, unsupported_connection_record_version}
+    end;
+upgrade_registry_record({{route, _} = Key, Route}) when is_map(Route) ->
+    case maps:get(record_version, Route, undefined) of
+        undefined -> {ok, {Key, Route#{record_version => 1}}};
+        1 -> {ok, {Key, Route}};
+        _ -> {error, unsupported_route_record_version}
+    end;
+upgrade_registry_record(_) ->
+    {error, unsupported_registry_record}.
 
 terminal_observed(#{owner := _, tcp := _} = C) ->
     _ = erlang:send_after(1000, self(), {evict, C}),
@@ -1297,7 +1311,7 @@ complete_disconnect(
             false ->
                 opendsc_log:emit(
                     <<"diameter.peer.dpa_timeout">>,
-                    C#{deadline_ms => maps:get(dpa_timeout_ms, maps:get(config, S), 2000)}
+                    C#{deadline_ms => connection_timer(C, dpa_timeout_ms, S, 2000)}
                 ),
                 C#{dpa_timeout_logged => true}
         end,
@@ -2198,6 +2212,7 @@ configured_realm_routes(Routes) ->
             Key = opendsc_config:identity_realm(Realm),
             PeerIds = lists:usort(route_peer_ids(Route)),
             Existing = maps:get(Key, Acc, #{
+                record_version => 1,
                 realm => Realm,
                 peer_ids => [],
                 peer_states => #{},
@@ -2354,13 +2369,21 @@ capability_timeout(Direction, C, S) ->
         (unadmitted_log_context(C))#{
             reason => capabilities_timeout,
             direction => ConnectionDirection,
-            deadline_ms => maps:get(capx_timeout_ms, maps:get(config, S), 5000)
+            deadline_ms => connection_timer(C, capx_timeout_ms, S, 5000)
         }
     ),
     case maps:get(peer_id, C, undefined) of
         undefined -> S;
         _PeerId -> condition_observe(C, capabilities_failed, S)
     end.
+
+connection_timer(C, Name, S, Default) ->
+    Values =
+        case maps:get(peer, C, undefined) of
+            #{diameter_timer_values := TimerValues} when is_map(TimerValues) -> TimerValues;
+            _ -> #{}
+        end,
+    maps:get(Name, Values, maps:get(Name, maps:get(config, S), Default)).
 
 condition_init(Config, Peers, State) ->
     case os:type() of

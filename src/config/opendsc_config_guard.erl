@@ -109,6 +109,7 @@ init(Budget) ->
             case start_enforcer(Budget) of
                 {ok, Enforcer, Monitor} ->
                     {ok, #{
+                        state_version => 1,
                         budget => Budget,
                         enforcer => Enforcer,
                         enforcer_monitor => Monitor,
@@ -342,9 +343,13 @@ terminate(_Reason, _State) ->
     ok.
 
 -doc "Preserve guard state across code upgrades. Introduced in 0.1.0. Unreleased F10 addition.".
--spec code_change(term(), map(), term()) -> {ok, map()}.
+-spec code_change(term(), map(), term()) -> {ok, map()} | {error, term()}.
+code_change(_OldVersion, #{state_version := 1} = State, _Extra) ->
+    {ok, State};
+code_change(_OldVersion, #{state_version := Version}, _Extra) ->
+    {error, {unsupported_state_version, Version}};
 code_change(_OldVersion, State, _Extra) ->
-    {ok, State}.
+    {ok, State#{state_version => 1}}.
 
 start_enforcer(Budget) ->
     case whereis(?ENFORCER) of

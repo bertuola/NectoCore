@@ -24,6 +24,10 @@ to `opendsc_config_schema:schema/0`.
 | config_history_limit | bootstrap | Positive integer | 10 | Greater than zero | cold | startup failure |
 | application_modules | bootstrap | Application-Id to OTP alias/dictionary map | S6a, S13, and Sh | Each entry has a unique atom alias and a loaded release dictionary module exporting msg_header/1 and msg_name/2; every backend Application-Id must be mapped | cold | startup failure |
 | config_persist_retry_ms | bootstrap | Integer (ms) | 5000 | 1 through 3600000 | cold | startup failure |
+| tc_ms | bootstrap | Positive integer (ms) | 30000 | Greater than zero | cold | startup failure |
+| tw_ms | bootstrap | Integer (ms) | 30000 | 6000 or greater | cold | startup failure |
+| capx_timeout_ms | bootstrap | Positive integer (ms) | 5000 | Greater than zero | cold | startup failure |
+| dpa_timeout_ms | bootstrap | Positive integer (ms) | 2000 | Greater than zero | cold | startup failure |
 | peers_file | bootstrap | Nonempty filesystem path | required | Nonempty path without NUL; unreadable or invalid sources fail explicitly | cold | startup failure |
 | config_state_dir | bootstrap | Absolute filesystem path | required | Private absolute directory outside release artifacts; no NUL | cold | startup failure |
 | backup_directory | bootstrap | Absolute filesystem path | /var/lib/opendsc/backups | Service-account-owned directory with mode 0700, outside release and repository roots | cold | startup failure |
@@ -195,7 +199,6 @@ to `opendsc_config_schema:schema/0`.
     guard_pid := pid() | undefined,
     boot_snapshot := prepared_snapshot() | undefined,
     source := primary | last_known_good | seed,
-    recovery_source_version => pos_integer(),
     high_water_version := non_neg_integer(),
     version_contents := #{pos_integer() => binary()},
     last_known_good_contents := [{pos_integer(), binary()}],
@@ -458,8 +461,8 @@ update(ExpectedVersion, Operation, Actor) ->
 history() ->
     manager_call(history).
 
--doc "Return canonical operational content without publication metadata or management credential authority. Exports are redacted views, not complete apply/2 candidates; use encrypted backups for recovery. Introduced in 0.1.0. Unreleased F10 addition.".
--spec export(term()) -> {ok, binary()} | {error, not_ready | unavailable_version}.
+-doc "Return canonical operational content with registered application/command names, without publication metadata or management credential authority. Legacy unscoped command codes and unknown IDs stay numeric. Exports are redacted views, not complete apply/2 candidates; use encrypted backups for recovery. Introduced in 0.1.0. Unreleased F10 addition.".
+-spec export(term()) -> {ok, binary()} | {error, not_ready | unavailable_version | map()}.
 export(Version) ->
     manager_call({export, Version}).
 
@@ -495,9 +498,7 @@ Return bounded configuration lifecycle status without exposing documents or
 persistence paths. Pending history precedes a pending primary; cleanup and
 last-known-good promotion are reported independently. `pending_reasons`
 identifies storage failures, blocked publication and unknown durability
-without exposing filesystem errors. `recovery_source_version` identifies the
-legacy recovery version when migration allocated a different active version;
-it records startup provenance until restart, even after primary repair.
+without exposing filesystem errors.
 Introduced in 0.1.0. Unreleased F10 addition.
 """.
 -spec status() -> {ok, map()} | {error, not_ready}.
@@ -671,7 +672,7 @@ init(Options) ->
     _ = persistent_term:erase(?SNAPSHOT_KEY),
     case manager_initial_state(Options) of
         {ok, State} ->
-            VersionedState = State#{state_version => 2},
+            VersionedState = State#{state_version => 3},
             case {whereis(opendsc_config_guard), maps:get(require_guard, Options, false)} of
                 {undefined, false} ->
                     {ok, VersionedState};
@@ -959,12 +960,28 @@ terminate(_Reason, _State) ->
 
 -doc "Preserve the manager state across compatible code upgrades. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec code_change(term(), map(), term()) -> {ok, manager_state()} | {error, term()}.
+code_change(_OldVersion, #{state_version := 3} = State, _Extra) ->
+    {ok, State};
 code_change(_OldVersion, #{state_version := 2} = State, _Extra) ->
-    {ok, State#{audit_permits => maps:get(audit_permits, State, #{})}};
+    {ok,
+        maps:remove(
+            recovery_source_version,
+            State#{
+                state_version => 3,
+                audit_permits => maps:get(audit_permits, State, #{})
+            }
+        )};
 code_change(_OldVersion, #{state_version := Version}, _Extra) ->
     {error, {unsupported_state_version, Version}};
 code_change(_OldVersion, State, _Extra) ->
-    {ok, State#{state_version => 2}}.
+    {ok,
+        maps:remove(
+            recovery_source_version,
+            State#{
+                state_version => 3,
+                audit_permits => maps:get(audit_permits, State, #{})
+            }
+        )}.
 
 manager_initial_state(
     #{bootstrap := Bootstrap, store := Store} = Options
@@ -1068,7 +1085,8 @@ manager_state(BootVersion, Bootstrap, Store, BootSnapshot, Source, VersionConten
 
 startup_initial_state(Bootstrap, Store) ->
     Context = #{
-        primary_identity => maps:get(origin_host, Bootstrap)
+        primary_identity => maps:get(origin_host, Bootstrap),
+        application_modules => maps:get(application_modules, Bootstrap)
     },
     case known_stored_versions(Store) of
         {ok, Known, Recovery} ->
@@ -1081,7 +1099,7 @@ startup_initial_state(Bootstrap, Store, Context, Known, Recovery) ->
     Result =
         case opendsc_config_store:load_primary(Store) of
             {ok, Primary, History} ->
-                startup_from_primary(Bootstrap, Store, Context, Primary, History, Known, Recovery);
+                startup_from_primary(Bootstrap, Store, Context, Primary, History, Recovery);
             {error, PrimaryError} ->
                 case opendsc_config_store:load_seed(Store) of
                     {ok, Seed} ->
@@ -1101,7 +1119,6 @@ startup_initial_state(Bootstrap, Store, Context, Known, Recovery) ->
                                             Store,
                                             Context,
                                             #{reason => existing_configuration_state},
-                                            Known,
                                             Recovery
                                         );
                                     {error, _} ->
@@ -1109,9 +1126,7 @@ startup_initial_state(Bootstrap, Store, Context, Known, Recovery) ->
                                 end
                         end;
                     {error, _SeedError} ->
-                        startup_from_recovery(
-                            Bootstrap, Store, Context, PrimaryError, Known, Recovery
-                        )
+                        startup_from_recovery(Bootstrap, Store, Context, PrimaryError, Recovery)
                 end
         end,
     case Result of
@@ -1189,136 +1204,27 @@ merge_version_contents(Left, Right) ->
         Right
     ).
 
-startup_from_primary(Bootstrap, Store, Context, Primary, History, Known, Recovery) ->
+startup_from_primary(Bootstrap, Store, Context, Primary, History, Recovery) ->
     case decode_startup_document(Primary, Context, stored) of
-        {ok, Operational, Metadata} ->
-            case {maps:get(source_schema, Metadata), maps:get(migrated, Metadata)} of
-                {3, true} ->
-                    startup_from_schema3_primary(
-                        Bootstrap, Store, Context, Primary, History, Known, Recovery, Operational
-                    );
-                {_, true} ->
-                    startup_from_migrated_primary(
-                        Bootstrap,
-                        Store,
-                        Context,
-                        Primary,
-                        History,
-                        Known,
-                        Recovery,
-                        maps:get(source_schema, Metadata)
-                    );
-                {_, false} ->
-                    Version = maps:get(<<"version">>, Primary),
-                    case prepare_startup_snapshot(Version, Operational, Bootstrap) of
-                        {ok, Snapshot} ->
-                            PrimaryVersions = version_contents([Primary | History]),
-                            {ok, State0} = manager_state(
-                                Version, Bootstrap, Store, Snapshot, primary, PrimaryVersions
-                            ),
-                            State1 = record_startup_publication_obligations(State0, History),
-                            {ok, State1#{
-                                startup_action => promote_lkg,
-                                startup_document => maps:remove(<<"history">>, Primary),
-                                history => History
-                            }};
-                        {error, Reason} ->
-                            startup_from_recovery(
-                                Bootstrap, Store, Context, Reason, Known, Recovery
-                            )
-                    end
-            end;
-        {error, Reason} ->
-            startup_from_recovery(Bootstrap, Store, Context, Reason, Known, Recovery)
-    end.
-
-startup_from_schema3_primary(
-    Bootstrap, Store, Context, Primary, History, Known, Recovery, Operational
-) ->
-    Version = maps:get(<<"version">>, Primary),
-    case prepare_startup_snapshot(Version, Operational, Bootstrap) of
-        {ok, Snapshot} ->
-            PrimaryVersions = version_contents([Primary | History]),
-            {ok, State0} = manager_state(
-                Version, Bootstrap, Store, Snapshot, primary, PrimaryVersions
-            ),
-            State1 = record_startup_publication_obligations(State0, History),
-            report_migration(#{migrated => true, source_schema => 3}, Version),
-            {ok, State1#{
-                startup_action => promote_lkg,
-                startup_document => maps:remove(<<"history">>, Primary),
-                history => History
-            }};
-        {error, Reason} ->
-            startup_from_recovery(Bootstrap, Store, Context, Reason, Known, Recovery)
-    end.
-
-startup_from_migrated_primary(
-    Bootstrap, Store, Context, Primary, History, Known, Recovery, SourceSchema
-) ->
-    PrimaryVersion = maps:get(<<"version">>, Primary),
-    Sources = [
-        Primary
-        | [Document || Document <- History, maps:get(<<"version">>, Document) =/= PrimaryVersion]
-    ],
-    case decode_startup_documents(Sources, Context, []) of
-        {ok, Decoded} ->
-            Limit = maps:get(config_history_limit, Bootstrap),
-            Retained = lists:sublist(Decoded, Limit),
-            HighWater = lists:max([0 | maps:keys(Known)]),
-            Versions = lists:seq(HighWater + length(Retained), HighWater + 1, -1),
-            case migrated_documents(Retained, Versions, []) of
-                {ok, [Current | _] = Documents} ->
-                    Version = maps:get(<<"version">>, Current),
-                    Operational = element(1, hd(Retained)),
-                    case prepare_startup_snapshot(Version, Operational, Bootstrap) of
-                        {ok, Snapshot} ->
-                            report_migration(
-                                #{migrated => true, source_schema => SourceSchema}, Version
-                            ),
-                            {ok, State0} = manager_state(
-                                Version,
-                                Bootstrap,
-                                Store,
-                                Snapshot,
-                                primary,
-                                version_contents(Documents)
-                            ),
-                            {ok, State0#{
-                                startup_action => seed,
-                                startup_document => Current,
-                                history => Documents
-                            }};
-                        {error, Reason} ->
-                            startup_from_recovery(
-                                Bootstrap, Store, Context, Reason, Known, Recovery
-                            )
-                    end;
-                {error, Reason} ->
-                    startup_from_recovery(Bootstrap, Store, Context, Reason, Known, Recovery)
-            end;
-        {error, Reason} ->
-            startup_from_recovery(Bootstrap, Store, Context, Reason, Known, Recovery)
-    end.
-
-decode_startup_documents([], _Context, Acc) ->
-    {ok, lists:reverse(Acc)};
-decode_startup_documents([Document | Rest], Context, Acc) ->
-    case decode_startup_document(Document, Context, stored) of
         {ok, Operational, _Metadata} ->
-            decode_startup_documents(Rest, Context, [{Operational, Document} | Acc]);
-        {error, _} = Error ->
-            Error
-    end.
-
-migrated_documents([], [], Acc) ->
-    {ok, lists:reverse(Acc)};
-migrated_documents([{Operational, _Source} | Rest], [Version | Versions], Acc) ->
-    case opendsc_config_store:document(Version, Operational) of
-        {ok, Document} ->
-            migrated_documents(Rest, Versions, [Document | Acc]);
-        {error, _} = Error ->
-            Error
+            Version = maps:get(<<"version">>, Primary),
+            case prepare_startup_snapshot(Version, Operational, Bootstrap) of
+                {ok, Snapshot} ->
+                    PrimaryVersions = version_contents([Primary | History]),
+                    {ok, State0} = manager_state(
+                        Version, Bootstrap, Store, Snapshot, primary, PrimaryVersions
+                    ),
+                    State1 = record_startup_publication_obligations(State0, History),
+                    {ok, State1#{
+                        startup_action => promote_lkg,
+                        startup_document => maps:remove(<<"history">>, Primary),
+                        history => History
+                    }};
+                {error, Reason} ->
+                    startup_from_recovery(Bootstrap, Store, Context, Reason, Recovery)
+            end;
+        {error, Reason} ->
+            startup_from_recovery(Bootstrap, Store, Context, Reason, Recovery)
     end.
 
 record_startup_publication_obligations(State, History) ->
@@ -1357,10 +1263,9 @@ record_startup_publication_obligations(State, History) ->
 
 startup_from_seed(Bootstrap, Store, Context, Seed, Known, Recovery) ->
     case decode_startup_document(Seed, Context, seed) of
-        {ok, Operational, Metadata} ->
+        {ok, Operational, _Metadata} ->
             Version = lists:max([0 | maps:keys(Known)]) + 1,
             Prepared = prepare_startup_snapshot(Version, Operational, Bootstrap),
-            report_migration(Metadata, prepared_version(Prepared, Version)),
             case Prepared of
                 {ok, Snapshot} ->
                     case opendsc_config_store:document(Version, Operational) of
@@ -1382,58 +1287,35 @@ startup_from_seed(Bootstrap, Store, Context, Seed, Known, Recovery) ->
                             {error, Reason}
                     end;
                 {error, Reason} ->
-                    startup_from_recovery(Bootstrap, Store, Context, Reason, Known, Recovery)
+                    startup_from_recovery(Bootstrap, Store, Context, Reason, Recovery)
             end;
         {error, Reason} ->
-            startup_from_recovery(Bootstrap, Store, Context, Reason, Known, Recovery)
+            startup_from_recovery(Bootstrap, Store, Context, Reason, Recovery)
     end.
 
-startup_from_recovery(Bootstrap, Store, Context, PrimaryError, Known, Recovery) ->
+startup_from_recovery(Bootstrap, Store, Context, PrimaryError, Recovery) ->
     case Recovery of
         {ok, Document} ->
             case decode_startup_document(Document, Context, stored) of
-                {ok, Operational, Metadata} ->
+                {ok, Operational, _Metadata} ->
                     SourceVersion = maps:get(<<"version">>, Document),
-                    Migrated = maps:get(migrated, Metadata),
-                    Version =
-                        case Migrated of
-                            true -> lists:max([SourceVersion | maps:keys(Known)]) + 1;
-                            false -> SourceVersion
-                        end,
+                    Version = SourceVersion,
                     Prepared = prepare_startup_snapshot(Version, Operational, Bootstrap),
-                    MigrationVersion =
-                        case Prepared of
-                            {ok, _} -> Version;
-                            {error, _} -> SourceVersion
-                        end,
-                    report_migration(Metadata, MigrationVersion),
                     case Prepared of
                         {ok, Snapshot} ->
-                            case recovery_document(Migrated, Version, Operational, Document) of
-                                {ok, ActiveDocument, StartupAction} ->
-                                    {ok, State0} = manager_state(
-                                        Version,
-                                        Bootstrap,
-                                        Store,
-                                        Snapshot,
-                                        last_known_good,
-                                        version_contents([ActiveDocument])
-                                    ),
-                                    State1 =
-                                        case Migrated of
-                                            true ->
-                                                State0#{recovery_source_version => SourceVersion};
-                                            false ->
-                                                State0
-                                        end,
-                                    {ok, State1#{
-                                        startup_action => StartupAction,
-                                        startup_document => ActiveDocument,
-                                        history => [ActiveDocument]
-                                    }};
-                                {error, _} = Error ->
-                                    Error
-                            end;
+                            {ok, State0} = manager_state(
+                                Version,
+                                Bootstrap,
+                                Store,
+                                Snapshot,
+                                last_known_good,
+                                version_contents([Document])
+                            ),
+                            {ok, State0#{
+                                startup_action => none,
+                                startup_document => Document,
+                                history => [Document]
+                            }};
                         {error, Reason} ->
                             {error, Reason}
                     end;
@@ -1444,30 +1326,18 @@ startup_from_recovery(Bootstrap, Store, Context, PrimaryError, Known, Recovery) 
             {error, {no_valid_configuration_source, PrimaryError, RecoveryError}}
     end.
 
-recovery_document(true, Version, Operational, _Original) ->
-    case opendsc_config_store:document(Version, Operational) of
-        {ok, Document} -> {ok, Document, promote_lkg};
-        {error, _} = Error -> Error
-    end;
-recovery_document(false, _Version, _Operational, Original) ->
-    {ok, Original, none}.
-
 startup_resource_fallback(State) ->
     Bootstrap = maps:get(bootstrap, State),
     Store = maps:get(store, State),
     Context = #{
-        primary_identity => maps:get(origin_host, Bootstrap)
+        primary_identity => maps:get(origin_host, Bootstrap),
+        application_modules => maps:get(application_modules, Bootstrap)
     },
     case known_stored_versions(Store) of
         {ok, Known, Recovery} ->
             case
                 startup_from_recovery(
-                    Bootstrap,
-                    Store,
-                    Context,
-                    #{reason => startup_resource_unavailable},
-                    Known,
-                    Recovery
+                    Bootstrap, Store, Context, #{reason => startup_resource_unavailable}, Recovery
                 )
             of
                 {ok, Fallback0} ->
@@ -1508,20 +1378,6 @@ decode_startup_document(Document, Context, Source) ->
         {ok, Operational, Metadata} -> {ok, Operational, Metadata};
         {error, Reason} -> {error, Reason}
     end.
-
-prepared_version({ok, _}, Version) -> Version;
-prepared_version({error, _}, _Version) -> undefined.
-
-report_migration(#{migrated := true, source_schema := Source}, Version) ->
-    Fields = #{source_schema_version => Source, target_schema_version => 6},
-    EventFields =
-        case Version of
-            undefined -> Fields;
-            _ -> Fields#{version => Version}
-        end,
-    opendsc_log:emit(<<"config.migrated">>, EventFields);
-report_migration(_, _) ->
-    ok.
 
 version_contents(Documents) ->
     maps:from_list([
@@ -1929,9 +1785,9 @@ clear_recovery_alarm_if_repaired(
 clear_recovery_alarm_if_repaired(State) ->
     State.
 
-report_startup_state(#{source := last_known_good} = State, Version) ->
+report_startup_state(#{source := last_known_good}, Version) ->
     opendsc_log:emit(<<"config.loaded_last_known_good">>, #{
-        version => maps:get(recovery_source_version, State, Version),
+        version => Version,
         reason => primary_unusable
     }),
     opendsc_alarm:raise(
@@ -1989,7 +1845,7 @@ manager_status(#{active_snapshot := Snapshot} = State) ->
     Pending = pending_status(State),
     Reasons = maps:get(pending_reasons, State, #{}),
     (maps:with(
-        [phase, outcome, source, high_water_version, persisted_version, recovery_source_version],
+        [phase, outcome, source, high_water_version, persisted_version],
         State
     ))#{
         active_version => maps:get(version, Snapshot),
@@ -2218,15 +2074,14 @@ guard_fail_closed(ChangeId, Reason, State) ->
 -doc "Test-build-only: install a hook called at warm pipeline points; a hook may block or return {error, Reason} after an action. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec test_hook(undefined | fun((term(), map()) -> continue | {error, term()} | term())) -> ok.
 test_hook(undefined) ->
-    _ = persistent_term:erase(?TEST_HOOK_KEY),
-    ok;
+    opendsc_test_hook:clear(?TEST_HOOK_KEY);
 test_hook(Hook) when is_function(Hook, 2) ->
-    persistent_term:put(?TEST_HOOK_KEY, Hook).
+    opendsc_test_hook:install(?TEST_HOOK_KEY, Hook).
 
 hook(Event, Context) ->
-    case persistent_term:get(?TEST_HOOK_KEY, undefined) of
+    case opendsc_test_hook:dispatch(?TEST_HOOK_KEY, [Event, Context]) of
         undefined -> continue;
-        Hook -> Hook(Event, Context)
+        Result -> Result
     end.
 -else.
 hook(_Event, _Context) -> continue.
@@ -2691,6 +2546,7 @@ decode_candidate(Document, State) ->
         listener_catalogue => maps:get(listener_catalogue, Bootstrap, #{}),
         legacy_inbound_listener_map => maps:get(legacy_inbound_listener_map, Bootstrap, #{}),
         primary_identity => maps:get(origin_host, Bootstrap),
+        application_modules => maps:get(application_modules, Bootstrap),
         current_metadata => current_metadata(State)
     },
     case opendsc_config_schema:decode(Document, Context) of
@@ -2731,7 +2587,7 @@ current_metadata(State) ->
         _ -> #{<<"version">> => Version, <<"sha256">> => Digest, <<"history">> => Manifest}
     end.
 
-prepare_candidate(Operational, Metadata, Active, State) ->
+prepare_candidate(Operational, _Metadata, Active, State) ->
     ActiveOperational = maps:get(operational, Active),
     Warm = not peers_unchanged(Operational, ActiveOperational),
     ServiceUnavailable = whereis(opendsc_service) =:= undefined,
@@ -2743,13 +2599,11 @@ prepare_candidate(Operational, Metadata, Active, State) ->
                 true ->
                     reject(State, preparing, [#{field => backends, reason => cold_backend_change}]);
                 false when Warm, ServiceUnavailable ->
-                    report_migration(Metadata, undefined),
                     reject(State, preparing, [#{field => peers, reason => invalid_candidate}]);
                 false ->
                     Version = maps:get(high_water_version, State) + 1,
                     Bootstrap = maps:get(bootstrap, State),
                     Prepared = prepare_snapshot(Version, Operational, Bootstrap, Active),
-                    report_migration(Metadata, prepared_version(Prepared, Version)),
                     case Prepared of
                         {ok, Snapshot} when Warm ->
                             warm_candidate(Snapshot, State);
@@ -2870,17 +2724,21 @@ warm_plan(Active, Snapshot, Bootstrap) ->
             end
         end,
     Removes = [
-        {remove, Id, Peer, maps:get(Id, OldRevisions)}
+        {remove, Id, peer_with_timer_values(Peer, OldOperational, Bootstrap),
+            maps:get(Id, OldRevisions)}
      || {Id, Peer} <- lists:sort(maps:to_list(Old)),
         Changed(Id, Peer, OldOperational, New, NewOperational)
     ],
     Adds = [
-        {add, Peer, maps:get(Id, NewRevisions)}
+        {add, peer_with_timer_values(Peer, NewOperational, Bootstrap), maps:get(Id, NewRevisions)}
      || {Id, Peer} <- lists:sort(maps:to_list(New)),
         Changed(Id, Peer, NewOperational, Old, OldOperational),
         maps:get(enabled, Peer, true)
     ],
     Removes ++ Adds.
+
+peer_with_timer_values(Peer, Operational, Bootstrap) ->
+    Peer#{diameter_timer_values => effective_timer_values(Peer, Operational, Bootstrap)}.
 
 peers_by_id(Operational) ->
     maps:from_list([{maps:get(id, Peer), Peer} || Peer <- maps:get(peers, Operational)]).
@@ -3441,15 +3299,21 @@ export_version(Version, State) ->
             {error, unavailable_version}
     end.
 
-export_content(Stored, _State) ->
+export_content(Stored, State) ->
     case maps:get(<<"schema_version">>, Stored, undefined) of
         1 ->
-            {ok,
-                opendsc_config_store:canonical(
-                    maps:without(
-                        [<<"version">>, <<"sha256">>, <<"history">>, <<"management_users">>], Stored
-                    )
-                )};
+            Content = maps:without(
+                [<<"version">>, <<"sha256">>, <<"history">>, <<"management_users">>], Stored
+            ),
+            Bootstrap = maps:get(bootstrap, State),
+            case
+                opendsc_config_schema:present_names(Content, #{
+                    application_modules => maps:get(application_modules, Bootstrap)
+                })
+            of
+                {ok, Presented} -> {ok, opendsc_config_store:canonical(Presented)};
+                {error, _} = Error -> Error
+            end;
         _ ->
             {error, unavailable_version}
     end.
@@ -3654,7 +3518,8 @@ legacy_recovery_usable(Document, State) ->
 decode_legacy_recovery(Document, State) ->
     Bootstrap = maps:get(bootstrap, State),
     Context = #{
-        primary_identity => maps:get(origin_host, Bootstrap)
+        primary_identity => maps:get(origin_host, Bootstrap),
+        application_modules => maps:get(application_modules, Bootstrap)
     },
     decode_startup_document(Document, Context, stored).
 
@@ -3675,7 +3540,7 @@ history_documents(State) ->
 prepare_valid_snapshot(Version, Operational, Bootstrap, Previous) ->
     Peers = maps:get(peers, Operational),
     {ok, Roles} = opendsc_roles:compile(maps:get(roles, Operational)),
-    {ok, PartnerPolicies} = opendsc_screening:compile_partners(maps:get(partners, Operational)),
+    {ok, PartnerPolicies} = compile_screening(Operational),
     Dictionaries = maps:get(application_dictionaries, Bootstrap, #{
         0 => opendsc_routing:base_dictionary()
     }),
@@ -3707,6 +3572,14 @@ prepare_valid_snapshot(Version, Operational, Bootstrap, Previous) ->
                 ]
             }}
     end.
+
+compile_screening(Operational) ->
+    opendsc_screening:compile_partners(
+        maps:get(partners, Operational),
+        maps:get(peers, Operational),
+        maps:get(routes, Operational),
+        maps:get(default_route, Operational, undefined)
+    ).
 
 valid_operational(
     #{
@@ -3830,7 +3703,7 @@ valid_partners(
     SeenPartners,
     SeenPeers
 ) ->
-    lists:sort(maps:keys(maps:without([origin_node_types], Partner))) =:=
+    lists:sort(maps:keys(maps:without([origin_node_types, screening_mode], Partner))) =:=
         [
             applications,
             commands,
@@ -3854,8 +3727,9 @@ valid_partners(
         ) andalso
         valid_realm_permissions(Origins) andalso
         valid_realm_permissions(Destinations) andalso
+        valid_screening_mode(Partner, Origins, Destinations) andalso
         valid_integer_permissions(Applications, 16#FFFFFFFF) andalso
-        valid_integer_permissions(Commands, 16#FFFFFF) andalso
+        valid_command_permissions(Commands, Applications) andalso
         valid_origin_node_types(
             maps:get(origin_node_types, Partner, []), PeerIds, ConfiguredPeerIds
         ) andalso
@@ -3869,6 +3743,14 @@ valid_partners(
         );
 valid_partners(_, _, _, _) ->
     false.
+
+valid_screening_mode(Partner, Origins, Destinations) ->
+    case maps:find(screening_mode, Partner) of
+        error -> true;
+        {ok, enforce} -> true;
+        {ok, allow_all} -> Origins =/= [] andalso Destinations =/= [];
+        {ok, _} -> false
+    end.
 
 valid_origin_node_types(Entries, PeerIds, ConfiguredPeers) when is_list(Entries) ->
     lists:all(
@@ -3918,6 +3800,22 @@ valid_integer_permissions(Values, Max) when is_list(Values) ->
 valid_integer_permissions(_, _) ->
     false.
 
+valid_command_permissions(Values, Applications) when is_list(Values) ->
+    length(Values) =:= length(lists:usort(Values)) andalso
+        lists:all(
+            fun
+                (#{application_id := Id, command_code := Code} = Scope) ->
+                    lists:sort(maps:keys(Scope)) =:= [application_id, command_code] andalso
+                        lists:member(Id, Applications) andalso
+                        is_integer(Id, 0, 16#FFFFFFFF) andalso is_integer(Code, 0, 16#FFFFFF);
+                (Code) ->
+                    is_integer(Code, 0, 16#FFFFFF)
+            end,
+            Values
+        );
+valid_command_permissions(_, _) ->
+    false.
+
 valid_rejection_action(#{action := discard} = Action) ->
     maps:keys(Action) =:= [action];
 valid_rejection_action(#{action := answer, result_code := Code} = Action) ->
@@ -3943,7 +3841,14 @@ valid_removal_rules(Rules, Applications, Commands) when is_list(Rules) ->
                         is_integer(CommandCode, 316, 323) andalso
                         is_integer(MaxDepth, 1, 8) andalso
                         lists:member(16777251, Applications) andalso
-                        lists:member(CommandCode, Commands);
+                        (lists:member(CommandCode, Commands) orelse
+                            lists:member(
+                                #{
+                                    application_id => 16777251,
+                                    command_code => CommandCode
+                                },
+                                Commands
+                            ));
                 (_) ->
                     false
             end,
@@ -3979,10 +3884,7 @@ valid_previous(
         valid_operational(Operational) andalso
         maps:get(diagnostics, Routing, invalid) =:= [] andalso
         {ok, Roles} =:= opendsc_roles:compile(maps:get(roles, Operational)) andalso
-        {ok, PartnerPolicies} =:=
-            opendsc_screening:compile_partners(
-                maps:get(partners, Operational)
-            ) andalso
+        {ok, PartnerPolicies} =:= compile_screening(Operational) andalso
         maps:size(Revisions) =:= length(Peers) andalso
         lists:all(
             fun
@@ -4037,9 +3939,11 @@ peer_revisions(Peers, Operational, Bootstrap, Previous) ->
     ]).
 
 -ifdef(TEST).
+-doc "Expose the warm action plan to focused tests only. Introduced in 0.1.0. Unreleased F10 test helper.".
 test_warm_plan(Active, Snapshot, Bootstrap) ->
     warm_plan(Active, Snapshot, Bootstrap).
 
+-doc "Expose effective peer timer resolution to focused tests only. Introduced in 0.1.0. Unreleased F10 test helper.".
 test_effective_timer_values(Peer, Operational, Bootstrap) ->
     effective_timer_values(Peer, Operational, Bootstrap).
 -endif.

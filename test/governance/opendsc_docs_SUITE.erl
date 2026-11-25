@@ -258,6 +258,7 @@ documentation_negative_controls(_Config) ->
     end.
 
 configuration_readers(_Config) ->
+    load_application(),
     Schema = configuration_schema(),
     Inventory = documentation_inventory(),
     Classifications = maps:get(reader_classifications, Inventory),
@@ -308,6 +309,20 @@ configuration_readers(_Config) ->
     ?assertEqual(
         [
             #{
+                parameter => capx_timeout_ms,
+                module => opendsc_registry,
+                classification => helper_argument,
+                evidence =>
+                    <<"opendsc_registry passes capx_timeout_ms to connection_timer/4 when selecting a Capx diagnostic deadline.">>
+            },
+            #{
+                parameter => dpa_timeout_ms,
+                module => opendsc_registry,
+                classification => helper_argument,
+                evidence =>
+                    <<"opendsc_registry passes dpa_timeout_ms to connection_timer/4 when selecting a DPA diagnostic deadline.">>
+            },
+            #{
                 parameter => dpa_timeout_ms,
                 module => opendsc_diameter_cb,
                 classification => callback_argument,
@@ -345,9 +360,37 @@ configuration_readers(_Config) ->
             #{
                 parameter => <<"peers[].id">>,
                 module => opendsc_screening,
+                classification => helper_argument,
+                evidence =>
+                    <<"opendsc_screening indexes enabled configured peers for the topology default.">>
+            },
+            #{
+                parameter => <<"peers[].diameter_realm">>,
+                module => opendsc_screening,
+                classification => helper_argument,
+                evidence =>
+                    <<"opendsc_config passes normalized peers to opendsc_screening, which reads inbound peer realms when inferring the topology default.">>
+            },
+            #{
+                parameter => routes,
+                module => opendsc_screening,
+                classification => helper_argument,
+                evidence =>
+                    <<"opendsc_config supplies normalized routes from one operational generation.">>
+            },
+            #{
+                parameter => default_route,
+                module => opendsc_screening,
+                classification => helper_argument,
+                evidence =>
+                    <<"opendsc_config supplies the default route; any configured value disables inference.">>
+            },
+            #{
+                parameter => origin_realm,
+                module => opendsc_screening,
                 classification => context_key_collision,
                 evidence =>
-                    <<"opendsc_screening reads partner IDs, not peer IDs.">>
+                    <<"opendsc_screening reads configured peer realms, not the bootstrap realm.">>
             },
             #{
                 parameter => <<"peers[].local_identity">>,
@@ -390,6 +433,13 @@ configuration_readers(_Config) ->
                 classification => context_key_collision,
                 evidence =>
                     <<"opendsc_backend_dispatch reads the application ID passed in request context, not a configured route.">>
+            },
+            #{
+                parameter => <<"routes[].application_id">>,
+                module => opendsc_screening,
+                classification => context_key_collision,
+                evidence =>
+                    <<"opendsc_screening reads application_id from request context, not a configured route.">>
             },
             #{
                 parameter => <<"peers[].diameter_host">>,

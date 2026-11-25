@@ -115,6 +115,23 @@ allowlist_test() ->
     ?assertNot(maps:is_key(session_id, E)),
     ?assertEqual(3002, maps:get(result_code, maps:get(msg, E))).
 
+validation_tolerated_event_is_payload_free_test() ->
+    Secret = <<"synthetic-validation-payload">>,
+    Event = opendsc_log:event(<<"diameter.validation.tolerated">>, #{
+        validation_stage => request,
+        avp_code => 1405,
+        avp_vendor_id => 10415,
+        packet => Secret,
+        payload => Secret,
+        session_id => Secret,
+        reason_detail => Secret
+    }),
+    ?assertEqual(
+        #{validation_stage => request, avp_code => 1405, avp_vendor_id => 10415},
+        maps:get(details, Event)
+    ),
+    ?assertEqual(nomatch, binary:match(term_to_binary(Event), Secret)).
+
 event_levels_test() ->
     Old = logger:get_primary_config(),
     ok = logger:set_primary_config(level, all),

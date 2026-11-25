@@ -4,6 +4,7 @@
 authorization_property_test() ->
     Generator = proper_types:tuple([
         proper_types:elements([inbound, outbound]),
+        proper_types:elements([inferred, enforce, allow_all]),
         proper_types:boolean(),
         proper_types:boolean(),
         proper_types:boolean(),
@@ -11,7 +12,7 @@ authorization_property_test() ->
         proper_types:elements([0, 316, 16#FFFFFF])
     ]),
     Property = proper:forall(Generator, fun(
-        {Direction, RealmAllowed, AppAllowed, CmdAllowed, App, Cmd}
+        {Direction, Mode, RealmAllowed, AppAllowed, CmdAllowed, App, Cmd}
     ) ->
         Matching =
             case RealmAllowed of
@@ -34,10 +35,15 @@ authorization_property_test() ->
                 end,
             on_reject => #{action => discard}
         },
+        Scoped =
+            case Mode of
+                inferred -> Partner;
+                _ -> Partner#{screening_mode => Mode}
+            end,
         Decision = opendsc_screening:check(
-            Direction, <<"PARTNER.EXAMPLE">>, App, Cmd, opendsc_screening:compile(Partner)
+            Direction, <<"PARTNER.EXAMPLE">>, App, Cmd, opendsc_screening:compile(Scoped)
         ),
-        case RealmAllowed andalso AppAllowed andalso CmdAllowed of
+        case RealmAllowed andalso (Mode =/= enforce orelse (AppAllowed andalso CmdAllowed)) of
             true -> Decision =:= allow;
             false -> Decision =/= allow
         end

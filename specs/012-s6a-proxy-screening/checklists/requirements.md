@@ -19,6 +19,7 @@
 - [x] Success criteria describe externally verifiable outcomes
 - [x] All acceptance scenarios are defined
 - [x] Edge cases are identified
+- [x] Peer-level strict/non-strict validation mode has a default, bounded scope, guardrails and independently testable outcomes
 - [x] Scope is clearly bounded
 - [x] Dependencies and assumptions are identified
 

@@ -172,7 +172,9 @@ defmodule OpenDSC.Management.Resources.Peers do
   defp negotiated(%{negotiated_applications: applications}, %{state: :connected} = view) do
     with %{local: local, remote: remote, common: common} when map_size(applications) == 3 <-
            applications,
-         true <- Enum.all?([local, remote, common], &application_ids?/1) do
+         {:ok, local} <- application_ids(local),
+         {:ok, remote} <- application_ids(remote),
+         {:ok, common} <- application_ids(common) do
       {:ok,
        Map.put(view, :negotiated_applications, %{local: local, remote: remote, common: common})}
     else
@@ -183,10 +185,32 @@ defmodule OpenDSC.Management.Resources.Peers do
   defp negotiated(%{negotiated_applications: _}, _), do: {:error, :invalid_response}
   defp negotiated(_, view), do: {:ok, view}
 
-  defp application_ids?(ids) when is_list(ids),
-    do: Enum.all?(ids, &(is_integer(&1) and &1 >= 0 and &1 <= 0xFFFFFFFF))
+  defp application_ids(ids) when is_list(ids) do
+    Enum.reduce_while(ids, {:ok, []}, fn id, {:ok, acc} ->
+      case application_id(id) do
+        {:ok, id} -> {:cont, {:ok, [id | acc]}}
+        :error -> {:halt, {:error, :invalid_response}}
+      end
+    end)
+    |> case do
+      {:ok, ids} -> {:ok, Enum.reverse(ids)}
+      failure -> failure
+    end
+  end
 
-  defp application_ids?(_), do: false
+  defp application_ids(_), do: {:error, :invalid_response}
+
+  defp application_id(<<"relay">>), do: {:ok, 0xFFFFFFFF}
+  defp application_id(<<"cx">>), do: {:ok, 16_777_216}
+  defp application_id(<<"sh">>), do: {:ok, 16_777_217}
+  defp application_id(<<"s6a">>), do: {:ok, 16_777_251}
+  defp application_id(<<"s13">>), do: {:ok, 16_777_252}
+
+  defp application_id(id)
+       when is_integer(id) and id >= 0 and id <= 0xFFFFFFFF,
+       do: {:ok, id}
+
+  defp application_id(_), do: :error
 
   defp same_version(version, version), do: :ok
   defp same_version(_, _), do: {:error, :configuration_changed}

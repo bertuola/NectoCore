@@ -488,16 +488,7 @@ load_version(_, _) ->
 -ifdef(TEST).
 -doc "Install a process-independent fault/trace hook for private store tests and restore the prior hook afterward. Introduced in 0.1.0. Unreleased F10 addition.".
 with_io_test_hook(Hook, Fun) when is_function(Hook, 2), is_function(Fun, 0) ->
-    Previous = persistent_term:get(?HOOK_KEY, undefined),
-    persistent_term:put(?HOOK_KEY, Hook),
-    try
-        Fun()
-    after
-        case Previous of
-            undefined -> persistent_term:erase(?HOOK_KEY);
-            _ -> persistent_term:put(?HOOK_KEY, Previous)
-        end
-    end.
+    opendsc_test_hook:with_hook(?HOOK_KEY, Hook, Fun).
 -endif.
 
 validate_paths(Primary, StateDir, _Versions, Lkg, StateProbe, Release) ->
@@ -1805,9 +1796,9 @@ version_number(Path) -> read_version_number(Path).
 
 -ifdef(TEST).
 hook_result(Point, Version) ->
-    case persistent_term:get(?HOOK_KEY, undefined) of
+    case opendsc_test_hook:dispatch(?HOOK_KEY, [Point, Version]) of
         undefined -> continue;
-        Hook -> Hook(Point, Version)
+        Result -> Result
     end.
 
 io_step(Point, Version, Operation) ->

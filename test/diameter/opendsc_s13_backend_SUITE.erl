@@ -247,6 +247,7 @@ setup(TestCase, Mme, DiskContext) ->
         <<"peer_ids">> => [<<"mme">>],
         <<"inbound_origin_realms">> => [<<"example.net">>],
         <<"outbound_destination_realms">> => [<<"example.net">>],
+        <<"screening_mode">> => <<"enforce">>,
         <<"applications">> => Applications,
         <<"commands">> => [324],
         <<"on_reject">> => #{

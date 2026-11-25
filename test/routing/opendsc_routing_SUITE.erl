@@ -20,6 +20,8 @@
     vendor_specific_ingress/1,
     relay_ingress/1,
     malformed_s6a_live_inputs/1,
+    validation_mode_non_strict_request/1,
+    validation_mode_non_strict_answer/1,
     s6a_air_node_type/1,
     role_mapping_wire_audit/1,
     proxy_optional_drmp_removal/1,
@@ -29,6 +31,10 @@
     screening_discards_unauthorized_command/1,
     screening_denies_non_s6a_request/1,
     screening_denies_missing_policy/1,
+    screening_symmetric_topology/1,
+    screening_symmetric_guards/1,
+    screening_symmetric_retry/1,
+    screening_named_policy/1,
     failures/1,
     malformed_s6a_answer_uncorrelated/1,
     malformed_s6a_answer_no_retry/1,
@@ -58,6 +64,8 @@ all() ->
         vendor_specific_ingress,
         relay_ingress,
         malformed_s6a_live_inputs,
+        validation_mode_non_strict_request,
+        validation_mode_non_strict_answer,
         s6a_air_node_type,
         role_mapping_wire_audit,
         proxy_optional_drmp_removal,
@@ -67,6 +75,10 @@ all() ->
         screening_discards_unauthorized_command,
         screening_denies_non_s6a_request,
         screening_denies_missing_policy,
+        screening_symmetric_topology,
+        screening_symmetric_guards,
+        screening_symmetric_retry,
+        screening_named_policy,
         failures,
         malformed_s6a_answer_uncorrelated,
         malformed_s6a_answer_no_retry,
@@ -101,6 +113,10 @@ groups() ->
             screening_discards_unauthorized_command,
             screening_denies_non_s6a_request,
             screening_denies_missing_policy,
+            screening_symmetric_topology,
+            screening_symmetric_guards,
+            screening_symmetric_retry,
+            screening_named_policy,
             failures,
             concurrent,
             watchdog_suspect,
@@ -110,6 +126,13 @@ groups() ->
             connection_failover
         ]}
     ].
+
+validation_mode_for_test(validation_mode_non_strict_request, <<"mme.example.net">>) ->
+    non_strict;
+validation_mode_for_test(validation_mode_non_strict_answer, <<"hss.example.net">>) ->
+    non_strict;
+validation_mode_for_test(_, _) ->
+    undefined.
 
 init_per_group(sctp, C) ->
     case opendsc_sctp_params:available() of
@@ -226,6 +249,8 @@ init_per_testcase(TestCase, C) when
     TestCase =:= vendor_specific_ingress;
     TestCase =:= relay_ingress;
     TestCase =:= malformed_s6a_live_inputs;
+    TestCase =:= validation_mode_non_strict_request;
+    TestCase =:= validation_mode_non_strict_answer;
     TestCase =:= s6a_air_node_type;
     TestCase =:= role_mapping_wire_audit;
     TestCase =:= proxy_optional_drmp_removal;
@@ -235,6 +260,10 @@ init_per_testcase(TestCase, C) when
     TestCase =:= screening_discards_unauthorized_command;
     TestCase =:= screening_denies_non_s6a_request;
     TestCase =:= screening_denies_missing_policy;
+    TestCase =:= screening_symmetric_topology;
+    TestCase =:= screening_symmetric_guards;
+    TestCase =:= screening_symmetric_retry;
+    TestCase =:= screening_named_policy;
     TestCase =:= failures;
     TestCase =:= malformed_s6a_answer_uncorrelated;
     TestCase =:= malformed_s6a_answer_no_retry;
@@ -453,6 +482,8 @@ end_per_testcase(TestCase, _C) when
     TestCase =:= vendor_specific_ingress;
     TestCase =:= relay_ingress;
     TestCase =:= malformed_s6a_live_inputs;
+    TestCase =:= validation_mode_non_strict_request;
+    TestCase =:= validation_mode_non_strict_answer;
     TestCase =:= s6a_air_node_type;
     TestCase =:= role_mapping_wire_audit;
     TestCase =:= proxy_optional_drmp_removal;
@@ -462,6 +493,10 @@ end_per_testcase(TestCase, _C) when
     TestCase =:= screening_discards_unauthorized_command;
     TestCase =:= screening_denies_non_s6a_request;
     TestCase =:= screening_denies_missing_policy;
+    TestCase =:= screening_symmetric_topology;
+    TestCase =:= screening_symmetric_guards;
+    TestCase =:= screening_symmetric_retry;
+    TestCase =:= screening_named_policy;
     TestCase =:= failures;
     TestCase =:= malformed_s6a_answer_uncorrelated;
     TestCase =:= malformed_s6a_answer_no_retry;
@@ -1822,6 +1857,61 @@ malformed_s6a_live_inputs(C) ->
     <<Prefix:4/binary, Flags:8, Rest/binary>> = opendsc_s6a_peer:encode(Request),
     assert_live_protocol_error(MME, HSS, <<Prefix/binary, (Flags bor 16#20):8, Rest/binary>>, 3008).
 
+validation_mode_non_strict_request(C) ->
+    [MME, _SGSN, HSS] = ?config(sockets, C),
+    #{operational := #{peers := Peers}} = persistent_term:get({opendsc, config}),
+    [IngressPeer] = [Peer || Peer <- Peers, maps:get(id, Peer) =:= <<"mme.example.net">>],
+    ?assertEqual(non_strict, maps:get(validation_mode, IngressPeer)),
+    Request = opendsc_s6a_peer:request(<<"mme.example.net">>, 316, 2201, 3201, false),
+    Malformed = remove(1405, Request),
+    ok = peer_send(MME, encode(Malformed)),
+    {ok, Forward} = peer_recv(HSS, 2000),
+    ?assertEqual(316, (Forward#diameter_packet.header)#diameter_header.cmd_code),
+    ?assertEqual([], data(1405, Forward)),
+    assert_tolerated_event(request, 1405, 10415),
+    ok = peer_send(HSS, encode(opendsc_s6a_peer:answer(Forward))),
+    {ok, Returned} = peer_recv(MME, 2000),
+    ?assertEqual([<<5012:32>>], data(268, Returned)),
+    SpoofedInvalid = replace(
+        296,
+        <<"spoof.example.net">>,
+        remove(1405, opendsc_s6a_peer:request(<<"mme.example.net">>, 316, 2203, 3203, false))
+    ),
+    ok = peer_send(MME, encode(SpoofedInvalid)),
+    {ok, SpoofRejected} = peer_recv(MME, 2000),
+    ?assertEqual([<<5003:32>>], data(268, SpoofRejected)),
+    ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+    RequestWire = opendsc_s6a_peer:encode(
+        opendsc_s6a_peer:request(<<"mme.example.net">>, 316, 2202, 3202, false)
+    ),
+    <<Header:20/binary, Code:32, Flags:8, _Length:24, Rest/binary>> = RequestWire,
+    assert_live_protocol_error(MME, HSS, <<Header/binary, Code:32, Flags:8, 7:24, Rest/binary>>, 5014).
+
+validation_mode_non_strict_answer(C) ->
+    [MME, _SGSN, HSS] = ?config(sockets, C),
+    #{operational := #{peers := Peers}} = persistent_term:get({opendsc, config}),
+    [AnswerPeer] = [Peer || Peer <- Peers, maps:get(id, Peer) =:= <<"hss.example.net">>],
+    ?assertEqual(non_strict, maps:get(validation_mode, AnswerPeer)),
+    Request = opendsc_s6a_peer:request(<<"mme.example.net">>, 316, 2211, 3211, false),
+    ok = peer_send(MME, encode(Request)),
+    {ok, Forward} = peer_recv(HSS, 2000),
+    Answer = opendsc_s6a_peer:answer(Forward),
+    DuplicateResult = Answer#diameter_packet{
+        avps = Answer#diameter_packet.avps ++ [avp(268, <<2001:32>>)]
+    },
+    ok = peer_send(HSS, encode(DuplicateResult)),
+    {ok, Returned} = peer_recv(MME, 2000),
+    ?assertEqual([<<2001:32>>, <<2001:32>>], data(268, Returned)),
+    assert_tolerated_event(answer, 268, undefined),
+    ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+    InvalidRequest = remove(
+        1405, opendsc_s6a_peer:request(<<"mme.example.net">>, 316, 2212, 3212, false)
+    ),
+    ok = peer_send(MME, encode(InvalidRequest)),
+    {ok, Rejected} = peer_recv(MME, 2000),
+    ?assertEqual([<<5005:32>>], data(268, Rejected)),
+    ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)).
+
 assert_live_protocol_error(MME, HSS, Wire, ExpectedCode) ->
     ok = peer_send(MME, Wire),
     {ok, Answer} = peer_recv(MME, 2000),
@@ -2802,6 +2892,152 @@ screening_denies_non_s6a_request(_C) ->
     assert_no_forwarded_request(HSS, 100),
     assert_no_forwarded_request(SGSN, 100).
 
+screening_named_policy(C) ->
+    {Config, Peers} = get(f6_config),
+    Partner = #{
+        <<"id">> => <<"named">>,
+        <<"peer_ids">> => [maps:get(id, Peer) || Peer <- Peers],
+        <<"inbound_origin_realms">> => [<<"example.net">>],
+        <<"outbound_destination_realms">> => [<<"home.example.net">>],
+        <<"applications">> => [<<"S6a">>],
+        <<"commands">> => [
+            #{<<"application_id">> => <<"s6A">>, <<"command_code">> => <<"aIr">>}
+        ],
+        <<"screening_mode">> => <<"enforce">>,
+        <<"on_reject">> => #{<<"action">> => <<"answer">>, <<"result_code">> => 5003}
+    },
+    {ok, #{partners := Normalized}} =
+        opendsc_config_schema:validate_f12_candidates([Partner], [], Peers),
+    put(f6_config, {Config#{partners => Normalized}, Peers}),
+    [MME, SGSN, HSS] = configure(C, maps:get(routes, Config), undefined, #{}),
+    assert_relay_answer(MME, HSS, opendsc_s6a_peer:request(318, 730, 1730, false)),
+    assert_rejected(MME, opendsc_s6a_peer:request(316, 731, 1731, false), 5003),
+    assert_no_forwarded_request(HSS, 50),
+    assert_no_forwarded_request(SGSN, 50).
+
+screening_symmetric_topology(C) ->
+    [MME, SGSN, HSS] = configure(
+        C,
+        [
+            route([<<"hss.example.net">>, <<"mme.example.net">>], #{realm => <<"example.net">>})
+        ],
+        undefined,
+        #{}
+    ),
+    lists:foreach(
+        fun({Command, Hop}) ->
+            Packet = replace(
+                283,
+                <<"EXAMPLE.NET">>,
+                opendsc_s6a_peer:request(Command, Hop, Hop + 1000, false)
+            ),
+            assert_relay_answer(MME, HSS, Packet)
+        end,
+        [{316, 700}, {318, 701}]
+    ),
+    CLR = replace(
+        283,
+        <<"example.net">>,
+        replace(
+            293,
+            <<"mme.example.net">>,
+            opendsc_s6a_peer:matrix_request('CLR', <<"hss.example.net">>, 702, 1702, false)
+        )
+    ),
+    ?assertEqual(ok, opendsc_s6a_validation:validate(CLR, request)),
+    ok = peer_send(HSS, opendsc_s6a_peer:encode_matrix(CLR)),
+    {ok, Forward} = peer_recv(MME, 2000),
+    Answer = opendsc_s6a_peer:matrix_answer(Forward, 'CLA', 2001),
+    ok = peer_send(MME, opendsc_s6a_peer:encode_matrix(Answer)),
+    {ok, Returned} = peer_recv(HSS, 2000),
+    ?assertEqual([<<2001:32>>], data(268, Returned)),
+    ?assertEqual(1702, (Returned#diameter_packet.header)#diameter_header.end_to_end_id),
+    assert_no_forwarded_request(SGSN, 50).
+
+screening_symmetric_guards(C) ->
+    Routes = [route([<<"hss.example.net">>], #{realm => <<"example.net">>})],
+    [MME, SGSN, HSS] = configure(C, Routes, undefined, #{}),
+    Request = replace(283, <<"example.net">>, opendsc_s6a_peer:request(316, 710, 1710, false)),
+    lists:foreach(
+        fun({Packet, Code}) ->
+            assert_rejected(MME, Packet, Code),
+            assert_no_forwarded_request(HSS, 50),
+            assert_no_forwarded_request(SGSN, 50)
+        end,
+        [
+            {replace(296, <<"evil.example.net">>, Request), 5003},
+            {replace(283, <<"other.example.net">>, Request), 3003},
+            {remove(1, Request), 5005},
+            {add(282, <<"RELAY.EXAMPLE.NET">>, Request), 3005},
+            {add(282, <<"HSS.EXAMPLE.NET">>, Request), 3002},
+            {replace(283, <<"example.net">>, request(999, 999, 711, 1711, false)), 3002}
+        ]
+    ),
+    Snapshot = persistent_term:get({opendsc, config}),
+    _ = persistent_term:erase({opendsc, config}),
+    try
+        assert_rejected(MME, Request, 5003),
+        assert_no_forwarded_request(HSS, 50),
+        assert_no_forwarded_request(SGSN, 50)
+    after
+        persistent_term:put({opendsc, config}, Snapshot)
+    end,
+    [MNoCap, SNoCap, HNoCap] = configure(C, Routes, undefined, #{}, #{
+        <<"hss.example.net">> => [424242]
+    }),
+    assert_rejected(MNoCap, Request, 3002),
+    assert_no_forwarded_request(HNoCap, 50),
+    assert_no_forwarded_request(SNoCap, 50),
+    [M2, S2, H2] = configure(C, Routes, route([<<"sgsn.example.net">>], #{}), #{}),
+    assert_rejected(M2, Request, 5003),
+    assert_no_forwarded_request(H2, 50),
+    assert_no_forwarded_request(S2, 50).
+
+screening_symmetric_retry(C) ->
+    [MME, SGSN, HSS] = configure(
+        C,
+        [
+            route([<<"hss.example.net">>, <<"sgsn.example.net">>], #{
+                realm => <<"example.net">>, failover => #{on_timeout => true, result_codes => []}
+            })
+        ],
+        undefined,
+        #{}
+    ),
+    {Config, Peers} = get(f6_config),
+    Request = replace(283, <<"example.net">>, opendsc_s6a_peer:request(316, 720, 1720, false)),
+    ok = peer_send(MME, opendsc_s6a_peer:encode(Request)),
+    {ok, First} = peer_recv(HSS, 1000),
+    {ok, Retry} = peer_recv(SGSN, 2000),
+    assert_retry(Request, First, Retry),
+    answer_request(SGSN, MME, Retry, 720, 1720),
+    ok = peer_send(MME, opendsc_s6a_peer:encode(with_ids(Request, 721, 1721))),
+    {ok, _} = peer_recv(HSS, 1000),
+    Captured = persistent_term:get({opendsc, config}),
+    Operational = (test_manager_operational(Config, Peers))#{
+        routes => [route([<<"hss.example.net">>], #{realm => <<"other.example.net">>})]
+    },
+    {ok, Current} = opendsc_config:prepare_snapshot(
+        2,
+        Operational,
+        Config#{
+            application_modules => maps:get(application_modules, maps:get(routing, Captured))
+        },
+        Captured
+    ),
+    persistent_term:put({opendsc, config}, Current),
+    try
+        assert_answer(MME, 3002),
+        assert_no_forwarded_request(SGSN, 100)
+    after
+        persistent_term:put({opendsc, config}, Captured)
+    end,
+    ok = peer_send(MME, opendsc_s6a_peer:encode(with_ids(Request, 722, 1722))),
+    {ok, _} = peer_recv(HSS, 1000),
+    stop_test_config_manager(),
+    assert_answer(MME, 3002),
+    assert_no_forwarded_request(SGSN, 100).
+
 screening_denies_missing_policy(_C) ->
     [MME, SGSN, HSS] = get(routing_sockets),
     Snapshot = persistent_term:get({opendsc, config}),
@@ -3423,6 +3659,9 @@ route(Ids, Overrides) ->
     ).
 
 configure(C, Routes, Default, Dictionaries) ->
+    configure(C, Routes, Default, Dictionaries, #{}).
+
+configure(C, Routes, Default, Dictionaries, PeerApplications) ->
     Sockets =
         case get(routing_sockets) of
             undefined -> ?config(sockets, C);
@@ -3443,7 +3682,7 @@ configure(C, Routes, Default, Dictionaries) ->
     {ok, _} = start_service(Updated, Peers),
     start_test_config_guard(),
     New = [
-        connect(?config(routing_port, C), H, [16777251, 424242, 999])
+        connect(?config(routing_port, C), H, maps:get(H, PeerApplications, [16777251, 424242, 999]))
      || H <- [<<"mme.example.net">>, <<"sgsn.example.net">>, <<"hss.example.net">>]
     ],
     put(routing_sockets, New),
@@ -3471,7 +3710,7 @@ init_runtime_test(TestCase, C) ->
     Hosts = [<<"mme.example.net">>, <<"sgsn.example.net">>, <<"hss.example.net">>],
     Ports = maps:from_list([{H, free_port()} || H <- Hosts]),
     Port = maps:get(<<"mme.example.net">>, Ports),
-    Config = #{
+    Config0 = #{
         origin_host => <<"relay.example.net">>,
         origin_realm => <<"example.net">>,
         listen_address => {127, 0, 0, 1},
@@ -3509,19 +3748,32 @@ init_runtime_test(TestCase, C) ->
             )
         ]
     },
+    Config =
+        case TestCase of
+            screening_symmetric_topology -> Config0#{partners => []};
+            screening_symmetric_guards -> Config0#{partners => []};
+            screening_symmetric_retry -> Config0#{partners => []};
+            _ -> Config0
+        end,
     Peers = [
-        #{
-            id => H,
-            origin_host => H,
-            origin_realm => <<"example.net">>,
-            direction => inbound,
-            transport => Transport,
-            address => {127, 0, 0, 1},
-            local_address => {127, 0, 0, 1},
-            local_port => maps:get(H, Ports),
-            addresses => [{127, 0, 0, 1}],
-            local_addresses => [{127, 0, 0, 1}]
-        }
+        begin
+            Peer = #{
+                id => H,
+                origin_host => H,
+                origin_realm => <<"example.net">>,
+                direction => inbound,
+                transport => Transport,
+                address => {127, 0, 0, 1},
+                local_address => {127, 0, 0, 1},
+                local_port => maps:get(H, Ports),
+                addresses => [{127, 0, 0, 1}],
+                local_addresses => [{127, 0, 0, 1}]
+            },
+            case validation_mode_for_test(TestCase, H) of
+                undefined -> Peer;
+                Mode -> Peer#{validation_mode => Mode}
+            end
+        end
      || H <- [<<"mme.example.net">>, <<"sgsn.example.net">>, <<"hss.example.net">>]
     ],
     {ok, Lifecycle} = opendsc_lifecycle:start_link(),
@@ -3627,7 +3879,7 @@ test_manager_operational(Config, Peers) ->
          || Peer <- Peers
         ],
         routes => maps:get(routes, Config, []),
-        partners => test_partner_documents(Peers, []),
+        partners => maps:get(partners, Config, test_partner_documents(Peers, [])),
         roles => [],
         sctp_parameter_sets => #{}
     },
@@ -4118,6 +4370,36 @@ assert_validation_event(Stage, Code) ->
     ?assertEqual(Code, opendsc_log_test_helpers:field(Event, <<"result_code">>)),
     ?assertEqual(null, opendsc_log_test_helpers:field(Event, <<"destination_realm">>)),
     ?assertEqual(null, opendsc_log_test_helpers:field(Event, <<"session_id_hash">>)),
+    ?assertEqual(
+        [],
+        [
+            Marker
+         || Marker <- privacy_markers(),
+            binary:match(iolist_to_binary(Logs), Marker) =/= nomatch
+        ]
+    ).
+
+assert_tolerated_event(Stage, Code, VendorId) ->
+    {Logs, _Telemetry} = drain_observations(),
+    Events = [json:decode(Log) || Log <- Logs],
+    [Event] = [
+        E
+     || E <- Events,
+        maps:get(<<"event">>, E, undefined) =:= <<"diameter.validation.tolerated">>
+    ],
+    ?assertEqual(
+        atom_to_binary(Stage, utf8), opendsc_log_test_helpers:field(Event, <<"validation_stage">>)
+    ),
+    ?assertEqual(Code, opendsc_log_test_helpers:field(Event, <<"avp_code">>)),
+    ExpectedVendorId =
+        case VendorId of
+            undefined -> null;
+            _ -> VendorId
+        end,
+    ?assertEqual(
+        ExpectedVendorId,
+        maps:get(<<"avp_vendor_id">>, maps:get(<<"details">>, Event), null)
+    ),
     ?assertEqual(
         [],
         [

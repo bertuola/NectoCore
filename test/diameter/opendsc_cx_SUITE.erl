@@ -1552,7 +1552,7 @@ setup(TestCase, Peers, Disk) ->
         {origin_host, <<"opendsc.example.net">>},
         {origin_realm, <<"example.net">>},
         {listen_address, <<"127.0.0.1">>},
-        {listen_port, free_port(tcp)},
+        {listen_port, free_port(tcp, maps:values(Ports))},
         {peers_file, File},
         {config_state_dir, StateDir},
         {capture_directory, CaptureDir},
@@ -1747,6 +1747,7 @@ partner_document(Role, TestCase) ->
         <<"peer_ids">> => [Id],
         <<"inbound_origin_realms">> => [<<"example.net">>],
         <<"outbound_destination_realms">> => [<<"example.net">>],
+        <<"screening_mode">> => <<"enforce">>,
         <<"applications">> => Applications,
         <<"commands">> => [300, 301, 302, 303, 304, 305],
         <<"on_reject">> => Reject,
@@ -1806,6 +1807,13 @@ free_port(tcp) ->
     {ok, Port} = inet:port(Socket),
     ok = gen_tcp:close(Socket),
     Port.
+
+free_port(tcp, Excluded) ->
+    Port = free_port(tcp),
+    case lists:member(Port, Excluded) of
+        true -> free_port(tcp, Excluded);
+        false -> Port
+    end.
 
 peer_port(scscf, Peer, middleware_originates_pushes) ->
     maps:get(port, Peer);

@@ -2720,7 +2720,10 @@
             "minItems": 1,
             "uniqueItems": true,
             "items": {
-              "enum": [16777216, 16777217, 16777251, 16777252]
+              "oneOf": [
+                {"enum": [16777216, 16777217, 16777251, 16777252]},
+                {"type": "string", "minLength": 1, "maxLength": 1024}
+              ]
             }
           }
         },
@@ -2851,9 +2854,7 @@
             "maxLength": 255
           },
           "application_id": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 4294967295
+            "$ref": "#/components/schemas/ApplicationId"
           },
           "action": {
             "enum": [
@@ -3007,6 +3008,35 @@
         ],
         "additionalProperties": false
       },
+      "ApplicationId": {
+        "oneOf": [
+          {"type": "integer", "minimum": 0, "maximum": 4294967295},
+          {"type": "string", "minLength": 1, "maxLength": 1024}
+        ],
+        "description": "Unsigned ID, decimal string or case-insensitive registered application alias. Native validation resolves names and checks the numeric range. Configuration reads present registered aliases; unknown numeric IDs remain numeric."
+      },
+      "CommandCode": {
+        "oneOf": [
+          {"type": "integer", "minimum": 0, "maximum": 16777215},
+          {"type": "string", "minLength": 1, "maxLength": 1024}
+        ],
+        "description": "Unsigned code, decimal string or case-insensitive dictionary request/answer name. Native validation resolves names in the application context and rejects unknown or ambiguous scopes."
+      },
+      "CommandPermission": {
+        "oneOf": [
+          {"$ref": "#/components/schemas/CommandCode"},
+          {
+            "type": "object",
+            "properties": {
+              "application_id": {"$ref": "#/components/schemas/ApplicationId"},
+              "command_code": {"$ref": "#/components/schemas/CommandCode"}
+            },
+            "required": ["application_id", "command_code"],
+            "additionalProperties": false
+          }
+        ],
+        "description": "Named commands are application-scoped and reads present explicit named scope objects. Legacy numeric commands remain unscoped and numeric on round-trip."
+      },
       "Partner": {
         "type": "object",
         "properties": {
@@ -3042,18 +3072,22 @@
           "applications": {
             "type": "array",
             "items": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 4294967295
+              "$ref": "#/components/schemas/ApplicationId"
             }
           },
           "commands": {
             "type": "array",
             "items": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 16777215
+              "$ref": "#/components/schemas/CommandPermission"
             }
+          },
+          "screening_mode": {
+            "type": "string",
+            "enum": [
+              "enforce",
+              "allow_all"
+            ],
+            "description": "Omission infers allow-all only for equal nonempty realm scopes. Explicit enforce checks all allowlists; allow_all bypasses only application and command lists."
           },
           "on_reject": {
             "oneOf": [
@@ -3134,6 +3168,30 @@
           "id",
           "on_reject"
         ],
+        "if": {
+          "properties": {
+            "screening_mode": {
+              "const": "allow_all"
+            }
+          },
+          "required": [
+            "screening_mode"
+          ]
+        },
+        "then": {
+          "properties": {
+            "inbound_origin_realms": {
+              "minItems": 1
+            },
+            "outbound_destination_realms": {
+              "minItems": 1
+            }
+          },
+          "required": [
+            "inbound_origin_realms",
+            "outbound_destination_realms"
+          ]
+        },
         "additionalProperties": false
       },
       "ApplicationRole": {
@@ -3145,9 +3203,7 @@
             "maxLength": 255
           },
           "application_id": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 4294967295
+            "$ref": "#/components/schemas/ApplicationId"
           },
           "role": {
             "enum": [
@@ -3209,9 +3265,7 @@
             "minItems": 1,
             "uniqueItems": true,
             "items": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 4294967295
+              "$ref": "#/components/schemas/ApplicationId"
             }
           },
           "answer_timeout_ms": {

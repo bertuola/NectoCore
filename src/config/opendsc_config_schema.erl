@@ -70,8 +70,6 @@
     "| peers[].bind_device | peer_file | Linux interface or VRF device name | optional | 1 to 15 bytes, no slash or whitespace; binds every socket of the peer to the device | warm | document rejection |\n",
     "| peers[].sctp_parameters | peer_file | Nonempty string | optional | SCTP peers only; name of a sctp_parameter_sets entry or default; omitted selects the built-in default set | warm | document rejection |\n",
     "| sctp_parameter_sets | peer_file | Object of named sets | #{} | Names other than default; keys heartbeat_ms 1-3600000, path_max_retrans 1-20, assoc_max_retrans 1-40, rto_initial_ms/rto_min_ms/rto_max_ms 1-3600000 with min <= initial <= max, sack_delay_ms 1-500; omitted keys take the default set | warm | document rejection |\n",
-    "| diameter_timer_sets | peer_file | Object of named timer profiles | optional | Optional tc_ms, tw_ms, capx_timeout_ms and dpa_timeout_ms fields use existing bootstrap validation; unknown fields and invalid values reject the document | warm if referenced | document rejection |\n",
-    "| peers[].diameter_timer_set | peer_file | Profile name | optional | Must resolve in diameter_timer_sets; omitted assignment inherits bootstrap timer values | warm | document rejection |\n",
     "| routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | hot | document rejection |\n",
     "| routes[].realm | peer_file | Diameter identity | required | Case-insensitive realm key; same Application-Id may have distinct ordered match expressions | hot | document rejection |\n",
     "| routes[].peer_id | peer_file | Nonempty string | optional | Legacy alternative to peers; exact id of a retained valid peer | hot | document rejection |\n",
@@ -83,7 +81,13 @@
     "| routes[].timeout_ms | peer_file | Integer (ms) | 1000 | 100 through 5000 per peer attempt | hot | document rejection |\n",
     "| routes[].failover | peer_file | Object | #{on_timeout => false,result_codes => []} | Distinct base Result-Codes 3000 through 5999; connection failures always permit retry | hot | document rejection |\n",
     "| routes[].match | peer_file | AVP expression | optional | Exact Application-Id required; 32 nodes, depth 8, path 8; dictionary resolution is deferred to routing | hot | document rejection |\n",
-    "| default_route | peer_file | Route object | optional | Same peer, timeout and failover rules; uncapped candidate count; AVP match forbidden | hot | document rejection |\n"
+    "| default_route | peer_file | Route object | optional | Same peer, timeout and failover rules; uncapped candidate count; AVP match forbidden | hot | document rejection |\n\n",
+    "Partner screening_mode is optional: enforce checks all allowlists; allow_all\n",
+    "requires nonempty realm scopes and bypasses only application/command lists.\n",
+    "Omitted mode infers allow-all only for equal nonempty realm scopes.\n",
+    "Application IDs and command codes accept unsigned integers, decimal strings\n",
+    "and case-insensitive registered names. Named commands remain application-scoped.\n",
+    "Snapshots and durable documents use numeric identities; public exports present names.\n"
 >>.
 -doc "Validated Diameter Origin-Host identifier; callers should preserve its nominal identity. Introduced in 0.1.0. Unreleased F10 addition.".
 -opaque host() :: binary().
@@ -154,6 +158,7 @@
     cx_transit => true,
     transit_agent => true,
     advertised_applications => [0..16#FFFFFFFF, ...],
+    validation_mode := strict | non_strict,
     transport := tcp | sctp,
     address := inet:ip_address(),
     addresses := [inet:ip_address()],
@@ -206,6 +211,7 @@
 }.
 -doc "Cold endpoint/import context and source-specific managed-envelope assertions; no live state. Introduced in 0.1.0. Unreleased F10 addition.".
 -type context() :: #{
+    application_modules => #{non_neg_integer() => #{alias := atom(), dictionary := module()}},
     listener_catalogue => map(),
     legacy_inbound_listener_map => #{binary() => binary()},
     primary_identity => binary(),
@@ -234,6 +240,7 @@
     decode_operational/2,
     read_operational/2,
     validate_f12_candidates/3,
+    present_names/2,
     valid_identity/1,
     identity/1,
     diameter_host/1,
@@ -650,6 +657,7 @@ schema() ->
                 opendsc_config,
                 opendsc_registry,
                 opendsc_routing,
+                opendsc_screening,
                 opendsc_service
             ]
         ),
@@ -667,7 +675,7 @@ schema() ->
             none,
             required,
             <<"Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot">>,
-            [opendsc_config_schema, opendsc_config_store, opendsc_registry]
+            [opendsc_config_schema, opendsc_config_store, opendsc_registry, opendsc_screening]
         ),
         manager_reader(
             peer_schema(
@@ -676,7 +684,7 @@ schema() ->
                 none,
                 true,
                 <<"true enables the peer; false retires outbound attempts and inbound admission; OTP retires active transports">>,
-                [opendsc_capture, opendsc_registry, opendsc_service]
+                [opendsc_capture, opendsc_registry, opendsc_screening, opendsc_service]
             )
         ),
         manager_reader(
@@ -686,7 +694,13 @@ schema() ->
                 none,
                 required,
                 <<"inbound or outbound; unknown JSON fields reject the complete document">>,
-                [opendsc_config, opendsc_registry, opendsc_sctp_transport, opendsc_service]
+                [
+                    opendsc_config,
+                    opendsc_registry,
+                    opendsc_screening,
+                    opendsc_sctp_transport,
+                    opendsc_service
+                ]
             )
         ),
         peer_schema(
@@ -874,6 +888,7 @@ schema() ->
                 opendsc_diameter_cb,
                 opendsc_registry,
                 opendsc_routing,
+                opendsc_screening,
                 opendsc_service
             ]
         ),
@@ -888,7 +903,8 @@ schema() ->
                 opendsc_alarm_sup,
                 opendsc_config,
                 opendsc_registry,
-                opendsc_routing
+                opendsc_routing,
+                opendsc_screening
             ]
         ),
         route_schema(
@@ -902,7 +918,8 @@ schema() ->
                 opendsc_config,
                 opendsc_diameter_cb,
                 opendsc_registry,
-                opendsc_routing
+                opendsc_routing,
+                opendsc_screening
             ]
         ),
         route_schema(
@@ -932,7 +949,8 @@ schema() ->
                 opendsc_config,
                 opendsc_diameter_cb,
                 opendsc_registry,
-                opendsc_routing
+                opendsc_routing,
+                opendsc_screening
             ]
         ),
         route_schema(
@@ -981,7 +999,7 @@ schema() ->
             none,
             optional,
             <<"Same peer, timeout and failover rules; uncapped candidate count; AVP match forbidden">>,
-            [opendsc_config, opendsc_routing, opendsc_service]
+            [opendsc_config, opendsc_routing, opendsc_screening, opendsc_service]
         )
     ].
 
@@ -1030,6 +1048,11 @@ route_schema(Parameter, Type, Unit, Default, ValidValues, Readers) ->
 schema_entry(
     Parameter, Source, Type, Unit, Default, ValidValues, ChangeClass, InvalidEffect, Readers
 ) ->
+    NormalizedReaders =
+        case lists:member(Parameter, [tc_ms, tw_ms, capx_timeout_ms, dpa_timeout_ms]) of
+            true -> Readers;
+            false -> lists:delete(opendsc_config, Readers)
+        end,
     #{
         parameter => Parameter,
         source => Source,
@@ -1039,7 +1062,7 @@ schema_entry(
         valid_values => ValidValues,
         change_class => ChangeClass,
         invalid_effect => InvalidEffect,
-        readers => lists:usort([opendsc_config_schema | lists:delete(opendsc_config, Readers)])
+        readers => lists:usort([opendsc_config_schema | NormalizedReaders])
     }.
 
 -doc "Validate bootstrap values and return normalized settings; invalid settings return a structured startup error. Introduced in 0.1.0.".
@@ -1292,18 +1315,24 @@ Introduced in 0.1.0.
 validate_f12_candidates(Partners, Roles, Peers) when
     is_list(Partners), is_list(Roles), is_list(Peers)
 ->
+    validate_f12_candidates(Partners, Roles, Peers, #{});
+validate_f12_candidates(_, _, _) ->
+    rejection([#{field => document, reason => invalid_structure}]).
+
+validate_f12_candidates(Partners, Roles, Peers, Context) ->
     try
         json_value(Partners),
         json_value(Roles),
+        Modules = application_bindings(Context),
         PeerIds = maps:from_list([{maps:get(id, Peer), Peer} || Peer <- Peers]),
-        NormalizedPartners = [f12_partner(Partner, PeerIds) || Partner <- Partners],
+        NormalizedPartners = [f12_partner(Partner, PeerIds, Modules) || Partner <- Partners],
         unique_f12([maps:get(id, P) || P <- NormalizedPartners], partners, duplicate_id),
         unique_f12(
             lists:append([maps:get(peer_ids, P) || P <- NormalizedPartners]),
             partners,
             duplicate_peer
         ),
-        NormalizedRoles = [f12_role(Role) || Role <- Roles],
+        NormalizedRoles = [f12_role(Role, Modules) || Role <- Roles],
         case opendsc_roles:compile(NormalizedRoles) of
             {ok, _} -> ok;
             {error, RoleReason} -> invalid(roles, RoleReason)
@@ -1312,11 +1341,9 @@ validate_f12_candidates(Partners, Roles, Peers) when
     catch
         throw:{invalid, Key, Reason} ->
             rejection([#{field => safe_field(Key), reason => Reason}])
-    end;
-validate_f12_candidates(_, _, _) ->
-    rejection([#{field => document, reason => invalid_structure}]).
+    end.
 
-f12_partner(Partner, PeerIds) when is_map(Partner) ->
+f12_partner(Partner, PeerIds, Modules) when is_map(Partner) ->
     f12_keys(
         Partner,
         [
@@ -1326,6 +1353,7 @@ f12_partner(Partner, PeerIds) when is_map(Partner) ->
             <<"outbound_destination_realms">>,
             <<"applications">>,
             <<"commands">>,
+            <<"screening_mode">>,
             <<"on_reject">>,
             <<"remove_avps">>,
             <<"origin_node_types">>
@@ -1344,17 +1372,18 @@ f12_partner(Partner, PeerIds) when is_map(Partner) ->
     Applications = f12_list(
         maps:get(<<"applications">>, Partner, []),
         applications,
-        fun(Value) -> integer(Value, applications, 0, 16#FFFFFFFF) end
+        fun(Value) -> application_value(Value, applications, Modules) end
     ),
     Commands = f12_list(
         maps:get(<<"commands">>, Partner, []),
         commands,
-        fun(Value) -> integer(Value, commands, 0, 16#FFFFFF) end
+        fun(Value) -> command_value(Value, Applications, Modules) end
     ),
     RemovalRules = f12_removal_rules(
         maps:get(<<"remove_avps">>, Partner, []),
         Applications,
-        Commands
+        Commands,
+        Modules
     ),
     NodeTypes = f12_origin_node_types(maps:get(<<"origin_node_types">>, Partner, [])),
     lists:foreach(
@@ -1378,7 +1407,7 @@ f12_partner(Partner, PeerIds) when is_map(Partner) ->
         end,
         Ids
     ),
-    #{
+    Normalized = #{
         id => nonempty(required(<<"id">>, Partner), id),
         peer_ids => Ids,
         inbound_origin_realms => Origins,
@@ -1388,9 +1417,23 @@ f12_partner(Partner, PeerIds) when is_map(Partner) ->
         on_reject => f12_action(required(<<"on_reject">>, Partner)),
         remove_avps => RemovalRules,
         origin_node_types => NodeTypes
-    };
-f12_partner(_, _) ->
+    },
+    case maps:find(<<"screening_mode">>, Partner) of
+        error ->
+            Normalized;
+        {ok, Mode} ->
+            Normalized#{screening_mode => f12_screening_mode(Mode, Origins, Destinations)}
+    end;
+f12_partner(_, _, _) ->
     invalid(partners, invalid_structure).
+
+f12_screening_mode(<<"enforce">>, _, _) ->
+    enforce;
+f12_screening_mode(<<"allow_all">>, Origins, Destinations) ->
+    ensure(Origins =/= [] andalso Destinations =/= [], screening_mode, empty_realm_scope),
+    allow_all;
+f12_screening_mode(_, _, _) ->
+    invalid(screening_mode, invalid_mode).
 
 f12_origin_node_types(Entries) when is_list(Entries) ->
     Normalized = [
@@ -1418,8 +1461,12 @@ s6a_node_type(<<"sgsn">>, _) -> sgsn;
 s6a_node_type(<<"combined">>, _) -> combined;
 s6a_node_type(_, Key) -> invalid(Key, invalid_node_type).
 
-f12_removal_rules(Rules, Applications, Commands) when is_list(Rules) ->
-    Normalized = [f12_removal_rule(Rule) || Rule <- Rules],
+validation_mode(<<"strict">>, _) -> strict;
+validation_mode(<<"non_strict">>, _) -> non_strict;
+validation_mode(_, Key) -> invalid(Key, invalid_mode).
+
+f12_removal_rules(Rules, Applications, Commands, Modules) when is_list(Rules) ->
+    Normalized = [f12_removal_rule(Rule, Modules) || Rule <- Rules],
     unique_f12(Normalized, remove_avps, duplicate_value),
     unique_f12(
         [
@@ -1436,27 +1483,33 @@ f12_removal_rules(Rules, Applications, Commands) when is_list(Rules) ->
                 remove_avps,
                 application_not_allowed
             ),
-            ensure(lists:member(CommandCode, Commands), remove_avps, command_not_allowed)
+            ensure(
+                lists:member(CommandCode, Commands) orelse
+                    lists:member(
+                        #{application_id => ApplicationId, command_code => CommandCode}, Commands
+                    ),
+                remove_avps,
+                command_not_allowed
+            )
         end,
         Normalized
     ),
     Normalized;
-f12_removal_rules(_, _, _) ->
+f12_removal_rules(_, _, _, _) ->
     invalid(remove_avps, invalid_structure).
 
-f12_removal_rule(Rule) when is_map(Rule) ->
+f12_removal_rule(Rule, Modules) when is_map(Rule) ->
     f12_keys(
         Rule,
         [<<"application_id">>, <<"command_code">>, <<"max_depth">>, <<"path">>],
         remove_avps
     ),
-    ApplicationId = integer(
+    ApplicationId = application_value(
         required(<<"application_id">>, Rule),
         remove_avps,
-        0,
-        16#FFFFFFFF
+        Modules
     ),
-    CommandCode = integer(required(<<"command_code">>, Rule), remove_avps, 0, 16#FFFFFF),
+    CommandCode = scoped_code(required(<<"command_code">>, Rule), ApplicationId, Modules),
     MaxDepth = integer(required(<<"max_depth">>, Rule), remove_avps, 1, 8),
     Path = f12_list(
         required(<<"path">>, Rule),
@@ -1478,7 +1531,7 @@ f12_removal_rule(Rule) when is_map(Rule) ->
         max_depth => MaxDepth,
         path => Path
     };
-f12_removal_rule(_) ->
+f12_removal_rule(_, _) ->
     invalid(remove_avps, invalid_structure).
 
 f12_removal_path_segment(Segment) when is_map(Segment) ->
@@ -1521,7 +1574,7 @@ optional_drmp(Command) ->
 peer_identifier_value(Value) ->
     peer_identifier(Value, peer_ids).
 
-f12_role(Role) when is_map(Role) ->
+f12_role(Role, Modules) when is_map(Role) ->
     f12_keys(Role, [<<"realm">>, <<"application_id">>, <<"role">>], roles),
     Selected =
         case required(<<"role">>, Role) of
@@ -1531,13 +1584,246 @@ f12_role(Role) when is_map(Role) ->
         end,
     #{
         realm => realm_identity(required(<<"realm">>, Role), realm),
-        application_id => integer(
-            required(<<"application_id">>, Role), application_id, 0, 16#FFFFFFFF
+        application_id => application_value(
+            required(<<"application_id">>, Role), application_id, Modules
         ),
         role => Selected
     };
-f12_role(_) ->
+f12_role(_, _) ->
     invalid(roles, invalid_structure).
+
+application_bindings(Context) ->
+    maps:merge(
+        application_modules(maps:get(application_modules, Context, #{})),
+        #{
+            0 => #{alias => base, dictionary => diameter_gen_base_rfc6733},
+            16#FFFFFFFF => #{alias => relay, dictionary => diameter_gen_relay}
+        }
+    ).
+
+application_value(Value, <<"advertised_applications">>, Modules) when is_binary(Value) ->
+    ensure(
+        byte_size(Value) > 0 andalso byte_size(Value) =< 1024,
+        advertised_applications,
+        invalid_advertised_applications
+    ),
+    case application_matches(lower_name(Value), Modules) of
+        [Id] -> Id;
+        [] -> advertised_application_id(Value);
+        _ -> invalid(advertised_applications, ambiguous_application)
+    end;
+application_value(Value, <<"advertised_applications">>, _) ->
+    advertised_application_id(Value);
+application_value(Value, Key, Modules) ->
+    named_integer(Value, Key, 16#FFFFFFFF, fun(Name) ->
+        case application_matches(Name, Modules) of
+            [Id] -> Id;
+            [] -> invalid(Key, unknown_application);
+            _ -> invalid(Key, ambiguous_application)
+        end
+    end).
+
+application_matches(Name, Modules) ->
+    lists:usort([
+        Id
+     || {Id, #{alias := Alias}} <- maps:to_list(Modules),
+        lower_name(atom_to_binary(Alias)) =:= Name orelse
+            (Name =:= <<"s6d">> andalso Id =:= 16777251)
+    ]).
+
+command_value(Value, Applications, Modules) when is_map(Value) ->
+    f12_keys(Value, [<<"application_id">>, <<"command_code">>], commands),
+    Id = application_value(required(<<"application_id">>, Value), commands, Modules),
+    ensure(lists:member(Id, Applications), commands, application_not_allowed),
+    #{
+        application_id => Id,
+        command_code => scoped_code(required(<<"command_code">>, Value), Id, Modules)
+    };
+command_value(Value, Applications, Modules) ->
+    named_integer(Value, commands, 16#FFFFFF, fun(Name) ->
+        resolve_command(Name, Applications, Modules)
+    end).
+
+scoped_code(Value, Id, Modules) ->
+    case
+        named_integer(Value, command_code, 16#FFFFFF, fun(Name) ->
+            resolve_command(Name, [Id], Modules)
+        end)
+    of
+        #{application_id := Id, command_code := Code} -> Code;
+        Code -> Code
+    end.
+
+resolve_command(Name, Applications, Modules) ->
+    Matches = lists:usort(
+        lists:flatmap(
+            fun(Id) ->
+                case maps:find(Id, Modules) of
+                    error ->
+                        [];
+                    {ok, #{dictionary := Dictionary}} ->
+                        ensure(
+                            code:ensure_loaded(Dictionary) =:= {module, Dictionary},
+                            commands,
+                            unavailable_dictionary
+                        ),
+                        ensure(
+                            erlang:function_exported(Dictionary, dict, 0),
+                            commands,
+                            unavailable_dictionary
+                        ),
+                        Metadata = Dictionary:dict(),
+                        ensure(is_list(Metadata), commands, invalid_dictionary),
+                        Messages = proplists:get_value(messages, Metadata),
+                        ensure(is_list(Messages), commands, invalid_dictionary),
+                        [
+                            #{application_id => Id, command_code => Code}
+                         || {Message, Code, _Flags, _Application, _Avps} <- Messages,
+                            lower_name(unicode:characters_to_binary(Message)) =:= Name
+                        ]
+                end
+            end,
+            Applications
+        )
+    ),
+    case Matches of
+        [Scope] -> Scope;
+        [] -> invalid(commands, unknown_command);
+        _ -> invalid(commands, ambiguous_command)
+    end.
+
+named_integer(Value, Key, Max, Resolve) when
+    is_binary(Value),
+    byte_size(Value) > 0,
+    byte_size(Value) =< 1024
+->
+    case re:run(Value, <<"^[0-9]+$">>, [{capture, none}]) of
+        match -> integer(binary_to_integer(Value), Key, 0, Max);
+        nomatch -> Resolve(lower_name(Value))
+    end;
+named_integer(Value, Key, Max, _) ->
+    integer(Value, Key, 0, Max).
+
+lower_name(Value) ->
+    string:lowercase(Value).
+
+map_application_fields(Document, Modules, Convert) ->
+    lists:foldl(
+        fun({Key, Singles, Arrays}, Acc) ->
+            map_entries(Acc, Key, fun(Entry) ->
+                Single = lists:foldl(
+                    fun(Field, E) ->
+                        map_field(E, Field, fun(V) -> Convert(V, Field, Modules) end)
+                    end,
+                    Entry,
+                    Singles
+                ),
+                lists:foldl(
+                    fun(Field, E) ->
+                        map_field(E, Field, fun(Values) ->
+                            Reason =
+                                case Field of
+                                    <<"advertised_applications">> ->
+                                        invalid_advertised_applications;
+                                    _ ->
+                                        invalid_structure
+                                end,
+                            ensure(is_list(Values), Field, Reason),
+                            [Convert(V, Field, Modules) || V <- Values]
+                        end)
+                    end,
+                    Single,
+                    Arrays
+                )
+            end)
+        end,
+        Document,
+        [
+            {<<"peers">>, [], [<<"advertised_applications">>]},
+            {<<"routes">>, [<<"application_id">>], []},
+            {<<"roles">>, [<<"application_id">>], []},
+            {<<"partners">>, [], [<<"applications">>]},
+            {<<"backends">>, [], [<<"applications">>]}
+        ]
+    ).
+
+map_entries(Document, Key, Convert) ->
+    map_field(Document, Key, fun(Entries) ->
+        ensure(is_list(Entries), Key, invalid_structure),
+        [
+            case Entry of
+                E when is_map(E) -> Convert(E);
+                _ -> Entry
+            end
+         || Entry <- Entries
+        ]
+    end).
+
+map_field(Map, Key, Convert) ->
+    case maps:find(Key, Map) of
+        error -> Map;
+        {ok, Value} -> Map#{Key => Convert(Value)}
+    end.
+
+-doc """
+Present registered application aliases and dictionary command names in a
+validated numeric operational JSON object. Scoped commands retain their
+Application-Id; legacy unscoped commands and unknown numeric IDs stay numeric.
+Uses the caller's cold application-module context, never live peer state.
+Introduced in 0.1.0.
+""".
+-spec present_names(map(), context()) -> {ok, map()} | {error, map()}.
+present_names(Document, Context) when is_map(Document), is_map(Context) ->
+    try
+        Modules = application_bindings(Context),
+        Named = map_application_fields(Document, Modules, fun application_name/3),
+        Presented = map_entries(Named, <<"partners">>, fun(Partner) ->
+            Commands = map_field(Partner, <<"commands">>, fun(Values) ->
+                [
+                    case Value of
+                        Scope when is_map(Scope) -> present_scope(Scope, Modules);
+                        Code -> Code
+                    end
+                 || Value <- Values
+                ]
+            end),
+            map_entries(Commands, <<"remove_avps">>, fun(Scope) -> present_scope(Scope, Modules) end)
+        end),
+        {ok, Presented}
+    catch
+        throw:{invalid, Key, Reason} ->
+            rejection([#{field => safe_field(Key), reason => Reason}])
+    end;
+present_names(_, _) ->
+    rejection([#{field => document, reason => invalid_structure}]).
+
+application_name(Id, _Key, Modules) ->
+    case maps:find(Id, Modules) of
+        {ok, #{alias := Alias}} ->
+            Name = atom_to_binary(Alias),
+            case application_matches(lower_name(Name), Modules) of
+                [Id] -> Name;
+                _ -> Id
+            end;
+        error ->
+            Id
+    end.
+
+present_scope(#{<<"application_id">> := Id, <<"command_code">> := Code} = Scope, Modules) ->
+    Name =
+        case maps:find(Id, Modules) of
+            {ok, #{dictionary := Dictionary}} ->
+                case Dictionary:msg_name(Code, true) of
+                    '' -> Code;
+                    Command when is_atom(Command) -> atom_to_binary(Command)
+                end;
+            error ->
+                Code
+        end,
+    Scope#{
+        <<"application_id">> => application_name(Id, application_id, Modules),
+        <<"command_code">> => Name
+    }.
 
 f12_action(Action) when is_map(Action) ->
     case required(<<"action">>, Action) of
@@ -1748,10 +2034,15 @@ decode_peers(Data, Context) ->
     {ok, operational(), map()} | {error, map()}.
 decode(Data, Context) when is_map(Context) ->
     try
-        Root = json_object(Data),
-        validate_root(Root, Context),
-        Version = required(<<"schema_version">>, Root),
+        RawRoot = json_object(Data),
+        validate_root(RawRoot, Context),
+        Version = required(<<"schema_version">>, RawRoot),
         ensure(Version =:= 1, schema_version, unsupported_schema),
+        Root = map_application_fields(
+            RawRoot,
+            application_bindings(Context),
+            fun application_value/3
+        ),
         Peers = required(<<"peers">>, Root),
         Routes = maps:get(<<"routes">>, Root, []),
         ensure(is_list(Peers) andalso is_list(Routes), document, invalid_structure),
@@ -1773,7 +2064,7 @@ decode(Data, Context) when is_map(Context) ->
             [] ->
                 BoundPeers = bind_peers(Ps, Context, Backends),
                 Metadata = metadata(Root, Context),
-                {Partners, Roles} = f12_candidates(Root, BoundPeers),
+                {Partners, Roles} = f12_candidates(Root, BoundPeers, Context),
                 Operational = #{
                     schema_version => 1,
                     peers => BoundPeers,
@@ -1940,12 +2231,13 @@ management_candidates(Root) ->
             []
     end.
 
-f12_candidates(Root, Peers) ->
+f12_candidates(Root, Peers, Context) ->
+    Partners0 = maps:get(<<"partners">>, Root, []),
+    Roles0 = maps:get(<<"roles">>, Root, []),
+    ensure(is_list(Partners0) andalso is_list(Roles0), document, invalid_structure),
     case
         validate_f12_candidates(
-            maps:get(<<"partners">>, Root, []),
-            maps:get(<<"roles">>, Root, []),
-            Peers
+            Partners0, Roles0, Peers, Context
         )
     of
         {ok, #{partners := Partners, roles := Roles}} ->
@@ -2672,6 +2964,7 @@ peer(E, Sets, _Version) when is_map(E) ->
         <<"cx_transit">>,
         <<"transit_agent">>,
         <<"advertised_applications">>,
+        <<"validation_mode">>,
         <<"transport">>,
         <<"address">>,
         <<"addresses">>,
@@ -2729,6 +3022,8 @@ peer(E, Sets, _Version) when is_map(E) ->
         origin_realm => realm_identity(required(RealmKey, E), diameter_realm),
         direction => Direction,
         enabled => boolean(maps:get(<<"enabled">>, E, true), enabled),
+        validation_mode =>
+            validation_mode(maps:get(<<"validation_mode">>, E, <<"strict">>), validation_mode),
         transport => Transport,
         address => hd(Remote),
         addresses => Remote,
@@ -2941,7 +3236,9 @@ timer_profiles(Raw) when is_map(Raw) ->
                         (<<"tw_ms">>, Value, Out) ->
                             Out#{tw_ms => integer(Value, tw_ms, 6000, 16#FFFFFFFF)};
                         (<<"capx_timeout_ms">>, Value, Out) ->
-                            Out#{capx_timeout_ms => integer(Value, capx_timeout_ms, 1, 16#FFFFFFFF)};
+                            Out#{
+                                capx_timeout_ms => integer(Value, capx_timeout_ms, 1, 16#FFFFFFFF)
+                            };
                         (<<"dpa_timeout_ms">>, Value, Out) ->
                             Out#{dpa_timeout_ms => integer(Value, dpa_timeout_ms, 1, 16#FFFFFFFF)};
                         (_, _, Out) ->

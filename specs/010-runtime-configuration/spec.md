@@ -6,11 +6,14 @@
 
 **Created**: 2026-11-10
 
-**Status**: The peer-local revision is partially implemented; F10 acceptance
-remains open. No particular operational schema number is required by this
-specification. The current development implementation uses schema 1.
-Named Diameter timer sets in this refinement are requirements only and are
-not implemented.
+**Status**: Implementation and current Build-tier acceptance evidence for the
+peer-local schema-1 revision are recorded; formal F10 acceptance remains open
+pending maintainer sign-off. This status does not claim release publication or
+future N/N-1 compatibility evidence. The first supported F10 release uses
+explicitly versioned operational schema 1, as required by Constitution VII.
+Pre-release data is not a supported migration source. Schema-1 Diameter timer
+profiles, per-peer assignments and warm fan-out are implemented; synthetic
+acceptance evidence for SC-019/SC-020 is recorded in the implementation tasks.
 
 **Input**: User description: "Allow operational configuration (peers, routing
 table, and later policies and backends) to be changed at run time without
@@ -65,10 +68,10 @@ from last-known-good at startup. The refinement record is
   the first implementation and starts from scratch. Pre-release data and
   binaries are not supported upgrade or downgrade targets. Warm endpoint
   changes and dedicated inbound endpoints remain required.
-- Q: Must the first implementation reset its operational schema to 1? A: No.
-  The earlier schema-1 mandate is withdrawn. The implementation's current
-  choice of 1 is not a feature requirement, nor does its removal authorize
-  automatic migration or alteration of existing data.
+- Q: Must the first implementation reset its operational schema to 1? A:
+  Earlier clarification: no. **Superseded 2026-11-24 by Constitution VII**:
+  the first supported F10 release must use explicitly versioned schema 1.
+  This does not authorize migration or alteration of pre-release data.
 - Q: How is the first administrator established? A: Pre-provision an enabled
   administrator and credential record in the protected initial configuration.
   An empty authority may start but remains read-only; there is no unaudited
@@ -465,9 +468,9 @@ transactional visibility, compensation and diagnostics.
   an identified source version. Unavailable or unusable targets MUST fail
   explicitly without changing the current version.
 - **FR-016**: Operational documents MUST carry an integer `schema_version`;
-  JSON object/number syntax follows RFC 8259 sections 4 and 6. No specific
-  schema number is mandated; each release MUST document which schema numbers
-  it accepts. Unversioned documents, unsupported schema
+  the first supported F10 release MUST use schema 1, and each later release
+  MUST document which schema numbers it accepts. JSON object/number syntax
+  follows RFC 8259 sections 4 and 6. Unversioned documents, unsupported schema
   numbers and documents with obsolete development-only fields MUST be rejected
   explicitly without conversion, partial acceptance or alteration of source
   artifacts. Supported partner/role,
@@ -761,9 +764,9 @@ weaken the existing admission or routing restrictions during transitions.
   an OTP build and host with SCTP support. An unavailable required test
   prerequisite is reported as a validation gap, not a pass. Independent
   external Diameter interoperability is optional, not an acceptance gate.
-- The initial deployment has no supported predecessor or migration input.
-  Each released format is documented and becomes the compatibility baseline
-  for subsequent N/N-1 releases; no particular schema number is prescribed.
+- The initial deployment has no supported predecessor or migration input and
+  uses explicitly versioned schema 1. Each released format is documented and
+  becomes the compatibility baseline for subsequent N/N-1 releases.
 - The schema-version and compatibility impact of the optional Diameter timer
   profile fields is determined and documented during F10 planning; no
   migration or release compatibility result is presumed.

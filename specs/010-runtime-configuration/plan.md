@@ -7,19 +7,22 @@ user decisions, and the requested `opendsc_config` single-writer design.
 
 ## Approved revision: peer-local endpoints (2026-11-22)
 
-**Status: partially implemented; acceptance not validated.** This section and the
-updated [specification](spec.md), [model](data-model.md) and
+**Status: implementation and current Build-tier acceptance evidence are
+recorded; formal F10 acceptance remains open pending maintainer sign-off.**
+This section and the updated [specification](spec.md), [model](data-model.md) and
 [peer contract](contracts/peer-transitions.md) supersede earlier references
 below to a cold listener catalogue, old schemas and legacy migration.
-Historical test results and completed task records remain evidence only for
-the old topology and do not establish this revision's acceptance.
+Historical results below do not establish this revision's acceptance; use the
+current schema-1 evidence in [quickstart.md](quickstart.md). No release
+publication or future N/N-1 compatibility result is claimed.
 
 1. **Fresh schema:** Support a versioned format with required peer-local
    addresses and `local_port`; outbound 0 means ephemeral, and outbound
    `port` remains remote. No legacy import or bootstrap listener catalogue is
-   required. Reject unversioned input, unsupported schema numbers, old-only
-   fields, missing endpoints and overlapping inbound binds. A reset to schema 1
-   is not required; the present development implementation happens to use it.
+   required. The first supported F10 release uses explicitly versioned schema
+   1, as required by Constitution VII. Reject unversioned input, unsupported
+   schema numbers, old-only fields, missing endpoints and overlapping inbound
+   binds; do not migrate pre-release data.
 2. **Runtime ownership:** Change schema validation, config store/export and
    snapshot preparation, registry staging/admission and service transport
    planning to carry complete peer-local endpoints. Keep one dedicated OTP
@@ -56,17 +59,23 @@ the old topology and do not establish this revision's acceptance.
    round trips. Run pinned OTP 29.1.2 fast-tier checks; report missing SCTP
    or other unavailable prerequisites as gaps, not passes.
 
-6. **Diameter timer profiles:** Keep profile schema and compatibility impact
-   open until the implementation design is validated. The operational
-   document may define optional named profiles and peer references; effective
-   values inherit current bootstrap timers when fields or assignments are
-   omitted. Whole-candidate validation rejects unknown fields, invalid values,
-   unresolved references and in-use profile deletion. Profile fan-out is one
-   warm peer replacement set: retire old transports with old timers, start
-   replacements with candidate timers, and preserve compensation/fail-closed
-   behavior. CLI/REST presentation remains F15. Capx and OTP ownership,
-   including direction-specific Tc/Tw behavior and outgoing-DPR DPA, must be
-   tested without changing application deadlines or SCTP heartbeat/RTO.
+6. **Diameter timer profiles:** The implemented schema-1 operational document
+   supports optional named profiles and peer references. Supplied fields reuse
+   the corresponding bootstrap validation; omitted assignments and fields
+   inherit the current bootstrap values. Whole-candidate validation rejects
+   unknown fields, invalid values, unresolved references and in-use profile
+   deletion. Profile fan-out is one warm peer replacement set: retire old
+   transports with old timers, start replacements with candidate timers, and
+   preserve compensation/fail-closed behavior. CLI/REST presentation remains
+   F15. Synthetic tests cover direction-specific Tc/Tw behavior, Capx,
+   outgoing-DPR DPA, compensation, and isolation from application deadlines
+   and SCTP heartbeat/RTO.
+
+   Timer profiles are optional additions to schema 1; absence preserves
+   bootstrap behavior. The initial release has no supported predecessor, and
+   no migration, downgrade, or cross-release N/N-1 compatibility result is
+   claimed for these fields. Future releases must establish their compatibility
+   against the preserved N-1 baseline.
 
 ## Summary
 
@@ -78,23 +87,22 @@ succeed. Persist only after commit. This ordering deliberately supersedes
 the publish-before-warm shorthand in project-plan section 9.1: publishing a
 failed candidate would contradict the user's committed-only decision.
 
-**Planning result: topology blocker resolved; peer-local endpoint revision
-awaits test-first implementation and validation.** Each configured inbound
-peer owns a listen Ref, so public removal no longer affects another peer.
-The originally approved spare-endpoint catalogue and migration requirement
-are superseded as described above.
-The standalone pinned TCP/SCTP spike passes eight cases, retaining the
-negative shared-listener characterization. [Research R1](research.md#r1-shared-inbound-removal-is-a-hard-stop)
-and the [peer contract](contracts/peer-transitions.md) record the decision
-and limits of the proof. [ADR-0011](../../docs/adr/0011-f10-dedicated-inbound-listeners.md)
-is registered in ExDoc and the documentation inventory.
+**Implementation status: the schema-1 runtime configuration and peer-local
+endpoint revision are implemented; current Build-tier acceptance evidence is
+recorded in [quickstart.md](quickstart.md).** Each configured inbound peer owns
+a listen Ref, so public removal no longer affects another peer. The originally
+approved spare-endpoint catalogue and migration requirement are superseded as
+described above.
 
-The normative spec now records the fresh-deployment decision. No production
-module or pin changes are made here. Full manager admission/compensation,
-crash recovery, fatal shutdown and local loopback interoperability remain
-implementation acceptance gates; external interoperability is optional.
-A route-only result is not F10. `setup-plan.sh` reports the
-feature context as BRANCH; actual Git checkout remains `main`.
+The standalone pinned TCP/SCTP spike passes eight cases, retaining the negative
+shared-listener characterization. [Research R1](research.md#r1-shared-inbound-removal-is-a-hard-stop)
+and the [peer contract](contracts/peer-transitions.md) record the decision and
+limits of that design proof. [ADR-0011](../../docs/adr/0011-f10-dedicated-inbound-listeners.md)
+is registered in ExDoc and the documentation inventory. Formal F10 acceptance
+remains open pending maintainer sign-off. No release publication or future
+N/N-1 compatibility result is claimed; external Diameter interoperability is
+optional. `setup-plan.sh` reports the feature context as BRANCH; actual Git
+checkout remains `main`.
 
 ## Technical Context
 
@@ -139,19 +147,19 @@ no hidden fixed inbound slot count is introduced.
 
 | Principle / gate | Before research | Post-design |
 | --- | --- | --- |
-| I-II: standards and public OTP base-protocol ownership | Original shared topology failed | Dedicated endpoints approved; stock TCP/SCTP public-operation spike 8/8 |
+| I-II: standards and public OTP base-protocol ownership | Original shared topology failed | Dedicated peer-local endpoints implemented; stock TCP/SCTP ownership retained |
 | III-VI: one core application, explicit owners, no backend dependency | Pass by scope | Pass by design; config authority and lifecycle guard have distinct roles |
-| VII: one schema, snapshot, hot/warm/cold, history/rollback | Required | Fresh versioned baseline and warm endpoint assignment specified; no legacy migration required |
-| VIII-IX, XV-XVI: bounded events, two major alarms, protected data | Required | Contracts specify definitions, failure/clear rules and privacy assertions |
-| X-XIII: refined increment, test-first, coverage and docs | Pass: increment/spec exist | Test-first sequence and documentation work explicit; no acceptance claimed |
+| VII: one schema, snapshot, hot/warm/cold, history/rollback | Required | Schema-1 runtime and warm endpoint assignment implemented; no legacy migration required |
+| VIII-IX, XV-XVI: bounded events, two major alarms, protected data | Required | Definitions, failure/clear handling and privacy checks are implemented |
+| X-XIII: refined increment, test-first, coverage and docs | Pass: increment/spec exist | Current Build-tier and documentation evidence is recorded in [quickstart.md](quickstart.md); formal acceptance awaits maintainer sign-off |
 | XIV, XIX: exact runtime, governance and dependencies | Pass | Pins unchanged; no exception approved |
 | XVII: synthetic protocol verification | Required | Local synthetic-peer regressions verify runtime behavior; external evidence is optional |
-| XVIII: bounded cause-2 DPR, unaffected peers | Original shared topology failed | Topology-level DPR/DPA/no-DPA and unaffected-traffic proofs pass; production joins/fatal-stop proofs required |
+| XVIII: bounded cause-2 DPR, unaffected peers | Original shared topology failed | Production join, compensation, fatal-stop and unaffected-peer proofs are implemented; current evidence is in [quickstart.md](quickstart.md) |
 
-`B-INBOUND` is resolved by the approved alternate topology, not waived or
-declared fixed for shared listeners. Production integration still requires
-the test-first admission, quiescence, inverse-action and fatal-stop proofs
-below. An empirical private-message trick is never an unblock.
+`B-INBOUND` is resolved by the implemented peer-local topology, not waived or
+declared fixed for shared listeners. Formal F10 acceptance remains open
+pending maintainer sign-off. An empirical private-message trick is never an
+unblock.
 F9 remains independently blocked.
 
 ## Project Structure
@@ -174,9 +182,9 @@ specs/010-runtime-configuration/
 
 `tasks.md` belongs to `/speckit-tasks` and is not generated here.
 
-### Source and tests (proposed, except the passing topology spike)
+### Implemented source and test touch-points
 
-<!-- example: illustrative; planned integration points; only the lifecycle spike suite exists -->
+<!-- example: illustrative; integration points in the implemented schema-1 design -->
 ```text
 src/opendsc_config.erl                 single writer plus compatible pure facade
 src/config/opendsc_config_schema.erl   strict decoding and validation
@@ -213,7 +221,8 @@ Do not duplicate permissive and strict operational parsers.
 [research.md](research.md) records decisions, sources, rejected broker/socket
 handoff alternatives, primitive-probe results and the approved topology's
 eight-case TCP/SCTP proof. Full production lifecycle, crash and fatal-stop
-acceptance proofs have not run.
+acceptance proofs had not run at that planning checkpoint; current Build-tier
+evidence is recorded in [quickstart.md](quickstart.md).
 
 ## Phase 1 - Architecture
 
@@ -353,8 +362,10 @@ uniqueness policy; do not replace it with cluster-wide OTP election behavior.
 Keep mandatory protocol-error handling; candidate-only application requests
 must never reach a relay target or backend. Base CER/DWR/DPR remain OTP-owned.
 
-The standalone topology spike does not exercise these production gates.
-Exact-build callback-window/race proofs remain prerequisites to integration.
+The standalone topology spike does not, by itself, exercise these production
+gates. The pinned integration and callback-window/race proofs are covered by
+the current regression evidence in [quickstart.md](quickstart.md). Formal F10
+acceptance remains open pending maintainer sign-off.
 
 ### Dedicated inbound transport topology
 
@@ -449,14 +460,12 @@ threat model, README and CHANGELOG. Preserve the F1 T051 waiver.
 
 ## Post-design gate result and next phase
 
-Artifacts are updated; **the topology design gate passes and task generation
-may proceed**. Dynamic peer definition add/edit/remove is part of F10's core
-API implementation, not deferred to management F15. No manager, production
-runtime API, new pin, branch, commit or deployment is produced here.
-A later `/speckit-tasks` must retain the passing spike and put schema,
-production admission/compensation, quiescence and fatal-stop test authoring
-before dependent integration. Missing evidence remains a STOP at its
-corresponding production path, not permission to bypass it.
+The topology design gate and task generation are complete. Implementation
+tasks and convergence reconciliations are complete; current Build-tier
+evidence is recorded in [quickstart.md](quickstart.md). Dynamic peer definition
+add/edit/remove is part of F10's core API, not deferred to management F15.
+Formal F10 acceptance remains open pending maintainer sign-off. No release
+publication or future N/N-1 compatibility result is claimed.
 
 ## Complexity Tracking
 

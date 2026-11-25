@@ -62,22 +62,24 @@
 -define(ATTEMPT_KEY, {?MODULE, test_attempt}).
 
 -doc "Test-build-only: install a hook that may defer registry peer-up for an owner and its configured peer ID. Introduced in 0.1.0. Unreleased F10 addition.".
--spec test_peer_up(fun((pid(), binary() | undefined) -> continue | defer | term())) -> ok.
+-spec test_peer_up(undefined | fun((pid(), binary() | undefined) -> continue | defer | term())) ->
+    ok.
+test_peer_up(undefined) ->
+    opendsc_test_hook:clear(?PEER_UP_KEY);
 test_peer_up(Hook) when is_function(Hook, 2) ->
-    persistent_term:put(?PEER_UP_KEY, Hook).
+    opendsc_test_hook:install(?PEER_UP_KEY, Hook).
 
 -doc "Test-build-only: hold a request before selecting a relay attempt to test snapshot/revision pinning across configuration commits. undefined removes the hook. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec test_attempt(undefined | fun(([binary()], map()) -> term())) -> ok.
 test_attempt(undefined) ->
-    _ = persistent_term:erase(?ATTEMPT_KEY),
-    ok;
+    opendsc_test_hook:clear(?ATTEMPT_KEY);
 test_attempt(Hook) when is_function(Hook, 2) ->
-    persistent_term:put(?ATTEMPT_KEY, Hook).
+    opendsc_test_hook:install(?ATTEMPT_KEY, Hook).
 
 attempt_gate(Tried, Context) ->
-    case persistent_term:get(?ATTEMPT_KEY, undefined) of
+    case opendsc_test_hook:dispatch(?ATTEMPT_KEY, [Tried, Context]) of
         undefined -> continue;
-        Hook -> Hook(Tried, Context)
+        Result -> Result
     end.
 
 -doc "Test-build-only: select a backend by case-insensitive local identity and Application-Id. Introduced in 0.1.0.".
@@ -101,15 +103,16 @@ test_relay_protocol_errors(Errors, Dictionary, Role) ->
     relay_protocol_errors(Errors, Dictionary, Role).
 
 peer_up_gate(Owner) ->
-    case persistent_term:get(?PEER_UP_KEY, undefined) of
+    case
+        opendsc_test_hook:dispatch(
+            ?PEER_UP_KEY,
+            [Owner, maps:get(peer_id, opendsc_registry:routing_context(Owner), undefined)]
+        )
+    of
         undefined ->
             continue;
-        Hook ->
-            PeerId = maps:get(peer_id, opendsc_registry:routing_context(Owner), undefined),
-            case Hook(Owner, PeerId) of
-                defer -> defer;
-                _ -> continue
-            end
+        defer -> defer;
+        _ -> continue
     end.
 -else.
 peer_up_gate(_Owner) -> continue.
@@ -637,13 +640,30 @@ handle_admitted_request(
 ) ->
     Captured = captured_routes(CallbackState),
     NodeType = request_node_type(Packet, Owner, Captured),
+    ValidationMode = request_validation_mode(Packet, Owner, Captured),
     Role = request_validation_role(Packet, H, Captured),
     Validation = opendsc_trace:with_span(
         <<"opendsc.validation">>,
         #{<<"stage">> => validation},
         fun(_) -> validate_application_request(Packet, H, NodeType, Captured, Role) end
     ),
-    case Validation of
+    ValidationResult =
+        case Validation of
+            {error, ToleratedCode, ToleratedFailedAvp} = ValidationError
+                when ValidationMode =:= non_strict,
+                     H#diameter_header.application_id =:= 16777251
+            ->
+            case tolerable_s6a_finding(Packet, ToleratedCode, ToleratedFailedAvp) of
+                true ->
+                    emit_validation_tolerated(Owner, request, ToleratedFailedAvp),
+                    ok;
+                false ->
+                    ValidationError
+            end;
+            _ ->
+                Validation
+        end,
+    case ValidationResult of
         ok ->
             {Routes, _, _, _, _, _} = Captured,
             Dictionary = request_dictionary(H#diameter_header.application_id, Routes),
@@ -721,6 +741,29 @@ request_validation_role(Packet, Header, {_, _, Roles, _, _, _}) ->
         _ ->
             proxy
     end.
+
+request_validation_mode(Packet, Owner, {_, Revisions, _, _, Peers, _Backends}) ->
+    PeerId = maps:get(peer_id, opendsc_registry:routing_context(Owner), undefined),
+    case {ingress_allowed(Owner, Revisions), opendsc_routing:envelope(Packet)} of
+        {true, {ok, #{origin := Origin}}} ->
+            case [
+                maps:get(validation_mode, Peer, strict)
+             || #{id := Id, origin_host := Host} = Peer <- Peers,
+                Id =:= PeerId,
+                opendsc_routing:identity_key(Host) =:= opendsc_routing:identity_key(Origin)
+            ] of
+                [Mode] -> Mode;
+                [] -> strict
+            end;
+        _ ->
+            strict
+    end.
+
+peer_validation_modes(Peers) ->
+    maps:from_list([
+        {maps:get(id, Peer), maps:get(validation_mode, Peer, strict)}
+     || Peer <- Peers
+    ]).
 
 relay_protocol_errors(Errors, opendsc_sh_r19, relay) ->
     [Error || Error <- Errors, not opendsc_sh_validation:relay_ignorable_error(Error)];
@@ -888,6 +931,26 @@ emit_validation_failure(Owner, Stage, Code, _) ->
         validation_stage => Stage,
         result_code => Code
     }).
+
+emit_validation_tolerated(Owner, Stage, #diameter_avp{code = AvpCode} = Avp) ->
+    Fields0 = #{validation_stage => Stage, avp_code => AvpCode},
+    Fields =
+        case Avp#diameter_avp.vendor_id of
+            VendorId when is_integer(VendorId) -> Fields0#{avp_vendor_id => VendorId};
+            _ -> Fields0
+        end,
+    ok = opendsc_registry:routing_event(Owner, <<"diameter.validation.tolerated">>, Fields);
+emit_validation_tolerated(Owner, Stage, _) ->
+    ok = opendsc_registry:routing_event(Owner, <<"diameter.validation.tolerated">>, #{
+        validation_stage => Stage
+    }).
+
+tolerable_s6a_finding(#diameter_packet{}, Code, #diameter_avp{}) when
+    Code =:= 5004; Code =:= 5005; Code =:= 5008; Code =:= 5009
+->
+    true;
+tolerable_s6a_finding(_, _, _) ->
+    false.
 
 ingress_supports_application(Owner, ApplicationId) ->
     Context = opendsc_registry:routing_context(Owner),
@@ -1154,7 +1217,9 @@ route_request(
                                                         Revisions,
                                                         Application,
                                                         Dictionary,
-                                                        is_cx_push(H, Routes) orelse
+                                                        peer_validation_modes(Peers),
+                                                        is_map(Revisions) orelse
+                                                            is_cx_push(H, Routes) orelse
                                                             is_sh_pnr(H, Routes),
                                                         maps:get(origin_realm, Envelope),
                                                         RequestRef
@@ -1690,6 +1755,7 @@ forward(
     Revisions,
     Application,
     Dictionary,
+    PeerValidationModes,
     ReauthorizeAttempt,
     OriginRealm,
     RequestRef
@@ -1698,6 +1764,7 @@ forward(
     Context = #{
         application => Application,
         application_dictionary => Dictionary,
+        peer_validation_modes => PeerValidationModes,
         reauthorize_attempt => ReauthorizeAttempt,
         ingress_origin_realm => OriginRealm,
         hosted_service => true,
@@ -1997,7 +2064,13 @@ attempt(Service, Request, [Pool | Rest], Context, Tried, First, Trigger) ->
                 route_peer_id => Id, route_tier => maps:get(tier, Pool), priority => Priority
             },
             CxRetryT = maps:get(cx_retry_t, Context, false) orelse transport_retry(Trigger),
-            C = Context#{selected => {PeerOwner, Id}, fields => Fields, cx_retry_t => CxRetryT},
+            C = Context#{
+                selected => {PeerOwner, Id},
+                validation_mode =>
+                    maps:get(Id, maps:get(peer_validation_modes, Context, #{}), strict),
+                fields => Fields,
+                cx_retry_t => CxRetryT
+            },
             emit_attempt_event(C, <<"diameter.routing.selected">>, Fields),
             case Trigger of
                 none ->
@@ -2038,7 +2111,7 @@ attempt(Service, Request, [Pool | Rest], Context, Tried, First, Trigger) ->
             Result = opendsc_trace:with_span(
                 <<"opendsc.proxy">>,
                 #{<<"stage">> => proxy},
-                fun(_) -> validate_application_answer(Result0, Context, Request) end
+                fun(_) -> validate_application_answer(Result0, C, Request) end
             ),
             case retry_trigger(Result, Pool) of
                 none ->
@@ -2138,8 +2211,7 @@ backend_request(
                             Context = #{
                                 application => Application,
                                 application_dictionary => Dictionary,
-                                reauthorize_attempt =>
-                                    is_cx_push(Header, Routes) orelse is_sh_pnr(Header, Routes),
+                                reauthorize_attempt => is_map(Revisions),
                                 hosted_service => true,
                                 ingress => undefined,
                                 role => relay,
@@ -2227,7 +2299,7 @@ validate_application_answer(
         }
     of
         {16777251, _, _} ->
-            validate_s6a_answer(Answer, Request);
+            validate_s6a_answer(Answer, Request, Context);
         {16777252, _, _} ->
             validate_s13_answer(Answer);
         {16777255, _, _} ->
@@ -2283,16 +2355,32 @@ validate_application_answer(Result, _, _) ->
 
 validate_s6a_answer(
     #diameter_packet{} = Answer,
-    [#diameter_header{} = Header | Avps]
+    [#diameter_header{} = Header | Avps],
+    Context
 ) ->
     Request = #diameter_packet{header = Header, avps = Avps},
     case opendsc_s6a_validation:validate_answer(Answer, Request) of
         ok ->
             Answer;
         {error, #{result_code := Code} = Error} ->
-            {error, {malformed_s6a_answer, Code, maps:get(failed_avp, Error, undefined)}}
+            FailedAvp = maps:get(failed_avp, Error, undefined),
+            case
+                maps:get(validation_mode, Context, strict) =:= non_strict andalso
+                    tolerable_s6a_finding(Answer, Code, FailedAvp)
+            of
+                true ->
+                    case maps:get(selected, Context, undefined) of
+                        {Owner, _PeerId} ->
+                            emit_validation_tolerated(Owner, answer, FailedAvp);
+                        _ ->
+                            ok
+                    end,
+                    Answer;
+                false ->
+                    {error, {malformed_s6a_answer, Code, FailedAvp}}
+            end
     end;
-validate_s6a_answer(Result, _) ->
+validate_s6a_answer(Result, _, _) ->
     Result.
 
 validate_s13_answer(#diameter_packet{} = Answer) ->

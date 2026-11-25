@@ -464,6 +464,7 @@ init_service(C, Peers, PeerRevisions, Backends, ChangeId, Specs, Services) ->
                                 ListenerId =/= undefined
                             ]),
                             {ok, #{
+                                state_version => 1,
                                 config => C,
                                 backends => Backends,
                                 services => Services,
@@ -791,8 +792,13 @@ terminate(_, S) ->
     end,
     unsubscribe_services(),
     ok.
--doc "Preserve service state across a code change. This is the gen_server callback. Introduced in 0.1.0.".
-code_change(_, S, _) -> {ok, S}.
+-doc "Preserve compatible service state and convert the initial unversioned shape. Introduced in 0.1.0.".
+code_change(_OldVersion, #{state_version := 1} = State, _Extra) ->
+    {ok, State};
+code_change(_OldVersion, #{state_version := Version}, _Extra) ->
+    {error, {unsupported_state_version, Version}};
+code_change(_OldVersion, State, _Extra) ->
+    {ok, State#{state_version => 1}}.
 
 ensure_deadline(#{deadline := _} = S) ->
     S;
@@ -1013,11 +1019,16 @@ effective_timer_config(C, Config) ->
             false -> #{}
         end,
     Profile =
-        case maps:find(diameter_timer_set, Peer) of
-            {ok, Name} ->
-                maps:get(Name, maps:get(diameter_timer_sets, C, #{}), #{});
+        case maps:find(diameter_timer_values, Peer) of
+            {ok, Values} ->
+                Values;
             error ->
-                #{}
+                case maps:find(diameter_timer_set, Peer) of
+                    {ok, Name} ->
+                        maps:get(Name, maps:get(diameter_timer_sets, C, #{}), #{});
+                    error ->
+                        #{}
+                end
         end,
     C#{
         tc_ms => maps:get(tc_ms, Profile, maps:get(tc_ms, C)),
@@ -1028,19 +1039,31 @@ effective_timer_config(C, Config) ->
         dpa_timeout_ms => maps:get(dpa_timeout_ms, Profile, maps:get(dpa_timeout_ms, C))
     }.
 
+peer_with_timer_values(#{diameter_timer_values := _} = Peer, _Config) ->
+    Peer;
+peer_with_timer_values(Peer, Config) ->
+    Effective = effective_timer_config(Config, [{opendsc_peer, Peer}]),
+    Peer#{
+        diameter_timer_values => maps:with(
+            [tc_ms, tw_ms, capx_timeout_ms, dpa_timeout_ms], Effective
+        )
+    }.
+
 add_one({Service, Type, Module, Config}, C, Deadline) ->
     {StartModule, StartConfig} = start_transport(Module, Config),
     EffectiveC = effective_timer_config(C, Config),
-    Opts = [
-        {transport_module, StartModule},
-        {transport_config, StartConfig},
-        {connect_timer, maps:get(tc_ms, EffectiveC)},
-        {watchdog_timer, maps:get(tw_ms, EffectiveC)},
-        {capx_timeout, maps:get(capx_timeout_ms, EffectiveC)},
-        {dpa_timeout, maps:get(dpa_timeout_ms, EffectiveC)},
-        {disconnect_cb, {opendsc_diameter_cb, disconnect, [maps:get(dpa_timeout_ms, EffectiveC)]}},
-        {capabilities_cb, {opendsc_diameter_cb, capabilities, []}}
-    ] ++ capability_options(Service, Config),
+    Opts =
+        [
+            {transport_module, StartModule},
+            {transport_config, StartConfig},
+            {connect_timer, maps:get(tc_ms, EffectiveC)},
+            {watchdog_timer, maps:get(tw_ms, EffectiveC)},
+            {capx_timeout, maps:get(capx_timeout_ms, EffectiveC)},
+            {dpa_timeout, maps:get(dpa_timeout_ms, EffectiveC)},
+            {disconnect_cb,
+                {opendsc_diameter_cb, disconnect, [maps:get(dpa_timeout_ms, EffectiveC)]}},
+            {capabilities_cb, {opendsc_diameter_cb, capabilities, []}}
+        ] ++ capability_options(Service, Config),
     Type =:= listen andalso (ok = opendsc_registry:prepare_listener()),
     Result =
         try diameter:add_transport(Service, {Type, Opts}) of
@@ -1230,7 +1253,10 @@ refresh_listeners(S) ->
     }.
 
 transport_plan(C, Peers, PeerRevisions, ChangeId, Services) ->
-    ActivePeers = [Peer || Peer <- Peers, maps:get(enabled, Peer, true)],
+    ActivePeers = [
+        peer_with_timer_values(Peer, C)
+     || Peer <- Peers, maps:get(enabled, Peer, true)
+    ],
     case {missing_peer_revisions(Peers, PeerRevisions), unbound_advertised(ActivePeers, C)} of
         {_, [Application | _]} ->
             {error, {unsupported_advertised_application, Application}};

@@ -333,6 +333,10 @@ screening_event_privacy_and_fields_test() ->
                 #{validation_stage => request, avp_code => 1405, avp_vendor_id => 10415}, #{
                     validation_stage => request, avp_code => 1405, avp_vendor_id => 10415
                 }},
+            {<<"diameter.validation.tolerated">>,
+                #{validation_stage => request, avp_code => 1405, avp_vendor_id => 10415}, #{
+                    validation_stage => request, avp_code => 1405, avp_vendor_id => 10415
+                }},
             {<<"diameter.policy.modified">>,
                 #{
                     partner_id => <<"partner-a">>,
@@ -722,6 +726,7 @@ expected_events() ->
         <<"diameter.screening.rejected">>,
         <<"diameter.screening.spoofed">>,
         <<"diameter.validation.failed">>,
+        <<"diameter.validation.tolerated">>,
         <<"diameter.policy.modified">>,
         <<"diameter.routing.failover">>,
         <<"diameter.routing.forwarded">>,

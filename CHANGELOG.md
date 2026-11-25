@@ -16,6 +16,17 @@ increment is planned to increase the minor version.
   MME-only serving-node enforcement, separate F21 follow-up routing, and
   subscriber/topology privacy redaction. Focused EUnit and Common Test suites
   pass; dependency and Linux/release acceptance gates remain open.
+- F12 finite symmetric-topology screening defaults and explicit `enforce` /
+  `allow_all` modes. Application IDs and command codes accept unsigned
+  numbers, decimal strings and case-insensitive registered names; named
+  commands remain application-scoped. Native exports and CLI/REST
+  configuration reads present names while durable identities stay numeric.
+  Every generation-bound attempt rechecks current ingress/egress policy.
+  Per-peer S6a/S6d validation modes also default to `strict`; `non_strict`
+  logs and permits only safely decoded application-validator findings from
+  that peer, while preserving protocol and routing guards. Mode changes use
+  warm peer revisions and existing apply/rollback. Upgrade class: rolling
+  restart; broader F12 conditional audit and acceptance remain open.
 - Optional management authentication (spec 030): new `auth` setting /
   `OPENDSC_MANAGEMENT_AUTH`, default `none`. Tokenless requests run viewer
   reads as an anonymous viewer without audit, and startup no longer requires
@@ -64,9 +75,10 @@ increment is planned to increase the minor version.
   independent-stack interoperability was not run and does not gate F13.
   F13 is not accepted.
 - F12 screening and role-selection work in progress: schema-3 partner policies,
-  callback screening, and independent realm/Application-Id role selection are
-  implemented locally. The production S6a/S6d dictionary remains unregistered
-  pending decode and standards-value gates; proxy validation and acceptance
+  callback screening, independent realm/Application-Id role selection and
+  peer-scoped strict/non-strict S6a/S6d validation disposition are implemented
+  locally. The production S6a/S6d dictionary remains unregistered pending
+  decode and standards-value gates; broader proxy validation and acceptance
   are incomplete.
 - F11 operational lifecycle implementation in progress: local liveness and
   readiness API, `Type=notify` systemd unit, bounded request draining,
@@ -78,11 +90,15 @@ increment is planned to increase the minor version.
   local Erlang API, immutable request snapshots, schema-1 peer-local endpoints,
   protected history and startup recovery. Authenticated audited apply/update/
   rollback commands, warm reconciliation, persistence retry and management
-  peer-local projections have focused passing regressions. Full integration,
-  recovery and repository acceptance remain open. This initial schema has no
-  supported predecessor or migration; future releases must test N/N-1 upgrade
-  and downgrade. The intended release artifact and pending identifier are
-  recorded in the F10 validation guide. Upgrade class: rolling restart.
+  peer-local projections have focused passing regressions. Optional named
+  Diameter timer profiles and per-peer assignments are implemented in schema 1;
+  omitted values inherit bootstrap timers, and synthetic tests cover warm
+  fan-out, timer semantics and compensation. Full integration, recovery and
+  repository acceptance remain open. This initial schema has no supported
+  predecessor or migration; no timer-profile N/N-1 or downgrade compatibility
+  is claimed. Future releases must test compatibility against the preserved
+  baseline. The intended release artifact and pending identifier are recorded
+  in the F10 validation guide. Upgrade class: rolling restart.
 - F7 placeholder-only canonical report, reusable report template, fail-closed
   evidence foundations, local lifecycle, and six mandatory subset scenario
   paths. Synthetic checks are not independent acceptance. The full scenario

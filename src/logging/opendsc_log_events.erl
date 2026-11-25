@@ -583,6 +583,16 @@ events() ->
             ]
         ),
         definition(
+            <<"diameter.validation.tolerated">>,
+            <<"A safely decoded S6a/S6d validation finding was tolerated for a peer.">>,
+            warning,
+            [
+                {validation_stage, <<"Bounded request or answer validation stage.">>},
+                {avp_code, <<"Offending AVP code, when available.">>},
+                {avp_vendor_id, <<"Offending AVP vendor identifier, when available.">>}
+            ]
+        ),
+        definition(
             <<"diameter.policy.modified">>,
             <<"A configured proxy policy removed an AVP.">>,
             debug,
@@ -1040,6 +1050,7 @@ level(<<"diameter.policy.modified">>, _) -> debug;
 level(<<"diameter.screening.rejected">>, _) -> warning;
 level(<<"diameter.screening.spoofed">>, _) -> warning;
 level(<<"diameter.validation.failed">>, _) -> warning;
+level(<<"diameter.validation.tolerated">>, _) -> warning;
 level(<<"diameter.routing.failover">>, _) -> info;
 level(<<"alarm.raised">>, _) -> warning;
 level(<<"alarm.changed">>, _) -> warning;

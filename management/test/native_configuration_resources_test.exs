@@ -141,20 +141,36 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
           document
       end
 
+    document =
+      if context[:named_configuration],
+        do: Map.merge(document, named_configuration()),
+        else: document
+
     File.write!(primary, JSON.encode!(document))
 
     File.chmod!(primary, 0o600)
 
+    bootstrap_options = %{
+      origin_host: "opendsc.example.net",
+      origin_realm: "example.net",
+      listen_address: "127.0.0.1",
+      peers_file: String.to_charlist(primary),
+      config_state_dir: String.to_charlist(state),
+      capture_directory: String.to_charlist(capture),
+      capture_storage_quota_bytes: 1_048_576
+    }
+
+    bootstrap_options =
+      if context[:alias_collision] do
+        Map.put(bootstrap_options, :application_modules, %{
+          16_777_251 => %{alias: :base, dictionary: :opendsc_s6a_r19}
+        })
+      else
+        bootstrap_options
+      end
+
     {:ok, bootstrap} =
-      :opendsc_config.bootstrap(%{
-        origin_host: "opendsc.example.net",
-        origin_realm: "example.net",
-        listen_address: "127.0.0.1",
-        peers_file: String.to_charlist(primary),
-        config_state_dir: String.to_charlist(state),
-        capture_directory: String.to_charlist(capture),
-        capture_storage_quota_bytes: 1_048_576
-      })
+      :opendsc_config.bootstrap(bootstrap_options)
 
     {:ok, store} =
       :opendsc_config_store.prepare(%{
@@ -238,6 +254,76 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
     refute response.resp_body =~ "management_users"
     refute response.resp_body =~ "token_digest"
     refute response.resp_body =~ token
+  end
+
+  @tag :named_configuration
+  test "REST and CLI configuration views present names without rewriting numeric history",
+       %{
+         token: token,
+         version: version
+       } = context do
+    version_path = Path.join(context.state, "versions/1.json")
+    stored_before = File.read!(version_path)
+    history_before = :opendsc_config.history()
+
+    response = request(:get, "/v1/configuration/versions/#{version}", token)
+    assert response.status == 200
+    rest_result = JSON.decode!(response.resp_body)
+    configuration = rest_result["configuration"]
+    [partner] = configuration["partners"]
+    assert partner["applications"] == ["s6a", 4_294_967_294]
+
+    assert partner["commands"] == [
+             %{"application_id" => "s6a", "command_code" => "ULR"},
+             321,
+             %{"application_id" => "s6a", "command_code" => 16_777_215}
+           ]
+
+    assert [%{"application_id" => "s6a"}] = configuration["roles"]
+
+    assert {0, cli_output, ""} =
+             OpenDSC.Management.CLI.run(
+               https(context) ++ ["config", "view", Integer.to_string(version)],
+               environment_token: token
+             )
+
+    cli_result = cli_output |> IO.iodata_to_binary() |> JSON.decode!()
+    assert cli_result["configuration"] == configuration
+    assert File.read!(version_path) == stored_before
+    assert :opendsc_config.history() == history_before
+  end
+
+  @tag :named_configuration
+  @tag :alias_collision
+  test "colliding application aliases stay numeric in REST and CLI views",
+       %{
+         token: token,
+         version: version
+       } = context do
+    response = request(:get, "/v1/configuration/versions/#{version}", token)
+    assert response.status == 200
+    configuration = JSON.decode!(response.resp_body)["configuration"]
+    [partner] = configuration["partners"]
+    assert partner["applications"] == [16_777_251, 4_294_967_294]
+
+    assert [%{"application_id" => 16_777_251, "command_code" => "ULR"} | _] =
+             partner["commands"]
+
+    assert [%{"application_id" => 16_777_251}] = configuration["roles"]
+
+    assert {0, cli_output, ""} =
+             OpenDSC.Management.CLI.run(
+               https(context) ++ ["config", "view", Integer.to_string(version)],
+               environment_token: token
+             )
+
+    cli_configuration =
+      cli_output
+      |> IO.iodata_to_binary()
+      |> JSON.decode!()
+      |> Map.fetch!("configuration")
+
+    assert cli_configuration == configuration
   end
 
   @tag :sctp_peer
@@ -1100,6 +1186,34 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
       "local_port" => 0,
       "port" => 3868,
       "enabled" => false
+    }
+  end
+
+  defp named_configuration do
+    %{
+      partners: [
+        %{
+          "id" => "named",
+          "peer_ids" => [],
+          "inbound_origin_realms" => ["partner.example"],
+          "outbound_destination_realms" => ["home.example"],
+          "applications" => [16_777_251, 4_294_967_294],
+          "commands" => [
+            %{"application_id" => 16_777_251, "command_code" => 316},
+            321,
+            %{"application_id" => 16_777_251, "command_code" => 16_777_215}
+          ],
+          "screening_mode" => "enforce",
+          "on_reject" => %{"action" => "answer", "result_code" => 5003}
+        }
+      ],
+      roles: [
+        %{
+          "realm" => "home.example",
+          "application_id" => 16_777_251,
+          "role" => "proxy"
+        }
+      ]
     }
   end
 

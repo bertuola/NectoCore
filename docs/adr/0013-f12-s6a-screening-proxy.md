@@ -2,9 +2,10 @@
 
 ## Status
 
-Accepted implementation direction on 2026-11-14; F12 implementation and
-acceptance remain in progress. The production S6a/S6d dictionary is registered,
-but incomplete standards validation and acceptance gates still block release.
+Accepted implementation direction on 2026-11-14; the peer-level validation
+mode refinement was selected on 2026-11-24. F12 implementation and acceptance
+remain in progress. The production S6a/S6d dictionary is registered, but
+incomplete standards validation and acceptance gates still block release.
 
 ## Context
 
@@ -47,6 +48,13 @@ the existing F11 drain deadline for a silent peer.
   decoding, while treating incomplete enum and conditional validation as
   release blockers. Do not substitute the test-only S6a dictionary or infer
   values from an unverified draft.
+- Give each configured peer an optional S6a/S6d `validation_mode`, defaulting
+  to `strict`. `non_strict` still runs application validation but logs and may
+  continue safely decoded validator-rejected requests or correlated answers
+  received from that peer. Capture the setting with the request generation;
+  never relax decoding, correlation, admission, partner screening, route
+  eligibility or loop protection. This is an explicit interoperability
+  exception, not standards compliance.
 
 ## Consequences
 
@@ -54,6 +62,7 @@ The role-selection and screening path is integrated with the registered
 production decoder, but current loopbacks do not establish full S6a/S6d
 validation. Missing policy remains deny-by-default. Complete conditional and
 enumerated-value validation, F7 interoperability and ordered acceptance remain
-release gates. See the
+release gates. The peer-level `non_strict` mode is specified but not yet
+implemented; it must not be used as evidence of protocol conformance. See the
 F12 research record at `specs/012-s6a-proxy-screening/research.md` and the
 [threat model](../security/threat-model.md).

@@ -22,7 +22,7 @@ as clean. The roadmap
 plans three roles, selectable per Diameter application and realm:
 
 - **Relay agent**: F1 exchanges capabilities and maintains peers; F3 adds realm routes to an eligible admitted peer. F6 adds typed decoding only for configured AVP rules, without rewriting payloads. F10 adds a local runtime configuration API, pending acceptance.
-- **Proxy agent (DRA / DEA)**: F12 screening and independent role-selection work is in progress; production S6a/S6d validation and proxy operation are not enabled. F12 specifies topology-derived allow-all only for finite, nonempty, symmetric realm relationships; asymmetric, empty, missing or unbounded topology remains default-deny unless an explicit partner-scoped override applies. It also specifies named Application-Ids and S6a/S6d commands while retaining numeric compatibility. GSMA IR.88 border functions and PCRF session binding are not implemented.
+- **Proxy agent (DRA / DEA)**: F12 screening, role selection and peer-scoped validation-mode work is in progress. Per-peer strict/non-strict configuration and S6a/S6d request/answer disposition are implemented locally, but the production dictionary, broader standards-validation gates and proxy acceptance remain open, so production proxy operation is not enabled. F12 specifies topology-derived allow-all only for finite, nonempty, symmetric realm relationships; asymmetric, empty, missing or unbounded topology remains default-deny unless an explicit partner-scoped override applies. Named Application-Ids and S6a/S6d commands retain numeric compatibility. `non_strict` logs and permits only safely decoded application-validator findings from that peer; it is an interoperability exception, not a standards-compliance claim. GSMA IR.88 border functions and PCRF session binding are not implemented.
 - **Edge middleware**: in-node backend delivery is in progress under F13; feature acceptance and independent interoperability remain open.
 
 Planned interfaces, in implementation order: S6a/S6d, S13/S13', Cx, Sh, SLg, SLh, Gy/Ro, SWx/S6b/SWm/SWd and Gx/Rx/S9. Dx and Dh are deferred.
@@ -44,7 +44,7 @@ The roadmap builds the routing agent (DRA) first and adds the edge (DEA) functio
 | F9  | TLS over TCP with identity validation            | Implementation deferred; T004 public certificate/session-to-Diameter-owner handoff remains unresolved |
 | F10 | Runtime configuration with rollback and recovery | In progress; acceptance gates open                             |
 | F11 | Operational lifecycle                            | In progress; acceptance gates open                             |
-| F12 | S6a proxy mode with screening and validation     | In progress; production dictionary and validation gates open   |
+| F12 | S6a proxy mode with screening and validation     | In progress; peer validation mode implemented; production dictionary and standards gates open |
 | F13 | Edge middleware with in-node backends            | In progress; implementation and acceptance gates open        |
 | F14 | Topology hiding                                  | Not started                                                    |
 | F15 | Management API and CLI                           | In progress; release integration and acceptance gates open    |
@@ -118,22 +118,27 @@ It delivers peer connectivity:
   production TLS behavior is enabled. F9 is
   Linux-only with no plaintext fallback for TLS-configured peers. See the
   [F9 blocker and evidence gates](docs/increments/F9.md#acceptance-and-readiness).
-- F12 has partial request-screening and independent role-selection code, but
-  the production S6a/S6d dictionary is not registered and dictionary-aware
-  validation and proxy acceptance remain incomplete. Topology hiding and
+- F12 has partial request-screening and independent role-selection code.
+  Per-peer validation-mode configuration and strict/non-strict request/answer
+  handling are implemented, but the production S6a/S6d dictionary is not
+  registered and the broader standards audit and proxy acceptance remain
+  incomplete. Topology hiding and
   middleware are not implemented. Its screening requirements allow the
   topology-derived allow-all default only for finite, nonempty symmetric realm
   sets; asymmetric, empty, missing/indeterminate or unbounded topology remains
   default-deny unless an explicit `allow_all` override is scoped to that
-  partner/realm relationship. Named Application-Ids and S6a/S6d command names
-  are specified alongside numeric and decimal-string compatibility.
+  partner/realm relationship. Peer `validation_mode` defaults to `strict`;
+  `non_strict` logs and may forward safely decoded application-validator
+  findings from that peer. It does not bypass decoding, correlation, admission,
+  screening or routing checks. Named Application-Ids and S6a/S6d command names
+  retain numeric and decimal-string compatibility.
 - F10's in-node configuration API supports version-checked route/peer changes,
   rollback and recovery, but full validation and ordered acceptance remain
   open. Bootstrap/listener-catalogue changes require restart; editing
-  configuration files does not hot-reload the running node. F10 also specifies
-  named Diameter timer sets with optional per-peer selection and bootstrap
-  defaults for omitted values; this timer-set support is not implemented.
-  Updates affecting peers are specified as warm replacements that may disrupt
+  configuration files does not hot-reload the running node. Schema-1 named
+  Diameter timer sets, per-peer selection, bootstrap inheritance and warm
+  replacement are implemented, with synthetic SC-019/SC-020 acceptance
+  evidence; management presentation remains with F15. Peer updates may disrupt
   in-flight requests and inbound reconnects.
 - F5 alarm management is implemented locally, with Linux persistent-history and
   sampler-service preflight; pinned Linux acceptance passed locally (T025).
@@ -243,9 +248,9 @@ OpenDSC separates two kinds of configuration:
 - **Operational data** (`peers`, optional `routes` defaulting to `[]`, and optional F6 `default_route`) in a managed JSON configuration selected at startup and changed explicitly through the local F10 API.
 
 The F10 requirements additionally define optional named `diameter_timer_sets`
-and a per-peer `diameter_timer_set` reference. Omitted assignments or timer
-fields inherit current bootstrap global timers; the timer-set extension itself
-is not implemented. F12 specifies realm-dependent partner screening and
+and a per-peer `diameter_timer_set` reference. Schema-1 profile validation,
+bootstrap inheritance and warm fan-out are implemented; overall F10 acceptance
+remains open. F12 specifies realm-dependent partner screening and
 named Application-Id / S6a/S6d command representations; see the increment
 documents for exact validation and compatibility requirements.
 

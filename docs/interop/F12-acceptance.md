@@ -9,6 +9,94 @@ rebar3 3.28.0
 
 ## Latest acceptance update
 
+### 2026-11-25 T082 fresh nightly report: partial, blocked
+
+Checkpoint `F12-20261125-build-nightly-partial`; report captured at
+2026-11-25T00:56:59Z by the local Copilot CLI runner on Linux. HEAD was
+`5942df2e6862` on `main`; the worktree was dirty (82 status entries), with
+fingerprint
+`e8e64f99a32e0dcd6032cac061d8df5840494b7c0e588f56d4814c6ed7d22229`.
+The pinned runtime check reported OTP 29.1.2; `rebar3 --version` reported
+rebar3 3.28.0 on Erlang/OTP 29, ERTS 17.1.1. `tshark` was available at
+`/usr/bin/tshark`.
+
+The fresh shared test base was
+`/tmp/opendsc-f12-nightly-20261125-000825`; the coverage marker was started
+there before EUnit and CT. Ordered results:
+
+- `escript scripts/check_otp.escript`, `rebar3 fmt --check`,
+  `rebar3 compile` and `rebar3 xref`: **pass**.
+- `rebar3 dialyzer --base-plt-location
+  /tmp/opendsc-f12-nightly-20261125-000825/isolated-plt`: **fail**, 25
+  warnings.
+- `escript scripts/check_coverage.escript begin`: **pass**.
+- `rebar3 eunit --cover --dir test/alarms/core,test/alarms/disk,test/alarms/history,test/config,test/diameter,test/governance,test/lifecycle,test/logging,test/peer,test/routing,test/support,test/transport`:
+  **fail**, 1,376 tests, 26 failures and 4 cancelled in 930.461 seconds.
+  Failure output includes `test_sampler_not_ready` from the alarm-disk test
+  support.
+- `rebar3 ct --cover`: **interrupted after 30 Common Test failures**, all in
+  `opendsc_config_SUITE`, each reporting `test_sampler_not_ready` while
+  waiting for the sampler socket. Failed cases were `bootstrap_template`,
+  `bootstrap_clean_stop`, `bootstrap_failed_start_no_lkg`,
+  `bootstrap_missing_state`, `bootstrap_invalid_state`,
+  `schema1_fresh_restart`, `peer_validation_mode_apply_rollback`,
+  `schema1_recovery_preserves_artifacts`,
+  `schema1_distinct_version_recovery`, `schema1_rejects_old_inputs`,
+  `schema1_seed_does_not_replace_existing_state`,
+  `schema1_mutations_require_audit`, `seeded_administrator_authenticates`,
+  `audit_owner_does_not_authorize_direct_mutation`,
+  `local_apply_requires_synchronized_audit`,
+  `local_credential_change_preserves_final_administrator`,
+  `local_invalid_credential_is_audited`, `local_failed_intent_has_no_effect`,
+  `local_failed_outcome_is_uncertain`,
+  `schema1_service_replacement_preserves_relay`,
+  `schema1_audited_endpoint_replacement`, `schema1_audited_endpoint_swap`,
+  `schema1_audited_endpoint_rollback`,
+  `schema1_audited_occupied_endpoint`,
+  `schema1_audited_candidate_fenced`,
+  `schema1_audited_inverse_failure`, `warm_step_failures`,
+  `candidate_before_peer_up`, `same_id_replacement` and
+  `pending_and_duplicate_join`. The run was stopped after this repeated
+  setup failure to limit load on the shared environment; no result is claimed
+  for remaining CT suites.
+
+The coverage marker check and 80% threshold were **not reached**, so there is
+no combined numerator/denominator or coverage pass. Release assembly,
+dependency default/test inventory checks and audits, catalogue/README checks
+and strict ExDoc were **not reached**; no release path, digest or inventory is
+claimed. T082 remains incomplete, and this partial run is not an ordered
+acceptance pass.
+
+### 2026-11-24 T090-T095 peer validation-mode focused evidence
+
+On pinned OTP 29.1.2/rebar3 3.28.0, after the operator documentation updates:
+
+- `rebar3 eunit --module=opendsc_log_tests,opendsc_events_tests,opendsc_config_schema_tests,opendsc_config_snapshot_tests,opendsc_s6a_validation_tests`: **179 tests, 0 failures**.
+- `rebar3 ct --suite=test/routing/opendsc_routing_SUITE --case=malformed_s6a_live_inputs,malformed_s6a_answer_no_retry,validation_mode_non_strict_request,validation_mode_non_strict_answer`: **4/4 passed**.
+- `rebar3 ct --suite=test/config/opendsc_config_SUITE --case=schema1_fresh_restart,peer_validation_mode_apply_rollback`: **2/2 passed**.
+- `rebar3 fmt --check`, `escript scripts/gen_catalogues.escript --check`,
+  `escript scripts/check_readme.escript --check`, and `git diff --check`: pass.
+
+These focused results cover schema, S6a/S6d validation, strict/non-strict
+request and answer routing, malformed-input denial/no-retry, logging/event
+safety, persistence, warm apply/rollback and restart. They do not establish
+full F12 acceptance: the production dictionary, broader standards-validation
+gates and final pinned Build fast tier remain open.
+
+### 2026-11-24 FR-013 native name-presentation regressions
+
+Pinned OTP 29.1.2/rebar3 3.28.0 verified:
+
+- `rebar3 eunit --module=opendsc_config_snapshot_tests`: **21 tests, 0 failures**.
+- `cd management && mix test test/native_configuration_resources_test.exs --only named_configuration`: **2 passed**.
+- `cd management && mix format --check-formatted test/native_configuration_resources_test.exs`: pass.
+
+The native export, REST version view and `config view VERSION` CLI path present
+unambiguous aliases and scoped command names. Tests retain unknown numeric IDs,
+legacy unscoped numeric commands and colliding aliases as numbers, and verify
+presentation does not change stored version bytes or history digests. This is
+focused FR-013 evidence only; it does not close F12 acceptance.
+
 ### 2026-11-23 local synthetic S6a/S6d convergence evidence
 
 Pinned OTP 29.1.2/rebar3 3.28.0 ran nine focused routing cases with the
@@ -548,3 +636,131 @@ No subscriber or production identifiers were used.
   and started the product EUnit suite, but remained stalled and was stopped.
   Stale alarm-disk helper BEAM processes from prior acceptance runs were
   present outside that isolated base; terminating them was permission-blocked.
+
+## Requirements-review checkpoint, 2026-11-24
+
+**ID:** `F12-20261124-requirements-review`.
+**Baseline:** `5942df2` plus the scoped documentation review diff.
+**Reviewer:** Copilot requirements review; the maintainer confirmed route-target
+connection-direction semantics in the session. No new runtime test or full
+acceptance result is claimed by this checkpoint.
+
+The 40 custom `open-tasks.md` requirements-quality criteria are reviewed against
+the reconciled spec, plan, data model, contracts, quickstart, research register
+and task closure map. Their checked status means the requirements and closure
+criteria are explicit, not that the open implementation tasks are complete.
+The implementation still needs symmetric-default support, scoped modes/name
+normalization and remaining contextual semantic work.
+
+This checkpoint supersedes earlier phase-independent “full acceptance gate”
+wording: Constitution Part B's Build fast tier blocks completion; Dialyzer,
+80% coverage, audits and strict documentation are separately reported nightly
+checks, while release verification/inventories remain release-tag checks.
+Earlier failed/stalled/skipped runs remain recorded as such. Neither historical
+81.58% coverage nor a focused suite pass closes a current full-run task.
+
+Subsequent implementation/standards/acceptance checkpoints use
+`F12-YYYYMMDD-<phase>-<scope>` and record UTC time, runner/reviewer, source
+revision plus scoped dirty-diff identity, tool/runtime versions, commands and
+selectors, release artifact identity when applicable, platform/prerequisites,
+case counts and requirement/task links. Outcomes are `pass`, `fail`, `blocked`,
+`not_run`, `not_supported` or `optional_absent`; list commands not reached and
+the exact missing prerequisite. Never label unavailable audits clean.
+
+Coverage records one fresh base and marker, EUnit and CT export freshness,
+executable numerator/denominator, threshold result and generated-dictionary
+exclusions with their existing justification. Clean-source dependency checks
+use a reviewed isolated candidate or remain blocked, without deleting unrelated
+dirty/untracked work. Unsupported production Diameter TLS and absent optional
+external peers are not passes or substitutes for required local TCP/SCTP proof.
+
+Evidence publishes case names, source clauses, safe codes and sanitized outcomes,
+not captured AVP values, authentication vectors/keys or subscriber data.
+Remaining contextual questions have explicit inputs/closure tests under
+research V001-V010 and T088; an unresolved standards question is not converted
+to conformance by this review.
+
+**Documentation validation:** `git diff --check` passed. The existing
+`rebar3 ct --suite=test/governance/opendsc_docs_SUITE` run on pinned OTP
+29.1.2 passed 5 cases and failed 4. Failures concern untouched source/fixture
+metadata: undocumented `opendsc_config:test_warm_plan/3` and
+`test_effective_timer_values/3`, `opendsc_config_schema` configuration-table
+mismatch, the `tc_ms` reader inventory, and a missing doctest exemption for
+`fixed_destination/2`. They were not repaired by this requirements-only change.
+No passing documentation-suite or implementation acceptance claim is made.
+
+## Build checkpoint: symmetric screening default, 2026-11-24
+
+**ID:** `F12-20261124-build-symmetric-default`.
+**UTC:** 2026-11-24T16:33:55Z. **Runner/author:** Copilot.
+**Baseline:** `5942df2` plus the scoped runtime, test, reader-inventory and
+OpenAPI changes. Their `git diff` SHA-256 is
+`9dcdc293b8bacdffe45ae2c73c4f1703e3b1e58861b6f7b8814c8ea2b0604b96`
+(four changed core modules; screening/property/snapshot/schema/routing tests;
+Cx/Sh/S13 restrictive fixtures; governance reader inventory/control; three
+OpenAPI copies and the management core-services integration test).
+**Platform/toolchain:** Linux, OTP 29.1.2 / ERTS 17.1.1, rebar3 3.28.0,
+Elixir 1.20.5. Required local TCP and SCTP cases ran; no independent external
+stack or production Diameter TLS support is claimed.
+
+T084-T086 implement finite empty-partner topology inference, optional scoped
+`screening_mode`, generation-coherent policy compilation and validation, and
+current ingress/egress/revision reauthorization for every generation-bound
+attempt, not only Cx/Sh push paths. Equal nonempty realm scopes infer
+allow-all; explicit `enforce` remains restrictive. Empty-partner inference
+denies when a default route exists, either scope is empty, the scopes differ,
+or no enabled configured target establishes the destination scope. Nonempty
+partners never enable a global fallback for unassociated peers.
+No live-connectivity inference, routing/capability/loop bypass, payload logging
+or generalized message rewriting is added.
+
+**Upgrade class: rolling restart.** Durable schema 1 and gen_server/ETS state
+keys are unchanged; compiled policies are rebuilt from the restored operational
+generation. No live conversion of in-flight compiled permissions is promised.
+Older cores reject the new optional mode field. Restrictive symmetric
+configurations must stage `enforce` with the new core's startup configuration.
+
+| Command / selectors | Outcome and scope |
+|---|---|
+| `rebar3 fmt --check`, `rebar3 compile`, `rebar3 xref` | pass, including the final reader-metadata and property changes |
+| `rebar3 eunit --module=opendsc_screening_tests,opendsc_screening_prop_tests,opendsc_config_snapshot_tests,opendsc_config_schema_tests` | 96 passed / 97; only `shipped_peer_file_uses_current_schema_test` fails on the preserved malformed `config/peers.json`. The property runs 1,000 generated checks across all three modes. |
+| `rebar3 ct --suite=test/routing/opendsc_routing_SUITE --case=screening_symmetric_topology,screening_symmetric_guards,screening_symmetric_retry` | 3/3 pass: AIR/ULR and reverse CLR relay on inbound-connected targets; forbidden realm, malformed input, missing authority, unsupported capability and loop no-forward checks; allowed retry and denied retry after authority/generation change |
+| Product CT routing suite within the full run | 58/58 pass, including those three new cases over both TCP and SCTP |
+| `rebar3 ct --spec=<session-files>/f12-screening-regressions.spec` | 14/14 pass after shared restrictive fixtures explicitly select `enforce`; includes ingress/egress denial and warm revocation before retry. The spec uses compiled `_build/test/lib/opendsc/test/diameter` suites. |
+| `cd management && mix test test/core_services_integration_test.exs test/openapi_test.exs --warnings-as-errors` | 52/52 pass; explicit mode persisted/read through native, REST and HTTPS CLI; synchronized OpenAPI copies validate |
+| `cd management && mix format --check-formatted && mix compile --warnings-as-errors` | pass |
+| `cd management && mix test --warnings-as-errors` | initial parallel run 423/424; `ProblemTest` captured multiple concurrent log records and failed JSON decoding. Isolated `mix test test/problem_test.exs --warnings-as-errors` passes all 9 cases. |
+| `cd management && mix test --warnings-as-errors --max-cases 1` | 424/424 pass: 26 properties and 398 tests. This serial diagnostic does not erase the parallel-run failure. |
+| `rebar3 ct --suite=test/governance/opendsc_docs_SUITE` | 5/9 pass; the same four pre-existing API/table/reader/doctest failures remain. Feature reader metadata and the new compiler's doctest inventory are updated; no full documentation pass is claimed. |
+
+The case-spec selectors are Cx `denied_request_not_forwarded` and
+`middleware_rejects_before_invocation`; Cx configuration
+`cx_route_and_screening_events_are_payload_free`; Cx push
+`push_transit_unauthorized`, `push_transit_authorization_revoked`,
+`push_retry_authorization_revoked`, `push_ingress_authorization_revoked`;
+S13 backend `screening_precedes_backend_invocation`; Sh notifications
+`notification_forbidden`, `notification_transit_unauthorized`,
+`notification_transit_authorization_revoked`; and Sh requests
+`denied_ingress`, `denied_hss`, `denied_hss_proxy`. An earlier spec attempt
+incorrectly selected source directories with `auto_compile=false` and found
+no suites; it is not passing evidence. The corrected compiled-directory run
+passes all fourteen cases.
+
+The full Build product EUnit command, with the directories in `fast.yml`,
+completed 1,297 tests with two initial failures: malformed shipped JSON and
+the old screening property assuming symmetric policies always enforce lists.
+The property was updated and passes the final focused run. The complete CT
+command (`rebar3 ct --dir=test/peer,test/diameter,test/config,test/lifecycle,test/observability,test/routing,test/transport`)
+completed with 506 passes, 19 failures and 3 skips. Fourteen failures were
+restrictive symmetric fixtures now resolved by the passing case-spec rerun.
+The other five are `opendsc_config_SUITE` bootstrap template/stop/failure/state
+cases, all failing before the scenario on the same malformed user JSON.
+Three opt-in audit host/packaged-release acceptance cases lacked their explicit
+prerequisites and remain skips. No fresh passing full-run aggregate is claimed.
+
+**Disposition:** the requested symmetric-default implementation is verified;
+Build acceptance T089 remains blocked by the preserved lab JSON and recorded
+parallel logging flakiness. Wider F12 names/conditional semantics T087/T088,
+nightly T082, coverage/Dialyzer/audits and release verification remain separate
+open work. No coverage run, new release artifact or deployment was performed,
+and no unrelated service or user edit was changed. Extension hooks were absent.

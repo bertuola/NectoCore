@@ -410,6 +410,7 @@ partner_document(Id, Case) ->
         <<"peer_ids">> => [Name],
         <<"inbound_origin_realms">> => [<<"example.net">>],
         <<"outbound_destination_realms">> => [<<"example.net">>],
+        <<"screening_mode">> => <<"enforce">>,
         <<"applications">> => Applications,
         <<"commands">> => [306, 307, 308, 309],
         <<"on_reject">> => #{<<"action">> => <<"answer">>, <<"result_code">> => 5003},
