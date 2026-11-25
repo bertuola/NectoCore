@@ -558,9 +558,12 @@ transactional visibility, compensation and diagnostics.
   MUST reject unknown timer fields, invalid values, unresolved references and
   removal of a referenced set as a whole-candidate failure before effects.
   Profiles and assignments MUST be exposed and changed through the audited,
-  versioned F10 configuration authority; management CLI/REST assignment
-  updates depend on the general peer-update capability specified in F15,
-  which is not yet implemented.
+  versioned F10 configuration authority. Management CLI/REST updates to
+  `diameter_timer_set` use F15's administrator-only `updatePeer` / `peers
+  update` operation, which supports this field and delegates whole-candidate
+  validation, version checks, audit-before-effect and warm compensation to
+  F10 (see the [F15 peer-update requirement](../015-management-api-cli/spec.md)
+  and [operation inventory](../015-management-api-cli/contracts/operations.md)).
 - **FR-028**: Timer-profile changes affecting configured peers MUST fan out
   to every referencing peer as one warm change and one configuration version.
   Unreferenced profile changes require no transport replacement. A retiring

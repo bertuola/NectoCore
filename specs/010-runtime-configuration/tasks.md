@@ -387,7 +387,7 @@ checkboxes are not substitutes for recorded test results.
 | FR-024 | T123-T124, T126, T118-T119 | SC-014 |
 | FR-025 | T122, T125, T127 | SC-015 |
 | FR-026 | T097, T145 | SC-016 |
-| FR-027 | T129-T130 | SC-017 |
+| FR-027 | T129-T130, T152 | SC-017 |
 | FR-028 | T130-T132 | SC-018-SC-020 |
 
 | Story and scenario count | Independent checkpoint |
@@ -984,3 +984,11 @@ compensation and payload-free diagnostics.
 
 - [X] T150 [CRITICAL] Version every private route record stored in `src/peer/opendsc_registry.erl` ETS, preserve its version when route usability changes, and add an explicit `code_change/3` conversion/rejection path with focused tests in `test/peer/opendsc_registry_tests.erl`, per Constitution XVIII (contradicts). Registry state advances to version 3; route records carry record version 1, legacy route records convert atomically, and unsupported versions are rejected without mutation. On pinned OTP 29.1.2, `rebar3 eunit --module=opendsc_registry_tests` passes 92/92; `rebar3 fmt --check` passes.
 - [X] T151 Reconcile stale current-tense gate claims in `specs/010-runtime-configuration/plan.md` Phase 0 and the Request and admission consistency section: label the statements that production lifecycle/crash/fatal-stop proofs have not run and callback-window/race proofs remain prerequisites as historical planning context, and point to current Build evidence while retaining the limitation of the standalone topology spike and pending maintainer sign-off, per plan: current status / Constitution XII (contradicts). Updated the planning checkpoint wording and linked current evidence; no code or release/N-1 claim changed.
+
+## Phase 26: Convergence
+
+- [X] T152 Reconcile the stale implementation-status statement in `specs/010-runtime-configuration/spec.md` FR-027: F15's general peer-update capability is described as not implemented, although F15 FR-026 and its REST/CLI operations provide it. Preserve the F10 timer-profile requirements and verify the cross-feature reference against the current F15 contract, per FR-027 / Constitution XII (contradicts). Replaced the stale status with the supported audited, versioned F15 `updatePeer` / `peers update` path; verified the writable field and F10 validation, version, audit and warm-compensation responsibilities against the F15 specification and operation inventory.
+
+## Phase 27: Convergence
+
+- [X] T153 [LOW] Reconcile `manager_state()` in `src/opendsc_config.erl` with the runtime v3 state initialized by `init/1` and handled by `code_change/3`; declare the existing `audit_permits` field and retain coverage for v2 and unversioned conversions in `test/config/opendsc_config_manager_tests.erl`, per Constitution XVIII and plan: authority state (partial). Updated the state version and declared the stored permit shape; existing v2 and unversioned conversion tests remain in place. On OTP 29.1.2, `rebar3 fmt --check`, `rebar3 compile`, `rebar3 xref`, and `rebar3 eunit --module=opendsc_config_manager_tests` passed (35/35).

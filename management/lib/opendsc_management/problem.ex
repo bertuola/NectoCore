@@ -94,6 +94,7 @@ defmodule OpenDSC.Management.Problem do
     authorization_denied: :forbidden,
     not_ready: :unavailable,
     not_started: :unavailable,
+    unavailable: :unavailable,
     configuration_changed: :conflict,
     quota_exhausted: :conflict,
     storage_failed: :unavailable,

@@ -205,7 +205,9 @@ configuration version and audit outcome.
 - **FR-001**: The system MUST provide a REST API and a command-line interface
   for the same documented in-scope management-operation inventory.
 - **FR-002**: The system MUST support per-user tokens and require authenticated
-  management connections to use TLS.
+  management connections to use TLS. If plain HTTP is enabled, it MUST bind
+  only to IPv4 loopback or IPv6 `::1`, reject every Authorization header, and
+  expose only tokenless anonymous viewer operations.
 - **FR-003**: The system MUST authorize each operation according to the user's
   assigned role and deny requests that are unauthenticated or not permitted.
 - **FR-004**: A viewer MUST be limited to read-only operations, including
@@ -452,18 +454,18 @@ configuration version and audit outcome.
 The names and limits below are the F15 adapter contract. They do not narrow
 F10's existing Erlang API or change the core's Diameter readiness. F10 owns
 operational changes; Elixir owns only management listener bootstrap settings.
-Authenticated requests require HTTPS. Plain HTTP rejects Authorization
-headers and permits only tokenless anonymous viewer access. Token-required
-mode requires HTTPS, provisioned credentials, and durable audit readiness
-before binding. Public exports omit all credential digests and raw token
-values.
+Authenticated requests require HTTPS. Plain HTTP is permitted only on
+loopback, rejects Authorization headers, and permits only tokenless anonymous
+viewer access. Non-loopback binds require HTTPS. Token-required mode requires
+HTTPS, provisioned credentials, and durable audit readiness before binding.
+Public exports omit all credential digests and raw token values.
 
 | Item | Owner/source | Type and default | Validation and failure | Change class |
 |---|---|---|---|---|
 | `enabled` | Management bootstrap | Boolean; `false` | No management listener or REST credential issuance when disabled; trusted local first provisioning remains possible; enabled startup enforces the prerequisites for its selected scheme and auth mode | cold |
-| `scheme` | Management bootstrap | `"http"` | `"http"` or `"https"`; TLS 1.3 when HTTPS; HTTP rejects every Authorization header | cold |
+| `scheme` | Management bootstrap | `"http"` | `"http"` or `"https"`; TLS 1.3 when HTTPS; HTTP is loopback-only and rejects every Authorization header | cold |
 | `auth` | Management bootstrap | `"none"` | `"none"` permits tokenless anonymous viewer access; `"token"` requires HTTPS and a bearer token on every request | cold |
-| `bind_address` | Management bootstrap | Literal IP; `127.0.0.1` | Valid IPv4/IPv6; invalid value prevents listener startup | cold |
+| `bind_address` | Management bootstrap | Literal IP; `127.0.0.1` | Valid IPv4/IPv6; HTTP permits only IPv4 loopback (127/8) or IPv6 `::1`; HTTPS may bind any valid literal; invalid value prevents listener startup | cold |
 | `port` | Management bootstrap | Integer; `8443` | 1-65535; bind failure prevents listener startup | cold |
 | `certfile`, `keyfile` | Management bootstrap | File references; required when enabled with HTTPS | Readable certificate and protected matching private key; invalid material prevents listener startup; forbidden with HTTP; contents never logged | cold |
 | `request_max_bytes` | Management bootstrap | Integer; 1048576 | 1-1048576; excess request rejected before dispatch | cold |

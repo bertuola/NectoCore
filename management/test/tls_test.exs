@@ -310,6 +310,19 @@ defmodule OpenDSC.Management.TLSTest do
     end
   end
 
+  test "plain HTTP cannot bind beyond loopback" do
+    port = unused_port()
+
+    assert {:error, :invalid_management_bootstrap} =
+             ManagementApplication.start_link(
+               [enabled: true, bind_address: "0.0.0.0", port: port],
+               Ready
+             )
+
+    refute Process.whereis(OpenDSC.Management.Supervisor)
+    assert {:error, :econnrefused} = :gen_tcp.connect({127, 0, 0, 1}, port, [:binary], 1000)
+  end
+
   test "auth none starts without provisioned users or audit, auth token does not" do
     for provider <- [Unprovisioned, UnavailableAudit] do
       port = unused_port()

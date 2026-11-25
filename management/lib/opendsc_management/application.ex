@@ -5,7 +5,8 @@ defmodule OpenDSC.Management.Application do
   Enabled startup validates cold settings (and TLS material when `scheme` is
   `"https"`), confirms provisioned F10 authority and native synchronized
   auditing (optional when `auth` is `"none"`, the default), then binds one
-  listener: plain HTTP by default, or HTTPS only.
+  listener: loopback-only plain HTTP by default, or HTTPS on a validated
+  literal address.
   Only individually implemented resource routes are available after that gate.
   Disabled startup starts no listener or privileged dispatcher.
 

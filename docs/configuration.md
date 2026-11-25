@@ -13,8 +13,10 @@ last-known-good document at application startup. It starts all configured
 resources before committing the boot snapshot, then enables dispatch only after
 the application controller confirms startup. Seed promotion and last-known-
 good promotion happen only after that confirmation; fallback startup leaves the
-primary untouched. Runtime updates use the version-checked core API below,
-not a file watcher or a REST/CLI endpoint.
+primary untouched. The manager does not watch `peers_file`: editing the seed
+does not change running state or override an existing managed primary. Runtime
+changes use the version-checked F10 authority; F15 exposes supported changes,
+including peer updates, through its audited REST/CLI adapters to that authority.
 F17 exposes peer state through its viewer-authenticated Prometheus endpoint on
 the F15 TLS management listener; there is no separate peer-status API. Peer
 state is also available through structured JSON logs and the F5 in-node alarm
@@ -259,6 +261,16 @@ process state shape require no migration. Because older binaries reject this
 field as unknown, upgrade all nodes before applying `non_strict`; upgrade
 class: rolling restart.
 
+For a running peer, editing `peers_file` alone does not apply this setting.
+Use the administrator `PUT /v1/peers/{peer_id}` operation or CLI
+`peers update <peer-id>` with `{"validation_mode":"non_strict"}`. REST changes
+require the current strong `If-Match` version; the CLI uses
+`--expected-version` and reads the JSON body from stdin. Confirm the peer's
+effective configuration and that the applied version is persisted before
+relying on it after a restart. In-flight requests retain the mode from their
+captured configuration generation; new requests use the mode after the warm
+update succeeds.
+
 `peers[].enabled` is an optional per-peer administrative setting. Omitting it
 preserves legacy behavior and normalizes to `true`; it is valid across supported
 operational schema versions and does not require a schema-version bump. An
@@ -490,11 +502,12 @@ The local `opendsc_config` manager is the sole mutation authority. Its
 authenticated, audited `command/2` path supports schema-1 apply, update and
 rollback; actorless mutation calls and the legacy
 `provision_administrator/2` entry point return `audit_unavailable`. Caller-
-supplied actor maps are not authorization. Management mutation adapters and
-runtime credential-change commands are not yet complete; do not treat them as
-available through HTTP or CLI. Complete-document apply takes a positive
-expected active version and a JSON binary or equivalent binary-key JSON map.
-It is not a patch.
+supplied actor maps are not authorization. F15 exposes selected versioned
+mutations, including administrator peer updates, through its audited REST/CLI
+boundary; these are adapters to the F10 authority, not alternate writers.
+Complete-document apply remains a local core API and is not exposed as an
+arbitrary HTTP/CLI operation. It takes a positive expected active version and
+a JSON binary or equivalent binary-key JSON map; it is not a patch.
 
 Route changes are hot; peer-local endpoint changes are warm. Bootstrap changes
 require restart. Requests pin one committed snapshot and peer-definition
@@ -919,9 +932,9 @@ documents and credential changes still go only through F10.
 | Management release setting | Default | Constraint / optional environment override |
 |---|---|---|
 | `enabled` | `false` | Boolean; `OPENDSC_MANAGEMENT_ENABLED` accepts only `true` or `false` |
-| `scheme` | `"http"` | `"http"` or `"https"`; `OPENDSC_MANAGEMENT_SCHEME` |
+| `scheme` | `"http"` | `"http"` or `"https"`; HTTP is loopback-only and rejects Authorization headers; `OPENDSC_MANAGEMENT_SCHEME` |
 | `auth` | `"none"` | `"none"` (tokenless requests act as an anonymous viewer) or `"token"` (HTTPS and bearer token required); `OPENDSC_MANAGEMENT_AUTH` |
-| `bind_address`, `port` | `127.0.0.1`, `8443` | Literal IPv4/IPv6; 1-65535; `OPENDSC_MANAGEMENT_BIND_ADDRESS`, `OPENDSC_MANAGEMENT_PORT` |
+| `bind_address`, `port` | `127.0.0.1`, `8443` | Literal IPv4/IPv6; HTTP permits IPv4 loopback (127/8) or IPv6 `::1` only; HTTPS may bind any valid literal; port 1-65535; `OPENDSC_MANAGEMENT_BIND_ADDRESS`, `OPENDSC_MANAGEMENT_PORT` |
 | `certfile`, `keyfile` | required when enabled with `https`; rejected with `http` | `OPENDSC_MANAGEMENT_CERTFILE`, `OPENDSC_MANAGEMENT_KEYFILE` |
 | `request_max_bytes`, `response_max_bytes` | 1048576 | 1-1048576; `OPENDSC_MANAGEMENT_REQUEST_MAX_BYTES`, `OPENDSC_MANAGEMENT_RESPONSE_MAX_BYTES` |
 | `json_max_depth`, `identifier_max_bytes` | 32, 128 | 1-32 and 1-128; `OPENDSC_MANAGEMENT_JSON_MAX_DEPTH`, `OPENDSC_MANAGEMENT_IDENTIFIER_MAX_BYTES` |
@@ -939,7 +952,8 @@ With `auth` `"none"` (the default) a request without an `Authorization` header
 runs viewer operations (health, peers, routes, policies, versions, alarms,
 backups list, metrics) as the fixed `anonymous` viewer, without audit, and
 startup does not require provisioned users or the audit journal. Plain HTTP
-rejects every `Authorization` header; use HTTPS for any authenticated request.
+is loopback-only and rejects every `Authorization` header; non-loopback binds
+require HTTPS. Use HTTPS for any authenticated request.
 Privileged operations still need a valid token and the audit journal; a
 presented token is always verified. Set `auth` to `"token"` to require HTTPS
 and a token for every request and restore the provisioning/audit startup gate.

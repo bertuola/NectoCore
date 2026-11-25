@@ -148,6 +148,7 @@ defmodule OpenDSC.Management.ProblemTest do
 
     for {reason, status, code} <- [
           {:not_ready, 503, "core_unavailable"},
+          {:unavailable, 503, "core_unavailable"},
           {:unavailable_version, 404, "not_found"},
           {:authorization_denied, 403, "authorization_denied"},
           {:audit_capacity, 503, "audit_unavailable"},

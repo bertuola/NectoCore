@@ -222,9 +222,8 @@ recovery (plus validated TLS when `scheme` is `https`). The default `auth`
 `"none"` lets any client that reaches the listener read viewer resources
 (peers, routes, policies, alarms, metrics) without a token or audit record;
 privileged operations still require a token and audit. Use `"token"` whenever
-the listener is reachable by untrusted clients. The default plain HTTP listener exposes bearer
-tokens to network observers; keep it on loopback or a protected network, or
-enable HTTPS. The first
+the listener is reachable by untrusted clients. Plain HTTP is restricted to
+loopback and rejects bearer headers; non-loopback binds require HTTPS. The first
 administrator is provisioned only in a protected initial seed before startup;
 the trusted local `opendsc_config:provision_administrator/2` entry point is
 blocked with `audit_unavailable`. There is no bootstrap REST route, built-in

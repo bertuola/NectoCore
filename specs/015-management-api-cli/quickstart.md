@@ -762,3 +762,36 @@ lists `diameter_timer_sets` and `peers[].diameter_timer_set`, but its
 `schema/0` metadata does not; the timer metadata also omits the
 `opendsc_config` reader. These are configuration-feature governance gaps,
 not evidence that F15's documentation gate passed.
+
+**HTTP exposure boundary (2026-11-25)**: Plain HTTP is now restricted to
+IPv4 loopback (127/8) and IPv6 `::1`; bootstrap rejects other bind addresses
+before listener startup, while HTTPS remains available for validated literal
+addresses. From `management/`, `mix test test/bootstrap_test.exs test/tls_test.exs test/openapi_test.exs` passed 33 checks (30 tests, three properties), seed 121009. This includes loopback/non-loopback bootstrap cases,
+proof that a rejected non-loopback HTTP configuration leaves no listener, and
+OpenAPI copy/contract validation. Existing tests continue to verify tokenless
+loopback viewer access and rejection of Authorization headers over HTTP. This
+closes T107 only; release inventory and full acceptance tasks remain open.
+
+**F10/F15 implementation checkpoint (2026-11-25)**: F10 remains complete
+(146/146 tasks); F15 is 101/107, with T107 closed and T068, T078, T085,
+T100, T104 and T105 still open. The focused HTTP-boundary selection passed
+33 checks (30 tests, three properties), seed `121009`. The full management
+suite passed 435 checks (26 properties, 409 tests), seed `778179`, at
+86.45% coverage. Mix formatting, warnings-as-errors compilation, strict
+documentation, `mix deps.audit` and `mix hex.audit` passed. Forced Mix
+Dialyzer exited 2 on one `pattern_match_cov` warning in
+`resources/captures.ex:82`; the catch-all branch is unreachable according to
+the inferred result type.
+
+Native formatting, compilation and xref passed. Native Dialyzer exited 1
+with 31 warnings, including existing service-module warnings and unresolved
+SLg/SLh generated-dictionary references. In the repository-contained
+acceptance base, the locked CycloneDX validator hash matched `config/tooling.lock`;
+EUnit ran 1,459 tests and failed two: `production_identifier_confusion`
+requires a PLT not created in that base, and `documentation_inventory_contract`
+found the compiled application module inventory missing the expected
+`opendsc_slg_r19` and `opendsc_slh_r19` modules. The ordered run stopped at
+EUnit, so Common Test, combined coverage, release checks, native SBOM and
+advisory scans were not reached in this run. The shared worktree remains
+dirty; clean-source inventory/provenance acceptance is still blocked. These
+results do not close any of T068, T078, T085, T100, T104 or T105.

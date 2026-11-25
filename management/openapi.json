@@ -4,7 +4,7 @@
   "info": {
     "title": "OpenDSC Management API",
     "version": "1.0.0",
-    "description": "Management API. HTTPS is required for bearer credentials and privileged operations. Plain HTTP rejects Authorization headers and permits only tokenless anonymous viewer access; role authorization is enforced by the server."
+    "description": "Management API. HTTPS is required for bearer credentials and privileged operations. Plain HTTP is permitted only on loopback, rejects Authorization headers, and permits only tokenless anonymous viewer access; role authorization is enforced by the server."
   },
   "servers": [
     {

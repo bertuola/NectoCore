@@ -153,6 +153,7 @@ no hidden fixed inbound slot count is introduced.
 | VIII-IX, XV-XVI: bounded events, two major alarms, protected data | Required | Definitions, failure/clear handling and privacy checks are implemented |
 | X-XIII: refined increment, test-first, coverage and docs | Pass: increment/spec exist | Current Build-tier and documentation evidence is recorded in [quickstart.md](quickstart.md); formal acceptance awaits maintainer sign-off |
 | XIV, XIX: exact runtime, governance and dependencies | Pass | Pins unchanged; no exception approved |
+| XXI: audit every security-relevant action through one command path | Required for all mutations | Local and management configuration changes use the core-owned audited boundary; audit admission precedes effects and failure refuses mutation (FR-024; T123-T126; [quickstart.md](quickstart.md)) |
 | XVII: synthetic protocol verification | Required | Local synthetic-peer regressions verify runtime behavior; external evidence is optional |
 | XVIII: bounded cause-2 DPR, unaffected peers | Original shared topology failed | Production join, compensation, fatal-stop and unaffected-peer proofs are implemented; current evidence is in [quickstart.md](quickstart.md) |
 

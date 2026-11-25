@@ -3,7 +3,7 @@
 The CLI is an escript REST client, not a second core adapter. It sends requests
 to the management API and relies on server-side authentication and
 authorization. HTTPS is required whenever credentials are used; plain HTTP
-permits only tokenless anonymous viewer access. It accepts no raw token argument. Credentials come from
+is loopback-only and permits only tokenless anonymous viewer access. It accepts no raw token argument. Credentials come from
 `OPENDSC_TOKEN` or a mode-0600 `--token-file`; `--help` and parse errors list
 the available options.
 

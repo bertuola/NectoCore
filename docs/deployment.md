@@ -144,10 +144,12 @@ The separately built management application is disabled by default and binds
 plain HTTP unless `OPENDSC_MANAGEMENT_SCHEME=https` (release `scheme`) selects
 HTTPS, which needs `OPENDSC_MANAGEMENT_CERTFILE` and `OPENDSC_MANAGEMENT_KEYFILE`;
 enable with `OPENDSC_MANAGEMENT_ENABLED=true`. The default bind is loopback on
-port 8443. Plain HTTP rejects all Authorization headers and is limited to
-tokenless anonymous viewer reads; use HTTPS for bearer credentials and
-privileged operations. Authentication is optional by default
-(`OPENDSC_MANAGEMENT_AUTH=none`). With `OPENDSC_MANAGEMENT_AUTH=token`, HTTPS,
+port 8443. Every plain HTTP bind is restricted to IPv4 loopback (127/8) or
+IPv6 `::1`; non-loopback binds require HTTPS. Plain HTTP rejects all
+Authorization headers and is limited to tokenless anonymous viewer reads;
+use HTTPS for bearer credentials and privileged operations. Authentication is
+optional by default (`OPENDSC_MANAGEMENT_AUTH=none`). With
+`OPENDSC_MANAGEMENT_AUTH=token`, HTTPS,
 F10 credential authority, and durable audit readiness are required before the
 listener starts. Invalid TLS material always prevents startup. Listener and
 adapter settings are cold and take effect only after management restart.

@@ -68,6 +68,21 @@ defmodule OpenDSC.Management.BootstrapTest do
     end
   end
 
+  test "plain HTTP is limited to loopback addresses" do
+    for address <- ["127.0.0.1", "127.255.0.1", "::1"] do
+      assert {:ok, config} = Bootstrap.validate(scheme: "http", bind_address: address)
+      assert config[:bind_address] == address
+    end
+
+    for address <- ["0.0.0.0", "10.8.4.58", "::", "2001:db8::1"] do
+      assert {:error, :invalid_management_bootstrap} =
+               Bootstrap.validate(scheme: "http", bind_address: address)
+    end
+
+    assert {:ok, _} =
+             Bootstrap.validate(scheme: "https", auth: "token", bind_address: "0.0.0.0")
+  end
+
   property "arbitrary values fail explicitly without coercion or exceptions" do
     check all(value <- term(), max_runs: 200) do
       for field <- [

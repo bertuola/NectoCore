@@ -192,8 +192,19 @@ to `opendsc_config_schema:schema/0`.
     phase := change_phase(),
     outcome := change_outcome() | undefined
 }.
+-type audit_permit() :: #{
+    operation_id := binary(),
+    request_digest := binary(),
+    actor_id := binary(),
+    actor_role := atom(),
+    action := binary(),
+    expected_version := pos_integer(),
+    deadline := integer(),
+    owner := pid(),
+    expires := integer()
+}.
 -type manager_state() :: #{
-    state_version := 2,
+    state_version := 3,
     bootstrap := config(),
     store := map(),
     guard_pid := pid() | undefined,
@@ -218,6 +229,7 @@ to `opendsc_config_schema:schema/0`.
     active_change := change_attempt() | undefined,
     retry_timer := undefined | {reference(), reference()},
     alarm_monitor := undefined | {pid(), reference()},
+    audit_permits := #{binary() => audit_permit()},
     alarm_pending := #{
         configuration_persistence_failed
         | configuration_last_known_good

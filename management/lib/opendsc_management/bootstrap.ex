@@ -13,7 +13,7 @@ defmodule OpenDSC.Management.Bootstrap do
   | `enabled` | `false` | Boolean |
   | `scheme` | `"http"` | `"http"` (plain HTTP, no Authorization headers) or `"https"` (TLS 1.3) |
   | `auth` | `"none"` | `"none"` (tokenless requests act as the anonymous viewer) or `"token"` (HTTPS and bearer token required; invalid with HTTP) |
-  | `bind_address`, `port` | `127.0.0.1`, `8443` | Literal IPv4/IPv6; 1..65535 |
+  | `bind_address`, `port` | `127.0.0.1`, `8443` | Literal IPv4/IPv6; HTTP is loopback-only; port 1..65535 |
   | `certfile`, `keyfile` | absent | Required when enabled with `"https"`; forbidden with `"http"`; nonempty UTF-8 paths, at most 4096 bytes, no NUL |
   | `request_max_bytes`, `response_max_bytes` | `1048576` | 1..1048576 |
   | `json_max_depth`, `identifier_max_bytes` | `32`, `128` | 1..32 and 1..128 |
@@ -24,8 +24,10 @@ defmodule OpenDSC.Management.Bootstrap do
   Erlang core, not this application. TLS material (for `"https"`) and current
   credential/audit readiness are independently checked before binding. Plain
   HTTP rejects all Authorization headers; use HTTPS for authenticated requests.
-  With `auth` `"none"` startup does not require provisioned users or the audit
-  journal, and any client that reaches the listener can read viewer resources.
+  Plain HTTP is restricted to IPv4 loopback or IPv6 `::1`; non-loopback binds
+  require HTTPS. With `auth` `"none"` startup does not require provisioned
+  users or the audit journal, and any client that reaches the listener can
+  read viewer resources.
   """
 
   @defaults [
@@ -67,6 +69,7 @@ defmodule OpenDSC.Management.Bootstrap do
          true <- Enum.all?(@ranges, fn {key, range} -> config[key] in range end),
          true <- config[:page_size] <= config[:page_max_size],
          true <- config[:scheme] in ["http", "https"],
+         true <- config[:scheme] != "http" or loopback_address?(config[:bind_address]),
          true <- config[:auth] in ["none", "token"],
          true <- config[:auth] != "token" or config[:scheme] == "https",
          tls <- config[:scheme] == "https",
@@ -83,6 +86,15 @@ defmodule OpenDSC.Management.Bootstrap do
   end
 
   defp valid_address?(_), do: false
+
+  defp loopback_address?(address) do
+    case :inet.parse_address(String.to_charlist(address)) do
+      {:ok, {127, _, _, _}} -> true
+      {:ok, {0, 0, 0, 0, 0, 0, 0, 1}} -> true
+      _ -> false
+    end
+  end
+
   defp valid_path?(nil, false, _), do: true
 
   defp valid_path?(path, _, true) when is_binary(path) and byte_size(path) in 1..4096,

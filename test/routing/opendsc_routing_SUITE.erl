@@ -1904,6 +1904,41 @@ validation_mode_non_strict_answer(C) ->
     ?assertEqual([<<2001:32>>, <<2001:32>>], data(268, Returned)),
     assert_tolerated_event(answer, 268, undefined),
     ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
+    AllocationRequest = opendsc_s6a_peer:request(<<"mme.example.net">>, 316, 2213, 3213, false),
+    ok = peer_send(MME, encode(AllocationRequest)),
+    {ok, AllocationForward} = peer_recv(HSS, 2000),
+    AllocationAnswer = opendsc_s6a_peer:answer(AllocationForward),
+    ApnAmbr = s6a_avp(1435, encode_avps([s6a_avp(515, <<1:32>>), s6a_avp(516, <<1:32>>)])),
+    ApnPriority = s6a_avp(1034, encode_avps([s6a_avp(1046, <<1:32>>)])),
+    ApnQos = s6a_avp(1431, encode_avps([ApnPriority, s6a_avp(1028, <<9:32>>)])),
+    ApnConfig = s6a_avp(
+        1430,
+        encode_avps([
+            s6a_avp(1423, <<1:32>>),
+            s6a_avp(1456, <<0:32>>),
+            avp(493, <<"synthetic">>),
+            ApnQos,
+            ApnAmbr,
+            s6a_avp(1438, <<1:32>>)
+        ])
+    ),
+    ApnProfile = s6a_avp(
+        1429,
+        encode_avps([s6a_avp(1428, <<0:32>>), s6a_avp(1423, <<2:32>>), ApnConfig])
+    ),
+    ApnSubscription = s6a_avp(
+        1400, encode_avps([s6a_avp(1424, <<0:32>>), ApnAmbr, ApnProfile])
+    ),
+    ok = peer_send(
+        HSS,
+        encode(AllocationAnswer#diameter_packet{
+            avps = AllocationAnswer#diameter_packet.avps ++ [ApnSubscription]
+        })
+    ),
+    {ok, AllocationReturned} = peer_recv(MME, 2000),
+    ?assertEqual([<<2001:32>>], data(268, AllocationReturned)),
+    assert_tolerated_event(answer, 1438, 10415),
+    ?assertEqual({error, timeout}, peer_raw_recv(HSS, 0, 100)),
     InvalidRequest = remove(
         1405, opendsc_s6a_peer:request(<<"mme.example.net">>, 316, 2212, 3212, false)
     ),

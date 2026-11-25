@@ -539,8 +539,8 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
   test "connected peer views project only the negotiated Application-Id lists" do
     applications = %{
       local: [<<"relay">>],
-      remote: [<<"cx">>, <<"sh">>, <<"s6a">>, <<"s13">>, 10_415],
-      common: [<<"cx">>, <<"sh">>, <<"s6a">>, <<"s13">>, 10_415]
+      remote: [<<"cx">>, <<"sh">>, <<"s6a">>, <<"s13">>, <<"slg">>, 10_415],
+      common: [<<"cx">>, <<"sh">>, <<"s6a">>, <<"s13">>, <<"slg">>, 10_415]
     }
 
     view = %{
@@ -557,8 +557,8 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
 
     assert projected["negotiated_applications"] == %{
              "local" => [4_294_967_295],
-             "remote" => [16_777_216, 16_777_217, 16_777_251, 16_777_252, 10_415],
-             "common" => [16_777_216, 16_777_217, 16_777_251, 16_777_252, 10_415]
+             "remote" => [16_777_216, 16_777_217, 16_777_251, 16_777_252, 16_777_255, 10_415],
+             "common" => [16_777_216, 16_777_217, 16_777_251, 16_777_252, 16_777_255, 10_415]
            }
 
     for invalid <- [

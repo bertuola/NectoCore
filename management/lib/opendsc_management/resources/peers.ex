@@ -237,6 +237,7 @@ defmodule OpenDSC.Management.Resources.Peers do
   defp application_id(<<"sh">>), do: {:ok, 16_777_217}
   defp application_id(<<"s6a">>), do: {:ok, 16_777_251}
   defp application_id(<<"s13">>), do: {:ok, 16_777_252}
+  defp application_id(<<"slg">>), do: {:ok, 16_777_255}
 
   defp application_id(id)
        when is_integer(id) and id >= 0 and id <= 0xFFFFFFFF,
