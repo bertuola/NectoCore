@@ -306,7 +306,7 @@ defmodule OpenDSC.Management.ClientTLSTest do
     end
   end
 
-  test "plain HTTP sends the request to a plain listener and rejects an HTTPS trust bundle" do
+  test "plain HTTP permits tokenless reads but never sends bearer credentials" do
     pid =
       start_supervised!(
         Supervisor.child_spec(
@@ -321,22 +321,32 @@ defmodule OpenDSC.Management.ClientTLSTest do
       )
 
     {:ok, {_, port}} = ThousandIsland.listener_info(pid)
-    config = %{base_url: "http://127.0.0.1:#{port}", timeout_ms: 5000}
+    config = %{base_url: "http://127.0.0.1:#{port}", ca_cert: nil, timeout_ms: 5000}
     {:ok, command} = CLICommands.resolve(~w(peers list))
 
-    assert {:ok, %{status: 200, body: %{"items" => []}}} =
+    assert {:error, %{"code" => "invalid_input"}} =
              Client.request(config, command, environment_token: @token)
 
-    assert_receive {:https_request, "GET", "/v1/peers", headers, _}
-    assert List.keyfind(headers, "authorization", 0) == {"authorization", "Bearer " <> @token}
+    refute_receive {:https_request, _, _, _, _}
 
-    assert {:ok, %{status: 200}} = Client.request(config, command, environment_token: nil)
+    assert {1, "", cli_error} =
+             CLI.run(
+               ["--base-url", config.base_url, "--format", "json"] ++ ~w(peers list),
+               environment_token: @token
+             )
+
+    assert JSON.decode!(IO.iodata_to_binary(cli_error))["code"] == "invalid_input"
+    refute_receive {:https_request, _, _, _, _}
+
+    assert {:ok, %{status: 200, body: %{"items" => []}}} =
+             Client.request(config, command, environment_token: nil)
+
     assert_receive {:https_request, "GET", "/v1/peers", headers, _}
     refute List.keymember?(headers, "authorization", 0)
 
     assert {:error, %{"code" => "invalid_input"}} =
              Client.request(Map.put(config, :ca_cert, "/unused/ca.pem"), command,
-               environment_token: @token
+               environment_token: nil
              )
 
     refute_receive {:https_request, _, _, _, _}

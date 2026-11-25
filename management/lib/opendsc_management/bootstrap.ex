@@ -11,8 +11,8 @@ defmodule OpenDSC.Management.Bootstrap do
   | Setting | Default | Validation |
   | --- | --- | --- |
   | `enabled` | `false` | Boolean |
-  | `scheme` | `"http"` | `"http"` (plain HTTP) or `"https"` (TLS 1.3) |
-  | `auth` | `"none"` | `"none"` (requests without a token act as the anonymous viewer) or `"token"` (bearer token required) |
+  | `scheme` | `"http"` | `"http"` (plain HTTP, no Authorization headers) or `"https"` (TLS 1.3) |
+  | `auth` | `"none"` | `"none"` (tokenless requests act as the anonymous viewer) or `"token"` (HTTPS and bearer token required; invalid with HTTP) |
   | `bind_address`, `port` | `127.0.0.1`, `8443` | Literal IPv4/IPv6; 1..65535 |
   | `certfile`, `keyfile` | absent | Required when enabled with `"https"`; forbidden with `"http"`; nonempty UTF-8 paths, at most 4096 bytes, no NUL |
   | `request_max_bytes`, `response_max_bytes` | `1048576` | 1..1048576 |
@@ -23,10 +23,9 @@ defmodule OpenDSC.Management.Bootstrap do
   All settings require management restart. `audit_timeout_ms` belongs to the
   Erlang core, not this application. TLS material (for `"https"`) and current
   credential/audit readiness are independently checked before binding. Plain
-  HTTP carries bearer tokens unencrypted; keep it on loopback or behind an
-  operator-managed network boundary. With `auth` `"none"` startup does not
-  require provisioned users or the audit journal, and any client that reaches
-  the listener can read viewer resources; a presented token is still verified.
+  HTTP rejects all Authorization headers; use HTTPS for authenticated requests.
+  With `auth` `"none"` startup does not require provisioned users or the audit
+  journal, and any client that reaches the listener can read viewer resources.
   """
 
   @defaults [
@@ -69,6 +68,7 @@ defmodule OpenDSC.Management.Bootstrap do
          true <- config[:page_size] <= config[:page_max_size],
          true <- config[:scheme] in ["http", "https"],
          true <- config[:auth] in ["none", "token"],
+         true <- config[:auth] != "token" or config[:scheme] == "https",
          tls <- config[:scheme] == "https",
          true <- valid_path?(config[:certfile], config[:enabled] and tls, tls),
          true <- valid_path?(config[:keyfile], config[:enabled] and tls, tls) do

@@ -1,8 +1,9 @@
 # Management CLI Contract
 
-The CLI is an escript REST client, not a second core adapter. It sends HTTPS
-requests to the management API and relies on server-side authentication and
-authorization. It accepts no raw token argument. Credentials come from
+The CLI is an escript REST client, not a second core adapter. It sends requests
+to the management API and relies on server-side authentication and
+authorization. HTTPS is required whenever credentials are used; plain HTTP
+permits only tokenless anonymous viewer access. It accepts no raw token argument. Credentials come from
 `OPENDSC_TOKEN` or a mode-0600 `--token-file`; `--help` and parse errors list
 the available options.
 
@@ -13,7 +14,7 @@ before this separator.
 
 | Option | Meaning |
 |---|---|
-| `--base-url URL` | HTTPS management endpoint; plaintext URLs are rejected |
+| `--base-url URL` | Management endpoint; HTTP is tokenless only, while HTTPS is required for bearer credentials |
 | `--token-file PATH` | Read a token from a protected file; do not print it |
 | `--ca-cert PATH` | Optional additional CA bundle for TLS validation |
 | `--expected-version VERSION` | Send `If-Match` for a configuration mutation |
@@ -33,6 +34,7 @@ before this separator.
 | `peers list` | GET `/v1/peers` | viewer |
 | `peers add` | POST `/v1/peers` | administrator |
 | `peers remove PEER_ID` | DELETE `/v1/peers/{peer_id}` | administrator |
+| `peers update PEER_ID` | PUT `/v1/peers/{peer_id}` | administrator |
 | `peers enable PEER_ID` | PUT `/v1/peers/{peer_id}/administrative-state` | administrator |
 | `peers disable PEER_ID` | PUT `/v1/peers/{peer_id}/administrative-state` | administrator |
 | `routes show` | GET `/v1/routes` | viewer |
@@ -110,14 +112,21 @@ Other commands take no positional arguments. Roles are exactly `viewer`,
 Alarm history requires `--from` and `--until` as Unix timestamps in
 microseconds; `until` is exclusive and must be greater than `from`. Optional
 `--limit` and `--cursor` continue a bounded history page.
-`peers add`, `routes replace`, `screening replace` and `backends replace`
+`peers add`, `peers update`, `routes replace`, `screening replace` and `backends replace`
 consume one JSON object from stdin matching the corresponding OpenAPI request
 schema. Input is limited to 1 MiB, depth 32 and the selected timeout; duplicate
 object keys are rejected. No credential, payload or configuration JSON belongs
 in command-line arguments.
 
-An HTTPS URL is mandatory except for help. Additional CA certificates supplement
-system roots; certificate and hostname verification cannot be disabled.
+`peers update` accepts only writable fields from `PeerUpdate`; it cannot change
+the peer ID or administrative enabled state. `null` removes an optional field
+and lets F10 apply its default or bootstrap inheritance. For `routes replace`,
+omitting `default_route` preserves it, while `"default_route": null` removes it.
+
+HTTPS is mandatory whenever a bearer token is configured; HTTP requests with
+credentials fail locally before connecting. Tokenless requests may use HTTP
+for anonymous viewer operations. Additional CA certificates supplement system
+roots; certificate and hostname verification cannot be disabled.
 Redirects and automatic retries are disabled. `--expected-version` becomes a
 strong quoted `If-Match`; the server remains the precondition authority.
 

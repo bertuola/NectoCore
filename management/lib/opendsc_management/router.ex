@@ -3,8 +3,9 @@ defmodule OpenDSC.Management.Router do
   Configuration REST routes and the shared authenticated operation boundary.
 
   The validated listener serves implemented resources only, over the configured
-  scheme (plain HTTP by default, or HTTPS). A request on any other scheme fails
-  closed; without endpoint settings only HTTPS is accepted. Unknown routes
+  scheme (plain HTTP by default, or HTTPS). Plain HTTP rejects Authorization
+  headers; bearer credentials are accepted only over HTTPS. A request on any
+  other scheme fails closed; without endpoint settings only HTTPS is accepted. Unknown routes
   authenticate through the same boundary, so
   anonymous callers cannot distinguish protected resource existence. When the
   endpoint's `auth` setting is `"none"`, requests without an Authorization
@@ -58,12 +59,17 @@ defmodule OpenDSC.Management.Router do
   @doc "Reject a scheme other than the listener's and bind only the server's trusted core provider."
   @impl Plug
   def call(conn, options) do
-    if conn.scheme == listener_scheme(conn) do
-      conn
-      |> put_private(:management_provider, Keyword.get(options, :provider, Core.Erlang))
-      |> super(options)
-    else
-      Problem.respond(conn, :management_foundation_not_ready)
+    cond do
+      conn.scheme != listener_scheme(conn) ->
+        Problem.respond(conn, :management_foundation_not_ready)
+
+      conn.scheme == :http and Plug.Conn.get_req_header(conn, "authorization") != [] ->
+        Problem.respond(conn, :invalid_request)
+
+      true ->
+        conn
+        |> put_private(:management_provider, Keyword.get(options, :provider, Core.Erlang))
+        |> super(options)
     end
   end
 
@@ -145,6 +151,10 @@ defmodule OpenDSC.Management.Router do
 
   delete "/v1/peers/:peer_id" do
     Peers.remove(conn, peer_id, provider: conn.private.management_provider)
+  end
+
+  put "/v1/peers/:peer_id" do
+    Peers.update(conn, peer_id, provider: conn.private.management_provider)
   end
 
   put "/v1/peers/:peer_id/administrative-state" do

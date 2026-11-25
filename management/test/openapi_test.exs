@@ -51,11 +51,36 @@ defmodule OpenDSC.Management.OpenAPITest do
 
     assert length(inventory_ids) == length(Enum.uniq(inventory_ids))
     assert length(contract_ids) == length(Enum.uniq(contract_ids))
-    assert length(inventory_ids) == 34
-    assert length(contract_ids) == 35
+    assert length(inventory_ids) == 35
+    assert length(contract_ids) == 36
     assert Enum.sort(Enum.reject(contract_ids, &(&1 == "getMetrics"))) == Enum.sort(inventory_ids)
     assert File.read!(@canonical) == File.read!(@contract)
     assert File.read!(@canonical) == File.read!(@published)
+  end
+
+  test "peer updates and default-route removal have explicit validated contracts", %{
+    document: document
+  } do
+    update = document["paths"]["/peers/{peer_id}"]["put"]
+    assert update["operationId"] == "updatePeer"
+    assert update["x-required-role"] == "administrator"
+    assert update["x-audit-required"]
+    assert Enum.any?(update["parameters"], &(&1["$ref"] == "#/components/parameters/IfMatch"))
+
+    assert document["components"]["requestBodies"]["PeerUpdate"]["content"]["application/json"][
+             "schema"
+           ]["$ref"] == "#/components/schemas/PeerUpdate"
+
+    update_schema = document["components"]["schemas"]["PeerUpdate"]
+    assert update_schema["type"] == "object"
+    assert update_schema["additionalProperties"] == false
+    refute Map.has_key?(update_schema["properties"], "id")
+    refute Map.has_key?(update_schema["properties"], "enabled")
+    assert update_schema["properties"]["diameter_timer_set"]["type"] == ["string", "null"]
+
+    route_schema = document["components"]["schemas"]["Routing"]
+    assert length(route_schema["properties"]["default_route"]["oneOf"]) == 2
+    assert route_schema["properties"]["default_route"]["description"] =~ "null removes"
   end
 
   test "canonical document passes the OpenAPI 3.1 validator and rejects invalid versions", %{

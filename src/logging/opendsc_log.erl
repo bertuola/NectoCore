@@ -371,6 +371,7 @@ management_operations() ->
         <<"getMetrics">>,
         <<"listPeers">>,
         <<"addPeer">>,
+        <<"updatePeer">>,
         <<"removePeer">>,
         <<"setPeerAdministrativeState">>,
         <<"getRoutes">>,

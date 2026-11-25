@@ -4,7 +4,7 @@
   "info": {
     "title": "OpenDSC Management API",
     "version": "1.0.0",
-    "description": "TLS-only management API. Every operation requires a per-user bearer token; role authorization is enforced by the server."
+    "description": "Management API. HTTPS is required for bearer credentials and privileged operations. Plain HTTP rejects Authorization headers and permits only tokenless anonymous viewer access; role authorization is enforced by the server."
   },
   "servers": [
     {
@@ -273,6 +273,68 @@
           "$ref": "#/components/parameters/PeerId"
         }
       ],
+      "put": {
+        "operationId": "updatePeer",
+        "summary": "Update selected writable peer fields through the configuration manager",
+        "x-required-role": "administrator",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "$ref": "#/components/requestBodies/PeerUpdate"
+        },
+        "responses": {
+          "200": {
+            "description": "Configuration change result and resulting version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "504": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-audit-required": true
+      },
       "delete": {
         "operationId": "removePeer",
         "summary": "Remove a peer through the configuration manager",
@@ -2327,7 +2389,7 @@
         "type": "http",
         "scheme": "bearer",
         "bearerFormat": "opaque",
-        "description": "Required for every operation when the server's auth setting is token. With auth none (the default), viewer operations without an Authorization header run as the anonymous viewer; privileged operations still require a token."
+        "description": "Bearer credentials are accepted only over HTTPS. Required for every operation when auth is token. With auth none (the default), viewer operations may omit credentials and run as the anonymous viewer; privileged operations require a valid token over HTTPS. Plain HTTP rejects every Authorization header."
       }
     },
     "parameters": {
@@ -2396,6 +2458,16 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/Peer"
+            }
+          }
+        }
+      },
+      "PeerUpdate": {
+        "required": true,
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/PeerUpdate"
             }
           }
         }
@@ -2632,6 +2704,11 @@
             "minLength": 1,
             "maxLength": 255
           },
+          "local_identity": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
           "direction": {
             "enum": [
               "inbound",
@@ -2697,10 +2774,17 @@
             "minLength": 1,
             "maxLength": 1048576
           },
-          "local_identity": {
+          "diameter_timer_set": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 255
+            "maxLength": 128
+          },
+          "validation_mode": {
+            "enum": [
+              "strict",
+              "non_strict"
+            ],
+            "default": "strict"
           },
           "s6a_node_type": {
             "enum": [
@@ -2747,6 +2831,113 @@
             "then": { "required": ["port"] }
           }
         ],
+        "additionalProperties": false
+      },
+      "PeerUpdate": {
+        "type": "object",
+        "description": "Partial update of writable F10 peer fields. Null removes an optional field so F10 applies its documented default or bootstrap inheritance. The peer ID, administrative enabled flag, and observed state are not writable here.",
+        "properties": {
+          "diameter_host": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "diameter_realm": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "local_identity": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "direction": {
+            "enum": ["inbound", "outbound"]
+          },
+          "s6a_node_type": {
+            "type": ["string", "null"],
+            "enum": ["mme", "sgsn", "combined", null]
+          },
+          "cx_transit": {
+            "type": ["boolean", "null"]
+          },
+          "transit_agent": {
+            "type": ["boolean", "null"]
+          },
+          "advertised_applications": {
+            "type": ["array", "null"],
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "oneOf": [
+                {"enum": [16777216, 16777217, 16777251, 16777252]},
+                {"type": "string", "minLength": 1, "maxLength": 1024}
+              ]
+            }
+          },
+          "validation_mode": {
+            "type": ["string", "null"],
+            "enum": ["strict", "non_strict", null]
+          },
+          "transport": {
+            "type": ["string", "null"],
+            "enum": ["tcp", "sctp", null]
+          },
+          "address": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 1048576
+          },
+          "addresses": {
+            "type": ["array", "null"],
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1048576
+            },
+            "maxItems": 2
+          },
+          "port": {
+            "type": ["integer", "null"],
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "local_address": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 1048576
+          },
+          "local_addresses": {
+            "type": ["array", "null"],
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1048576
+            },
+            "maxItems": 2
+          },
+          "local_port": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 65535
+          },
+          "bind_device": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 15
+          },
+          "sctp_parameters": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 1048576
+          },
+          "diameter_timer_set": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
         "additionalProperties": false
       },
       "PeerView": {
@@ -2992,6 +3183,7 @@
       },
       "Routing": {
         "type": "object",
+        "description": "Omitting default_route preserves it; setting default_route to null removes it.",
         "properties": {
           "routes": {
             "type": "array",
@@ -3000,7 +3192,15 @@
             }
           },
           "default_route": {
-            "$ref": "#/components/schemas/DefaultRoute"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DefaultRoute"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Omission preserves the configured default route; null removes it."
           }
         },
         "required": [

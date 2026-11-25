@@ -134,6 +134,18 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
               ]
           }
 
+        context[:timer_peer] ->
+          %{
+            document
+            | peers: [
+                Map.merge(disabled_peer(), %{
+                  "enabled" => true,
+                  "diameter_timer_set" => "edge"
+                })
+              ]
+          }
+          |> Map.put(:diameter_timer_sets, %{"edge" => %{"tc_ms" => 45_000}})
+
         context[:disabled_peer] ->
           %{document | peers: [disabled_peer()]}
 
@@ -577,6 +589,229 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
     assert_received {:transport_removed, "out"}
     assert_received {:transport_added, "out"}
     assert_received {:transport_removed, "out"}
+  end
+
+  @tag :timer_peer
+  test "general peer updates preserve fields, clear optional timer inheritance, and match CLI",
+       %{token: admin, version: version, primary: primary} = context do
+    start_supervised!(%{id: :opendsc_registry, start: {:opendsc_registry, :start_link, []}})
+    start_supervised!({SuccessfulTransport, self()})
+
+    issued =
+      request(
+        :post,
+        "/v1/tokens",
+        admin,
+        %{"user_id" => "viewer", "role" => "viewer"},
+        version
+      )
+      |> then(&JSON.decode!(&1.resp_body))
+
+    assert request(
+             :put,
+             "/v1/peers/out",
+             issued["token"],
+             %{"diameter_timer_set" => nil},
+             issued["version"]
+           ).status == 403
+
+    cleared =
+      request(
+        :put,
+        "/v1/peers/out",
+        admin,
+        %{"diameter_timer_set" => nil},
+        issued["version"]
+      )
+
+    assert cleared.status == 200, cleared.resp_body
+    clear_result = JSON.decode!(cleared.resp_body)
+    assert clear_result["version"] > issued["version"]
+    assert {:ok, cleared_bytes} = :opendsc_config.export(clear_result["version"])
+    [cleared_peer] = JSON.decode!(cleared_bytes)["peers"]
+    refute Map.has_key?(cleared_peer, "diameter_timer_set")
+    assert cleared_peer["diameter_host"] == "peer.example.net"
+    assert cleared_peer["enabled"]
+
+    {:ok, input} = StringIO.open(JSON.encode!(%{"diameter_timer_set" => "edge"}))
+
+    cli_result =
+      try do
+        assert {0, output, ""} =
+                 OpenDSC.Management.CLI.run(
+                   https(context) ++
+                     ["--expected-version", Integer.to_string(clear_result["version"])] ++
+                     ~w(peers update out),
+                   environment_token: admin,
+                   input: input
+                 )
+
+        JSON.decode!(IO.iodata_to_binary(output))
+      after
+        StringIO.close(input)
+      end
+
+    assert cli_result["version"] > clear_result["version"]
+    assert {:ok, updated_bytes} = :opendsc_config.export(cli_result["version"])
+    [updated_peer] = JSON.decode!(updated_bytes)["peers"]
+    assert updated_peer["diameter_timer_set"] == "edge"
+    assert updated_peer["diameter_host"] == cleared_peer["diameter_host"]
+    assert updated_peer["local_port"] == cleared_peer["local_port"]
+    assert_received {:transport_removed, "out"}
+    assert_received {:transport_added, "out"}
+    assert_received {:transport_removed, "out"}
+    assert_received {:transport_added, "out"}
+
+    assert request(
+             :put,
+             "/v1/peers/out",
+             admin,
+             %{"id" => "other"},
+             cli_result["version"]
+           ).status == 400
+
+    assert request(
+             :put,
+             "/v1/peers/out",
+             admin,
+             %{"diameter_timer_set" => "missing"},
+             cli_result["version"]
+           ).status == 422
+
+    assert request(
+             :put,
+             "/v1/peers/out",
+             admin,
+             %{"s6a_node_type" => "mme"},
+             version
+           ).status == 412
+
+    assert_received {:journal, "audit.intent", %{operation: "updatePeer"}}
+    assert_received {:journal, "audit.outcome", %{operation: "updatePeer", result: :success}}
+    assert_received {:journal, "audit.intent", %{operation: "updatePeer"}}
+    assert_received {:journal, "audit.outcome", %{operation: "updatePeer", result: :success}}
+    assert {:ok, %{role: :viewer}} = :opendsc_config.authenticate(issued["token"])
+    assert JSON.decode!(File.read!(primary))["peers"] == [updated_peer]
+  end
+
+  @tag :disabled_peer
+  test "null default_route removes it through REST and HTTPS CLI atomically",
+       %{token: token, version: version} = context do
+    cli_options = https(context)
+    default_route = %{"peer_id" => "out"}
+
+    installed =
+      request(
+        :put,
+        "/v1/routes",
+        token,
+        %{"routes" => [], "default_route" => default_route},
+        version
+      )
+
+    assert installed.status == 200, installed.resp_body
+    installed_result = JSON.decode!(installed.resp_body)
+    assert {:ok, installed_bytes} = :opendsc_config.export(installed_result["version"])
+
+    assert %{"peers" => [%{"peer_id" => "out"}]} =
+             JSON.decode!(installed_bytes)["default_route"]
+
+    preserved =
+      request(
+        :put,
+        "/v1/routes",
+        token,
+        %{"routes" => []},
+        installed_result["version"]
+      )
+
+    assert preserved.status == 200, preserved.resp_body
+    preserved_result = JSON.decode!(preserved.resp_body)
+    assert {:ok, preserved_bytes} = :opendsc_config.export(preserved_result["version"])
+
+    assert %{"peers" => [%{"peer_id" => "out"}]} =
+             JSON.decode!(preserved_bytes)["default_route"]
+
+    rest_removed =
+      request(
+        :put,
+        "/v1/routes",
+        token,
+        %{"routes" => [], "default_route" => nil},
+        preserved_result["version"]
+      )
+
+    assert rest_removed.status == 200, rest_removed.resp_body
+    rest_removed_result = JSON.decode!(rest_removed.resp_body)
+    assert {:ok, rest_removed_bytes} = :opendsc_config.export(rest_removed_result["version"])
+    refute Map.has_key?(JSON.decode!(rest_removed_bytes), "default_route")
+
+    {:ok, install_input} =
+      StringIO.open(JSON.encode!(%{"routes" => [], "default_route" => default_route}))
+
+    cli_installed =
+      try do
+        assert {0, output, ""} =
+                 OpenDSC.Management.CLI.run(
+                   cli_options ++
+                     ["--expected-version", Integer.to_string(rest_removed_result["version"])] ++
+                     ~w(routes replace),
+                   environment_token: token,
+                   input: install_input
+                 )
+
+        JSON.decode!(IO.iodata_to_binary(output))
+      after
+        StringIO.close(install_input)
+      end
+
+    assert {:ok, cli_installed_bytes} = :opendsc_config.export(cli_installed["version"])
+
+    assert %{"peers" => [%{"peer_id" => "out"}]} =
+             JSON.decode!(cli_installed_bytes)["default_route"]
+
+    {:ok, input} =
+      StringIO.open(JSON.encode!(%{"routes" => [], "default_route" => nil}))
+
+    removed =
+      try do
+        assert {0, output, ""} =
+                 OpenDSC.Management.CLI.run(
+                   cli_options ++
+                     ["--expected-version", Integer.to_string(cli_installed["version"])] ++
+                     ~w(routes replace),
+                   environment_token: token,
+                   input: input
+                 )
+
+        JSON.decode!(IO.iodata_to_binary(output))
+      after
+        StringIO.close(input)
+      end
+
+    assert removed["version"] > cli_installed["version"]
+    assert {:ok, removed_bytes} = :opendsc_config.export(removed["version"])
+    refute Map.has_key?(JSON.decode!(removed_bytes), "default_route")
+    assert JSON.decode!(request(:get, "/v1/routes", token).resp_body) == %{"routes" => []}
+
+    stale =
+      request(
+        :put,
+        "/v1/routes",
+        token,
+        %{"routes" => [], "default_route" => nil},
+        cli_installed["version"]
+      )
+
+    assert stale.status == 412
+
+    for _ <- 1..5 do
+      assert_received {:journal, "audit.intent", %{operation: "replaceRoutes"}}
+      assert_received {:journal, "audit.outcome", %{operation: "replaceRoutes", result: :success}}
+    end
+
+    assert {:ok, current_bytes} = :opendsc_config.export(removed["version"])
+    assert current_bytes == removed_bytes
   end
 
   @tag disabled_peer: true

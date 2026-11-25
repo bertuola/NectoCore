@@ -4,8 +4,8 @@ defmodule OpenDSC.Management.Client do
 
   The URL scheme selects the transport and must match the server listener. For
   HTTPS, OTP performs certificate/hostname verification with system roots and an
-  optional additional CA bundle. Plain HTTP sends the bearer token unencrypted;
-  use it only on loopback or a protected network. Redirects and Retry-After retries are disabled.
+  optional additional CA bundle. Plain HTTP is tokenless only; a configured
+  bearer credential is rejected before connecting. Redirects and Retry-After retries are disabled.
   Mint sends the encoded request target unchanged on one passive HTTP/1
   connection with a single deadline. Closing a timed-out connection does not
   prove a submitted mutation was not applied.
@@ -14,7 +14,7 @@ defmodule OpenDSC.Management.Client do
 
   | Field | Contract |
   | --- | --- |
-  | `base_url` | HTTP or HTTPS URL without userinfo, query or fragment |
+  | `base_url` | HTTP or HTTPS URL without userinfo, query or fragment; HTTP cannot use credentials |
   | `ca_cert` | Optional bounded PEM certificate bundle; HTTPS only |
   | `token_file` | Protected source; otherwise `OPENDSC_TOKEN`; with neither, no Authorization header is sent |
   | `expected_version` | Optional positive version sent as strong If-Match |
@@ -59,9 +59,10 @@ defmodule OpenDSC.Management.Client do
              not Regex.match?(~r/[\x00-\x20\x7f]/, command.path),
          {:ok, body} <- body(command[:body]),
          {:ok, headers} <- headers(config),
-         :ok <- start_transport(),
+         {:ok, token} <- credential(config, options[:environment_token]),
+         :ok <- validate_credential_transport(origin.scheme, token),
          {:ok, ssl} <- transport_options(origin.scheme, config[:ca_cert]),
-         {:ok, token} <- credential(config, options[:environment_token]) do
+         :ok <- start_transport() do
       headers = [{"content-type", "application/json"} | headers]
       headers = if token, do: [{"authorization", "Bearer " <> token} | headers], else: headers
 
@@ -91,6 +92,10 @@ defmodule OpenDSC.Management.Client do
       result -> result
     end
   end
+
+  defp validate_credential_transport("http", nil), do: :ok
+  defp validate_credential_transport("http", _token), do: {:error, :invalid_request}
+  defp validate_credential_transport("https", _token), do: :ok
 
   defp start_transport do
     with {:ok, _} <- Application.ensure_all_started(:ssl),

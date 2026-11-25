@@ -38,6 +38,9 @@ defmodule OpenDSC.Management.CLICommandsTest do
     assert {:ok, %{method: :put, path: "/v1/routes", body: :stdin, versioned: true}} =
              CLICommands.resolve(~w(routes replace))
 
+    assert {:ok, %{method: :put, path: "/v1/peers/out", body: :stdin, versioned: true}} =
+             CLICommands.resolve(~w(peers update out))
+
     assert {:ok, %{method: :post, path: "/v1/configuration/rollback", body: %{"version" => 12}}} =
              CLICommands.resolve(~w(config rollback 12))
 
@@ -67,6 +70,9 @@ defmodule OpenDSC.Management.CLICommandsTest do
 
       assert URI.decode(segment) == long_peer_id
     end
+
+    assert {:ok, %{path: "/v1/peers/" <> _}} =
+             CLICommands.resolve(["peers", "update", long_peer_id])
 
     assert {:ok, %{path: "/v1/users/%C3%BC", body: %{"role" => "viewer"}}} =
              CLICommands.resolve(["users", "set-role", <<0xC3, 0xBC>>, "viewer"])

@@ -437,7 +437,8 @@ Direct update calls return `{error, audit_unavailable}`. A caller-supplied
 actor, including one returned by authenticate/1, does not authorize mutation.
 Use `command(Token, {update, ExpectedVersion, Operation})` for the audited path.
 
-Operations are `{set_peer_enabled, PeerId, Boolean}`, `{create_token, UserId, Role}`, `{rotate_token, TokenId}`,
+Operations are `{set_peer_enabled, PeerId, Boolean}`, `{update_peer, PeerId, Fields}`,
+`{remove_default_route, Fields}`, `{create_token, UserId, Role}`, `{rotate_token, TokenId}`,
 `{revoke_token, TokenId}`, `{set_role, UserId, Role}`,
 `{set_enabled, UserId, Boolean}`, or `{replace, Fields}`. Fields is a binary-keyed
 map containing only peers, routes, default_route, sctp_parameter_sets, partners,
@@ -2331,6 +2332,21 @@ command_audit_action(remove_peer, {replace, Fields}) when is_map(Fields) ->
         true -> {ok, <<"removePeer">>};
         false -> error
     end;
+command_audit_action(update_peer, {update_peer, PeerId, Fields}) when
+    is_binary(PeerId), is_map(Fields)
+->
+    case peer_update_fields(Fields) of
+        true -> {ok, <<"updatePeer">>};
+        false -> error
+    end;
+command_audit_action(remove_default_route, {remove_default_route, Fields}) when is_map(Fields) ->
+    case
+        maps:is_key(<<"routes">>, Fields) andalso
+            maps:keys(Fields) -- [<<"routes">>] =:= []
+    of
+        true -> {ok, <<"replaceRoutes">>};
+        false -> error
+    end;
 command_audit_action(replace_routes, {replace, Fields}) when is_map(Fields) ->
     case maps:is_key(<<"routes">>, Fields) orelse maps:is_key(<<"default_route">>, Fields) of
         true -> {ok, <<"replaceRoutes">>};
@@ -2348,6 +2364,32 @@ command_audit_action(replace_backend_bindings, {replace, Fields}) when is_map(Fi
     end;
 command_audit_action(_, _) ->
     error.
+
+peer_update_fields(Fields) when is_map(Fields), map_size(Fields) > 0 ->
+    Allowed = [
+        <<"diameter_host">>,
+        <<"diameter_realm">>,
+        <<"local_identity">>,
+        <<"direction">>,
+        <<"s6a_node_type">>,
+        <<"cx_transit">>,
+        <<"transit_agent">>,
+        <<"advertised_applications">>,
+        <<"validation_mode">>,
+        <<"transport">>,
+        <<"address">>,
+        <<"addresses">>,
+        <<"port">>,
+        <<"local_address">>,
+        <<"local_addresses">>,
+        <<"local_port">>,
+        <<"bind_device">>,
+        <<"sctp_parameters">>,
+        <<"diameter_timer_set">>
+    ],
+    maps:keys(Fields) -- Allowed =:= [];
+peer_update_fields(_) ->
+    false.
 
 audited_denial(_Token, _Request, Source, {error, Denial}) ->
     Context = #{
@@ -2472,6 +2514,52 @@ management_candidate({replace, Fields}, Operational) when is_map(Fields) ->
         true ->
             Document = json:decode(opendsc_config_store:canonical_operational(Operational)),
             {ok, maps:merge(Document, Fields), #{}};
+        false ->
+            {error, invalid_resource}
+    end;
+management_candidate({update_peer, PeerId, Fields}, Operational) when
+    is_binary(PeerId), is_map(Fields)
+->
+    case peer_update_fields(Fields) of
+        true ->
+            Document = json:decode(opendsc_config_store:canonical_operational(Operational)),
+            Peers = maps:get(<<"peers">>, Document),
+            case lists:any(fun(Peer) -> maps:get(<<"id">>, Peer) =:= PeerId end, Peers) of
+                true ->
+                    NonNullFields = maps:filter(
+                        fun(_Key, Value) -> Value =/= nil andalso Value =/= null end,
+                        Fields
+                    ),
+                    ClearedFields = [
+                        Key
+                     || {Key, Value} <- maps:to_list(Fields),
+                        Value =:= nil orelse Value =:= null
+                    ],
+                    UpdatedPeers = [
+                        case maps:get(<<"id">>, Peer) of
+                            PeerId ->
+                                maps:merge(maps:without(ClearedFields, Peer), NonNullFields);
+                            _ ->
+                                Peer
+                        end
+                     || Peer <- Peers
+                    ],
+                    {ok, Document#{<<"peers">> => UpdatedPeers}, #{}};
+                false ->
+                    {error, {peer, unknown_peer}}
+            end;
+        false ->
+            {error, invalid_resource}
+    end;
+management_candidate({remove_default_route, Fields}, Operational) when is_map(Fields) ->
+    case
+        maps:is_key(<<"routes">>, Fields) andalso
+            maps:keys(Fields) -- [<<"routes">>] =:= []
+    of
+        true ->
+            Document = json:decode(opendsc_config_store:canonical_operational(Operational)),
+            WithoutDefault = maps:remove(<<"default_route">>, Document),
+            {ok, maps:merge(WithoutDefault, Fields), #{}};
         false ->
             {error, invalid_resource}
     end;

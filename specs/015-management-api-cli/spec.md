@@ -6,10 +6,10 @@
 
 **Status**: Draft
 
-**Peer-update refinement**: General peer-field update is a requirement below,
-not an implemented REST or CLI operation. Peer add, remove and administrative
-enable/disable operations already exist; route and screening collection
-reads and replacements also exist.
+**Peer-update refinement**: General peer-field update is implemented through
+REST and CLI. Peer add, remove and administrative enable/disable operations
+also exist; route and screening collection reads and replacements are
+implemented.
 
 **Input**: User description: "Add a management interface for operators: a REST API and a command-line tool covering peers (list with live status, add, remove), the routing table, screening and topology-hiding policies, backend bindings, configuration versions (list, view, roll back), alarms (list active, view history, acknowledge), backup and restore, and liveness and readiness. All changes go through the core's configuration manager, so validation, rollback, persistence and logging behave exactly as in F10. Cold changes are reported as requiring a restart. Access requires authentication with a per-user token over TLS and is authorized by role: viewer (read only), operator (acknowledge alarms, start packet captures, roll back to a previous configuration) and administrator (all changes, unmasked captures, key operations). Every change and every privileged action is written to an audit log (who, what, when, configuration version, result). The API is described by an OpenAPI document and returns errors as problem details. Log events: management request (user, role, operation, result), authorization denied. Alarm: none new. Acceptance: every operation available through the core's Erlang API is available through REST and the CLI with the same results; each role can perform exactly its permitted operations; every change appears in the audit log."
 
@@ -317,9 +317,14 @@ configuration version and audit outcome.
   for an existing peer, distinct from add, remove and administrative-state
   operations. The target peer ID identifies the peer and MUST NOT be changed
   by this operation; observed state and negotiated capabilities are read-only.
-  The contract MUST identify the writable peer fields supported by F10,
-  preserve every unspecified field and unrelated configuration, define an
-  explicit way to remove an optional field, and reject unknown, read-only,
+  The contract MUST identify the writable peer fields supported by F10
+  (`diameter_host`, `diameter_realm`, `local_identity`, `direction`,
+  `s6a_node_type`, `cx_transit`, `transit_agent`, `advertised_applications`,
+  `validation_mode`, `transport`, `address`, `addresses`, `port`,
+  `local_address`, `local_addresses`, `local_port`, `bind_device`,
+  `sctp_parameters`, and `diameter_timer_set`), preserve every unspecified
+  field and unrelated configuration, define `null` as removal for optional
+  fields, and reject unknown, read-only,
   ambiguous or invalid fields. When F10 timer sets are available, updating or
   clearing `diameter_timer_set` MUST follow F10 validation and inheritance.
   Administrative state remains controlled by its existing operation.
@@ -335,16 +340,15 @@ configuration version and audit outcome.
   failed compensation and uncertain timeouts MUST produce the corresponding
   existing problem-details or CLI failure outcome, never a fabricated
   success or an assertion that an uncertain operation had no effect.
-  This operation is not yet implemented.
 - **FR-027**: REST and CLI MUST allow administrators to change or remove
   Diameter routes, including the default route, and screening configuration.
   Existing resource-level replacements replace supplied root fields while
   preserving omitted root fields. A supplied routes or screening collection
   replaces that collection; an entry is removed by omitting it from the
   supplied collection. Omission of `default_route` preserves it, so F15 MUST
-  provide an explicit, validated way to remove it; that removal capability is
-  not established by the current replacement contract. Unrelated configuration
-  MUST be preserved.
+  provide an explicit, validated way to remove it: `default_route: null`
+  removes it, while omission preserves it. Unrelated configuration MUST be
+  preserved.
   The same strong version precondition, audit-before-effect, whole-candidate
   validation, atomicity and explicit error and uncertain-outcome rules apply.
   Committed changes take effect according to F10 and the owning routing or
@@ -448,15 +452,20 @@ configuration version and audit outcome.
 The names and limits below are the F15 adapter contract. They do not narrow
 F10's existing Erlang API or change the core's Diameter readiness. F10 owns
 operational changes; Elixir owns only management listener bootstrap settings.
-No listener is enabled until its TLS, credential, and audit prerequisites are
-valid. Public exports omit all credential digests and raw token values.
+Authenticated requests require HTTPS. Plain HTTP rejects Authorization
+headers and permits only tokenless anonymous viewer access. Token-required
+mode requires HTTPS, provisioned credentials, and durable audit readiness
+before binding. Public exports omit all credential digests and raw token
+values.
 
 | Item | Owner/source | Type and default | Validation and failure | Change class |
 |---|---|---|---|---|
-| `enabled` | Management bootstrap | Boolean; `false` | No management listener or REST credential issuance when disabled; trusted local first provisioning remains possible; enabling requires valid TLS, credentials, and audit prerequisites | cold |
+| `enabled` | Management bootstrap | Boolean; `false` | No management listener or REST credential issuance when disabled; trusted local first provisioning remains possible; enabled startup enforces the prerequisites for its selected scheme and auth mode | cold |
+| `scheme` | Management bootstrap | `"http"` | `"http"` or `"https"`; TLS 1.3 when HTTPS; HTTP rejects every Authorization header | cold |
+| `auth` | Management bootstrap | `"none"` | `"none"` permits tokenless anonymous viewer access; `"token"` requires HTTPS and a bearer token on every request | cold |
 | `bind_address` | Management bootstrap | Literal IP; `127.0.0.1` | Valid IPv4/IPv6; invalid value prevents listener startup | cold |
-| `port` | Management bootstrap | Integer; `8443` | 1-65535; bind failure prevents listener startup; HTTPS only | cold |
-| `certfile`, `keyfile` | Management bootstrap | File references; required when enabled | Readable certificate and protected matching private key; invalid material prevents listener startup; contents never logged | cold |
+| `port` | Management bootstrap | Integer; `8443` | 1-65535; bind failure prevents listener startup | cold |
+| `certfile`, `keyfile` | Management bootstrap | File references; required when enabled with HTTPS | Readable certificate and protected matching private key; invalid material prevents listener startup; forbidden with HTTP; contents never logged | cold |
 | `request_max_bytes` | Management bootstrap | Integer; 1048576 | 1-1048576; excess request rejected before dispatch | cold |
 | `response_max_bytes` | Management bootstrap | Integer; 1048576 | 1-1048576; oversized result returns an explicit failure, never a partial success | cold |
 | `json_max_depth` | Management bootstrap | Integer; 32 | 1-32; deeper or malformed JSON rejected without a core call | cold |

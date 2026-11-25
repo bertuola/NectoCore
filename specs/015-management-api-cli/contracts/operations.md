@@ -40,10 +40,11 @@ the complete TLS/RBAC/durable-audit foundation is validated.
 | getReadiness | GET `/health/ready` | `health ready` | viewer | `opendsc:status/0` | no | no |
 | listPeers | GET `/peers` | `peers list` | viewer | `opendsc:peers/0` plus exact-version F10 JSON export | no | no |
 | addPeer | POST `/peers` | `peers add` | administrator | `opendsc_config:update/3` field-replacement primitive | yes | yes |
+| updatePeer | PUT `/peers/{peer_id}` | `peers update PEER_ID` | administrator | `opendsc_config:command/2`, `{update_peer, PeerId, Fields}`; F10 validates the merged whole peer and performs warm replacement/compensation | yes | yes |
 | removePeer | DELETE `/peers/{peer_id}` | `peers remove` | administrator | `opendsc_config:update/3` field-replacement primitive | yes | yes |
 | setPeerAdministrativeState | PUT `/peers/{peer_id}/administrative-state` | `peers enable`, `peers disable` | administrator | `opendsc_config:update/3`, `{set_peer_enabled, PeerId, Boolean}` | yes | yes |
 | getRoutes | GET `/routes` | `routes show` | viewer | `opendsc_config:history/0`, `export/1` | no | no |
-| replaceRoutes | PUT `/routes` | `routes replace` | administrator | `opendsc_config:update/3` primitive | yes | yes |
+| replaceRoutes | PUT `/routes` | `routes replace` | administrator | `opendsc_config:update/3`; `default_route: null` uses the manager-owned removal operation | yes | yes |
 | getScreeningPolicies | GET `/policies/screening` | `screening show` | viewer | `opendsc_config:history/0`, `export/1`, F12 fields | no | no |
 | replaceScreeningPolicies | PUT `/policies/screening` | `screening replace` | administrator | `opendsc_config:update/3`, replace F12 partners/roles | yes | yes |
 | getTopologyHidingPolicies | GET `/policies/topology-hiding` | `topology show` | viewer | REST reports absent F14 provider as unsupported, no guessed API | no | no |
@@ -135,7 +136,7 @@ returns the explicit `incompatible_state` result without publishing files.
 | Operation | REST / CLI | Role | Documented core operation |
 |---|---|---|---|
 | Peer list and live status | `GET /peers`; `peers list` | viewer | New `opendsc:peers/0`; serialized, allowlisted configured/admin/live snapshot |
-| Peer add/remove | `POST /peers`, `DELETE /peers/{peer_id}`; `peers add/remove` | administrator | Version-bound resource adapters use `opendsc_config:update/3`, never an exported configuration reapply |
+| Peer add/update/remove | `POST /peers`, `PUT /peers/{peer_id}`, `DELETE /peers/{peer_id}`; `peers add/update/remove` | administrator | Version-bound F10 commands preserve unspecified peer fields; null removes optional fields, and F10 owns whole-candidate validation and warm compensation |
 | Peer enable/disable | `PUT /peers/{peer_id}/administrative-state`; `peers enable/disable` | administrator | Version-bound `opendsc_config:update/3` operation `{set_peer_enabled, PeerId, Boolean}`; persists administrative state and retires/recreates OTP transports |
 | Routes, screening, topology-hiding policies, backend bindings | `GET/PUT` resource routes; `routes`, `screening`, `topology`, `backends` commands | viewer read; administrator write | Reads use `opendsc_config:history/0` and `export/1`; writes use `update/3` and active F10/F12/F13/F14 schemas |
 | Configuration versions and view | `GET /configuration/versions*`; `config versions/view` | viewer | `opendsc_config:history/0` and `export/1`, with secret redaction in the management projection |

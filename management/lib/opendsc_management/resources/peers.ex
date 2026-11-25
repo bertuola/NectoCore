@@ -31,6 +31,11 @@ defmodule OpenDSC.Management.Resources.Peers do
                |> get_in(["components", "schemas", "Peer"])
   @peer_fields Map.keys(@peer_schema["properties"])
   @required_fields @peer_schema["required"]
+  @update_fields ~w(
+    diameter_host diameter_realm direction transport address addresses local_address local_addresses
+    port local_port bind_device sctp_parameters local_identity s6a_node_type cx_transit
+    transit_agent advertised_applications validation_mode diameter_timer_set
+  )
 
   @doc "List bounded canonical peer definitions with version-consistent public live/admin observations."
   def list(conn, options \\ []) do
@@ -88,6 +93,33 @@ defmodule OpenDSC.Management.Resources.Peers do
       end,
       &HTTPConfiguration.change/2,
       Keyword.put(options, :native_command, true)
+    )
+  end
+
+  @doc "Update selected writable peer fields using F10 validation and transport replacement."
+  def update(conn, id, options \\ []) do
+    query = conn.query_string
+    target = target(conn, id)
+    provider = Keyword.get(options, :provider, Core.Erlang)
+
+    Router.request(
+      conn,
+      "updatePeer",
+      fn _actor, version, fields ->
+        with :ok <- no_query(query),
+             {:ok, id} <- target,
+             true <-
+               is_map(fields) and map_size(fields) > 0 and
+                 Enum.all?(Map.keys(fields), &(&1 in @update_fields)) do
+          Configuration.update_peer_command(version, id, fields, conn, provider)
+        else
+          _ -> Auth.configuration_command_from_conn(conn, :invalid_request, provider)
+        end
+      end,
+      &HTTPConfiguration.change/2,
+      options
+      |> Keyword.put(:body, :json)
+      |> Keyword.put(:native_command, true)
     )
   end
 

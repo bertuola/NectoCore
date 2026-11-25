@@ -45,6 +45,21 @@ defmodule OpenDSC.Management.Configuration do
     end
   end
 
+  @doc "Update selected fields of one peer through the typed, audited F10 command."
+  def update_peer_command(version, id, fields, conn, provider \\ Core.Erlang)
+
+  def update_peer_command(version, id, fields, conn, provider)
+      when is_integer(version) and version > 0 and is_binary(id) and is_map(fields) do
+    Auth.configuration_command_from_conn(
+      conn,
+      {:update, version, {:audit, :update_peer, {:update_peer, id, fields}}},
+      provider
+    )
+  end
+
+  def update_peer_command(_version, _id, _fields, conn, provider),
+    do: Auth.configuration_command_from_conn(conn, :invalid_request, provider)
+
   @doc "Replace only named resource fields using F10's manager-atomic, actor-authorized primitive."
   def replace(resource, version, fields, actor, provider \\ Core.Erlang) do
     with {:ok, allowed} <- resource_fields(resource),
@@ -72,11 +87,21 @@ defmodule OpenDSC.Management.Configuration do
   defp replace_command(resource, version, fields, conn, provider, action) do
     with {:ok, allowed} <- resource_fields(resource),
          true <- is_map(fields) and map_size(fields) > 0 and Map.keys(fields) -- allowed == [] do
-      Auth.configuration_command_from_conn(
-        conn,
-        {:update, version, {:audit, action, {:replace, fields}}},
-        provider
-      )
+      if resource == :routes and Map.get(fields, "default_route", :not_supplied) == nil do
+        Auth.configuration_command_from_conn(
+          conn,
+          {:update, version,
+           {:audit, :remove_default_route,
+            {:remove_default_route, Map.delete(fields, "default_route")}}},
+          provider
+        )
+      else
+        Auth.configuration_command_from_conn(
+          conn,
+          {:update, version, {:audit, action, {:replace, fields}}},
+          provider
+        )
+      end
     else
       false -> Auth.configuration_command_from_conn(conn, :invalid_request, provider)
       {:error, _} -> Auth.configuration_command_from_conn(conn, :invalid_request, provider)

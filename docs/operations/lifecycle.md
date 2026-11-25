@@ -37,11 +37,12 @@ application emits structured JSON to the configured default logger handler.
 integration events are described in the [generated event catalogue](log-events.md).
 
 The F10 configuration manager exposes in-node snapshot, status and history
-inspection and does not watch files. F15's optional, TLS-only management
-application now exposes authenticated peer status, configuration versions,
-rollback, health and administrator audit-history queries through REST and its
-HTTPS CLI. Alarm/backup service adapters, complete parity and release
-integration remain incomplete; this is not whole-feature acceptance.
+inspection and does not watch files. F15's optional management application
+now exposes authenticated peer status, configuration versions, rollback,
+health and administrator audit-history queries through REST and its CLI;
+authenticated requests use HTTPS. Alarm/backup service adapters, complete
+parity and release integration remain incomplete; this is not whole-feature
+acceptance.
 There is no metrics endpoint.
 Logs are a view of peer state, not a durable event store; the separate F5
 alarm API and its Linux-backed history have their own operational requirements.

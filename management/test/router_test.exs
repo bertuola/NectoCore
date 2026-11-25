@@ -4,7 +4,7 @@ defmodule OpenDSC.Management.RouterTest do
   import Plug.Conn
   import Plug.Test
 
-  alias OpenDSC.Management.Router
+  alias OpenDSC.Management.{Endpoint, Router}
 
   test "unavailable foundation cannot expose even a health result or perform a mutation" do
     for {method, path} <- [
@@ -37,6 +37,17 @@ defmodule OpenDSC.Management.RouterTest do
     assert get_resp_header(response, "cache-control") == ["no-store"]
     assert get_resp_header(response, "content-type") == ["application/json; charset=utf-8"]
     assert JSON.decode!(response.resp_body) == %{"version" => 5, "persisted" => false}
+  end
+
+  test "plain HTTP rejects bearer credentials before route dispatch" do
+    response =
+      conn(:get, "/v1/peers")
+      |> put_req_header("authorization", "Bearer " <> String.duplicate("t", 43))
+      |> Endpoint.call(Endpoint.init(scheme: "http", auth: "none"))
+
+    assert response.status == 400
+    assert JSON.decode!(response.resp_body)["code"] == "invalid_input"
+    refute Map.has_key?(response.private, :management_provider)
   end
 
   test "oversized projected results are explicit problems, never partial successes" do

@@ -43,13 +43,13 @@ defmodule OpenDSC.Management.Operations do
   )
   @operator ~w(rollbackConfiguration acknowledgeAlarm startCapture stopCapture)
   @administrator ~w(
-    addPeer removePeer setPeerAdministrativeState replaceRoutes replaceScreeningPolicies
+    addPeer updatePeer removePeer setPeerAdministrativeState replaceRoutes replaceScreeningPolicies
     replaceTopologyHidingPolicies replaceBackendBindings createBackup restoreBackup
     createToken revokeToken rotateToken listManagementUsers changeUserRole
     listKeyMetadata rotateKey listAuditHistory
   )
   @versioned ~w(
-    addPeer removePeer setPeerAdministrativeState replaceRoutes replaceScreeningPolicies
+    addPeer updatePeer removePeer setPeerAdministrativeState replaceRoutes replaceScreeningPolicies
     replaceTopologyHidingPolicies replaceBackendBindings rollbackConfiguration
     restoreBackup createToken revokeToken rotateToken changeUserRole rotateKey
   )

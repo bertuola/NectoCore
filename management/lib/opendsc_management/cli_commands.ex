@@ -52,6 +52,7 @@ defmodule OpenDSC.Management.CLICommands do
     {~w(peers list), "listPeers", [], nil},
     {~w(peers add), "addPeer", [], :stdin},
     {~w(peers remove), "removePeer", [:peer_id], nil},
+    {~w(peers update), "updatePeer", [:peer_id], :stdin},
     {~w(peers enable), "setPeerAdministrativeState", [:peer_id], %{"enabled" => true}},
     {~w(peers disable), "setPeerAdministrativeState", [:peer_id], %{"enabled" => false}},
     {~w(routes show), "getRoutes", [], nil},

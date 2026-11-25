@@ -920,7 +920,7 @@ documents and credential changes still go only through F10.
 |---|---|---|
 | `enabled` | `false` | Boolean; `OPENDSC_MANAGEMENT_ENABLED` accepts only `true` or `false` |
 | `scheme` | `"http"` | `"http"` or `"https"`; `OPENDSC_MANAGEMENT_SCHEME` |
-| `auth` | `"none"` | `"none"` (tokenless requests act as an anonymous viewer) or `"token"` (bearer token required); `OPENDSC_MANAGEMENT_AUTH` |
+| `auth` | `"none"` | `"none"` (tokenless requests act as an anonymous viewer) or `"token"` (HTTPS and bearer token required); `OPENDSC_MANAGEMENT_AUTH` |
 | `bind_address`, `port` | `127.0.0.1`, `8443` | Literal IPv4/IPv6; 1-65535; `OPENDSC_MANAGEMENT_BIND_ADDRESS`, `OPENDSC_MANAGEMENT_PORT` |
 | `certfile`, `keyfile` | required when enabled with `https`; rejected with `http` | `OPENDSC_MANAGEMENT_CERTFILE`, `OPENDSC_MANAGEMENT_KEYFILE` |
 | `request_max_bytes`, `response_max_bytes` | 1048576 | 1-1048576; `OPENDSC_MANAGEMENT_REQUEST_MAX_BYTES`, `OPENDSC_MANAGEMENT_RESPONSE_MAX_BYTES` |
@@ -938,10 +938,11 @@ Do not pass bearer tokens through these settings.
 With `auth` `"none"` (the default) a request without an `Authorization` header
 runs viewer operations (health, peers, routes, policies, versions, alarms,
 backups list, metrics) as the fixed `anonymous` viewer, without audit, and
-startup does not require provisioned users or the audit journal. Privileged
-operations still need a valid token and the audit journal; a presented token
-is always verified. Set `auth` to `"token"` to require a token for every
-request and restore the provisioning/audit startup gate.
+startup does not require provisioned users or the audit journal. Plain HTTP
+rejects every `Authorization` header; use HTTPS for any authenticated request.
+Privileged operations still need a valid token and the audit journal; a
+presented token is always verified. Set `auth` to `"token"` to require HTTPS
+and a token for every request and restore the provisioning/audit startup gate.
 
 Certificate/key paths must be nonempty UTF-8 of at most 4096 bytes without NUL.
 Install material in protected operator-owned directories. PEM files must be

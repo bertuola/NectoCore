@@ -9,7 +9,8 @@ defmodule OpenDSC.Management.BootstrapTest do
     refute disabled[:enabled]
     assert disabled[:scheme] == "http"
     assert disabled[:auth] == "none"
-    assert {:ok, [_ | _]} = Bootstrap.validate(auth: "token")
+    assert {:error, :invalid_management_bootstrap} = Bootstrap.validate(auth: "token")
+    assert {:ok, [_ | _]} = Bootstrap.validate(auth: "token", scheme: "https")
     assert disabled[:port] == 8443
     assert {:ok, plain} = Bootstrap.validate(enabled: true)
     assert plain[:scheme] == "http"
@@ -57,6 +58,7 @@ defmodule OpenDSC.Management.BootstrapTest do
           [scheme: :https],
           [auth: "basic"],
           [auth: :none],
+          [scheme: "http", auth: "token"],
           [certfile: <<255>>],
           [keyfile: "key" <> <<0>>],
           %{},
