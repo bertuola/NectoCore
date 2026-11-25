@@ -44,15 +44,15 @@ defmodule OpenDSC.Management.OpenAPITest do
     assert document["security"] == [%{"BearerToken" => []}]
 
     inventory_ids =
-      Regex.scan(~r/^\| (\w+) \| (?:GET|PUT|POST|DELETE) /m, File.read!(@inventory))
+      Regex.scan(~r/^\| (\w+) \| (?:GET|PUT|POST|DELETE|PATCH) /m, File.read!(@inventory))
       |> Enum.map(fn [_, id] -> id end)
 
     contract_ids = Enum.map(operations(document), & &1["operationId"])
 
     assert length(inventory_ids) == length(Enum.uniq(inventory_ids))
     assert length(contract_ids) == length(Enum.uniq(contract_ids))
-    assert length(inventory_ids) == 35
-    assert length(contract_ids) == 36
+    assert length(inventory_ids) == 68
+    assert length(contract_ids) == 69
     assert Enum.sort(Enum.reject(contract_ids, &(&1 == "getMetrics"))) == Enum.sort(inventory_ids)
     assert File.read!(@canonical) == File.read!(@contract)
     assert File.read!(@canonical) == File.read!(@published)
@@ -61,26 +61,69 @@ defmodule OpenDSC.Management.OpenAPITest do
   test "peer updates and default-route removal have explicit validated contracts", %{
     document: document
   } do
-    update = document["paths"]["/peers/{peer_id}"]["put"]
-    assert update["operationId"] == "updatePeer"
+    update = document["paths"]["/peers/configuration/{peer_id}"]["patch"]
+    assert update["operationId"] == "patchPeerConfiguration"
     assert update["x-required-role"] == "administrator"
     assert update["x-audit-required"]
     assert Enum.any?(update["parameters"], &(&1["$ref"] == "#/components/parameters/IfMatch"))
 
-    assert document["components"]["requestBodies"]["PeerUpdate"]["content"]["application/json"][
+    assert document["components"]["requestBodies"]["PeerMergePatch"]["content"][
+             "application/merge-patch+json"
+           ][
              "schema"
-           ]["$ref"] == "#/components/schemas/PeerUpdate"
+           ]["$ref"] == "#/components/schemas/PeerMergePatch"
 
-    update_schema = document["components"]["schemas"]["PeerUpdate"]
+    update_schema = document["components"]["schemas"]["PeerMergePatch"]
     assert update_schema["type"] == "object"
     assert update_schema["additionalProperties"] == false
-    refute Map.has_key?(update_schema["properties"], "id")
+    assert Map.has_key?(update_schema["properties"], "id")
     refute Map.has_key?(update_schema["properties"], "enabled")
-    assert update_schema["properties"]["diameter_timer_set"]["type"] == ["string", "null"]
+
+    assert Enum.any?(
+             update_schema["properties"]["diameter_timer_set"]["anyOf"],
+             &(&1["type"] == "null")
+           )
+
+    assert document["components"]["schemas"]["Peer"]["properties"]["administrative_state"]["enum"] ==
+             ["enabled", "disabled"]
 
     route_schema = document["components"]["schemas"]["Routing"]
     assert length(route_schema["properties"]["default_route"]["oneOf"]) == 2
     assert route_schema["properties"]["default_route"]["description"] =~ "null removes"
+  end
+
+  test "new version-bound resource reads document their ETags", %{document: document} do
+    for path <- [
+          "/peers/status/{peer_id}",
+          "/routes/{route_id}",
+          "/policies/screening/partners",
+          "/policies/screening/partners/{partner_id}",
+          "/policies/screening/roles",
+          "/policies/screening/roles/{realm}/{application_id}",
+          "/backend-bindings/{backend_id}"
+        ] do
+      assert get_in(document, [
+               "paths",
+               path,
+               "get",
+               "responses",
+               "200",
+               "headers",
+               "ETag",
+               "$ref"
+             ]) == "#/components/headers/ConfigurationVersion"
+    end
+
+    for path <- [
+          "/peers/status/{peer_id}",
+          "/routes/{route_id}",
+          "/policies/screening/partners/{partner_id}",
+          "/policies/screening/roles/{realm}/{application_id}",
+          "/backend-bindings/{backend_id}"
+        ] do
+      assert document["paths"][path]["get"]["responses"]["404"]["$ref"] ==
+               "#/components/responses/Problem"
+    end
   end
 
   test "canonical document passes the OpenAPI 3.1 validator and rejects invalid versions", %{
@@ -117,12 +160,12 @@ defmodule OpenDSC.Management.OpenAPITest do
     contract_routes =
       for {path, item} <- document["paths"],
           {method, _operation} <- item,
-          method in ["get", "post", "put", "delete"],
+          method in ["get", "post", "put", "delete", "patch"],
           do: {method, path}
 
     router_routes =
       Regex.scan(
-        ~r/^\s*(get|post|put|delete)\s+"(\/v1\/[^"]+)"/m,
+        ~r/^\s*(get|post|put|delete|patch)\s+"(\/v1\/[^"]+)"/m,
         File.read!(@router)
       )
       |> Enum.map(fn [_, method, path] ->
@@ -138,7 +181,14 @@ defmodule OpenDSC.Management.OpenAPITest do
     assert Enum.sort(router_routes) == Enum.sort(contract_routes)
 
     cli_entries = OpenDSC.Management.CLICommands.inventory()
-    methods = %{"get" => :get, "post" => :post, "put" => :put, "delete" => :delete}
+
+    methods = %{
+      "get" => :get,
+      "post" => :post,
+      "put" => :put,
+      "delete" => :delete,
+      "patch" => :patch
+    }
 
     for operation <- operations(document) do
       operation_id = operation["operationId"]
@@ -157,7 +207,7 @@ defmodule OpenDSC.Management.OpenAPITest do
       path =
         case Enum.find_value(document["paths"], fn {path, item} ->
                if Enum.any?(item, fn {method, candidate} ->
-                    method in ["get", "post", "put", "delete"] and
+                    method in ["get", "post", "put", "delete", "patch"] and
                       candidate["operationId"] == operation_id
                   end),
                   do: path
@@ -192,7 +242,7 @@ defmodule OpenDSC.Management.OpenAPITest do
     contract_routes =
       for {path, item} <- document["paths"],
           {method, operation} <- item,
-          method in ["get", "post", "put", "delete"],
+          method in ["get", "post", "put", "delete", "patch"],
           operation["x-cli-available"] != false,
           do: {method, "/v1" <> path}
 
@@ -201,14 +251,48 @@ defmodule OpenDSC.Management.OpenAPITest do
       |> File.read!()
       |> String.split("\n")
       |> Enum.flat_map(fn line ->
-        case Regex.run(~r/^\| `[^`]+` \| (GET|POST|PUT|DELETE) `(\/v1\/[^`]+)` \|/, line) do
+        case Regex.run(~r/^\| `[^`]+` \| (GET|POST|PUT|DELETE|PATCH) `(\/v1\/[^`]+)` \|/, line) do
           [_, method, path] -> [{String.downcase(method), path}]
           _ -> []
         end
       end)
 
     assert Enum.sort(Enum.uniq(cli_routes)) == Enum.sort(contract_routes)
-    assert length(cli_routes) == length(contract_routes) + 1
+    assert length(cli_routes) == length(contract_routes) + 5
+  end
+
+  test "peer status owns combined views and legacy peer GET routes are absent", %{
+    document: document
+  } do
+    for path <- ["/peers", "/peers/{peer_id}"] do
+      refute Map.has_key?(document["paths"], path)
+    end
+
+    refute Map.has_key?(document["paths"], "/peers/{peer_id}/administrative-state")
+    refute Map.has_key?(document["paths"], "/peers/configuration/{peer_id}/administrative-state")
+
+    assert Map.keys(document["paths"]["/peers/configuration"]) == ["get"]
+
+    for method <- ~w(get post put patch delete) do
+      assert Map.has_key?(document["paths"]["/peers/configuration/{peer_id}"], method)
+    end
+
+    for {path, schema} <- [
+          {"/peers/status", "PeerPage"},
+          {"/peers/status/{peer_id}", "PeerView"}
+        ] do
+      assert get_in(document, [
+               "paths",
+               path,
+               "get",
+               "responses",
+               "200",
+               "content",
+               "application/json",
+               "schema",
+               "$ref"
+             ]) == "#/components/schemas/" <> schema
+    end
   end
 
   test "backup routes and identifier schemas match the scoped native API", %{document: document} do
@@ -255,7 +339,12 @@ defmodule OpenDSC.Management.OpenAPITest do
             request_body
           end
 
-        assert is_map(request_body["content"]["application/json"]["schema"])
+        media =
+          if operation["operationId"] in ~w(patchConfiguration patchPeerConfiguration),
+            do: "application/merge-patch+json",
+            else: "application/json"
+
+        assert is_map(request_body["content"][media]["schema"])
       end
 
       successes =
@@ -399,15 +488,16 @@ defmodule OpenDSC.Management.OpenAPITest do
   defp operations(document) do
     for {_, path} <- document["paths"],
         {method, operation} <- path,
-        method in ["get", "put", "post", "delete"],
+        method in ["get", "put", "post", "delete", "patch"],
         do: operation
   end
 
   defp route_method(document, operation_id) do
     Enum.find_value(document["paths"], fn {_path, item} ->
       Enum.find_value(item, fn {method, operation} ->
-        if method in ["get", "post", "put", "delete"] and operation["operationId"] == operation_id,
-          do: method
+        if method in ["get", "post", "put", "delete", "patch"] and
+             operation["operationId"] == operation_id,
+           do: method
       end)
     end)
   end

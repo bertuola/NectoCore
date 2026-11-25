@@ -23,7 +23,7 @@ defmodule OpenDSC.Management.ParityTest do
     "local_address" => "127.0.0.1",
     "local_port" => 0,
     "port" => 3868,
-    "enabled" => true
+    "administrative_state" => "enabled"
   }
   @alarm_key {:peer_down, {:peer, "matrix-peer"}}
 
@@ -42,7 +42,7 @@ defmodule OpenDSC.Management.ParityTest do
       "local_address" => "127.0.0.1",
       "local_port" => 0,
       "port" => 3868,
-      "enabled" => true
+      "enabled" => false
     }
     @alarm_key {:peer_down, {:peer, "matrix-peer"}}
     @initial_configuration %{
@@ -129,6 +129,17 @@ defmodule OpenDSC.Management.ParityTest do
           :error -> {{:error, :not_found}, state}
         end
       end)
+    end
+
+    def management_role(realm, application) do
+      observe(
+        {:management_role, realm, application},
+        {:ok,
+         %{
+           version: @version,
+           role: %{"realm" => realm, "application_id" => application, "role" => "relay"}
+         }}
+      )
     end
 
     def update_configuration(version, operation, actor) do
@@ -286,6 +297,33 @@ defmodule OpenDSC.Management.ParityTest do
     defp apply_operation(configuration, {:replace, fields}),
       do: Map.merge(configuration, fields)
 
+    defp apply_operation(configuration, {:create_peer, _id, peer}),
+      do: Map.update!(configuration, "peers", &(&1 ++ [peer]))
+
+    defp apply_operation(configuration, {:remove_peer, id}),
+      do: Map.update!(configuration, "peers", &Enum.reject(&1, fn peer -> peer["id"] == id end))
+
+    defp apply_operation(configuration, {:patch_peers, fields}),
+      do: Map.merge(configuration, fields)
+
+    defp apply_operation(configuration, {:replace_peer, id, fields}) do
+      Map.update!(configuration, "peers", fn peers ->
+        Enum.map(peers, fn
+          %{"id" => ^id} -> fields
+          peer -> peer
+        end)
+      end)
+    end
+
+    defp apply_operation(configuration, {:patch_peer, id, fields}) do
+      Map.update!(configuration, "peers", fn peers ->
+        Enum.map(peers, fn
+          %{"id" => ^id} = peer -> Map.merge(peer, fields)
+          peer -> peer
+        end)
+      end)
+    end
+
     defp apply_operation(configuration, {:set_peer_enabled, id, enabled}) do
       peers =
         Enum.map(configuration["peers"], fn
@@ -422,7 +460,11 @@ defmodule OpenDSC.Management.ParityTest do
 
     for entry <- CLICommands.inventory(),
         {role, token, _rank} <- roles do
-      arguments = arguments(entry.arguments)
+      arguments =
+        if entry.operation == "createPeerConfiguration",
+          do: ["matrix-created-peer"],
+          else: arguments(entry.arguments)
+
       command = entry.command ++ arguments
       {:ok, resolved} = CLICommands.resolve(command)
       request_body = request_body(entry.operation, resolved.body)
@@ -531,6 +573,11 @@ defmodule OpenDSC.Management.ParityTest do
   defp arguments(names) do
     Enum.map(names, fn
       :peer_id -> "matrix-peer"
+      :route_id -> "matrix-route"
+      :partner_id -> "matrix-partner"
+      :backend_id -> "matrix-backend"
+      :realm -> "example.net"
+      :application_id -> "s6a"
       :version -> "4"
       :user_id -> "matrix-user"
       :role -> "viewer"
@@ -541,8 +588,34 @@ defmodule OpenDSC.Management.ParityTest do
     end)
   end
 
-  defp request_body("addPeer", :stdin), do: Map.put(@peer, "id", "matrix-added-peer")
+  defp request_body("replacePeerConfiguration", :stdin), do: @peer
+
+  defp request_body("createPeerConfiguration", :stdin),
+    do: Map.merge(@peer, %{"id" => "matrix-created-peer", "administrative_state" => "disabled"})
+
+  defp request_body("patchPeerConfiguration", :stdin), do: %{"administrative_state" => "disabled"}
+
+  defp request_body(operation, :stdin)
+       when operation in ~w(replaceConfiguration applyConfiguration),
+       do: %{"schema_version" => 1, "peers" => [@peer]}
+
+  defp request_body("patchConfiguration", :stdin), do: %{"roles" => []}
   defp request_body("replaceRoutes", :stdin), do: %{"routes" => []}
+
+  defp request_body(operation, :stdin) when operation in ~w(addRoute updateRoute),
+    do: %{"id" => "matrix-route", "realm" => "example.net", "peers" => ["matrix-peer"]}
+
+  defp request_body(operation, :stdin)
+       when operation in ~w(addScreeningPartner updateScreeningPartner),
+       do: %{"id" => "matrix-partner", "origin_host" => "peer.example.net"}
+
+  defp request_body("replaceScreeningPartners", :stdin), do: %{"partners" => []}
+  defp request_body("replaceScreeningRoles", :stdin), do: %{"roles" => []}
+
+  defp request_body("addScreeningRole", :stdin),
+    do: %{"realm" => "example.net", "application_id" => "s6a", "role" => "relay"}
+
+  defp request_body("updateScreeningRole", :stdin), do: %{"role" => "relay"}
   defp request_body("replaceScreeningPolicies", :stdin), do: %{"partners" => [], "roles" => []}
 
   defp request_body("replaceBackendBindings", :stdin) do
@@ -571,7 +644,12 @@ defmodule OpenDSC.Management.ParityTest do
 
     request =
       if has_body,
-        do: put_req_header(request, "content-type", "application/json"),
+        do:
+          put_req_header(
+            request,
+            "content-type",
+            if(method == :patch, do: "application/merge-patch+json", else: "application/json")
+          ),
         else: request
 
     request =

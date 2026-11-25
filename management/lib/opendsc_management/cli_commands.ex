@@ -16,7 +16,13 @@ defmodule OpenDSC.Management.CLICommands do
   alias OpenDSC.Management.Input
   @external_resource Path.expand("../../openapi.json", __DIR__)
   @document @external_resource |> File.read!() |> JSON.decode!()
-  @methods %{"get" => :get, "post" => :post, "put" => :put, "delete" => :delete}
+  @methods %{
+    "get" => :get,
+    "post" => :post,
+    "put" => :put,
+    "delete" => :delete,
+    "patch" => :patch
+  }
   @rest Map.new(
           for {path, item} <- @document["paths"],
               {method, operation} <- item,
@@ -49,21 +55,60 @@ defmodule OpenDSC.Management.CLICommands do
   @definitions [
     {~w(health live), "getLiveness", [], nil},
     {~w(health ready), "getReadiness", [], nil},
-    {~w(peers list), "listPeers", [], nil},
-    {~w(peers add), "addPeer", [], :stdin},
+    {~w(peers list), "listPeerStatuses", [], nil},
+    {~w(peers show), "getPeerStatus", [:peer_id], nil},
+    {~w(peers status), "listPeerStatuses", [], nil},
+    {~w(peers status-one), "getPeerStatus", [:peer_id], nil},
+    {~w(peers configuration), "getPeerConfigurations", [], nil},
+    {~w(peers configuration-one), "getPeerConfiguration", [:peer_id], nil},
+    {~w(peers replace-one), "replacePeerConfiguration", [:peer_id], :stdin},
+    {~w(peers create), "createPeerConfiguration", [:peer_id], :stdin},
+    {~w(peers patch-one), "patchPeerConfiguration", [:peer_id], :stdin},
     {~w(peers remove), "removePeer", [:peer_id], nil},
-    {~w(peers update), "updatePeer", [:peer_id], :stdin},
-    {~w(peers enable), "setPeerAdministrativeState", [:peer_id], %{"enabled" => true}},
-    {~w(peers disable), "setPeerAdministrativeState", [:peer_id], %{"enabled" => false}},
+    {~w(peers update), "patchPeerConfiguration", [:peer_id], :stdin},
+    {~w(peers enable), "patchPeerConfiguration", [:peer_id],
+     %{"administrative_state" => "enabled"}},
+    {~w(peers disable), "patchPeerConfiguration", [:peer_id],
+     %{"administrative_state" => "disabled"}},
     {~w(routes show), "getRoutes", [], nil},
     {~w(routes replace), "replaceRoutes", [], :stdin},
+    {~w(routes clear), "clearRoutes", [], nil},
+    {~w(routes get), "getRoute", [:route_id], nil},
+    {~w(routes add), "addRoute", [], :stdin},
+    {~w(routes update), "updateRoute", [:route_id], :stdin},
+    {~w(routes remove), "removeRoute", [:route_id], nil},
+    {~w(routes migrate-ids), "migrateRouteIds", [], nil},
     {~w(screening show), "getScreeningPolicies", [], nil},
     {~w(screening replace), "replaceScreeningPolicies", [], :stdin},
+    {~w(screening clear), "clearScreeningPolicies", [], nil},
+    {~w(partners list), "listScreeningPartners", [], nil},
+    {~w(partners add), "addScreeningPartner", [], :stdin},
+    {~w(partners replace), "replaceScreeningPartners", [], :stdin},
+    {~w(partners clear), "clearScreeningPartners", [], nil},
+    {~w(partners get), "getScreeningPartner", [:partner_id], nil},
+    {~w(partners update), "updateScreeningPartner", [:partner_id], :stdin},
+    {~w(partners remove), "removeScreeningPartner", [:partner_id], nil},
+    {~w(roles list), "listScreeningRoles", [], nil},
+    {~w(roles add), "addScreeningRole", [], :stdin},
+    {~w(roles replace), "replaceScreeningRoles", [], :stdin},
+    {~w(roles clear), "clearScreeningRoles", [], nil},
+    {~w(roles get), "getScreeningRole", [:realm, :application_id], nil},
+    {~w(roles update), "updateScreeningRole", [:realm, :application_id], :stdin},
+    {~w(roles remove), "removeScreeningRole", [:realm, :application_id], nil},
     {~w(topology show), "getTopologyHidingPolicies", [], nil},
     {~w(topology replace), "replaceTopologyHidingPolicies", [], nil},
     {~w(backends show), "getBackendBindings", [], nil},
     {~w(backends replace), "replaceBackendBindings", [], :stdin},
+    {~w(backends clear), "clearBackendBindings", [], nil},
+    {~w(backends get), "getBackendBinding", [:backend_id], nil},
+    {~w(backends add), "addBackendBinding", [], :stdin},
+    {~w(backends update), "updateBackendBinding", [:backend_id], :stdin},
+    {~w(backends remove), "removeBackendBinding", [:backend_id], nil},
     {~w(config versions), "listConfigurationVersions", [], nil},
+    {~w(config show), "getConfiguration", [], nil},
+    {~w(config replace), "replaceConfiguration", [], :stdin},
+    {~w(config apply), "applyConfiguration", [], :stdin},
+    {~w(config patch), "patchConfiguration", [], :stdin},
     {~w(config view), "getConfigurationVersion", [:version], nil},
     {~w(config rollback), "rollbackConfiguration", [:version], {:fields, [:version]}},
     {~w(alarms active), "listActiveAlarms", [], nil},
@@ -148,5 +193,9 @@ defmodule OpenDSC.Management.CLICommands do
 
   defp argument(:version, _), do: {:error, :invalid_arguments}
   defp argument(:peer_id, value), do: Input.peer_identifier(value)
+  defp argument(:route_id, value), do: Input.peer_identifier(value)
+  defp argument(:partner_id, value), do: Input.peer_identifier(value)
+  defp argument(:realm, value), do: Input.peer_identifier(value)
+  defp argument(:application_id, value), do: Input.peer_identifier(value)
   defp argument(_, value), do: Input.identifier(value)
 end

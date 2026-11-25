@@ -70,6 +70,10 @@ defmodule OpenDSC.Management.Core do
   def management_users(provider \\ OpenDSC.Management.Core.Erlang),
     do: provider.management_users()
 
+  @doc "Read one version-bound screening role by realm and application identity."
+  def management_role(realm, application, provider \\ OpenDSC.Management.Core.Erlang),
+    do: provider.management_role(realm, application)
+
   @doc "Require current provisioned authority and synchronized native audit recovery before binding."
   def prepare_management(provider \\ OpenDSC.Management.Core.Erlang),
     do: provider.prepare_management()
@@ -203,6 +207,9 @@ defmodule OpenDSC.Management.Core.Erlang do
 
   @doc "Return the native credential-free user/version view without exposing token records."
   def management_users, do: :opendsc_config.management_users()
+
+  @doc "Read one credential-free screening role from the configuration authority."
+  def management_role(realm, application), do: :opendsc_config.management_role(realm, application)
 
   @doc "Activate only the fixed core audit service after F10 confirms provisioned authority."
   def prepare_management do

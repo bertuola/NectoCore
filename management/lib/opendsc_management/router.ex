@@ -24,7 +24,8 @@ defmodule OpenDSC.Management.Router do
   `response_max_bytes` (1..1048576, default 1048576). These options are not
   request parameters. `operation/5` also accepts the trusted `Operations.execute/4`
   options. `request/5` additionally accepts `request_max_bytes`, `json_max_depth`
-  and server-owned `body` (`:none`, the default, or required `:json`). Input reads
+  and server-owned `body` (`:none`, the default, required `:json`, or
+  `:merge_patch` for application/merge-patch+json). Input reads
   and core execution each use the configured timeout; neither resets an
   in-progress stage's deadline. Controllers may tighten but cannot increase
   the endpoint's cold limits. `init/1` also accepts an explicit in-process test
@@ -41,12 +42,15 @@ defmodule OpenDSC.Management.Router do
     Audit,
     Backups,
     Captures,
+    CollectionItems,
+    Configuration,
     Keys,
     Health,
     Metrics,
     Peers,
     Policies,
     Routes,
+    ScreeningRoles,
     Tokens,
     Users,
     Versions
@@ -141,24 +145,52 @@ defmodule OpenDSC.Management.Router do
     Audit.list(conn, provider: conn.private.management_provider)
   end
 
-  get "/v1/peers" do
-    Peers.list(conn, provider: conn.private.management_provider)
+  get "/v1/peers/status" do
+    Peers.status(conn, provider: conn.private.management_provider)
   end
 
-  post "/v1/peers" do
-    Peers.add(conn, provider: conn.private.management_provider)
+  get "/v1/peers/status/:peer_id" do
+    Peers.status_one(conn, peer_id, provider: conn.private.management_provider)
   end
 
-  delete "/v1/peers/:peer_id" do
+  get "/v1/peers/configuration" do
+    Peers.configuration(conn, provider: conn.private.management_provider)
+  end
+
+  get "/v1/peers/configuration/:peer_id" do
+    Peers.configuration_one(conn, peer_id, provider: conn.private.management_provider)
+  end
+
+  put "/v1/peers/configuration/:peer_id" do
+    Peers.replace_one(conn, peer_id, provider: conn.private.management_provider)
+  end
+
+  post "/v1/peers/configuration/:peer_id" do
+    Peers.create_one(conn, peer_id, provider: conn.private.management_provider)
+  end
+
+  patch "/v1/peers/configuration/:peer_id" do
+    Peers.patch_one(conn, peer_id, provider: conn.private.management_provider)
+  end
+
+  delete "/v1/peers/configuration/:peer_id" do
     Peers.remove(conn, peer_id, provider: conn.private.management_provider)
   end
 
-  put "/v1/peers/:peer_id" do
-    Peers.update(conn, peer_id, provider: conn.private.management_provider)
+  get "/v1/configuration" do
+    Configuration.operational(conn, provider: conn.private.management_provider)
   end
 
-  put "/v1/peers/:peer_id/administrative-state" do
-    Peers.administrative_state(conn, peer_id, provider: conn.private.management_provider)
+  put "/v1/configuration" do
+    Configuration.write_operational(conn, :replace, provider: conn.private.management_provider)
+  end
+
+  post "/v1/configuration" do
+    Configuration.write_operational(conn, :apply, provider: conn.private.management_provider)
+  end
+
+  patch "/v1/configuration" do
+    Configuration.write_operational(conn, :patch, provider: conn.private.management_provider)
   end
 
   get "/v1/routes" do
@@ -169,12 +201,100 @@ defmodule OpenDSC.Management.Router do
     Routes.replace(conn, provider: conn.private.management_provider)
   end
 
+  delete "/v1/routes" do
+    Routes.clear(conn, provider: conn.private.management_provider)
+  end
+
+  post "/v1/routes" do
+    Routes.add(conn, provider: conn.private.management_provider)
+  end
+
+  post "/v1/routes/migrate-ids" do
+    Routes.migrate_ids(conn, provider: conn.private.management_provider)
+  end
+
+  get "/v1/routes/:route_id" do
+    Routes.show_one(conn, route_id, provider: conn.private.management_provider)
+  end
+
+  put "/v1/routes/:route_id" do
+    Routes.update(conn, route_id, provider: conn.private.management_provider)
+  end
+
+  delete "/v1/routes/:route_id" do
+    Routes.remove(conn, route_id, provider: conn.private.management_provider)
+  end
+
   get "/v1/policies/screening" do
     Policies.show_screening(conn, provider: conn.private.management_provider)
   end
 
   put "/v1/policies/screening" do
     Policies.replace_screening(conn, provider: conn.private.management_provider)
+  end
+
+  delete "/v1/policies/screening" do
+    Policies.clear_screening(conn, provider: conn.private.management_provider)
+  end
+
+  get "/v1/policies/screening/partners" do
+    CollectionItems.list(conn, :partners, provider: conn.private.management_provider)
+  end
+
+  post "/v1/policies/screening/partners" do
+    CollectionItems.add(conn, :partners, provider: conn.private.management_provider)
+  end
+
+  put "/v1/policies/screening/partners" do
+    Policies.replace_partners(conn, provider: conn.private.management_provider)
+  end
+
+  delete "/v1/policies/screening/partners" do
+    Policies.clear_partners(conn, provider: conn.private.management_provider)
+  end
+
+  get "/v1/policies/screening/partners/:partner_id" do
+    CollectionItems.show(conn, :partners, partner_id, provider: conn.private.management_provider)
+  end
+
+  put "/v1/policies/screening/partners/:partner_id" do
+    CollectionItems.update(conn, :partners, partner_id,
+      provider: conn.private.management_provider
+    )
+  end
+
+  delete "/v1/policies/screening/partners/:partner_id" do
+    CollectionItems.remove(conn, :partners, partner_id,
+      provider: conn.private.management_provider
+    )
+  end
+
+  get "/v1/policies/screening/roles" do
+    ScreeningRoles.list(conn, provider: conn.private.management_provider)
+  end
+
+  post "/v1/policies/screening/roles" do
+    ScreeningRoles.add(conn, provider: conn.private.management_provider)
+  end
+
+  put "/v1/policies/screening/roles" do
+    ScreeningRoles.replace(conn, provider: conn.private.management_provider)
+  end
+
+  delete "/v1/policies/screening/roles" do
+    ScreeningRoles.clear(conn, provider: conn.private.management_provider)
+  end
+
+  get "/v1/policies/screening/roles/:realm/:application_id" do
+    ScreeningRoles.show(conn, realm, application_id, provider: conn.private.management_provider)
+  end
+
+  put "/v1/policies/screening/roles/:realm/:application_id" do
+    ScreeningRoles.update(conn, realm, application_id, provider: conn.private.management_provider)
+  end
+
+  delete "/v1/policies/screening/roles/:realm/:application_id" do
+    ScreeningRoles.remove(conn, realm, application_id, provider: conn.private.management_provider)
   end
 
   get "/v1/policies/topology-hiding" do
@@ -191,6 +311,30 @@ defmodule OpenDSC.Management.Router do
 
   put "/v1/backend-bindings" do
     Backends.replace(conn, provider: conn.private.management_provider)
+  end
+
+  delete "/v1/backend-bindings" do
+    Backends.clear(conn, provider: conn.private.management_provider)
+  end
+
+  post "/v1/backend-bindings" do
+    CollectionItems.add(conn, :backends, provider: conn.private.management_provider)
+  end
+
+  get "/v1/backend-bindings/:backend_id" do
+    CollectionItems.show(conn, :backends, backend_id, provider: conn.private.management_provider)
+  end
+
+  put "/v1/backend-bindings/:backend_id" do
+    CollectionItems.update(conn, :backends, backend_id,
+      provider: conn.private.management_provider
+    )
+  end
+
+  delete "/v1/backend-bindings/:backend_id" do
+    CollectionItems.remove(conn, :backends, backend_id,
+      provider: conn.private.management_provider
+    )
   end
 
   post "/v1/tokens" do
@@ -265,12 +409,24 @@ defmodule OpenDSC.Management.Router do
     {body, options} = Keyword.pop(options, :body, :none)
     {input_options, options} = Keyword.split(options, [:request_max_bytes, :json_max_depth])
     config = operation_options!(options)
-    unless body in [:none, :json], do: raise(ArgumentError, "invalid management body policy")
+
+    unless body in [:none, :json, :merge_patch],
+      do: raise(ArgumentError, "invalid management body policy")
 
     {prepared, updated} =
-      case Input.request_body(conn, Keyword.put(input_options, :timeout_ms, config[:timeout_ms])) do
+      case Input.request_body(
+             conn,
+             input_options
+             |> Keyword.put(:timeout_ms, config[:timeout_ms])
+             |> Keyword.put(
+               :media_type,
+               if(body == :merge_patch, do: "merge-patch+json", else: "json")
+             )
+           ) do
         {:ok, value, updated} ->
-          valid = (body == :none and is_nil(value)) or (body == :json and is_map(value))
+          valid =
+            (body == :none and is_nil(value)) or (body in [:json, :merge_patch] and is_map(value))
+
           result = if valid, do: {:ok, value}, else: {:error, :invalid_request}
           {result, updated}
 

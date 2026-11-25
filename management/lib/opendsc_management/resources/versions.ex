@@ -52,7 +52,8 @@ defmodule OpenDSC.Management.Resources.Versions do
         with true <- query == "",
              {:ok, version} <- Input.configuration_version(id),
              {:ok, document} <- Config.document(version, provider),
-             {:ok, configuration} <- configuration(document) do
+             {:ok, configuration} <- configuration(document),
+             {:ok, configuration} <- Config.public_fields(configuration) do
           {:ok, %{version: version, configuration: configuration}}
         else
           false -> {:error, :invalid_request}

@@ -10,7 +10,7 @@ defmodule OpenDSC.Management.RouterTest do
     for {method, path} <- [
           {:get, "/v1/health/live"},
           {:get, "/v1/peers"},
-          {:post, "/v1/peers"},
+          {:post, "/v1/peers/configuration"},
           {:get, "/not-an-operation"}
         ] do
       response = conn(method, path) |> Router.call(Router.init([]))

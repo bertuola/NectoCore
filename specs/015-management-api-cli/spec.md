@@ -9,7 +9,35 @@
 **Peer-update refinement**: General peer-field update is implemented through
 REST and CLI. Peer add, remove and administrative enable/disable operations
 also exist; route and screening collection reads and replacements are
-implemented.
+implemented. Peer, route, screening-partner, screening-role and backend
+operations now include individual and collection operations where supported.
+
+**Explicit peer/configuration views**: Peer status is available at
+`GET /v1/peers/status` and `GET /v1/peers/status/{peer_id}` as version-consistent
+views containing configuration, administrative/live state and negotiated
+Application-Ids. The overlapping GET `/v1/peers` and `/v1/peers/{peer_id}` are
+removed; `peers list/show` remain CLI aliases to the status endpoints.
+Complete configuration-only reads are available at
+`GET /v1/peers/configuration` and `GET /v1/peers/configuration/{peer_id}`;
+the collection is GET-only, and individual bodies are reusable by complete
+`PUT /v1/peers/configuration/{peer_id}`. Peer writes, including partial updates,
+use only `/v1/peers/configuration/{peer_id}`.
+The item supports POST/PUT/PATCH/DELETE. POST is create-only;
+item PUT replaces an existing definition, while RFC 7396 item PATCH merges
+fields with an immutable ID. Collection POST/PUT/PATCH/DELETE are removed.
+Item POST must explicitly create a disabled peer. Item PUT/PATCH/DELETE require
+the current peer to be disabled, except an enabled peer may receive a PATCH
+containing only `{"administrative_state":"disabled"}`. This stored-state check
+is atomic with version validation; conflicts return 409 without effects.
+An edit of a currently disabled peer may re-enable it.
+Peer configuration uses `administrative_state`
+(`enabled`/`disabled`), not the public `enabled` boolean or a separate state
+endpoint; native boolean storage is unchanged. Current operational configuration
+has GET/PUT/POST/PATCH at `/v1/configuration`. PUT replaces and POST applies a
+complete public configuration as a new version; PATCH uses RFC 7396 merge
+semantics. All writes retain `If-Match`, manager-owned whole-candidate validation,
+administrator authorization and synchronized audit, preserving credential
+authority and excluding bootstrap settings.
 
 **Input**: User description: "Add a management interface for operators: a REST API and a command-line tool covering peers (list with live status, add, remove), the routing table, screening and topology-hiding policies, backend bindings, configuration versions (list, view, roll back), alarms (list active, view history, acknowledge), backup and restore, and liveness and readiness. All changes go through the core's configuration manager, so validation, rollback, persistence and logging behave exactly as in F10. Cold changes are reported as requiring a restart. Access requires authentication with a per-user token over TLS and is authorized by role: viewer (read only), operator (acknowledge alarms, start packet captures, roll back to a previous configuration) and administrator (all changes, unmasked captures, key operations). Every change and every privileged action is written to an audit log (who, what, when, configuration version, result). The API is described by an OpenAPI document and returns errors as problem details. Log events: management request (user, role, operation, result), authorization denied. Alarm: none new. Acceptance: every operation available through the core's Erlang API is available through REST and the CLI with the same results; each role can perform exactly its permitted operations; every change appears in the audit log."
 
@@ -316,8 +344,8 @@ configuration version and audit outcome.
   responses MUST omit tokens, key material, subscriber data, and application
   payloads. Audit-history access MUST itself be audited.
 - **FR-026**: REST and CLI MUST provide an administrator-only general update
-  for an existing peer, distinct from add, remove and administrative-state
-  operations. The target peer ID identifies the peer and MUST NOT be changed
+  for an existing peer, distinct from creation and removal. Administrative
+  state uses the same item PATCH. The target peer ID identifies the peer and MUST NOT be changed
   by this operation; observed state and negotiated capabilities are read-only.
   The contract MUST identify the writable peer fields supported by F10
   (`diameter_host`, `diameter_realm`, `local_identity`, `direction`,
@@ -329,7 +357,12 @@ configuration version and audit outcome.
   fields, and reject unknown, read-only,
   ambiguous or invalid fields. When F10 timer sets are available, updating or
   clearing `diameter_timer_set` MUST follow F10 validation and inheritance.
-  Administrative state remains controlled by its existing operation.
+  Creation MUST explicitly set `administrative_state` to `disabled`.
+  PUT/PATCH/DELETE MUST check the current administrative state atomically
+  with version validation and require `disabled`; the sole exception for an
+  enabled peer is a PATCH containing only `administrative_state: disabled`.
+  Other enabled-peer mutations MUST return 409 without effects. A currently
+  disabled peer MAY be re-enabled by its replacement or merge patch.
   The update MUST use the same strong configuration-version ETag and
   `If-Match` precondition as other REST mutations, with equivalent CLI
   behavior; F10 MUST validate and apply the whole candidate atomically.

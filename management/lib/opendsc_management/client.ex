@@ -52,7 +52,7 @@ defmodule OpenDSC.Management.Client do
 
     with {:ok, origin} <- endpoint(config[:base_url]),
          true <- is_integer(timeout) and timeout in 100..300_000,
-         true <- command[:method] in [:get, :post, :put, :delete],
+         true <- command[:method] in [:get, :post, :put, :delete, :patch],
          true <-
            is_binary(command[:path]) and String.valid?(command.path) and
              String.starts_with?(command.path, "/v1/") and
@@ -63,7 +63,10 @@ defmodule OpenDSC.Management.Client do
          :ok <- validate_credential_transport(origin.scheme, token),
          {:ok, ssl} <- transport_options(origin.scheme, config[:ca_cert]),
          :ok <- start_transport() do
-      headers = [{"content-type", "application/json"} | headers]
+      content_type =
+        if command.method == :patch, do: "application/merge-patch+json", else: "application/json"
+
+      headers = [{"content-type", content_type} | headers]
       headers = if token, do: [{"authorization", "Bearer " <> token} | headers], else: headers
 
       path = String.trim_trailing(origin.path || "", "/") <> command.path

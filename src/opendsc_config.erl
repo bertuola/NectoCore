@@ -69,6 +69,7 @@ to `opendsc_config_schema:schema/0`.
     authenticate/1,
     authenticate/2,
     management_users/0,
+    management_role/2,
     management_status/0,
     provision_administrator/2,
     register_audit_permit/2,
@@ -301,6 +302,11 @@ snapshot() ->
         {_, Snapshot} -> {ok, Snapshot}
     end.
 
+-doc "Read one screening role by realm and numeric or registered application name, with its source version. Introduced in 0.1.0.".
+-spec management_role(binary(), binary()) -> {ok, map()} | {error, atom()}.
+management_role(Realm, Application) ->
+    manager_call({management_role, Realm, Application}).
+
 -doc """
 Return only validated F17 storage and trace-export settings from the
 configuration authority. Secret values are never resolved or returned.
@@ -459,6 +465,22 @@ disabling retires active peer transports through OTP, blocks inbound
 admission, and prevents outbound reconnects. Unedited fields and credentials
 are preserved from the private authoritative snapshot, not reconstructed from
 a redacted export.
+
+Typed peer creation, complete replacement, item merge patch and collection
+merge patch use `{audit, Action, Operation}` with the matching
+`create_peer_configuration`, `replace_peer_configuration`,
+`patch_peer_configuration` or `patch_peers` action. Their operations are
+`{create_peer, PeerId, Peer}`, `{replace_peer, PeerId, Peer}`,
+`{patch_peer, PeerId, Fields}` and `{patch_peers, Fields}` respectively.
+Native peer maps retain the `enabled` boolean; the management boundary
+translates the public `administrative_state` string.
+
+Typed item creation requires an explicit disabled peer. Item replacement,
+patch and `{remove_peer, PeerId}` require the current peer to be disabled,
+except `{patch_peer, PeerId, #{<<"enabled">> => false}}` may disable an enabled
+peer. These checks occur against the authoritative snapshot after the version
+and actor checks, before publication or transport effects. Item removal uses
+the `remove_peer` audit action.
 
 Issuance and rotation require synchronized audit before delivery over a
 protected channel; no raw token may enter logs, audit, exports or subsequent
@@ -730,6 +752,10 @@ handle_call(snapshot, _From, #{active_snapshot := undefined} = State) ->
     {reply, {error, not_ready}, State};
 handle_call(snapshot, _From, #{active_snapshot := Snapshot} = State) ->
     {reply, {ok, public_snapshot(Snapshot)}, State};
+handle_call({management_role, _, _}, _From, #{active_snapshot := undefined} = State) ->
+    {reply, {error, not_ready}, State};
+handle_call({management_role, Realm, Application}, _From, State) ->
+    {reply, management_role_view(Realm, Application, State), State};
 handle_call(observability_settings, _From, #{active_snapshot := undefined} = State) ->
     {reply, {error, not_ready}, State};
 handle_call(observability_settings, _From, #{bootstrap := Bootstrap} = State) ->
@@ -2339,11 +2365,22 @@ command_audit_action(add_peer, {replace, Fields}) when is_map(Fields) ->
         true -> {ok, <<"addPeer">>};
         false -> error
     end;
+command_audit_action(replace_peers, {replace, Fields}) when is_map(Fields) ->
+    case maps:keys(Fields) of
+        [<<"peers">>] -> {ok, <<"replacePeers">>};
+        _ -> error
+    end;
+command_audit_action(clear_peers, {replace, #{<<"peers">> := []} = Fields}) when
+    map_size(Fields) =:= 1
+->
+    {ok, <<"clearPeers">>};
 command_audit_action(remove_peer, {replace, Fields}) when is_map(Fields) ->
     case maps:is_key(<<"peers">>, Fields) of
         true -> {ok, <<"removePeer">>};
         false -> error
     end;
+command_audit_action(remove_peer, {remove_peer, PeerId}) when is_binary(PeerId) ->
+    {ok, <<"removePeer">>};
 command_audit_action(update_peer, {update_peer, PeerId, Fields}) when
     is_binary(PeerId), is_map(Fields)
 ->
@@ -2351,6 +2388,26 @@ command_audit_action(update_peer, {update_peer, PeerId, Fields}) when
         true -> {ok, <<"updatePeer">>};
         false -> error
     end;
+command_audit_action(replace_peer_configuration, {replace_peer, PeerId, Peer}) when
+    is_binary(PeerId), is_map(Peer)
+->
+    {ok, <<"replacePeerConfiguration">>};
+command_audit_action(create_peer_configuration, {create_peer, PeerId, Peer}) when
+    is_binary(PeerId), is_map(Peer)
+->
+    {ok, <<"createPeerConfiguration">>};
+command_audit_action(patch_peer_configuration, {patch_peer, PeerId, Fields}) when
+    is_binary(PeerId), is_map(Fields)
+->
+    {ok, <<"patchPeerConfiguration">>};
+command_audit_action(patch_peers, {patch_peers, Fields}) when is_map(Fields) ->
+    {ok, <<"patchPeers">>};
+command_audit_action(replace_configuration, {replace_configuration, Fields}) when is_map(Fields) ->
+    {ok, <<"replaceConfiguration">>};
+command_audit_action(apply_configuration, {replace_configuration, Fields}) when is_map(Fields) ->
+    {ok, <<"applyConfiguration">>};
+command_audit_action(patch_configuration, {patch_configuration, Fields}) when is_map(Fields) ->
+    {ok, <<"patchConfiguration">>};
 command_audit_action(remove_default_route, {remove_default_route, Fields}) when is_map(Fields) ->
     case
         maps:is_key(<<"routes">>, Fields) andalso
@@ -2364,6 +2421,70 @@ command_audit_action(replace_routes, {replace, Fields}) when is_map(Fields) ->
         true -> {ok, <<"replaceRoutes">>};
         false -> error
     end;
+command_audit_action(add_route, {add_route, Route}) when is_map(Route) ->
+    {ok, <<"addRoute">>};
+command_audit_action(update_route, {update_route, Id, Route}) when
+    is_binary(Id), is_map(Route)
+->
+    {ok, <<"updateRoute">>};
+command_audit_action(remove_route, {remove_route, Id}) when is_binary(Id) ->
+    {ok, <<"removeRoute">>};
+command_audit_action(migrate_route_ids, migrate_route_ids) ->
+    {ok, <<"migrateRouteIds">>};
+command_audit_action(add_partner, {add_item, partners, Item}) when is_map(Item) ->
+    {ok, <<"addScreeningPartner">>};
+command_audit_action(update_partner, {update_item, partners, Id, Item}) when
+    is_binary(Id), is_map(Item)
+->
+    {ok, <<"updateScreeningPartner">>};
+command_audit_action(remove_partner, {remove_item, partners, Id}) when is_binary(Id) ->
+    {ok, <<"removeScreeningPartner">>};
+command_audit_action(replace_partners, {replace, #{<<"partners">> := _} = Fields}) when
+    map_size(Fields) =:= 1
+->
+    {ok, <<"replaceScreeningPartners">>};
+command_audit_action(clear_partners, {replace, #{<<"partners">> := []} = Fields}) when
+    map_size(Fields) =:= 1
+->
+    {ok, <<"clearScreeningPartners">>};
+command_audit_action(add_backend, {add_item, backends, Item}) when is_map(Item) ->
+    {ok, <<"addBackendBinding">>};
+command_audit_action(update_backend, {update_item, backends, Id, Item}) when
+    is_binary(Id), is_map(Item)
+->
+    {ok, <<"updateBackendBinding">>};
+command_audit_action(remove_backend, {remove_item, backends, Id}) when is_binary(Id) ->
+    {ok, <<"removeBackendBinding">>};
+command_audit_action(add_role, {add_role, Role}) when is_map(Role) ->
+    {ok, <<"addScreeningRole">>};
+command_audit_action(update_role, {update_role, Realm, Application, Role}) when
+    is_binary(Realm), is_binary(Application), is_binary(Role)
+->
+    {ok, <<"updateScreeningRole">>};
+command_audit_action(remove_role, {remove_role, Realm, Application}) when
+    is_binary(Realm), is_binary(Application)
+->
+    {ok, <<"removeScreeningRole">>};
+command_audit_action(replace_roles, {replace, #{<<"roles">> := _} = Fields}) when
+    map_size(Fields) =:= 1
+->
+    {ok, <<"replaceScreeningRoles">>};
+command_audit_action(clear_roles, {replace, #{<<"roles">> := []} = Fields}) when
+    map_size(Fields) =:= 1
+->
+    {ok, <<"clearScreeningRoles">>};
+command_audit_action(clear_routes, {remove_default_route, #{<<"routes">> := []} = Fields}) when
+    map_size(Fields) =:= 1
+->
+    {ok, <<"clearRoutes">>};
+command_audit_action(clear_screening_policies, {replace, Fields}) when
+    Fields =:= #{<<"partners">> => [], <<"roles">> => []}
+->
+    {ok, <<"clearScreeningPolicies">>};
+command_audit_action(clear_backend_bindings, {replace, #{<<"backends">> := []} = Fields}) when
+    map_size(Fields) =:= 1
+->
+    {ok, <<"clearBackendBindings">>};
 command_audit_action(replace_screening_policies, {replace, Fields}) when is_map(Fields) ->
     case maps:is_key(<<"partners">>, Fields) orelse maps:is_key(<<"roles">>, Fields) of
         true -> {ok, <<"replaceScreeningPolicies">>};
@@ -2499,7 +2620,7 @@ management_mutation(Expected, Operation, State) ->
             apply_change(Expected, #{}, State);
         true ->
             Operational = maps:get(operational, Active),
-            case management_candidate(Operation, Operational) of
+            case management_candidate_for(Operation, Operational, maps:get(bootstrap, State)) of
                 {ok, Document, Delivery} ->
                     case apply_change(Expected, Document, State) of
                         {{ok, Result}, State1} -> {{ok, maps:merge(Result, Delivery)}, State1};
@@ -2507,11 +2628,59 @@ management_mutation(Expected, Operation, State) ->
                     end;
                 {error, {peer, Reason}} ->
                     reject(State, validating, [#{field => peer, reason => Reason}]);
+                {error, {route, Reason}} ->
+                    reject(State, validating, [#{field => routes, reason => Reason}]);
+                {error, {collection, Field, Reason}} ->
+                    reject(State, validating, [#{field => Field, reason => Reason}]);
                 {error, Reason} ->
                     reject(State, validating, [#{field => management_users, reason => Reason}])
             end
     end.
 
+management_candidate_for({update_role, Realm, Application, Role}, Operational, Bootstrap) ->
+    role_candidate(update, Realm, Application, Role, Operational, Bootstrap);
+management_candidate_for({remove_role, Realm, Application}, Operational, Bootstrap) ->
+    role_candidate(remove, Realm, Application, undefined, Operational, Bootstrap);
+management_candidate_for(Operation, Operational, _Bootstrap) ->
+    management_candidate(Operation, Operational).
+
+management_candidate({replace_configuration, Fields}, Operational) when is_map(Fields) ->
+    operational_candidate(replace, Fields, Operational);
+management_candidate({patch_configuration, Fields}, Operational) when is_map(Fields) ->
+    operational_candidate(patch, Fields, Operational);
+management_candidate({patch_peers, Fields}, Operational) when is_map(Fields) ->
+    case maps:keys(Fields) -- [<<"peers">>] of
+        [] -> operational_candidate(patch, Fields, Operational);
+        _ -> {error, {collection, peers, invalid_resource}}
+    end;
+management_candidate({create_peer, Id, Peer}, Operational) when is_binary(Id), is_map(Peer) ->
+    Document = json:decode(opendsc_config_store:canonical_operational(Operational)),
+    Peers = maps:get(<<"peers">>, Document),
+    case
+        {
+            maps:get(<<"id">>, Peer, undefined),
+            lists:any(fun(P) -> maps:get(<<"id">>, P) =:= Id end, Peers)
+        }
+    of
+        {Id, false} ->
+            case maps:get(<<"enabled">>, Peer, true) of
+                false -> {ok, Document#{<<"peers">> => Peers ++ [Peer]}, #{}};
+                _ -> {error, {peer, peer_not_disabled}}
+            end;
+        {Id, true} ->
+            {error, {peer, duplicate_peer}};
+        _ ->
+            {error, {peer, invalid_id}}
+    end;
+management_candidate({patch_peer, Id, Fields}, Operational) when is_binary(Id), is_map(Fields) ->
+    peer_change_candidate(patch, Id, Fields, Operational);
+management_candidate({replace_peer, Id, Peer}, Operational) when is_binary(Id), is_map(Peer) ->
+    case maps:get(<<"id">>, Peer, undefined) of
+        Id -> peer_change_candidate(replace, Id, Peer, Operational);
+        _ -> {error, {peer, invalid_id}}
+    end;
+management_candidate({remove_peer, Id}, Operational) when is_binary(Id) ->
+    peer_change_candidate(remove, Id, #{}, Operational);
 management_candidate({replace, Fields}, Operational) when is_map(Fields) ->
     Allowed = [
         <<"peers">>,
@@ -2529,6 +2698,76 @@ management_candidate({replace, Fields}, Operational) when is_map(Fields) ->
         false ->
             {error, invalid_resource}
     end;
+management_candidate({add_role, Role}, Operational) when is_map(Role) ->
+    Document = json:decode(opendsc_config_store:canonical_operational(Operational)),
+    Roles = maps:get(<<"roles">>, Document),
+    {ok, Document#{<<"roles">> => Roles ++ [Role]}, #{}};
+management_candidate({add_route, Route}, Operational) when is_map(Route) ->
+    Document = json:decode(opendsc_config_store:canonical_operational(Operational)),
+    Routes = maps:get(<<"routes">>, Document),
+    case maps:get(<<"id">>, Route, undefined) of
+        Id when is_binary(Id), byte_size(Id) > 0 ->
+            {ok, Document#{<<"routes">> => Routes ++ [Route]}, #{}};
+        _ ->
+            {error, {route, invalid_id}}
+    end;
+management_candidate({update_route, Id, Route}, Operational) when
+    is_binary(Id), is_map(Route)
+->
+    Document = json:decode(opendsc_config_store:canonical_operational(Operational)),
+    Routes = maps:get(<<"routes">>, Document),
+    case
+        {
+            maps:get(<<"id">>, Route, undefined),
+            lists:any(fun(R) -> maps:get(<<"id">>, R, undefined) =:= Id end, Routes)
+        }
+    of
+        {Id, true} ->
+            Updated = [
+                case maps:get(<<"id">>, R, undefined) of
+                    Id -> Route;
+                    _ -> R
+                end
+             || R <- Routes
+            ],
+            {ok, Document#{<<"routes">> => Updated}, #{}};
+        {Id, false} ->
+            {error, {route, unknown_route}};
+        _ ->
+            {error, {route, invalid_id}}
+    end;
+management_candidate({remove_route, Id}, Operational) when is_binary(Id) ->
+    Document = json:decode(opendsc_config_store:canonical_operational(Operational)),
+    Routes = maps:get(<<"routes">>, Document),
+    case lists:any(fun(R) -> maps:get(<<"id">>, R, undefined) =:= Id end, Routes) of
+        true ->
+            {ok,
+                Document#{
+                    <<"routes">> => [R || R <- Routes, maps:get(<<"id">>, R, undefined) =/= Id]
+                },
+                #{}};
+        false ->
+            {error, {route, unknown_route}}
+    end;
+management_candidate(migrate_route_ids, Operational) ->
+    Document = json:decode(opendsc_config_store:canonical_operational(Operational)),
+    Routes = maps:get(<<"routes">>, Document),
+    case migrate_route_ids(Routes) of
+        {ok, Migrated} -> {ok, Document#{<<"routes">> => Migrated}, #{}};
+        {error, _} = Error -> Error
+    end;
+management_candidate({add_item, Collection, Item}, Operational) when
+    (Collection =:= partners orelse Collection =:= backends), is_map(Item)
+->
+    collection_candidate(add, Collection, undefined, Item, Operational);
+management_candidate({update_item, Collection, Id, Item}, Operational) when
+    (Collection =:= partners orelse Collection =:= backends), is_binary(Id), is_map(Item)
+->
+    collection_candidate(update, Collection, Id, Item, Operational);
+management_candidate({remove_item, Collection, Id}, Operational) when
+    (Collection =:= partners orelse Collection =:= backends), is_binary(Id)
+->
+    collection_candidate(remove, Collection, Id, undefined, Operational);
 management_candidate({update_peer, PeerId, Fields}, Operational) when
     is_binary(PeerId), is_map(Fields)
 ->
@@ -2606,6 +2845,228 @@ management_candidate(Operation, Operational) ->
             {ok, json:decode(opendsc_config_store:canonical_operational(Candidate)), Delivery};
         {error, _} = Error ->
             Error
+    end.
+
+peer_change_candidate(Mode, Id, Fields, Operational) ->
+    Document = json:decode(opendsc_config_store:canonical_operational(Operational)),
+    Peers = maps:get(<<"peers">>, Document),
+    case lists:search(fun(P) -> maps:get(<<"id">>, P) =:= Id end, Peers) of
+        {value, Peer} ->
+            Allowed =
+                maps:get(<<"enabled">>, Peer, true) =:= false orelse
+                    (Mode =:= patch andalso Fields =:= #{<<"enabled">> => false}),
+            case Allowed of
+                true -> peer_change_document(Mode, Id, Fields, Peer, Document, Peers);
+                false -> {error, {peer, peer_not_disabled}}
+            end;
+        false ->
+            {error, {peer, unknown_peer}}
+    end.
+
+peer_change_document(remove, Id, _Fields, _Peer, Document, Peers) ->
+    Updated = [P || P <- Peers, maps:get(<<"id">>, P) =/= Id],
+    {ok, Document#{<<"peers">> => Updated}, #{}};
+peer_change_document(Mode, Id, Fields, Peer, Document, Peers) ->
+    Candidate =
+        case Mode of
+            patch -> merge_patch(Peer, Fields);
+            replace -> Fields
+        end,
+    case maps:get(<<"id">>, Candidate, undefined) of
+        Id ->
+            Updated = [
+                case maps:get(<<"id">>, P) of
+                    Id -> Candidate;
+                    _ -> P
+                end
+             || P <- Peers
+            ],
+            {ok, Document#{<<"peers">> => Updated}, #{}};
+        _ ->
+            {error, {peer, invalid_id}}
+    end.
+
+operational_candidate(Mode, Fields, Operational) ->
+    Allowed = [
+        <<"schema_version">>,
+        <<"peers">>,
+        <<"routes">>,
+        <<"default_route">>,
+        <<"partners">>,
+        <<"roles">>,
+        <<"backends">>,
+        <<"sctp_parameter_sets">>,
+        <<"diameter_timer_sets">>
+    ],
+    case maps:keys(Fields) -- Allowed of
+        [] ->
+            Current = json:decode(opendsc_config_store:canonical_operational(Operational)),
+            Public = maps:without([<<"management_users">>], Current),
+            Candidate =
+                case Mode of
+                    replace -> Fields;
+                    patch -> merge_patch(Public, Fields)
+                end,
+            {ok, maps:merge(Candidate, maps:with([<<"management_users">>], Current)), #{}};
+        _ ->
+            {error, {collection, document, invalid_resource}}
+    end.
+
+%% RFC 7396 section 2: objects merge recursively; arrays and scalars replace.
+merge_patch(Target, Patch) when is_map(Patch) ->
+    Object =
+        case is_map(Target) of
+            true -> Target;
+            false -> #{}
+        end,
+    maps:fold(
+        fun
+            (Key, null, Acc) -> maps:remove(Key, Acc);
+            (Key, nil, Acc) -> maps:remove(Key, Acc);
+            (Key, Value, Acc) -> Acc#{Key => merge_patch(maps:get(Key, Acc, undefined), Value)}
+        end,
+        Object,
+        Patch
+    );
+merge_patch(_Target, Patch) ->
+    Patch.
+
+management_role_view(Realm, Application, #{bootstrap := Bootstrap, active_snapshot := Snapshot}) ->
+    case role_key(Realm, Application, Bootstrap) of
+        {ok, {RealmKey, ApplicationId}} ->
+            Operational = maps:get(operational, Snapshot),
+            Roles = maps:get(roles, Operational),
+            case lists:filter(fun(R) -> role_matches(R, RealmKey, ApplicationId) end, Roles) of
+                [Role] ->
+                    RawRole = #{
+                        <<"realm">> => maps:get(realm, Role),
+                        <<"application_id">> => maps:get(application_id, Role),
+                        <<"role">> => atom_to_binary(maps:get(role, Role))
+                    },
+                    case
+                        opendsc_config_schema:present_names(
+                            #{<<"roles">> => [RawRole]}, Bootstrap
+                        )
+                    of
+                        {ok, #{<<"roles">> := [Presented]}} ->
+                            {ok, #{version => maps:get(version, Snapshot), role => Presented}};
+                        {error, _} ->
+                            {error, invalid_response}
+                    end;
+                [] ->
+                    {error, not_found}
+            end;
+        {error, _} ->
+            {error, invalid_request}
+    end.
+
+role_candidate(Action, Realm, Application, Role, Operational, Bootstrap) ->
+    case role_key(Realm, Application, Bootstrap) of
+        {ok, {RealmKey, ApplicationId}} ->
+            Document = json:decode(opendsc_config_store:canonical_operational(Operational)),
+            Roles = maps:get(<<"roles">>, Document),
+            Match = fun(R) ->
+                opendsc_config_schema:identity_realm(maps:get(<<"realm">>, R)) =:= RealmKey andalso
+                    maps:get(<<"application_id">>, R) =:= ApplicationId
+            end,
+            case lists:any(Match, Roles) of
+                false ->
+                    {error, {collection, roles, unknown_role}};
+                true ->
+                    Updated =
+                        case Action of
+                            update ->
+                                [
+                                    case Match(R) of
+                                        true -> R#{<<"role">> => Role};
+                                        false -> R
+                                    end
+                                 || R <- Roles
+                                ];
+                            remove ->
+                                [R || R <- Roles, not Match(R)]
+                        end,
+                    {ok, Document#{<<"roles">> => Updated}, #{}}
+            end;
+        {error, _} ->
+            {error, {collection, roles, invalid_identity}}
+    end.
+
+role_key(Realm, Application, Bootstrap) when is_binary(Realm), is_binary(Application) ->
+    Document = #{
+        <<"schema_version">> => 1,
+        <<"peers">> => [],
+        <<"roles">> => [
+            #{<<"realm">> => Realm, <<"application_id">> => Application, <<"role">> => <<"relay">>}
+        ]
+    },
+    case opendsc_config_schema:decode(Document, Bootstrap) of
+        {ok, #{roles := [#{realm := ValidRealm, application_id := Id}]}, _} ->
+            {ok, {opendsc_config_schema:identity_realm(ValidRealm), Id}};
+        {error, _} ->
+            {error, invalid_request}
+    end;
+role_key(_, _, _) ->
+    {error, invalid_request}.
+
+role_matches(#{realm := Realm, application_id := Id}, RealmKey, Id) ->
+    opendsc_config_schema:identity_realm(Realm) =:= RealmKey;
+role_matches(_, _, _) ->
+    false.
+
+collection_candidate(Action, Collection, Id, Item, Operational) ->
+    Document = json:decode(opendsc_config_store:canonical_operational(Operational)),
+    Field = atom_to_binary(Collection),
+    Items = maps:get(Field, Document),
+    case {Action, Item} of
+        {add, #{<<"id">> := NewId}} when is_binary(NewId), byte_size(NewId) > 0 ->
+            {ok, Document#{Field => Items ++ [Item]}, #{}};
+        {update, #{<<"id">> := Id}} ->
+            case lists:any(fun(I) -> maps:get(<<"id">>, I) =:= Id end, Items) of
+                true ->
+                    Updated = [
+                        case maps:get(<<"id">>, I) of
+                            Id -> Item;
+                            _ -> I
+                        end
+                     || I <- Items
+                    ],
+                    {ok, Document#{Field => Updated}, #{}};
+                false ->
+                    {error, {collection, Collection, unknown_id}}
+            end;
+        {remove, undefined} ->
+            case lists:any(fun(I) -> maps:get(<<"id">>, I) =:= Id end, Items) of
+                true ->
+                    {ok, Document#{Field => [I || I <- Items, maps:get(<<"id">>, I) =/= Id]}, #{}};
+                false ->
+                    {error, {collection, Collection, unknown_id}}
+            end;
+        _ ->
+            {error, {collection, Collection, invalid_id}}
+    end.
+
+migrate_route_ids(Routes) ->
+    Existing = maps:from_list([
+        {Id, true}
+     || #{<<"id">> := Id} <- Routes
+    ]),
+    migrate_route_ids(Routes, 1, Existing, []).
+
+migrate_route_ids([], _Index, _Seen, Acc) ->
+    {ok, lists:reverse(Acc)};
+migrate_route_ids([#{<<"id">> := _} = Route | Rest], Index, Seen, Acc) ->
+    migrate_route_ids(Rest, Index + 1, Seen, [Route | Acc]);
+migrate_route_ids([Route | Rest], Index, Seen, Acc) ->
+    Hash = crypto:hash(sha256, term_to_binary({Index, Route}, [deterministic])),
+    Id = <<"route-", (binary:encode_hex(Hash, lowercase))/binary>>,
+    case maps:is_key(Id, Seen) of
+        true ->
+            {error, {route, duplicate_id}};
+        false ->
+            migrate_route_ids(Rest, Index + 1, Seen#{Id => true}, [
+                Route#{<<"id">> => Id} | Acc
+            ])
     end.
 
 management_rollback(Expected, Target, Actor, State) ->

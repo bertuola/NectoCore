@@ -20,6 +20,7 @@ defmodule OpenDSC.Management.CoreBoundaryTest do
                        {"opendsc_backup", "create_managed"},
                        {"opendsc_backup", "restore_managed"},
                        {"opendsc_config", "management_users"},
+                       {"opendsc_config", "management_role"},
                        {"opendsc_config", "authenticate"},
                        {"opendsc_config", "history"},
                        {"opendsc_config", "export"},

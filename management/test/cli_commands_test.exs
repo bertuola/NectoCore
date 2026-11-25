@@ -4,17 +4,23 @@ defmodule OpenDSC.Management.CLICommandsTest do
   alias OpenDSC.Management.CLICommands
   @document Path.expand("../openapi.json", __DIR__) |> File.read!() |> JSON.decode!()
 
-  test "every REST operation has exactly one CLI mapping except the two explicit peer-state commands" do
+  test "every REST operation has a CLI mapping with explicit peer read and state aliases" do
     expected =
       for {_, item} <- @document["paths"],
           {method, operation} <- item,
-          method in ~w(get post put delete),
+          method in ~w(get post put patch delete),
           operation["x-cli-available"] != false,
           do: operation["operationId"]
 
     actual = Enum.map(CLICommands.inventory(), & &1.operation)
     assert Enum.sort(Enum.uniq(actual)) == Enum.sort(expected)
-    assert length(actual) == length(expected) + 1
+
+    assert Enum.filter(Enum.frequencies(actual), fn {_, count} -> count > 1 end) |> Map.new() ==
+             %{
+               "listPeerStatuses" => 2,
+               "getPeerStatus" => 2,
+               "patchPeerConfiguration" => 4
+             }
 
     for entry <- CLICommands.inventory() do
       assert entry.minimum_role in ["viewer", "operator", "administrator"]
@@ -24,21 +30,32 @@ defmodule OpenDSC.Management.CLICommandsTest do
   end
 
   test "commands preserve fixed methods, paths, body policies and version semantics" do
+    for command <- [~w(peers list), ~w(peers status)] do
+      assert {:ok, %{method: :get, path: "/v1/peers/status", operation: "listPeerStatuses"}} =
+               CLICommands.resolve(command)
+    end
+
+    for command <- [~w(peers show out), ~w(peers status-one out)] do
+      assert {:ok, %{method: :get, path: "/v1/peers/status/out", operation: "getPeerStatus"}} =
+               CLICommands.resolve(command)
+    end
+
     assert {:ok, %{method: :get, path: "/v1/backups/id", body: nil}} =
              CLICommands.resolve(~w(backup view id))
 
     assert {:ok,
             %{
-              method: :put,
-              path: "/v1/peers/out/administrative-state",
-              body: %{"enabled" => false},
+              method: :patch,
+              path: "/v1/peers/configuration/out",
+              body: %{"administrative_state" => "disabled"},
               versioned: true
             }} = CLICommands.resolve(~w(peers disable out))
 
     assert {:ok, %{method: :put, path: "/v1/routes", body: :stdin, versioned: true}} =
              CLICommands.resolve(~w(routes replace))
 
-    assert {:ok, %{method: :put, path: "/v1/peers/out", body: :stdin, versioned: true}} =
+    assert {:ok,
+            %{method: :patch, path: "/v1/peers/configuration/out", body: :stdin, versioned: true}} =
              CLICommands.resolve(~w(peers update out))
 
     assert {:ok, %{method: :post, path: "/v1/configuration/rollback", body: %{"version" => 12}}} =
@@ -55,7 +72,7 @@ defmodule OpenDSC.Management.CLICommandsTest do
   end
 
   test "dynamic path identifiers cannot inject another route, query or fragment" do
-    assert {:ok, %{path: "/v1/peers/%2E%2E%2Fother%3Fx%23y"}} =
+    assert {:ok, %{path: "/v1/peers/configuration/%2E%2E%2Fother%3Fx%23y"}} =
              CLICommands.resolve(["peers", "remove", "../other?x#y"])
 
     long_peer_id = String.duplicate("p", 129)
@@ -63,19 +80,22 @@ defmodule OpenDSC.Management.CLICommandsTest do
     for command <- ["remove", "enable", "disable"] do
       assert {:ok, %{path: path}} = CLICommands.resolve(["peers", command, long_peer_id])
 
-      suffix = if command == "remove", do: "", else: "/administrative-state"
-
-      segment =
-        path |> String.replace_prefix("/v1/peers/", "") |> String.replace_suffix(suffix, "")
+      segment = String.replace_prefix(path, "/v1/peers/configuration/", "")
 
       assert URI.decode(segment) == long_peer_id
     end
 
-    assert {:ok, %{path: "/v1/peers/" <> _}} =
+    assert {:ok, %{path: "/v1/peers/configuration/" <> _}} =
              CLICommands.resolve(["peers", "update", long_peer_id])
 
     assert {:ok, %{path: "/v1/users/%C3%BC", body: %{"role" => "viewer"}}} =
              CLICommands.resolve(["users", "set-role", <<0xC3, 0xBC>>, "viewer"])
+  end
+
+  test "removed peer collection mutations are not CLI commands" do
+    for command <- ~w(add replace patch clear) do
+      assert CLICommands.resolve(["peers", command]) == {:error, :invalid_arguments}
+    end
   end
 
   property "malformed arguments never become an operation, authority or raw diagnostic" do

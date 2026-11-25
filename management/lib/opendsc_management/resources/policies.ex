@@ -18,6 +18,32 @@ defmodule OpenDSC.Management.Resources.Policies do
   def replace_screening(conn, options \\ []),
     do: Configuration.replace(conn, "replaceScreeningPolicies", :screening, options)
 
+  @doc "Clear partner and role policies; native screening defaults then apply."
+  def clear_screening(conn, options \\ []),
+    do:
+      Configuration.clear(
+        conn,
+        "clearScreeningPolicies",
+        :clear_screening_policies,
+        {:replace, %{"partners" => [], "roles" => []}},
+        options
+      )
+
+  @doc "Replace only the screening partner collection."
+  def replace_partners(conn, options \\ []),
+    do: Configuration.replace(conn, "replaceScreeningPartners", :partners, options)
+
+  @doc "Clear partners; native screening defaults then apply."
+  def clear_partners(conn, options \\ []),
+    do:
+      Configuration.clear(
+        conn,
+        "clearScreeningPartners",
+        :clear_partners,
+        {:replace, %{"partners" => []}},
+        options
+      )
+
   @doc "Report absent F14 policy support without inventing a schema or provider."
   def show_topology(conn, options \\ []),
     do: Configuration.unsupported(conn, "getTopologyHidingPolicies", options)

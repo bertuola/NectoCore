@@ -341,7 +341,7 @@ defmodule OpenDSC.Management.ClientTLSTest do
     assert {:ok, %{status: 200, body: %{"items" => []}}} =
              Client.request(config, command, environment_token: nil)
 
-    assert_receive {:https_request, "GET", "/v1/peers", headers, _}
+    assert_receive {:https_request, "GET", "/v1/peers/status", headers, _}
     refute List.keymember?(headers, "authorization", 0)
 
     assert {:error, %{"code" => "invalid_input"}} =

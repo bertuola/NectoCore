@@ -1571,6 +1571,7 @@ validate_schema(Schema, Modules) when is_list(Schema) ->
             <<"peers[].s6a_node_type">>,
             <<"peers[].port">>,
             routes,
+            <<"routes[].id">>,
             <<"routes[].realm">>,
             <<"routes[].peer_id">>,
             <<"routes[].application_id">>,

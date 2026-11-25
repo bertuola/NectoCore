@@ -17,4 +17,15 @@ defmodule OpenDSC.Management.Resources.Backends do
   @doc "Submit bindings to F10 without overriding cold or hosted-identity constraints."
   def replace(conn, options \\ []),
     do: Configuration.replace(conn, "replaceBackendBindings", :backends, options)
+
+  @doc "Clear backend bindings subject to native validation and cold-change rejection."
+  def clear(conn, options \\ []),
+    do:
+      Configuration.clear(
+        conn,
+        "clearBackendBindings",
+        :clear_backend_bindings,
+        {:replace, %{"backends" => []}},
+        options
+      )
 end

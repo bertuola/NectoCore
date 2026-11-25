@@ -289,7 +289,7 @@ reports `negotiated_applications` with the sorted `local` (advertised by
 OpenDSC), `remote` (advertised by the peer) and `common` Application-Id lists
 from its CER/CEA exchange (RFC 6733 section 5.3); Relay (4294967295) on one
 side makes `common` equal to the other side's list. The same field appears in
-REST `GET /v1/peers` and CLI `peers list`. Peer configuration writes,
+REST `GET /v1/peers/status` and CLI `peers list`. Peer configuration writes,
 including this flag, require a current F10 version and administrator authority
 through the management operation. No direct service or peer-FSM command is an
 alternative configuration path.
@@ -357,6 +357,7 @@ good copy. This recovery limitation remains open.
 |---|---|---|---|---|---|---|
 | routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | hot | document rejection |
 | routes[].realm | peer_file | Diameter identity | required | Case-insensitive realm key; same Application-Id may have distinct ordered match expressions | hot | document rejection |
+| routes[].id | peer_file | Nonempty UTF-8 string | optional | Unique, at most 4096 bytes, without NUL; legacy routes may omit it | hot | document rejection |
 | routes[].peer_id | peer_file | Nonempty string | optional | Legacy alternative to peers; exact id of a retained valid peer | hot | document rejection |
 | routes[].application_id | peer_file | Unsigned integer or wildcard | any | Omitted means any; otherwise 0 through 4294967295 | hot | document rejection |
 | routes[].action | peer_file | Enum | relay | Relay only | hot | document rejection |

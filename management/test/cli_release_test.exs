@@ -81,7 +81,7 @@ defmodule OpenDSC.Management.CLIReleaseTest do
 
     assert code == 0, output
     assert JSON.decode!(output) == %{"items" => [], "version" => 12}
-    assert_receive {:cli_request, "/v1/peers", ["Bearer " <> @token]}
+    assert_receive {:cli_request, "/v1/peers/status", ["Bearer " <> @token]}
     refute output =~ @token
 
     {output, 0} =

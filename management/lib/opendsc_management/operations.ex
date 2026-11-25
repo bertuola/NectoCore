@@ -37,19 +37,33 @@ defmodule OpenDSC.Management.Operations do
   @anonymous %{user_id: "anonymous", token_id: "anonymous", role: :viewer}
 
   @viewer ~w(
-    getLiveness getReadiness listPeers getRoutes getScreeningPolicies
+    listPeerStatuses getPeerStatus getPeerConfigurations getPeerConfiguration getConfiguration
+    getLiveness getReadiness getRoutes getRoute getScreeningPolicies
+    listScreeningPartners getScreeningPartner getBackendBinding listScreeningRoles getScreeningRole
     getTopologyHidingPolicies getBackendBindings listConfigurationVersions
     getConfigurationVersion listActiveAlarms listAlarmHistory listBackups getBackup getMetrics
   )
   @operator ~w(rollbackConfiguration acknowledgeAlarm startCapture stopCapture)
   @administrator ~w(
-    addPeer updatePeer removePeer setPeerAdministrativeState replaceRoutes replaceScreeningPolicies
+    replacePeerConfiguration replaceConfiguration applyConfiguration patchConfiguration
+    createPeerConfiguration patchPeerConfiguration removePeer replaceRoutes
+    addRoute updateRoute removeRoute migrateRouteIds clearRoutes replaceScreeningPolicies
+    clearScreeningPolicies clearBackendBindings addScreeningPartner updateScreeningPartner
+    removeScreeningPartner replaceScreeningPartners clearScreeningPartners
+    addScreeningRole updateScreeningRole removeScreeningRole replaceScreeningRoles clearScreeningRoles
+    addBackendBinding updateBackendBinding removeBackendBinding
     replaceTopologyHidingPolicies replaceBackendBindings createBackup restoreBackup
     createToken revokeToken rotateToken listManagementUsers changeUserRole
     listKeyMetadata rotateKey listAuditHistory
   )
   @versioned ~w(
-    addPeer updatePeer removePeer setPeerAdministrativeState replaceRoutes replaceScreeningPolicies
+    replacePeerConfiguration replaceConfiguration applyConfiguration patchConfiguration
+    createPeerConfiguration patchPeerConfiguration removePeer replaceRoutes
+    addRoute updateRoute removeRoute migrateRouteIds clearRoutes replaceScreeningPolicies
+    clearScreeningPolicies clearBackendBindings addScreeningPartner updateScreeningPartner
+    removeScreeningPartner replaceScreeningPartners clearScreeningPartners
+    addScreeningRole updateScreeningRole removeScreeningRole replaceScreeningRoles clearScreeningRoles
+    addBackendBinding updateBackendBinding removeBackendBinding
     replaceTopologyHidingPolicies replaceBackendBindings rollbackConfiguration
     restoreBackup createToken revokeToken rotateToken changeUserRole rotateKey
   )

@@ -229,7 +229,10 @@ defmodule OpenDSC.Management.TLSTest do
     assert {:ok, socket} = verified_connect(port, root.cert)
 
     :ok =
-      :ssl.send(socket, "GET /v1/peers HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+      :ssl.send(
+        socket,
+        "GET /v1/peers/status HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+      )
 
     assert response(socket, System.monotonic_time(:millisecond) + 5000, "") =~
              "audit_unavailable"
@@ -251,7 +254,7 @@ defmodule OpenDSC.Management.TLSTest do
              )
 
     {:ok, plaintext} = :gen_tcp.connect({127, 0, 0, 1}, port, [:binary, active: false], 5000)
-    :ok = :gen_tcp.send(plaintext, "GET /v1/peers HTTP/1.1\r\nHost: localhost\r\n\r\n")
+    :ok = :gen_tcp.send(plaintext, "GET /v1/peers/status HTTP/1.1\r\nHost: localhost\r\n\r\n")
 
     case :gen_tcp.recv(plaintext, 0, 5000) do
       {:error, reason} when reason in [:closed, :econnreset] -> :ok
@@ -281,7 +284,7 @@ defmodule OpenDSC.Management.TLSTest do
       :ok =
         :gen_tcp.send(
           plain,
-          "GET /v1/peers HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+          "GET /v1/peers/status HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
         )
 
       response = plain_response(plain, System.monotonic_time(:millisecond) + 5000, "")
@@ -361,7 +364,7 @@ defmodule OpenDSC.Management.TLSTest do
     {:ok, socket} = verified_connect(port, root.cert)
 
     try do
-      :ok = :ssl.send(socket, "GET /v1/peers HTTP/1.1\r\nHost: localhost")
+      :ok = :ssl.send(socket, "GET /v1/peers/status HTTP/1.1\r\nHost: localhost")
       received = response(socket, System.monotonic_time(:millisecond) + 2000, "")
       assert received == "" or received =~ "HTTP/1.1 408"
       assert ManagementApplication.readiness() == :ok

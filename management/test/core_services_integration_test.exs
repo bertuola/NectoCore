@@ -604,7 +604,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     viewer_reads = [
       {:get, "/v1/health/live", ~w(health live)},
       {:get, "/v1/health/ready", ~w(health ready)},
-      {:get, "/v1/peers", ~w(peers list)},
+      {:get, "/v1/peers/status", ~w(peers list)},
       {:get, "/v1/routes", ~w(routes show)},
       {:get, "/v1/policies/screening", ~w(screening show)},
       {:get, "/v1/policies/topology-hiding", ~w(topology show)},
@@ -791,13 +791,15 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     assert [%{"id" => "denied-peer", "enabled" => false}] = configured_peers
 
     cases = [
-      {:post, "/v1/peers", ~w(peers add), "addPeer", new_peer,
-       {:replace, %{"peers" => configured_peers ++ [new_peer]}}},
-      {:delete, "/v1/peers/denied-peer", ~w(peers remove denied-peer), "removePeer", nil,
-       {:replace, %{"peers" => []}}},
-      {:put, "/v1/peers/denied-peer/administrative-state", ~w(peers enable denied-peer),
-       "setPeerAdministrativeState", %{"enabled" => true},
-       {:set_peer_enabled, "denied-peer", true}}
+      {:post, "/v1/peers/configuration/denied-add", ~w(peers create denied-add),
+       "createPeerConfiguration",
+       new_peer |> Map.delete("enabled") |> Map.put("administrative_state", "enabled"),
+       {:audit, :create_peer_configuration, {:create_peer, "denied-add", new_peer}}},
+      {:delete, "/v1/peers/configuration/denied-peer", ~w(peers remove denied-peer), "removePeer",
+       nil, {:replace, %{"peers" => []}}},
+      {:patch, "/v1/peers/configuration/denied-peer", ~w(peers enable denied-peer),
+       "patchPeerConfiguration", %{"administrative_state" => "enabled"},
+       {:audit, :patch_peer_configuration, {:patch_peer, "denied-peer", %{"enabled" => true}}}}
     ]
 
     for {role, token, actor_id} <- [
@@ -817,7 +819,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
       assert {:ok, ^snapshot} = :opendsc_config.backup_snapshot()
 
       input =
-        if operation == "addPeer" do
+        if operation == "createPeerConfiguration" do
           {:ok, input} = StringIO.open(JSON.encode!(body))
           input
         else
@@ -833,7 +835,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
             )
           )
         after
-          if operation == "addPeer", do: StringIO.close(input)
+          if operation == "createPeerConfiguration", do: StringIO.close(input)
         end
 
       assert {1, %{"code" => "authorization_denied", "status" => 403}} = cli_result
@@ -887,26 +889,49 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
       "local_address" => "127.0.0.1",
       "local_port" => 0,
       "port" => 3868,
-      "enabled" => true
+      "administrative_state" => "disabled"
     }
 
     rest_peer_id = rest_peer["id"]
 
-    rest_add = rest(:post, "/v1/peers", rest_peer, admin_token, initial_version)
+    rest_add =
+      rest(
+        :post,
+        "/v1/peers/configuration/#{rest_peer_id}",
+        rest_peer,
+        admin_token,
+        initial_version
+      )
+
     assert rest_add.status == 200
     rest_add_result = JSON.decode!(rest_add.resp_body)
     assert rest_add_result["outcome"] == "applied"
     assert rest_add_result["persisted"]
-    rest_version = rest_add_result["version"]
+    created_version = rest_add_result["version"]
+    refute_received {:peer_added, ^rest_peer_id}
+    assert_received {:audit_write, "audit.intent", %{operation: "createPeerConfiguration"}}
+
+    assert_received {:audit_write, "audit.outcome",
+                     %{result: :success, version: ^created_version}}
+
+    activated =
+      rest(
+        :patch,
+        "/v1/peers/configuration/#{rest_peer_id}",
+        %{"administrative_state" => "enabled"},
+        admin_token,
+        created_version
+      )
+
+    assert activated.status == 200
     assert_received {:peer_added, ^rest_peer_id}
-    assert_received {:audit_write, "audit.intent", %{operation: "addPeer"}}
-    assert_received {:audit_write, "audit.outcome", %{result: :success, version: ^rest_version}}
+    rest_version = JSON.decode!(activated.resp_body)["version"]
 
     assert {:ok, rest_bytes} = :opendsc_config.export(rest_version)
     assert [%{"id" => id}] = JSON.decode!(rest_bytes)["peers"]
     assert id == rest_peer_id
 
-    rest_peers = rest(:get, "/v1/peers", viewer_token)
+    rest_peers = rest(:get, "/v1/peers/status", viewer_token)
     assert rest_peers.status == 200
 
     assert [
@@ -935,7 +960,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     assert cli_disabled["persisted"]
     cli_disabled_version = cli_disabled["version"]
     assert_received {:peer_removed, ^rest_peer_id}
-    assert_received {:audit_write, "audit.intent", %{operation: "setPeerAdministrativeState"}}
+    assert_received {:audit_write, "audit.intent", %{operation: "patchPeerConfiguration"}}
 
     assert_received {:audit_write, "audit.outcome",
                      %{result: :success, version: ^cli_disabled_version}}
@@ -943,12 +968,12 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     assert {:ok, disabled_bytes} = :opendsc_config.export(cli_disabled_version)
     assert [%{"enabled" => false}] = JSON.decode!(disabled_bytes)["peers"]
 
-    disabled_rest = rest(:get, "/v1/peers", viewer_token)
+    disabled_rest = rest(:get, "/v1/peers/status", viewer_token)
     assert disabled_rest.status == 200
 
     assert [
              %{
-               "configured" => %{"id" => ^rest_peer_id, "enabled" => false},
+               "configured" => %{"id" => ^rest_peer_id, "administrative_state" => "disabled"},
                "administrative_state" => "disabled",
                "state" => "disconnected"
              }
@@ -959,9 +984,9 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
 
     rest_enable =
       rest(
-        :put,
-        "/v1/peers/#{rest_peer_id}/administrative-state",
-        %{"enabled" => true},
+        :patch,
+        "/v1/peers/configuration/#{rest_peer_id}",
+        %{"administrative_state" => "enabled"},
         admin_token,
         cli_disabled_version
       )
@@ -972,17 +997,17 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     assert rest_enable_result["persisted"]
     rest_enabled_version = rest_enable_result["version"]
     assert_received {:peer_added, ^rest_peer_id}
-    assert_received {:audit_write, "audit.intent", %{operation: "setPeerAdministrativeState"}}
+    assert_received {:audit_write, "audit.intent", %{operation: "patchPeerConfiguration"}}
 
     assert_received {:audit_write, "audit.outcome",
                      %{result: :success, version: ^rest_enabled_version}}
 
-    enabled_rest = rest(:get, "/v1/peers", viewer_token)
+    enabled_rest = rest(:get, "/v1/peers/status", viewer_token)
     assert enabled_rest.status == 200
 
     assert [
              %{
-               "configured" => %{"id" => ^rest_peer_id, "enabled" => true},
+               "configured" => %{"id" => ^rest_peer_id, "administrative_state" => "enabled"},
                "administrative_state" => "enabled",
                "state" => "disconnected"
              }
@@ -991,6 +1016,18 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     {0, enabled_cli} = cli_json(cli([~w(peers list)], viewer_token, base_url, ca_file))
     assert enabled_cli == JSON.decode!(enabled_rest.resp_body)
 
+    disabled_before_remove =
+      rest(
+        :patch,
+        "/v1/peers/configuration/#{rest_peer_id}",
+        %{"administrative_state" => "disabled"},
+        admin_token,
+        rest_enabled_version
+      )
+
+    assert disabled_before_remove.status == 200
+    rest_disabled_version = JSON.decode!(disabled_before_remove.resp_body)["version"]
+
     {0, cli_remove} =
       cli_json(
         cli(
@@ -998,7 +1035,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
           admin_token,
           base_url,
           ca_file,
-          expected_version: rest_enabled_version
+          expected_version: rest_disabled_version
         )
       )
 
@@ -1019,7 +1056,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
       try do
         cli_json(
           cli(
-            [~w(peers add)],
+            [~w(peers create #{cli_peer_id})],
             admin_token,
             base_url,
             ca_file,
@@ -1034,18 +1071,28 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     assert {0, cli_add_result} = cli_add
     assert cli_add_result["outcome"] == "applied"
     assert cli_add_result["persisted"]
-    cli_add_version = cli_add_result["version"]
-    assert_received {:peer_added, ^cli_peer_id}
-    assert_received {:audit_write, "audit.intent", %{operation: "addPeer"}}
+    cli_created_version = cli_add_result["version"]
+    refute_received {:peer_added, ^cli_peer_id}
+    assert_received {:audit_write, "audit.intent", %{operation: "createPeerConfiguration"}}
 
     assert_received {:audit_write, "audit.outcome",
-                     %{result: :success, version: ^cli_add_version}}
+                     %{result: :success, version: ^cli_created_version}}
+
+    {0, cli_activated} =
+      cli_json(
+        cli([~w(peers enable #{cli_peer_id})], admin_token, base_url, ca_file,
+          expected_version: cli_created_version
+        )
+      )
+
+    cli_add_version = cli_activated["version"]
+    assert_received {:peer_added, ^cli_peer_id}
 
     rest_disable =
       rest(
-        :put,
-        "/v1/peers/#{cli_peer_id}/administrative-state",
-        %{"enabled" => false},
+        :patch,
+        "/v1/peers/configuration/#{cli_peer_id}",
+        %{"administrative_state" => "disabled"},
         admin_token,
         cli_add_version
       )
@@ -1058,7 +1105,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
 
     rest_disabled_version = rest_disabled["version"]
     assert_received {:peer_removed, ^cli_peer_id}
-    assert_received {:audit_write, "audit.intent", %{operation: "setPeerAdministrativeState"}}
+    assert_received {:audit_write, "audit.intent", %{operation: "patchPeerConfiguration"}}
 
     assert_received {:audit_write, "audit.outcome",
                      %{result: :success, version: ^rest_disabled_version}}
@@ -1082,7 +1129,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
 
     cli_enabled_version = cli_enabled["version"]
     assert_received {:peer_added, ^cli_peer_id}
-    assert_received {:audit_write, "audit.intent", %{operation: "setPeerAdministrativeState"}}
+    assert_received {:audit_write, "audit.intent", %{operation: "patchPeerConfiguration"}}
 
     assert_received {:audit_write, "audit.outcome",
                      %{result: :success, version: ^cli_enabled_version}}
@@ -1090,13 +1137,20 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     assert {:ok, enabled_bytes} = :opendsc_config.export(cli_enabled_version)
     assert [%{"id" => ^cli_peer_id, "enabled" => true}] = JSON.decode!(enabled_bytes)["peers"]
 
+    {0, cli_disabled_before_remove} =
+      cli_json(
+        cli([~w(peers disable #{cli_peer_id})], admin_token, base_url, ca_file,
+          expected_version: cli_enabled_version
+        )
+      )
+
     rest_remove =
       rest(
         :delete,
-        "/v1/peers/#{cli_peer_id}",
+        "/v1/peers/configuration/#{cli_peer_id}",
         nil,
         admin_token,
-        cli_enabled_version
+        cli_disabled_before_remove["version"]
       )
 
     assert rest_remove.status == 200
@@ -1136,22 +1190,28 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
         "local_address" => "127.0.0.1",
         "local_port" => 0,
         "port" => 3868,
-        "enabled" => true
+        "enabled" => false
       }
 
-      state_path = "/v1/peers/#{peer_id}/administrative-state"
+      state_path = "/v1/peers/configuration/#{peer_id}"
+      public_peer = peer |> Map.delete("enabled") |> Map.put("administrative_state", "disabled")
 
       steps = [
-        {"addPeer", {:replace, %{"peers" => [peer]}}, {:post, "/v1/peers", peer}, ~w(peers add),
-         peer, :peer_added, true},
-        {"setPeerAdministrativeState", {:set_peer_enabled, peer_id, false},
-         {:put, state_path, %{"enabled" => false}}, ~w(peers disable #{peer_id}), nil,
-         :peer_removed, false},
-        {"setPeerAdministrativeState", {:set_peer_enabled, peer_id, true},
-         {:put, state_path, %{"enabled" => true}}, ~w(peers enable #{peer_id}), nil, :peer_added,
-         true},
-        {"removePeer", {:replace, %{"peers" => []}}, {:delete, "/v1/peers/#{peer_id}", nil},
-         ~w(peers remove #{peer_id}), nil, :peer_removed, nil}
+        {"createPeerConfiguration",
+         {:audit, :create_peer_configuration, {:create_peer, peer_id, peer}},
+         {:post, state_path, public_peer}, ~w(peers create #{peer_id}), public_peer, :none,
+         false},
+        {"patchPeerConfiguration",
+         {:audit, :patch_peer_configuration, {:patch_peer, peer_id, %{"enabled" => true}}},
+         {:patch, state_path, %{"administrative_state" => "enabled"}},
+         ~w(peers enable #{peer_id}), nil, :peer_added, true},
+        {"patchPeerConfiguration",
+         {:audit, :patch_peer_configuration, {:patch_peer, peer_id, %{"enabled" => false}}},
+         {:patch, state_path, %{"administrative_state" => "disabled"}},
+         ~w(peers disable #{peer_id}), nil, :peer_removed, false},
+        {"removePeer", {:audit, :remove_peer, {:remove_peer, peer_id}},
+         {:delete, "/v1/peers/configuration/#{peer_id}", nil}, ~w(peers remove #{peer_id}), nil,
+         :peer_removed, nil}
       ]
 
       Enum.reduce(steps, version, fn {operation, native, request, command, input, event, enabled},
@@ -1168,7 +1228,12 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
                  )
 
         assert changed == previous + 1
-        assert_received {^event, ^peer_id}
+
+        if event == :none do
+          refute_received {:peer_added, ^peer_id}
+        else
+          assert_received {^event, ^peer_id}
+        end
 
         assert {:ok, %{generation: ^changed, primary: primary}} =
                  :opendsc_config.backup_snapshot()
@@ -1186,7 +1251,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
         end
 
         assert {:ok, %{version: ^changed, items: peers}} = :opendsc.peers()
-        response = rest(:get, "/v1/peers", viewer)
+        response = rest(:get, "/v1/peers/status", viewer)
         assert response.status == 200
         body = JSON.decode!(response.resp_body)
         assert body["version"] == changed
@@ -2608,7 +2673,14 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
       |> put_req_header("authorization", "Bearer " <> token)
 
     request =
-      if body, do: put_req_header(request, "content-type", "application/json"), else: request
+      if body,
+        do:
+          put_req_header(
+            request,
+            "content-type",
+            if(method == :patch, do: "application/merge-patch+json", else: "application/json")
+          ),
+        else: request
 
     request =
       if version,

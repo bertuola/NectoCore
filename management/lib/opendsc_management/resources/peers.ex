@@ -13,6 +13,9 @@ defmodule OpenDSC.Management.Resources.Peers do
   or credentials. Every page reauthenticates and observes current connectivity.
   Stale versions require restarting pagination. Cursors are not access grants.
   Writes retain the native F10 result and require synchronized auditing.
+  Item creation requires explicit disabled state. Other item edits require
+  stored disabled state, except a state-only disabling PATCH. F10 checks this
+  atomically with the version and reports conflicts without applying changes.
 
   ## Configuration
 
@@ -31,21 +34,16 @@ defmodule OpenDSC.Management.Resources.Peers do
                |> get_in(["components", "schemas", "Peer"])
   @peer_fields Map.keys(@peer_schema["properties"])
   @required_fields @peer_schema["required"]
-  @update_fields ~w(
-    diameter_host diameter_realm direction transport address addresses local_address local_addresses
-    port local_port bind_device sctp_parameters local_identity s6a_node_type cx_transit
-    transit_agent advertised_applications validation_mode diameter_timer_set
-  )
 
   @doc "List bounded canonical peer definitions with version-consistent public live/admin observations."
-  def list(conn, options \\ []) do
+  def status(conn, options \\ []) do
     settings = Map.get(conn.private, :management_settings, [])
     page = Pagination.parameters(conn.query_string, settings)
     provider = Keyword.get(options, :provider, Core.Erlang)
 
     Router.request(
       conn,
-      "listPeers",
+      "listPeerStatuses",
       fn _, _, _ ->
         with {:ok, page} <- page do
           collect(page, provider)
@@ -56,24 +54,101 @@ defmodule OpenDSC.Management.Resources.Peers do
     )
   end
 
-  @doc "Add a peer through manager-owned candidate construction and native validation."
-  def add(conn, options \\ []) do
-    query = conn.query_string
+  @doc "Read one peer from the same version-consistent public view as the collection."
+  def status_one(conn, id, options \\ []) do
+    target = target(conn, id)
     provider = Keyword.get(options, :provider, Core.Erlang)
 
     Router.request(
       conn,
-      "addPeer",
-      fn _actor, version, peer ->
-        case no_query(query) do
-          :ok -> Configuration.add_peer_command(version, peer, conn, provider)
-          _ -> Auth.configuration_command_from_conn(conn, :invalid_request, provider)
+      "getPeerStatus",
+      fn _, _, _ ->
+        with {:ok, id} <- target,
+             {:ok, version, views} <- collect_views(provider) do
+          case Enum.find(views, &(&1.configured["id"] == id)) do
+            nil -> {:error, :not_found}
+            view -> {:ok, %{version: version, view: view}}
+          end
         end
       end,
-      &HTTPConfiguration.change/2,
+      fn {:ok, %{version: version, view: view}}, _ -> {:versioned, version, view} end,
       options
-      |> Keyword.put(:body, :json)
-      |> Keyword.put(:native_command, true)
+    )
+  end
+
+  @doc "Read the complete, read-only peer configuration collection."
+  def configuration(conn, options \\ []),
+    do: HTTPConfiguration.show(conn, "getPeerConfigurations", :peers, options)
+
+  @doc "Read one peer configuration as a complete, reusable replacement body."
+  def configuration_one(conn, id, options \\ []) do
+    provider = Keyword.get(options, :provider, Core.Erlang)
+
+    Router.request(
+      conn,
+      "getPeerConfiguration",
+      fn _, _, _ ->
+        with {:ok, id} <- target(conn, id),
+             {:ok, %{version: version, fields: %{"peers" => peers}}} <-
+               Configuration.read(:peers, provider) do
+          case Enum.find(peers, &(&1["id"] == id)) do
+            nil ->
+              {:error, :not_found}
+
+            item ->
+              with {:ok, item} <- Configuration.public_peer(item),
+                   do: {:ok, %{version: version, item: item}}
+          end
+        end
+      end,
+      fn {:ok, %{version: version, item: item}}, _ -> {:versioned, version, item} end,
+      options
+    )
+  end
+
+  @doc "Replace one complete peer configuration without changing its identity."
+  def replace_one(conn, id, options \\ []),
+    do: mutate_one(conn, id, :replace, options)
+
+  @doc "Create one peer only when its matching path identity is absent."
+  def create_one(conn, id, options \\ []),
+    do: mutate_one(conn, id, :create, options)
+
+  @doc "Merge-patch one existing peer configuration with an immutable identity."
+  def patch_one(conn, id, options \\ []),
+    do: mutate_one(conn, id, :patch, options)
+
+  defp mutate_one(conn, id, mode, options) do
+    {operation, action, command, body} =
+      case mode do
+        :replace ->
+          {"replacePeerConfiguration", :replace_peer_configuration, :replace_peer, :json}
+
+        :create ->
+          {"createPeerConfiguration", :create_peer_configuration, :create_peer, :json}
+
+        :patch ->
+          {"patchPeerConfiguration", :patch_peer_configuration, :patch_peer, :merge_patch}
+      end
+
+    provider = Keyword.get(options, :provider, Core.Erlang)
+
+    Router.request(
+      conn,
+      operation,
+      fn _, version, peer ->
+        request =
+          with {:ok, id} <- target(conn, id),
+               {:ok, peer} <- Configuration.native_peer(peer) do
+            {:update, version, {:audit, action, {command, id, peer}}}
+          else
+            _ -> :invalid_request
+          end
+
+        Auth.configuration_command_from_conn(conn, request, provider)
+      end,
+      &HTTPConfiguration.change/2,
+      options |> Keyword.put(:body, body) |> Keyword.put(:native_command, true)
     )
   end
 
@@ -96,57 +171,13 @@ defmodule OpenDSC.Management.Resources.Peers do
     )
   end
 
-  @doc "Update selected writable peer fields using F10 validation and transport replacement."
-  def update(conn, id, options \\ []) do
-    query = conn.query_string
-    target = target(conn, id)
-    provider = Keyword.get(options, :provider, Core.Erlang)
-
-    Router.request(
-      conn,
-      "updatePeer",
-      fn _actor, version, fields ->
-        with :ok <- no_query(query),
-             {:ok, id} <- target,
-             true <-
-               is_map(fields) and map_size(fields) > 0 and
-                 Enum.all?(Map.keys(fields), &(&1 in @update_fields)) do
-          Configuration.update_peer_command(version, id, fields, conn, provider)
-        else
-          _ -> Auth.configuration_command_from_conn(conn, :invalid_request, provider)
-        end
-      end,
-      &HTTPConfiguration.change/2,
-      options
-      |> Keyword.put(:body, :json)
-      |> Keyword.put(:native_command, true)
-    )
-  end
-
-  @doc "Set only the Boolean administrative flag through F10's authorized versioned operation."
-  def administrative_state(conn, id, options \\ []) do
-    target = target(conn, id)
-    provider = Keyword.get(options, :provider, Core.Erlang)
-
-    Router.request(
-      conn,
-      "setPeerAdministrativeState",
-      fn _actor, version, body ->
-        with {:ok, id} <- target,
-             %{"enabled" => enabled} when map_size(body) == 1 and is_boolean(enabled) <- body do
-          Configuration.set_peer_enabled_command(version, id, enabled, conn, provider)
-        else
-          _ -> Auth.configuration_command_from_conn(conn, :invalid_request, provider)
-        end
-      end,
-      &HTTPConfiguration.change/2,
-      options
-      |> Keyword.put(:body, :json)
-      |> Keyword.put(:native_command, true)
-    )
-  end
-
   defp collect(page, provider) do
+    with {:ok, version, views} <- collect_views(provider) do
+      Pagination.page(views, version, page)
+    end
+  end
+
+  defp collect_views(provider) do
     with {:ok, %{version: version, items: live}}
          when is_integer(version) and version > 0 and is_list(live) <-
            Core.peers(provider),
@@ -154,7 +185,7 @@ defmodule OpenDSC.Management.Resources.Peers do
            Configuration.read(:peers, provider),
          :ok <- same_version(version, configured_version),
          {:ok, views} <- views(peers, live) do
-      Pagination.page(views, version, page)
+      {:ok, version, views}
     else
       false -> {:error, :invalid_request}
       {:error, _} = failure -> failure
@@ -166,7 +197,8 @@ defmodule OpenDSC.Management.Resources.Peers do
     with {:ok, index} <- live_index(live),
          true <- map_size(index) == length(peers) do
       Enum.reduce_while(peers, {:ok, [], index}, fn peer, {:ok, acc, remaining} ->
-        with true <- is_map(peer) and Enum.all?(@required_fields, &Map.has_key?(peer, &1)),
+        with {:ok, peer} <- Configuration.public_peer(peer),
+             true <- Enum.all?(@required_fields, &Map.has_key?(peer, &1)),
              {state, rest} when is_map(state) <- Map.pop(remaining, peer["id"]) do
           {:cont, {:ok, [Map.put(state, :configured, Map.take(peer, @peer_fields)) | acc], rest}}
         else
@@ -232,16 +264,25 @@ defmodule OpenDSC.Management.Resources.Peers do
 
   defp application_ids(_), do: {:error, :invalid_response}
 
-  defp application_id(<<"relay">>), do: {:ok, 0xFFFFFFFF}
-  defp application_id(<<"cx">>), do: {:ok, 16_777_216}
-  defp application_id(<<"sh">>), do: {:ok, 16_777_217}
-  defp application_id(<<"s6a">>), do: {:ok, 16_777_251}
-  defp application_id(<<"s13">>), do: {:ok, 16_777_252}
-  defp application_id(<<"slg">>), do: {:ok, 16_777_255}
+  @application_names %{
+    0xFFFFFFFF => "relay",
+    16_777_216 => "cx",
+    16_777_217 => "sh",
+    16_777_251 => "s6a",
+    16_777_252 => "s13",
+    16_777_255 => "slg",
+    16_777_291 => "slh",
+    16_777_312 => "s6c",
+    16_777_313 => "sgd"
+  }
+  @known_application_names Map.values(@application_names)
+
+  defp application_id(name) when name in @known_application_names,
+    do: {:ok, name}
 
   defp application_id(id)
        when is_integer(id) and id >= 0 and id <= 0xFFFFFFFF,
-       do: {:ok, id}
+       do: {:ok, Map.get(@application_names, id, id)}
 
   defp application_id(_), do: :error
 

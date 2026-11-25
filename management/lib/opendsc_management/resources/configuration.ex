@@ -15,7 +15,65 @@ defmodule OpenDSC.Management.Resources.Configuration do
   alias OpenDSC.Management.{Auth, Capabilities, Core, Router}
   alias OpenDSC.Management.Configuration, as: Config
 
-  @required %{routes: ~w(routes), screening: ~w(partners roles), backends: ~w(backends)}
+  @required %{
+    peers: ~w(peers),
+    partners: ~w(partners),
+    roles: ~w(roles),
+    routes: ~w(routes),
+    screening: ~w(partners roles),
+    backends: ~w(backends)
+  }
+
+  @doc "Read current operational configuration as a reusable replacement body."
+  def operational(conn, options \\ []) do
+    provider = Keyword.get(options, :provider, Core.Erlang)
+
+    Router.request(
+      conn,
+      "getConfiguration",
+      fn _, _, _ ->
+        with :ok <- no_query(conn.query_string), do: Config.operational(provider)
+      end,
+      fn {:ok, %{version: version, fields: fields}}, _ -> {:versioned, version, fields} end,
+      options
+    )
+  end
+
+  @doc "Replace, apply or merge-patch operational configuration through native audited commands."
+  def write_operational(conn, mode, options \\ []) do
+    {name, action, command, body} =
+      case mode do
+        :replace ->
+          {"replaceConfiguration", :replace_configuration, :replace_configuration, :json}
+
+        :apply ->
+          {"applyConfiguration", :apply_configuration, :replace_configuration, :json}
+
+        :patch ->
+          {"patchConfiguration", :patch_configuration, :patch_configuration, :merge_patch}
+      end
+
+    provider = Keyword.get(options, :provider, Core.Erlang)
+
+    Router.request(
+      conn,
+      name,
+      fn _, version, fields ->
+        request =
+          with :ok <- no_query(conn.query_string),
+               true <- Config.operational_fields?(fields),
+               {:ok, fields} <- Config.native_fields(fields) do
+            {:update, version, {:audit, action, {command, fields}}}
+          else
+            _ -> :invalid_request
+          end
+
+        Auth.configuration_command_from_conn(conn, request, provider)
+      end,
+      &change/2,
+      options |> Keyword.put(:body, body) |> Keyword.put(:native_command, true)
+    )
+  end
 
   @doc "Retain only trusted provider and cold identifier limits for resource helpers."
   def identifier_options(conn, options) do
@@ -34,7 +92,10 @@ defmodule OpenDSC.Management.Resources.Configuration do
       conn,
       operation,
       fn _, _, _ ->
-        with :ok <- no_query(query), do: Config.read(resource, provider)
+        with :ok <- no_query(query),
+             {:ok, result} <- Config.read(resource, provider),
+             {:ok, fields} <- Config.public_fields(result.fields),
+             do: {:ok, %{result | fields: fields}}
       end,
       fn {:ok, %{version: version, fields: fields}}, _ ->
         {:versioned, version, fields}
@@ -53,7 +114,8 @@ defmodule OpenDSC.Management.Resources.Configuration do
       operation,
       fn _actor, version, fields ->
         with :ok <- no_query(query),
-             true <- Enum.all?(Map.fetch!(@required, resource), &Map.has_key?(fields, &1)) do
+             true <- Enum.all?(Map.fetch!(@required, resource), &Map.has_key?(fields, &1)),
+             {:ok, fields} <- Config.native_fields(fields) do
           Config.replace_command(resource, version, fields, conn, provider)
         else
           _ -> Auth.configuration_command_from_conn(conn, :invalid_request, provider)
@@ -63,6 +125,27 @@ defmodule OpenDSC.Management.Resources.Configuration do
       options
       |> Keyword.put(:body, :json)
       |> Keyword.put(:native_command, true)
+    )
+  end
+
+  @doc "Clear one configuration collection through a fixed native audited command."
+  def clear(conn, operation, action, change, options) do
+    provider = Keyword.get(options, :provider, Core.Erlang)
+
+    Router.request(
+      conn,
+      operation,
+      fn _, version, _ ->
+        request =
+          case no_query(conn.query_string) do
+            :ok -> {:update, version, {:audit, action, change}}
+            _ -> :invalid_request
+          end
+
+        Auth.configuration_command_from_conn(conn, request, provider)
+      end,
+      &change/2,
+      Keyword.put(options, :native_command, true)
     )
   end
 

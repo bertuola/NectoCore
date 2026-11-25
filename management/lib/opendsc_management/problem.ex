@@ -181,6 +181,10 @@ defmodule OpenDSC.Management.Problem do
         fields = Map.put(fields, :reasons, projected)
 
         case {phase, reasons} do
+          {:validating, [%{field: :peer, reason: reason}]}
+          when reason in [:duplicate_peer, :peer_not_disabled] ->
+            {:conflict, fields}
+
           {:preparing, [%{reason: cold}]}
           when cold in [:cold_backend_change, :cold_identity_change] ->
             {:restart_required, Map.put(fields, :restart_required, true)}

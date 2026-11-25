@@ -31,12 +31,49 @@ before this separator.
 |---|---|---|
 | `health live` | GET `/v1/health/live` | viewer |
 | `health ready` | GET `/v1/health/ready` | viewer |
-| `peers list` | GET `/v1/peers` | viewer |
-| `peers add` | POST `/v1/peers` | administrator |
-| `peers remove PEER_ID` | DELETE `/v1/peers/{peer_id}` | administrator |
-| `peers update PEER_ID` | PUT `/v1/peers/{peer_id}` | administrator |
-| `peers enable PEER_ID` | PUT `/v1/peers/{peer_id}/administrative-state` | administrator |
-| `peers disable PEER_ID` | PUT `/v1/peers/{peer_id}/administrative-state` | administrator |
+| `peers list` | GET `/v1/peers/status` | viewer |
+| `peers show PEER_ID` | GET `/v1/peers/status/{peer_id}` | viewer |
+| `peers status` | GET `/v1/peers/status` | viewer |
+| `peers status-one PEER_ID` | GET `/v1/peers/status/{peer_id}` | viewer |
+| `peers configuration` | GET `/v1/peers/configuration` | viewer |
+| `peers configuration-one PEER_ID` | GET `/v1/peers/configuration/{peer_id}` | viewer |
+| `peers replace-one PEER_ID` | PUT `/v1/peers/configuration/{peer_id}` | administrator |
+| `peers create PEER_ID` | POST `/v1/peers/configuration/{peer_id}` | administrator |
+| `peers patch-one PEER_ID` | PATCH `/v1/peers/configuration/{peer_id}` | administrator |
+| `config show` | GET `/v1/configuration` | viewer |
+| `config replace` | PUT `/v1/configuration` | administrator |
+| `config apply` | POST `/v1/configuration` | administrator |
+| `config patch` | PATCH `/v1/configuration` | administrator |
+| `routes clear` | DELETE `/v1/routes` | administrator |
+| `screening clear` | DELETE `/v1/policies/screening` | administrator |
+| `backends clear` | DELETE `/v1/backend-bindings` | administrator |
+| `partners list` | GET `/v1/policies/screening/partners` | viewer |
+| `partners add` | POST `/v1/policies/screening/partners` | administrator |
+| `partners replace` | PUT `/v1/policies/screening/partners` | administrator |
+| `partners clear` | DELETE `/v1/policies/screening/partners` | administrator |
+| `partners get PARTNER_ID` | GET `/v1/policies/screening/partners/{partner_id}` | viewer |
+| `partners update PARTNER_ID` | PUT `/v1/policies/screening/partners/{partner_id}` | administrator |
+| `partners remove PARTNER_ID` | DELETE `/v1/policies/screening/partners/{partner_id}` | administrator |
+| `roles list` | GET `/v1/policies/screening/roles` | viewer |
+| `roles add` | POST `/v1/policies/screening/roles` | administrator |
+| `roles replace` | PUT `/v1/policies/screening/roles` | administrator |
+| `roles clear` | DELETE `/v1/policies/screening/roles` | administrator |
+| `roles get REALM APPLICATION_ID` | GET `/v1/policies/screening/roles/{realm}/{application_id}` | viewer |
+| `roles update REALM APPLICATION_ID` | PUT `/v1/policies/screening/roles/{realm}/{application_id}` | administrator |
+| `roles remove REALM APPLICATION_ID` | DELETE `/v1/policies/screening/roles/{realm}/{application_id}` | administrator |
+| `backends get BACKEND_ID` | GET `/v1/backend-bindings/{backend_id}` | viewer |
+| `backends add` | POST `/v1/backend-bindings` | administrator |
+| `backends update BACKEND_ID` | PUT `/v1/backend-bindings/{backend_id}` | administrator |
+| `backends remove BACKEND_ID` | DELETE `/v1/backend-bindings/{backend_id}` | administrator |
+| `routes get ROUTE_ID` | GET `/v1/routes/{route_id}` | viewer |
+| `routes add` | POST `/v1/routes` | administrator |
+| `routes update ROUTE_ID` | PUT `/v1/routes/{route_id}` | administrator |
+| `routes remove ROUTE_ID` | DELETE `/v1/routes/{route_id}` | administrator |
+| `routes migrate-ids` | POST `/v1/routes/migrate-ids` | administrator |
+| `peers remove PEER_ID` | DELETE `/v1/peers/configuration/{peer_id}` | administrator |
+| `peers update PEER_ID` | PATCH `/v1/peers/configuration/{peer_id}` | administrator |
+| `peers enable PEER_ID` | PATCH `/v1/peers/configuration/{peer_id}` | administrator |
+| `peers disable PEER_ID` | PATCH `/v1/peers/configuration/{peer_id}` | administrator |
 | `routes show` | GET `/v1/routes` | viewer |
 | `routes replace` | PUT `/v1/routes` | administrator |
 | `screening show` | GET `/v1/policies/screening` | viewer |
@@ -65,6 +102,24 @@ before this separator.
 | `keys list` | GET `/v1/keys` | administrator; returns `unsupported_capability` while the F14 provider is absent |
 | `keys rotate` | POST `/v1/keys/rotate` | administrator; returns `unsupported_capability` while the F14 provider is absent |
 | `audit history` | GET `/v1/audit` | administrator |
+
+`peers configuration` returns the complete, unpaginated read-only collection;
+`peers configuration-one PEER_ID` returns the body for `peers replace-one PEER_ID`.
+Both configuration reads return the source version as an HTTP ETag. Unlike the
+legacy partial `peers update`, `peers replace-one` replaces the complete peer,
+including its administrative state, while preserving its ID.
+The status commands return configuration plus live/admin state; the item
+includes a configuration-version ETag, which does not validate live connectivity.
+Collection mutation commands `peers add/replace/patch/clear` are removed.
+
+`config show` returns current public operational configuration. `config replace`
+and `config apply` consume a complete configuration object from standard input
+and apply it as a new version; omitted optional fields reset to native defaults.
+`config patch` consumes an RFC 7396 JSON Merge Patch and sends
+`application/merge-patch+json`: objects merge, arrays replace, and null removes
+members. All three require `--expected-version`; they preserve current
+credential authority and cannot change bootstrap settings or credentials.
+Native validation, warm compensation and cold-change rejection remain in force.
 
 `config view VERSION` displays the credential-free native export returned by
 the existing configuration-version REST operation. F12 defines name
@@ -99,6 +154,7 @@ starting the core.
 | Commands | Required positional arguments |
 |---|---|
 | `peers remove`, `peers enable`, `peers disable` | `PEER_ID` |
+| `peers create`, `peers replace-one`, `peers patch-one`, `peers update` | `PEER_ID` |
 | `config view`, `config rollback` | Positive `VERSION` |
 | `alarms acknowledge` | `ALARM_ID` |
 | `backup view`, `backup restore` | `BACKUP_ID` |
@@ -112,16 +168,30 @@ Other commands take no positional arguments. Roles are exactly `viewer`,
 Alarm history requires `--from` and `--until` as Unix timestamps in
 microseconds; `until` is exclusive and must be greater than `from`. Optional
 `--limit` and `--cursor` continue a bounded history page.
-`peers add`, `peers update`, `routes replace`, `screening replace` and `backends replace`
+`peers create/replace-one/patch-one/update`,
+`routes replace`, `screening replace` and `backends replace`
 consume one JSON object from stdin matching the corresponding OpenAPI request
 schema. Input is limited to 1 MiB, depth 32 and the selected timeout; duplicate
 object keys are rejected. No credential, payload or configuration JSON belongs
 in command-line arguments.
 
-`peers update` accepts only writable fields from `PeerUpdate`; it cannot change
-the peer ID or administrative enabled state. `null` removes an optional field
-and lets F10 apply its default or bootstrap inheritance. For `routes replace`,
+`peers update` is an alias for `peers patch-one`, accepting `PeerMergePatch`.
+The peer ID is immutable. Set `administrative_state` to `enabled` or `disabled`;
+`peers enable/disable` send that same PATCH without reading JSON from stdin.
+The obsolete public `enabled` boolean is rejected. `null` removes an optional
+field and lets F10 apply its default or bootstrap inheritance. `peers create`
+requires a matching body ID and fails if the peer exists; `peers replace-one`
+requires an existing peer and a complete definition. The peer collection is
+GET-only; mutations require an explicit peer ID. For `routes replace`,
 omitting `default_route` preserves it, while `"default_route": null` removes it.
+
+`peers create` requires explicit `"administrative_state":"disabled"` in stdin.
+`peers replace-one`, `peers patch-one/update` and `peers remove` require the
+stored peer to be disabled. `peers disable` is the state-only exception for an
+enabled peer; it cannot be combined with other edits. A disabled peer may be
+enabled again. Fetch the new version after disabling and before another edit.
+These checks execute atomically in the native manager; REST and CLI return the
+same 409 `peer_not_disabled` reason without applying a conflicting change.
 
 HTTPS is mandatory whenever a bearer token is configured; HTTP requests with
 credentials fail locally before connecting. Tokenless requests may use HTTP

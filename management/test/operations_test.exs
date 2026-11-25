@@ -119,7 +119,7 @@ defmodule OpenDSC.Management.OperationsTest do
   end
 
   test "unauthenticated health and protected operations disclose no state or route distinction" do
-    for operation <- ["getLiveness", "getReadiness", "listPeers", "listAuditHistory"] do
+    for operation <- ["getLiveness", "getReadiness", "listPeerStatuses", "listAuditHistory"] do
       assert {:audited, {:error, :unauthenticated}, id} =
                Operations.execute(operation, [], fn _, _ -> flunk("unauthenticated effect") end,
                  provider: Provider
@@ -136,7 +136,7 @@ defmodule OpenDSC.Management.OperationsTest do
        %{owner: owner} do
     effect = fn actor, version -> {:ok, {actor, version}} end
 
-    assert Operations.execute("listPeers", [], effect, provider: Provider, anonymous: true) ==
+    assert Operations.execute("listPeerStatuses", [], effect, provider: Provider, anonymous: true) ==
              {:ok, {%{user_id: "anonymous", token_id: "anonymous", role: :viewer}, :null}}
 
     refute_receive {:journal, _, _}
@@ -153,7 +153,7 @@ defmodule OpenDSC.Management.OperationsTest do
     end
 
     assert {:audited, {:error, :unauthenticated}, _} =
-             Operations.execute("listPeers", headers(String.duplicate("x", 43)), effect,
+             Operations.execute("listPeerStatuses", headers(String.duplicate("x", 43)), effect,
                provider: Provider,
                anonymous: true
              )
@@ -272,7 +272,7 @@ defmodule OpenDSC.Management.OperationsTest do
 
     assert {:audited, {:ok, %{version: 6, persisted: false}}, _} =
              Operations.execute(
-               "addPeer",
+               "createPeerConfiguration",
                headers(@admin) ++ [{"if-match", ~s("5")}],
                fn actor, version ->
                  send(caller, {:effect, actor, version})
@@ -290,7 +290,7 @@ defmodule OpenDSC.Management.OperationsTest do
   test "missing preconditions are audited failures and never reach providers" do
     assert {:audited, {:error, :precondition_required}, _} =
              Operations.execute(
-               "addPeer",
+               "createPeerConfiguration",
                headers(@admin),
                fn _, _ -> flunk("effect without precondition") end,
                provider: Provider

@@ -49,20 +49,26 @@ defmodule OpenDSC.Management.Input do
 
   Empty input returns nil, distinct from a JSON null or other non-object value.
   Nonempty input requires an uncompressed application/json representation.
+  Trusted callers may set `media_type: "merge-patch+json"` for RFC 7396 bodies.
   Callers defer input errors until authentication/authorization has run; neither
   body content nor errors select an operation or supply authenticated context.
   """
   def request_body(conn, options \\ []) do
+    {media_type, options} = Keyword.pop(options, :media_type, "json")
+
+    unless media_type in ["json", "merge-patch+json"],
+      do: raise(ArgumentError, "invalid management media type")
+
     config = limits(options)
 
     if identity_encoding?(conn) and
-         (json_content?(conn) or Plug.Conn.get_req_header(conn, "content-type") == []) do
+         (json_content?(conn, media_type) or Plug.Conn.get_req_header(conn, "content-type") == []) do
       deadline = System.monotonic_time(:millisecond) + config[:timeout_ms]
 
       with {:ok, bytes, updated} <- read_body(conn, config, deadline, [], 0) do
         cond do
           bytes == "" -> {:ok, nil, updated}
-          json_content?(conn) -> decoded_body(bytes, updated, config)
+          json_content?(conn, media_type) -> decoded_body(bytes, updated, config)
           true -> {:error, :unsupported_media_type, updated}
         end
       end
@@ -298,11 +304,11 @@ defmodule OpenDSC.Management.Input do
     :throw, _ -> {:error, :invalid_request}
   end
 
-  defp json_content?(conn) do
+  defp json_content?(conn, subtype \\ "json") do
     case Plug.Conn.get_req_header(conn, "content-type") do
       [value] when byte_size(value) <= 4096 ->
         case Plug.Conn.Utils.media_type(value) do
-          {:ok, "application", "json", _} -> true
+          {:ok, "application", ^subtype, _} -> true
           _ -> false
         end
 

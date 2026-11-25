@@ -8,11 +8,12 @@ defmodule OpenDSC.Management.Configuration do
   version for the manager's final compare-and-swap. Duplicate peers and invalid
   definitions remain F10 validation input, not adapter-side schema decisions.
 
-  Writes submit only selected fields through `opendsc_config:update/3`.
-  Unedited fields and credentials remain manager-owned; a redacted export is
-  never submitted as a complete candidate. The verified actor comes from the
-  trusted operation boundary, never JSON. Native change results, persistence,
-  compensation, cold rejection and authority errors are preserved.
+  Resource writes submit selected fields through typed native commands.
+  Whole-configuration replacement and merge patch also run inside the manager,
+  which preserves current credentials rather than trusting a redacted export
+  as the complete authority. The verified actor comes from the trusted operation
+  boundary, never JSON. Native change results, persistence, compensation, cold
+  rejection and authority errors are preserved.
 
   This module performs no authentication or audit admission, enables no route,
   and does not provide live peer status. HTTP controllers must use the shared
@@ -30,10 +31,98 @@ defmodule OpenDSC.Management.Configuration do
 
   @fields %{
     peers: ~w(peers),
+    partners: ~w(partners),
+    roles: ~w(roles),
     routes: ~w(routes default_route),
     screening: ~w(partners roles),
     backends: ~w(backends)
   }
+  @operational_fields ~w(schema_version peers routes default_route partners roles backends sctp_parameter_sets diameter_timer_sets)
+
+  @doc "Read complete public operational configuration without credentials or publication metadata."
+  def operational(provider \\ Core.Erlang) do
+    with {:ok, version} <- active_version(provider),
+         {:ok, document} <- document(version, provider),
+         true <- document["schema_version"] == 1,
+         :ok <- readable_fields(document, ~w(peers routes partners roles backends)),
+         {:ok, fields} <- public_fields(Map.take(document, @operational_fields)) do
+      {:ok, %{version: version, fields: fields}}
+    else
+      false -> {:error, :invalid_response}
+      {:error, _} = error -> error
+    end
+  end
+
+  @doc "Check the public operational envelope; native validation owns field semantics."
+  def operational_fields?(fields),
+    do: is_map(fields) and Map.keys(fields) -- @operational_fields == []
+
+  @doc "Present native peer booleans as public administrative-state values."
+  def public_fields(%{"peers" => peers} = fields) when is_list(peers) do
+    with {:ok, peers} <- map_peers(peers, &public_peer/1),
+         do: {:ok, Map.put(fields, "peers", peers)}
+  end
+
+  def public_fields(%{"peers" => _}), do: {:error, :invalid_response}
+  def public_fields(fields) when is_map(fields), do: {:ok, fields}
+
+  @doc "Project one peer's native administrative flag without exposing the boolean."
+  def public_peer(peer) when is_map(peer) do
+    case {Map.fetch(peer, "enabled"), Map.fetch(peer, "administrative_state")} do
+      {{:ok, enabled}, :error} when is_boolean(enabled) ->
+        {:ok,
+         peer
+         |> Map.delete("enabled")
+         |> Map.put("administrative_state", if(enabled, do: "enabled", else: "disabled"))}
+
+      {:error, :error} ->
+        {:ok, Map.put(peer, "administrative_state", "enabled")}
+
+      {:error, {:ok, state}} when state in ["enabled", "disabled"] ->
+        {:ok, peer}
+
+      _ ->
+        {:error, :invalid_response}
+    end
+  end
+
+  def public_peer(_), do: {:error, :invalid_response}
+
+  @doc "Translate public peer envelopes before native validation; preserve merge-patch nulls."
+  def native_fields(%{"peers" => peers} = fields) when is_list(peers) do
+    with {:ok, peers} <- map_peers(peers, &native_peer/1),
+         do: {:ok, Map.put(fields, "peers", peers)}
+  end
+
+  def native_fields(fields) when is_map(fields), do: {:ok, fields}
+
+  @doc "Translate public administrative state, rejecting the obsolete public boolean."
+  def native_peer(%{"enabled" => _}), do: {:error, :invalid_request}
+
+  def native_peer(peer) when is_map(peer) do
+    case Map.pop(peer, "administrative_state", :not_supplied) do
+      {:not_supplied, peer} -> {:ok, peer}
+      {"enabled", peer} -> {:ok, Map.put(peer, "enabled", true)}
+      {"disabled", peer} -> {:ok, Map.put(peer, "enabled", false)}
+      {nil, peer} -> {:ok, Map.put(peer, "enabled", nil)}
+      _ -> {:error, :invalid_request}
+    end
+  end
+
+  def native_peer(_), do: {:error, :invalid_request}
+
+  defp map_peers(peers, convert) do
+    Enum.reduce_while(peers, {:ok, []}, fn peer, {:ok, acc} ->
+      case convert.(peer) do
+        {:ok, peer} -> {:cont, {:ok, [peer | acc]}}
+        {:error, _} = error -> {:halt, error}
+      end
+    end)
+    |> case do
+      {:ok, peers} -> {:ok, Enum.reverse(peers)}
+      error -> error
+    end
+  end
 
   @doc "Read selected configuration fields and their exact retained F10 version, not live peer status."
   def read(resource, provider \\ Core.Erlang) do
@@ -75,6 +164,9 @@ defmodule OpenDSC.Management.Configuration do
   def replace_command(resource, version, fields, conn, provider \\ Core.Erlang) do
     action =
       case resource do
+        :peers -> :replace_peers
+        :partners -> :replace_partners
+        :roles -> :replace_roles
         :routes -> :replace_routes
         :screening -> :replace_screening_policies
         :backends -> :replace_backend_bindings
@@ -150,25 +242,20 @@ defmodule OpenDSC.Management.Configuration do
     end
   end
 
-  @doc "Remove a configured peer from an exact-version export through the audited native command."
-  def remove_peer_command(version, id, conn, provider \\ Core.Erlang) do
-    with {:ok, peers} <- peer_candidate_at(version, provider) do
-      if Enum.any?(peers, &(&1["id"] == id)) do
-        replace_command(
-          :peers,
-          version,
-          %{"peers" => Enum.reject(peers, &(&1["id"] == id))},
-          conn,
-          provider,
-          :remove_peer
-        )
-      else
-        Auth.configuration_command_from_conn(conn, :invalid_request, provider)
-      end
-    else
-      {:error, _} -> Auth.configuration_command_from_conn(conn, :invalid_request, provider)
-    end
+  @doc "Remove one peer with manager-atomic disabled-state and version checks."
+  def remove_peer_command(version, id, conn, provider \\ Core.Erlang)
+
+  def remove_peer_command(version, id, conn, provider)
+      when is_integer(version) and version > 0 and is_binary(id) do
+    Auth.configuration_command_from_conn(
+      conn,
+      {:update, version, {:audit, :remove_peer, {:remove_peer, id}}},
+      provider
+    )
   end
+
+  def remove_peer_command(_version, _id, conn, provider),
+    do: Auth.configuration_command_from_conn(conn, :invalid_request, provider)
 
   @doc "Set a configured peer's administrative enabled state through F10's versioned operation."
   def set_peer_enabled(version, id, enabled, actor, provider \\ Core.Erlang)

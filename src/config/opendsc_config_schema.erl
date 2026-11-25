@@ -72,6 +72,7 @@
     "| sctp_parameter_sets | peer_file | Object of named sets | #{} | Names other than default; keys heartbeat_ms 1-3600000, path_max_retrans 1-20, assoc_max_retrans 1-40, rto_initial_ms/rto_min_ms/rto_max_ms 1-3600000 with min <= initial <= max, sack_delay_ms 1-500; omitted keys take the default set | warm | document rejection |\n",
     "| routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | hot | document rejection |\n",
     "| routes[].realm | peer_file | Diameter identity | required | Case-insensitive realm key; same Application-Id may have distinct ordered match expressions | hot | document rejection |\n",
+    "| routes[].id | peer_file | Nonempty UTF-8 string | optional | Unique, at most 4096 bytes, without NUL; legacy routes may omit it | hot | document rejection |\n",
     "| routes[].peer_id | peer_file | Nonempty string | optional | Legacy alternative to peers; exact id of a retained valid peer | hot | document rejection |\n",
     "| routes[].application_id | peer_file | Unsigned integer or wildcard | any | Omitted means any; otherwise 0 through 4294967295 | hot | document rejection |\n",
     "| routes[].action | peer_file | Enum | relay | Relay only | hot | document rejection |\n",
@@ -174,6 +175,7 @@
 }.
 -doc "Startup relay route keyed by realm and optionally Application-Id. Introduced in 0.1.0. Unreleased F10 addition.".
 -type route() :: #{
+    id => binary(),
     realm := realm(),
     application_id := non_neg_integer() | any,
     action := relay,
@@ -891,6 +893,14 @@ schema() ->
                 opendsc_screening,
                 opendsc_service
             ]
+        ),
+        route_schema(
+            <<"routes[].id">>,
+            <<"Nonempty UTF-8 string">>,
+            none,
+            optional,
+            <<"Unique, at most 4096 bytes, without NUL; legacy routes may omit it">>,
+            [opendsc_config_store]
         ),
         route_schema(
             <<"routes[].realm">>,
@@ -2528,6 +2538,7 @@ route_entries([Entry | Rest], Peers, N, Seen, Rs, Ds) ->
         ensure(
             maps:keys(Entry) --
                 [
+                    <<"id">>,
                     <<"realm">>,
                     <<"application_id">>,
                     <<"action">>,
@@ -2540,6 +2551,12 @@ route_entries([Entry | Rest], Peers, N, Seen, Rs, Ds) ->
             entry,
             unknown_field
         ),
+        RouteId =
+            case maps:find(<<"id">>, Entry) of
+                {ok, Value} -> route_identifier(Value);
+                error -> undefined
+            end,
+        ensure(RouteId =:= undefined orelse not maps:is_key({id, RouteId}, Seen), id, duplicate_id),
         Realm = realm_identity(route_required(<<"realm">>, realm, Entry), realm),
         ApplicationId = route_application_id(Entry),
         Action = route_action(Entry),
@@ -2579,16 +2596,26 @@ route_entries([Entry | Rest], Peers, N, Seen, Rs, Ds) ->
             timeout_ms => route_timeout(Entry),
             failover => route_failover(Entry)
         },
-        RetainedRoute =
+        MatchedRoute =
             case Match of
                 undefined -> Route;
                 _ -> Route#{match => Match}
+            end,
+        RetainedRoute =
+            case RouteId of
+                undefined -> MatchedRoute;
+                _ -> MatchedRoute#{id => RouteId}
+            end,
+        SeenWithId =
+            case RouteId of
+                undefined -> Seen;
+                _ -> Seen#{{id, RouteId} => true}
             end,
         route_entries(
             Rest,
             Peers,
             N + 1,
-            Seen#{Key => KeyState1},
+            SeenWithId#{Key => KeyState1},
             [RetainedRoute | Rs],
             Ds
         )
@@ -2602,6 +2629,16 @@ route_entries([Entry | Rest], Peers, N, Seen, Rs, Ds) ->
 
 match_key(undefined) -> unconditional;
 match_key(Match) -> Match.
+
+route_identifier(Value) ->
+    Id = nonempty(Value, id),
+    ensure(
+        byte_size(Id) =< 4096 andalso binary:match(Id, <<0>>) =:= nomatch andalso
+            unicode:characters_to_binary(Id, utf8, utf8) =:= Id,
+        id,
+        invalid_id
+    ),
+    Id.
 
 route_required(Key, Field, Entry) ->
     case maps:find(Key, Entry) of

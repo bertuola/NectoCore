@@ -38,19 +38,52 @@ the complete TLS/RBAC/durable-audit foundation is validated.
 |---|---|---|---|---|---|---|
 | getLiveness | GET `/health/live` | `health live` | viewer | `opendsc:status/0` | no | no |
 | getReadiness | GET `/health/ready` | `health ready` | viewer | `opendsc:status/0` | no | no |
-| listPeers | GET `/peers` | `peers list` | viewer | `opendsc:peers/0` plus exact-version F10 JSON export | no | no |
-| addPeer | POST `/peers` | `peers add` | administrator | `opendsc_config:update/3` field-replacement primitive | yes | yes |
-| updatePeer | PUT `/peers/{peer_id}` | `peers update PEER_ID` | administrator | `opendsc_config:command/2`, `{update_peer, PeerId, Fields}`; F10 validates the merged whole peer and performs warm replacement/compensation | yes | yes |
-| removePeer | DELETE `/peers/{peer_id}` | `peers remove` | administrator | `opendsc_config:update/3` field-replacement primitive | yes | yes |
-| setPeerAdministrativeState | PUT `/peers/{peer_id}/administrative-state` | `peers enable`, `peers disable` | administrator | `opendsc_config:update/3`, `{set_peer_enabled, PeerId, Boolean}` | yes | yes |
+| listPeerStatuses | GET `/peers/status` | `peers status`, `peers list` | viewer | Allowlisted configuration plus live/admin state from `opendsc:peers/0` and exact-version F10 JSON export | no | no |
+| getPeerStatus | GET `/peers/status/{peer_id}` | `peers status-one`, `peers show` | viewer | Combined single-peer view and configuration-version ETag | no | no |
+| getPeerConfigurations | GET `/peers/configuration` | `peers configuration` | viewer | Complete peer collection and source-version ETag | no | no |
+| getPeerConfiguration | GET `/peers/configuration/{peer_id}` | `peers configuration-one` | viewer | Complete single-peer replacement body and ETag | no | no |
+| replacePeerConfiguration | PUT `/peers/configuration/{peer_id}` | `peers replace-one` | administrator | Complete replacement with immutable ID; current peer must be disabled | yes | yes |
+| getConfiguration | GET `/configuration` | `config show` | viewer | Current public operational configuration and ETag | no | no |
+| replaceConfiguration | PUT `/configuration` | `config replace` | administrator | Complete operational replacement preserving credential authority | yes | yes |
+| applyConfiguration | POST `/configuration` | `config apply` | administrator | Apply complete operational configuration as a new version | yes | yes |
+| patchConfiguration | PATCH `/configuration` | `config patch` | administrator | RFC 7396 merge patch inside the native manager | yes | yes |
+| createPeerConfiguration | POST `/peers/configuration/{peer_id}` | `peers create PEER_ID` | administrator | Create only; matching body ID, absent peer and explicit disabled state required | yes | yes |
+| patchPeerConfiguration | PATCH `/peers/configuration/{peer_id}` | `peers patch-one PEER_ID`, `peers update PEER_ID`, `peers enable`, `peers disable` | administrator | Native RFC 7396 patch; current peer disabled, except a state-only disabling patch of an enabled peer | yes | yes |
+| removePeer | DELETE `/peers/configuration/{peer_id}` | `peers remove` | administrator | Manager-atomic version and disabled-state checks before removal | yes | yes |
 | getRoutes | GET `/routes` | `routes show` | viewer | `opendsc_config:history/0`, `export/1` | no | no |
 | replaceRoutes | PUT `/routes` | `routes replace` | administrator | `opendsc_config:update/3`; `default_route: null` uses the manager-owned removal operation | yes | yes |
+| clearRoutes | DELETE `/routes` | `routes clear` | administrator | Clear routes and remove the default route | yes | yes |
+| addRoute | POST `/routes` | `routes add` | administrator | Manager-owned identified route append | yes | yes |
+| getRoute | GET `/routes/{route_id}` | `routes get` | viewer | Exact-version route view | no | no |
+| updateRoute | PUT `/routes/{route_id}` | `routes update` | administrator | Manager-owned in-place route replacement | yes | yes |
+| removeRoute | DELETE `/routes/{route_id}` | `routes remove` | administrator | Manager-owned route removal | yes | yes |
+| migrateRouteIds | POST `/routes/migrate-ids` | `routes migrate-ids` | administrator | Assign IDs in an audited configuration version | yes | yes |
 | getScreeningPolicies | GET `/policies/screening` | `screening show` | viewer | `opendsc_config:history/0`, `export/1`, F12 fields | no | no |
 | replaceScreeningPolicies | PUT `/policies/screening` | `screening replace` | administrator | `opendsc_config:update/3`, replace F12 partners/roles | yes | yes |
+| clearScreeningPolicies | DELETE `/policies/screening` | `screening clear` | administrator | Clear partner/role policies; native defaults apply | yes | yes |
+| listScreeningPartners | GET `/policies/screening/partners` | `partners list` | viewer | Version-bound partner collection | no | no |
+| addScreeningPartner | POST `/policies/screening/partners` | `partners add` | administrator | Append a partner through the native command | yes | yes |
+| replaceScreeningPartners | PUT `/policies/screening/partners` | `partners replace` | administrator | Replace partners without changing roles | yes | yes |
+| clearScreeningPartners | DELETE `/policies/screening/partners` | `partners clear` | administrator | Clear partners; native defaults apply | yes | yes |
+| getScreeningPartner | GET `/policies/screening/partners/{partner_id}` | `partners get` | viewer | Version-bound partner view | no | no |
+| updateScreeningPartner | PUT `/policies/screening/partners/{partner_id}` | `partners update` | administrator | Replace one partner by ID | yes | yes |
+| removeScreeningPartner | DELETE `/policies/screening/partners/{partner_id}` | `partners remove` | administrator | Remove one partner by ID | yes | yes |
+| listScreeningRoles | GET `/policies/screening/roles` | `roles list` | viewer | Version-bound role collection | no | no |
+| addScreeningRole | POST `/policies/screening/roles` | `roles add` | administrator | Append a role through native validation | yes | yes |
+| replaceScreeningRoles | PUT `/policies/screening/roles` | `roles replace` | administrator | Replace roles without changing partners | yes | yes |
+| clearScreeningRoles | DELETE `/policies/screening/roles` | `roles clear` | administrator | Clear roles; native defaults apply | yes | yes |
+| getScreeningRole | GET `/policies/screening/roles/{realm}/{application_id}` | `roles get` | viewer | Read by realm and numeric or named Application-Id | no | no |
+| updateScreeningRole | PUT `/policies/screening/roles/{realm}/{application_id}` | `roles update` | administrator | Update the role for a composite identity | yes | yes |
+| removeScreeningRole | DELETE `/policies/screening/roles/{realm}/{application_id}` | `roles remove` | administrator | Remove by composite identity | yes | yes |
 | getTopologyHidingPolicies | GET `/policies/topology-hiding` | `topology show` | viewer | REST reports absent F14 provider as unsupported, no guessed API | no | no |
 | replaceTopologyHidingPolicies | PUT `/policies/topology-hiding` | `topology replace` | administrator | F14 schema absent: unsupported; future changes through F10 | yes | yes |
 | getBackendBindings | GET `/backend-bindings` | `backends show` | viewer | `opendsc_config:history/0`, `export/1`, F13 fields | no | no |
 | replaceBackendBindings | PUT `/backend-bindings` | `backends replace` | administrator | `opendsc_config:update/3`, replace bindings; cold rejection retained | yes | yes |
+| clearBackendBindings | DELETE `/backend-bindings` | `backends clear` | administrator | Clear bindings subject to validation and cold rejection | yes | yes |
+| addBackendBinding | POST `/backend-bindings` | `backends add` | administrator | Append a backend; cold rejection retained | yes | yes |
+| getBackendBinding | GET `/backend-bindings/{backend_id}` | `backends get` | viewer | Version-bound backend view | no | no |
+| updateBackendBinding | PUT `/backend-bindings/{backend_id}` | `backends update` | administrator | Replace a backend; cold rejection retained | yes | yes |
+| removeBackendBinding | DELETE `/backend-bindings/{backend_id}` | `backends remove` | administrator | Remove a backend; cold rejection retained | yes | yes |
 | listConfigurationVersions | GET `/configuration/versions` | `config versions` | viewer | `opendsc_config:history/0` | no | no |
 | getConfigurationVersion | GET `/configuration/versions/{version}` | `config view` | viewer | `opendsc_config:export/1`, credential-free projection | no | no |
 | rollbackConfiguration | POST `/configuration/rollback` | `config rollback` | operator, administrator for credential changes | `opendsc_config:rollback/3` | yes | yes |
@@ -135,9 +168,10 @@ returns the explicit `incompatible_state` result without publishing files.
 
 | Operation | REST / CLI | Role | Documented core operation |
 |---|---|---|---|
-| Peer list and live status | `GET /peers`; `peers list` | viewer | New `opendsc:peers/0`; serialized, allowlisted configured/admin/live snapshot |
-| Peer add/update/remove | `POST /peers`, `PUT /peers/{peer_id}`, `DELETE /peers/{peer_id}`; `peers add/update/remove` | administrator | Version-bound F10 commands preserve unspecified peer fields; null removes optional fields, and F10 owns whole-candidate validation and warm compensation |
-| Peer enable/disable | `PUT /peers/{peer_id}/administrative-state`; `peers enable/disable` | administrator | Version-bound `opendsc_config:update/3` operation `{set_peer_enabled, PeerId, Boolean}`; persists administrative state and retires/recreates OTP transports |
+| Peer list and live status | `GET /peers/status`, `GET /peers/status/{peer_id}`; `peers status/status-one` (`list/show` aliases) | viewer | `opendsc:peers/0` plus exact-version F10 export; allowlisted configured/admin/live snapshot |
+| Peer collection | GET `/peers/configuration`; `peers configuration` | viewer | Read-only complete, unpaginated peer definitions and source-version ETag; collection mutation methods are absent |
+| Peer item mutations | POST/PUT/PATCH/DELETE `/peers/configuration/{peer_id}`; `peers create/replace-one/patch-one/remove` | administrator | POST is create-only; PUT completely replaces an existing peer; PATCH merges into an existing peer with immutable ID; DELETE removes it |
+| Peer enable/disable | PATCH `/peers/configuration/{peer_id}`; `peers enable/disable` | administrator | Public `administrative_state` is `enabled` or `disabled`; native storage retains its boolean. There is no separate administrative-state endpoint |
 | Routes, screening, topology-hiding policies, backend bindings | `GET/PUT` resource routes; `routes`, `screening`, `topology`, `backends` commands | viewer read; administrator write | Reads use `opendsc_config:history/0` and `export/1`; writes use `update/3` and active F10/F12/F13/F14 schemas |
 | Configuration versions and view | `GET /configuration/versions*`; `config versions/view` | viewer | `opendsc_config:history/0` and `export/1`, with secret redaction in the management projection |
 | Rollback | `POST /configuration/rollback`; `config rollback` | operator only when credential authority is unchanged; administrator otherwise | Core-audited, manager-serialized effective-change authorization; returns a new version and the core's persistence/outcome |
@@ -150,6 +184,14 @@ returns the explicit `incompatible_state` result without publishing files.
 | User roles and token lifecycle | `/users*`, `/tokens*`; `users`, `tokens` | administrator | F10 operational configuration through documented manager-owned updates; raw token delivered once over TLS at issuance/rotation, CLI protected-file delivery only; redacted export must not be used to overwrite stored credentials |
 | Key metadata and rotation | `/keys*`; `keys` | administrator | Documented F14 key API when present; otherwise explicit unsupported; never return key material |
 | Audit history | `GET /audit`; `audit history` | administrator | New bounded `opendsc:audit_history/1` over the dedicated journald namespace |
+
+Peer creation requires explicit disabled state. All other item mutations check
+the stored state inside the manager at the expected version: it must be
+disabled, except an enabled peer may receive exactly
+`{"administrative_state":"disabled"}`. A disabled peer may be re-enabled.
+State conflicts return 409 with reason `peer_not_disabled`, with no publication,
+persistence, history or transport effects; attempts still receive synchronized
+audit intent/outcome. Whole-configuration operations are unchanged.
 
 Configuration-version REST/CLI reads return the credential-free native
 configuration export. F12 owns name normalization and presentation for its

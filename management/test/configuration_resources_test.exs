@@ -35,6 +35,9 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
     "sctp_parameter_sets" => %{"set" => %{"rto_min" => 1000}},
     "management_users" => [%{"token_digest" => "synthetic-private-digest"}]
   }
+  @public_peer hd(@document["peers"])
+               |> Map.delete("enabled")
+               |> Map.put("administrative_state", "disabled")
 
   defmodule Provider do
     @admin String.duplicate("a", 43)
@@ -111,10 +114,29 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
                 {:replace, fields} ->
                   Map.merge(state.document, fields)
 
+                {:create_peer, _id, peer} ->
+                  Map.update!(state.document, "peers", &(&1 ++ [peer]))
+
+                {:remove_peer, id} ->
+                  Map.update!(
+                    state.document,
+                    "peers",
+                    &Enum.reject(&1, fn peer -> peer["id"] == id end)
+                  )
+
                 {:set_peer_enabled, id, enabled} ->
                   peers =
                     Enum.map(state.document["peers"], fn
                       %{"id" => ^id} = peer -> Map.put(peer, "enabled", enabled)
+                      peer -> peer
+                    end)
+
+                  Map.put(state.document, "peers", peers)
+
+                {:patch_peer, id, fields} ->
+                  peers =
+                    Enum.map(state.document["peers"], fn
+                      %{"id" => ^id} = peer -> Map.merge(peer, fields)
                       peer -> peer
                     end)
 
@@ -420,76 +442,162 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
     refute_received {:update, _, _, _}
   end
 
-  test "registered peer GET combines version-bound canonical JSON with only public live fields" do
+  test "peer status GET combines version-bound canonical JSON with only public live fields" do
     Agent.update(Provider, fn state ->
       update_in(state.document["peers"], fn [peer] ->
         [Map.put(peer, "token_digest", "synthetic-private-digest")]
       end)
     end)
 
-    reply = peer_request(:get, "/v1/peers")
+    reply = peer_request(:get, "/v1/peers/status")
     assert reply.status == 200
 
     assert %{"version" => 5, "next_cursor" => nil, "items" => [view]} =
              JSON.decode!(reply.resp_body)
 
-    assert view["configured"] == hd(@document["peers"])
+    assert view["configured"] == @public_peer
     assert view["administrative_state"] == "disabled"
     assert view["state"] == "disconnected"
     refute reply.resp_body =~ "synthetic-private"
     assert_receive :peer_views
     assert_receive {:export, 5}
     refute_received {:journal, _, _}
-    assert peer_request(:get, "/v1/peers", @operator).status == 200
-    assert peer_request(:get, "/v1/peers", @admin).status == 200
+    assert peer_request(:get, "/v1/peers/status", @operator).status == 200
+    assert peer_request(:get, "/v1/peers/status", @admin).status == 200
+  end
+
+  test "individual peer reads use the same consistent view and reject unknown IDs and queries" do
+    list = peer_request(:get, "/v1/peers/status") |> then(&JSON.decode!(&1.resp_body))
+    reply = peer_request(:get, "/v1/peers/status/existing")
+    assert reply.status == 200
+    assert JSON.decode!(reply.resp_body) == hd(list["items"])
+    assert get_resp_header(reply, "etag") == [~s("5")]
+    assert peer_request(:get, "/v1/peers/status/missing").status == 404
+    assert peer_request(:get, "/v1/peers/status/existing?limit=1").status == 400
   end
 
   test "peer pagination is bounded, version-bound and deterministic" do
     peers = for id <- ["first", "second", "third"], do: Map.put(hd(@document["peers"]), "id", id)
     Agent.update(Provider, &put_in(&1.document["peers"], peers))
-    first = peer_request(:get, "/v1/peers?limit=1") |> then(&JSON.decode!(&1.resp_body))
+
+    first =
+      peer_request(:get, "/v1/peers/status?limit=1")
+      |> then(&JSON.decode!(&1.resp_body))
+
     assert [first_view] = first["items"]
     assert first_view["configured"]["id"] == "first"
     cursor = URI.encode_www_form(first["next_cursor"])
-    second = peer_request(:get, "/v1/peers?limit=1&cursor=" <> cursor)
+    second = peer_request(:get, "/v1/peers/status?limit=1&cursor=" <> cursor)
     assert second.status == 200
     assert hd(JSON.decode!(second.resp_body)["items"])["configured"]["id"] == "second"
     Agent.update(Provider, &%{&1 | version: 6})
-    assert peer_request(:get, "/v1/peers?cursor=" <> cursor).status == 412
+    assert peer_request(:get, "/v1/peers/status?cursor=" <> cursor).status == 412
 
-    assert peer_request(:get, "/v1/peers?limit=2", @viewer, nil, [],
+    assert peer_request(:get, "/v1/peers/status?limit=2", @viewer, nil, [],
              page_max_size: 1,
              page_size: 1
            ).status == 400
   end
 
   test "every peer mutation uses registered administrator-only audited routes" do
-    peer = Map.put(hd(@document["peers"]), "id", "new")
+    peer = Map.put(@public_peer, "id", "new")
     headers = [{"if-match", ~s("5")}]
-    add = peer_request(:post, "/v1/peers", @admin, peer, headers)
+    add = peer_request(:post, "/v1/peers/configuration/new", @admin, peer, headers)
     assert add.status == 200
     assert JSON.decode!(add.resp_body)["persisted"] == false
     assert is_binary(JSON.decode!(add.resp_body)["operation_id"])
 
     toggle =
-      peer_request(:put, "/v1/peers/new/administrative-state", @admin, %{"enabled" => true}, [
-        {"if-match", ~s("6")}
-      ])
+      peer_request(
+        :patch,
+        "/v1/peers/configuration/new",
+        @admin,
+        %{"validation_mode" => "non_strict"},
+        [
+          {"if-match", ~s("6")}
+        ]
+      )
 
     assert toggle.status == 200
-    remove = peer_request(:delete, "/v1/peers/new", @admin, nil, [{"if-match", ~s("7")}])
+
+    remove =
+      peer_request(:delete, "/v1/peers/configuration/new", @admin, nil, [{"if-match", ~s("7")}])
+
     assert remove.status == 200
     assert Agent.get(Provider, & &1.document["peers"]) == @document["peers"]
-    assert_received {:journal, "audit.intent", %{operation: "addPeer"}}
-    assert_received {:journal, "audit.intent", %{operation: "setPeerAdministrativeState"}}
+    assert_received {:journal, "audit.intent", %{operation: "createPeerConfiguration"}}
+    assert_received {:journal, "audit.intent", %{operation: "patchPeerConfiguration"}}
     assert_received {:journal, "audit.intent", %{operation: "removePeer"}}
+  end
+
+  test "peer status collection and item include configuration and live state" do
+    response = peer_request(:get, "/v1/peers/status")
+    assert response.status == 200
+
+    assert [%{"configured" => configured, "state" => "disconnected"} = item] =
+             JSON.decode!(response.resp_body)["items"]
+
+    assert configured == @public_peer
+    assert item["administrative_state"] == "disabled"
+    assert_receive :history
+    assert_receive {:export, 5}
+    assert get_resp_header(response, "etag") == []
+
+    single = peer_request(:get, "/v1/peers/status/existing")
+    assert JSON.decode!(single.resp_body) == item
+    assert get_resp_header(single, "etag") == [~s("5")]
+    assert peer_request(:get, "/v1/peers/status/missing").status == 404
+  end
+
+  test "removed peer GET routes return not found without fetching peer state" do
+    for path <- ["/v1/peers", "/v1/peers/existing"],
+        token <- [@viewer, @operator, @admin] do
+      assert peer_request(:get, path, token).status == 404
+    end
+
+    refute_received :peer_views
+    refute_received :history
+    refute_received {:export, _}
+  end
+
+  @tag :peer_collection_read_only
+  test "removed peer mutations and administrative-state endpoints cannot submit changes" do
+    for {methods, path} <- [
+          {[:post, :put, :delete], "/v1/peers"},
+          {[:post, :put, :patch, :delete], "/v1/peers/configuration"},
+          {[:post, :put, :patch, :delete], "/v1/peers/existing"},
+          {[:put], "/v1/peers/existing/administrative-state"},
+          {[:put], "/v1/peers/configuration/existing/administrative-state"}
+        ],
+        method <- methods,
+        token <- [@viewer, @operator, @admin] do
+      assert peer_request(method, path, token, %{}, [{"if-match", ~s("5")}]).status == 404
+    end
+
+    refute_received {:update, _, _, _}
+    refute_received :history
+    refute_received {:export, _}
+  end
+
+  test "explicit peer configuration reads need no live peer owner and are unpaginated" do
+    Agent.update(Provider, &Map.put(&1, :live, {:error, :not_started}))
+    response = peer_request(:get, "/v1/peers/configuration")
+    assert response.status == 200
+    assert JSON.decode!(response.resp_body) == %{"peers" => [@public_peer]}
+    assert get_resp_header(response, "etag") == [~s("5")]
+    single = peer_request(:get, "/v1/peers/configuration/existing")
+    assert JSON.decode!(single.resp_body) == @public_peer
+    assert get_resp_header(single, "etag") == [~s("5")]
+    assert peer_request(:get, "/v1/peers/configuration/missing").status == 404
+    assert peer_request(:get, "/v1/peers/configuration?limit=1").status == 400
+    refute_received :peer_views
   end
 
   test "peer HTTP denials, stale versions and invalid inputs never bypass the common boundary" do
     for {method, path, body} <- [
-          {:post, "/v1/peers", []},
-          {:delete, "/v1/peers/existing", nil},
-          {:put, "/v1/peers/existing/administrative-state", %{"enabled" => true}}
+          {:post, "/v1/peers/configuration/new", []},
+          {:delete, "/v1/peers/configuration/existing", nil},
+          {:patch, "/v1/peers/configuration/existing", %{"administrative_state" => "enabled"}}
         ] do
       for token <- [@viewer, @operator] do
         assert peer_request(method, path, token, body).status == 403
@@ -501,18 +609,19 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
     refute_received {:update, _, _, _}
 
     for {method, path, body} <- [
-          {:post, "/v1/peers", hd(@document["peers"])},
-          {:delete, "/v1/peers/existing", nil},
-          {:put, "/v1/peers/existing/administrative-state", %{"enabled" => true}}
+          {:post, "/v1/peers/configuration/existing", @public_peer},
+          {:delete, "/v1/peers/configuration/existing", nil},
+          {:patch, "/v1/peers/configuration/existing", %{"administrative_state" => "enabled"}}
         ] do
       assert peer_request(method, path, @admin, body, [{"if-match", ~s("4")}]).status == 412
     end
 
-    assert peer_request(:post, "/v1/peers", @admin, [], [{"if-match", ~s("5")}]).status == 400
+    assert peer_request(:post, "/v1/peers/configuration/new", @admin, [], [{"if-match", ~s("5")}]).status ==
+             400
 
     assert peer_request(
-             :put,
-             "/v1/peers/existing/administrative-state",
+             :patch,
+             "/v1/peers/configuration/existing",
              @admin,
              %{"enabled" => "true"},
              [{"if-match", ~s("5")}]
@@ -530,7 +639,7 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
           <<255>>
         ] do
       cursor = Base.url_encode64(bytes, padding: false)
-      reply = peer_request(:get, "/v1/peers?cursor=" <> cursor)
+      reply = peer_request(:get, "/v1/peers/status?cursor=" <> cursor)
       assert reply.status == 400
       refute JSON.decode!(reply.resp_body)["items"]
     end
@@ -539,8 +648,18 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
   test "connected peer views project only the negotiated Application-Id lists" do
     applications = %{
       local: [<<"relay">>],
-      remote: [<<"cx">>, <<"sh">>, <<"s6a">>, <<"s13">>, <<"slg">>, 10_415],
-      common: [<<"cx">>, <<"sh">>, <<"s6a">>, <<"s13">>, <<"slg">>, 10_415]
+      remote: [
+        <<"cx">>,
+        <<"sh">>,
+        <<"s6a">>,
+        <<"s13">>,
+        <<"slg">>,
+        16_777_291,
+        16_777_312,
+        16_777_313,
+        10_415
+      ],
+      common: [16_777_251, 16_777_291, 10_415]
     }
 
     view = %{
@@ -551,14 +670,14 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
     }
 
     Agent.update(Provider, &Map.put(&1, :live, {:ok, %{version: 5, items: [view]}}))
-    reply = peer_request(:get, "/v1/peers")
+    reply = peer_request(:get, "/v1/peers/status")
     assert reply.status == 200
     assert %{"items" => [projected]} = JSON.decode!(reply.resp_body)
 
     assert projected["negotiated_applications"] == %{
-             "local" => [4_294_967_295],
-             "remote" => [16_777_216, 16_777_217, 16_777_251, 16_777_252, 16_777_255, 10_415],
-             "common" => [16_777_216, 16_777_217, 16_777_251, 16_777_252, 16_777_255, 10_415]
+             "local" => ["relay"],
+             "remote" => ["cx", "sh", "s6a", "s13", "slg", "slh", "s6c", "sgd", 10_415],
+             "common" => ["s6a", "slh", 10_415]
            }
 
     for invalid <- [
@@ -569,7 +688,7 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
           %{view | negotiated_applications: Map.delete(applications, :common)}
         ] do
       Agent.update(Provider, &Map.put(&1, :live, {:ok, %{version: 5, items: [invalid]}}))
-      assert peer_request(:get, "/v1/peers").status == 500
+      assert peer_request(:get, "/v1/peers/status").status == 500
     end
   end
 
@@ -589,7 +708,7 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
           {:ok, %{version: 5, items: [%{view | configured: %{id: "other"}}]}}
         ] do
       Agent.update(Provider, &Map.put(&1, :live, live))
-      assert peer_request(:get, "/v1/peers").status == 500
+      assert peer_request(:get, "/v1/peers/status").status == 500
     end
 
     Agent.update(Provider, fn state ->
@@ -598,12 +717,12 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
       %{state | document: document, live: {:ok, %{version: 5, items: live}}}
     end)
 
-    assert peer_request(:get, "/v1/peers").status == 500
+    assert peer_request(:get, "/v1/peers/status").status == 500
   end
 
   test "empty peer configuration is an empty page, not an outage" do
     Agent.update(Provider, &put_in(&1.document["peers"], []))
-    reply = peer_request(:get, "/v1/peers")
+    reply = peer_request(:get, "/v1/peers/status")
     assert reply.status == 200
 
     assert JSON.decode!(reply.resp_body) == %{
@@ -618,15 +737,28 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
     long_id = String.duplicate("x", 129)
     long_peer = Map.put(hd(@document["peers"]), "id", long_id)
 
-    assert peer_request(:post, "/v1/peers?unexpected=yes", @admin, %{}, headers).status == 400
-
-    assert peer_request(:delete, "/v1/peers/existing?unexpected=yes", @admin, nil, headers).status ==
+    assert peer_request(
+             :post,
+             "/v1/peers/configuration/existing?unexpected=yes",
+             @admin,
+             %{},
+             headers
+           ).status ==
              400
 
-    for body <- [%{}, %{"enabled" => true, "operation" => "removePeer"}] do
+    assert peer_request(
+             :delete,
+             "/v1/peers/configuration/existing?unexpected=yes",
+             @admin,
+             nil,
+             headers
+           ).status ==
+             400
+
+    for body <- [%{"enabled" => true}, %{"administrative_state" => "invalid"}] do
       assert peer_request(
-               :put,
-               "/v1/peers/existing/administrative-state",
+               :patch,
+               "/v1/peers/configuration/existing",
                @admin,
                body,
                headers
@@ -634,11 +766,11 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
     end
 
     for {method, path, body, operation} <- [
-          {:delete, "/v1/peers/" <> long_id, nil, {:replace, %{"peers" => []}}},
-          {:put, "/v1/peers/" <> long_id <> "/administrative-state", %{"enabled" => true},
-           {:set_peer_enabled, long_id, true}},
-          {:put, "/v1/peers/" <> long_id <> "/administrative-state", %{"enabled" => false},
-           {:set_peer_enabled, long_id, false}}
+          {:delete, "/v1/peers/configuration/" <> long_id, nil, {:remove_peer, long_id}},
+          {:patch, "/v1/peers/configuration/" <> long_id, %{"administrative_state" => "enabled"},
+           {:patch_peer, long_id, %{"enabled" => true}}},
+          {:patch, "/v1/peers/configuration/" <> long_id, %{"administrative_state" => "disabled"},
+           {:patch_peer, long_id, %{"enabled" => false}}}
         ] do
       Agent.update(Provider, fn state ->
         %{state | version: 5, document: Map.put(state.document, "peers", [long_peer])}
@@ -666,9 +798,9 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
     reply =
       peer_request(
         :post,
-        "/v1/peers",
+        "/v1/peers/configuration/existing",
         @admin,
-        hd(@document["peers"]),
+        @public_peer,
         [{"if-match", ~s("5")}]
       )
 
@@ -684,9 +816,9 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
     reply =
       peer_request(
         :post,
-        "/v1/peers",
+        "/v1/peers/configuration/existing",
         @admin,
-        hd(@document["peers"]),
+        @public_peer,
         [{"if-match", ~s("5")}]
       )
 
@@ -698,11 +830,43 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
     refute reply.resp_body =~ "synthetic-private"
   end
 
-  test "peer mutation with unavailable audit cannot fetch or submit a candidate" do
+  test "configuration mutations with unavailable audit cannot fetch or submit a candidate" do
     GenServer.stop(:opendsc_audit)
-    reply = peer_request(:delete, "/v1/peers/existing", @admin, nil, [{"if-match", ~s("5")}])
-    assert reply.status == 503
-    assert JSON.decode!(reply.resp_body)["code"] == "audit_unavailable"
+
+    for path <- [
+          "/v1/peers/configuration/existing",
+          "/v1/routes/example",
+          "/v1/policies/screening/partners/example",
+          "/v1/policies/screening/roles/example.net/s6a",
+          "/v1/backend-bindings/example"
+        ] do
+      reply = peer_request(:delete, path, @admin, nil, [{"if-match", ~s("5")}])
+      assert reply.status == 503
+      assert JSON.decode!(reply.resp_body)["code"] == "audit_unavailable"
+    end
+
+    for method <- [:put, :post, :patch] do
+      reply = peer_request(method, "/v1/configuration", @admin, %{}, [{"if-match", ~s("5")}])
+      assert reply.status == 503
+      assert JSON.decode!(reply.resp_body)["code"] == "audit_unavailable"
+    end
+
+    refute_received :history
+    refute_received {:export, _}
+    refute_received {:update, _, _, _}
+  end
+
+  test "whole configuration writes retain authentication authorization and precondition ordering" do
+    for method <- [:put, :post, :patch] do
+      assert peer_request(method, "/v1/configuration", nil, %{}).status == 401
+
+      for token <- [@viewer, @operator] do
+        assert peer_request(method, "/v1/configuration", token, %{}).status == 403
+      end
+
+      assert peer_request(method, "/v1/configuration", @admin, %{}).status == 428
+    end
+
     refute_received :history
     refute_received {:export, _}
     refute_received {:update, _, _, _}
@@ -717,14 +881,14 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
           {{:ok, %{version: 5, items: []}}, 500}
         ] do
       Agent.update(Provider, &Map.put(&1, :live, live))
-      reply = peer_request(:get, "/v1/peers")
+      reply = peer_request(:get, "/v1/peers/status")
       assert reply.status == status
       refute JSON.decode!(reply.resp_body)["items"]
     end
   end
 
   test "unknown HTTPS routes conceal existence just like known peers before authentication" do
-    for path <- ["/v1/peers", "/v1/peers/unknown", "/v1/not-an-operation"] do
+    for path <- ["/v1/peers", "/v1/peers/configuration/unknown", "/v1/not-an-operation"] do
       reply = peer_request(:get, path, nil)
       assert reply.status == 401
       assert JSON.decode!(reply.resp_body)["code"] == "authentication_failed"
@@ -737,9 +901,20 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
 
   property "malformed peer cursors and query keys reject without fetching core state" do
     check all(value <- binary(max_length: 128), max_runs: 200) do
-      reply = peer_request(:get, "/v1/peers?unexpected=" <> URI.encode_www_form(value))
+      reply =
+        peer_request(
+          :get,
+          "/v1/peers/status?unexpected=" <> URI.encode_www_form(value)
+        )
+
       assert reply.status == 400
-      reply = peer_request(:get, "/v1/peers?cursor=" <> URI.encode_www_form("!" <> value))
+
+      reply =
+        peer_request(
+          :get,
+          "/v1/peers/status?cursor=" <> URI.encode_www_form("!" <> value)
+        )
+
       assert reply.status == 400
     end
 
@@ -857,7 +1032,12 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
     request =
       if is_nil(body),
         do: request,
-        else: put_req_header(request, "content-type", "application/json")
+        else:
+          put_req_header(
+            request,
+            "content-type",
+            if(method == :patch, do: "application/merge-patch+json", else: "application/json")
+          )
 
     request
     |> Map.update!(:req_headers, &(headers ++ &1))

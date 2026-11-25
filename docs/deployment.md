@@ -186,3 +186,9 @@ acceptance remain incomplete.
 
 For Ubuntu Server 26.04 lab host preparation, see the
 [Ubuntu 26.04 guide](deployment-ubuntu-26.04.md).
+
+For a fresh installation with administrator provisioning, durable auditing and
+authenticated HTTPS, follow the
+[first-installation HTTPS runbook](first-installation-https.md).
+It also explains the Relx external-configuration requirement and the current
+limitation on provisioning an administrator into existing managed state.

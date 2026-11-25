@@ -141,18 +141,286 @@
         "x-audit-required": false
       }
     },
-    "/peers": {
+    "/configuration": {
       "get": {
-        "operationId": "listPeers",
-        "summary": "List configured peers and live status",
+        "operationId": "getConfiguration",
+        "summary": "Read current public operational configuration",
         "x-required-role": "viewer",
+        "x-audit-required": false,
         "responses": {
           "200": {
-            "description": "Peer views",
+            "description": "Resource",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PeerPage"
+                  "$ref": "#/components/schemas/Configuration"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ConfigurationVersion"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "504": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      },
+      "put": {
+        "operationId": "replaceConfiguration",
+        "summary": "Replace public operational configuration",
+        "x-required-role": "administrator",
+        "x-audit-required": true,
+        "responses": {
+          "200": {
+            "description": "Configuration change result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "504": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Configuration"
+              }
+            }
+          }
+        },
+        "description": "Administrator-only, audited and atomic against If-Match. Existing credential authority is preserved; bootstrap, management_users and publication metadata are not writable. Native validation, warm compensation and cold restart-required rejection apply to the complete candidate. Changes to screening may permit previously denied traffic."
+      },
+      "post": {
+        "operationId": "applyConfiguration",
+        "summary": "Apply complete public operational configuration as a new version",
+        "x-required-role": "administrator",
+        "x-audit-required": true,
+        "responses": {
+          "200": {
+            "description": "Configuration change result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "504": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Configuration"
+              }
+            }
+          }
+        },
+        "description": "Administrator-only, audited and atomic against If-Match. Existing credential authority is preserved; bootstrap, management_users and publication metadata are not writable. Native validation, warm compensation and cold restart-required rejection apply to the complete candidate. Changes to screening may permit previously denied traffic."
+      },
+      "patch": {
+        "operationId": "patchConfiguration",
+        "summary": "Merge-patch current public operational configuration",
+        "x-required-role": "administrator",
+        "x-audit-required": true,
+        "responses": {
+          "200": {
+            "description": "Configuration change result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "504": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/merge-patch+json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigurationMergePatch"
+              }
+            }
+          }
+        },
+        "description": "Administrator-only, audited and atomic against If-Match. Existing credential authority is preserved; bootstrap, management_users and publication metadata are not writable. Native validation, warm compensation and cold restart-required rejection apply to the complete candidate. Changes to screening may permit previously denied traffic."
+      }
+    },
+    "/configuration/versions": {
+      "get": {
+        "operationId": "listConfigurationVersions",
+        "summary": "List retained configuration versions",
+        "x-required-role": "viewer",
+        "responses": {
+          "200": {
+            "description": "Version metadata",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Versions"
                 }
               }
             }
@@ -203,22 +471,108 @@
             "$ref": "#/components/parameters/Cursor"
           }
         ]
-      },
+      }
+    },
+    "/configuration/versions/{version}": {
+      "parameters": [
+        {
+          "name": "version",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getConfigurationVersion",
+        "summary": "View a retained configuration version",
+        "x-required-role": "viewer",
+        "responses": {
+          "200": {
+            "description": "Version contents with secrets redacted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionView"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "504": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-audit-required": false
+      }
+    },
+    "/configuration/rollback": {
       "post": {
-        "operationId": "addPeer",
-        "summary": "Add a peer through the configuration manager",
-        "x-required-role": "administrator",
+        "operationId": "rollbackConfiguration",
+        "summary": "Roll back through the configuration manager as a new configuration version",
+        "x-required-role": "operator",
         "parameters": [
           {
             "$ref": "#/components/parameters/IfMatch"
           }
         ],
         "requestBody": {
-          "$ref": "#/components/requestBodies/Peer"
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "version"
+                ],
+                "properties": {
+                  "version": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
         },
         "responses": {
           "200": {
-            "description": "Configuration change result and resulting version",
+            "description": "Configuration rollback result and new version",
             "content": {
               "application/json": {
                 "schema": {
@@ -264,18 +618,392 @@
             "$ref": "#/components/responses/Problem"
           }
         },
-        "x-audit-required": true
+        "x-audit-required": true,
+        "x-role-policy": {
+          "operator": "Effective users, roles, enabled states and credential records must be unchanged; the configuration manager checks and applies atomically.",
+          "administrator": "Credential-changing rollback permitted subject to configuration invariants."
+        }
       }
     },
-    "/peers/{peer_id}": {
+    "/peers/status": {
+      "get": {
+        "operationId": "listPeerStatuses",
+        "summary": "List peer configuration and live status",
+        "x-required-role": "viewer",
+        "x-audit-required": false,
+        "responses": {
+          "200": {
+            "description": "Peer views",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeerPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "504": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          }
+        ],
+        "description": "Paginated combined peer views: allowlisted configured peer definitions, administrative/live state and negotiated Application-Ids when connected. Configuration and live rows must share the source version. The pagination version binds configuration, not changing live state; no configuration-version ETag is returned for the collection."
+      }
+    },
+    "/peers/status/{peer_id}": {
       "parameters": [
         {
           "$ref": "#/components/parameters/PeerId"
         }
       ],
+      "get": {
+        "operationId": "getPeerStatus",
+        "summary": "Read one peer configuration and live status",
+        "x-required-role": "viewer",
+        "x-audit-required": false,
+        "responses": {
+          "200": {
+            "description": "Peer view with source-version ETag",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeerView"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ConfigurationVersion"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "504": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "description": "Combined peer view with a source-configuration ETag for If-Match writes. The ETag does not validate changing live state. Missing live/configuration sources or inconsistent versions fail explicitly."
+      }
+    },
+    "/peers/configuration": {
+      "get": {
+        "operationId": "getPeerConfigurations",
+        "summary": "Read complete peer configuration",
+        "x-required-role": "viewer",
+        "x-audit-required": false,
+        "responses": {
+          "200": {
+            "description": "Resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeerConfigurations"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ConfigurationVersion"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "504": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "description": "Unpaginated peer definitions without live state. Reuse this body with PUT /peers and the returned ETag as If-Match. Does not require the live peer-status owner."
+      }
+    },
+    "/peers/configuration/{peer_id}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/PeerId"
+        }
+      ],
+      "get": {
+        "operationId": "getPeerConfiguration",
+        "summary": "Read one complete peer configuration",
+        "x-required-role": "viewer",
+        "x-audit-required": false,
+        "responses": {
+          "200": {
+            "description": "Resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Peer"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ConfigurationVersion"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "504": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createPeerConfiguration",
+        "summary": "Create one peer configuration at its matching ID",
+        "x-required-role": "administrator",
+        "x-audit-required": true,
+        "responses": {
+          "200": {
+            "description": "Configuration change result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem",
+            "description": "Native configuration conflict, including peer_not_disabled. POST requires explicit disabled state. Existing peers must be disabled, except a state-only disabling PATCH. No change is applied; cold changes retain restart_required."
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "504": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "$ref": "#/components/requestBodies/DisabledPeer"
+        },
+        "description": "Create-only: the body ID must match the path. An existing peer returns 409 and is never replaced. The administrative_state field is required and must be disabled. Enabled or omitted state returns 409 without applying a change."
+      },
       "put": {
-        "operationId": "updatePeer",
-        "summary": "Update selected writable peer fields through the configuration manager",
+        "operationId": "replacePeerConfiguration",
+        "summary": "Replace one complete peer configuration",
+        "x-required-role": "administrator",
+        "x-audit-required": true,
+        "responses": {
+          "200": {
+            "description": "Configuration change result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem",
+            "description": "Native configuration conflict, including peer_not_disabled. POST requires explicit disabled state. Existing peers must be disabled, except a state-only disabling PATCH. No change is applied; cold changes retain restart_required."
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "504": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Peer"
+              }
+            }
+          }
+        },
+        "description": "Replace an existing peer using the configuration GET body. Body ID must match the path. Unlike the legacy partial peer PUT, omitted optional fields reset to defaults and administrative_state is writable. Native warm replacement, validation and cold-change rejection remain authoritative. The stored peer must be administratively disabled at the matching version, or the operation returns 409. A replacement may re-enable a disabled peer."
+      },
+      "patch": {
+        "operationId": "patchPeerConfiguration",
+        "summary": "Merge-patch one existing peer configuration",
         "x-required-role": "administrator",
         "parameters": [
           {
@@ -283,7 +1011,7 @@
           }
         ],
         "requestBody": {
-          "$ref": "#/components/requestBodies/PeerUpdate"
+          "$ref": "#/components/requestBodies/PeerMergePatch"
         },
         "responses": {
           "200": {
@@ -312,7 +1040,8 @@
             "$ref": "#/components/responses/Problem"
           },
           "409": {
-            "$ref": "#/components/responses/Problem"
+            "$ref": "#/components/responses/Problem",
+            "description": "Native configuration conflict, including peer_not_disabled. POST requires explicit disabled state. Existing peers must be disabled, except a state-only disabling PATCH. No change is applied; cold changes retain restart_required."
           },
           "412": {
             "$ref": "#/components/responses/Problem"
@@ -333,7 +1062,8 @@
             "$ref": "#/components/responses/Problem"
           }
         },
-        "x-audit-required": true
+        "x-audit-required": true,
+        "description": "RFC 7396 merge patch with an immutable peer ID. Null removes an optional field; the complete result must validate. administrative_state accepts enabled or disabled, with omission preserving it and null restoring the native enabled default. The obsolete enabled field is rejected. The stored peer must be disabled, except an enabled peer may receive exactly {\"administrative_state\":\"disabled\"} with no other fields. Other edits of enabled peers return 409. A disabled peer may be re-enabled."
       },
       "delete": {
         "operationId": "removePeer",
@@ -371,7 +1101,8 @@
             "$ref": "#/components/responses/Problem"
           },
           "409": {
-            "$ref": "#/components/responses/Problem"
+            "$ref": "#/components/responses/Problem",
+            "description": "Native configuration conflict, including peer_not_disabled. POST requires explicit disabled state. Existing peers must be disabled, except a state-only disabling PATCH. No change is applied; cold changes retain restart_required."
           },
           "412": {
             "$ref": "#/components/responses/Problem"
@@ -392,76 +1123,8 @@
             "$ref": "#/components/responses/Problem"
           }
         },
-        "x-audit-required": true
-      }
-    },
-    "/peers/{peer_id}/administrative-state": {
-      "parameters": [
-        {
-          "$ref": "#/components/parameters/PeerId"
-        }
-      ],
-      "put": {
-        "operationId": "setPeerAdministrativeState",
-        "summary": "Enable or disable a peer through the configuration manager",
-        "x-required-role": "administrator",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IfMatch"
-          }
-        ],
-        "requestBody": {
-          "$ref": "#/components/requestBodies/PeerAdministrativeState"
-        },
-        "responses": {
-          "200": {
-            "description": "Configuration change result and resulting version",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChangeResult"
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "400": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "401": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "403": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "404": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "409": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "412": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "413": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "422": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "428": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "503": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "504": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "x-audit-required": true
+        "x-audit-required": true,
+        "description": "Remove the existing peer only when its stored administrative_state is disabled at the matching version. Enabled peers return 409 without configuration, persistence or transport changes."
       }
     },
     "/routes": {
@@ -585,6 +1248,255 @@
           }
         },
         "x-audit-required": true
+      },
+      "post": {
+        "operationId": "addRoute",
+        "summary": "Append an identified route",
+        "x-required-role": "administrator",
+        "x-audit-required": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "$ref": "#/components/requestBodies/IdentifiedRoute"
+        },
+        "responses": {
+          "200": {
+            "description": "Configuration change result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "clearRoutes",
+        "summary": "Clear all routes and remove the default route",
+        "x-required-role": "administrator",
+        "x-audit-required": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Configuration change result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/routes/migrate-ids": {
+      "post": {
+        "operationId": "migrateRouteIds",
+        "summary": "Assign stable IDs to legacy routes",
+        "x-required-role": "administrator",
+        "x-audit-required": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Configuration change result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/routes/{route_id}": {
+      "parameters": [
+        {
+          "name": "route_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "x-max-bytes": 4096,
+            "pattern": "^[^\\u0000]+$"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getRoute",
+        "summary": "Read one identified route",
+        "x-required-role": "viewer",
+        "x-audit-required": false,
+        "responses": {
+          "200": {
+            "description": "Route and source-version ETag",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Route"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ConfigurationVersion"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      },
+      "put": {
+        "operationId": "updateRoute",
+        "summary": "Replace one identified route without reordering it",
+        "x-required-role": "administrator",
+        "x-audit-required": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "$ref": "#/components/requestBodies/IdentifiedRoute"
+        },
+        "responses": {
+          "200": {
+            "description": "Configuration change result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "removeRoute",
+        "summary": "Remove one identified route",
+        "x-required-role": "administrator",
+        "x-audit-required": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Configuration change result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
       }
     },
     "/policies/screening": {
@@ -708,6 +1620,45 @@
           }
         },
         "x-audit-required": true
+      },
+      "delete": {
+        "operationId": "clearScreeningPolicies",
+        "summary": "Clear partner and role policies",
+        "description": "After removal, native screening defaults apply and may permit traffic previously denied. Review the resulting policy before clearing.",
+        "x-required-role": "administrator",
+        "x-audit-required": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Configuration change result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
       }
     },
     "/policies/topology-hiding": {
@@ -929,105 +1880,30 @@
             "$ref": "#/components/responses/Problem"
           }
         },
-        "x-audit-required": true
-      }
-    },
-    "/configuration/versions": {
-      "get": {
-        "operationId": "listConfigurationVersions",
-        "summary": "List retained configuration versions",
-        "x-required-role": "viewer",
-        "responses": {
-          "200": {
-            "description": "Version metadata",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Versions"
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "400": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "401": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "403": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "404": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "409": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "412": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "413": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "422": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "428": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "503": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "504": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "x-audit-required": false,
+        "x-audit-required": true,
+        "description": "Native validation and cold-change rejection remain in force."
+      },
+      "delete": {
+        "operationId": "clearBackendBindings",
+        "summary": "Clear backend bindings",
+        "description": "Native validation and cold-change rejection remain in force.",
+        "x-required-role": "administrator",
+        "x-audit-required": true,
         "parameters": [
           {
-            "$ref": "#/components/parameters/Limit"
-          },
-          {
-            "$ref": "#/components/parameters/Cursor"
+            "$ref": "#/components/parameters/IfMatch"
           }
-        ]
-      }
-    },
-    "/configuration/versions/{version}": {
-      "parameters": [
-        {
-          "name": "version",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "type": "integer",
-            "minimum": 1
-          }
-        }
-      ],
-      "get": {
-        "operationId": "getConfigurationVersion",
-        "summary": "View a retained configuration version",
-        "x-required-role": "viewer",
+        ],
         "responses": {
           "200": {
-            "description": "Version contents with secrets redacted",
+            "description": "Configuration change result",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VersionView"
+                  "$ref": "#/components/schemas/ChangeResult"
                 }
               }
             }
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "400": {
-            "$ref": "#/components/responses/Problem"
           },
           "401": {
             "$ref": "#/components/responses/Problem"
@@ -1035,39 +1911,49 @@
           "403": {
             "$ref": "#/components/responses/Problem"
           },
-          "404": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "409": {
+          "default": {
             "$ref": "#/components/responses/Problem"
           },
           "412": {
             "$ref": "#/components/responses/Problem"
           },
-          "413": {
+          "428": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      },
+      "post": {
+        "operationId": "addBackendBinding",
+        "summary": "Add a backend binding",
+        "x-required-role": "administrator",
+        "x-audit-required": true,
+        "responses": {
+          "200": {
+            "description": "Configuration change result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeResult"
+                }
+              }
+            }
+          },
+          "401": {
             "$ref": "#/components/responses/Problem"
           },
-          "422": {
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
             "$ref": "#/components/responses/Problem"
           },
           "428": {
             "$ref": "#/components/responses/Problem"
-          },
-          "503": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "504": {
-            "$ref": "#/components/responses/Problem"
           }
         },
-        "x-audit-required": false
-      }
-    },
-    "/configuration/rollback": {
-      "post": {
-        "operationId": "rollbackConfiguration",
-        "summary": "Roll back through the configuration manager as a new configuration version",
-        "x-required-role": "operator",
         "parameters": [
           {
             "$ref": "#/components/parameters/IfMatch"
@@ -1078,74 +1964,12 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "required": [
-                  "version"
-                ],
-                "properties": {
-                  "version": {
-                    "type": "integer",
-                    "minimum": 1
-                  }
-                },
-                "additionalProperties": false
+                "$ref": "#/components/schemas/Backend"
               }
             }
           }
         },
-        "responses": {
-          "200": {
-            "description": "Configuration rollback result and new version",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChangeResult"
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "400": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "401": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "403": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "404": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "409": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "412": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "413": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "422": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "428": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "503": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "504": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "x-audit-required": true,
-        "x-role-policy": {
-          "operator": "Effective users, roles, enabled states and credential records must be unchanged; the configuration manager checks and applies atomically.",
-          "administrator": "Credential-changing rollback permitted subject to configuration invariants."
-        }
+        "description": "Native validation and cold-change rejection remain in force."
       }
     },
     "/alarms/active": {
@@ -1683,7 +2507,7 @@
           }
         },
         "x-audit-required": true,
-        "description": "The authenticated actor supplies the owner identity; clients may select only a configured peer, masking mode and bounded duration. Unmasked capture is administrator-only, requires an explicit 1,000–300,000 ms duration and remains subject to audit admission. A masked duration is optional and, when supplied, must be 1–300,000 ms."
+        "description": "The authenticated actor supplies the owner identity; clients may select only a configured peer, masking mode and bounded duration. Unmasked capture is administrator-only, requires an explicit 1,000\u2013300,000 ms duration and remains subject to audit admission. A masked duration is optional and, when supplied, must be 1\u2013300,000 ms."
       }
     },
     "/captures/{capture_id}": {
@@ -2371,6 +3195,761 @@
         },
         "x-audit-required": true
       }
+    },
+    "/policies/screening/partners": {
+      "get": {
+        "operationId": "listScreeningPartners",
+        "summary": "Read screening partners",
+        "x-required-role": "viewer",
+        "x-audit-required": false,
+        "responses": {
+          "200": {
+            "description": "Resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreeningPartners"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ConfigurationVersion"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      },
+      "post": {
+        "operationId": "addScreeningPartner",
+        "summary": "Add a screening partner",
+        "x-required-role": "administrator",
+        "x-audit-required": true,
+        "responses": {
+          "200": {
+            "description": "Configuration change result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Partner"
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "replaceScreeningPartners",
+        "summary": "Replace screening partners",
+        "x-required-role": "administrator",
+        "x-audit-required": true,
+        "responses": {
+          "200": {
+            "description": "Configuration change result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScreeningPartners"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "clearScreeningPartners",
+        "summary": "Clear screening partners",
+        "x-required-role": "administrator",
+        "x-audit-required": true,
+        "responses": {
+          "200": {
+            "description": "Configuration change result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "description": "Native screening defaults apply and may permit traffic previously denied."
+      }
+    },
+    "/policies/screening/partners/{partner_id}": {
+      "parameters": [
+        {
+          "name": "partner_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getScreeningPartner",
+        "summary": "Read one screening partner",
+        "x-required-role": "viewer",
+        "x-audit-required": false,
+        "responses": {
+          "200": {
+            "description": "Resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Partner"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ConfigurationVersion"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      },
+      "put": {
+        "operationId": "updateScreeningPartner",
+        "summary": "Replace one screening partner",
+        "x-required-role": "administrator",
+        "x-audit-required": true,
+        "responses": {
+          "200": {
+            "description": "Configuration change result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Partner"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "removeScreeningPartner",
+        "summary": "Remove one screening partner",
+        "x-required-role": "administrator",
+        "x-audit-required": true,
+        "responses": {
+          "200": {
+            "description": "Configuration change result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ]
+      }
+    },
+    "/backend-bindings/{backend_id}": {
+      "parameters": [
+        {
+          "name": "backend_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/ManagementId"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getBackendBinding",
+        "summary": "Read one backend binding",
+        "x-required-role": "viewer",
+        "x-audit-required": false,
+        "responses": {
+          "200": {
+            "description": "Resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Backend"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ConfigurationVersion"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      },
+      "put": {
+        "operationId": "updateBackendBinding",
+        "summary": "Replace one backend binding",
+        "x-required-role": "administrator",
+        "x-audit-required": true,
+        "responses": {
+          "200": {
+            "description": "Configuration change result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Backend"
+              }
+            }
+          }
+        },
+        "description": "Native validation and cold-change rejection remain in force."
+      },
+      "delete": {
+        "operationId": "removeBackendBinding",
+        "summary": "Remove one backend binding",
+        "x-required-role": "administrator",
+        "x-audit-required": true,
+        "responses": {
+          "200": {
+            "description": "Configuration change result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "description": "Native validation and cold-change rejection remain in force."
+      }
+    },
+    "/policies/screening/roles": {
+      "get": {
+        "operationId": "listScreeningRoles",
+        "summary": "Read screening roles",
+        "x-required-role": "viewer",
+        "x-audit-required": false,
+        "responses": {
+          "200": {
+            "description": "Resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreeningRoles"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ConfigurationVersion"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      },
+      "post": {
+        "operationId": "addScreeningRole",
+        "summary": "Add a screening role",
+        "x-required-role": "administrator",
+        "x-audit-required": true,
+        "responses": {
+          "200": {
+            "description": "Configuration change result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplicationRole"
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "replaceScreeningRoles",
+        "summary": "Replace screening roles",
+        "x-required-role": "administrator",
+        "x-audit-required": true,
+        "responses": {
+          "200": {
+            "description": "Configuration change result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScreeningRoles"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "clearScreeningRoles",
+        "summary": "Clear screening roles",
+        "x-required-role": "administrator",
+        "x-audit-required": true,
+        "responses": {
+          "200": {
+            "description": "Configuration change result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "description": "Native screening defaults apply and may permit traffic previously denied."
+      }
+    },
+    "/policies/screening/roles/{realm}/{application_id}": {
+      "parameters": [
+        {
+          "name": "realm",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "description": "Case-insensitive Diameter realm."
+        },
+        {
+          "name": "application_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          "description": "Decimal Application-Id or case-insensitive registered alias."
+        }
+      ],
+      "get": {
+        "operationId": "getScreeningRole",
+        "summary": "Read one screening role",
+        "x-required-role": "viewer",
+        "x-audit-required": false,
+        "responses": {
+          "200": {
+            "description": "Resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationRole"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ConfigurationVersion"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      },
+      "put": {
+        "operationId": "updateScreeningRole",
+        "summary": "Update the role for one realm and Application-Id",
+        "x-required-role": "administrator",
+        "x-audit-required": true,
+        "responses": {
+          "200": {
+            "description": "Configuration change result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScreeningRoleUpdate"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "removeScreeningRole",
+        "summary": "Remove one screening role",
+        "x-required-role": "administrator",
+        "x-audit-required": true,
+        "responses": {
+          "200": {
+            "description": "Configuration change result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -2452,22 +4031,31 @@
       }
     },
     "requestBodies": {
+      "IdentifiedRoute": {
+        "required": true,
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Route"
+                },
+                {
+                  "required": [
+                    "id"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      },
       "Peer": {
         "required": true,
         "content": {
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/Peer"
-            }
-          }
-        }
-      },
-      "PeerUpdate": {
-        "required": true,
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/PeerUpdate"
             }
           }
         }
@@ -2520,9 +4108,39 @@
             }
           }
         }
+      },
+      "PeerMergePatch": {
+        "required": true,
+        "content": {
+          "application/merge-patch+json": {
+            "schema": {
+              "$ref": "#/components/schemas/PeerMergePatch"
+            }
+          }
+        }
+      },
+      "DisabledPeer": {
+        "required": true,
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/DisabledPeer"
+            }
+          }
+        }
       }
     },
     "responses": {
+      "ConfigurationChange": {
+        "description": "Configuration change result",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ChangeResult"
+            }
+          }
+        }
+      },
       "Problem": {
         "description": "RFC 9457 error. 400 malformed input; 401 authentication; 403 authorization; 404 missing resource; 409 restart-required/incompatible state; 412 stale version; 413 excessive body; 422 configuration validation; 428 missing If-Match; 503 unavailable core/audit/provider; 504 uncertain timeout. An operation ID and explicit pending/uncertain outcome identify potentially completed effects. No success-shaped fallback, raw errors or secret fields.",
         "x-problem-codes": [
@@ -2547,55 +4165,9 @@
       }
     },
     "schemas": {
-      "Problem": {
+      "ActionResult": {
         "type": "object",
-        "required": [
-          "type",
-          "title",
-          "status"
-        ],
         "properties": {
-          "type": {
-            "type": "string",
-            "format": "uri-reference"
-          },
-          "title": {
-            "type": "string"
-          },
-          "status": {
-            "type": "integer",
-            "minimum": 400,
-            "maximum": 599
-          },
-          "detail": {
-            "type": "string",
-            "maxLength": 1024
-          },
-          "instance": {
-            "type": "string",
-            "format": "uri-reference"
-          },
-          "code": {
-            "enum": [
-              "authentication_failed",
-              "authorization_denied",
-              "invalid_input",
-              "incompatible_state",
-              "invalid_backup",
-              "precondition_required",
-              "stale_configuration_version",
-              "restart_required",
-              "core_unavailable",
-              "audit_unavailable",
-              "unsupported_capability",
-              "operation_failed",
-              "operation_uncertain",
-              "not_found",
-              "body_too_large",
-              "result_too_large",
-              "management_foundation_not_ready"
-            ]
-          },
           "operation_id": {
             "type": "string",
             "minLength": 1,
@@ -2603,421 +4175,234 @@
             "x-max-bytes": 128
           },
           "outcome": {
-            "enum": [
-              "not_applied",
-              "applied",
-              "pending",
-              "uncertain"
-            ]
-          },
-          "current_version": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "restart_required": {
-            "type": "boolean"
-          },
-          "reasons": {
-            "type": "array",
-            "description": "Complete configuration validation labels and optional indexes, never rejected values or payloads. Subject to the total response byte limit; oversized diagnostics return an explicit failure, not a truncated list.",
-            "items": {
-              "type": "object",
-              "required": [
-                "field",
-                "reason"
-              ],
-              "properties": {
-                "field": {
-                  "type": "string",
-                  "pattern": "^[a-z][a-z0-9_]*$",
-                  "maxLength": 128
-                },
-                "reason": {
-                  "type": "string",
-                  "pattern": "^[a-z][a-z0-9_]*$",
-                  "maxLength": 128
-                },
-                "index": {
-                  "type": "integer",
-                  "minimum": 0
-                }
-              },
-              "additionalProperties": false
-            }
+            "const": "completed"
           }
         },
+        "required": [
+          "operation_id",
+          "outcome"
+        ],
         "additionalProperties": false
       },
-      "JsonValue": {
-        "description": "JSON-only core-owned fields; parser depth <=32 and total request/result <=1048576 bytes. The configuration manager remains the authoritative field and semantic validator.",
-        "oneOf": [
-          {
+      "Alarm": {
+        "type": "object",
+        "properties": {
+          "alarm_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "x-max-bytes": 128
+          },
+          "alarm_type": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1048576
+          },
+          "managed_object": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1048576
+          },
+          "severity": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1048576
+          },
+          "event_type": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1048576
+          },
+          "probable_cause": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1048576
+          },
+          "specific_problem": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1048576
+          },
+          "raised_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "changed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "acknowledged": {
+            "type": "boolean"
+          },
+          "acknowledged_by": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "x-max-bytes": 128
+          }
+        },
+        "required": [
+          "alarm_id",
+          "alarm_type",
+          "managed_object",
+          "severity",
+          "acknowledged"
+        ],
+        "additionalProperties": false
+      },
+      "AlarmHistoryAlarm": {
+        "type": "object",
+        "properties": {
+          "alarm_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "x-max-bytes": 128
+          },
+          "alarm_type": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1048576
+          },
+          "managed_object": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1048576
+          },
+          "severity": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1048576
+          },
+          "event_type": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1048576
+          },
+          "probable_cause": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1048576
+          },
+          "specific_problem": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1048576
+          },
+          "raised_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "changed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "cleared_at": {
             "type": [
-              "null",
-              "boolean",
-              "number"
-            ]
-          },
-          {
-            "type": "string",
-            "maxLength": 1048576
-          },
-          {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/JsonValue"
-            }
-          },
-          {
-            "type": "object",
-            "additionalProperties": {
-              "$ref": "#/components/schemas/JsonValue"
-            }
-          }
-        ]
-      },
-      "ManagementId": {
-        "type": "string",
-        "minLength": 1,
-        "maxLength": 128,
-        "x-max-bytes": 128
-      },
-      "Version": {
-        "type": "integer",
-        "minimum": 1
-      },
-      "Peer": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 1048576
-          },
-          "diameter_host": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 255
-          },
-          "diameter_realm": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 255
-          },
-          "local_identity": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 255
-          },
-          "direction": {
-            "enum": [
-              "inbound",
-              "outbound"
-            ]
-          },
-          "enabled": {
-            "type": "boolean",
-            "default": true
-          },
-          "transport": {
-            "enum": [
-              "tcp",
-              "sctp"
+              "string",
+              "null"
             ],
-            "default": "tcp"
-          },
-          "address": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 1048576
-          },
-          "local_address": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 1048576
-          },
-          "addresses": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 1048576
-            },
-            "maxItems": 2
-          },
-          "local_addresses": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 1048576
-            },
-            "maxItems": 2
-          },
-          "port": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 65535
-          },
-          "local_port": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 65535
-          },
-          "bind_device": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 15
-          },
-          "sctp_parameters": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 1048576
-          },
-          "diameter_timer_set": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128
-          },
-          "validation_mode": {
-            "enum": [
-              "strict",
-              "non_strict"
-            ],
-            "default": "strict"
-          },
-          "s6a_node_type": {
-            "enum": [
-              "mme",
-              "sgsn",
-              "combined"
-            ]
-          },
-          "cx_transit": {
-            "type": "boolean"
-          },
-          "transit_agent": {
-            "type": "boolean"
-          },
-          "advertised_applications": {
-            "type": "array",
-            "minItems": 1,
-            "uniqueItems": true,
-            "items": {
-              "oneOf": [
-                {"enum": [16777216, 16777217, 16777251, 16777252]},
-                {"type": "string", "minLength": 1, "maxLength": 1024}
-              ]
-            }
+            "format": "date-time"
           }
         },
         "required": [
-          "id",
-          "diameter_host",
-          "diameter_realm",
-          "direction",
-          "local_port"
-        ],
-        "allOf": [
-          {
-            "if": { "properties": { "direction": { "const": "inbound" } } },
-            "then": {
-              "properties": { "local_port": { "minimum": 1 } },
-              "not": { "required": ["port"] }
-            }
-          },
-          {
-            "if": { "properties": { "direction": { "const": "outbound" } } },
-            "then": { "required": ["port"] }
-          }
+          "alarm_id",
+          "alarm_type",
+          "managed_object",
+          "severity",
+          "raised_at",
+          "changed_at",
+          "cleared_at"
         ],
         "additionalProperties": false
       },
-      "PeerUpdate": {
-        "type": "object",
-        "description": "Partial update of writable F10 peer fields. Null removes an optional field so F10 applies its documented default or bootstrap inheritance. The peer ID, administrative enabled flag, and observed state are not writable here.",
-        "properties": {
-          "diameter_host": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 255
-          },
-          "diameter_realm": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 255
-          },
-          "local_identity": {
-            "type": ["string", "null"],
-            "minLength": 1,
-            "maxLength": 255
-          },
-          "direction": {
-            "enum": ["inbound", "outbound"]
-          },
-          "s6a_node_type": {
-            "type": ["string", "null"],
-            "enum": ["mme", "sgsn", "combined", null]
-          },
-          "cx_transit": {
-            "type": ["boolean", "null"]
-          },
-          "transit_agent": {
-            "type": ["boolean", "null"]
-          },
-          "advertised_applications": {
-            "type": ["array", "null"],
-            "minItems": 1,
-            "uniqueItems": true,
-            "items": {
-              "oneOf": [
-                {"enum": [16777216, 16777217, 16777251, 16777252]},
-                {"type": "string", "minLength": 1, "maxLength": 1024}
-              ]
-            }
-          },
-          "validation_mode": {
-            "type": ["string", "null"],
-            "enum": ["strict", "non_strict", null]
-          },
-          "transport": {
-            "type": ["string", "null"],
-            "enum": ["tcp", "sctp", null]
-          },
-          "address": {
-            "type": ["string", "null"],
-            "minLength": 1,
-            "maxLength": 1048576
-          },
-          "addresses": {
-            "type": ["array", "null"],
-            "items": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 1048576
-            },
-            "maxItems": 2
-          },
-          "port": {
-            "type": ["integer", "null"],
-            "minimum": 1,
-            "maximum": 65535
-          },
-          "local_address": {
-            "type": ["string", "null"],
-            "minLength": 1,
-            "maxLength": 1048576
-          },
-          "local_addresses": {
-            "type": ["array", "null"],
-            "items": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 1048576
-            },
-            "maxItems": 2
-          },
-          "local_port": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 65535
-          },
-          "bind_device": {
-            "type": ["string", "null"],
-            "minLength": 1,
-            "maxLength": 15
-          },
-          "sctp_parameters": {
-            "type": ["string", "null"],
-            "minLength": 1,
-            "maxLength": 1048576
-          },
-          "diameter_timer_set": {
-            "type": ["string", "null"],
-            "minLength": 1,
-            "maxLength": 128
-          }
-        },
-        "additionalProperties": false
-      },
-      "PeerView": {
+      "AlarmHistoryGap": {
         "type": "object",
         "properties": {
-          "configured": {
-            "$ref": "#/components/schemas/Peer"
-          },
-          "administrative_state": {
-            "enum": [
-              "enabled",
-              "disabled"
-            ]
-          },
-          "state": {
-            "enum": [
-              "connected",
-              "disconnected",
-              "connecting",
-              "closing"
-            ]
-          },
-          "negotiated_applications": {
-            "description": "Application-Ids from the CER/CEA exchange of a connected peer (RFC 6733 section 5.3). Present only when state is connected. Relay (4294967295) on either side makes common equal to the other side's list.",
-            "type": "object",
-            "properties": {
-              "local": {
-                "type": "array",
-                "uniqueItems": true,
-                "items": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 4294967295
-                }
-              },
-              "remote": {
-                "type": "array",
-                "uniqueItems": true,
-                "items": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 4294967295
-                }
-              },
-              "common": {
-                "type": "array",
-                "uniqueItems": true,
-                "items": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 4294967295
-                }
-              }
-            },
-            "required": [
-              "local",
-              "remote",
-              "common"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "configured",
-          "administrative_state",
-          "state"
-        ],
-        "additionalProperties": false
-      },
-      "PeerPage": {
-        "type": "object",
-        "properties": {
-          "version": {
+          "from_sequence": {
             "type": "integer",
             "minimum": 1
           },
+          "until_sequence": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "from_sequence",
+          "until_sequence"
+        ],
+        "additionalProperties": false
+      },
+      "AlarmHistoryPage": {
+        "type": "object",
+        "properties": {
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/PeerView"
+              "$ref": "#/components/schemas/AlarmHistoryRecord"
+            },
+            "maxItems": 100
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 4096
+          },
+          "history_incomplete": {
+            "type": "boolean"
+          },
+          "gaps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AlarmHistoryGap"
+            },
+            "maxItems": 1000
+          },
+          "gaps_truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "history_incomplete",
+          "gaps",
+          "gaps_truncated"
+        ],
+        "additionalProperties": false
+      },
+      "AlarmHistoryRecord": {
+        "type": "object",
+        "properties": {
+          "transition": {
+            "type": "string",
+            "enum": [
+              "raised",
+              "changed",
+              "cleared",
+              "acknowledged"
+            ]
+          },
+          "alarm": {
+            "$ref": "#/components/schemas/AlarmHistoryAlarm"
+          }
+        },
+        "required": [
+          "transition",
+          "alarm"
+        ],
+        "additionalProperties": false
+      },
+      "AlarmPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Alarm"
             },
             "maxItems": 100
           },
@@ -3030,13 +4415,27 @@
           }
         },
         "required": [
-          "version",
           "items",
           "next_cursor"
         ],
         "additionalProperties": false
       },
-      "Route": {
+      "ApplicationId": {
+        "oneOf": [
+          {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          }
+        ],
+        "description": "Unsigned ID, decimal string or case-insensitive registered application alias. Native validation resolves names and checks the numeric range. Configuration reads present registered aliases; unknown numeric IDs remain numeric."
+      },
+      "ApplicationRole": {
         "type": "object",
         "properties": {
           "realm": {
@@ -3047,75 +4446,549 @@
           "application_id": {
             "$ref": "#/components/schemas/ApplicationId"
           },
-          "action": {
+          "role": {
             "enum": [
-              "relay"
+              "relay",
+              "proxy"
+            ]
+          }
+        },
+        "required": [
+          "realm",
+          "application_id",
+          "role"
+        ],
+        "additionalProperties": false
+      },
+      "AuditEvent": {
+        "type": "object",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "x-max-bytes": 128
+          },
+          "operation_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "x-max-bytes": 128
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "actor_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 128,
+            "x-max-bytes": 128
+          },
+          "role": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "viewer",
+              "operator",
+              "administrator",
+              null
             ]
           },
-          "peer_id": {
+          "operation": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "configuration_version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "stage": {
+            "enum": [
+              "intent",
+              "outcome",
+              "reconciliation"
+            ]
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "success",
+              "failed",
+              "denied",
+              "uncertain",
+              "pending"
+            ]
+          }
+        },
+        "required": [
+          "event_id",
+          "operation_id",
+          "timestamp",
+          "actor_id",
+          "role",
+          "operation",
+          "configuration_version",
+          "stage",
+          "result"
+        ],
+        "additionalProperties": false
+      },
+      "AuditPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditEvent"
+            },
+            "maxItems": 100
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "additionalProperties": false
+      },
+      "Backend": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "x-max-bytes": 128
+          },
+          "module": {
             "type": "string",
             "minLength": 1,
             "maxLength": 1048576
           },
-          "peers": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "peer_id": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 1048576
-                },
-                "priority": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 65535
-                },
-                "weight": {
-                  "type": "integer",
-                  "minimum": 1,
-                  "maximum": 1000
-                }
-              },
-              "required": [
-                "peer_id"
-              ],
-              "additionalProperties": false
-            },
-            "maxItems": 4
+          "local_identity": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
           },
-          "timeout_ms": {
+          "applications": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/components/schemas/ApplicationId"
+            }
+          },
+          "answer_timeout_ms": {
             "type": "integer",
             "minimum": 100,
             "maximum": 5000
           },
-          "failover": {
-            "type": "object",
-            "properties": {
-              "on_timeout": {
-                "type": "boolean"
-              },
-              "result_codes": {
-                "type": "array",
-                "items": {
-                  "type": "integer",
-                  "minimum": 3000,
-                  "maximum": 5999
-                },
-                "maxItems": 3000
-              }
-            },
-            "required": [],
-            "additionalProperties": false
+          "duplicate_handling": {
+            "type": "boolean"
           },
-          "match": {
-            "$ref": "#/components/schemas/JsonValue"
+          "duplicate_window_ms": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 240000
+          },
+          "application_duplicate_detection": {
+            "type": "boolean"
+          },
+          "alarm_raise_count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000
+          },
+          "alarm_clear_count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 99999
+          },
+          "alarm_window_ms": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 86400000
           }
         },
         "required": [
-          "realm"
+          "id",
+          "module",
+          "local_identity",
+          "applications"
         ],
+        "additionalProperties": false
+      },
+      "Backup": {
+        "type": "object",
+        "properties": {
+          "backup_id": {
+            "type": "string",
+            "minLength": 32,
+            "maxLength": 32,
+            "pattern": "^[0-9a-f]{32}$",
+            "x-max-bytes": 32
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "configuration_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "verified": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "backup_id",
+          "created_at",
+          "configuration_version",
+          "verified"
+        ],
+        "additionalProperties": false
+      },
+      "BackupCreated": {
+        "type": "object",
+        "properties": {
+          "operation_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "x-max-bytes": 128
+          },
+          "backup": {
+            "$ref": "#/components/schemas/Backup"
+          }
+        },
+        "required": [
+          "operation_id",
+          "backup"
+        ],
+        "additionalProperties": false
+      },
+      "BackupPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Backup"
+            },
+            "maxItems": 100
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 32
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "additionalProperties": false
+      },
+      "Bindings": {
+        "type": "object",
+        "properties": {
+          "backends": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Backend"
+            }
+          }
+        },
+        "required": [
+          "backends"
+        ],
+        "additionalProperties": false
+      },
+      "CaptureRequest": {
+        "type": "object",
+        "properties": {
+          "peer_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "x-max-bytes": 128
+          },
+          "masking_mode": {
+            "type": "string",
+            "enum": [
+              "masked",
+              "unmasked_subscriber_ids"
+            ]
+          },
+          "duration_ms": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 300000,
+            "description": "Required for unmasked capture; valid range 1000\u2013300000 ms. Optional for masked capture."
+          }
+        },
+        "required": [
+          "peer_id",
+          "masking_mode"
+        ],
+        "additionalProperties": false
+      },
+      "CaptureStarted": {
+        "type": "object",
+        "properties": {
+          "capture_id": {
+            "type": "string",
+            "minLength": 32,
+            "maxLength": 32,
+            "pattern": "^[0-9a-f]{32}$",
+            "x-max-bytes": 32
+          },
+          "expires_at_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "masking_mode": {
+            "type": "string",
+            "enum": [
+              "masked",
+              "unmasked_subscriber_ids"
+            ]
+          },
+          "operation_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "x-max-bytes": 128
+          }
+        },
+        "required": [
+          "capture_id",
+          "expires_at_ms",
+          "masking_mode",
+          "operation_id"
+        ],
+        "additionalProperties": false
+      },
+      "CaptureStopped": {
+        "type": "object",
+        "properties": {
+          "capture_id": {
+            "type": "string",
+            "minLength": 32,
+            "maxLength": 32,
+            "pattern": "^[0-9a-f]{32}$",
+            "x-max-bytes": 32
+          },
+          "peer_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "x-max-bytes": 128
+          },
+          "state": {
+            "const": "stopped"
+          },
+          "bytes_written": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "operation_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "x-max-bytes": 128
+          }
+        },
+        "required": [
+          "capture_id",
+          "peer_id",
+          "state",
+          "bytes_written",
+          "operation_id"
+        ],
+        "additionalProperties": false
+      },
+      "ChangeResult": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "const": "applied"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "persisted": {
+            "type": "boolean"
+          },
+          "rollback_source": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "operation_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "x-max-bytes": 128
+          }
+        },
+        "required": [
+          "outcome",
+          "version",
+          "persisted",
+          "operation_id"
+        ],
+        "additionalProperties": false
+      },
+      "CommandCode": {
+        "oneOf": [
+          {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 16777215
+          },
+          {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          }
+        ],
+        "description": "Unsigned code, decimal string or case-insensitive dictionary request/answer name. Native validation resolves names in the application context and rejects unknown or ambiguous scopes."
+      },
+      "CommandPermission": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/CommandCode"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "application_id": {
+                "$ref": "#/components/schemas/ApplicationId"
+              },
+              "command_code": {
+                "$ref": "#/components/schemas/CommandCode"
+              }
+            },
+            "required": [
+              "application_id",
+              "command_code"
+            ],
+            "additionalProperties": false
+          }
+        ],
+        "description": "Named commands are application-scoped and reads present explicit named scope objects. Legacy numeric commands remain unscoped and numeric on round-trip."
+      },
+      "Configuration": {
+        "type": "object",
+        "properties": {
+          "schema_version": {
+            "type": "integer",
+            "const": 1
+          },
+          "peers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Peer"
+            }
+          },
+          "routes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Route"
+            }
+          },
+          "default_route": {
+            "$ref": "#/components/schemas/DefaultRoute"
+          },
+          "partners": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Partner"
+            }
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApplicationRole"
+            }
+          },
+          "backends": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Backend"
+            }
+          },
+          "sctp_parameter_sets": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            }
+          },
+          "diameter_timer_sets": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            }
+          }
+        },
+        "required": [
+          "schema_version",
+          "peers"
+        ],
+        "additionalProperties": false,
+        "description": "Complete public operational configuration, excluding bootstrap settings, credentials and publication metadata. GET bodies can be reused with PUT or POST. Omitted optional fields reset to native defaults; omitting default_route removes it. Current credential authority is preserved inside the manager."
+      },
+      "ConfigurationMergePatch": {
+        "type": "object",
+        "description": "RFC 7396 JSON Merge Patch of public operational configuration. Objects merge recursively, arrays replace in full and null removes a member. Native validation applies to the complete result. schema_version and peers cannot be removed. Credential and bootstrap fields are forbidden. Removing screening settings may activate permissive native defaults.",
+        "properties": {
+          "schema_version": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "peers": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "routes": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "default_route": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "partners": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "roles": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "backends": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "sctp_parameter_sets": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "diameter_timer_sets": {
+            "$ref": "#/components/schemas/JsonValue"
+          }
+        },
         "additionalProperties": false
       },
       "DefaultRoute": {
@@ -3181,61 +5054,150 @@
         "required": [],
         "additionalProperties": false
       },
-      "Routing": {
+      "DisabledPeer": {
+        "description": "Complete creation body. Administrative state must be explicitly disabled; native omission defaults do not apply to peer creation.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Peer"
+          },
+          {
+            "type": "object",
+            "required": [
+              "administrative_state"
+            ],
+            "properties": {
+              "administrative_state": {
+                "type": "string",
+                "enum": [
+                  "disabled"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "Health": {
+        "description": "Authenticated native lifecycle state query. HTTP 200 preserves not_ready in the body; HTTP 503 means lifecycle state is unavailable. Neither route changes core readiness or depends on remote peers.",
         "type": "object",
-        "description": "Omitting default_route preserves it; setting default_route to null removes it.",
         "properties": {
-          "routes": {
+          "liveness": {
+            "const": "alive"
+          },
+          "readiness": {
+            "enum": [
+              "ready",
+              "not_ready"
+            ]
+          },
+          "phase": {
+            "enum": [
+              "starting",
+              "ready",
+              "stopping",
+              "stopped"
+            ]
+          },
+          "reasons": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/Route"
-            }
-          },
-          "default_route": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/DefaultRoute"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Omission preserves the configured default route; null removes it."
+              "enum": [
+                "startup_in_progress",
+                "shutting_down",
+                "startup_failed"
+              ]
+            },
+            "maxItems": 3
           }
         },
         "required": [
-          "routes"
+          "liveness",
+          "readiness",
+          "phase",
+          "reasons"
         ],
         "additionalProperties": false
       },
-      "ApplicationId": {
-        "oneOf": [
-          {"type": "integer", "minimum": 0, "maximum": 4294967295},
-          {"type": "string", "minLength": 1, "maxLength": 1024}
+      "IssuedToken": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "const": "applied"
+          },
+          "persisted": {
+            "type": "boolean"
+          },
+          "operation_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "x-max-bytes": 128
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "token_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "x-max-bytes": 128
+          },
+          "user_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "x-max-bytes": 128
+          },
+          "token": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "description": "One-time administrator-only TLS issuance delivery. Never persisted, logged, audited or printed by the CLI; CLI writes exclusively to a new mode-0600 file."
+          }
+        },
+        "required": [
+          "operation_id",
+          "version",
+          "token_id",
+          "user_id",
+          "token",
+          "outcome",
+          "persisted"
         ],
-        "description": "Unsigned ID, decimal string or case-insensitive registered application alias. Native validation resolves names and checks the numeric range. Configuration reads present registered aliases; unknown numeric IDs remain numeric."
+        "additionalProperties": false
       },
-      "CommandCode": {
+      "JsonValue": {
+        "description": "JSON-only core-owned fields; parser depth <=32 and total request/result <=1048576 bytes. The configuration manager remains the authoritative field and semantic validator.",
         "oneOf": [
-          {"type": "integer", "minimum": 0, "maximum": 16777215},
-          {"type": "string", "minLength": 1, "maxLength": 1024}
-        ],
-        "description": "Unsigned code, decimal string or case-insensitive dictionary request/answer name. Native validation resolves names in the application context and rejects unknown or ambiguous scopes."
-      },
-      "CommandPermission": {
-        "oneOf": [
-          {"$ref": "#/components/schemas/CommandCode"},
+          {
+            "type": [
+              "null",
+              "boolean",
+              "number"
+            ]
+          },
+          {
+            "type": "string",
+            "maxLength": 1048576
+          },
+          {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JsonValue"
+            }
+          },
           {
             "type": "object",
-            "properties": {
-              "application_id": {"$ref": "#/components/schemas/ApplicationId"},
-              "command_code": {"$ref": "#/components/schemas/CommandCode"}
-            },
-            "required": ["application_id", "command_code"],
-            "additionalProperties": false
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            }
           }
-        ],
-        "description": "Named commands are application-scoped and reads present explicit named scope objects. Legacy numeric commands remain unscoped and numeric on round-trip."
+        ]
+      },
+      "ManagementId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128,
+        "x-max-bytes": 128
       },
       "Partner": {
         "type": "object",
@@ -3394,400 +5356,510 @@
         },
         "additionalProperties": false
       },
-      "ApplicationRole": {
-        "type": "object",
-        "properties": {
-          "realm": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 255
-          },
-          "application_id": {
-            "$ref": "#/components/schemas/ApplicationId"
-          },
-          "role": {
-            "enum": [
-              "relay",
-              "proxy"
-            ]
-          }
-        },
-        "required": [
-          "realm",
-          "application_id",
-          "role"
-        ],
-        "additionalProperties": false
-      },
-      "Screening": {
-        "type": "object",
-        "properties": {
-          "partners": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Partner"
-            }
-          },
-          "roles": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ApplicationRole"
-            }
-          }
-        },
-        "required": [
-          "partners",
-          "roles"
-        ],
-        "additionalProperties": false
-      },
-      "Backend": {
+      "Peer": {
         "type": "object",
         "properties": {
           "id": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 128,
-            "x-max-bytes": 128
+            "maxLength": 1048576
           },
-          "module": {
+          "diameter_host": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 1048576
+            "maxLength": 255
+          },
+          "diameter_realm": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
           },
           "local_identity": {
             "type": "string",
             "minLength": 1,
             "maxLength": 255
           },
-          "applications": {
+          "direction": {
+            "enum": [
+              "inbound",
+              "outbound"
+            ]
+          },
+          "transport": {
+            "enum": [
+              "tcp",
+              "sctp"
+            ],
+            "default": "tcp"
+          },
+          "address": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1048576
+          },
+          "local_address": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1048576
+          },
+          "addresses": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1048576
+            },
+            "maxItems": 2
+          },
+          "local_addresses": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1048576
+            },
+            "maxItems": 2
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "local_port": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 65535
+          },
+          "bind_device": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 15
+          },
+          "sctp_parameters": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1048576
+          },
+          "diameter_timer_set": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "validation_mode": {
+            "enum": [
+              "strict",
+              "non_strict"
+            ],
+            "default": "strict"
+          },
+          "s6a_node_type": {
+            "enum": [
+              "mme",
+              "sgsn",
+              "combined"
+            ]
+          },
+          "cx_transit": {
+            "type": "boolean"
+          },
+          "transit_agent": {
+            "type": "boolean"
+          },
+          "advertised_applications": {
             "type": "array",
             "minItems": 1,
             "uniqueItems": true,
             "items": {
-              "$ref": "#/components/schemas/ApplicationId"
+              "oneOf": [
+                {
+                  "enum": [
+                    16777216,
+                    16777217,
+                    16777251,
+                    16777252
+                  ]
+                },
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
+                }
+              ]
             }
           },
-          "answer_timeout_ms": {
-            "type": "integer",
-            "minimum": 100,
-            "maximum": 5000
-          },
-          "duplicate_handling": {
-            "type": "boolean"
-          },
-          "duplicate_window_ms": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 240000
-          },
-          "application_duplicate_detection": {
-            "type": "boolean"
-          },
-          "alarm_raise_count": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 100000
-          },
-          "alarm_clear_count": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 99999
-          },
-          "alarm_window_ms": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 86400000
+          "administrative_state": {
+            "type": "string",
+            "enum": [
+              "enabled",
+              "disabled"
+            ],
+            "default": "enabled",
+            "description": "Administrative state in public peer configuration. Replaces the obsolete enabled boolean; the core retains its native boolean representation."
           }
         },
         "required": [
           "id",
-          "module",
-          "local_identity",
-          "applications"
+          "diameter_host",
+          "diameter_realm",
+          "direction",
+          "local_port"
         ],
-        "additionalProperties": false
-      },
-      "Bindings": {
-        "type": "object",
-        "properties": {
-          "backends": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Backend"
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "direction": {
+                  "const": "inbound"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "local_port": {
+                  "minimum": 1
+                }
+              },
+              "not": {
+                "required": [
+                  "port"
+                ]
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "direction": {
+                  "const": "outbound"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "port"
+              ]
             }
           }
-        },
-        "required": [
-          "backends"
         ],
         "additionalProperties": false
       },
-      "ChangeResult": {
+      "PeerConfigurations": {
         "type": "object",
         "properties": {
-          "outcome": {
-            "const": "applied"
-          },
-          "version": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "persisted": {
-            "type": "boolean"
-          },
-          "rollback_source": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "operation_id": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "x-max-bytes": 128
-          }
-        },
-        "required": [
-          "outcome",
-          "version",
-          "persisted",
-          "operation_id"
-        ],
-        "additionalProperties": false
-      },
-      "Health": {
-        "description": "Authenticated native lifecycle state query. HTTP 200 preserves not_ready in the body; HTTP 503 means lifecycle state is unavailable. Neither route changes core readiness or depends on remote peers.",
-        "type": "object",
-        "properties": {
-          "liveness": {
-            "const": "alive"
-          },
-          "readiness": {
-            "enum": [
-              "ready",
-              "not_ready"
-            ]
-          },
-          "phase": {
-            "enum": [
-              "starting",
-              "ready",
-              "stopping",
-              "stopped"
-            ]
-          },
-          "reasons": {
-            "type": "array",
-            "items": {
-              "enum": [
-                "startup_in_progress",
-                "shutting_down",
-                "startup_failed"
-              ]
-            },
-            "maxItems": 3
-          }
-        },
-        "required": [
-          "liveness",
-          "readiness",
-          "phase",
-          "reasons"
-        ],
-        "additionalProperties": false
-      },
-      "VersionSummary": {
-        "type": "object",
-        "properties": {
-          "version": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "active": {
-            "type": "boolean"
-          },
-          "persisted": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "version",
-          "active"
-        ],
-        "additionalProperties": false
-      },
-      "Versions": {
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/VersionSummary"
-            },
-            "maxItems": 100
-          },
-          "active_version": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "next_cursor": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 4096
-          }
-        },
-        "required": [
-          "items",
-          "active_version",
-          "next_cursor"
-        ],
-        "additionalProperties": false
-      },
-      "Configuration": {
-        "type": "object",
-        "properties": {
-          "schema_version": {
-            "type": "integer",
-            "minimum": 1
-          },
           "peers": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Peer"
             }
-          },
-          "routes": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Route"
-            }
-          },
-          "default_route": {
-            "$ref": "#/components/schemas/DefaultRoute"
-          },
-          "partners": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Partner"
-            }
-          },
-          "roles": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ApplicationRole"
-            }
-          },
-          "backends": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Backend"
-            }
-          },
-          "sctp_parameter_sets": {
-            "type": "object",
-            "additionalProperties": {
-              "$ref": "#/components/schemas/JsonValue"
-            }
           }
         },
         "required": [
-          "schema_version",
           "peers"
         ],
         "additionalProperties": false
       },
-      "VersionView": {
+      "PeerMergePatch": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1048576
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "diameter_host": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "diameter_realm": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "local_identity": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "direction": {
+            "anyOf": [
+              {
+                "enum": [
+                  "inbound",
+                  "outbound"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "transport": {
+            "anyOf": [
+              {
+                "enum": [
+                  "tcp",
+                  "sctp"
+                ],
+                "default": "tcp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1048576
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "local_address": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1048576
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "addresses": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1048576
+                },
+                "maxItems": 2
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "local_addresses": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1048576
+                },
+                "maxItems": 2
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "port": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65535
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "local_port": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 65535
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "bind_device": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 15
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sctp_parameters": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1048576
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "diameter_timer_set": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "validation_mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "strict",
+                  "non_strict"
+                ],
+                "default": "strict"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "s6a_node_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "mme",
+                  "sgsn",
+                  "combined"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cx_transit": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "transit_agent": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "advertised_applications": {
+            "anyOf": [
+              {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {
+                  "oneOf": [
+                    {
+                      "enum": [
+                        16777216,
+                        16777217,
+                        16777251,
+                        16777252
+                      ]
+                    },
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1024
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "administrative_state": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "enabled",
+                  "disabled"
+                ],
+                "default": "enabled",
+                "description": "Administrative state in public peer configuration. Replaces the obsolete enabled boolean; the core retains its native boolean representation."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "description": "RFC 7396 peer patch. The ID cannot change or be removed. Null removes a member; required fields must remain valid."
+      },
+      "PeerPage": {
         "type": "object",
         "properties": {
           "version": {
             "type": "integer",
             "minimum": 1
           },
-          "configuration": {
-            "$ref": "#/components/schemas/Configuration"
-          }
-        },
-        "required": [
-          "version",
-          "configuration"
-        ],
-        "additionalProperties": false
-      },
-      "Alarm": {
-        "type": "object",
-        "properties": {
-          "alarm_id": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "x-max-bytes": 128
-          },
-          "alarm_type": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 1048576
-          },
-          "managed_object": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 1048576
-          },
-          "severity": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 1048576
-          },
-          "event_type": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 1048576
-          },
-          "probable_cause": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 1048576
-          },
-          "specific_problem": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 1048576
-          },
-          "raised_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "changed_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "acknowledged": {
-            "type": "boolean"
-          },
-          "acknowledged_by": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "x-max-bytes": 128
-          }
-        },
-        "required": [
-          "alarm_id",
-          "alarm_type",
-          "managed_object",
-          "severity",
-          "acknowledged"
-        ],
-        "additionalProperties": false
-      },
-      "AlarmPage": {
-        "type": "object",
-        "properties": {
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/Alarm"
+              "$ref": "#/components/schemas/PeerView"
             },
             "maxItems": 100
           },
@@ -3800,160 +5872,122 @@
           }
         },
         "required": [
+          "version",
           "items",
           "next_cursor"
         ],
         "additionalProperties": false
       },
-      "AlarmHistoryPage": {
+      "PeerView": {
         "type": "object",
         "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AlarmHistoryRecord"
-            },
-            "maxItems": 100
+          "configured": {
+            "$ref": "#/components/schemas/Peer"
           },
-          "next_cursor": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 4096
-          },
-          "history_incomplete": {
-            "type": "boolean"
-          },
-          "gaps": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AlarmHistoryGap"
-            },
-            "maxItems": 1000
-          },
-          "gaps_truncated": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "items",
-          "next_cursor",
-          "history_incomplete",
-          "gaps",
-          "gaps_truncated"
-        ],
-        "additionalProperties": false
-      },
-      "AlarmHistoryRecord": {
-        "type": "object",
-        "properties": {
-          "transition": {
-            "type": "string",
+          "administrative_state": {
             "enum": [
-              "raised",
-              "changed",
-              "cleared",
-              "acknowledged"
+              "enabled",
+              "disabled"
             ]
           },
-          "alarm": {
-            "$ref": "#/components/schemas/AlarmHistoryAlarm"
-          }
-        },
-        "required": [
-          "transition",
-          "alarm"
-        ],
-        "additionalProperties": false
-      },
-      "AlarmHistoryAlarm": {
-        "type": "object",
-        "properties": {
-          "alarm_id": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "x-max-bytes": 128
+          "state": {
+            "enum": [
+              "connected",
+              "disconnected",
+              "connecting",
+              "closing"
+            ]
           },
-          "alarm_type": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 1048576
-          },
-          "managed_object": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 1048576
-          },
-          "severity": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 1048576
-          },
-          "event_type": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 1048576
-          },
-          "probable_cause": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 1048576
-          },
-          "specific_problem": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 1048576
-          },
-          "raised_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "changed_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "cleared_at": {
-            "type": [
-              "string",
-              "null"
+          "negotiated_applications": {
+            "description": "Application-Ids from the CER/CEA exchange of a connected peer (RFC 6733 section 5.3). Known IDs are shown as names and unknown IDs as integers. Present only when state is connected. Relay on either side makes common equal to the other side's list.",
+            "type": "object",
+            "properties": {
+              "local": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": {
+                  "$ref": "#/components/schemas/ApplicationId"
+                }
+              },
+              "remote": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": {
+                  "$ref": "#/components/schemas/ApplicationId"
+                }
+              },
+              "common": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": {
+                  "$ref": "#/components/schemas/ApplicationId"
+                }
+              }
+            },
+            "required": [
+              "local",
+              "remote",
+              "common"
             ],
-            "format": "date-time"
+            "additionalProperties": false
           }
         },
         "required": [
-          "alarm_id",
-          "alarm_type",
-          "managed_object",
-          "severity",
-          "raised_at",
-          "changed_at",
-          "cleared_at"
+          "configured",
+          "administrative_state",
+          "state"
         ],
         "additionalProperties": false
       },
-      "AlarmHistoryGap": {
+      "Problem": {
         "type": "object",
+        "required": [
+          "type",
+          "title",
+          "status"
+        ],
         "properties": {
-          "from_sequence": {
-            "type": "integer",
-            "minimum": 1
+          "type": {
+            "type": "string",
+            "format": "uri-reference"
           },
-          "until_sequence": {
+          "title": {
+            "type": "string"
+          },
+          "status": {
             "type": "integer",
-            "minimum": 1
-          }
-        },
-        "required": [
-          "from_sequence",
-          "until_sequence"
-        ],
-        "additionalProperties": false
-      },
-      "ActionResult": {
-        "type": "object",
-        "properties": {
+            "minimum": 400,
+            "maximum": 599
+          },
+          "detail": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "instance": {
+            "type": "string",
+            "format": "uri-reference"
+          },
+          "code": {
+            "enum": [
+              "authentication_failed",
+              "authorization_denied",
+              "invalid_input",
+              "incompatible_state",
+              "invalid_backup",
+              "precondition_required",
+              "stale_configuration_version",
+              "restart_required",
+              "core_unavailable",
+              "audit_unavailable",
+              "unsupported_capability",
+              "operation_failed",
+              "operation_uncertain",
+              "not_found",
+              "body_too_large",
+              "result_too_large",
+              "management_foundation_not_ready"
+            ]
+          },
           "operation_id": {
             "type": "string",
             "minLength": 1,
@@ -3961,190 +5995,49 @@
             "x-max-bytes": 128
           },
           "outcome": {
-            "const": "completed"
-          }
-        },
-        "required": [
-          "operation_id",
-          "outcome"
-        ],
-        "additionalProperties": false
-      },
-      "CaptureRequest": {
-        "type": "object",
-        "properties": {
-          "peer_id": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "x-max-bytes": 128
-          },
-          "masking_mode": {
-            "type": "string",
             "enum": [
-              "masked",
-              "unmasked_subscriber_ids"
+              "not_applied",
+              "applied",
+              "pending",
+              "uncertain"
             ]
           },
-          "duration_ms": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 300000,
-            "description": "Required for unmasked capture; valid range 1000–300000 ms. Optional for masked capture."
-          }
-        },
-        "required": [
-          "peer_id",
-          "masking_mode"
-        ],
-        "additionalProperties": false
-      },
-      "CaptureStarted": {
-        "type": "object",
-        "properties": {
-          "capture_id": {
-            "type": "string",
-            "minLength": 32,
-            "maxLength": 32,
-            "pattern": "^[0-9a-f]{32}$",
-            "x-max-bytes": 32
-          },
-          "expires_at_ms": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "masking_mode": {
-            "type": "string",
-            "enum": [
-              "masked",
-              "unmasked_subscriber_ids"
-            ]
-          },
-          "operation_id": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "x-max-bytes": 128
-          }
-        },
-        "required": [
-          "capture_id",
-          "expires_at_ms",
-          "masking_mode",
-          "operation_id"
-        ],
-        "additionalProperties": false
-      },
-      "CaptureStopped": {
-        "type": "object",
-        "properties": {
-          "capture_id": {
-            "type": "string",
-            "minLength": 32,
-            "maxLength": 32,
-            "pattern": "^[0-9a-f]{32}$",
-            "x-max-bytes": 32
-          },
-          "peer_id": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "x-max-bytes": 128
-          },
-          "state": {
-            "const": "stopped"
-          },
-          "bytes_written": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "operation_id": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "x-max-bytes": 128
-          }
-        },
-        "required": [
-          "capture_id",
-          "peer_id",
-          "state",
-          "bytes_written",
-          "operation_id"
-        ],
-        "additionalProperties": false
-      },
-      "Backup": {
-        "type": "object",
-        "properties": {
-          "backup_id": {
-            "type": "string",
-            "minLength": 32,
-            "maxLength": 32,
-            "pattern": "^[0-9a-f]{32}$",
-            "x-max-bytes": 32
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "configuration_version": {
+          "current_version": {
             "type": "integer",
             "minimum": 1
           },
-          "verified": {
+          "restart_required": {
             "type": "boolean"
-          }
-        },
-        "required": [
-          "backup_id",
-          "created_at",
-          "configuration_version",
-          "verified"
-        ],
-        "additionalProperties": false
-      },
-      "BackupPage": {
-        "type": "object",
-        "properties": {
-          "items": {
+          },
+          "reasons": {
             "type": "array",
+            "description": "Complete configuration validation labels and optional indexes, never rejected values or payloads. Subject to the total response byte limit; oversized diagnostics return an explicit failure, not a truncated list.",
             "items": {
-              "$ref": "#/components/schemas/Backup"
-            },
-            "maxItems": 100
-          },
-          "next_cursor": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 32
+              "type": "object",
+              "required": [
+                "field",
+                "reason"
+              ],
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]*$",
+                  "maxLength": 128
+                },
+                "reason": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]*$",
+                  "maxLength": 128
+                },
+                "index": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false
+            }
           }
         },
-        "required": [
-          "items",
-          "next_cursor"
-        ],
-        "additionalProperties": false
-      },
-      "BackupCreated": {
-        "type": "object",
-        "properties": {
-          "operation_id": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "x-max-bytes": 128
-          },
-          "backup": {
-            "$ref": "#/components/schemas/Backup"
-          }
-        },
-        "required": [
-          "operation_id",
-          "backup"
-        ],
         "additionalProperties": false
       },
       "RestoreResult": {
@@ -4175,6 +6068,190 @@
           "backup_id",
           "outcome",
           "restart_required"
+        ],
+        "additionalProperties": false
+      },
+      "Route": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "x-max-bytes": 4096,
+            "pattern": "^[^\\u0000]+$",
+            "description": "Stable route identifier; legacy routes may omit it until migrated."
+          },
+          "realm": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "application_id": {
+            "$ref": "#/components/schemas/ApplicationId"
+          },
+          "action": {
+            "enum": [
+              "relay"
+            ]
+          },
+          "peer_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1048576
+          },
+          "peers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "peer_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1048576
+                },
+                "priority": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 65535
+                },
+                "weight": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000
+                }
+              },
+              "required": [
+                "peer_id"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 4
+          },
+          "timeout_ms": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 5000
+          },
+          "failover": {
+            "type": "object",
+            "properties": {
+              "on_timeout": {
+                "type": "boolean"
+              },
+              "result_codes": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 3000,
+                  "maximum": 5999
+                },
+                "maxItems": 3000
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          },
+          "match": {
+            "$ref": "#/components/schemas/JsonValue"
+          }
+        },
+        "required": [
+          "realm"
+        ],
+        "additionalProperties": false
+      },
+      "Routing": {
+        "type": "object",
+        "description": "Omitting default_route preserves it; setting default_route to null removes it.",
+        "properties": {
+          "routes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Route"
+            }
+          },
+          "default_route": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DefaultRoute"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Omission preserves the configured default route; null removes it."
+          }
+        },
+        "required": [
+          "routes"
+        ],
+        "additionalProperties": false
+      },
+      "Screening": {
+        "type": "object",
+        "properties": {
+          "partners": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Partner"
+            }
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApplicationRole"
+            }
+          }
+        },
+        "required": [
+          "partners",
+          "roles"
+        ],
+        "additionalProperties": false
+      },
+      "ScreeningPartners": {
+        "type": "object",
+        "properties": {
+          "partners": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Partner"
+            }
+          }
+        },
+        "required": [
+          "partners"
+        ],
+        "additionalProperties": false
+      },
+      "ScreeningRoleUpdate": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "enum": [
+              "relay",
+              "proxy"
+            ]
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "additionalProperties": false
+      },
+      "ScreeningRoles": {
+        "type": "object",
+        "properties": {
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApplicationRole"
+            }
+          }
+        },
+        "required": [
+          "roles"
         ],
         "additionalProperties": false
       },
@@ -4235,134 +6312,60 @@
         ],
         "additionalProperties": false
       },
-      "IssuedToken": {
+      "Version": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "VersionSummary": {
         "type": "object",
         "properties": {
-          "outcome": {
-            "const": "applied"
-          },
-          "persisted": {
-            "type": "boolean"
-          },
-          "operation_id": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "x-max-bytes": 128
-          },
           "version": {
             "type": "integer",
             "minimum": 1
           },
-          "token_id": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "x-max-bytes": 128
+          "active": {
+            "type": "boolean"
           },
-          "user_id": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "x-max-bytes": 128
-          },
-          "token": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9_-]{43}$",
-            "description": "One-time administrator-only TLS issuance delivery. Never persisted, logged, audited or printed by the CLI; CLI writes exclusively to a new mode-0600 file."
+          "persisted": {
+            "type": "boolean"
           }
         },
         "required": [
-          "operation_id",
           "version",
-          "token_id",
-          "user_id",
-          "token",
-          "outcome",
-          "persisted"
+          "active"
         ],
         "additionalProperties": false
       },
-      "AuditEvent": {
+      "VersionView": {
         "type": "object",
         "properties": {
-          "event_id": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "x-max-bytes": 128
-          },
-          "operation_id": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "x-max-bytes": 128
-          },
-          "timestamp": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "actor_id": {
-            "type": ["string", "null"],
-            "minLength": 1,
-            "maxLength": 128,
-            "x-max-bytes": 128
-          },
-          "role": {
-            "type": ["string", "null"],
-            "enum": [
-              "viewer",
-              "operator",
-              "administrator",
-              null
-            ]
-          },
-          "operation": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128
-          },
-          "configuration_version": {
-            "type": [
-              "integer",
-              "null"
-            ],
+          "version": {
+            "type": "integer",
             "minimum": 1
           },
-          "stage": {
-            "enum": [
-              "intent",
-              "outcome",
-              "reconciliation"
-            ]
-          },
-          "result": {
-            "type": "string",
-            "enum": ["success", "failed", "denied", "uncertain", "pending"]
+          "configuration": {
+            "$ref": "#/components/schemas/Configuration"
           }
         },
         "required": [
-          "event_id",
-          "operation_id",
-          "timestamp",
-          "actor_id",
-          "role",
-          "operation",
-          "configuration_version",
-          "stage",
-          "result"
+          "version",
+          "configuration"
         ],
         "additionalProperties": false
       },
-      "AuditPage": {
+      "Versions": {
         "type": "object",
         "properties": {
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/AuditEvent"
+              "$ref": "#/components/schemas/VersionSummary"
             },
             "maxItems": 100
+          },
+          "active_version": {
+            "type": "integer",
+            "minimum": 1
           },
           "next_cursor": {
             "type": [
@@ -4374,6 +6377,7 @@
         },
         "required": [
           "items",
+          "active_version",
           "next_cursor"
         ],
         "additionalProperties": false
