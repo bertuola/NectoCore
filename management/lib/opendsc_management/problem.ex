@@ -51,7 +51,7 @@ defmodule OpenDSC.Management.Problem do
        "The request exceeds the configured byte limit."},
     unsupported_media_type:
       {415, "invalid_input", "Unsupported media type",
-       "An uncompressed application/json body is required."},
+       "An uncompressed body with the operation's required JSON media type is required."},
     invalid_candidate:
       {422, "invalid_input", "Invalid configuration",
        "The core rejected the configuration candidate."},
@@ -192,6 +192,9 @@ defmodule OpenDSC.Management.Problem do
           {:validating, [%{field: :peer, reason: reason}]}
           when reason in [:duplicate_peer, :peer_not_disabled] ->
             {:conflict, fields}
+
+          {:validating, [%{field: :peer, reason: :unknown_peer}]} ->
+            {:not_found, fields}
 
           {:preparing, [%{reason: cold}]}
           when cold in [:cold_backend_change, :cold_identity_change] ->

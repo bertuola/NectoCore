@@ -17,9 +17,11 @@ defmodule OpenDSC.Management.CLICommandsTest do
 
     assert Enum.filter(Enum.frequencies(actual), fn {_, count} -> count > 1 end) |> Map.new() ==
              %{
-               "listPeerStatuses" => 2,
+               "getPeerConfigurations" => 2,
+               "getPeerConfiguration" => 2,
                "getPeerStatus" => 2,
-               "patchPeerConfiguration" => 4
+               "patchPeerConfiguration" => 2,
+               "setPeerAdministrativeState" => 2
              }
 
     for entry <- CLICommands.inventory() do
@@ -30,13 +32,13 @@ defmodule OpenDSC.Management.CLICommandsTest do
   end
 
   test "commands preserve fixed methods, paths, body policies and version semantics" do
-    for command <- [~w(peers list), ~w(peers status)] do
-      assert {:ok, %{method: :get, path: "/v1/peers/status", operation: "listPeerStatuses"}} =
+    for command <- [~w(peers list), ~w(peers configuration)] do
+      assert {:ok, %{method: :get, path: "/v1/peers", operation: "getPeerConfigurations"}} =
                CLICommands.resolve(command)
     end
 
-    for command <- [~w(peers show out), ~w(peers status-one out)] do
-      assert {:ok, %{method: :get, path: "/v1/peers/status/out", operation: "getPeerStatus"}} =
+    for command <- [~w(peers status out), ~w(peers status-one out)] do
+      assert {:ok, %{method: :get, path: "/v1/peers/out/status", operation: "getPeerStatus"}} =
                CLICommands.resolve(command)
     end
 
@@ -46,7 +48,7 @@ defmodule OpenDSC.Management.CLICommandsTest do
     assert {:ok,
             %{
               method: :patch,
-              path: "/v1/peers/configuration/out",
+              path: "/v1/peers/out/status",
               body: %{"administrative_state" => "disabled"},
               versioned: true
             }} = CLICommands.resolve(~w(peers disable out))
@@ -67,8 +69,7 @@ defmodule OpenDSC.Management.CLICommandsTest do
             %{method: :get, path: "/v1/policies/topology-hiding", body: nil, versioned: false}} =
              CLICommands.resolve(~w(topology show))
 
-    assert {:ok,
-            %{method: :patch, path: "/v1/peers/configuration/out", body: :stdin, versioned: true}} =
+    assert {:ok, %{method: :patch, path: "/v1/peers/out", body: :stdin, versioned: true}} =
              CLICommands.resolve(~w(peers update out))
 
     assert {:ok, %{method: :post, path: "/v1/configuration/rollback", body: %{"version" => 12}}} =
@@ -85,7 +86,7 @@ defmodule OpenDSC.Management.CLICommandsTest do
   end
 
   test "dynamic path identifiers cannot inject another route, query or fragment" do
-    assert {:ok, %{path: "/v1/peers/configuration/%2E%2E%2Fother%3Fx%23y"}} =
+    assert {:ok, %{path: "/v1/peers/%2E%2E%2Fother%3Fx%23y"}} =
              CLICommands.resolve(["peers", "remove", "../other?x#y"])
 
     long_peer_id = String.duplicate("p", 129)
@@ -93,12 +94,13 @@ defmodule OpenDSC.Management.CLICommandsTest do
     for command <- ["remove", "enable", "disable"] do
       assert {:ok, %{path: path}} = CLICommands.resolve(["peers", command, long_peer_id])
 
-      segment = String.replace_prefix(path, "/v1/peers/configuration/", "")
+      segment =
+        path |> String.replace_prefix("/v1/peers/", "") |> String.replace_suffix("/status", "")
 
       assert URI.decode(segment) == long_peer_id
     end
 
-    assert {:ok, %{path: "/v1/peers/configuration/" <> _}} =
+    assert {:ok, %{path: "/v1/peers/" <> _}} =
              CLICommands.resolve(["peers", "update", long_peer_id])
 
     assert {:ok, %{path: "/v1/users/%C3%BC", body: %{"role" => "viewer"}}} =

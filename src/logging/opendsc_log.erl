@@ -397,6 +397,7 @@ management_operations() ->
         <<"removeRoute">>,
         <<"migrateRouteIds">>,
         <<"migrateDiameterGlobals">>,
+        <<"resetConfiguration">>,
         <<"clearRoutes">>,
         <<"clearScreeningPolicies">>,
         <<"clearBackendBindings">>,

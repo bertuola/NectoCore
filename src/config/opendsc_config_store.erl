@@ -1004,7 +1004,7 @@ stored_document(Document) ->
     Digest = maps:get(<<"sha256">>, Document, invalid),
     Content = maps:without([<<"history">>, <<"sha256">>], Document),
     case
-        valid_operational_document(Document) andalso
+        (valid_operational_document(Document) orelse valid_legacy_listener_document(Document)) andalso
             maps:get(<<"schema_version">>, Document, undefined) =:= 1 andalso
             is_integer(Version) andalso Version > 0 andalso
             valid_digest(Digest) andalso Digest =:= digest(Content) andalso
@@ -1013,6 +1013,36 @@ stored_document(Document) ->
         true -> ok;
         false -> {error, #{reason => invalid_stored_document}}
     end.
+
+valid_legacy_listener_document(#{<<"global">> := Global} = Document) when is_map(Global) ->
+    Obsolete = [<<"listen_address">>, <<"listen_port">>, <<"sctp_listeners">>],
+    HasObsolete = lists:any(fun(Key) -> maps:is_key(Key, Global) end, Obsolete),
+    ValidAddress =
+        case maps:find(<<"listen_address">>, Global) of
+            error ->
+                true;
+            {ok, Address} when is_binary(Address) ->
+                case inet:parse_address(binary_to_list(Address)) of
+                    {ok, _} -> true;
+                    _ -> false
+                end;
+            _ ->
+                false
+        end,
+    ValidPort =
+        case maps:find(<<"listen_port">>, Global) of
+            error -> true;
+            {ok, Port} -> is_integer(Port) andalso Port >= 1 andalso Port =< 65535
+        end,
+    ValidSctp =
+        case maps:find(<<"sctp_listeners">>, Global) of
+            error -> true;
+            {ok, Listeners} -> opendsc_config_schema:legacy_sctp_listeners(Listeners)
+        end,
+    HasObsolete andalso ValidAddress andalso ValidPort andalso ValidSctp andalso
+        valid_operational_document(Document#{<<"global">> => maps:without(Obsolete, Global)});
+valid_legacy_listener_document(_) ->
+    false.
 
 valid_stored_source(Document) ->
     verify(Document, stored) =:= ok.

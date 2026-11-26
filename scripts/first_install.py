@@ -243,8 +243,7 @@ def seed_document(options, token=None):
         "schema_version": 1,
         "global": {
             "origin_host": options.origin_host, "origin_realm": options.origin_realm,
-            "listen_address": options.diameter_address, "listen_port": options.diameter_port,
-            "sctp_listeners": [], "vendor_id": 10415, "tc_ms": 30000, "tw_ms": 30000,
+            "vendor_id": 10415, "tc_ms": 30000, "tw_ms": 30000,
             "capx_timeout_ms": 5000, "dpa_timeout_ms": 2000,
         },
         "peers": [], "management_users": [],
@@ -361,15 +360,14 @@ def preflight(options, host, paths):
     no_audit_history(host, paths)
     addresses = json.loads(host.run([tool("ip"), "-j", "address", "show"]))
     assigned = {a["local"] for interface in addresses for a in interface.get("addr_info", [])}
-    for address, port in ((options.diameter_address, options.diameter_port),
-                          (options.management_address, options.https_port)):
-        if address not in assigned:
-            raise InstallError(f"Bind address is not assigned to this host: {address}")
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-            try:
-                probe.bind((address, port))
-            except OSError as error:
-                raise InstallError(f"Bind unavailable: {address}:{port}: {error.strerror}") from error
+    address, port = options.management_address, options.https_port
+    if address not in assigned:
+        raise InstallError(f"Bind address is not assigned to this host: {address}")
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        try:
+            probe.bind((address, port))
+        except OSError as error:
+            raise InstallError(f"Bind unavailable: {address}:{port}: {error.strerror}") from error
     validate_tls(host, options)
     units = {
         "/etc/systemd/system/opendsc.service":
@@ -603,8 +601,6 @@ def arguments(argv=None):
     parser.add_argument("--release-name", default="0.1.0-local")
     parser.add_argument("--origin-host", required=True)
     parser.add_argument("--origin-realm", required=True)
-    parser.add_argument("--diameter-address", default="127.0.0.1")
-    parser.add_argument("--diameter-port", type=int, default=3868)
     parser.add_argument("--management-address", default="127.0.0.1")
     parser.add_argument("--https-port", type=int, default=8443)
     parser.add_argument("--https-name", default="localhost")
@@ -634,15 +630,15 @@ def arguments(argv=None):
     elif not all(re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", label)
                  for label in options.https_name.split(".")):
         parser.error("--https-name contains an invalid DNS label")
-    for address in (options.management_address, options.diameter_address):
+    for address in (options.management_address,):
         try:
             ip = ipaddress.IPv4Address(address)
         except ipaddress.AddressValueError:
             parser.error("bind addresses must be explicit IPv4 addresses")
         if ip.is_unspecified or ip.is_multicast:
             parser.error("bind addresses must not be wildcard or multicast addresses")
-    if not all(1024 <= p <= 65535 for p in (options.diameter_port, options.https_port)):
-        parser.error("ports must be in 1024..65535 for the unprivileged service")
+    if not 1024 <= options.https_port <= 65535:
+        parser.error("HTTPS port must be in 1024..65535 for the unprivileged service")
     if options.self_signed and (options.tls_key or options.ca_cert):
         parser.error("--self-signed cannot be combined with supplied TLS files")
     if not options.self_signed and not (options.tls_key and options.ca_cert):

@@ -62,8 +62,54 @@ defmodule OpenDSCBackupCLITest do
   end
 
   test "invalid command diagnostic lists all supported actions" do
-    assert {:error, "Expected `create`, `restore`, `verify`, or `migrate-globals`."} =
+    assert {:error,
+            "Expected `create`, `restore`, `verify`, `migrate-globals`, `repair-listener-globals`, or `fresh-reset`."} =
              OpenDSCBackupCLI.parse(["unsupported"])
+  end
+
+  test "listener global repair requires a token and rejects unrelated options" do
+    assert {:error, "Missing required option: --token-file."} =
+             OpenDSCBackupCLI.parse(["repair-listener-globals", "--output", "/tmp/new"])
+
+    assert {:error, "Option is not valid for this command."} =
+             OpenDSCBackupCLI.parse([
+               "repair-listener-globals",
+               "--output",
+               "/tmp/new",
+               "--token-file",
+               "/protected/token",
+               "--global-file",
+               "/tmp/global.json"
+             ])
+  end
+
+  test "listener global repair accepts explicit source paths" do
+    directory =
+      Path.join(System.tmp_dir!(), "opendsc-repair-#{System.unique_integer([:positive])}")
+
+    File.mkdir!(directory)
+    on_exit(fn -> File.rm_rf!(directory) end)
+    bootstrap = Path.join(directory, "sys.config")
+    File.write!(bootstrap, "not read when store paths are supplied")
+
+    assert {:ok, :repair_listener_globals, %{options: options}} =
+             OpenDSCBackupCLI.parse([
+               "repair-listener-globals",
+               "--output",
+               "/protected/new",
+               "--token-file",
+               "/protected/token",
+               "--bootstrap-file",
+               bootstrap,
+               "--diameter-file",
+               "/protected/diameter.json",
+               "--config-state-dir",
+               "/protected/state",
+               "--release-root",
+               directory
+             ])
+
+    assert options[:output] == "/protected/new"
   end
 
   test "migration requires explicit globals and rejects online options" do
@@ -136,6 +182,39 @@ defmodule OpenDSCBackupCLITest do
                "/protected/new",
                "--token",
                "not-an-argument"
+             ])
+  end
+
+  test "fresh reset requires a credential file and rejects migration options" do
+    directory =
+      Path.join(System.tmp_dir!(), "opendsc-reset-#{System.unique_integer([:positive])}")
+
+    File.mkdir!(directory)
+    on_exit(fn -> File.rm_rf!(directory) end)
+    bootstrap = Path.join(directory, "sys.config")
+    File.write!(bootstrap, "not read when store paths are supplied")
+
+    options = [
+      "--output",
+      "/protected/new",
+      "--token-file",
+      "/protected/token",
+      "--bootstrap-file",
+      bootstrap,
+      "--diameter-file",
+      "/protected/diameter.json",
+      "--config-state-dir",
+      "/protected/state",
+      "--release-root",
+      directory
+    ]
+
+    assert {:ok, :fresh_reset, _} = OpenDSCBackupCLI.parse(["fresh-reset" | options])
+    assert {:error, _} = OpenDSCBackupCLI.parse(["fresh-reset", "--output", "/protected/new"])
+
+    assert {:error, _} =
+             OpenDSCBackupCLI.parse([
+               "fresh-reset" | options ++ ["--global-file", "/tmp/globals"]
              ])
   end
 

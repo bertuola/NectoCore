@@ -119,7 +119,7 @@ defmodule OpenDSC.Management.OperationsTest do
   end
 
   test "unauthenticated health and protected operations disclose no state or route distinction" do
-    for operation <- ["getLiveness", "getReadiness", "listPeerStatuses", "listAuditHistory"] do
+    for operation <- ["getLiveness", "getReadiness", "getPeerConfigurations", "listAuditHistory"] do
       assert {:audited, {:error, :unauthenticated}, id} =
                Operations.execute(operation, [], fn _, _ -> flunk("unauthenticated effect") end,
                  provider: Provider
@@ -136,7 +136,10 @@ defmodule OpenDSC.Management.OperationsTest do
        %{owner: owner} do
     effect = fn actor, version -> {:ok, {actor, version}} end
 
-    assert Operations.execute("listPeerStatuses", [], effect, provider: Provider, anonymous: true) ==
+    assert Operations.execute("getPeerConfigurations", [], effect,
+             provider: Provider,
+             anonymous: true
+           ) ==
              {:ok, {%{user_id: "anonymous", token_id: "anonymous", role: :viewer}, :null}}
 
     refute_receive {:journal, _, _}
@@ -153,7 +156,10 @@ defmodule OpenDSC.Management.OperationsTest do
     end
 
     assert {:audited, {:error, :unauthenticated}, _} =
-             Operations.execute("listPeerStatuses", headers(String.duplicate("x", 43)), effect,
+             Operations.execute(
+               "getPeerConfigurations",
+               headers(String.duplicate("x", 43)),
+               effect,
                provider: Provider,
                anonymous: true
              )

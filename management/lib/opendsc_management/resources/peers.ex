@@ -13,9 +13,9 @@ defmodule OpenDSC.Management.Resources.Peers do
   or credentials. Every page reauthenticates and observes current connectivity.
   Stale versions require restarting pagination. Cursors are not access grants.
   Writes retain the native F10 result and require synchronized auditing.
-  Item creation requires explicit disabled state. Other item edits require
-  stored disabled state, except a state-only disabling PATCH. F10 checks this
-  atomically with the version and reports conflicts without applying changes.
+  Item creation defaults to disabled and rejects enabled state. Configuration edits and
+  deletion require stored disabled state; administrative state changes use
+  the dedicated status operation. F10 checks these atomically with the version.
 
   ## Configuration
 
@@ -35,7 +35,7 @@ defmodule OpenDSC.Management.Resources.Peers do
   @peer_fields Map.keys(@peer_schema["properties"])
   @required_fields @peer_schema["required"]
 
-  @doc "List bounded canonical peer definitions with version-consistent public live/admin observations."
+  @doc "List peer configuration and live status at a consistent configuration version."
   def status(conn, options \\ []) do
     settings = Map.get(conn.private, :management_settings, [])
     page = Pagination.parameters(conn.query_string, settings)
@@ -45,8 +45,30 @@ defmodule OpenDSC.Management.Resources.Peers do
       conn,
       "listPeerStatuses",
       fn _, _, _ ->
-        with {:ok, page} <- page do
-          collect(page, provider)
+        with {:ok, page} <- page,
+             {:ok, version, views} <- collect_views(provider) do
+          Pagination.page(views, version, page)
+        end
+      end,
+      fn {:ok, page}, _ -> page end,
+      options
+    )
+  end
+
+  @doc "List a bounded page of peer configurations at one source version."
+  def configuration(conn, options \\ []) do
+    settings = Map.get(conn.private, :management_settings, [])
+    page = Pagination.parameters(conn.query_string, settings)
+    provider = Keyword.get(options, :provider, Core.Erlang)
+
+    Router.request(
+      conn,
+      "getPeerConfigurations",
+      fn _, _, _ ->
+        with {:ok, page} <- page,
+             {:ok, %{version: version, fields: fields}} <- Configuration.read(:peers, provider),
+             {:ok, %{"peers" => peers}} <- Configuration.public_fields(fields) do
+          Pagination.page(peers, version, page)
         end
       end,
       fn {:ok, page}, _ -> page end,
@@ -67,18 +89,14 @@ defmodule OpenDSC.Management.Resources.Peers do
              {:ok, version, views} <- collect_views(provider) do
           case Enum.find(views, &(&1.configured["id"] == id)) do
             nil -> {:error, :not_found}
-            view -> {:ok, %{version: version, view: view}}
+            view -> {:ok, %{version: version, view: Map.delete(view, :configured)}}
           end
         end
       end,
-      fn {:ok, %{version: version, view: view}}, _ -> {:versioned, version, view} end,
+      fn {:ok, %{view: view}}, _ -> view end,
       options
     )
   end
-
-  @doc "Read the complete, read-only peer configuration collection."
-  def configuration(conn, options \\ []),
-    do: HTTPConfiguration.show(conn, "getPeerConfigurations", :peers, options)
 
   @doc "Read one peer configuration as a complete, reusable replacement body."
   def configuration_one(conn, id, options \\ []) do
@@ -106,41 +124,62 @@ defmodule OpenDSC.Management.Resources.Peers do
     )
   end
 
-  @doc "Replace one complete peer configuration without changing its identity."
-  def replace_one(conn, id, options \\ []),
-    do: mutate_one(conn, id, :replace, options)
-
-  @doc "Create one peer only when its matching path identity is absent."
-  def create_one(conn, id, options \\ []),
-    do: mutate_one(conn, id, :create, options)
-
-  @doc "Merge-patch one existing peer configuration with an immutable identity."
-  def patch_one(conn, id, options \\ []),
-    do: mutate_one(conn, id, :patch, options)
-
-  defp mutate_one(conn, id, mode, options) do
-    {operation, action, command, body} =
-      case mode do
-        :replace ->
-          {"replacePeerConfiguration", :replace_peer_configuration, :replace_peer, :json}
-
-        :create ->
-          {"createPeerConfiguration", :create_peer_configuration, :create_peer, :json}
-
-        :patch ->
-          {"patchPeerConfiguration", :patch_peer_configuration, :patch_peer, :merge_patch}
-      end
-
+  @doc "Create one peer with its client-supplied identity and return its location."
+  def create(conn, options \\ []) do
     provider = Keyword.get(options, :provider, Core.Erlang)
 
     Router.request(
       conn,
-      operation,
+      "createPeerConfiguration",
       fn _, version, peer ->
+        with :ok <- no_query(conn.query_string),
+             {:ok, id} <- Input.peer_identifier(peer["id"]),
+             {:ok, peer} <-
+               peer
+               |> Map.put_new("administrative_state", "disabled")
+               |> Configuration.native_peer() do
+          conn
+          |> Auth.configuration_command_from_conn(
+            {:update, version, {:audit, :create_peer_configuration, {:create_peer, id, peer}}},
+            provider
+          )
+          |> created_result(id)
+        else
+          _ -> Auth.configuration_command_from_conn(conn, :invalid_request, provider)
+        end
+      end,
+      fn {:ok, %{peer_id: id} = change}, audit_id ->
+        location = "/v1/peers/" <> URI.encode(id, &(URI.char_unreserved?(&1) and &1 != ?.))
+
+        {:created, location,
+         HTTPConfiguration.change({:ok, Map.delete(change, :peer_id)}, audit_id)}
+      end,
+      options
+      |> Keyword.put(:body, :json)
+      |> Keyword.put(:native_command, true)
+      |> Keyword.put(:status, 201)
+    )
+  end
+
+  defp created_result({:audited, {:ok, result}, audit_id}, id),
+    do: {:audited, {:ok, Map.put(result, :peer_id, id)}, audit_id}
+
+  defp created_result({:ok, result}, id), do: {:ok, Map.put(result, :peer_id, id)}
+  defp created_result(result, _id), do: result
+
+  @doc "Change only a peer's administrative state through the audited native authority."
+  def set_status(conn, id, options \\ []) do
+    provider = Keyword.get(options, :provider, Core.Erlang)
+
+    Router.request(
+      conn,
+      "setPeerAdministrativeState",
+      fn _, version, fields ->
         request =
           with {:ok, id} <- target(conn, id),
-               {:ok, peer} <- Configuration.native_peer(peer) do
-            {:update, version, {:audit, action, {command, id, peer}}}
+               %{"administrative_state" => state} when state in ["enabled", "disabled"] <- fields,
+               true <- map_size(fields) == 1 do
+            {:update, version, {:set_peer_enabled, id, state == "enabled"}}
           else
             _ -> :invalid_request
           end
@@ -148,7 +187,36 @@ defmodule OpenDSC.Management.Resources.Peers do
         Auth.configuration_command_from_conn(conn, request, provider)
       end,
       &HTTPConfiguration.change/2,
-      options |> Keyword.put(:body, body) |> Keyword.put(:native_command, true)
+      options |> Keyword.put(:body, :merge_patch) |> Keyword.put(:native_command, true)
+    )
+  end
+
+  @doc "Merge-patch one existing peer configuration with an immutable identity."
+  def patch_one(conn, id, options \\ []),
+    do: mutate_one(conn, id, :patch, options)
+
+  defp mutate_one(conn, id, mode, options) do
+    :patch = mode
+
+    provider = Keyword.get(options, :provider, Core.Erlang)
+
+    Router.request(
+      conn,
+      "patchPeerConfiguration",
+      fn _, version, peer ->
+        request =
+          with {:ok, id} <- target(conn, id),
+               false <- Map.has_key?(peer, "administrative_state"),
+               {:ok, peer} <- Configuration.native_peer(peer) do
+            {:update, version, {:audit, :patch_peer_configuration, {:patch_peer, id, peer}}}
+          else
+            _ -> :invalid_request
+          end
+
+        Auth.configuration_command_from_conn(conn, request, provider)
+      end,
+      &HTTPConfiguration.change/2,
+      options |> Keyword.put(:body, :merge_patch) |> Keyword.put(:native_command, true)
     )
   end
 
@@ -169,12 +237,6 @@ defmodule OpenDSC.Management.Resources.Peers do
       &HTTPConfiguration.change/2,
       Keyword.put(options, :native_command, true)
     )
-  end
-
-  defp collect(page, provider) do
-    with {:ok, version, views} <- collect_views(provider) do
-      Pagination.page(views, version, page)
-    end
   end
 
   defp collect_views(provider) do

@@ -13,7 +13,7 @@ period from the committed configuration snapshot.
 | capture_directory | bootstrap | Absolute filesystem path | required | Protected local directory outside release artifacts; storage ownership and permissions are verified before capture | cold | startup failure |
 | capture_storage_quota_bytes | bootstrap | Positive integer (bytes) | required | Finite positive quota; no default, capture disabled when absent | cold | startup failure |
 | capture_retention_ms | bootstrap | Integer (ms) | 86400000 | 1 through 604800000, measured from capture completion | cold | startup failure |
-| peers[].id | peer_file | Nonempty string | required | Unique within the file; duplicates and unknown fields reject the complete document | warm | document rejection |
+| peers[].id | peer_file | Nonempty UTF-8 string | required | At most 4096 bytes without NUL; unique within the file; duplicates and unknown fields reject the complete document | warm | document rejection |
 | peers[].enabled | peer_file | Boolean | true | true enables the peer; false retires outbound attempts and inbound admission; OTP retires active transports | warm | document rejection |
 | peers[].transport | peer_file | Enum | tcp | tcp or sctp | warm | document rejection |
 """.

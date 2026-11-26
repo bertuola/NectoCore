@@ -43,7 +43,6 @@ config() ->
     {ok, Config} = opendsc_config:bootstrap(#{
         origin_host => <<"opendsc.example.net">>,
         origin_realm => <<"example.net">>,
-        listen_address => <<"127.0.0.1">>,
         diameter_file => <<"diameter.json">>,
         config_state_dir => "/tmp/opendsc-config-test",
         capture_directory => "/tmp/opendsc-capture-test",

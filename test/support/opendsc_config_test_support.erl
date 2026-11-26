@@ -21,8 +21,6 @@
 seed_global(Document, Environment0) ->
     Environment = environment_map(Environment0),
     Defaults = #{
-        listen_port => 3868,
-        sctp_listeners => [],
         vendor_id => 10415,
         tc_ms => 30000,
         tw_ms => 30000,
@@ -42,20 +40,10 @@ seed_global(Document, Environment0) ->
 
 -doc "Convert explicit JSON fixture globals into legacy-shaped inputs for fixture builders, never application environment.".
 global_environment(Global) ->
-    Environment = maps:from_list([
+    maps:from_list([
         {Key, maps:get(atom_to_binary(Key), Global)}
      || Key <- opendsc_config_schema:global_settings()
-    ]),
-    Environment#{
-        sctp_listeners => [
-            maps:from_list([
-                {Key, Value}
-             || Key <- [id, addresses, port, device],
-                {ok, Value} <- [maps:find(atom_to_binary(Key), Listener)]
-            ])
-         || Listener <- maps:get(sctp_listeners, Environment)
-        ]
-    }.
+    ]).
 
 -doc "Install fixture settings, moving legacy test inputs into a schema-1 seed before startup. Malformed/absent inputs and unsupported schemas remain negative fixtures; managed documents are never rewritten.".
 install_environment(Environment0) ->
@@ -75,11 +63,13 @@ install_environment(Environment0) ->
     end,
     lists:foreach(
         fun(Key) -> ok = application:unset_env(opendsc, Key) end,
-        opendsc_config_schema:global_settings()
+        opendsc_config_schema:global_settings() ++ [listen_address, listen_port, sctp_listeners]
     ),
     maps:foreach(
         fun(Key, Value) -> ok = application:set_env(opendsc, Key, Value) end,
-        maps:without(opendsc_config_schema:global_settings(), Environment)
+        maps:without(
+            opendsc_config_schema:global_settings() ++ [listen_address, listen_port, sctp_listeners], Environment
+        )
     ).
 
 -doc "Set one global value in a fresh seed fixture, refusing to alter a managed version.".

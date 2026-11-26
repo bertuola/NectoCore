@@ -460,10 +460,7 @@ defmodule OpenDSC.Management.ParityTest do
 
     for entry <- CLICommands.inventory(),
         {role, token, _rank} <- roles do
-      arguments =
-        if entry.operation == "createPeerConfiguration",
-          do: ["matrix-created-peer"],
-          else: arguments(entry.arguments)
+      arguments = arguments(entry.arguments)
 
       command = entry.command ++ arguments
       {:ok, resolved} = CLICommands.resolve(command)

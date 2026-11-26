@@ -835,26 +835,28 @@
         "x-cli-available": false
       }
     },
-    "/peers/status": {
+    "/peers": {
       "get": {
-        "operationId": "listPeerStatuses",
-        "summary": "List peer configuration and live status",
+        "operationId": "getPeerConfigurations",
+        "summary": "List peer configurations",
         "x-required-role": "viewer",
-        "security": [{"BearerToken": []}, {}],
+        "security": [
+          {
+            "BearerToken": []
+          },
+          {}
+        ],
         "x-audit-required": false,
         "responses": {
           "200": {
-            "description": "Peer views",
+            "description": "Page of peer configurations",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PeerPage"
+                  "$ref": "#/components/schemas/PeerConfigurationPage"
                 }
               }
             }
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
           },
           "400": {
             "$ref": "#/components/responses/Problem"
@@ -871,16 +873,10 @@
           "409": {
             "$ref": "#/components/responses/Problem"
           },
-          "412": {
-            "$ref": "#/components/responses/Problem"
-          },
           "413": {
             "$ref": "#/components/responses/Problem"
           },
           "422": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "428": {
             "$ref": "#/components/responses/Problem"
           },
           "503": {
@@ -888,8 +884,12 @@
           },
           "504": {
             "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
           }
         },
+        "description": "A version-bound page of peer configurations. Cursors become stale when the configuration version changes.",
         "parameters": [
           {
             "$ref": "#/components/parameters/Limit"
@@ -897,130 +897,86 @@
           {
             "$ref": "#/components/parameters/Cursor"
           }
+        ]
+      },
+      "post": {
+        "operationId": "createPeerConfiguration",
+        "summary": "Create one disabled peer configuration",
+        "x-required-role": "administrator",
+        "x-audit-required": true,
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem",
+            "description": "Native configuration conflict. Creation rejects enabled state; configuration edits and deletion require a disabled peer. State changes use the status endpoint. No change is applied; cold changes retain restart_required."
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "504": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "201": {
+            "description": "Peer created and configuration version advanced",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeResult"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "description": "URI of the created peer configuration.",
+                "schema": {
+                  "type": "string",
+                  "format": "uri-reference"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
         ],
-        "description": "Paginated combined peer views: allowlisted configured peer definitions, administrative/live state and negotiated Application-Ids when connected. Configuration and live rows must share the source version. The pagination version binds configuration, not changing live state; no configuration-version ETag is returned for the collection."
-      }
-    },
-    "/peers/status/{peer_id}": {
-      "parameters": [
-        {
-          "$ref": "#/components/parameters/PeerId"
-        }
-      ],
-      "get": {
-        "operationId": "getPeerStatus",
-        "summary": "Read one peer configuration and live status",
-        "x-required-role": "viewer",
-        "security": [{"BearerToken": []}, {}],
-        "x-audit-required": false,
-        "responses": {
-          "200": {
-            "description": "Peer view with source-version ETag",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PeerView"
-                }
-              }
-            },
-            "headers": {
-              "ETag": {
-                "$ref": "#/components/headers/ConfigurationVersion"
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "401": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "403": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "404": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "409": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "413": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "422": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "503": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "504": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          }
+        "requestBody": {
+          "$ref": "#/components/requestBodies/DisabledPeer"
         },
-        "description": "Combined peer view with a source-configuration ETag for If-Match writes. The ETag does not validate changing live state. Missing live/configuration sources or inconsistent versions fail explicitly."
+        "description": "Create a peer with a client-supplied id. Omitted administrative_state defaults to disabled; enabled creation is rejected. The source port defaults to 0 for outbound peers. An existing peer returns 409. If-Match is the current configuration version."
       }
     },
-    "/peers/configuration": {
-      "get": {
-        "operationId": "getPeerConfigurations",
-        "summary": "Read complete peer configuration",
-        "x-required-role": "viewer",
-        "security": [{"BearerToken": []}, {}],
-        "x-audit-required": false,
-        "responses": {
-          "200": {
-            "description": "Resource",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PeerConfigurations"
-                }
-              }
-            },
-            "headers": {
-              "ETag": {
-                "$ref": "#/components/headers/ConfigurationVersion"
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "401": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "403": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "404": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "409": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "413": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "422": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "503": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "504": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "description": "Unpaginated peer definitions without live state. Reuse this body with PUT /peers and the returned ETag as If-Match. Does not require the live peer-status owner."
-      }
-    },
-    "/peers/configuration/{peer_id}": {
+    "/peers/{peer_id}": {
       "parameters": [
         {
           "$ref": "#/components/parameters/PeerId"
@@ -1030,7 +986,12 @@
         "operationId": "getPeerConfiguration",
         "summary": "Read one complete peer configuration",
         "x-required-role": "viewer",
-        "security": [{"BearerToken": []}, {}],
+        "security": [
+          {
+            "BearerToken": []
+          },
+          {}
+        ],
         "x-audit-required": false,
         "responses": {
           "200": {
@@ -1080,141 +1041,6 @@
           }
         }
       },
-      "post": {
-        "operationId": "createPeerConfiguration",
-        "summary": "Create one peer configuration at its matching ID",
-        "x-required-role": "administrator",
-        "x-audit-required": true,
-        "responses": {
-          "200": {
-            "description": "Configuration change result",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChangeResult"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "401": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "403": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "404": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "409": {
-            "$ref": "#/components/responses/Problem",
-            "description": "Native configuration conflict, including peer_not_disabled. POST requires explicit disabled state. Existing peers must be disabled, except a state-only disabling PATCH. No change is applied; cold changes retain restart_required."
-          },
-          "413": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "422": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "503": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "504": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "412": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "428": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IfMatch"
-          }
-        ],
-        "requestBody": {
-          "$ref": "#/components/requestBodies/DisabledPeer"
-        },
-        "description": "Create-only: the body ID must match the path. An existing peer returns 409 and is never replaced. The administrative_state field is required and must be disabled. Enabled or omitted state returns 409 without applying a change."
-      },
-      "put": {
-        "operationId": "replacePeerConfiguration",
-        "summary": "Replace one complete peer configuration",
-        "x-required-role": "administrator",
-        "x-audit-required": true,
-        "responses": {
-          "200": {
-            "description": "Configuration change result",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChangeResult"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "401": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "403": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "404": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "409": {
-            "$ref": "#/components/responses/Problem",
-            "description": "Native configuration conflict, including peer_not_disabled. POST requires explicit disabled state. Existing peers must be disabled, except a state-only disabling PATCH. No change is applied; cold changes retain restart_required."
-          },
-          "413": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "422": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "503": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "504": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "412": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "428": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IfMatch"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Peer"
-              }
-            }
-          }
-        },
-        "description": "Replace an existing peer using the configuration GET body. Body ID must match the path. Unlike the legacy partial peer PUT, omitted optional fields reset to defaults and administrative_state is writable. Native warm replacement, validation and cold-change rejection remain authoritative. The stored peer must be administratively disabled at the matching version, or the operation returns 409. A replacement may re-enable a disabled peer."
-      },
       "patch": {
         "operationId": "patchPeerConfiguration",
         "summary": "Merge-patch one existing peer configuration",
@@ -1255,7 +1081,7 @@
           },
           "409": {
             "$ref": "#/components/responses/Problem",
-            "description": "Native configuration conflict, including peer_not_disabled. POST requires explicit disabled state. Existing peers must be disabled, except a state-only disabling PATCH. No change is applied; cold changes retain restart_required."
+            "description": "Native configuration conflict. Creation rejects enabled state; configuration edits and deletion require a disabled peer. State changes use the status endpoint. No change is applied; cold changes retain restart_required."
           },
           "412": {
             "$ref": "#/components/responses/Problem"
@@ -1274,10 +1100,13 @@
           },
           "504": {
             "$ref": "#/components/responses/Problem"
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem"
           }
         },
         "x-audit-required": true,
-        "description": "RFC 7396 merge patch with an immutable peer ID. Null removes an optional field; the complete result must validate. administrative_state accepts enabled or disabled, with omission preserving it and null restoring the native enabled default. The obsolete enabled field is rejected. The stored peer must be disabled, except an enabled peer may receive exactly {\"administrative_state\":\"disabled\"} with no other fields. Other edits of enabled peers return 409. A disabled peer may be re-enabled."
+        "description": "RFC 7396 merge patch of an existing disabled peer configuration. Identity is immutable. Administrative state is changed only through PATCH /peers/{peer_id}/status. Null removes optional configuration fields."
       },
       "delete": {
         "operationId": "removePeer",
@@ -1316,7 +1145,7 @@
           },
           "409": {
             "$ref": "#/components/responses/Problem",
-            "description": "Native configuration conflict, including peer_not_disabled. POST requires explicit disabled state. Existing peers must be disabled, except a state-only disabling PATCH. No change is applied; cold changes retain restart_required."
+            "description": "Native configuration conflict. Creation rejects enabled state; configuration edits and deletion require a disabled peer. State changes use the status endpoint. No change is applied; cold changes retain restart_required."
           },
           "412": {
             "$ref": "#/components/responses/Problem"
@@ -1339,6 +1168,175 @@
         },
         "x-audit-required": true,
         "description": "Remove the existing peer only when its stored administrative_state is disabled at the matching version. Enabled peers return 409 without configuration, persistence or transport changes."
+      }
+    },
+    "/peers/status": {
+      "get": {
+        "operationId": "listPeerStatuses",
+        "summary": "List peer configuration and live status",
+        "x-required-role": "viewer",
+        "x-cli-available": false,
+        "security": [{"BearerToken": []}, {}],
+        "x-audit-required": false,
+        "parameters": [
+          {"$ref": "#/components/parameters/Limit"},
+          {"$ref": "#/components/parameters/Cursor"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated peer configuration and live status",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/PeerPage"}
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/Problem"},
+          "401": {"$ref": "#/components/responses/Problem"},
+          "403": {"$ref": "#/components/responses/Problem"},
+          "409": {"$ref": "#/components/responses/Problem"},
+          "412": {"$ref": "#/components/responses/Problem"},
+          "503": {"$ref": "#/components/responses/Problem"},
+          "504": {"$ref": "#/components/responses/Problem"},
+          "default": {"$ref": "#/components/responses/Problem"}
+        },
+        "description": "Paginated configured peer definitions and administrative/live states; negotiated Application-Ids are included when connected. Configuration and live rows must share the source version. Pagination is bound to the configuration version, not changing live state; no configuration-version ETag is returned. This literal path takes precedence over GET /peers/{peer_id} for the peer ID status; use GET /peers to read that peer's configuration."
+      }
+    },
+    "/peers/{peer_id}/status": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/PeerId"
+        }
+      ],
+      "get": {
+        "operationId": "getPeerStatus",
+        "summary": "Read peer administrative and live status",
+        "x-required-role": "viewer",
+        "security": [
+          {
+            "BearerToken": []
+          },
+          {}
+        ],
+        "x-audit-required": false,
+        "responses": {
+          "200": {
+            "description": "Peer status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeerStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "504": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "description": "Current administrative and live state. Live state can change independently of configuration; no configuration-version ETag is returned. Read the peer configuration to obtain an If-Match version."
+      },
+      "patch": {
+        "operationId": "setPeerAdministrativeState",
+        "summary": "Enable or disable a peer",
+        "x-required-role": "administrator",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/merge-patch+json": {
+              "schema": {
+                "$ref": "#/components/schemas/PeerAdministrativeStatePatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Configuration change result and resulting version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem",
+            "description": "Native configuration conflict. Creation rejects enabled state; configuration edits and deletion require a disabled peer. State changes use the status endpoint. No change is applied; cold changes retain restart_required."
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "504": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-audit-required": true,
+        "description": "Change only administrative_state, using an audited native command and the current configuration version. Live connection state is read-only."
       }
     },
     "/routes": {
@@ -4241,7 +4239,10 @@
         "in": "path",
         "required": true,
         "schema": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "x-max-bytes": 4096
         }
       },
       "Limit": {
@@ -5339,19 +5340,10 @@
           "dpa_timeout_ms": {
             "$ref": "#/components/schemas/JsonValue"
           },
-          "listen_address": {
-            "$ref": "#/components/schemas/JsonValue"
-          },
-          "listen_port": {
-            "$ref": "#/components/schemas/JsonValue"
-          },
           "origin_host": {
             "$ref": "#/components/schemas/JsonValue"
           },
           "origin_realm": {
-            "$ref": "#/components/schemas/JsonValue"
-          },
-          "sctp_listeners": {
             "$ref": "#/components/schemas/JsonValue"
           },
           "tc_ms": {
@@ -5368,7 +5360,7 @@
       },
       "DiameterGlobal": {
         "type": "object",
-        "description": "Authoritative Diameter-wide settings stored in diameter.json. All ten members are required when supplying this object. Changes recreate quiescent Diameter services before publication and are compensated on failure. RFC 6733 section 5.3 capabilities are renegotiated when disabled peers are subsequently enabled. Unknown keys and obsolete sys.config copies are rejected.",
+        "description": "Authoritative Diameter-wide settings stored in diameter.json. All seven members are required when supplying this object. Changes recreate quiescent Diameter services before publication and are compensated on failure. RFC 6733 section 5.3 capabilities are renegotiated when disabled peers are subsequently enabled. Unknown keys and obsolete sys.config copies are rejected.",
         "properties": {
           "capx_timeout_ms": {
             "type": "integer",
@@ -5377,17 +5369,6 @@
           "dpa_timeout_ms": {
             "type": "integer",
             "minimum": 1
-          },
-          "listen_address": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 45,
-            "description": "Literal IPv4 or IPv6 address."
-          },
-          "listen_port": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 65535
           },
           "origin_host": {
             "type": "string",
@@ -5398,44 +5379,6 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 255
-          },
-          "sctp_listeners": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "addresses": {
-                  "type": "array",
-                  "minItems": 1,
-                  "maxItems": 2,
-                  "uniqueItems": true,
-                  "items": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 45
-                  }
-                },
-                "port": {
-                  "type": "integer",
-                  "minimum": 1,
-                  "maximum": 65535,
-                  "default": 3868
-                },
-                "device": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 15
-                }
-              },
-              "required": [
-                "addresses"
-              ],
-              "additionalProperties": false
-            }
           },
           "tc_ms": {
             "type": "integer",
@@ -5454,9 +5397,6 @@
         "required": [
           "origin_host",
           "origin_realm",
-          "listen_address",
-          "listen_port",
-          "sctp_listeners",
           "vendor_id",
           "tc_ms",
           "tw_ms",
@@ -5466,19 +5406,17 @@
         "additionalProperties": false
       },
       "DisabledPeer": {
-        "description": "Complete creation body. Administrative state must be explicitly disabled; native omission defaults do not apply to peer creation.",
+        "description": "Complete creation body. Omitted administrative state defaults to disabled; explicitly enabled creation is rejected.",
         "allOf": [
           {
             "$ref": "#/components/schemas/Peer"
           },
           {
             "type": "object",
-            "required": [
-              "administrative_state"
-            ],
             "properties": {
               "administrative_state": {
                 "type": "string",
+                "default": "disabled",
                 "enum": [
                   "disabled"
                 ]
@@ -5773,7 +5711,8 @@
           "id": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 1048576
+            "maxLength": 4096,
+            "x-max-bytes": 4096
           },
           "diameter_host": {
             "type": "string",
@@ -5820,6 +5759,8 @@
               "minLength": 1,
               "maxLength": 1048576
             },
+            "minItems": 1,
+            "uniqueItems": true,
             "maxItems": 2
           },
           "local_addresses": {
@@ -5829,6 +5770,8 @@
               "minLength": 1,
               "maxLength": 1048576
             },
+            "minItems": 1,
+            "uniqueItems": true,
             "maxItems": 2
           },
           "port": {
@@ -5839,7 +5782,8 @@
           "local_port": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 65535
+            "maximum": 65535,
+            "description": "Required for inbound peers; outbound peers default to 0 (OS-selected ephemeral source port)."
           },
           "bind_device": {
             "type": "string",
@@ -5904,16 +5848,14 @@
               "enabled",
               "disabled"
             ],
-            "default": "enabled",
-            "description": "Administrative state in public peer configuration. Replaces the obsolete enabled boolean; the core retains its native boolean representation."
+            "description": "Administrative state in public peer configuration. Defaults to enabled in whole-configuration input and disabled for peer creation. Replaces the obsolete enabled boolean; the core retains its native boolean representation."
           }
         },
         "required": [
           "id",
           "diameter_host",
           "diameter_realm",
-          "direction",
-          "local_port"
+          "direction"
         ],
         "allOf": [
           {
@@ -5934,7 +5876,10 @@
                 "required": [
                   "port"
                 ]
-              }
+              },
+              "required": [
+                "local_port"
+              ]
             }
           },
           {
@@ -5950,9 +5895,66 @@
                 "port"
               ]
             }
+          },
+          {
+            "oneOf": [
+              {
+                "required": [
+                  "address"
+                ]
+              },
+              {
+                "required": [
+                  "addresses"
+                ]
+              }
+            ]
+          },
+          {
+            "oneOf": [
+              {
+                "required": [
+                  "local_address"
+                ]
+              },
+              {
+                "required": [
+                  "local_addresses"
+                ]
+              }
+            ]
+          },
+          {
+            "if": {
+              "anyOf": [
+                {
+                  "required": [
+                    "addresses"
+                  ]
+                },
+                {
+                  "required": [
+                    "local_addresses"
+                  ]
+                }
+              ]
+            },
+            "then": {
+              "required": [
+                "transport",
+                "addresses",
+                "local_addresses"
+              ],
+              "properties": {
+                "transport": {
+                  "const": "sctp"
+                }
+              }
+            }
           }
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "description": "Addresses must be literal IP addresses of the same family. SCTP address arrays must have matching lengths."
       },
       "PeerConfigurations": {
         "type": "object",
@@ -5977,7 +5979,8 @@
               {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 1048576
+                "maxLength": 4096,
+                "x-max-bytes": 4096
               },
               {
                 "type": "null"
@@ -6080,7 +6083,9 @@
                   "minLength": 1,
                   "maxLength": 1048576
                 },
-                "maxItems": 2
+                "minItems": 1,
+                  "uniqueItems": true,
+                  "maxItems": 2
               },
               {
                 "type": "null"
@@ -6096,7 +6101,9 @@
                   "minLength": 1,
                   "maxLength": 1048576
                 },
-                "maxItems": 2
+                "minItems": 1,
+                  "uniqueItems": true,
+                  "maxItems": 2
               },
               {
                 "type": "null"
@@ -6239,26 +6246,112 @@
                 "type": "null"
               }
             ]
-          },
-          "administrative_state": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "enabled",
-                  "disabled"
-                ],
-                "default": "enabled",
-                "description": "Administrative state in public peer configuration. Replaces the obsolete enabled boolean; the core retains its native boolean representation."
-              },
-              {
-                "type": "null"
-              }
-            ]
           }
         },
         "additionalProperties": false,
         "description": "RFC 7396 peer patch. The ID cannot change or be removed. Null removes a member; required fields must remain valid."
+      },
+      "PeerConfigurationPage": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Peer"
+            },
+            "maxItems": 100
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "version",
+          "items",
+          "next_cursor"
+        ],
+        "additionalProperties": false
+      },
+      "PeerStatus": {
+        "type": "object",
+        "properties": {
+          "administrative_state": {
+            "enum": [
+              "enabled",
+              "disabled"
+            ]
+          },
+          "state": {
+            "enum": [
+              "connected",
+              "disconnected",
+              "connecting",
+              "closing"
+            ]
+          },
+          "negotiated_applications": {
+            "description": "Application-Ids from the CER/CEA exchange of a connected peer (RFC 6733 section 5.3). Known IDs are shown as names and unknown IDs as integers. Present only when state is connected. Relay on either side makes common equal to the other side's list.",
+            "type": "object",
+            "properties": {
+              "local": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": {
+                  "$ref": "#/components/schemas/ApplicationId"
+                }
+              },
+              "remote": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": {
+                  "$ref": "#/components/schemas/ApplicationId"
+                }
+              },
+              "common": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": {
+                  "$ref": "#/components/schemas/ApplicationId"
+                }
+              }
+            },
+            "required": [
+              "local",
+              "remote",
+              "common"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "administrative_state",
+          "state"
+        ],
+        "additionalProperties": false
+      },
+      "PeerAdministrativeStatePatch": {
+        "type": "object",
+        "properties": {
+          "administrative_state": {
+            "type": "string",
+            "enum": [
+              "enabled",
+              "disabled"
+            ]
+          }
+        },
+        "required": [
+          "administrative_state"
+        ],
+        "additionalProperties": false
       },
       "PeerPage": {
         "type": "object",

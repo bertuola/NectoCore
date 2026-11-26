@@ -46,7 +46,7 @@ to `opendsc_config_schema:schema/0`.
 | backends | peer_file | Array of backend bindings | [] | Each binding names one existing backend module, local identity, application IDs and bounded callback/duplicate policy | cold | document rejection |
 | management_users | peer_file | Array of credential records | [] | Optional; unique IDs/digests, explicit roles, retain an enabled administrator when nonempty | hot | document rejection |
 | peers[].local_identity | peer_file | Diameter identity | primary identity | Existing primary or backend-hosted identity; changing an existing peer assignment is cold | warm/cold | document rejection |
-| peers[].local_port | peer_file | Integer | required | Inbound 1 through 65535; outbound 0 through 65535 with 0 selecting an ephemeral port | warm | document rejection |
+| peers[].local_port | peer_file | Integer | inbound required, outbound 0 | Inbound 1 through 65535; outbound 0 through 65535 with 0 selecting an ephemeral port | warm | document rejection |
 | peers[].transport | peer_file | Enum | tcp | tcp or sctp | warm | document rejection |
 | peers[].direction | peer_file | Enum | required | inbound or outbound; unknown JSON fields reject the complete document | warm | document rejection |
 | peers[].enabled | peer_file | Boolean | true | true enables the peer; false retires outbound attempts and inbound admission; OTP retires active transports | warm | document rejection |
@@ -2417,6 +2417,9 @@ permit_request_matches({rollback, Expected, _Target}, Permit) when is_map(Permit
 permit_request_matches({migrate_globals, Expected, _Options}, Permit) when is_map(Permit) ->
     maps:get(action, Permit) =:= <<"migrateDiameterGlobals">> andalso
         maps:get(expected_version, Permit) =:= Expected;
+permit_request_matches({reset_configuration, Expected, _Options}, Permit) when is_map(Permit) ->
+    maps:get(action, Permit) =:= <<"resetConfiguration">> andalso
+        maps:get(expected_version, Permit) =:= Expected;
 permit_request_matches(_, _) ->
     false.
 
@@ -2426,7 +2429,15 @@ execute_permitted_command(Permit, Request, Actor, #{offline_migration := Plan} =
     Expected = maps:get(source_version, Plan),
     Options = maps:get(options, Plan),
     case {Request, maps:get(expected_version, Permit), maps:get(role, Actor)} of
-        {{migrate_globals, Expected, Options}, Expected, administrator} ->
+        {{migrate_globals, Expected, Options}, Expected, administrator} when
+            not is_map_key(fresh_reset, Options)
+        ->
+            {opendsc_config_migration:execute(Plan), State};
+        {
+            {reset_configuration, Expected, #{fresh_reset := true} = Options},
+            Expected,
+            administrator
+        } ->
             {opendsc_config_migration:execute(Plan), State};
         _ ->
             {{error, authorization_denied}, State}
@@ -2476,6 +2487,17 @@ command_context({migrate_globals, Expected, Options}, Actor) when
             version => Expected
         },
         <<"configuration">>, {migrate_globals, Expected}};
+command_context({reset_configuration, Expected, Options}, Actor) when
+    is_integer(Expected), Expected > 0, is_map(Options)
+->
+    {ok,
+        #{
+            actor_id => maps:get(user_id, Actor),
+            actor_role => maps:get(role, Actor),
+            operation => <<"resetConfiguration">>,
+            version => Expected
+        },
+        <<"configuration">>, {reset_configuration, Expected}};
 command_context({apply, Expected, _Document}, Actor) ->
     {ok,
         #{

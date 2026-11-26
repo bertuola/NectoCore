@@ -12,27 +12,17 @@ also exist; route and screening collection reads and replacements are
 implemented. Peer, route, screening-partner, screening-role and backend
 operations now include individual and collection operations where supported.
 
-**Explicit peer/configuration views**: Peer status is available at
-`GET /v1/peers/status` and `GET /v1/peers/status/{peer_id}` as version-consistent
-views containing configuration, administrative/live state and negotiated
-Application-Ids. The overlapping GET `/v1/peers` and `/v1/peers/{peer_id}` are
-removed; `peers list/show` remain CLI aliases to the status endpoints.
-Complete configuration-only reads are available at
-`GET /v1/peers/configuration` and `GET /v1/peers/configuration/{peer_id}`;
-the collection is GET-only, and individual bodies are reusable by complete
-`PUT /v1/peers/configuration/{peer_id}`. Peer writes, including partial updates,
-use only `/v1/peers/configuration/{peer_id}`.
-The item supports POST/PUT/PATCH/DELETE. POST is create-only;
-item PUT replaces an existing definition, while RFC 7396 item PATCH merges
-fields with an immutable ID. Collection POST/PUT/PATCH/DELETE are removed.
-Item POST must explicitly create a disabled peer. Item PUT/PATCH/DELETE require
-the current peer to be disabled, except an enabled peer may receive a PATCH
-containing only `{"administrative_state":"disabled"}`. This stored-state check
-is atomic with version validation; conflicts return 409 without effects.
-An edit of a currently disabled peer may re-enable it.
-Peer configuration uses `administrative_state`
-(`enabled`/`disabled`), not the public `enabled` boolean or a separate state
-endpoint; native boolean storage is unchanged. Current operational configuration
+**Peer resource refinement**: `GET /v1/peers` returns a paginated configuration
+collection, and `GET /v1/peers/{peer_id}` returns one configuration and its ETag.
+`POST /v1/peers` creates a peer with a body ID and defaults its state to disabled;
+`PATCH` and `DELETE /v1/peers/{peer_id}` require the peer to be disabled.
+`GET /v1/peers/status` lists paginated combined configuration and live status.
+`GET /v1/peers/{peer_id}/status` reports administrative/live state and
+negotiated Application-Ids without claiming a live-state ETag.
+`PATCH` on that status resource changes only `administrative_state`.
+Version and stored-state checks are atomic; conflicts have no effects. An
+omitted outbound local port defaults to 0; inbound local ports are required.
+Global listener address and port are no longer configured. Current operational configuration
 has GET/PUT/POST/PATCH at `/v1/configuration`. PUT replaces and POST applies a
 complete public configuration as a new version; PATCH uses RFC 7396 merge
 semantics. All writes retain `If-Match`, manager-owned whole-candidate validation,

@@ -134,10 +134,8 @@ assignment and route selection with `ip address` and `ip route` before
 starting OpenDSC. TCP listener port 3868 is the sample default, not an
 instruction to expose it publicly; allow only the actual configured TCP/SCTP
 ports and trusted peers. Keep the sample loopback address for a local test.
-The sample also contains an illustrative SCTP listener address: remove or
-replace it with an actual local address before starting, or use an empty
-`global.sctp_listeners` in `diameter.json` when SCTP is unused. It requires an OTP
-build and Linux kernel support. See [configuration](#configuration-reference).
+Inbound SCTP peers specify their own local addresses and port. SCTP requires an
+OTP build and Linux kernel support. See [configuration](#configuration-reference).
 
 OpenDSC peer admission is not a substitute for a network security boundary.
 Review the [threat model](security/threat-model.md) and the configured peer
@@ -341,10 +339,9 @@ the API after management is working. It refuses existing target files and a
 nonempty configuration-state directory; those checks supplement, but do not
 replace, the independent freshness assessment.
 
-Review the example `global` identities, address and timers before running it.
-All ten members are required, even with no peers; use JSON strings for
-identities/addresses, integers for ports/timers, and an explicit empty
-`sctp_listeners` array when unused. These settings do not belong in `sys.config`.
+Review the example `global` identities and timers before running it.
+All seven members are required, even with no peers; use JSON strings for
+identities and integers for timers. These settings do not belong in `sys.config`.
 
 <!-- example: manual; reason: creates initial credentials and seed only for a verified fresh installation. -->
 ```sh
@@ -372,9 +369,6 @@ document = {
     "global": {
         "origin_host": "opendsc.example.net",
         "origin_realm": "example.net",
-        "listen_address": "127.0.0.1",
-        "listen_port": 3868,
-        "sctp_listeners": [],
         "vendor_id": 10415,
         "tc_ms": 30000,
         "tw_ms": 30000,
@@ -801,32 +795,31 @@ retrying; never blindly replay a mutation.
 #### Peer configuration and the HSS validation option
 
 The initial seed has no peers. Add the reviewed HSS definition with
-`POST /v1/peers/configuration/hss`, using a newly fetched current ETag and matching body ID. Choose local addresses,
-ports and Diameter identities appropriate for the actual host.
-The complete creation body must include `"administrative_state":"disabled"`.
+`POST /v1/peers`, using a newly fetched current ETag and an ID in the body.
+Choose local addresses, ports and Diameter identities appropriate for the actual host.
+An omitted outbound `local_port` defaults to 0 (ephemeral); the remote `port`
+remains required. Inbound peers require a nonzero local port.
+An omitted `administrative_state` defaults to `disabled`; explicitly enabled creation is rejected.
 
 Once `hss` exists, use:
 
 | Operation | Endpoint / body |
 |---|---|
-| Read configuration and its ETag | GET `/v1/peers/configuration/hss` |
-| Read configuration plus live status | GET `/v1/peers/status/hss` |
-| Update only validation mode | PATCH `/v1/peers/configuration/hss` with `{"validation_mode":"non_strict"}` |
-| Replace the complete peer | PUT `/v1/peers/configuration/hss` with its complete definition |
-| Enable or disable the peer | PATCH `/v1/peers/configuration/hss` with `{"administrative_state":"enabled"}` or `{"administrative_state":"disabled"}`; public peer configuration no longer accepts `enabled` |
+| Read configuration and its ETag | GET `/v1/peers/hss` |
+| Read live status | GET `/v1/peers/hss/status` |
+| Update only validation mode | PATCH `/v1/peers/hss` with `{"validation_mode":"non_strict"}` |
+| Enable or disable the peer | PATCH `/v1/peers/hss/status` with `{"administrative_state":"enabled"}` or `{"administrative_state":"disabled"}` |
 
 Send administrator authentication and `If-Match` for every mutation.
-POST/PUT use `Content-Type: application/json`; PATCH uses
+POST uses `Content-Type: application/json`; PATCH uses
 `application/merge-patch+json`. The correct spelling is **`non_strict`**, not
-`not_strict`. PATCH preserves unspecified fields. Complete replacement retains
-the same ID and resets omitted optional fields to defaults, including
-`local_identity` falling back to the primary identity.
+`not_strict`. PATCH preserves unspecified fields and cannot change the ID or
+administrative state.
 
-Disable the peer before PUT, DELETE or a general PATCH, using a PATCH body
+Disable the peer before DELETE or a general PATCH, using a status PATCH body
 containing only `{"administrative_state":"disabled"}`. Fetch the new ETag
 before the next edit. Other edits of enabled peers return 409 without effects.
-A disabled peer may be re-enabled by PUT/PATCH; further edits require disabling
-it again. Changing an existing
+A disabled peer may be re-enabled through the status endpoint. Changing an existing
 peer's local identity is cold and returns `restart_required`, even when the
 peer is disabled. `non_strict` tolerates only safely decoded S6a/S6d
 application-validator findings; it does not bypass decoding, screening,
@@ -911,8 +904,10 @@ systemd user manager. Only the apply phase invokes sudo for administrator
 operations; do not launch the whole script through sudo.
 
 This loopback-only example explicitly selects a 30-day **lab** self-signed
-certificate. Replace the Diameter identities and addresses with reviewed
-values. Dry-run is the default and performs no installation writes or
+certificate. Replace the Diameter identities and management address with
+reviewed values. Peer-local addresses and ports are configured when peers are
+added; no Diameter listener is created by the empty seed. Dry-run is the default
+and performs no installation writes or
 privileged changes:
 
 <!-- example: manual; reason: checks fresh-install prerequisites on the target host without installing or resetting state. -->
@@ -922,7 +917,6 @@ python3 scripts/first_install.py \
   --release-name 0.1.0-local \
   --origin-host dra01.example.net \
   --origin-realm example.net \
-  --diameter-address 127.0.0.1 \
   --management-address 127.0.0.1 \
   --https-name localhost --https-port 8443 \
   --self-signed --enable-linger \
@@ -1098,7 +1092,7 @@ does not change running state or override an existing managed primary. Runtime
 changes use the version-checked F10 authority; F15 exposes supported changes,
 including peer updates, through its audited REST/CLI adapters to that authority.
 F17 exposes peer metrics through its viewer-authenticated Prometheus endpoint on
-the F15 management listener. F15 also exposes `GET /v1/peers/status`. Peer
+the F15 management listener. F15 also exposes `GET /v1/peers/{peer_id}/status`. Peer
 state is also available through structured JSON logs and the F5 in-node alarm
 API. F3 adds realm routes; F6 extends them with typed AVP rules, peer pools and
 per-route retry policies. F6 focused checks pass; full acceptance remains open.
@@ -1139,7 +1133,6 @@ F11 archive can restore the same bootstrap.
 |---|---|---|---|---|---|---|
 | global.origin_host | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | warm | document rejection |
 | global.origin_realm | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | warm | document rejection |
-| global.listen_address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1 | warm | document rejection |
 | diameter_file | bootstrap | Nonempty filesystem path | required | Nonempty path without NUL; unreadable or invalid sources fail explicitly | cold | startup failure |
 | config_state_dir | bootstrap | Absolute filesystem path | required | Private absolute directory outside release artifacts; no NUL | cold | startup failure |
 | backup_directory | bootstrap | Absolute filesystem path | /var/lib/opendsc/backups | Service-account-owned directory with mode 0700, outside release and repository roots | cold | startup failure |
@@ -1154,10 +1147,7 @@ F11 archive can restore the same bootstrap.
 | config_history_limit | bootstrap | Positive integer | 10 | Greater than zero | cold | startup failure |
 | config_persist_retry_ms | bootstrap | Integer (ms) | 5000 | 1 through 3600000 | cold | startup failure |
 | legacy_inbound_listener_map | bootstrap | Peer-ID to endpoint-ID map | #{} | Nonempty binary keys/values with valid catalogue references; not used for peer-local endpoints | cold | startup failure |
-| global.listen_port | peer_file | Integer | required | 1 through 65535 | warm | document rejection |
-| listen_device | bootstrap | Linux interface or VRF device name | optional | 1 to 15 bytes, no slash or whitespace; binds the TCP listener to the device (SO_BINDTODEVICE) | cold | startup failure |
 | tcp_listeners | bootstrap | Array of listener maps | [] | Each map has addresses (one literal IP), port (default 3868) and optional device; extra TCP listeners | cold | startup failure |
-| global.sctp_listeners | peer_file | Array of listener maps | required | Each map has addresses (one or two literal IPs of one family), port (default 3868) and optional device; SCTP is off when empty | warm | document rejection |
 | global.vendor_id | peer_file | Integer | required | 0 through 4294967295 | warm | document rejection |
 | global.tc_ms | peer_file | Positive integer (ms) | required | Greater than zero | warm | document rejection |
 | global.tw_ms | peer_file | Integer (ms) | required | 6000 or greater | warm | document rejection |
@@ -1192,9 +1182,8 @@ collector failures are diagnostic-only and cannot change Diameter outcomes.
 
 #### Authoritative Diameter globals
 
-The ten `global.*` rows above are required JSON members, including an explicit
-empty `sctp_listeners` array when SCTP catalogue listeners are unused. JSON
-identities and addresses are strings; timers and ports are integers. The
+The seven `global.*` rows above are required JSON members. JSON
+identities and listener addresses are strings; timers and listener ports are integers. The
 catalogue's `peer_file` source label means the operational `diameter_file`
 document. A verified primary, seed or recovery document supplies both these
 globals and its peers/routes together. Missing globals, `null`, unknown global
@@ -1223,7 +1212,7 @@ Existing managed documents without globals need an explicit **offline**
 migration under Constitution 8.0.0 VII and **rolling restart**, not checksum
 editing or a hot upgrade. Stop the source node first; the command cannot detect
 a source running in another VM. Supply a separate strict JSON object containing
-just the ten globals (no outer `global` wrapper; duplicate members are rejected).
+just the seven globals (no outer `global` wrapper; duplicate members are rejected).
 Use an existing administrator token in an owned mode-0600 single-link regular
 file, containing its 43 URL-safe characters with at most one trailing LF.
 
@@ -1256,6 +1245,33 @@ cannot be live rollback/startup sources; successful new-tree startup establishes
 its own LKG. Normal retention applies after activation. No administrators are
 provisioned, no values are imported from `sys.config`, and no alternate audit
 identity or sink is supported.
+
+For a managed configuration containing obsolete global `listen_address` or
+`listen_port`, use `opendsc-backup repair-listener-globals --token-file
+/protected/admin.token --output /protected/new-config` with the same explicit
+source paths and `opendsc.service` maintenance identity. The authenticated,
+audited repair preserves all other values and the original history bytes, and
+prepares a new version without activating it. Historical versions containing
+those fields remain visible but cannot be used for live rollback; successful
+startup promotes the repaired version to last-known-good. Follow the same
+source-stop, audit reconciliation and separate activation procedure above.
+This repair requires otherwise valid schema-1 documents; it does not migrate
+peer definitions or assign peer-local endpoints. It does not repair documents
+containing the obsolete `sctp_listeners` global.
+
+To start over instead of retaining configuration history, use `opendsc-backup
+fresh-reset --token-file /protected/admin.token --output /protected/new-config`
+with the same explicit source paths and trusted maintenance identity. The
+administrator-authenticated audit intent precedes all output writes. The
+prepared tree retains the current seven Diameter identity and timer globals and
+existing management users and credentials, but discards peers, routes and all
+other operational configuration. It contains one new baseline version, no
+earlier configuration history and no last-known-good until successful startup.
+The source configuration is not changed; the audit journal and sequence
+continue. Review the confirmed result and reconcile uncertainty as above before
+separately activating it. This reset requires an intact, verified managed
+source and an existing administrator credential; it is not a credential reset.
+It is a rolling-restart change.
 
 The Diameter timers above are global. Listener and outbound address families are independent.
 Use literal addresses, not DNS names. DiameterIdentity comparisons are
@@ -1333,7 +1349,7 @@ fields reject the complete document.
 | backends[].alarm_raise_count | peer_file | Positive integer | 5 | 1 through 100000; failure or timeout count that raises the alarm | hot | document rejection |
 | backends[].alarm_clear_count | peer_file | Positive integer | 2 | 1 through 99999 and below alarm_raise_count; clear when recent count is lower | hot | document rejection |
 | backends[].alarm_window_ms | peer_file | Integer (ms) | 60000 | 1 through 86400000; rolling window for both thresholds | hot | document rejection |
-| peers[].id | peer_file | Nonempty string | required | Unique within the file; duplicates and unknown fields reject the complete document | warm | document rejection |
+| peers[].id | peer_file | Nonempty UTF-8 string | required | At most 4096 bytes without NUL; unique within the file; duplicates and unknown fields reject the complete document | warm | document rejection |
 | peers[].diameter_host | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot; duplicate hosts are case-insensitive | warm | document rejection |
 | peers[].diameter_realm | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | warm | document rejection |
 | peers[].direction | peer_file | Enum | required | inbound or outbound; unknown JSON fields reject the complete document | warm | document rejection |
@@ -1346,7 +1362,7 @@ fields reject the complete document.
 | peers[].address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1; exactly one of address or addresses | warm | document rejection |
 | peers[].port | peer_file | Integer | required | Outbound only, 1 through 65535; forbidden for inbound peers | warm | document rejection |
 | peers[].local_address | peer_file | Literal IP address | required | Required for every peer, inbound or outbound; exactly one of local_address or local_addresses; family must match address | warm | document rejection |
-| peers[].local_port | peer_file | Integer | required | Inbound 1 through 65535; outbound 0 through 65535 with 0 selecting an ephemeral port | warm | document rejection |
+| peers[].local_port | peer_file | Integer | inbound required, outbound 0 | Inbound 1 through 65535; outbound 0 through 65535 with 0 selecting an ephemeral port | warm | document rejection |
 | peers[].addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with address; count must equal local_addresses | warm | document rejection |
 | peers[].local_addresses | peer_file | Array of literal IP addresses | none | SCTP only; one or two distinct addresses of one family; exclusive with local_address | warm | document rejection |
 | peers[].transport | peer_file | Enum | tcp | tcp or sctp | warm | document rejection |
@@ -1387,7 +1403,7 @@ means the field may remain absent, with the behavior described below.
   replacement. Application request deadlines, incoming-DPR closure grace and
   SCTP heartbeat/RTO are separate from these profiles.
 - **Inbound local port:** required `local_port` from 1 through 65535.
-- **Outbound local/source port:** required `local_port` from 0 through 65535;
+- **Outbound local/source port:** optional `local_port` from 0 through 65535, defaulting to 0;
   0 requests an OS-selected ephemeral port. Outbound `port` is the remote
   destination port, is required and has no default; inbound peers omit it.
 
@@ -1410,7 +1426,7 @@ field as unknown, upgrade all nodes before applying `non_strict`; upgrade
 class: rolling restart.
 
 For a running peer, editing `diameter_file` alone does not apply this setting.
-Use the administrator `PATCH /v1/peers/configuration/{peer_id}` operation
+Use the administrator `PATCH /v1/peers/{peer_id}` operation
 with `{"validation_mode":"non_strict"}` after disabling the peer. See
 [peer configuration and the HSS validation option](#peer-configuration-and-the-hss-validation-option)
 for the complete replacement/patch rules and REST-backed CLI. REST changes
@@ -1439,7 +1455,7 @@ reports `negotiated_applications` with the sorted `local` (advertised by
 OpenDSC), `remote` (advertised by the peer) and `common` Application-Id lists
 from its CER/CEA exchange (RFC 6733 section 5.3); Relay (4294967295) on one
 side makes `common` equal to the other side's list. The same field appears in
-REST `GET /v1/peers/status` and CLI `peers list`. Peer configuration writes,
+REST `GET /v1/peers/{peer_id}/status` and CLI `peers status PEER_ID`. Peer configuration writes,
 including this flag, require a current F10 version and administrator authority
 through the management operation. No direct service or peer-FSM command is an
 alternative configuration path.
@@ -1602,7 +1618,7 @@ service. Never place subscriber data in examples or log predicate literals.
 #### Example
 
 This is a peer/route fragment, not a complete fresh-installation document.
-A startup document also requires the ten-member `global` object; provision
+A startup document also requires the eight-member `global` object; provision
 initial administrator authority separately as described in section 5 above.
 
 <!-- example: illustrative; reason: synthetic startup route shape; does not replace the inbound-only shipped peer file -->

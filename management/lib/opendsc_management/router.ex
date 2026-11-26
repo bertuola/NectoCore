@@ -145,35 +145,35 @@ defmodule OpenDSC.Management.Router do
     Audit.list(conn, provider: conn.private.management_provider)
   end
 
+  get "/v1/peers" do
+    Peers.configuration(conn, provider: conn.private.management_provider)
+  end
+
+  post "/v1/peers" do
+    Peers.create(conn, provider: conn.private.management_provider)
+  end
+
   get "/v1/peers/status" do
     Peers.status(conn, provider: conn.private.management_provider)
   end
 
-  get "/v1/peers/status/:peer_id" do
+  get "/v1/peers/:peer_id/status" do
     Peers.status_one(conn, peer_id, provider: conn.private.management_provider)
   end
 
-  get "/v1/peers/configuration" do
-    Peers.configuration(conn, provider: conn.private.management_provider)
+  patch "/v1/peers/:peer_id/status" do
+    Peers.set_status(conn, peer_id, provider: conn.private.management_provider)
   end
 
-  get "/v1/peers/configuration/:peer_id" do
+  get "/v1/peers/:peer_id" do
     Peers.configuration_one(conn, peer_id, provider: conn.private.management_provider)
   end
 
-  put "/v1/peers/configuration/:peer_id" do
-    Peers.replace_one(conn, peer_id, provider: conn.private.management_provider)
-  end
-
-  post "/v1/peers/configuration/:peer_id" do
-    Peers.create_one(conn, peer_id, provider: conn.private.management_provider)
-  end
-
-  patch "/v1/peers/configuration/:peer_id" do
+  patch "/v1/peers/:peer_id" do
     Peers.patch_one(conn, peer_id, provider: conn.private.management_provider)
   end
 
-  delete "/v1/peers/configuration/:peer_id" do
+  delete "/v1/peers/:peer_id" do
     Peers.remove(conn, peer_id, provider: conn.private.management_provider)
   end
 
@@ -574,6 +574,11 @@ defmodule OpenDSC.Management.Router do
 
   defp project(conn, original, id, projection, config) do
     case project_safely(projection, original, id) do
+      {:ok, {:created, location, document}} when is_binary(location) ->
+        conn
+        |> put_resp_header("location", location)
+        |> respond_projected(document, config, id)
+
       {:ok, {:versioned, version, document}} when is_integer(version) and version > 0 ->
         conn
         |> put_resp_header("etag", ~s("#{version}"))

@@ -164,9 +164,6 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
         Map.put(document, :global, %{
           origin_host: "opendsc.example.net",
           origin_realm: "example.net",
-          listen_address: "127.0.0.1",
-          listen_port: 3868,
-          sctp_listeners: [],
           vendor_id: 10_415,
           tc_ms: 30_000,
           tw_ms: 30_000,
@@ -184,7 +181,6 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
     bootstrap_options = %{
       origin_host: "opendsc.example.net",
       origin_realm: "example.net",
-      listen_address: "127.0.0.1",
       diameter_file: String.to_charlist(primary),
       config_state_dir: String.to_charlist(state),
       capture_directory: String.to_charlist(capture),
@@ -238,7 +234,7 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
                send(caller, {:journal, name, fields})
 
                if hold_intent == true and name == "audit.intent" and
-                    fields.operation == "patchPeerConfiguration" do
+                    fields.operation == "setPeerAdministrativeState" do
                  send(caller, {:intent_waiting, self()})
 
                  receive do
@@ -386,23 +382,38 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
     start_supervised!(%{id: :opendsc_registry, start: {:opendsc_registry, :start_link, []}})
     start_supervised!({SuccessfulTransport, self()})
 
-    response = request(:get, "/v1/peers/status", token)
+    response = request(:get, "/v1/peers", token)
     assert response.status == 200
 
     assert %{
              "items" => [
                %{
                  "administrative_state" => "disabled",
-                 "configured" => %{
-                   "id" => "out",
-                   "local_address" => "127.0.0.1",
-                   "local_port" => 0
-                 }
+                 "id" => "out",
+                 "local_address" => "127.0.0.1",
+                 "local_port" => 0
                }
              ]
            } = JSON.decode!(response.resp_body)
 
     refute response.resp_body =~ "listener_id"
+
+    status = request(:get, "/v1/peers/status", token)
+    assert status.status == 200, status.resp_body
+
+    assert %{
+             "items" => [
+               %{
+                 "configured" => %{
+                   "id" => "out",
+                   "local_address" => "127.0.0.1",
+                   "local_port" => 0
+                 },
+                 "administrative_state" => "disabled",
+                 "state" => "disconnected"
+               }
+             ]
+           } = JSON.decode!(status.resp_body)
   end
 
   @tag :transit_peer
@@ -410,12 +421,12 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
     start_supervised!(%{id: :opendsc_registry, start: {:opendsc_registry, :start_link, []}})
     start_supervised!({SuccessfulTransport, self()})
 
-    response = request(:get, "/v1/peers/status", token)
+    response = request(:get, "/v1/peers", token)
     assert response.status == 200
 
     assert %{
              "items" => [
-               %{"configured" => %{"cx_transit" => true, "transit_agent" => true}}
+               %{"cx_transit" => true, "transit_agent" => true}
              ]
            } = JSON.decode!(response.resp_body)
   end
@@ -433,7 +444,7 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
       Task.async(fn ->
         request(
           :patch,
-          "/v1/peers/configuration/out",
+          "/v1/peers/out/status",
           token,
           %{"administrative_state" => "enabled"},
           version
@@ -451,23 +462,95 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
 
     response = Task.await(task, 5_000)
     assert response.status == 200
-    assert_received {:audit_observed, "audit.intent", "patchPeerConfiguration", intent_at}
+    assert_received {:audit_observed, "audit.intent", "setPeerAdministrativeState", intent_at}
     assert_received {:transport_observed, :add, "out", transport_at}
-    assert_received {:audit_observed, "audit.outcome", "patchPeerConfiguration", outcome_at}
+    assert_received {:audit_observed, "audit.outcome", "setPeerAdministrativeState", outcome_at}
     assert intent_at <= transport_at and transport_at <= outcome_at
   end
 
   @tag :peer_disabled_gate
-  test "peer item creation requires explicit disabled state", %{token: token, version: version} do
+  test "peer collection creates disabled peers with an ephemeral outbound source port",
+       %{token: token, version: version} do
+    start_supervised!({SuccessfulTransport, self()})
+    peer = public_disabled_peer() |> Map.delete("local_port")
+    created = request(:post, "/v1/peers", token, peer, version)
+    assert created.status == 201, created.resp_body
+    assert get_resp_header(created, "location") == ["/v1/peers/out"]
+    next = JSON.decode!(created.resp_body)["version"]
+    read = request(:get, "/v1/peers/out", token)
+    assert read.status == 200
+    assert JSON.decode!(read.resp_body)["local_port"] == 0
+    assert get_resp_header(read, "etag") == [~s("#{next}")]
+    list = request(:get, "/v1/peers?limit=1", token)
+    assert list.status == 200
+    assert [%{"id" => "out"}] = JSON.decode!(list.resp_body)["items"]
+
+    assert request(:patch, "/v1/peers/missing", token, %{}, next).status == 404
+    assert request(:delete, "/v1/peers/missing", token, nil, next).status == 404
+
+    assert request(:patch, "/v1/peers/out/status", token, %{"state" => "connected"}, next).status ==
+             400
+  end
+
+  @tag :timer_peer
+  test "status changes are audited, versioned and separate from disabled-only configuration edits",
+       %{token: token, version: version} do
+    start_supervised!(%{id: :opendsc_registry, start: {:opendsc_registry, :start_link, []}})
+    start_supervised!({SuccessfulTransport, self()})
+    path = "/v1/peers/out"
+    status_path = path <> "/status"
+
+    assert request(:patch, path, token, %{"validation_mode" => "non_strict"}, version).status ==
+             409
+
+    assert request(:patch, path, token, %{"administrative_state" => "disabled"}, version).status ==
+             400
+
+    assert request(
+             :patch,
+             status_path,
+             token,
+             %{"administrative_state" => "disabled"},
+             version + 1
+           ).status ==
+             412
+
+    disabled =
+      request(:patch, status_path, token, %{"administrative_state" => "disabled"}, version)
+
+    assert disabled.status == 200, disabled.resp_body
+    next = JSON.decode!(disabled.resp_body)["version"]
+    assert_received {:journal, "audit.intent", %{operation: "setPeerAdministrativeState"}}
+
+    assert_received {:journal, "audit.outcome",
+                     %{operation: "setPeerAdministrativeState", result: :success}}
+
+    status = request(:get, status_path, token)
+    assert status.status == 200, status.resp_body
+    assert get_resp_header(status, "etag") == []
+    assert JSON.decode!(status.resp_body)["administrative_state"] == "disabled"
+
+    edited = request(:patch, path, token, %{"validation_mode" => "non_strict"}, next)
+    assert edited.status == 200, edited.resp_body
+    next = JSON.decode!(edited.resp_body)["version"]
+    enabled = request(:patch, status_path, token, %{"administrative_state" => "enabled"}, next)
+    assert enabled.status == 200, enabled.resp_body
+    assert JSON.decode!(request(:get, path, token).resp_body)["administrative_state"] == "enabled"
+  end
+
+  @tag :peer_disabled_gate
+  test "peer item creation rejects explicitly non-disabled state", %{
+    token: token,
+    version: version
+  } do
     start_supervised!({SuccessfulTransport, self()})
     peer = public_disabled_peer()
     assert {:ok, before} = :opendsc_config.backup_snapshot()
 
-    for fields <- [
-          Map.put(peer, "administrative_state", "enabled"),
-          Map.delete(peer, "administrative_state")
-        ] do
-      reply = request(:post, "/v1/peers/configuration/out", token, fields, version)
+    for state <- ["enabled", nil] do
+      reply =
+        request(:post, "/v1/peers", token, Map.put(peer, "administrative_state", state), version)
+
       assert reply.status == 409, reply.resp_body
 
       assert JSON.decode!(reply.resp_body)["reasons"] == [
@@ -478,16 +561,35 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
     end
 
     refute_received {:transport_added, _}
-    assert request(:post, "/v1/peers/configuration/out", token, peer, version).status == 200
+    assert request(:post, "/v1/peers", token, peer, version).status == 201
+  end
+
+  @tag :peer_disabled_gate
+  test "peer creation defaults omitted administrative state to disabled",
+       %{token: token, version: version} do
+    start_supervised!({SuccessfulTransport, self()})
+    peer = Map.delete(public_disabled_peer(), "administrative_state")
+    created = request(:post, "/v1/peers", token, peer, version)
+    assert created.status == 201, created.resp_body
+    assert_received {:journal, "audit.intent", %{operation: "createPeerConfiguration"}}
+
+    assert_received {:journal, "audit.outcome",
+                     %{operation: "createPeerConfiguration", result: :success}}
+
+    read = request(:get, "/v1/peers/out", token)
+    assert read.status == 200
+    assert JSON.decode!(read.resp_body)["administrative_state"] == "disabled"
+    refute_received {:transport_added, _}
   end
 
   @tag :peer_disabled_gate
   @tag :timer_peer
-  test "enabled peer item mutations fail atomically except a state-only disabling PATCH",
+  test "enabled peer configuration mutations fail atomically until status is disabled",
        %{token: token, version: version} do
     start_supervised!(%{id: :opendsc_registry, start: {:opendsc_registry, :start_link, []}})
     start_supervised!({SuccessfulTransport, self()})
-    path = "/v1/peers/configuration/out"
+    path = "/v1/peers/out"
+    status_path = path <> "/status"
     peer = JSON.decode!(request(:get, path, token).resp_body)
     assert peer["administrative_state"] == "enabled"
     assert {:ok, before} = :opendsc_config.backup_snapshot()
@@ -500,11 +602,7 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
              )
 
     for {method, body} <- [
-          {:put, Map.put(peer, "administrative_state", "disabled")},
           {:patch, %{"validation_mode" => "non_strict"}},
-          {:patch, %{"administrative_state" => "disabled", "validation_mode" => "non_strict"}},
-          {:patch, %{"administrative_state" => "disabled", "id" => "out"}},
-          {:patch, %{"administrative_state" => "enabled"}},
           {:patch, %{}},
           {:delete, nil}
         ] do
@@ -518,30 +616,30 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
       assert {:ok, ^before} = :opendsc_config.backup_snapshot()
     end
 
-    assert request(:patch, path, token, %{"administrative_state" => "disabled"}).status == 428
+    assert request(:patch, status_path, token, %{"administrative_state" => "disabled"}).status ==
+             428
 
-    assert request(:patch, path, token, %{"administrative_state" => "disabled"}, version + 1).status ==
+    assert request(
+             :patch,
+             status_path,
+             token,
+             %{"administrative_state" => "disabled"},
+             version + 1
+           ).status ==
              412
 
     assert {:ok, ^before} = :opendsc_config.backup_snapshot()
     refute_received {:transport_removed, _}
     refute_received {:transport_added, _}
 
-    for operation <- ["replacePeerConfiguration", "patchPeerConfiguration", "removePeer"] do
+    for operation <- ["patchPeerConfiguration", "removePeer"] do
       assert_received {:journal, "audit.intent", %{operation: ^operation}}
       assert_received {:journal, "audit.outcome", %{operation: ^operation, result: :failed}}
     end
 
-    disabled = request(:patch, path, token, %{"administrative_state" => "disabled"}, version)
-    assert disabled.status == 200, disabled.resp_body
-    next = JSON.decode!(disabled.resp_body)["version"]
+    disabled =
+      request(:patch, status_path, token, %{"administrative_state" => "disabled"}, version)
 
-    replaced = request(:put, path, token, peer, next)
-    assert replaced.status == 200, replaced.resp_body
-    next = JSON.decode!(replaced.resp_body)["version"]
-    assert JSON.decode!(request(:get, path, token).resp_body)["administrative_state"] == "enabled"
-
-    disabled = request(:patch, path, token, %{"administrative_state" => "disabled"}, next)
     assert disabled.status == 200, disabled.resp_body
     next = JSON.decode!(disabled.resp_body)["version"]
 
@@ -554,10 +652,10 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
 
   @tag :disabled_peer
   @tag :peer_mutation_refinement
-  test "peer administrative state is configuration data and PATCH retains native boolean storage",
+  test "status PATCH retains native boolean storage and rejects mixed configuration changes",
        %{token: token, version: version} do
     start_supervised!({SuccessfulTransport, self()})
-    read = request(:get, "/v1/peers/configuration/out", token)
+    read = request(:get, "/v1/peers/out", token)
     peer = JSON.decode!(read.resp_body)
     assert peer["administrative_state"] == "disabled"
     refute Map.has_key?(peer, "enabled")
@@ -572,7 +670,7 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
     changed =
       request(
         :patch,
-        "/v1/peers/configuration/out",
+        "/v1/peers/out",
         token,
         %{
           "administrative_state" => "enabled",
@@ -581,53 +679,45 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
         version
       )
 
+    assert changed.status == 400
+    changed = request(:patch, "/v1/peers/out", token, %{"s6a_node_type" => "mme"}, version)
     assert changed.status == 200, changed.resp_body
     next = JSON.decode!(changed.resp_body)["version"]
+
+    enabled =
+      request(:patch, "/v1/peers/out/status", token, %{"administrative_state" => "enabled"}, next)
+
+    assert enabled.status == 200, enabled.resp_body
+    next = JSON.decode!(enabled.resp_body)["version"]
     assert {:ok, bytes} = :opendsc_config.export(next)
     assert [%{"enabled" => true, "s6a_node_type" => "mme"}] = JSON.decode!(bytes)["peers"]
 
     disabled =
       request(
         :patch,
-        "/v1/peers/configuration/out",
+        "/v1/peers/out/status",
         token,
         %{"administrative_state" => "disabled"},
         next
       )
 
-    assert disabled.status == 200
+    assert disabled.status == 200, disabled.resp_body
     next = JSON.decode!(disabled.resp_body)["version"]
 
     cleared =
       request(
         :patch,
-        "/v1/peers/configuration/out",
+        "/v1/peers/out",
         token,
-        %{"s6a_node_type" => nil, "administrative_state" => nil},
+        %{"s6a_node_type" => nil},
         next
       )
 
     assert cleared.status == 200, cleared.resp_body
     current = JSON.decode!(cleared.resp_body)["version"]
 
-    assert JSON.decode!(request(:get, "/v1/peers/configuration/out", token).resp_body)[
-             "administrative_state"
-           ] == "enabled"
-
-    disabled =
-      request(
-        :patch,
-        "/v1/peers/configuration/out",
-        token,
-        %{"administrative_state" => "disabled"},
-        current
-      )
-
-    assert disabled.status == 200
-    current = JSON.decode!(disabled.resp_body)["version"]
-
     public =
-      request(:get, "/v1/peers/configuration/out", token) |> then(&JSON.decode!(&1.resp_body))
+      request(:get, "/v1/peers/out", token) |> then(&JSON.decode!(&1.resp_body))
 
     assert public["administrative_state"] == "disabled"
     refute Map.has_key?(public, "s6a_node_type")
@@ -640,15 +730,15 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
           %{"administrative_state" => "invalid"},
           %{"enabled" => false}
         ] do
-      assert request(:patch, "/v1/peers/configuration/out", token, fields, current).status in [
+      assert request(:patch, "/v1/peers/out", token, fields, current).status in [
                400,
                422
              ]
 
-      assert JSON.decode!(request(:get, "/v1/peers/configuration/out", token).resp_body) == public
+      assert JSON.decode!(request(:get, "/v1/peers/out", token).resp_body) == public
     end
 
-    assert request(:patch, "/v1/peers/configuration/out", token, %{}, version).status == 412
+    assert request(:patch, "/v1/peers/out", token, %{}, version).status == 412
     assert_received {:journal, "audit.intent", %{operation: "patchPeerConfiguration"}}
 
     assert_received {:journal, "audit.outcome",
@@ -656,22 +746,19 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
   end
 
   @tag :peer_mutation_refinement
-  test "item POST is create-only and item DELETE preserves credential authority",
+  test "collection POST is create-only and item DELETE preserves credential authority",
        %{token: token, version: version} do
     start_supervised!({SuccessfulTransport, self()})
     peer = disabled_peer() |> Map.delete("enabled") |> Map.put("administrative_state", "disabled")
-    created = request(:post, "/v1/peers/configuration/out", token, peer, version)
-    assert created.status == 200, created.resp_body
+    created = request(:post, "/v1/peers", token, peer, version)
+    assert created.status == 201, created.resp_body
     next = JSON.decode!(created.resp_body)["version"]
-    assert request(:post, "/v1/peers/configuration/out", token, peer, next).status == 409
-    assert request(:post, "/v1/peers/configuration/other", token, peer, next).status == 422
+    assert request(:post, "/v1/peers", token, peer, next).status == 409
 
-    cleared = request(:delete, "/v1/peers/configuration/out", token, nil, next)
+    cleared = request(:delete, "/v1/peers/out", token, nil, next)
     assert cleared.status == 200, cleared.resp_body
 
-    assert JSON.decode!(request(:get, "/v1/peers/configuration", token).resp_body) == %{
-             "peers" => []
-           }
+    assert JSON.decode!(request(:get, "/v1/peers", token).resp_body)["items"] == []
 
     assert_received {:journal, "audit.intent", %{operation: "createPeerConfiguration"}}
     assert_received {:journal, "audit.intent", %{operation: "removePeer"}}
@@ -679,28 +766,19 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
   end
 
   @tag :disabled_peer
-  test "peer configuration collection is readable and individual GET bodies round-trip through PUT",
+  test "peer configuration collection and individual reads agree",
        %{
          token: token,
          version: version
        } do
-    collection = request(:get, "/v1/peers/configuration", token)
+    collection = request(:get, "/v1/peers", token)
     assert collection.status == 200
     body = JSON.decode!(collection.resp_body)
-    single = request(:get, "/v1/peers/configuration/out", token)
+    single = request(:get, "/v1/peers/out", token)
     peer = JSON.decode!(single.resp_body)
-    assert body == %{"peers" => [peer]}
-    assert request(:put, "/v1/peers/configuration/out", token, peer, version).status == 200
-
-    assert request(
-             :put,
-             "/v1/peers/configuration/out",
-             token,
-             Map.put(peer, "id", "other"),
-             version + 1
-           ).status == 422
-
-    assert_received {:audit_observed, "audit.intent", "replacePeerConfiguration", _}
+    assert body["items"] == [peer]
+    assert get_resp_header(single, "etag") == [~s("#{version}")]
+    assert request(:put, "/v1/peers/out", token, peer, version).status == 404
   end
 
   @tag :named_configuration
@@ -739,6 +817,19 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
            ).status == 400
 
     assert request(:post, "/v1/configuration", token, %{}, version + 2).status == 422
+  end
+
+  @tag :global_configuration
+  test "global configuration excludes obsolete listener address and port",
+       %{token: token, version: version} do
+    response = request(:get, "/v1/configuration/global", token)
+    assert response.status == 200
+    global = JSON.decode!(response.resp_body)
+    refute Map.has_key?(global, "listen_address")
+    refute Map.has_key?(global, "listen_port")
+
+    assert request(:patch, "/v1/configuration/global", token, %{"listen_port" => 3868}, version).status ==
+             422
   end
 
   @tag :global_configuration
@@ -996,7 +1087,7 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
     end
   end
 
-  test "peer collection mutations are absent and cannot change native state", %{
+  test "removed peer collection methods cannot change native state", %{
     token: token,
     version: version
   } do
@@ -1008,9 +1099,7 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
 
     for {method, body} <- [
           {:post, peer},
-          {:put, %{"peers" => [peer]}},
-          {:patch, %{"peers" => [peer]}},
-          {:delete, nil}
+          {:put, %{"peers" => [peer]}}
         ] do
       reply = request(method, "/v1/peers/configuration", token, body, version)
       assert reply.status == 404, reply.resp_body
@@ -1152,12 +1241,12 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
       |> Map.put("direction", "inbound")
 
     for peer <- [
-          Map.delete(outbound, "local_port"),
+          Map.delete(inbound, "local_port"),
           inbound,
           Map.put(outbound, "listener_id", "legacy")
         ] do
       peer = peer |> Map.delete("enabled") |> Map.put("administrative_state", "disabled")
-      response = request(:post, "/v1/peers/configuration/out", token, peer, version)
+      response = request(:post, "/v1/peers", token, peer, version)
       assert response.status == 422
       assert {:ok, ^before_snapshot} = :opendsc_config.snapshot()
       assert File.read!(primary) == before_primary
@@ -1236,8 +1325,8 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
       "administrative_state" => "disabled"
     }
 
-    added = request(:post, "/v1/peers/configuration/out", token, peer, version)
-    assert added.status == 200
+    added = request(:post, "/v1/peers", token, peer, version)
+    assert added.status == 201
     add_result = JSON.decode!(added.resp_body)
     assert add_result["persisted"]
     assert add_result["version"] > version
@@ -1265,7 +1354,7 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
       try do
         OpenDSC.Management.CLI.run(
           cli_options ++
-            ["--expected-version", Integer.to_string(removed["version"])] ++ ~w(peers create out),
+            ["--expected-version", Integer.to_string(removed["version"])] ++ ~w(peers create),
           environment_token: token,
           input: add_input
         )
@@ -1282,7 +1371,7 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
     rest_removed =
       request(
         :delete,
-        "/v1/peers/configuration/out",
+        "/v1/peers/out",
         token,
         nil,
         cli_add_result["version"]
@@ -1329,7 +1418,7 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
 
     assert request(
              :patch,
-             "/v1/peers/configuration/out",
+             "/v1/peers/out",
              issued["token"],
              %{"diameter_timer_set" => nil},
              issued["version"]
@@ -1338,7 +1427,7 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
     cleared =
       request(
         :patch,
-        "/v1/peers/configuration/out",
+        "/v1/peers/out",
         admin,
         %{"diameter_timer_set" => nil},
         issued["version"]
@@ -1383,7 +1472,7 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
 
     assert request(
              :patch,
-             "/v1/peers/configuration/out",
+             "/v1/peers/out",
              admin,
              %{"id" => "other"},
              cli_result["version"]
@@ -1391,7 +1480,7 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
 
     assert request(
              :patch,
-             "/v1/peers/configuration/out",
+             "/v1/peers/out",
              admin,
              %{"diameter_timer_set" => "missing"},
              cli_result["version"]
@@ -1399,7 +1488,7 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
 
     assert request(
              :patch,
-             "/v1/peers/configuration/out",
+             "/v1/peers/out",
              admin,
              %{"s6a_node_type" => "mme"},
              version
@@ -1551,7 +1640,7 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
     reply =
       request(
         :patch,
-        "/v1/peers/configuration/out",
+        "/v1/peers/out/status",
         token,
         %{"administrative_state" => "enabled"},
         version
@@ -1590,7 +1679,7 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
       assert_received :transport_add_failed
       assert_received :transport_removed
       assert_received :disabled_transport_restored
-      assert_received {:journal, "audit.intent", %{operation: "patchPeerConfiguration"}}
+      assert_received {:journal, "audit.intent", %{operation: "setPeerAdministrativeState"}}
       assert_received {:journal, "audit.outcome", %{result: :failed}}
     end
   end

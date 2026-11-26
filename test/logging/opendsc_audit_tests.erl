@@ -2,6 +2,14 @@
 -include_lib("eunit/include/eunit.hrl").
 -export([child_case/2, start/2, stop/1]).
 
+maintenance_audit_rejects_invalid_release_root_test() ->
+    lists:foreach(
+        fun(Root) ->
+            ?assertEqual({error, audit_failure}, opendsc_audit:start_link_maintenance(Root))
+        end,
+        [undefined, "", "relative", "/nonexistent-opendsc-release"]
+    ).
+
 audit_state_upgrade_requires_recoverable_high_water_test() ->
     Write = fun(_, _, _) -> ok end,
     Pending = #{},

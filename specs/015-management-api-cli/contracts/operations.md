@@ -40,11 +40,11 @@ the complete TLS/RBAC/durable-audit foundation is validated.
 |---|---|---|---|---|---|---|
 | getLiveness | GET `/health/live` | `health live` | viewer | `opendsc:status/0` | no | no |
 | getReadiness | GET `/health/ready` | `health ready` | viewer | `opendsc:status/0` | no | no |
-| listPeerStatuses | GET `/peers/status` | `peers status`, `peers list` | viewer | Allowlisted configuration plus live/admin state from `opendsc:peers/0` and exact-version F10 JSON export | no | no |
-| getPeerStatus | GET `/peers/status/{peer_id}` | `peers status-one`, `peers show` | viewer | Combined single-peer view and configuration-version ETag | no | no |
-| getPeerConfigurations | GET `/peers/configuration` | `peers configuration` | viewer | Complete peer collection and source-version ETag | no | no |
-| getPeerConfiguration | GET `/peers/configuration/{peer_id}` | `peers configuration-one` | viewer | Complete single-peer replacement body and ETag | no | no |
-| replacePeerConfiguration | PUT `/peers/configuration/{peer_id}` | `peers replace-one` | administrator | Complete replacement with immutable ID; current peer must be disabled | yes | yes |
+| getPeerConfigurations | GET `/peers` | `peers list`, `peers configuration` | viewer | Paginated, version-bound peer configurations | no | no |
+| getPeerConfiguration | GET `/peers/{peer_id}` | `peers show`, `peers configuration-one` | viewer | Single-peer configuration and ETag | no | no |
+| listPeerStatuses | GET `/peers/status` | unavailable | viewer | Paginated configuration and live status at one source version | no | no |
+| getPeerStatus | GET `/peers/{peer_id}/status` | `peers status`, `peers status-one` | viewer | Live and administrative state without ETag | no | no |
+| setPeerAdministrativeState | PATCH `/peers/{peer_id}/status` | `peers enable`, `peers disable` | administrator | Audited administrative state change | yes | yes |
 | getConfiguration | GET `/configuration` | `config show` | viewer | Current public operational configuration and ETag | no | no |
 | replaceConfiguration | PUT `/configuration` | `config replace` | administrator | Complete operational replacement preserving credential authority | yes | yes |
 | applyConfiguration | POST `/configuration` | `config apply` | administrator | Apply complete operational configuration as a new version | yes | yes |
@@ -52,9 +52,9 @@ the complete TLS/RBAC/durable-audit foundation is validated.
 | getGlobalConfiguration | GET `/configuration/global` | unavailable | viewer | Diameter global settings and source-version ETag | no | no |
 | replaceGlobalConfiguration | PUT `/configuration/global` | unavailable | administrator | Complete Diameter global replacement | yes | yes |
 | patchGlobalConfiguration | PATCH `/configuration/global` | unavailable | administrator | RFC 7396 merge patch of Diameter global settings | yes | yes |
-| createPeerConfiguration | POST `/peers/configuration/{peer_id}` | `peers create PEER_ID` | administrator | Create only; matching body ID, absent peer and explicit disabled state required | yes | yes |
-| patchPeerConfiguration | PATCH `/peers/configuration/{peer_id}` | `peers patch-one PEER_ID`, `peers update PEER_ID`, `peers enable`, `peers disable` | administrator | Native RFC 7396 patch; current peer disabled, except a state-only disabling patch of an enabled peer | yes | yes |
-| removePeer | DELETE `/peers/configuration/{peer_id}` | `peers remove` | administrator | Manager-atomic version and disabled-state checks before removal | yes | yes |
+| createPeerConfiguration | POST `/peers` | `peers create` | administrator | Create from body ID; absent peer required, state defaults to disabled | yes | yes |
+| patchPeerConfiguration | PATCH `/peers/{peer_id}` | `peers patch-one PEER_ID`, `peers update PEER_ID` | administrator | Native RFC 7396 patch; peer must be disabled | yes | yes |
+| removePeer | DELETE `/peers/{peer_id}` | `peers remove` | administrator | Manager-atomic version and disabled-state checks before removal | yes | yes |
 | getRoutes | GET `/routes` | `routes show` | viewer | `opendsc_config:history/0`, `export/1` | no | no |
 | replaceRoutes | PUT `/routes` | `routes replace` | administrator | `opendsc_config:update/3`; `default_route: null` uses the manager-owned removal operation | yes | yes |
 | clearRoutes | DELETE `/routes` | `routes clear` | administrator | Clear routes and remove the default route | yes | yes |
@@ -173,10 +173,10 @@ returns the explicit `incompatible_state` result without publishing files.
 
 | Operation | REST / CLI | Role | Documented core operation |
 |---|---|---|---|
-| Peer list and live status | `GET /peers/status`, `GET /peers/status/{peer_id}`; `peers status/status-one` (`list/show` aliases) | viewer | `opendsc:peers/0` plus exact-version F10 export; allowlisted configured/admin/live snapshot |
-| Peer collection | GET `/peers/configuration`; `peers configuration` | viewer | Read-only complete, unpaginated peer definitions and source-version ETag; collection mutation methods are absent |
-| Peer item mutations | POST/PUT/PATCH/DELETE `/peers/configuration/{peer_id}`; `peers create/replace-one/patch-one/remove` | administrator | POST is create-only; PUT completely replaces an existing peer; PATCH merges into an existing peer with immutable ID; DELETE removes it |
-| Peer enable/disable | PATCH `/peers/configuration/{peer_id}`; `peers enable/disable` | administrator | Public `administrative_state` is `enabled` or `disabled`; native storage retains its boolean. There is no separate administrative-state endpoint |
+| Peer collection | GET `/peers`; `peers list` | viewer | Paginated, version-bound peer definitions |
+| Peer live status | GET `/peers/{peer_id}/status`; `peers status` | viewer | `opendsc:peers/0` plus exact-version F10 export; allowlisted admin/live snapshot |
+| Peer mutations | POST `/peers`, PATCH/DELETE `/peers/{peer_id}` | administrator | Create requires a disabled peer; updates and deletion require it to remain disabled |
+| Peer enable/disable | PATCH `/peers/{peer_id}/status`; `peers enable/disable` | administrator | Public `administrative_state` is `enabled` or `disabled`; native storage retains its boolean |
 | Routes, screening, topology-hiding policies, backend bindings | `GET/PUT` resource routes; `routes`, `screening`, `topology`, `backends` commands | viewer read; administrator write | Reads use `opendsc_config:history/0` and `export/1`; writes use `update/3` and active F10/F12/F13/F14 schemas |
 | Configuration versions and view | `GET /configuration/versions*`; `config versions/view` | viewer | `opendsc_config:history/0` and `export/1`, with secret redaction in the management projection |
 | Rollback | `POST /configuration/rollback`; `config rollback` | operator only when credential authority is unchanged; administrator otherwise | Core-audited, manager-serialized effective-change authorization; returns a new version and the core's persistence/outcome |
@@ -190,7 +190,7 @@ returns the explicit `incompatible_state` result without publishing files.
 | Key metadata and rotation | `/keys*`; `keys` | administrator | Documented F14 key API when present; otherwise explicit unsupported; never return key material |
 | Audit history | `GET /audit`; `audit history` | administrator | New bounded `opendsc:audit_history/1` over the dedicated journald namespace |
 
-Peer creation requires explicit disabled state. All other item mutations check
+Peer creation defaults omitted state to disabled and rejects enabled state. Other item mutations check
 the stored state inside the manager at the expected version: it must be
 disabled, except an enabled peer may receive exactly
 `{"administrative_state":"disabled"}`. A disabled peer may be re-enabled.

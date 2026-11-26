@@ -1,12 +1,15 @@
 -module(opendsc_config_migration).
 -moduledoc """
-Prepare an offline Diameter-global migration in a new private configuration tree.
+Prepare an offline Diameter-global migration, listener-global repair, or fresh
+configuration reset in a new private configuration tree.
 
 Source configuration is read-only; the existing audit journal and sequence
 counter advance. This command neither starts OpenDSC nor installs or
-activates the result. Existing credentials, verified versions, last-known-good
-and audit high-water are preserved; an old last-known-good is not falsely
-promoted before the first successful startup. Normal retention applies when
+activates the result. Migration and repair preserve credentials, verified
+versions and last-known-good. A fresh reset retains credentials and the seven
+current globals but discards peers, routes and prior configuration history;
+it starts with one baseline version and no last-known-good. Audit journal and
+sequence continuity are retained in all cases. Normal retention applies when
 the new tree is subsequently activated.
 
 ## Configuration
@@ -21,7 +24,13 @@ the new tree is subsequently activated.
 Options are explicit local command inputs, not application environment.
 `diameter_file`, `config_state_dir` and `release_root` select the verified source;
 `bootstrap_file` selects its Erlang configuration; `global_file` contains the
-complete ten-setting JSON object; `output` is a new absolute directory under
+complete seven-setting JSON object for migration. For listener-global repair,
+`repair_listener_globals` is `true` and `global_file` must be absent; the existing
+globals are preserved except for obsolete `listen_address` and `listen_port`.
+For a fresh reset, `fresh_reset` is `true` and neither migration option may be
+supplied; obsolete listener globals and all operational configuration except the
+seven globals and management authority are discarded.
+`output` is a new absolute directory under
 a protected, service-owned parent outside release/repository directories.
 An existing output is never reused. Failed preparation leaves an explicitly
 incomplete private tree. An uncertain audit outcome may leave completed files;
@@ -40,7 +49,7 @@ fixed native audit receipt checks remain effective.
 prepare(_) ->
     {error, audit_unavailable}.
 
--doc "Prepare a new private tree through the authenticated core command boundary with synchronized native audit. The source node must be stopped; this maintenance invocation must retain the opendsc.service audit identity. Introduced in 0.1.0.".
+-doc "Prepare a new private migration, repair, or fresh reset tree through the authenticated core command boundary with synchronized native audit. The source node must be stopped; this maintenance invocation must retain the opendsc.service audit identity. Introduced in 0.1.0.".
 -spec prepare(binary(), map()) -> {ok, map()} | {error, term()}.
 prepare(Token, Options) ->
     prepare_audited(Token, Options, native).
@@ -64,7 +73,7 @@ prepare_audited(Token, Options, Audit) ->
         try
             with_audit(Audit, Options, fun() ->
                 opendsc_config:command(
-                    Token, {migrate_globals, maps:get(source_version, Plan), Options}
+                    Token, {command_name(Options), maps:get(source_version, Plan), Options}
                 )
             end)
         after
@@ -86,10 +95,10 @@ stop_authority(Pid) ->
             ok
     end.
 
-with_audit(native, _Options, Command) ->
+with_audit(native, #{release_root := Release}, Command) ->
     {ok, Sup} = need_start(opendsc_audit_sup:start_link()),
     try
-        case opendsc_audit_sup:activate() of
+        case opendsc_audit_sup:activate_maintenance(Release) of
             {ok, _} -> Command();
             {error, _} -> {error, audit_unavailable}
         end
@@ -128,6 +137,45 @@ with_test_audit(_, _, _) ->
     {error, audit_unavailable}.
 -endif.
 
+command_name(#{fresh_reset := true}) -> reset_configuration;
+command_name(_) -> migrate_globals.
+
+plan(
+    #{
+        bootstrap_file := Bootstrap,
+        output := Output,
+        diameter_file := Diameter,
+        config_state_dir := State,
+        release_root := Release,
+        fresh_reset := true
+    } = Options
+) ->
+    ensure(
+        not maps:is_key(global_file, Options) andalso
+            not maps:is_key(repair_listener_globals, Options),
+        invalid_options
+    ),
+    ensure(
+        lists:all(fun valid_path/1, [Bootstrap, Output, Diameter, State, Release]),
+        invalid_options
+    ),
+    prepare_valid(Options);
+plan(
+    #{
+        bootstrap_file := Bootstrap,
+        output := Output,
+        diameter_file := Diameter,
+        config_state_dir := State,
+        release_root := Release,
+        repair_listener_globals := true
+    } = Options
+) ->
+    ensure(not maps:is_key(global_file, Options), invalid_options),
+    ensure(
+        lists:all(fun valid_path/1, [Bootstrap, Output, Diameter, State, Release]),
+        invalid_options
+    ),
+    prepare_valid(Options);
 plan(
     #{
         bootstrap_file := Bootstrap,
@@ -170,7 +218,7 @@ prepare_valid(Options) ->
         history => [opendsc_config_store:canonical(D) || D <- Retained],
         last_known_good => LkgBytes
     },
-    ensure(not maps:is_key(<<"global">>, Current), global_already_present),
+    Global = migration_global(Current, Options),
     RawVersions = [
         need_raw(opendsc_config_store:load_version_raw(Store, Version))
      || Version <- lists:sort(maps:keys(maps:get(version_identities, Store)))
@@ -178,7 +226,6 @@ prepare_valid(Options) ->
     Versions = [Entry || {Entry, _} <- RawVersions],
     Known = unique_versions([maps:remove(<<"history">>, Current), Lkg | Versions], #{}),
     Version = lists:max(maps:keys(Known)) + 1,
-    Global = read_json(maps:get(global_file, Options), 65536),
     _ = need(opendsc_config_schema:global(Global)),
     Applications = read_bootstrap(maps:get(bootstrap_file, Options)),
     Environment = source_environment(Applications, Options),
@@ -199,19 +246,23 @@ prepare_valid(Options) ->
         backup_bootstrap_file => Bootstrap
     },
     Config = need(opendsc_config_schema:bootstrap_global(NewEnvironment, Global)),
-    Candidate = (maps:without([<<"version">>, <<"sha256">>, <<"history">>], Current))#{
-        <<"global">> => Global
-    },
+    Candidate = migration_candidate(Current, Global, Options),
     {Operational, _Metadata} = need_decode(
         opendsc_config_schema:decode(
             Candidate, Config#{source => seed, primary_identity => maps:get(origin_host, Config)}
         )
     ),
     Document = need(opendsc_config_store:document(Version, Operational)),
-    History = lists:sublist(
-        [Document | [json:decode(Bytes) || Bytes <- maps:get(history, Snapshot)]],
-        maps:get(config_history_limit, Config)
-    ),
+    History =
+        case maps:get(fresh_reset, Options, false) of
+            true ->
+                [Document];
+            false ->
+                lists:sublist(
+                    [Document | [json:decode(Bytes) || Bytes <- maps:get(history, Snapshot)]],
+                    maps:get(config_history_limit, Config)
+                )
+        end,
     Manifest = [maps:with([<<"version">>, <<"sha256">>], Entry) || Entry <- History],
     NewPrimary = Document#{<<"history">> => Manifest},
     need_ok(opendsc_config_store:verify(NewPrimary, stored)),
@@ -239,11 +290,21 @@ prepare_valid(Options) ->
         ),
         applications => NewApplications,
         document => NewPrimary,
-        versions => [
-            {Version, opendsc_config_store:canonical(Document)}
-            | [{maps:get(<<"version">>, Entry), Bytes} || {Entry, Bytes} <- RawVersions]
-        ],
-        last_known_good => maps:get(last_known_good, Snapshot),
+        versions =>
+            case maps:get(fresh_reset, Options, false) of
+                true ->
+                    [{Version, opendsc_config_store:canonical(Document)}];
+                false ->
+                    [
+                        {Version, opendsc_config_store:canonical(Document)}
+                        | [{maps:get(<<"version">>, Entry), Bytes} || {Entry, Bytes} <- RawVersions]
+                    ]
+            end,
+        last_known_good =>
+            case maps:get(fresh_reset, Options, false) of
+                true -> none;
+                false -> {bytes, maps:get(last_known_good, Snapshot)}
+            end,
         result => #{
             version => Version,
             bootstrap_file => Bootstrap,
@@ -251,6 +312,33 @@ prepare_valid(Options) ->
             config_state_dir => State
         }
     }.
+
+migration_candidate(Current, Global, #{fresh_reset := true}) ->
+    #{
+        <<"schema_version">> => 1,
+        <<"global">> => Global,
+        <<"peers">> => [],
+        <<"routes">> => [],
+        <<"management_users">> => maps:get(<<"management_users">>, Current, [])
+    };
+migration_candidate(Current, Global, _) ->
+    (maps:without([<<"version">>, <<"sha256">>, <<"history">>], Current))#{
+        <<"global">> => Global
+    }.
+
+migration_global(Current, #{fresh_reset := true}) ->
+    Global = maps:get(<<"global">>, Current, undefined),
+    ensure(is_map(Global), missing_global),
+    maps:without([<<"listen_address">>, <<"listen_port">>, <<"sctp_listeners">>], Global);
+migration_global(Current, #{repair_listener_globals := true}) ->
+    Global = maps:get(<<"global">>, Current, undefined),
+    ensure(is_map(Global), missing_global),
+    Obsolete = [<<"listen_address">>, <<"listen_port">>],
+    ensure(lists:any(fun(Key) -> maps:is_key(Key, Global) end, Obsolete), nothing_to_repair),
+    maps:without(Obsolete, Global);
+migration_global(Current, Options) ->
+    ensure(not maps:is_key(<<"global">>, Current), global_already_present),
+    read_json(maps:get(global_file, Options), 65536).
 
 -doc "Execute the fixed offline plan only inside the admitted configuration authority. This internal executor is not an authentication API. Introduced in 0.1.0.".
 -spec execute(map()) -> {ok, map()} | {error, term()}.
@@ -346,7 +434,7 @@ audit_sequence(#{config_state_dir := State, release_root := Release}) ->
 publish(Output, Primary, State, Bootstrap, Applications, Document, Versions, Lkg, Audit) ->
     make_private_directory(Output),
     Marker = filename:join(Output, ".incomplete"),
-    write_private(Marker, <<"Migration incomplete; do not activate this tree.\n">>),
+    write_private(Marker, <<"Configuration preparation incomplete; do not activate this tree.\n">>),
     make_private_directory(State),
     VersionsDirectory = filename:join(State, "versions"),
     make_private_directory(VersionsDirectory),
@@ -357,7 +445,10 @@ publish(Output, Primary, State, Bootstrap, Applications, Document, Versions, Lkg
         end,
         Versions
     ),
-    write_private(filename:join(State, "last-known-good.json"), Lkg),
+    case Lkg of
+        none -> ok;
+        {bytes, LkgBytes} -> write_private(filename:join(State, "last-known-good.json"), LkgBytes)
+    end,
     case Audit of
         none -> ok;
         {bytes, Bytes} -> write_private(filename:join(State, "audit-sequence.json"), Bytes)

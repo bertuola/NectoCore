@@ -65,13 +65,15 @@ openssl rand -out "$work/backup.key" 32
 admin_digest="$(sha256sum < "$work/admin.token" | cut -d ' ' -f 1)"
 viewer_digest="$(sha256sum < "$work/viewer.token" | cut -d ' ' -f 1)"
 cat > "$work/diameter.json" <<EOF
-{"schema_version":6,"global":{"origin_host":"opendsc.example.net","origin_realm":"example.net","listen_address":"127.0.0.1","listen_port":3868,"sctp_listeners":[],"vendor_id":10415,"tc_ms":30000,"tw_ms":30000,"capx_timeout_ms":5000,"dpa_timeout_ms":2000},"peers":[],"routes":[],"backends":[],"roles":[],"partners":[],"sctp_parameter_sets":{},"management_users":[{"user_id":"proof-admin","role":"administrator","enabled":true,"tokens":[{"token_id":"proof-admin-token","token_digest":"$admin_digest","created_at":0}]},{"user_id":"proof-viewer","role":"viewer","enabled":true,"tokens":[{"token_id":"proof-viewer-token","token_digest":"$viewer_digest","created_at":0}]}]}
+{"schema_version":1,"global":{"origin_host":"opendsc.example.net","origin_realm":"example.net","vendor_id":10415,"tc_ms":30000,"tw_ms":30000,"capx_timeout_ms":5000,"dpa_timeout_ms":2000},"peers":[],"routes":[],"backends":[],"roles":[],"partners":[],"sctp_parameter_sets":{},"management_users":[{"user_id":"proof-admin","role":"administrator","enabled":true,"tokens":[{"token_id":"proof-admin-token","token_digest":"$admin_digest","created_at":0}]},{"user_id":"proof-viewer","role":"viewer","enabled":true,"tokens":[{"token_id":"proof-viewer-token","token_digest":"$viewer_digest","created_at":0}]}]}
 EOF
 cat > "$work/sys.config" <<'EOF'
 [{systemd, [{auto_formatter, false},
             {watchdog_check, {opendsc_lifecycle, watchdog_healthy, []}}]},
  {opendsc, [{diameter_file, "/var/lib/opendsc/diameter.json"},
             {config_state_dir, "/var/lib/opendsc/config"},
+            {capture_directory, "/var/lib/opendsc/captures"},
+            {capture_storage_quota_bytes, 1073741824},
             {alarm_history_path, "/var/lib/opendsc/alarm-history.bin"}]},
  {opendsc_management, [{enabled, true}, {port, 8443},
                        {certfile, <<"/etc/opendsc/server.pem">>},
@@ -109,7 +111,7 @@ inside sh -ec '
         useradd --uid 1000 --gid opendsc --home-dir /var/lib/opendsc opendsc
     fi
     install -d -m 0750 -o 1000 -g opendsc /etc/opendsc
-    install -d -m 0700 -o 1000 -g opendsc /var/lib/opendsc /var/lib/opendsc/config /var/lib/opendsc/backups
+    install -d -m 0700 -o 1000 -g opendsc /var/lib/opendsc /var/lib/opendsc/config /var/lib/opendsc/backups /var/lib/opendsc/captures
     install -m 0600 -o 1000 -g opendsc /opt/opendsc-fixture/diameter.json /var/lib/opendsc/
     install -m 0600 -o 1000 -g opendsc /opt/opendsc-fixture/backup.key /var/lib/opendsc/
     for file in ca.pem server.pem key.pem sys.config admin.token viewer.token; do

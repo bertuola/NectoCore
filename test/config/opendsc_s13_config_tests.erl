@@ -6,7 +6,6 @@ s13_bootstrap_dictionary_alias_is_unique_test() ->
         Base = #{
             origin_host => <<"opendsc.example.net">>,
             origin_realm => <<"example.net">>,
-            listen_address => <<"127.0.0.1">>,
             diameter_file => maps:get(diameter_file, Fixture),
             config_state_dir => maps:get(config_state_dir, Fixture),
             capture_directory => <<"/tmp/opendsc-captures">>,
@@ -134,7 +133,6 @@ with_manager(Fun) ->
             {ok, Bootstrap} = opendsc_config:bootstrap(#{
                 origin_host => <<"opendsc.example.net">>,
                 origin_realm => <<"example.net">>,
-                listen_address => <<"127.0.0.1">>,
                 diameter_file => Primary,
                 config_state_dir => StateDir,
                 capture_directory => filename:join(Directory, "capture"),
@@ -163,13 +161,13 @@ with_manager(Fun) ->
                     type => worker,
                     modules => [opendsc_audit]
                 },
-                    {ok, AuditSup} = opendsc_audit_sup:start_link(),
-                    try
-                        {ok, _} = supervisor:start_child(AuditSup, AuditChild),
-                        Fun(<<"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA">>)
-                    after
-                        ok = gen_server:stop(AuditSup)
-                    end
+                {ok, AuditSup} = opendsc_audit_sup:start_link(),
+                try
+                    {ok, _} = supervisor:start_child(AuditSup, AuditChild),
+                    Fun(<<"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA">>)
+                after
+                    ok = gen_server:stop(AuditSup)
+                end
             after
                 ok = gen_server:stop(Pid)
             end

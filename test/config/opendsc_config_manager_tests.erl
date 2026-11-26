@@ -243,9 +243,6 @@ diameter_global() ->
     #{
         <<"origin_host">> => <<"new-dra.example.net">>,
         <<"origin_realm">> => <<"example.net">>,
-        <<"listen_address">> => <<"127.0.0.1">>,
-        <<"listen_port">> => 3868,
-        <<"sctp_listeners">> => [],
         <<"vendor_id">> => 10415,
         <<"tc_ms">> => 45000,
         <<"tw_ms">> => 30000,
@@ -604,7 +601,6 @@ unsupported_schema_startup_preserves_artifacts_test() ->
             {ok, Bootstrap} = opendsc_config:bootstrap(#{
                 origin_host => <<"opendsc.example.net">>,
                 origin_realm => <<"example.net">>,
-                listen_address => <<"127.0.0.1">>,
                 diameter_file => PrimaryPath,
                 config_state_dir => StateDir,
                 capture_directory => CaptureDir,
@@ -2045,7 +2041,6 @@ with_manager(Document, Fun) ->
             {ok, Bootstrap} = opendsc_config:bootstrap(#{
                 origin_host => <<"opendsc.example.net">>,
                 origin_realm => <<"example.net">>,
-                listen_address => <<"127.0.0.1">>,
                 diameter_file => Primary,
                 config_state_dir => StateDir,
                 capture_directory => CaptureDir,

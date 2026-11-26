@@ -58,6 +58,7 @@ Introduced in 0.1.0. F15 addition.
 -export([
     start_link/0,
     start_link/1,
+    start_link_maintenance/1,
     execute/3,
     execute_config_command/3,
     execute_config_command/4,
@@ -95,9 +96,23 @@ timeout() ->
 -doc "Start the registered owner with the fixed native synchronized writer and recovery adapter. Intended for core supervision; startup fails if native recovery cannot be confirmed. Introduced in 0.1.0.".
 -spec start_link() -> gen_server:start_ret().
 start_link() ->
+    start_native(code:lib_dir(opendsc)).
+
+-doc "Start the native owner for a verified offline maintenance release root. Introduced in 0.1.0.".
+-spec start_link_maintenance(file:filename_all()) -> gen_server:start_ret().
+start_link_maintenance(Release) when is_list(Release); is_binary(Release) ->
+    case Release =/= [] andalso Release =/= <<>> andalso
+        filename:pathtype(Release) =:= absolute andalso filelib:is_dir(Release)
+    of
+        true -> start_native(Release);
+        false -> {error, audit_failure}
+    end;
+start_link_maintenance(_) ->
+    {error, audit_failure}.
+
+start_native(Release) ->
     case opendsc_config:runtime_config() of
         {ok, #{audit_timeout_ms := Budget, config_state_dir := Directory}, _, _} ->
-            Release = code:lib_dir(opendsc),
             start_link(#{
                 write => fun opendsc_audit_handler:write/3,
                 recover => fun opendsc_audit_handler:recover/1,
@@ -526,7 +541,9 @@ write_intent(Write, #{operation_id := Id} = Fields, Effect, Deadline, State, Per
             {reply, {error, #{reason => audit_failure, operation_id => Id}}, State}
     end.
 
-perform(#{operation := <<"migrateDiameterGlobals">>} = Fields, Effect, Deadline, State) ->
+perform(#{operation := Operation} = Fields, Effect, Deadline, State) when
+    Operation =:= <<"migrateDiameterGlobals">>; Operation =:= <<"resetConfiguration">>
+->
     Sequence = maps:get(high_water, State) + 1,
     case reserve_sequence(Sequence, Deadline, State) of
         {ok, Reserved} -> perform_effect(Fields, Effect, Deadline, Reserved, Sequence);

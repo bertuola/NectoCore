@@ -29,6 +29,275 @@ offline_snapshot_reads_one_durable_generation_test() ->
         )
     end).
 
+offline_listener_global_repair_preserves_history_and_audits_test() ->
+    with_global_migration(fun(Options, Global) ->
+        {PrimaryBytes, VersionBytes} = install_legacy_listener_globals(Options, Global),
+        Legacy = json:decode(PrimaryBytes),
+        ?assertEqual(ok, opendsc_config_store:verify(Legacy, stored)),
+        ?assertMatch({error, _}, opendsc_config_schema:decode(Legacy, #{require_global => true})),
+        ?assertMatch(
+            {error, _},
+            opendsc_config_store:verify(
+                maps:without(
+                    [<<"sha256">>, <<"version">>, <<"history">>], Legacy
+                ),
+                seed
+            )
+        ),
+        Parent = self(),
+        Output = maps:get(output, Options),
+        Write = fun(Name, Fields, _) ->
+            case Name of
+                <<"audit.intent">> -> ?assertNot(filelib:is_dir(Output));
+                <<"audit.outcome">> -> ?assert(filelib:is_dir(Output))
+            end,
+            Parent ! {repair_audit, Name, Fields},
+            ok
+        end,
+        Repair = maps:remove(global_file, Options#{repair_listener_globals => true}),
+        {ok, #{
+            version := 2,
+            diameter_file := Primary,
+            config_state_dir := State,
+            bootstrap_file := Bootstrap
+        }} = migrate_globals(Repair, Write),
+        ?assertEqual(PrimaryBytes, read_private(maps:get(diameter_file, Options))),
+        ?assertEqual(
+            VersionBytes,
+            read_private(filename:join([State, "versions", "1.json"]))
+        ),
+        ?assertEqual(VersionBytes, read_private(filename:join(State, "last-known-good.json"))),
+        {ok, Store} = opendsc_config_store:prepare_read_only(Options#{
+            diameter_file => Primary, config_state_dir => State
+        }),
+        {ok, Document, History} = opendsc_config_store:load_primary(Store),
+        ?assertEqual(Global, maps:get(<<"global">>, Document)),
+        ?assertEqual(
+            lists:sort(maps:get(<<"management_users">>, Legacy)),
+            lists:sort(maps:get(<<"management_users">>, Document))
+        ),
+        [RepairedPeer] = maps:get(<<"peers">>, Document),
+        ?assertEqual(3868, maps:get(<<"local_port">>, RepairedPeer)),
+        ?assertEqual(<<"127.0.0.1">>, maps:get(<<"local_address">>, RepairedPeer)),
+        ?assertEqual([2, 1], [maps:get(<<"version">>, D) || D <- History]),
+        ?assertMatch({ok, _, _}, opendsc_config_schema:decode(Document, #{require_global => true})),
+        {ok, [Applications]} = file:consult(Bootstrap),
+        Environment = maps:from_list(proplists:get_value(opendsc, Applications)),
+        {ok, Effective} = opendsc_config:prepare_bootstrap(
+            Environment, Store#{bootstrap_environment => Environment}
+        ),
+        opendsc_config_test_support:with_alarm_stub(fun() ->
+            {ok, Manager} = opendsc_config:start_link(#{bootstrap => Effective, store => Store}),
+            try
+                ok = opendsc_config:commit_boot(),
+                {ok, _} = opendsc_config:confirm_start(),
+                ?assertMatch(
+                    {ok, #{role := administrator}},
+                    opendsc_config:authenticate(maps:get(token, Options))
+                ),
+                ?assertMatch(
+                    {ok, #{versions := [#{version := 2}, #{version := 1}]}},
+                    opendsc_config:history()
+                )
+            after
+                ok = gen_server:stop(Manager)
+            end
+        end),
+        receive
+            {repair_audit, <<"audit.intent">>, #{operation := <<"migrateDiameterGlobals">>}} ->
+                ok
+        after 1000 -> ?assert(false)
+        end,
+        receive
+            {repair_audit, <<"audit.outcome">>, #{result := success}} -> ok
+        after 1000 -> ?assert(false)
+        end
+    end).
+
+offline_listener_global_repair_rejects_tampered_source_test() ->
+    with_global_migration(fun(Options, Global) ->
+        {PrimaryBytes, _} = install_legacy_listener_globals(Options, Global),
+        Primary = json:decode(PrimaryBytes),
+        OldGlobal = maps:get(<<"global">>, Primary),
+        Tampered = Primary#{<<"global">> => OldGlobal#{<<"listen_port">> => 9999}},
+        ok = file:write_file(maps:get(diameter_file, Options), json:encode(Tampered)),
+        Repair = maps:remove(global_file, Options#{repair_listener_globals => true}),
+        ?assertMatch({error, _}, migrate_globals(Repair)),
+        ?assertNot(filelib:is_dir(maps:get(output, Options)))
+    end).
+
+offline_listener_global_repair_fails_closed_test() ->
+    with_global_migration(fun(Options, Global) ->
+        {PrimaryBytes, _} = install_legacy_listener_globals(Options, Global),
+        Repair = maps:remove(global_file, Options#{repair_listener_globals => true}),
+        ?assertMatch({error, _}, migrate_globals(Repair#{token => <<"invalid">>})),
+        ?assertMatch(
+            {error, _}, migrate_globals(Repair, fun(_, _, _) -> {error, audit_failure} end)
+        ),
+        ?assertNot(filelib:is_dir(maps:get(output, Options))),
+        ?assertEqual(PrimaryBytes, read_private(maps:get(diameter_file, Options)))
+    end).
+
+offline_fresh_reset_discards_configuration_and_retains_authority_test() ->
+    with_global_migration(fun(Options, Global) ->
+        LegacyGlobal = Global#{
+            <<"sctp_listeners">> => [
+                #{<<"addresses">> => [<<"127.0.0.1">>], <<"port">> => 3868}
+            ]
+        },
+        {PrimaryBytes, _} = install_legacy_listener_globals(Options, LegacyGlobal),
+        Reset = maps:remove(global_file, Options#{fresh_reset => true}),
+        Output = maps:get(output, Options),
+        Parent = self(),
+        Write = fun(Name, Fields, _) ->
+            case Name of
+                <<"audit.intent">> -> ?assertNot(filelib:is_dir(Output));
+                <<"audit.outcome">> -> ?assert(filelib:is_dir(Output))
+            end,
+            Parent ! {reset_audit, Name, Fields},
+            ok
+        end,
+        {ok, #{
+            version := 2,
+            diameter_file := Primary,
+            config_state_dir := State,
+            bootstrap_file := Bootstrap
+        }} = migrate_globals(Reset, Write),
+        ?assertEqual(PrimaryBytes, read_private(maps:get(diameter_file, Options))),
+        {ok, Store} = opendsc_config_store:prepare_read_only(Options#{
+            diameter_file => Primary, config_state_dir => State
+        }),
+        {ok, Document, History} = opendsc_config_store:load_primary(Store),
+        ?assertEqual(Global, maps:get(<<"global">>, Document)),
+        ?assertEqual([], maps:get(<<"peers">>, Document)),
+        ?assertEqual([], maps:get(<<"routes">>, Document)),
+        ?assertEqual([2], [maps:get(<<"version">>, D) || D <- History]),
+        ?assertEqual(
+            lists:sort(maps:get(<<"management_users">>, json:decode(PrimaryBytes))),
+            lists:sort(maps:get(<<"management_users">>, Document))
+        ),
+        ?assertMatch({error, _}, opendsc_config_store:load_last_known_good(Store)),
+        ?assertMatch(
+            {ok, 2, _}, opendsc_config_store:open_audit_sequence(State, code:lib_dir(opendsc), 2)
+        ),
+        {ok, [Applications]} = file:consult(Bootstrap),
+        Environment = maps:from_list(proplists:get_value(opendsc, Applications)),
+        {ok, Effective} = opendsc_config:prepare_bootstrap(
+            Environment, Store#{bootstrap_environment => Environment}
+        ),
+        opendsc_config_test_support:with_alarm_stub(fun() ->
+            {ok, Manager} = opendsc_config:start_link(#{bootstrap => Effective, store => Store}),
+            try
+                ok = opendsc_config:commit_boot(),
+                {ok, _} = opendsc_config:confirm_start(),
+                ?assertMatch(
+                    {ok, #{role := administrator}},
+                    opendsc_config:authenticate(maps:get(token, Options))
+                ),
+                ?assertMatch({ok, #{versions := [#{version := 2}]}}, opendsc_config:history())
+            after
+                ok = gen_server:stop(Manager)
+            end
+        end),
+        receive
+            {reset_audit, <<"audit.intent">>, #{operation := <<"resetConfiguration">>}} -> ok
+        after 1000 -> ?assert(false)
+        end,
+        receive
+            {reset_audit, <<"audit.outcome">>, #{result := success}} -> ok
+        after 1000 -> ?assert(false)
+        end
+    end).
+
+offline_fresh_reset_fails_closed_test() ->
+    with_global_migration(fun(Options, Global) ->
+        {PrimaryBytes, _} = install_legacy_listener_globals(
+            Options, Global#{<<"sctp_listeners">> => []}
+        ),
+        Reset = maps:remove(global_file, Options#{fresh_reset => true}),
+        ?assertMatch(
+            {error, #{reason := authentication_failed}},
+            migrate_globals(Reset#{token => <<"invalid">>})
+        ),
+        ?assertMatch(
+            {error, #{reason := authorization_denied}},
+            migrate_globals(Reset#{token => maps:get(operator_token, Options)})
+        ),
+        ?assertMatch(
+            {error, #{reason := audit_failure}},
+            migrate_globals(Reset, fun(_, _, _) -> {error, audit_failure} end)
+        ),
+        ?assertNot(filelib:is_dir(maps:get(output, Options))),
+        ?assertEqual(PrimaryBytes, read_private(maps:get(diameter_file, Options)))
+    end).
+
+offline_fresh_reset_rejects_changed_source_and_uncertain_outcome_test() ->
+    with_global_migration(fun(Options, Global) ->
+        {PrimaryBytes, _} = install_legacy_listener_globals(
+            Options, Global#{<<"sctp_listeners">> => []}
+        ),
+        Reset = maps:remove(global_file, Options#{fresh_reset => true}),
+        Primary = maps:get(diameter_file, Options),
+        ChangeSource = fun
+            (<<"audit.intent">>, _, _) -> file:write_file(Primary, <<"changed">>);
+            (<<"audit.outcome">>, _, _) -> ok
+        end,
+        try
+            ?assertMatch({error, #{reason := _}}, migrate_globals(Reset, ChangeSource)),
+            ?assertNot(filelib:is_dir(maps:get(output, Options)))
+        after
+            ok = file:write_file(Primary, PrimaryBytes)
+        end,
+        FailOutcome = fun
+            (<<"audit.intent">>, _, _) -> ok;
+            (<<"audit.outcome">>, _, _) -> {error, audit_failure}
+        end,
+        ?assertMatch({error, #{reason := uncertain}}, migrate_globals(Reset, FailOutcome)),
+        ?assert(filelib:is_dir(maps:get(output, Options))),
+        ?assertEqual(PrimaryBytes, read_private(Primary))
+    end).
+
+offline_fresh_reset_validates_legacy_sctp_shape_test() ->
+    with_global_migration(fun(Options, Global) ->
+        Invalid = Global#{<<"sctp_listeners">> => [#{<<"port">> => 3868}]},
+        {PrimaryBytes, _} = install_legacy_listener_globals(Options, Invalid),
+        ?assertMatch({error, _}, opendsc_config_store:verify(json:decode(PrimaryBytes), stored)),
+        Reset = maps:remove(global_file, Options#{fresh_reset => true}),
+        ?assertMatch({error, #{reason := invalid_primary}}, migrate_globals(Reset)),
+        ?assertNot(filelib:is_dir(maps:get(output, Options)))
+    end).
+
+install_legacy_listener_globals(Options, Global) ->
+    State = maps:get(config_state_dir, Options),
+    VersionPath = filename:join([State, "versions", "1.json"]),
+    Version0 = json:decode(read_private(VersionPath)),
+    OldGlobal = Global#{<<"listen_address">> => <<"127.0.0.1">>, <<"listen_port">> => 3868},
+    Peer = #{
+        <<"id">> => <<"peer">>,
+        <<"diameter_host">> => <<"peer.example.net">>,
+        <<"diameter_realm">> => <<"example.net">>,
+        <<"direction">> => <<"inbound">>,
+        <<"address">> => <<"127.0.0.2">>,
+        <<"local_address">> => <<"127.0.0.1">>,
+        <<"local_port">> => 3868
+    },
+    Content = (maps:without([<<"sha256">>, <<"history">>], Version0))#{
+        <<"global">> => OldGlobal, <<"peers">> => [Peer]
+    },
+    Digest = binary:encode_hex(
+        crypto:hash(sha256, opendsc_config_store:canonical(Content)), lowercase
+    ),
+    Version = Content#{<<"sha256">> => Digest},
+    Primary = Version#{
+        <<"history">> => [#{<<"version">> => 1, <<"sha256">> => Digest}]
+    },
+    VersionBytes = opendsc_config_store:canonical(Version),
+    PrimaryBytes = opendsc_config_store:canonical(Primary),
+    ok = file:write_file(VersionPath, VersionBytes),
+    ok = file:write_file(filename:join(State, "last-known-good.json"), VersionBytes),
+    ok = file:write_file(maps:get(diameter_file, Options), PrimaryBytes),
+    {PrimaryBytes, VersionBytes}.
+
 offline_global_migration_preserves_sources_and_prepares_verified_state_test() ->
     with_global_migration(fun(Options, Global) ->
         {ok, Original} = opendsc_backup:offline_snapshot(Options),
@@ -250,20 +519,12 @@ offline_global_migration_reads_only_protected_token_files_test() ->
         ?assertEqual({error, invalid_credentials}, opendsc_config_credentials:read_token_file(Path))
     end).
 
-offline_global_migration_rejects_duplicate_global_and_listener_members_test() ->
+offline_global_migration_rejects_duplicate_global_members_test() ->
     with_global_migration(fun(Options, Global) ->
         {ok, Before} = opendsc_backup:offline_snapshot(Options),
         Encoded = iolist_to_binary(json:encode(Global)),
         <<"{", Members/binary>> = Encoded,
         DuplicateGlobal = <<"{\"vendor_id\":1,", Members/binary>>,
-        DuplicateListener = binary:replace(
-            Encoded,
-            <<"\"sctp_listeners\":[]">>,
-            <<
-                "\"sctp_listeners\":[{\"addresses\":[\"127.0.0.1\"],"
-                "\"addresses\":[\"127.0.0.2\"]}]"
-            >>
-        ),
         lists:foreach(
             fun(Bytes) ->
                 ok = file:write_file(maps:get(global_file, Options), Bytes),
@@ -271,7 +532,7 @@ offline_global_migration_rejects_duplicate_global_and_listener_members_test() ->
                 ?assertNot(filelib:is_dir(maps:get(output, Options))),
                 ?assertEqual({ok, Before}, opendsc_backup:offline_snapshot(Options))
             end,
-            [DuplicateGlobal, DuplicateListener]
+            [DuplicateGlobal]
         )
     end).
 
@@ -334,9 +595,6 @@ with_global_migration(Fun) ->
         Global = #{
             <<"origin_host">> => <<"opendsc.example.net">>,
             <<"origin_realm">> => <<"example.net">>,
-            <<"listen_address">> => <<"127.0.0.1">>,
-            <<"listen_port">> => 3868,
-            <<"sctp_listeners">> => [],
             <<"vendor_id">> => 10415,
             <<"tc_ms">> => 30000,
             <<"tw_ms">> => 30000,
@@ -1496,7 +1754,6 @@ with_live_backup_manager(Fun) ->
             {ok, Bootstrap} = opendsc_config:bootstrap(#{
                 origin_host => <<"opendsc.example.net">>,
                 origin_realm => <<"example.net">>,
-                listen_address => <<"127.0.0.1">>,
                 diameter_file => maps:get(diameter_file, Fixture),
                 config_state_dir => maps:get(config_state_dir, Fixture),
                 capture_directory => filename:join(Directory, "capture"),

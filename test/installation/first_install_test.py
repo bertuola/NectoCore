@@ -181,7 +181,11 @@ class Bootstrap(Fixture):
         )
 
     def test_real_schema_and_erlang_bootstrap_replace_anonymous_http(self):
-        result = self.render(installer.seed_document(options()))
+        document = installer.seed_document(options())
+        self.assertNotIn("listen_address", document["global"])
+        self.assertNotIn("listen_port", document["global"])
+        self.assertNotIn("sctp_listeners", document["global"])
+        result = self.render(document)
         path = self.root / "sys.config"
         path.write_bytes(result)
         query = '''
@@ -242,7 +246,7 @@ class Preflight(Fixture):
                 mock.patch.object(installer, "tool", side_effect=lambda n: "/usr/bin/" + n), \
                 mock.patch.object(installer, "protected_directory"), \
                 mock.patch.object(installer, "no_application_vm"), \
-                mock.patch.object(installer.socket, "socket"), \
+                mock.patch.object(installer.socket, "socket") as socket_factory, \
                 mock.patch.object(installer, "release_layout",
                                   return_value=(source, Path("/erl"), EBIN, template)) as layout, \
                 mock.patch.object(installer, "erlang",
@@ -259,6 +263,8 @@ class Preflight(Fixture):
         self.assertFalse(self.paths.data.exists())
         host.root.assert_not_called()
         self.assertEqual(render.call_args.kwargs["boot"], template.with_name("start_clean"))
+        socket_factory.return_value.__enter__.return_value.bind.assert_called_once_with(
+            ("127.0.0.1", 8443))
 
 
 class FakeHost:

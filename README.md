@@ -244,8 +244,8 @@ in the [T051 validation results](https://github.com/bertuola/OpenDSC/blob/main/s
 
 OpenDSC separates two kinds of configuration:
 
-- **Bootstrap settings** (local Diameter identity, listen addresses, transports) in the release configuration.
-- **Operational data** (`peers`, optional `routes` defaulting to `[]`, and optional F6 `default_route`) in a managed JSON configuration selected at startup and changed explicitly through the local F10 API.
+- **Bootstrap settings** (local paths, OS and management settings) in the release configuration.
+- **Operational data** (required Diameter `global` settings, `peers`, optional `routes` and `default_route`) in a managed JSON configuration selected at startup and changed explicitly through the local F10 API.
 
 The F10 requirements additionally define optional named `diameter_timer_sets`
 and a per-peer `diameter_timer_set` reference. Schema-1 profile validation,
@@ -254,14 +254,23 @@ remains open. F12 specifies realm-dependent partner screening and
 named Application-Id / S6a/S6d command representations; see the increment
 documents for exact validation and compatibility requirements.
 
-Example peer file (the inbound listener must be declared in bootstrap with the
-matching address; see `docs/installation.md` for the full reference):
+Example peer file (each inbound peer has its own local address and port; see
+`docs/installation.md` for the full reference):
 
 <!-- example: illustrative; reason: shows the peer-file shape and uses documentation-only identities and addresses -->
 
 ```json
 {
-  "schema_version": 6,
+  "schema_version": 1,
+  "global": {
+    "origin_host": "dra.example.net",
+    "origin_realm": "example.net",
+    "vendor_id": 10415,
+    "tc_ms": 30000,
+    "tw_ms": 30000,
+    "capx_timeout_ms": 5000,
+    "dpa_timeout_ms": 2000
+  },
   "peers": [
     {
       "id": "hss-1",
@@ -279,7 +288,7 @@ matching address; see `docs/installation.md` for the full reference):
       "direction": "inbound",
       "address": "2001:db8:10::31",
       "local_address": "2001:db8:10::10",
-      "listener_id": "mme-listener"
+      "local_port": 3868
     }
   ],
   "roles": [],

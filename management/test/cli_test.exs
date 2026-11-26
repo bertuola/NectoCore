@@ -69,8 +69,8 @@ defmodule OpenDSC.Management.CLIArgumentsTest do
     assert config.expected_version == 12
     assert config.format == :json
     assert config.timeout_ms == 1000
-    assert command.path == "/v1/peers/status?limit=2&cursor=opaque"
-    assert command.operation == "listPeerStatuses"
+    assert command.path == "/v1/peers?limit=2&cursor=opaque"
+    assert command.operation == "getPeerConfigurations"
   end
 
   test "capture start reads its bounded request from stdin" do

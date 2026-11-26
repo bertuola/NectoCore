@@ -22,9 +22,9 @@ defmodule OpenDSC.Management.OpenAPITest do
     document: document
   } do
     peer = document["components"]["schemas"]["Peer"]
-    assert "local_port" in peer["required"]
+    refute "local_port" in peer["required"]
 
-    assert peer["properties"]["local_port"] == %{
+    assert Map.drop(peer["properties"]["local_port"], ["description"]) == %{
              "type" => "integer",
              "minimum" => 0,
              "maximum" => 65_535
@@ -61,7 +61,7 @@ defmodule OpenDSC.Management.OpenAPITest do
   test "peer updates and default-route removal have explicit validated contracts", %{
     document: document
   } do
-    update = document["paths"]["/peers/configuration/{peer_id}"]["patch"]
+    update = document["paths"]["/peers/{peer_id}"]["patch"]
     assert update["operationId"] == "patchPeerConfiguration"
     assert update["x-required-role"] == "administrator"
     assert update["x-audit-required"]
@@ -86,6 +86,10 @@ defmodule OpenDSC.Management.OpenAPITest do
 
     assert document["components"]["schemas"]["Peer"]["properties"]["administrative_state"]["enum"] ==
              ["enabled", "disabled"]
+
+    creation_schema = document["components"]["schemas"]["DisabledPeer"]["allOf"] |> List.last()
+    refute "administrative_state" in Map.get(creation_schema, "required", [])
+    assert creation_schema["properties"]["administrative_state"]["default"] == "disabled"
 
     route_schema = document["components"]["schemas"]["Routing"]
     assert length(route_schema["properties"]["default_route"]["oneOf"]) == 2
@@ -132,7 +136,7 @@ defmodule OpenDSC.Management.OpenAPITest do
 
   test "new version-bound resource reads document their ETags", %{document: document} do
     for path <- [
-          "/peers/status/{peer_id}",
+          "/peers/{peer_id}",
           "/routes/{route_id}",
           "/policies/screening/partners",
           "/policies/screening/partners/{partner_id}",
@@ -153,7 +157,7 @@ defmodule OpenDSC.Management.OpenAPITest do
     end
 
     for path <- [
-          "/peers/status/{peer_id}",
+          "/peers/{peer_id}/status",
           "/routes/{route_id}",
           "/policies/screening/partners/{partner_id}",
           "/policies/screening/roles/{realm}/{application_id}",
@@ -299,25 +303,26 @@ defmodule OpenDSC.Management.OpenAPITest do
     assert length(cli_routes) == length(contract_routes) + 5
   end
 
-  test "peer status owns combined views and legacy peer GET routes are absent", %{
+  test "peer resources separate configuration and status", %{
     document: document
   } do
-    for path <- ["/peers", "/peers/{peer_id}"] do
+    for path <- ["/peers/status/{peer_id}", "/peers/configuration"] do
       refute Map.has_key?(document["paths"], path)
     end
 
-    refute Map.has_key?(document["paths"], "/peers/{peer_id}/administrative-state")
-    refute Map.has_key?(document["paths"], "/peers/configuration/{peer_id}/administrative-state")
+    assert Map.has_key?(document["paths"]["/peers"], "post")
+    assert Map.has_key?(document["paths"]["/peers/{peer_id}"], "patch")
+    assert Map.has_key?(document["paths"]["/peers/{peer_id}/status"], "patch")
 
-    assert Map.keys(document["paths"]["/peers/configuration"]) == ["get"]
-
-    for method <- ~w(get post put patch delete) do
-      assert Map.has_key?(document["paths"]["/peers/configuration/{peer_id}"], method)
-    end
+    refute Map.has_key?(
+             document["paths"]["/peers/{peer_id}/status"]["get"]["responses"]["200"],
+             "headers"
+           )
 
     for {path, schema} <- [
+          {"/peers", "PeerConfigurationPage"},
           {"/peers/status", "PeerPage"},
-          {"/peers/status/{peer_id}", "PeerView"}
+          {"/peers/{peer_id}/status", "PeerStatus"}
         ] do
       assert get_in(document, [
                "paths",
@@ -378,7 +383,7 @@ defmodule OpenDSC.Management.OpenAPITest do
           end
 
         media =
-          if operation["operationId"] in ~w(patchConfiguration patchPeerConfiguration patchGlobalConfiguration),
+          if operation["operationId"] in ~w(patchConfiguration patchPeerConfiguration patchGlobalConfiguration setPeerAdministrativeState),
             do: "application/merge-patch+json",
             else: "application/json"
 

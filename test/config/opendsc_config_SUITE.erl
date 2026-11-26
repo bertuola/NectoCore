@@ -3781,8 +3781,17 @@ child_case(startup_legacy_managed_primary, Fixture) ->
         PrimaryBytes = opendsc_config_store:canonical(Primary),
         ok = file:write_file(maps:get(diameter_file, Fixture), PrimaryBytes),
         _ = logs(),
-        Environment = (runtime_environment(Fixture))#{
-            legacy_inbound_listener_map => LegacyMap
+        Environment0 = runtime_environment(Fixture),
+        Environment = Environment0#{
+            legacy_inbound_listener_map => LegacyMap,
+            tcp_listeners => [
+                #{
+                    id => <<"tcp-primary">>,
+                    addresses => [<<"127.0.0.1">>],
+                    port => maps:get(primary, Ports)
+                }
+                | maps:get(tcp_listeners, Environment0)
+            ]
         },
         start(Environment, Fixture),
         {ok, #{source := last_known_good, active_version := Version}} = opendsc_config:status(),
@@ -4321,7 +4330,7 @@ step_budget(Fixture) ->
 template(Fixture, Ports) ->
     {template_environment(Fixture, Ports), json:decode(bytes(maps:get(diameter_file, Fixture)))}.
 
-template_environment(Fixture, Ports) ->
+template_environment(Fixture, _Ports) ->
     {ok, [Applications]} = file:consult(maps:get(sys_config, Fixture)),
     Environment0 = maps:merge(
         opendsc_config_test_support:global_environment(maps:get(global, Fixture)),
@@ -4329,9 +4338,7 @@ template_environment(Fixture, Ports) ->
     ),
     Paths = #{
         diameter_file => maps:get(diameter_file, Fixture),
-        alarm_history_path => maps:get(alarm_history_path, Fixture),
-        listen_address => <<"127.0.0.1">>,
-        listen_port => maps:get(primary, Ports)
+        alarm_history_path => maps:get(alarm_history_path, Fixture)
     },
     Environment1 = maps:merge(Environment0, Paths),
     case maps:is_key(config_state_dir, Environment0) of

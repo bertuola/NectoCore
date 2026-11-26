@@ -226,7 +226,7 @@ unadmitted_peer_rejected(_Config) ->
     end.
 
 raw_peer(OriginHost, Applications) ->
-    {ok, Port} = opendsc_config_test_support:global_setting(listen_port),
+    Port = persistent_term:get({?MODULE, primary_port}),
     {ok, Socket} = gen_tcp:connect({127, 0, 0, 1}, Port, [binary, {active, false}], 1000),
     CER = [
         'CER',
@@ -954,7 +954,7 @@ with_application_client(Alias, Dictionary, ApplicationId, Fun) ->
             {answer_errors, callback}
         ]}
     ]),
-    {ok, Port} = opendsc_config_test_support:global_setting(listen_port),
+    Port = persistent_term:get({?MODULE, primary_port}),
     {ok, _} = diameter:add_transport(
         Service,
         {connect, [
@@ -1124,6 +1124,7 @@ setup(TestCase) ->
     ok = file:change_mode(CaptureDir, 8#700),
     PeersFile = filename:join(Root, "diameter.json"),
     Port = free_port(),
+    persistent_term:put({?MODULE, primary_port}, Port),
     Address = <<"127.0.0.1">>,
     ApplicationId =
         case TestCase of
@@ -1242,8 +1243,6 @@ setup(TestCase) ->
     opendsc_config_test_support:install_environment([
             {origin_host, <<"opendsc.example.net">>},
             {origin_realm, <<"example.net">>},
-            {listen_address, Address},
-            {listen_port, Port},
             {tcp_listeners, []},
             {diameter_file, PeersFile},
             {config_state_dir, StateDir},
@@ -1290,6 +1289,7 @@ setup(TestCase) ->
     }.
 
 cleanup(#{root := Root, otlp_secret := OtlpSecret}) ->
+    persistent_term:erase({?MODULE, primary_port}),
     case OtlpSecret of
         unchanged -> ok;
         false -> true = os:unsetenv("OPENDSC_TEST_OTLP_TOKEN");

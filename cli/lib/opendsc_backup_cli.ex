@@ -60,7 +60,13 @@ defmodule OpenDSCBackupCLI do
 
   @doc false
   @spec parse([binary()]) ::
-          {:ok, :create | :restore | :verify | :migrate_globals, map()}
+          {:ok,
+           :create
+           | :restore
+           | :verify
+           | :migrate_globals
+           | :repair_listener_globals
+           | :fresh_reset, map()}
           | {:help, binary()}
           | {:error, binary()}
   def parse(["create" | args]) do
@@ -112,8 +118,38 @@ defmodule OpenDSCBackupCLI do
     end
   end
 
+  def parse(["repair-listener-globals" | args]) do
+    parse_maintenance(args, :repair_listener_globals)
+  end
+
+  def parse(["fresh-reset" | args]) do
+    parse_maintenance(args, :fresh_reset)
+  end
+
   def parse(["--help"]), do: {:help, usage()}
-  def parse(_), do: {:error, "Expected `create`, `restore`, `verify`, or `migrate-globals`."}
+
+  def parse(_),
+    do:
+      {:error,
+       "Expected `create`, `restore`, `verify`, `migrate-globals`, `repair-listener-globals`, or `fresh-reset`."}
+
+  defp parse_maintenance(args, action) do
+    with {:ok, options} <- parse_options(args),
+         :ok <- require_keys(options, [:output, :token_file]),
+         :ok <-
+           reject_options(options, [
+             :token_file,
+             :output,
+             :release_root,
+             :bootstrap_file,
+             :diameter_file,
+             :config_state_dir
+           ]),
+         {:ok, options} <- add_release_defaults(options),
+         :ok <- require_keys(options, [:bootstrap_file, :diameter_file, :config_state_dir]) do
+      {:ok, action, %{options: options}}
+    end
+  end
 
   @doc false
   @spec loopback_node?(binary()) :: boolean()
@@ -181,9 +217,9 @@ defmodule OpenDSCBackupCLI do
     end
   end
 
-  defp execute(:migrate_globals, %{options: options}) do
+  defp execute(action, %{options: options})
+       when action in [:migrate_globals, :repair_listener_globals, :fresh_reset] do
     keys = [
-      :global_file,
       :output,
       :release_root,
       :bootstrap_file,
@@ -191,7 +227,20 @@ defmodule OpenDSCBackupCLI do
       :config_state_dir
     ]
 
-    core_options = Map.new(keys, fn key -> {key, path(Keyword.fetch!(options, key))} end)
+    core_options =
+      Map.new(keys, fn key -> {key, path(Keyword.fetch!(options, key))} end)
+      |> then(fn core ->
+        case action do
+          :migrate_globals ->
+            Map.put(core, :global_file, path(Keyword.fetch!(options, :global_file)))
+
+          :repair_listener_globals ->
+            Map.put(core, :repair_listener_globals, true)
+
+          :fresh_reset ->
+            Map.put(core, :fresh_reset, true)
+        end
+      end)
 
     with :ok <- load_release(options[:release_root]),
          :ok <- ensure_crypto_started(),
@@ -472,13 +521,18 @@ defmodule OpenDSCBackupCLI do
       opendsc-backup restore --input PATH --key-file PATH
       opendsc-backup verify --input PATH --key-file PATH
       opendsc-backup migrate-globals --global-file PATH --output NEW_DIRECTORY --token-file PATH
+      opendsc-backup repair-listener-globals --output NEW_DIRECTORY --token-file PATH
+      opendsc-backup fresh-reset --output NEW_DIRECTORY --token-file PATH
 
     Optional paths: --release-root, --bootstrap-file, --diameter-file, --config-state-dir.
     Repeat --external ARCHIVE_PATH=LOCAL_PATH to include or restore external files.
     Migration requires an existing administrator and opendsc.service maintenance execution.
-    Configuration/history/LKG remain unchanged; native audit and its sequence counter advance.
+    Source configuration/history/LKG remain unchanged; native audit and its sequence counter advance.
     Audit uncertainty forbids activation or automatic replay of the prepared tree.
     --global-file contains the complete JSON global object, without an enclosing "global" key.
+    Listener repair removes obsolete global listen_address/listen_port without changing peers.
+    Fresh reset retains current global identity/timers and management credentials, but discards
+    peers, routes and prior configuration history. It never activates the prepared tree.
     """
   end
 end

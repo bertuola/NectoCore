@@ -17,7 +17,7 @@ unregistered owners and are absent from production exports.
 Introduced in 0.1.0. F15 addition.
 """.
 -behaviour(supervisor).
--export([start_link/0, init/1, activate/0]).
+-export([start_link/0, init/1, activate/0, activate_maintenance/1]).
 -ifdef(TEST).
 -export([start_link_test/0, activate_test/3]).
 -endif.
@@ -35,12 +35,20 @@ init([]) ->
 -doc "Activate the fixed synchronized native owner during trusted startup; unavailable transport/recovery fails explicitly and never enables a listener. Introduced in 0.1.0.".
 -spec activate() -> {ok, pid()} | {error, audit_failure}.
 activate() ->
+    activate_owner({opendsc_audit, start_link, []}).
+
+-doc "Activate the fixed native owner using the verified offline maintenance release root. Introduced in 0.1.0.".
+-spec activate_maintenance(file:filename_all()) -> {ok, pid()} | {error, audit_failure}.
+activate_maintenance(Release) ->
+    activate_owner({opendsc_audit, start_link_maintenance, [Release]}).
+
+activate_owner(Start) ->
     case whereis(?MODULE) of
         undefined ->
             {error, audit_failure};
         Sup ->
             try
-                case start_owner(Sup, {opendsc_audit, start_link, []}) of
+                case start_owner(Sup, Start) of
                     {ok, Pid} ->
                         case opendsc_audit_handler:install() of
                             ok -> {ok, Pid};

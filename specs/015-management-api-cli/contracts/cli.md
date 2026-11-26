@@ -31,15 +31,14 @@ before this separator.
 |---|---|---|
 | `health live` | GET `/v1/health/live` | viewer |
 | `health ready` | GET `/v1/health/ready` | viewer |
-| `peers list` | GET `/v1/peers/status` | viewer |
-| `peers show PEER_ID` | GET `/v1/peers/status/{peer_id}` | viewer |
-| `peers status` | GET `/v1/peers/status` | viewer |
-| `peers status-one PEER_ID` | GET `/v1/peers/status/{peer_id}` | viewer |
-| `peers configuration` | GET `/v1/peers/configuration` | viewer |
-| `peers configuration-one PEER_ID` | GET `/v1/peers/configuration/{peer_id}` | viewer |
-| `peers replace-one PEER_ID` | PUT `/v1/peers/configuration/{peer_id}` | administrator |
-| `peers create PEER_ID` | POST `/v1/peers/configuration/{peer_id}` | administrator |
-| `peers patch-one PEER_ID` | PATCH `/v1/peers/configuration/{peer_id}` | administrator |
+| `peers list` | GET `/v1/peers` | viewer |
+| `peers show PEER_ID` | GET `/v1/peers/{peer_id}` | viewer |
+| `peers status PEER_ID` | GET `/v1/peers/{peer_id}/status` | viewer |
+| `peers status-one PEER_ID` | GET `/v1/peers/{peer_id}/status` | viewer |
+| `peers configuration` | GET `/v1/peers` | viewer |
+| `peers configuration-one PEER_ID` | GET `/v1/peers/{peer_id}` | viewer |
+| `peers create` | POST `/v1/peers` | administrator |
+| `peers patch-one PEER_ID` | PATCH `/v1/peers/{peer_id}` | administrator |
 | `config show` | GET `/v1/configuration` | viewer |
 | `config replace` | PUT `/v1/configuration` | administrator |
 | `config apply` | POST `/v1/configuration` | administrator |
@@ -70,10 +69,10 @@ before this separator.
 | `routes update ROUTE_ID` | PUT `/v1/routes/{route_id}` | administrator |
 | `routes remove ROUTE_ID` | DELETE `/v1/routes/{route_id}` | administrator |
 | `routes migrate-ids` | POST `/v1/routes/migrate-ids` | administrator |
-| `peers remove PEER_ID` | DELETE `/v1/peers/configuration/{peer_id}` | administrator |
-| `peers update PEER_ID` | PATCH `/v1/peers/configuration/{peer_id}` | administrator |
-| `peers enable PEER_ID` | PATCH `/v1/peers/configuration/{peer_id}` | administrator |
-| `peers disable PEER_ID` | PATCH `/v1/peers/configuration/{peer_id}` | administrator |
+| `peers remove PEER_ID` | DELETE `/v1/peers/{peer_id}` | administrator |
+| `peers update PEER_ID` | PATCH `/v1/peers/{peer_id}` | administrator |
+| `peers enable PEER_ID` | PATCH `/v1/peers/{peer_id}/status` | administrator |
+| `peers disable PEER_ID` | PATCH `/v1/peers/{peer_id}/status` | administrator |
 | `routes show` | GET `/v1/routes` | viewer |
 | `routes replace` | PUT `/v1/routes` | administrator |
 | `screening show` | GET `/v1/policies/screening` | viewer |
@@ -103,14 +102,13 @@ before this separator.
 | `keys rotate` | POST `/v1/keys/rotate` | administrator; returns `unsupported_capability` while the F14 provider is absent |
 | `audit history` | GET `/v1/audit` | administrator |
 
-`peers configuration` returns the complete, unpaginated read-only collection;
-`peers configuration-one PEER_ID` returns the body for `peers replace-one PEER_ID`.
-Both configuration reads return the source version as an HTTP ETag. Unlike the
-legacy partial `peers update`, `peers replace-one` replaces the complete peer,
-including its administrative state, while preserving its ID.
-The status commands return configuration plus live/admin state; the item
-includes a configuration-version ETag, which does not validate live connectivity.
-Collection mutation commands `peers add/replace/patch/clear` are removed.
+`peers list` returns a version-bound paginated configuration collection;
+`peers show PEER_ID` returns one configuration and its version ETag.
+`peers create` reads a peer definition including its ID from JSON stdin;
+the peer must initially be disabled. `peers update` reads a merge patch,
+excluding administrative state, from stdin. Status reads report live and
+administrative state without a configuration ETag. Enable and disable use
+the status endpoint and require the current configuration version.
 
 `config show` returns current public operational configuration. `config replace`
 and `config apply` consume a complete configuration object from standard input
@@ -185,7 +183,7 @@ requires an existing peer and a complete definition. The peer collection is
 GET-only; mutations require an explicit peer ID. For `routes replace`,
 omitting `default_route` preserves it, while `"default_route": null` removes it.
 
-`peers create` requires explicit `"administrative_state":"disabled"` in stdin.
+`peers create` defaults omitted `administrative_state` to `disabled`; explicitly enabled creation is rejected.
 `peers replace-one`, `peers patch-one/update` and `peers remove` require the
 stored peer to be disabled. `peers disable` is the state-only exception for an
 enabled peer; it cannot be combined with other edits. A disabled peer may be

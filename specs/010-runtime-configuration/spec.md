@@ -30,9 +30,8 @@ from last-known-good at startup. The refinement record is
 ### Diameter global refinement (2026-11-25)
 
 - The operational `config/diameter.json` document is authoritative for
-  `global.origin_host`, `origin_realm`, `listen_address`, `listen_port`,
-  `sctp_listeners`, `vendor_id`, `tc_ms`, `tw_ms`, `capx_timeout_ms` and
-  `dpa_timeout_ms`. These ten settings are required in `global`; their former
+  `global.origin_host`, `origin_realm`, `vendor_id`, `tc_ms`, `tw_ms`,
+  `capx_timeout_ms` and `dpa_timeout_ms`. These seven settings are required in `global`; their former
   application-environment settings are rejected, not used as fallback.
 - Startup, including last-known-good recovery, obtains identity and timers
   from the same verified document as peers and routes. Every subsequent

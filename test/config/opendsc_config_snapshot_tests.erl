@@ -797,7 +797,6 @@ with_manager(Seed, BootstrapOverrides, Fun) when
                 #{
                     origin_host => <<"opendsc.example.net">>,
                     origin_realm => <<"example.net">>,
-                    listen_address => <<"127.0.0.1">>,
                     diameter_file => Primary,
                     config_state_dir => StateDir,
                     capture_directory => filename:join(Directory, "capture"),

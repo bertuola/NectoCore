@@ -19,6 +19,12 @@ cleanup() {
         "$tmp/tcp/sys-mme-outbound-host-mismatch.config" \
         "$tmp/tcp/peers-mme-outbound-realm-mismatch.json" \
         "$tmp/tcp/sys-mme-outbound-realm-mismatch.config"
+    rmdir "$tmp/tcp/state/captures" "$tmp/tcp/state-mme-outbound/captures" \
+        "$tmp/tcp/state-hss-outbound/captures" "$tmp/tcp/state-mme-outbound-host-mismatch/captures" \
+        "$tmp/tcp/state-mme-outbound-realm-mismatch/captures" \
+        "$tmp/sctp/state/captures" "$tmp/mh/state/captures" \
+        "$tmp/mh/state-mme-outbound/captures" "$tmp/mh/state-hss-outbound/captures" \
+        2>/dev/null || true
     rmdir "$tmp/tcp/state" "$tmp/tcp/state-mme-outbound" \
         "$tmp/tcp/state-hss-outbound" "$tmp/tcp/state-mme-outbound-host-mismatch" \
         "$tmp/tcp/state-mme-outbound-realm-mismatch" "$tmp/tcp" \
@@ -72,11 +78,11 @@ for transport in tcp sctp; do
         Context = (maps:with([listener_catalogue, legacy_inbound_listener_map], Validated))#{
             source => seed
         },
-        #{<<"schema_version">> := 4, <<"backends">> := []} = json:decode(Data),
+        #{<<"schema_version">> := 1, <<"backends">> := []} = json:decode(Data),
         ok = opendsc_config_store:verify(json:decode(Data), seed),
         {ok, Doc, _} = opendsc_config_schema:decode(Data, Context),
         #{peers := Peers, routes := [Route]} = Doc,
-        #{schema_version := 6, backends := [],
+        #{schema_version := 1, backends := [],
           partners := [MMEPolicy, HSSPolicy, AlternatePolicy]} = Doc,
         [<<"external-mme">>, <<"external-hss">>, <<"external-hss-alt">>] =
             [maps:get(id, Policy) || Policy <- [MMEPolicy, HSSPolicy, AlternatePolicy]],
@@ -99,14 +105,11 @@ for transport in tcp sctp; do
             [maps:get(id, Peer) || Peer <- Peers],
         [<<"192.0.2.20">>, <<"192.0.2.30">>, <<"192.0.2.31">>] =
             [list_to_binary(inet:ntoa(maps:get(address, Peer))) || Peer <- Peers],
-        [Expected1, Expected2, Expected3] = case Transport of
-            "tcp" -> [<<"tcp-primary">>, <<"tcp-hss">>, <<"tcp-hss-alt">>];
-            "sctp" -> [<<"sctp-mme">>, <<"sctp-hss">>, <<"sctp-hss-alt">>]
-        end,
-        [Expected1, Expected2, Expected3] = [maps:get(listener_id, P) || P <- [MME, HSS, Alternate]],
-        Catalogue = maps:get(listener_catalogue, Validated),
-        [3868, 3869, 3870] = [maps:get(port, maps:get(Id, Catalogue)) ||
-                               Id <- [Expected1, Expected2, Expected3]],
+        [3868, 3869, 3870] = [maps:get(local_port, P) || P <- [MME, HSS, Alternate]],
+        [false, false, false] = [maps:is_key(listener_id, P) || P <- Peers],
+        false = maps:is_key(<<"listen_address">>, Global),
+        false = maps:is_key(<<"listen_port">>, Global),
+        false = maps:is_key(<<"sctp_listeners">>, Global),
         TransportAtom = list_to_existing_atom(Transport),
         [TransportAtom, TransportAtom, TransportAtom] =
             [maps:get(transport, P) || P <- Peers],
@@ -140,11 +143,6 @@ for direction in inbound mme-outbound hss-outbound; do
         {ok, Bootstrap} = opendsc_config_schema:bootstrap_global(
             maps:from_list(proplists:get_value(opendsc, Settings)),
             maps:get(<<"global">>, json:decode(Raw))),
-        Catalogue = maps:get(listener_catalogue, Bootstrap),
-        [[{192,0,2,10}, {198,51,100,10}], [{192,0,2,10}, {198,51,100,10}],
-         [{192,0,2,10}, {198,51,100,10}]] =
-            [maps:get(addresses, maps:get(Id, Catalogue)) ||
-             Id <- [<<"sctp-mme">>, <<"sctp-hss">>, <<"sctp-hss-alt">>]],
         {ok, #{peers := Peers}, _} = opendsc_config_schema:decode(
             Raw, (maps:with([listener_catalogue, legacy_inbound_listener_map], Bootstrap))#{
                 source => seed}),
@@ -160,7 +158,8 @@ for direction in mme-outbound hss-outbound mme-outbound-host-mismatch \
     mme-outbound-realm-mismatch; do
     INTEROP_ENV="$tmp/config" bash scripts/interop/render-config.sh "$tmp/tcp" "$direction"
 done
-for direction in mme-outbound hss-outbound; do
+for direction in mme-outbound hss-outbound mme-outbound-host-mismatch \
+    mme-outbound-realm-mismatch; do
     erl -noshell -pa _build/default/lib/opendsc/ebin -eval '
         [Dir, Direction] = init:get_plain_arguments(),
         Name = "peers-" ++ Direction ++ ".json",
@@ -179,6 +178,7 @@ for direction in mme-outbound hss-outbound; do
             "mme-outbound" ->
                 outbound = maps:get(direction, MME),
                 3901 = maps:get(port, MME),
+                0 = maps:get(local_port, MME),
                 false = maps:is_key(listener_id, MME),
                 inbound = maps:get(direction, HSS),
                 inbound = maps:get(direction, Alternate);
@@ -197,6 +197,7 @@ for direction in mme-outbound hss-outbound; do
                 outbound = maps:get(direction, HSS),
                 outbound = maps:get(direction, Alternate),
                 [3902, 3903] = [maps:get(port, P) || P <- [HSS, Alternate]],
+                [0, 0] = [maps:get(local_port, P) || P <- [HSS, Alternate]],
                 false = maps:is_key(listener_id, HSS),
                 false = maps:is_key(listener_id, Alternate)
         end,

@@ -108,34 +108,22 @@ for port in "$MME_REMOTE_PORT" "$HSS_REMOTE_PORT" "$HSS_ALT_REMOTE_PORT"; do
     fi
 done
 tcp_listeners='[]'
-sctp_listeners='[]'
 if [[ "$TRANSPORT" == tcp ]]; then
-    mme_listener=tcp-primary
-    hss_listener=tcp-hss
-    alternate_listener=tcp-hss-alt
     tcp_listeners="[#{id => <<\"tcp-hss\">>, addresses => [<<\"$DSC_ADDR\">>], port => $HSS_PORT}, #{id => <<\"tcp-hss-alt\">>, addresses => [<<\"$DSC_ADDR\">>], port => $HSS_ALT_PORT}]"
-else
-    mme_listener=sctp-mme
-    hss_listener=sctp-hss
-    alternate_listener=sctp-hss-alt
-    sctp_listeners="[{\"id\":\"sctp-mme\",\"addresses\":[\"$DSC_ADDR\"],\"port\":$DSC_PORT},{\"id\":\"sctp-hss\",\"addresses\":[\"$DSC_ADDR\"],\"port\":$HSS_PORT},{\"id\":\"sctp-hss-alt\",\"addresses\":[\"$DSC_ADDR\"],\"port\":$HSS_ALT_PORT}]"
-    if [[ "$SCTP_MULTIHOMING" == enabled ]]; then
-        sctp_listeners="[{\"id\":\"sctp-mme\",\"addresses\":[\"$DSC_ADDR\",\"$DSC_SECONDARY_ADDR\"],\"port\":$DSC_PORT},{\"id\":\"sctp-hss\",\"addresses\":[\"$DSC_ADDR\",\"$DSC_SECONDARY_ADDR\"],\"port\":$HSS_PORT},{\"id\":\"sctp-hss-alt\",\"addresses\":[\"$DSC_ADDR\",\"$DSC_SECONDARY_ADDR\"],\"port\":$HSS_ALT_PORT}]"
-    fi
 fi
 
-mme_peer="{\"id\": \"external-mme\", \"origin_host\": \"$MME_HOST\", \"origin_realm\": \"$MME_REALM\",
+mme_peer="{\"id\": \"external-mme\", \"diameter_host\": \"$MME_HOST\", \"diameter_realm\": \"$MME_REALM\",
      \"direction\": \"inbound\", \"address\": \"$MME_ADDR\", \"local_address\": \"$DSC_ADDR\",
-     \"transport\": \"$TRANSPORT\", \"listener_id\": \"$mme_listener\"}"
-hss_peer="{\"id\": \"external-hss\", \"origin_host\": \"$HSS_HOST\", \"origin_realm\": \"$HSS_REALM\",
+     \"transport\": \"$TRANSPORT\", \"local_port\": $DSC_PORT}"
+hss_peer="{\"id\": \"external-hss\", \"diameter_host\": \"$HSS_HOST\", \"diameter_realm\": \"$HSS_REALM\",
      \"direction\": \"inbound\", \"address\": \"$HSS_ADDR\", \"local_address\": \"$DSC_ADDR\",
-     \"transport\": \"$TRANSPORT\", \"listener_id\": \"$hss_listener\"}"
-alternate_peer="{\"id\": \"external-hss-alt\", \"origin_host\": \"$HSS_ALT_HOST\", \"origin_realm\": \"$HSS_ALT_REALM\",
+     \"transport\": \"$TRANSPORT\", \"local_port\": $HSS_PORT}"
+alternate_peer="{\"id\": \"external-hss-alt\", \"diameter_host\": \"$HSS_ALT_HOST\", \"diameter_realm\": \"$HSS_ALT_REALM\",
      \"direction\": \"inbound\", \"address\": \"$HSS_ALT_ADDR\", \"local_address\": \"$DSC_ADDR\",
-     \"transport\": \"$TRANSPORT\", \"listener_id\": \"$alternate_listener\"}"
+     \"transport\": \"$TRANSPORT\", \"local_port\": $HSS_ALT_PORT}"
 case "$profile" in
     mme-outbound)
-        mme_peer="{\"id\": \"external-mme\", \"origin_host\": \"$MME_HOST\", \"origin_realm\": \"$MME_REALM\",
+        mme_peer="{\"id\": \"external-mme\", \"diameter_host\": \"$MME_HOST\", \"diameter_realm\": \"$MME_REALM\",
      \"direction\": \"outbound\", \"address\": \"$MME_ADDR\", \"local_address\": \"$DSC_ADDR\",
      \"transport\": \"$TRANSPORT\", \"port\": $MME_REMOTE_PORT}"
         ;;
@@ -145,7 +133,7 @@ case "$profile" in
             printf 'MME host-mismatch profile cannot form a valid expected identity\n' >&2
             exit 1
         fi
-        mme_peer="{\"id\": \"external-mme\", \"origin_host\": \"$expected_host\", \"origin_realm\": \"$MME_REALM\",
+        mme_peer="{\"id\": \"external-mme\", \"diameter_host\": \"$expected_host\", \"diameter_realm\": \"$MME_REALM\",
      \"direction\": \"outbound\", \"address\": \"$MME_ADDR\", \"local_address\": \"$DSC_ADDR\",
      \"transport\": \"$TRANSPORT\", \"port\": $MME_REMOTE_PORT}"
         ;;
@@ -155,15 +143,15 @@ case "$profile" in
             printf 'MME realm-mismatch profile cannot form a valid expected identity\n' >&2
             exit 1
         fi
-        mme_peer="{\"id\": \"external-mme\", \"origin_host\": \"$MME_HOST\", \"origin_realm\": \"$expected_realm\",
+        mme_peer="{\"id\": \"external-mme\", \"diameter_host\": \"$MME_HOST\", \"diameter_realm\": \"$expected_realm\",
      \"direction\": \"outbound\", \"address\": \"$MME_ADDR\", \"local_address\": \"$DSC_ADDR\",
      \"transport\": \"$TRANSPORT\", \"port\": $MME_REMOTE_PORT}"
         ;;
     hss-outbound)
-        hss_peer="{\"id\": \"external-hss\", \"origin_host\": \"$HSS_HOST\", \"origin_realm\": \"$HSS_REALM\",
+        hss_peer="{\"id\": \"external-hss\", \"diameter_host\": \"$HSS_HOST\", \"diameter_realm\": \"$HSS_REALM\",
      \"direction\": \"outbound\", \"address\": \"$HSS_ADDR\", \"local_address\": \"$DSC_ADDR\",
      \"transport\": \"$TRANSPORT\", \"port\": $HSS_REMOTE_PORT}"
-        alternate_peer="{\"id\": \"external-hss-alt\", \"origin_host\": \"$HSS_ALT_HOST\", \"origin_realm\": \"$HSS_ALT_REALM\",
+        alternate_peer="{\"id\": \"external-hss-alt\", \"diameter_host\": \"$HSS_ALT_HOST\", \"diameter_realm\": \"$HSS_ALT_REALM\",
      \"direction\": \"outbound\", \"address\": \"$HSS_ALT_ADDR\", \"local_address\": \"$DSC_ADDR\",
      \"transport\": \"$TRANSPORT\", \"port\": $HSS_ALT_REMOTE_PORT}"
         ;;
@@ -185,15 +173,14 @@ PY
     alternate_peer="$(multihomed_peer "$alternate_peer" "$HSS_ALT_SECONDARY_ADDR")"
 fi
 
-mkdir -m 700 -- "$state_path"
+mkdir -m 700 -- "$state_path" "$state_path/captures"
 set -o noclobber
 cat >"$peers_path" <<EOF
 {
-  "schema_version": 4,
+  "schema_version": 1,
   "global": {
     "origin_host": "$DSC_HOST", "origin_realm": "$DSC_REALM",
-    "listen_address": "$DSC_ADDR", "listen_port": $DSC_PORT,
-    "sctp_listeners": $sctp_listeners, "vendor_id": 10415,
+    "vendor_id": 10415,
     "tc_ms": 30000, "tw_ms": 30000,
     "capx_timeout_ms": 5000, "dpa_timeout_ms": 2000
   },
@@ -233,6 +220,8 @@ cat >"$sys_path" <<EOF
  {opendsc, [{tcp_listeners, $tcp_listeners},
             {diameter_file, "$peers_path"},
             {config_state_dir, "$state_path"},
+            {capture_directory, "$state_path/captures"},
+            {capture_storage_quota_bytes, 1073741824},
             {alarm_history_path, "$state_path/alarm-history.bin"}]}].
 EOF
 chmod 600 -- "$peers_path" "$sys_path"

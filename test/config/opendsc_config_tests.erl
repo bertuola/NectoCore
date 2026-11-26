@@ -3,10 +3,10 @@
 
 bootstrap_test() ->
     {ok, C} = opendsc_config:bootstrap(base()),
-    ?assertEqual(3868, maps:get(listen_port, C)),
+    ?assertNot(maps:is_key(listen_port, C)),
     ?assertEqual(30000, maps:get(tc_ms, C)),
     ?assertEqual(10415, maps:get(vendor_id, C)),
-    ?assertEqual({127, 0, 0, 1}, maps:get(listen_address, C)),
+    ?assertNot(maps:is_key(listen_address, C)),
     lists:foreach(
         fun({K, V}) ->
             ?assertMatch(
@@ -597,7 +597,6 @@ bootstrap_contract_test() ->
     {ok, C} = opendsc_config:bootstrap(base()),
     ?assertEqual(
         #{
-            listen_port => 3868,
             vendor_id => 10415,
             tc_ms => 30000,
             tw_ms => 30000,
@@ -606,7 +605,6 @@ bootstrap_contract_test() ->
         },
         maps:with(
             [
-                listen_port,
                 vendor_id,
                 tc_ms,
                 tw_ms,
@@ -623,7 +621,7 @@ bootstrap_contract_test() ->
                 opendsc_config:bootstrap(maps:remove(K, base()))
             )
         end,
-        [origin_host, origin_realm, listen_address, diameter_file, config_state_dir]
+        [origin_host, origin_realm, diameter_file, config_state_dir]
     ),
     lists:foreach(
         fun(K) ->
@@ -637,7 +635,7 @@ bootstrap_contract_test() ->
                 [null, false, <<"1">>, 1.5, -1]
             )
         end,
-        [listen_port, vendor_id, tc_ms, tw_ms, capx_timeout_ms, dpa_timeout_ms]
+        [vendor_id, tc_ms, tw_ms, capx_timeout_ms, dpa_timeout_ms]
     ),
     lists:foreach(
         fun({K, V}) ->
@@ -647,20 +645,17 @@ bootstrap_contract_test() ->
             )
         end,
         [
-            {listen_port, 65536},
             {vendor_id, 16#100000000},
             {diameter_file, [invalid_atom]},
             {diameter_file, <<0>>}
         ]
     ),
     {ok, Max} = opendsc_config:bootstrap((base())#{
-        listen_address => <<"::1">>,
-        listen_port => 65535,
         vendor_id => 16#FFFFFFFF,
         tw_ms => 6000,
         diameter_file => "diameter.json"
     }),
-    ?assertEqual({0, 0, 0, 0, 0, 0, 0, 1}, maps:get(listen_address, Max)).
+    ?assertEqual(16#FFFFFFFF, maps:get(vendor_id, Max)).
 
 peer_field_contract_test() ->
     P = peer(),
@@ -5388,7 +5383,6 @@ base() ->
     #{
         origin_host => <<"opendsc.example.net">>,
         origin_realm => <<"example.net">>,
-        listen_address => <<"127.0.0.1">>,
         diameter_file => <<"diameter.json">>,
         config_state_dir => <<"/tmp/opendsc-config-governance-state">>,
         capture_directory => <<"/tmp/opendsc-config-governance-capture">>,

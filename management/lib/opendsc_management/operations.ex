@@ -45,7 +45,7 @@ defmodule OpenDSC.Management.Operations do
   )
   @operator ~w(rollbackConfiguration acknowledgeAlarm startCapture stopCapture)
   @administrator ~w(
-    replacePeerConfiguration replaceConfiguration applyConfiguration patchConfiguration
+    setPeerAdministrativeState replaceConfiguration applyConfiguration patchConfiguration
     replaceGlobalConfiguration patchGlobalConfiguration
     createPeerConfiguration patchPeerConfiguration removePeer replaceRoutes
     addRoute updateRoute removeRoute migrateRouteIds clearRoutes replaceScreeningPolicies
@@ -58,7 +58,7 @@ defmodule OpenDSC.Management.Operations do
     listKeyMetadata rotateKey listAuditHistory
   )
   @versioned ~w(
-    replacePeerConfiguration replaceConfiguration applyConfiguration patchConfiguration
+    setPeerAdministrativeState replaceConfiguration applyConfiguration patchConfiguration
     replaceGlobalConfiguration patchGlobalConfiguration
     createPeerConfiguration patchPeerConfiguration removePeer replaceRoutes
     addRoute updateRoute removeRoute migrateRouteIds clearRoutes replaceScreeningPolicies

@@ -8,7 +8,6 @@
     "| --- | --- | --- | --- | --- | --- | --- |\n",
     "| global.origin_host | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | warm | document rejection |\n",
     "| global.origin_realm | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | warm | document rejection |\n",
-    "| global.listen_address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1 | warm | document rejection |\n",
     "| diameter_file | bootstrap | Nonempty filesystem path | required | Nonempty path without NUL; unreadable or invalid sources fail explicitly | cold | startup failure |\n",
     "| config_state_dir | bootstrap | Absolute filesystem path | required | Private absolute directory outside release artifacts; no NUL | cold | startup failure |\n",
     "| backup_directory | bootstrap | Absolute filesystem path | /var/lib/opendsc/backups | Service-account-owned directory with mode 0700, outside release and repository roots | cold | startup failure |\n",
@@ -27,11 +26,8 @@
     "| config_persist_retry_ms | bootstrap | Integer (ms) | 5000 | 1 through 3600000 | cold | startup failure |\n",
     "| legacy_inbound_listener_map | bootstrap | Peer-ID to endpoint-ID map | #{} | Nonempty binary keys/values with valid catalogue references; not used for peer-local endpoints | cold | startup failure |\n",
     "| schema_version | peer_file | Integer | required | Only schema 1 is supported; unversioned documents are rejected | format metadata | document rejection |\n",
-    "| peers[].local_port | peer_file | Integer | required | Inbound 1 through 65535; outbound 0 through 65535 with 0 selecting an ephemeral port | warm | document rejection |\n",
-    "| global.listen_port | peer_file | Integer | required | 1 through 65535 | warm | document rejection |\n",
-    "| listen_device | bootstrap | Linux interface or VRF device name | optional | 1 to 15 bytes, no slash or whitespace; binds the TCP listener to the device (SO_BINDTODEVICE) | cold | startup failure |\n",
+    "| peers[].local_port | peer_file | Integer | inbound required, outbound 0 | Inbound 1 through 65535; outbound 0 through 65535 with 0 selecting an ephemeral port | warm | document rejection |\n",
     "| tcp_listeners | bootstrap | Array of listener maps | [] | Each map has addresses (one literal IP), port (default 3868) and optional device; extra TCP listeners | cold | startup failure |\n",
-    "| global.sctp_listeners | peer_file | Array of listener maps | required | Each map has addresses (one or two literal IPs of one family), port (default 3868) and optional device; SCTP is off when empty | warm | document rejection |\n",
     "| global.vendor_id | peer_file | Integer | required | 0 through 4294967295 | warm | document rejection |\n",
     "| global.tc_ms | peer_file | Positive integer (ms) | required | Greater than zero | warm | document rejection |\n",
     "| global.tw_ms | peer_file | Integer (ms) | required | 6000 or greater | warm | document rejection |\n",
@@ -49,7 +45,7 @@
     "| alarm_history_path | bootstrap | Absolute filesystem path | required | Private Linux path outside the release | cold | startup failure |\n",
     "| alarm_memory_clear_threshold | bootstrap | Number | 0.6 | 0 through 1 and less than the os_mon raise threshold | cold | startup failure |\n",
     "| alarm_disk_clear_threshold | bootstrap | Number | 0.7 | 0 through 1 and less than the os_mon raise threshold | cold | startup failure |\n",
-    "| peers[].id | peer_file | Nonempty string | required | Unique within the file; duplicates and unknown fields reject the complete document | warm | document rejection |\n",
+    "| peers[].id | peer_file | Nonempty UTF-8 string | required | At most 4096 bytes without NUL; unique within the file; duplicates and unknown fields reject the complete document | warm | document rejection |\n",
     "| peers[].local_identity | peer_file | Diameter identity | primary identity | Existing primary or backend-hosted identity; changing an existing peer assignment is cold | warm/cold | document rejection |\n",
     "| backends | peer_file | Array of backend bindings | [] | Each binding names one existing backend module, local identity, application IDs and bounded callback/duplicate policy | cold | document rejection |\n",
     "| management_users | peer_file | Array of credential records | [] | Optional; unique IDs/digests, explicit roles, retain an enabled administrator when nonempty | hot | document rejection |\n",
@@ -110,9 +106,7 @@
 -type config() :: #{
     origin_host := host(),
     origin_realm := realm(),
-    listen_address := inet:ip_address(),
     diameter_file := file:filename_all(),
-    listen_port := 1..65535,
     config_state_dir := file:filename_all(),
     backup_directory := file:filename_all(),
     backup_key_file := file:filename_all(),
@@ -127,9 +121,7 @@
     config_persist_retry_ms := 1..3600000,
     listener_catalogue := map(),
     legacy_inbound_listener_map := #{binary() => binary()},
-    listen_device => binary(),
     tcp_listeners := [listener()],
-    sctp_listeners := [listener()],
     vendor_id := 0..16#FFFFFFFF,
     tc_ms := pos_integer(),
     tw_ms := pos_integer(),
@@ -246,9 +238,6 @@
 -type diameter_global() :: #{
     origin_host := host(),
     origin_realm := realm(),
-    listen_address := inet:ip_address(),
-    listen_port := 1..65535,
-    sctp_listeners := [listener()],
     vendor_id := 0..16#FFFFFFFF,
     tc_ms := pos_integer(),
     tw_ms := pos_integer(),
@@ -262,6 +251,7 @@
     bootstrap_global/2,
     global_settings/0,
     global/1,
+    legacy_sctp_listeners/1,
     effective_config/2,
     alarm_history/2,
     decode_peers/2,
@@ -553,14 +543,6 @@ schema() ->
                 [opendsc, opendsc_config_store, opendsc_diameter_cb, opendsc_service]
             )
         ),
-        global_schema(
-            listen_address,
-            <<"Literal IP address">>,
-            none,
-            required,
-            <<"IPv4 or IPv6 accepted by inet:parse_address/1">>,
-            [opendsc_config]
-        ),
         manager_reader(
             bootstrap_schema(
                 diameter_file,
@@ -755,28 +737,12 @@ schema() ->
                 peer_file,
                 <<"Integer">>,
                 none,
-                required,
+                <<"inbound required, outbound 0">>,
                 <<"Inbound 1 through 65535; outbound 0 through 65535 with 0 selecting an ephemeral port">>,
                 warm,
                 document_rejection,
                 [opendsc_config, opendsc_registry, opendsc_service]
             )
-        ),
-        global_schema(
-            listen_port,
-            <<"Integer">>,
-            none,
-            3868,
-            <<"1 through 65535">>,
-            [opendsc_config]
-        ),
-        bootstrap_schema(
-            listen_device,
-            <<"Linux interface or VRF device name">>,
-            none,
-            optional,
-            <<"1 to 15 bytes, no slash or whitespace; binds the TCP listener to the device (SO_BINDTODEVICE)">>,
-            [opendsc_config]
         ),
         bootstrap_schema(
             tcp_listeners,
@@ -784,14 +750,6 @@ schema() ->
             none,
             [],
             <<"Each map has addresses (one literal IP), port (default 3868) and optional device; extra TCP listeners">>,
-            [opendsc_config]
-        ),
-        global_schema(
-            sctp_listeners,
-            <<"Array of listener maps">>,
-            none,
-            [],
-            <<"Each map has addresses (one or two literal IPs of one family), port (default 3868) and optional device; SCTP is off when empty">>,
             [opendsc_config]
         ),
         global_schema(
@@ -932,10 +890,10 @@ schema() ->
         ),
         peer_schema(
             <<"peers[].id">>,
-            <<"Nonempty string">>,
+            <<"Nonempty UTF-8 string">>,
             none,
             required,
-            <<"Unique within the file; duplicates and unknown fields reject the complete document">>,
+            <<"At most 4096 bytes without NUL; unique within the file; duplicates and unknown fields reject the complete document">>,
             [
                 opendsc_alarm_store,
                 opendsc_alarm_sup,
@@ -1374,9 +1332,6 @@ global_settings() ->
     [
         origin_host,
         origin_realm,
-        listen_address,
-        listen_port,
-        sctp_listeners,
         vendor_id,
         tc_ms,
         tw_ms,
@@ -1388,6 +1343,16 @@ global_settings() ->
 -spec bootstrap_files(map()) -> {ok, map()} | {error, map()}.
 bootstrap_files(Input) when is_map(Input) ->
     try
+        case
+            [
+                Key
+             || Key <- [listen_address, listen_port, listen_device, sctp_listeners],
+                maps:is_key(Key, Input)
+            ]
+        of
+            [] -> ok;
+            [Obsolete | _] -> invalid(Obsolete, obsolete_setting)
+        end,
         case [Key || Key <- global_settings(), maps:is_key(Key, Input)] of
             [] -> ok;
             [Key | _] -> invalid(Key, moved_to_global)
@@ -1415,7 +1380,7 @@ bootstrap_global(Input, Global) when is_map(Input) ->
             {error, #{event => <<"config.bootstrap_invalid">>, setting => Key, reason => Reason}}
     end.
 
--doc "Validate all ten JSON Diameter global settings without starting services. Introduced in 0.1.0.".
+-doc "Validate JSON Diameter global settings without starting services. Introduced in 0.1.0.".
 -spec global(map()) -> {ok, diameter_global()} | {error, map()}.
 global(Input) ->
     try
@@ -1425,30 +1390,44 @@ global(Input) ->
             rejection([#{field => Key, reason => Reason}])
     end.
 
+-doc "Validate obsolete stored SCTP globals for offline recovery only. Introduced in 0.1.0.".
+-spec legacy_sctp_listeners(term()) -> boolean().
+legacy_sctp_listeners(Values) ->
+    try
+        ensure(is_list(Values), sctp_listeners, invalid_listener),
+        Fields = [{atom_to_binary(Key), Key} || Key <- [id, addresses, port, device]],
+        Entries = [
+            begin
+                ensure(is_map(Value), sctp_listeners, invalid_listener),
+                ensure(
+                    maps:keys(Value) -- [Name || {Name, _} <- Fields] =:= [],
+                    sctp_listeners,
+                    unknown_field
+                ),
+                maps:from_list([
+                    {Key, Entry}
+                 || {Name, Key} <- Fields, {ok, Entry} <- [maps:find(Name, Value)]
+                ])
+            end
+         || Value <- Values
+        ],
+        _ = listeners(Entries, sctp_listeners, sctp),
+        true
+    catch
+        throw:{invalid, _, _} -> false
+    end.
+
 global_input(Input) when is_map(Input) ->
     Fields = [{atom_to_binary(Key), Key} || Key <- global_settings()],
     ensure(maps:keys(Input) -- [Name || {Name, _} <- Fields] =:= [], global, unknown_field),
-    Values = maps:from_list([{Key, required(Name, Input)} || {Name, Key} <- Fields]),
-    Listeners = maps:get(sctp_listeners, Values),
-    ensure(is_list(Listeners), sctp_listeners, invalid_listener),
-    Values#{sctp_listeners => [global_listener(Listener) || Listener <- Listeners]};
+    maps:from_list([{Key, required(Name, Input)} || {Name, Key} <- Fields]);
 global_input(_) ->
     invalid(global, invalid_structure).
-
-global_listener(Input) when is_map(Input) ->
-    Fields = [{atom_to_binary(Key), Key} || Key <- [id, addresses, port, device]],
-    ensure(maps:keys(Input) -- [Name || {Name, _} <- Fields] =:= [], sctp_listeners, unknown_field),
-    maps:from_list([{Key, Value} || {Name, Key} <- Fields, {ok, Value} <- [maps:find(Name, Input)]]);
-global_listener(_) ->
-    invalid(sctp_listeners, invalid_listener).
 
 global_values(C) ->
     #{
         origin_host => host_identity(required(origin_host, C), origin_host),
         origin_realm => realm_identity(required(origin_realm, C), origin_realm),
-        listen_address => ip(required(listen_address, C), listen_address),
-        listen_port => integer(required(listen_port, C), listen_port, 1, 65535),
-        sctp_listeners => listeners(maps:get(sctp_listeners, C, []), sctp_listeners, sctp),
         vendor_id => integer(required(vendor_id, C), vendor_id, 0, 16#FFFFFFFF),
         tc_ms => timer_value(tc_ms, required(tc_ms, C)),
         tw_ms => timer_value(tw_ms, required(tw_ms, C)),
@@ -1480,7 +1459,6 @@ effective_config(Config, _) ->
 -spec bootstrap(map()) -> {ok, config()} | {error, map()}.
 bootstrap(Input) when is_map(Input) ->
     Defaults = #{
-        listen_port => 3868,
         vendor_id => 10415,
         tc_ms => 30000,
         tw_ms => 30000,
@@ -1506,6 +1484,16 @@ bootstrap(Input) when is_map(Input) ->
         alarm_disk_clear_threshold => 0.7
     },
     try
+        case
+            [
+                Key
+             || Key <- [listen_address, listen_port, listen_device, sctp_listeners],
+                maps:is_key(Key, Input)
+            ]
+        of
+            [] -> ok;
+            [Obsolete | _] -> invalid(Obsolete, obsolete_setting)
+        end,
         C = maps:merge(Defaults, Input),
         Validated = maps:merge(global_values(C), #{
             diameter_file => path(required(diameter_file, C)),
@@ -1575,14 +1563,8 @@ bootstrap(Input) when is_map(Input) ->
         Normalized = maps:merge(
             Validated#{alarm_history_disk_limit => DiskLimit},
             maps:merge(
-                maps:merge(
-                    maps:with([alarm_history_path], C),
-                    otlp_settings(C)
-                ),
-                case maps:find(listen_device, C) of
-                    {ok, D} -> #{listen_device => device_name(D, listen_device)};
-                    error -> #{}
-                end
+                maps:with([alarm_history_path], C),
+                otlp_settings(C)
             )
         ),
         Catalogue = listener_catalogue(Normalized),
@@ -2390,24 +2372,7 @@ protected_path(Value, Setting) ->
     Value.
 
 listener_catalogue(C) ->
-    Primary = #{
-        id => <<"tcp-primary">>,
-        transport => tcp,
-        addresses => [maps:get(listen_address, C)],
-        port => maps:get(listen_port, C)
-    },
-    Primary1 =
-        case maps:find(listen_device, C) of
-            {ok, Device} -> Primary#{device => Device};
-            error -> Primary
-        end,
-    Endpoints =
-        [Primary1] ++
-            [
-                E#{transport => T}
-             || {T, K} <- [{tcp, tcp_listeners}, {sctp, sctp_listeners}],
-                E <- maps:get(K, C)
-            ],
+    Endpoints = [E#{transport => tcp} || E <- maps:get(tcp_listeners, C)],
     lists:foldl(
         fun(#{id := Id} = E, Acc) ->
             ensure(not maps:is_key(Id, Acc), listener_catalogue, duplicate_id),
@@ -3463,7 +3428,15 @@ host_identity(Bin, Key) -> diameter_identity(Bin, Key).
 realm_identity(Bin, Key) -> diameter_identity(Bin, Key).
 
 -spec peer_identifier(binary(), atom()) -> peer_id().
-peer_identifier(Bin, Key) -> nonempty(Bin, Key).
+peer_identifier(Bin, Key) ->
+    Id = nonempty(Bin, Key),
+    ensure(
+        byte_size(Id) =< 4096 andalso binary:match(Id, <<0>>) =:= nomatch andalso
+            unicode:characters_to_binary(Id, utf8, utf8) =:= Id,
+        Key,
+        invalid_string
+    ),
+    Id.
 
 -spec entries(list(), pos_integer(), map(), map(), [peer()], [map()], map(), 1..6) ->
     {ok, [peer()], [map()]}.
@@ -3577,7 +3550,10 @@ peer(E, Sets, _Version) when is_map(E) ->
         local_address => hd(Local),
         local_addresses => Local,
         local_port => integer(
-            required(<<"local_port">>, E),
+            case Direction of
+                inbound -> required(<<"local_port">>, E);
+                outbound -> maps:get(<<"local_port">>, E, 0)
+            end,
             local_port,
             case Direction of
                 inbound -> 1;

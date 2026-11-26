@@ -3,9 +3,6 @@
   "global": {
     "origin_host": "dra01.epc.mnc001.mcc001.3gppnetwork.org",
     "origin_realm": "epc.mnc001.mcc001.3gppnetwork.org",
-    "listen_address": "10.8.4.58",
-    "listen_port": 3868,
-    "sctp_listeners": [],
     "vendor_id": 10415,
     "tc_ms": 30000,
     "tw_ms": 30000,

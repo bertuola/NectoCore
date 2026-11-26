@@ -192,7 +192,7 @@ start_missing(Config) ->
     %% F10: with neither a primary nor a last-known-good source, startup is
     %% refused instead of running with an empty peer list.
     setup(Config, []),
-    {ok, Port} = opendsc_config_test_support:global_setting(listen_port),
+    Port = persistent_term:get({?MODULE, primary_port}),
     ok = application:set_env(
         opendsc,
         diameter_file,
@@ -269,7 +269,7 @@ direct_stop_case(Config, D) ->
         try
             {ok, #diameter_packet{header = CerH}} = opendsc_test_peer:recv(Out, 1000),
             ok = send_cea(Out, CerH, <<"out.example.net">>, <<"example.net">>, Address),
-            {ok, Port} = opendsc_config_test_support:global_setting(listen_port),
+            Port = persistent_term:get({?MODULE, primary_port}),
             In = connect(Port, <<"in.example.net">>),
             try
                 Reply = connect(Port, <<"reply.example.net">>),
@@ -649,7 +649,7 @@ direct_budget_failure(Config) ->
     setup(Config, [peer(<<"in.example.net">>, Config)]),
     ok = opendsc_config_test_support:set_global(dpa_timeout_ms, 6000),
     Node = start_direct_node(#{stop_timeout => 2000, expire_budget => true}),
-    {ok, Port} = opendsc_config_test_support:global_setting(listen_port),
+    Port = persistent_term:get({?MODULE, primary_port}),
     S = connect(Port, <<"in.example.net">>),
     try
         Mark = await_node_events(Node, <<"diameter.peer.up">>, 1),
@@ -679,7 +679,7 @@ shutdown_failure(Config, Mode) ->
     setup(Config, [peer(<<"in.example.net">>, Config)]),
     ok = opendsc_config_test_support:set_global(dpa_timeout_ms, 6000),
     ok = opendsc:start(),
-    {ok, Port} = opendsc_config_test_support:global_setting(listen_port),
+    Port = persistent_term:get({?MODULE, primary_port}),
     S = connect(Port, <<"in.example.net">>),
     Parent = self(),
     try
@@ -733,7 +733,7 @@ shutdown_failure(Config, Mode) ->
 occupied_listener(Config) ->
     setup(Config, []),
     {Address, Family} = endpoint(Config),
-    {ok, Port} = opendsc_config_test_support:global_setting(listen_port),
+    Port = persistent_term:get({?MODULE, primary_port}),
     {ok, L} = gen_tcp:listen(Port, [Family, {ip, Address}, {active, false}]),
     try
         ?assertMatch({error, _}, opendsc:start()),
@@ -772,7 +772,7 @@ shutdown_matrix(Config, D, Mode) ->
             {ok, #diameter_packet{header = CerH}} = opendsc_test_peer:recv(Out, 1000),
             ok = send_cea(Out, CerH, <<"out.example.net">>, <<"example.net">>, Address),
             _ = wait_event(<<"diameter.peer.up">>, erlang:monotonic_time(millisecond) + 1000),
-            {ok, Port} = opendsc_config_test_support:global_setting(listen_port),
+            Port = persistent_term:get({?MODULE, primary_port}),
             In = connect(Port, <<"in.example.net">>),
             try
                 _ = wait_event(<<"diameter.peer.up">>, erlang:monotonic_time(millisecond) + 1000),
@@ -888,7 +888,7 @@ application_request(Config) ->
     persistent_term:erase({?MODULE, peer_ports}),
     setup(Config, [peer(<<"in.example.net">>, Config)]),
     ok = opendsc:start(),
-    {ok, Port} = opendsc_config_test_support:global_setting(listen_port),
+    Port = persistent_term:get({?MODULE, primary_port}),
     S = connect(Port, <<"in.example.net">>),
     try
         Payload = <<"synthetic-sensitive-session">>,
@@ -1228,7 +1228,7 @@ outbound_established(Config, Fun) ->
 pending_stop(Config) ->
     setup(Config, []),
     ok = opendsc:start(),
-    {ok, Port} = opendsc_config_test_support:global_setting(listen_port),
+    Port = persistent_term:get({?MODULE, primary_port}),
     {ok, S} = client_socket(Port),
     try
         ok = opendsc:stop(),
@@ -1244,12 +1244,9 @@ concurrent_duplicates(Config) ->
                 <<"address">> => list_to_binary(inet:ntoa(Address)),
                 <<"local_address">> => list_to_binary(inet:ntoa(Address))
             },
-            setup(Config, [P]),
-            ok = opendsc_config_test_support:set_global(
-                listen_address, list_to_binary(inet:ntoa(Address))
-            ),
+            setup([{ip_family, Family} | Config], [P]),
             ok = opendsc:start(),
-            {ok, Port} = opendsc_config_test_support:global_setting(listen_port),
+            Port = persistent_term:get({?MODULE, primary_port}),
             Sockets = [
                 begin
                     {ok, S} = gen_tcp:connect(
@@ -1312,7 +1309,7 @@ concurrent_duplicates(Config) ->
 concurrent_stop(Config) ->
     setup(Config, [peer(<<"in.example.net">>, Config)]),
     ok = opendsc:start(),
-    {ok, Port} = opendsc_config_test_support:global_setting(listen_port),
+    Port = persistent_term:get({?MODULE, primary_port}),
     S = connect(Port, <<"in.example.net">>),
     Parent = self(),
     try
@@ -1342,7 +1339,7 @@ mixed_stop(Config) ->
     setup(Config, [peer(<<"in.example.net">>, Config), peer(<<"other.example.net">>, Config)]),
     ok = opendsc_config_test_support:set_global(dpa_timeout_ms, 6000),
     ok = opendsc:start(),
-    {ok, Port} = opendsc_config_test_support:global_setting(listen_port),
+    Port = persistent_term:get({?MODULE, primary_port}),
     S1 = connect(Port, <<"in.example.net">>),
     S2 = connect(Port, <<"other.example.net">>),
     Parent = self(),
@@ -1380,7 +1377,7 @@ mixed_stop(Config) ->
 suspect_stop(Config) ->
     setup(Config, [peer(<<"in.example.net">>, Config)]),
     ok = opendsc:start(),
-    {ok, Port} = opendsc_config_test_support:global_setting(listen_port),
+    Port = persistent_term:get({?MODULE, primary_port}),
     S = connect(Port, <<"in.example.net">>),
     Parent = self(),
     try
@@ -1405,7 +1402,7 @@ wait_suspect(Deadline) ->
 escaped_identity(Config) ->
     setup(Config, []),
     ok = opendsc:start(),
-    {ok, Port} = opendsc_config_test_support:global_setting(listen_port),
+    Port = persistent_term:get({?MODULE, primary_port}),
     {Address, _} = endpoint(Config),
     {ok, S} = client_socket(Port),
     Host = <<"a\"b\\c\n">>,
@@ -1438,7 +1435,7 @@ forged_host_ip(Config) ->
     },
     setup(Config, [P]),
     ok = opendsc:start(),
-    {ok, Port} = opendsc_config_test_support:global_setting(listen_port),
+    Port = persistent_term:get({?MODULE, primary_port}),
     {ok, S} = client_socket(Port),
     try
         ok = gen_tcp:send(
@@ -1474,7 +1471,7 @@ inbound_proxy_capabilities(Config) ->
         (peer(<<"in.example.net">>, Config))#{<<"advertised_applications">> => [16777251]}
     ]),
     ok = opendsc:start(),
-    {ok, Port} = opendsc_config_test_support:global_setting(listen_port),
+    Port = persistent_term:get({?MODULE, primary_port}),
     try
         {Socket, CEA} = connect_with_cea(Port, <<"in.example.net">>, [16777251, 16777216]),
         try
@@ -1581,12 +1578,9 @@ admission_matrix(Config) ->
             Out = outbound_peer(Address, 1),
             lists:foreach(
                 fun(Peers) ->
-                    setup(Config, Peers),
-                    ok = opendsc_config_test_support:set_global(
-                        listen_address, list_to_binary(inet:ntoa(Address))
-                    ),
+                    setup([{ip_family, Family} | Config], Peers),
                     ok = opendsc:start(),
-                    {ok, Port} = opendsc_config_test_support:global_setting(listen_port),
+                    Port = persistent_term:get({?MODULE, primary_port}),
                     try
                         lists:foreach(
                             fun({Host, Realm, Reason}) ->
@@ -1778,7 +1772,7 @@ remote_disconnect(Config) ->
         fun(Cause) ->
             setup(Config, [peer(<<"in.example.net">>, Config)]),
             ok = opendsc:start(),
-            {ok, Port} = opendsc_config_test_support:global_setting(listen_port),
+            Port = persistent_term:get({?MODULE, primary_port}),
             S = connect(Port, <<"in.example.net">>),
             try
                 ok = gen_tcp:send(
@@ -1819,7 +1813,7 @@ responding_stop(Config) ->
     setup(Config, [peer(<<"in.example.net">>, Config)]),
     ok = opendsc_config_test_support:set_global(dpa_timeout_ms, 6000),
     ok = opendsc:start(),
-    {ok, Port} = opendsc_config_test_support:global_setting(listen_port),
+    Port = persistent_term:get({?MODULE, primary_port}),
     S = connect(Port, <<"in.example.net">>),
     Parent = self(),
     Start = erlang:monotonic_time(millisecond),
@@ -1853,7 +1847,7 @@ responding_stop(Config) ->
 healthy_watchdog(Config) ->
     setup(Config, [peer(<<"in.example.net">>, Config)]),
     ok = opendsc:start(),
-    {ok, Port} = opendsc_config_test_support:global_setting(listen_port),
+    Port = persistent_term:get({?MODULE, primary_port}),
     S = connect(Port, <<"in.example.net">>),
     try
         lists:foreach(
@@ -1910,7 +1904,7 @@ configuration_snapshot(Config) ->
     %% The started snapshot is not reread from a later primary rewrite.
     setup(Config, [peer(<<"in.example.net">>, Config)]),
     ok = opendsc:start(),
-    {ok, Port} = opendsc_config_test_support:global_setting(listen_port),
+    Port = persistent_term:get({?MODULE, primary_port}),
     {ok, File} = application:get_env(opendsc, diameter_file),
     try
         {ok, #{version := Version}} = opendsc_config:snapshot(),
@@ -1988,7 +1982,7 @@ connect_with_cea(Port, Host, Applications) ->
 capabilities_timeout(Config) ->
     setup(Config, []),
     ok = opendsc:start(),
-    {ok, Port} = opendsc_config_test_support:global_setting(listen_port),
+    Port = persistent_term:get({?MODULE, primary_port}),
     {ok, S} = client_socket(Port),
     Start = erlang:monotonic_time(millisecond),
     try
@@ -2028,7 +2022,7 @@ assert_capx_context(Timeout, Direction, Local, Remote) ->
 watchdog_failure(Config) ->
     setup(Config, [peer(<<"in.example.net">>, Config)]),
     ok = opendsc:start(),
-    {ok, Port} = opendsc_config_test_support:global_setting(listen_port),
+    Port = persistent_term:get({?MODULE, primary_port}),
     S = connect(Port, <<"in.example.net">>),
     try
         Up = wait_event(<<"diameter.peer.up">>, erlang:monotonic_time(millisecond) + 1000),
@@ -2152,7 +2146,7 @@ management_peer_views(Config) ->
         sequence => opendsc_audit:sequence_test()
     }),
     unlink(Audit),
-    {ok, Port} = opendsc_config_test_support:global_setting(listen_port),
+    Port = persistent_term:get({?MODULE, primary_port}),
     try
         {ok, #{
             version := Version,
@@ -2384,7 +2378,7 @@ configured_inbound(Config) ->
     },
     setup(Config, [Peer]),
     ?assertEqual(ok, opendsc:start()),
-    {ok, Port} = opendsc_config_test_support:global_setting(listen_port),
+    Port = persistent_term:get({?MODULE, primary_port}),
     try
         {Address, _} = endpoint(Config),
         {ok, S} = client_socket(Port),
@@ -2428,8 +2422,7 @@ setup(Config, Peers, ExtraDocument) ->
     AddressText = list_to_binary(inet:ntoa(Address)),
     Port = free_port(Address, Family),
     %% F10 opens one dedicated listener per inbound peer.
-    %% The first inbound peer keeps the primary endpoint, so cases that read
-    %% listen_port still reach it; every further inbound peer gets its own
+    %% The first inbound peer keeps the primary endpoint; every further inbound peer gets its own
     %% endpoint, resolved by connect/2 through peer_port/2. A case without an
     %% inbound peer gets a synthetic one so the primary endpoint still accepts
     %% connections for unknown-peer and timeout assertions.
@@ -2464,6 +2457,7 @@ setup(Config, Peers, ExtraDocument) ->
     ),
     persistent_term:put({?MODULE, peer_ports}, Ports),
     persistent_term:put({?MODULE, client_address}, Address),
+    persistent_term:put({?MODULE, primary_port}, Port),
     Document = maps:merge(
         #{<<"schema_version">> => 1, <<"peers">> => lists:reverse(Assigned)},
         ExtraDocument
@@ -2473,8 +2467,6 @@ setup(Config, Peers, ExtraDocument) ->
     opendsc_config_test_support:install_environment([
         {origin_host, <<"opendsc.example.net">>},
         {origin_realm, <<"example.net">>},
-        {listen_address, AddressText},
-        {listen_port, Port},
         {tcp_listeners, lists:reverse(Listeners)},
         {diameter_file, File},
         {config_state_dir, StateDir},
@@ -2526,6 +2518,7 @@ private_root() ->
 
 remove_state_dir() ->
     persistent_term:erase({?MODULE, client_address}),
+    persistent_term:erase({?MODULE, primary_port}),
     case application:get_env(opendsc, config_state_dir) of
         {ok, "/tmp/opendsc-peer-state-" ++ _ = StateDir} ->
             _ = file:del_dir_r(filename:dirname(StateDir)),
