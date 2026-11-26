@@ -40,14 +40,40 @@ defmodule OpenDSC.Management.RouterTest do
   end
 
   test "plain HTTP rejects bearer credentials before route dispatch" do
-    response =
-      conn(:get, "/v1/peers")
-      |> put_req_header("authorization", "Bearer " <> String.duplicate("t", 43))
-      |> Endpoint.call(Endpoint.init(scheme: "http", auth: "none"))
+    for path <- ["/v1/peers", "/docs", "/openapi.json"] do
+      response =
+        conn(:get, path)
+        |> put_req_header("authorization", "Bearer " <> String.duplicate("t", 43))
+        |> Endpoint.call(Endpoint.init(scheme: "http", auth: "none"))
 
-    assert response.status == 400
-    assert JSON.decode!(response.resp_body)["code"] == "invalid_input"
-    refute Map.has_key?(response.private, :management_provider)
+      assert response.status == 400
+      assert JSON.decode!(response.resp_body)["code"] == "invalid_input"
+      refute Map.has_key?(response.private, :management_provider)
+    end
+  end
+
+  test "Swagger UI and the OpenAPI document are served as static read-only pages" do
+    router = Router.init([])
+
+    ui =
+      conn(:get, "/docs")
+      |> put_private(:management_settings, scheme: "http", auth: "none")
+      |> Router.call(router)
+
+    assert ui.status == 200
+    assert get_resp_header(ui, "content-type") == ["text/html; charset=utf-8"]
+    assert ui.resp_body =~ "swagger-ui-dist@5.18.2"
+    assert ui.resp_body =~ ~s(url: "/openapi.json")
+    assert get_resp_header(ui, "x-content-type-options") == ["nosniff"]
+
+    spec =
+      conn(:get, "/openapi.json")
+      |> put_private(:management_settings, scheme: "http", auth: "none")
+      |> Router.call(router)
+
+    assert spec.status == 200
+    assert get_resp_header(spec, "content-type") == ["application/json; charset=utf-8"]
+    assert JSON.decode!(spec.resp_body)["info"]["title"] == "OpenDSC Management API"
   end
 
   test "oversized projected results are explicit problems, never partial successes" do

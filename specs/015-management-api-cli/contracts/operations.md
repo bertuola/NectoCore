@@ -7,7 +7,9 @@ the Elixir layer must not substitute internal registry or store calls.
 
 ## Route-level Inventory
 
-The base path is `/v1`. Role names denote minimum roles except the explicit
+The API base path is `/v1`. Public informational Swagger UI and its source
+document are served at `/docs` and `/openapi.json`; those routes do not grant
+access to API operations. Role names denote minimum roles except the explicit
 conditional rules. `V` means a required current `If-Match` configuration
 version. All writes and all administrator-only reads require synchronized
 audit intent/outcome; ordinary reads emit `management.request` without being

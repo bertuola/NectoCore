@@ -1,6 +1,6 @@
 defmodule OpenDSC.Management.Router do
   @moduledoc """
-  Configuration REST routes and the shared authenticated operation boundary.
+  Configuration REST routes and the shared authorization operation boundary.
 
   The validated listener serves implemented resources only, over the configured
   scheme (plain HTTP by default, or HTTPS). Plain HTTP rejects Authorization
@@ -34,7 +34,7 @@ defmodule OpenDSC.Management.Router do
 
   use Plug.Router
 
-  alias OpenDSC.Management.{Core, Input, Operations, Output, Problem}
+  alias OpenDSC.Management.{Core, Documentation, Input, Operations, Output, Problem}
 
   alias OpenDSC.Management.Resources.{
     Alarms,
@@ -371,6 +371,14 @@ defmodule OpenDSC.Management.Router do
 
   post "/v1/keys/rotate" do
     Keys.rotate(conn, provider: conn.private.management_provider)
+  end
+
+  get "/docs" do
+    Documentation.swagger(conn)
+  end
+
+  get "/openapi.json" do
+    Documentation.openapi(conn)
   end
 
   match _ do

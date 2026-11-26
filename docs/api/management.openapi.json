@@ -4,23 +4,21 @@
   "info": {
     "title": "OpenDSC Management API",
     "version": "1.0.0",
-    "description": "Management API. HTTPS is required for bearer credentials and privileged operations. Plain HTTP is permitted only on loopback, rejects Authorization headers, and permits only tokenless anonymous viewer access; role authorization is enforced by the server."
+    "description": "OpenAPI models viewer endpoints with optional bearer authentication to cover both deployment modes. With auth=token, every operation requires a valid bearer token over HTTPS. With auth=none (the default), viewer endpoints permit tokenless anonymous access; privileged operations require a valid token over HTTPS. Plain HTTP is loopback-only and rejects every Authorization header; role authorization is enforced by the server. Swagger UI and the raw OpenAPI document are public informational routes at /docs and /openapi.json; they do not grant access to API operations."
   },
   "servers": [
     {
-      "url": "{scheme}://{host}/v1",
+      "url": "https://{host}/v1",
+      "description": "TLS endpoint for bearer credentials and privileged operations.",
       "variables": {
-        "scheme": {
-          "default": "http",
-          "enum": [
-            "http",
-            "https"
-          ]
-        },
         "host": {
           "default": "localhost:8443"
         }
       }
+    },
+    {
+      "url": "http://localhost:8443/v1",
+      "description": "Loopback-only endpoint for tokenless anonymous viewer access. Authorization headers are rejected."
     }
   ],
   "security": [
@@ -34,6 +32,7 @@
         "operationId": "getLiveness",
         "summary": "Read node liveness",
         "x-required-role": "viewer",
+        "security": [{"BearerToken": []}, {}],
         "responses": {
           "200": {
             "description": "Liveness state",
@@ -90,6 +89,7 @@
         "operationId": "getReadiness",
         "summary": "Read node readiness",
         "x-required-role": "viewer",
+        "security": [{"BearerToken": []}, {}],
         "responses": {
           "200": {
             "description": "Readiness and bounded core reason codes",
@@ -146,6 +146,7 @@
         "operationId": "getConfiguration",
         "summary": "Read current public operational configuration",
         "x-required-role": "viewer",
+        "security": [{"BearerToken": []}, {}],
         "x-audit-required": false,
         "responses": {
           "200": {
@@ -414,6 +415,7 @@
         "operationId": "listConfigurationVersions",
         "summary": "List retained configuration versions",
         "x-required-role": "viewer",
+        "security": [{"BearerToken": []}, {}],
         "responses": {
           "200": {
             "description": "Version metadata",
@@ -489,6 +491,7 @@
         "operationId": "getConfigurationVersion",
         "summary": "View a retained configuration version",
         "x-required-role": "viewer",
+        "security": [{"BearerToken": []}, {}],
         "responses": {
           "200": {
             "description": "Version contents with secrets redacted",
@@ -630,6 +633,7 @@
         "operationId": "listPeerStatuses",
         "summary": "List peer configuration and live status",
         "x-required-role": "viewer",
+        "security": [{"BearerToken": []}, {}],
         "x-audit-required": false,
         "responses": {
           "200": {
@@ -700,6 +704,7 @@
         "operationId": "getPeerStatus",
         "summary": "Read one peer configuration and live status",
         "x-required-role": "viewer",
+        "security": [{"BearerToken": []}, {}],
         "x-audit-required": false,
         "responses": {
           "200": {
@@ -756,6 +761,7 @@
         "operationId": "getPeerConfigurations",
         "summary": "Read complete peer configuration",
         "x-required-role": "viewer",
+        "security": [{"BearerToken": []}, {}],
         "x-audit-required": false,
         "responses": {
           "200": {
@@ -817,6 +823,7 @@
         "operationId": "getPeerConfiguration",
         "summary": "Read one complete peer configuration",
         "x-required-role": "viewer",
+        "security": [{"BearerToken": []}, {}],
         "x-audit-required": false,
         "responses": {
           "200": {
@@ -1132,6 +1139,7 @@
         "operationId": "getRoutes",
         "summary": "Read routing configuration",
         "x-required-role": "viewer",
+        "security": [{"BearerToken": []}, {}],
         "responses": {
           "200": {
             "description": "Routing configuration",
@@ -1388,6 +1396,7 @@
         "operationId": "getRoute",
         "summary": "Read one identified route",
         "x-required-role": "viewer",
+        "security": [{"BearerToken": []}, {}],
         "x-audit-required": false,
         "responses": {
           "200": {
@@ -1504,6 +1513,7 @@
         "operationId": "getScreeningPolicies",
         "summary": "Read screening policies",
         "x-required-role": "viewer",
+        "security": [{"BearerToken": []}, {}],
         "responses": {
           "200": {
             "description": "Screening policy configuration",
@@ -1666,6 +1676,7 @@
         "operationId": "getTopologyHidingPolicies",
         "summary": "Read topology-hiding policies",
         "x-required-role": "viewer",
+        "security": [{"BearerToken": []}, {}],
         "responses": {
           "200": {
             "description": "Topology-hiding policy configuration",
@@ -1789,6 +1800,7 @@
         "operationId": "getBackendBindings",
         "summary": "Read backend bindings",
         "x-required-role": "viewer",
+        "security": [{"BearerToken": []}, {}],
         "responses": {
           "200": {
             "description": "Backend bindings",
@@ -2001,6 +2013,7 @@
         "operationId": "listActiveAlarms",
         "summary": "List active alarms",
         "x-required-role": "viewer",
+        "security": [{"BearerToken": []}, {}],
         "responses": {
           "200": {
             "description": "Active alarm state",
@@ -2065,6 +2078,7 @@
         "operationId": "listAlarmHistory",
         "summary": "List alarm history",
         "x-required-role": "viewer",
+        "security": [{"BearerToken": []}, {}],
         "responses": {
           "200": {
             "description": "Alarm history",
@@ -2205,6 +2219,7 @@
         "operationId": "listBackups",
         "summary": "List backup metadata",
         "x-required-role": "viewer",
+        "security": [{"BearerToken": []}, {}],
         "responses": {
           "200": {
             "description": "Backup metadata",
@@ -2337,6 +2352,7 @@
         "operationId": "getBackup",
         "summary": "View backup metadata",
         "x-required-role": "viewer",
+        "security": [{"BearerToken": []}, {}],
         "responses": {
           "200": {
             "description": "Backup metadata, without key material",
@@ -2614,6 +2630,7 @@
         "operationId": "getMetrics",
         "summary": "Scrape Prometheus metrics",
         "x-required-role": "viewer",
+        "security": [{"BearerToken": []}, {}],
         "x-audit-required": false,
         "x-cli-available": false,
         "responses": {
@@ -3225,6 +3242,7 @@
         "operationId": "listScreeningPartners",
         "summary": "Read screening partners",
         "x-required-role": "viewer",
+        "security": [{"BearerToken": []}, {}],
         "x-audit-required": false,
         "responses": {
           "200": {
@@ -3406,6 +3424,7 @@
         "operationId": "getScreeningPartner",
         "summary": "Read one screening partner",
         "x-required-role": "viewer",
+        "security": [{"BearerToken": []}, {}],
         "x-audit-required": false,
         "responses": {
           "200": {
@@ -3539,6 +3558,7 @@
         "operationId": "getBackendBinding",
         "summary": "Read one backend binding",
         "x-required-role": "viewer",
+        "security": [{"BearerToken": []}, {}],
         "x-audit-required": false,
         "responses": {
           "200": {
@@ -3664,6 +3684,7 @@
         "operationId": "listScreeningRoles",
         "summary": "Read screening roles",
         "x-required-role": "viewer",
+        "security": [{"BearerToken": []}, {}],
         "x-audit-required": false,
         "responses": {
           "200": {
@@ -3857,6 +3878,7 @@
         "operationId": "getScreeningRole",
         "summary": "Read one screening role",
         "x-required-role": "viewer",
+        "security": [{"BearerToken": []}, {}],
         "x-audit-required": false,
         "responses": {
           "200": {
@@ -5222,7 +5244,7 @@
         ]
       },
       "Health": {
-        "description": "Authenticated native lifecycle state query. HTTP 200 preserves not_ready in the body; HTTP 503 means lifecycle state is unavailable. Neither route changes core readiness or depends on remote peers.",
+        "description": "Viewer-authorized native lifecycle state query; anonymous when auth=none. HTTP 200 preserves not_ready in the body; HTTP 503 means lifecycle state is unavailable. Neither route changes core readiness or depends on remote peers.",
         "type": "object",
         "properties": {
           "liveness": {

@@ -1,6 +1,6 @@
 defmodule OpenDSC.Management.Resources.Health do
   @moduledoc """
-  Authenticated projections of core liveness and readiness, never peer probes.
+  Viewer-authorized projections of core liveness and readiness, never peer probes.
 
   A successful status query returns the native state even when readiness is
   withdrawn. An unavailable lifecycle owner remains an explicit failure, not
@@ -12,10 +12,10 @@ defmodule OpenDSC.Management.Resources.Health do
   """
   alias OpenDSC.Management.{Core, Router}
 
-  @doc "Read native liveness through the shared authenticated operation boundary."
+  @doc "Read native liveness through the shared viewer operation boundary."
   def live(conn, options \\ []), do: show(conn, "getLiveness", options)
 
-  @doc "Read native readiness and bounded lifecycle reasons without redefining readiness."
+  @doc "Read native readiness through the shared viewer operation boundary."
   def ready(conn, options \\ []), do: show(conn, "getReadiness", options)
 
   defp show(conn, operation, options) do
