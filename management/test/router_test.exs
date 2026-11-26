@@ -40,7 +40,7 @@ defmodule OpenDSC.Management.RouterTest do
   end
 
   test "plain HTTP rejects bearer credentials before route dispatch" do
-    for path <- ["/v1/peers", "/docs", "/openapi.json"] do
+    for path <- ["/v1/peers", "/docs", "/redoc", "/openapi.json"] do
       response =
         conn(:get, path)
         |> put_req_header("authorization", "Bearer " <> String.duplicate("t", 43))
@@ -49,6 +49,22 @@ defmodule OpenDSC.Management.RouterTest do
       assert response.status == 400
       assert JSON.decode!(response.resp_body)["code"] == "invalid_input"
       refute Map.has_key?(response.private, :management_provider)
+    end
+  end
+
+  test "ReDoc serves the local OpenAPI contract as public read-only documentation" do
+    for {scheme, auth} <- [{"http", "none"}, {"https", "token"}] do
+      response =
+        conn(:get, "#{scheme}://localhost/redoc")
+        |> Endpoint.call(Endpoint.init(scheme: scheme, auth: auth))
+
+      assert response.status == 200
+      assert get_resp_header(response, "content-type") == ["text/html; charset=utf-8"]
+      assert get_resp_header(response, "cache-control") == ["no-store"]
+      assert get_resp_header(response, "x-content-type-options") == ["nosniff"]
+      assert get_resp_header(response, "referrer-policy") == ["no-referrer"]
+      assert response.resp_body =~ ~s(spec-url="/openapi.json")
+      assert response.resp_body =~ "redoc@2.5.0/bundles/redoc.standalone.js"
     end
   end
 

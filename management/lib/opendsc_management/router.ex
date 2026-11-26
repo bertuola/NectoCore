@@ -389,6 +389,10 @@ defmodule OpenDSC.Management.Router do
     Documentation.swagger(conn)
   end
 
+  get "/redoc" do
+    Documentation.redoc(conn)
+  end
+
   get "/openapi.json" do
     Documentation.openapi(conn)
   end

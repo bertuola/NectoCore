@@ -1,13 +1,13 @@
 defmodule OpenDSC.Management.Documentation do
   @moduledoc """
-  Serves public, read-only Swagger UI and OpenAPI documentation routes.
+  Serves public, read-only Swagger UI, ReDoc and OpenAPI documentation routes.
 
-  Swagger UI assets are loaded from a pinned CDN release; the API document is
-  served locally and contains no credentials.
+  Swagger UI and ReDoc assets are loaded from pinned CDN releases; the API
+  document is served locally and contains no credentials.
 
   ## Configuration
 
-  Both documents are static and contain no credentials or runtime state. API
+  These documents are static and contain no credentials or runtime state. API
   authorization still applies to every operation described by the UI.
   """
 
@@ -42,8 +42,26 @@ defmodule OpenDSC.Management.Documentation do
   </html>
   """
 
+  @redoc_html """
+  <!doctype html>
+  <html lang="en">
+    <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <title>OpenDSC Management API Reference</title>
+    </head>
+    <body>
+      <redoc spec-url="/openapi.json"></redoc>
+      <script src="https://cdn.jsdelivr.net/npm/redoc@2.5.0/bundles/redoc.standalone.js" integrity="sha384-4vOjrBu7SuDWXcAw1qFznVLA/sKL+0l4nn+J1HY8w7cpa6twQEYuh4b0Cwuo7CyX" crossorigin="anonymous"></script>
+    </body>
+  </html>
+  """
+
   @doc "Serve the interactive Swagger UI."
   def swagger(conn), do: respond(conn, "text/html", @swagger_html)
+
+  @doc "Serve the read-only ReDoc API reference."
+  def redoc(conn), do: respond(conn, "text/html", @redoc_html)
 
   @doc "Serve the canonical OpenAPI JSON."
   def openapi(conn), do: respond(conn, "application/json", @openapi_json)

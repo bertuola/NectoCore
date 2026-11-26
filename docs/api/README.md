@@ -15,3 +15,8 @@ contract:
   not implemented; F16 completes it.
 
 Do not infer provider availability from the contract alone.
+
+The running management listener serves Swagger UI at `/docs`, the read-only
+ReDoc reference at `/redoc`, and the OpenAPI document at `/openapi.json`.
+These public pages do not grant access to protected operations. ReDoc loads its
+pinned JavaScript from jsDelivr and requires browser access to that CDN.

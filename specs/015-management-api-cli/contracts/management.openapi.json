@@ -4,7 +4,7 @@
   "info": {
     "title": "OpenDSC Management API",
     "version": "1.0.0",
-    "description": "OpenAPI models viewer endpoints with optional bearer authentication to cover both deployment modes. With auth=token, every operation requires a valid bearer token over HTTPS. With auth=none (the default), viewer endpoints permit tokenless anonymous access; privileged operations require a valid token over HTTPS. Plain HTTP is loopback-only and rejects every Authorization header; role authorization is enforced by the server. Swagger UI and the raw OpenAPI document are public informational routes at /docs and /openapi.json; they do not grant access to API operations."
+    "description": "OpenAPI models viewer endpoints with optional bearer authentication to cover both deployment modes. With auth=token, every operation requires a valid bearer token over HTTPS. With auth=none (the default), viewer endpoints permit tokenless anonymous access; privileged operations require a valid token over HTTPS. Plain HTTP is loopback-only and rejects every Authorization header; role authorization is enforced by the server. Swagger UI, ReDoc and the raw OpenAPI document are public informational routes at /docs, /redoc and /openapi.json; they do not grant access to API operations."
   },
   "servers": [
     {
