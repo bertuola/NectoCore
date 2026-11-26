@@ -26,7 +26,7 @@ and acceptance gates explicitly; it is not a claim of whole-feature acceptance.
 
 The local F10 core API can submit version-checked route and peer changes;
 bootstrap and listener-catalogue changes remain cold. See the [configuration
-reference](../configuration.md) for API, timer, admission, and file semantics.
+reference](../installation.md#configuration-reference) for API, timer, admission, and file semantics.
 F10 remains unaccepted and is not deployable.
 
 ## Running and observing

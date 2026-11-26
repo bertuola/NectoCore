@@ -119,11 +119,8 @@ readme_check_contract() ->
                 ok = copy_file(Relative, filename:join(Root, Relative))
             end,
             [
-                filename:join(["docs", "getting-started.md"]),
                 filename:join(["docs", "installation.md"]),
-                filename:join(["docs", "configuration.md"]),
                 filename:join(["docs", "architecture.md"]),
-                filename:join(["docs", "deployment.md"]),
                 filename:join(["docs", "backends.md"]),
                 filename:join(["docs", "operations", "lifecycle.md"]),
                 filename:join(["docs", "operations", "troubleshooting.md"]),

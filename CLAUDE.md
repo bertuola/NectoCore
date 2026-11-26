@@ -55,7 +55,7 @@ Ownership boundaries (don't cross them):
 - `opendsc_transport` / `opendsc_socket` / `opendsc_sctp_*` adapt transports without taking over framing.
 - `opendsc_app` owns logger formatter/level save-restore.
 
-Configuration split: static paths and OS/management settings come from `config/sys.config`; the ten Diameter identity/listener/vendor/timer settings come from required `global` in `config/diameter.json`, alongside peers/routes. No legacy environment fallback. Global updates require disabled, quiescent peers and guarded service recreation. See `docs/configuration.md`.
+Configuration split: static paths and OS/management settings come from `config/sys.config`; the ten Diameter identity/listener/vendor/timer settings come from required `global` in `config/diameter.json`, alongside peers/routes. No legacy environment fallback. Global updates require disabled, quiescent peers and guarded service recreation. See `docs/installation.md`.
 
 Routing/failure semantics: unsupported-application requests are rejected with 3002 (F1 base path), distinct from F3/F6 relay decisions and mandatory protocol errors — tests must distinguish these and assert rejected requests never reach a forbidden target. Invalid individual peer/route entries are skipped with a reason-bearing, payload-free event; whole-file failures are explicit.
 

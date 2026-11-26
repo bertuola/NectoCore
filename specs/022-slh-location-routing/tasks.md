@@ -145,7 +145,7 @@ and malformed content is not persisted raw.
 
 ## Phase 7: Polish and Cross-Cutting Delivery
 
-- [X] T038 [P] Update `docs/configuration.md` only for existing SLh `application_modules`, route, authorization and HSS-backend-binding controls; add no SLh-specific key.
+- [X] T038 [P] Update `docs/installation.md` only for existing SLh `application_modules`, route, authorization and HSS-backend-binding controls; add no SLh-specific key.
 - [X] T039 [P] Update `docs/security/threat-model.md` for SLh subscriber/topology exposure and MME-only downstream routing.
 - [X] T040 [P] Update `docs/increments/F22.md` and `specs/022-slh-location-routing/quickstart.md` with implemented dictionary metadata, EUnit/CT selectors and privacy evidence commands.
 - [X] T041 [P] Update `README.md`, `CHANGELOG.md`, and `docs/project-plan.md` feature status only after F22 behavior is delivered and verified.

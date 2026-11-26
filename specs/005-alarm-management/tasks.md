@@ -15,7 +15,7 @@ fail closed when history, lock or sampler prerequisites are missing or unsafe.
 target. Completed Windows tasks/results below remain historical compatibility
 evidence, not required deployment gates. Their checkboxes are unchanged; this
 scope change does not complete T025 or any Linux/release gate. See the
-[platform policy](../../docs/deployment.md#supported-platform-policy).
+[platform policy](../../docs/installation.md#supported-platform-policy).
 
 ## Phase 1: Setup
 

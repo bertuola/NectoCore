@@ -330,7 +330,7 @@ T020 startup integration, not only test fixtures. Declare the required
 private `config_state_dir` and operator-owned operational-file placement
 outside release artifacts, and provide a valid supported seed with peer-local
 endpoint definitions. Document initial provisioning in
-`docs/configuration.md` with that change; T066 completes the reference.
+`docs/installation.md` with that change; T066 completes the reference.
 T009 authors the startup smoke test before implementation. At T020 it must
 boot an owned disposable node from copies of those shipped templates, with
 only isolated path/endpoint substitutions, check protected storage and reject

@@ -114,7 +114,7 @@ data, and application payload.
 **Purpose**: Complete Build-phase documentation, regenerate catalogues, and
 run the acceptance commands.
 
-- [ ] T030 [P] Add public module/function docs and configuration sections in `src/diameter/opendsc_doic.erl`, `src/diameter/opendsc_doic_sequence_store.erl`, `src/peer/opendsc_registry.erl`, and `src/lifecycle/opendsc_lifecycle.erl`; document cold settings, audited provisioning/recovery and operational fail-closed behavior in `docs/configuration.md`, the final REST request/response/error contract in `management/openapi.json` and its synchronized copies `docs/api/management.openapi.json` and `specs/015-management-api-cli/contracts/management.openapi.json`, and align `docs/adr/0022-f26-doic-overload-control.md`.
+- [ ] T030 [P] Add public module/function docs and configuration sections in `src/diameter/opendsc_doic.erl`, `src/diameter/opendsc_doic_sequence_store.erl`, `src/peer/opendsc_registry.erl`, and `src/lifecycle/opendsc_lifecycle.erl`; document cold settings, audited provisioning/recovery and operational fail-closed behavior in `docs/installation.md`, the final REST request/response/error contract in `management/openapi.json` and its synchronized copies `docs/api/management.openapi.json` and `specs/015-management-api-cli/contracts/management.openapi.json`, and align `docs/adr/0022-f26-doic-overload-control.md`.
 - [ ] T031 [P] Update the F26 capability/status text in `README.md` without editing validated coverage lines.
 - [ ] T032 [P] Add the F26 implementation entry to `CHANGELOG.md`.
 - [ ] T033 Regenerate the event and alarm catalogues from their source definitions with `scripts/gen_catalogues.escript`, updating `docs/operations/log-events.md` and `docs/operations/alarms.md`.

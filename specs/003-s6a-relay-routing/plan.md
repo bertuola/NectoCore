@@ -176,7 +176,7 @@ evidence are recorded in `tasks.md` and `quickstart.md`.
 
 T017-T020 record these updates and acceptance evidence as complete.
 
-Update configuration reader tables and `docs/configuration.md`; both
+Update configuration reader tables and `docs/installation.md`; both
 architecture guides and module-boundary/testing guides; safe event catalogue
 and troubleshooting; threat model with new application-forwarding boundary;
 README capability/status/limitations and CHANGELOG. Record the single-peer

@@ -11,7 +11,7 @@ EUnit `--module` selectors are module based; Common Test selectors use the
 suite path within `test/`.
 
 Deployment and release acceptance require Linux evidence only, under the
-[supported platform policy](../deployment.md#supported-platform-policy).
+[supported platform policy](../installation.md#supported-platform-policy).
 Earlier Windows/secondary-platform acceptance requirements are superseded,
 not marked passed. Retain dated Windows results and existing compatibility
 tests/diagnostics as historical or defensive evidence only; they are not

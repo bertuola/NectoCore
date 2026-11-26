@@ -10,7 +10,7 @@ for current evidence and remaining gates.
 supersedes the former Windows secondary-platform commitment. Existing Windows
 behavior and dated validation remain compatibility/history, not deployment
 acceptance requirements. See the
-[current policy](../deployment.md#supported-platform-policy).
+[current policy](../installation.md#supported-platform-policy).
 
 ## Context
 

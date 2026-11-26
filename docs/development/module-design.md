@@ -22,7 +22,7 @@ helper a supported operator API.
 | `opendsc_json_formatter` | Payload-free JSON rendering | OTP logger formatter |
 
 Configuration is validated once before service startup. The schema and full
-reader map are documented in the [configuration reference](../configuration.md);
+reader map are documented in the [configuration reference](../installation.md#configuration-reference);
 modules that do not read configuration state that explicitly in their inline
 documentation.
 

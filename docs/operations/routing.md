@@ -106,7 +106,7 @@ invalid requests are rejected before routing or backend delivery. No-route and
 ineligible-target outcomes follow the existing table above. Existing
 payload-free validation, routing and backend events remain in use; F18 adds no
 alarm. See the [event catalogue](log-events.md) and
-[configuration reference](../configuration.md) for details.
+[configuration reference](../installation.md#configuration-reference) for details.
 
 F6 alone does not implement proxy/local actions or runtime route changes; S13
 uses the existing F12 roles, F13 local backend and F10 committed configuration.

@@ -120,7 +120,7 @@ successfully and unsuccessfully, restart owners and inspect bounded events.
 
 - [ ] T035 [US4] Integrate the owner's serialized capacity and activity decisions into `src/diameter/opendsc_diameter_cb.erl` and `src/state/opendsc_charging_affinity.erl`; return 5012 before forwarding new named or realm-only sessions at capacity without eviction, retain affinity after failed termination and preserve one-time-event handling.
 - [ ] T036 [US4] Define and emit only `charging.session.routed`, `charging.client_failover.routed` and `charging.failover.refused` in `src/logging/opendsc_log_events.erl` and `src/diameter/opendsc_diameter_cb.erl`; include the constitution's full peer context where the event concerns a peer, reuse the existing backend alarm and payload-free `diameter.routing.rejected` failure event, and regenerate `docs/operations/log-events.md` from event definitions.
-- [ ] T037 [US4] Document cold affinity settings, bounds, defaults, route declarations, schema coexistence, activation and downgrade recovery in `docs/configuration.md`.
+- [ ] T037 [US4] Document cold affinity settings, bounds, defaults, route declarations, schema coexistence, activation and downgrade recovery in `docs/installation.md`.
 - [ ] T038 [US4] Record the new affinity-owner architecture and rolling-restart upgrade class in `docs/adr/0021-f23-charging-affinity.md`, including volatile state and middleware duplicate-owner restart ordering.
 - [ ] T039 [US4] Update the consolidated protocol-role and AVP behavior table in `docs/project-plan.md` to document F23 transparent relay, proxy CCA conversion and STR behavior, middleware handling, and their permitted identifier and AVP changes against the resolved contract.
 

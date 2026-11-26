@@ -178,8 +178,8 @@ scripts/interop/f11-lifecycle.sh
 test/lifecycle/opendsc_lifecycle_tests.erl
 test/lifecycle/opendsc_lifecycle_SUITE.erl
 docs/operations/lifecycle.md
-docs/deployment.md
-docs/configuration.md
+docs/installation.md
+docs/installation.md
 docs/interop/f11-lifecycle.md
 README.md
 CHANGELOG.md

@@ -235,7 +235,7 @@ waits for each independent DPA deadline, closes connections and cancels retries 
 one bounded shutdown budget. It stops only OpenDSC, leaving shared Diameter, SASL and
 os_mon applications running. Start reads configuration again.
 
-See [configuration and shutdown deadlines](docs/configuration.md) for settings and
+See [configuration and shutdown deadlines](docs/installation.md#configuration-reference) for settings and
 failure behavior. The [supplied CER/CEA capture](https://github.com/bertuola/OpenDSC/blob/main/specs/001-peer-connectivity/quickstart.md#user-supplied-interactive-handshake-2026-11-06)
 verifies a Windows loopback handshake; Linux shell and release evidence is recorded
 in the [T051 validation results](https://github.com/bertuola/OpenDSC/blob/main/specs/001-peer-connectivity/quickstart.md#t051-shell-and-plain-release-validation).
@@ -255,7 +255,7 @@ named Application-Id / S6a/S6d command representations; see the increment
 documents for exact validation and compatibility requirements.
 
 Example peer file (the inbound listener must be declared in bootstrap with the
-matching address; see `docs/configuration.md` for the full reference):
+matching address; see `docs/installation.md` for the full reference):
 
 <!-- example: illustrative; reason: shows the peer-file shape and uses documentation-only identities and addresses -->
 
@@ -298,7 +298,7 @@ YAML is deliberately not supported: its implicit typing turns values such as `mn
 The public documentation site is planned after F2 acceptance and will be generated
 by ExDoc from an accepted main revision. It is not yet a published or validated site.
 
-- **For users** (operators, administrators, integrators): [getting started](docs/getting-started.md), [installation](docs/installation.md), [configuration](docs/configuration.md), [architecture](docs/architecture.md), [threat model](docs/security/threat-model.md), [deployment](docs/deployment.md), [backends](docs/backends.md), and operations: [lifecycle](docs/operations/lifecycle.md), [troubleshooting](docs/operations/troubleshooting.md), [log events](docs/operations/log-events.md), [alarms](docs/operations/alarms.md), and [monitoring](docs/operations/monitoring.md).
+- **For users** (operators, administrators, integrators): [installation and configuration](docs/installation.md), [architecture](docs/architecture.md), [threat model](docs/security/threat-model.md), [backends](docs/backends.md), and operations: [lifecycle](docs/operations/lifecycle.md), [troubleshooting](docs/operations/troubleshooting.md), [log events](docs/operations/log-events.md), [alarms](docs/operations/alarms.md), and [monitoring](docs/operations/monitoring.md).
 - **For developers** extending OpenDSC: [internal architecture](docs/development/architecture.md), [coding guidelines](docs/development/coding-guidelines.md), [module design](docs/development/module-design.md), [behaviours](docs/development/behaviours.md), [backend development](docs/development/backend-development.md), [event processing](docs/development/event-processing.md), and [testing](docs/development/testing.md).
 - **API reference**: [API documentation status](docs/api/README.md); generated from the `-moduledoc` and `-doc` attributes in the source (`rebar3 ex_doc`, output in `doc/`, not committed).
 - **Project plan**: [docs/project-plan.md](https://github.com/bertuola/OpenDSC/blob/main/docs/project-plan.md) — constitution, roadmap, design reference, specifications baseline; increment specifications in `docs/increments/`.

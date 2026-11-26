@@ -9,7 +9,7 @@ a running OTP application alone.
 
 | Symptom or event | Checks and action |
 | --- | --- |
-| `config.bootstrap_invalid` | Check the named bootstrap setting in the release configuration against the [configuration reference](../configuration.md). Startup is rejected; the event reports a category, not the raw configuration value. |
+| `config.bootstrap_invalid` | Check the named bootstrap setting in the release configuration against the [configuration reference](../installation.md#configuration-reference). Startup is rejected; the event reports a category, not the raw configuration value. |
 | `config.diameter_file_read_failed` | The primary configuration file is missing or unreadable and no last-known-good copy was usable, so startup was refused. Check `diameter_file`, its permissions and its protected location using the `reason` category; the path is not logged. |
 | `config.diameter_file_invalid` | The primary configuration could not be decoded or validated and no last-known-good copy was usable, so startup was refused. Correct the whole document using the `reason` category; one invalid entry rejects the complete document. |
 | `config.peer_invalid` | Use the one-based `index`, `field`, and `reason` to correct that entry. It was skipped; other valid entries remain available. No raw entry is logged. |

@@ -11,7 +11,7 @@ Linux-only. Windows rejection/mixed-file checks referenced here and in the
 plan, tasks and contracts are optional compatibility validation, not required
 deployment evidence. Preserve the design's explicit rejection and unaffected
 plaintext behavior; do not interpret it as Windows support. See the
-[platform policy](../../docs/deployment.md#supported-platform-policy).
+[platform policy](../../docs/installation.md#supported-platform-policy).
 
 ## Revised-plan validation: 2026-11-10
 

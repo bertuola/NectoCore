@@ -40,7 +40,7 @@ or storage failures stop capture without changing Diameter callback results.
 Only explicitly classified AVP code, vendor, name and type combinations are
 accepted. Other AVPs, even if known to the active dictionary, stop the capture
 without writing that message; additional dictionary coverage requires review.
-See [configuration](../configuration.md) and the [threat model](../security/threat-model.md)
+See [configuration](../installation.md#configuration-reference) and the [threat model](../security/threat-model.md)
 for operational safeguards.
 
 F18's S13 ECR redaction is stricter than the general unmasked-subscriber

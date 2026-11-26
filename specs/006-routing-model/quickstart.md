@@ -136,7 +136,7 @@ synchronization.
 ### Documentation/governance synchronization files
 
 - `README.md`, `CHANGELOG.md`, `rebar.config`.
-- `docs/configuration.md`, `docs/architecture.md`,
+- `docs/installation.md`, `docs/architecture.md`,
   `docs/development/architecture.md`, `docs/development/event-processing.md`,
   `docs/security/threat-model.md`.
 - `docs/operations/routing.md`, `docs/operations/troubleshooting.md`,

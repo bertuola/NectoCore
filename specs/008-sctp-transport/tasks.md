@@ -75,14 +75,14 @@ they are not prerequisites for F8 local acceptance.
 
 ## Phase 9: Polish
 
-- [X] T029 Update `docs/configuration.md` (peer and bootstrap schema, F1 breaking-change migration note, device/VRF notes and `CAP_NET_RAW` requirement) and regenerate module/option catalogues.
+- [X] T029 Update `docs/installation.md` (peer and bootstrap schema, F1 breaking-change migration note, device/VRF notes and `CAP_NET_RAW` requirement) and regenerate module/option catalogues.
 - [X] T030 Add the OTP 29.0.2 minimum-patch note (CVE-2026-49759) to the spec and `docs/`; correct the spec's "OTP 28.5.0.2" wording.
 - [X] T031 Run `rebar3 eunit`, `rebar3 ct`, coverage gate (>= 80%), dialyzer and the docs/governance tests; record results in `quickstart.md`.
 - [X] T032 Update `README.md` and `docs/project-plan.md` F8 status.
 - [X] T033 [P] Write the architecture decision record for path observation by polling (FR-031, FR-034) in `docs/adr/` (follow the existing ADR numbering) and update the threat model for SCTP and device binding.
 - [X] T034 [P] Add the CHANGELOG entry (including the breaking mandatory-local-address change) and README prerequisites (`sctp` kernel module, `lksctp-tools`, OTP built with SCTP) in `CHANGELOG.md` and `README.md`.
 - [X] T035 [P] Add property and fuzz tests for the new peer-file fields in `test/governance/opendsc_fuzz_SUITE.erl` (FR-035).
-- [X] T036 Document every explicitly set `diameter_sctp`/`gen_sctp` option with its value, checked against OTP 29.1.2 docs, in `docs/configuration.md` (FR-038).
+- [X] T036 Document every explicitly set `diameter_sctp`/`gen_sctp` option with its value, checked against OTP 29.1.2 docs, in `docs/installation.md` (FR-038).
 - [X] T037 Record the netns/VRF root run (date and counts) in `specs/008-sctp-transport/quickstart.md` (FR-036).
 
 ## Dependencies
@@ -117,7 +117,7 @@ MVP = Phases 1–3 (single-homed SCTP with mandatory addresses). Then US2/US3
 - [X] T051 Add real TCP/SCTP wrong-VRF/wrong-listener admission negatives to the opt-in netns group, holding configured identity/address matches constant and proving the forbidden listener cannot admit or displace the valid connection; assert reason-bearing device context per FR-005b, FR-036 and T040 (partial).
 - [X] T052 Reject Linux-only peer/listener device bindings explicitly on Windows at the configuration/platform boundary, with bounded unsupported-platform diagnostics and focused tests; preserve normal unbound TCP startup and explicit SCTP-unavailable behavior per FR-005c and FR-018 (missing).
 - [ ] T053 After T042-T052 and T055, run the full ordered pinned-runtime acceptance sequence from `docs/development/testing.md`, including fresh combined EUnit/CT coverage >=80% in one isolated build directory, strict documentation/catalogue checks and the revised privileged netns group; record exact counts and blockers in `specs/008-sctp-transport/quickstart.md` without claiming unrelated F11 failures passed or requiring T054 for local acceptance per SC-010, T031 and T041 (partial).
-- [X] T055 Complete `docs/configuration.md` with every explicitly set SCTP option/value, fixed delivery/stream behavior, default-set rationale, polling limitations and device privileges; correct minimum-patch versus exact-pin wording and annotate the superseded F1 local-address rules/migration in the relevant F8/F1 documentation, updating executed examples and their inventory per FR-005a, FR-034, FR-038, T029, T030 and T036 (partial).
+- [X] T055 Complete `docs/installation.md` with every explicitly set SCTP option/value, fixed delivery/stream behavior, default-set rationale, polling limitations and device privileges; correct minimum-patch versus exact-pin wording and annotate the superseded F1 local-address rules/migration in the relevant F8/F1 documentation, updating executed examples and their inventory per FR-005a, FR-034, FR-038, T029, T030 and T036 (partial).
 
 ## Phase 12: Convergence
 

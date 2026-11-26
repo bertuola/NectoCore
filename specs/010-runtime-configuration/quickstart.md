@@ -1426,7 +1426,7 @@ not deployable.
 ## 2026-11-12 strict ExDoc link resolution
 
 The F9/F10 specification references excluded from ExDoc extras now use
-canonical GitHub links in `docs/configuration.md`, `docs/increments/F10.md`,
+canonical GitHub links in `docs/installation.md`, `docs/increments/F10.md`,
 `docs/adr/0011-f10-dedicated-inbound-listeners.md` and
 `docs/adr/0010-f9-tls-identity.md`. On OTP **29.1.2** / rebar3 **3.28.0**,
 `rebar3 ex_doc --ex_doc scripts/ex_doc_strict.escript` passes with exit status

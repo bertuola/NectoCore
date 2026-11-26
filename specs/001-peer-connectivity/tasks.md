@@ -344,7 +344,7 @@ at the time of this 2026-11-02 validation; it was completed on 2026-11-09.
 
 ## Phase 11: Convergence
 
-- [X] T059 Normalize F1 peer `advertised_applications` in `src/config/opendsc_config_schema.erl`: accept case-insensitive `cx`, `sh`, `s6a`/`s6d`, and `s13` aliases, decimal strings, and legacy numeric IDs; normalize before duplicate/proxy validation, reject unknown/out-of-range or field-inappropriate values, and keep Relay distinct from application-specific lists. Add regression coverage in `test/config/opendsc_advertised_applications_tests.erl` and align schema documentation in `src/diameter/opendsc_service.erl` and `docs/configuration.md` per FR-022. Focused configuration EUnit passes 70/70, including alias and numeric normalization.
+- [X] T059 Normalize F1 peer `advertised_applications` in `src/config/opendsc_config_schema.erl`: accept case-insensitive `cx`, `sh`, `s6a`/`s6d`, and `s13` aliases, decimal strings, and legacy numeric IDs; normalize before duplicate/proxy validation, reject unknown/out-of-range or field-inappropriate values, and keep Relay distinct from application-specific lists. Add regression coverage in `test/config/opendsc_advertised_applications_tests.erl` and align schema documentation in `src/diameter/opendsc_service.erl` and `docs/installation.md` per FR-022. Focused configuration EUnit passes 70/70, including alias and numeric normalization.
 
 Pre-Phase-12 snapshot (superseded by T060/T061 below): `escript scripts/check_otp.escript`, formatting and
 compilation pass. F1 peer plus compatibility Common Test reports 103 passed,

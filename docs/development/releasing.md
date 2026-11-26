@@ -246,7 +246,7 @@ remains at `bin/opendsc-backup`; the management client is
 `bin/opendsc-management`. Both artifacts follow `REBAR_BASE_DIR` (default
 `_build`) for their build outputs. The management listener remains disabled by
 default; enabling it requires the TLS, F10 authority, and synchronized audit
-prerequisites in the [deployment guide](../deployment.md#f15-management-service).
+prerequisites in the [deployment guide](../installation.md#f15-management-service).
 The release build and deployed-host startup acceptance remain open, so staged
 artifacts are not yet a supported production release.
 

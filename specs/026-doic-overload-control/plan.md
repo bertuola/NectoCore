@@ -524,7 +524,7 @@ delete or rewrite the new ledger.
 
 The focused ADR records why the bundled RFC 7683 dictionary is supplemented
 and why active OCS and durable sequence state have different lifetimes and
-owners. Implementation updates `docs/configuration.md`, relevant public
+owners. Implementation updates `docs/installation.md`, relevant public
 module docs, the management OpenAPI contract, generated event/alarm catalogues,
 README feature status and CHANGELOG. The plan and contract cite the RFC
 clauses used by the tests.

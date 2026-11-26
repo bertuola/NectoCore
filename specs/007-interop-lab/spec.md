@@ -338,7 +338,7 @@ capture.
 - External MME/HSS availability and any peer licensing are optional and do
   not affect acceptance.
 - Linux is the only supported deployment target, under the
-  [platform policy](../../docs/deployment.md#supported-platform-policy).
+  [platform policy](../../docs/installation.md#supported-platform-policy).
 - Reports for later features may append optional external results using the
   F7 template; local tests remain authoritative for acceptance.
 - Synthetic-peer tests do not establish independent-stack interoperability.

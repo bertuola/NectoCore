@@ -111,7 +111,7 @@ expectation only; configure each peer with its assigned OpenDSC listener.
 
 - OpenDSC release built on OTP 29.1.2 and installed on the OpenDSC host; the
   F5 alarm sampler service and history path provisioned (see
-  [deployment](../deployment.md)).
+  [deployment](../installation.md#deployment-reference)).
 - An approved `tcpdump` capture setup; kernel SCTP support for pass 2.
 - External MME and HSS reachable from the OpenDSC host.
 

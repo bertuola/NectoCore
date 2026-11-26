@@ -153,7 +153,7 @@ can reach an outgoing peer.
 Historical acceptance work is retained as a reference; current Build and
 nightly evidence are tracked separately.
 
-- [X] T034 [P] Document schema 3, bootstrap limits, migration, and policy operation in `docs/configuration.md` and `docs/increments/F12.md`.
+- [X] T034 [P] Document schema 3, bootstrap limits, migration, and policy operation in `docs/installation.md` and `docs/increments/F12.md`.
 - [X] T035 [P] Update the architecture decision and threat model, and register new documentation in `rebar.config` and `test/fixtures/documentation-inventory.config`.
 - [X] T036 Regenerate the event catalogue, verify alarms are unchanged, and update the README and changelog in `docs/operations/log-events.md`, `docs/operations/alarms.md`, `README.md`, and `CHANGELOG.md`.
 > Historical alias T038 (superseded by T082; not a current task): Run focused F12 tests and the ordered acceptance sequence in `docs/development/testing.md`; record exact versions, commands, coverage, F7/F10 gates, and blocked evidence in `docs/interop/F12-acceptance.md`.
@@ -420,7 +420,7 @@ screening/admission/routing enforcement, no retry and exactly-once completion.
 
 ## Phase 19: Polish and Cross-Cutting Verification
 
-- [X] T094 After T093, update the implementation status and add the peer validation-mode release note in `README.md` and `CHANGELOG.md`; reconcile the implemented warm configuration behavior in `docs/configuration.md` and record the actual upgrade class without claiming full F12 acceptance. Aligned the README/project-plan status; `escript scripts/check_readme.escript --check` passes.
+- [X] T094 After T093, update the implementation status and add the peer validation-mode release note in `README.md` and `CHANGELOG.md`; reconcile the implemented warm configuration behavior in `docs/installation.md` and record the actual upgrade class without claiming full F12 acceptance. Aligned the README/project-plan status; `escript scripts/check_readme.escript --check` passes.
 - [X] T095 After T090-T094, rerun focused schema, validation, routing and logging tests; record selectors and outcomes in `docs/interop/F12-acceptance.md` without converting planned work into a pass or changing unrelated evidence. Verified 179/179 selected EUnit tests, 4/4 routing CT cases and 2/2 configuration CT cases on pinned OTP 29.1.2/rebar3 3.28.0; T099 remains the final pinned Build fast tier.
 
 ### User Story 2 follow-up: native and management name presentation

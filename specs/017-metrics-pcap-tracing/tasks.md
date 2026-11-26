@@ -100,7 +100,7 @@
 **Purpose**: Complete public contracts, operational/security documentation, release records, and full acceptance validation.
 
 - [X] T024 [P] Update `docs/api/management.openapi.json` and `management/test/openapi_test.exs` for the plaintext metrics scrape and successful capture start/stop schemas, documenting the existing authentication, role, audit, duration, and conflict behavior.
-- [X] T025 [P] Document metrics access, capture storage/permissions/quota/retention, trace export, and privacy controls in `docs/operations/monitoring.md`, `docs/configuration.md`, `docs/security/threat-model.md`, and `docs/development/architecture.md`; add the F17 design record in `docs/adr/0017-f17-observability.md`.
+- [X] T025 [P] Document metrics access, capture storage/permissions/quota/retention, trace export, and privacy controls in `docs/operations/monitoring.md`, `docs/installation.md`, `docs/security/threat-model.md`, and `docs/development/architecture.md`; add the F17 design record in `docs/adr/0017-f17-observability.md`.
 - [X] T026 Update `README.md`, `CHANGELOG.md`, `docs/increments/F17.md`, and `specs/017-metrics-pcap-tracing/quickstart.md` with the implemented F17 status, exact focused test selectors, setup requirements, and operator-facing behavior.
 - [ ] T027 Run the F17 quickstart and the ordered acceptance sequence in `docs/development/testing.md` under the pinned OTP/Elixir toolchain; verify formatting, compilation, xref, Dialyzer, EUnit and Common Test in one `REBAR_BASE_DIR`, coverage gates, Mix tests/coverage, generated catalogues, OpenAPI/docs checks, and dependency checks, recording any unavailable required tool as a validation failure.
 

@@ -26,7 +26,7 @@ password), so SCTP Common Test cases skip with a clear reason until
 - II reuse OTP: wraps `diameter_sctp`; no fork. Pass.
 - IX alarms: `sctp_path_down`, `sctp_parameters_inconsistent` added to defs and
   `docs/operations/alarms.md`. Pass.
-- X/XII docs: schema tables, catalogues and `docs/configuration.md` updated with
+- X/XII docs: schema tables, catalogues and `docs/installation.md` updated with
   code. Pass.
 - XI tests: CT suites parameterised over tcp/sctp; coverage gate 80% retained;
   root netns group excluded from CI. Pass, with the SCTP-unavailable skip

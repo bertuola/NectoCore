@@ -25,5 +25,5 @@ management. Until then, changes require an application restart.
 F1 has a narrow configuration surface and deterministic startup behavior.
 Operators must restart after editing peers. Any F10 schema conversion must
 preserve the documented F1 inputs and decide explicitly how to handle
-skip-and-log behavior. See the [configuration reference](../configuration.md)
+skip-and-log behavior. See the [configuration reference](../installation.md#configuration-reference)
 and [F1 increment](https://github.com/bertuola/OpenDSC/blob/main/docs/increments/F1.md).

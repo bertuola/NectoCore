@@ -11,7 +11,7 @@ records below describe historical checks and unchanged compatibility
 behavior, not a remaining release blocker. Local T025 Linux acceptance and
 T035 packaged startup passed; production-deployment, hosted and release
 acceptance remain open. See the
-[platform policy](../../docs/deployment.md#supported-platform-policy).
+[platform policy](../../docs/installation.md#supported-platform-policy).
 
 Earlier validation records below predate the source-directory reorganization;
 the T025/T034/T035 acceptance records at the end were recorded later. Results

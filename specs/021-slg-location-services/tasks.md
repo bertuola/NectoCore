@@ -143,7 +143,7 @@ location content is not persisted raw.
 
 ## Phase 7: Polish and Cross-Cutting Delivery
 
-- [X] T037 [P] Update `docs/configuration.md` only for the existing SLg `application_modules`, route, authorization and backend-binding controls; add no F21-specific setting or key.
+- [X] T037 [P] Update `docs/installation.md` only for the existing SLg `application_modules`, route, authorization and backend-binding controls; add no F21-specific setting or key.
 - [X] T038 [P] Update `docs/security/threat-model.md` for SLg location/privacy exposure and fixed-destination authorization behavior.
 - [X] T039 [P] Update `docs/increments/F21.md` and `specs/021-slg-location-services/quickstart.md` with implementation selectors, verified dictionary metadata, backend setup and real privacy evidence commands.
 - [X] T040 [P] Update `README.md`, `CHANGELOG.md`, and `docs/project-plan.md` feature status only after F21 behavior is delivered and verified; preserve validated coverage/T051 wording.

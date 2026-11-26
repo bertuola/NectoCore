@@ -149,7 +149,7 @@ marker appears in cleared diagnostics or persisted captures.
 ## Phase 7: Polish and Cross-Cutting Delivery
 
 - [ ] T044 [P] Update public F24 module documentation and `-moduledoc` Configuration sections in `src/diameter/`, `src/routing/` and `src/capture/` for every setting read.
-- [ ] T045 [P] Update `docs/configuration.md` for F24 redirect-cache capacity only if a new existing-layer setting is accepted; do not add a speculative F24 setting.
+- [ ] T045 [P] Update `docs/installation.md` for F24 redirect-cache capacity only if a new existing-layer setting is accepted; do not add a speculative F24 setting.
 - [ ] T046 [P] Update `docs/operations/log-events.md` and `docs/operations/alarms.md` only from allowlist/alarm definitions, with no payload values.
 - [ ] T047 [P] Update `docs/threat-model.md`, `docs/increments/F24.md`, `specs/024-eps-aaa-interfaces/quickstart.md`, `README.md` and `CHANGELOG.md` only after implementation and standards evidence pass.
 - [ ] T048 [P] Run F24 EUnit and CT suites plus existing F6/F12/F13/F14/F17 regressions on pinned OTP 29.1.2.

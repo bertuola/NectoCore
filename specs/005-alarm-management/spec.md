@@ -13,7 +13,7 @@
   below are historical; existing Windows F5 disablement and diagnostics are
   retained without changing runtime behavior. Linux persistence, privacy,
   service/reboot, fault and release acceptance remain required. See the
-  [platform policy](../../docs/deployment.md#supported-platform-policy).
+  [platform policy](../../docs/installation.md#supported-platform-policy).
 
 ### Session 2026-11-07
 

@@ -90,7 +90,7 @@ optional evidence, not a release acceptance gate. Run coverage with EUnit and Co
 compatibility path rejects TLS peer entries explicitly and retains valid
 plaintext compatibility, including mixed files; Windows is not a target or
 acceptance platform.
-See the [platform policy](../../docs/deployment.md#supported-platform-policy).
+See the [platform policy](../../docs/installation.md#supported-platform-policy).
 
 **Project Type**: Single Erlang/OTP application.
 
@@ -371,7 +371,7 @@ been performed by this planning pass.
 | Peer context | `src/peer/opendsc_registry.erl` | Store only validated, allowlisted TLS evidence alongside existing connection context |
 | Events and alarms | `src/logging/opendsc_log_events.erl`, `src/alarms/opendsc_alarm.erl`, `src/alarms/opendsc_alarm_defs.erl`, `src/alarms/opendsc_alarm_conditions.erl` | TLS event definitions, certificate-expiry alarm and transitions |
 | EUnit / Common Test | `test/transport/`, `test/alarms/core/` | `opendsc_tls_tests.erl`, `opendsc_tls_SUITE.erl`, and focused TLS alarm tests |
-| Documentation | `docs/configuration.md`, `docs/operations/log-events.md`, `docs/operations/alarms.md`, `docs/security/threat-model.md`, `docs/interop/runbook.md`, `README.md`, `CHANGELOG.md` | TLS configuration, event/alarm catalogue updates, threat-model review, F9 interoperability case/evidence, release notes; add an ADR if the integration spike produces a significant decision |
+| Documentation | `docs/installation.md`, `docs/operations/log-events.md`, `docs/operations/alarms.md`, `docs/security/threat-model.md`, `docs/interop/runbook.md`, `README.md`, `CHANGELOG.md` | TLS configuration, event/alarm catalogue updates, threat-model review, F9 interoperability case/evidence, release notes; add an ADR if the integration spike produces a significant decision |
 | Feature artifacts | `specs/009-tls-identity/` | Revised `research.md`, `data-model.md`, `contracts/`, `quickstart.md`; existing `tasks.md` is a Phase 2 artifact and is not rewritten or checked off by this planning pass |
 
 The implementation adds no application layer or third-party dependency. The

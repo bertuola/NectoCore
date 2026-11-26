@@ -129,7 +129,7 @@ docs/operations/log-events.md  # generated
 docs/operations/troubleshooting.md
 docs/development/event-processing.md
 docs/security/threat-model.md
-docs/configuration.md
+docs/installation.md
 README.md
 CHANGELOG.md
 ```

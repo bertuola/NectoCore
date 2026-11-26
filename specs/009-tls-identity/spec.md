@@ -179,7 +179,7 @@ certificate-reloaded event and applicable alarm transition.
   configuration explicitly without disrupting valid plaintext entries;
   this is a defensive compatibility contract, not Windows deployment support.
   Windows acceptance is not required by the
-  [platform policy](../../docs/deployment.md#supported-platform-policy).
+  [platform policy](../../docs/installation.md#supported-platform-policy).
 
 ### Configuration
 

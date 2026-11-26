@@ -121,7 +121,7 @@ management/inbound regression passes two CT cases, IPv6 management passes one,
 and documentation passes nine. Native formatting/compile/xref/Dialyzer and
 strict ExDoc pass. T024 configuration endpoint tests, resource adapters,
 JSON address projection and pagination remain pending. Query semantics and
-explicit consistency/outage errors are documented in `docs/configuration.md`.
+explicit consistency/outage errors are documented in `docs/installation.md`.
 
 Peer administrative enable/disable is now implemented in F10 and recorded as
 T082/T083 (28/83 tasks overall). `enabled` defaults to true for legacy peer

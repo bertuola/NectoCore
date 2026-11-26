@@ -79,11 +79,8 @@ check_structure(Readme, Root) ->
 check_documentation_links(Readme, Root) ->
     Links = [
         "docs/project-plan.md",
-        "docs/getting-started.md",
         "docs/installation.md",
-        "docs/configuration.md",
         "docs/architecture.md",
-        "docs/deployment.md",
         "docs/backends.md",
         "docs/operations/lifecycle.md",
         "docs/operations/troubleshooting.md",

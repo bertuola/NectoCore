@@ -659,7 +659,7 @@ environment.
   and `lksctp-tools` are prerequisites and are documented. Existing Windows
   unsupported-SCTP diagnostics remain defensive compatibility behavior, not
   a Windows deployment acceptance requirement. See the
-  [platform policy](../../docs/deployment.md#supported-platform-policy).
+  [platform policy](../../docs/installation.md#supported-platform-policy).
 - TLS and DTLS are out of scope (F9 handles TLS over TCP); SCTP in F8 is
   unauthenticated and unencrypted at the transport layer, as TCP is before F9.
 - OTP's diameter SCTP transport is reused (Principle II); F8 implements no SCTP

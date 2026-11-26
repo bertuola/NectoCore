@@ -101,7 +101,7 @@ than summing peer DPA waits. Document and test finite signaling/join/outer allow
 ## Documentation and Release Evidence
 
 Update README with current F1 capability/status, exact runtime requirements, these
-startup commands, sample configuration and links. Deliver `docs/configuration.md` with
+startup commands, sample configuration and links. Deliver `docs/installation.md` with
 types, defaults, file failure policy, retry timing and compatibility limitation.
 Record local quality/coverage results before merge. F2 back-fills full docs/CI/threat
 model/fuzzing; F7 independently verifies earlier features.

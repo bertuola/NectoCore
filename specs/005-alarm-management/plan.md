@@ -35,7 +35,7 @@ lock or sampler prerequisites are missing or unsafe.
 Erlang/OTP 29, rebar3, EUnit and Common Test; volatile active state and
 OTP-only persistent history. Linux is the only supported deployment target;
 Windows deployment and acceptance are not required. See the
-[platform policy](../../docs/deployment.md#supported-platform-policy).
+[platform policy](../../docs/installation.md#supported-platform-policy).
 The existing Erlang core owns the API and Logger pipeline. No new
 Erlang/rebar dependency or remote management surface is intended. Linux F5
 does require the approved runtime tools and service prerequisites: GNU

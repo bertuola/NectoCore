@@ -12,7 +12,7 @@ retransmissions multiplied by the number of paths) holds for single- and
 dual-homed peers.
 
 Every explicitly set `diameter_sctp` / `gen_sctp` option is listed by
-`socket_options/2` and documented in `docs/configuration.md`.
+`socket_options/2` and documented in `docs/installation.md`.
 
 Before any availability probe or transport startup, the running OTP release
 and native version metadata must identify the exact 29.1.2 pin. This includes

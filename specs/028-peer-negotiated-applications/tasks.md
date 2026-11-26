@@ -8,5 +8,5 @@
 - [X] T004 Build `negotiated_applications` for connected views that have capability metadata in `src/peer/opendsc_registry.erl`, and update the doc/spec of `peer_snapshot` and `opendsc:peers/0`.
 - [X] T005 Validate and project the field in `management/lib/opendsc_management/resources/peers.ex`.
 - [X] T006 Add `PeerView.negotiated_applications` to `docs/api/management.openapi.json`, and keep `management/openapi.json` and the spec-015 contract byte-identical with it.
-- [X] T007 Update `docs/configuration.md` and add a CHANGELOG entry.
+- [X] T007 Update `docs/installation.md` and add a CHANGELOG entry.
 - [X] T008 Run fmt, compile, xref, the affected EUnit/CT suites, and the management format/compile/test.
