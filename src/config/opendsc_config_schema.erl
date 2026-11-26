@@ -14,6 +14,9 @@
     "| backup_directory | bootstrap | Absolute filesystem path | /var/lib/opendsc/backups | Service-account-owned directory with mode 0700, outside release and repository roots | cold | startup failure |\n",
     "| backup_key_file | bootstrap | Absolute filesystem path | /var/lib/opendsc/backup.key | Service-account-owned regular file with mode 0600 containing exactly 32 bytes | cold | startup failure |\n",
     "| backup_bootstrap_file | bootstrap | Absolute filesystem path | /etc/opendsc/sys.config | Existing regular bootstrap file readable by the service account; bounded to 1 MiB | cold | startup failure |\n",
+    "| pseudonym_active_key_id | bootstrap | DNS-safe key identifier |  | Lower-case DNS-safe pseudonym key identifier | cold | startup failure |\n",
+    "| pseudonym_key_file | bootstrap | Absolute filesystem path | /var/lib/opendsc/pseudonym.key | Protected 32-byte pseudonym key file with mode 0600 | cold | startup failure |\n",
+    "| pseudonym_key_files | bootstrap | Map of DNS-safe key identifiers to absolute key-file paths | #{} | At most 11 protected 32-byte key files with mode 0600; the active ID must be present | cold | startup failure |\n",
     "| capture_directory | bootstrap | Absolute filesystem path | required | Protected local directory outside release artifacts; storage ownership and permissions are verified before capture | cold | startup failure |\n",
     "| capture_storage_quota_bytes | bootstrap | Positive integer (bytes) | required | Finite positive quota; no default, capture disabled when absent | cold | startup failure |\n",
     "| capture_retention_ms | bootstrap | Integer (ms) | 86400000 | 1 through 604800000, measured from capture completion | cold | startup failure |\n",
@@ -114,6 +117,9 @@
     backup_directory := file:filename_all(),
     backup_key_file := file:filename_all(),
     backup_bootstrap_file := file:filename_all(),
+    pseudonym_key_file => file:filename_all(),
+    pseudonym_key_files => #{binary() => file:filename_all()},
+    pseudonym_active_key_id => binary(),
     capture_directory := file:filename_all(),
     capture_storage_quota_bytes := pos_integer(),
     capture_retention_ms := 1..604800000,
@@ -198,9 +204,9 @@
     alarm_clear_count := pos_integer(),
     alarm_window_ms := pos_integer()
 }.
--doc "Normalized schema-1 operational document with optional manager-private credential authority. Runtime projections omit management_users and cannot be reapplied as complete authority-bearing candidates. Introduced in 0.1.0; F15 extension.".
+-doc "Normalized operational document with optional manager-private credential authority. Runtime projections omit management_users and cannot be reapplied as complete authority-bearing candidates. Introduced in 0.1.0; F15 extension.".
 -type operational() :: #{
-    schema_version := 1,
+    schema_version := 1 | 5,
     peers := [peer()],
     backends := [backend_binding()],
     routes := [route()],
@@ -241,6 +247,7 @@
     read_peers/2,
     decode_operational/2,
     read_operational/2,
+    validate_topology_hiding/1,
     validate_f12_candidates/3,
     present_names/2,
     valid_identity/1,
@@ -254,6 +261,216 @@
 -ifdef(TEST).
 -export([device_name/3]).
 -endif.
+
+-doc "Validate F14 topology-hiding policy values. Introduced in 0.1.0.".
+-spec validate_topology_hiding(term()) ->
+    {ok, map()} | {error, map()}.
+validate_topology_hiding(Policy) when is_map(Policy) ->
+    try
+        Retention = maps:get(retention_days, Policy, undefined),
+        ensure(
+            is_integer(Retention) andalso Retention >= 1 andalso Retention =< 3650,
+            retention_days,
+            invalid_retention
+        ),
+        Alarm = maps:get(resolution_alarm, Policy, #{}),
+        Raise = maps:get(raise_count, Alarm, 5),
+        Clear = maps:get(clear_count, Alarm, 2),
+        Window = maps:get(window_seconds, Alarm, 60),
+        ensure(
+            is_integer(Raise) andalso Raise > 0,
+            resolution_alarm,
+            invalid_raise
+        ),
+        ensure(
+            is_integer(Clear) andalso Clear >= 1 andalso Clear < Raise,
+            resolution_alarm,
+            invalid_clear
+        ),
+        ensure(
+            is_integer(Window) andalso Window > 0,
+            resolution_alarm,
+            invalid_window
+        ),
+        Partners = maps:get(partners, Policy, #{}),
+        ensure(is_map(Partners), partners, invalid_partners),
+        maps:foreach(
+            fun(PartnerId, Partner) ->
+                ensure(
+                    is_binary(PartnerId) andalso byte_size(PartnerId) > 0,
+                    partner_id,
+                    invalid_partner_id
+                ),
+                ensure(is_map(Partner), partner, invalid_partner),
+                Realm = maps:get(partner_facing_realm, Partner, undefined),
+                ensure(
+                    valid_identity_for_schema(Realm),
+                    partner_facing_realm,
+                    invalid_realm
+                ),
+                MaxRetained = maps:get(max_host_retention_days, Partner, undefined),
+                ensure(
+                    is_integer(MaxRetained) andalso MaxRetained >= 1,
+                    max_host_retention_days,
+                    invalid_retention
+                ),
+                ensure(
+                    Retention > MaxRetained,
+                    retention_days,
+                    retention_must_exceed_partner_retention
+                ),
+                Applications = maps:get(applications, Partner, #{}),
+                ensure(is_map(Applications), applications, invalid_applications),
+                maps:foreach(
+                    fun(ApplicationId, ApplicationPolicy) ->
+                        ensure(
+                            topology_application_id(ApplicationId) =:= 16777251,
+                            applications,
+                            unsupported_application
+                        ),
+                        ensure(is_map(ApplicationPolicy), applications, invalid_application),
+                        maps:foreach(
+                            fun(Direction, Enabled) ->
+                                ensure(
+                                    Direction =:= ingress orelse Direction =:= egress,
+                                    applications,
+                                    invalid_direction
+                                ),
+                                ensure(
+                                    is_boolean(Enabled),
+                                    applications,
+                                    invalid_direction_value
+                                )
+                            end,
+                            ApplicationPolicy
+                        )
+                    end,
+                    Applications
+                )
+            end,
+            Partners
+        ),
+        {ok, Policy}
+    catch
+        throw:{invalid, Field, Reason} ->
+            {error, #{field => Field, reason => Reason}}
+    end;
+validate_topology_hiding(_) ->
+    {error, #{field => topology_hiding, reason => invalid_policy}}.
+
+valid_identity_for_schema(undefined) ->
+    false;
+valid_identity_for_schema(Value) when is_binary(Value) ->
+    opendsc_pseudonym:valid_identity(Value);
+valid_identity_for_schema(_) ->
+    false.
+
+topology_hiding_operational(undefined) ->
+    #{
+        retention_days => 30,
+        resolution_alarm => #{raise_count => 5, clear_count => 2, window_seconds => 60},
+        partners => #{}
+    };
+topology_hiding_operational(Raw) ->
+    ensure(is_map(Raw), topology_hiding, invalid_structure),
+    Retention = maps:get(<<"retention_days">>, Raw, 30),
+    Alarm0 = maps:get(<<"resolution_alarm">>, Raw, #{}),
+    ensure(is_map(Alarm0), resolution_alarm, invalid_structure),
+    Alarm = #{
+        raise_count => maps:get(<<"raise_count">>, Alarm0, 5),
+        clear_count => maps:get(<<"clear_count">>, Alarm0, 2),
+        window_seconds => maps:get(<<"window_seconds">>, Alarm0, 60)
+    },
+    Partners0 = maps:get(<<"partners">>, Raw, #{}),
+    ensure(is_map(Partners0), partners, invalid_structure),
+    Partners =
+        maps:map(
+            fun(PartnerId, Partner0) ->
+                ensure(
+                    is_binary(PartnerId) andalso byte_size(PartnerId) > 0,
+                    partner_id,
+                    invalid_partner_id
+                ),
+                ensure(is_map(Partner0), partner, invalid_structure),
+                Realm = maps:get(<<"partner_facing_realm">>, Partner0, undefined),
+                MaxRetention =
+                    maps:get(<<"max_host_retention_days">>, Partner0, undefined),
+                Applications0 =
+                    maps:get(<<"applications">>, Partner0, #{}),
+                ensure(is_map(Applications0), applications, invalid_structure),
+                ApplicationPairs = [
+                    topology_application(ApplicationId, ApplicationPolicy)
+                 || {ApplicationId, ApplicationPolicy} <- maps:to_list(Applications0)
+                ],
+                ApplicationIds = [ApplicationId || {ApplicationId, _} <- ApplicationPairs],
+                ensure(
+                    length(ApplicationIds) =:= length(lists:usort(ApplicationIds)),
+                    applications,
+                    duplicate_application
+                ),
+                Applications = maps:from_list(ApplicationPairs),
+                #{
+                    partner_facing_realm => Realm,
+                    max_host_retention_days => MaxRetention,
+                    applications => Applications
+                }
+            end,
+            Partners0
+        ),
+    Validated = #{
+        retention_days => Retention,
+        resolution_alarm => Alarm,
+        partners => Partners
+    },
+    case validate_topology_hiding(Validated) of
+        {ok, _} -> Validated;
+        {error, #{field := Field, reason := Reason}} -> invalid(Field, Reason)
+    end.
+
+topology_application(ApplicationId, Policy) ->
+    ensure(is_map(Policy), applications, invalid_application),
+    ensure(
+        lists:all(
+            fun(Key) -> Key =:= <<"ingress">> orelse Key =:= <<"egress">> end,
+            maps:keys(Policy)
+        ),
+        applications,
+        invalid_direction
+    ),
+    Ingress = maps:get(<<"ingress">>, Policy, false),
+    Egress = maps:get(<<"egress">>, Policy, false),
+    ensure(
+        is_boolean(Ingress) andalso is_boolean(Egress),
+        applications,
+        invalid_direction_value
+    ),
+    {topology_application_id(ApplicationId), #{ingress => Ingress, egress => Egress}}.
+
+topology_application_id(ApplicationId) when is_integer(ApplicationId) ->
+    case ApplicationId of
+        16777251 -> 16777251;
+        _ -> invalid(applications, unsupported_application)
+    end;
+topology_application_id(ApplicationId) when is_binary(ApplicationId) ->
+    case string:to_integer(ApplicationId) of
+        {16777251, <<>>} -> 16777251;
+        _ -> invalid(applications, unsupported_application)
+    end;
+topology_application_id(_) ->
+    invalid(applications, unsupported_application).
+
+validate_topology_partner_ids(#{partners := Partners}, Peers) ->
+    ConfiguredIds = maps:from_list([{maps:get(id, Peer), true} || Peer <- Peers]),
+    maps:foreach(
+        fun(PartnerId, _Policy) ->
+            ensure(
+                maps:is_key(PartnerId, ConfiguredIds),
+                topology_hiding,
+                unknown_partner
+            )
+        end,
+        Partners
+    ).
 
 -doc "Return authoritative bootstrap and operational peer/route metadata. Introduced in 0.1.0. F6 extends the unreleased route shape with Application-Id, AVP rules, pools and retry policy.".
 -spec schema() -> [map()].
@@ -331,7 +548,13 @@ schema() ->
                 none,
                 required,
                 <<"Private absolute directory outside release artifacts; no NUL">>,
-                [opendsc_audit, opendsc_backup, opendsc_config, opendsc_config_store]
+                [
+                    opendsc_audit,
+                    opendsc_backup,
+                    opendsc_config,
+                    opendsc_config_store,
+                    opendsc_pseudonym_store
+                ]
             )
         ),
         manager_reader(
@@ -362,6 +585,36 @@ schema() ->
                 <<"/etc/opendsc/sys.config">>,
                 <<"Existing regular bootstrap file readable by the service account; bounded to 1 MiB">>,
                 [opendsc_backup]
+            )
+        ),
+        manager_reader(
+            bootstrap_schema(
+                pseudonym_key_file,
+                <<"Absolute filesystem path">>,
+                none,
+                <<"/var/lib/opendsc/pseudonym.key">>,
+                <<"Protected 32-byte pseudonym key file with mode 0600">>,
+                [opendsc_backup, opendsc_pseudonym_keys]
+            )
+        ),
+        manager_reader(
+            bootstrap_schema(
+                pseudonym_key_files,
+                <<"Map of DNS-safe key identifiers to absolute key-file paths">>,
+                none,
+                #{},
+                <<"At most 11 protected 32-byte key files with mode 0600; the active ID must be present">>,
+                [opendsc_backup, opendsc_pseudonym_keys]
+            )
+        ),
+        manager_reader(
+            bootstrap_schema(
+                pseudonym_active_key_id,
+                <<"DNS-safe key identifier">>,
+                none,
+                <<>>,
+                <<"Lower-case DNS-safe pseudonym key identifier">>,
+                [opendsc_backup, opendsc_pseudonym_keys]
             )
         ),
         manager_reader(
@@ -1093,6 +1346,7 @@ bootstrap(Input) when is_map(Input) ->
         backup_directory => <<"/var/lib/opendsc/backups">>,
         backup_key_file => <<"/var/lib/opendsc/backup.key">>,
         backup_bootstrap_file => <<"/etc/opendsc/sys.config">>,
+        pseudonym_key_file => <<"/var/lib/opendsc/pseudonym.key">>,
         capture_retention_ms => 86400000,
         alarm_startup_grace_ms => 60000,
         alarm_raise_debounce_ms => 30000,
@@ -1115,6 +1369,8 @@ bootstrap(Input) when is_map(Input) ->
             backup_key_file => protected_path(required(backup_key_file, C), backup_key_file),
             backup_bootstrap_file =>
                 protected_path(required(backup_bootstrap_file, C), backup_bootstrap_file),
+            pseudonym_key_file =>
+                protected_path(required(pseudonym_key_file, C), pseudonym_key_file),
             capture_directory =>
                 protected_path(required(capture_directory, C), capture_directory),
             capture_storage_quota_bytes =>
@@ -1193,9 +1449,13 @@ bootstrap(Input) when is_map(Input) ->
         ),
         Catalogue = listener_catalogue(Normalized),
         LegacyMap = legacy_map(maps:get(legacy_inbound_listener_map, C, #{}), Catalogue),
-        {ok, Normalized#{
-            listener_catalogue => Catalogue, legacy_inbound_listener_map => LegacyMap
-        }}
+        {ok,
+            maps:merge(
+                Normalized#{
+                    listener_catalogue => Catalogue, legacy_inbound_listener_map => LegacyMap
+                },
+                maps:merge(optional_pseudonym_key_id(C), optional_pseudonym_key_files(C))
+            )}
     catch
         throw:{invalid, K, R} ->
             {error, #{event => <<"config.bootstrap_invalid">>, setting => K, reason => R}}
@@ -1204,6 +1464,66 @@ bootstrap(_) ->
     {error, #{
         event => <<"config.bootstrap_invalid">>, setting => bootstrap, reason => invalid_type
     }}.
+
+optional_pseudonym_key_id(Config) ->
+    case maps:get(pseudonym_active_key_id, Config, undefined) of
+        undefined ->
+            #{};
+        <<>> ->
+            #{};
+        KeyId when is_binary(KeyId), byte_size(KeyId) =< 63 ->
+            case
+                re:run(
+                    KeyId,
+                    <<"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$">>,
+                    [{capture, none}]
+                )
+            of
+                match -> #{pseudonym_active_key_id => KeyId};
+                nomatch -> invalid(pseudonym_active_key_id, invalid_key_id)
+            end;
+        _ ->
+            invalid(pseudonym_active_key_id, invalid_key_id)
+    end.
+
+optional_pseudonym_key_files(Config) ->
+    case maps:get(pseudonym_key_files, Config, #{}) of
+        Files when is_map(Files), map_size(Files) > 0, map_size(Files) =< 11 ->
+            ActiveKeyId = maps:get(pseudonym_active_key_id, Config, undefined),
+            ensure(
+                is_binary(ActiveKeyId) andalso maps:is_key(ActiveKeyId, Files),
+                pseudonym_key_files,
+                active_key_missing
+            ),
+            Validated = maps:fold(
+                fun(KeyId, Path, Acc) ->
+                    ensure(valid_pseudonym_key_id(KeyId), pseudonym_key_files, invalid_key_id),
+                    Acc#{KeyId => protected_path(Path, pseudonym_key_files)}
+                end,
+                #{},
+                Files
+            ),
+            LegacyPath = maps:get(pseudonym_key_file, Config, undefined),
+            ensure(
+                maps:get(ActiveKeyId, Validated) =:= protected_path(LegacyPath, pseudonym_key_file),
+                pseudonym_key_files,
+                active_key_path_mismatch
+            ),
+            #{pseudonym_key_files => Validated};
+        Files when is_map(Files), map_size(Files) =:= 0 ->
+            #{};
+        _ ->
+            invalid(pseudonym_key_files, invalid_key_ring)
+    end.
+
+valid_pseudonym_key_id(KeyId) when is_binary(KeyId), byte_size(KeyId) =< 63 ->
+    re:run(
+        KeyId,
+        <<"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$">>,
+        [{capture, none}]
+    ) =:= match;
+valid_pseudonym_key_id(_) ->
+    false.
 
 otlp_settings(C) ->
     case {maps:find(otlp_endpoint, C), maps:find(otlp_authorization_secret_ref, C)} of
@@ -2047,7 +2367,7 @@ decode(Data, Context) when is_map(Context) ->
         RawRoot = json_object(Data),
         validate_root(RawRoot, Context),
         Version = required(<<"schema_version">>, RawRoot),
-        ensure(Version =:= 1, schema_version, unsupported_schema),
+        ensure(Version =:= 1 orelse Version =:= 5, schema_version, unsupported_schema),
         Root = map_application_fields(
             RawRoot,
             application_bindings(Context),
@@ -2073,15 +2393,20 @@ decode(Data, Context) when is_map(Context) ->
         case Diagnostics of
             [] ->
                 BoundPeers = bind_peers(Ps, Context, Backends),
+                TopologyHiding = topology_hiding_operational(
+                    maps:get(<<"topology_hiding">>, Root, undefined)
+                ),
+                validate_topology_partner_ids(TopologyHiding, BoundPeers),
                 Metadata = metadata(Root, Context),
                 {Partners, Roles} = f12_candidates(Root, BoundPeers, Context),
                 Operational = #{
-                    schema_version => 1,
+                    schema_version => Version,
                     peers => BoundPeers,
                     backends => Backends,
                     routes => Rs,
                     partners => Partners,
                     roles => Roles,
+                    topology_hiding => TopologyHiding,
                     sctp_parameter_sets => maps:map(fun(_, {ok, Params}) -> Params end, Sets),
                     diameter_timer_sets => TimerProfiles
                 },
@@ -2204,6 +2529,7 @@ validate_root(Root, Context) ->
         <<"roles">>,
         <<"backends">>,
         <<"management_users">>,
+        <<"topology_hiding">>,
         <<"version">>,
         <<"history">>,
         <<"sha256">>

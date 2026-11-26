@@ -75,8 +75,8 @@ the complete TLS/RBAC/durable-audit foundation is validated.
 | getScreeningRole | GET `/policies/screening/roles/{realm}/{application_id}` | `roles get` | viewer | Read by realm and numeric or named Application-Id | no | no |
 | updateScreeningRole | PUT `/policies/screening/roles/{realm}/{application_id}` | `roles update` | administrator | Update the role for a composite identity | yes | yes |
 | removeScreeningRole | DELETE `/policies/screening/roles/{realm}/{application_id}` | `roles remove` | administrator | Remove by composite identity | yes | yes |
-| getTopologyHidingPolicies | GET `/policies/topology-hiding` | `topology show` | viewer | REST reports absent F14 provider as unsupported, no guessed API | no | no |
-| replaceTopologyHidingPolicies | PUT `/policies/topology-hiding` | `topology replace` | administrator | F14 schema absent: unsupported; future changes through F10 | yes | yes |
+| getTopologyHidingPolicies | GET `/policies/topology-hiding` | `topology show` | viewer | Version-bound `topology_hiding` view from F10 history/export | no | no |
+| replaceTopologyHidingPolicies | PUT `/policies/topology-hiding` | `topology replace` | administrator | Replace the F14 schema-5 policy through F10 validation and atomic publication | yes | yes |
 | getBackendBindings | GET `/backend-bindings` | `backends show` | viewer | `opendsc_config:history/0`, `export/1`, F13 fields | no | no |
 | replaceBackendBindings | PUT `/backend-bindings` | `backends replace` | administrator | `opendsc_config:update/3`, replace bindings; cold rejection retained | yes | yes |
 | clearBackendBindings | DELETE `/backend-bindings` | `backends clear` | administrator | Clear bindings subject to validation and cold rejection | yes | yes |

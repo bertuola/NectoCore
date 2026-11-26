@@ -32,6 +32,23 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
     "partners" => [],
     "roles" => [],
     "backends" => [],
+    "topology_hiding" => %{
+      "retention_days" => 30,
+      "resolution_alarm" => %{
+        "raise_count" => 5,
+        "clear_count" => 2,
+        "window_seconds" => 60_000
+      },
+      "partners" => %{
+        "existing" => %{
+          "partner_facing_realm" => "partner.example.net",
+          "max_host_retention_days" => 7,
+          "applications" => %{
+            "16777251" => %{"ingress" => true, "egress" => false}
+          }
+        }
+      }
+    },
     "sctp_parameter_sets" => %{"set" => %{"rto_min" => 1000}},
     "management_users" => [%{"token_digest" => "synthetic-private-digest"}]
   }
@@ -185,7 +202,8 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
           peers: ~w(peers),
           routes: ~w(routes default_route),
           screening: ~w(partners roles),
-          backends: ~w(backends)
+          backends: ~w(backends),
+          topology: ~w(topology_hiding)
         ] do
       assert Configuration.read(resource, Provider) ==
                {:ok, %{version: 5, fields: Map.take(@document, fields)}}
@@ -201,7 +219,8 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
     for {resource, fields} <- [
           routes: %{"routes" => []},
           screening: %{"partners" => [], "roles" => []},
-          backends: %{"backends" => []}
+          backends: %{"backends" => []},
+          topology: %{"topology_hiding" => @document["topology_hiding"]}
         ] do
       assert {:ok, %{version: version, persisted: false}} =
                Configuration.replace(resource, 5, fields, @actor, Provider)
@@ -352,12 +371,19 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
     end
   end
 
-  test "absent topology schema never invokes or invents a core provider" do
-    assert Configuration.read(:topology, Provider) == {:error, :unsupported}
-    assert Configuration.replace(:topology, 5, %{}, @actor, Provider) == {:error, :unsupported}
-    refute_received :history
-    refute_received {:export, _}
-    refute_received {:update, _, _, _}
+  test "topology policy reads and replaces only the F14 resource through F10" do
+    fields = %{"topology_hiding" => @document["topology_hiding"]}
+
+    assert Configuration.read(:topology, Provider) ==
+             {:ok, %{version: 5, fields: fields}}
+
+    assert {:ok, %{version: 6, persisted: false}} =
+             Configuration.replace(:topology, 5, fields, @actor, Provider)
+
+    assert_receive {:update, 5, {:replace, ^fields}, @actor}
+
+    assert Configuration.replace(:topology, 6, %{"peers" => []}, @actor, Provider) ==
+             {:error, :invalid_request}
   end
 
   test "malformed and oversized public exports fail explicitly without projection or mutation" do
@@ -436,6 +462,9 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
                {:error, :invalid_request}
 
       assert Configuration.replace(:screening, 5, value, @actor, Provider) ==
+               {:error, :invalid_request}
+
+      assert Configuration.replace(:topology, 5, %{"management_users" => value}, @actor, Provider) ==
                {:error, :invalid_request}
     end
 
@@ -1001,21 +1030,25 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
     end
   end
 
-  test "topology has no invented schema or successful provider and still enforces the boundary" do
+  test "topology policy uses versioned audited F10 reads and replacements" do
     path = "/v1/policies/topology-hiding"
     assert peer_request(:get, path, nil).status == 401
     read = peer_request(:get, path)
-    assert read.status == 503
-    assert JSON.decode!(read.resp_body)["code"] == "unsupported_capability"
+    assert read.status == 200
+    assert JSON.decode!(read.resp_body) == %{"topology_hiding" => @document["topology_hiding"]}
+    assert get_resp_header(read, "etag") == [~s("5")]
     assert peer_request(:put, path, @operator).status == 403
     assert peer_request(:put, path, @admin).status == 428
-    write = peer_request(:put, path, @admin, nil, [{"if-match", ~s("5")}])
-    assert write.status == 503
-    assert JSON.decode!(write.resp_body)["code"] == "unsupported_capability"
-    assert is_binary(JSON.decode!(write.resp_body)["operation_id"])
-    refute_received :history
-    refute_received {:export, _}
-    refute_received {:update, _, _, _}
+
+    fields = %{"topology_hiding" => @document["topology_hiding"]}
+    write = peer_request(:put, path, @admin, fields, [{"if-match", ~s("5")}])
+    assert write.status == 200
+
+    assert %{"outcome" => "applied", "version" => 6, "operation_id" => operation_id} =
+             JSON.decode!(write.resp_body)
+
+    assert is_binary(operation_id)
+    assert_received {:update, 5, {:replace, ^fields}, @actor}
   end
 
   defp peer_request(method, path, token \\ @viewer, body \\ nil, headers \\ [], settings \\ []) do
@@ -1051,7 +1084,8 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
       %{
         routes: "replaceRoutes",
         screening: "replaceScreeningPolicies",
-        backends: "replaceBackendBindings"
+        backends: "replaceBackendBindings",
+        topology: "replaceTopologyHidingPolicies"
       }[resource]
 
     conn(:put, "/fixture", JSON.encode!(body))

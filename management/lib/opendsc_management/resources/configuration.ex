@@ -21,7 +21,8 @@ defmodule OpenDSC.Management.Resources.Configuration do
     roles: ~w(roles),
     routes: ~w(routes),
     screening: ~w(partners roles),
-    backends: ~w(backends)
+    backends: ~w(backends),
+    topology: ~w(topology_hiding)
   }
 
   @doc "Read current operational configuration as a reusable replacement body."

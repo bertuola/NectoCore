@@ -1667,6 +1667,21 @@
         "summary": "Read topology-hiding policies",
         "x-required-role": "viewer",
         "responses": {
+          "200": {
+            "description": "Topology-hiding policy configuration",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ConfigurationVersion"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TopologyHiding"
+                }
+              }
+            }
+          },
           "503": {
             "$ref": "#/components/responses/Problem"
           },
@@ -1704,9 +1719,7 @@
             "$ref": "#/components/responses/Problem"
           }
         },
-        "x-audit-required": false,
-        "x-provider-state": "unavailable",
-        "description": "The documented owning core provider is not yet available. Authorization still applies; this contract does not promise a successful response or invent a provider-owned schema. Add success schemas with the documented provider before claiming this capability is supported."
+        "x-audit-required": false
       },
       "put": {
         "operationId": "replaceTopologyHidingPolicies",
@@ -1717,7 +1730,20 @@
             "$ref": "#/components/parameters/IfMatch"
           }
         ],
+        "requestBody": {
+          "$ref": "#/components/requestBodies/TopologyHiding"
+        },
         "responses": {
+          "200": {
+            "description": "Configuration change result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeResult"
+                }
+              }
+            }
+          },
           "503": {
             "$ref": "#/components/responses/Problem"
           },
@@ -1755,9 +1781,7 @@
             "$ref": "#/components/responses/Problem"
           }
         },
-        "x-audit-required": true,
-        "x-provider-state": "unavailable",
-        "description": "The documented owning core provider is not yet available. Authorization still applies; this contract does not promise a successful response or invent a provider-owned schema. Add success schemas with the documented provider before claiming this capability is supported."
+        "x-audit-required": true
       }
     },
     "/backend-bindings": {
@@ -4099,6 +4123,16 @@
           }
         }
       },
+      "TopologyHiding": {
+        "required": true,
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/TopologyHiding"
+            }
+          }
+        }
+      },
       "Bindings": {
         "required": true,
         "content": {
@@ -4937,6 +4971,9 @@
               "$ref": "#/components/schemas/Backend"
             }
           },
+          "topology_hiding": {
+            "$ref": "#/components/schemas/TopologyHidingPolicy"
+          },
           "sctp_parameter_sets": {
             "type": "object",
             "additionalProperties": {
@@ -4980,6 +5017,9 @@
             "$ref": "#/components/schemas/JsonValue"
           },
           "backends": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "topology_hiding": {
             "$ref": "#/components/schemas/JsonValue"
           },
           "sctp_parameter_sets": {
@@ -6208,6 +6248,106 @@
           "partners",
           "roles"
         ],
+        "additionalProperties": false
+      },
+      "TopologyHiding": {
+        "type": "object",
+        "properties": {
+          "topology_hiding": {
+            "$ref": "#/components/schemas/TopologyHidingPolicy"
+          }
+        },
+        "required": [
+          "topology_hiding"
+        ],
+        "additionalProperties": false
+      },
+      "TopologyHidingPolicy": {
+        "type": "object",
+        "properties": {
+          "retention_days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3650
+          },
+          "resolution_alarm": {
+            "$ref": "#/components/schemas/TopologyResolutionAlarm"
+          },
+          "partners": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "x-max-bytes": 128
+            },
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TopologyHidingPartner"
+            }
+          }
+        },
+        "required": [
+          "retention_days",
+          "partners"
+        ],
+        "additionalProperties": false
+      },
+      "TopologyResolutionAlarm": {
+        "type": "object",
+        "properties": {
+          "raise_count": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "clear_count": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "window_seconds": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "TopologyHidingPartner": {
+        "type": "object",
+        "properties": {
+          "partner_facing_realm": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "max_host_retention_days": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "applications": {
+            "type": "object",
+            "properties": {
+              "16777251": {
+                "$ref": "#/components/schemas/TopologyApplicationPolicy"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "partner_facing_realm",
+          "max_host_retention_days"
+        ],
+        "additionalProperties": false
+      },
+      "TopologyApplicationPolicy": {
+        "type": "object",
+        "properties": {
+          "ingress": {
+            "type": "boolean"
+          },
+          "egress": {
+            "type": "boolean"
+          }
+        },
         "additionalProperties": false
       },
       "ScreeningPartners": {

@@ -17,7 +17,8 @@ defmodule OpenDSC.Management.Configuration do
 
   This module performs no authentication or audit admission, enables no route,
   and does not provide live peer status. HTTP controllers must use the shared
-  `Router.request/5` boundary. F14 topology schemas remain unsupported.
+  `Router.request/5` boundary. F14 topology policies use the same versioned
+  F10 export and audited atomic replacement as other operational resources.
 
   ## Configuration
 
@@ -35,16 +36,18 @@ defmodule OpenDSC.Management.Configuration do
     roles: ~w(roles),
     routes: ~w(routes default_route),
     screening: ~w(partners roles),
-    backends: ~w(backends)
+    backends: ~w(backends),
+    topology: ~w(topology_hiding)
   }
-  @operational_fields ~w(schema_version peers routes default_route partners roles backends sctp_parameter_sets diameter_timer_sets)
+  @operational_fields ~w(schema_version peers routes default_route partners roles backends topology_hiding sctp_parameter_sets diameter_timer_sets)
 
   @doc "Read complete public operational configuration without credentials or publication metadata."
   def operational(provider \\ Core.Erlang) do
     with {:ok, version} <- active_version(provider),
          {:ok, document} <- document(version, provider),
          true <- document["schema_version"] == 1,
-         :ok <- readable_fields(document, ~w(peers routes partners roles backends)),
+         :ok <-
+           readable_fields(document, ~w(peers routes partners roles backends topology_hiding)),
          {:ok, fields} <- public_fields(Map.take(document, @operational_fields)) do
       {:ok, %{version: version, fields: fields}}
     else
@@ -170,6 +173,7 @@ defmodule OpenDSC.Management.Configuration do
         :routes -> :replace_routes
         :screening -> :replace_screening_policies
         :backends -> :replace_backend_bindings
+        :topology -> :replace_topology_hiding_policies
         _ -> :replace_configuration
       end
 
@@ -383,14 +387,15 @@ defmodule OpenDSC.Management.Configuration do
         "default_route" ->
           not Map.has_key?(document, "default_route") or is_map(document["default_route"])
 
+        "topology_hiding" ->
+          is_map(document["topology_hiding"])
+
         key ->
           is_list(document[key])
       end)
 
     if valid, do: :ok, else: {:error, :invalid_response}
   end
-
-  defp resource_fields(:topology), do: {:error, :unsupported}
 
   defp resource_fields(resource) do
     case Map.fetch(@fields, resource) do

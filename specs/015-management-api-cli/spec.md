@@ -266,9 +266,10 @@ configuration version and audit outcome.
 - **FR-008**: The system MUST allow authorized users to inspect and change the
   routing table, screening policies, topology-hiding policies, and backend
   bindings through the documented management operations when their public
-  core configuration capabilities exist. For absent topology-hiding
-  capabilities, both interfaces MUST return an explicit unsupported result;
-  F15 MUST NOT implement topology-hiding behavior.
+  core configuration capabilities exist. F14 topology policy reads and
+  replacements MUST use the public version-bound F10 configuration API;
+  F15 MUST NOT implement topology-hiding behavior. Other absent providers
+  continue to return an explicit unsupported result.
 - **FR-009**: The system MUST allow users to list and view retained
   configuration versions and MUST allow authorized operators and
   administrators to roll back to a selected version through the core

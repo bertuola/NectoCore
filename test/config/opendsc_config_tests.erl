@@ -29,6 +29,46 @@ bootstrap_test() ->
         ]
     ).
 
+topology_policy_activation_requires_a_loaded_key_ring_test() ->
+    Key = {opendsc, pseudonym_key_ring},
+    Previous = persistent_term:get(Key, undefined),
+    Disabled = #{
+        topology_hiding => #{
+            partners => #{
+                <<"partner-a">> => #{
+                    applications => #{16777251 => #{ingress => false, egress => false}}
+                }
+            }
+        }
+    },
+    Enabled = #{
+        topology_hiding => #{
+            partners => #{
+                <<"partner-a">> => #{
+                    applications => #{16777251 => #{ingress => true, egress => false}}
+                }
+            }
+        }
+    },
+    try
+        persistent_term:erase(Key),
+        ?assertEqual(ok, opendsc_config:test_topology_keyring_readiness(Disabled)),
+        ?assertEqual(
+            {error, key_ring_unavailable},
+            opendsc_config:test_topology_keyring_readiness(Enabled)
+        ),
+        persistent_term:put(Key, #{
+            active_key_id => <<"k1">>,
+            keys => #{<<"k1">> => crypto:strong_rand_bytes(32)}
+        }),
+        ?assertEqual(ok, opendsc_config:test_topology_keyring_readiness(Enabled))
+    after
+        case Previous of
+            undefined -> persistent_term:erase(Key);
+            Ring -> persistent_term:put(Key, Ring)
+        end
+    end.
+
 alarm_bootstrap_test() ->
     {ok, C} = opendsc_config:bootstrap(base()),
     ?assertEqual(60000, maps:get(alarm_startup_grace_ms, C)),
@@ -4743,7 +4783,8 @@ apply_export_strips_managed_base_metadata_test() ->
                         <<"sctp_parameter_sets">>,
                         <<"partners">>,
                         <<"roles">>,
-                        <<"diameter_timer_sets">>
+                        <<"diameter_timer_sets">>,
+                        <<"topology_hiding">>
                     ],
                     Exported
                 )

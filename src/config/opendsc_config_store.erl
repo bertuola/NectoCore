@@ -222,9 +222,9 @@ document(Version, #{schema_version := Schema, peers := Peers, routes := Routes} 
     Version > 0,
     is_list(Peers),
     is_list(Routes),
-    (Schema =:= 1)
+    (Schema =:= 1 orelse Schema =:= 5)
 ->
-    JsonOperational = operational_json(Operational),
+    JsonOperational = operational_json(Operational#{schema_version => 1}),
     Content = JsonOperational#{<<"version">> => Version},
     Document = Content#{
         <<"sha256">> => digest(Content)
@@ -894,7 +894,8 @@ json_term(Value) ->
     Value.
 
 json_key(Key) when is_binary(Key) -> Key;
-json_key(Key) when is_atom(Key) -> atom_to_binary(Key, utf8).
+json_key(Key) when is_atom(Key) -> atom_to_binary(Key, utf8);
+json_key(Key) when is_integer(Key), Key >= 0 -> integer_to_binary(Key).
 
 canonical_value(Map) when is_map(Map) ->
     true = lists:all(fun is_binary/1, maps:keys(Map)),

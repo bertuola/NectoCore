@@ -96,7 +96,7 @@ defmodule OpenDSC.Management.CLICommands do
     {~w(roles update), "updateScreeningRole", [:realm, :application_id], :stdin},
     {~w(roles remove), "removeScreeningRole", [:realm, :application_id], nil},
     {~w(topology show), "getTopologyHidingPolicies", [], nil},
-    {~w(topology replace), "replaceTopologyHidingPolicies", [], nil},
+    {~w(topology replace), "replaceTopologyHidingPolicies", [], :stdin},
     {~w(backends show), "getBackendBindings", [], nil},
     {~w(backends replace), "replaceBackendBindings", [], :stdin},
     {~w(backends clear), "clearBackendBindings", [], nil},

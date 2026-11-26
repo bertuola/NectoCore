@@ -15,6 +15,8 @@
     backup_rejects_unsafe_permissions_and_repository_destinations/1,
     source_mutation_prevents_artifact_publication/1,
     source_replacement_prevents_artifact_publication/1,
+    managed_backup_selects_pseudonym_sources/1,
+    pseudonym_backup_members_restore_atomically/1,
     management_backup_queries_are_scoped/1,
     online_backup_uses_authenticated_loopback_rpc_without_sending_key_bytes/1
 ]).
@@ -32,6 +34,8 @@ all() ->
         backup_rejects_unsafe_permissions_and_repository_destinations,
         source_mutation_prevents_artifact_publication,
         source_replacement_prevents_artifact_publication,
+        managed_backup_selects_pseudonym_sources,
+        pseudonym_backup_members_restore_atomically,
         management_backup_queries_are_scoped,
         online_backup_uses_authenticated_loopback_rpc_without_sending_key_bytes
     ].
@@ -537,6 +541,185 @@ online_backup_uses_authenticated_loopback_rpc_without_sending_key_bytes(_Config)
         end
     end).
 
+managed_backup_selects_pseudonym_sources(_Config) ->
+    opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
+        Directory = maps:get(directory, Fixture),
+        KeyFile = filename:join(Directory, "pseudonym.key"),
+        MappingFile = filename:join(Directory, "pseudonym-mappings.dets"),
+        ok = write_private(KeyFile, crypto:strong_rand_bytes(32)),
+        ok = write_pseudonym_dets(MappingFile),
+        Settings = #{
+            pseudonym_key_file => KeyFile,
+            pseudonym_store_file => MappingFile,
+            pseudonym_active_key_id => <<"k1">>
+        },
+        {ok, Sources} = opendsc_backup:test_managed_pseudonym_sources(Settings),
+        ?assertEqual(
+            [
+                <<"external/f14-pseudonym-key.bin">>,
+                <<"external/f14-pseudonym-mappings.dets">>
+            ],
+            [maps:get(relative_path, Source) || Source <- Sources]
+        ),
+        ?assertEqual(
+            {error, pseudonym_key_id_unavailable},
+            opendsc_backup:test_managed_pseudonym_sources(
+                maps:remove(pseudonym_active_key_id, Settings)
+            )
+        ),
+        RetainedKeyFile = filename:join(Directory, "pseudonym-retained.key"),
+        ok = write_private(RetainedKeyFile, crypto:strong_rand_bytes(32)),
+        RingSettings = Settings#{
+            pseudonym_active_key_id => <<"k2">>,
+            pseudonym_key_files => #{
+                <<"k1">> => RetainedKeyFile,
+                <<"k2">> => KeyFile
+            }
+        },
+        {ok, RingSources} = opendsc_backup:test_managed_pseudonym_sources(RingSettings),
+        ?assertEqual(
+            [
+                <<"external/f14-pseudonym-key-k1.bin">>,
+                <<"external/f14-pseudonym-key-k2.bin">>,
+                <<"external/f14-pseudonym-mappings.dets">>
+            ],
+            lists:sort([maps:get(relative_path, Source) || Source <- RingSources])
+        ),
+        ?assertEqual(
+            {error, invalid_pseudonym_key_reference},
+            opendsc_backup:test_managed_pseudonym_sources(
+                RingSettings#{pseudonym_key_files => #{<<"k2">> => KeyFile}}
+            )
+        ),
+        ok = file:change_mode(KeyFile, 8#644),
+        ?assertEqual(
+            {error, {pseudonym_key_unavailable, unsafe_key_permissions}},
+            opendsc_backup:test_managed_pseudonym_sources(Settings)
+        )
+    end).
+
+pseudonym_backup_members_restore_atomically(_Config) ->
+    opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
+        Options = Fixture#{release_root => code:lib_dir(opendsc)},
+        prepare_durable_snapshot(Options),
+        Directory = maps:get(directory, Fixture),
+        Bootstrap = filename:join(Directory, "sys.config"),
+        BackupKey = filename:join(Directory, "backup.key"),
+        Output = filename:join(Directory, "f14-backup.odsc"),
+        PseudonymKey = filename:join(Directory, "pseudonym.key"),
+        Mappings = filename:join(Directory, "pseudonym-mappings.dets"),
+        ok = file:write_file(Bootstrap, <<"{opendsc,[]}.\n">>, [exclusive]),
+        ok = write_private(BackupKey, crypto:strong_rand_bytes(32)),
+        ok = write_private(PseudonymKey, crypto:strong_rand_bytes(32)),
+        ok = write_pseudonym_dets(Mappings),
+        External = [
+            #{
+                path => PseudonymKey,
+                relative_path => <<"external/f14-pseudonym-key.bin">>
+            },
+            #{
+                path => Mappings,
+                relative_path => <<"external/f14-pseudonym-mappings.dets">>
+            }
+        ],
+        BackupOptions = Options#{
+            mode => offline,
+            bootstrap_file => Bootstrap,
+            key_file => BackupKey,
+            output => Output,
+            external_files => External
+        },
+        KeyBefore = read_file(PseudonymKey),
+        MappingsBefore = read_file(Mappings),
+        {ok, _} = opendsc_backup:create(BackupOptions),
+        ok = file:write_file(PseudonymKey, <<"changed-key">>),
+        ok = file:write_file(Mappings, <<"changed-mappings">>),
+        {ok, _} = opendsc_backup:restore(BackupOptions#{input => Output}),
+        ?assertEqual(KeyBefore, read_file(PseudonymKey)),
+        ?assertEqual(MappingsBefore, read_file(Mappings)),
+
+        IncompleteOutput = filename:join(Directory, "incomplete-f14-backup.odsc"),
+        IncompleteOptions = BackupOptions#{
+            output => IncompleteOutput,
+            external_files => [
+                #{
+                    path => Mappings,
+                    relative_path => <<"external/f14-pseudonym-mappings.dets">>
+                }
+            ]
+        },
+        {ok, _} = opendsc_backup:create(IncompleteOptions),
+        ?assertEqual(
+            {error, invalid_pseudonym_backup},
+            opendsc_backup:restore(IncompleteOptions#{input => IncompleteOutput})
+        ),
+        ?assertEqual(MappingsBefore, read_file(Mappings)),
+
+        CorruptMappings = filename:join(Directory, "corrupt-mappings.dets"),
+        CorruptOutput = filename:join(Directory, "corrupt-f14-backup.odsc"),
+        ok = write_private(CorruptMappings, <<"not-a-dets-table">>),
+        CorruptOptions = BackupOptions#{
+            output => CorruptOutput,
+            external_files => [
+                #{
+                    path => PseudonymKey,
+                    relative_path => <<"external/f14-pseudonym-key.bin">>
+                },
+                #{
+                    path => CorruptMappings,
+                    relative_path => <<"external/f14-pseudonym-mappings.dets">>
+                }
+            ]
+        },
+        {ok, _} = opendsc_backup:create(CorruptOptions),
+        ?assertMatch(
+            {error, {invalid_pseudonym_mapping_backup, _}},
+            opendsc_backup:restore(CorruptOptions#{input => CorruptOutput})
+        ),
+        ?assertEqual(<<"not-a-dets-table">>, read_file(CorruptMappings)),
+
+        WrongKeyOutput = filename:join(Directory, "wrong-key-f14-backup.odsc"),
+        WrongKey = filename:join(Directory, "wrong-key.key"),
+        ok = write_private(WrongKey, crypto:strong_rand_bytes(32)),
+        WrongKeyOptions = BackupOptions#{
+            output => WrongKeyOutput,
+            external_files => [
+                #{
+                    path => WrongKey,
+                    relative_path => <<"external/f14-pseudonym-key-k2.bin">>
+                },
+                #{
+                    path => Mappings,
+                    relative_path => <<"external/f14-pseudonym-mappings.dets">>
+                }
+            ]
+        },
+        {ok, _} = opendsc_backup:create(WrongKeyOptions),
+        ?assertEqual(
+            {error, invalid_pseudonym_key_reference},
+            opendsc_backup:restore(WrongKeyOptions#{input => WrongKeyOutput})
+        ),
+
+        UnsafeKey = filename:join(Directory, "unsafe-pseudonym.key"),
+        UnsafeOutput = filename:join(Directory, "unsafe-f14-backup.odsc"),
+        ok = write_private(UnsafeKey, crypto:strong_rand_bytes(32)),
+        ok = file:change_mode(UnsafeKey, 8#644),
+        UnsafeOptions = BackupOptions#{
+            output => UnsafeOutput,
+            external_files => [
+                #{
+                    path => UnsafeKey,
+                    relative_path => <<"external/f14-pseudonym-key.bin">>
+                }
+            ]
+        },
+        {ok, _} = opendsc_backup:create(UnsafeOptions),
+        ?assertEqual(
+            {error, invalid_pseudonym_key_backup},
+            opendsc_backup:restore(UnsafeOptions#{input => UnsafeOutput})
+        )
+    end).
+
 management_backup_queries_are_scoped(_Config) ->
     opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
         Options = Fixture#{release_root => code:lib_dir(opendsc)},
@@ -646,6 +829,31 @@ write_private(Path, Bytes) ->
     after
         ok = file:close(Handle)
     end.
+
+write_pseudonym_dets(Path) ->
+    {ok, Table} = dets:open_file(f14_backup_fixture, [{file, Path}, {type, set}]),
+    Token = <<"aaaaaaaaaaaaaaaaaaaaaaaaaa">>,
+    Record = #{
+        format_version => 1,
+        partner_id => <<"partner-a">>,
+        canonical_host => <<"mme.internal.example">>,
+        original_host => <<"MME.internal.example">>,
+        key_id => <<"k1">>,
+        token => Token,
+        pseudonym => <<"k1.", Token/binary, ".partner.example">>,
+        issued_at => 1,
+        expires_at => 2592001
+    },
+    ok = dets:insert(Table, {
+        {pseudonym_forward, <<"partner-a">>, <<"mme.internal.example">>},
+        Record
+    }),
+    ok = dets:insert(Table, {
+        {pseudonym_reverse, <<"partner-a">>, <<"k1">>, Token},
+        Record
+    }),
+    ok = dets:close(Table),
+    ok = file:change_mode(Path, 8#600).
 
 read_file(Path) ->
     {ok, Bytes} = file:read_file(Path),

@@ -34,6 +34,27 @@ canonical_normalized_addresses_test() ->
     [Compressed, Expanded] = Documents,
     ?assertEqual(Compressed, Expanded).
 
+schema5_seed_persists_as_schema1_snapshot_test() ->
+    Seed = #{
+        <<"schema_version">> => 5,
+        <<"peers">> => [],
+        <<"topology_hiding">> => #{
+            <<"retention_days">> => 30,
+            <<"partners">> => #{}
+        }
+    },
+    Context = #{source => seed, primary_identity => <<"opendsc.example.net">>},
+    {ok, Operational, #{source_schema := 5}} = opendsc_config_schema:decode(Seed, Context),
+    {ok, Document} = opendsc_config_store:document(1, Operational),
+    ?assertEqual(1, maps:get(<<"schema_version">>, Document)),
+    ?assertEqual(ok, opendsc_config_store:verify(Document, stored)),
+    ?assertMatch(
+        {ok, #{schema_version := 1, topology_hiding := #{retention_days := 30}}, _},
+        opendsc_config_schema:decode(
+            opendsc_config_store:canonical(Document), Context#{source => stored}
+        )
+    ).
+
 schema1_canonical_roundtrip_preserves_sections_test() ->
     Seed = schema1_seed(),
     Context = #{source => seed, primary_identity => <<"opendsc.example.net">>},

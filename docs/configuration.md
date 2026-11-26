@@ -497,6 +497,43 @@ administrator before expecting runtime mutations. See the
 [routing reference](operations/routing.md) for Destination-Host precedence,
 eligibility, weighted selection and failover.
 
+## Topology hiding (F14)
+
+Topology hiding is selected per partner, S6a/S6d Application-Id, and
+ingress/egress direction. Policy is published as part of a schema-5 F10
+snapshot. An absent or disabled policy leaves the corresponding message
+unchanged.
+
+The old-key and mapping retention is finite and must be 1–3650 days and
+strictly longer than each enabled partner's declared maximum host-name
+retention. Pseudonym key files are bootstrap-referenced; each file contains
+exactly 32 bytes, uses mode `0600`, and resides below a directory restricted
+to mode `0700`. Set the bootstrap `pseudonym_active_key_id` to the DNS-safe
+identifier for the active key; it is unset by default, and startup fails if
+any topology-hiding direction is enabled without an available active key.
+The optional `pseudonym_key_files` map binds retained IDs to protected paths,
+must include the active ID, and is limited to 11 entries. The active entry
+must match `pseudonym_key_file`; omitting the map preserves legacy single-key
+configuration. Key bytes are never written to operational JSON or logs.
+
+Rotation activates a new 32-byte key atomically. Existing mappings remain
+stable and old keys remain retained while an unexpired mapping references
+them. Backup and restore publish mapping records and referenced key files
+together. If every key copy or mapping copy is unavailable, pseudonym
+resolution fails visibly and no unverified destination is forwarded.
+
+The resolution-failure alarm defaults to five failures in 60 seconds and
+clears below two failures. Operators may configure finite positive thresholds
+with `clear_count < raise_count`.
+
+The policy is managed through F10 by the authenticated REST API
+`GET/PUT /v1/policies/topology-hiding` and the HTTPS CLI commands
+`topology show` and `topology replace`. Replacement accepts the complete
+`topology_hiding` object as bounded JSON input, requires the current
+configuration version, and is administrator-only and audited. Key-file paths
+and key material remain bootstrap-managed and are not exposed by these
+operational configuration endpoints.
+
 ## Core runtime configuration API
 
 The local `opendsc_config` manager is the sole mutation authority. Its

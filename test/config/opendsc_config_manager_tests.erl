@@ -381,12 +381,22 @@ backup_settings_return_only_server_owned_paths_test() ->
                 backup_directory,
                 backup_key_file,
                 config_state_dir,
-                peers_file
+                peers_file,
+                pseudonym_key_file,
+                pseudonym_store_file
             ],
             lists:sort(maps:keys(Settings))
         ),
         ?assertEqual(<<"/var/lib/opendsc/backups">>, maps:get(backup_directory, Settings)),
-        ?assertEqual(<<"/var/lib/opendsc/backup.key">>, maps:get(backup_key_file, Settings))
+        ?assertEqual(<<"/var/lib/opendsc/backup.key">>, maps:get(backup_key_file, Settings)),
+        ?assertEqual(
+            <<"/var/lib/opendsc/pseudonym.key">>,
+            maps:get(pseudonym_key_file, Settings)
+        ),
+        ?assertEqual(
+            filename:join(maps:get(config_state_dir, Settings), "pseudonym-mappings.dets"),
+            maps:get(pseudonym_store_file, Settings)
+        )
     end).
 
 peer_identity_change_is_cold_test() ->

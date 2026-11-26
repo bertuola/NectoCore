@@ -79,7 +79,7 @@ before this separator.
 | `screening show` | GET `/v1/policies/screening` | viewer |
 | `screening replace` | PUT `/v1/policies/screening` | administrator |
 | `topology show` | GET `/v1/policies/topology-hiding` | viewer |
-| `topology replace` | PUT `/v1/policies/topology-hiding` | administrator |
+| `topology replace` | PUT `/v1/policies/topology-hiding` | administrator; reads the complete `topology_hiding` policy object from bounded JSON stdin |
 | `backends show` | GET `/v1/backend-bindings` | viewer |
 | `backends replace` | PUT `/v1/backend-bindings` | administrator |
 | `config versions` | GET `/v1/configuration/versions` | viewer |

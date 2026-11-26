@@ -646,7 +646,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
       {cli_exit, cli_response} = cli_json(cli(command, token, base_url, ca_file))
       rest_body = JSON.decode!(rest_response.resp_body)
 
-      if command in [~w(topology show), ~w(keys list)] do
+      if command == ~w(keys list) do
         assert rest_response.status == 503
         assert rest_body["code"] == "unsupported_capability"
         assert cli_exit == 1
@@ -672,6 +672,9 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
 
           ~w(screening show) ->
             assert rest_body == Map.take(current, ~w(partners roles))
+
+          ~w(topology show) ->
+            assert rest_body == Map.take(current, ~w(topology_hiding))
 
           ~w(backends show) ->
             assert rest_body == Map.take(current, ~w(backends))
@@ -2477,7 +2480,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     assert audit_problem["code"] == "audit_unavailable"
   end
 
-  test "every absent F14 capability matches REST and HTTPS CLI outcomes by role", %{
+  test "absent F14 key capabilities match REST and HTTPS CLI outcomes by role", %{
     admin_token: admin_token,
     operator_token: operator_token,
     current_version: initial_version,
@@ -2494,10 +2497,6 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     assert {:ok, %{generation: ^version} = snapshot} = :opendsc_config.backup_snapshot()
 
     cases = [
-      {:get, "/v1/policies/topology-hiding", ~w(topology show), "getTopologyHidingPolicies",
-       [:viewer, :operator, :administrator], nil, false},
-      {:put, "/v1/policies/topology-hiding", ~w(topology replace),
-       "replaceTopologyHidingPolicies", [:administrator], version, true},
       {:get, "/v1/keys", ~w(keys list), "listKeyMetadata", [:administrator], nil, true},
       {:post, "/v1/keys/rotate", ~w(keys rotate), "rotateKey", [:administrator], version, true}
     ]
@@ -2534,6 +2533,178 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
         end
       else
         refute_received {:audit_write, _, %{operation: ^operation}}
+      end
+    end
+  end
+
+  for interface <- [:native, :rest, :cli] do
+    @tag topology_interface: interface
+    test "#{interface} configures F14 topology policy through F10 and the management interface",
+         %{topology_interface: interface, current_version: initial} = context do
+      start_supervised!(%{id: :opendsc_registry, start: {:opendsc_registry, :start_link, []}})
+      start_supervised!({PeerTransport, self()})
+
+      peer = %{
+        "id" => "topology-peer",
+        "diameter_host" => "topology-peer.example.net",
+        "diameter_realm" => "example.net",
+        "direction" => "outbound",
+        "address" => "127.0.0.2",
+        "local_address" => "127.0.0.1",
+        "local_port" => 0,
+        "port" => 3868
+      }
+
+      assert {:ok, %{version: version, persisted: true}} =
+               audited_update(
+                 context.admin_token,
+                 initial,
+                 {:replace, %{"peers" => [peer]}}
+               )
+
+      key = :crypto.strong_rand_bytes(32)
+      ring = %{active_key_id: <<"integration">>, keys: %{<<"integration">> => key}}
+      previous_ring = :persistent_term.get({:opendsc, :pseudonym_key_ring}, :not_present)
+      :persistent_term.put({:opendsc, :pseudonym_key_ring}, ring)
+
+      on_exit(fn ->
+        case previous_ring do
+          :not_present -> :persistent_term.erase({:opendsc, :pseudonym_key_ring})
+          old_ring -> :persistent_term.put({:opendsc, :pseudonym_key_ring}, old_ring)
+        end
+      end)
+
+      fields = %{
+        "topology_hiding" => %{
+          "retention_days" => 30,
+          "resolution_alarm" => %{
+            "raise_count" => 5,
+            "clear_count" => 2,
+            "window_seconds" => 60_000
+          },
+          "partners" => %{
+            "topology-peer" => %{
+              "partner_facing_realm" => "partner.example.net",
+              "max_host_retention_days" => 7,
+              "applications" => %{
+                "16777251" => %{"ingress" => true, "egress" => true}
+              }
+            }
+          }
+        }
+      }
+
+      assert {:applied, changed, operation_id} =
+               apply_versioned_change(
+                 interface,
+                 version,
+                 {:audit, :replace_topology_hiding_policies, {:replace, fields}},
+                 {:put, "/v1/policies/topology-hiding", fields},
+                 ~w(topology replace),
+                 fields,
+                 context
+               )
+
+      assert changed == version + 1
+      assert {:ok, %{generation: ^changed, primary: primary}} = :opendsc_config.backup_snapshot()
+      assert JSON.decode!(primary)["topology_hiding"] == fields["topology_hiding"]
+
+      response = rest(:get, "/v1/policies/topology-hiding", context.operator_token)
+      assert response.status == 200
+      assert get_resp_header(response, "etag") == [~s("#{changed}")]
+      assert JSON.decode!(response.resp_body) == fields
+
+      assert {0, ^fields} =
+               cli_json(
+                 cli(
+                   ~w(topology show),
+                   context.operator_token,
+                   context.base_url,
+                   context.ca_file
+                 )
+               )
+
+      stale_rest =
+        rest(
+          :put,
+          "/v1/policies/topology-hiding",
+          fields,
+          context.admin_token,
+          version
+        )
+
+      assert stale_rest.status == 412
+      stale_problem = JSON.decode!(stale_rest.resp_body)
+      assert stale_problem["code"] == "stale_configuration_version"
+
+      {:ok, stale_input} = StringIO.open(JSON.encode!(fields))
+
+      stale_cli =
+        try do
+          cli_json(
+            cli(
+              ~w(topology replace),
+              context.admin_token,
+              context.base_url,
+              context.ca_file,
+              expected_version: version,
+              input: stale_input
+            )
+          )
+        after
+          StringIO.close(stale_input)
+        end
+
+      assert {1,
+              %{
+                "status" => 412,
+                "code" => "stale_configuration_version",
+                "current_version" => ^changed
+              }} = stale_cli
+
+      invalid_fields = put_in(fields, ["topology_hiding", "retention_days"], 7)
+
+      invalid_rest =
+        rest(:put, "/v1/policies/topology-hiding", invalid_fields, context.admin_token, changed)
+
+      assert invalid_rest.status == 422
+      invalid_problem = JSON.decode!(invalid_rest.resp_body)
+      assert invalid_problem["code"] == "invalid_input"
+
+      {:ok, invalid_input} = StringIO.open(JSON.encode!(invalid_fields))
+
+      invalid_cli =
+        try do
+          cli_json(
+            cli(
+              ~w(topology replace),
+              context.admin_token,
+              context.base_url,
+              context.ca_file,
+              expected_version: changed,
+              input: invalid_input
+            )
+          )
+        after
+          StringIO.close(invalid_input)
+        end
+
+      assert {1, cli_problem} = invalid_cli
+      assert cli_problem["status"] == invalid_rest.status
+      assert cli_problem["code"] == invalid_problem["code"]
+      assert cli_problem["reasons"] == invalid_problem["reasons"]
+      assert {:ok, %{generation: ^changed}} = :opendsc_config.backup_snapshot()
+
+      if interface != :native do
+        assert_versioned_audit(
+          "replaceTopologyHidingPolicies",
+          operation_id,
+          "admin",
+          :administrator,
+          version,
+          changed,
+          :success
+        )
       end
     end
   end

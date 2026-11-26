@@ -55,6 +55,19 @@ defmodule OpenDSC.Management.CLICommandsTest do
              CLICommands.resolve(~w(routes replace))
 
     assert {:ok,
+            %{
+              method: :put,
+              path: "/v1/policies/topology-hiding",
+              body: :stdin,
+              versioned: true,
+              audited: true
+            }} = CLICommands.resolve(~w(topology replace))
+
+    assert {:ok,
+            %{method: :get, path: "/v1/policies/topology-hiding", body: nil, versioned: false}} =
+             CLICommands.resolve(~w(topology show))
+
+    assert {:ok,
             %{method: :patch, path: "/v1/peers/configuration/out", body: :stdin, versioned: true}} =
              CLICommands.resolve(~w(peers update out))
 

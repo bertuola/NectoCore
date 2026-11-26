@@ -2,6 +2,148 @@
 -include_lib("eunit/include/eunit.hrl").
 -export([malformed_trials/2]).
 
+topology_hiding_policy_validation_test() ->
+    Valid = #{
+        retention_days => 30,
+        resolution_alarm => #{
+            raise_count => 5,
+            clear_count => 2,
+            window_seconds => 60
+        },
+        partners => #{
+            <<"partner-a">> => #{
+                partner_facing_realm => <<"partner.example">>,
+                max_host_retention_days => 7,
+                applications => #{
+                    16777251 => #{ingress => true, egress => true}
+                }
+            }
+        }
+    },
+    ?assertMatch({ok, _}, opendsc_config_schema:validate_topology_hiding(Valid)),
+    ?assertMatch(
+        {error, _},
+        opendsc_config_schema:validate_topology_hiding(
+            Valid#{retention_days => 7}
+        )
+    ).
+
+topology_hiding_operational_config_is_strict_test() ->
+    Peer = schema1_peer(<<"partner-a">>, <<"inbound">>),
+    Base = (schema1_document([Peer]))#{
+        <<"schema_version">> => 5,
+        <<"topology_hiding">> => #{
+            <<"retention_days">> => 30,
+            <<"partners">> => #{
+                <<"partner-a">> => #{
+                    <<"partner_facing_realm">> => <<"partner.example">>,
+                    <<"max_host_retention_days">> => 7,
+                    <<"applications">> => #{
+                        <<"16777251">> => #{
+                            <<"ingress">> => true,
+                            <<"egress">> => true
+                        }
+                    }
+                }
+            }
+        }
+    },
+    ?assertMatch(
+        {ok,
+            #{
+                topology_hiding := #{
+                    resolution_alarm := #{
+                        raise_count := 5,
+                        clear_count := 2,
+                        window_seconds := 60
+                    },
+                    partners := #{<<"partner-a">> := _}
+                }
+            },
+            _},
+        opendsc_config_schema:decode(Base, schema1_context())
+    ),
+    ?assertMatch(
+        {error, _},
+        opendsc_config_schema:decode(
+            update_topology_partner(Base, fun(Partner) ->
+                maps:remove(<<"max_host_retention_days">>, Partner)
+            end),
+            schema1_context()
+        )
+    ),
+    ?assertMatch(
+        {error, _},
+        opendsc_config_schema:decode(
+            update_topology_application(Base, fun(Policy) ->
+                Policy#{<<"egress">> => <<"true">>}
+            end),
+            schema1_context()
+        )
+    ),
+    ?assertMatch(
+        {error, _},
+        opendsc_config_schema:decode(
+            update_topology_application(
+                Base,
+                fun(_Policy) ->
+                    #{<<"ingress">> => true, <<"egress">> => false}
+                end,
+                <<"16777252">>
+            ),
+            schema1_context()
+        )
+    ),
+    UnknownPartner = Base#{
+        <<"topology_hiding">> => #{
+            <<"retention_days">> => 30,
+            <<"partners">> => #{
+                <<"not-configured">> => #{
+                    <<"partner_facing_realm">> => <<"partner.example">>,
+                    <<"max_host_retention_days">> => 7,
+                    <<"applications">> => #{}
+                }
+            }
+        }
+    },
+    ?assertMatch(
+        {error, _},
+        opendsc_config_schema:decode(UnknownPartner, schema1_context())
+    ).
+
+update_topology_partner(#{<<"topology_hiding">> := Topology} = Document, Update) ->
+    Partners = maps:get(<<"partners">>, Topology),
+    Partner = maps:get(<<"partner-a">>, Partners),
+    Document#{
+        <<"topology_hiding">> =>
+            Topology#{
+                <<"partners">> =>
+                    Partners#{<<"partner-a">> => Update(Partner)}
+            }
+    }.
+
+update_topology_application(Document, Update) ->
+    update_topology_application(Document, Update, <<"16777251">>).
+
+update_topology_application(#{<<"topology_hiding">> := Topology} = Document, Update, AppId) ->
+    Partners = maps:get(<<"partners">>, Topology),
+    Partner = maps:get(<<"partner-a">>, Partners),
+    Applications = maps:get(<<"applications">>, Partner),
+    Policy = maps:get(AppId, Applications, #{}),
+    Document#{
+        <<"topology_hiding">> =>
+            Topology#{
+                <<"partners">> =>
+                    Partners#{
+                        <<"partner-a">> =>
+                            Partner#{
+                                <<"applications">> =>
+                                    Applications#{AppId => Update(Policy)}
+                            }
+                    }
+            }
+    }.
+
 file_and_api_share_validation_test() ->
     opendsc_config_test_support:with_fixture("/tmp", fun(#{peers_file := Path}) ->
         Peer = schema1_peer(<<"in">>, <<"inbound">>),
@@ -1877,6 +2019,49 @@ bootstrap_state_history_retry_and_catalogue_test() ->
         ?assertEqual(<<"/var/lib/opendsc/backups">>, maps:get(backup_directory, Valid)),
         ?assertEqual(<<"/var/lib/opendsc/backup.key">>, maps:get(backup_key_file, Valid)),
         ?assertEqual(<<"/etc/opendsc/sys.config">>, maps:get(backup_bootstrap_file, Valid)),
+        {ok, WithKeyId} =
+            opendsc_config:bootstrap(Base#{pseudonym_active_key_id => <<"k1">>}),
+        ?assertEqual(<<"k1">>, maps:get(pseudonym_active_key_id, WithKeyId)),
+        {ok, WithRetainedKeys} = opendsc_config:bootstrap(
+            Base#{
+                pseudonym_active_key_id => <<"k2">>,
+                pseudonym_key_files => #{
+                    <<"k1">> => <<"/var/lib/opendsc/pseudonym-old.key">>,
+                    <<"k2">> => <<"/var/lib/opendsc/pseudonym.key">>
+                }
+            }
+        ),
+        ?assertEqual(
+            #{
+                <<"k1">> => <<"/var/lib/opendsc/pseudonym-old.key">>,
+                <<"k2">> => <<"/var/lib/opendsc/pseudonym.key">>
+            },
+            maps:get(pseudonym_key_files, WithRetainedKeys)
+        ),
+        ?assertMatch(
+            {error, _},
+            opendsc_config:bootstrap(
+                Base#{
+                    pseudonym_active_key_id => <<"k2">>,
+                    pseudonym_key_files => #{<<"k1">> => <<"/var/lib/opendsc/old.key">>}
+                }
+            )
+        ),
+        ?assertMatch(
+            {error, _},
+            opendsc_config:bootstrap(
+                Base#{
+                    pseudonym_active_key_id => <<"k2">>,
+                    pseudonym_key_files => #{
+                        <<"k2">> => <<"/var/lib/opendsc/other.key">>
+                    }
+                }
+            )
+        ),
+        ?assertMatch(
+            {error, _},
+            opendsc_config:bootstrap(Base#{pseudonym_active_key_id => <<"bad.id">>})
+        ),
         ?assertMatch({error, _}, opendsc_config:bootstrap(maps:remove(config_state_dir, Base))),
         lists:foreach(
             fun({Key, Value}) ->

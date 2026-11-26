@@ -635,6 +635,113 @@ management_backup_create_and_restore_use_server_paths_test() ->
         end)
     end).
 
+managed_backup_restores_after_manager_shutdown_test() ->
+    with_live_backup_manager(fun(#{manager_pid := ManagerPid} = Settings) ->
+        Directory = maps:get(backup_directory, Settings),
+        Bootstrap = maps:get(backup_bootstrap_file, Settings),
+        KeyFiles = maps:get(pseudonym_key_files, Settings),
+        Mappings = maps:get(pseudonym_store_file, Settings),
+        with_pseudonym_store_path(Mappings, fun() ->
+            {ok, StorePid} = opendsc_state_store_ets:start_link(),
+            PreviousRing = persistent_term:get({opendsc, pseudonym_key_ring}, undefined),
+            try
+                ok = file:delete(Mappings),
+                Key1 = read_private(maps:get(<<"k1">>, KeyFiles)),
+                Key2 = read_private(maps:get(<<"k2">>, KeyFiles)),
+                Ring1 = #{active_key_id => <<"k1">>, keys => #{<<"k1">> => Key1}},
+                {ok, BeforeRotation} = opendsc_pseudonym:issue(
+                    <<"partner-a">>,
+                    <<"mme-before.internal.example">>,
+                    <<"partner.example">>,
+                    Ring1,
+                    30
+                ),
+                {ok, Ring2} = opendsc_pseudonym_keys:rotate(
+                    Ring1#{keys => #{<<"k1">> => Key1, <<"k2">> => Key2}},
+                    <<"k2">>
+                ),
+                {ok, AfterRotation} = opendsc_pseudonym:issue(
+                    <<"partner-a">>,
+                    <<"mme-after.internal.example">>,
+                    <<"partner.example">>,
+                    Ring2,
+                    30
+                ),
+                ok = gen_server:stop(StorePid),
+                with_backup_view_environment(
+                    Directory, maps:get(backup_key_file, Settings), fun() ->
+                        {ok, #{backup_id := BackupId}} = opendsc_backup:create_managed(),
+                        OriginalBootstrap = read_private(Bootstrap),
+                        OriginalKeys = maps:map(
+                            fun(_KeyId, Path) -> read_private(Path) end, KeyFiles
+                        ),
+                        OriginalMappings = read_private(Mappings),
+                        ok = file:write_file(Bootstrap, <<"changed bootstrap">>),
+                        ok = file:write_file(Mappings, <<"changed mappings">>),
+                        maps:foreach(
+                            fun(_KeyId, Path) ->
+                                ok = file:write_file(Path, <<"changed pseudonym key">>)
+                            end,
+                            KeyFiles
+                        ),
+                        ok = gen_server:stop(ManagerPid),
+                        with_offline_backup_environment(Settings, fun() ->
+                            {ok, #{backup_id := BackupId}} =
+                                opendsc_backup:restore_managed(BackupId, 1),
+                            ?assertEqual(OriginalBootstrap, read_private(Bootstrap)),
+                            ?assertEqual(
+                                OriginalKeys,
+                                maps:map(
+                                    fun(_KeyId, Path) -> read_private(Path) end, KeyFiles
+                                )
+                            ),
+                            ?assertEqual(OriginalMappings, read_private(Mappings)),
+                            {ok, RestoredStorePid} = opendsc_state_store_ets:start_link(),
+                            try
+                                BootstrapSettings = #{
+                                    pseudonym_active_key_id => <<"k2">>,
+                                    pseudonym_key_file => maps:get(<<"k2">>, KeyFiles),
+                                    pseudonym_key_files => KeyFiles
+                                },
+                                {ok, #{ring := RestoredRing}} =
+                                    opendsc_pseudonym_keys:init(BootstrapSettings),
+                                ?assertEqual(
+                                    {ok, <<"mme-before.internal.example">>},
+                                    opendsc_pseudonym:resolve(
+                                        <<"partner-a">>,
+                                        BeforeRotation,
+                                        <<"partner.example">>,
+                                        RestoredRing
+                                    )
+                                ),
+                                ?assertEqual(
+                                    {ok, <<"mme-after.internal.example">>},
+                                    opendsc_pseudonym:resolve(
+                                        <<"partner-a">>,
+                                        AfterRotation,
+                                        <<"partner.example">>,
+                                        RestoredRing
+                                    )
+                                )
+                            after
+                                ok = gen_server:stop(RestoredStorePid)
+                            end
+                        end)
+                    end
+                )
+            after
+                case PreviousRing of
+                    undefined -> persistent_term:erase({opendsc, pseudonym_key_ring});
+                    _ -> persistent_term:put({opendsc, pseudonym_key_ring}, PreviousRing)
+                end,
+                case is_process_alive(StorePid) of
+                    true -> ok = gen_server:stop(StorePid);
+                    false -> ok
+                end
+            end
+        end)
+    end).
+
 offline_restore_replaces_complete_configuration_set_test() ->
     opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
         Options = Fixture#{release_root => code:lib_dir(opendsc)},
@@ -927,9 +1034,48 @@ write_private(Path, Bytes) ->
         ok = file:close(File)
     end.
 
+write_pseudonym_mappings(Path) ->
+    {ok, Table} = dets:open_file(opendsc_backup_test_mapping_table, [
+        {file, Path}, {type, set}
+    ]),
+    Token = <<"aaaaaaaaaaaaaaaaaaaaaaaaaa">>,
+    Record = #{
+        format_version => 1,
+        partner_id => <<"partner-a">>,
+        canonical_host => <<"mme.internal.example">>,
+        original_host => <<"MME.internal.example">>,
+        key_id => <<"k1">>,
+        token => Token,
+        pseudonym => <<"k1.", Token/binary, ".partner.example">>,
+        issued_at => 1,
+        expires_at => 2592001
+    },
+    ok = dets:insert(Table, {
+        {pseudonym_forward, <<"partner-a">>, <<"mme.internal.example">>},
+        Record
+    }),
+    ok = dets:insert(Table, {
+        {pseudonym_reverse, <<"partner-a">>, <<"k1">>, Token},
+        Record
+    }),
+    ok = dets:close(Table),
+    ok = file:change_mode(Path, 8#600).
+
 read_private(Path) ->
     {ok, Bytes} = file:read_file(Path),
     Bytes.
+
+with_pseudonym_store_path(Path, Fun) ->
+    Previous = application:get_env(opendsc, pseudonym_store_file),
+    ok = application:set_env(opendsc, pseudonym_store_file, Path),
+    try
+        Fun()
+    after
+        case Previous of
+            {ok, Value} -> ok = application:set_env(opendsc, pseudonym_store_file, Value);
+            undefined -> ok = application:unset_env(opendsc, pseudonym_store_file)
+        end
+    end.
 
 with_backup_view_environment(Directory, KeyFile, Fun) ->
     Previous = [
@@ -938,6 +1084,40 @@ with_backup_view_environment(Directory, KeyFile, Fun) ->
     ],
     ok = application:set_env(opendsc, backup_directory, Directory),
     ok = application:set_env(opendsc, backup_key_file, KeyFile),
+    try
+        Fun()
+    after
+        lists:foreach(
+            fun
+                ({Key, {ok, Value}}) -> ok = application:set_env(opendsc, Key, Value);
+                ({Key, undefined}) -> ok = application:unset_env(opendsc, Key)
+            end,
+            Previous
+        )
+    end.
+
+with_offline_backup_environment(Settings, Fun) ->
+    Environment =
+        (maps:with(
+            [
+                backup_directory,
+                backup_key_file,
+                backup_bootstrap_file,
+                peers_file,
+                config_state_dir,
+                pseudonym_key_file,
+                pseudonym_key_files
+            ],
+            Settings
+        ))#{
+            pseudonym_store_file =>
+                filename:join(maps:get(config_state_dir, Settings), "pseudonym-mappings.dets")
+        },
+    Previous = [{Key, application:get_env(opendsc, Key)} || Key <- maps:keys(Environment)],
+    maps:foreach(
+        fun(Key, Value) -> ok = application:set_env(opendsc, Key, Value) end,
+        Environment
+    ),
     try
         Fun()
     after
@@ -961,7 +1141,15 @@ with_live_backup_manager(Fun) ->
             BackupKeyFile = filename:join(Directory, "backup.key"),
             ok = write_private(BackupKeyFile, crypto:strong_rand_bytes(32)),
             BootstrapFile = filename:join(Directory, "sys.config"),
+            PseudonymActiveKey = filename:join(Directory, "pseudonym-active.key"),
+            PseudonymRetainedKey = filename:join(Directory, "pseudonym-retained.key"),
+            PseudonymMappings = filename:join(
+                maps:get(config_state_dir, Fixture), "pseudonym-mappings.dets"
+            ),
             ok = file:write_file(BootstrapFile, <<"{opendsc,[]}.\n">>, [exclusive]),
+            ok = write_private(PseudonymActiveKey, crypto:strong_rand_bytes(32)),
+            ok = write_private(PseudonymRetainedKey, crypto:strong_rand_bytes(32)),
+            ok = write_pseudonym_mappings(PseudonymMappings),
             {ok, Bootstrap} = opendsc_config:bootstrap(#{
                 origin_host => <<"opendsc.example.net">>,
                 origin_realm => <<"example.net">>,
@@ -972,7 +1160,13 @@ with_live_backup_manager(Fun) ->
                 capture_storage_quota_bytes => 1048576,
                 backup_directory => BackupDirectory,
                 backup_key_file => BackupKeyFile,
-                backup_bootstrap_file => BootstrapFile
+                backup_bootstrap_file => BootstrapFile,
+                pseudonym_key_file => PseudonymActiveKey,
+                pseudonym_active_key_id => <<"k2">>,
+                pseudonym_key_files => #{
+                    <<"k1">> => PseudonymRetainedKey,
+                    <<"k2">> => PseudonymActiveKey
+                }
             }),
             {ok, Store} = opendsc_config_store:prepare(Options),
             {ok, Pid} = opendsc_config:start_link(#{bootstrap => Bootstrap, store => Store}),
@@ -981,7 +1175,14 @@ with_live_backup_manager(Fun) ->
                 {ok, _} = opendsc_config:confirm_start(),
                 Fun(#{
                     backup_directory => BackupDirectory,
-                    backup_key_file => BackupKeyFile
+                    backup_key_file => BackupKeyFile,
+                    backup_bootstrap_file => BootstrapFile,
+                    peers_file => maps:get(peers_file, Fixture),
+                    config_state_dir => maps:get(config_state_dir, Fixture),
+                    pseudonym_key_file => maps:get(pseudonym_key_file, Bootstrap),
+                    pseudonym_key_files => maps:get(pseudonym_key_files, Bootstrap),
+                    pseudonym_store_file => PseudonymMappings,
+                    manager_pid => Pid
                 })
             after
                 case is_process_alive(Pid) of

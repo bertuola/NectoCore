@@ -92,6 +92,44 @@ defmodule OpenDSC.Management.OpenAPITest do
     assert route_schema["properties"]["default_route"]["description"] =~ "null removes"
   end
 
+  test "F14 topology policy has a versioned audited REST and CLI configuration contract", %{
+    document: document
+  } do
+    path = document["paths"]["/policies/topology-hiding"]
+    get = path["get"]
+    put = path["put"]
+
+    assert get["x-required-role"] == "viewer"
+    refute get["x-audit-required"]
+
+    assert get["responses"]["200"]["headers"]["ETag"]["$ref"] ==
+             "#/components/headers/ConfigurationVersion"
+
+    assert get["responses"]["200"]["content"]["application/json"]["schema"]["$ref"] ==
+             "#/components/schemas/TopologyHiding"
+
+    assert put["x-required-role"] == "administrator"
+    assert put["x-audit-required"]
+    assert put["parameters"] |> Enum.any?(&(&1["$ref"] == "#/components/parameters/IfMatch"))
+    assert put["requestBody"]["$ref"] == "#/components/requestBodies/TopologyHiding"
+
+    assert put["responses"]["200"]["content"]["application/json"]["schema"]["$ref"] ==
+             "#/components/schemas/ChangeResult"
+
+    refute Map.has_key?(put, "x-provider-state")
+
+    policy = document["components"]["schemas"]["TopologyHidingPolicy"]
+    assert policy["properties"]["retention_days"]["minimum"] == 1
+    assert policy["properties"]["retention_days"]["maximum"] == 3650
+
+    assert policy["properties"]["partners"]["additionalProperties"]["$ref"] ==
+             "#/components/schemas/TopologyHidingPartner"
+
+    assert document["components"]["schemas"]["Configuration"]["properties"]["topology_hiding"][
+             "$ref"
+           ] == "#/components/schemas/TopologyHidingPolicy"
+  end
+
   test "new version-bound resource reads document their ETags", %{document: document} do
     for path <- [
           "/peers/status/{peer_id}",

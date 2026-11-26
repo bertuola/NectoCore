@@ -1,8 +1,9 @@
 defmodule OpenDSC.Management.Resources.Policies do
   @moduledoc """
-  F12 screening configuration and explicit unavailable F14 topology operations.
+  F12 screening configuration and F14 topology-hiding policy configuration.
 
-  This adapter implements no screening or topology-hiding algorithms.
+  Policy writes use the shared audited F10 configuration manager; this adapter
+  implements no screening or topology-hiding algorithms.
 
   ## Configuration
 
@@ -44,11 +45,11 @@ defmodule OpenDSC.Management.Resources.Policies do
         options
       )
 
-  @doc "Report absent F14 policy support without inventing a schema or provider."
+  @doc "Read F14 topology-hiding policy from the version-bound F10 configuration."
   def show_topology(conn, options \\ []),
-    do: Configuration.unsupported(conn, "getTopologyHidingPolicies", options)
+    do: Configuration.show(conn, "getTopologyHidingPolicies", :topology, options)
 
-  @doc "Authorize and audit an unavailable F14 change without invoking a substitute engine."
+  @doc "Replace F14 topology-hiding policy through native validation and atomic publication."
   def replace_topology(conn, options \\ []),
-    do: Configuration.unsupported(conn, "replaceTopologyHidingPolicies", options)
+    do: Configuration.replace(conn, "replaceTopologyHidingPolicies", :topology, options)
 end

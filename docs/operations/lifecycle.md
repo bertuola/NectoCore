@@ -135,6 +135,11 @@ its default.
 
 ## Protected backup and restore
 
+F14 topology-hiding backups include the durable pseudonym namespace and every
+referenced pseudonym key file. Restore is staged and validated before live
+publication. Corrupt, missing, partial, or permission-invalid key or mapping
+material must not replace the current live state.
+
 The release-local `bin/opendsc-backup` CLI supports `create`, `verify`, and
 `restore`. Online create connects to the configured node using Erlang
 distribution restricted to literal IPv4 loopback; the node authenticates the

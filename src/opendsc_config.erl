@@ -29,6 +29,9 @@ to `opendsc_config_schema:schema/0`.
 | capx_timeout_ms | bootstrap | Positive integer (ms) | 5000 | Greater than zero | cold | startup failure |
 | dpa_timeout_ms | bootstrap | Positive integer (ms) | 2000 | Greater than zero | cold | startup failure |
 | peers_file | bootstrap | Nonempty filesystem path | required | Nonempty path without NUL; unreadable or invalid sources fail explicitly | cold | startup failure |
+| pseudonym_active_key_id | bootstrap | DNS-safe key identifier |  | Lower-case DNS-safe pseudonym key identifier | cold | startup failure |
+| pseudonym_key_file | bootstrap | Absolute filesystem path | /var/lib/opendsc/pseudonym.key | Protected 32-byte pseudonym key file with mode 0600 | cold | startup failure |
+| pseudonym_key_files | bootstrap | Map of DNS-safe key identifiers to absolute key-file paths | #{} | At most 11 protected 32-byte key files with mode 0600; the active ID must be present | cold | startup failure |
 | config_state_dir | bootstrap | Absolute filesystem path | required | Private absolute directory outside release artifacts; no NUL | cold | startup failure |
 | backup_directory | bootstrap | Absolute filesystem path | /var/lib/opendsc/backups | Service-account-owned directory with mode 0700, outside release and repository roots | cold | startup failure |
 | backup_key_file | bootstrap | Absolute filesystem path | /var/lib/opendsc/backup.key | Service-account-owned regular file with mode 0600 containing exactly 32 bytes | cold | startup failure |
@@ -115,7 +118,8 @@ to `opendsc_config_schema:schema/0`.
     test_hook/1,
     backup_snapshot_test/1,
     test_warm_plan/3,
-    test_effective_timer_values/3
+    test_effective_timer_values/3,
+    test_topology_keyring_readiness/1
 ]).
 -endif.
 -export_type([
@@ -607,7 +611,11 @@ Introduced in 0.1.0. F15 addition.
         backup_key_file := file:filename_all(),
         backup_bootstrap_file := file:filename_all(),
         peers_file := file:filename_all(),
-        config_state_dir := file:filename_all()
+        config_state_dir := file:filename_all(),
+        pseudonym_key_file := file:filename_all(),
+        pseudonym_key_files => #{binary() => file:filename_all()},
+        pseudonym_store_file := file:filename_all(),
+        pseudonym_active_key_id => binary()
     }}
     | {error, not_ready}.
 backup_settings() ->
@@ -783,11 +791,23 @@ handle_call(backup_settings, _From, #{bootstrap := Bootstrap} = State) ->
             backup_key_file,
             backup_bootstrap_file,
             peers_file,
-            config_state_dir
+            config_state_dir,
+            pseudonym_key_file,
+            pseudonym_key_files,
+            pseudonym_active_key_id
         ],
         Bootstrap
     ),
-    {reply, {ok, Settings}, State};
+    StorePath =
+        case application:get_env(opendsc, pseudonym_store_file) of
+            {ok, Path} when is_binary(Path); is_list(Path) ->
+                Path;
+            _ ->
+                filename:join(
+                    maps:get(config_state_dir, Bootstrap), "pseudonym-mappings.dets"
+                )
+        end,
+    {reply, {ok, Settings#{pseudonym_store_file => StorePath}}, State};
 handle_call(runtime_config, _From, State) ->
     case maps:get(active_snapshot, State, undefined) of
         undefined ->
@@ -2490,6 +2510,11 @@ command_audit_action(replace_screening_policies, {replace, Fields}) when is_map(
         true -> {ok, <<"replaceScreeningPolicies">>};
         false -> error
     end;
+command_audit_action(replace_topology_hiding_policies, {replace, Fields}) when is_map(Fields) ->
+    case maps:keys(Fields) =:= [<<"topology_hiding">>] of
+        true -> {ok, <<"replaceTopologyHidingPolicies">>};
+        false -> error
+    end;
 command_audit_action(replace_backend_bindings, {replace, Fields}) when is_map(Fields) ->
     case maps:is_key(<<"backends">>, Fields) of
         true -> {ok, <<"replaceBackendBindings">>};
@@ -2689,7 +2714,8 @@ management_candidate({replace, Fields}, Operational) when is_map(Fields) ->
         <<"sctp_parameter_sets">>,
         <<"partners">>,
         <<"roles">>,
-        <<"backends">>
+        <<"backends">>,
+        <<"topology_hiding">>
     ],
     case map_size(Fields) > 0 andalso maps:keys(Fields) -- Allowed =:= [] of
         true ->
@@ -2895,6 +2921,7 @@ operational_candidate(Mode, Fields, Operational) ->
         <<"partners">>,
         <<"roles">>,
         <<"backends">>,
+        <<"topology_hiding">>,
         <<"sctp_parameter_sets">>,
         <<"diameter_timer_sets">>
     ],
@@ -3152,6 +3179,30 @@ prepare_candidate(Operational, _Metadata, Active, State) ->
     ActiveOperational = maps:get(operational, Active),
     Warm = not peers_unchanged(Operational, ActiveOperational),
     ServiceUnavailable = whereis(opendsc_service) =:= undefined,
+    case topology_keyring_readiness(Operational) of
+        {error, key_ring_unavailable} ->
+            reject(State, preparing, [
+                #{field => topology_hiding, reason => key_ring_unavailable}
+            ]);
+        ok ->
+            prepare_candidate_peers(
+                Operational,
+                ActiveOperational,
+                Active,
+                Warm,
+                ServiceUnavailable,
+                State
+            )
+    end.
+
+prepare_candidate_peers(
+    Operational,
+    ActiveOperational,
+    Active,
+    Warm,
+    ServiceUnavailable,
+    State
+) ->
     case peer_identity_changed(ActiveOperational, Operational) of
         true ->
             reject(State, preparing, [#{field => peers, reason => cold_identity_change}]);
@@ -3182,6 +3233,44 @@ prepare_candidate(Operational, _Metadata, Active, State) ->
                     end
             end
     end.
+
+topology_keyring_readiness(Operational) ->
+    case topology_hiding_enabled(Operational) of
+        false ->
+            ok;
+        true ->
+            case opendsc_pseudonym_keys:current_ring() of
+                {ok, _Ring} -> ok;
+                {error, _} -> {error, key_ring_unavailable}
+            end
+    end.
+
+topology_hiding_enabled(Operational) ->
+    case maps:get(topology_hiding, Operational, undefined) of
+        #{partners := Partners} when is_map(Partners) ->
+            lists:any(
+                fun
+                    ({_Partner, #{applications := Applications}}) when is_map(Applications) ->
+                        case maps:get(16777251, Applications, undefined) of
+                            #{ingress := Ingress, egress := Egress} ->
+                                Ingress orelse Egress;
+                            _ ->
+                                false
+                        end;
+                    (_) ->
+                        false
+                end,
+                maps:to_list(Partners)
+            );
+        _ ->
+            false
+    end.
+
+-ifdef(TEST).
+-doc "Test-build-only: check that enabled F14 policy has a loaded key ring. Introduced in 0.1.0.".
+test_topology_keyring_readiness(Operational) ->
+    topology_keyring_readiness(Operational).
+-endif.
 
 backend_service_changed(OldOperational, NewOperational) ->
     backend_service_bindings(OldOperational) =/= backend_service_bindings(NewOperational).
@@ -4159,7 +4248,7 @@ valid_operational(
     is_list(Partners),
     is_list(Roles),
     is_map(ParameterSets),
-    Schema =:= 1
+    (Schema =:= 1 orelse Schema =:= 5)
 ->
     lists:all(
         fun
