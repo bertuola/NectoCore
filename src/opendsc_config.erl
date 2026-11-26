@@ -2599,6 +2599,18 @@ command_audit_action(apply_configuration, {replace_configuration, Fields}) when 
     {ok, <<"applyConfiguration">>};
 command_audit_action(patch_configuration, {patch_configuration, Fields}) when is_map(Fields) ->
     {ok, <<"patchConfiguration">>};
+command_audit_action(
+    replace_global_configuration, {replace, #{<<"global">> := Global} = Fields}
+) when
+    map_size(Fields) =:= 1, is_map(Global)
+->
+    {ok, <<"replaceGlobalConfiguration">>};
+command_audit_action(
+    patch_global_configuration, {patch_configuration, #{<<"global">> := Global} = Fields}
+) when
+    map_size(Fields) =:= 1, is_map(Global)
+->
+    {ok, <<"patchGlobalConfiguration">>};
 command_audit_action(remove_default_route, {remove_default_route, Fields}) when is_map(Fields) ->
     case
         maps:is_key(<<"routes">>, Fields) andalso
@@ -3374,7 +3386,10 @@ prepare_candidate(Operational, _Metadata, Active, State) ->
             not (all_peers_disabled(ActiveOperational) andalso all_peers_disabled(Operational))
     of
         true ->
-            reject(State, preparing, [#{field => global, reason => peers_not_disabled}]);
+            Enabled = lists:usort(enabled_peers(ActiveOperational) ++ enabled_peers(Operational)),
+            reject(State, preparing, [
+                #{field => global, reason => peers_not_disabled, enabled_peers => Enabled}
+            ]);
         false ->
             case topology_keyring_readiness(Operational) of
                 {error, key_ring_unavailable} ->
@@ -3386,10 +3401,13 @@ prepare_candidate(Operational, _Metadata, Active, State) ->
             end
     end.
 
-all_peers_disabled(Operational) ->
-    lists:all(
-        fun(Peer) -> maps:get(enabled, Peer, true) =:= false end, maps:get(peers, Operational)
-    ).
+all_peers_disabled(Operational) -> enabled_peers(Operational) =:= [].
+
+enabled_peers(Operational) ->
+    [
+        maps:get(id, Peer)
+     || Peer <- maps:get(peers, Operational), maps:get(enabled, Peer, true) =/= false
+    ].
 
 global_changed(Old, New) ->
     maps:get(global, Old, undefined) =/= maps:get(global, New, undefined).

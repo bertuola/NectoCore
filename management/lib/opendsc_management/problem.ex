@@ -139,8 +139,9 @@ defmodule OpenDSC.Management.Problem do
   @doc """
   Map a documented core error, optionally wrapped by synchronized auditing.
 
-  Only validated operation IDs, current versions, fixed outcome flags and
-  core-owned validation field/reason labels with optional indexes are projected.
+  Only validated operation IDs, current versions, fixed outcome flags,
+  core-owned validation field/reason labels with optional indexes, and enabled
+  peer IDs for a global-change conflict are projected.
   Labels must be bounded symbolic atoms from the documented F10 provider, not
   request-derived strings. Core validation payloads and private error details are never
   reflected. This function does not accept or reinterpret successful results.
@@ -181,8 +182,12 @@ defmodule OpenDSC.Management.Problem do
         fields = Map.put(fields, :reasons, projected)
 
         case {phase, reasons} do
-          {:preparing, [%{field: :global, reason: :peers_not_disabled}]} ->
-            {:conflict, fields}
+          {:preparing, [%{field: :global, reason: :peers_not_disabled, enabled_peers: peers}]} ->
+            if is_list(peers) and Enum.all?(peers, &(is_binary(&1) and String.valid?(&1))) do
+              {:conflict, Map.put(fields, :enabled_peers, peers)}
+            else
+              {:invalid_response, fields}
+            end
 
           {:validating, [%{field: :peer, reason: reason}]}
           when reason in [:duplicate_peer, :peer_not_disabled] ->
@@ -264,6 +269,7 @@ defmodule OpenDSC.Management.Problem do
       {:outcome, outcome} -> outcome in ["not_applied", "applied"]
       {:restart_required, value} -> is_boolean(value)
       {:reasons, values} -> is_list(values)
+      {:enabled_peers, values} -> is_list(values)
     end)
   end
 

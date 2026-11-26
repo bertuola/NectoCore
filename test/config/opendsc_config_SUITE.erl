@@ -1696,10 +1696,35 @@ child_case(diameter_timer_profile_synthetic, Fixture) ->
     ok;
 child_case(diameter_global_live_change, Fixture) ->
     Ports = maps:get(ports, Fixture),
-    {Token, _, Seed, Version, _} = seeded_audit_fixture(Fixture, global_seed(Fixture), fun(_, _, _) ->
-        ok
-    end),
+    {Token, _, Seed, Version0, _} = seeded_audit_fixture(
+        Fixture, global_seed(Fixture), fun(_, _, _) -> ok end
+    ),
     Global = maps:get(<<"global">>, Seed),
+    ?assertMatch(
+        {ok, #{version := V1}} when V1 =:= Version0 + 1,
+        opendsc_config:command(
+            Token,
+            {update, Version0,
+                {audit, replace_global_configuration,
+                    {replace, #{<<"global">> => Global#{<<"vendor_id">> => 0}}}}}
+        )
+    ),
+    {ok, AfterReplace, _, _} = opendsc_config:runtime_config(),
+    ?assertEqual(0, maps:get(vendor_id, AfterReplace)),
+    ?assertMatch(
+        {ok, #{version := V2}} when V2 =:= Version0 + 2,
+        opendsc_config:command(
+            Token,
+            {update, Version0 + 1,
+                {audit, patch_global_configuration,
+                    {patch_configuration, #{
+                        <<"global">> => #{<<"vendor_id">> => maps:get(<<"vendor_id">>, Global)}
+                    }}}}
+        )
+    ),
+    {ok, AfterPatch, _, _} = opendsc_config:runtime_config(),
+    ?assertEqual(maps:get(<<"vendor_id">>, Global), maps:get(vendor_id, AfterPatch)),
+    Version = Version0 + 2,
     NewGlobal = Global#{
         <<"origin_host">> => <<"changed.example.net">>,
         <<"vendor_id">> => 0,

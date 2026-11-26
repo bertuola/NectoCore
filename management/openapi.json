@@ -141,6 +141,224 @@
         "x-audit-required": false
       }
     },
+    "/configuration/versions": {
+      "get": {
+        "operationId": "listConfigurationVersions",
+        "summary": "List retained configuration versions",
+        "x-required-role": "viewer",
+        "security": [{"BearerToken": []}, {}],
+        "responses": {
+          "200": {
+            "description": "Version metadata",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Versions"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "504": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-audit-required": false,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          }
+        ]
+      }
+    },
+    "/configuration/versions/{version}": {
+      "parameters": [
+        {
+          "name": "version",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getConfigurationVersion",
+        "summary": "View a retained configuration version",
+        "x-required-role": "viewer",
+        "security": [{"BearerToken": []}, {}],
+        "responses": {
+          "200": {
+            "description": "Version contents with secrets redacted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionView"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "504": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-audit-required": false
+      }
+    },
+    "/configuration/rollback": {
+      "post": {
+        "operationId": "rollbackConfiguration",
+        "summary": "Roll back through the configuration manager as a new configuration version",
+        "x-required-role": "operator",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "version"
+                ],
+                "properties": {
+                  "version": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Configuration rollback result and new version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "504": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-audit-required": true,
+        "x-role-policy": {
+          "operator": "Effective users, roles, enabled states and credential records must be unchanged; the configuration manager checks and applies atomically.",
+          "administrator": "Credential-changing rollback permitted subject to configuration invariants."
+        }
+      }
+    },
     "/configuration": {
       "get": {
         "operationId": "getConfiguration",
@@ -410,101 +628,33 @@
         "description": "Administrator-only, audited and atomic against If-Match. Existing credential authority is preserved; bootstrap, management_users and publication metadata are not writable. Native validation, warm compensation and cold restart-required rejection apply to the complete candidate. Changes to screening may permit previously denied traffic."
       }
     },
-    "/configuration/versions": {
+    "/configuration/global": {
       "get": {
-        "operationId": "listConfigurationVersions",
-        "summary": "List retained configuration versions",
+        "operationId": "getGlobalConfiguration",
+        "summary": "Read Diameter global configuration",
         "x-required-role": "viewer",
-        "security": [{"BearerToken": []}, {}],
-        "responses": {
-          "200": {
-            "description": "Version metadata",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Versions"
-                }
-              }
-            }
+        "security": [
+          {
+            "BearerToken": []
           },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "400": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "401": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "403": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "404": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "409": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "412": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "413": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "422": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "428": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "503": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "504": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
+          {}
+        ],
         "x-audit-required": false,
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/Limit"
-          },
-          {
-            "$ref": "#/components/parameters/Cursor"
-          }
-        ]
-      }
-    },
-    "/configuration/versions/{version}": {
-      "parameters": [
-        {
-          "name": "version",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "type": "integer",
-            "minimum": 1
-          }
-        }
-      ],
-      "get": {
-        "operationId": "getConfigurationVersion",
-        "summary": "View a retained configuration version",
-        "x-required-role": "viewer",
-        "security": [{"BearerToken": []}, {}],
         "responses": {
           "200": {
-            "description": "Version contents with secrets redacted",
+            "description": "Resource",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VersionView"
+                  "$ref": "#/components/schemas/DiameterGlobal"
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ConfigurationVersion"
+              }
             }
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
           },
           "400": {
             "$ref": "#/components/responses/Problem"
@@ -521,7 +671,53 @@
           "409": {
             "$ref": "#/components/responses/Problem"
           },
-          "412": {
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "504": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-cli-available": false
+      },
+      "put": {
+        "operationId": "replaceGlobalConfiguration",
+        "summary": "Replace Diameter global configuration",
+        "x-required-role": "administrator",
+        "x-audit-required": true,
+        "responses": {
+          "200": {
+            "description": "Configuration change result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
             "$ref": "#/components/responses/Problem"
           },
           "413": {
@@ -530,24 +726,22 @@
           "422": {
             "$ref": "#/components/responses/Problem"
           },
-          "428": {
-            "$ref": "#/components/responses/Problem"
-          },
           "503": {
             "$ref": "#/components/responses/Problem"
           },
           "504": {
             "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem"
           }
         },
-        "x-audit-required": false
-      }
-    },
-    "/configuration/rollback": {
-      "post": {
-        "operationId": "rollbackConfiguration",
-        "summary": "Roll back through the configuration manager as a new configuration version",
-        "x-required-role": "operator",
         "parameters": [
           {
             "$ref": "#/components/parameters/IfMatch"
@@ -558,24 +752,22 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "required": [
-                  "version"
-                ],
-                "properties": {
-                  "version": {
-                    "type": "integer",
-                    "minimum": 1
-                  }
-                },
-                "additionalProperties": false
+                "$ref": "#/components/schemas/DiameterGlobal"
               }
             }
           }
         },
+        "description": "Administrator-only, audited and atomic against If-Match. Global changes require every current and resulting peer disabled and a proven empty transport, connection and request inventory. A peers_not_disabled conflict reports the distinct enabled peer IDs from both configurations in enabled_peers.",
+        "x-cli-available": false
+      },
+      "patch": {
+        "operationId": "patchGlobalConfiguration",
+        "summary": "Merge patch Diameter global configuration",
+        "x-required-role": "administrator",
+        "x-audit-required": true,
         "responses": {
           "200": {
-            "description": "Configuration rollback result and new version",
+            "description": "Configuration change result",
             "content": {
               "application/json": {
                 "schema": {
@@ -583,9 +775,6 @@
                 }
               }
             }
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
           },
           "400": {
             "$ref": "#/components/responses/Problem"
@@ -602,16 +791,10 @@
           "409": {
             "$ref": "#/components/responses/Problem"
           },
-          "412": {
-            "$ref": "#/components/responses/Problem"
-          },
           "413": {
             "$ref": "#/components/responses/Problem"
           },
           "422": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "428": {
             "$ref": "#/components/responses/Problem"
           },
           "503": {
@@ -619,13 +802,37 @@
           },
           "504": {
             "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem"
           }
         },
-        "x-audit-required": true,
-        "x-role-policy": {
-          "operator": "Effective users, roles, enabled states and credential records must be unchanged; the configuration manager checks and applies atomically.",
-          "administrator": "Credential-changing rollback permitted subject to configuration invariants."
-        }
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/merge-patch+json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiameterGlobalMergePatch"
+              }
+            }
+          }
+        },
+        "description": "Administrator-only, audited and atomic against If-Match. Global changes require every current and resulting peer disabled and a proven empty transport, connection and request inventory. A peers_not_disabled conflict reports the distinct enabled peer IDs from both configurations in enabled_peers.",
+        "x-cli-available": false
       }
     },
     "/peers/status": {
@@ -5122,6 +5329,43 @@
         "required": [],
         "additionalProperties": false
       },
+      "DiameterGlobalMergePatch": {
+        "type": "object",
+        "description": "RFC 7396 JSON Merge Patch of Diameter global settings. Null removes a member; required members cannot be removed. Native validation applies to the complete result.",
+        "properties": {
+          "capx_timeout_ms": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "dpa_timeout_ms": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "listen_address": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "listen_port": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "origin_host": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "origin_realm": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "sctp_listeners": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "tc_ms": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "tw_ms": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "vendor_id": {
+            "$ref": "#/components/schemas/JsonValue"
+          }
+        },
+        "additionalProperties": false
+      },
       "DiameterGlobal": {
         "type": "object",
         "description": "Authoritative Diameter-wide settings stored in diameter.json. All ten members are required when supplying this object. Changes recreate quiescent Diameter services before publication and are compensated on failure. RFC 6733 section 5.3 capabilities are renegotiated when disabled peers are subsequently enabled. Unknown keys and obsolete sys.config copies are rejected.",
@@ -6175,6 +6419,12 @@
           },
           "restart_required": {
             "type": "boolean"
+          },
+          "enabled_peers": {
+            "type": "array",
+            "description": "Distinct enabled peer IDs in the current or candidate configuration when a global change is rejected. Subject to the total response byte limit; oversized diagnostics return an explicit failure, not a truncated list.",
+            "uniqueItems": true,
+            "items": {"type": "string"}
           },
           "reasons": {
             "type": "array",

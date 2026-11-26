@@ -446,6 +446,9 @@ management_operations() ->
         <<"listKeyMetadata">>,
         <<"rotateKey">>,
         <<"listAuditHistory">>,
+        <<"getGlobalConfiguration">>,
+        <<"replaceGlobalConfiguration">>,
+        <<"patchGlobalConfiguration">>,
         unknown_operation
     ].
 

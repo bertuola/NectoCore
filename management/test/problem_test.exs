@@ -223,6 +223,38 @@ defmodule OpenDSC.Management.ProblemTest do
     refute log =~ "private-reason-marker"
   end
 
+  test "global conflict projects only valid enabled peer IDs and never truncates them" do
+    response = global_rejection(["a", "b"], "private-payload")
+    assert response.status == 409
+    assert JSON.decode!(response.resp_body)["enabled_peers"] == ["a", "b"]
+    refute response.resp_body =~ "private-payload"
+
+    capture_log(fn ->
+      invalid = global_rejection(["a", 123], "private-payload")
+      assert invalid.status == 500
+      refute invalid.resp_body =~ "private-payload"
+
+      oversized = global_rejection([String.duplicate("x", 1_100_000)], "private-payload")
+      assert oversized.status == 502
+      refute Map.has_key?(JSON.decode!(oversized.resp_body), "enabled_peers")
+    end)
+  end
+
+  defp global_rejection(peers, payload) do
+    Plug.Test.conn(:put, "/v1/configuration/global")
+    |> Problem.from_core(
+      {:error,
+       %{
+         outcome: :rejected,
+         version: 5,
+         phase: :preparing,
+         reasons: [
+           %{field: :global, reason: :peers_not_disabled, enabled_peers: peers, payload: payload}
+         ]
+       }}
+    )
+  end
+
   property "arbitrary binary reason values cannot masquerade as core-owned diagnostic labels" do
     check all(bytes <- binary(max_length: 128), max_runs: 200) do
       log =

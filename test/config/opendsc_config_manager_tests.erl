@@ -77,11 +77,27 @@ global_changes_require_current_and_resulting_peers_disabled_test() ->
                     <<"peers">> => [Peer#{<<"enabled">> => RequestedEnabled}]
                 },
                 ?assertMatch(
-                    {error, #{reasons := [#{field := global, reason := peers_not_disabled}]}},
+                    {error, #{
+                        reasons := [
+                            #{
+                                field := global,
+                                reason := peers_not_disabled,
+                                enabled_peers := [<<"out">>]
+                            }
+                        ]
+                    }},
                     command_error(opendsc_config:command(Token, {apply, 1, Candidate}))
                 ),
                 ?assertMatch(
-                    {error, #{reasons := [#{field := global, reason := peers_not_disabled}]}},
+                    {error, #{
+                        reasons := [
+                            #{
+                                field := global,
+                                reason := peers_not_disabled,
+                                enabled_peers := [<<"out">>]
+                            }
+                        ]
+                    }},
                     command_error(
                         opendsc_config:command(
                             Token,
@@ -98,6 +114,37 @@ global_changes_require_current_and_resulting_peers_disabled_test() ->
         end,
         [{true, false}, {false, true}, {true, true}]
     ).
+
+global_rejection_reports_distinct_current_and_candidate_enabled_peers_test() ->
+    Peer = identity_peer(<<"new-dra.example.net">>),
+    ActiveOnly = Peer#{<<"id">> => <<"active">>, <<"diameter_host">> => <<"active.example.net">>},
+    CandidateOnly = Peer#{
+        <<"id">> => <<"candidate">>, <<"diameter_host">> => <<"candidate.example.net">>
+    },
+    Document = (backup_document())#{
+        <<"global">> => diameter_global(), <<"peers">> => [Peer, ActiveOnly]
+    },
+    with_audited_manager(Document, fun(Fixture, Token, Seed) ->
+        Before = file_bytes(maps:get(diameter_file, Fixture)),
+        Candidate = Seed#{
+            <<"global">> => (diameter_global())#{<<"vendor_id">> => 0},
+            <<"peers">> => [Peer, CandidateOnly]
+        },
+        ?assertMatch(
+            {error, #{
+                reasons := [
+                    #{
+                        field := global,
+                        reason := peers_not_disabled,
+                        enabled_peers := [<<"active">>, <<"candidate">>, <<"out">>]
+                    }
+                ]
+            }},
+            command_error(opendsc_config:command(Token, {apply, 1, Candidate}))
+        ),
+        ?assertMatch({ok, #{version := 1}}, opendsc_config:snapshot()),
+        ?assertEqual(Before, file_bytes(maps:get(diameter_file, Fixture)))
+    end).
 
 omitted_runtime_globals_are_preserved_but_cannot_be_cleared_test() ->
     with_audited_manager(

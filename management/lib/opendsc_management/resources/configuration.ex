@@ -40,6 +40,54 @@ defmodule OpenDSC.Management.Resources.Configuration do
     )
   end
 
+  @doc "Read Diameter global settings with the source configuration version."
+  def global(conn, options \\ []) do
+    provider = Keyword.get(options, :provider, Core.Erlang)
+
+    Router.request(
+      conn,
+      "getGlobalConfiguration",
+      fn _, _, _ ->
+        with :ok <- no_query(conn.query_string), do: Config.read(:global, provider)
+      end,
+      fn {:ok, %{version: version, fields: %{"global" => global}}}, _ ->
+        {:versioned, version, global}
+      end,
+      options
+    )
+  end
+
+  @doc "Replace or merge-patch Diameter global settings using the native audited command."
+  def write_global(conn, mode, options \\ []) do
+    {name, action, command, body} =
+      case mode do
+        :replace ->
+          {"replaceGlobalConfiguration", :replace_global_configuration, :replace, :json}
+
+        :patch ->
+          {"patchGlobalConfiguration", :patch_global_configuration, :patch_configuration,
+           :merge_patch}
+      end
+
+    provider = Keyword.get(options, :provider, Core.Erlang)
+
+    Router.request(
+      conn,
+      name,
+      fn _, version, global ->
+        request =
+          case no_query(conn.query_string) do
+            :ok -> {:update, version, {:audit, action, {command, %{"global" => global}}}}
+            _ -> :invalid_request
+          end
+
+        Auth.configuration_command_from_conn(conn, request, provider)
+      end,
+      &change/2,
+      options |> Keyword.put(:body, body) |> Keyword.put(:native_command, true)
+    )
+  end
+
   @doc "Replace, apply or merge-patch operational configuration through native audited commands."
   def write_operational(conn, mode, options \\ []) do
     {name, action, command, body} =

@@ -41,11 +41,12 @@ defmodule OpenDSC.Management.Operations do
     getLiveness getReadiness getRoutes getRoute getScreeningPolicies
     listScreeningPartners getScreeningPartner getBackendBinding listScreeningRoles getScreeningRole
     getTopologyHidingPolicies getBackendBindings listConfigurationVersions
-    getConfigurationVersion listActiveAlarms listAlarmHistory listBackups getBackup getMetrics
+    getConfigurationVersion getGlobalConfiguration listActiveAlarms listAlarmHistory listBackups getBackup getMetrics
   )
   @operator ~w(rollbackConfiguration acknowledgeAlarm startCapture stopCapture)
   @administrator ~w(
     replacePeerConfiguration replaceConfiguration applyConfiguration patchConfiguration
+    replaceGlobalConfiguration patchGlobalConfiguration
     createPeerConfiguration patchPeerConfiguration removePeer replaceRoutes
     addRoute updateRoute removeRoute migrateRouteIds clearRoutes replaceScreeningPolicies
     clearScreeningPolicies clearBackendBindings addScreeningPartner updateScreeningPartner
@@ -58,6 +59,7 @@ defmodule OpenDSC.Management.Operations do
   )
   @versioned ~w(
     replacePeerConfiguration replaceConfiguration applyConfiguration patchConfiguration
+    replaceGlobalConfiguration patchGlobalConfiguration
     createPeerConfiguration patchPeerConfiguration removePeer replaceRoutes
     addRoute updateRoute removeRoute migrateRouteIds clearRoutes replaceScreeningPolicies
     clearScreeningPolicies clearBackendBindings addScreeningPartner updateScreeningPartner

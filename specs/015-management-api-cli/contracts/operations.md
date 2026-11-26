@@ -49,6 +49,9 @@ the complete TLS/RBAC/durable-audit foundation is validated.
 | replaceConfiguration | PUT `/configuration` | `config replace` | administrator | Complete operational replacement preserving credential authority | yes | yes |
 | applyConfiguration | POST `/configuration` | `config apply` | administrator | Apply complete operational configuration as a new version | yes | yes |
 | patchConfiguration | PATCH `/configuration` | `config patch` | administrator | RFC 7396 merge patch inside the native manager | yes | yes |
+| getGlobalConfiguration | GET `/configuration/global` | unavailable | viewer | Diameter global settings and source-version ETag | no | no |
+| replaceGlobalConfiguration | PUT `/configuration/global` | unavailable | administrator | Complete Diameter global replacement | yes | yes |
+| patchGlobalConfiguration | PATCH `/configuration/global` | unavailable | administrator | RFC 7396 merge patch of Diameter global settings | yes | yes |
 | createPeerConfiguration | POST `/peers/configuration/{peer_id}` | `peers create PEER_ID` | administrator | Create only; matching body ID, absent peer and explicit disabled state required | yes | yes |
 | patchPeerConfiguration | PATCH `/peers/configuration/{peer_id}` | `peers patch-one PEER_ID`, `peers update PEER_ID`, `peers enable`, `peers disable` | administrator | Native RFC 7396 patch; current peer disabled, except a state-only disabling patch of an enabled peer | yes | yes |
 | removePeer | DELETE `/peers/configuration/{peer_id}` | `peers remove` | administrator | Manager-atomic version and disabled-state checks before removal | yes | yes |

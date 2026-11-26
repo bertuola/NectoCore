@@ -31,6 +31,7 @@ defmodule OpenDSC.Management.Configuration do
   alias OpenDSC.Management.{Auth, Core, Input}
 
   @fields %{
+    global: ~w(global),
     peers: ~w(peers),
     partners: ~w(partners),
     roles: ~w(roles),
@@ -387,8 +388,8 @@ defmodule OpenDSC.Management.Configuration do
         "default_route" ->
           not Map.has_key?(document, "default_route") or is_map(document["default_route"])
 
-        "topology_hiding" ->
-          is_map(document["topology_hiding"])
+        key when key in ["global", "topology_hiding"] ->
+          is_map(document[key])
 
         key ->
           is_list(document[key])

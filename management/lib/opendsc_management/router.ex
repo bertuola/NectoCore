@@ -193,6 +193,18 @@ defmodule OpenDSC.Management.Router do
     Configuration.write_operational(conn, :patch, provider: conn.private.management_provider)
   end
 
+  get "/v1/configuration/global" do
+    Configuration.global(conn, provider: conn.private.management_provider)
+  end
+
+  put "/v1/configuration/global" do
+    Configuration.write_global(conn, :replace, provider: conn.private.management_provider)
+  end
+
+  patch "/v1/configuration/global" do
+    Configuration.write_global(conn, :patch, provider: conn.private.management_provider)
+  end
+
   get "/v1/routes" do
     Routes.show(conn, provider: conn.private.management_provider)
   end

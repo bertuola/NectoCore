@@ -743,6 +743,88 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
 
   @tag :global_configuration
   @tag :timer_peer
+  test "global resource reads and writes report enabled peers atomically",
+       %{token: token, version: version, primary: primary} do
+    before = request(:get, "/v1/configuration", token)
+    global = JSON.decode!(before.resp_body)["global"]
+    response = request(:get, "/v1/configuration/global", token)
+    assert response.status == 200
+    assert JSON.decode!(response.resp_body) == global
+    assert get_resp_header(response, "etag") == [~s("#{version}")]
+    bytes = File.read!(primary)
+
+    for {method, body} <- [
+          {:put, Map.put(global, "vendor_id", 0)},
+          {:patch, %{"vendor_id" => 0}}
+        ] do
+      rejected = request(method, "/v1/configuration/global", token, body, version)
+      assert rejected.status == 409, rejected.resp_body
+      assert JSON.decode!(rejected.resp_body)["enabled_peers"] == ["out"]
+      assert File.read!(primary) == bytes
+      assert request(:get, "/v1/configuration/global", token).resp_body == response.resp_body
+      assert_received {:journal, "audit.intent", _}
+      assert_received {:journal, "audit.outcome", _}
+      assert request(method, "/v1/configuration/global", token, body, version + 1).status == 412
+    end
+  end
+
+  @tag :global_configuration
+  @tag :disabled_peer
+  test "global resource accepts audited replacements and patches and validates requests",
+       %{token: token, version: version} do
+    global =
+      request(:get, "/v1/configuration/global", token) |> Map.fetch!(:resp_body) |> JSON.decode!()
+
+    for {method, body, expected, operation} <- [
+          {:put, global, version, "replaceGlobalConfiguration"},
+          {:patch, %{"vendor_id" => global["vendor_id"]}, version + 1, "patchGlobalConfiguration"}
+        ] do
+      reply = request(method, "/v1/configuration/global", token, body, expected)
+      assert reply.status == 200, reply.resp_body
+      assert_received {:audit_observed, "audit.intent", ^operation, _}
+      assert_received {:audit_observed, "audit.outcome", ^operation, _}
+      assert request(method, "/v1/configuration/global", token, body, expected).status == 412
+    end
+
+    for {method, body} <- [
+          {:put, Map.delete(global, "vendor_id")},
+          {:patch, %{"vendor_id" => nil}},
+          {:patch, %{"unknown" => 1}}
+        ] do
+      response = request(method, "/v1/configuration/global", token, body, version + 2)
+      assert response.status == 422, response.resp_body
+    end
+
+    assert request(:put, "/v1/configuration/global", token, global).status == 428
+
+    bad_media =
+      conn(:patch, "https://localhost/v1/configuration/global", JSON.encode!(%{"vendor_id" => 1}))
+      |> put_req_header("authorization", "Bearer " <> token)
+      |> put_req_header("content-type", "application/json")
+      |> put_req_header("if-match", ~s("#{version + 2}"))
+      |> Router.call(Router.init(provider: Provider))
+
+    assert bad_media.status == 415
+    assert JSON.decode!(request(:get, "/v1/configuration/global", token).resp_body) == global
+
+    viewer =
+      request(
+        :post,
+        "/v1/tokens",
+        token,
+        %{"user_id" => "viewer", "role" => "viewer"},
+        version + 2
+      )
+      |> then(&JSON.decode!(&1.resp_body))
+
+    assert request(:get, "/v1/configuration/global", viewer["token"]).status == 200
+
+    assert request(:patch, "/v1/configuration/global", viewer["token"], %{}, viewer["version"]).status ==
+             403
+  end
+
+  @tag :global_configuration
+  @tag :timer_peer
   test "Diameter globals are preserved and audited changes conflict while peers are enabled",
        %{token: token, version: version, primary: primary} do
     before = request(:get, "/v1/configuration", token)
@@ -757,6 +839,7 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
         ] do
       response = request(method, "/v1/configuration", token, body, version)
       assert response.status == 409, response.resp_body
+      assert JSON.decode!(response.resp_body)["enabled_peers"] == ["out"]
       assert File.read!(primary) == bytes
       assert request(:get, "/v1/configuration", token).resp_body == before.resp_body
       assert_received {:journal, "audit.intent", _}

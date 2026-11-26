@@ -51,8 +51,8 @@ defmodule OpenDSC.Management.OpenAPITest do
 
     assert length(inventory_ids) == length(Enum.uniq(inventory_ids))
     assert length(contract_ids) == length(Enum.uniq(contract_ids))
-    assert length(inventory_ids) == 68
-    assert length(contract_ids) == 69
+    assert length(inventory_ids) == 71
+    assert length(contract_ids) == 72
     assert Enum.sort(Enum.reject(contract_ids, &(&1 == "getMetrics"))) == Enum.sort(inventory_ids)
     assert File.read!(@canonical) == File.read!(@contract)
     assert File.read!(@canonical) == File.read!(@published)
@@ -378,7 +378,7 @@ defmodule OpenDSC.Management.OpenAPITest do
           end
 
         media =
-          if operation["operationId"] in ~w(patchConfiguration patchPeerConfiguration),
+          if operation["operationId"] in ~w(patchConfiguration patchPeerConfiguration patchGlobalConfiguration),
             do: "application/merge-patch+json",
             else: "application/json"
 
