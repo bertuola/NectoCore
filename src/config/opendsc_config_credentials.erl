@@ -20,7 +20,8 @@ diagnostics. Raw 256-bit secrets exist only at generation and verification.
 Introduced in 0.1.0. F15 addition.
 """.
 
--export([decode/1, valid/1, authenticate/2, actor/2, mutate/2, view/1]).
+-include_lib("kernel/include/file.hrl").
+-export([decode/1, valid/1, authenticate/2, actor/2, mutate/2, view/1, read_token_file/1]).
 -export_type([role/0, user/0, actor/0]).
 
 -doc "Management authorization role, distinct from Diameter application roles.".
@@ -40,6 +41,79 @@ Introduced in 0.1.0. F15 addition.
 }.
 -doc "Trusted in-process identity; authority is resolved again for each mutation.".
 -type actor() :: #{user_id := binary(), token_id := binary(), role := role()}.
+
+-doc "Read a bounded 43-byte bearer token (optional trailing LF) from an owned mode-0600 single-link regular file, verifying descriptor/path identities. Errors never contain paths or credentials. Introduced in 0.1.0.".
+-spec read_token_file(file:filename_all()) -> {ok, binary()} | {error, invalid_credentials}.
+read_token_file(Path) when is_list(Path); is_binary(Path) ->
+    case {file:read_file_info("/proc/self"), file:read_link_info(Path)} of
+        {{ok, #file_info{uid = Uid}}, {ok, Before}} ->
+            case protected_token_file(Before, Uid) of
+                true -> open_token_file(Path, Before, Uid);
+                false -> {error, invalid_credentials}
+            end;
+        _ ->
+            {error, invalid_credentials}
+    end;
+read_token_file(_) ->
+    {error, invalid_credentials}.
+
+open_token_file(Path, Before, Uid) ->
+    case file:open(Path, [read, raw, binary]) of
+        {ok, File} ->
+            Result = read_token_descriptor(File, Path, Before, Uid),
+            case file:close(File) of
+                ok -> Result;
+                {error, _} -> {error, invalid_credentials}
+            end;
+        {error, _} ->
+            {error, invalid_credentials}
+    end.
+
+read_token_descriptor(File, Path, Before, Uid) ->
+    case file:read_file_info(File) of
+        {ok, Opened} when Opened =:= Before ->
+            case {file:read(File, 45), file:read_file_info(File), file:read_link_info(Path)} of
+                {{ok, Bytes}, {ok, After}, {ok, Named}} ->
+                    Stable = Before#file_info{atime = undefined},
+                    case
+                        protected_token_file(After, Uid) andalso
+                            After#file_info{atime = undefined} =:= Stable andalso
+                            Named#file_info{atime = undefined} =:= Stable
+                    of
+                        true -> token_bytes(Bytes);
+                        false -> {error, invalid_credentials}
+                    end;
+                _ ->
+                    {error, invalid_credentials}
+            end;
+        _ ->
+            {error, invalid_credentials}
+    end.
+
+protected_token_file(
+    #file_info{type = regular, uid = Uid, mode = Mode, links = 1, size = Size}, Uid
+) ->
+    Mode band 8#7777 =:= 8#600 andalso (Size =:= 43 orelse Size =:= 44);
+protected_token_file(_, _) ->
+    false.
+
+token_bytes(<<Token:43/binary, "\n">>) ->
+    token_bytes(Token);
+token_bytes(Token) when byte_size(Token) =:= 43 ->
+    case
+        lists:all(
+            fun(C) ->
+                (C >= $A andalso C =< $Z) orelse (C >= $a andalso C =< $z) orelse
+                    (C >= $0 andalso C =< $9) orelse C =:= $- orelse C =:= $_
+            end,
+            binary_to_list(Token)
+        )
+    of
+        true -> {ok, Token};
+        false -> {error, invalid_credentials}
+    end;
+token_bytes(_) ->
+    {error, invalid_credentials}.
 
 -doc "Validate JSON-keyed records; errors contain bounded categories, never supplied values. Introduced in 0.1.0.".
 -spec decode(term()) -> {ok, [user()]} | {error, atom()}.

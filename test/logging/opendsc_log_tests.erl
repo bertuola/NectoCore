@@ -142,8 +142,8 @@ event_levels_test() ->
     ),
     Events = [
         {<<"config.bootstrap_invalid">>, error},
-        {<<"config.peers_file_invalid">>, error},
-        {<<"config.peers_file_read_failed">>, error},
+        {<<"config.diameter_file_invalid">>, error},
+        {<<"config.diameter_file_read_failed">>, error},
         {<<"diameter.integration.error">>, error},
         {<<"diameter.peer.connect_failed">>, warning},
         {<<"diameter.peer.capx_timeout">>, warning},
@@ -231,7 +231,7 @@ context_contract_test() ->
         command_code => 316,
         application_id => 16777251,
         result_code => 3002,
-        path => <<"peers.json">>,
+        path => <<"diameter.json">>,
         loaded => 1,
         skipped => 2,
         index => 3,
@@ -258,7 +258,7 @@ context_contract_test() ->
     ?assertEqual(10, maps:get(<<"uptime_ms">>, Connection)),
     Ts = maps:get(<<"ts">>, Json),
     ?assertEqual(<<"1970-01-01T00:00:00.000042Z">>, Ts),
-    Empty = opendsc_log:event(<<"config.peers_file_read_failed">>, #{}),
+    Empty = opendsc_log:event(<<"config.diameter_file_read_failed">>, #{}),
     lists:foreach(
         fun(K) -> ?assertEqual(null, maps:get(K, maps:get(peer, Empty))) end,
         maps:keys(maps:get(peer, Empty))

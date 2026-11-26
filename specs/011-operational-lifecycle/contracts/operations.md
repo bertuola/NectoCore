@@ -102,7 +102,7 @@ dependency.
 
 The CLI is built with the exact Elixir 1.20.5 OTP 29 toolchain as an escript
 with Elixir embedded, then copied into the release `bin` directory by the
-Linux release build hook. Its optional `--bootstrap-file`, `--peers-file`,
+Linux release build hook. Its optional `--bootstrap-file`, `--diameter-file`,
 `--config-state-dir`, `--release-root`, and repeatable
 `--external ARCHIVE_PATH=LOCAL_PATH` options support explicit local
 configuration and external-file mappings. The key contents are never read by

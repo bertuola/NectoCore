@@ -52,9 +52,9 @@ architecture.
 
 ## Runtime configuration
 
-The release includes `config/sys.config` and `config/peers.json`. Set
-`origin_host`, `origin_realm`, `listen_address`, and `peers_file` before
-starting the application. Retain the loopback listener for local testing.
+The release includes `config/sys.config` and `config/diameter.json`. Set
+JSON `global` identity/address/timer fields and the `sys.config` `diameter_file`
+path before starting. Use loopback addresses for local testing.
 Peers are read only at startup. See [configuration](configuration.md) for
 every setting, peer-file property, validation rule, and failure effect.
 

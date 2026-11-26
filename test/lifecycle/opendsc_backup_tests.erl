@@ -29,6 +29,349 @@ offline_snapshot_reads_one_durable_generation_test() ->
         )
     end).
 
+offline_global_migration_preserves_sources_and_prepares_verified_state_test() ->
+    with_global_migration(fun(Options, Global) ->
+        {ok, Original} = opendsc_backup:offline_snapshot(Options),
+        {ok, #{
+            version := 2,
+            bootstrap_file := Bootstrap,
+            diameter_file := Primary,
+            config_state_dir := State
+        }} = migrate_globals(Options),
+        ?assertEqual({ok, Original}, opendsc_backup:offline_snapshot(Options)),
+        {ok, Store} = opendsc_config_store:prepare_read_only(Options#{
+            diameter_file => Primary, config_state_dir => State
+        }),
+        {ok, Document, History} = opendsc_config_store:load_primary(Store),
+        ?assertEqual(Global, maps:get(<<"global">>, Document)),
+        ?assertEqual([2, 1], [maps:get(<<"version">>, D) || D <- History]),
+        ?assertEqual(ok, opendsc_config_store:verify(Document, stored)),
+        ?assertEqual(
+            maps:get(last_known_good, Original),
+            read_private(filename:join(State, "last-known-good.json"))
+        ),
+        {ok, [Applications]} = file:consult(Bootstrap),
+        Environment = maps:from_list(proplists:get_value(opendsc, Applications)),
+        ?assertEqual(
+            [],
+            maps:keys(Environment) --
+                maps:keys(
+                    maps:without(
+                        opendsc_config_schema:global_settings(), Environment
+                    )
+                )
+        ),
+        ?assertEqual(Primary, maps:get(diameter_file, Environment)),
+        ?assertEqual(State, maps:get(config_state_dir, Environment)),
+        ?assertMatch(
+            {ok, _},
+            opendsc_config:prepare_bootstrap(
+                Environment, Store#{bootstrap_environment => Environment}
+            )
+        ),
+        ?assertMatch({error, _}, migrate_globals(Options))
+    end).
+
+offline_global_migration_keeps_orphan_versions_and_audit_high_water_test() ->
+    with_global_migration(fun(Options, _Global) ->
+        {ok, Store} = opendsc_config_store:prepare_read_only(Options),
+        {ok, One} = opendsc_config_store:load_version(Store, 1),
+        {ok, Operational, _} = opendsc_config_schema:decode(One, #{source => stored}),
+        {ok, Four} = opendsc_config_store:document(4, Operational),
+        FourBytes = opendsc_config_store:canonical(Four),
+        State = maps:get(config_state_dir, Options),
+        ok = write_private(filename:join([State, "versions", "4.json"]), FourBytes),
+        Release = maps:get(release_root, Options),
+        {ok, 0, Sequence} = opendsc_config_store:open_audit_sequence(State, Release, 0),
+        lists:foldl(
+            fun(N, S) ->
+                {ok, Next} = opendsc_config_store:reserve_audit_sequence(S, N),
+                Next
+            end,
+            Sequence,
+            [1, 2, 3]
+        ),
+        {ok, #{version := 5, config_state_dir := NewState}} =
+            migrate_globals(Options),
+        ?assertEqual(FourBytes, read_private(filename:join([NewState, "versions", "4.json"]))),
+        ?assertMatch({ok, 5, _}, opendsc_config_store:open_audit_sequence(NewState, Release, 5)),
+        ?assertMatch({ok, 5, _}, opendsc_config_store:open_audit_sequence(State, Release, 5))
+    end).
+
+offline_global_migration_rejects_bad_globals_without_creating_output_test() ->
+    with_global_migration(fun(Options, Global) ->
+        Bad = maps:remove(<<"vendor_id">>, Global),
+        ok = file:write_file(maps:get(global_file, Options), json:encode(Bad)),
+        {ok, Before} = opendsc_backup:offline_snapshot(Options),
+        ?assertMatch({error, _}, migrate_globals(Options)),
+        ?assertNot(filelib:is_dir(maps:get(output, Options))),
+        ?assertEqual({ok, Before}, opendsc_backup:offline_snapshot(Options))
+    end).
+
+offline_global_migration_rejects_incomplete_options_and_malformed_bootstrap_test() ->
+    ?assertEqual({error, invalid_options}, migrate_globals(#{})),
+    with_global_migration(fun(Options, _Global) ->
+        ?assertEqual(
+            {error, invalid_options},
+            migrate_globals(maps:remove(diameter_file, Options))
+        ),
+        ?assertEqual(
+            {error, invalid_options},
+            migrate_globals(Options#{output => 42})
+        ),
+        lists:foreach(
+            fun(Path) ->
+                ?assertEqual(
+                    {error, invalid_options},
+                    migrate_globals(Options#{global_file => Path})
+                )
+            end,
+            [[bad], <<255>>, <<"bad", 0, "path">>]
+        ),
+        ok = file:write_file(maps:get(bootstrap_file, Options), <<"[invalid_application].">>),
+        ?assertEqual({error, invalid_bootstrap}, migrate_globals(Options)),
+        ?assertNot(filelib:is_dir(maps:get(output, Options)))
+    end).
+
+offline_global_migration_requires_authenticated_audit_before_output_test() ->
+    with_global_migration(fun(Options, _Global) ->
+        ?assertEqual({error, audit_unavailable}, opendsc_config_migration:prepare(Options)),
+        Parent = self(),
+        Output = maps:get(output, Options),
+        Write = fun(Name, Fields, _) ->
+            case Name of
+                <<"audit.intent">> -> ?assertNot(filelib:is_dir(Output));
+                <<"audit.outcome">> -> ?assert(filelib:is_dir(Output))
+            end,
+            Parent ! {migration_audit, Name, Fields},
+            ok
+        end,
+        {ok, #{operation_id := Id, config_state_dir := NewState}} =
+            migrate_globals(Options, Write),
+        receive
+            {migration_audit, <<"audit.intent">>, Intent} ->
+                ?assertMatch(
+                    #{
+                        operation_id := Id,
+                        actor_id := <<"migration-admin">>,
+                        actor_role := administrator,
+                        operation := <<"migrateDiameterGlobals">>,
+                        source := <<"local">>,
+                        target := <<"configuration">>,
+                        sequence := 1
+                    },
+                    Intent
+                )
+        after 1000 -> ?assert(false)
+        end,
+        receive
+            {migration_audit, <<"audit.outcome">>, Outcome} ->
+                ?assertMatch(#{operation_id := Id, result := success, sequence := 2}, Outcome)
+        after 1000 -> ?assert(false)
+        end,
+        ?assertMatch(
+            {ok, 2, _},
+            opendsc_config_store:open_audit_sequence(
+                NewState, maps:get(release_root, Options), 2
+            )
+        ),
+        ?assertEqual(undefined, persistent_term:get({opendsc, config}, undefined)),
+        ?assertEqual(undefined, whereis(opendsc_config)),
+        ?assertEqual(undefined, whereis(opendsc_service))
+    end).
+
+offline_global_migration_denial_and_audit_failure_leave_no_output_test() ->
+    with_global_migration(fun(Options, _Global) ->
+        {ok, Before} = opendsc_backup:offline_snapshot(Options),
+        ?assertMatch({error, _}, migrate_globals(Options#{token => <<"invalid">>})),
+        ?assertNot(filelib:is_dir(maps:get(output, Options))),
+        ?assertMatch(
+            {error, _},
+            migrate_globals(Options, fun(_, _, _) -> {error, audit_failure} end)
+        ),
+        ?assertNot(filelib:is_dir(maps:get(output, Options))),
+        ?assertEqual({ok, Before}, opendsc_backup:offline_snapshot(Options))
+    end).
+
+offline_global_migration_reports_uncertain_outcome_without_replay_test() ->
+    with_global_migration(fun(Options, _Global) ->
+        Write = fun
+            (<<"audit.intent">>, _, _) -> ok;
+            (<<"audit.outcome">>, _, _) -> {error, audit_failure}
+        end,
+        ?assertMatch(
+            {error, #{reason := uncertain, operation_id := _}},
+            migrate_globals(Options, Write)
+        ),
+        ?assert(filelib:is_dir(maps:get(output, Options))),
+        ?assertMatch({error, _}, migrate_globals(Options))
+    end).
+
+offline_global_migration_rejects_operator_and_changed_authority_test() ->
+    with_global_migration(fun(Options, _Global) ->
+        ?assertMatch(
+            {error, #{reason := authorization_denied}},
+            migrate_globals(Options#{token => maps:get(operator_token, Options)})
+        ),
+        ?assertNot(filelib:is_dir(maps:get(output, Options))),
+        Primary = maps:get(diameter_file, Options),
+        Original = read_private(Primary),
+        Write = fun(Name, _, _) ->
+            case Name of
+                <<"audit.intent">> -> file:write_file(Primary, <<"changed source">>);
+                <<"audit.outcome">> -> ok
+            end
+        end,
+        try
+            ?assertMatch({error, _}, migrate_globals(Options, Write)),
+            ?assertNot(filelib:is_dir(maps:get(output, Options)))
+        after
+            ok = file:write_file(Primary, Original)
+        end
+    end).
+
+offline_global_migration_reads_only_protected_token_files_test() ->
+    with_global_migration(fun(Options, _Global) ->
+        Path = filename:join(maps:get(directory, Options), "migration.token"),
+        Token = maps:get(token, Options),
+        ok = write_private(Path, <<Token/binary, "\n">>),
+        ?assertEqual({ok, Token}, opendsc_config_credentials:read_token_file(Path)),
+        ok = file:change_mode(Path, 8#644),
+        ?assertEqual(
+            {error, invalid_credentials}, opendsc_config_credentials:read_token_file(Path)
+        ),
+        ok = file:change_mode(Path, 8#600),
+        Link = Path ++ ".link",
+        ok = file:make_symlink(Path, Link),
+        ?assertEqual(
+            {error, invalid_credentials}, opendsc_config_credentials:read_token_file(Link)
+        ),
+        ok = file:write_file(Path, <<Token/binary, "\n\n">>),
+        ?assertEqual({error, invalid_credentials}, opendsc_config_credentials:read_token_file(Path))
+    end).
+
+offline_global_migration_rejects_duplicate_global_and_listener_members_test() ->
+    with_global_migration(fun(Options, Global) ->
+        {ok, Before} = opendsc_backup:offline_snapshot(Options),
+        Encoded = iolist_to_binary(json:encode(Global)),
+        <<"{", Members/binary>> = Encoded,
+        DuplicateGlobal = <<"{\"vendor_id\":1,", Members/binary>>,
+        DuplicateListener = binary:replace(
+            Encoded,
+            <<"\"sctp_listeners\":[]">>,
+            <<
+                "\"sctp_listeners\":[{\"addresses\":[\"127.0.0.1\"],"
+                "\"addresses\":[\"127.0.0.2\"]}]"
+            >>
+        ),
+        lists:foreach(
+            fun(Bytes) ->
+                ok = file:write_file(maps:get(global_file, Options), Bytes),
+                ?assertMatch({error, #{reason := duplicate_key}}, migrate_globals(Options)),
+                ?assertNot(filelib:is_dir(maps:get(output, Options))),
+                ?assertEqual({ok, Before}, opendsc_backup:offline_snapshot(Options))
+            end,
+            [DuplicateGlobal, DuplicateListener]
+        )
+    end).
+
+offline_global_migration_copies_verified_noncanonical_history_and_lkg_bytes_test() ->
+    with_global_migration(fun(Options, _Global) ->
+        SourceState = maps:get(config_state_dir, Options),
+        OnePath = filename:join([SourceState, "versions", "1.json"]),
+        LkgPath = filename:join(SourceState, "last-known-good.json"),
+        OneBytes = <<"\n ", (read_private(OnePath))/binary, "\t\n">>,
+        LkgBytes = <<"\t", (read_private(LkgPath))/binary, "\n\n">>,
+        ok = file:write_file(OnePath, OneBytes),
+        ok = file:write_file(LkgPath, LkgBytes),
+        {ok, Operational, _} = opendsc_config_schema:decode(OneBytes, #{source => stored}),
+        {ok, Orphan} = opendsc_config_store:document(7, Operational),
+        OrphanBytes = <<"\n\n", (opendsc_config_store:canonical(Orphan))/binary, " \n">>,
+        OrphanPath = filename:join([SourceState, "versions", "7.json"]),
+        ok = write_private(OrphanPath, OrphanBytes),
+        {ok, #{version := 8, config_state_dir := NewState}} = migrate_globals(Options),
+        lists:foreach(
+            fun({Source, Destination, Expected}) ->
+                ?assertEqual(Expected, read_private(Source)),
+                ?assertEqual(Expected, read_private(Destination))
+            end,
+            [
+                {OnePath, filename:join([NewState, "versions", "1.json"]), OneBytes},
+                {OrphanPath, filename:join([NewState, "versions", "7.json"]), OrphanBytes},
+                {LkgPath, filename:join(NewState, "last-known-good.json"), LkgBytes}
+            ]
+        )
+    end).
+
+migrate_globals(Options) ->
+    migrate_globals(Options, fun(_, _, _) -> ok end).
+
+migrate_globals(Options, Write) ->
+    opendsc_config_migration:prepare_test(
+        maps:get(token, Options, <<>>), maps:without([token, operator_token], Options), Write
+    ).
+
+with_global_migration(Fun) ->
+    opendsc_config_test_support:with_fixture("/tmp", fun(#{directory := Directory} = Fixture) ->
+        Release = code:lib_dir(opendsc),
+        Options0 = Fixture#{release_root => Release},
+        {ok, Users, #{token := Token}} = opendsc_config_credentials:mutate(
+            {create_token, <<"migration-admin">>, administrator}, []
+        ),
+        {ok, Authority, #{token := OperatorToken}} = opendsc_config_credentials:mutate(
+            {create_token, <<"migration-operator">>, operator}, Users
+        ),
+        {ok, Operational, _} = opendsc_config_schema:decode(
+            #{<<"schema_version">> => 1, <<"peers">> => []}, #{}
+        ),
+        prepare_operational_snapshot(Options0, Operational#{management_users => Authority}),
+        ok = opendsc_config_store:provision_audit_sequence(
+            maps:get(config_state_dir, Options0), Release
+        ),
+        Capture = filename:join(Directory, "captures"),
+        ok = file:make_dir(Capture),
+        ok = file:change_mode(Capture, 8#700),
+        Global = #{
+            <<"origin_host">> => <<"opendsc.example.net">>,
+            <<"origin_realm">> => <<"example.net">>,
+            <<"listen_address">> => <<"127.0.0.1">>,
+            <<"listen_port">> => 3868,
+            <<"sctp_listeners">> => [],
+            <<"vendor_id">> => 10415,
+            <<"tc_ms">> => 30000,
+            <<"tw_ms">> => 30000,
+            <<"capx_timeout_ms">> => 5000,
+            <<"dpa_timeout_ms">> => 2000
+        },
+        Environment = (opendsc_config_test_support:global_environment(Global))#{
+            diameter_file => maps:get(diameter_file, Fixture),
+            config_state_dir => maps:get(config_state_dir, Fixture),
+            capture_directory => Capture,
+            capture_storage_quota_bytes => 1048576
+        },
+        Bootstrap = filename:join(Directory, "sys.config"),
+        Globals = filename:join(Directory, "global.json"),
+        ok = write_private(
+            Bootstrap,
+            io_lib:format("~tp.~n", [
+                [
+                    {opendsc, maps:to_list(Environment)}, {opendsc_management, [{enabled, false}]}
+                ]
+            ])
+        ),
+        ok = write_private(Globals, json:encode(Global)),
+        Fun(
+            Options0#{
+                token => Token,
+                operator_token => OperatorToken,
+                bootstrap_file => Bootstrap,
+                global_file => Globals,
+                output => filename:join(Directory, "migrated")
+            },
+            Global
+        )
+    end).
+
 schema3_backup_rejects_without_modifying_configuration_test() ->
     opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
         Options = Fixture#{release_root => code:lib_dir(opendsc)},
@@ -51,13 +394,13 @@ schema3_backup_rejects_without_modifying_configuration_test() ->
         PrimaryBytes = opendsc_config_store:canonical(Primary),
         VersionBytes = opendsc_config_store:canonical(Versioned),
         LkgBytes = opendsc_config_store:canonical(Versioned),
-        ok = file:write_file(maps:get(peers_file, Fixture), PrimaryBytes),
+        ok = file:write_file(maps:get(diameter_file, Fixture), PrimaryBytes),
         Versions = filename:join([maps:get(config_state_dir, Fixture), "versions", "1.json"]),
         Lkg = maps:get(last_known_good, Fixture),
         ok = write_private(Versions, VersionBytes),
         ok = write_private(Lkg, LkgBytes),
         ?assertMatch({error, _}, opendsc_backup:offline_snapshot(Options)),
-        ?assertEqual(PrimaryBytes, read_private(maps:get(peers_file, Fixture))),
+        ?assertEqual(PrimaryBytes, read_private(maps:get(diameter_file, Fixture))),
         ?assertEqual(VersionBytes, read_private(Versions)),
         ?assertEqual(LkgBytes, read_private(Lkg))
     end).
@@ -96,9 +439,9 @@ schema1_encrypted_restore_preserves_credential_authority_test() ->
             end,
             [read_private(Output), term_to_binary(Metadata)]
         ),
-        ok = file:write_file(maps:get(peers_file, Fixture), <<"corrupt destination">>),
+        ok = file:write_file(maps:get(diameter_file, Fixture), <<"corrupt destination">>),
         ?assertMatch({ok, _}, opendsc_backup:restore(BackupOptions#{input => Output})),
-        Restored = read_private(maps:get(peers_file, Fixture)),
+        Restored = read_private(maps:get(diameter_file, Fixture)),
         ?assertEqual(maps:get(primary, Expected), Restored),
         {ok, #{management_users := RestoredUsers}, _} = opendsc_config_schema:decode(
             Restored, #{source => stored}
@@ -286,7 +629,7 @@ restore_rejects_authenticated_unsupported_configuration_test() ->
         ok = write_private(Input, <<>>),
         Paths = [
             Bootstrap,
-            maps:get(peers_file, Fixture),
+            maps:get(diameter_file, Fixture),
             filename:join([maps:get(config_state_dir, Fixture), "versions", "1.json"]),
             maps:get(last_known_good, Fixture)
         ],
@@ -762,7 +1105,7 @@ offline_restore_replaces_complete_configuration_set_test() ->
             BackupOptions#{mode => offline}
         ),
         ok = file:write_file(Bootstrap, <<"changed bootstrap">>),
-        ok = file:write_file(maps:get(peers_file, Fixture), <<"changed primary">>),
+        ok = file:write_file(maps:get(diameter_file, Fixture), <<"changed primary">>),
         ok = file:write_file(
             filename:join([maps:get(config_state_dir, Fixture), "versions", "1.json"]),
             <<"changed history">>
@@ -772,7 +1115,7 @@ offline_restore_replaces_complete_configuration_set_test() ->
             {ok, #{backup_id => BackupId}},
             opendsc_backup:restore(BackupOptions#{input => Output})
         ),
-        ?assertEqual(maps:get(primary, Expected), read_private(maps:get(peers_file, Fixture))),
+        ?assertEqual(maps:get(primary, Expected), read_private(maps:get(diameter_file, Fixture))),
         ?assertEqual(
             maps:get(last_known_good, Expected),
             read_private(maps:get(last_known_good, Fixture))
@@ -810,7 +1153,7 @@ restore_rejects_tampered_archive_without_changing_destinations_test() ->
                 external_files => []
             }
         ),
-        Original = read_private(maps:get(peers_file, Fixture)),
+        Original = read_private(maps:get(diameter_file, Fixture)),
         {ok, Artifact} = file:read_file(Output),
         ok = file:write_file(Output, flip_byte(Artifact, byte_size(Artifact) - 1)),
         ?assertMatch(
@@ -824,7 +1167,7 @@ restore_rejects_tampered_archive_without_changing_destinations_test() ->
                 }
             )
         ),
-        ?assertEqual(Original, read_private(maps:get(peers_file, Fixture)))
+        ?assertEqual(Original, read_private(maps:get(diameter_file, Fixture)))
     end).
 
 authenticated_inconsistent_backups_are_never_restored_test() ->
@@ -851,7 +1194,7 @@ authenticated_inconsistent_backups_are_never_restored_test() ->
         end,
         ok = write_private(Input, <<>>),
         ok = file:write_file(Bootstrap, <<"current bootstrap">>),
-        Peers = maps:get(peers_file, Fixture),
+        Peers = maps:get(diameter_file, Fixture),
         OriginalPeers = read_private(Peers),
         lists:foreach(
             fun({Expected, Archive}) ->
@@ -911,7 +1254,7 @@ interrupted_restore_is_rolled_back_before_startup_test() ->
         },
         {ok, _} = opendsc_backup:create(BackupOptions),
         ok = file:write_file(Bootstrap, <<"old bootstrap">>),
-        ok = file:write_file(maps:get(peers_file, Fixture), <<"old primary">>),
+        ok = file:write_file(maps:get(diameter_file, Fixture), <<"old primary">>),
         ok = file:write_file(
             filename:join([maps:get(config_state_dir, Fixture), "versions", "1.json"]),
             <<"old history">>
@@ -919,7 +1262,7 @@ interrupted_restore_is_rolled_back_before_startup_test() ->
         ok = file:write_file(maps:get(last_known_good, Fixture), <<"old lkg">>),
         OriginalFiles = [
             Bootstrap,
-            maps:get(peers_file, Fixture),
+            maps:get(diameter_file, Fixture),
             maps:get(last_known_good, Fixture),
             filename:join([maps:get(config_state_dir, Fixture), "versions", "1.json"])
         ],
@@ -1103,7 +1446,7 @@ with_offline_backup_environment(Settings, Fun) ->
                 backup_directory,
                 backup_key_file,
                 backup_bootstrap_file,
-                peers_file,
+                diameter_file,
                 config_state_dir,
                 pseudonym_key_file,
                 pseudonym_key_files
@@ -1154,7 +1497,7 @@ with_live_backup_manager(Fun) ->
                 origin_host => <<"opendsc.example.net">>,
                 origin_realm => <<"example.net">>,
                 listen_address => <<"127.0.0.1">>,
-                peers_file => maps:get(peers_file, Fixture),
+                diameter_file => maps:get(diameter_file, Fixture),
                 config_state_dir => maps:get(config_state_dir, Fixture),
                 capture_directory => filename:join(Directory, "capture"),
                 capture_storage_quota_bytes => 1048576,
@@ -1177,7 +1520,7 @@ with_live_backup_manager(Fun) ->
                     backup_directory => BackupDirectory,
                     backup_key_file => BackupKeyFile,
                     backup_bootstrap_file => BootstrapFile,
-                    peers_file => maps:get(peers_file, Fixture),
+                    diameter_file => maps:get(diameter_file, Fixture),
                     config_state_dir => maps:get(config_state_dir, Fixture),
                     pseudonym_key_file => maps:get(pseudonym_key_file, Bootstrap),
                     pseudonym_key_files => maps:get(pseudonym_key_files, Bootstrap),

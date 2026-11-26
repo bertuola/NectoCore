@@ -67,7 +67,7 @@ additional diagnostics and end-to-end cases rather than supplying a late prerequ
 ## Run Locally
 
 The implementation delivers sample `config/sys.config`, `config/vm.args`,
-`config/peers.json` using loopback identities/addresses and no credentials.
+`config/diameter.json` using loopback identities/addresses and no credentials.
 Set bootstrap and valid inbound/outbound peers according to the configuration contract.
 Then:
 
@@ -362,12 +362,12 @@ The history directory `/var/lib/opendsc` and configuration state directory
 A transient sampler using the bundled launcher and configured history path
 reached active/running with the required systemd properties, then was stopped
 after the attempt. The foreground release did **not** start: it reported
-`config.bootstrap_invalid` for `peers_file`, reason `inaccessible`, because
+`config.bootstrap_invalid` for `diameter_file`, reason `inaccessible`, because
 `/etc/opendsc` was absent. The configured peer document must be provisioned
 before rerunning. This is not a production-path acceptance pass; no shell,
 listener, history persistence or release lifecycle result was established.
 
-After `/etc/opendsc/peers.json` was provisioned from `config/peers.json` with
+After `/etc/opendsc/diameter.json` was provisioned from `config/diameter.json` with
 mode `0600`, a second foreground release run used the same working-tree
 `sys.config` and the configured paths without overrides. A transient sampler
 for `/var/lib/opendsc/alarm-history.bin` was active with the required systemd

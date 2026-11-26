@@ -314,7 +314,7 @@ setup(TestCase, Peers, Sampler) ->
     ok = file:make_dir(Root),
     ok = file:change_mode(Root, 8#700),
     CaptureDir = private_dir(Root, "captures"),
-    PeersFile = filename:join(Root, "peers.json"),
+    PeersFile = filename:join(Root, "diameter.json"),
     PeerEntries = lists:sort(maps:to_list(Peers)),
     Ports = free_ports(length(PeerEntries) + 1),
     [PrimaryPort | PeerPorts] = Ports,
@@ -400,7 +400,7 @@ setup(TestCase, Peers, Sampler) ->
         origin_realm,
         listen_address,
         listen_port,
-        peers_file,
+        diameter_file,
         config_state_dir,
         capture_directory,
         capture_storage_quota_bytes,
@@ -413,27 +413,24 @@ setup(TestCase, Peers, Sampler) ->
         application_modules
     ],
     PreviousEnv = maps:from_list([{Key, application:get_env(opendsc, Key)} || Key <- EnvKeys]),
-    lists:foreach(
-        fun({Key, Value}) -> ok = application:set_env(opendsc, Key, Value) end,
-        [
-            {origin_host, <<"opendsc.example.net">>},
-            {origin_realm, <<"example.net">>},
-            {listen_address, <<"127.0.0.1">>},
-            {listen_port, PrimaryPort},
-            {peers_file, PeersFile},
-            {capture_directory, CaptureDir},
-            {capture_storage_quota_bytes, 1048576},
-            {alarm_history_path, maps:get(history, Sampler)},
-            {tcp_listeners, TcpListeners},
-            {vendor_id, 10415},
-            {tc_ms, 1000},
-            {capx_timeout_ms, 1000},
-            {tw_ms, 6000},
-            {application_modules, #{
-                16777255 => #{alias => slg, dictionary => opendsc_slg_r19}
-            }}
-        ]
-    ),
+    opendsc_config_test_support:install_environment([
+        {origin_host, <<"opendsc.example.net">>},
+        {origin_realm, <<"example.net">>},
+        {listen_address, <<"127.0.0.1">>},
+        {listen_port, PrimaryPort},
+        {diameter_file, PeersFile},
+        {capture_directory, CaptureDir},
+        {capture_storage_quota_bytes, 1048576},
+        {alarm_history_path, maps:get(history, Sampler)},
+        {tcp_listeners, TcpListeners},
+        {vendor_id, 10415},
+        {tc_ms, 1000},
+        {capx_timeout_ms, 1000},
+        {tw_ms, 6000},
+        {application_modules, #{
+            16777255 => #{alias => slg, dictionary => opendsc_slg_r19}
+        }}
+    ]),
     #{
         root => Root,
         listeners => PortMap,
@@ -488,6 +485,7 @@ partner_document(Id, TestCase) ->
     #{
         <<"id">> => <<Id/binary, "-partner">>,
         <<"peer_ids">> => [Id],
+        <<"screening_mode">> => <<"enforce">>,
         <<"inbound_origin_realms">> => [<<"example.net">>],
         <<"outbound_destination_realms">> => [<<"example.net">>],
         <<"applications">> => Applications,

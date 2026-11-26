@@ -39,7 +39,7 @@ defmodule OpenDSC.Management.Configuration do
     backends: ~w(backends),
     topology: ~w(topology_hiding)
   }
-  @operational_fields ~w(schema_version peers routes default_route partners roles backends topology_hiding sctp_parameter_sets diameter_timer_sets)
+  @operational_fields ~w(schema_version global peers routes default_route partners roles backends topology_hiding sctp_parameter_sets diameter_timer_sets)
 
   @doc "Read complete public operational configuration without credentials or publication metadata."
   def operational(provider \\ Core.Erlang) do

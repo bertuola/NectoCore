@@ -6,14 +6,14 @@
     "| Parameter | Source | Type | Default | Valid values | Change class | Effect |\n",
     "| --- | --- | --- | --- | --- | --- | --- |\n",
     "| backends | peer_file | Array of backend bindings | [] | Each binding names one existing backend module, local identity, application IDs and bounded callback/duplicate policy | cold | document rejection |\n",
-    "| origin_host | bootstrap | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | startup failure |\n",
-    "| origin_realm | bootstrap | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | startup failure |\n",
+    "| global.origin_host | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | warm | document rejection |\n",
+    "| global.origin_realm | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | warm | document rejection |\n",
     "| application_modules | bootstrap | Application-Id to OTP alias/dictionary map | S6a, S13, Sh, and SLg | Each entry has a unique atom alias and a loaded release dictionary module exporting msg_header/1 and msg_name/2; every backend Application-Id must be mapped | cold | startup failure |\n",
-    "| vendor_id | bootstrap | Integer | 10415 | 0 through 4294967295 | cold | startup failure |\n",
-    "| tc_ms | bootstrap | Positive integer (ms) | 30000 | Greater than zero | cold | startup failure |\n",
-    "| tw_ms | bootstrap | Integer (ms) | 30000 | 6000 or greater | cold | startup failure |\n",
-    "| capx_timeout_ms | bootstrap | Positive integer (ms) | 5000 | Greater than zero | cold | startup failure |\n",
-    "| dpa_timeout_ms | bootstrap | Positive integer (ms) | 2000 | Greater than zero | cold | startup failure |\n",
+    "| global.vendor_id | peer_file | Integer | required | 0 through 4294967295 | warm | document rejection |\n",
+    "| global.tc_ms | peer_file | Positive integer (ms) | required | Greater than zero | warm | document rejection |\n",
+    "| global.tw_ms | peer_file | Integer (ms) | required | 6000 or greater | warm | document rejection |\n",
+    "| global.capx_timeout_ms | peer_file | Positive integer (ms) | required | Greater than zero | warm | document rejection |\n",
+    "| global.dpa_timeout_ms | peer_file | Positive integer (ms) | required | Greater than zero | warm | document rejection |\n",
     "| incoming_maxlen | bootstrap | Integer (bytes) | 4194304 | 20 through 16777215 | cold | startup failure |\n",
     "| drain_timeout_ms | bootstrap | Integer (ms) | 30000 | 1000 through 300000 | cold | startup failure |\n",
     "| peers[].local_port | peer_file | Integer | required | Inbound 1 through 65535; outbound 0 through 65535 with 0 selecting an ephemeral port | warm | document rejection |\n",
@@ -49,6 +49,7 @@
     add_peer/4,
     remove_peer/2,
     remove_peer/3,
+    reconfigure/4,
     sctp_parameter_conditions/1,
     check_transport_availability/1
 ]).
@@ -332,6 +333,13 @@ remove_peer(PeerId, Deadline) ->
     {ok, [term()]} | {error, term()}.
 remove_peer(PeerId, ExpectedRefs, Deadline) ->
     peer_call({remove_peer, PeerId, ExpectedRefs, Deadline}, Deadline).
+
+-doc "Recreate quiescent Diameter services for an authority-owned, audited warm change (RFC 6733 section 5.3). Return the old configuration for compensation; restore it on definite failure and report uncertain restoration explicitly. Introduced in 0.1.0.".
+-spec reconfigure(map(), map(), reference(), integer()) ->
+    {ok, map()} | {error, term()}.
+reconfigure(Previous, Target, ChangeId, Deadline) ->
+    peer_call({reconfigure, Previous, Target, ChangeId, Deadline}, Deadline).
+
 peer_call(Request, Deadline) ->
     Timeout = Deadline - erlang:monotonic_time(millisecond),
     case Timeout > 0 of
@@ -491,10 +499,21 @@ start_hosted_services([], _Config, _Routes, _Backends) ->
     ok;
 start_hosted_services([Spec | Rest], Config, Routes, Backends) ->
     Service = maps:get(service, Spec),
-    case diameter:start_service(Service, service_options(Config, Spec, Routes, Backends)) of
+    case start_diameter_service(Service, service_options(Config, Spec, Routes, Backends)) of
         ok -> start_hosted_services(Rest, Config, Routes, Backends);
         {error, _} = Error -> Error
     end.
+
+-ifdef(TEST).
+start_diameter_service(Service, Options) ->
+    case opendsc_config:test_service_start(Service) of
+        {error, _} = Error -> Error;
+        _ -> diameter:start_service(Service, Options)
+    end.
+-else.
+start_diameter_service(Service, Options) ->
+    diameter:start_service(Service, Options).
+-endif.
 
 service_options(Config, Spec, Routes, Backends) ->
     Applications = maps:get(applications, Spec),
@@ -622,6 +641,21 @@ handle_call(
     {reply, Result, S};
 handle_call(peer_connections, _, S) ->
     {reply, {error, unavailable}, S};
+handle_call(
+    {reconfigure, Previous, Target, ChangeId, Deadline},
+    {Owner, _},
+    #{stopping := false, stopped := false} = S
+) ->
+    case Owner =:= whereis(opendsc_config) of
+        true ->
+            peer_action(Deadline, S, fun() ->
+                reconfigure_idle(Previous, Target, ChangeId, Deadline, S)
+            end);
+        false ->
+            {reply, {error, authorization_denied}, S}
+    end;
+handle_call({reconfigure, _, _, _, _}, _, S) ->
+    {reply, {error, stopping}, S};
 handle_call(stop, _, #{stopped := true, result := Result} = S) ->
     {reply, Result, S};
 handle_call(
@@ -680,6 +714,88 @@ peer_action(Deadline, S, Action) ->
             {reply, Reply, Next};
         false ->
             {reply, {error, action_deadline_expired}, S}
+    end.
+
+reconfigure_idle(Previous0, Target, ChangeId, Deadline, S) ->
+    case service_quiescent(S) of
+        ok ->
+            Previous = Previous0#{config => maps:get(config, S)},
+            case replace_services(Target, ChangeId, Deadline) of
+                {ok, Next} ->
+                    {{ok, #{previous => Previous, current => Target}}, Next};
+                {error, Reason} ->
+                    case replace_services(Previous, make_ref(), Deadline) of
+                        {ok, Restored} -> {{error, Reason}, Restored};
+                        {error, _} -> {{error, {uncertain, service_restoration_failed}}, S}
+                    end
+            end;
+        {error, _} = Error ->
+            {Error, S}
+    end.
+
+service_quiescent(#{transport_refs := Refs, listener_refs := Listeners, services := Services}) when
+    map_size(Refs) =:= 0, map_size(Listeners) =:= 0, map_size(Services) > 0
+->
+    Results = [
+        {diameter:service_info(Service, transport), diameter:service_info(Service, connections)}
+     || Service <- lists:usort(maps:values(Services))
+    ],
+    case lists:all(fun(Result) -> Result =:= {[], []} end, Results) of
+        true ->
+            case opendsc_registry:quiescent() of
+                ok ->
+                    case opendsc_lifecycle:quiescent() of
+                        ok -> ok;
+                        _ -> {error, global_requests_active}
+                    end;
+                {error, _} ->
+                    {error, global_connections_active}
+            end;
+        false ->
+            {error, global_service_not_quiescent}
+    end;
+service_quiescent(_) ->
+    {error, global_transports_active}.
+
+replace_services(
+    #{config := Config, operational := Operational, peer_revisions := Revisions}, ChangeId, Deadline
+) ->
+    Peers = maps:get(peers, Operational),
+    Backends = maps:get(backends, Operational, []),
+    case erlang:monotonic_time(millisecond) < Deadline of
+        false ->
+            {error, action_deadline_expired};
+        true ->
+            case stop_diameter() of
+                ok ->
+                    ok = opendsc_registry:service_event(stop),
+                    case opendsc_registry:await_terminal(Deadline) of
+                        ok ->
+                            Specs = hosted_service_specs(Config, Backends),
+                            Services = service_map(Specs),
+                            persistent_term:put(service_names_key(), [
+                                maps:get(service, Spec)
+                             || Spec <- Specs
+                            ]),
+                            case
+                                init_service(
+                                    Config, Peers, Revisions, Backends, ChangeId, Specs, Services
+                                )
+                            of
+                                {ok, Next} ->
+                                    case opendsc_registry:service_configuration(Config) of
+                                        ok -> {ok, Next};
+                                        {error, _} -> {error, registry_not_quiescent}
+                                    end;
+                                {stop, Reason} ->
+                                    {error, Reason}
+                            end;
+                        {error, _} = Error ->
+                            Error
+                    end;
+                {error, _} = Error ->
+                    Error
+            end
     end.
 
 -doc "Ignore unsupported asynchronous casts without changing service state. This is the gen_server callback. Introduced in 0.1.0.".

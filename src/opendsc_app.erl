@@ -4,8 +4,8 @@
     "## Configuration\n\n",
     "| Parameter | Source | Type | Default | Valid values | Change class | Effect |\n",
     "| --- | --- | --- | --- | --- | --- | --- |\n",
-    "| origin_host | bootstrap | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | startup failure |\n",
-    "| origin_realm | bootstrap | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | startup failure |\n",
+    "| global.origin_host | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | warm | document rejection |\n",
+    "| global.origin_realm | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | warm | document rejection |\n",
     "| drain_timeout_ms | bootstrap | Integer (ms) | 30000 | 1000 through 300000 | cold | startup failure |\n"
 >>.
 -behaviour(application).
@@ -125,14 +125,28 @@ report_disabled_alarm_platform() ->
 
 -spec start_configured() -> {ok, pid()} | {error, term()}.
 start_configured() ->
-    case opendsc_config:bootstrap(maps:from_list(application:get_all_env(opendsc))) of
+    case opendsc_config_schema:bootstrap_files(maps:from_list(application:get_all_env(opendsc))) of
         {ok, C} ->
-            StoreOptions = C#{release_root => code:lib_dir(opendsc)},
+            StoreOptions = C#{
+                release_root => code:lib_dir(opendsc),
+                bootstrap_environment => C
+            },
             case opendsc_config_store:prepare(StoreOptions) of
                 {ok, Store} ->
                     case opendsc_backup:recover_restore(StoreOptions) of
                         ok ->
-                            opendsc_sup:start_link(C, Store);
+                            case opendsc_config:prepare_bootstrap(C, Store) of
+                                {ok, Effective} ->
+                                    opendsc_sup:start_link(Effective, Store);
+                                {error, Reason} ->
+                                    Failure = #{
+                                        event => <<"config.bootstrap_invalid">>,
+                                        setting => global,
+                                        reason => invalid_structure
+                                    },
+                                    publish(Failure),
+                                    {error, {configuration_selection_failed, Reason}}
+                            end;
                         {error, Reason} ->
                             Failure = #{
                                 event => <<"config.bootstrap_invalid">>,

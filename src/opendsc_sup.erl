@@ -36,7 +36,8 @@ init({Bootstrap, Store}) ->
     ServiceChild = #{
         id => service,
         start => {opendsc_service, start_link, []},
-        shutdown => Budget
+        %% The owner enforces its current deadline; globals can outlive this childspec.
+        shutdown => infinity
     },
     CoreChildrenAndService =
         case os:type() of

@@ -12,6 +12,16 @@ invalid source explicitly without overwriting, deleting or partially
 accepting it. Provision a fresh supported seed and private state directory;
 do not silently initialize over existing data.
 
+Constitution 8.0.0 VII narrowly permits explicit offline preparation of verified
+schema-1 state lacking Diameter globals. It adds operator-supplied globals as a
+new version in a new private tree; it does not convert other schemas or alter
+source configuration/history/LKG bytes. Existing native audit records and the
+sequence counter advance through the authenticated command boundary before
+publication. The prepared counter includes the terminal reservation. Preserve
+verified retained/orphan/LKG bytes exactly, even when valid JSON is not
+canonical; only the new version is newly encoded. No automatic activation,
+administrator provisioning or inferred legacy values are permitted.
+
 ## Release baseline and future compatibility
 
 The initial release has no earlier supported release and therefore no
@@ -28,7 +38,7 @@ decision waives constitution XVIII.
 
 ## Layout and ownership
 
-`peers_file` remains the cold reference to the current operational JSON.
+`diameter_file` remains the cold reference to the current operational JSON.
 `config_state_dir` is the protected absolute mutable-state directory outside
 release artifacts. Proposed members: `versions/<V>.json` and
 `last-known-good.json`. Do not rename the bootstrap setting or auto-watch it.

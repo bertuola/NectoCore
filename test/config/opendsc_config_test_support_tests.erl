@@ -25,7 +25,7 @@ fixture_cleanup_after_failure_test() ->
         opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
             Directory = maps:get(directory, Fixture),
             Owner ! {fixture_directory, Directory},
-            Primary = maps:get(peers_file, Fixture),
+            Primary = maps:get(diameter_file, Fixture),
             {ok, Contents} = file:read_file(Primary),
             ?assertMatch(#{<<"schema_version">> := 2, <<"peers">> := []}, json:decode(Contents)),
             {ok, Info} = file:read_file_info(Primary),

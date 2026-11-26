@@ -256,7 +256,7 @@ setup(Case, Peers, Disk) ->
     ok = file:change_mode(Root, 8#700),
     StateDir = private_dir(Root, "state"),
     CaptureDir = private_dir(Root, "captures"),
-    File = filename:join(Root, "peers.json"),
+    File = filename:join(Root, "diameter.json"),
     Ports = maps:map(fun(_, _) -> free_port() end, Peers),
     Role =
         case Case of
@@ -321,7 +321,7 @@ setup(Case, Peers, Disk) ->
         {origin_realm, <<"example.net">>},
         {listen_address, <<"127.0.0.1">>},
         {listen_port, free_port()},
-        {peers_file, File},
+        {diameter_file, File},
         {config_state_dir, StateDir},
         {capture_directory, CaptureDir},
         {capture_storage_quota_bytes, 1048576},
@@ -338,7 +338,7 @@ setup(Case, Peers, Disk) ->
         {application_modules, #{16777217 => #{alias => sh, dictionary => opendsc_sh_r19}}}
     ],
     Previous = [{Key, application:get_env(opendsc, Key)} || {Key, _} <- Values],
-    lists:foreach(fun({Key, Value}) -> ok = application:set_env(opendsc, Key, Value) end, Values),
+    ok = opendsc_config_test_support:install_environment(Values),
     #{root => Root, previous => Previous, ports => Ports, disk => Disk}.
 
 peer_document(Id, Peer, Case, LocalPort) ->

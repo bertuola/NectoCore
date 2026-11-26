@@ -641,7 +641,7 @@ peer_case(Tag, N) ->
 
 rejection(Reasons) ->
     {error, #{
-        event => <<"config.peers_file_invalid">>,
+        event => <<"config.diameter_file_invalid">>,
         reason => invalid_structure,
         reasons => Reasons
     }}.
@@ -730,7 +730,7 @@ startup_policy(Config) ->
                 ?assertMatch({error, _}, opendsc:start()),
                 ?assertEqual(undefined, whereis(opendsc_sup)),
                 ?assertEqual(undefined, whereis(opendsc_registry)),
-                Diagnostic = event(<<"config.peers_file_invalid">>),
+                Diagnostic = event(<<"config.diameter_file_invalid">>),
                 exact(
                     atom_to_binary(StartupReason),
                     opendsc_log_test_helpers:field(Diagnostic, <<"reason">>)
@@ -744,12 +744,12 @@ startup_policy(Config) ->
         ),
         ok = file:delete(File),
         exact(
-            {error, #{event => <<"config.peers_file_read_failed">>, reason => enoent}},
+            {error, #{event => <<"config.diameter_file_read_failed">>, reason => enoent}},
             opendsc_config:read_peers(File, maps:get(schema_context, Context))
         ),
-        ok = application:set_env(opendsc, peers_file, File),
+        ok = application:set_env(opendsc, diameter_file, File),
         ?assertMatch({error, _}, opendsc:start()),
-        ReadDiagnostic = event(<<"config.peers_file_read_failed">>),
+        ReadDiagnostic = event(<<"config.diameter_file_read_failed">>),
         exact(
             <<"enoent">>, opendsc_log_test_helpers:field(ReadDiagnostic, <<"reason">>)
         ),
@@ -935,17 +935,13 @@ configure(#{file := File, config_state_dir := StateDir}, Family, Peers) ->
     ],
     ok = file:write_file(File, encode(ConfiguredPeers)),
     ok = file:change_mode(File, 8#600),
-    lists:foreach(
-        fun({Key, Value}) ->
-            ok = application:set_env(opendsc, Key, Value)
-        end,
-        [
+    opendsc_config_test_support:install_environment([
             {origin_host, <<"opendsc.example.net">>},
             {origin_realm, ?REALM},
             {listen_address, text(IP)},
             {listen_port, PrimaryPort},
             {tcp_listeners, TcpListeners},
-            {peers_file, File},
+            {diameter_file, File},
             {config_state_dir, StateDir},
             {vendor_id, 10415},
             {tw_ms, 6000},

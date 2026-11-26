@@ -377,14 +377,12 @@ init_per_testcase(TestCase, C) ->
             _ ->
                 []
         end,
-    lists:foreach(
-        fun({K, V}) -> ok = application:set_env(opendsc, K, V) end,
-        [
+    opendsc_config_test_support:install_environment([
             {origin_host, <<"relay.example.net">>},
             {origin_realm, <<"example.net">>},
             {listen_address, <<"127.0.0.1">>},
             {listen_port, Port},
-            {peers_file, File},
+            {diameter_file, File},
             {config_state_dir, StateDir},
             {capture_directory, CaptureDirectory},
             {capture_storage_quota_bytes, 1048576},
@@ -4904,7 +4902,7 @@ snapshot_env() ->
                 origin_realm,
                 listen_address,
                 listen_port,
-                peers_file,
+                diameter_file,
                 capture_directory,
                 capture_storage_quota_bytes,
                 vendor_id,

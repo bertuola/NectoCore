@@ -4,7 +4,7 @@
 
 ## Shape and ownership
 
-The existing bootstrap `peers_file` continues to name one JSON file with
+The existing bootstrap `diameter_file` continues to name one JSON file with
 required `peers` array. The optional sibling `routes` array defaults to `[]`.
 Existing root-extension behavior is preserved; do not introduce new
 whole-root unknown-field rejection. Each route entry accepts exactly:
@@ -45,7 +45,7 @@ the same peer.
 }
 ```
 
-The actual inbound-only `config/peers.json` MUST NOT be replaced with this
+The actual inbound-only `config/diameter.json` MUST NOT be replaced with this
 example or edited by tests. Runtime and test configuration remain separate.
 
 ## File failure and diagnostic policy

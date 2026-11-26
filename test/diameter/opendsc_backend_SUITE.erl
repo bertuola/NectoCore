@@ -226,7 +226,7 @@ unadmitted_peer_rejected(_Config) ->
     end.
 
 raw_peer(OriginHost, Applications) ->
-    {ok, Port} = application:get_env(opendsc, listen_port),
+    {ok, Port} = opendsc_config_test_support:global_setting(listen_port),
     {ok, Socket} = gen_tcp:connect({127, 0, 0, 1}, Port, [binary, {active, false}], 1000),
     CER = [
         'CER',
@@ -239,6 +239,14 @@ raw_peer(OriginHost, Applications) ->
     ],
     ok = gen_tcp:send(Socket, opendsc_test_peer:packet(CER)),
     {ok, #diameter_packet{msg = CEA}} = opendsc_test_peer:recv(Socket, 2000),
+    case diameter_gen_base_rfc6733:'#get-'('Result-Code', CEA) of
+        2001 ->
+            %% CEA can arrive before OTP publishes its incoming application lookup.
+            {ok, Service} = opendsc_service:service_for_identity(<<"hss.example.net">>),
+            ok = await_connection(Service, 100);
+        _ ->
+            ok
+    end,
     {Socket, CEA}.
 
 screening_rejects_before_backend(_Config) ->
@@ -946,7 +954,7 @@ with_application_client(Alias, Dictionary, ApplicationId, Fun) ->
             {answer_errors, callback}
         ]}
     ]),
-    {ok, Port} = application:get_env(opendsc, listen_port),
+    {ok, Port} = opendsc_config_test_support:global_setting(listen_port),
     {ok, _} = diameter:add_transport(
         Service,
         {connect, [
@@ -1114,7 +1122,7 @@ setup(TestCase) ->
     CaptureDir = filename:join(Root, "captures"),
     ok = file:make_dir(CaptureDir),
     ok = file:change_mode(CaptureDir, 8#700),
-    PeersFile = filename:join(Root, "peers.json"),
+    PeersFile = filename:join(Root, "diameter.json"),
     Port = free_port(),
     Address = <<"127.0.0.1">>,
     ApplicationId =
@@ -1231,15 +1239,13 @@ setup(TestCase) ->
         end,
     ok = file:write_file(PeersFile, json:encode(Document)),
     ok = file:change_mode(PeersFile, 8#600),
-    lists:foreach(
-        fun({Key, Value}) -> ok = application:set_env(opendsc, Key, Value) end,
-        [
+    opendsc_config_test_support:install_environment([
             {origin_host, <<"opendsc.example.net">>},
             {origin_realm, <<"example.net">>},
             {listen_address, Address},
             {listen_port, Port},
             {tcp_listeners, []},
-            {peers_file, PeersFile},
+            {diameter_file, PeersFile},
             {config_state_dir, StateDir},
             {capture_directory, CaptureDir},
             {capture_storage_quota_bytes, 1048576},
@@ -1275,7 +1281,7 @@ setup(TestCase) ->
     #{
         root => Root,
         state_dir => StateDir,
-        peers_file => PeersFile,
+        diameter_file => PeersFile,
         otlp_secret =>
             case TestOtlpFailure of
                 true -> PreviousOtlpSecret;

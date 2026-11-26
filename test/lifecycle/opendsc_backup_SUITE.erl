@@ -58,7 +58,7 @@ schema1_backup_round_trip(_Config) ->
             external_files => []
         },
         Paths = [
-            maps:get(peers_file, Fixture),
+            maps:get(diameter_file, Fixture),
             version_path(Fixture, 1),
             version_path(Fixture, 2),
             maps:get(last_known_good, Fixture)
@@ -91,7 +91,7 @@ schema1_backup_rejects_old_inputs(_Config) ->
             output => Output,
             external_files => []
         },
-        PrimaryPath = maps:get(peers_file, Fixture),
+        PrimaryPath = maps:get(diameter_file, Fixture),
         Primary = json:decode(read_file(PrimaryPath)),
         [First | Rest] = maps:get(<<"peers">>, Primary),
         OldPeer = (maps:without(
@@ -203,7 +203,7 @@ legacy_schema2_backup_is_rejected(_Config) ->
         ),
         VersionBytes = opendsc_config_store:canonical(Primary),
         LkgBytes = VersionBytes,
-        ok = file:write_file(maps:get(peers_file, Fixture), PrimaryBytes),
+        ok = file:write_file(maps:get(diameter_file, Fixture), PrimaryBytes),
         ok = file:write_file(version_path(Fixture, 1), VersionBytes),
         ok = file:write_file(maps:get(last_known_good, Fixture), LkgBytes),
         ok = file:write_file(Bootstrap, <<"{opendsc,[]}.\n">>, [exclusive]),
@@ -217,7 +217,7 @@ legacy_schema2_backup_is_rejected(_Config) ->
         },
         ?assertMatch({error, _}, opendsc_backup:create(BackupOptions)),
         ?assertEqual({error, enoent}, file:read_link_info(Output)),
-        ?assertEqual(PrimaryBytes, read_file(maps:get(peers_file, Fixture))),
+        ?assertEqual(PrimaryBytes, read_file(maps:get(diameter_file, Fixture))),
         ?assertEqual(VersionBytes, read_file(version_path(Fixture, 1))),
         ?assertEqual(LkgBytes, read_file(maps:get(last_known_good, Fixture)))
     end).
@@ -303,9 +303,9 @@ tampered_restore_is_atomic(_Config) ->
             external_files => []
         },
         {ok, _} = opendsc_backup:create(BackupOptions),
-        ok = file:write_file(maps:get(peers_file, Fixture), <<"preserve this">>),
+        ok = file:write_file(maps:get(diameter_file, Fixture), <<"preserve this">>),
         Paths = [
-            maps:get(peers_file, Fixture),
+            maps:get(diameter_file, Fixture),
             version_path(Fixture, 1),
             version_path(Fixture, 2),
             maps:get(last_known_good, Fixture)
@@ -445,7 +445,7 @@ online_backup_uses_authenticated_loopback_rpc_without_sending_key_bytes(_Config)
         Home = filename:join(Directory, "home"),
         ReleaseRoot = filename:join(Directory, "release"),
         Bootstrap = filename:join(Directory, "sys.config"),
-        Peers = filename:join(Directory, "peers.json"),
+        Peers = filename:join(Directory, "diameter.json"),
         State = filename:join(Directory, "config-state"),
         KeyFile = filename:join(Directory, "backup.key"),
         Output = filename:join(Directory, "backup.odsc"),
@@ -500,7 +500,7 @@ online_backup_uses_authenticated_loopback_rpc_without_sending_key_bytes(_Config)
                     key_file,
                     mode,
                     output,
-                    peers_file,
+                    diameter_file,
                     release_root
                 ]),
                 lists:sort(maps:keys(Options))
@@ -906,7 +906,7 @@ run_online_cli(CliPath, Home, ReleaseRoot, Bootstrap, Peers, State, KeyFile, Out
         ReleaseRoot,
         "--bootstrap-file",
         Bootstrap,
-        "--peers-file",
+        "--diameter-file",
         Peers,
         "--config-state-dir",
         State

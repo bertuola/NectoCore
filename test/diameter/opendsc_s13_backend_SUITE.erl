@@ -225,7 +225,7 @@ setup(TestCase, Mme, DiskContext) ->
     ok = file:change_mode(Root, 8#700),
     StateDir = make_private_dir(Root, "state"),
     CaptureDir = make_private_dir(Root, "captures"),
-    PeersFile = filename:join(Root, "peers.json"),
+    PeersFile = filename:join(Root, "diameter.json"),
     ListenerPort = free_port(),
     Peer = #{
         <<"id">> => <<"mme">>,
@@ -288,7 +288,7 @@ setup(TestCase, Mme, DiskContext) ->
         origin_realm,
         listen_address,
         listen_port,
-        peers_file,
+        diameter_file,
         config_state_dir,
         capture_directory,
         capture_storage_quota_bytes,
@@ -301,14 +301,12 @@ setup(TestCase, Mme, DiskContext) ->
         application_modules
     ],
     PreviousEnv = maps:from_list([{Key, application:get_env(opendsc, Key)} || Key <- EnvKeys]),
-    lists:foreach(
-        fun({Key, Value}) -> ok = application:set_env(opendsc, Key, Value) end,
-        [
+    opendsc_config_test_support:install_environment([
             {origin_host, <<"opendsc.example.net">>},
             {origin_realm, <<"example.net">>},
             {listen_address, <<"127.0.0.1">>},
             {listen_port, free_port()},
-            {peers_file, PeersFile},
+            {diameter_file, PeersFile},
             {config_state_dir, StateDir},
             {capture_directory, CaptureDir},
             {capture_storage_quota_bytes, 1048576},
@@ -331,7 +329,7 @@ setup(TestCase, Mme, DiskContext) ->
     ),
     #{
         root => Root,
-        peers_file => PeersFile,
+        diameter_file => PeersFile,
         listener_port => ListenerPort,
         previous_env => PreviousEnv,
         env_keys => EnvKeys,

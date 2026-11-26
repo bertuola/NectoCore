@@ -59,10 +59,10 @@ isolated development machine; do not point test inputs at production systems.
 
 ## Local configuration
 
-The checkout includes [loopback bootstrap configuration](../config/sys.config)
-and a [startup peer file](../config/peers.json). OpenDSC reads both at
-application startup. Changes require an application restart; the peer file is
-not watched or reloaded.
+The checkout includes [OS/bootstrap configuration](../config/sys.config)
+and [Diameter globals, peers and routes](../config/diameter.json), read at
+startup without file watching. Use the audited configuration API for runtime
+changes; globals additionally require disabled, quiescent peers.
 
 The JSON and Erlang-term examples in those files are **illustrative
 configuration examples**. Read the complete [configuration reference](configuration.md)
@@ -94,7 +94,7 @@ backends and F15 management remain in progress; F16 and F17 remain future work.
 
 The default `rebar3 shell` starts the core application, not the separately
 built management application. Before starting it, configure the paths and
-listeners in `config/sys.config` for the local host. In particular, provision
+Diameter globals in `config/diameter.json` for the local host. Provision
 the `alarm_history_path` parent directory for the OpenDSC user with mode
 `0700`, and install the independently supervised disk sampler for that same
 history path using the installer in a built Linux release. Run the installer

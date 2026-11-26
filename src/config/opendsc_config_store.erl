@@ -7,7 +7,7 @@ The caller serializes all writers; this module owns no live configuration.
 
 | Parameter | Source | Type | Default | Valid values | Change class | Effect |
 | --- | --- | --- | --- | --- | --- | --- |
-| peers_file | bootstrap | Nonempty filesystem path | required | Nonempty path without NUL; unreadable or invalid sources fail explicitly | cold | startup failure |
+| diameter_file | bootstrap | Nonempty filesystem path | required | Nonempty path without NUL; unreadable or invalid sources fail explicitly | cold | startup failure |
 | config_state_dir | bootstrap | Absolute filesystem path | required | Private absolute directory outside release artifacts; no NUL | cold | startup failure |
 | peers[].local_identity | peer_file | Diameter identity | primary identity | Existing primary or backend-hosted identity; changing an existing peer assignment is cold | warm/cold | document rejection |
 | peers[].diameter_host | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot; duplicate hosts are case-insensitive | warm | document rejection |
@@ -30,7 +30,9 @@ The caller serializes all writers; this module owns no live configuration.
     load_seed/1,
     load_primary/1,
     load_last_known_good/1,
+    load_last_known_good_raw/1,
     load_version/2,
+    load_version_raw/2,
     provision_audit_sequence/2,
     open_audit_sequence/3,
     reserve_audit_sequence/2
@@ -178,7 +180,9 @@ read_audit_sequence(Bytes, JournalHigh, Store) ->
 
 -doc "Validate and retain a private primary/state directory context; create only the managed versions directory. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec prepare(map()) -> {ok, map()} | {error, map()}.
-prepare(#{peers_file := Primary, config_state_dir := StateDir, release_root := Release} = Options) ->
+prepare(
+    #{diameter_file := Primary, config_state_dir := StateDir, release_root := Release} = Options
+) ->
     Versions = filename:join(StateDir, "versions"),
     Lkg = filename:join(StateDir, "last-known-good.json"),
     StateProbe = filename:join(
@@ -431,7 +435,15 @@ load_primary(_) ->
 
 -doc "Load and verify the independent last-known-good version without touching the primary. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec load_last_known_good(map()) -> {ok, map()} | {error, map()}.
-load_last_known_good(Store) when is_map(Store) ->
+load_last_known_good(Store) ->
+    case load_last_known_good_raw(Store) of
+        {ok, Document, _Bytes} -> {ok, Document};
+        {error, _} = Error -> Error
+    end.
+
+-doc "Load the verified standalone recovery document and its exact original bytes through the protected store identity checks. Privileged offline preservation API; never expose contents in diagnostics. Introduced in 0.1.0.".
+-spec load_last_known_good_raw(map()) -> {ok, map(), binary()} | {error, map()}.
+load_last_known_good_raw(Store) when is_map(Store) ->
     case
         read_target(
             Store, lkg, maps:get(lkg, Store), maps:get(lkg_identity, Store)
@@ -444,7 +456,7 @@ load_last_known_good(Store) when is_map(Store) ->
                         not maps:is_key(<<"history">>, Document) andalso
                             verify(Document, stored) =:= ok
                     of
-                        true -> {ok, Document};
+                        true -> {ok, Document, Bytes};
                         false -> {error, #{reason => invalid_last_known_good}}
                     end;
                 {error, _} = Error ->
@@ -453,12 +465,20 @@ load_last_known_good(Store) when is_map(Store) ->
         {error, _} = Error ->
             Error
     end;
-load_last_known_good(_) ->
+load_last_known_good_raw(_) ->
     {error, #{reason => invalid_store}}.
 
 -doc "Load and verify one immutable retained version by its trusted version-file identity. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec load_version(map(), pos_integer()) -> {ok, map()} | {error, map()}.
-load_version(Store, Version) when is_map(Store), is_integer(Version), Version > 0 ->
+load_version(Store, Version) ->
+    case load_version_raw(Store, Version) of
+        {ok, Document, _Bytes} -> {ok, Document};
+        {error, _} = Error -> Error
+    end.
+
+-doc "Load an immutable verified version and its exact original bytes in one protected read. Privileged offline preservation API; never expose contents in diagnostics. Introduced in 0.1.0.".
+-spec load_version_raw(map(), pos_integer()) -> {ok, map(), binary()} | {error, map()}.
+load_version_raw(Store, Version) when is_map(Store), is_integer(Version), Version > 0 ->
     case maps:find(Version, maps:get(version_identities, Store, #{})) of
         {ok, Identity} ->
             Path = version_path(Store, Version),
@@ -471,7 +491,7 @@ load_version(Store, Version) when is_map(Store), is_integer(Version), Version > 
                                     maps:get(<<"version">>, Document, undefined) =:= Version andalso
                                     not maps:is_key(<<"history">>, Document)
                             of
-                                true -> {ok, Document};
+                                true -> {ok, Document, Bytes};
                                 false -> {error, #{reason => invalid_history_version}}
                             end;
                         {error, _} = Error ->
@@ -483,7 +503,7 @@ load_version(Store, Version) when is_map(Store), is_integer(Version), Version > 
         error ->
             {error, #{reason => missing_history_version}}
     end;
-load_version(_, _) ->
+load_version_raw(_, _) ->
     {error, #{reason => invalid_version}}.
 
 -ifdef(TEST).
@@ -496,7 +516,7 @@ validate_paths(Primary, StateDir, _Versions, Lkg, StateProbe, Release) ->
     case absolute_outside_state(Primary, StateDir) of
         true ->
             first_error([
-                {peers_file, opendsc_alarm_history_path:validate(Primary, Release)},
+                {diameter_file, opendsc_alarm_history_path:validate(Primary, Release)},
                 {config_state_dir, opendsc_alarm_history_path:validate(StateProbe, Release)},
                 {config_state_dir, opendsc_alarm_history_path:validate(Lkg, Release)}
             ]);
@@ -1553,29 +1573,10 @@ read_chunks(File, Acc) ->
     end.
 
 decode_document(Bytes) ->
-    Push = fun(Key, Value, Acc) ->
-        case lists:keymember(Key, 1, Acc) of
-            true -> erlang:error(duplicate_json_key);
-            false -> [{Key, Value} | Acc]
-        end
-    end,
-    try json:decode(Bytes, undefined, #{object_push => Push}) of
-        {Document, _, Remainder} when is_map(Document) ->
-            case whitespace_only(Remainder) of
-                true -> {ok, Document};
-                false -> {error, #{reason => trailing_data}}
-            end;
-        _ ->
-            {error, #{reason => invalid_json}}
-    catch
-        error:duplicate_json_key -> {error, #{reason => duplicate_key}};
-        error:unexpected_end -> {error, #{reason => invalid_json}};
-        error:{invalid_byte, _} -> {error, #{reason => invalid_json}};
-        error:{unexpected_sequence, _} -> {error, #{reason => invalid_json}}
+    case opendsc_config_schema:decode_json(Bytes) of
+        {error, #{reason := invalid_structure}} -> {error, #{reason => invalid_json}};
+        Result -> Result
     end.
-
-whitespace_only(Bytes) ->
-    lists:all(fun(Char) -> lists:member(Char, " \r\n\t") end, binary_to_list(Bytes)).
 
 load_primary_document(Store, Primary) ->
     case {valid_stored_source(Primary), maps:find(<<"history">>, Primary)} of

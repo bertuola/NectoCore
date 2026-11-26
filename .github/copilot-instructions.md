@@ -33,7 +33,7 @@ Supervision: `opendsc_app` → `opendsc_sup` (`rest_for_one`) → `opendsc_regis
 Ownership boundaries (don't cross them):
 - **OTP `diameter` owns** peer FSMs, CER/DWR/DPR, codec, transaction correlation, per-attempt timers. Never reimplement base protocol.
 - `opendsc_registry` serializes peer/connection/admission state; callers use synchronous messages. Never read its ETS table directly (in code or tests); it's not an operator API.
-- `opendsc_routing` is a pure helper compiling startup peer/route config (`config/peers.json`) into immutable realm/Application-Id routes; no live state.
+- `opendsc_routing` is a pure helper compiling startup peer/route config (`config/diameter.json`) into immutable realm/Application-Id routes; no live state.
 - `opendsc_diameter_cb` holds request-local relay context and drives one public `diameter:call/4` per distinct peer attempt; retry policy is bounded and callback-owned.
 - `opendsc_transport`/`opendsc_socket`/`opendsc_sctp_*` adapt transports without taking over framing.
 - `opendsc_app` owns logger formatter/level save-restore.

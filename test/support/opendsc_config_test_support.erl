@@ -9,8 +9,114 @@
     write_document/2,
     with_alarm_stub/1,
     alarm_submissions/0,
-    repository_root/0
+    repository_root/0,
+    install_environment/1,
+    seed_global/2,
+    set_global/2,
+    global_setting/1,
+    global_environment/1
 ]).
+
+-doc "Build an explicit schema-1 seed's globals from fixture settings, retaining an explicitly supplied global object.".
+seed_global(Document, Environment0) ->
+    Environment = environment_map(Environment0),
+    Defaults = #{
+        listen_port => 3868,
+        sctp_listeners => [],
+        vendor_id => 10415,
+        tc_ms => 30000,
+        tw_ms => 30000,
+        capx_timeout_ms => 5000,
+        dpa_timeout_ms => 2000
+    },
+    Encoded = json:decode(
+        opendsc_config_store:canonical_operational(#{
+            peers => [],
+            routes => [],
+            global => maps:with(
+                opendsc_config_schema:global_settings(), maps:merge(Defaults, Environment)
+            )
+        })
+    ),
+    maps:merge(#{<<"global">> => maps:get(<<"global">>, Encoded)}, Document).
+
+-doc "Convert explicit JSON fixture globals into legacy-shaped inputs for fixture builders, never application environment.".
+global_environment(Global) ->
+    Environment = maps:from_list([
+        {Key, maps:get(atom_to_binary(Key), Global)}
+     || Key <- opendsc_config_schema:global_settings()
+    ]),
+    Environment#{
+        sctp_listeners => [
+            maps:from_list([
+                {Key, Value}
+             || Key <- [id, addresses, port, device],
+                {ok, Value} <- [maps:find(atom_to_binary(Key), Listener)]
+            ])
+         || Listener <- maps:get(sctp_listeners, Environment)
+        ]
+    }.
+
+-doc "Install fixture settings, moving legacy test inputs into a schema-1 seed before startup. Malformed/absent inputs and unsupported schemas remain negative fixtures; managed documents are never rewritten.".
+install_environment(Environment0) ->
+    Environment = environment_map(Environment0),
+    case maps:find(diameter_file, Environment) of
+        {ok, Path} ->
+            case fixture_json(Path) of
+                #{<<"schema_version">> := 1} = Document when
+                    not is_map_key(<<"version">>, Document)
+                ->
+                    ok = file:write_file(Path, json:encode(seed_global(Document, Environment)));
+                _ ->
+                    ok
+            end;
+        error ->
+            ok
+    end,
+    lists:foreach(
+        fun(Key) -> ok = application:unset_env(opendsc, Key) end,
+        opendsc_config_schema:global_settings()
+    ),
+    maps:foreach(
+        fun(Key, Value) -> ok = application:set_env(opendsc, Key, Value) end,
+        maps:without(opendsc_config_schema:global_settings(), Environment)
+    ).
+
+-doc "Set one global value in a fresh seed fixture, refusing to alter a managed version.".
+set_global(Key, Value) ->
+    {ok, Path} = application:get_env(opendsc, diameter_file),
+    #{<<"global">> := Global} = Document = fixture_json(Path),
+    false = maps:is_key(<<"version">>, Document),
+    Encoded = json:decode(
+        opendsc_config_store:canonical_operational(#{
+            peers => [], routes => [], global => #{Key => Value}
+        })
+    ),
+    Updated = maps:merge(Global, maps:get(<<"global">>, Encoded)),
+    file:write_file(Path, json:encode(Document#{<<"global">> => Updated})).
+
+-doc "Read a global value from the explicit JSON fixture, including managed documents.".
+global_setting(Key) ->
+    {ok, Path} = application:get_env(opendsc, diameter_file),
+    #{<<"global">> := Global} = fixture_json(Path),
+    maps:find(atom_to_binary(Key), Global).
+
+environment_map(Input) when is_map(Input) -> Input;
+environment_map(Input) when is_list(Input) -> maps:from_list(Input).
+
+fixture_json(Path) ->
+    case file:read_file(Path) of
+        {ok, Bytes} ->
+            try json:decode(Bytes) of
+                Document -> Document
+            catch
+                error:_ -> malformed_fixture
+            end;
+        {error, enoent} ->
+            absent_fixture;
+        {error, Reason} ->
+            error({fixture_read_failed, Reason})
+    end.
 
 -doc "Find the repository root containing the active test build.".
 repository_root() ->
@@ -101,7 +207,7 @@ with_fixture(_Parent, Fun) ->
         Fun(#{
             directory => Directory,
             config_state_dir => State,
-            peers_file => Primary,
+            diameter_file => Primary,
             last_known_good => filename:join(State, "last-known-good.json")
         })
     after
@@ -136,7 +242,7 @@ catalogue(Endpoints) ->
     ).
 
 -doc "Replace only the fixture primary with synthetic JSON for startup/failure tests.".
-write_document(#{peers_file := Primary}, Document) ->
+write_document(#{diameter_file := Primary}, Document) ->
     ok = file:write_file(Primary, json:encode(Document)).
 
 cleanup(Path) ->

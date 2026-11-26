@@ -2577,9 +2577,9 @@ release_configuration_inputs(Release, Version, Repository) ->
         []
     ),
     ensure(
-        read(filename:join([Release, "config", "peers.json"])) =:=
-            read(filename:join([Repository, "config", "peers.json"])),
-        "Release peers.json differs from repository input",
+        read(filename:join([Release, "config", "diameter.json"])) =:=
+            read(filename:join([Repository, "config", "diameter.json"])),
+        "Release diameter.json differs from repository input",
         []
     ).
 

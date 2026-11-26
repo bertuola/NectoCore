@@ -181,6 +181,9 @@ defmodule OpenDSC.Management.Problem do
         fields = Map.put(fields, :reasons, projected)
 
         case {phase, reasons} do
+          {:preparing, [%{field: :global, reason: :peers_not_disabled}]} ->
+            {:conflict, fields}
+
           {:validating, [%{field: :peer, reason: reason}]}
           when reason in [:duplicate_peer, :peer_not_disabled] ->
             {:conflict, fields}

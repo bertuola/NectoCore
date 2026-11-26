@@ -191,7 +191,7 @@ log/alarm/routing result, and a result field (`pass` / `fail`, notes).
 
 ### I-F1-05 Unknown source address (TCP only)
 
-- Steps: connect from an address not in `peers.json`.
+- Steps: connect from an address not in `diameter.json`.
 - Capture: include the unconfigured source address; a filter limited to the
   configured MME and HSS addresses will miss this case.
 - Wire: the unconfigured source sends CER, receives CEA with
@@ -410,7 +410,7 @@ receives an operation and run ID, plus `INTEROP_RUN_ID` and the fresh private
 - `multihoming-up RUN_ID`: start privacy-filtered, zero-drop capture sessions
   for both interfaces before Diameter traffic; use capture IDs `capture-90`
   and `capture-91`. Start independent peers and OpenDSC using the rendered
-  `sys.config`/`peers.json` with dual-address listeners and peer admission.
+  `sys.config`/`diameter.json` with dual-address listeners and peer admission.
 - `multihoming-ready RUN_ID`: confirm actual application and association
   readiness for the MME and both HSS instances, not just process existence.
 - `multihoming-trigger RUN_ID`: exercise each association with successful

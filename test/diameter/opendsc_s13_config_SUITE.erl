@@ -104,7 +104,7 @@ realm_specific_routes_reach_only_configured_eir(Config) ->
 
 operational_document(Config) ->
     Fixture = ?config(fixture, Config),
-    {ok, Bytes} = file:read_file(maps:get(peers_file, Fixture)),
+    {ok, Bytes} = file:read_file(maps:get(diameter_file, Fixture)),
     json:decode(Bytes).
 
 eir_backend(Identity) ->

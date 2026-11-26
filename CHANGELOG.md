@@ -92,11 +92,21 @@ increment is planned to increase the minor version.
   rollback commands, warm reconciliation, persistence retry and management
   peer-local projections have focused passing regressions. Optional named
   Diameter timer profiles and per-peer assignments are implemented in schema 1;
-  omitted values inherit bootstrap timers, and synthetic tests cover warm
-  fan-out, timer semantics and compensation. Full integration, recovery and
-  repository acceptance remain open. This initial schema has no supported
-  predecessor or migration; no timer-profile N/N-1 or downgrade compatibility
-  is claimed. Future releases must test compatibility against the preserved
+  omitted values inherit authoritative `global` timers in `config/diameter.json`,
+  selected by `diameter_file`, not `sys.config`. Global identity/listener/vendor/
+  timer changes require disabled peers and verified quiescence, recreate services
+  transactionally and update independent fatal-stop budgets. Configuration events
+  retain trusted local identities; retries pin routes/generations while current
+  authorization can only deny. Named Application-Ids and application-scoped,
+  case-insensitive command names remain supported.
+  Constitution 8.0.0 permits explicit offline preparation of verified schema-1
+  state missing globals: existing administrator authentication, native audit
+  admission under maintenance `opendsc.service`, exact source/history/LKG-byte
+  preservation and a new private version/tree, without activation or administrator
+  provisioning. Only existing audit state advances; uncertain outcomes require
+  reconciliation, not automatic replay. Full Build-tier acceptance is recorded
+  separately; no timer-profile N/N-1 or downgrade compatibility is claimed.
+  Future releases must test compatibility against the preserved
   baseline. The intended release artifact and pending identifier are recorded
   in the F10 validation guide. Upgrade class: rolling restart.
 - F7 placeholder-only canonical report, reusable report template, fail-closed

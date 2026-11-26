@@ -1,15 +1,17 @@
 defmodule OpenDSCBackupCLI do
   @moduledoc """
-  Release-local command-line interface for protected OpenDSC backup and restore.
+  Release-local protected backup, restore and offline configuration migration.
   """
 
   @type cli_options :: %{
-          required(:mode) => :online | :offline,
+          optional(:mode) => :online | :offline,
           required(:release_root) => charlist(),
           required(:bootstrap_file) => charlist(),
-          required(:peers_file) => charlist(),
+          required(:diameter_file) => charlist(),
           required(:config_state_dir) => charlist(),
-          required(:key_file) => charlist(),
+          optional(:key_file) => charlist(),
+          optional(:global_file) => charlist(),
+          optional(:token_file) => charlist(),
           optional(:output) => charlist(),
           optional(:input) => charlist(),
           optional(:external_files) => [map()]
@@ -21,14 +23,16 @@ defmodule OpenDSCBackupCLI do
     input: :string,
     key_file: :string,
     bootstrap_file: :string,
-    peers_file: :string,
+    diameter_file: :string,
     config_state_dir: :string,
     release_root: :string,
+    global_file: :string,
+    token_file: :string,
     node: :string,
     external: :keep
   ]
 
-  @doc "Parse and execute one backup or restore operation, exiting nonzero on invalid input or core failure."
+  @doc "Execute a backup, restore, verification or offline global migration; exit nonzero on invalid input or core failure."
   @spec main([binary()]) :: no_return()
   def main(args) do
     case parse(args) do
@@ -56,7 +60,7 @@ defmodule OpenDSCBackupCLI do
 
   @doc false
   @spec parse([binary()]) ::
-          {:ok, :create | :restore | :verify, map()}
+          {:ok, :create | :restore | :verify | :migrate_globals, map()}
           | {:help, binary()}
           | {:error, binary()}
   def parse(["create" | args]) do
@@ -89,8 +93,27 @@ defmodule OpenDSCBackupCLI do
     end
   end
 
+  def parse(["migrate-globals" | args]) do
+    with {:ok, options} <- parse_options(args),
+         :ok <- require_keys(options, [:global_file, :output, :token_file]),
+         :ok <-
+           reject_options(options, [
+             :global_file,
+             :token_file,
+             :output,
+             :release_root,
+             :bootstrap_file,
+             :diameter_file,
+             :config_state_dir
+           ]),
+         {:ok, options} <- add_release_defaults(options),
+         :ok <- require_keys(options, [:bootstrap_file, :diameter_file, :config_state_dir]) do
+      {:ok, :migrate_globals, %{options: options}}
+    end
+  end
+
   def parse(["--help"]), do: {:help, usage()}
-  def parse(_), do: {:error, "Expected `create`, `restore`, or `verify`."}
+  def parse(_), do: {:error, "Expected `create`, `restore`, `verify`, or `migrate-globals`."}
 
   @doc false
   @spec loopback_node?(binary()) :: boolean()
@@ -158,6 +181,26 @@ defmodule OpenDSCBackupCLI do
     end
   end
 
+  defp execute(:migrate_globals, %{options: options}) do
+    keys = [
+      :global_file,
+      :output,
+      :release_root,
+      :bootstrap_file,
+      :diameter_file,
+      :config_state_dir
+    ]
+
+    core_options = Map.new(keys, fn key -> {key, path(Keyword.fetch!(options, key))} end)
+
+    with :ok <- load_release(options[:release_root]),
+         :ok <- ensure_crypto_started(),
+         {:ok, token} <-
+           apply(:opendsc_config_credentials, :read_token_file, [path(options[:token_file])]) do
+      apply(:opendsc_config_migration, :prepare, [token, core_options])
+    end
+  end
+
   defp parse_options(args) do
     {options, positional, invalid} = OptionParser.parse(args, strict: @switches)
 
@@ -177,7 +220,7 @@ defmodule OpenDSCBackupCLI do
       defaults = [
         release_root: root,
         bootstrap_file: options[:bootstrap_file] || bootstrap,
-        peers_file: options[:peers_file] || config[:peers_file],
+        diameter_file: options[:diameter_file] || config[:diameter_file],
         config_state_dir: options[:config_state_dir] || config[:config_state_dir]
       ]
 
@@ -186,17 +229,17 @@ defmodule OpenDSCBackupCLI do
   end
 
   defp config_defaults(bootstrap, options) do
-    if is_binary(options[:peers_file]) and is_binary(options[:config_state_dir]),
+    if is_binary(options[:diameter_file]) and is_binary(options[:config_state_dir]),
       do: {:ok, %{}},
       else: config_values(bootstrap)
   end
 
   defp build_options(options, external_files) do
-    with :ok <- require_keys(options, [:bootstrap_file, :peers_file, :config_state_dir]) do
+    with :ok <- require_keys(options, [:bootstrap_file, :diameter_file, :config_state_dir]) do
       mapped = [
         release_root: path(options[:release_root]),
         bootstrap_file: path(options[:bootstrap_file]),
-        peers_file: path(options[:peers_file]),
+        diameter_file: path(options[:diameter_file]),
         config_state_dir: path(options[:config_state_dir]),
         key_file: path(options[:key_file]),
         external_files: external_files
@@ -234,7 +277,7 @@ defmodule OpenDSCBackupCLI do
       :output,
       :key_file,
       :bootstrap_file,
-      :peers_file,
+      :diameter_file,
       :config_state_dir,
       :release_root,
       :node,
@@ -249,7 +292,7 @@ defmodule OpenDSCBackupCLI do
       :input,
       :key_file,
       :bootstrap_file,
-      :peers_file,
+      :diameter_file,
       :config_state_dir,
       :release_root,
       :external
@@ -299,14 +342,14 @@ defmodule OpenDSCBackupCLI do
 
         case env do
           [values] ->
-            peers = Keyword.get(values, :peers_file)
+            peers = Keyword.get(values, :diameter_file)
             state = Keyword.get(values, :config_state_dir)
 
             if is_list(peers) and is_list(state),
               do:
                 {:ok,
-                 %{peers_file: List.to_string(peers), config_state_dir: List.to_string(state)}},
-              else: {:error, "Bootstrap config must define peers_file and config_state_dir."}
+                 %{diameter_file: List.to_string(peers), config_state_dir: List.to_string(state)}},
+              else: {:error, "Bootstrap config must define diameter_file and config_state_dir."}
 
           _ ->
             {:error, "Bootstrap config must contain one opendsc application entry."}
@@ -428,9 +471,14 @@ defmodule OpenDSCBackupCLI do
       opendsc-backup create --mode offline|online --output PATH --key-file PATH [--node NAME@LOOPBACK_HOST]
       opendsc-backup restore --input PATH --key-file PATH
       opendsc-backup verify --input PATH --key-file PATH
+      opendsc-backup migrate-globals --global-file PATH --output NEW_DIRECTORY --token-file PATH
 
-    Optional paths: --release-root, --bootstrap-file, --peers-file, --config-state-dir.
+    Optional paths: --release-root, --bootstrap-file, --diameter-file, --config-state-dir.
     Repeat --external ARCHIVE_PATH=LOCAL_PATH to include or restore external files.
+    Migration requires an existing administrator and opendsc.service maintenance execution.
+    Configuration/history/LKG remain unchanged; native audit and its sequence counter advance.
+    Audit uncertainty forbids activation or automatic replay of the prepared tree.
+    --global-file contains the complete JSON global object, without an enclosing "global" key.
     """
   end
 end

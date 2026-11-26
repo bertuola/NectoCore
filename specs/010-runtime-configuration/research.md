@@ -6,6 +6,15 @@ Source references are public contracts unless explicitly labelled otherwise.
 Pinned runtime: OTP 29.1.2, ERTS 17.1.1, Diameter 2.7.2; rebar3 3.28.0.
 No alternative runtime or private API is approved.
 
+## Request pinning and live authorization (2026-11-25)
+
+The maintainer approved pinned routing, candidates and peer generations plus current
+deny-only authorization. Policy commits may revoke an outstanding retry, but may
+not add targets or redirect it onto a newer route or generation. This preserves
+F12 revocation safety without treating mutable authorization as routing authority.
+Real callback barriers exercise policy widening/revocation across a route commit;
+same-ID replacement separately proves generation fencing.
+
 ## R0: Peer-local endpoint revision (2026-11-22)
 
 **Decision:** Keep the dedicated inbound topology proved in R1, but move

@@ -12,7 +12,7 @@ reading and validate the encoded archive before publication.
 | Option | Required by | Valid values |
 | --- | --- | --- |
 | `mode` | `create/1` | `online` or `offline` |
-| `peers_file`, `config_state_dir` | offline mode | F10 durable-store paths |
+| `diameter_file`, `config_state_dir` | offline mode | F10 durable-store paths |
 | `bootstrap_file` | `create/1` | Absolute regular file, at most 1 MiB |
 | `key_file` | `create/1`, `restore/1` | Service-account-owned regular file, mode `0600`, exactly 32 bytes |
 | `output` | `create/1` | New absolute artifact path in a service-account-owned `0700` directory outside release/repository roots |
@@ -29,7 +29,7 @@ reading and validate the encoded archive before publication.
 
 | Parameter | Source | Type | Default | Valid values | Change class | Effect |
 | --- | --- | --- | --- | --- | --- | --- |
-| peers_file | bootstrap | Nonempty filesystem path | required | Nonempty path without NUL; unreadable or invalid sources fail explicitly | cold | startup failure |
+| diameter_file | bootstrap | Nonempty filesystem path | required | Nonempty path without NUL; unreadable or invalid sources fail explicitly | cold | startup failure |
 | config_state_dir | bootstrap | Absolute filesystem path | required | Private absolute directory outside release artifacts; no NUL | cold | startup failure |
 | backup_directory | bootstrap | Absolute filesystem path | /var/lib/opendsc/backups | Service-account-owned directory with mode 0700, outside release and repository roots | cold | startup failure |
 | backup_key_file | bootstrap | Absolute filesystem path | /var/lib/opendsc/backup.key | Service-account-owned regular file with mode 0600 containing exactly 32 bytes | cold | startup failure |
@@ -156,7 +156,7 @@ files. The configuration manager must be stopped; online snapshots belong to
         | {primary_unavailable, map()}
         | {last_known_good_unavailable, map()}
         | {store_unavailable, map()}}.
-offline_snapshot(#{peers_file := _, config_state_dir := _, release_root := _} = Options) ->
+offline_snapshot(#{diameter_file := _, config_state_dir := _, release_root := _} = Options) ->
     case whereis(opendsc_config) of
         Pid when is_pid(Pid) ->
             {error, node_running};
@@ -429,7 +429,7 @@ offline_managed_settings() ->
         backup_directory,
         backup_key_file,
         backup_bootstrap_file,
-        peers_file,
+        diameter_file,
         config_state_dir,
         pseudonym_key_file
     ],
@@ -1278,7 +1278,7 @@ safe_audit_sequence_destination(Path, StateDir) ->
 
 restore_destination(<<"bootstrap/sys.config">>, #{bootstrap_file := Path}, _External) ->
     absolute_path(Path);
-restore_destination(<<"config/peers.json">>, #{peers_file := Path}, _External) ->
+restore_destination(<<"config/peers.json">>, #{diameter_file := Path}, _External) ->
     absolute_path(Path);
 restore_destination(
     <<"config/last-known-good.json">>,

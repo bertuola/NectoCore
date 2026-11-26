@@ -170,7 +170,7 @@ src/
 config/
   sys.config
   vm.args
-  peers.json
+  diameter.json
 test/
   opendsc_config_tests.erl
   opendsc_registry_tests.erl

@@ -53,7 +53,7 @@ instruction to expose it publicly; allow only the actual configured TCP/SCTP
 ports and trusted peers. Keep the sample loopback address for a local test.
 The sample also contains an illustrative SCTP listener address: remove or
 replace it with an actual local address before starting, or use an empty
-`sctp_listeners` list when SCTP is not needed. SCTP requires a compatible OTP
+`global.sctp_listeners` in `diameter.json` when SCTP is unused. It requires an OTP
 build and Linux kernel support. See [configuration](configuration.md).
 
 OpenDSC peer admission is not a substitute for a network security boundary.
@@ -121,7 +121,7 @@ application as root. The [configuration reference](configuration.md)
 requires the peer file to be service-account-owned mode `0600`, and the
 configuration state and alarm history parent directories to be owned by that
 account with mode `0700`. Provision the sample paths outside the release,
-including `/etc/opendsc/peers.json`, `/var/lib/opendsc/config` and
+including `/etc/opendsc/diameter.json`, `/var/lib/opendsc/config` and
 `/var/lib/opendsc/alarm-history.bin`'s parent. Protect bootstrap and Erlang
 distribution credentials and ensure the service can read its configuration.
 Set the actual identity, addresses, peer file and state paths for the lab;

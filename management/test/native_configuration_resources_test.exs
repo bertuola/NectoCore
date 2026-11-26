@@ -91,7 +91,7 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
     File.mkdir!(directory)
     on_exit(fn -> File.rm_rf!(directory) end)
     File.chmod!(directory, 0o700)
-    primary = Path.join(directory, "peers.json")
+    primary = Path.join(directory, "diameter.json")
     state = Path.join(directory, "state")
     release = Path.join(directory, "release")
     File.mkdir!(state)
@@ -159,6 +159,24 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
         do: Map.merge(document, named_configuration()),
         else: document
 
+    document =
+      if context[:global_configuration] do
+        Map.put(document, :global, %{
+          origin_host: "opendsc.example.net",
+          origin_realm: "example.net",
+          listen_address: "127.0.0.1",
+          listen_port: 3868,
+          sctp_listeners: [],
+          vendor_id: 10_415,
+          tc_ms: 30_000,
+          tw_ms: 30_000,
+          capx_timeout_ms: 5_000,
+          dpa_timeout_ms: 2_000
+        })
+      else
+        document
+      end
+
     File.write!(primary, JSON.encode!(document))
 
     File.chmod!(primary, 0o600)
@@ -167,7 +185,7 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
       origin_host: "opendsc.example.net",
       origin_realm: "example.net",
       listen_address: "127.0.0.1",
-      peers_file: String.to_charlist(primary),
+      diameter_file: String.to_charlist(primary),
       config_state_dir: String.to_charlist(state),
       capture_directory: String.to_charlist(capture),
       capture_storage_quota_bytes: 1_048_576
@@ -187,7 +205,7 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
 
     {:ok, store} =
       :opendsc_config_store.prepare(%{
-        peers_file: String.to_charlist(primary),
+        diameter_file: String.to_charlist(primary),
         config_state_dir: String.to_charlist(state),
         release_root: String.to_charlist(release)
       })
@@ -686,6 +704,7 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
   end
 
   @tag :named_configuration
+  @tag :global_configuration
   test "whole configuration GET round-trips through PUT and POST without changing credentials", %{
     token: token,
     version: version
@@ -696,6 +715,7 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
     document = JSON.decode!(read.resp_body)
     refute Map.has_key?(document, "management_users")
     assert Map.has_key?(document, "diameter_timer_sets")
+    assert document["global"]["origin_host"] == "opendsc.example.net"
     assert hd(document["partners"])["applications"] == ["s6a", 4_294_967_294]
 
     for {method, expected, operation} <- [
@@ -719,6 +739,43 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
            ).status == 400
 
     assert request(:post, "/v1/configuration", token, %{}, version + 2).status == 422
+  end
+
+  @tag :global_configuration
+  @tag :timer_peer
+  test "Diameter globals are preserved and audited changes conflict while peers are enabled",
+       %{token: token, version: version, primary: primary} do
+    before = request(:get, "/v1/configuration", token)
+    document = JSON.decode!(before.resp_body)
+    bytes = File.read!(primary)
+    changed = put_in(document, ["global", "vendor_id"], 0)
+
+    for {method, body} <- [
+          {:put, changed},
+          {:post, changed},
+          {:patch, %{"global" => %{"vendor_id" => 0}}}
+        ] do
+      response = request(method, "/v1/configuration", token, body, version)
+      assert response.status == 409, response.resp_body
+      assert File.read!(primary) == bytes
+      assert request(:get, "/v1/configuration", token).resp_body == before.resp_body
+      assert_received {:journal, "audit.intent", _}
+      assert_received {:journal, "audit.outcome", _}
+    end
+
+    for method <- [:put, :patch] do
+      response = request(method, "/v1/configuration", token, %{"global" => nil}, version)
+      assert response.status == 422, response.resp_body
+      assert File.read!(primary) == bytes
+    end
+
+    response =
+      request(:put, "/v1/configuration", token, Map.delete(document, "global"), version)
+
+    assert response.status == 200, response.resp_body
+    after_document = JSON.decode!(request(:get, "/v1/configuration", token).resp_body)
+    assert after_document["global"] == document["global"]
+    assert {:ok, %{role: :administrator}} = :opendsc_config.authenticate(token)
   end
 
   test "whole configuration merge patch is atomic and replaces arrays while preserving credentials",
@@ -1915,7 +1972,7 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
       bootstrap_file: bootstrap_file,
       key_file: key_file,
       output: artifact,
-      peers_file: String.to_charlist(primary),
+      diameter_file: String.to_charlist(primary),
       config_state_dir: String.to_charlist(state),
       release_root: String.to_charlist(release)
     }

@@ -83,7 +83,7 @@ with `integrity_scope=release-files`,
 `attribution_scope=reviewed-generated-files` and `artifact_file_count=15`.
 `otp_release.root_manifest` pins the exact paths and aggregate digest.
 Top-level layout and nested file membership must match; links and special
-files are rejected. Shipped `sys.config` terms and exact `vm.args`/`peers.json`
+files are rejected. Shipped `sys.config` terms and exact `vm.args`/`diameter.json`
 bytes must also match repository inputs.
 
 `otp_release.native_requirements` additionally pins 16 shipped ELF paths,

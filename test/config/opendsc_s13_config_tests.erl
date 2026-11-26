@@ -7,7 +7,7 @@ s13_bootstrap_dictionary_alias_is_unique_test() ->
             origin_host => <<"opendsc.example.net">>,
             origin_realm => <<"example.net">>,
             listen_address => <<"127.0.0.1">>,
-            peers_file => maps:get(peers_file, Fixture),
+            diameter_file => maps:get(diameter_file, Fixture),
             config_state_dir => maps:get(config_state_dir, Fixture),
             capture_directory => <<"/tmp/opendsc-captures">>,
             capture_storage_quota_bytes => 1073741824
@@ -98,7 +98,7 @@ rejected_s13_route_changes_preserve_snapshot_test() ->
 with_manager(Fun) ->
     opendsc_config_test_support:with_alarm_stub(fun() ->
         opendsc_config_test_support:with_fixture("/tmp", fun(#{directory := Directory} = Fixture) ->
-            Primary = maps:get(peers_file, Fixture),
+            Primary = maps:get(diameter_file, Fixture),
             StateDir = maps:get(config_state_dir, Fixture),
             ReleaseRoot = filename:join(Directory, "release"),
             ok = file:make_dir(ReleaseRoot),
@@ -135,13 +135,13 @@ with_manager(Fun) ->
                 origin_host => <<"opendsc.example.net">>,
                 origin_realm => <<"example.net">>,
                 listen_address => <<"127.0.0.1">>,
-                peers_file => Primary,
+                diameter_file => Primary,
                 config_state_dir => StateDir,
                 capture_directory => filename:join(Directory, "capture"),
                 capture_storage_quota_bytes => 1048576
             }),
             {ok, Store} = opendsc_config_store:prepare(#{
-                peers_file => Primary,
+                diameter_file => Primary,
                 config_state_dir => StateDir,
                 release_root => ReleaseRoot
             }),

@@ -1726,7 +1726,7 @@ The reviewed `otp_release.root_manifest` lists exactly 15 files beneath
 `bin`, `config` and `releases`, with aggregate SHA-256
 `caeb19aaec85555d12990916fa56ced16e49e669ba0a9b8946c42b3491b6c6db`.
 The digest covers sorted relative-path/file-SHA-256/executable-bit records.
-Shipped `sys.config` terms and exact `vm.args`/`peers.json` bytes also match
+Shipped `sys.config` terms and exact `vm.args`/`diameter.json` bytes also match
 repository inputs independently of the snapshot.
 
 Test-first evidence: the new root contract initially failed because

@@ -547,7 +547,7 @@ role_change_preserves_exchange(Config) ->
     end),
     assert_role_exchange(Origin, Hss, relay),
     {ok, Snapshot} = opendsc_config:snapshot(),
-    File = filename:join(maps:get(root, ?config(cx_fixture, Config)), "peers.json"),
+    File = filename:join(maps:get(root, ?config(cx_fixture, Config)), "diameter.json"),
     {ok, Bytes} = file:read_file(File),
     Document = json:decode(Bytes),
     [Role] = maps:get(<<"roles">>, Document),
@@ -1307,7 +1307,7 @@ cx_transit_warm_apply_and_rollback(Config) ->
     Version0 = maps:get(version, Before),
     Revisions0 = maps:get(peer_revisions, Before),
     Revision0 = maps:get(<<"scscf">>, Revisions0),
-    File = filename:join(maps:get(root, ?config(cx_fixture, Config)), "peers.json"),
+    File = filename:join(maps:get(root, ?config(cx_fixture, Config)), "diameter.json"),
     {ok, Bytes} = file:read_file(File),
     Document = json:decode(Bytes),
     Peers = [
@@ -1495,7 +1495,7 @@ setup(TestCase, Peers, Disk) ->
     ok = file:change_mode(Root, 8#700),
     StateDir = private_dir(Root, "state"),
     CaptureDir = private_dir(Root, "captures"),
-    File = filename:join(Root, "peers.json"),
+    File = filename:join(Root, "diameter.json"),
     Roles = maps:keys(Peers),
     Ports = maps:from_list([
         {Role, peer_port(Role, maps:get(Role, Peers), TestCase)}
@@ -1553,7 +1553,7 @@ setup(TestCase, Peers, Disk) ->
         {origin_realm, <<"example.net">>},
         {listen_address, <<"127.0.0.1">>},
         {listen_port, free_port(tcp, maps:values(Ports))},
-        {peers_file, File},
+        {diameter_file, File},
         {config_state_dir, StateDir},
         {capture_directory, CaptureDir},
         {capture_storage_quota_bytes, 1048576},
@@ -1585,7 +1585,7 @@ setup(TestCase, Peers, Disk) ->
         }}
     ],
     Previous = [{Key, application:get_env(opendsc, Key)} || {Key, _} <- Values],
-    lists:foreach(fun({Key, Value}) -> ok = application:set_env(opendsc, Key, Value) end, Values),
+    ok = opendsc_config_test_support:install_environment(Values),
     Role =
         case RoleMode of
             <<"proxy">> -> proxy;

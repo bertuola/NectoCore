@@ -425,8 +425,32 @@ admit_config_command(Token, Request, Source, Deadline, Id, State) ->
                     {reply, {error, #{reason => invalid_request}}, State}
             end;
         {error, _} ->
-            {reply, {error, #{reason => authentication_failed}}, State}
+            admit_authentication_denial(Source, Deadline, Id, State)
     end.
+
+admit_authentication_denial(Source, Deadline, Id, State) ->
+    Version =
+        case opendsc_config:snapshot() of
+            {ok, #{version := ActiveVersion}} -> ActiveVersion;
+            {error, not_ready} -> null;
+            {error, maintenance_only} -> null
+        end,
+    Context = #{
+        actor_id => null,
+        actor_role => null,
+        operation => unknown_operation,
+        target => <<"configuration">>,
+        source => Source,
+        version => Version
+    },
+    admit(
+        Context,
+        fun() -> {{error, authentication_failed}, denied, Version} end,
+        Deadline,
+        Id,
+        undefined,
+        State
+    ).
 
 admit(
     Context,
@@ -502,13 +526,26 @@ write_intent(Write, #{operation_id := Id} = Fields, Effect, Deadline, State, Per
             {reply, {error, #{reason => audit_failure, operation_id => Id}}, State}
     end.
 
+perform(#{operation := <<"migrateDiameterGlobals">>} = Fields, Effect, Deadline, State) ->
+    Sequence = maps:get(high_water, State) + 1,
+    case reserve_sequence(Sequence, Deadline, State) of
+        {ok, Reserved} -> perform_effect(Fields, Effect, Deadline, Reserved, Sequence);
+        {error, _, Blocked} -> unresolved(Fields, Blocked)
+    end;
 perform(Fields, Effect, Deadline, State) ->
+    perform_effect(Fields, Effect, Deadline, State, undefined).
+
+perform_effect(Fields, Effect, Deadline, State, ReservedSequence) ->
     OperationId = maps:get(operation_id, Fields),
     case run(fun() -> invoke_effect(Effect, OperationId) end, Deadline) of
         {ok, {Original, Result, Version}} when
             Result =:= success; Result =:= failed; Result =:= denied; Result =:= uncertain
         ->
-            Sequence = maps:get(high_water, State, maps:get(sequence, Fields, 0)) + 1,
+            Sequence =
+                case ReservedSequence of
+                    undefined -> maps:get(high_water, State, maps:get(sequence, Fields, 0)) + 1;
+                    _ -> ReservedSequence
+                end,
             Outcome = Fields#{
                 event_id => new_id(),
                 result => Result,
@@ -516,8 +553,12 @@ perform(Fields, Effect, Deadline, State) ->
                 sequence => Sequence
             },
             case opendsc_audit_codec:encode(<<"audit.outcome">>, Outcome, 0) of
-                {ok, _, _} -> complete(Original, Outcome, Deadline, State);
-                {error, _} -> unresolved(Fields, State)
+                {ok, _, _} when is_integer(ReservedSequence) ->
+                    write_outcome(maps:get(write, State), Original, Outcome, Deadline, State);
+                {ok, _, _} ->
+                    complete(Original, Outcome, Deadline, State);
+                {error, _} ->
+                    unresolved(Fields, State)
             end;
         _ ->
             unresolved(Fields, State)

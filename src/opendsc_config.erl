@@ -24,11 +24,12 @@ to `opendsc_config_schema:schema/0`.
 | config_history_limit | bootstrap | Positive integer | 10 | Greater than zero | cold | startup failure |
 | application_modules | bootstrap | Application-Id to OTP alias/dictionary map | S6a, S13, and Sh | Each entry has a unique atom alias and a loaded release dictionary module exporting msg_header/1 and msg_name/2; every backend Application-Id must be mapped | cold | startup failure |
 | config_persist_retry_ms | bootstrap | Integer (ms) | 5000 | 1 through 3600000 | cold | startup failure |
-| tc_ms | bootstrap | Positive integer (ms) | 30000 | Greater than zero | cold | startup failure |
-| tw_ms | bootstrap | Integer (ms) | 30000 | 6000 or greater | cold | startup failure |
-| capx_timeout_ms | bootstrap | Positive integer (ms) | 5000 | Greater than zero | cold | startup failure |
-| dpa_timeout_ms | bootstrap | Positive integer (ms) | 2000 | Greater than zero | cold | startup failure |
-| peers_file | bootstrap | Nonempty filesystem path | required | Nonempty path without NUL; unreadable or invalid sources fail explicitly | cold | startup failure |
+| global.origin_host | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | warm | document rejection |
+| global.tc_ms | peer_file | Positive integer (ms) | required | Greater than zero | warm | document rejection |
+| global.tw_ms | peer_file | Integer (ms) | required | 6000 or greater | warm | document rejection |
+| global.capx_timeout_ms | peer_file | Positive integer (ms) | required | Greater than zero | warm | document rejection |
+| global.dpa_timeout_ms | peer_file | Positive integer (ms) | required | Greater than zero | warm | document rejection |
+| diameter_file | bootstrap | Nonempty filesystem path | required | Nonempty path without NUL; unreadable or invalid sources fail explicitly | cold | startup failure |
 | pseudonym_active_key_id | bootstrap | DNS-safe key identifier |  | Lower-case DNS-safe pseudonym key identifier | cold | startup failure |
 | pseudonym_key_file | bootstrap | Absolute filesystem path | /var/lib/opendsc/pseudonym.key | Protected 32-byte pseudonym key file with mode 0600 | cold | startup failure |
 | pseudonym_key_files | bootstrap | Map of DNS-safe key identifiers to absolute key-file paths | #{} | At most 11 protected 32-byte key files with mode 0600; the active ID must be present | cold | startup failure |
@@ -82,6 +83,7 @@ to `opendsc_config_schema:schema/0`.
     rollback/2,
     rollback/3,
     bootstrap/1,
+    prepare_bootstrap/2,
     alarm_history/2,
     prepare_snapshot/4,
     format_status/1,
@@ -116,6 +118,7 @@ to `opendsc_config_schema:schema/0`.
 -ifdef(TEST).
 -export([
     test_hook/1,
+    test_service_start/1,
     backup_snapshot_test/1,
     test_warm_plan/3,
     test_effective_timer_values/3,
@@ -209,7 +212,8 @@ to `opendsc_config_schema:schema/0`.
     expires := integer()
 }.
 -type manager_state() :: #{
-    state_version := 3,
+    state_version := 5,
+    offline_migration := none | map(),
     bootstrap := config(),
     store := map(),
     guard_pid := pid() | undefined,
@@ -267,7 +271,7 @@ to `opendsc_config_schema:schema/0`.
     history := [binary()],
     last_known_good := binary()
 }.
--doc "Recorded inverse for a completed transport action. Removal carries its exact Ref; restoration carries complete effective options. Introduced in 0.1.0. Unreleased F10 addition.".
+-doc "Recorded inverse for a completed transport or quiescent service action. Removal carries its exact Ref; restoration carries complete effective options or service specifications. Introduced in 0.1.0. Unreleased F10 addition.".
 -type inverse_intent() ::
     #{
         action := remove_transport,
@@ -284,7 +288,8 @@ to `opendsc_config_schema:schema/0`.
         transport := tcp | sctp,
         listener_id => binary(),
         options := map()
-    }.
+    }
+    | #{action := reconfigure, previous := map(), current := map()}.
 
 -define(SNAPSHOT_KEY, {opendsc, config}).
 -define(HOT_APPLY_DEADLINE_MS, 5000).
@@ -398,14 +403,14 @@ command_with_source(Token, Request, Source) ->
         {undefined, _} ->
             {error, audit_unavailable};
         {_, {error, _} = AuthError} ->
-            unwrap_audited_command(audited_denial(Token, Request, Source, AuthError));
+            unwrap_audited_command(audited_denial(undefined, Source, AuthError));
         {_, {ok, Actor}} ->
             case command_context(Request, Actor) of
                 {ok, _Context, _Target, _Operation} ->
                     Reply = opendsc_audit:execute_config_command(Token, Request, Source, 5000),
                     unwrap_audited_command(Reply);
                 {error, _} = Error ->
-                    unwrap_audited_command(audited_denial(Token, Request, Source, Error))
+                    unwrap_audited_command(audited_denial(Actor, Source, Error))
             end
     end.
 
@@ -610,7 +615,7 @@ Introduced in 0.1.0. F15 addition.
         backup_directory := file:filename_all(),
         backup_key_file := file:filename_all(),
         backup_bootstrap_file := file:filename_all(),
-        peers_file := file:filename_all(),
+        diameter_file := file:filename_all(),
         config_state_dir := file:filename_all(),
         pseudonym_key_file := file:filename_all(),
         pseudonym_key_files => #{binary() => file:filename_all()},
@@ -681,7 +686,12 @@ prepare_snapshot(Version, Operational, Bootstrap, Previous) when
         {true, true} ->
             case Version > previous_version(Previous) of
                 true ->
-                    prepare_valid_snapshot(Version, Operational, Bootstrap, Previous);
+                    case opendsc_config_schema:effective_config(Bootstrap, Operational) of
+                        {ok, Effective} ->
+                            prepare_valid_snapshot(Version, Operational, Effective, Previous);
+                        {error, _} = Error ->
+                            Error
+                    end;
                 false ->
                     {error, #{event => <<"config.snapshot_invalid">>, reason => version_not_new}}
             end;
@@ -710,12 +720,28 @@ format_status(#{state := State} = Status) ->
 
 -doc "Initialize the sole configuration manager from already validated bootstrap and store recovery context. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec init(map()) -> {ok, manager_state()} | {stop, term()}.
+init(#{offline_migration := #{source_version := Version, config := Config} = Plan}) ->
+    proc_lib:set_label(configuration_maintenance),
+    case prepare_snapshot(Version, maps:get(operational, Plan), Config, undefined) of
+        {ok, Snapshot} ->
+            {ok, State} = manager_state(
+                Version, Config, maps:get(store, Plan), Snapshot, primary, #{}
+            ),
+            {ok, State#{
+                state_version => 5,
+                offline_migration => Plan,
+                active_snapshot => Snapshot,
+                confirmed => true
+            }};
+        {error, _} ->
+            {stop, invalid_migration_plan}
+    end;
 init(Options) ->
     proc_lib:set_label(configuration_manager),
     _ = persistent_term:erase(?SNAPSHOT_KEY),
     case manager_initial_state(Options) of
         {ok, State} ->
-            VersionedState = State#{state_version => 3},
+            VersionedState = State#{state_version => 5, offline_migration => none},
             case {whereis(opendsc_config_guard), maps:get(require_guard, Options, false)} of
                 {undefined, false} ->
                     {ok, VersionedState};
@@ -736,7 +762,7 @@ init(Options) ->
 %% the path or contents. A usable last-known-good source is reported by
 %% config.loaded_last_known_good instead.
 report_startup_refusal(
-    {no_valid_configuration_source, #{reason := Reason} = Primary, _Recovery}, Options
+    {no_valid_configuration_source, #{reason := Reason} = Primary, _Recovery}, _Options
 ) when is_atom(Reason) ->
     Event =
         case Primary of
@@ -744,29 +770,39 @@ report_startup_refusal(
                 Name;
             _ ->
                 case lists:member(Reason, [enoent, eacces, eisdir, enotdir, eperm, eio, eloop]) of
-                    true -> <<"config.peers_file_read_failed">>;
-                    false -> <<"config.peers_file_invalid">>
+                    true -> <<"config.diameter_file_read_failed">>;
+                    false -> <<"config.diameter_file_invalid">>
                 end
         end,
-    Identity = maps:with([origin_host, origin_realm], maps:get(bootstrap, Options, #{})),
-    opendsc_log:emit(Event, Identity#{reason => Reason});
+    opendsc_log:emit(Event, #{reason => Reason});
 report_startup_refusal(_, _) ->
     ok.
 
 -doc "Handle serialized manager reads and reject mutation messages until their owning implementation tasks are integrated. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec handle_call(term(), gen_server:from(), manager_state()) ->
     {reply, term(), manager_state()}.
-handle_call(snapshot, _From, #{active_snapshot := undefined} = State) ->
+handle_call(Request, From, #{offline_migration := Plan} = State) when is_map(Plan) ->
+    case Request of
+        runtime_config -> handle_manager_call(Request, From, State);
+        {authenticate, _} -> handle_manager_call(Request, From, State);
+        {register_audit_permit, _} -> handle_manager_call(Request, From, State);
+        {command_effect, _, _, _, _} -> handle_manager_call(Request, From, State);
+        _ -> {reply, {error, maintenance_only}, State}
+    end;
+handle_call(Request, From, State) ->
+    handle_manager_call(Request, From, State).
+
+handle_manager_call(snapshot, _From, #{active_snapshot := undefined} = State) ->
     {reply, {error, not_ready}, State};
-handle_call(snapshot, _From, #{active_snapshot := Snapshot} = State) ->
+handle_manager_call(snapshot, _From, #{active_snapshot := Snapshot} = State) ->
     {reply, {ok, public_snapshot(Snapshot)}, State};
-handle_call({management_role, _, _}, _From, #{active_snapshot := undefined} = State) ->
+handle_manager_call({management_role, _, _}, _From, #{active_snapshot := undefined} = State) ->
     {reply, {error, not_ready}, State};
-handle_call({management_role, Realm, Application}, _From, State) ->
+handle_manager_call({management_role, Realm, Application}, _From, State) ->
     {reply, management_role_view(Realm, Application, State), State};
-handle_call(observability_settings, _From, #{active_snapshot := undefined} = State) ->
+handle_manager_call(observability_settings, _From, #{active_snapshot := undefined} = State) ->
     {reply, {error, not_ready}, State};
-handle_call(observability_settings, _From, #{bootstrap := Bootstrap} = State) ->
+handle_manager_call(observability_settings, _From, #{bootstrap := Bootstrap} = State) ->
     Settings = maps:with(
         [
             capture_directory,
@@ -778,19 +814,19 @@ handle_call(observability_settings, _From, #{bootstrap := Bootstrap} = State) ->
         Bootstrap
     ),
     {reply, {ok, Settings}, State};
-handle_call(status, _From, #{active_snapshot := undefined} = State) ->
+handle_manager_call(status, _From, #{active_snapshot := undefined} = State) ->
     {reply, {error, not_ready}, State};
-handle_call(status, _From, State) ->
+handle_manager_call(status, _From, State) ->
     {reply, {ok, manager_status(State)}, State};
-handle_call(backup_snapshot, _From, State) ->
+handle_manager_call(backup_snapshot, _From, State) ->
     {reply, backup_snapshot_result(State), State};
-handle_call(backup_settings, _From, #{bootstrap := Bootstrap} = State) ->
+handle_manager_call(backup_settings, _From, #{bootstrap := Bootstrap} = State) ->
     Settings = maps:with(
         [
             backup_directory,
             backup_key_file,
             backup_bootstrap_file,
-            peers_file,
+            diameter_file,
             config_state_dir,
             pseudonym_key_file,
             pseudonym_key_files,
@@ -808,7 +844,7 @@ handle_call(backup_settings, _From, #{bootstrap := Bootstrap} = State) ->
                 )
         end,
     {reply, {ok, Settings#{pseudonym_store_file => StorePath}}, State};
-handle_call(runtime_config, _From, State) ->
+handle_manager_call(runtime_config, _From, State) ->
     case maps:get(active_snapshot, State, undefined) of
         undefined ->
             case maps:get(boot_snapshot, State, undefined) of
@@ -818,7 +854,7 @@ handle_call(runtime_config, _From, State) ->
         Snapshot ->
             {reply, runtime_config_reply(State, Snapshot), State}
     end;
-handle_call(fallback_startup, _From, #{committed := false, source := primary} = State) ->
+handle_manager_call(fallback_startup, _From, #{committed := false, source := primary} = State) ->
     case startup_resource_fallback(State) of
         {ok, Fallback} ->
             Snapshot = maps:get(boot_snapshot, Fallback),
@@ -826,24 +862,26 @@ handle_call(fallback_startup, _From, #{committed := false, source := primary} = 
         {error, Reason} ->
             {reply, {error, Reason}, State}
     end;
-handle_call(fallback_startup, _From, State) ->
+handle_manager_call(fallback_startup, _From, State) ->
     {reply, {error, startup_fallback_not_available}, State};
-handle_call(commit_boot, _From, #{committed := false, boot_snapshot := Snapshot} = State) when
+handle_manager_call(
+    commit_boot, _From, #{committed := false, boot_snapshot := Snapshot} = State
+) when
     is_map(Snapshot)
 ->
     ok = publish_snapshot(Snapshot),
     State1 = State#{active_snapshot => Snapshot, committed => true},
     {reply, ok, reconcile_sctp_alarms(undefined, Snapshot, State1)};
-handle_call(commit_boot, _From, #{committed := true} = State) ->
+handle_manager_call(commit_boot, _From, #{committed := true} = State) ->
     {reply, ok, State};
-handle_call(commit_boot, _From, State) ->
+handle_manager_call(commit_boot, _From, State) ->
     {reply, {error, not_ready}, State};
-handle_call(confirm_start, _From, #{committed := true, confirmed := false} = State) ->
+handle_manager_call(confirm_start, _From, #{committed := true, confirmed := false} = State) ->
     case confirm_boot(State) of
         {ok, State1, Result} -> {reply, {ok, Result}, State1};
         {error, Reason, State1} -> {reply, {error, Reason}, State1}
     end;
-handle_call(confirm_start, _From, #{confirmed := true} = State) ->
+handle_manager_call(confirm_start, _From, #{confirmed := true} = State) ->
     Snapshot = maps:get(active_snapshot, State),
     {reply,
         {ok, #{
@@ -853,9 +891,9 @@ handle_call(confirm_start, _From, #{confirmed := true} = State) ->
                 maps:get(version, Snapshot) andalso maps:get(pending, State) =:= []
         }},
         State};
-handle_call(confirm_start, _From, State) ->
+handle_manager_call(confirm_start, _From, State) ->
     {reply, {error, not_committed}, State};
-handle_call(prepare_stop, _From, State) ->
+handle_manager_call(prepare_stop, _From, State) ->
     case whereis(opendsc_config_guard) of
         undefined ->
             {reply, {error, guard_unavailable}, State};
@@ -870,21 +908,21 @@ handle_call(prepare_stop, _From, State) ->
                     {reply, {error, Reason}, State}
             end
     end;
-handle_call(
+handle_manager_call(
     {apply, _, _}, _From, #{active_snapshot := #{operational := #{schema_version := 1}}} = State
 ) ->
     {reply, {error, audit_unavailable}, State};
-handle_call({apply, Expected, Document}, _From, State) ->
+handle_manager_call({apply, Expected, Document}, _From, State) ->
     {Reply, State1} = apply_change(Expected, Document, State),
     {reply, Reply, State1};
-handle_call({authenticate, Token}, _From, State) ->
+handle_manager_call({authenticate, Token}, _From, State) ->
     Reply =
         case management_ready(State) of
             true -> opendsc_config_credentials:authenticate(Token, management_authority(State));
             false -> {error, not_ready}
         end,
     {reply, Reply, State};
-handle_call({register_audit_permit, Permit}, {Owner, _Tag}, State) when is_map(Permit) ->
+handle_manager_call({register_audit_permit, Permit}, {Owner, _Tag}, State) when is_map(Permit) ->
     AuditOwner = whereis(opendsc_audit),
     Now = erlang:monotonic_time(millisecond),
     Expiry = maps:get(deadline, Permit, Now),
@@ -908,9 +946,9 @@ handle_call({register_audit_permit, Permit}, {Owner, _Tag}, State) when is_map(P
         false ->
             {reply, {error, audit_unavailable}, State}
     end;
-handle_call({register_audit_permit, _}, _From, State) ->
+handle_manager_call({register_audit_permit, _}, _From, State) ->
     {reply, {error, audit_unavailable}, State};
-handle_call(
+handle_manager_call(
     {command_effect, OperationId, Token, Request, Actor}, _From, State
 ) when
     is_binary(Token),
@@ -921,9 +959,9 @@ handle_call(
 ->
     {Reply, State1} = consume_audit_permit(OperationId, Token, Request, Actor, State),
     {reply, Reply, State1};
-handle_call({command_effect, _, _, _, _}, _From, State) ->
+handle_manager_call({command_effect, _, _, _, _}, _From, State) ->
     {reply, {error, audit_unavailable}, State};
-handle_call(management_users, _From, State) ->
+handle_manager_call(management_users, _From, State) ->
     Reply =
         case management_ready(State) of
             true ->
@@ -935,9 +973,9 @@ handle_call(management_users, _From, State) ->
                 {error, not_ready}
         end,
     {reply, Reply, State};
-handle_call(management_status, _From, #{committed := true, confirmed := false} = State) ->
+handle_manager_call(management_status, _From, #{committed := true, confirmed := false} = State) ->
     {reply, {error, starting}, State};
-handle_call(management_status, _From, State) ->
+handle_manager_call(management_status, _From, State) ->
     Reply =
         case management_ready(State) of
             true ->
@@ -949,43 +987,43 @@ handle_call(management_status, _From, State) ->
                 {error, not_ready}
         end,
     {reply, Reply, State};
-handle_call(
+handle_manager_call(
     {provision_administrator, _, _},
     _From,
     #{active_snapshot := #{operational := #{schema_version := 1}}} = State
 ) ->
     {reply, {error, audit_unavailable}, State};
-handle_call({provision_administrator, Expected, UserId}, _From, State) ->
+handle_manager_call({provision_administrator, Expected, UserId}, _From, State) ->
     {Reply, State1} = provision_administrator_change(Expected, UserId, State),
     {reply, Reply, State1};
-handle_call(
+handle_manager_call(
     {update, _, _, _}, _From, #{active_snapshot := #{operational := #{schema_version := 1}}} = State
 ) ->
     {reply, {error, audit_unavailable}, State};
-handle_call({update, Expected, Operation, Actor}, _From, State) ->
+handle_manager_call({update, Expected, Operation, Actor}, _From, State) ->
     {Reply, State1} = management_update(Expected, Operation, Actor, State),
     {reply, Reply, State1};
-handle_call(history, _From, State) ->
+handle_manager_call(history, _From, State) ->
     {reply, history_summary(State), State};
-handle_call({export, Version}, _From, State) ->
+handle_manager_call({export, Version}, _From, State) ->
     {reply, export_version(Version, State), State};
-handle_call(
+handle_manager_call(
     {rollback, _, _}, _From, #{active_snapshot := #{operational := #{schema_version := 1}}} = State
 ) ->
     {reply, {error, audit_unavailable}, State};
-handle_call({rollback, Expected, Target}, _From, State) ->
+handle_manager_call({rollback, Expected, Target}, _From, State) ->
     {Reply, State1} = rollback_change(Expected, Target, State),
     {reply, Reply, State1};
-handle_call(
+handle_manager_call(
     {rollback, _, _, _},
     _From,
     #{active_snapshot := #{operational := #{schema_version := 1}}} = State
 ) ->
     {reply, {error, audit_unavailable}, State};
-handle_call({rollback, Expected, Target, Actor}, _From, State) ->
+handle_manager_call({rollback, Expected, Target, Actor}, _From, State) ->
     {Reply, State1} = management_rollback(Expected, Target, Actor, State),
     {reply, Reply, State1};
-handle_call(_Request, _From, State) ->
+handle_manager_call(_Request, _From, State) ->
     {reply, {error, unsupported_request}, State}.
 
 -doc "Reject unsupported asynchronous writes; all configuration changes must use serialized calls. Introduced in 0.1.0. Unreleased F10 addition.".
@@ -1019,28 +1057,44 @@ terminate(_Reason, _State) ->
 
 -doc "Preserve the manager state across compatible code upgrades. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec code_change(term(), map(), term()) -> {ok, manager_state()} | {error, term()}.
-code_change(_OldVersion, #{state_version := 3} = State, _Extra) ->
+code_change(OldVersion, #{state_version := 3} = State, Extra) ->
+    code_change(
+        OldVersion,
+        maps:map(
+            fun
+                (bootstrap, Context) -> upgrade_diameter_file_context(Context);
+                (store, Context) -> upgrade_diameter_file_context(Context);
+                (_Key, Value) -> Value
+            end,
+            State#{state_version => 4}
+        ),
+        Extra
+    );
+code_change(_OldVersion, #{state_version := 4} = State, _Extra) ->
+    {ok, State#{state_version => 5, offline_migration => none}};
+code_change(_OldVersion, #{state_version := 5} = State, _Extra) ->
     {ok, State};
-code_change(_OldVersion, #{state_version := 2} = State, _Extra) ->
-    {ok,
+code_change(OldVersion, #{state_version := 2} = State, Extra) ->
+    code_change(
+        OldVersion,
         maps:remove(
             recovery_source_version,
             State#{
                 state_version => 3,
                 audit_permits => maps:get(audit_permits, State, #{})
             }
-        )};
+        ),
+        Extra
+    );
 code_change(_OldVersion, #{state_version := Version}, _Extra) ->
     {error, {unsupported_state_version, Version}};
-code_change(_OldVersion, State, _Extra) ->
-    {ok,
-        maps:remove(
-            recovery_source_version,
-            State#{
-                state_version => 3,
-                audit_permits => maps:get(audit_permits, State, #{})
-            }
-        )}.
+code_change(OldVersion, State, Extra) ->
+    code_change(OldVersion, State#{state_version => 2}, Extra).
+
+upgrade_diameter_file_context(#{peers_file := Path} = Context) ->
+    (maps:remove(peers_file, Context))#{diameter_file => Path};
+upgrade_diameter_file_context(Context) when is_map(Context) ->
+    Context.
 
 manager_initial_state(
     #{bootstrap := Bootstrap, store := Store} = Options
@@ -1143,15 +1197,23 @@ manager_state(BootVersion, Bootstrap, Store, BootSnapshot, Source, VersionConten
     }}.
 
 startup_initial_state(Bootstrap, Store) ->
-    Context = #{
-        primary_identity => maps:get(origin_host, Bootstrap),
-        application_modules => maps:get(application_modules, Bootstrap)
-    },
+    Context = startup_context(Bootstrap, Store),
     case known_stored_versions(Store) of
         {ok, Known, Recovery} ->
             startup_initial_state(Bootstrap, Store, Context, Known, Recovery);
         {error, _} = Error ->
             Error
+    end.
+
+startup_context(Bootstrap, Store) ->
+    case maps:find(bootstrap_environment, Store) of
+        {ok, Environment} ->
+            #{bootstrap_environment => Environment};
+        error ->
+            #{
+                primary_identity => maps:get(origin_host, Bootstrap),
+                application_modules => maps:get(application_modules, Bootstrap)
+            }
     end.
 
 startup_initial_state(Bootstrap, Store, Context, Known, Recovery) ->
@@ -1264,14 +1326,14 @@ merge_version_contents(Left, Right) ->
     ).
 
 startup_from_primary(Bootstrap, Store, Context, Primary, History, Recovery) ->
-    case decode_startup_document(Primary, Context, stored) of
-        {ok, Operational, _Metadata} ->
+    case startup_document(Primary, Context, stored, Bootstrap) of
+        {ok, Operational, Effective} ->
             Version = maps:get(<<"version">>, Primary),
-            case prepare_startup_snapshot(Version, Operational, Bootstrap) of
+            case prepare_startup_snapshot(Version, Operational, Effective) of
                 {ok, Snapshot} ->
                     PrimaryVersions = version_contents([Primary | History]),
                     {ok, State0} = manager_state(
-                        Version, Bootstrap, Store, Snapshot, primary, PrimaryVersions
+                        Version, Effective, Store, Snapshot, primary, PrimaryVersions
                     ),
                     State1 = record_startup_publication_obligations(State0, History),
                     {ok, State1#{
@@ -1321,17 +1383,17 @@ record_startup_publication_obligations(State, History) ->
     end.
 
 startup_from_seed(Bootstrap, Store, Context, Seed, Known, Recovery) ->
-    case decode_startup_document(Seed, Context, seed) of
-        {ok, Operational, _Metadata} ->
+    case startup_document(Seed, Context, seed, Bootstrap) of
+        {ok, Operational, Effective} ->
             Version = lists:max([0 | maps:keys(Known)]) + 1,
-            Prepared = prepare_startup_snapshot(Version, Operational, Bootstrap),
+            Prepared = prepare_startup_snapshot(Version, Operational, Effective),
             case Prepared of
                 {ok, Snapshot} ->
                     case opendsc_config_store:document(Version, Operational) of
                         {ok, Document} ->
                             {ok, State0} = manager_state(
                                 Version,
-                                Bootstrap,
+                                Effective,
                                 Store,
                                 Snapshot,
                                 seed,
@@ -1355,16 +1417,16 @@ startup_from_seed(Bootstrap, Store, Context, Seed, Known, Recovery) ->
 startup_from_recovery(Bootstrap, Store, Context, PrimaryError, Recovery) ->
     case Recovery of
         {ok, Document} ->
-            case decode_startup_document(Document, Context, stored) of
-                {ok, Operational, _Metadata} ->
+            case startup_document(Document, Context, stored, Bootstrap) of
+                {ok, Operational, Effective} ->
                     SourceVersion = maps:get(<<"version">>, Document),
                     Version = SourceVersion,
-                    Prepared = prepare_startup_snapshot(Version, Operational, Bootstrap),
+                    Prepared = prepare_startup_snapshot(Version, Operational, Effective),
                     case Prepared of
                         {ok, Snapshot} ->
                             {ok, State0} = manager_state(
                                 Version,
-                                Bootstrap,
+                                Effective,
                                 Store,
                                 Snapshot,
                                 last_known_good,
@@ -1388,10 +1450,7 @@ startup_from_recovery(Bootstrap, Store, Context, PrimaryError, Recovery) ->
 startup_resource_fallback(State) ->
     Bootstrap = maps:get(bootstrap, State),
     Store = maps:get(store, State),
-    Context = #{
-        primary_identity => maps:get(origin_host, Bootstrap),
-        application_modules => maps:get(application_modules, Bootstrap)
-    },
+    Context = startup_context(Bootstrap, Store),
     case known_stored_versions(Store) of
         {ok, Known, Recovery} ->
             case
@@ -1432,6 +1491,32 @@ prepare_startup_snapshot(Version, Operational, Bootstrap) ->
             Error
     end.
 
+startup_document(Document, #{bootstrap_environment := Environment}, Source, _Bootstrap) ->
+    case
+        opendsc_config_schema:bootstrap_global(
+            Environment, maps:get(<<"global">>, Document, undefined)
+        )
+    of
+        {ok, Effective} ->
+            Context = Effective#{primary_identity => maps:get(origin_host, Effective)},
+            case decode_startup_document(Document, Context, Source) of
+                {ok, Operational, _Metadata} -> {ok, Operational, Effective};
+                {error, _} = Error -> Error
+            end;
+        {error, _} = Error ->
+            Error
+    end;
+startup_document(Document, Context, Source, Bootstrap) ->
+    case decode_startup_document(Document, Context, Source) of
+        {ok, Operational, _Metadata} ->
+            case opendsc_config_schema:effective_config(Bootstrap, Operational) of
+                {ok, Effective} -> {ok, Operational, Effective};
+                {error, _} = Error -> Error
+            end;
+        {error, _} = Error ->
+            Error
+    end.
+
 decode_startup_document(Document, Context, Source) ->
     case opendsc_config_schema:decode(Document, Context#{source => Source}) of
         {ok, Operational, Metadata} -> {ok, Operational, Metadata};
@@ -1445,7 +1530,9 @@ version_contents(Documents) ->
     ]).
 
 runtime_config_reply(State, Snapshot) ->
-    Bootstrap = maps:get(bootstrap, State),
+    {ok, Bootstrap} = opendsc_config_schema:effective_config(
+        maps:get(bootstrap, State), maps:get(operational, Snapshot)
+    ),
     Operational = maps:remove(management_users, maps:get(operational, Snapshot)),
     Config = Bootstrap#{
         routes => maps:get(routes, Operational),
@@ -1582,7 +1669,7 @@ persist_startup(#{startup_action := seed} = State, Version) ->
             Result =/= ok
         ] ++ maps:get(pending, State1),
     case PrimaryResult of
-        ok -> opendsc_log:emit(<<"config.persisted">>, #{version => Version});
+        ok -> emit_configuration(<<"config.persisted">>, #{version => Version}, State2);
         {error, _} -> ok
     end,
     case Pending of
@@ -1623,11 +1710,15 @@ record_recovery_promotion(State, Document, {error, Reason}) ->
     end.
 
 pending_persistence(State, Version, Pending, Reason, PrimaryPersisted) ->
-    opendsc_log:emit(<<"config.persistence_failed">>, #{
-        version => Version,
-        reason => persistence_failed,
-        pending => true
-    }),
+    emit_configuration(
+        <<"config.persistence_failed">>,
+        #{
+            version => Version,
+            reason => persistence_failed,
+            pending => true
+        },
+        State
+    ),
     PersistedVersion =
         case PrimaryPersisted of
             true -> Version;
@@ -1844,11 +1935,15 @@ clear_recovery_alarm_if_repaired(
 clear_recovery_alarm_if_repaired(State) ->
     State.
 
-report_startup_state(#{source := last_known_good}, Version) ->
-    opendsc_log:emit(<<"config.loaded_last_known_good">>, #{
-        version => Version,
-        reason => primary_unusable
-    }),
+report_startup_state(#{source := last_known_good} = State, Version) ->
+    emit_configuration(
+        <<"config.loaded_last_known_good">>,
+        #{
+            version => Version,
+            reason => primary_unusable
+        },
+        State
+    ),
     opendsc_alarm:raise(
         configuration_last_known_good,
         {node, node()},
@@ -2112,14 +2207,45 @@ guard_acknowledgement(State, Action) ->
     end.
 
 guard_activate(Version, Persisted, State) ->
-    guard_action(State, fun() -> opendsc_config_guard:activate(Version, Persisted) end).
+    guard_with_budget(
+        State,
+        opendsc_service:shutdown_budget(effective_bootstrap(State)),
+        fun() -> opendsc_config_guard:activate(Version, Persisted) end
+    ).
+
+guard_with_budget(State, Budget, Action) ->
+    guard_acknowledgement(State, fun() ->
+        case opendsc_config_guard:set_budget(Budget) of
+            ok -> Action();
+            {error, _} = Error -> Error
+        end
+    end).
 
 guard_arm(ChangeId, State) ->
     Deadline = erlang:monotonic_time(millisecond) + ?HOT_APPLY_DEADLINE_MS,
     guard_arm(ChangeId, Deadline, State).
 
 guard_arm(ChangeId, Deadline, State) ->
-    guard_action(State, fun() -> opendsc_config_guard:arm(ChangeId, Deadline) end).
+    guard_arm(
+        ChangeId, Deadline, opendsc_service:shutdown_budget(effective_bootstrap(State)), State
+    ).
+
+guard_arm(ChangeId, Deadline, Budget, State) ->
+    guard_with_budget(State, Budget, fun() ->
+        case opendsc_config_guard:arm(ChangeId, Deadline) of
+            ok ->
+                ok;
+            {error, _} = Error ->
+                case
+                    opendsc_config_guard:set_budget(
+                        opendsc_service:shutdown_budget(effective_bootstrap(State))
+                    )
+                of
+                    ok -> Error;
+                    {error, _} = RestoreError -> RestoreError
+                end
+        end
+    end).
 
 guard_fail_closed(ChangeId, Reason, State) ->
     case guard_action(State, fun() -> opendsc_config_guard:fail_closed(ChangeId, Reason) end) of
@@ -2137,6 +2263,10 @@ test_hook(undefined) ->
 test_hook(Hook) when is_function(Hook, 2) ->
     opendsc_test_hook:install(?TEST_HOOK_KEY, Hook).
 
+-doc "Test-build-only: exercise service recreation failures through the existing owned fault controller. Introduced in 0.1.0.".
+test_service_start(Service) ->
+    hook(before_service_start, #{service => Service}).
+
 hook(Event, Context) ->
     case opendsc_test_hook:dispatch(?TEST_HOOK_KEY, [Event, Context]) of
         undefined -> continue;
@@ -2147,8 +2277,10 @@ hook(_Event, _Context) -> continue.
 -endif.
 
 guard_complete(ChangeId, Version, Persisted, State) ->
-    guard_acknowledgement(
-        State, fun() -> opendsc_config_guard:complete(ChangeId, Version, Persisted) end
+    guard_with_budget(
+        State,
+        opendsc_service:shutdown_budget(effective_bootstrap(State)),
+        fun() -> opendsc_config_guard:complete(ChangeId, Version, Persisted) end
     ).
 
 settle_guard(ChangeId, Version, Persisted, Phase, State) ->
@@ -2156,12 +2288,16 @@ settle_guard(ChangeId, Version, Persisted, Phase, State) ->
         ok ->
             ok;
         {error, _} ->
-            opendsc_log:emit(<<"config.apply_failed">>, #{
-                version => Version,
-                phase => Phase,
-                reason => guard_completion_failed,
-                outcome => restoration_failed
-            }),
+            emit_configuration(
+                <<"config.apply_failed">>,
+                #{
+                    version => Version,
+                    phase => Phase,
+                    reason => guard_completion_failed,
+                    outcome => restoration_failed
+                },
+                State
+            ),
             exit(guard_completion_failed)
     end.
 
@@ -2268,24 +2404,33 @@ permit_request_matches({update, Expected, {audit, Action, Operation}}, Permit) w
             false
     end;
 permit_request_matches({update, Expected, Operation}, Permit) when is_map(Permit) ->
-    Action =
-        case Operation of
-            {set_peer_enabled, _, _} -> <<"setPeerAdministrativeState">>;
-            {create_token, _, _} -> <<"createToken">>;
-            {rotate_token, _} -> <<"rotateToken">>;
-            {revoke_token, _} -> <<"revokeToken">>;
-            {set_role, _, _} -> <<"changeUserRole">>;
-            {set_enabled, _, _} -> <<"changeUserEnabled">>;
-            {replace, _} -> <<"replaceConfiguration">>;
-            _ -> <<"unknown">>
-        end,
-    maps:get(action, Permit) =:= Action andalso maps:get(expected_version, Permit) =:= Expected;
+    case command_update_action(Operation) of
+        {ok, Action} ->
+            maps:get(action, Permit) =:= Action andalso
+                maps:get(expected_version, Permit) =:= Expected;
+        error ->
+            false
+    end;
 permit_request_matches({rollback, Expected, _Target}, Permit) when is_map(Permit) ->
     maps:get(action, Permit) =:= <<"rollbackConfiguration">> andalso
+        maps:get(expected_version, Permit) =:= Expected;
+permit_request_matches({migrate_globals, Expected, _Options}, Permit) when is_map(Permit) ->
+    maps:get(action, Permit) =:= <<"migrateDiameterGlobals">> andalso
         maps:get(expected_version, Permit) =:= Expected;
 permit_request_matches(_, _) ->
     false.
 
+execute_permitted_command(Permit, Request, Actor, #{offline_migration := Plan} = State) when
+    is_map(Plan)
+->
+    Expected = maps:get(source_version, Plan),
+    Options = maps:get(options, Plan),
+    case {Request, maps:get(expected_version, Permit), maps:get(role, Actor)} of
+        {{migrate_globals, Expected, Options}, Expected, administrator} ->
+            {opendsc_config_migration:execute(Plan), State};
+        _ ->
+            {{error, authorization_denied}, State}
+    end;
 execute_permitted_command(Permit, Request, Actor, State) ->
     Expected = maps:get(expected_version, Permit),
     case Request of
@@ -2320,6 +2465,17 @@ Introduced in 0.1.0.
 """.
 -spec command_context(term(), opendsc_config_credentials:actor()) ->
     {ok, map(), binary(), tuple()} | {error, invalid_request}.
+command_context({migrate_globals, Expected, Options}, Actor) when
+    is_integer(Expected), Expected > 0, is_map(Options)
+->
+    {ok,
+        #{
+            actor_id => maps:get(user_id, Actor),
+            actor_role => maps:get(role, Actor),
+            operation => <<"migrateDiameterGlobals">>,
+            version => Expected
+        },
+        <<"configuration">>, {migrate_globals, Expected}};
 command_context({apply, Expected, _Document}, Actor) ->
     {ok,
         #{
@@ -2344,25 +2500,19 @@ command_context({update, Expected, {audit, Action, Operation}} = Request, Actor)
             {error, invalid_request}
     end;
 command_context({update, Expected, Operation}, Actor) ->
-    OperationName =
-        case Operation of
-            {set_peer_enabled, _, _} -> <<"setPeerAdministrativeState">>;
-            {create_token, _, _} -> <<"createToken">>;
-            {rotate_token, _} -> <<"rotateToken">>;
-            {revoke_token, _} -> <<"revokeToken">>;
-            {set_role, _, _} -> <<"changeUserRole">>;
-            {set_enabled, _, _} -> <<"changeUserEnabled">>;
-            {replace, _} -> <<"replaceConfiguration">>;
-            _ -> unknown_operation
-        end,
-    {ok,
-        #{
-            actor_id => maps:get(user_id, Actor),
-            actor_role => maps:get(role, Actor),
-            operation => OperationName,
-            version => Expected
-        },
-        <<"configuration">>, {update, Expected, Operation}};
+    case command_update_action(Operation) of
+        {ok, OperationName} ->
+            {ok,
+                #{
+                    actor_id => maps:get(user_id, Actor),
+                    actor_role => maps:get(role, Actor),
+                    operation => OperationName,
+                    version => Expected
+                },
+                <<"configuration">>, {update, Expected, Operation}};
+        error ->
+            {error, invalid_request}
+    end;
 command_context({rollback, Expected, Target}, Actor) ->
     TargetText =
         case is_integer(Target) of
@@ -2379,6 +2529,27 @@ command_context({rollback, Expected, Target}, Actor) ->
         TargetText, {rollback, Expected, Target}};
 command_context(_, _Actor) ->
     {error, invalid_request}.
+
+command_update_action({update_peer, _, _} = Operation) ->
+    command_audit_action(update_peer, Operation);
+command_update_action({remove_default_route, _} = Operation) ->
+    command_audit_action(remove_default_route, Operation);
+command_update_action({set_peer_enabled, _, _}) ->
+    {ok, <<"setPeerAdministrativeState">>};
+command_update_action({create_token, _, _}) ->
+    {ok, <<"createToken">>};
+command_update_action({rotate_token, _}) ->
+    {ok, <<"rotateToken">>};
+command_update_action({revoke_token, _}) ->
+    {ok, <<"revokeToken">>};
+command_update_action({set_role, _, _}) ->
+    {ok, <<"changeUserRole">>};
+command_update_action({set_enabled, _, _}) ->
+    {ok, <<"changeUserEnabled">>};
+command_update_action({replace, _}) ->
+    {ok, <<"replaceConfiguration">>};
+command_update_action(_) ->
+    error.
 
 command_audit_action(add_peer, {replace, Fields}) when is_map(Fields) ->
     case maps:is_key(<<"peers">>, Fields) of
@@ -2549,10 +2720,17 @@ peer_update_fields(Fields) when is_map(Fields), map_size(Fields) > 0 ->
 peer_update_fields(_) ->
     false.
 
-audited_denial(_Token, _Request, Source, {error, Denial}) ->
+audited_denial(Actor, Source, {error, Denial}) ->
+    {ActorId, ActorRole} =
+        case Actor of
+            #{user_id := AuthenticatedId, role := AuthenticatedRole} ->
+                {AuthenticatedId, AuthenticatedRole};
+            undefined ->
+                {null, null}
+        end,
     Context = #{
-        actor_id => null,
-        actor_role => null,
+        actor_id => ActorId,
+        actor_role => ActorRole,
         operation => unknown_operation,
         target => <<"configuration">>,
         source => Source,
@@ -2599,7 +2777,7 @@ audit_effect(Token, Request, Actor, OperationId) ->
     Reply = manager_call({command_effect, OperationId, Token, Request, Actor}),
     case Reply of
         {ok, Result} ->
-            {{ok, Result}, success, active_version()};
+            {{ok, Result}, success, maps:get(version, Result, active_version())};
         {error, #{outcome := uncertain}} ->
             {{error, #{outcome => uncertain}}, uncertain, active_version()};
         {error, #{outcome := restoration_failed}} ->
@@ -2708,6 +2886,7 @@ management_candidate({remove_peer, Id}, Operational) when is_binary(Id) ->
     peer_change_candidate(remove, Id, #{}, Operational);
 management_candidate({replace, Fields}, Operational) when is_map(Fields) ->
     Allowed = [
+        <<"global">>,
         <<"peers">>,
         <<"routes">>,
         <<"default_route">>,
@@ -2912,9 +3091,14 @@ peer_change_document(Mode, Id, Fields, Peer, Document, Peers) ->
             {error, {peer, invalid_id}}
     end.
 
+operational_candidate(_Mode, #{<<"global">> := Null}, _Operational) when
+    Null =:= null; Null =:= nil
+->
+    {error, {collection, global, missing_required}};
 operational_candidate(Mode, Fields, Operational) ->
     Allowed = [
         <<"schema_version">>,
+        <<"global">>,
         <<"peers">>,
         <<"routes">>,
         <<"default_route">>,
@@ -3127,16 +3311,24 @@ operator_rollback(Expected, Target, State) ->
     end.
 
 decode_candidate(Document, State) ->
-    Bootstrap = maps:get(bootstrap, State),
+    Bootstrap = effective_bootstrap(State),
     Active = maps:get(active_snapshot, State),
-    Context = #{
+    BaseContext = #{
         source => runtime,
         listener_catalogue => maps:get(listener_catalogue, Bootstrap, #{}),
         legacy_inbound_listener_map => maps:get(legacy_inbound_listener_map, Bootstrap, #{}),
         primary_identity => maps:get(origin_host, Bootstrap),
         application_modules => maps:get(application_modules, Bootstrap),
+        require_global => maps:is_key(global, maps:get(operational, Active)),
         current_metadata => current_metadata(State)
     },
+    Context =
+        case
+            {maps:find(global, maps:get(operational, Active)), maps:is_key(rollback_source, State)}
+        of
+            {{ok, Global}, false} -> BaseContext#{current_global => Global};
+            _ -> BaseContext
+        end,
     case opendsc_config_schema:decode(Document, Context) of
         {ok, Operational, Metadata} ->
             case incomplete_metadata(Metadata) of
@@ -3177,32 +3369,46 @@ current_metadata(State) ->
 
 prepare_candidate(Operational, _Metadata, Active, State) ->
     ActiveOperational = maps:get(operational, Active),
-    Warm = not peers_unchanged(Operational, ActiveOperational),
-    ServiceUnavailable = whereis(opendsc_service) =:= undefined,
-    case topology_keyring_readiness(Operational) of
-        {error, key_ring_unavailable} ->
-            reject(State, preparing, [
-                #{field => topology_hiding, reason => key_ring_unavailable}
-            ]);
-        ok ->
-            prepare_candidate_peers(
-                Operational,
-                ActiveOperational,
-                Active,
-                Warm,
-                ServiceUnavailable,
-                State
-            )
+    case
+        global_changed(ActiveOperational, Operational) andalso
+            not (all_peers_disabled(ActiveOperational) andalso all_peers_disabled(Operational))
+    of
+        true ->
+            reject(State, preparing, [#{field => global, reason => peers_not_disabled}]);
+        false ->
+            case topology_keyring_readiness(Operational) of
+                {error, key_ring_unavailable} ->
+                    reject(State, preparing, [
+                        #{field => topology_hiding, reason => key_ring_unavailable}
+                    ]);
+                ok ->
+                    prepare_disabled_candidate(Operational, Active, State)
+            end
     end.
 
-prepare_candidate_peers(
-    Operational,
-    ActiveOperational,
-    Active,
-    Warm,
-    ServiceUnavailable,
-    State
-) ->
+all_peers_disabled(Operational) ->
+    lists:all(
+        fun(Peer) -> maps:get(enabled, Peer, true) =:= false end, maps:get(peers, Operational)
+    ).
+
+global_changed(Old, New) ->
+    maps:get(global, Old, undefined) =/= maps:get(global, New, undefined).
+
+effective_bootstrap(#{bootstrap := Bootstrap, active_snapshot := undefined}) ->
+    Bootstrap;
+effective_bootstrap(#{bootstrap := Bootstrap, active_snapshot := #{operational := Operational}}) ->
+    configuration_for(Bootstrap, Operational).
+
+configuration_for(Bootstrap, Operational) ->
+    {ok, Config} = opendsc_config_schema:effective_config(Bootstrap, Operational),
+    Config#{
+        routes => maps:get(routes, Operational),
+        default_route => maps:get(default_route, Operational, undefined),
+        diameter_timer_sets => maps:get(diameter_timer_sets, Operational, #{})
+    }.
+
+prepare_disabled_candidate(Operational, Active, State) ->
+    ActiveOperational = maps:get(operational, Active),
     case peer_identity_changed(ActiveOperational, Operational) of
         true ->
             reject(State, preparing, [#{field => peers, reason => cold_identity_change}]);
@@ -3210,17 +3416,26 @@ prepare_candidate_peers(
             case backend_service_changed(ActiveOperational, Operational) of
                 true ->
                     reject(State, preparing, [#{field => backends, reason => cold_backend_change}]);
-                false when Warm, ServiceUnavailable ->
-                    reject(State, preparing, [#{field => peers, reason => invalid_candidate}]);
                 false ->
                     Version = maps:get(high_water_version, State) + 1,
-                    Bootstrap = maps:get(bootstrap, State),
+                    Bootstrap = effective_bootstrap(State),
                     Prepared = prepare_snapshot(Version, Operational, Bootstrap, Active),
                     case Prepared of
-                        {ok, Snapshot} when Warm ->
-                            warm_candidate(Snapshot, State);
                         {ok, Snapshot} ->
-                            commit_candidate(Snapshot, State);
+                            Warm =
+                                global_changed(ActiveOperational, Operational) orelse
+                                    maps:get(peer_revisions, Active) =/=
+                                        maps:get(peer_revisions, Snapshot),
+                            case {Warm, whereis(opendsc_service)} of
+                                {false, _} ->
+                                    commit_candidate(Snapshot, State);
+                                {true, undefined} ->
+                                    reject(State, preparing, [
+                                        #{field => peers, reason => invalid_candidate}
+                                    ]);
+                                {true, _} ->
+                                    warm_candidate(Snapshot, State)
+                            end;
                         {error, #{diagnostics := Diagnostics}} ->
                             reject(State, preparing, [
                                 compile_reason(Diagnostic)
@@ -3292,10 +3507,18 @@ peer_identity_changed(OldOperational, NewOperational) ->
         fun({Id, OldPeer}) ->
             case maps:find(Id, NewPeers) of
                 {ok, NewPeer} ->
-                    identities_differ(
-                        maps:get(local_identity, OldPeer, undefined),
-                        maps:get(local_identity, NewPeer, undefined)
-                    );
+                    OldIdentity = maps:get(local_identity, OldPeer, undefined),
+                    NewIdentity = maps:get(local_identity, NewPeer, undefined),
+                    OldPrimary = maps:get(
+                        origin_host, maps:get(global, OldOperational, #{}), undefined
+                    ),
+                    NewPrimary = maps:get(
+                        origin_host, maps:get(global, NewOperational, #{}), undefined
+                    ),
+                    case OldIdentity =:= OldPrimary andalso NewIdentity =:= NewPrimary of
+                        true -> false;
+                        false -> identities_differ(OldIdentity, NewIdentity)
+                    end;
                 error ->
                     false
             end
@@ -3313,11 +3536,17 @@ identities_differ(OldIdentity, NewIdentity) ->
 warm_candidate(Snapshot, State) ->
     ChangeId = make_ref(),
     Active = maps:get(active_snapshot, State),
-    Plan = warm_plan(Active, Snapshot, maps:get(bootstrap, State)),
+    Bootstrap = effective_bootstrap(State),
+    Plan = warm_plan(Active, Snapshot, Bootstrap),
     Count = max(1, length(Plan)),
-    StepBudget = opendsc_service:shutdown_budget(maps:get(bootstrap, State)),
+    StepBudget = max(
+        opendsc_service:shutdown_budget(Bootstrap),
+        opendsc_service:shutdown_budget(
+            configuration_for(Bootstrap, maps:get(operational, Snapshot))
+        )
+    ),
     Deadline = erlang:monotonic_time(millisecond) + 2 * Count * StepBudget + 1000,
-    case guard_arm(ChangeId, Deadline, State) of
+    case guard_arm(ChangeId, Deadline, StepBudget, State) of
         ok ->
             Context = #{change_id => ChangeId, step_budget => StepBudget},
             Attempt = #{
@@ -3356,6 +3585,29 @@ finish_warm(Done, Snapshot, Context, State) ->
     end.
 
 warm_plan(Active, Snapshot, Bootstrap) ->
+    OldOperational = maps:get(operational, Active),
+    NewOperational = maps:get(operational, Snapshot),
+    case global_changed(OldOperational, NewOperational) of
+        true ->
+            [
+                {
+                    reconfigure,
+                    service_configuration(Active, Bootstrap),
+                    service_configuration(Snapshot, Bootstrap)
+                }
+            ];
+        false ->
+            peer_warm_plan(Active, Snapshot, Bootstrap)
+    end.
+
+service_configuration(#{operational := Operational, peer_revisions := Revisions}, Bootstrap) ->
+    #{
+        config => configuration_for(Bootstrap, Operational),
+        operational => Operational,
+        peer_revisions => Revisions
+    }.
+
+peer_warm_plan(Active, Snapshot, Bootstrap) ->
     Old = peers_by_id(maps:get(operational, Active)),
     New = peers_by_id(maps:get(operational, Snapshot)),
     OldRevisions = maps:get(peer_revisions, Active),
@@ -3424,6 +3676,8 @@ record_action(Index, Action, #{active_change := Attempt} = State) ->
     {Before, [_ | After]} = lists:split(Index - 1, Actions),
     State#{active_change => Attempt#{actions => Before ++ [Action | After]}}.
 
+inverse_record({reconfigure, _, _}, Previous, _) ->
+    Previous#{action => reconfigure};
 inverse_record({add, Peer, Revision}, Ref, #{change_id := ChangeId}) ->
     #{
         action => remove_transport,
@@ -3445,6 +3699,8 @@ inverse_record({remove, Id, Peer, Revision}, _Refs, #{change_id := ChangeId}) ->
         maps:with([listener_id], Peer)
     ).
 
+execute({reconfigure, Previous, Target}, #{change_id := ChangeId, step_budget := Budget}) ->
+    opendsc_service:reconfigure(Previous, Target, ChangeId, step_deadline(Budget));
 execute({remove, Id, _, _}, #{step_budget := Budget}) ->
     opendsc_service:remove_peer(Id, step_deadline(Budget));
 execute({add, Peer, Revision}, #{change_id := ChangeId, step_budget := Budget}) ->
@@ -3486,6 +3742,11 @@ run_inverse([{Index, Action} | Rest], Context, State) ->
     end.
 
 inverse(
+    #{action := reconfigure, previous := Previous, current := Current},
+    #{change_id := ChangeId, step_budget := Budget}
+) ->
+    opendsc_service:reconfigure(Current, Previous, ChangeId, step_deadline(Budget));
+inverse(
     #{action := remove_transport, peer_id := Id, transport_ref := Ref}, #{step_budget := Budget}
 ) ->
     opendsc_service:remove_peer(Id, [Ref], step_deadline(Budget));
@@ -3500,12 +3761,16 @@ rolled_back(Reason, Previous, Snapshot, ChangeId, State) ->
     Burned = maps:get(version, Snapshot),
     Persisted = maps:get(persisted_version, State) =:= Version,
     ok = settle_guard(ChangeId, Version, Persisted, compensating, State),
-    opendsc_log:emit(<<"config.apply_failed">>, #{
-        version => Version,
-        phase => warm,
-        reason => warm_reason(Reason),
-        outcome => rolled_back
-    }),
+    emit_configuration(
+        <<"config.apply_failed">>,
+        #{
+            version => Version,
+            phase => warm,
+            reason => warm_reason(Reason),
+            outcome => rolled_back
+        },
+        State
+    ),
     {
         {error, #{
             outcome => rolled_back, version => Version, phase => warm, reason => warm_reason(Reason)
@@ -3522,12 +3787,16 @@ fatal_warm(Reason, Snapshot, ChangeId, State) ->
     Previous = maps:get(active_snapshot, State),
     Version = maps:get(version, Previous),
     _ = hook(restoration_failed, #{change_id => ChangeId}),
-    opendsc_log:emit(<<"config.apply_failed">>, #{
-        version => Version,
-        phase => compensating,
-        reason => warm_reason(Reason),
-        outcome => restoration_failed
-    }),
+    emit_configuration(
+        <<"config.apply_failed">>,
+        #{
+            version => Version,
+            phase => compensating,
+            reason => warm_reason(Reason),
+            outcome => restoration_failed
+        },
+        State
+    ),
     ok = guard_fail_closed(ChangeId, restoration_failed, State),
     {{error, #{outcome => restoration_failed, version => Version}}, State#{
         high_water_version => max(
@@ -3544,12 +3813,6 @@ compile_reason(#{index := Index, reason := Reason}) when is_integer(Index), Inde
     #{field => routes, index => Index, reason => Reason};
 compile_reason(_) ->
     #{field => routes, reason => route_compilation_failed}.
-
-peers_unchanged(Candidate, Active) ->
-    ById = fun(Operational) ->
-        lists:keysort(1, [{maps:get(id, Peer), Peer} || Peer <- maps:get(peers, Operational)])
-    end,
-    ById(Candidate) =:= ById(Active).
 
 commit_candidate(Snapshot, State) ->
     ChangeId = make_ref(),
@@ -3581,7 +3844,7 @@ commit_armed(ChangeId, Snapshot, State) ->
             {ok, LogSourceVersion} -> AppliedEvent#{rollback_source => LogSourceVersion};
             error -> AppliedEvent
         end,
-    opendsc_log:emit(<<"config.applied">>, Event),
+    emit_configuration(<<"config.applied">>, Event, State2),
     _ = hook(after_commit, #{version => Version}),
     {Persisted, State3} = persist_runtime(State2, Snapshot),
     PrimaryPersisted = maps:get(persisted_version, State3) =:= Version,
@@ -3662,7 +3925,7 @@ persist_runtime(State, Snapshot) ->
 
 persisted_runtime(State, Version) ->
     Pending = lists:delete(primary, maps:get(pending, State)),
-    opendsc_log:emit(<<"config.persisted">>, #{version => Version}),
+    emit_configuration(<<"config.persisted">>, #{version => Version}, State),
     State1 = (clear_publication_failure(State))#{
         pending => Pending,
         persisted_version => Version
@@ -3671,11 +3934,15 @@ persisted_runtime(State, Version) ->
     {Pending =:= [], State2}.
 
 persistence_pending(State, Version, Reason) ->
-    opendsc_log:emit(<<"config.persistence_failed">>, #{
-        version => Version,
-        reason => persistence_pending,
-        pending => true
-    }),
+    emit_configuration(
+        <<"config.persistence_failed">>,
+        #{
+            version => Version,
+            reason => persistence_pending,
+            pending => true
+        },
+        State
+    ),
     State1 = record_publication_failure(State, Reason),
     State2 = State1#{pending => lists:usort([primary | maps:get(pending, State1)])},
     schedule_retry(request_alarm(State2, configuration_persistence_failed, raise)).
@@ -3722,7 +3989,8 @@ inconsistent_sctp_peers(undefined) ->
 inconsistent_sctp_peers(#{operational := #{peers := Peers}}) ->
     opendsc_service:sctp_parameter_conditions(Peers).
 
-sctp_parameter_context(Peer, #{bootstrap := Bootstrap}) ->
+sctp_parameter_context(Peer, State) ->
+    Bootstrap = effective_bootstrap(State),
     Direction = maps:get(direction, Peer),
     Role =
         case Direction of
@@ -3735,7 +4003,7 @@ sctp_parameter_context(Peer, #{bootstrap := Bootstrap}) ->
         length(maps:get(addresses, Peer))
     ),
     maps:merge(Parameters, #{
-        origin_host => maps:get(origin_host, Bootstrap),
+        origin_host => maps:get(local_identity, Peer, maps:get(origin_host, Bootstrap)),
         origin_realm => maps:get(origin_realm, Bootstrap),
         peer_id => maps:get(id, Peer),
         peer_origin_host => maps:get(origin_host, Peer),
@@ -3747,6 +4015,7 @@ sctp_parameter_context(Peer, #{bootstrap := Bootstrap}) ->
         role => Role,
         transport_protocol => sctp,
         local_address => maps:get(local_address, Peer),
+        local_port => maps:get(local_port, Peer),
         remote_address => maps:get(address, Peer),
         remote_port => maps:get(port, Peer, null),
         sctp_local_addresses => maps:get(local_addresses, Peer),
@@ -3886,11 +4155,19 @@ reject(State, Phase, Reasons) ->
     }.
 
 log_rejection(State, Phase, Reasons) ->
-    opendsc_log:emit(<<"config.rejected">>, #{
-        version => maps:get(version, maps:get(active_snapshot, State)),
-        phase => Phase,
-        reasons => [log_reason(Reason) || Reason <- lists:sublist(Reasons, 32)]
-    }).
+    emit_configuration(
+        <<"config.rejected">>,
+        #{
+            version => maps:get(version, maps:get(active_snapshot, State)),
+            phase => Phase,
+            reasons => [log_reason(Reason) || Reason <- lists:sublist(Reasons, 32)]
+        },
+        State
+    ).
+
+emit_configuration(Name, Fields, #{active_snapshot := #{operational := Operational}}) ->
+    Identity = maps:with([origin_host, origin_realm], maps:get(global, Operational, #{})),
+    opendsc_log:emit(Name, maps:merge(Fields, Identity)).
 
 log_reason(Reason) ->
     Field = maps:get(field, Reason, document),
@@ -4618,6 +4895,14 @@ effective_timer_values(Peer, Operational, Bootstrap) ->
 -doc "Validate bootstrap values without creating resources. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec bootstrap(map()) -> {ok, config()} | {error, map()}.
 bootstrap(Input) -> opendsc_config_schema:bootstrap(Input).
+
+-doc "Preflight startup through verified source selection without publishing a snapshot or starting services. The authority revalidates the protected store on every start. Introduced in 0.1.0.".
+-spec prepare_bootstrap(map(), map()) -> {ok, config()} | {error, term()}.
+prepare_bootstrap(Environment, Store) ->
+    case startup_initial_state(Environment, Store) of
+        {ok, State} -> {ok, maps:get(bootstrap, State)};
+        {error, _} = Error -> Error
+    end.
 
 -doc "Validate F5 history paths against the actual release root. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec alarm_history(map(), file:filename_all() | undefined) -> {ok, map()} | {error, map()}.

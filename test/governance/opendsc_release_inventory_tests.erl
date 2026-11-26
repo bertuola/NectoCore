@@ -1440,7 +1440,7 @@ release_reconciled_manifests_contract(Root) ->
     lists:foreach(
         fun(Release) ->
             write(Release, "bin/opendsc", <<"launcher">>),
-            write(Release, "config/peers.json", <<"config">>),
+            write(Release, "config/diameter.json", <<"config">>),
             write(Release, "releases/0.1.0/opendsc.rel", <<"release">>),
             write(Release, "lib/app-1/ebin/app.beam", <<"beam">>),
             write(Release, "erts-17.1.1/bin/erl", <<"erl">>),
@@ -1457,7 +1457,7 @@ release_reconciled_manifests_contract(Root) ->
     ),
     RootManifest = maps:get(<<"root_manifest">>, Result),
     ?assertEqual(
-        [<<"bin/opendsc">>, <<"config/peers.json">>, <<"releases/0.1.0/opendsc.rel">>],
+        [<<"bin/opendsc">>, <<"config/diameter.json">>, <<"releases/0.1.0/opendsc.rel">>],
         maps:get(<<"files">>, RootManifest)
     ),
     ?assertEqual(64, byte_size(maps:get(<<"sha256">>, RootManifest))),
@@ -3342,8 +3342,8 @@ root_configuration_contract(Release, Root) ->
     write(Release, "releases/0.1.0/sys.config", <<"[].\n">>),
     write(Inputs, "config/vm.args", <<"-name opendsc\n">>),
     write(Release, "releases/0.1.0/vm.args", <<"-name opendsc\n">>),
-    write(Inputs, "config/peers.json", <<"[]\n">>),
-    write(Release, "config/peers.json", <<"[]\n">>),
+    write(Inputs, "config/diameter.json", <<"[]\n">>),
+    write(Release, "config/diameter.json", <<"[]\n">>),
     ?assertEqual(ok, Run()),
     lists:foreach(
         fun({Path, Changed}) ->
@@ -3359,14 +3359,14 @@ root_configuration_contract(Release, Root) ->
         [
             {"config/sys.config", <<"[{opendsc, []}].\n">>},
             {"config/vm.args", <<"-name changed\n">>},
-            {"config/peers.json", <<"[{}]\n">>}
+            {"config/diameter.json", <<"[{}]\n">>}
         ]
     ),
     ?assertEqual(ok, Run()).
 
 root_contract(Release, Graph) ->
     write(Release, "bin/opendsc", <<"synthetic launcher">>),
-    write(Release, "config/peers.json", <<"[]\n">>),
+    write(Release, "config/diameter.json", <<"[]\n">>),
     Files = lists:sort(
         lists:append([
             [
@@ -3525,7 +3525,7 @@ root_contract(Release, Graph) ->
             {ok, LauncherBytes} = file:read_file(Launcher),
             try
                 ok = file:delete(Launcher),
-                ok = file:make_symlink("../config/peers.json", Launcher),
+                ok = file:make_symlink("../config/diameter.json", Launcher),
                 rejected(2, <<"Unsupported release component file type">>, Run)
             after
                 ok = file:delete(Launcher),
@@ -3624,7 +3624,7 @@ mutate(Path, Bytes, Status, Message, Run) ->
 release_configuration_modes_contract(Root) ->
     Release = filename:join(Root, "release"),
     filelib:ensure_dir(filename:join([Release, "bin", "opendsc"])),
-    filelib:ensure_dir(filename:join([Release, "config", "peers.json"])),
+    filelib:ensure_dir(filename:join([Release, "config", "diameter.json"])),
     filelib:ensure_dir(filename:join([Release, "lib", "unused"])),
     filelib:ensure_dir(filename:join([Release, "releases", "0.1.0", "sys.config"])),
     write(Release, "bin/opendsc", <<"launcher">>),
@@ -3652,14 +3652,14 @@ release_configuration_modes_contract(Root) ->
     ok = file:change_mode(SamplerInstaller, 8#644),
     ok = file:change_mode(ManagementCli, 8#644),
     ok = file:change_mode(BackupCli, 8#644),
-    write(Release, "config/peers.json", <<"[]\n">>),
+    write(Release, "config/diameter.json", <<"[]\n">>),
     SysConfig = filename:join([Release, "releases", "0.1.0", "sys.config"]),
     VmArgs = filename:join([Release, "releases", "0.1.0", "vm.args"]),
     write(Release, "releases/0.1.0/sys.config", <<"[].\n">>),
     write(Release, "releases/0.1.0/vm.args", <<"-name opendsc\n">>),
     ok = file:change_mode(SysConfig, 8#777),
     ok = file:change_mode(VmArgs, 8#777),
-    Peers = filename:join([Release, "config", "peers.json"]),
+    Peers = filename:join([Release, "config", "diameter.json"]),
     ok = file:change_mode(Peers, 8#600),
     Script = filename:absname("scripts/normalize_release_modes.sh"),
     Bash = os:find_executable("bash"),

@@ -44,7 +44,7 @@ config() ->
         origin_host => <<"opendsc.example.net">>,
         origin_realm => <<"example.net">>,
         listen_address => <<"127.0.0.1">>,
-        peers_file => <<"peers.json">>,
+        diameter_file => <<"diameter.json">>,
         config_state_dir => "/tmp/opendsc-config-test",
         capture_directory => "/tmp/opendsc-capture-test",
         capture_storage_quota_bytes => 1048576,

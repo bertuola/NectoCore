@@ -5,6 +5,42 @@
 **Input**: [F10 refinement](../../docs/increments/F10.md), the six recorded
 user decisions, and the requested `opendsc_config` single-writer design.
 
+## Approved revision: authoritative Diameter globals (2026-11-25)
+
+The ten requested Diameter-wide settings move from `sys.config` into the
+required `global` object of `diameter.json`. Production startup rejects moved
+environment keys and derives effective settings from the same verified
+primary/seed/LKG document as its peers and routes. Runtime omission preserves
+active JSON globals; explicit null and missing required global members fail.
+
+The single audited manager permits a global change only with all current and
+resulting peers disabled. The service owner additionally proves its owned and
+raw OTP transports/connections empty, and registry/lifecycle quiescent, before
+recreating hosted services. This narrowly approved quiescent recreation
+supersedes the general prohibition on whole-service warm restarts only for
+global changes. Existing compensation, publication and fail-closed machinery
+remains authoritative. Owner-managed shutdown uses the current bounded budget,
+with an infinite supervisor child timeout to avoid a stale startup budget.
+
+Upgrade class is **rolling restart**. An explicit offline
+`opendsc-backup migrate-globals` command prepares a new private configuration
+tree from verified existing state and operator-supplied globals; it never
+modifies source configuration or activates the result, guesses globals or
+provisions administrators. Constitution 8.0.0 VII authorizes this narrow
+exception, approved by Stefano Bertuola on 2026-11-25. The command authenticates
+an existing administrator through the core-owned command boundary. It runs in
+explicit maintenance mode under the existing `opendsc.service` audit identity,
+without starting the source Diameter node. Native audit admission precedes
+output writes; the existing journal and sequence counter advance. Sequence
+handoff includes the terminal reservation, so a successful prepared tree
+cannot reuse its migration's sequence numbers. No alternative audit sink,
+new administrator or implicit schema conversion is permitted.
+Old verified history/LKG bytes are preserved, not rehashed or falsely promoted.
+The three OpenAPI contracts and REST configuration projection carry `global`;
+enabled-peer conflicts return HTTP 409. This section supersedes references
+below to bootstrap-owned Diameter globals. Validation evidence is recorded
+with tasks T155-T160, not inferred from earlier acceptance runs.
+
 ## Approved revision: peer-local endpoints (2026-11-22)
 
 **Status: implementation and current Build-tier acceptance evidence are
@@ -61,8 +97,8 @@ publication or future N/N-1 compatibility result is claimed.
 
 6. **Diameter timer profiles:** The implemented schema-1 operational document
    supports optional named profiles and peer references. Supplied fields reuse
-   the corresponding bootstrap validation; omitted assignments and fields
-   inherit the current bootstrap values. Whole-candidate validation rejects
+   the corresponding authoritative JSON global validation; omitted assignments and fields
+   inherit the current global values. Whole-candidate validation rejects
    unknown fields, invalid values, unresolved references and in-use profile
    deletion. Profile fan-out is one warm peer replacement set: retire old
    transports with old timers, start replacements with candidate timers, and
@@ -72,7 +108,7 @@ publication or future N/N-1 compatibility result is claimed.
    and SCTP heartbeat/RTO.
 
    Timer profiles are optional additions to schema 1; absence preserves
-   bootstrap behavior. The initial release has no supported predecessor, and
+   global behavior. The initial release has no supported predecessor, and
    no migration, downgrade, or cross-release N/N-1 compatibility result is
    claimed for these fields. Future releases must establish their compatibility
    against the preserved N-1 baseline.
@@ -289,7 +325,7 @@ application is insufficient and leaves the fatal-stop gate ERROR.
 
 ### Shipped bootstrap configuration
 
-Update `config/sys.config` and the `config/peers.json` example seed during
+Update `config/sys.config` and the `config/diameter.json` example seed during
 T020 startup integration, not only test fixtures. Declare the required
 private `config_state_dir` and operator-owned operational-file placement
 outside release artifacts, and provide a valid supported seed with peer-local
@@ -345,7 +381,10 @@ version and a recorded source version.
 Replace the startup `Routes` callback extra argument as the request authority:
 capture `{opendsc, config}` once at request entry and carry it through attempt
 planning, peer selection, preparation and retries. Do not fetch it separately
-for peers/routes or re-fetch a newer version during retry.
+for peers/routes or replace pinned routing decisions during retry. The maintainer-approved
+2026-11-25 distinction permits reading the current snapshot solely for fail-closed
+authorization: current ingress/outbound policy and revision checks may remove a pinned
+attempt, but never add candidates, change their order/weights or substitute generations.
 
 Snapshot peer definitions have configuration revisions. Unchanged definitions
 retain their revision; replacement changes it. Registry records stage/live
@@ -353,7 +392,8 @@ bindings by peer ID, definition revision, transport ref and owner. Eligibility
 requires the request's pinned revision plus current live/watchdog eligibility.
 Thus an old request cannot use a newly replaced connection with the same ID.
 Network liveness may change and requests may fail; configuration decisions
-must not change version.
+must not change version. Current authorization is deny-only and cannot expand the
+attempt set already authorized and planned at request entry.
 
 Preinstall old and candidate bindings in private registry state, default-deny
 unknown/staged owner dispatch, and derive authority from the captured snapshot.
@@ -470,7 +510,9 @@ publication or future N/N-1 compatibility result is claimed.
 
 ## Complexity Tracking
 
-No constitution exception is requested. The independent guard is necessary
+The offline Diameter-global exception is authorized by Constitution 8.0.0 VII;
+it does not relax authentication, audit, source preservation or Build gates.
+The independent guard is necessary
 because a failed authority cannot reliably execute its own fatal-stop timer.
 The primary history manifest is necessary because several independent renames
 are not an atomic history transaction. Dedicated endpoints are necessary

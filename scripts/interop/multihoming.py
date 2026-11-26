@@ -199,7 +199,7 @@ def validate(run, configured, created):
             "observation_sha256": hashlib.sha256(observed_raw).hexdigest(),
             "configuration_sha256": {
                 name: hashlib.sha256(private_bytes(Path(run) / name, 65536)).hexdigest()
-                for name in ("peers.json", "sys.config")},
+                for name in ("diameter.json", "sys.config")},
             "log_sha256": hashlib.sha256(raw_log).hexdigest(),
             "cases": data["cases"]}
 

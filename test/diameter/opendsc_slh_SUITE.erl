@@ -64,10 +64,12 @@ init_per_testcase(TestCase, Config) ->
     ExtraPeers = start_extra_peers(TestCase),
     HssOutcome =
         case maps:find(slg_mme, ExtraPeers) of
-            {ok, Mme} -> {valid, opendsc_slg_peer:identity(Mme)};
+            {ok, Mme} ->
+                {valid, opendsc_slg_peer:identity(Mme)};
             error when TestCase =:= unknown_mme_plr_denied ->
                 {valid, <<"unknown-mme.example.net">>};
-            error -> answer_outcome(TestCase)
+            error ->
+                answer_outcome(TestCase)
         end,
     {ok, Hss} = opendsc_slh_peer:start(hss, self(), HssOutcome),
     Sampler = opendsc_alarm_disk_test_support:start_ct_service(),
@@ -183,7 +185,9 @@ denied_or_unroutable_rir(Config) ->
     #diameter_packet{msg = [_AnswerType | Answer]} =
         opendsc_slh_peer:call(Gmlc, 'RIR', <<"absent-hss.example.net">>),
     ?assertEqual(3002, single(maps:get('Result-Code', Answer, 3002))),
-    ?assertEqual(0, opendsc_slh_peer:request_count(maps:get(hss, ?config(synthetic_peers, Config)))).
+    ?assertEqual(
+        0, opendsc_slh_peer:request_count(maps:get(hss, ?config(synthetic_peers, Config)))
+    ).
 
 unauthorized_hss_not_reached(Config) ->
     Gmlc = maps:get(gmlc, ?config(synthetic_peers, Config)),
@@ -221,14 +225,18 @@ backend_full_duplicate_store_rejected(Config) ->
     #diameter_packet{msg = [_AnswerType | Answer]} =
         opendsc_slh_peer:call(Gmlc, 'RIR', <<"opendsc.example.net">>),
     ?assertEqual(3004, single(maps:get('Result-Code', Answer, 3004))),
-    ?assertEqual(0, opendsc_slh_peer:request_count(maps:get(hss, ?config(synthetic_peers, Config)))).
+    ?assertEqual(
+        0, opendsc_slh_peer:request_count(maps:get(hss, ?config(synthetic_peers, Config)))
+    ).
 
 assert_backend_failure(Config) ->
     Gmlc = maps:get(gmlc, ?config(synthetic_peers, Config)),
     #diameter_packet{msg = [_AnswerType | Answer]} =
         opendsc_slh_peer:call(Gmlc, 'RIR', <<"opendsc.example.net">>),
     ?assertNotEqual(2001, single(maps:get('Result-Code', Answer, 5012))),
-    ?assertEqual(0, opendsc_slh_peer:request_count(maps:get(hss, ?config(synthetic_peers, Config)))).
+    ?assertEqual(
+        0, opendsc_slh_peer:request_count(maps:get(hss, ?config(synthetic_peers, Config)))
+    ).
 
 assert_backend_rir(Config) ->
     Gmlc = maps:get(gmlc, ?config(synthetic_peers, Config)),
@@ -240,7 +248,9 @@ assert_backend_rir(Config) ->
         <<"mme.example.net">>,
         single(maps:get('MME-Name', single(maps:get('Serving-Node', Answer))))
     ),
-    ?assertEqual(0, opendsc_slh_peer:request_count(maps:get(hss, ?config(synthetic_peers, Config)))).
+    ?assertEqual(
+        0, opendsc_slh_peer:request_count(maps:get(hss, ?config(synthetic_peers, Config)))
+    ).
 
 assert_invalid_ria(Config) ->
     Gmlc = maps:get(gmlc, ?config(synthetic_peers, Config)),
@@ -323,16 +333,20 @@ setup(TestCase, Gmlc, Hss, ExtraPeers) ->
     ok = file:change_mode(Root, 8#700),
     StateDir = private_dir(Root, "state"),
     CaptureDir = private_dir(Root, "captures"),
-    PeersFile = filename:join(Root, "peers.json"),
+    PeersFile = filename:join(Root, "diameter.json"),
     PeerMap = maps:merge(#{gmlc => Gmlc, hss => Hss}, ExtraPeers),
     PeerEntries = lists:sort(maps:to_list(PeerMap)),
     [PrimaryPort | PeerPorts] = free_ports(length(PeerEntries) + 1),
     PortMap = maps:from_list(lists:zip([Role || {Role, _} <- PeerEntries], PeerPorts)),
     Listeners = PortMap,
-    Role = case TestCase of rir_ria_proxy -> <<"proxy">>; _ -> <<"relay">> end,
+    Role =
+        case TestCase of
+            rir_ria_proxy -> <<"proxy">>;
+            _ -> <<"relay">>
+        end,
     Peers = [
-       peer_document(peer_id(PeerRole), Peer, maps:get(PeerRole, PortMap))
-    || {PeerRole, Peer} <- PeerEntries
+        peer_document(peer_id(PeerRole), Peer, maps:get(PeerRole, PortMap))
+     || {PeerRole, Peer} <- PeerEntries
     ],
     Partners = [partner_document(peer_id(PeerRole), TestCase) || {PeerRole, _} <- PeerEntries],
     SlhRoute = #{
@@ -382,40 +396,51 @@ setup(TestCase, Gmlc, Hss, ExtraPeers) ->
         }
      || {PeerRole, _} <- PeerEntries
     ]),
-    ?assertMatch({ok, _, _}, opendsc_config_schema:decode_operational(Document, #{
-        listener_catalogue => Catalogue,
-        legacy_inbound_listener_map => #{},
-        primary_identity => <<"opendsc.example.net">>,
-        source => seed
-    })),
+    ?assertMatch(
+        {ok, _, _},
+        opendsc_config_schema:decode_operational(Document, #{
+            listener_catalogue => Catalogue,
+            legacy_inbound_listener_map => #{},
+            primary_identity => <<"opendsc.example.net">>,
+            source => seed
+        })
+    ),
     ok = file:write_file(PeersFile, json:encode(Document)),
     ok = file:change_mode(PeersFile, 8#600),
     EnvKeys = [
-        origin_host, origin_realm, listen_address, listen_port, peers_file,
-        config_state_dir, capture_directory, capture_storage_quota_bytes,
-        alarm_history_path, tcp_listeners, vendor_id, tc_ms, capx_timeout_ms, tw_ms,
+        origin_host,
+        origin_realm,
+        listen_address,
+        listen_port,
+        diameter_file,
+        config_state_dir,
+        capture_directory,
+        capture_storage_quota_bytes,
+        alarm_history_path,
+        tcp_listeners,
+        vendor_id,
+        tc_ms,
+        capx_timeout_ms,
+        tw_ms,
         application_modules
     ],
     PreviousEnv = maps:from_list([{Key, application:get_env(opendsc, Key)} || Key <- EnvKeys]),
-    lists:foreach(
-        fun({Key, Value}) -> ok = application:set_env(opendsc, Key, Value) end,
-        [
-            {origin_host, <<"opendsc.example.net">>},
-            {origin_realm, <<"example.net">>},
-            {listen_address, <<"127.0.0.1">>},
-            {listen_port, PrimaryPort},
-            {peers_file, PeersFile},
-            {config_state_dir, StateDir},
-            {capture_directory, CaptureDir},
-            {capture_storage_quota_bytes, 1048576},
-            {tcp_listeners, TcpListeners},
-            {vendor_id, 10415},
-            {tc_ms, 1000},
-            {capx_timeout_ms, 1000},
-            {tw_ms, 6000},
-            {application_modules, application_modules(ExtraPeers)}
-        ]
-    ),
+    opendsc_config_test_support:install_environment([
+        {origin_host, <<"opendsc.example.net">>},
+        {origin_realm, <<"example.net">>},
+        {listen_address, <<"127.0.0.1">>},
+        {listen_port, PrimaryPort},
+        {diameter_file, PeersFile},
+        {config_state_dir, StateDir},
+        {capture_directory, CaptureDir},
+        {capture_storage_quota_bytes, 1048576},
+        {tcp_listeners, TcpListeners},
+        {vendor_id, 10415},
+        {tc_ms, 1000},
+        {capx_timeout_ms, 1000},
+        {tw_ms, 6000},
+        {application_modules, application_modules(ExtraPeers)}
+    ]),
     #{
         root => Root,
         role => Role,
@@ -451,13 +476,15 @@ partner_document(Id, TestCase) ->
     #{
         <<"id">> => <<Id/binary, "-partner">>,
         <<"peer_ids">> => [Id],
+        <<"screening_mode">> => <<"enforce">>,
         <<"inbound_origin_realms">> => [<<"example.net">>],
         <<"outbound_destination_realms">> => [<<"example.net">>],
         <<"applications">> => Applications,
-        <<"commands">> => case ApplicationId of
-            16777291 -> [8388622];
-            16777255 -> [8388620, 8388621]
-        end,
+        <<"commands">> =>
+            case ApplicationId of
+                16777291 -> [8388622];
+                16777255 -> [8388620, 8388621]
+            end,
         <<"on_reject">> => #{
             <<"action">> => <<"answer">>,
             <<"result_code">> => 5003
@@ -535,7 +562,6 @@ backend_document(TestCase) ->
         <<"alarm_clear_count">> => 2,
         <<"alarm_window_ms">> => 60000
     }.
-
 
 fill_duplicate_store(Index, Last, Now) when Index =< Last ->
     {claimed, _Token} = opendsc_backend_store:claim(

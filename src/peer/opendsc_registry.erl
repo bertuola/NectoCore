@@ -5,12 +5,12 @@
     "## Configuration\n\n",
     "| Parameter | Source | Type | Default | Valid values | Change class | Effect |\n",
     "| --- | --- | --- | --- | --- | --- | --- |\n",
-    "| origin_host | bootstrap | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | startup failure |\n",
-    "| origin_realm | bootstrap | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | startup failure |\n",
-    "| tc_ms | bootstrap | Positive integer (ms) | 30000 | Greater than zero | cold | startup failure |\n",
-    "| tw_ms | bootstrap | Integer (ms) | 30000 | 6000 or greater | cold | startup failure |\n",
-    "| capx_timeout_ms | bootstrap | Positive integer (ms) | 5000 | Greater than zero | cold | startup failure |\n",
-    "| dpa_timeout_ms | bootstrap | Positive integer (ms) | 2000 | Greater than zero | cold | startup failure |\n",
+    "| global.origin_host | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | warm | document rejection |\n",
+    "| global.origin_realm | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | warm | document rejection |\n",
+    "| global.tc_ms | peer_file | Positive integer (ms) | required | Greater than zero | warm | document rejection |\n",
+    "| global.tw_ms | peer_file | Integer (ms) | required | 6000 or greater | warm | document rejection |\n",
+    "| global.capx_timeout_ms | peer_file | Positive integer (ms) | required | Greater than zero | warm | document rejection |\n",
+    "| global.dpa_timeout_ms | peer_file | Positive integer (ms) | required | Greater than zero | warm | document rejection |\n",
     "| peers[].id | peer_file | Nonempty string | required | Unique within the file; duplicates and unknown fields reject the complete document | warm | document rejection |\n",
     "| peers[].diameter_host | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot; duplicate hosts are case-insensitive | warm | document rejection |\n",
     "| peers[].diameter_realm | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | warm | document rejection |\n",
@@ -69,7 +69,9 @@
     routing_event/3
 ]).
 -export([stage_peer/3, abort_change/1, retire_transport/1, retire_transport/2, await_transport/2]).
--export([prepare_listener/0, listener_result/1, await_listener/0]).
+-export([
+    prepare_listener/0, listener_result/1, await_listener/0, quiescent/0, service_configuration/1
+]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2, code_change/3]).
 
 -doc "Start from the latest manager-owned configuration snapshot. Returns the linked server pid or start error. Introduced in 0.1.0. Unreleased F10 addition.".
@@ -254,6 +256,15 @@ listener_result(Result) -> gen_server:call(?MODULE, {listener_result, Result}).
 -doc "Wait up to six seconds for listener startup and return its result or timeout. Introduced in 0.1.0.".
 await_listener() -> gen_server:call(?MODULE, await_listener, 6000).
 
+-doc "Prove that no owned connection process remains before a global service change. Introduced in 0.1.0.".
+-spec quiescent() -> ok | {error, not_quiescent}.
+quiescent() -> gen_server:call(?MODULE, quiescent).
+
+-doc "Update cached effective settings only for the quiescent service owner; published peer definitions remain snapshot-owned. Introduced in 0.1.0.".
+-spec service_configuration(opendsc_config:config()) ->
+    ok | {error, not_quiescent | authorization_denied}.
+service_configuration(Config) -> gen_server:call(?MODULE, {service_configuration, Config}).
+
 -doc "Initialize private registry state from decoded peers, or from validated configuration and peers. This is the gen_server callback. Introduced in 0.1.0.".
 -spec init(
     [opendsc_config:peer()]
@@ -297,6 +308,21 @@ init(Peers) ->
 -doc "Handle registry requests, serialize connection/admission state, and return the corresponding reply or deferred waiter state. This is the gen_server callback. Introduced in 0.1.0.".
 handle_call(stopping, _, S) ->
     {reply, ok, S#{stopping => true}};
+handle_call(quiescent, _, #{monitors := Monitors, stopping := false} = S) when
+    map_size(Monitors) =:= 0
+->
+    {reply, ok, S};
+handle_call(quiescent, _, S) ->
+    {reply, {error, not_quiescent}, S};
+handle_call(
+    {service_configuration, Config}, {Owner, _}, #{monitors := Monitors, stopping := false} = S
+) when map_size(Monitors) =:= 0 ->
+    case Owner =:= whereis(opendsc_service) of
+        true -> {reply, ok, S#{config => Config}};
+        false -> {reply, {error, authorization_denied}, S}
+    end;
+handle_call({service_configuration, _}, _, S) ->
+    {reply, {error, not_quiescent}, S};
 handle_call({peer_snapshot, _, _, _}, _, #{stopping := true} = S) ->
     {reply, {error, not_ready}, S};
 handle_call({peer_snapshot, Peers, Revisions, Live}, _, S) ->

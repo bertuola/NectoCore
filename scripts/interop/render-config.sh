@@ -20,7 +20,7 @@ fi
 profile="${2:-inbound}"
 case "$profile" in
     inbound)
-        peers_path="$out/peers.json"
+        peers_path="$out/diameter.json"
         sys_path="$out/sys.config"
         state_path="$out/state"
         ;;
@@ -118,9 +118,9 @@ else
     mme_listener=sctp-mme
     hss_listener=sctp-hss
     alternate_listener=sctp-hss-alt
-    sctp_listeners="[#{id => <<\"sctp-mme\">>, addresses => [<<\"$DSC_ADDR\">>], port => $DSC_PORT}, #{id => <<\"sctp-hss\">>, addresses => [<<\"$DSC_ADDR\">>], port => $HSS_PORT}, #{id => <<\"sctp-hss-alt\">>, addresses => [<<\"$DSC_ADDR\">>], port => $HSS_ALT_PORT}]"
+    sctp_listeners="[{\"id\":\"sctp-mme\",\"addresses\":[\"$DSC_ADDR\"],\"port\":$DSC_PORT},{\"id\":\"sctp-hss\",\"addresses\":[\"$DSC_ADDR\"],\"port\":$HSS_PORT},{\"id\":\"sctp-hss-alt\",\"addresses\":[\"$DSC_ADDR\"],\"port\":$HSS_ALT_PORT}]"
     if [[ "$SCTP_MULTIHOMING" == enabled ]]; then
-        sctp_listeners="[#{id => <<\"sctp-mme\">>, addresses => [<<\"$DSC_ADDR\">>, <<\"$DSC_SECONDARY_ADDR\">>], port => $DSC_PORT}, #{id => <<\"sctp-hss\">>, addresses => [<<\"$DSC_ADDR\">>, <<\"$DSC_SECONDARY_ADDR\">>], port => $HSS_PORT}, #{id => <<\"sctp-hss-alt\">>, addresses => [<<\"$DSC_ADDR\">>, <<\"$DSC_SECONDARY_ADDR\">>], port => $HSS_ALT_PORT}]"
+        sctp_listeners="[{\"id\":\"sctp-mme\",\"addresses\":[\"$DSC_ADDR\",\"$DSC_SECONDARY_ADDR\"],\"port\":$DSC_PORT},{\"id\":\"sctp-hss\",\"addresses\":[\"$DSC_ADDR\",\"$DSC_SECONDARY_ADDR\"],\"port\":$HSS_PORT},{\"id\":\"sctp-hss-alt\",\"addresses\":[\"$DSC_ADDR\",\"$DSC_SECONDARY_ADDR\"],\"port\":$HSS_ALT_PORT}]"
     fi
 fi
 
@@ -190,6 +190,13 @@ set -o noclobber
 cat >"$peers_path" <<EOF
 {
   "schema_version": 4,
+  "global": {
+    "origin_host": "$DSC_HOST", "origin_realm": "$DSC_REALM",
+    "listen_address": "$DSC_ADDR", "listen_port": $DSC_PORT,
+    "sctp_listeners": $sctp_listeners, "vendor_id": 10415,
+    "tc_ms": 30000, "tw_ms": 30000,
+    "capx_timeout_ms": 5000, "dpa_timeout_ms": 2000
+  },
   "backends": [],
   "roles": [],
   "peers": [
@@ -223,14 +230,8 @@ cat >"$sys_path" <<EOF
 [{kernel, [{logger_level, info},
            {logger, [{handler, default, logger_std_h,
                       #{formatter => {opendsc_json_formatter, #{}}}}]}]},
- {opendsc, [{origin_host, <<"$DSC_HOST">>},
-            {origin_realm, <<"$DSC_REALM">>},
-            {listen_address, <<"$DSC_ADDR">>},
-            {listen_port, $DSC_PORT},
-            {tcp_listeners, $tcp_listeners},
-            {sctp_listeners, $sctp_listeners},
-            {vendor_id, 10415},
-            {peers_file, "$peers_path"},
+ {opendsc, [{tcp_listeners, $tcp_listeners},
+            {diameter_file, "$peers_path"},
             {config_state_dir, "$state_path"},
             {alarm_history_path, "$state_path/alarm-history.bin"}]}].
 EOF

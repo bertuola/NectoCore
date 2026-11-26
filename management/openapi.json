@@ -4934,6 +4934,9 @@
       "Configuration": {
         "type": "object",
         "properties": {
+          "global": {
+            "$ref": "#/components/schemas/DiameterGlobal"
+          },
           "schema_version": {
             "type": "integer",
             "const": 1
@@ -4992,12 +4995,15 @@
           "peers"
         ],
         "additionalProperties": false,
-        "description": "Complete public operational configuration, excluding bootstrap settings, credentials and publication metadata. GET bodies can be reused with PUT or POST. Omitted optional fields reset to native defaults; omitting default_route removes it. Current credential authority is preserved inside the manager."
+        "description": "Complete public operational configuration, including authoritative Diameter globals but excluding OS/bootstrap settings, credentials and publication metadata. GET bodies can be reused with PUT or POST. Omitted global settings and credential authority are preserved inside the manager; other omitted optional fields reset to native defaults, and omitting default_route removes it. Global changes require every current and resulting peer disabled and a proven empty transport/connection/request inventory."
       },
       "ConfigurationMergePatch": {
         "type": "object",
-        "description": "RFC 7396 JSON Merge Patch of public operational configuration. Objects merge recursively, arrays replace in full and null removes a member. Native validation applies to the complete result. schema_version and peers cannot be removed. Credential and bootstrap fields are forbidden. Removing screening settings may activate permissive native defaults.",
+        "description": "RFC 7396 JSON Merge Patch of public operational configuration. Objects merge recursively, arrays replace in full and null removes a member. Native validation applies to the complete result. schema_version, peers, global and required global members cannot be removed. Credential and OS/bootstrap fields are forbidden. Global changes require every current and resulting peer disabled and no transports, connections or admitted requests. Removing screening settings may activate permissive native defaults.",
         "properties": {
+          "global": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
           "schema_version": {
             "$ref": "#/components/schemas/JsonValue"
           },
@@ -5092,6 +5098,105 @@
           }
         },
         "required": [],
+        "additionalProperties": false
+      },
+      "DiameterGlobal": {
+        "type": "object",
+        "description": "Authoritative Diameter-wide settings stored in diameter.json. All ten members are required when supplying this object. Changes recreate quiescent Diameter services before publication and are compensated on failure. RFC 6733 section 5.3 capabilities are renegotiated when disabled peers are subsequently enabled. Unknown keys and obsolete sys.config copies are rejected.",
+        "properties": {
+          "capx_timeout_ms": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "dpa_timeout_ms": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "listen_address": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 45,
+            "description": "Literal IPv4 or IPv6 address."
+          },
+          "listen_port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "origin_host": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "origin_realm": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "sctp_listeners": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "addresses": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 2,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 45
+                  }
+                },
+                "port": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535,
+                  "default": 3868
+                },
+                "device": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 15
+                }
+              },
+              "required": [
+                "addresses"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "tc_ms": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "tw_ms": {
+            "type": "integer",
+            "minimum": 6000
+          },
+          "vendor_id": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          }
+        },
+        "required": [
+          "origin_host",
+          "origin_realm",
+          "listen_address",
+          "listen_port",
+          "sctp_listeners",
+          "vendor_id",
+          "tc_ms",
+          "tw_ms",
+          "capx_timeout_ms",
+          "dpa_timeout_ms"
+        ],
         "additionalProperties": false
       },
       "DisabledPeer": {

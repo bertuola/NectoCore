@@ -3709,7 +3709,7 @@ start_opendsc(Config, Peers, Listeners, Routes, ParameterSets, SctpListenerDevic
     ok = file:make_dir(CaptureDir),
     ok = file:change_mode(CaptureDir, 8#700),
     put(sctp_state_root, StateRoot),
-    File = filename:join(StateRoot, "peers.json"),
+    File = filename:join(StateRoot, "diameter.json"),
     SctpRequired =
         Listeners =/= [] orelse
             lists:any(fun(Peer) -> maps:get(<<"transport">>, Peer) =:= <<"sctp">> end, Peers),
@@ -3757,9 +3757,7 @@ start_opendsc(Config, Peers, Listeners, Routes, ParameterSets, SctpListenerDevic
                 ]
         end,
     SctpListeners = SctpListeners0 ++ extra_listeners(Config, extra_sctp_listener, Port),
-    lists:foreach(
-        fun({K, V}) -> ok = application:set_env(opendsc, K, V) end,
-        [
+    opendsc_config_test_support:install_environment([
             {origin_host, <<"opendsc.example.net">>},
             {origin_realm, <<"example.net">>},
             {listen_address, <<"127.0.0.1">>},
@@ -3770,7 +3768,7 @@ start_opendsc(Config, Peers, Listeners, Routes, ParameterSets, SctpListenerDevic
                     #{id => <<"tcp-backup">>, addresses => [?LOCAL], port => Port + 3}
                  || lists:member(<<"tcp-backup">>, ListenerIds)
                 ] ++ extra_listeners(Config, extra_tcp_listener, Port)},
-            {peers_file, File},
+            {diameter_file, File},
             {config_state_dir, StateDir},
             {capture_directory, CaptureDir},
             {capture_storage_quota_bytes, 1048576},

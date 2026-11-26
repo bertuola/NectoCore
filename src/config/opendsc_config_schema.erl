@@ -6,10 +6,10 @@
     "## Configuration\n\n",
     "| Parameter | Source | Type | Default | Valid values | Change class | Effect |\n",
     "| --- | --- | --- | --- | --- | --- | --- |\n",
-    "| origin_host | bootstrap | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | startup failure |\n",
-    "| origin_realm | bootstrap | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | startup failure |\n",
-    "| listen_address | bootstrap | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1 | cold | startup failure |\n",
-    "| peers_file | bootstrap | Nonempty filesystem path | required | Nonempty path without NUL; unreadable or invalid sources fail explicitly | cold | startup failure |\n",
+    "| global.origin_host | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | warm | document rejection |\n",
+    "| global.origin_realm | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | warm | document rejection |\n",
+    "| global.listen_address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1 | warm | document rejection |\n",
+    "| diameter_file | bootstrap | Nonempty filesystem path | required | Nonempty path without NUL; unreadable or invalid sources fail explicitly | cold | startup failure |\n",
     "| config_state_dir | bootstrap | Absolute filesystem path | required | Private absolute directory outside release artifacts; no NUL | cold | startup failure |\n",
     "| backup_directory | bootstrap | Absolute filesystem path | /var/lib/opendsc/backups | Service-account-owned directory with mode 0700, outside release and repository roots | cold | startup failure |\n",
     "| backup_key_file | bootstrap | Absolute filesystem path | /var/lib/opendsc/backup.key | Service-account-owned regular file with mode 0600 containing exactly 32 bytes | cold | startup failure |\n",
@@ -28,15 +28,15 @@
     "| legacy_inbound_listener_map | bootstrap | Peer-ID to endpoint-ID map | #{} | Nonempty binary keys/values with valid catalogue references; not used for peer-local endpoints | cold | startup failure |\n",
     "| schema_version | peer_file | Integer | required | Only schema 1 is supported; unversioned documents are rejected | format metadata | document rejection |\n",
     "| peers[].local_port | peer_file | Integer | required | Inbound 1 through 65535; outbound 0 through 65535 with 0 selecting an ephemeral port | warm | document rejection |\n",
-    "| listen_port | bootstrap | Integer | 3868 | 1 through 65535 | cold | startup failure |\n",
+    "| global.listen_port | peer_file | Integer | required | 1 through 65535 | warm | document rejection |\n",
     "| listen_device | bootstrap | Linux interface or VRF device name | optional | 1 to 15 bytes, no slash or whitespace; binds the TCP listener to the device (SO_BINDTODEVICE) | cold | startup failure |\n",
     "| tcp_listeners | bootstrap | Array of listener maps | [] | Each map has addresses (one literal IP), port (default 3868) and optional device; extra TCP listeners | cold | startup failure |\n",
-    "| sctp_listeners | bootstrap | Array of listener maps | [] | Each map has addresses (one or two literal IPs of one family), port (default 3868) and optional device; SCTP is off when empty | cold | startup failure |\n",
-    "| vendor_id | bootstrap | Integer | 10415 | 0 through 4294967295 | cold | startup failure |\n",
-    "| tc_ms | bootstrap | Positive integer (ms) | 30000 | Greater than zero | cold | startup failure |\n",
-    "| tw_ms | bootstrap | Integer (ms) | 30000 | 6000 or greater | cold | startup failure |\n",
-    "| capx_timeout_ms | bootstrap | Positive integer (ms) | 5000 | Greater than zero | cold | startup failure |\n",
-    "| dpa_timeout_ms | bootstrap | Positive integer (ms) | 2000 | Greater than zero | cold | startup failure |\n",
+    "| global.sctp_listeners | peer_file | Array of listener maps | required | Each map has addresses (one or two literal IPs of one family), port (default 3868) and optional device; SCTP is off when empty | warm | document rejection |\n",
+    "| global.vendor_id | peer_file | Integer | required | 0 through 4294967295 | warm | document rejection |\n",
+    "| global.tc_ms | peer_file | Positive integer (ms) | required | Greater than zero | warm | document rejection |\n",
+    "| global.tw_ms | peer_file | Integer (ms) | required | 6000 or greater | warm | document rejection |\n",
+    "| global.capx_timeout_ms | peer_file | Positive integer (ms) | required | Greater than zero | warm | document rejection |\n",
+    "| global.dpa_timeout_ms | peer_file | Positive integer (ms) | required | Greater than zero | warm | document rejection |\n",
     "| incoming_maxlen | bootstrap | Integer (bytes) | 4194304 | 20 through 16777215 | cold | startup failure |\n",
     "| drain_timeout_ms | bootstrap | Integer (ms) | 30000 | 1000 through 300000 | cold | startup failure |\n",
     "| audit_timeout_ms | bootstrap | Integer (ms) | 5000 | 100 through 300000 | cold | startup failure |\n",
@@ -106,12 +106,12 @@
 }.
 -doc "Validated peer identifier from the startup peer file. Introduced in 0.1.0. Unreleased F10 addition.".
 -opaque peer_id() :: binary().
--doc "Normalized bootstrap settings returned by bootstrap/1 and used by the application supervision tree. Introduced in 0.1.0. Unreleased F10 addition.".
+-doc "Effective static bootstrap plus authoritative JSON globals used by runtime children. Introduced in 0.1.0. Unreleased F10 addition.".
 -type config() :: #{
     origin_host := host(),
     origin_realm := realm(),
     listen_address := inet:ip_address(),
-    peers_file := file:filename_all(),
+    diameter_file := file:filename_all(),
     listen_port := 1..65535,
     config_state_dir := file:filename_all(),
     backup_directory := file:filename_all(),
@@ -207,6 +207,7 @@
 -doc "Normalized operational document with optional manager-private credential authority. Runtime projections omit management_users and cannot be reapplied as complete authority-bearing candidates. Introduced in 0.1.0; F15 extension.".
 -type operational() :: #{
     schema_version := 1 | 5,
+    global => diameter_global(),
     peers := [peer()],
     backends := [backend_binding()],
     routes := [route()],
@@ -223,10 +224,14 @@
     listener_catalogue => map(),
     legacy_inbound_listener_map => #{binary() => binary()},
     primary_identity => binary(),
+    previous_primary_identity => binary(),
+    require_global => boolean(),
+    current_global => diameter_global(),
     source => seed | runtime | stored,
     current_metadata => map()
 }.
 -export_type([
+    diameter_global/0,
     listener/0,
     config/0,
     host/0,
@@ -237,12 +242,31 @@
     backend_binding/0,
     operational/0
 ]).
+-doc "Normalized authoritative Diameter settings from the JSON global object. Introduced in 0.1.0.".
+-type diameter_global() :: #{
+    origin_host := host(),
+    origin_realm := realm(),
+    listen_address := inet:ip_address(),
+    listen_port := 1..65535,
+    sctp_listeners := [listener()],
+    vendor_id := 0..16#FFFFFFFF,
+    tc_ms := pos_integer(),
+    tw_ms := pos_integer(),
+    capx_timeout_ms := pos_integer(),
+    dpa_timeout_ms := pos_integer()
+}.
 -export_type([context/0]).
 -export([
     bootstrap/1,
+    bootstrap_files/1,
+    bootstrap_global/2,
+    global_settings/0,
+    global/1,
+    effective_config/2,
     alarm_history/2,
     decode_peers/2,
     decode/2,
+    decode_json/1,
     read/2,
     read_peers/2,
     decode_operational/2,
@@ -476,15 +500,21 @@ validate_topology_partner_ids(#{partners := Partners}, Peers) ->
 -spec schema() -> [map()].
 schema() ->
     [
-        bootstrap_schema(
+        global_schema(
             origin_host,
             <<"Diameter identity">>,
             none,
             required,
             <<"Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot">>,
-            [opendsc_app, opendsc_config, opendsc_registry, opendsc_service]
+            [
+                opendsc_app,
+                opendsc_config,
+                opendsc_config_migration,
+                opendsc_registry,
+                opendsc_service
+            ]
         ),
-        bootstrap_schema(
+        global_schema(
             origin_realm,
             <<"Diameter identity">>,
             none,
@@ -523,7 +553,7 @@ schema() ->
                 [opendsc, opendsc_config_store, opendsc_diameter_cb, opendsc_service]
             )
         ),
-        bootstrap_schema(
+        global_schema(
             listen_address,
             <<"Literal IP address">>,
             none,
@@ -533,12 +563,12 @@ schema() ->
         ),
         manager_reader(
             bootstrap_schema(
-                peers_file,
+                diameter_file,
                 <<"Nonempty filesystem path">>,
                 none,
                 required,
                 <<"Nonempty path without NUL; unreadable or invalid sources fail explicitly">>,
-                [opendsc_backup, opendsc_config, opendsc_config_store]
+                [opendsc_backup, opendsc_config, opendsc_config_migration, opendsc_config_store]
             )
         ),
         manager_reader(
@@ -552,6 +582,7 @@ schema() ->
                     opendsc_audit,
                     opendsc_backup,
                     opendsc_config,
+                    opendsc_config_migration,
                     opendsc_config_store,
                     opendsc_pseudonym_store
                 ]
@@ -684,7 +715,7 @@ schema() ->
                 none,
                 10,
                 <<"Greater than zero">>,
-                [opendsc_config]
+                [opendsc_config, opendsc_config_migration]
             )
         ),
         manager_reader(
@@ -731,7 +762,7 @@ schema() ->
                 [opendsc_config, opendsc_registry, opendsc_service]
             )
         ),
-        bootstrap_schema(
+        global_schema(
             listen_port,
             <<"Integer">>,
             none,
@@ -755,7 +786,7 @@ schema() ->
             <<"Each map has addresses (one literal IP), port (default 3868) and optional device; extra TCP listeners">>,
             [opendsc_config]
         ),
-        bootstrap_schema(
+        global_schema(
             sctp_listeners,
             <<"Array of listener maps">>,
             none,
@@ -763,7 +794,7 @@ schema() ->
             <<"Each map has addresses (one or two literal IPs of one family), port (default 3868) and optional device; SCTP is off when empty">>,
             [opendsc_config]
         ),
-        bootstrap_schema(
+        global_schema(
             vendor_id,
             <<"Integer">>,
             none,
@@ -771,7 +802,7 @@ schema() ->
             <<"0 through 4294967295">>,
             [opendsc_config, opendsc_service]
         ),
-        bootstrap_schema(
+        global_schema(
             tc_ms,
             <<"Positive integer">>,
             <<"ms">>,
@@ -779,7 +810,7 @@ schema() ->
             <<"Greater than zero">>,
             [opendsc_config, opendsc_registry, opendsc_service]
         ),
-        bootstrap_schema(
+        global_schema(
             tw_ms,
             <<"Integer">>,
             <<"ms">>,
@@ -787,7 +818,7 @@ schema() ->
             <<"6000 or greater">>,
             [opendsc_config, opendsc_registry, opendsc_service]
         ),
-        bootstrap_schema(
+        global_schema(
             capx_timeout_ms,
             <<"Positive integer">>,
             <<"ms">>,
@@ -795,7 +826,7 @@ schema() ->
             <<"Greater than zero">>,
             [opendsc_config, opendsc_registry, opendsc_service]
         ),
-        bootstrap_schema(
+        global_schema(
             dpa_timeout_ms,
             <<"Positive integer">>,
             <<"ms">>,
@@ -1282,6 +1313,15 @@ bootstrap_schema(Parameter, Type, Unit, Default, ValidValues, Readers) ->
 manager_reader(Entry) ->
     Entry#{readers := lists:usort([opendsc_config | maps:get(readers, Entry)])}.
 
+global_schema(Parameter, Type, Unit, _ExampleDefault, ValidValues, Readers) ->
+    Entry = (peer_schema(Parameter, Type, Unit, required, ValidValues, Readers))#{
+        parameter := <<"global.", (atom_to_binary(Parameter))/binary>>
+    },
+    case Parameter of
+        origin_host -> manager_reader(Entry);
+        _ -> Entry
+    end.
+
 peer_schema(Parameter, Type, Unit, Default, ValidValues, Readers) ->
     schema_entry(
         Parameter,
@@ -1328,7 +1368,115 @@ schema_entry(
         readers => lists:usort([opendsc_config_schema | NormalizedReaders])
     }.
 
--doc "Validate bootstrap values and return normalized settings; invalid settings return a structured startup error. Introduced in 0.1.0.".
+-doc "Return the Diameter settings owned by the operational global object. Introduced in 0.1.0.".
+-spec global_settings() -> [atom()].
+global_settings() ->
+    [
+        origin_host,
+        origin_realm,
+        listen_address,
+        listen_port,
+        sctp_listeners,
+        vendor_id,
+        tc_ms,
+        tw_ms,
+        capx_timeout_ms,
+        dpa_timeout_ms
+    ].
+
+-doc "Validate startup storage paths and reject Diameter settings moved to JSON. Introduced in 0.1.0.".
+-spec bootstrap_files(map()) -> {ok, map()} | {error, map()}.
+bootstrap_files(Input) when is_map(Input) ->
+    try
+        case [Key || Key <- global_settings(), maps:is_key(Key, Input)] of
+            [] -> ok;
+            [Key | _] -> invalid(Key, moved_to_global)
+        end,
+        {ok, Input#{
+            diameter_file => path(required(diameter_file, Input)),
+            config_state_dir => state_directory(required(config_state_dir, Input))
+        }}
+    catch
+        throw:{invalid, Key0, Reason} ->
+            {error, #{event => <<"config.bootstrap_invalid">>, setting => Key0, reason => Reason}}
+    end;
+bootstrap_files(_) ->
+    {error, #{
+        event => <<"config.bootstrap_invalid">>, setting => bootstrap, reason => invalid_type
+    }}.
+
+-doc "Validate effective startup settings using the authoritative JSON global object. Introduced in 0.1.0.".
+-spec bootstrap_global(map(), map()) -> {ok, config()} | {error, map()}.
+bootstrap_global(Input, Global) when is_map(Input) ->
+    try
+        bootstrap(maps:merge(Input, global_input(Global)))
+    catch
+        throw:{invalid, Key, Reason} ->
+            {error, #{event => <<"config.bootstrap_invalid">>, setting => Key, reason => Reason}}
+    end.
+
+-doc "Validate all ten JSON Diameter global settings without starting services. Introduced in 0.1.0.".
+-spec global(map()) -> {ok, diameter_global()} | {error, map()}.
+global(Input) ->
+    try
+        {ok, global_values(global_input(Input))}
+    catch
+        throw:{invalid, Key, Reason} ->
+            rejection([#{field => Key, reason => Reason}])
+    end.
+
+global_input(Input) when is_map(Input) ->
+    Fields = [{atom_to_binary(Key), Key} || Key <- global_settings()],
+    ensure(maps:keys(Input) -- [Name || {Name, _} <- Fields] =:= [], global, unknown_field),
+    Values = maps:from_list([{Key, required(Name, Input)} || {Name, Key} <- Fields]),
+    Listeners = maps:get(sctp_listeners, Values),
+    ensure(is_list(Listeners), sctp_listeners, invalid_listener),
+    Values#{sctp_listeners => [global_listener(Listener) || Listener <- Listeners]};
+global_input(_) ->
+    invalid(global, invalid_structure).
+
+global_listener(Input) when is_map(Input) ->
+    Fields = [{atom_to_binary(Key), Key} || Key <- [id, addresses, port, device]],
+    ensure(maps:keys(Input) -- [Name || {Name, _} <- Fields] =:= [], sctp_listeners, unknown_field),
+    maps:from_list([{Key, Value} || {Name, Key} <- Fields, {ok, Value} <- [maps:find(Name, Input)]]);
+global_listener(_) ->
+    invalid(sctp_listeners, invalid_listener).
+
+global_values(C) ->
+    #{
+        origin_host => host_identity(required(origin_host, C), origin_host),
+        origin_realm => realm_identity(required(origin_realm, C), origin_realm),
+        listen_address => ip(required(listen_address, C), listen_address),
+        listen_port => integer(required(listen_port, C), listen_port, 1, 65535),
+        sctp_listeners => listeners(maps:get(sctp_listeners, C, []), sctp_listeners, sctp),
+        vendor_id => integer(required(vendor_id, C), vendor_id, 0, 16#FFFFFFFF),
+        tc_ms => timer_value(tc_ms, required(tc_ms, C)),
+        tw_ms => timer_value(tw_ms, required(tw_ms, C)),
+        capx_timeout_ms => timer_value(capx_timeout_ms, required(capx_timeout_ms, C)),
+        dpa_timeout_ms => timer_value(dpa_timeout_ms, required(dpa_timeout_ms, C))
+    }.
+
+timer_value(tw_ms, Value) ->
+    integer(Value, tw_ms, 6000, infinity);
+timer_value(Field, Value) ->
+    positive(Value, Field).
+
+-doc "Overlay validated operational globals and rebuild derived listener configuration. Introduced in 0.1.0.".
+-spec effective_config(config(), operational()) -> {ok, config()} | {error, map()}.
+effective_config(Config, #{global := Global}) ->
+    try
+        Combined = maps:merge(Config, Global),
+        Catalogue = listener_catalogue(Combined),
+        Legacy = legacy_map(maps:get(legacy_inbound_listener_map, Combined, #{}), Catalogue),
+        {ok, Combined#{listener_catalogue => Catalogue, legacy_inbound_listener_map => Legacy}}
+    catch
+        throw:{invalid, Key, Reason} ->
+            rejection([#{field => Key, reason => Reason}])
+    end;
+effective_config(Config, _) ->
+    {ok, Config}.
+
+-doc "Validate effective bootstrap values without reading files; startup uses bootstrap_files/1 and bootstrap_global/2. Introduced in 0.1.0.".
 -spec bootstrap(map()) -> {ok, config()} | {error, map()}.
 bootstrap(Input) when is_map(Input) ->
     Defaults = #{
@@ -1359,11 +1507,8 @@ bootstrap(Input) when is_map(Input) ->
     },
     try
         C = maps:merge(Defaults, Input),
-        Validated = #{
-            origin_host => host_identity(required(origin_host, C), origin_host),
-            origin_realm => realm_identity(required(origin_realm, C), origin_realm),
-            listen_address => ip(required(listen_address, C), listen_address),
-            peers_file => path(required(peers_file, C)),
+        Validated = maps:merge(global_values(C), #{
+            diameter_file => path(required(diameter_file, C)),
             config_state_dir => state_directory(required(config_state_dir, C)),
             backup_directory => protected_path(required(backup_directory, C), backup_directory),
             backup_key_file => protected_path(required(backup_key_file, C), backup_key_file),
@@ -1384,14 +1529,7 @@ bootstrap(Input) when is_map(Input) ->
             config_persist_retry_ms => integer(
                 required(config_persist_retry_ms, C), config_persist_retry_ms, 1, 3600000
             ),
-            listen_port => integer(required(listen_port, C), listen_port, 1, 65535),
             tcp_listeners => listeners(maps:get(tcp_listeners, C, []), tcp_listeners, tcp),
-            sctp_listeners => listeners(maps:get(sctp_listeners, C, []), sctp_listeners, sctp),
-            vendor_id => integer(required(vendor_id, C), vendor_id, 0, 16#FFFFFFFF),
-            tc_ms => positive(required(tc_ms, C), tc_ms),
-            tw_ms => integer(required(tw_ms, C), tw_ms, 6000, infinity),
-            capx_timeout_ms => positive(required(capx_timeout_ms, C), capx_timeout_ms),
-            dpa_timeout_ms => positive(required(dpa_timeout_ms, C), dpa_timeout_ms),
             incoming_maxlen => integer(
                 required(incoming_maxlen, C), incoming_maxlen, 20, 16777215
             ),
@@ -1427,7 +1565,7 @@ bootstrap(Input) when is_map(Input) ->
                 alarm_disk_clear_threshold,
                 disk_almost_full_threshold
             )
-        },
+        }),
         DiskLimit = integer(
             required(alarm_history_disk_limit, C),
             alarm_history_disk_limit,
@@ -2368,6 +2506,32 @@ decode(Data, Context) when is_map(Context) ->
         validate_root(RawRoot, Context),
         Version = required(<<"schema_version">>, RawRoot),
         ensure(Version =:= 1 orelse Version =:= 5, schema_version, unsupported_schema),
+        ensure(
+            not maps:get(require_global, Context, false) orelse
+                maps:is_key(<<"global">>, RawRoot) orelse maps:is_key(current_global, Context),
+            global,
+            missing_required
+        ),
+        Globals =
+            case maps:find(<<"global">>, RawRoot) of
+                {ok, RawGlobal} ->
+                    #{global => global_values(global_input(RawGlobal))};
+                error ->
+                    case maps:find(current_global, Context) of
+                        {ok, CurrentGlobal} -> #{global => CurrentGlobal};
+                        error -> #{}
+                    end
+            end,
+        EffectiveContext =
+            case Globals of
+                #{global := #{origin_host := Host}} ->
+                    Context#{
+                        primary_identity => Host,
+                        previous_primary_identity => maps:get(primary_identity, Context, Host)
+                    };
+                _ ->
+                    Context
+            end,
         Root = map_application_fields(
             RawRoot,
             application_bindings(Context),
@@ -2392,14 +2556,14 @@ decode(Data, Context) when is_map(Context) ->
         Diagnostics = Ds ++ RDs ++ DefaultDiagnostics,
         case Diagnostics of
             [] ->
-                BoundPeers = bind_peers(Ps, Context, Backends),
+                BoundPeers = bind_peers(Ps, EffectiveContext, Backends),
                 TopologyHiding = topology_hiding_operational(
                     maps:get(<<"topology_hiding">>, Root, undefined)
                 ),
                 validate_topology_partner_ids(TopologyHiding, BoundPeers),
                 Metadata = metadata(Root, Context),
                 {Partners, Roles} = f12_candidates(Root, BoundPeers, Context),
-                Operational = #{
+                Operational = maps:merge(Globals, #{
                     schema_version => Version,
                     peers => BoundPeers,
                     backends => Backends,
@@ -2409,7 +2573,7 @@ decode(Data, Context) when is_map(Context) ->
                     topology_hiding => TopologyHiding,
                     sctp_parameter_sets => maps:map(fun(_, {ok, Params}) -> Params end, Sets),
                     diameter_timer_sets => TimerProfiles
-                },
+                }),
                 WithUsers =
                     case maps:is_key(<<"management_users">>, Root) of
                         true -> Operational#{management_users => Users};
@@ -2438,7 +2602,7 @@ read(Path, Context) ->
         {ok, Data} ->
             decode(Data, Context);
         {error, R} ->
-            {error, #{event => <<"config.peers_file_read_failed">>, reason => R}}
+            {error, #{event => <<"config.diameter_file_read_failed">>, reason => R}}
     end.
 
 -doc "Compatibility facade returning contents and an empty diagnostic list on success. Introduced in 0.1.0. Unreleased F10 addition.".
@@ -2462,6 +2626,15 @@ read_operational(Path, Context) ->
             ]};
         {error, _} = Error ->
             Error
+    end.
+
+-doc "Decode one strict JSON object with duplicate members rejected at every depth and only whitespace allowed after it. Errors contain bounded reason codes. Introduced in 0.1.0.".
+-spec decode_json(binary() | iolist() | map()) -> {ok, map()} | {error, map()}.
+decode_json(Data) ->
+    try
+        {ok, json_object(Data)}
+    catch
+        throw:{invalid, _, Reason} -> {error, #{reason => Reason}}
     end.
 
 json_object(Object) when is_map(Object) ->
@@ -2520,6 +2693,7 @@ json_string(Binary) ->
 validate_root(Root, Context) ->
     Allowed = [
         <<"schema_version">>,
+        <<"global">>,
         <<"peers">>,
         <<"routes">>,
         <<"default_route">>,
@@ -2703,8 +2877,18 @@ bind_peers(Peers, Context, Backends) ->
         fun(P, Seen) ->
             LocalIdentity =
                 case maps:find(local_identity, P) of
-                    {ok, PeerIdentity} -> PeerIdentity;
-                    error -> PrimaryIdentity
+                    {ok, PeerIdentity} ->
+                        case maps:get(previous_primary_identity, Context, undefined) of
+                            Previous when is_binary(Previous) ->
+                                case identity(PeerIdentity) =:= identity(Previous) of
+                                    true -> PrimaryIdentity;
+                                    false -> PeerIdentity
+                                end;
+                            _ ->
+                                PeerIdentity
+                        end;
+                    error ->
+                        PrimaryIdentity
                 end,
             case LocalIdentity of
                 undefined ->
@@ -2843,7 +3027,7 @@ safe_field(Key) ->
 
 rejection(Reasons) ->
     {error, #{
-        event => <<"config.peers_file_invalid">>, reason => invalid_structure, reasons => Reasons
+        event => <<"config.diameter_file_invalid">>, reason => invalid_structure, reasons => Reasons
     }}.
 
 -doc "Check a routing identity using the same syntax/size policy as configured identities. Introduced in 0.1.0. Unreleased F3 addition.".
@@ -3595,15 +3779,15 @@ timer_profiles(Raw) when is_map(Raw) ->
                 maps:fold(
                     fun
                         (<<"tc_ms">>, Value, Out) ->
-                            Out#{tc_ms => integer(Value, tc_ms, 1, 16#FFFFFFFF)};
+                            Out#{tc_ms => timer_value(tc_ms, Value)};
                         (<<"tw_ms">>, Value, Out) ->
-                            Out#{tw_ms => integer(Value, tw_ms, 6000, 16#FFFFFFFF)};
+                            Out#{tw_ms => timer_value(tw_ms, Value)};
                         (<<"capx_timeout_ms">>, Value, Out) ->
                             Out#{
-                                capx_timeout_ms => integer(Value, capx_timeout_ms, 1, 16#FFFFFFFF)
+                                capx_timeout_ms => timer_value(capx_timeout_ms, Value)
                             };
                         (<<"dpa_timeout_ms">>, Value, Out) ->
-                            Out#{dpa_timeout_ms => integer(Value, dpa_timeout_ms, 1, 16#FFFFFFFF)};
+                            Out#{dpa_timeout_ms => timer_value(dpa_timeout_ms, Value)};
                         (_, _, Out) ->
                             Out
                     end,
@@ -3691,21 +3875,21 @@ ip(B, K) when is_binary(B) ->
 ip(_, K) ->
     invalid(K, invalid_ip).
 path(B) when is_binary(B), byte_size(B) > 0 ->
-    ensure(binary:match(B, <<0>>) =:= nomatch, peers_file, invalid_path),
+    ensure(binary:match(B, <<0>>) =:= nomatch, diameter_file, invalid_path),
     B;
 path(L) when is_list(L), L =/= [] ->
     Converted =
         try
             unicode:characters_to_binary(L)
         catch
-            error:badarg -> invalid(peers_file, invalid_path)
+            error:badarg -> invalid(diameter_file, invalid_path)
         end,
     case Converted of
         B when is_binary(B) -> path(B);
-        _ -> invalid(peers_file, invalid_path)
+        _ -> invalid(diameter_file, invalid_path)
     end;
 path(_) ->
-    invalid(peers_file, invalid_path).
+    invalid(diameter_file, invalid_path).
 positive(V, K) -> integer(V, K, 1, infinity).
 integer(V, _K, Min, Max) when is_integer(V), V >= Min, (Max =:= infinity orelse V =< Max) -> V;
 integer(_, K, _, _) -> invalid(K, invalid_integer).

@@ -13,7 +13,7 @@ last-known-good document at application startup. It starts all configured
 resources before committing the boot snapshot, then enables dispatch only after
 the application controller confirms startup. Seed promotion and last-known-
 good promotion happen only after that confirmation; fallback startup leaves the
-primary untouched. The manager does not watch `peers_file`: editing the seed
+primary untouched. The manager does not watch `diameter_file`: editing the seed
 does not change running state or override an existing managed primary. Runtime
 changes use the version-checked F10 authority; F15 exposes supported changes,
 including peer updates, through its audited REST/CLI adapters to that authority.
@@ -30,16 +30,17 @@ not a supported application or deployment target.
 ## Bootstrap
 
 Use application `opendsc` in the Erlang release configuration. See
-[the loopback example](../config/sys.config). Identity and address values are
-Erlang binaries; `peers_file` is a nonempty binary or Unicode filename string.
+[the example](../config/sys.config). `diameter_file` is a nonempty binary or
+Unicode filename string. Diameter identity, listener and timer settings belong
+in the JSON document's required `global` object, not the application environment.
 NUL bytes and malformed Unicode filename lists fail bootstrap validation explicitly.
 Relative paths are resolved from the process working directory, not the
 configuration file. The shipped deployment template places the operator-owned
-peer document at `/etc/opendsc/peers.json` and managed configuration state at
+Diameter document at `/etc/opendsc/diameter.json` and managed configuration state at
 `/var/lib/opendsc/config`, both outside the release tree.
 
-Before startup, provision the operational peer document from
-[`config/peers.json`](../config/peers.json) at the configured `peers_file`
+Before startup, provision the operational Diameter document from
+[`config/diameter.json`](../config/diameter.json) at the configured `diameter_file`
 location. The OpenDSC effective user must own that file and the private
 `config_state_dir`; use mode `0600` for the file and `0700` for the state
 directory. OpenDSC creates its managed `versions` directory and recovery copy
@@ -56,10 +57,10 @@ F11 archive can restore the same bootstrap.
 
 | Parameter | Source | Type | Default | Valid values | Change class | Effect |
 |---|---|---|---|---|---|---|
-| origin_host | bootstrap | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | startup failure |
-| origin_realm | bootstrap | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | cold | startup failure |
-| listen_address | bootstrap | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1 | cold | startup failure |
-| peers_file | bootstrap | Nonempty filesystem path | required | Nonempty path without NUL; unreadable or invalid sources fail explicitly | cold | startup failure |
+| global.origin_host | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | warm | document rejection |
+| global.origin_realm | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | warm | document rejection |
+| global.listen_address | peer_file | Literal IP address | required | IPv4 or IPv6 accepted by inet:parse_address/1 | warm | document rejection |
+| diameter_file | bootstrap | Nonempty filesystem path | required | Nonempty path without NUL; unreadable or invalid sources fail explicitly | cold | startup failure |
 | config_state_dir | bootstrap | Absolute filesystem path | required | Private absolute directory outside release artifacts; no NUL | cold | startup failure |
 | backup_directory | bootstrap | Absolute filesystem path | /var/lib/opendsc/backups | Service-account-owned directory with mode 0700, outside release and repository roots | cold | startup failure |
 | backup_key_file | bootstrap | Absolute filesystem path | /var/lib/opendsc/backup.key | Service-account-owned regular file with mode 0600 containing exactly 32 bytes | cold | startup failure |
@@ -73,15 +74,15 @@ F11 archive can restore the same bootstrap.
 | config_history_limit | bootstrap | Positive integer | 10 | Greater than zero | cold | startup failure |
 | config_persist_retry_ms | bootstrap | Integer (ms) | 5000 | 1 through 3600000 | cold | startup failure |
 | legacy_inbound_listener_map | bootstrap | Peer-ID to endpoint-ID map | #{} | Nonempty binary keys/values with valid catalogue references; not used for peer-local endpoints | cold | startup failure |
-| listen_port | bootstrap | Integer | 3868 | 1 through 65535 | cold | startup failure |
+| global.listen_port | peer_file | Integer | required | 1 through 65535 | warm | document rejection |
 | listen_device | bootstrap | Linux interface or VRF device name | optional | 1 to 15 bytes, no slash or whitespace; binds the TCP listener to the device (SO_BINDTODEVICE) | cold | startup failure |
 | tcp_listeners | bootstrap | Array of listener maps | [] | Each map has addresses (one literal IP), port (default 3868) and optional device; extra TCP listeners | cold | startup failure |
-| sctp_listeners | bootstrap | Array of listener maps | [] | Each map has addresses (one or two literal IPs of one family), port (default 3868) and optional device; SCTP is off when empty | cold | startup failure |
-| vendor_id | bootstrap | Integer | 10415 | 0 through 4294967295 | cold | startup failure |
-| tc_ms | bootstrap | Positive integer (ms) | 30000 | Greater than zero | cold | startup failure |
-| tw_ms | bootstrap | Integer (ms) | 30000 | 6000 or greater | cold | startup failure |
-| capx_timeout_ms | bootstrap | Positive integer (ms) | 5000 | Greater than zero | cold | startup failure |
-| dpa_timeout_ms | bootstrap | Positive integer (ms) | 2000 | Greater than zero | cold | startup failure |
+| global.sctp_listeners | peer_file | Array of listener maps | required | Each map has addresses (one or two literal IPs of one family), port (default 3868) and optional device; SCTP is off when empty | warm | document rejection |
+| global.vendor_id | peer_file | Integer | required | 0 through 4294967295 | warm | document rejection |
+| global.tc_ms | peer_file | Positive integer (ms) | required | Greater than zero | warm | document rejection |
+| global.tw_ms | peer_file | Integer (ms) | required | 6000 or greater | warm | document rejection |
+| global.capx_timeout_ms | peer_file | Positive integer (ms) | required | Greater than zero | warm | document rejection |
+| global.dpa_timeout_ms | peer_file | Positive integer (ms) | required | Greater than zero | warm | document rejection |
 | incoming_maxlen | bootstrap | Integer (bytes) | 4194304 | 20 through 16777215 | cold | startup failure |
 | drain_timeout_ms | bootstrap | Integer (ms) | 30000 | 1000 through 300000 | cold | startup failure |
 | alarm_startup_grace_ms | bootstrap | Integer (ms) | 60000 | 0 through 86400000 | cold | startup failure |
@@ -109,7 +110,74 @@ asynchronous OTLP/HTTP exporter and is not stored in configuration exports.
 The exporter uses a bounded queue and HTTPS only. Missing credentials or
 collector failures are diagnostic-only and cannot change Diameter outcomes.
 
-The timers above are global. Listener and outbound address families are independent.
+### Authoritative Diameter globals
+
+The ten `global.*` rows above are required JSON members, including an explicit
+empty `sctp_listeners` array when SCTP catalogue listeners are unused. JSON
+identities and addresses are strings; timers and ports are integers. The
+catalogue's `peer_file` source label means the operational `diameter_file`
+document. A verified primary, seed or recovery document supplies both these
+globals and its peers/routes together. Missing globals, `null`, unknown global
+members and obsolete copies in `sys.config` fail startup; there is no fallback
+to application-environment values.
+
+Runtime configuration GET/export includes `global`. PUT/POST omission preserves
+the current JSON globals; PATCH merges individual members. Explicitly clearing
+the object or required members is rejected. Before changing any global, disable
+every peer and wait for all transports, connections and admitted requests to
+finish. Both current and resulting peers must be disabled. The audited manager
+recreates the quiescent OTP Diameter services before publishing a version.
+Failures restore the previous services/configuration; uncertain restoration
+fails closed. Primary-bound peer identities follow a changed Origin-Host;
+unrelated backend/hosted identity changes remain cold. Peer-local addresses and
+ports are not silently rewritten. RFC 6733 section 5.3 capabilities are exchanged
+again when peers are subsequently enabled.
+
+The service owner and independent configuration enforcer use the effective
+shutdown budget. Transitions use the larger old/candidate budget; completion,
+compensation and rollback restore the applicable committed budget. Already
+established deadlines never reset, including emergency enforcer replacement.
+The service child uses `infinity` because its owner enforces bounded teardown.
+
+Existing managed documents without globals need an explicit **offline**
+migration under Constitution 8.0.0 VII and **rolling restart**, not checksum
+editing or a hot upgrade. Stop the source node first; the command cannot detect
+a source running in another VM. Supply a separate strict JSON object containing
+just the ten globals (no outer `global` wrapper; duplicate members are rejected).
+Use an existing administrator token in an owned mode-0600 single-link regular
+file, containing its 43 URL-safe characters with at most one trailing LF.
+
+Run the release's `opendsc-backup migrate-globals --token-file
+/protected/admin.token --global-file /protected/globals.json --output
+/protected/new-config` with explicit `--bootstrap-file`, `--diameter-file`,
+`--config-state-dir` and `--release-root` source paths. Execute it as an explicit
+maintenance invocation of the existing **`opendsc.service`**, with its effective
+user and native audit journal available, not as the ordinary Diameter service.
+A direct shell or differently named unit does not supply the trusted journal
+identity. The command starts only the restrictive maintenance authority and
+native audit owner; it starts no source Diameter service or request snapshot.
+
+Existing credentials authenticate through the single native management command
+path. Durable audit intent precedes output writes; terminal outcome and reserved
+sequence continuity are attributable to that same operation. The original native
+audit counter intentionally advances, including terminal reservation. Source
+bootstrap, Diameter document, verified retained/orphan versions and LKG bytes
+remain unchanged; the copied counter includes both audit reservations.
+The new private tree contains `sys.config`, `diameter.json` and `state/`, with
+only the new configuration version newly encoded. It is never activated.
+
+Existing output directories are rejected. An `.incomplete` marker forbids
+activation, but its absence is not proof of audit success: an uncertain outcome
+can leave a populated tree. Reconcile native audit before activation or another
+attempt; never automatically replay an uncertain operation. Review a confirmed
+result before separately activating the new bootstrap. Original configuration
+remains available for offline restoration. Older history/LKG without globals
+cannot be live rollback/startup sources; successful new-tree startup establishes
+its own LKG. Normal retention applies after activation. No administrators are
+provisioned, no values are imported from `sys.config`, and no alternate audit
+identity or sink is supported.
+
+The Diameter timers above are global. Listener and outbound address families are independent.
 Use literal addresses, not DNS names. DiameterIdentity comparisons are
 case-insensitive; logs retain configured and received spelling separately.
 `incoming_maxlen` limits complete incoming Diameter messages across transports;
@@ -163,7 +231,7 @@ Unknown fields, duplicate JSON keys, non-whitespace trailing data, invalid
 entries and unresolved references reject the complete document. The optional
 `partners`, `roles`, `backends` and `management_users` sections are validated;
 TLS fields remain unsupported.
-See [the peer example](../config/peers.json).
+See [the peer example](../config/diameter.json).
 
 Bootstrap settings are cold. Peer definitions and their local endpoints are
 warm; routes and the default route are hot. Hosted identities and backend
@@ -206,7 +274,7 @@ fields reject the complete document.
 | peers[].sctp_parameters | peer_file | Nonempty string | optional | SCTP peers only; name of a sctp_parameter_sets entry or default; omitted selects the built-in default set | warm | document rejection |
 | sctp_parameter_sets | peer_file | Object of named sets | #{} | Names other than default; keys heartbeat_ms 1-3600000, path_max_retrans 1-20, assoc_max_retrans 1-40, rto_initial_ms/rto_min_ms/rto_max_ms 1-3600000 with min <= initial <= max, sack_delay_ms 1-500; omitted keys take the default set | warm | document rejection |
 | diameter_timer_sets | peer_file | Object of named timer profiles | optional | Names are bounded profile identifiers; fields are optional tc_ms, tw_ms, capx_timeout_ms and dpa_timeout_ms; unknown fields and invalid values reject the complete document | warm only when referenced by a peer; otherwise configuration-only | document rejection |
-| peers[].diameter_timer_set | peer_file | Profile name | optional | Must resolve in diameter_timer_sets; omitted assignment uses all bootstrap timer values; omitted profile fields inherit only their corresponding bootstrap value | warm | document rejection |
+| peers[].diameter_timer_set | peer_file | Profile name | optional | Must resolve in diameter_timer_sets; omitted assignment uses all JSON global timer values; omitted profile fields inherit only their corresponding global value | warm | document rejection |
 
 ### Peer defaults and local ports
 
@@ -216,7 +284,7 @@ means the field may remain absent, with the behavior described below.
 
 - `transport` defaults to `"tcp"` for both inbound and outbound peers.
   SCTP requires an explicit `"transport": "sctp"`; it is not autodetected.
-- `local_identity` defaults to the bootstrap `origin_host` (the primary local
+- `local_identity` defaults to the `global.origin_host` (the primary local
   Diameter identity).
 - `s6a_node_type` has no default node-type declaration.
 - `bind_device` has no default device binding.
@@ -230,7 +298,7 @@ means the field may remain absent, with the behavior described below.
   form supplies a default for the other.
 - A `diameter_timer_sets` profile supplies only the timer fields it declares.
   An omitted `peers[].diameter_timer_set` or omitted profile field inherits
-  the corresponding bootstrap global timer. Unknown fields, invalid values,
+  the corresponding JSON global timer. Unknown fields, invalid values,
   unresolved peer references and removal of a referenced profile reject the
   complete candidate; this profile mechanism adds no timer defaults or ranges.
 - Timer-profile changes affecting peers are warm fan-out changes. Transport
@@ -261,7 +329,7 @@ process state shape require no migration. Because older binaries reject this
 field as unknown, upgrade all nodes before applying `non_strict`; upgrade
 class: rolling restart.
 
-For a running peer, editing `peers_file` alone does not apply this setting.
+For a running peer, editing `diameter_file` alone does not apply this setting.
 Use the administrator `PUT /v1/peers/{peer_id}` operation or CLI
 `peers update <peer-id>` with `{"validation_mode":"non_strict"}`. REST changes
 require the current strong `If-Match` version; the CLI uses

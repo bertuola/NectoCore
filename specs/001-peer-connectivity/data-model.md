@@ -7,7 +7,7 @@ Design only; implementation acceptance is defined in [spec.md](spec.md) and
 
 Owner: `opendsc_service`, immutable during a run.
 Fields: required DiameterIdentity `origin_host`, `origin_realm`; literal IP
-`listen_address`; required path `peers_file`; `listen_port` integer 1–65535,
+`listen_address`; required path `diameter_file`; `listen_port` integer 1–65535,
 default 3868; `vendor_id` unsigned 32-bit default 10415; positive integer milliseconds
 `tc_ms=30000`, `capx_timeout_ms=5000`, `dpa_timeout_ms=2000`;
 `tw_ms=30000`, integer at least 6000.

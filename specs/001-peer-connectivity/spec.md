@@ -179,7 +179,7 @@ compare admitted peers and configuration events.
    reason, valid peers remain available, and `peers_loaded` reports loaded/skipped counts
    (A14; FR-016, FR-017).
 2. **Given** the configured peer file is missing, **When** the node starts, **Then** it
-   starts with no peers, keeps its listener available, and logs `peers_file_missing`
+   starts with no peers, keeps its listener available, and logs `diameter_file_missing`
    at warning level; any subsequently received CER is rejected (A15; FR-003, FR-017).
 3. **Given** a running node, **When** the peer file changes, **Then** active configuration
    remains unchanged until restart (FR-016).
@@ -341,7 +341,7 @@ all timers are global, and the reference must explain their units and validation
 | `listen_address` | IPv4 or IPv6 literal | Required |
 | `listen_port` | Integer, 1-65535 | 3868 |
 | `vendor_id` | Unsigned 32-bit integer | 10415 |
-| `peers_file` | File path | Required |
+| `diameter_file` | File path | Required |
 | `tc_ms` | Positive integer, milliseconds | 30000 |
 | `tw_ms` | Integer, milliseconds, at least 6000 | 30000 |
 | `capx_timeout_ms` | Positive integer, milliseconds | 5000 |
@@ -389,10 +389,10 @@ Trace/span and routing-impact fields belong to later increments.
 | `diameter.request.invalid` | warning | Application request fails mandatory protocol validation | Full peer context, header command code/Application-Id, actual protocol result, reason `protocol_validation_failed`; no payload or subscriber identifiers |
 | `config.peers_loaded` | info | Peer file successfully read | Path, loaded/skipped counts |
 | `config.peer_invalid` | warning | Entry skipped | Entry index or id, reason, known peer context |
-| `config.peers_file_missing` | warning | Configured file missing | Path |
+| `config.diameter_file_missing` | warning | Configured file missing | Path |
 | `config.bootstrap_invalid` | error | Invalid bootstrap prevents startup | Setting, validation reason; no secret values |
-| `config.peers_file_invalid` | error | Invalid whole-file JSON/structure prevents startup | Path, validation reason |
-| `config.peers_file_read_failed` | error | Read failure other than file-not-found prevents startup | Path, failure reason |
+| `config.diameter_file_invalid` | error | Invalid whole-file JSON/structure prevents startup | Path, validation reason |
+| `config.diameter_file_read_failed` | error | Read failure other than file-not-found prevents startup | Path, failure reason |
 
 Outbound identity mismatch uses `diameter.peer.admission_rejected` with
 `identity_mismatch` and initiator role. Application-rejection events carry only the

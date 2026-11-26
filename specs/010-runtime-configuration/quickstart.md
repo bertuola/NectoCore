@@ -363,7 +363,7 @@ replacement and stale events, pending/duplicate-owner joins, late results,
 authority/guard loss, inverse failure and interrupted shutdown. Fatal cases
 check bounded nonzero OS exit and application exclusion; an immediate node
 exit can preempt the in-node wire probe. Shipped-template smoke cases copy
-`config/sys.config` and `config/peers.json`, substitute private paths/loopback
+`config/sys.config` and `config/diameter.json`, substitute private paths/loopback
 endpoints, require schema 2 and protected storage, test clean stop beyond the
 fatal deadline and reject missing/invalid state directories. The initial CT
 run exposed a relative-path harness bug; source-root discovery now follows
@@ -1251,7 +1251,7 @@ F10 behaviour regressions observed in the F10 suites:
   without `config_state_dir` and get `config.bootstrap_invalid` with
   `missing_field`.
 - `opendsc_fuzz_SUITE` `startup_policy` times out waiting for
-  `config.peers_file_invalid`; `peer_file`, `admission_ipv4` and
+  `config.diameter_file_invalid`; `peer_file`, `admission_ipv4` and
   `admission_ipv6` report replay counterexamples at their first trial.
 
 ## Queued action deadline regression
@@ -2164,7 +2164,7 @@ the current product and management fast selectors also pass.
 | US3/3 — durable current state clears persistence condition | T108–T109 | Covered by retry and alarm-clear assertions. |
 | US4/1 — valid LKG fallback leaves primary untouched | T110–T112 | Covered by schema-1 recovery regressions. |
 | US4/2 — startup refuses if neither source is usable | T110–T112 | Covered by startup refusal tests. |
-| US4/3 — unsupported/old-shaped input is rejected unchanged | T095–T099, T110–T113 | Covered; no migration is claimed. |
+| US4/3 — unsupported/old-shaped input is rejected unchanged | T095–T099, T110–T113 | Covered for ordinary startup; explicit offline global migration is documented below. |
 | US4/4 — invalid source rejects as a whole | T095–T099, T110–T113 | Covered by schema and recovery tests. |
 | US4/5 — LKG promotion follows successful startup | T110–T112 | Covered by startup-promotion cases. |
 | US4/6 — recovery condition clears only after valid persisted recovery | T110–T112 and rollback checkpoints | Covered by recovery obligation tests. |
@@ -2179,10 +2179,327 @@ the current product and management fast selectors also pass.
 | US5/7 — final administrator invariant is preserved | T124, T126 | Covered by credential-change and rollback checks. |
 | US5/8 — uncertain submitted outcomes are not replayed | T124, T126 | Covered by uncertain-outcome regressions. |
 | US5/9 — audit records carry context without secrets | T124, T126 | Covered by codec, owner and management privacy tests. |
-| US6/1 — partial profiles inherit bootstrap values | T129–T130 | Covered by schema and effective-timer tests. |
+| US6/1 — partial profiles inherit JSON global timers | T129–T130 | Covered by schema and effective-timer tests. |
 | US6/2 — invalid timer profile rejects before effects | T129–T130 | Covered by whole-candidate validation cases. |
 | US6/3 — referenced peers update in one warm version | T131, T135 | Covered by timer-profile fan-out test. |
 | US6/4 — direction-specific Tc/Tw and pre-CER Capx | T135, T146 | Covered by synthetic inbound/outbound timer assertions, including initial-connect retry, accepted-connection liveness and OTP Tw jitter bounds. |
 | US6/5 — DPA scope excludes other deadlines/timers | T135, T146 | Covered by DPA checks, an application-route deadline assertion and SCTP heartbeat/RTO configuration isolation. |
 | US6/6 — fan-out failure compensates or fails closed | T131, T135 | Covered by injected fan-out failures and payload-free diagnostics. |
 | US6/7 — timer-field compatibility impact documented | T132, T138 | Covered; no migration or N/N-1 result is presumed. |
+
+## Authoritative Diameter globals validation
+
+T155-T160 move the ten Diameter settings into required JSON `global`, with no
+legacy application-environment fallback. Startup uses one verified source for
+globals and operational contents. Runtime updates use the existing audited
+transaction, disabled-peer and quiescence gates, service recreation and
+compensation. Explicit offline migration preserves source files/history and
+requires operator-supplied globals; it neither activates the result nor creates
+administrators. A source authority in another VM cannot be detected by the
+offline command: the operator must stop it first. Activation is a rolling
+restart. Old global-less history is preserved, not made eligible for live
+rollback by silently inventing globals.
+
+Pinned-toolchain evidence:
+
+| Check | Result |
+| --- | --- |
+| Native formatting, compile and xref | Pass. |
+| Focused schema/manager/migration EUnit | 154 passed. |
+| Full product EUnit | 1,385 passed, zero failures. |
+| Management format/compile/test | 558 checks passed: 26 properties and 532 tests. |
+| Standalone backup CLI | Eight tests passed; generated escript built. |
+| Actual generated-escript migration | Passed against private verified state with production native beams; original files unchanged and supplied globals selected. |
+| Full product CT | Initial run: 568 passed, 12 failed, three skipped. |
+| Repaired CT fixtures | All eight newly exposed fixture failures pass focused reruns: config run 6/6 (also includes three global lifecycle cases), peer run 3/3, IPv6 run 2/2. |
+| Remaining product CT failures | Four existing SLg/SLh denial cases, listed below. No fully green full CT invocation is claimed. |
+| Documentation | Markdown examples and guide links pass. New handwritten API release markers are fixed; public API documentation still fails solely on generated `opendsc_slh_r19`. Source inventory/module examples/readers also fail on generated-SLh discovery; configuration tables retain existing drift. |
+| Interop renderer fixture | Still fails on existing missing `capture_directory`; not a successful interop result. |
+
+The four remaining product CT failures are
+`opendsc_slg_SUITE:denied_plr_not_forwarded`,
+`opendsc_slg_SUITE:unauthorized_gmlc_not_forwarded`,
+`opendsc_slh_SUITE:unauthorized_mme_plr_denied` and
+`opendsc_slh_SUITE:unauthorized_hss_not_reached`.
+Across the full run and focused repairs, 576 distinct product cases have passed,
+with four existing failures and three skips; this is combined evidence, not
+one green full run.
+
+The three OpenAPI contracts remain identical with 69 operations. Shipped
+Diameter values and named application/command identifiers are preserved.
+The existing management-entry trailing whitespace in `config/sys.config`
+still makes `git diff --check` non-green.
+These checks do not claim deployment, complete F10 acceptance or changes to
+installed configuration/live services.
+
+## Phase 28 convergence (2026-11-25)
+
+This checkpoint supersedes the earlier unauthenticated migration smoke and
+the four outstanding SLg/SLh denial failures above. Constitution 8.0.0 VII
+records Stefano Bertuola's narrow offline-globals exception. Existing
+administrator credentials and native intent-before-effect audit are required
+through the same management command/permit boundary. Production audit execution
+requires an explicit maintenance invocation of the existing `opendsc.service`;
+no live service or installed state was changed to obtain this evidence.
+
+The maintenance authority publishes no request snapshot and starts no source
+Diameter service. Original configuration, retained/orphan versions and LKG
+bytes stay exact, including noncanonical JSON; only existing native audit state
+advances through intent and terminal reservation. Shared strict JSON decoding
+rejects duplicate members before output. Native audit uncertainty may leave a
+populated tree and requires reconciliation, never automatic activation/replay.
+Manager state advances v4 to v5 and guard state v1 to v2 with conversions;
+the delivered configuration/runtime change remains a **rolling restart**.
+
+The guard and independent enforcer acknowledge effective budget updates.
+Seven owned-node stalled-shutdown scenarios exercise increased/decreased DPA,
+authority/guard/enforcer loss and emergency replacement after fatal entry.
+Established deadlines do not reset. Integration checks cover committed,
+compensated and rollback budgets, trusted committed/rejected/compensated/LKG
+event identities, and absence of rejected candidate identities.
+
+Timer profiles share global validation, including beyond-uint32 values with no
+profile-only ceiling. Real callback barriers cross policy/route commits:
+routes and generations remain pinned, while current authorization may only
+remove attempts. Same-ID replacement fencing remains covered.
+
+The SLg/SLh denial failures were fixture policy errors: equal nonempty realm
+scopes inferred allow-all when `screening_mode` was omitted. Explicit
+`screening_mode: enforce` retains all original rejection and forbidden-target
+assertions; both full suites now pass 29/29.
+
+The final peer fixture captures its immutable address during setup rather than
+consulting a manager absent from direct-stop parent VMs or rereading a deliberately
+corrupted seed. The backend raw-peer fixture now waits for the hosted service's
+public OTP connection inventory after a successful CEA. CEA receipt alone can
+precede OTP's incoming-application lookup publication, discarding an immediate
+unsupported-application request. Its 3007 rejection and zero-backend-call
+assertions remain unchanged; the complete backend suite passes 29/29.
+
+| Pinned check | Current evidence |
+| --- | --- |
+| `rebar3 fmt --check`, `rebar3 compile`, `rebar3 xref` | Pass. |
+| `rebar3 eunit --dir=test/alarms/core,test/alarms/disk,test/alarms/history,test/config,test/diameter,test/lifecycle,test/logging,test/observability,test/peer,test/routing,test/support,test/transport` | 1,394 passed, zero failures. |
+| Migration/schema/store/manager/audit/guard focused EUnit | 325 passed, zero failures. |
+| Configuration/timer-boundary/event-privacy focused EUnit | 245 passed, zero failures. |
+| Global identity/compensation/LKG CT | 2 passed. |
+| Global fatal-budget CT | 1 passed, exercising seven owned fatal-stop nodes. |
+| Policy-commit retry CT | 1 passed, exercising widening and revocation; same-ID retry separately passes. |
+| `cd cli && mix format --check-formatted && mix test --warnings-as-errors` | 9 passed. |
+| `cd management && mix format --check-formatted && mix compile --warnings-as-errors && mix test --warnings-as-errors` | Pass; 26 properties and 532 tests, zero failures. |
+| `rebar3 ct --dir=test/peer` | 82 passed, zero failures, one platform skip. |
+| `rebar3 ct --dir=test/diameter` | 238 passed, zero failures. |
+| `rebar3 ct --dir=test/config,test/lifecycle,test/observability,test/routing,test/transport` | 262 passed, zero failures, two environment-dependent audit skips. |
+| `rebar3 ct --suite=test/governance/opendsc_docs_SUITE --case=markdown_examples,guide_links` | 2 passed, zero failures. |
+
+The three exact fast-tier CT groups pass independently: 582 passed, zero failures
+and three expected skips in total. The earlier combined invocation remains
+historical evidence of 574 passed, eight failed and three skipped; the intermediate
+peer run had 80 passed, two failed and one skipped, and the first independent
+Diameter group had 237 passed and one failed before the readiness repair.
+The routing `result_code_failover` timeout did not recur in the complete platform
+group; no timing or protocol assertion was weakened. T168's Build-tier gate is
+closed; formal maintainer acceptance and deployment are not claimed.
+
+Focused counts overlap and must not be added together. Production journal
+receipts under a real maintenance service were not exercised on this shared
+host; isolated adapters, real sequence storage and native handler regressions
+supply the non-deployment proof. Earlier generated-SLh/documentation drift and
+the interop renderer's missing `capture_directory` remain report-only
+limitations, not additional Build gates.
+
+## Phase 29 convergence (2026-11-26)
+
+T171-T173 are implemented and verified on OTP 29.1.2 / rebar3 3.28.0 with
+`OPENDSC_OTP_MODE=strict`. Authenticated command-validation denials retain
+the established actor and role in both audit records; invalid credentials
+still use an explicit unknown actor and no authenticated role.
+
+Warm classification now consumes prepared peer revisions, reusing their
+effective-timer comparison instead of comparing only normalized peer maps.
+This preserves existing peer-definition/global warm behavior, including
+disabled peers, and handles edits to an already referenced shared profile.
+Unreferenced and equivalent-effective-value edits remain configuration-only.
+The fan-out regression keeps two peer definitions/references unchanged,
+checks old retirement and candidate startup timers, and retains an unrelated
+active SCTP association and generation. Failure after each of four warm
+steps restores prior snapshot/intent; an inverse failure after partial
+replacement fences dispatch and stops the owned disposable node.
+
+SCTP parameter-condition events now derive their realm from committed
+effective globals and host from the configured local service identity, and
+carry the configured local port. An owned-node regression changes global
+host/realm, then raises a new SCTP parameter condition and checks normalized
+local identity and peer/endpoint context.
+
+The authenticated-denial and profile-only service-availability EUnit
+regressions failed before their fixes. The three focused CT selectors also
+failed first: missing warm actions, incorrectly successful fan-out instead
+of compensation, and stale SCTP host/realm. They pass after correction.
+
+| Pinned check | Current evidence |
+| --- | --- |
+| `rebar3 fmt --check`, `rebar3 compile`, `rebar3 xref` | Pass. |
+| `rebar3 eunit --module=opendsc_config_manager_tests,opendsc_config_schema_tests,opendsc_config_snapshot_tests` | 142 passed, zero failures. |
+| `rebar3 ct --suite=test/config/opendsc_config_SUITE --case=diameter_timer_profile_warm_fanout,diameter_timer_profile_fanout_failures,diameter_global_sctp_condition_identity` | 3 passed; includes four compensated fan-out failures and one fatal inverse-failure node. |
+| `rebar3 eunit --dir=test/alarms/core,test/alarms/disk,test/alarms/history,test/config,test/diameter,test/lifecycle,test/logging,test/observability,test/peer,test/routing,test/support,test/transport` | 1,397 passed, zero failures. |
+| `rebar3 ct --dir=test/peer` | 82 passed, zero failures, one Windows platform skip. |
+| `rebar3 ct --dir=test/diameter` | Rerun: 238 passed, zero failures. |
+| `rebar3 ct --dir=test/config,test/lifecycle,test/observability,test/routing,test/transport` | 263 passed, zero failures, two opt-in host/release audit skips. |
+| `cd management && mix format --check-formatted && mix compile --warnings-as-errors && mix test --warnings-as-errors` | Pass; 26 properties and 532 tests, zero failures. |
+| `cd cli && mix format --check-formatted && mix test --warnings-as-errors` | 9 passed, zero failures. |
+
+The first Diameter group had 237 passing cases and one automatic setup skip,
+which failed the command: `opendsc_sh_requests_SUITE:relay_requests` could not
+start because independently selected, immediately released fixture ports
+overlapped (`overlapping_bind`). The unchanged fixture allocates each port
+with a separate `free_port/0` call and does not ensure uniqueness. The complete
+group passed on rerun without source changes or weakened assertions. This
+fixture flake remains explicit; the failed run is not counted as green.
+The final independent CT groups total 583 passing cases and three expected
+skips. Focused counts overlap and must not be added to the full groups.
+
+These corrections change no process-state or persisted-format shape; the
+complete F10 feature retains its documented **rolling restart** upgrade
+class. No installed state or live service was changed. Formal maintainer
+acceptance, deployment and real maintenance-service journal receipt validation
+remain unclaimed. The earlier report-only documentation/generated-SLh and
+interop-renderer limitations remain separate from the green Build tier.
+
+### Phase 30 convergence (2026-11-26)
+
+T174 is implemented. An initially authenticated command queued behind a real
+token revocation now receives an audited authentication denial when the native
+owner rechecks its credentials. The owner calls its existing private admission
+transaction directly, retaining the original operation ID and absolute deadline.
+The transaction records null actor/role, bounded unknown operation,
+configuration target, trusted ingress source and current version. It issues no
+mutation permit and never invokes the rejected configuration effect.
+
+Three regressions first failed because no denial records existed. They now cover
+a synchronized denied outcome, explicit intent-write failure and uncertain
+outcome-write failure with pending reconciliation. They assert correlated IDs,
+increasing sequences, unchanged post-revocation snapshot/primary/peer intent,
+no service startup, and no credentials or candidate-payload marker in audit
+records or pending metadata.
+
+| Pinned check | Current evidence |
+| --- | --- |
+| `rebar3 fmt --check`, `rebar3 compile`, `rebar3 xref` | Pass on OTP 29.1.2 / rebar3 3.28.0. |
+| `rebar3 eunit --module=opendsc_config_manager_tests,opendsc_audit_tests,opendsc_audit_codec_tests,opendsc_audit_reader_tests` | 121 passed, zero failures. |
+| `rebar3 eunit --dir=test/alarms/core,test/alarms/disk,test/alarms/history,test/config,test/diameter,test/lifecycle,test/logging,test/observability,test/peer,test/routing,test/support,test/transport` | 1,400 passed, zero failures, including the final trusted-source assertion. |
+| `rebar3 ct --dir=test/peer` | 82 passed, zero failures, one Windows platform skip. |
+| `rebar3 ct --dir=test/diameter` | 238 passed, zero failures. |
+| `rebar3 ct --dir=test/config,test/lifecycle,test/observability,test/routing,test/transport` | Not green: latest complete run has 262 passed, one failed, two opt-in host/release audit skips. |
+| `rebar3 ct --suite=test/config/opendsc_config_SUITE --case=diameter_timer_profile_synthetic` | Isolated rerun passed unchanged; this does not clear the full-group failure. |
+| `cd management && mix format --check-formatted && mix compile --warnings-as-errors && mix test --warnings-as-errors` | Pass; 26 properties and 532 tests, zero failures. |
+
+**Build validation remains blocked.** The first platform attempt crashed during
+SCTP setup for `screening_symmetric_guards`: the connection returned
+`{error, closed}`, followed by `f10_fatal` and test-VM termination. The next
+complete platform run passed 262 cases but failed the existing
+`diameter_timer_profile_synthetic` inbound watchdog assertion
+`TwElapsed >= 3800 andalso TwElapsed < 9000`. The unchanged isolated case then
+passed. A final full platform rerun again passed 262 cases and failed that same
+watchdog assertion. No timing bounds or protocol assertions were weakened, and
+neither failed full-group run is counted as green. Focused and complete counts
+overlap and must not be added together. The earlier Phase 29 successful Build
+evidence remains historical, not a substitute for this failed current gate.
+
+This correction changes no process-state or persisted-format shape; the complete
+F10 feature retains its **rolling restart** upgrade class. No installed state or
+live service was changed. No commit or push was performed. Formal maintainer
+acceptance, deployment, real maintenance-service journal receipt validation and
+the earlier report-only documentation/generated-SLh and interop-renderer
+limitations remain unclaimed or unresolved.
+
+### Phase 31 watchdog validation follow-up (2026-11-26)
+
+T175 corrects the Phase 30 watchdog measurement, not production timing.
+RFC 3539 section 3.4.1 resets Tw when a message is received. Pinned OTP 29.1.2
+does so in its stock watchdog receive path; sending the generated application
+timeout answer does not reset Tw. The fixture previously started its stopwatch
+after waiting for that answer, incorrectly subtracting the 1750-ms request
+deadline from the watchdog interval. It now reuses the timestamp immediately
+before the final request send, whose delivery is observed at the synthetic
+target. The 3800-9000-ms Tw assertion, 1400-3000-ms application deadline,
+incoming-DPR grace and outgoing-DPR DPA assertions are unchanged.
+
+| Pinned check | Follow-up evidence |
+| --- | --- |
+| `rebar3 fmt --check`, `rebar3 compile`, `rebar3 xref` | Pass on OTP 29.1.2 / rebar3 3.28.0. |
+| `rebar3 ct --suite=test/config/opendsc_config_SUITE --case=diameter_timer_profile_synthetic` | Three fresh owned-node runs passed, one case each, with stock randomized watchdog timers. |
+| `rebar3 ct --dir=test/config,test/lifecycle,test/observability,test/routing,test/transport` | Complete rerun passed 263 cases, zero failures, two opt-in host/release audit skips. |
+
+The first full platform attempt after the measurement correction passed the
+timer case but halted during SCTP setup for
+`opendsc_routing_SUITE:role_mapping_wire_audit`: CER/CEA setup returned
+`{error, closed}`, with a 1000-ms capabilities-timeout event, followed by
+`f10_fatal`. The unchanged complete group passed on rerun. That unsuccessful
+attempt and the prior Phase 30 setup/timing failures remain recorded; the
+SCTP setup flake is not claimed fixed. No retry loop, relaxed timer, skipped
+assertion or production change was introduced. Focused counts overlap the
+complete group and must not be added to it.
+
+This follow-up changes only the CT fixture and F10 evidence. The unchanged
+production tree retains the Phase 30 pinned results: 1,400 product EUnit tests,
+82 peer CT cases with one Windows skip, 238 Diameter CT cases, and 558 management
+checks (26 properties and 532 tests), including management format and strict
+compile. Those checks were not rerun for this fixture-only correction. Together
+with the corrected complete platform group, the current independent CT groups
+total 583 passes, zero failures and three expected skips, closing the recorded
+Build blocker. Earlier failures are not counted as passes.
+
+No runtime, dependency, process-state or persisted-format change is introduced.
+The complete F10 feature retains its **rolling restart** upgrade class. No
+installed state or live service was changed, and no commit or push was performed.
+Formal maintainer acceptance, deployment and real maintenance-service journal
+receipt validation remain unclaimed. The earlier report-only
+documentation/generated-SLh and interop-renderer limitations remain separate.
+
+### Phase 32 convergence (2026-11-26)
+
+T176 explicitly handles the offline authority's maintenance-only snapshot
+response during typed audit-owner authentication denial. The owner remains
+alive and uses its existing denial transaction with null actor, role and
+version, the trusted source, and the original operation ID/deadline. It issues
+no mutation permit and creates no migration output. Three regressions cover
+synchronized denial, intent-write failure and uncertain outcome-write failure
+with pending reconciliation. They preserve primary, retained-version and LKG
+bytes and reject credential/output-path leakage into records or pending state.
+The initial test run reproduced all three owner crashes before the fix.
+
+T177 makes the documented native `update_peer` and `remove_default_route`
+operations use validated action mapping shared by command context and permit
+matching. Existing peer/default-route validators remain authoritative; callers
+do not need an audit-wrapper workaround. Regressions cover a versioned,
+persisted native peer update and default-route removal, correct audit actions
+and attribution, viewer denial, stale versions and unsupported fields.
+The initial native regressions failed at audit admission before the mapping
+correction. Unsupported native operations now receive an explicit audited
+invalid-request denial instead of proceeding with an unknown mutation action.
+
+| Pinned check | Phase 32 evidence |
+| --- | --- |
+| `rebar3 fmt --check`, `rebar3 compile`, `rebar3 xref` | Pass on OTP 29.1.2 / rebar3 3.28.0. |
+| `rebar3 eunit --module=opendsc_config_manager_tests,opendsc_audit_tests,opendsc_audit_codec_tests,opendsc_audit_reader_tests` | 126 passed, zero failures. |
+| `rebar3 eunit --dir=test/alarms/core,test/alarms/disk,test/alarms/history,test/config,test/diameter,test/lifecycle,test/logging,test/observability,test/peer,test/routing,test/support,test/transport` | 1,405 passed, zero failures. |
+| `rebar3 ct --dir=test/peer` | 82 passed, zero failures, one Windows platform skip. |
+| `rebar3 ct --dir=test/diameter` | 238 passed, zero failures. |
+| `rebar3 ct --dir=test/config,test/lifecycle,test/observability,test/routing,test/transport` | 263 passed, zero failures, two opt-in host/release audit skips. |
+| `cd management && mix format --check-formatted && mix compile --warnings-as-errors && mix test --warnings-as-errors` | Pass; 26 properties and 532 tests, zero failures. |
+| `cd cli && mix test --warnings-as-errors` | Nine passed, zero failures. |
+
+All three complete CT groups passed on this invocation, totaling 583 passes
+and three expected skips. Focused results overlap the full groups and must not
+be added to them. The earlier SCTP setup flake and superseded watchdog failures
+remain historical evidence; this pass does not claim to fix the SCTP flake.
+No protocol assertion or timer bound was weakened.
+
+These corrections change no process-state shape, persisted format or dependency.
+The complete F10 feature retains its **rolling restart** upgrade class. All
+171 current task entries are checked. No installed state or live service was
+changed, and no commit or push was performed. Formal maintainer acceptance,
+deployment, real maintenance-service journal receipt validation and the earlier
+report-only documentation/generated-SLh and interop-renderer limitations remain
+unclaimed or unresolved.

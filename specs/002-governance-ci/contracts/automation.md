@@ -283,7 +283,7 @@ configuration and release metadata files under `bin`, `config` and `releases`.
 The supported top-level layout is exact. Missing/extra files, changed bytes
 or executable bits fail against `otp_release.root_manifest` before output;
 links/special files are rejected by the shared file walker. Repository
-`sys.config` terms and exact `vm.args`/`peers.json` bytes are independently
+`sys.config` terms and exact `vm.args`/`diameter.json` bytes are independently
 reconciled with the shipped copies. The diagnostic re-inspects after schema
 validation and marks `complete-release=false`.
 

@@ -14,7 +14,8 @@ facades; operational decode/read functions deliberately gain strict F10
 semantics. No legacy permissive loading path may remain the startup authority.
 
 Peer-local endpoint validation needs no bootstrap listener reference. The
-initial deployment does not migrate unversioned or pre-release formats;
+initial deployment does not migrate unversioned or pre-release formats except
+for Constitution VII's explicit offline Diameter-global preparation;
 a document is accepted based on the released schema and validation rules,
 not on an unverifiable claim about where it originated.
 File/API validation shares the extracted schema module. Pure decoding
@@ -31,6 +32,29 @@ functions do not apply changes or replace the version-checked mutation APIs.
 | audited rollback | Revalidate retained contents/resources and apply as a new version with attributable actor/context and expected version |
 
 ## Audited mutation boundary
+
+### Offline Diameter-global preparation
+
+Constitution 8.0.0 VII permits only verified schema-1 input lacking `global`,
+with complete operator-supplied JSON globals. This is not a legacy-schema
+import. The single typed core command authenticates against the source's
+existing administrator authority and uses the existing native audit owner.
+Empty authority, disabled/revoked credentials and non-administrators cannot
+prepare output. No administrator-provisioning path is introduced.
+
+The operator stops the source node and executes the command in explicit
+maintenance mode under `opendsc.service`, retaining its fixed trusted native
+audit identity. The maintenance process starts no Diameter service, publishes
+no request snapshot and admits no runtime configuration operations. It
+synchronizes audit admission before any output-tree effect, rechecks the
+verified source before publication, and preserves original configuration,
+history and last-known-good bytes. The source native journal and sequence
+counter necessarily advance; this audit-state change is explicitly approved.
+Reserve the terminal sequence before copying the counter into the new tree.
+Success requires a synchronized outcome. An uncertain effect/outcome is not
+cancellation or permission to activate output or automatically retry it.
+
+### Runtime commands
 
 **Partially implemented; acceptance remains pending.** The Erlang core owns one typed
 configuration command boundary for local callers and the REST/CLI adapters.

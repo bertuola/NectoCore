@@ -41,7 +41,7 @@ cleanup() {
         podman rm --force --time 5 "$container" >/dev/null || result=1
     fi
     rm -f -- "$work/ca.pem" "$work/ca.key" "$work/server.csr" "$work/server.pem" \
-        "$work/key.pem" "$work/peers.json" \
+        "$work/key.pem" "$work/diameter.json" \
         "$work/sys.config" "$work/admin.token" "$work/viewer.token" "$work/backup.key" || result=1
     rmdir "$work" || result=1
     exit "$result"
@@ -64,17 +64,13 @@ done
 openssl rand -out "$work/backup.key" 32
 admin_digest="$(sha256sum < "$work/admin.token" | cut -d ' ' -f 1)"
 viewer_digest="$(sha256sum < "$work/viewer.token" | cut -d ' ' -f 1)"
-cat > "$work/peers.json" <<EOF
-{"schema_version":6,"peers":[],"routes":[],"backends":[],"roles":[],"partners":[],"sctp_parameter_sets":{},"management_users":[{"user_id":"proof-admin","role":"administrator","enabled":true,"tokens":[{"token_id":"proof-admin-token","token_digest":"$admin_digest","created_at":0}]},{"user_id":"proof-viewer","role":"viewer","enabled":true,"tokens":[{"token_id":"proof-viewer-token","token_digest":"$viewer_digest","created_at":0}]}]}
+cat > "$work/diameter.json" <<EOF
+{"schema_version":6,"global":{"origin_host":"opendsc.example.net","origin_realm":"example.net","listen_address":"127.0.0.1","listen_port":3868,"sctp_listeners":[],"vendor_id":10415,"tc_ms":30000,"tw_ms":30000,"capx_timeout_ms":5000,"dpa_timeout_ms":2000},"peers":[],"routes":[],"backends":[],"roles":[],"partners":[],"sctp_parameter_sets":{},"management_users":[{"user_id":"proof-admin","role":"administrator","enabled":true,"tokens":[{"token_id":"proof-admin-token","token_digest":"$admin_digest","created_at":0}]},{"user_id":"proof-viewer","role":"viewer","enabled":true,"tokens":[{"token_id":"proof-viewer-token","token_digest":"$viewer_digest","created_at":0}]}]}
 EOF
 cat > "$work/sys.config" <<'EOF'
 [{systemd, [{auto_formatter, false},
             {watchdog_check, {opendsc_lifecycle, watchdog_healthy, []}}]},
- {opendsc, [{origin_host, <<"opendsc.example.net">>},
-            {origin_realm, <<"example.net">>},
-            {listen_address, <<"127.0.0.1">>},
-            {listen_port, 3868},
-            {peers_file, "/var/lib/opendsc/peers.json"},
+ {opendsc, [{diameter_file, "/var/lib/opendsc/diameter.json"},
             {config_state_dir, "/var/lib/opendsc/config"},
             {alarm_history_path, "/var/lib/opendsc/alarm-history.bin"}]},
  {opendsc_management, [{enabled, true}, {port, 8443},
@@ -114,7 +110,7 @@ inside sh -ec '
     fi
     install -d -m 0750 -o 1000 -g opendsc /etc/opendsc
     install -d -m 0700 -o 1000 -g opendsc /var/lib/opendsc /var/lib/opendsc/config /var/lib/opendsc/backups
-    install -m 0600 -o 1000 -g opendsc /opt/opendsc-fixture/peers.json /var/lib/opendsc/
+    install -m 0600 -o 1000 -g opendsc /opt/opendsc-fixture/diameter.json /var/lib/opendsc/
     install -m 0600 -o 1000 -g opendsc /opt/opendsc-fixture/backup.key /var/lib/opendsc/
     for file in ca.pem server.pem key.pem sys.config admin.token viewer.token; do
         install -m 0600 -o 1000 -g opendsc "/opt/opendsc-fixture/$file" /etc/opendsc/
@@ -383,7 +379,7 @@ timeout --signal=KILL 20s podman exec --user 1000:2000 "$container" sh -ec '
     export ERL_AFLAGS="+S 2:2" LANG=C.UTF-8
     exec ./erts-*/bin/escript ./bin/opendsc-backup restore \
         --input "/var/lib/opendsc/backups/$1.odsc" --key-file /var/lib/opendsc/backup.key \
-        --bootstrap-file /etc/opendsc/sys.config --peers-file /var/lib/opendsc/peers.json \
+        --bootstrap-file /etc/opendsc/sys.config --diameter-file /var/lib/opendsc/diameter.json \
         --config-state-dir /var/lib/opendsc/config
 ' restore "$backup_id"
 inside systemctl start opendsc.service

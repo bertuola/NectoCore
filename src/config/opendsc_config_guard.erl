@@ -8,6 +8,7 @@ fatal-stop deadline and survives guard/application teardown.
 
 This module reads no configuration. `start_link/1` receives the service
 shutdown budget in milliseconds, derived by the caller from bootstrap settings.
+The bound authority updates that budget from the selected and committed configuration.
 """.
 -behaviour(gen_server).
 -export([
@@ -15,6 +16,7 @@ shutdown budget in milliseconds, derived by the caller from bootstrap settings.
     bind_authority/1,
     activate/0,
     activate/2,
+    set_budget/1,
     arm/2,
     complete/3,
     persisted/1,
@@ -55,6 +57,11 @@ activate() ->
 -spec activate(pos_integer(), boolean()) -> ok | {error, term()}.
 activate(Version, Persisted) when is_integer(Version), Version > 0, is_boolean(Persisted) ->
     gen_server:call(?SERVER, {activate, Version, Persisted}, ?CALL_TIMEOUT).
+
+-doc "Synchronize the positive shutdown budget with the independent enforcer; only the bound authority may update it, and existing deadlines never move. Introduced in 0.1.0.".
+-spec set_budget(pos_integer()) -> ok | {error, term()}.
+set_budget(Budget) when is_integer(Budget), Budget > 0 ->
+    gen_server:call(?SERVER, {set_budget, Budget}, ?CALL_TIMEOUT).
 
 -doc "Arm the independent fatal deadline before a warm side effect, using its absolute monotonic deadline. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec arm(reference(), integer()) -> ok | {error, term()}.
@@ -109,8 +116,9 @@ init(Budget) ->
             case start_enforcer(Budget) of
                 {ok, Enforcer, Monitor} ->
                     {ok, #{
-                        state_version => 1,
+                        state_version => 2,
                         budget => Budget,
+                        fatal_deadline => undefined,
                         enforcer => Enforcer,
                         enforcer_monitor => Monitor,
                         authority => undefined,
@@ -180,6 +188,27 @@ handle_call(
     }};
 handle_call({activate, _Version, _Persisted}, _From, State) ->
     {reply, {error, not_ready}, State};
+handle_call(
+    {set_budget, Budget},
+    {Pid, _},
+    #{authority := Pid, fenced := false, quiescing := false} = State
+) when is_pid(Pid), is_integer(Budget), Budget > 0 ->
+    Enforcer = maps:get(enforcer, State),
+    Ref = make_ref(),
+    Enforcer ! {set_budget, self(), Ref, Budget},
+    receive
+        {Ref, ok} ->
+            {reply, ok, State#{budget => Budget}};
+        {Ref, {error, Reason}} ->
+            {reply, {error, Reason}, State#{fenced => true}}
+    after 1000 ->
+        Enforcer ! {fatal, budget_sync_failed},
+        {reply, {error, budget_sync_failed}, State#{
+            budget => max(Budget, maps:get(budget, State)), fenced => true
+        }}
+    end;
+handle_call({set_budget, _Budget}, _From, State) ->
+    {reply, {error, unauthorized_or_fenced}, State};
 handle_call(
     {arm, ChangeId, Deadline},
     {Pid, _},
@@ -273,7 +302,7 @@ handle_call(dispatch_allowed, _From, State) ->
         State};
 handle_call(status, _From, State) ->
     Public = maps:with(
-        [armed, active_version, persisted_version, ready, quiescing, prepared, fenced],
+        [armed, active_version, persisted_version, ready, quiescing, prepared, fenced, budget],
         State
     ),
     {reply, Public, State};
@@ -287,6 +316,8 @@ handle_cast(_Request, State) ->
 
 -doc "Fence on enforcer loss; operational authority or enforcer loss begins fatal shutdown, while prepared shutdown is exempt. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec handle_info(term(), map()) -> {noreply, map()}.
+handle_info({fatal_started, Enforcer, Deadline}, #{enforcer := Enforcer} = State) ->
+    {noreply, State#{fatal_deadline => Deadline, fenced => true}};
 handle_info(
     {'DOWN', Monitor, process, Pid, _Reason},
     #{
@@ -330,7 +361,7 @@ handle_info(
     } = State
 ) ->
     persistent_term:put(?FATAL_KEY, true),
-    spawn_emergency_fatal(maps:get(budget, State), maps:get(authority, State), Reason),
+    spawn_emergency_fatal(State, Reason),
     {noreply, State#{enforcer => undefined, enforcer_monitor => undefined, fenced => true}};
 handle_info(_Info, State) ->
     {noreply, State}.
@@ -344,12 +375,14 @@ terminate(_Reason, _State) ->
 
 -doc "Preserve guard state across code upgrades. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec code_change(term(), map(), term()) -> {ok, map()} | {error, term()}.
-code_change(_OldVersion, #{state_version := 1} = State, _Extra) ->
+code_change(_OldVersion, #{state_version := 2} = State, _Extra) ->
     {ok, State};
+code_change(_OldVersion, #{state_version := 1} = State, _Extra) ->
+    {ok, State#{state_version => 2, fatal_deadline => undefined}};
 code_change(_OldVersion, #{state_version := Version}, _Extra) ->
     {error, {unsupported_state_version, Version}};
 code_change(_OldVersion, State, _Extra) ->
-    {ok, State#{state_version => 1}}.
+    {ok, State#{state_version => 2, fatal_deadline => undefined}}.
 
 start_enforcer(Budget) ->
     case whereis(?ENFORCER) of
@@ -398,6 +431,9 @@ enforcer_loop(
     } = State
 ) ->
     receive
+        {set_budget, Guard, Ref, Budget} when Guard =:= map_get(guard, State) ->
+            Guard ! {Ref, ok},
+            enforcer_loop(State#{budget => Budget});
         {bind_authority, Pid} when is_pid(Pid) ->
             case maps:get(authority, State) of
                 undefined ->
@@ -468,16 +504,24 @@ disarm_enforcer(_State) ->
 fatal(State, Reason) ->
     persistent_term:put(?FATAL_KEY, true),
     Started = erlang:monotonic_time(millisecond),
+    Deadline =
+        case maps:get(fatal_deadline, State, undefined) of
+            undefined -> Started + maps:get(budget, State) + 1000;
+            Established -> Established
+        end,
+    maps:get(guard, State) ! {fatal_started, self(), Deadline},
     erlang:display(f10_fatal),
     _ = fence_authority(maps:get(authority, State), Reason),
-    Budget = maps:get(budget, State),
-    _ = erlang:send_after(Budget + 1000, self(), hard_exit),
+    _ = erlang:send_after(max(0, Deadline - erlang:monotonic_time(millisecond)), self(), hard_exit),
     %% Keep the deadline owner responsive while OTP drains applications.
     _ = spawn(fun() -> init:stop(1) end),
     fatal_wait(Started).
 
 fatal_wait(Started) ->
     receive
+        {set_budget, Caller, Ref, _Budget} ->
+            Caller ! {Ref, {error, guard_fenced}},
+            fatal_wait(Started);
         hard_exit ->
             erlang:display({f10_hard_exit, erlang:monotonic_time(millisecond) - Started}),
             erlang:halt(73);
@@ -485,14 +529,15 @@ fatal_wait(Started) ->
             fatal_wait(Started)
     end.
 
-spawn_emergency_fatal(Budget, Authority, Reason) ->
+spawn_emergency_fatal(State, Reason) ->
+    Guard = self(),
     spawn(fun() ->
         case whereis(init) of
             Init when is_pid(Init) -> true = group_leader(Init, self());
             _ -> ok
         end,
         true = register(?ENFORCER, self()),
-        fatal(#{budget => Budget, authority => Authority}, {enforcer_down, Reason})
+        fatal(State#{guard => Guard}, {enforcer_down, Reason})
     end),
     ok.
 

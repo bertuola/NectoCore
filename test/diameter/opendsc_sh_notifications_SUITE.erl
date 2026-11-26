@@ -149,7 +149,7 @@ assert_revoked(Config, Kind) ->
 
 revoke_transit(Config, Kind) ->
     {ok, Snapshot} = opendsc_config:snapshot(),
-    File = filename:join(maps:get(root, ?config(fixture, Config)), "peers.json"),
+    File = filename:join(maps:get(root, ?config(fixture, Config)), "diameter.json"),
     {ok, Bytes} = file:read_file(File),
     Document = json:decode(Bytes),
     Updated =

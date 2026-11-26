@@ -265,13 +265,13 @@ events() ->
             ]
         ),
         definition(
-            <<"config.peers_file_invalid">>,
+            <<"config.diameter_file_invalid">>,
             <<"The primary configuration could not be decoded or validated and no last-known-good source was usable; startup is refused.">>,
             error,
             [{reason, <<"File parsing, structure or preparation failure category.">>}]
         ),
         definition(
-            <<"config.peers_file_read_failed">>,
+            <<"config.diameter_file_read_failed">>,
             <<"The primary configuration file is missing or unreadable and no last-known-good source was usable; startup is refused.">>,
             error,
             [{reason, <<"Read failure category.">>}]
@@ -1060,8 +1060,8 @@ level(<<"alarm.disk_sampler.request_rejected">>, _) -> warning;
 level(<<"diameter.routing.rejected">>, _) -> warning;
 level(<<"config.route_invalid">>, _) -> warning;
 level(<<"config.bootstrap_invalid">>, _) -> error;
-level(<<"config.peers_file_invalid">>, _) -> error;
-level(<<"config.peers_file_read_failed">>, _) -> error;
+level(<<"config.diameter_file_invalid">>, _) -> error;
+level(<<"config.diameter_file_read_failed">>, _) -> error;
 level(<<"config.persistence_failed">>, _) -> error;
 level(<<"config.apply_failed">>, #{outcome := restoration_failed}) -> error;
 level(<<"config.apply_failed">>, _) -> warning;

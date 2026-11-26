@@ -89,6 +89,11 @@ request/session/subscriber data in this snapshot. No mutation after capture.
 Unchanged peer definitions retain their revision. A changed definition uses
 a new revision even when its ID is reused.
 
+Requests pin routing, candidate order/weights and peer revisions from this snapshot.
+The current snapshot may be consulted before each attempt only to deny revoked
+ingress/outbound authorization or changed revisions. It cannot broaden the original
+attempt set, replan a route or substitute a new connection generation.
+
 Disabling a peer is a warm change: retire its active OTP Diameter transport,
 prevent outbound reconnect attempts, and remove its peer-specific inbound
 transport/admission. The peer remains in the operational document and snapshot
@@ -98,9 +103,9 @@ state and reports a disabled peer as disconnected. OTP remains responsible for
 connection shutdown and DPR/DPA.
 
 A peer may reference a named Diameter timer profile. Effective peer timers are
-computed as bootstrap value plus profile override: omitted peer assignment
-uses all bootstrap values; omitted profile fields inherit only the corresponding
-bootstrap value. Profile fields are schema values, not default-bearing network
+computed as authoritative JSON global value plus profile override: omitted peer assignment
+uses all global values; omitted profile fields inherit only the corresponding
+global value. Profile fields are schema values, not default-bearing network
 state. An unreferenced profile change is configuration-only; a change affecting
 configured peers is warm fan-out. Warm teardown uses old timers and replacement
 startup uses candidate timers. The application deadline, incoming-DPR grace,

@@ -1121,7 +1121,7 @@ restart(_C, Address, Family) ->
     CaptureDir = filename:join(Root, "captures"),
     ok = file:make_dir(CaptureDir),
     ok = file:change_mode(CaptureDir, 8#700),
-    File = filename:join(Root, "restart-peers.json"),
+    File = filename:join(Root, "restart-diameter.json"),
     Port = free_port(Address, Family),
     Peer = #{
         <<"id">> => <<"in">>,
@@ -1141,7 +1141,7 @@ restart(_C, Address, Family) ->
         File, json:encode(#{<<"schema_version">> => 1, <<"peers">> => [Peer]})
     ),
     ok = file:change_mode(File, 8#600),
-    lists:foreach(fun({K, V}) -> ok = application:set_env(opendsc, K, V) end, [
+    opendsc_config_test_support:install_environment([
         {config_state_dir, StateDir},
         {capture_directory, CaptureDir},
         {capture_storage_quota_bytes, 1048576},
@@ -1149,7 +1149,7 @@ restart(_C, Address, Family) ->
         {origin_realm, <<"example.net">>},
         {listen_address, list_to_binary(inet:ntoa(Address))},
         {listen_port, Port},
-        {peers_file, File},
+        {diameter_file, File},
         {tc_ms, 1000},
         {tw_ms, 6000},
         {capx_timeout_ms, 1000},

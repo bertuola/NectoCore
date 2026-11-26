@@ -11,7 +11,9 @@ peer-local schema-1 revision are recorded; formal F10 acceptance remains open
 pending maintainer sign-off. This status does not claim release publication or
 future N/N-1 compatibility evidence. The first supported F10 release uses
 explicitly versioned operational schema 1, as required by Constitution VII.
-Pre-release data is not a supported migration source. Schema-1 Diameter timer
+Pre-release data is not a supported migration source except for the narrow
+offline Diameter-global preparation authorized by Constitution 8.0.0 VII.
+Schema-1 Diameter timer
 profiles, per-peer assignments and warm fan-out are implemented; synthetic
 acceptance evidence for SC-019/SC-020 is recorded in the implementation tasks.
 
@@ -24,6 +26,46 @@ from last-known-good at startup. The refinement record is
 [F10](../../docs/increments/F10.md).
 
 ## Clarifications
+
+### Diameter global refinement (2026-11-25)
+
+- The operational `config/diameter.json` document is authoritative for
+  `global.origin_host`, `origin_realm`, `listen_address`, `listen_port`,
+  `sctp_listeners`, `vendor_id`, `tc_ms`, `tw_ms`, `capx_timeout_ms` and
+  `dpa_timeout_ms`. These ten settings are required in `global`; their former
+  application-environment settings are rejected, not used as fallback.
+- Startup, including last-known-good recovery, obtains identity and timers
+  from the same verified document as peers and routes. Every subsequent
+  export, version, backup and rollback retains these settings.
+- To preserve existing operational-only clients, omitting `global` from a
+  runtime replacement leaves the current JSON globals unchanged; supplying it
+  validates the complete ten-setting object. Explicit null is invalid.
+  Startup and rollback do not infer missing globals from another version;
+  retained pre-migration versions remain readable but cannot be rolled back.
+- A live global change requires every peer in both the current and resulting
+  configurations to be administratively disabled. No transport, connection or
+  outstanding request may remain; an unavailable or uncertain inventory denies
+  the operation before service changes.
+- A successful change recreates the Diameter services before publishing the
+  new version. RFC 6733 section 5.3 capabilities are renegotiated when peers
+  are subsequently enabled. Failure restores the previous services; uncertain
+  restoration fences the node rather than claiming success.
+- The user explicitly approved an offline migration command taking
+  operator-supplied JSON globals. It must preserve existing verified files and
+  history, create a new verified configuration version, and never silently
+  import values from `sys.config`. This narrowly scoped migration supersedes
+  the fresh-deployment-only policy for the addition of `global`, not for
+  arbitrary older schemas. It does not provision administrator credentials.
+  Stefano Bertuola approved Constitution 8.0.0 VII for this exception on
+  2026-11-25. Authentication and synchronized audit admission are mandatory
+  before output writes. The operator-approved execution model is an explicit
+  maintenance invocation of `opendsc.service`, not a running Diameter node or
+  an alternative audit identity. Existing credentials authorize the command;
+  its native journal and sequence counter advance, while source configuration,
+  retained versions and last-known-good bytes remain unchanged. The prepared
+  tree inherits the completed transaction's audit high-water mark.
+- Upgrade class: rolling restart. No installed configuration or running
+  service is changed by repository development or tests.
 
 ### Session 2026-11-10
 
@@ -320,8 +362,8 @@ transactional visibility, compensation and diagnostics.
 1. **Given** an optional root `diameter_timer_sets` object and a peer's
    `diameter_timer_set` reference, **When** a valid candidate is applied,
    **Then** supplied profile values override only their corresponding
-   bootstrap values; absent assignments and absent profile fields use the
-   current global bootstrap values, with no new defaults or ranges.
+   JSON global values; absent assignments and absent profile fields use the
+   current authoritative globals, with no new defaults or ranges.
 2. **Given** an unknown timer-set key or reference, an invalid supplied value,
    or removal of a referenced set, **When** a candidate is submitted,
    **Then** the complete candidate is rejected before transport or version
@@ -434,7 +476,10 @@ transactional visibility, compensation and diagnostics.
 - **FR-008**: Requests MUST retain the old complete configuration until every
   required warm action succeeds; commit MUST make the complete new version
   visible as one change. Each request MUST use a single version for its
-  configuration decisions. Candidate-only transports MUST not handle
+  routing, candidate-selection and peer-generation decisions. As approved on
+  2026-11-25, each attempt MUST also satisfy current fail-closed ingress/outbound
+  authorization; this deny-only check MUST NOT broaden the pinned attempt set,
+  substitute generations or replan routes. Candidate-only transports MUST not handle
   application traffic before commit; a failed candidate MUST never be
   request-visible.
 - **FR-009**: An apply failure MUST compensate completed actions, removing
@@ -551,10 +596,10 @@ transactional visibility, compensation and diagnostics.
   `diameter_timer_sets` object mapping names to profile objects with optional
   `tc_ms`, `tw_ms`, `capx_timeout_ms` and `dpa_timeout_ms` integer fields.
   A peer MAY reference one named profile with `diameter_timer_set`. If the
-  peer assignment is absent, all four values use their current bootstrap
+  peer assignment is absent, all four values use their current JSON
   global settings; an omitted profile field inherits only its corresponding
-  bootstrap value. Each supplied value MUST use the existing validation for
-  that bootstrap setting; F10 adds no timer defaults or bounds. The schema
+  global value. Each supplied value MUST use the same validation as
+  that global setting; F10 adds no timer defaults or bounds. The schema
   MUST reject unknown timer fields, invalid values, unresolved references and
   removal of a referenced set as a whole-candidate failure before effects.
   Profiles and assignments MUST be exposed and changed through the audited,
@@ -590,7 +635,7 @@ transactional visibility, compensation and diagnostics.
 
 | Item | Type / default / valid values | Runtime class |
 | --- | --- | --- |
-| `peers_file` | Existing required filesystem reference; versioned operational JSON | Cold reference |
+| `diameter_file` | Existing required filesystem reference; versioned operational JSON | Cold reference |
 | `config_state_dir` | Required private absolute directory outside release artifacts; no NUL | Cold |
 | `config_history_limit` | Positive integer; default 10, including active | Cold |
 | `config_persist_retry_ms` | Integer milliseconds; default 5000, range 1-3600000; no overlapping retries | Cold |
@@ -601,7 +646,7 @@ transactional visibility, compensation and diagnostics.
 | `peers[].local_address` / `local_addresses` | Required for each peer; existing TCP/SCTP address forms and family checks apply | Warm |
 | `peers[].local_port` | Required; inbound 1-65535, outbound 0-65535 with 0 for ephemeral | Warm |
 | `peers[].port` | Required outbound remote port 1-65535; forbidden inbound | Warm |
-| `diameter_timer_sets` | Optional object mapping profile names to timer fields | Optional `tc_ms`, `tw_ms`, `capx_timeout_ms`, `dpa_timeout_ms`; each supplied value uses the corresponding existing bootstrap validation; omitted fields inherit current bootstrap values | Warm when a referenced peer is affected; otherwise configuration-only |
+| `diameter_timer_sets` | Optional object mapping profile names to timer fields | Optional `tc_ms`, `tw_ms`, `capx_timeout_ms`, `dpa_timeout_ms`; supplied values share authoritative JSON global validation; omitted fields inherit current global values | Warm when a referenced peer is affected; otherwise configuration-only |
 | `peers[].diameter_timer_set` | Optional named-profile reference | Must resolve in `diameter_timer_sets`; absence uses current bootstrap timer values | Warm |
 | `listener_id` and legacy import maps | Not peer-local fields; no legacy import required | Unsupported |
 | `routes`, `default_route` | Existing routing constraints/defaults and reference integrity | Hot |
@@ -730,7 +775,7 @@ weaken the existing admission or routing restrictions during transitions.
   runtime identifier; unknown or field-inappropriate names fail explicitly,
   and existing numeric configuration remains accepted.
 - **SC-017**: Every tested omitted timer assignment/field resolves to the
-  corresponding current bootstrap value; every tested unknown field/reference,
+  corresponding current JSON global value; every tested unknown field/reference,
   invalid timer value or referenced-profile deletion rejects the whole
   candidate without changing the active version or transports.
 - **SC-018**: For each tested profile referenced by multiple peers, a valid
@@ -768,7 +813,8 @@ weaken the existing admission or routing restrictions during transitions.
   prerequisite is reported as a validation gap, not a pass. Independent
   external Diameter interoperability is optional, not an acceptance gate.
 - The initial deployment has no supported predecessor or migration input and
-  uses explicitly versioned schema 1. Each released format is documented and
+  uses explicitly versioned schema 1, subject only to the Constitution VII
+  offline Diameter-global exception. Each released format is documented and
   becomes the compatibility baseline for subsequent N/N-1 releases.
 - The schema-version and compatibility impact of the optional Diameter timer
   profile fields is determined and documented during F10 planning; no

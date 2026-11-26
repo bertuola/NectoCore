@@ -62,8 +62,81 @@ defmodule OpenDSCBackupCLITest do
   end
 
   test "invalid command diagnostic lists all supported actions" do
-    assert {:error, "Expected `create`, `restore`, or `verify`."} =
+    assert {:error, "Expected `create`, `restore`, `verify`, or `migrate-globals`."} =
              OpenDSCBackupCLI.parse(["unsupported"])
+  end
+
+  test "migration requires explicit globals and rejects online options" do
+    assert {:error, "Missing required option: --global-file."} =
+             OpenDSCBackupCLI.parse(["migrate-globals", "--output", "/tmp/new"])
+
+    assert {:error, "Option is not valid for this command."} =
+             OpenDSCBackupCLI.parse([
+               "migrate-globals",
+               "--global-file",
+               "/tmp/global.json",
+               "--output",
+               "/tmp/new",
+               "--token-file",
+               "/protected/token",
+               "--node",
+               "opendsc@127.0.0.1"
+             ])
+  end
+
+  test "migration accepts explicit source paths without reading global contents" do
+    directory =
+      Path.join(System.tmp_dir!(), "opendsc-migrate-#{System.unique_integer([:positive])}")
+
+    File.mkdir!(directory)
+    on_exit(fn -> File.rm_rf!(directory) end)
+    bootstrap = Path.join(directory, "sys.config")
+    File.write!(bootstrap, "not read when store paths are supplied")
+
+    assert {:ok, :migrate_globals, %{options: options}} =
+             OpenDSCBackupCLI.parse([
+               "migrate-globals",
+               "--global-file",
+               "/protected/global.json",
+               "--output",
+               "/protected/new",
+               "--token-file",
+               "/protected/token",
+               "--bootstrap-file",
+               bootstrap,
+               "--diameter-file",
+               "/protected/diameter.json",
+               "--config-state-dir",
+               "/protected/state",
+               "--release-root",
+               directory
+             ])
+
+    assert options[:global_file] == "/protected/global.json"
+    assert options[:output] == "/protected/new"
+    assert options[:token_file] == "/protected/token"
+  end
+
+  test "migration requires a protected credential path, never a raw-token argument" do
+    assert {:error, "Missing required option: --token-file."} =
+             OpenDSCBackupCLI.parse([
+               "migrate-globals",
+               "--global-file",
+               "/protected/global.json",
+               "--output",
+               "/protected/new"
+             ])
+
+    assert {:error, _} =
+             OpenDSCBackupCLI.parse([
+               "migrate-globals",
+               "--global-file",
+               "/protected/global.json",
+               "--output",
+               "/protected/new",
+               "--token",
+               "not-an-argument"
+             ])
   end
 
   test "external mappings are parsed without touching file contents" do
@@ -83,8 +156,8 @@ defmodule OpenDSCBackupCLITest do
                directory,
                "--bootstrap-file",
                bootstrap,
-               "--peers-file",
-               "/etc/opendsc/peers.json",
+               "--diameter-file",
+               "/etc/opendsc/diameter.json",
                "--config-state-dir",
                "/var/lib/opendsc/config",
                "--external",

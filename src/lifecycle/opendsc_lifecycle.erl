@@ -31,6 +31,7 @@ references during bounded shutdown; request payloads are never retained.
     complete_request/2,
     await_drain/1,
     drain_status/0,
+    quiescent/0,
     record_peer_disconnect/1,
     finish_shutdown/1,
     emit_release_event/2
@@ -166,6 +167,11 @@ await_drain(OperationId) ->
 drain_status() ->
     call(drain_status).
 
+-doc "Prove the ready node has no admitted application request without beginning shutdown. Introduced in 0.1.0.".
+-spec quiescent() -> ok | {error, not_quiescent | not_started}.
+quiescent() ->
+    call(quiescent).
+
 -doc "Record bounded cause-2 disconnect and terminal-join results without peer payload or context. Introduced in 0.1.0.".
 -spec record_peer_disconnect(disconnect_observation()) ->
     ok | {error, not_started | invalid_disconnect_observation | invalid_transition}.
@@ -227,6 +233,12 @@ handle_call(control_alias, _From, #{control_alias := Alias} = State) ->
     {reply, Alias, State};
 handle_call(drain_status, _From, State) ->
     {reply, drain_status_map(State), State};
+handle_call(quiescent, _From, #{phase := ready, requests := Requests} = State) when
+    map_size(Requests) =:= 0
+->
+    {reply, ok, State};
+handle_call(quiescent, _From, State) ->
+    {reply, {error, not_quiescent}, State};
 handle_call({record_peer_disconnect, Observation}, _From, State) ->
     record_peer_disconnect_call(Observation, State);
 handle_call({release_event, Name, Fields}, _From, State) ->
@@ -405,9 +417,12 @@ begin_drain_call(TimeoutMs, ShutdownDeadline0, State) ->
         pending => [],
         peer_disconnects => []
     },
-    Deadlines = maps:from_list([{RequestRef, Deadline} || RequestRef <- maps:keys(
-        maps:get(requests, State)
-    )]),
+    Deadlines = maps:from_list([
+        {RequestRef, Deadline}
+     || RequestRef <- maps:keys(
+            maps:get(requests, State)
+        )
+    ]),
     self() ! {drain_started, OperationId},
     Next = (stopping_state(State))#{
         drain => Drain,

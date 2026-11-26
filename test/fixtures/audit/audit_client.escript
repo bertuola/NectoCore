@@ -281,7 +281,7 @@ with_configuration(Check) ->
         ok = file:change_mode(Directory, 8#700),
         State = filename:join(Directory, "state"),
         Release = filename:join(Directory, "release"),
-        Primary = filename:join(Directory, "peers.json"),
+        Primary = filename:join(Directory, "diameter.json"),
         ok = file:make_dir(State),
         ok = file:change_mode(State, 8#700),
         ok = file:make_dir(Release),
@@ -291,12 +291,12 @@ with_configuration(Check) ->
             origin_host => <<"fixture.example.net">>,
             origin_realm => <<"example.net">>,
             listen_address => <<"127.0.0.1">>,
-            peers_file => Primary,
+            diameter_file => Primary,
             config_state_dir => State,
             audit_timeout_ms => 3500
         }),
         {ok, Store} = opendsc_config_store:prepare(#{
-            peers_file => Primary, config_state_dir => State, release_root => Release
+            diameter_file => Primary, config_state_dir => State, release_root => Release
         }),
         {ok, Authority} = opendsc_config:start_link(#{bootstrap => Bootstrap, store => Store}),
         try

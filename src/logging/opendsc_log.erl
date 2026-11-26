@@ -396,6 +396,7 @@ management_operations() ->
         <<"updateRoute">>,
         <<"removeRoute">>,
         <<"migrateRouteIds">>,
+        <<"migrateDiameterGlobals">>,
         <<"clearRoutes">>,
         <<"clearScreeningPolicies">>,
         <<"clearBackendBindings">>,
@@ -573,6 +574,8 @@ lifecycle_outcomes(<<"node.upgrade_completed">>) ->
 lifecycle_outcomes(<<"node.rollback_performed">>) ->
     [succeeded, failed].
 
+valid_configuration_field(Field, Value) when Field =:= origin_host; Field =:= origin_realm ->
+    opendsc_config_schema:valid_identity(Value);
 valid_configuration_field(version, Value) ->
     is_positive_integer(Value);
 valid_configuration_field(previous_version, Value) ->

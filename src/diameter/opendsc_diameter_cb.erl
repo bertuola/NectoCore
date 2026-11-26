@@ -10,7 +10,7 @@
     "| peers[].s6a_node_type | peer_file | Enum | optional | mme, sgsn, or combined for requests originated by this peer | warm | document rejection |\n",
     "| peers[].cx_transit | peer_file | Boolean | false | Designates a Cx intermediate; does not grant authorization | warm | document rejection |\n",
     "| peers[].transit_agent | peer_file | Boolean | false | Designates an intermediate Diameter agent; does not grant authorization | warm | document rejection |\n",
-    "| dpa_timeout_ms | bootstrap | Positive integer (ms) | 2000 | Greater than zero | cold | startup failure |\n",
+    "| global.dpa_timeout_ms | peer_file | Positive integer (ms) | required | Greater than zero | warm | document rejection |\n",
     "| routes | peer_file | Array | [] | Optional array; non-array fails whole-file validation | hot | document rejection |\n",
     "| routes[].peer_id | peer_file | Nonempty string | optional | Legacy alternative to peers; exact id of a retained valid peer | hot | document rejection |\n",
     "| routes[].peers | peer_file | Array of candidates | required with peer id alternative | Nonempty; at most four named-route candidates; unique exact retained peer IDs | hot | document rejection |\n",
@@ -2020,7 +2020,7 @@ attempt(_Service, _Request, [], Context, Tried, First, _Trigger) ->
     {Result, maps:get(fields, Context)};
 attempt(Service, Request, [Pool | Rest], Context, Tried, First, Trigger) ->
     _ = attempt_gate(Tried, Context),
-    CurrentSnapshot =
+    AuthorizationSnapshot =
         case maps:get(reauthorize_attempt, Context, false) of
             true -> opendsc_config:snapshot();
             false -> not_required
@@ -2039,7 +2039,7 @@ attempt(Service, Request, [Pool | Rest], Context, Tried, First, Trigger) ->
         application_transport_allowed(O, maps:get(application_dictionary, Context, undefined)),
         #{peer_id := Id} <- Candidates,
         route_peer(O, Id, maps:get(revisions, Context, undefined)),
-        attempt_currently_authorized(Id, Context, CurrentSnapshot)
+        attempt_currently_authorized(Id, Context, AuthorizationSnapshot)
     ],
     Ids = lists:usort([Id || {_, Id} <- Eligible]),
     Total = opendsc_routing:weight_total(Candidates, Ids),

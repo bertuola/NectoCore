@@ -1508,7 +1508,7 @@ def snapshot(path, data):
         cases = [case for case in result["scenarios"] if case["case_id"] == data["case_id"]]
         if len(cases) != 1 or cases[0]["status"] != "blocked" or cases[0]["configuration_ref"] is not None:
             fail("configuration snapshot requires an unsnapshotted blocked scenario")
-        source = "peers.json" if profile == "inbound" else "peers-" + profile + ".json"
+        source = "diameter.json" if profile == "inbound" else "peers-" + profile + ".json"
         config, raw = private_configuration(run, source)
         private_endpoints(config)
         fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)

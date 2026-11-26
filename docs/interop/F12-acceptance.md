@@ -188,7 +188,7 @@ The remaining `same_id_retry` failure is a disposable child-node primary
 fixture failure (`invalid_primary` / `enoent`), not a routed transaction
 result. T080 remains open until that child fixture and synthetic replay
 evidence pass completely.
-The private `peers_file` override attempt did not resolve the disposable
+The private `diameter_file` override attempt did not resolve the disposable
 child's `enoent`; the override was reverted and no unrelated fixture behavior
 was changed. The remaining blocker is fixture startup, not retry semantics.
 
@@ -723,7 +723,7 @@ configurations must stage `enforce` with the new core's startup configuration.
 | Command / selectors | Outcome and scope |
 |---|---|
 | `rebar3 fmt --check`, `rebar3 compile`, `rebar3 xref` | pass, including the final reader-metadata and property changes |
-| `rebar3 eunit --module=opendsc_screening_tests,opendsc_screening_prop_tests,opendsc_config_snapshot_tests,opendsc_config_schema_tests` | 96 passed / 97; only `shipped_peer_file_uses_current_schema_test` fails on the preserved malformed `config/peers.json`. The property runs 1,000 generated checks across all three modes. |
+| `rebar3 eunit --module=opendsc_screening_tests,opendsc_screening_prop_tests,opendsc_config_snapshot_tests,opendsc_config_schema_tests` | 96 passed / 97; only `shipped_peer_file_uses_current_schema_test` fails on the preserved malformed `config/diameter.json`. The property runs 1,000 generated checks across all three modes. |
 | `rebar3 ct --suite=test/routing/opendsc_routing_SUITE --case=screening_symmetric_topology,screening_symmetric_guards,screening_symmetric_retry` | 3/3 pass: AIR/ULR and reverse CLR relay on inbound-connected targets; forbidden realm, malformed input, missing authority, unsupported capability and loop no-forward checks; allowed retry and denied retry after authority/generation change |
 | Product CT routing suite within the full run | 58/58 pass, including those three new cases over both TCP and SCTP |
 | `rebar3 ct --spec=<session-files>/f12-screening-regressions.spec` | 14/14 pass after shared restrictive fixtures explicitly select `enforce`; includes ingress/egress denial and warm revocation before retry. The spec uses compiled `_build/test/lib/opendsc/test/diameter` suites. |

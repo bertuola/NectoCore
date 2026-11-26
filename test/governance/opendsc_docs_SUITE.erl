@@ -309,21 +309,21 @@ configuration_readers(_Config) ->
     ?assertEqual(
         [
             #{
-                parameter => capx_timeout_ms,
+                parameter => <<"global.capx_timeout_ms">>,
                 module => opendsc_registry,
                 classification => helper_argument,
                 evidence =>
                     <<"opendsc_registry passes capx_timeout_ms to connection_timer/4 when selecting a Capx diagnostic deadline.">>
             },
             #{
-                parameter => dpa_timeout_ms,
+                parameter => <<"global.dpa_timeout_ms">>,
                 module => opendsc_registry,
                 classification => helper_argument,
                 evidence =>
                     <<"opendsc_registry passes dpa_timeout_ms to connection_timer/4 when selecting a DPA diagnostic deadline.">>
             },
             #{
-                parameter => dpa_timeout_ms,
+                parameter => <<"global.dpa_timeout_ms">>,
                 module => opendsc_diameter_cb,
                 classification => callback_argument,
                 evidence =>
@@ -386,7 +386,7 @@ configuration_readers(_Config) ->
                     <<"opendsc_config supplies the default route; any configured value disables inference.">>
             },
             #{
-                parameter => origin_realm,
+                parameter => <<"global.origin_realm">>,
                 module => opendsc_screening,
                 classification => context_key_collision,
                 evidence =>
@@ -477,7 +477,7 @@ configuration_readers(_Config) ->
                     <<"opendsc_config reads origin_realm in startup-refusal context, not as the peer-file decoder.">>
             },
             #{
-                parameter => origin_realm,
+                parameter => <<"global.origin_realm">>,
                 module => opendsc_config,
                 classification => bootstrap_key_collision,
                 evidence =>
@@ -505,63 +505,56 @@ configuration_readers(_Config) ->
                     <<"opendsc reads the selected hosted identity's configured realm, not a peer-file realm.">>
             },
             #{
-                parameter => origin_host,
+                parameter => <<"global.origin_host">>,
                 module => opendsc_routing,
                 classification => bootstrap_key_collision,
                 evidence =>
                     <<"opendsc_routing reads peer origin_host when compiling route targets, not bootstrap origin_host.">>
             },
             #{
-                parameter => origin_host,
-                module => opendsc_config,
-                classification => context_key_collision,
-                evidence =>
-                    <<"opendsc_config validates peer origin_host values in normalized snapshots, not the bootstrap identity.">>
-            },
-            #{
-                parameter => origin_host,
+                parameter => <<"global.origin_host">>,
                 module => opendsc_config_store,
                 classification => context_key_collision,
                 evidence =>
                     <<"opendsc_config_store serializes normalized peer origin_host as diameter_host, not the bootstrap identity.">>
             },
             #{
-                parameter => origin_host,
+                parameter => <<"global.origin_host">>,
                 module => opendsc_log,
                 classification => context_key_collision,
                 evidence =>
                     <<"opendsc_log reads origin_host from an event context map; it does not read bootstrap configuration.">>
             },
             #{
-                parameter => origin_host,
+                parameter => <<"global.origin_host">>,
                 module => opendsc_diameter_cb,
                 classification => context_key_collision,
                 evidence =>
                     <<"opendsc_diameter_cb reads origin_host from request and peer context, not bootstrap configuration.">>
             },
             #{
-                parameter => origin_host,
+                parameter => <<"global.origin_host">>,
                 module => opendsc_screening,
                 classification => context_key_collision,
                 evidence =>
                     <<"opendsc_screening reads origin_host from request context, not bootstrap configuration.">>
             },
             #{
-                parameter => origin_realm,
+                parameter => <<"global.origin_realm">>,
                 module => opendsc_log,
                 classification => context_key_collision,
                 evidence =>
                     <<"opendsc_log reads origin_realm from an event context map; it does not read bootstrap configuration.">>
             },
             #{
-                parameter => origin_realm,
+                parameter => <<"global.origin_realm">>,
                 module => opendsc_config_store,
                 classification => context_key_collision,
                 evidence =>
                     <<"opendsc_config_store serializes normalized peer origin_realm as diameter_realm, not the bootstrap identity.">>
             },
             #{
-                parameter => origin_realm,
+                parameter => <<"global.origin_realm">>,
                 module => opendsc_diameter_cb,
                 classification => context_key_collision,
                 evidence =>
@@ -666,21 +659,21 @@ configuration_readers(_Config) ->
                     <<"opendsc_config passes the normalized default route to the compiler without decoding it.">>
             },
             #{
-                parameter => vendor_id,
+                parameter => <<"global.vendor_id">>,
                 module => opendsc_log,
                 classification => context_key_collision,
                 evidence =>
                     <<"opendsc_log reads vendor_id from event context; it does not read bootstrap configuration.">>
             },
             #{
-                parameter => vendor_id,
+                parameter => <<"global.vendor_id">>,
                 module => opendsc_config,
                 classification => context_key_collision,
                 evidence =>
                     <<"opendsc_config reads vendor_id from operational AVP selectors; it does not read bootstrap vendor_id directly.">>
             },
             #{
-                parameter => vendor_id,
+                parameter => <<"global.vendor_id">>,
                 module => opendsc_diameter_cb,
                 classification => context_key_collision,
                 evidence =>
@@ -792,7 +785,7 @@ configuration_readers(_Config) ->
                     <<"opendsc_log reads local_port from event context; it does not read peer-file configuration.">>
             },
             #{
-                parameter => vendor_id,
+                parameter => <<"global.vendor_id">>,
                 module => opendsc_routing,
                 classification => context_key_collision,
                 evidence =>
@@ -1518,27 +1511,17 @@ validate_schema(Schema, Modules) when is_list(Schema) ->
             capture_directory,
             capture_retention_ms,
             capture_storage_quota_bytes,
-            capx_timeout_ms,
             config_state_dir,
             config_history_limit,
             config_persist_retry_ms,
-            dpa_timeout_ms,
-            listen_address,
             listen_device,
-            listen_port,
             drain_timeout_ms,
             incoming_maxlen,
             legacy_inbound_listener_map,
-            origin_host,
-            origin_realm,
             otlp_authorization_secret_ref,
             otlp_endpoint,
-            peers_file,
-            sctp_listeners,
-            tc_ms,
-            tcp_listeners,
-            tw_ms,
-            vendor_id
+            diameter_file,
+            tcp_listeners
         ]),
         lists:sort([Parameter || #{source := bootstrap, parameter := Parameter} <- Schema])
     ),
@@ -1547,6 +1530,16 @@ validate_schema(Schema, Modules) when is_list(Schema) ->
             schema_version,
             backends,
             management_users,
+            <<"global.origin_host">>,
+            <<"global.origin_realm">>,
+            <<"global.listen_address">>,
+            <<"global.listen_port">>,
+            <<"global.sctp_listeners">>,
+            <<"global.vendor_id">>,
+            <<"global.tc_ms">>,
+            <<"global.tw_ms">>,
+            <<"global.capx_timeout_ms">>,
+            <<"global.dpa_timeout_ms">>,
             <<"peers[].local_port">>,
             <<"peers[].local_identity">>,
             <<"backends[].alarm_raise_count">>,

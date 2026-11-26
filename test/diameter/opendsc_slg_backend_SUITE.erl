@@ -218,7 +218,7 @@ setup(TestCase, Peers, Sampler) ->
     ok = file:make_dir(Root),
     ok = file:change_mode(Root, 8#700),
     CaptureDir = private_dir(Root, "captures"),
-    PeersFile = filename:join(Root, "peers.json"),
+    PeersFile = filename:join(Root, "diameter.json"),
     Entries = lists:sort(maps:to_list(Peers)),
     Ports = free_ports(length(Entries) + 1),
     [PrimaryPort | PeerPorts] = Ports,
@@ -276,7 +276,7 @@ setup(TestCase, Peers, Sampler) ->
         origin_realm,
         listen_address,
         listen_port,
-        peers_file,
+        diameter_file,
         config_state_dir,
         capture_directory,
         capture_storage_quota_bytes,
@@ -297,14 +297,12 @@ setup(TestCase, Peers, Sampler) ->
         }
      || {Role, _} <- Entries
     ],
-    lists:foreach(
-        fun({Key, Value}) -> ok = application:set_env(opendsc, Key, Value) end,
-        [
+    opendsc_config_test_support:install_environment([
             {origin_host, <<"opendsc.example.net">>},
             {origin_realm, <<"example.net">>},
             {listen_address, <<"127.0.0.1">>},
             {listen_port, PrimaryPort},
-            {peers_file, PeersFile},
+            {diameter_file, PeersFile},
             {capture_directory, CaptureDir},
             {capture_storage_quota_bytes, 1048576},
             {alarm_history_path, maps:get(history, Sampler)},

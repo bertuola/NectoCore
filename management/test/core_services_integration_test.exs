@@ -98,7 +98,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     File.chmod!(backup_directory, 0o700)
     File.chmod!(capture_directory, 0o700)
 
-    primary = Path.join(directory, "peers.json")
+    primary = Path.join(directory, "diameter.json")
     bootstrap_file = Path.join(directory, "sys.config")
     key_file = Path.join(directory, "backup.key")
     File.write!(bootstrap_file, <<"managed integration bootstrap">>)
@@ -146,7 +146,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
         origin_host: "opendsc.example.net",
         origin_realm: "example.net",
         listen_address: "127.0.0.1",
-        peers_file: String.to_charlist(primary),
+        diameter_file: String.to_charlist(primary),
         config_state_dir: String.to_charlist(state),
         backup_directory: String.to_charlist(backup_directory),
         backup_key_file: String.to_charlist(key_file),
@@ -157,7 +157,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
 
     {:ok, store} =
       :opendsc_config_store.prepare(%{
-        peers_file: String.to_charlist(primary),
+        diameter_file: String.to_charlist(primary),
         config_state_dir: String.to_charlist(state),
         release_root: String.to_charlist(release)
       })
@@ -309,7 +309,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     directory: directory
   } do
     {:ok, before_snapshot} = :opendsc_config.snapshot()
-    primary = Path.join(directory, "peers.json")
+    primary = Path.join(directory, "diameter.json")
     before_primary = File.read!(primary)
     :ok = GenServer.stop(:opendsc_audit)
 

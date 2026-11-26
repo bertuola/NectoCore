@@ -428,6 +428,32 @@ configuration_event_fields_and_outcomes_test() ->
         )
     end).
 
+configuration_events_retain_only_valid_local_identities_test() ->
+    with_capture(fun() ->
+        lists:foreach(
+            fun({Name, Fields}) ->
+                ok = opendsc_log:emit(Name, Fields#{
+                    origin_host => <<"dra.example.net">>, origin_realm => <<"example.net">>
+                }),
+                {Event, _} = receive_log_event(Name),
+                ?assertEqual(<<"dra.example.net">>, event_field(origin_host, Event)),
+                ?assertEqual(<<"example.net">>, event_field(origin_realm, Event)),
+                lists:foreach(
+                    fun(Invalid) ->
+                        ok = opendsc_log:emit(Name, Fields#{
+                            origin_host => Invalid, origin_realm => Invalid
+                        }),
+                        {Rejected, _} = receive_log_event(Name),
+                        ?assertEqual(null, event_field(origin_host, Rejected)),
+                        ?assertEqual(null, event_field(origin_realm, Rejected))
+                    end,
+                    [<<"secret/path">>, <<255>>, binary:copy(<<"a">>, 256), #{secret => true}, null]
+                )
+            end,
+            configuration_events()
+        )
+    end).
+
 required_lifecycle_event_contract_test() ->
     Expected = [
         {<<"node.starting">>, [phase, outcome]},
@@ -685,8 +711,8 @@ expected_events() ->
         <<"config.loaded_last_known_good">>,
         <<"config.migrated">>,
         <<"config.peer_invalid">>,
-        <<"config.peers_file_invalid">>,
-        <<"config.peers_file_read_failed">>,
+        <<"config.diameter_file_invalid">>,
+        <<"config.diameter_file_read_failed">>,
         <<"config.peers_loaded">>,
         <<"config.sctp_parameter_set_invalid">>,
         <<"config.snapshot_invalid">>,

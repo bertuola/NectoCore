@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "global": {
+    "origin_host": "dra01.epc.mnc001.mcc001.3gppnetwork.org",
+    "origin_realm": "epc.mnc001.mcc001.3gppnetwork.org",
+    "listen_address": "10.8.4.58",
+    "listen_port": 3868,
+    "sctp_listeners": [],
+    "vendor_id": 10415,
+    "tc_ms": 30000,
+    "tw_ms": 30000,
+    "capx_timeout_ms": 5000,
+    "dpa_timeout_ms": 2000
+  },
+  "peers": [
+    {
+      "id": "mme",
+      "diameter_host": "mmec01.mmegi0001.epc.mnc001.mcc001.3gppnetwork.org",
+      "diameter_realm": "epc.mnc001.mcc001.3gppnetwork.org",
+      "direction": "inbound",
+      "transport": "tcp",
+      "address": "10.8.1.50",
+      "local_address": "10.8.4.58",
+      "local_port": 3868,
+      "s6a_node_type": "mme"
+    },
+    {
+      "id": "hss",
+      "diameter_host": "hss.epc.mnc001.mcc001.3gppnetwork.org",
+      "diameter_realm": "epc.mnc001.mcc001.3gppnetwork.org",
+      "direction": "inbound",
+      "transport": "tcp",
+      "address": "10.8.5.50",
+      "local_address": "10.8.4.58",
+      "local_port": 3869,
+      "validation_mode": "non_strict"
+    }
+  ],
+  "routes": [
+    {
+      "realm": "epc.mnc001.mcc001.3gppnetwork.org",
+      "application_id": "s6a",
+      "action": "relay",
+      "peers": [
+        {
+          "peer_id": "hss",
+          "priority": 1,
+          "weight": 1
+        }
+      ]
+    }
+  ],
+  "roles": [],
+  "partners": [
+    {
+      "id": "mme-s6a",
+      "peer_ids": ["mme"],
+      "inbound_origin_realms": ["epc.mnc001.mcc001.3gppnetwork.org"],
+      "outbound_destination_realms": ["epc.mnc001.mcc001.3gppnetwork.org"],
+      "applications": ["s6a"],
+      "commands": ["ULR", "CLR", "AIR", "IDR", "DSR", "PUR", "RSR", "NOR"],
+      "on_reject": {"action": "answer", "result_code": 5003}
+    },
+    {
+      "id": "hss-s6a",
+      "peer_ids": ["hss"],
+      "inbound_origin_realms": ["epc.mnc001.mcc001.3gppnetwork.org"],
+      "outbound_destination_realms": ["epc.mnc001.mcc001.3gppnetwork.org"],
+      "applications": ["s6a"],
+      "commands": ["ULR", "CLR", "AIR", "IDR", "DSR", "PUR", "RSR", "NOR"],
+      "on_reject": {"action": "answer", "result_code": 5003}
+    }
+  ],
+  "backends": [],
+  "management_users": []
+}

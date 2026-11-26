@@ -97,7 +97,7 @@ class PathEvidenceTests(unittest.TestCase):
 
 class SupplementaryEvidenceTests(unittest.TestCase):
     def fixture(self, run):
-        for name in ("peers.json", "sys.config"):
+        for name in ("diameter.json", "sys.config"):
             (run / name).write_bytes(b"fixture configuration")
             (run / name).chmod(0o600)
         configured, cases, raw_events, packets = {}, [], [], [[], []]

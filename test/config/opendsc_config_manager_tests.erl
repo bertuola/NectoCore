@@ -7,13 +7,13 @@ management_startup_status_is_authoritative_and_credential_free_test() ->
             {ok, #{version => 1, provisioned => false}}, opendsc_config:management_status()
         ),
         {ok, Snapshot} = opendsc_config:snapshot(),
-        Before = file_bytes(maps:get(peers_file, Fixture)),
+        Before = file_bytes(maps:get(diameter_file, Fixture)),
         ?assertMatch({error, _}, opendsc_config:provision_administrator(1, <<"admin">>)),
         ?assertEqual(
             {ok, #{version => 1, provisioned => false}}, opendsc_config:management_status()
         ),
         ?assertEqual({ok, Snapshot}, opendsc_config:snapshot()),
-        ?assertEqual(Before, file_bytes(maps:get(peers_file, Fixture)))
+        ?assertEqual(Before, file_bytes(maps:get(diameter_file, Fixture)))
     end),
     ?assertEqual({error, not_ready}, opendsc_config:management_status()).
 
@@ -24,6 +24,187 @@ observability_settings_are_validated_and_not_ready_before_commit_test() ->
         ?assertEqual(86400000, maps:get(capture_retention_ms, Settings)),
         ?assertNot(maps:is_key(otlp_authorization_secret, Settings))
     end).
+
+startup_globals_follow_the_verified_primary_and_recovery_document_test() ->
+    Global = diameter_global(),
+    with_manager((backup_document())#{<<"global">> => Global}, fun(Fixture) ->
+        Environment = maps:without(
+            opendsc_config_schema:global_settings(), maps:get(manager_bootstrap, Fixture)
+        ),
+        Store = (maps:get(store, sys:get_state(opendsc_config)))#{
+            bootstrap_environment => Environment
+        },
+        {ok, Effective} = opendsc_config:prepare_bootstrap(Environment, Store),
+        ?assertEqual(<<"new-dra.example.net">>, maps:get(origin_host, Effective)),
+        ?assertEqual(45000, maps:get(tc_ms, Effective)),
+        {ok, Runtime, Operational, _} = opendsc_config:runtime_config(),
+        ?assertEqual(
+            maps:get(global, Operational),
+            maps:with(
+                opendsc_config_schema:global_settings(), Runtime
+            )
+        ),
+        ok = file:write_file(maps:get(diameter_file, Fixture), <<"invalid JSON">>),
+        ?assertEqual({ok, Effective}, opendsc_config:prepare_bootstrap(Environment, Store)),
+        ?assertEqual(<<"invalid JSON">>, file_bytes(maps:get(diameter_file, Fixture)))
+    end).
+
+startup_without_json_globals_does_not_invent_effective_settings_test() ->
+    with_manager(backup_document(), fun(Fixture) ->
+        Environment = maps:without(
+            opendsc_config_schema:global_settings(), maps:get(manager_bootstrap, Fixture)
+        ),
+        Store = (maps:get(store, sys:get_state(opendsc_config)))#{
+            bootstrap_environment => Environment
+        },
+        ?assertMatch({error, _}, opendsc_config:prepare_bootstrap(Environment, Store))
+    end).
+
+global_changes_require_current_and_resulting_peers_disabled_test() ->
+    lists:foreach(
+        fun({StoredEnabled, RequestedEnabled}) ->
+            Peer = (identity_peer(<<"new-dra.example.net">>))#{
+                <<"enabled">> => StoredEnabled
+            },
+            Document = (backup_document())#{
+                <<"global">> => diameter_global(), <<"peers">> => [Peer]
+            },
+            with_audited_manager(Document, fun(Fixture, Token, Seed) ->
+                Before = file_bytes(maps:get(diameter_file, Fixture)),
+                RequestedGlobal = (diameter_global())#{<<"vendor_id">> => 0},
+                Candidate = Seed#{
+                    <<"global">> => RequestedGlobal,
+                    <<"peers">> => [Peer#{<<"enabled">> => RequestedEnabled}]
+                },
+                ?assertMatch(
+                    {error, #{reasons := [#{field := global, reason := peers_not_disabled}]}},
+                    command_error(opendsc_config:command(Token, {apply, 1, Candidate}))
+                ),
+                ?assertMatch(
+                    {error, #{reasons := [#{field := global, reason := peers_not_disabled}]}},
+                    command_error(
+                        opendsc_config:command(
+                            Token,
+                            {update, 1,
+                                {audit, replace_configuration,
+                                    {replace_configuration,
+                                        maps:remove(<<"management_users">>, Candidate)}}}
+                        )
+                    )
+                ),
+                ?assertMatch({ok, #{version := 1}}, opendsc_config:snapshot()),
+                ?assertEqual(Before, file_bytes(maps:get(diameter_file, Fixture)))
+            end)
+        end,
+        [{true, false}, {false, true}, {true, true}]
+    ).
+
+omitted_runtime_globals_are_preserved_but_cannot_be_cleared_test() ->
+    with_audited_manager(
+        (backup_document())#{<<"global">> => diameter_global()},
+        fun(_Fixture, Token, Seed) ->
+            ?assertMatch(
+                {ok, #{version := 2}},
+                command_error(
+                    opendsc_config:command(Token, {apply, 1, maps:remove(<<"global">>, Seed)})
+                )
+            ),
+            {ok, _, Operational, _} = opendsc_config:runtime_config(),
+            ?assert(maps:is_key(global, Operational)),
+            ?assertMatch(
+                {error, _},
+                command_error(
+                    opendsc_config:command(Token, {apply, 2, Seed#{<<"global">> => null}})
+                )
+            ),
+            lists:foreach(
+                fun(Mode) ->
+                    ?assertMatch(
+                        {error, #{reasons := [#{field := global, reason := missing_required}]}},
+                        command_error(
+                            opendsc_config:command(
+                                Token, {update, 2, {audit, Mode, {Mode, #{<<"global">> => null}}}}
+                            )
+                        )
+                    )
+                end,
+                [replace_configuration, patch_configuration]
+            ),
+            ?assertMatch({ok, #{version := 2}}, opendsc_config:snapshot())
+        end
+    ).
+
+referenced_profile_only_edit_requires_service_test() ->
+    Peer = (identity_peer(<<"opendsc.example.net">>))#{
+        <<"diameter_timer_set">> => <<"edge">>
+    },
+    Seed0 = (backup_document())#{
+        <<"peers">> => [Peer],
+        <<"diameter_timer_sets">> => #{<<"edge">> => #{<<"tc_ms">> => 30000}}
+    },
+    with_audited_manager(Seed0, fun(Fixture, Token, Seed) ->
+        ?assertEqual(undefined, whereis(opendsc_service)),
+        Before = opendsc_config:snapshot(),
+        Primary = file_bytes(maps:get(diameter_file, Fixture)),
+        Candidate = Seed#{
+            <<"diameter_timer_sets">> => #{<<"edge">> => #{<<"tc_ms">> => 45000}}
+        },
+        ?assertMatch(
+            {error, #{outcome := rejected, reasons := [#{field := peers}]}},
+            command_error(opendsc_config:command(Token, {apply, 1, Candidate}))
+        ),
+        ?assertEqual(Before, opendsc_config:snapshot()),
+        ?assertEqual(Primary, file_bytes(maps:get(diameter_file, Fixture)))
+    end).
+
+unreferenced_and_equivalent_profile_edits_stay_hot_test() ->
+    Peer = (identity_peer(<<"opendsc.example.net">>))#{
+        <<"diameter_timer_set">> => <<"edge">>
+    },
+    Seed0 = (backup_document())#{
+        <<"peers">> => [Peer],
+        <<"diameter_timer_sets">> => #{<<"edge">> => #{<<"tc_ms">> => 30000}}
+    },
+    with_audited_manager(Seed0, fun(_Fixture, Token, Seed) ->
+        {ok, Before} = opendsc_config:snapshot(),
+        Profiles = maps:get(<<"diameter_timer_sets">>, Seed),
+        lists:foldl(
+            fun(UpdatedProfiles, Version) ->
+                ?assertMatch(
+                    {ok, #{version := New}} when New =:= Version + 1,
+                    command_error(
+                        opendsc_config:command(
+                            Token,
+                            {apply, Version, Seed#{<<"diameter_timer_sets">> => UpdatedProfiles}}
+                        )
+                    )
+                ),
+                {ok, After} = opendsc_config:snapshot(),
+                ?assertEqual(maps:get(peer_revisions, Before), maps:get(peer_revisions, After)),
+                Version + 1
+            end,
+            1,
+            [
+                Profiles#{<<"unused">> => #{<<"tc_ms">> => 45000}},
+                #{<<"edge">> => #{<<"tc_ms">> => 30000, <<"tw_ms">> => 30000}},
+                Profiles
+            ]
+        )
+    end).
+
+diameter_global() ->
+    #{
+        <<"origin_host">> => <<"new-dra.example.net">>,
+        <<"origin_realm">> => <<"example.net">>,
+        <<"listen_address">> => <<"127.0.0.1">>,
+        <<"listen_port">> => 3868,
+        <<"sctp_listeners">> => [],
+        <<"vendor_id">> => 10415,
+        <<"tc_ms">> => 45000,
+        <<"tw_ms">> => 30000,
+        <<"capx_timeout_ms">> => 5000,
+        <<"dpa_timeout_ms">> => 2000
+    }.
 
 capture_service_initializes_after_configuration_commit_test() ->
     with_manager(backup_document(), fun(_Fixture) ->
@@ -77,6 +258,103 @@ peer_administrative_update_is_admin_authorized_and_validated_test() ->
                 )
             )
         )
+    end).
+
+native_update_operations_are_audited_test() ->
+    Parent = self(),
+    Write = fun(Name, Fields, _) ->
+        Parent ! {native_update_write, Name, Fields},
+        ok
+    end,
+    with_audited_manager(native_update_document(), #{write => Write}, fun(_Fixture, Token, _Seed) ->
+        ?assertMatch(
+            {ok, #{version := 2, persisted := true}},
+            opendsc_config:command(
+                Token,
+                {update, 1,
+                    {update_peer, <<"out">>, #{<<"diameter_host">> => <<"mme.example.net">>}}}
+            )
+        ),
+        {ok, #{operational := Updated}} = opendsc_config:snapshot(),
+        ?assertMatch([#{id := <<"out">>, enabled := false}], maps:get(peers, Updated)),
+        ?assert(maps:is_key(default_route, Updated)),
+        ?assertMatch(
+            {ok, #{version := 3, persisted := true}},
+            opendsc_config:command(
+                Token, {update, 2, {remove_default_route, #{<<"routes">> => []}}}
+            )
+        ),
+        {ok, #{operational := Removed}} = opendsc_config:snapshot(),
+        ?assertNot(maps:is_key(default_route, Removed)),
+        ?assertMatch({ok, #{role := administrator}}, opendsc_config:authenticate(Token)),
+        lists:foreach(
+            fun({Name, Action, Result, Version}) ->
+                receive
+                    {native_update_write, Name, Fields} ->
+                        ?assertMatch(
+                            #{
+                                actor_id := <<"admin">>,
+                                actor_role := administrator,
+                                operation := Action,
+                                target := <<"configuration">>,
+                                source := <<"local">>,
+                                result := Result,
+                                version := Version
+                            },
+                            Fields
+                        ),
+                        ?assertMatch({ok, _, _}, opendsc_audit_codec:encode(Name, Fields, 0))
+                after 1000 -> error({missing_native_update_audit, Name, Action})
+                end
+            end,
+            [
+                {<<"audit.intent">>, <<"updatePeer">>, pending, 1},
+                {<<"audit.outcome">>, <<"updatePeer">>, success, 2},
+                {<<"audit.intent">>, <<"replaceRoutes">>, pending, 2},
+                {<<"audit.outcome">>, <<"replaceRoutes">>, success, 3}
+            ]
+        )
+    end).
+
+native_update_operations_preserve_admission_checks_test() ->
+    with_audited_manager(native_update_document(), fun(Fixture, Admin, _Seed) ->
+        {ok, #{token := Viewer, version := 2}} = opendsc_config:command(
+            Admin, {update, 1, {create_token, <<"viewer">>, viewer}}
+        ),
+        Before = opendsc_config:snapshot(),
+        Primary = file_bytes(maps:get(diameter_file, Fixture)),
+        Operations = [
+            {update_peer, <<"out">>, #{<<"diameter_host">> => <<"mme.example.net">>}},
+            {remove_default_route, #{<<"routes">> => []}}
+        ],
+        lists:foreach(
+            fun(Operation) ->
+                ?assertEqual(
+                    {error, authorization_denied},
+                    command_error(opendsc_config:command(Viewer, {update, 2, Operation}))
+                ),
+                ?assertEqual(
+                    {error, {version_conflict, 2}},
+                    command_error(opendsc_config:command(Admin, {update, 1, Operation}))
+                )
+            end,
+            Operations
+        ),
+        lists:foreach(
+            fun(Operation) ->
+                ?assertEqual(
+                    {error, invalid_request},
+                    command_error(opendsc_config:command(Admin, {update, 2, Operation}))
+                )
+            end,
+            [
+                {update_peer, <<"out">>, #{<<"unsupported">> => true}},
+                {remove_default_route, #{<<"routes">> => [], <<"unsupported">> => true}}
+            ]
+        ),
+        ?assertEqual(Before, opendsc_config:snapshot()),
+        ?assertEqual(Primary, file_bytes(maps:get(diameter_file, Fixture))),
+        ?assertEqual(undefined, whereis(opendsc_service))
     end).
 
 format_status_redacts_attempt_content_test() ->
@@ -138,7 +416,7 @@ legacy_manager_state_upgrade_preserves_readiness_test() ->
             ok = sys:resume(Pid)
         end,
         AfterState = sys:get_state(Pid),
-        ?assertMatch(#{state_version := 3}, AfterState),
+        ?assertMatch(#{state_version := 5, offline_migration := none}, AfterState),
         ?assertEqual(BeforeState, maps:remove(state_version, AfterState)),
         ?assertEqual(Before, opendsc_config:snapshot())
     after
@@ -152,9 +430,27 @@ manager_state_v2_upgrade_removes_recovery_migration_field_test() ->
         recovery_source_version => 1
     },
     ?assertEqual(
-        {ok, #{state_version => 3, audit_permits => #{}}},
+        {ok, #{state_version => 5, offline_migration => none, audit_permits => #{}}},
         opendsc_config:code_change(old, Legacy, [])
     ).
+
+manager_state_v3_upgrade_renames_operational_file_contexts_test() ->
+    Path = <<"/private/diameter.json">>,
+    Legacy = #{
+        state_version => 3,
+        bootstrap => #{peers_file => Path, origin_host => <<"dra.example.net">>},
+        store => #{peers_file => Path, primary => Path},
+        audit_permits => #{},
+        active_version => 7
+    },
+    Expected = Legacy#{
+        state_version => 5,
+        offline_migration => none,
+        bootstrap => #{diameter_file => Path, origin_host => <<"dra.example.net">>},
+        store => #{diameter_file => Path, primary => Path}
+    },
+    ?assertEqual({ok, Expected}, opendsc_config:code_change(old, Legacy, [])),
+    ?assertEqual({ok, Expected}, opendsc_config:code_change(old, Expected, [])).
 
 manager_rejects_version_content_alias_test() ->
     Operational = #{
@@ -222,7 +518,7 @@ manager_accepts_matching_version_content_test() ->
 unsupported_schema_startup_preserves_artifacts_test() ->
     opendsc_config_test_support:with_alarm_stub(fun() ->
         opendsc_config_test_support:with_fixture("/tmp", fun(#{directory := Directory} = Fixture) ->
-            PrimaryPath = maps:get(peers_file, Fixture),
+            PrimaryPath = maps:get(diameter_file, Fixture),
             StateDir = maps:get(config_state_dir, Fixture),
             VersionsDir = filename:join(StateDir, "versions"),
             ok = file:make_dir(VersionsDir),
@@ -262,14 +558,14 @@ unsupported_schema_startup_preserves_artifacts_test() ->
                 origin_host => <<"opendsc.example.net">>,
                 origin_realm => <<"example.net">>,
                 listen_address => <<"127.0.0.1">>,
-                peers_file => PrimaryPath,
+                diameter_file => PrimaryPath,
                 config_state_dir => StateDir,
                 capture_directory => CaptureDir,
                 capture_storage_quota_bytes => 1048576,
                 alarm_history_path => filename:join(StateDir, "alarm-history.bin")
             }),
             {ok, Store} = opendsc_config_store:prepare(#{
-                peers_file => PrimaryPath,
+                diameter_file => PrimaryPath,
                 config_state_dir => StateDir,
                 release_root => ReleaseRoot
             }),
@@ -381,7 +677,7 @@ backup_settings_return_only_server_owned_paths_test() ->
                 backup_directory,
                 backup_key_file,
                 config_state_dir,
-                peers_file,
+                diameter_file,
                 pseudonym_key_file,
                 pseudonym_store_file
             ],
@@ -805,6 +1101,45 @@ management_authentication_timeout_redacts_bearer_test_() ->
         end)
     end}.
 
+invalid_authenticated_command_retains_audit_actor_test() ->
+    Parent = self(),
+    Write = fun(Name, Fields, _) ->
+        Parent ! {invalid_authenticated_command, Name, Fields},
+        ok
+    end,
+    with_audited_manager(backup_document(), #{write => Write}, fun(Fixture, Token, _Seed) ->
+        Before = opendsc_config:snapshot(),
+        Primary = file_bytes(maps:get(diameter_file, Fixture)),
+        ?assertEqual(
+            {error, invalid_request},
+            command_error(
+                opendsc_config:command(
+                    Token,
+                    {update, 1,
+                        {audit, update_peer,
+                            {update_peer, <<"out">>, #{<<"unsupported">> => true}}}}
+                )
+            )
+        ),
+        lists:foreach(
+            fun(Name) ->
+                receive
+                    {invalid_authenticated_command, Name, Fields} ->
+                        ?assertEqual(<<"admin">>, maps:get(actor_id, Fields)),
+                        ?assertEqual(administrator, maps:get(actor_role, Fields)),
+                        case Name of
+                            <<"audit.outcome">> -> ?assertEqual(denied, maps:get(result, Fields));
+                            _ -> ok
+                        end
+                after 1000 -> error({missing_authenticated_denial, Name})
+                end
+            end,
+            [<<"audit.intent">>, <<"audit.outcome">>]
+        ),
+        ?assertEqual(Before, opendsc_config:snapshot()),
+        ?assertEqual(Primary, file_bytes(maps:get(diameter_file, Fixture)))
+    end).
+
 invalid_command_credential_is_audited_and_has_no_effect_test() ->
     Token = base64:encode(crypto:strong_rand_bytes(32), #{mode => urlsafe, padding => false}),
     Invalid = base64:encode(crypto:strong_rand_bytes(32), #{mode => urlsafe, padding => false}),
@@ -837,22 +1172,26 @@ invalid_command_credential_is_audited_and_has_no_effect_test() ->
         }),
         try
             Before = opendsc_config:snapshot(),
-            Primary = file_bytes(maps:get(peers_file, Fixture)),
+            Primary = file_bytes(maps:get(diameter_file, Fixture)),
             ?assertEqual(
                 {error, authentication_failed},
                 command_error(opendsc_config:command(Invalid, {apply, 1, Seed}))
             ),
             receive
-                {audit_invalid_command, <<"audit.intent">>, _Intent} -> ok
+                {audit_invalid_command, <<"audit.intent">>, Intent} ->
+                    ?assertEqual(null, maps:get(actor_id, Intent)),
+                    ?assertEqual(null, maps:get(actor_role, Intent))
             after 1000 -> error(missing_invalid_intent)
             end,
             receive
                 {audit_invalid_command, <<"audit.outcome">>, Outcome} ->
+                    ?assertEqual(null, maps:get(actor_id, Outcome)),
+                    ?assertEqual(null, maps:get(actor_role, Outcome)),
                     ?assertEqual(denied, maps:get(result, Outcome))
             after 1000 -> error(missing_invalid_outcome)
             end,
             ?assertEqual(Before, opendsc_config:snapshot()),
-            ?assertEqual(Primary, file_bytes(maps:get(peers_file, Fixture)))
+            ?assertEqual(Primary, file_bytes(maps:get(diameter_file, Fixture)))
         after
             gen_server:stop(Audit)
         end
@@ -890,7 +1229,7 @@ direct_mutations_and_forged_command_effect_are_rejected_test() ->
                 opendsc_config:command(Token, {apply, 1, Seed})
             ),
             Before = opendsc_config:snapshot(),
-            Primary = file_bytes(maps:get(peers_file, Fixture)),
+            Primary = file_bytes(maps:get(diameter_file, Fixture)),
             Request = {apply, 2, Seed},
             Effect = {
                 command_effect,
@@ -935,7 +1274,7 @@ direct_mutations_and_forged_command_effect_are_rejected_test() ->
             ok = gen_server:stop(Audit),
             ?assertEqual({error, audit_unavailable}, gen_server:call(opendsc_config, Effect)),
             ?assertEqual(Before, opendsc_config:snapshot()),
-            ?assertEqual(Primary, file_bytes(maps:get(peers_file, Fixture)))
+            ?assertEqual(Primary, file_bytes(maps:get(diameter_file, Fixture)))
         after
             case is_process_alive(Audit) of
                 true -> gen_server:stop(Audit);
@@ -984,7 +1323,7 @@ audit_permit_registration_requires_the_audit_owner_test() ->
                 owner => Audit
             },
             Before = opendsc_config:snapshot(),
-            Primary = file_bytes(maps:get(peers_file, Fixture)),
+            Primary = file_bytes(maps:get(diameter_file, Fixture)),
             ?assertEqual(
                 {error, audit_unavailable}, opendsc_config:register_audit_permit(Permit, 1000)
             ),
@@ -1009,7 +1348,7 @@ audit_permit_registration_requires_the_audit_owner_test() ->
                 )
             ),
             ?assertEqual(Before, opendsc_config:snapshot()),
-            ?assertEqual(Primary, file_bytes(maps:get(peers_file, Fixture)))
+            ?assertEqual(Primary, file_bytes(maps:get(diameter_file, Fixture)))
         after
             gen_server:stop(Audit)
         end
@@ -1033,7 +1372,7 @@ expired_audit_permit_registration_is_refused_test() ->
         #{audit_timeout_ms => 100, write => Write},
         fun(Fixture, Token, Seed) ->
             Before = opendsc_config:snapshot(),
-            Primary = file_bytes(maps:get(peers_file, Fixture)),
+            Primary = file_bytes(maps:get(diameter_file, Fixture)),
             {Caller, Monitor} = spawn_monitor(fun() ->
                 Parent ! {expired_command, self(), opendsc_config:command(Token, {apply, 1, Seed})}
             end),
@@ -1063,7 +1402,7 @@ expired_audit_permit_registration_is_refused_test() ->
                 error(command_worker_not_stopped)
             end,
             ?assertEqual(Before, opendsc_config:snapshot()),
-            ?assertEqual(Primary, file_bytes(maps:get(peers_file, Fixture)))
+            ?assertEqual(Primary, file_bytes(maps:get(diameter_file, Fixture)))
         end
     ).
 
@@ -1085,7 +1424,7 @@ audit_owner_loss_before_permit_registration_refuses_effect_test() ->
         #{audit_timeout_ms => 1000, write => Write},
         fun(Fixture, Token, Seed) ->
             Before = opendsc_config:snapshot(),
-            Primary = file_bytes(maps:get(peers_file, Fixture)),
+            Primary = file_bytes(maps:get(diameter_file, Fixture)),
             {Caller, Monitor} = spawn_monitor(fun() ->
                 Parent !
                     {owner_loss_command, self(), opendsc_config:command(Token, {apply, 1, Seed})}
@@ -1111,9 +1450,290 @@ audit_owner_loss_before_permit_registration_refuses_effect_test() ->
                 error(command_worker_not_stopped)
             end,
             ?assertEqual(Before, opendsc_config:snapshot()),
-            ?assertEqual(Primary, file_bytes(maps:get(peers_file, Fixture)))
+            ?assertEqual(Primary, file_bytes(maps:get(diameter_file, Fixture)))
         end
     ).
+
+offline_authentication_denial_is_audited_test_() ->
+    [
+        {atom_to_list(Mode), fun() -> offline_authentication_denial(Mode) end}
+     || Mode <- [success, intent_failure, outcome_failure]
+    ].
+
+offline_authentication_denial(Mode) ->
+    Parent = self(),
+    Write = fun(Name, Fields, _) ->
+        Result =
+            case {Mode, Name} of
+                {intent_failure, <<"audit.intent">>} -> {error, audit_failure};
+                {outcome_failure, <<"audit.outcome">>} -> {error, audit_failure};
+                _ -> ok
+            end,
+        Parent ! {queued_denial_write, Name, Fields, Result},
+        Result
+    end,
+    with_audited_manager(backup_document(), #{write => Write}, fun(Fixture, Token, _Seed) ->
+        Bootstrap = maps:get(manager_bootstrap, Fixture),
+        Primary = maps:get(diameter_file, Fixture),
+        {ok, Operational, _} = opendsc_config_schema:decode(file_bytes(Primary), #{
+            source => stored,
+            primary_identity => maps:get(origin_host, Bootstrap),
+            application_modules => maps:get(application_modules, Bootstrap)
+        }),
+        ok = gen_server:stop(opendsc_config),
+        {ok, Store} = opendsc_config_store:prepare_read_only(#{
+            diameter_file => Primary,
+            config_state_dir => maps:get(config_state_dir, Fixture),
+            release_root => filename:join(maps:get(directory, Fixture), "release")
+        }),
+        Plan = #{
+            source_version => 1, config => Bootstrap, operational => Operational, store => Store
+        },
+        {ok, Offline} = opendsc_config:start_link(#{offline_migration => Plan}),
+        try
+            ?assertEqual({error, maintenance_only}, opendsc_config:snapshot()),
+            Before = opendsc_config:runtime_config(),
+            {ok, Versions} = file:list_dir(maps:get(versions_dir, Store)),
+            Paths =
+                [Primary, maps:get(lkg, Store)] ++
+                    [
+                        filename:join(maps:get(versions_dir, Store), Name)
+                     || Name <- Versions
+                    ],
+            Contents = [{Path, file_bytes(Path)} || Path <- Paths],
+            Output = filename:join(maps:get(directory, Fixture), "prepared"),
+            Invalid = <<"invalid-offline-credential">>,
+            Source = <<"127.0.0.1">>,
+            Audit = whereis(opendsc_audit),
+            Reply = opendsc_audit:execute_config_command(
+                Invalid, {migrate_globals, 1, #{output_directory => Output}}, Source, 1000
+            ),
+            {Reason, Id} =
+                case Reply of
+                    {audited, {error, Denied}, OperationId} ->
+                        {Denied, OperationId};
+                    {error, #{reason := Failure, operation_id := OperationId}} ->
+                        {Failure, OperationId}
+                end,
+            ?assert(is_process_alive(Audit)),
+            ?assertEqual(
+                case Mode of
+                    success -> authentication_failed;
+                    intent_failure -> audit_failure;
+                    outcome_failure -> uncertain
+                end,
+                Reason
+            ),
+            Writes = queued_denial_writes([]),
+            ?assertEqual(
+                case Mode of
+                    intent_failure -> [<<"audit.intent">>];
+                    _ -> [<<"audit.intent">>, <<"audit.outcome">>]
+                end,
+                [Name || {Name, _, _} <- Writes]
+            ),
+            lists:foreach(
+                fun({Name, Fields, _}) ->
+                    ?assertMatch(
+                        #{
+                            operation_id := Id,
+                            actor_id := null,
+                            actor_role := null,
+                            operation := unknown_operation,
+                            target := <<"configuration">>,
+                            source := Source,
+                            version := null
+                        },
+                        Fields
+                    ),
+                    ?assertMatch({ok, _, _}, opendsc_audit_codec:encode(Name, Fields, 0)),
+                    ?assertEqual(
+                        case Name of
+                            <<"audit.intent">> -> pending;
+                            <<"audit.outcome">> -> denied
+                        end,
+                        maps:get(result, Fields)
+                    )
+                end,
+                Writes
+            ),
+            Sequences = [maps:get(sequence, Fields) || {_, Fields, _} <- Writes],
+            ?assertEqual(lists:usort(Sequences), Sequences),
+            Pending = opendsc_audit:pending_test(Audit),
+            case Mode of
+                success -> ?assertEqual([], Pending);
+                _ -> ?assertMatch([#{operation_id := Id}], Pending)
+            end,
+            Encoded = term_to_binary({Writes, Pending}),
+            lists:foreach(
+                fun(Secret) -> ?assertEqual(nomatch, binary:match(Encoded, Secret)) end,
+                [Token, Invalid, list_to_binary(Output)]
+            ),
+            ?assertEqual(Before, opendsc_config:runtime_config()),
+            ?assertEqual(Contents, [{Path, file_bytes(Path)} || Path <- Paths]),
+            ?assertEqual(false, filelib:is_dir(Output)),
+            ?assertEqual(#{}, maps:get(audit_permits, sys:get_state(Offline))),
+            ?assertEqual(undefined, whereis(opendsc_service))
+        after
+            gen_server:stop(Offline)
+        end
+    end).
+
+queued_revoked_command_is_audited_test_() ->
+    [
+        {atom_to_list(Mode), {timeout, 15, fun() -> queued_revoked_command(Mode) end}}
+     || Mode <- [success, intent_failure, outcome_failure]
+    ].
+
+queued_revoked_command(Mode) ->
+    Parent = self(),
+    Write = fun(Name, Fields, _) ->
+        case {Name, maps:get(operation, Fields)} of
+            {<<"audit.intent">>, <<"revokeToken">>} ->
+                Parent ! {queued_revocation_gate, self()},
+                receive
+                    release_revocation -> ok
+                after 3000 -> error(revocation_gate_timeout)
+                end;
+            _ ->
+                ok
+        end,
+        Result =
+            case {Mode, Name, maps:get(operation, Fields)} of
+                {intent_failure, <<"audit.intent">>, unknown_operation} -> {error, audit_failure};
+                {outcome_failure, <<"audit.outcome">>, unknown_operation} -> {error, audit_failure};
+                _ -> ok
+            end,
+        Parent ! {queued_denial_write, Name, Fields, Result},
+        Result
+    end,
+    Seed0 = (backup_document())#{<<"peers">> => [identity_peer(<<"opendsc.example.net">>)]},
+    with_audited_manager(Seed0, #{write => Write}, fun(Fixture, Controller, Seed) ->
+        {ok, #{token := Victim, token_id := TokenId, version := Version}} =
+            opendsc_config:command(
+                Controller, {update, 1, {create_token, <<"victim">>, administrator}}
+            ),
+        InitialWrites = queued_denial_writes([]),
+        spawn_link(fun() ->
+            Parent !
+                {queued_revocation_reply,
+                    opendsc_config:command(Controller, {update, Version, {revoke_token, TokenId}})}
+        end),
+        Writer =
+            receive
+                {queued_revocation_gate, Pid} -> Pid
+            after 1000 -> error(revocation_not_started)
+            end,
+        Marker = <<"private-queued-candidate-marker">>,
+        Source = <<"127.0.0.1">>,
+        spawn_link(fun() ->
+            Parent !
+                {queued_denied_reply,
+                    opendsc_config:command(
+                        Victim, {apply, Version, Seed#{<<"private_candidate">> => Marker}}, Source
+                    )}
+        end),
+        Audit = whereis(opendsc_audit),
+        await_queued_config_command(Audit, 100),
+        Writer ! release_revocation,
+        CommittedVersion = Version + 1,
+        receive
+            {queued_revocation_reply, {ok, #{version := CommittedVersion}}} -> ok
+        after 3000 -> error(revocation_not_committed)
+        end,
+        {ok, #{version := CommittedVersion}} = Before = opendsc_config:snapshot(),
+        Primary = file_bytes(maps:get(diameter_file, Fixture)),
+        Reply =
+            receive
+                {queued_denied_reply, Result} -> Result
+            after 3000 -> error(queued_denial_not_returned)
+            end,
+        Writes = queued_denial_writes([]),
+        DenialWrites = [
+            {Name, Fields, Result}
+         || {Name, #{operation := unknown_operation} = Fields, Result} <- Writes
+        ],
+        ExpectedCount =
+            case Mode of
+                intent_failure -> 1;
+                _ -> 2
+            end,
+        ?assertEqual(ExpectedCount, length(DenialWrites)),
+        {error, #{operation_id := Id, reason := Reason}} = Reply,
+        ExpectedReason =
+            case Mode of
+                success -> authentication_failed;
+                intent_failure -> audit_failure;
+                outcome_failure -> uncertain
+            end,
+        ?assertEqual(ExpectedReason, Reason),
+        [{<<"audit.intent">>, Intent, _} | _] = DenialWrites,
+        ?assertEqual(pending, maps:get(result, Intent)),
+        lists:foreach(
+            fun({Name, Fields, _}) ->
+                ?assertMatch(
+                    #{
+                        operation_id := Id,
+                        actor_id := null,
+                        actor_role := null,
+                        target := <<"configuration">>,
+                        source := Source,
+                        version := CommittedVersion
+                    },
+                    Fields
+                ),
+                ?assertMatch({ok, _, _}, opendsc_audit_codec:encode(Name, Fields, 0)),
+                case Name of
+                    <<"audit.outcome">> -> ?assertEqual(denied, maps:get(result, Fields));
+                    _ -> ok
+                end
+            end,
+            DenialWrites
+        ),
+        Sequences = [maps:get(sequence, Fields) || {_, Fields, _} <- InitialWrites ++ Writes],
+        ?assertEqual(lists:usort(Sequences), Sequences),
+        Pending = opendsc_audit:pending_test(Audit),
+        case Mode of
+            success -> ?assertEqual([], Pending);
+            _ -> ?assertMatch([#{operation_id := Id}], Pending)
+        end,
+        Encoded = term_to_binary({InitialWrites, Writes, Pending}),
+        lists:foreach(
+            fun(Secret) -> ?assertEqual(nomatch, binary:match(Encoded, Secret)) end,
+            [Controller, Victim, Marker]
+        ),
+        ?assertEqual(Before, opendsc_config:snapshot()),
+        ?assertEqual(Primary, file_bytes(maps:get(diameter_file, Fixture))),
+        ?assertEqual(undefined, whereis(opendsc_service))
+    end).
+
+await_queued_config_command(_Audit, 0) ->
+    error(command_not_queued);
+await_queued_config_command(Audit, Remaining) ->
+    {messages, Messages} = process_info(Audit, messages),
+    case
+        lists:any(
+            fun
+                ({'$gen_call', _, {execute_config_command, _, _, _, _, _}}) -> true;
+                (_) -> false
+            end,
+            Messages
+        )
+    of
+        true ->
+            ok;
+        false ->
+            timer:sleep(10),
+            await_queued_config_command(Audit, Remaining - 1)
+    end.
+
+queued_denial_writes(Acc) ->
+    receive
+        {queued_denial_write, Name, Fields, Result} ->
+            queued_denial_writes([{Name, Fields, Result} | Acc])
+    after 0 ->
+        lists:reverse(Acc)
+    end.
 
 revoked_authority_after_intent_is_rechecked_before_effect_test() ->
     Parent = self(),
@@ -1133,7 +1753,7 @@ revoked_authority_after_intent_is_rechecked_before_effect_test() ->
         #{audit_timeout_ms => 1000, write => Write},
         fun(Fixture, Token, Seed) ->
             Before = opendsc_config:snapshot(),
-            Primary = file_bytes(maps:get(peers_file, Fixture)),
+            Primary = file_bytes(maps:get(diameter_file, Fixture)),
             {Caller, Monitor} = spawn_monitor(fun() ->
                 Parent ! {revoked_command, self(), opendsc_config:command(Token, {apply, 1, Seed})}
             end),
@@ -1167,7 +1787,7 @@ revoked_authority_after_intent_is_rechecked_before_effect_test() ->
                 error(command_worker_not_stopped)
             end,
             ?assertEqual(Before, opendsc_config:snapshot()),
-            ?assertEqual(Primary, file_bytes(maps:get(peers_file, Fixture)))
+            ?assertEqual(Primary, file_bytes(maps:get(diameter_file, Fixture)))
         end
     ).
 
@@ -1269,7 +1889,7 @@ management_credentials_survive_restart_and_backup_test() ->
         ?assertEqual(nomatch, binary:match(term_to_binary(Backup), Secret)),
         ok = gen_server:stop(opendsc_config),
         {ok, Store} = opendsc_config_store:prepare(#{
-            peers_file => maps:get(peers_file, Fixture),
+            diameter_file => maps:get(diameter_file, Fixture),
             config_state_dir => maps:get(config_state_dir, Fixture),
             release_root => filename:join(maps:get(directory, Fixture), "release")
         }),
@@ -1281,9 +1901,9 @@ management_credentials_survive_restart_and_backup_test() ->
         after
             ok = gen_server:stop(Pid)
         end,
-        ok = file:write_file(maps:get(peers_file, Fixture), <<"corrupt primary">>),
+        ok = file:write_file(maps:get(diameter_file, Fixture), <<"corrupt primary">>),
         {ok, RecoveryStore} = opendsc_config_store:prepare(#{
-            peers_file => maps:get(peers_file, Fixture),
+            diameter_file => maps:get(diameter_file, Fixture),
             config_state_dir => maps:get(config_state_dir, Fixture),
             release_root => filename:join(maps:get(directory, Fixture), "release")
         }),
@@ -1367,7 +1987,7 @@ with_audited_manager(Document, AuditOptions, Fun) ->
 with_manager(Document, Fun) ->
     opendsc_config_test_support:with_alarm_stub(fun() ->
         opendsc_config_test_support:with_fixture("/tmp", fun(#{directory := Directory} = Fixture) ->
-            Primary = maps:get(peers_file, Fixture),
+            Primary = maps:get(diameter_file, Fixture),
             StateDir = maps:get(config_state_dir, Fixture),
             ReleaseRoot = filename:join(Directory, "release"),
             CaptureDir = filename:join(Directory, "captures"),
@@ -1379,14 +1999,14 @@ with_manager(Document, Fun) ->
                 origin_host => <<"opendsc.example.net">>,
                 origin_realm => <<"example.net">>,
                 listen_address => <<"127.0.0.1">>,
-                peers_file => Primary,
+                diameter_file => Primary,
                 config_state_dir => StateDir,
                 capture_directory => CaptureDir,
                 capture_storage_quota_bytes => 1048576,
                 config_persist_retry_ms => 20
             }),
             {ok, Store} = opendsc_config_store:prepare(#{
-                peers_file => Primary,
+                diameter_file => Primary,
                 config_state_dir => StateDir,
                 release_root => ReleaseRoot
             }),
@@ -1463,6 +2083,17 @@ initial_identity_document() ->
             )
         ],
         <<"routes">> => []
+    }.
+
+native_update_document() ->
+    (backup_document())#{
+        <<"peers">> => [
+            (identity_peer(<<"opendsc.example.net">>))#{<<"enabled">> => false}
+        ],
+        <<"default_route">> => #{
+            <<"action">> => <<"relay">>,
+            <<"peers">> => [#{<<"peer_id">> => <<"out">>}]
+        }
     }.
 
 backup_document() ->

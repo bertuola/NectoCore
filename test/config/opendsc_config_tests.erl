@@ -25,7 +25,7 @@ bootstrap_test() ->
             {origin_host, <<>>},
             {origin_realm, 123},
             {origin_host, <<"node.example.net\n">>},
-            {peers_file, <<>>}
+            {diameter_file, <<>>}
         ]
     ).
 
@@ -231,7 +231,7 @@ file_policy_test() ->
     lists:foreach(
         fun(Bin) ->
             ?assertMatch(
-                {error, #{event := <<"config.peers_file_invalid">>}},
+                {error, #{event := <<"config.diameter_file_invalid">>}},
                 decode(Bin)
             )
         end,
@@ -244,7 +244,7 @@ file_policy_test() ->
         opendsc_config:read_peers(Missing)
     ),
     ?assertMatch(
-        {error, #{event := <<"config.peers_file_read_failed">>}},
+        {error, #{event := <<"config.diameter_file_read_failed">>}},
         opendsc_config:read_peers(test_dir())
     ).
 
@@ -284,7 +284,7 @@ operational_route_contract_test() ->
     ),
     ?assertEqual(nomatch, binary:match(term_to_binary(Diagnostic), <<"synthetic-route-secret">>)),
     ?assertMatch(
-        {error, #{event := <<"config.peers_file_invalid">>}},
+        {error, #{event := <<"config.diameter_file_invalid">>}},
         decode_operational(json:encode(PeerOnly#{<<"routes">> => null}))
     ),
     Missing = filename:join(
@@ -623,7 +623,7 @@ bootstrap_contract_test() ->
                 opendsc_config:bootstrap(maps:remove(K, base()))
             )
         end,
-        [origin_host, origin_realm, listen_address, peers_file, config_state_dir]
+        [origin_host, origin_realm, listen_address, diameter_file, config_state_dir]
     ),
     lists:foreach(
         fun(K) ->
@@ -649,8 +649,8 @@ bootstrap_contract_test() ->
         [
             {listen_port, 65536},
             {vendor_id, 16#100000000},
-            {peers_file, [invalid_atom]},
-            {peers_file, <<0>>}
+            {diameter_file, [invalid_atom]},
+            {diameter_file, <<0>>}
         ]
     ),
     {ok, Max} = opendsc_config:bootstrap((base())#{
@@ -658,7 +658,7 @@ bootstrap_contract_test() ->
         listen_port => 65535,
         vendor_id => 16#FFFFFFFF,
         tw_ms => 6000,
-        peers_file => "peers.json"
+        diameter_file => "diameter.json"
     }),
     ?assertEqual({0, 0, 0, 0, 0, 0, 0, 1}, maps:get(listen_address, Max)).
 
@@ -675,7 +675,10 @@ peer_field_contract_test() ->
     ],
     Missing = [maps:remove(K, P) || K <- Required],
     BadTypes =
-        [P#{K => V} || K <- lists:delete(<<"local_port">>, Required), V <- [null, false, 1, [], #{}]] ++
+        [
+            P#{K => V}
+         || K <- lists:delete(<<"local_port">>, Required), V <- [null, false, 1, [], #{}]
+        ] ++
             [P#{<<"local_port">> => V} || V <- [null, false, [], #{}]],
     Empty = [P#{K => <<>>} || K <- Required],
     Invalid = Missing ++ BadTypes ++ Empty ++ [null, [], false, 1],
@@ -748,7 +751,7 @@ identity_boundaries_test() ->
     ).
 
 read_invalid_document_test() ->
-    opendsc_config_test_support:with_fixture("/tmp", fun(#{peers_file := File}) ->
+    opendsc_config_test_support:with_fixture("/tmp", fun(#{diameter_file := File}) ->
         ok = file:write_file(File, json:encode(#{<<"peers">> => [null, peer(), peer()]})),
         ?assertMatch({error, _}, opendsc_config:read_peers(File)),
         lists:foreach(
@@ -898,7 +901,7 @@ apply_rejects_managed_version_content_alias_test() ->
     end).
 
 apply_pending_write_does_not_change_version_precondition_test() ->
-    with_runtime_manager(fun(#{peers_file := Primary}) ->
+    with_runtime_manager(fun(#{diameter_file := Primary}) ->
         Backup = Primary ++ ".saved",
         ok = file:rename(Primary, Backup),
         ok = file:make_dir(Primary),
@@ -924,7 +927,7 @@ apply_pending_write_does_not_change_version_precondition_test() ->
     end).
 
 retry_persists_latest_active_version_once_test() ->
-    with_runtime_manager(#{config_persist_retry_ms => 60000}, fun(#{peers_file := Primary}) ->
+    with_runtime_manager(#{config_persist_retry_ms => 60000}, fun(#{diameter_file := Primary}) ->
         with_config_log_capture(fun() ->
             Failure = atomics:new(1, []),
             ok = atomics:put(Failure, 1, 1),
@@ -1299,7 +1302,7 @@ required_guard_missing_at_manager_start_is_rejected_test() ->
 guard_missing_before_confirmation_does_not_promote_test() ->
     with_guard_stub(fun() ->
         with_unconfirmed_manager(#{}, fun(
-            #{peers_file := Primary, last_known_good := LastKnownGood}
+            #{diameter_file := Primary, last_known_good := LastKnownGood}
         ) ->
             {ok, Original} = file:read_file(Primary),
             ?assertEqual({error, enoent}, file:read_file(LastKnownGood)),
@@ -1316,7 +1319,7 @@ guard_missing_before_confirmation_does_not_promote_test() ->
 guard_fenced_before_confirmation_does_not_write_test() ->
     with_guard_stub(fun() ->
         with_unconfirmed_manager(#{}, fun(
-            #{peers_file := Primary, last_known_good := LastKnownGood}
+            #{diameter_file := Primary, last_known_good := LastKnownGood}
         ) ->
             {ok, Original} = file:read_file(Primary),
             ?assertEqual({error, enoent}, file:read_file(LastKnownGood)),
@@ -1418,7 +1421,7 @@ guard_fenced_before_retry_stops_authority_test() ->
     with_guard_stub(fun() ->
         with_runtime_manager(
             #{config_persist_retry_ms => 60000},
-            fun(#{peers_file := Primary}) ->
+            fun(#{diameter_file := Primary}) ->
                 Failure = atomics:new(1, []),
                 ok = atomics:put(Failure, 1, 1),
                 opendsc_config_store:with_io_test_hook(
@@ -1513,7 +1516,7 @@ startup_retry_without_bound_guard_preserves_files_test() ->
         opendsc_config_store:with_io_test_hook(Hook, fun() ->
             with_unconfirmed_manager(
                 #{config_persist_retry_ms => 60000},
-                fun(#{peers_file := Primary, last_known_good := LastKnownGood}) ->
+                fun(#{diameter_file := Primary, last_known_good := LastKnownGood}) ->
                     {ok, Original} = file:read_file(Primary),
                     with_alarm_unavailable(fun() ->
                         ?assertMatch(
@@ -1599,7 +1602,7 @@ guard_lost_during_retry_cannot_acknowledge_test() ->
 
 guard_lost_during_temporary_cleanup_stops_authority_test() ->
     with_guard_stub(fun() ->
-        with_runtime_manager(#{config_persist_retry_ms => 60000}, fun(#{peers_file := Primary}) ->
+        with_runtime_manager(#{config_persist_retry_ms => 60000}, fun(#{diameter_file := Primary}) ->
             Failure = atomics:new(1, []),
             ok = atomics:put(Failure, 1, 1),
             Parent = self(),
@@ -1811,7 +1814,7 @@ retry_preserves_older_startup_recovery_obligation_test() ->
     opendsc_config_store:with_io_test_hook(Hook, fun() ->
         with_runtime_manager(
             #{config_persist_retry_ms => 60000},
-            fun(#{peers_file := Primary, last_known_good := LastKnownGood}) ->
+            fun(#{diameter_file := Primary, last_known_good := LastKnownGood}) ->
                 await_retry_write(lkg, 1),
                 ?assertMatch(
                     {ok, #{
@@ -1931,7 +1934,7 @@ startup_confirmation_retries_pending_recovery_alarm_test() ->
     Hook = retry_write_hook(lkg, Failure, self()),
     opendsc_config_store:with_io_test_hook(Hook, fun() ->
         with_unconfirmed_manager(#{config_persist_retry_ms => 60000}, fun(
-            #{peers_file := Primary, last_known_good := LastKnownGood}
+            #{diameter_file := Primary, last_known_good := LastKnownGood}
         ) ->
             Pid = whereis(opendsc_config),
             with_alarm_unavailable(fun() ->
@@ -1969,7 +1972,7 @@ startup_confirmation_retries_pending_recovery_alarm_test() ->
     end).
 
 fallback_confirmation_retries_recovery_alarm_test() ->
-    with_unconfirmed_fallback_manager(fun(#{peers_file := Primary}) ->
+    with_unconfirmed_fallback_manager(fun(#{diameter_file := Primary}) ->
         {ok, Original} = file:read_file(Primary),
         InitialRecovery = alarm_events(configuration_last_known_good),
         Pid = whereis(opendsc_config),
@@ -2014,7 +2017,7 @@ startup_falls_back_when_primary_cannot_compile(Source) ->
             prepare_unusable_primary(Source, Fixture, Bootstrap, Options)
         end,
         with_unconfirmed_fallback_manager(Prepare, fun(
-            #{peers_file := Primary, original_primary := Original}
+            #{diameter_file := Primary, original_primary := Original}
         ) ->
             ?assertEqual({ok, Original}, file:read_file(Primary)),
             ?assertMatch({ok, #{version := 1, persisted := false}}, opendsc_config:confirm_start()),
@@ -2041,7 +2044,7 @@ startup_refuses_unusable_primary_without_recovery_test() ->
             opendsc_config_test_support:with_alarm_stub(fun() ->
                 opendsc_config_test_support:with_fixture(
                     "/tmp",
-                    fun(#{directory := Directory, peers_file := Primary} = Fixture) ->
+                    fun(#{directory := Directory, diameter_file := Primary} = Fixture) ->
                         StateDir = maps:get(config_state_dir, Fixture),
                         ReleaseRoot = filename:join(Directory, "release"),
                         ok = file:make_dir(ReleaseRoot),
@@ -2052,10 +2055,10 @@ startup_refuses_unusable_primary_without_recovery_test() ->
                         Lkg = maps:get(last_known_good, Fixture),
                         _ = file:delete(Lkg),
                         {ok, Bootstrap} = opendsc_config:bootstrap(
-                            (base())#{peers_file => Primary, config_state_dir => StateDir}
+                            (base())#{diameter_file => Primary, config_state_dir => StateDir}
                         ),
                         Options = #{
-                            peers_file => Primary,
+                            diameter_file => Primary,
                             config_state_dir => StateDir,
                             release_root => ReleaseRoot
                         },
@@ -2087,7 +2090,7 @@ startup_refusal_logs_bounded_primary_reason_test() ->
     try
         with_config_log_capture(fun() ->
             Refuse = fun(Bytes) ->
-                Prepare = fun(#{peers_file := Primary, last_known_good := Lkg} = Fixture, _, _) ->
+                Prepare = fun(#{diameter_file := Primary, last_known_good := Lkg} = Fixture, _, _) ->
                     case Bytes of
                         missing -> ok = file:delete(Primary);
                         _ -> ok = file:write_file(Primary, Bytes)
@@ -2095,7 +2098,7 @@ startup_refusal_logs_bounded_primary_reason_test() ->
                     ok = file:write_file(Lkg, <<"{invalid">>),
                     Fixture
                 end,
-                with_recovery_fixture(Prepare, fun(#{peers_file := Primary}, Bootstrap, Store) ->
+                with_recovery_fixture(Prepare, fun(#{diameter_file := Primary}, Bootstrap, Store) ->
                     _ = captured_config_logs(),
                     ?assertMatch(
                         {error, {invalid_manager_initial_state, _}},
@@ -2111,23 +2114,23 @@ startup_refusal_logs_bounded_primary_reason_test() ->
                     ),
                     [
                         {Name, maps:get(<<"category">>, maps:get(<<"reason">>, Event))}
-                     || #{<<"event">> := <<"config.peers_file_", _/binary>> = Name} = Event <-
+                     || #{<<"event">> := <<"config.diameter_file_", _/binary>> = Name} = Event <-
                             Events
                     ]
                 end)
             end,
             ?assertEqual(
-                [{<<"config.peers_file_invalid">>, <<"invalid_json">>}], Refuse(<<"{">>)
+                [{<<"config.diameter_file_invalid">>, <<"invalid_json">>}], Refuse(<<"{">>)
             ),
             ?assertEqual(
-                [{<<"config.peers_file_read_failed">>, <<"enoent">>}], Refuse(missing)
+                [{<<"config.diameter_file_read_failed">>, <<"enoent">>}], Refuse(missing)
             )
         end)
     after
         process_flag(trap_exit, PreviousTrap)
     end.
 
-prepare_unusable_primary(Source, #{peers_file := Primary} = Fixture, Bootstrap, Options) ->
+prepare_unusable_primary(Source, #{diameter_file := Primary} = Fixture, Bootstrap, Options) ->
     Match = #{<<"path">> => [<<"Synthetic-Unknown-AVP">>], <<"operator">> => <<"exists">>},
     Route = (runtime_route(<<"unusable.example.net">>))#{
         <<"application_id">> => 0, <<"match">> => Match
@@ -2153,7 +2156,7 @@ prepare_unusable_primary(Source, #{peers_file := Primary} = Fixture, Bootstrap, 
 
 legacy_seed_is_rejected_without_overwriting_source_test() ->
     with_config_log_capture(fun() ->
-        Prepare = fun(#{peers_file := Primary} = Fixture, _Bootstrap, _Options) ->
+        Prepare = fun(#{diameter_file := Primary} = Fixture, _Bootstrap, _Options) ->
             LegacyPeer = maps:remove(
                 <<"listener_id">>,
                 opendsc_config_test_support:inbound(<<"legacy">>, <<"tcp-primary">>)
@@ -2169,7 +2172,7 @@ legacy_seed_is_rejected_without_overwriting_source_test() ->
             Fixture#{legacy_bytes => Bytes}
         end,
         with_unconfirmed_fallback_manager(Prepare, fun(
-            #{peers_file := Primary, legacy_bytes := LegacyBytes}
+            #{diameter_file := Primary, legacy_bytes := LegacyBytes}
         ) ->
             ?assertMatch(
                 {ok, #{version := 1, persisted := false}}, opendsc_config:confirm_start()
@@ -2184,7 +2187,7 @@ legacy_seed_is_rejected_without_overwriting_source_test() ->
     end).
 
 legacy_runtime_is_rejected_before_valid_apply_test() ->
-    with_runtime_manager(fun(#{peers_file := Primary}) ->
+    with_runtime_manager(fun(#{diameter_file := Primary}) ->
         with_config_log_capture(fun() ->
             {ok, Before} = file:read_file(Primary),
             Legacy = maps:remove(<<"schema_version">>, runtime_document([])),
@@ -2282,7 +2285,7 @@ legacy_recovery_rejects_ambiguous_mapping_and_version_alias_test() ->
 
 unusable_legacy_recovery_is_not_exported_test() ->
     Overrides = (legacy_recovery_bootstrap())#{legacy_inbound_listener_map => #{}},
-    Prepare = fun(#{peers_file := Primary} = Fixture, _Bootstrap, _Options) ->
+    Prepare = fun(#{diameter_file := Primary} = Fixture, _Bootstrap, _Options) ->
         {ok, PrimaryBytes} = file:read_file(Primary),
         Prepared = prepare_legacy_recovery(Fixture, 5),
         ok = file:write_file(Primary, PrimaryBytes),
@@ -2324,8 +2327,12 @@ assert_unsupported_legacy_recovery(Overrides, Prepare) ->
     PreviousTrap = process_flag(trap_exit, true),
     try
         with_recovery_fixture(Overrides, Prepare, fun(
-            #{peers_file := Primary, last_known_good := Lkg, original_primary := OriginalPrimary,
-                original_lkg := OriginalLkg} = Fixture,
+            #{
+                diameter_file := Primary,
+                last_known_good := Lkg,
+                original_primary := OriginalPrimary,
+                original_lkg := OriginalLkg
+            } = Fixture,
             Bootstrap,
             Store
         ) ->
@@ -2349,7 +2356,7 @@ assert_unsupported_legacy_recovery(Overrides, Prepare) ->
     end.
 
 prepare_legacy_recovery(
-    #{peers_file := Primary, last_known_good := Lkg} = Fixture, Version
+    #{diameter_file := Primary, last_known_good := Lkg} = Fixture, Version
 ) ->
     Peer = maps:remove(
         <<"listener_id">>, opendsc_config_test_support:inbound(<<"legacy">>, <<"tcp-primary">>)
@@ -2403,7 +2410,7 @@ startup_falls_back_when_sctp_is_unavailable(Source, SocketAvailable) ->
             prepare_sctp_primary(Source, Fixture, Bootstrap, Options)
         end,
         with_unconfirmed_fallback_manager(Prepare, fun(
-            #{peers_file := Primary, last_known_good := Lkg, original_primary := Original}
+            #{diameter_file := Primary, last_known_good := Lkg, original_primary := Original}
         ) ->
             {ok, RecoveryBytes} = file:read_file(Lkg),
             ?assertMatch({ok, #{version := 1, persisted := false}}, opendsc_config:confirm_start()),
@@ -2433,8 +2440,12 @@ startup_accepts_primary_when_sctp_is_available_test() ->
             {ok, Pid} = opendsc_config:start_link(#{bootstrap => Bootstrap, store => Store}),
             try
                 ok = opendsc_config:commit_boot(),
-                ?assertMatch({ok, #{version := 2, persisted := true}}, opendsc_config:confirm_start()),
-                ?assertMatch({ok, #{active_version := 2, source := primary}}, opendsc_config:status()),
+                ?assertMatch(
+                    {ok, #{version := 2, persisted := true}}, opendsc_config:confirm_start()
+                ),
+                ?assertMatch(
+                    {ok, #{active_version := 2, source := primary}}, opendsc_config:status()
+                ),
                 {ok, #{operational := #{peers := [Peer]}}} = opendsc_config:snapshot(),
                 ?assertEqual(sctp, maps:get(transport, Peer))
             after
@@ -2461,7 +2472,7 @@ startup_refuses_when_both_sources_require_unavailable_sctp_test() ->
             Prepared
         end,
         candidate_first_recovery_fixture(Prepare, fun(
-            #{peers_file := Primary, original_primary := Original}, Bootstrap, Store
+            #{diameter_file := Primary, original_primary := Original}, Bootstrap, Store
         ) ->
             Result = opendsc_config:start_link(#{bootstrap => Bootstrap, store => Store}),
             case Result of
@@ -2481,7 +2492,7 @@ startup_refuses_when_both_sources_require_unavailable_sctp_test() ->
         process_flag(trap_exit, PreviousTrap)
     end.
 
-prepare_sctp_primary(Source, #{peers_file := Primary} = Fixture, Bootstrap, Options) ->
+prepare_sctp_primary(Source, #{diameter_file := Primary} = Fixture, Bootstrap, Options) ->
     Candidate = with_test_users(sctp_runtime_document()),
     {ok, Operational, []} = opendsc_config:decode_operational(Candidate, #{
         primary_identity => maps:get(origin_host, Bootstrap)
@@ -2518,15 +2529,22 @@ startup_seed_allocates_above_known_versions_test_() ->
     ].
 
 startup_seed_allocates_above_known_versions(Highest) ->
-    Prepare = fun(#{peers_file := Primary, config_state_dir := StateDir, last_known_good := Lkg} = Fixture, Bootstrap, Options) ->
+    Prepare = fun(
+        #{diameter_file := Primary, config_state_dir := StateDir, last_known_good := Lkg} = Fixture,
+        Bootstrap,
+        Options
+    ) ->
         _ = file:delete(Primary),
         _ = file:delete(Lkg),
         VersionsDir = filename:join(StateDir, "versions"),
         case file:list_dir(VersionsDir) of
             {ok, Names} ->
-                lists:foreach(fun(Name) ->
-                    _ = file:delete(filename:join(VersionsDir, Name))
-                end, Names);
+                lists:foreach(
+                    fun(Name) ->
+                        _ = file:delete(filename:join(VersionsDir, Name))
+                    end,
+                    Names
+                );
             _ ->
                 ok
         end,
@@ -2557,7 +2575,7 @@ startup_seed_allocates_above_known_versions(Highest) ->
         Fixture
     end,
     candidate_first_recovery_fixture(Prepare, fun(
-        #{peers_file := Primary, last_known_good := LastKnownGood},
+        #{diameter_file := Primary, last_known_good := LastKnownGood},
         Bootstrap,
         Store
     ) ->
@@ -2630,7 +2648,7 @@ startup_retry_after_alarm_outage_preserves_durable_primary_test() ->
     Hook = retry_write_hook(lkg, Failure, self()),
     opendsc_config_store:with_io_test_hook(Hook, fun() ->
         with_unconfirmed_manager(#{config_persist_retry_ms => 60000}, fun(
-            #{peers_file := Primary}
+            #{diameter_file := Primary}
         ) ->
             with_alarm_unavailable(fun() ->
                 ?assertMatch(
@@ -2779,7 +2797,7 @@ persistence_failure_boundaries_test_() ->
 
 persistence_failure_boundary(Point, VisibleVersion, FaultVersion) ->
     Overrides = #{config_persist_retry_ms => 60000, config_history_limit => 1},
-    with_runtime_manager(Overrides, fun(#{peers_file := Primary}) ->
+    with_runtime_manager(Overrides, fun(#{diameter_file := Primary}) ->
         with_config_log_capture(fun() ->
             _ = retry_writes(primary),
             Failure = atomics:new(1, []),
@@ -2899,7 +2917,7 @@ persistence_failure_boundary(Point, VisibleVersion, FaultVersion) ->
 
 publication_pending_status_tracks_newer_changes_test() ->
     Overrides = #{config_persist_retry_ms => 60000, config_history_limit => 1},
-    with_runtime_manager(Overrides, fun(#{peers_file := Primary}) ->
+    with_runtime_manager(Overrides, fun(#{diameter_file := Primary}) ->
         with_config_log_capture(fun() ->
             _ = retry_writes(primary),
             Failure = atomics:new(1, []),
@@ -3012,7 +3030,7 @@ publication_pending_status_tracks_newer_changes_test() ->
     end).
 
 primary_sync_uncertainty_survives_newer_failures_test() ->
-    with_runtime_manager(#{config_persist_retry_ms => 60000}, fun(#{peers_file := Primary}) ->
+    with_runtime_manager(#{config_persist_retry_ms => 60000}, fun(#{diameter_file := Primary}) ->
         _ = retry_writes(primary),
         Failure = atomics:new(1, []),
         ok = atomics:put(Failure, 1, 1),
@@ -3092,7 +3110,7 @@ primary_sync_uncertainty_survives_newer_failures_test() ->
 
 history_sync_uncertainty_survives_newer_failures_test() ->
     Overrides = #{config_persist_retry_ms => 60000, config_history_limit => 2},
-    with_runtime_manager(Overrides, fun(#{peers_file := Primary}) ->
+    with_runtime_manager(Overrides, fun(#{diameter_file := Primary}) ->
         _ = retry_writes(primary),
         Failure = atomics:new(1, []),
         ok = atomics:put(Failure, 1, 1),
@@ -3157,7 +3175,7 @@ history_sync_uncertainty_survives_newer_failures_test() ->
     end).
 
 temporary_cleanup_failure_remains_pending_test() ->
-    with_runtime_manager(#{config_persist_retry_ms => 60000}, fun(#{peers_file := Primary}) ->
+    with_runtime_manager(#{config_persist_retry_ms => 60000}, fun(#{diameter_file := Primary}) ->
         _ = retry_writes(primary),
         Failure = atomics:new(1, []),
         ok = atomics:put(Failure, 1, 1),
@@ -3223,7 +3241,7 @@ temporary_cleanup_failure_remains_pending_test() ->
     end).
 
 temporary_cleanup_refuses_replaced_file_test() ->
-    with_runtime_manager(#{config_persist_retry_ms => 60000}, fun(#{peers_file := Primary}) ->
+    with_runtime_manager(#{config_persist_retry_ms => 60000}, fun(#{diameter_file := Primary}) ->
         Failure = atomics:new(1, []),
         ok = atomics:put(Failure, 1, 1),
         Parent = self(),
@@ -3293,7 +3311,7 @@ temporary_cleanup_refuses_replaced_file_test() ->
     end).
 
 temporary_cleanup_sync_uncertainty_is_retried_test() ->
-    with_runtime_manager(#{config_persist_retry_ms => 60000}, fun(#{peers_file := Primary}) ->
+    with_runtime_manager(#{config_persist_retry_ms => 60000}, fun(#{diameter_file := Primary}) ->
         _ = retry_writes(primary),
         Failure = atomics:new(1, []),
         ok = atomics:put(Failure, 1, 1),
@@ -3468,7 +3486,7 @@ retention_and_temporary_cleanup_share_one_truthful_status_test() ->
 
 temporary_cleanup_is_recovered_after_restart_test() ->
     with_runtime_manager(#{config_persist_retry_ms => 60000}, fun(
-        #{directory := Directory, peers_file := Primary, config_state_dir := StateDir}
+        #{directory := Directory, diameter_file := Primary, config_state_dir := StateDir}
     ) ->
         Failure = atomics:new(1, []),
         ok = atomics:put(Failure, 1, 1),
@@ -3502,7 +3520,7 @@ temporary_cleanup_is_recovered_after_restart_test() ->
             [Temporary] = temporary_paths(Primary, primary),
             ok = gen_server:stop(Pid),
             {ok, Store} = opendsc_config_store:prepare(#{
-                peers_file => Primary,
+                diameter_file => Primary,
                 config_state_dir => StateDir,
                 release_root => filename:join(Directory, "release")
             }),
@@ -3557,7 +3575,7 @@ restart_does_not_acknowledge_unconfirmed_directory_test_() ->
 
 restart_does_not_acknowledge_unconfirmed_directory(Kind) ->
     with_runtime_manager(#{config_persist_retry_ms => 60000}, fun(
-        #{directory := Directory, peers_file := Primary, config_state_dir := StateDir}
+        #{directory := Directory, diameter_file := Primary, config_state_dir := StateDir}
     ) ->
         Failure = atomics:new(1, []),
         ok = atomics:put(Failure, 1, 1),
@@ -3597,7 +3615,7 @@ restart_does_not_acknowledge_unconfirmed_directory(Kind) ->
             ok = gen_server:stop(Pid),
             ok = atomics:put(Failure, 1, 2),
             {ok, Store} = opendsc_config_store:prepare(#{
-                peers_file => Primary,
+                diameter_file => Primary,
                 config_state_dir => StateDir,
                 release_root => filename:join(Directory, "release")
             }),
@@ -3665,7 +3683,7 @@ restart_does_not_acknowledge_unconfirmed_directory(Kind) ->
 
 restart_recovers_uncertain_temporary_deletion_test() ->
     with_runtime_manager(#{config_persist_retry_ms => 60000}, fun(
-        #{directory := Directory, peers_file := Primary, config_state_dir := StateDir}
+        #{directory := Directory, diameter_file := Primary, config_state_dir := StateDir}
     ) ->
         Failure = atomics:new(1, []),
         ok = atomics:put(Failure, 1, 1),
@@ -3709,7 +3727,7 @@ restart_recovers_uncertain_temporary_deletion_test() ->
             ok = gen_server:stop(Pid),
             ok = atomics:put(Failure, 1, 2),
             {ok, Store} = opendsc_config_store:prepare(#{
-                peers_file => Primary,
+                diameter_file => Primary,
                 config_state_dir => StateDir,
                 release_root => filename:join(Directory, "release")
             }),
@@ -3756,7 +3774,7 @@ restart_recovers_uncertain_temporary_deletion_test() ->
 restart_recovers_unfinished_retention_cleanup_test() ->
     Overrides = #{config_persist_retry_ms => 60000, config_history_limit => 1},
     with_runtime_manager(Overrides, fun(
-        #{directory := Directory, peers_file := Primary, config_state_dir := StateDir}
+        #{directory := Directory, diameter_file := Primary, config_state_dir := StateDir}
     ) ->
         Failure = atomics:new(1, []),
         ok = atomics:put(Failure, 1, 1),
@@ -3784,7 +3802,7 @@ restart_recovers_unfinished_retention_cleanup_test() ->
             ?assertMatch({ok, _}, file:read_file(Obsolete)),
             ok = gen_server:stop(Pid),
             {ok, Store} = opendsc_config_store:prepare(#{
-                peers_file => Primary,
+                diameter_file => Primary,
                 config_state_dir => StateDir,
                 release_root => filename:join(Directory, "release")
             }),
@@ -3859,13 +3877,13 @@ fallback_directory_sync_retry_never_repairs_primary(Kind, Step) ->
             _ -> continue
         end
     end,
-    Prepare = fun(#{peers_file := Primary} = Fixture, _, _) ->
+    Prepare = fun(#{diameter_file := Primary} = Fixture, _, _) ->
         ok = file:write_file(Primary, <<"{invalid">>),
         ok = atomics:put(Failure, 1, 1),
         Fixture
     end,
     opendsc_config_store:with_io_test_hook(Hook, fun() ->
-        with_unconfirmed_fallback_manager(Prepare, fun(#{peers_file := Primary}) ->
+        with_unconfirmed_fallback_manager(Prepare, fun(#{diameter_file := Primary}) ->
             _ = retry_writes(primary),
             {ok, Original} = file:read_file(Primary),
             ?assertMatch({ok, #{version := 1, persisted := false}}, opendsc_config:confirm_start()),
@@ -4007,7 +4025,7 @@ seed_directory_sync_failure_remains_pending(Kind) ->
 
 recovered_temporary_symlink_is_never_followed_or_deleted_test() ->
     with_runtime_manager(#{config_persist_retry_ms => 60000}, fun(
-        #{directory := Directory, peers_file := Primary, config_state_dir := StateDir}
+        #{directory := Directory, diameter_file := Primary, config_state_dir := StateDir}
     ) ->
         Pid = whereis(opendsc_config),
         Bootstrap = maps:get(bootstrap, sys:get_state(Pid)),
@@ -4021,7 +4039,7 @@ recovered_temporary_symlink_is_never_followed_or_deleted_test() ->
         ok = file:write_file(Unrelated, <<"operator-owned">>, [exclusive]),
         ok = file:change_mode(Unrelated, 8#600),
         {ok, Store} = opendsc_config_store:prepare(#{
-            peers_file => Primary,
+            diameter_file => Primary,
             config_state_dir => StateDir,
             release_root => filename:join(Directory, "release")
         }),
@@ -4083,7 +4101,7 @@ recovery_temporary_cleanup_does_not_block_primary_retry_test() ->
     end,
     opendsc_config_store:with_io_test_hook(Hook, fun() ->
         with_unconfirmed_manager(#{config_persist_retry_ms => 60000}, fun(
-            #{peers_file := Primary, last_known_good := LastKnownGood}
+            #{diameter_file := Primary, last_known_good := LastKnownGood}
         ) ->
             ?assertMatch({ok, #{version := 1, persisted := false}}, opendsc_config:confirm_start()),
             await_retry_write(lkg, 1),
@@ -4154,7 +4172,7 @@ version_temporary_cleanup_does_not_block_recovery_retry_test() ->
     end,
     opendsc_config_store:with_io_test_hook(Hook, fun() ->
         with_unconfirmed_manager(#{config_persist_retry_ms => 60000}, fun(
-            #{peers_file := Primary, last_known_good := LastKnownGood}
+            #{diameter_file := Primary, last_known_good := LastKnownGood}
         ) ->
             with_config_log_capture(fun() ->
                 {ok, Original} = file:read_file(Primary),
@@ -4242,7 +4260,7 @@ recovery_promotion_never_reports_an_obsolete_publication_test() ->
     end).
 
 fallback_cleanup_never_repairs_primary_implicitly_test() ->
-    Prepare = fun(#{peers_file := Primary, last_known_good := LastKnownGood} = Fixture, _, _) ->
+    Prepare = fun(#{diameter_file := Primary, last_known_good := LastKnownGood} = Fixture, _, _) ->
         ok = file:write_file(Primary, <<"{invalid">>),
         Temporary = filename:join(
             filename:dirname(LastKnownGood),
@@ -4253,7 +4271,7 @@ fallback_cleanup_never_repairs_primary_implicitly_test() ->
         Fixture#{recovered_temporary => Temporary}
     end,
     with_unconfirmed_fallback_manager(Prepare, fun(
-        #{peers_file := Primary, recovered_temporary := Temporary}
+        #{diameter_file := Primary, recovered_temporary := Temporary}
     ) ->
         Failure = atomics:new(1, []),
         ok = atomics:put(Failure, 1, 1),
@@ -4499,7 +4517,7 @@ recovery_sync_uncertainty_remains_independent_test() ->
     end,
     opendsc_config_store:with_io_test_hook(Hook, fun() ->
         with_unconfirmed_manager(#{config_persist_retry_ms => 60000}, fun(
-            #{peers_file := Primary, last_known_good := LastKnownGood}
+            #{diameter_file := Primary, last_known_good := LastKnownGood}
         ) ->
             ?assertMatch({ok, #{version := 1, persisted := false}}, opendsc_config:confirm_start()),
             await_retry_write(lkg, 1),
@@ -4715,7 +4733,7 @@ new_persistence_failure_supersedes_failed_alarm_clear_test() ->
     end).
 
 recovery_alarm_clear_unavailable_is_retried_after_repair_test() ->
-    with_fallback_manager(fun(#{peers_file := Primary}) ->
+    with_fallback_manager(fun(#{diameter_file := Primary}) ->
         with_config_log_capture(fun() ->
             ?assertMatch(
                 {ok, #{active_version := 1, source := last_known_good, pending := []}},
@@ -4759,7 +4777,7 @@ recovery_alarm_clear_unavailable_is_retried_after_repair_test() ->
     end).
 
 apply_export_strips_managed_base_metadata_test() ->
-    with_runtime_manager(fun(#{peers_file := Primary, config_state_dir := StateDir}) ->
+    with_runtime_manager(fun(#{diameter_file := Primary, config_state_dir := StateDir}) ->
         {ok, #{version := Version}} = audited_apply(
             1, runtime_document([runtime_route(<<"one.example.net">>)])
         ),
@@ -5017,7 +5035,7 @@ retry_after_fatal_restoration_does_not_write_test() ->
         with_guard_stub(fun() ->
             with_runtime_manager(
                 #{config_persist_retry_ms => 60000},
-                fun(#{peers_file := Primary}) ->
+                fun(#{diameter_file := Primary}) ->
                     Failure = atomics:new(1, []),
                     ok = atomics:put(Failure, 1, 1),
                     opendsc_config_store:with_io_test_hook(
@@ -5371,7 +5389,7 @@ base() ->
         origin_host => <<"opendsc.example.net">>,
         origin_realm => <<"example.net">>,
         listen_address => <<"127.0.0.1">>,
-        peers_file => <<"peers.json">>,
+        diameter_file => <<"diameter.json">>,
         config_state_dir => <<"/tmp/opendsc-config-governance-state">>,
         capture_directory => <<"/tmp/opendsc-config-governance-capture">>,
         capture_storage_quota_bytes => 1048576
@@ -5570,6 +5588,9 @@ guard_stub_loop(State) ->
     receive
         {'$gen_call', From, Request} ->
             case {maps:get(exit_next_call, State, undefined), Request} of
+                {_, {set_budget, Budget}} ->
+                    gen:reply(From, ok),
+                    guard_stub_loop(State#{budget => Budget});
                 {complete, {complete, _, _, _}} ->
                     ok;
                 {persisted, {persisted, _}} ->
@@ -5678,7 +5699,8 @@ audited_apply(Version, Candidate) ->
         case Candidate of
             InputBytes when is_binary(InputBytes); is_list(InputBytes) ->
                 iolist_to_binary(json:encode(CandidateWithUsers));
-            _ -> CandidateWithUsers
+            _ ->
+                CandidateWithUsers
         end,
     command_result(opendsc_config:command(Token, {apply, Version, Input})).
 
@@ -5706,7 +5728,7 @@ with_unconfirmed_manager(Overrides, Fun) ->
 
 with_unconfirmed_manager_fixture(Overrides, Fun) ->
     opendsc_config_test_support:with_fixture("/tmp", fun(#{directory := Directory} = Fixture) ->
-        Primary = maps:get(peers_file, Fixture),
+        Primary = maps:get(diameter_file, Fixture),
         StateDir = maps:get(config_state_dir, Fixture),
         ReleaseRoot = filename:join(Directory, "release"),
         ok = file:make_dir(ReleaseRoot),
@@ -5714,13 +5736,13 @@ with_unconfirmed_manager_fixture(Overrides, Fun) ->
         BootstrapInput = maps:merge(
             maps:merge(
                 default_bootstrap(),
-                (base())#{peers_file => Primary, config_state_dir => StateDir}
+                (base())#{diameter_file => Primary, config_state_dir => StateDir}
             ),
             Overrides
         ),
         {ok, Bootstrap} = opendsc_config:bootstrap(BootstrapInput),
         {ok, Store} = opendsc_config_store:prepare(#{
-            peers_file => Primary,
+            diameter_file => Primary,
             config_state_dir => StateDir,
             release_root => ReleaseRoot
         }),
@@ -5744,7 +5766,7 @@ with_fallback_manager(Fun) ->
 
 with_unconfirmed_fallback_manager(Fun) ->
     with_unconfirmed_fallback_manager(
-        fun(#{peers_file := Primary} = Fixture, _Bootstrap, _Options) ->
+        fun(#{diameter_file := Primary} = Fixture, _Bootstrap, _Options) ->
             ok = file:write_file(Primary, <<"{invalid">>),
             Fixture
         end,
@@ -5770,7 +5792,7 @@ candidate_first_recovery_fixture(Prepare, Fun) ->
             opendsc_config_test_support:with_fixture(
                 "/tmp",
                 fun(#{directory := Directory} = Fixture) ->
-                    Primary = maps:get(peers_file, Fixture),
+                    Primary = maps:get(diameter_file, Fixture),
                     StateDir = maps:get(config_state_dir, Fixture),
                     ReleaseRoot = filename:join(Directory, "release"),
                     ok = file:make_dir(ReleaseRoot),
@@ -5780,7 +5802,7 @@ candidate_first_recovery_fixture(Prepare, Fun) ->
                     ok = file:change_mode(filename:join(StateDir, "versions"), 8#700),
                     BootstrapInput = maps:merge(
                         (base())#{
-                            peers_file => Primary,
+                            diameter_file => Primary,
                             config_state_dir => StateDir,
                             config_persist_retry_ms => 60000
                         },
@@ -5788,7 +5810,7 @@ candidate_first_recovery_fixture(Prepare, Fun) ->
                     ),
                     {ok, Bootstrap} = opendsc_config:bootstrap(BootstrapInput),
                     Options = #{
-                        peers_file => Primary,
+                        diameter_file => Primary,
                         config_state_dir => StateDir,
                         release_root => ReleaseRoot
                     },
@@ -5809,7 +5831,7 @@ with_recovery_fixture(Overrides, Prepare, Fun) ->
             opendsc_config_test_support:with_fixture(
                 "/tmp",
                 fun(#{directory := Directory} = Fixture) ->
-                    Primary = maps:get(peers_file, Fixture),
+                    Primary = maps:get(diameter_file, Fixture),
                     StateDir = maps:get(config_state_dir, Fixture),
                     ReleaseRoot = filename:join(Directory, "release"),
                     ok = file:make_dir(ReleaseRoot),
@@ -5818,7 +5840,7 @@ with_recovery_fixture(Overrides, Prepare, Fun) ->
                         maps:merge(
                             default_bootstrap(),
                             (base())#{
-                                peers_file => Primary,
+                                diameter_file => Primary,
                                 config_state_dir => StateDir,
                                 config_persist_retry_ms => 60000
                             }
@@ -5827,7 +5849,7 @@ with_recovery_fixture(Overrides, Prepare, Fun) ->
                     ),
                     {ok, Bootstrap} = opendsc_config:bootstrap(BootstrapInput),
                     Options = #{
-                        peers_file => Primary,
+                        diameter_file => Primary,
                         config_state_dir => StateDir,
                         release_root => ReleaseRoot
                     },

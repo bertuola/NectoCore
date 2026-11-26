@@ -30,7 +30,7 @@ readiness_pid=
 mh_runs=()
 cleanup() {
     for run in "${mh_runs[@]}"; do
-        rm -f -- "$run/peers.json" "$run/sys.config" "$run/multihoming-result.json" \
+        rm -f -- "$run/diameter.json" "$run/sys.config" "$run/multihoming-result.json" \
             "$run/.multihoming-observation.json"
         rmdir "$run/state" "$run" 2>/dev/null || true
     done

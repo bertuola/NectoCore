@@ -463,7 +463,7 @@ class F3ResultTests(unittest.TestCase):
         })
         addresses = {"external-mme": "192.0.2.20", "external-hss": "192.0.2.30",
                      "external-hss-alt": "192.0.2.31"}
-        self.write_json("peers.json", {"peers": [
+        self.write_json("diameter.json", {"peers": [
             {"id": key, "address": value, "local_address": "192.0.2.10",
              "origin_host": key + ".example.test", "origin_realm": "example.test"}
             for key, value in addresses.items()
@@ -629,7 +629,7 @@ class F3ResultTests(unittest.TestCase):
             {"result.json", "capture-01.pcapng", "opendsc.events.jsonl",
              "opendsc.events.meta.json", "staging-manifest.json"},
         )
-        self.assertFalse((output / "peers.json").exists())
+        self.assertFalse((output / "diameter.json").exists())
         self.assertFalse((output / results.PEER_OBSERVATIONS_PATH).exists())
         manifest = json.loads((output / "staging-manifest.json").read_text())
         self.assertEqual(manifest["run_id"], self.run.name)
@@ -911,9 +911,9 @@ class F3ResultTests(unittest.TestCase):
         self.assertNotIn("192.0.2.20", json.dumps(result))
         with self.assertRaises(ValueError):
             results.snapshot(str(self.run), {"case_id": "I-F3-01"})
-        peers = json.loads((self.run / "peers.json").read_text())
+        peers = json.loads((self.run / "diameter.json").read_text())
         peers["peers"][1]["address"] = "192.0.2.40"
-        self.write_json("peers.json", peers)
+        self.write_json("diameter.json", peers)
         self.evaluate(self.evaluation)
         path = self.run / reference["path"]
         self.write(reference["path"], path.read_bytes() + b" ")
@@ -922,13 +922,13 @@ class F3ResultTests(unittest.TestCase):
                            "completed_at_utc": "2026-01-01T00:01:00Z", "reason": "scenario_blocked"})
 
     def test_snapshot_rejects_symlink_and_refuses_overwrite(self):
-        (self.run / ".peers-I-F3-01.json").symlink_to("peers.json")
+        (self.run / ".peers-I-F3-01.json").symlink_to("diameter.json")
         with self.assertRaises((ValueError, OSError)):
             results.snapshot(str(self.run), {"case_id": "I-F3-01"})
         self.assertTrue((self.run / ".peers-I-F3-01.json").is_symlink())
 
     def test_snapshot_binds_selected_outbound_profile(self):
-        outbound = json.loads((self.run / "peers.json").read_text())
+        outbound = json.loads((self.run / "diameter.json").read_text())
         mme = outbound["peers"][0]
         mme["direction"] = "outbound"
         mme["port"] = 3901
@@ -946,7 +946,7 @@ class F3ResultTests(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             results.snapshot(str(self.run), {
-                "case_id": "I-F3-01", "profile": "../peers.json",
+                "case_id": "I-F3-01", "profile": "../diameter.json",
             })
 
     def test_snapshot_command_is_available(self):
@@ -1093,15 +1093,15 @@ class F3ResultTests(unittest.TestCase):
             results.validate_log_schema_window(str(self.run), refs, case_start, case_end)
 
     def test_snapshot_rejects_invalid_peers_and_rolls_back_failed_commit(self):
-        config = json.loads((self.run / "peers.json").read_text())
+        config = json.loads((self.run / "diameter.json").read_text())
         config["peers"].pop()
-        self.write_json("peers.json", config)
+        self.write_json("diameter.json", config)
         with self.assertRaises(ValueError):
             results.snapshot(str(self.run), {"case_id": "I-F3-01"})
         self.assertFalse((self.run / ".peers-I-F3-01.json").exists())
         config["peers"].append({"id": "external-hss-alt", "address": "192.0.2.31",
                                 "local_address": "192.0.2.10"})
-        self.write_json("peers.json", config)
+        self.write_json("diameter.json", config)
         with mock.patch.object(results.os, "replace", side_effect=OSError("test failure")):
             with self.assertRaises(OSError):
                 results.snapshot(str(self.run), {"case_id": "I-F3-01"})
@@ -1111,9 +1111,9 @@ class F3ResultTests(unittest.TestCase):
 
     def test_passes_with_different_private_configs_share_a_run(self):
         self.evaluate(self.evaluation)
-        config = json.loads((self.run / "peers.json").read_text())
+        config = json.loads((self.run / "diameter.json").read_text())
         config["peers"][1]["address"] = "192.0.2.40"
-        self.write_json("peers.json", config)
+        self.write_json("diameter.json", config)
         self.evaluate(self.unknown_evaluation())
         result = json.loads((self.run / "result.json").read_text())
         self.assertEqual([case["status"] for case in result["scenarios"]], ["passed", "passed"])
@@ -1125,7 +1125,7 @@ class F3ResultTests(unittest.TestCase):
         self.assertEqual(second["peers"][1]["address"], "192.0.2.40")
 
     def test_direct_host_policy_requires_applicable_opt_in_route_and_alternate(self):
-        config = json.loads((self.run / "peers.json").read_text())
+        config = json.loads((self.run / "diameter.json").read_text())
         config["routes"] = [{"realm": "example.test", "application_id": 16777251, "action": "relay",
                              "failover": {"on_timeout": True, "result_codes": [3002]},
                              "peers": [{"peer_id": "external-hss"}, {"peer_id": "external-hss-alt"}]}]
@@ -1200,11 +1200,11 @@ class F3ResultTests(unittest.TestCase):
         for line in range(4, 4 + len(events)):
             results.event(str(self.run), {"case_id": case_id, "path": "opendsc.events.jsonl",
                                           "sha256": digest, "line": line})
-        config = json.loads((self.run / "peers.json").read_text())
+        config = json.loads((self.run / "diameter.json").read_text())
         config["routes"] = [{"realm": "example.test", "application_id": 16777251, "action": "relay",
                              "failover": {"on_timeout": True, "result_codes": [3002]},
                              "peers": [{"peer_id": "external-hss"}, {"peer_id": "external-hss-alt"}]}]
-        self.write_json("peers.json", config)
+        self.write_json("diameter.json", config)
         self.write_json(".capture-02.meta.json", {
             "path": ref["path"], "sha256": ref["sha256"], "transport": "tcp",
             "start_utc": "2026-01-01T00:00:30Z", "end_utc": "2026-01-01T00:00:33Z", "kernel_drops": 0,
@@ -1272,9 +1272,9 @@ class F3ResultTests(unittest.TestCase):
         for line in (4,):
             results.event(str(self.run), {"case_id": "I-F1-09", "path": "opendsc.events.jsonl",
                                           "sha256": digest, "line": line})
-        config = json.loads((self.run / "peers.json").read_text())
+        config = json.loads((self.run / "diameter.json").read_text())
         config["peers"][0]["direction"] = "inbound"
-        self.write_json("peers.json", config)
+        self.write_json("diameter.json", config)
         evaluation = {"case_id": "I-F1-09", "started_at_utc": "2026-01-01T00:00:31Z",
                       "completed_at_utc": "2026-01-01T00:00:32Z",
                       "observation": {"source": "independent-mme", "original_connected_before": True,
@@ -1335,9 +1335,9 @@ class F3ResultTests(unittest.TestCase):
         self.write_json("result.json", result)
         results.event(str(self.run), {"case_id": "I-F1-10", "path": "opendsc.events.jsonl",
                                       "sha256": digest, "line": 4})
-        config = json.loads((self.run / "peers.json").read_text())
+        config = json.loads((self.run / "diameter.json").read_text())
         config["peers"][0]["direction"] = "inbound"
-        self.write_json("peers.json", config)
+        self.write_json("diameter.json", config)
         evaluation = {"case_id": "I-F1-10", "started_at_utc": "2026-01-01T00:00:31Z",
                       "completed_at_utc": "2026-01-01T00:00:36Z",
                       "observation": {"source": "independent-mme", "transport_closed": True,
@@ -1359,7 +1359,7 @@ class F3ResultTests(unittest.TestCase):
     def test_sctp_timeout_dispatch_uses_filtered_association_evidence(self):
         state = json.loads((self.run / "result.json").read_text())
         metadata = initialization_metadata(state)
-        config = json.loads((self.run / "peers.json").read_text())
+        config = json.loads((self.run / "diameter.json").read_text())
         for inbound in (True, False):
             with self.subTest(inbound=inbound):
                 suffix = "11111111" if inbound else "22222222"
@@ -1369,7 +1369,7 @@ class F3ResultTests(unittest.TestCase):
                 results.initialize(str(self.run), metadata)
                 config["peers"][0]["direction"] = "inbound"
                 config["peers"][1]["direction"] = "outbound"
-                self.write_json("peers.json", config)
+                self.write_json("diameter.json", config)
                 dsc, mme, hss = b"\xc0\x00\x02\x0a", b"\xc0\x00\x02\x14", b"\xc0\x00\x02\x1e"
                 client, server = (mme, dsc) if inbound else (dsc, hss)
                 client_port, server_port = (2001, 3868) if inbound else (3869, 2001)
@@ -1490,9 +1490,9 @@ class F3ResultTests(unittest.TestCase):
         for line in (4, 5):
             results.event(str(self.run), {"case_id": "I-F1-11", "path": "opendsc.events.jsonl",
                                           "sha256": digest, "line": line})
-        config = json.loads((self.run / "peers.json").read_text())
+        config = json.loads((self.run / "diameter.json").read_text())
         config["peers"][1]["direction"] = "outbound"
-        self.write_json("peers.json", config)
+        self.write_json("diameter.json", config)
         evaluation = {"case_id": "I-F1-11", "started_at_utc": "2026-01-01T00:00:31Z",
                       "completed_at_utc": "2026-01-01T00:00:36Z",
                       "observation": {"source": "independent-hss", "transport_closed": True,
@@ -1560,9 +1560,9 @@ class F3ResultTests(unittest.TestCase):
         for line in range(4, 8):
             results.event(str(self.run), {"case_id": case_id, "path": "opendsc.events.jsonl",
                                           "sha256": digest, "line": line})
-        config = json.loads((self.run / "peers.json").read_text())
+        config = json.loads((self.run / "diameter.json").read_text())
         config["peers"][1]["direction"] = "outbound"
-        self.write_json("peers.json", config)
+        self.write_json("diameter.json", config)
         evaluation = {"case_id": case_id, "started_at_utc": "2026-01-01T00:00:25Z",
                       "completed_at_utc": "2026-01-01T00:00:49Z",
                       "observation": {"source": "independent-mme-hss", "no_dwa_sent": True,
@@ -1646,9 +1646,9 @@ class F3ResultTests(unittest.TestCase):
         for line in range(4, 4 + len(events)):
             results.event(str(self.run), {"case_id": case_id, "path": "opendsc.events.jsonl",
                                           "sha256": digest, "line": line})
-        config = json.loads((self.run / "peers.json").read_text())
+        config = json.loads((self.run / "diameter.json").read_text())
         config["peers"][1]["direction"] = "outbound"
-        self.write_json("peers.json", config)
+        self.write_json("diameter.json", config)
         observation = ({"source": "independent-hss", "result_code": 2001, "peer_admitted": False,
                         "transport_closed": True, "host_matches": False, "realm_matches": True, "tc_ms": 30000}
                        if mismatch else
@@ -1739,9 +1739,9 @@ class F3ResultTests(unittest.TestCase):
         for line in (4, 5):
             results.event(str(self.run), {"case_id": case_id, "path": "opendsc.events.jsonl",
                                           "sha256": digest, "line": line})
-        config = json.loads((self.run / "peers.json").read_text())
+        config = json.loads((self.run / "diameter.json").read_text())
         config["peers"][1]["direction"] = "outbound"
-        self.write_json("peers.json", config)
+        self.write_json("diameter.json", config)
         evaluation = {"case_id": case_id, "started_at_utc": "2026-01-01T00:00:31Z",
                       "completed_at_utc": "2026-01-01T00:01:01Z",
                       "observation": {"source": "independent-hss", "transport_refused": True,
@@ -1820,10 +1820,10 @@ class F3ResultTests(unittest.TestCase):
         for line in range(4, 10):
             results.event(str(self.run), {"case_id": case_id, "path": "opendsc.events.jsonl",
                                           "sha256": digest, "line": line})
-        config = json.loads((self.run / "peers.json").read_text())
+        config = json.loads((self.run / "diameter.json").read_text())
         config["peers"][0]["direction"] = "inbound"
         config["peers"][1]["direction"] = "outbound"
-        self.write_json("peers.json", config)
+        self.write_json("diameter.json", config)
         evaluation = {"case_id": case_id, "started_at_utc": "2026-01-01T00:00:30Z",
                       "completed_at_utc": "2026-01-01T00:00:33Z",
                       "observation": {"source": "independent-mme-hss", "mme_disconnect_cause": 2,
@@ -1874,10 +1874,10 @@ class F3ResultTests(unittest.TestCase):
     def test_f4_case_binds_complete_capture_to_all_schemas_and_sanitized_events(self):
         fixture = interop_oracle_tests.StructuredLoggingOracleTests()
         fixture.setUp()
-        config = json.loads((self.run / "peers.json").read_text())
+        config = json.loads((self.run / "diameter.json").read_text())
         for peer in config["peers"]:
             peer["direction"] = "inbound" if peer["id"] == "external-mme" else "outbound"
-        self.write_json("peers.json", config)
+        self.write_json("diameter.json", config)
         case_id = "I-F4-01"
         results.record(str(self.run), {"case_id": case_id, "status": "blocked",
                                       "reason": "scenario_blocked"})
@@ -2197,13 +2197,13 @@ class F3ResultTests(unittest.TestCase):
                                       "realm_matches": realm_matches, "configured_direction": direction}}
         with self.assertRaises(ValueError):
             results.evaluate(str(self.run), evaluation)
-        peers = json.loads((self.run / "peers.json").read_text())
+        peers = json.loads((self.run / "diameter.json").read_text())
         peers["peers"][0]["direction"] = direction
-        self.write_json("peers.json", peers)
+        self.write_json("diameter.json", peers)
         self.evaluate(evaluation)
         self.assertEqual(json.loads((self.run / "result.json").read_text())["scenarios"][1]["status"], "passed")
         peers["peers"][0]["direction"] = "outbound" if direction == "inbound" else "inbound"
-        self.write_json("peers.json", peers)
+        self.write_json("diameter.json", peers)
         results.record(str(self.run), {"case_id": "I-F1-09", "status": "blocked",
                                        "reason": "scenario_blocked"})
         snapshot = self.run / (".peers-" + case_id + ".json")
@@ -2282,11 +2282,11 @@ class F3ResultTests(unittest.TestCase):
             })
         evaluation = dict(self.evaluation, case_id=case_id)
         if direct:
-            config = json.loads((self.run / "peers.json").read_text())
+            config = json.loads((self.run / "diameter.json").read_text())
             config["routes"] = [{"realm": "example.test", "application_id": 16777251, "action": "relay",
                                  "failover": {"on_timeout": False, "result_codes": []},
                                  "peers": [{"peer_id": "external-hss"}, {"peer_id": "external-hss-alt"}]}]
-            self.write_json("peers.json", config)
+            self.write_json("diameter.json", config)
             evaluation["observation"] = {"relay": self.evaluation["observation"],
                                          "destination_host_is_primary": True,
                                          "destination_realm_matches": True}
@@ -2375,10 +2375,10 @@ class F3ResultTests(unittest.TestCase):
                        "identities_match": True, "capabilities_match": True,
                        "host_ip_matches_local_bind": True}
         evaluation = self.lifecycle_evaluation("I-F1-22", 257, events, observation)
-        config = json.loads((self.run / "peers.json").read_text())
+        config = json.loads((self.run / "diameter.json").read_text())
         config["peers"][1]["direction"] = "outbound"
         config["peers"][1]["port"] = 2001
-        self.write_json("peers.json", config)
+        self.write_json("diameter.json", config)
         self.evaluate(evaluation)
         result = json.loads((self.run / "result.json").read_text())
         self.assertEqual(result["scenarios"][1]["status"], "passed")
@@ -2471,10 +2471,10 @@ class F3ResultTests(unittest.TestCase):
         evaluation = {"case_id": "I-E2E-01", "started_at_utc": "2026-01-01T00:00:30Z",
                       "completed_at_utc": "2026-01-01T00:00:39Z",
                       "observation": fixture.observation}
-        config = json.loads((self.run / "peers.json").read_text())
+        config = json.loads((self.run / "diameter.json").read_text())
         for peer in config["peers"]:
             peer["direction"] = "inbound"
-        self.write_json("peers.json", config)
+        self.write_json("diameter.json", config)
         with self.assertRaises((ValueError, OSError)):
             self.evaluate(evaluation)
         self.write_json(".capture-02.meta.json", {

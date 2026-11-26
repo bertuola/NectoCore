@@ -145,7 +145,7 @@ update_topology_application(#{<<"topology_hiding">> := Topology} = Document, Upd
     }.
 
 file_and_api_share_validation_test() ->
-    opendsc_config_test_support:with_fixture("/tmp", fun(#{peers_file := Path}) ->
+    opendsc_config_test_support:with_fixture("/tmp", fun(#{diameter_file := Path}) ->
         Peer = schema1_peer(<<"in">>, <<"inbound">>),
         Document = schema1_document([Peer]),
         Context = schema1_context(),
@@ -456,12 +456,101 @@ peer_diameter_identity_keys_round_trip_and_reject_legacy_test() ->
     ).
 
 shipped_peer_file_uses_current_schema_test() ->
-    {ok, Bytes} = file:read_file("config/peers.json"),
+    {ok, Bytes} = file:read_file("config/diameter.json"),
     Document = json:decode(Bytes),
     ?assertMatch(
         {ok, #{schema_version := 1}, #{source_schema := 1, migrated := false}},
         opendsc_config_schema:decode(Document, context())
     ).
+
+diameter_global_is_validated_and_binds_the_primary_identity_test() ->
+    Global = global_document(),
+    Document = (schema1_document([]))#{<<"global">> => Global},
+    {ok, #{global := Settings}, _} =
+        opendsc_config_schema:decode(Document, schema1_context()),
+    ?assertEqual(<<"dra.example.net">>, maps:get(origin_host, Settings)),
+    ?assertEqual({127, 0, 0, 1}, maps:get(listen_address, Settings)),
+    lists:foreach(
+        fun(Invalid) ->
+            ?assertMatch(
+                {error, _},
+                opendsc_config_schema:decode(
+                    Document#{<<"global">> => Invalid}, schema1_context()
+                )
+            )
+        end,
+        [
+            null,
+            maps:remove(<<"origin_host">>, Global),
+            Global#{<<"unknown">> => true},
+            Global#{<<"tw_ms">> => 5999},
+            Global#{<<"listen_port">> => 0},
+            Global#{<<"listen_address">> => <<"invalid">>}
+        ]
+    ).
+
+diameter_timer_profiles_share_global_boundaries_test() ->
+    Global = global_document(),
+    Base = (schema1_document([]))#{<<"global">> => Global},
+    lists:foreach(
+        fun({Field, Minimum}) ->
+            lists:foreach(
+                fun(Value) ->
+                    GlobalResult = opendsc_config_schema:decode(
+                        Base#{<<"global">> => Global#{Field => Value}}, schema1_context()
+                    ),
+                    ProfileResult = opendsc_config_schema:decode(
+                        Base#{<<"diameter_timer_sets">> => #{<<"timers">> => #{Field => Value}}},
+                        schema1_context()
+                    ),
+                    case is_integer(Value) andalso Value >= Minimum of
+                        true ->
+                            ?assertMatch({ok, _, _}, GlobalResult),
+                            ?assertMatch({ok, _, _}, ProfileResult);
+                        false ->
+                            ?assertMatch({error, _}, GlobalResult),
+                            ?assertMatch({error, _}, ProfileResult)
+                    end
+                end,
+                [Minimum - 1, Minimum, 16#FFFFFFFF, 16#100000000, 1.0, null, <<"1">>]
+            )
+        end,
+        [
+            {<<"tc_ms">>, 1},
+            {<<"tw_ms">>, 6000},
+            {<<"capx_timeout_ms">>, 1},
+            {<<"dpa_timeout_ms">>, 1}
+        ]
+    ).
+
+diameter_global_is_authoritative_over_application_environment_test() ->
+    opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
+        Environment = maps:without(
+            opendsc_config_schema:global_settings(), bootstrap(Fixture)
+        ),
+        ?assertMatch({ok, _}, opendsc_config_schema:bootstrap_files(Environment)),
+        ?assertMatch(
+            {error, #{reason := moved_to_global}},
+            opendsc_config_schema:bootstrap_files(Environment#{tc_ms => 30000})
+        ),
+        {ok, Settings} =
+            opendsc_config_schema:bootstrap_global(Environment, global_document()),
+        ?assertEqual(<<"dra.example.net">>, maps:get(origin_host, Settings))
+    end).
+
+global_document() ->
+    #{
+        <<"origin_host">> => <<"dra.example.net">>,
+        <<"origin_realm">> => <<"example.net">>,
+        <<"listen_address">> => <<"127.0.0.1">>,
+        <<"listen_port">> => 3868,
+        <<"sctp_listeners">> => [],
+        <<"vendor_id">> => 10415,
+        <<"tc_ms">> => 30000,
+        <<"tw_ms">> => 30000,
+        <<"capx_timeout_ms">> => 5000,
+        <<"dpa_timeout_ms">> => 2000
+    }.
 
 f12_dictionary_names_and_numeric_scope_test() ->
     Partner = named_partner(),
@@ -1899,8 +1988,8 @@ cold_mixed_change_is_not_silently_discarded_test() ->
             ?assert(lists:any(fun(#{reason := Reason}) -> Reason =:= restart_required end, Reasons))
         end,
         [
-            {<<"origin_host">>, <<"changed.example.net">>},
-            {<<"listen_address">>, <<"127.0.0.2">>},
+            {<<"listen_device">>, <<"loopback">>},
+            {<<"drain_timeout_ms">>, 5000},
             {<<"tcp_listeners">>, []},
             {<<"config_state_dir">>, <<"/synthetic/private/state">>}
         ]
@@ -2008,6 +2097,16 @@ unchanged_peer_preserves_revision_and_edits_get_fresh_revision_test() ->
         ?assertNotEqual(
             FirstRevision, maps:get(<<"in">>, maps:get(peer_revisions, RestoredDefinition))
         )
+    end).
+
+bootstrap_requires_diameter_file_setting_test() ->
+    opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
+        Base = maps:remove(diameter_file, bootstrap(Fixture)),
+        Path = maps:get(diameter_file, Fixture),
+        ?assertMatch({error, _}, opendsc_config:bootstrap(Base)),
+        ?assertMatch({error, _}, opendsc_config:bootstrap(Base#{peers_file => Path})),
+        {ok, Valid} = opendsc_config:bootstrap(Base#{diameter_file => Path}),
+        ?assertEqual(unicode:characters_to_binary(Path), maps:get(diameter_file, Valid))
     end).
 
 bootstrap_state_history_retry_and_catalogue_test() ->
@@ -2717,7 +2816,7 @@ schema1_endpoint_trials(Seed, Count) ->
     Outbound = schema1_peer(<<"out">>, <<"outbound">>),
     Base = schema1_document([Inbound, Outbound]),
     assert_schema1_valid(Base),
-    opendsc_config_test_support:with_fixture("/tmp", fun(#{peers_file := Path}) ->
+    opendsc_config_test_support:with_fixture("/tmp", fun(#{diameter_file := Path}) ->
         schema1_endpoint_trials(Count, rand:seed_s(exsplus, {Seed, 17, 29}), Seed, 1, Path)
     end).
 
@@ -2790,7 +2889,7 @@ assert_schema1_valid(Document) ->
         {ok, #{schema_version := 1}, _},
         opendsc_config_schema:decode(json:encode(Document), Context#{source => runtime})
     ),
-    opendsc_config_test_support:with_fixture("/tmp", fun(#{peers_file := Path}) ->
+    opendsc_config_test_support:with_fixture("/tmp", fun(#{diameter_file := Path}) ->
         ok = file:write_file(Path, json:encode(Document)),
         ?assertMatch({ok, #{schema_version := 1}, _}, opendsc_config_schema:read(Path, Context))
     end).
@@ -2798,7 +2897,7 @@ assert_schema1_valid(Document) ->
 assert_schema1_invalid(Document) ->
     Context = schema1_context(),
     ?assertMatch({error, _}, opendsc_config_schema:decode(Document, Context#{source => runtime})),
-    opendsc_config_test_support:with_fixture("/tmp", fun(#{peers_file := Path}) ->
+    opendsc_config_test_support:with_fixture("/tmp", fun(#{diameter_file := Path}) ->
         ok = file:write_file(Path, json:encode(Document)),
         ?assertMatch({error, _}, opendsc_config_schema:read(Path, Context))
     end).
@@ -2816,12 +2915,12 @@ context() ->
         primary_identity => <<"opendsc.example.net">>,
         source => seed
     }.
-bootstrap(#{config_state_dir := State, peers_file := Primary}) ->
+bootstrap(#{config_state_dir := State, diameter_file := Primary}) ->
     #{
         origin_host => <<"opendsc.example.net">>,
         origin_realm => <<"example.net">>,
         listen_address => <<"127.0.0.1">>,
-        peers_file => Primary,
+        diameter_file => Primary,
         config_state_dir => State,
         capture_directory => <<"/tmp/opendsc-captures">>,
         capture_storage_quota_bytes => 1073741824

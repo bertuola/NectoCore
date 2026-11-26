@@ -167,8 +167,8 @@
 -    ok = logger:add_handler(opendsc_unit_capture,opendsc_capture_handler,
 -                             #{level => all,config => #{owner => self()}}),
 -    Events = [{<<"config.bootstrap_invalid">>,error},
--              {<<"config.peers_file_invalid">>,error},
--              {<<"config.peers_file_read_failed">>,error},
+-              {<<"config.diameter_file_invalid">>,error},
+-              {<<"config.diameter_file_read_failed">>,error},
 -              {<<"diameter.integration.error">>,error},
 -              {<<"diameter.peer.connect_failed">>,warning},
 -              {<<"diameter.peer.capx_timeout">>,warning},
@@ -178,7 +178,7 @@
 -              {<<"diameter.request.rejected">>,warning},
 -              {<<"diameter.request.invalid">>,warning},
 -              {<<"config.peer_invalid">>,warning},
--              {<<"config.peers_file_missing">>,warning},
+-              {<<"config.diameter_file_missing">>,warning},
 -              {<<"diameter.peer.connecting">>,info},
 -              {<<"diameter.peer.up">>,info},
 -              {<<"diameter.peer.dpr_sent">>,info},
@@ -193,8 +193,8 @@
 +    ),
 +    Events = [
 +        {<<"config.bootstrap_invalid">>, error},
-+        {<<"config.peers_file_invalid">>, error},
-+        {<<"config.peers_file_read_failed">>, error},
++        {<<"config.diameter_file_invalid">>, error},
++        {<<"config.diameter_file_read_failed">>, error},
 +        {<<"diameter.integration.error">>, error},
 +        {<<"diameter.peer.connect_failed">>, warning},
 +        {<<"diameter.peer.capx_timeout">>, warning},
@@ -204,7 +204,7 @@
 +        {<<"diameter.request.rejected">>, warning},
 +        {<<"diameter.request.invalid">>, warning},
 +        {<<"config.peer_invalid">>, warning},
-+        {<<"config.peers_file_missing">>, warning},
++        {<<"config.diameter_file_missing">>, warning},
 +        {<<"diameter.peer.connecting">>, info},
 +        {<<"diameter.peer.up">>, info},
 +        {<<"diameter.peer.dpr_sent">>, info},
@@ -281,7 +281,7 @@
 -               delay_min_ms => 4000,delay_max_ms => 8000,scheduling_anchor => null,
 -               observed_at_ms => -100,
 -               deadline_ms => 2000,disconnect_cause => 2,command_code => 316,
--               application_id => 16777251,result_code => 3002,path => <<"peers.json">>,
+-               application_id => 16777251,result_code => 3002,path => <<"diameter.json">>,
 -               loaded => 1,skipped => 2,index => 3,field => <<"extra">>,setting => tw_ms},
 -    Event = opendsc_log:event(<<"diameter.peer.down">>,Fields),
 -    ?assertEqual(Fields,maps:with(maps:keys(Fields),Event)),
@@ -293,7 +293,7 @@
 -    ?assertEqual(<<"::1">>,maps:get(<<"local_address">>,Json)),
 -    ?assertEqual(<<"127.0.0.1">>,maps:get(<<"remote_address">>,Json)),
 -    ?assertEqual(42,maps:get(<<"timestamp">>,Json)),
--    Empty = opendsc_log:event(<<"config.peers_file_missing">>,#{}),
+-    Empty = opendsc_log:event(<<"config.diameter_file_missing">>,#{}),
 -    lists:foreach(fun(K) -> ?assertEqual(null,maps:get(K,Empty)) end,
 -                  maps:keys(maps:with([peer_id,peer_origin_host,peer_origin_realm,
 -                       identity_source,configured_origin_host,configured_origin_realm,
@@ -333,7 +333,7 @@
 +        command_code => 316,
 +        application_id => 16777251,
 +        result_code => 3002,
-+        path => <<"peers.json">>,
++        path => <<"diameter.json">>,
 +        loaded => 1,
 +        skipped => 2,
 +        index => 3,
@@ -355,7 +355,7 @@
 +    ?assertEqual(<<"::1">>, maps:get(<<"local_address">>, Json)),
 +    ?assertEqual(<<"127.0.0.1">>, maps:get(<<"remote_address">>, Json)),
 +    ?assertEqual(42, maps:get(<<"timestamp">>, Json)),
-+    Empty = opendsc_log:event(<<"config.peers_file_missing">>, #{}),
++    Empty = opendsc_log:event(<<"config.diameter_file_missing">>, #{}),
 +    lists:foreach(
 +        fun(K) -> ?assertEqual(null, maps:get(K, Empty)) end,
 +        maps:keys(
@@ -616,7 +616,7 @@
      ok = logger:remove_handler(opendsc_ct_capture).
  start_missing(Config) ->
 -    setup(Config,[]),
--    ok = application:set_env(opendsc,peers_file,
+-    ok = application:set_env(opendsc,diameter_file,
 -                             filename:join(?config(priv_dir,Config),"missing.json")),
 -    ?assertEqual(ok,opendsc:start()),
 -    ?assertEqual(ok,opendsc:start()),
@@ -632,7 +632,7 @@
 +    setup(Config, []),
 +    ok = application:set_env(
 +        opendsc,
-+        peers_file,
++        diameter_file,
 +        filename:join(?config(priv_dir, Config), "missing.json")
 +    ),
 +    ?assertEqual(ok, opendsc:start()),
@@ -651,9 +651,9 @@
 +        ?assertEqual(3010, diameter_gen_base_rfc6733:'#get-'('Result-Code', CEA)),
 +        ?assertEqual({error, closed}, gen_tcp:recv(S, 0, 1000)),
          Logs = collect_logs([]),
--        ?assertEqual(1,length([L || #{<<"event">> := <<"config.peers_file_missing">>} = L <- Logs])),
+-        ?assertEqual(1,length([L || #{<<"event">> := <<"config.diameter_file_missing">>} = L <- Logs])),
 +        ?assertEqual(
-+            1, length([L || #{<<"event">> := <<"config.peers_file_missing">>} = L <- Logs])
++            1, length([L || #{<<"event">> := <<"config.diameter_file_missing">>} = L <- Logs])
 +        ),
          ?assertEqual([], [L || #{<<"event">> := <<"diameter.peer.up">>} = L <- Logs])
 -    after gen_tcp:close(S) end,
@@ -713,15 +713,15 @@
      end.
  configuration_files(Config) ->
 -    setup(Config,[]),
--    {ok,File} = application:get_env(opendsc,peers_file),
+-    {ok,File} = application:get_env(opendsc,diameter_file),
 -    lists:foreach(fun(Bin) ->
 -        ok = file:write_file(File,Bin),
 -        ?assertMatch({error,_},opendsc:start())
 -    end,[<<"{">>,<<"[]">>,<<"{}">>,<<"{\"peers\":true}">>]),
--    ok = application:set_env(opendsc,peers_file,?config(priv_dir,Config)),
+-    ok = application:set_env(opendsc,diameter_file,?config(priv_dir,Config)),
 -    ?assertMatch({error,_},opendsc:start()).
 +    setup(Config, []),
-+    {ok, File} = application:get_env(opendsc, peers_file),
++    {ok, File} = application:get_env(opendsc, diameter_file),
 +    lists:foreach(
 +        fun(Bin) ->
 +            ok = file:write_file(File, Bin),
@@ -729,7 +729,7 @@
 +        end,
 +        [<<"{">>, <<"[]">>, <<"{}">>, <<"{\"peers\":true}">>]
 +    ),
-+    ok = application:set_env(opendsc, peers_file, ?config(priv_dir, Config)),
++    ok = application:set_env(opendsc, diameter_file, ?config(priv_dir, Config)),
 +    ?assertMatch({error, _}, opendsc:start()).
  unreachable_outbound(Config) ->
 -    {Address,Family} = endpoint(Config),
@@ -2584,7 +2584,7 @@
 +    setup(Config, [Invalid, peer(<<"in.example.net">>, Config)]),
      ok = opendsc:start(),
 -    {ok,Port} = application:get_env(opendsc,listen_port),
--    {ok,File} = application:get_env(opendsc,peers_file),
+-    {ok,File} = application:get_env(opendsc,diameter_file),
 -    try
 -        InvalidLog = wait_event(<<"config.peer_invalid">>,
 -                               erlang:monotonic_time(millisecond)+1000),
@@ -2600,7 +2600,7 @@
 -        ok = file:write_file(File,<<"{\"peers\":[]}">>),
 -        S = connect(Port,<<"in.example.net">>),
 +    {ok, Port} = application:get_env(opendsc, listen_port),
-+    {ok, File} = application:get_env(opendsc, peers_file),
++    {ok, File} = application:get_env(opendsc, diameter_file),
 +    try
 +        InvalidLog = wait_event(
 +            <<"config.peer_invalid">>,
@@ -2979,12 +2979,12 @@
 -setup(Config,Peers) ->
 +setup(Config, Peers) ->
      _ = application:load(opendsc),
--    File = filename:join(?config(priv_dir,Config),"peers.json"),
+-    File = filename:join(?config(priv_dir,Config),"diameter.json"),
 -    ok = file:write_file(File,json:encode(#{<<"peers">> => Peers})),
 -    {Address,Family} = endpoint(Config),
 -    {ok,L} = gen_tcp:listen(0,[Family,{ip,Address},{active,false}]),
 -    {ok,{_,Port}} = inet:sockname(L),
-+    File = filename:join(?config(priv_dir, Config), "peers.json"),
++    File = filename:join(?config(priv_dir, Config), "diameter.json"),
 +    ok = file:write_file(File, json:encode(#{<<"peers">> => Peers})),
 +    {Address, Family} = endpoint(Config),
 +    {ok, L} = gen_tcp:listen(0, [Family, {ip, Address}, {active, false}]),
@@ -2992,7 +2992,7 @@
      ok = gen_tcp:close(L),
 -    lists:foreach(fun({K,V}) -> ok = application:set_env(opendsc,K,V) end,
 -      [{origin_host,<<"opendsc.example.net">>},{origin_realm,<<"example.net">>},
--       {listen_address,list_to_binary(inet:ntoa(Address))},{listen_port,Port},{peers_file,File},
+-       {listen_address,list_to_binary(inet:ntoa(Address))},{listen_port,Port},{diameter_file,File},
 -       {vendor_id,10415},{tw_ms,6000},{tc_ms,proplists:get_value(tc_ms,Config,1000)},
 -       {capx_timeout_ms,1000},{dpa_timeout_ms,200}]).
 +    lists:foreach(
@@ -3002,7 +3002,7 @@
 +            {origin_realm, <<"example.net">>},
 +            {listen_address, list_to_binary(inet:ntoa(Address))},
 +            {listen_port, Port},
-+            {peers_file, File},
++            {diameter_file, File},
 +            {vendor_id, 10415},
 +            {tw_ms, 6000},
 +            {tc_ms, proplists:get_value(tc_ms, Config, 1000)},
@@ -3025,7 +3025,7 @@
 -      end, [{listen_port,0}, {vendor_id,-1}, {tc_ms,0}, {tw_ms,5999},
 -            {capx_timeout_ms,false}, {dpa_timeout_ms,0},
 -            {listen_address,<<"localhost">>}, {origin_host,<<>>},
--            {origin_realm,123}, {origin_host,<<"node.example.net\n">>}, {peers_file,<<>>}]).
+-            {origin_realm,123}, {origin_host,<<"node.example.net\n">>}, {diameter_file,<<>>}]).
 +    ?assertEqual({127, 0, 0, 1}, maps:get(listen_address, C)),
 +    lists:foreach(
 +        fun({K, V}) ->
@@ -3045,7 +3045,7 @@
 +            {origin_host, <<>>},
 +            {origin_realm, 123},
 +            {origin_host, <<"node.example.net\n">>},
-+            {peers_file, <<>>}
++            {diameter_file, <<>>}
 +        ]
 +    ).
  
@@ -3123,14 +3123,14 @@
  
  file_policy_test() ->
 -    lists:foreach(fun(Bin) ->
--        ?assertMatch({error, #{event := <<"config.peers_file_invalid">>}},
+-        ?assertMatch({error, #{event := <<"config.diameter_file_invalid">>}},
 -                     opendsc_config:decode(Bin))
 -    end, [<<"{">>, <<"[]">>, <<"{}">>, <<"{\"peers\":false}">>]),
 -    ?assertEqual({ok,[],[]}, opendsc_config:decode(<<"{\"peers\":[],\"extra\":true}">>)),
 +    lists:foreach(
 +        fun(Bin) ->
 +            ?assertMatch(
-+                {error, #{event := <<"config.peers_file_invalid">>}},
++                {error, #{event := <<"config.diameter_file_invalid">>}},
 +                opendsc_config:decode(Bin)
 +            )
 +        end,
@@ -3138,16 +3138,16 @@
 +    ),
 +    ?assertEqual({ok, [], []}, opendsc_config:decode(<<"{\"peers\":[],\"extra\":true}">>)),
      Missing = filename:join([test_dir(), "missing.json"]),
--    ?assertMatch({ok,[],[#{event := <<"config.peers_file_missing">>}]},
+-    ?assertMatch({ok,[],[#{event := <<"config.diameter_file_missing">>}]},
 -                 opendsc_config:read_peers(Missing)),
--    ?assertMatch({error,#{event := <<"config.peers_file_read_failed">>}},
+-    ?assertMatch({error,#{event := <<"config.diameter_file_read_failed">>}},
 -                 opendsc_config:read_peers(test_dir())).
 +    ?assertMatch(
-+        {ok, [], [#{event := <<"config.peers_file_missing">>}]},
++        {ok, [], [#{event := <<"config.diameter_file_missing">>}]},
 +        opendsc_config:read_peers(Missing)
 +    ),
 +    ?assertMatch(
-+        {error, #{event := <<"config.peers_file_read_failed">>}},
++        {error, #{event := <<"config.diameter_file_read_failed">>}},
 +        opendsc_config:read_peers(test_dir())
 +    ).
  
@@ -3197,7 +3197,7 @@
 -    lists:foreach(fun(K) ->
 -        ?assertMatch({error,#{setting := K,reason := missing_field}},
 -                     opendsc_config:bootstrap(maps:remove(K,base())))
--    end,[origin_host,origin_realm,listen_address,peers_file]),
+-    end,[origin_host,origin_realm,listen_address,diameter_file]),
 -    lists:foreach(fun(K) ->
 -        lists:foreach(fun(V) ->
 -            ?assertMatch({error,#{setting := K}},
@@ -3208,10 +3208,10 @@
 -        ?assertMatch({error,#{setting := K}},
 -                     opendsc_config:bootstrap((base())#{K => V}))
 -    end,[{listen_port,65536},{vendor_id,16#100000000},
--         {peers_file,[invalid_atom]},{peers_file,<<0>>}]),
+-         {diameter_file,[invalid_atom]},{diameter_file,<<0>>}]),
 -    {ok,Max} = opendsc_config:bootstrap((base())#{listen_address => <<"::1">>,
 -                            listen_port => 65535,vendor_id => 16#FFFFFFFF,
--                            tw_ms => 6000,peers_file => "peers.json"}),
+-                            tw_ms => 6000,diameter_file => "diameter.json"}),
 -    ?assertEqual({0,0,0,0,0,0,0,1},maps:get(listen_address,Max)).
 +    {ok, C} = opendsc_config:bootstrap(base()),
 +    ?assertEqual(
@@ -3242,7 +3242,7 @@
 +                opendsc_config:bootstrap(maps:remove(K, base()))
 +            )
 +        end,
-+        [origin_host, origin_realm, listen_address, peers_file]
++        [origin_host, origin_realm, listen_address, diameter_file]
 +    ),
 +    lists:foreach(
 +        fun(K) ->
@@ -3268,8 +3268,8 @@
 +        [
 +            {listen_port, 65536},
 +            {vendor_id, 16#100000000},
-+            {peers_file, [invalid_atom]},
-+            {peers_file, <<0>>}
++            {diameter_file, [invalid_atom]},
++            {diameter_file, <<0>>}
 +        ]
 +    ),
 +    {ok, Max} = opendsc_config:bootstrap((base())#{
@@ -3277,7 +3277,7 @@
 +        listen_port => 65535,
 +        vendor_id => 16#FFFFFFFF,
 +        tw_ms => 6000,
-+        peers_file => "peers.json"
++        diameter_file => "diameter.json"
 +    }),
 +    ?assertEqual({0, 0, 0, 0, 0, 0, 0, 1}, maps:get(listen_address, Max)).
  
@@ -3411,7 +3411,7 @@
 -    after ok = file:delete(File) end.
 -
 -base() -> #{origin_host => <<"opendsc.example.net">>, origin_realm => <<"example.net">>,
--            listen_address => <<"127.0.0.1">>, peers_file => <<"peers.json">>}.
+-            listen_address => <<"127.0.0.1">>, diameter_file => <<"diameter.json">>}.
 -peer() -> #{<<"id">> => <<"in">>, <<"origin_host">> => <<"in.example.net">>,
 -            <<"origin_realm">> => <<"example.net">>, <<"direction">> => <<"inbound">>,
 -            <<"address">> => <<"127.0.0.1">>}.
@@ -3437,7 +3437,7 @@
 +        origin_host => <<"opendsc.example.net">>,
 +        origin_realm => <<"example.net">>,
 +        listen_address => <<"127.0.0.1">>,
-+        peers_file => <<"peers.json">>
++        diameter_file => <<"diameter.json">>
 +    }.
 +peer() ->
 +    #{
@@ -4975,7 +4975,7 @@
 -    after 1000 -> ct:fail(no_cleanup_observation) end.
 -
 -restart(C,Address,Family) ->
--    File = filename:join(?config(priv_dir,C),"restart-peers.json"),
+-    File = filename:join(?config(priv_dir,C),"restart-diameter.json"),
 -    Peer = #{<<"id">> => <<"in">>,<<"origin_host">> => <<"in.example.net">>,
 -             <<"origin_realm">> => <<"example.net">>,<<"direction">> => <<"inbound">>,
 -             <<"address">> => list_to_binary(inet:ntoa(Address))},
@@ -4985,7 +4985,7 @@
 +    end.
 +
 +restart(C, Address, Family) ->
-+    File = filename:join(?config(priv_dir, C), "restart-peers.json"),
++    File = filename:join(?config(priv_dir, C), "restart-diameter.json"),
 +    Peer = #{
 +        <<"id">> => <<"in">>,
 +        <<"origin_host">> => <<"in.example.net">>,
@@ -5004,7 +5004,7 @@
 -    lists:foreach(fun({K,V}) -> ok = application:set_env(opendsc,K,V) end,[
 -        {origin_host,<<"opendsc.example.net">>},{origin_realm,<<"example.net">>},
 -        {listen_address,list_to_binary(inet:ntoa(Address))},{listen_port,Port},
--        {peers_file,File},{tc_ms,1000},{tw_ms,6000},{capx_timeout_ms,1000},
+-        {diameter_file,File},{tc_ms,1000},{tw_ms,6000},{capx_timeout_ms,1000},
 -        {dpa_timeout_ms,200}]),
 +    Port = free_port(Address, Family),
 +    ok = file:write_file(File, json:encode(#{<<"peers">> => [Peer]})),
@@ -5013,7 +5013,7 @@
 +        {origin_realm, <<"example.net">>},
 +        {listen_address, list_to_binary(inet:ntoa(Address))},
 +        {listen_port, Port},
-+        {peers_file, File},
++        {diameter_file, File},
 +        {tc_ms, 1000},
 +        {tw_ms, 6000},
 +        {capx_timeout_ms, 1000},

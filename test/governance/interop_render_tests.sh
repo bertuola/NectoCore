@@ -8,9 +8,9 @@ mkdir -p interop-evidence
 tmp="$(mktemp -d "$root/interop-evidence/render-test.XXXXXXXX")"
 cleanup() {
     rm -f -- "$tmp/config" "$tmp/bad-config" \
-        "$tmp/tcp/peers.json" "$tmp/tcp/sys.config" \
-        "$tmp/sctp/peers.json" "$tmp/sctp/sys.config" \
-        "$tmp/mh-config" "$tmp/mh/peers.json" "$tmp/mh/sys.config" \
+        "$tmp/tcp/diameter.json" "$tmp/tcp/sys.config" \
+        "$tmp/sctp/diameter.json" "$tmp/sctp/sys.config" \
+        "$tmp/mh-config" "$tmp/mh/diameter.json" "$tmp/mh/sys.config" \
         "$tmp/mh/peers-mme-outbound.json" "$tmp/mh/sys-mme-outbound.config" \
         "$tmp/mh/peers-hss-outbound.json" "$tmp/mh/sys-hss-outbound.config" \
         "$tmp/tcp/peers-mme-outbound.json" "$tmp/tcp/sys-mme-outbound.config" \
@@ -59,18 +59,19 @@ export INTEROP_ENV="$tmp/config"
 for transport in tcp sctp; do
     sed "s/^TRANSPORT=.*/TRANSPORT=$transport/" "$tmp/config" >"$tmp/bad-config"
     INTEROP_ENV="$tmp/bad-config" bash scripts/interop/render-config.sh "$tmp/$transport"
-    [[ "$(stat -c '%a' "$tmp/$transport/peers.json")" == 600 ]]
+    [[ "$(stat -c '%a' "$tmp/$transport/diameter.json")" == 600 ]]
     [[ "$(stat -c '%a' "$tmp/$transport/sys.config")" == 600 ]]
     [[ "$(stat -c '%a' "$tmp/$transport/state")" == 700 ]]
     erl -noshell -pa _build/default/lib/opendsc/ebin -eval '
         [Dir, Transport] = init:get_plain_arguments(),
         {ok, [Settings]} = file:consult(filename:join(Dir, "sys.config")),
         Bootstrap = maps:from_list(proplists:get_value(opendsc, Settings)),
-        {ok, Validated} = opendsc_config_schema:bootstrap(Bootstrap),
+        {ok, Data} = file:read_file(filename:join(Dir, "diameter.json")),
+        Global = maps:get(<<"global">>, json:decode(Data)),
+        {ok, Validated} = opendsc_config_schema:bootstrap_global(Bootstrap, Global),
         Context = (maps:with([listener_catalogue, legacy_inbound_listener_map], Validated))#{
             source => seed
         },
-        {ok, Data} = file:read_file(filename:join(Dir, "peers.json")),
         #{<<"schema_version">> := 4, <<"backends">> := []} = json:decode(Data),
         ok = opendsc_config_store:verify(json:decode(Data), seed),
         {ok, Doc, _} = opendsc_config_schema:decode(Data, Context),
@@ -134,14 +135,16 @@ for direction in inbound mme-outbound hss-outbound; do
         [Dir, Direction] = init:get_plain_arguments(),
         Suffix = case Direction of "inbound" -> ""; _ -> "-" ++ Direction end,
         {ok, [Settings]} = file:consult(filename:join(Dir, "sys" ++ Suffix ++ ".config")),
-        {ok, Bootstrap} = opendsc_config_schema:bootstrap(
-            maps:from_list(proplists:get_value(opendsc, Settings))),
+        Name = case Direction of "inbound" -> "diameter.json"; _ -> "peers" ++ Suffix ++ ".json" end,
+        {ok, Raw} = file:read_file(filename:join(Dir, Name)),
+        {ok, Bootstrap} = opendsc_config_schema:bootstrap_global(
+            maps:from_list(proplists:get_value(opendsc, Settings)),
+            maps:get(<<"global">>, json:decode(Raw))),
         Catalogue = maps:get(listener_catalogue, Bootstrap),
         [[{192,0,2,10}, {198,51,100,10}], [{192,0,2,10}, {198,51,100,10}],
          [{192,0,2,10}, {198,51,100,10}]] =
             [maps:get(addresses, maps:get(Id, Catalogue)) ||
              Id <- [<<"sctp-mme">>, <<"sctp-hss">>, <<"sctp-hss-alt">>]],
-        {ok, Raw} = file:read_file(filename:join(Dir, "peers" ++ Suffix ++ ".json")),
         {ok, #{peers := Peers}, _} = opendsc_config_schema:decode(
             Raw, (maps:with([listener_catalogue, legacy_inbound_listener_map], Bootstrap))#{
                 source => seed}),
@@ -165,7 +168,8 @@ for direction in mme-outbound hss-outbound; do
         Bootstrap = maps:from_list(proplists:get_value(opendsc, Settings)),
         {ok, Data} = file:read_file(filename:join(Dir, Name)),
         Context = (maps:with([listener_catalogue, legacy_inbound_listener_map],
-            case opendsc_config_schema:bootstrap(Bootstrap) of
+            case opendsc_config_schema:bootstrap_global(
+                Bootstrap, maps:get(<<"global">>, json:decode(Data))) of
                 {ok, Validated} -> Validated;
                 {error, Reason} -> error(Reason)
             end))#{source => seed},

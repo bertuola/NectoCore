@@ -1,13 +1,3 @@
-<!--
-Sync Impact Report
-Version: 6.0.0 → 7.0.0
-Modified principles: XV. Security by Default (management authentication made optional),
-XXI. Audit (anonymous viewer reads)
-Added sections: none
-Removed sections: none
-Follow-up: none; docs/deployment.md, docs/configuration.md and
-docs/security/threat-model.md updated with spec 030.
--->
 # OpenDSC Constitution
 
 ## Purpose and Roles
@@ -104,7 +94,22 @@ F10. Until then (F1 to F9), operational data is read once at start-up from the J
 invalid entries are skipped and logged, a missing file starts the node with no peers and a
 warning, and the file carries no schema version. The first supported F10 release starts
 from a freshly provisioned, explicitly versioned schema 1; it rejects unversioned inputs
-and does not migrate pre-release configurations. No YAML.
+and does not migrate pre-release configurations except for the narrowly scoped offline
+Diameter-global preparation below. No YAML.
+
+An operator MAY explicitly prepare a migration of verified schema-1 configuration that
+lacks the F10 Diameter `global` object, solely to add operator-supplied JSON globals and
+update the associated bootstrap references in a new private configuration tree. The
+source node MUST be stopped. The command MUST reject unversioned or unsupported schemas,
+MUST NOT infer globals from legacy bootstrap values, and MUST leave the source
+configuration, retained versions and last-known-good files byte-for-byte unchanged.
+It MUST preserve existing version/digest identities and audit sequence continuity, assign
+a new verified configuration version, and MUST NOT activate the prepared tree.
+Authentication and durable audit admission through the single management command path
+MUST precede output-tree writes, as required by Principles XV and XXI; unavailable audit
+MUST prevent preparation. This exception MUST NOT provision administrators or enable
+automatic or general-purpose legacy migration. Outside this exception, the fresh schema-1
+baseline and rejection of pre-release migration remain unchanged.
 
 ### VIII. Structured Logging
 
@@ -395,4 +400,11 @@ Amendment rationale (2026-11-22): make management authentication optional with n
 by default (spec 030); tokenless requests are limited to unaudited viewer reads, and
 privileged operations keep authentication, RBAC and audit.
 
-**Version**: 7.0.0 | **Ratified**: 2026-11-01 | **Last Amended**: 2026-11-22
+Amendment rationale (2026-11-25), approved by Stefano Bertuola: permit only explicit offline
+preparation of verified schema-1 configuration to add operator-supplied Diameter globals.
+The exception preserves source configuration/history/recovery bytes, version identities
+and audit sequence continuity, requires authentication and audit before output writes,
+and does not activate output, infer legacy values or provision administrators. This
+changes the prior migration prohibition without loosening the Build-phase gates.
+
+**Version**: 8.0.0 | **Ratified**: 2026-11-01 | **Last Amended**: 2026-11-25

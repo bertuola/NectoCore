@@ -504,9 +504,9 @@ topology_default_recovers_from_last_known_good_test() ->
         {ok, Captured} = opendsc_config:snapshot(),
         ?assertEqual(allow, topology_decision(Captured)),
         ok = gen_server:stop(opendsc_config),
-        ok = file:write_file(maps:get(peers_file, Fixture), <<"invalid JSON">>),
+        ok = file:write_file(maps:get(diameter_file, Fixture), <<"invalid JSON">>),
         {ok, Store} = opendsc_config_store:prepare(#{
-            peers_file => maps:get(peers_file, Fixture),
+            diameter_file => maps:get(diameter_file, Fixture),
             config_state_dir => maps:get(config_state_dir, Fixture),
             release_root => filename:join(maps:get(directory, Fixture), "release")
         }),
@@ -788,7 +788,7 @@ with_manager(Seed, BootstrapOverrides, Fun) when
 ->
     opendsc_config_test_support:with_alarm_stub(fun() ->
         opendsc_config_test_support:with_fixture("/tmp", fun(#{directory := Directory} = Fixture) ->
-            Primary = maps:get(peers_file, Fixture),
+            Primary = maps:get(diameter_file, Fixture),
             StateDir = maps:get(config_state_dir, Fixture),
             ReleaseRoot = filename:join(Directory, "release"),
             ok = file:make_dir(ReleaseRoot),
@@ -798,7 +798,7 @@ with_manager(Seed, BootstrapOverrides, Fun) when
                     origin_host => <<"opendsc.example.net">>,
                     origin_realm => <<"example.net">>,
                     listen_address => <<"127.0.0.1">>,
-                    peers_file => Primary,
+                    diameter_file => Primary,
                     config_state_dir => StateDir,
                     capture_directory => filename:join(Directory, "capture"),
                     capture_storage_quota_bytes => 1048576
@@ -807,7 +807,7 @@ with_manager(Seed, BootstrapOverrides, Fun) when
             ),
             {ok, Bootstrap} = opendsc_config:bootstrap(BootstrapInput),
             {ok, Store} = opendsc_config_store:prepare(#{
-                peers_file => Primary,
+                diameter_file => Primary,
                 config_state_dir => StateDir,
                 release_root => ReleaseRoot
             }),

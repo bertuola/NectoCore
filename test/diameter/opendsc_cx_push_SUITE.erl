@@ -223,7 +223,7 @@ push_retry_transit_revoked(Config) ->
 
 revoke_transit_designation(Config, PeerId) ->
     {ok, Snapshot} = opendsc_config:snapshot(),
-    File = filename:join(maps:get(root, ?config(cx_fixture, Config)), "peers.json"),
+    File = filename:join(maps:get(root, ?config(cx_fixture, Config)), "diameter.json"),
     {ok, Bytes} = file:read_file(File),
     Document = json:decode(Bytes),
     Peers = [
@@ -339,7 +339,7 @@ revoke_policy(Config, PartnerId) ->
         end,
     try
         {ok, Snapshot} = opendsc_config:snapshot(),
-        File = filename:join(maps:get(root, ?config(cx_fixture, Config)), "peers.json"),
+        File = filename:join(maps:get(root, ?config(cx_fixture, Config)), "diameter.json"),
         {ok, Bytes} = file:read_file(File),
         Document = json:decode(Bytes),
         Partners = [

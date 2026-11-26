@@ -40,7 +40,7 @@ account configuration. Do not run the Erlang node as root.
 | Installed release | `/opt/opendsc/releases/0.1.0-local` |
 | Current-release symlink | `/opt/opendsc/current` |
 | External bootstrap file | `/etc/opendsc/sys.config` |
-| Initial seed, later manager-owned primary | `/etc/opendsc/peers.json` |
+| Initial seed, later manager-owned primary | `/etc/opendsc/diameter.json` |
 | Managed configuration/history | `/var/lib/opendsc/config` |
 | Separate token files | `/var/lib/opendsc/credentials` |
 | TLS certificate/key | `/etc/opendsc/tls/management.crt`, `management.key` |
@@ -152,7 +152,7 @@ import secrets
 import time
 
 os.umask(0o077)
-primary = Path("/etc/opendsc/peers.json")
+primary = Path("/etc/opendsc/diameter.json")
 token_file = Path("/var/lib/opendsc/credentials/admin.token")
 backup_key = Path("/var/lib/opendsc/backup.key")
 state = Path("/var/lib/opendsc/config")
@@ -261,12 +261,12 @@ sudoedit /etc/opendsc/sys.config
 ```
 
 Preserve the other application entries, including the logger and systemd
-configuration. Review the core `origin_host`, `origin_realm`, local addresses,
-listeners, timer values and these absolute paths against the target host:
+configuration. Review `global` in `/etc/opendsc/diameter.json` for identities,
+addresses, listeners and timers; `sys.config` retains these absolute paths:
 
 | Core setting | Value used by this runbook |
 |---|---|
-| `peers_file` | `/etc/opendsc/peers.json` |
+| `diameter_file` | `/etc/opendsc/diameter.json` |
 | `config_state_dir` | `/var/lib/opendsc/config` |
 | `alarm_history_path` | `/var/lib/opendsc/alarm-history.bin` |
 | `backup_directory` | `/var/lib/opendsc/backups` |

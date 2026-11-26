@@ -545,7 +545,7 @@ A peer-file entry was skipped after validation failed.
 | `path` | `details.path` | Configured peer-file path. | `operational` |
 | `reason` | `reason` | Validation failure category. | `operational` |
 
-### `config.peers_file_invalid`
+### `config.diameter_file_invalid`
 
 The primary configuration could not be decoded or validated and no last-known-good source was usable; startup is refused.
 
@@ -557,7 +557,7 @@ The primary configuration could not be decoded or validated and no last-known-go
 | --- | --- | --- | --- |
 | `reason` | `reason` | File parsing, structure or preparation failure category. | `operational` |
 
-### `config.peers_file_read_failed`
+### `config.diameter_file_read_failed`
 
 The primary configuration file is missing or unreadable and no last-known-good source was usable; startup is refused.
 

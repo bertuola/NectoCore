@@ -42,19 +42,19 @@ Relay Application Id 4294967295).
 - **FR-003**: A disconnected peer has no `negotiated_applications` field. A
   connection recorded without capability metadata also has none. Neither
   reports empty lists.
-- **FR-004**: REST `GET /v1/peers` (`PeerView.negotiated_applications`) and
+- **FR-004**: REST `GET /v1/peers/status` (`PeerView.negotiated_applications`) and
   CLI `peers list` show the same field. The management layer accepts it only
   for a `connected` view with exactly the `local`, `remote` and `common` keys,
-  each holding integers 0..4294967295. Anything else is an
-  `invalid_response` (HTTP 500), never a partial projection.
-- **FR-005**: The field contains only Application-Id integers. No AVP values,
+  each holding known names or integers 0..4294967295 for unknown IDs.
+  Anything else is an `invalid_response` (HTTP 500), never a partial projection.
+- **FR-005**: The field contains only Application-Id names and integers. No AVP values,
   addresses or payloads are added.
 
 ## Acceptance
 
 1. Outbound proxy peer that advertises `[16777251]`, with a CEA carrying
-   `[16777251, 16777216]`: `local = [16777251]`,
-   `remote = [16777216, 16777251]`, `common = [16777251]`.
+   `[16777251, 16777216]`: the core reports the IDs, while REST and CLI
+   present `local = ["s6a"]`, `remote = ["cx", "s6a"]`, `common = ["s6a"]`.
 2. Inbound proxy peer that advertises `[16777251]`, with a CER carrying
    `[16777251, 16777216]`: the same three lists.
 3. Inbound peer where both sides advertise Relay: Relay on all three lists.
