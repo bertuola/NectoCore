@@ -709,7 +709,39 @@ events() ->
             <<"A pending management audit operation was reconciled or explicitly remains unresolved.">>,
             info,
             management_fields()
+        ),
+        definition(
+            <<"overload_report_received">>,
+            <<"A supported overload report was accepted or rejected.">>,
+            info,
+            overload_fields()
+        ),
+        definition(
+            <<"overload_report_sent">>,
+            <<"A local overload report was added to an eligible answer.">>,
+            info,
+            overload_fields()
+        ),
+        definition(
+            <<"abatement_applied">>,
+            <<"A request was diverted or throttled by overload treatment.">>,
+            info,
+            overload_fields()
+        ),
+        definition(
+            <<"abatement_ended">>,
+            <<"A received overload condition ended.">>,
+            info,
+            overload_fields()
         )
+    ].
+
+overload_fields() ->
+    [
+        {application_id, <<"Diameter application identifier.">>},
+        {transport_protocol, <<"Transport protocol for the peer connection.">>},
+        {reason, <<"Bounded overload transition or rejection category.">>},
+        {outcome, <<"Bounded overload processing outcome.">>}
     ].
 
 -doc "Look up a registered event by stable binary name. Returns `{ok, Definition}` or `error`. Introduced in 0.1.0.".
@@ -1174,8 +1206,7 @@ management_fields() ->
         {version, <<"Applicable positive F10 configuration version, or null when unavailable.">>},
         {target, <<"Bounded configuration or credential target identifier; no contents.">>},
         {source, <<"Trusted local-origin marker or observed network source.">>},
-        {sequence,
-            <<"Positive per-node audit sequence; retained legacy records may omit it.">>},
+        {sequence, <<"Positive per-node audit sequence; retained legacy records may omit it.">>},
         {reason, <<"Bounded management failure or reconciliation category.">>}
     ].
 

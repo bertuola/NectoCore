@@ -44,6 +44,7 @@ defmodule OpenDSC.Management.Router do
     Captures,
     CollectionItems,
     Configuration,
+    Doic,
     Keys,
     Health,
     Metrics,
@@ -111,6 +112,10 @@ defmodule OpenDSC.Management.Router do
 
   post "/v1/backups" do
     Backups.create(conn, provider: conn.private.management_provider)
+  end
+
+  post "/v1/doic/sequence-ledger/provision" do
+    Doic.provision(conn, provider: conn.private.management_provider)
   end
 
   get "/v1/backups/:backup_id" do

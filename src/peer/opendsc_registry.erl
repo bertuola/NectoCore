@@ -36,6 +36,9 @@
     configured_origin_host := opendsc_config:host(),
     configured_origin_realm := opendsc_config:realm()
 }.
+-type doic_error() :: atom() | {uncertain, term()}.
+-define(DOIC_CALL_TIMEOUT_MS, 5000).
+-define(DOIC_EVENT_TIMEOUT_MS, 100).
 -export([
     start_link/0, start_link/1,
     begin_owner/3, begin_owner/4,
@@ -59,6 +62,7 @@
 -export([
     routing_peer/2,
     routing_peer/3,
+    routing_authorized/3,
     routing_owners/1,
     routing_context/1,
     routing_transport/1,
@@ -66,13 +70,45 @@
     peer_snapshot/3,
     transport_context/1,
     path_context/2,
-    routing_event/3
+    routing_event/3,
+    doic_routing_event/3
 ]).
 -export([stage_peer/3, abort_change/1, retire_transport/1, retire_transport/2, await_transport/2]).
+-export([
+    adopt_doic_publication/1,
+    begin_doic_publication/2,
+    end_doic_publication/2,
+    doic_publication_status/0,
+    doic_apply/4,
+    doic_lookup/3,
+    doic_route_conditions/3,
+    doic_candidate_conditions/2,
+    doic_select/4
+]).
 -export([
     prepare_listener/0, listener_result/1, await_listener/0, quiescent/0, service_configuration/1
 ]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2, code_change/3]).
+
+-ifdef(TEST).
+-export([test_doic_clock/1]).
+-define(DOIC_CLOCK_KEY, {?MODULE, doic_clock}).
+
+-doc "Test-build-only: install or clear a monotonic clock for DOIC expiry and recovery. Introduced in 0.1.0.".
+-spec test_doic_clock(undefined | fun((doic, clock) -> integer())) -> ok.
+test_doic_clock(undefined) ->
+    opendsc_test_hook:clear(?DOIC_CLOCK_KEY);
+test_doic_clock(Hook) when is_function(Hook, 2) ->
+    opendsc_test_hook:install(?DOIC_CLOCK_KEY, Hook).
+
+doic_now() ->
+    case opendsc_test_hook:dispatch(?DOIC_CLOCK_KEY, [doic, clock]) of
+        undefined -> erlang:monotonic_time(millisecond);
+        Time when is_integer(Time) -> Time
+    end.
+-else.
+doic_now() -> erlang:monotonic_time(millisecond).
+-endif.
 
 -doc "Start from the latest manager-owned configuration snapshot. Returns the linked server pid or start error. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec start_link() -> {ok, pid()} | ignore | {error, term()}.
@@ -90,6 +126,91 @@ start_link() ->
     | {opendsc_config:config(), [opendsc_config:peer()]}
 ) -> {ok, pid()} | ignore | {error, term()}.
 start_link(Peers) -> gen_server:start_link({local, ?MODULE}, ?MODULE, Peers, []).
+
+-doc "Synchronize an empty registry with the authority's already-published generation. Only the registered configuration authority may call it. Introduced in 0.1.0.".
+-spec adopt_doic_publication(pos_integer()) -> ok | {error, doic_error()}.
+adopt_doic_publication(Version) ->
+    doic_call({adopt_doic_publication, Version}).
+
+-doc "Enter a DOIC publication transition and pause routing checks until overload conditions are revalidated. Only the registered configuration authority may call it. Introduced in 0.1.0.".
+-spec begin_doic_publication(reference(), pos_integer()) -> ok | {error, doic_error()}.
+begin_doic_publication(Token, Version) ->
+    doic_call({begin_doic_publication, Token, Version}).
+
+-doc "Finish a DOIC transition only after the matching snapshot is published. Only the initiating configuration authority may call this function. Introduced in 0.1.0.".
+-spec end_doic_publication(reference(), pos_integer()) -> ok | {error, doic_error()}.
+end_doic_publication(Token, Version) ->
+    doic_call({end_doic_publication, Token, Version}).
+
+-doc "Return the published DOIC generation, or an explicit error while it is unavailable or transitioning. This transition primitive is not an authorization or routing decision. Introduced in 0.1.0.".
+-spec doic_publication_status() -> {ok, pos_integer()} | {error, doic_error()}.
+doic_publication_status() ->
+    doic_call(doic_publication_status).
+
+-doc "Apply a normalized received overload report only for the currently authorized, connected transaction source. Introduced in 0.1.0.".
+-spec doic_apply(pid(), opendsc_config:peer_id(), map(), map()) ->
+    {ok, applied | ignored} | {error, doic_error()}.
+doic_apply(Owner, PeerId, Context, Report) ->
+    Deadline = erlang:monotonic_time(millisecond) + ?DOIC_CALL_TIMEOUT_MS,
+    doic_call({doic_apply, Owner, PeerId, Context, Report, Deadline}).
+
+-doc "Read the transient overload condition and any recovery for an application and target; unavailable or transitioning state is explicit. Introduced in 0.1.0.".
+-spec doic_lookup(non_neg_integer(), host | realm | peer, binary()) ->
+    {ok, map() | not_found} | {error, doic_error()}.
+doic_lookup(Application, Scope, Target) ->
+    doic_call({doic_lookup, Application, Scope, Target}).
+
+-doc """
+Read Host, Realm and Peer conditions in one serialized, currently authorized
+route check. The result is a snapshot, not a reservation against later
+configuration changes. Introduced in 0.1.0.
+""".
+-spec doic_route_conditions(pid(), opendsc_config:peer_id(), map()) ->
+    {ok, #{host := map() | not_found, realm := map() | not_found, peer := map() | not_found}}
+    | {error, doic_error()}.
+doic_route_conditions(Owner, PeerId, Context) ->
+    doic_call({doic_route_conditions, Owner, PeerId, Context}).
+
+-doc """
+Read overload conditions and authorization for all proposed route candidates
+in one serialized registry operation. Candidate denials are explicit;
+publication transitions pause the entire batch. The result is a snapshot,
+not a reservation. `sampled_at` is the shared monotonic millisecond timestamp
+for expiry and recovery calculations. Introduced in 0.1.0.
+""".
+-spec doic_candidate_conditions([{pid(), opendsc_config:peer_id()}], map()) ->
+    {ok, #{
+        sampled_at := integer(),
+        candidates := [{pid(), opendsc_config:peer_id(), {ok, map()} | {error, unauthorized}}]
+    }}
+    | {error, doic_error()}.
+doic_candidate_conditions(Candidates, Context) ->
+    doic_call({doic_candidate_conditions, Candidates, Context}).
+
+-doc """
+Authorize and sample a candidate batch, then perform weighted selection
+within the registry's publication boundary. Scope draws must be independent
+uniform basis-point samples. A selected connection can still retire after
+the decision; callers must handle transport failure. Introduced in 0.1.0.
+""".
+-spec doic_select([{pid(), opendsc_config:peer_id()}], [map()], map(), {0..9999, 0..9999, 0..9999}) ->
+    {ok, #{selected := none | {pid(), map()}, abated := list(), denied := list()}}
+    | {error, doic_error()}.
+doic_select(Candidates, Pool, Context, Draws) ->
+    doic_call({doic_select, Candidates, Pool, Context, Draws}).
+
+doic_call(Request) ->
+    case whereis(?MODULE) of
+        undefined ->
+            {error, unavailable};
+        Registry ->
+            try gen_server:call(Registry, Request, ?DOIC_CALL_TIMEOUT_MS) of
+                Result -> Result
+            catch
+                exit:{Reason, {gen_server, call, _}} -> {error, {uncertain, Reason}}
+            end
+    end.
+
 -doc "Associate an owner process with a transport reference and accept/connect role. Returns ok or a stopping error. Introduced in 0.1.0.".
 begin_owner(Owner, Ref, Type) -> begin_owner(Owner, Ref, Type, undefined).
 -doc "Synchronously associate an owner process and transport Ref with an optional configured peer or staged generation token before transport start; returns ok or an explicit error. Introduced in 0.1.0.".
@@ -140,6 +261,11 @@ routing_peer(Owner, PeerId) ->
 -spec routing_peer(diameter:peer_ref(), opendsc_config:peer_id(), term()) -> boolean().
 routing_peer(Owner, PeerId, Revision) ->
     gen_server:call(?MODULE, {routing_peer, Owner, PeerId, Revision}).
+
+-doc "Check current screening policy and both associations atomically with configuration publication. Returns false if authorization cannot be established. Introduced in 0.1.0.".
+-spec routing_authorized(diameter:peer_ref(), opendsc_config:peer_id(), map()) -> boolean().
+routing_authorized(Owner, PeerId, Context) ->
+    gen_server:call(?MODULE, {routing_authorized, Owner, PeerId, Context}).
 -doc "Return admitted owners for a configured peer ID, including staged-generation owners; callers must use routing_peer/3 for revision eligibility. Candidates still require public Diameter connection watchdog and capability checks. Introduced in 0.1.0. Unreleased F3 addition.".
 -spec routing_owners(opendsc_config:peer_id()) -> [diameter:peer_ref()].
 routing_owners(Id) -> gen_server:call(?MODULE, {routing_owners, Id}).
@@ -211,6 +337,32 @@ routing_event(Owner, Event, Fields) ->
     gen_server:call(
         ?MODULE, {routing_event, Owner, Event, Fields, opendsc_trace:current_context()}
     ).
+
+-doc """
+Emit a DOIC routing observation with a bounded wait. An unavailable or
+uncertain diagnostic delivery is returned explicitly and does not change the
+application answer. Introduced in 0.1.0.
+""".
+-spec doic_routing_event(diameter:peer_ref(), binary(), map()) -> ok | {error, doic_error()}.
+doic_routing_event(Owner, Event, Fields) ->
+    Deadline = erlang:monotonic_time(millisecond) + ?DOIC_EVENT_TIMEOUT_MS,
+    case whereis(?MODULE) of
+        undefined ->
+            {error, unavailable};
+        Registry ->
+            try
+                gen_server:call(
+                    Registry,
+                    {doic_routing_event, Owner, Event, Fields, opendsc_trace:current_context(),
+                        Deadline},
+                    ?DOIC_EVENT_TIMEOUT_MS
+                )
+            of
+                Result -> Result
+            catch
+                exit:{Reason, {gen_server, call, _}} -> {error, {uncertain, Reason}}
+            end
+    end.
 -doc "Stage a configured peer definition and return synchronous transport-start metadata for its generation. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec stage_peer(reference(), opendsc_config:peer(), term()) -> {ok, map()} | {error, atom()}.
 stage_peer(ChangeId, Peer, Revision) ->
@@ -283,7 +435,12 @@ init({C, Peers}) ->
 init(Peers) ->
     proc_lib:set_label(peer_registry),
     {ok, #{
-        state_version => 3,
+        state_version => 6,
+        doic_publication => not_ready,
+        doic_waiters => [],
+        doic_alarm_peers => #{},
+        doic_alarm_timer => undefined,
+        local_alarm_observation => undefined,
         table => ets:new(?MODULE, [set, private, {read_concurrency, true}]),
         peers => Peers,
         config => #{},
@@ -306,8 +463,108 @@ init(Peers) ->
     }}.
 
 -doc "Handle registry requests, serialize connection/admission state, and return the corresponding reply or deferred waiter state. This is the gen_server callback. Introduced in 0.1.0.".
+handle_call({adopt_doic_publication, _}, _, #{stopping := true} = S) ->
+    {reply, {error, not_ready}, S};
+handle_call({adopt_doic_publication, Version}, {Owner, _}, S) ->
+    Result =
+        case Owner =:= whereis(opendsc_config) of
+            false -> {error, authorization_denied};
+            true -> adopt_doic_publication_state(Version, Owner, S)
+        end,
+    case Result of
+        {ok, Next} -> {reply, ok, Next};
+        {error, Reason} -> {reply, {error, Reason}, S}
+    end;
+handle_call({begin_doic_publication, _, _}, _, #{stopping := true} = S) ->
+    {reply, {error, not_ready}, S};
+handle_call({begin_doic_publication, Token, Version}, {Owner, _}, S) ->
+    Result =
+        case Owner =:= whereis(opendsc_config) of
+            false -> {error, authorization_denied};
+            true -> begin_doic_publication_state(Token, Version, Owner, S)
+        end,
+    case Result of
+        {ok, Next} -> {reply, ok, Next};
+        {error, Reason} -> {reply, {error, Reason}, S}
+    end;
+handle_call({end_doic_publication, _, _}, _, #{stopping := true} = S) ->
+    {reply, {error, not_ready}, S};
+handle_call({end_doic_publication, Token, Version}, {Owner, _}, S) ->
+    Result =
+        case Owner =:= whereis(opendsc_config) of
+            false -> {error, authorization_denied};
+            true -> end_doic_publication_state(Token, Version, Owner, S)
+        end,
+    case Result of
+        {ok, Next} -> {reply, ok, release_doic_waiters(Next)};
+        {error, Reason} -> {reply, {error, Reason}, S}
+    end;
+handle_call(doic_publication_status, _, #{stopping := true} = S) ->
+    {reply, {error, not_ready}, S};
+handle_call(doic_publication_status, _, #{doic_publication := not_ready} = S) ->
+    {reply, {error, not_ready}, S};
+handle_call(doic_publication_status, _, #{doic_publication := {transition, _, _, _}} = S) ->
+    {reply, {error, transitioning}, S};
+handle_call(doic_publication_status, _, #{doic_publication := {ready, Owner, Version}} = S) ->
+    Reply =
+        case {whereis(opendsc_config), opendsc_config:published_snapshot()} of
+            {Owner, {ok, #{version := Version}}} -> {ok, Version};
+            _ -> {error, not_ready}
+        end,
+    {reply, Reply, S};
+handle_call({doic_apply, _, _, _, _, _}, _, #{stopping := true} = S) ->
+    {reply, {error, not_ready}, S};
+handle_call({doic_apply, _, _, _, _, _}, _, #{doic_publication := {transition, _, _, _}} = S) ->
+    {reply, {error, transitioning}, S};
+handle_call({doic_apply, Owner, PeerId, Context, Report, Deadline}, {Caller, _}, S) when
+    is_integer(Deadline)
+->
+    case live_doic_caller(Caller, Deadline) of
+        true -> {reply, apply_doic_report(Owner, PeerId, Context, Report, Caller, Deadline, S), S};
+        false -> {reply, {error, expired}, S}
+    end;
+handle_call({doic_apply, _, _, _, _}, _, S) ->
+    {reply, {error, expired}, S};
+handle_call({doic_lookup, _, _, _}, _, #{stopping := true} = S) ->
+    {reply, {error, not_ready}, S};
+handle_call(
+    {doic_lookup, _, _, _} = Request, From, #{doic_publication := {transition, _, _, _}} = S
+) ->
+    {noreply, S#{doic_waiters => [{From, Request} | maps:get(doic_waiters, S)]}};
+handle_call({doic_lookup, Application, Scope, Target}, _, S) ->
+    {reply, lookup_doic(Application, Scope, Target, S), S};
+handle_call({doic_route_conditions, _, _, _}, _, #{stopping := true} = S) ->
+    {reply, {error, not_ready}, S};
+handle_call(
+    {doic_route_conditions, _, _, _} = Request,
+    From,
+    #{doic_publication := {transition, _, _, _}} = S
+) ->
+    {noreply, S#{doic_waiters => [{From, Request} | maps:get(doic_waiters, S)]}};
+handle_call({doic_route_conditions, Owner, PeerId, Context}, _, S) ->
+    {reply, route_doic_conditions(Owner, PeerId, Context, S), S};
+handle_call({doic_candidate_conditions, _, _}, _, #{stopping := true} = S) ->
+    {reply, {error, not_ready}, S};
+handle_call(
+    {doic_candidate_conditions, _, _} = Request,
+    From,
+    #{doic_publication := {transition, _, _, _}} = S
+) ->
+    {noreply, S#{doic_waiters => [{From, Request} | maps:get(doic_waiters, S)]}};
+handle_call({doic_candidate_conditions, Candidates, Context}, _, S) ->
+    {reply, candidate_doic_conditions(Candidates, Context, S), S};
+handle_call({doic_select, _, _, _, _}, _, #{stopping := true} = S) ->
+    {reply, {error, not_ready}, S};
+handle_call(
+    {doic_select, _, _, _, _} = Request,
+    From,
+    #{doic_publication := {transition, _, _, _}} = S
+) ->
+    {noreply, S#{doic_waiters => [{From, Request} | maps:get(doic_waiters, S)]}};
+handle_call({doic_select, Candidates, Pool, Context, Draws}, _, S) ->
+    {reply, select_doic_candidate(Candidates, Pool, Context, Draws, S), S};
 handle_call(stopping, _, S) ->
-    {reply, ok, S#{stopping => true}};
+    {reply, ok, release_doic_waiters(S#{stopping => true})};
 handle_call(quiescent, _, #{monitors := Monitors, stopping := false} = S) when
     map_size(Monitors) =:= 0
 ->
@@ -378,17 +635,28 @@ handle_call({peer_snapshot, Peers, Revisions, Live}, _, S) ->
      || Peer <- Peers
     ],
     {reply, {ok, Views}, S};
-handle_call({routing_peer, Owner, PeerId}, _, S) ->
-    C = lookup(maps:get(table, S), {owner, Owner}),
-    Eligible =
-        not maps:get(stopping, S) andalso
-            maps:get(admission_accepted, C, false) andalso
-            maps:get(peer_id, C, undefined) =:= PeerId andalso
-            not maps:is_key(change_id, C),
-    {reply, Eligible, S};
-handle_call({routing_peer, Owner, PeerId, Revision}, _, S) ->
-    C = lookup(maps:get(table, S), {owner, Owner}),
-    {reply, not maps:get(stopping, S) andalso generation_eligible(C, PeerId, Revision, S), S};
+handle_call({routing_peer, _, _}, _, #{stopping := true} = S) ->
+    {reply, false, S};
+handle_call({routing_peer, _, _, _}, _, #{stopping := true} = S) ->
+    {reply, false, S};
+handle_call({routing_authorized, _, _, _}, _, #{stopping := true} = S) ->
+    {reply, false, S};
+handle_call({routing_peer, _, _} = Request, From, #{doic_publication := {transition, _, _, _}} = S) ->
+    {noreply, S#{doic_waiters => [{From, Request} | maps:get(doic_waiters, S)]}};
+handle_call(
+    {routing_peer, _, _, _} = Request, From, #{doic_publication := {transition, _, _, _}} = S
+) ->
+    {noreply, S#{doic_waiters => [{From, Request} | maps:get(doic_waiters, S)]}};
+handle_call(
+    {routing_authorized, _, _, _} = Request, From, #{doic_publication := {transition, _, _, _}} = S
+) ->
+    {noreply, S#{doic_waiters => [{From, Request} | maps:get(doic_waiters, S)]}};
+handle_call({routing_peer, _, _} = Request, _, S) ->
+    {reply, routing_peer_eligible(Request, S), S};
+handle_call({routing_peer, _, _, _} = Request, _, S) ->
+    {reply, routing_peer_eligible(Request, S), S};
+handle_call({routing_authorized, _, _, _} = Request, _, S) ->
+    {reply, routing_authorization(Request, S), S};
 handle_call({stage_peer, ChangeId, Peer, Revision}, _, S) ->
     case stage_generation(ChangeId, Peer, Revision, S) of
         {ok, Metadata, Next} -> {reply, {ok, Metadata}, Next};
@@ -443,6 +711,19 @@ handle_call({routing_event, Owner, Event, Fields, TraceContext}, _, S) ->
         opendsc_log:emit(Event, maps:merge(C, Fields))
     end),
     {reply, ok, S};
+handle_call(
+    {doic_routing_event, Owner, Event, Fields, TraceContext, Deadline}, {Caller, _}, S
+) ->
+    case live_doic_caller(Caller, Deadline) of
+        true ->
+            C = lookup(maps:get(table, S), {owner, Owner}),
+            opendsc_trace:with_context(TraceContext, fun() ->
+                opendsc_log:emit(Event, maps:merge(C, Fields))
+            end),
+            {reply, ok, S};
+        false ->
+            {reply, {error, expired}, S}
+    end;
 handle_call({routing_context, Owner}, _, S) ->
     C = lookup(maps:get(table, S), {owner, Owner}),
     {reply, diagnostic_context(C), S};
@@ -927,6 +1208,10 @@ handle_call({service_event, {watchdog, Ref, Owner, {From, To}, _}}, _, S) ->
         true ->
             case C of
                 #{tcp := _} ->
+                    case To of
+                        down -> ok = forget_doic_owner(Owner, S);
+                        _ -> ok
+                    end,
                     case maps:get(watchdog_state, C, undefined) of
                         To ->
                             ok;
@@ -1018,6 +1303,20 @@ handle_call({service_event, start}, _, S) ->
     {reply, ok, S#{service_active => true}};
 handle_call({service_event, stop}, _, S) ->
     T = maps:get(table, S),
+    case validate_doic_records(T) of
+        ok ->
+            lists:foreach(
+                fun({{doic, Key}, Record}) ->
+                    maybe_end_doic_record(Key, Record, peer_removed, T)
+                end,
+                ets:match_object(T, {{doic, '_'}, '_'})
+            ),
+            true = ets:match_delete(T, {{doic, '_'}, '_'}),
+            true = ets:match_delete(T, {{doic_recovery, '_'}, '_'});
+        {error, _} ->
+            doic_invalid_record_event()
+    end,
+    self() ! doic_conditions_changed,
     lists:foreach(
         fun
             ({{owner, _}, #{tcp := _} = C}) ->
@@ -1047,6 +1346,7 @@ handle_call({service_event, stop}, _, S) ->
     ),
     {reply, ok, finish_join(Down#{service_active => false, generations => Ended})};
 handle_call({service_event, {peer_down, Owner}}, _, S) ->
+    ok = forget_doic_owner(Owner, S),
     case lookup(maps:get(table, S), {owner, Owner}) of
         #{admitted := true, peer_id := _} = C ->
             case generation_retiring(C, S) of
@@ -1065,17 +1365,30 @@ handle_call(Request, _, S) ->
     opendsc_log:emit(<<"diameter.integration.error">>, #{reason => invalid_registry_call}),
     {reply, {error, {invalid_registry_call, Request}}, S}.
 
--doc "Ignore unsupported asynchronous casts without changing registry state. This is the gen_server callback. Introduced in 0.1.0.".
-handle_cast(_, S) -> {noreply, S}.
+-doc "Handle local pressure observations and ignore unsupported casts. This is the gen_server callback. Introduced in 0.1.0.".
+handle_cast({local_pressure_changed, Pid, Sequence, Active}, S) when
+    is_pid(Pid), is_integer(Sequence), is_boolean(Active)
+->
+    {noreply, local_alarm_observe(Pid, Sequence, Active, S)};
+handle_cast(_, S) ->
+    {noreply, S}.
 -doc "Handle process monitors, bounded listener/terminal timeouts, and deferred ETS eviction; return updated registry state. This is the gen_server callback. Introduced in 0.1.0.".
 handle_info(configuration_published, S) ->
     {noreply, condition_schedule_if_enabled(condition_sync(S))};
+handle_info(sync_local_pressure, S) ->
+    {noreply, local_alarm_sync(S)};
+handle_info(doic_conditions_changed, S) ->
+    {noreply, doic_alarm_refresh(S)};
+handle_info({timeout, Ref, doic_alarm_tick}, #{doic_alarm_timer := Ref} = S) ->
+    {noreply, doic_alarm_refresh(S#{doic_alarm_timer => undefined})};
 handle_info(
     {'DOWN', Monitor, process, _Pid, _Reason},
     #{condition_store_monitor := Monitor, conditions := Conditions} = S
 ) when is_reference(Monitor), is_map(Conditions) ->
     Synced = condition_sync(S#{condition_store_monitor => undefined}),
-    Actions = opendsc_alarm_conditions:raised(maps:get(conditions, Synced)),
+    Actions =
+        opendsc_alarm_conditions:raised(maps:get(conditions, Synced)) ++
+            doic_alarm_raised(Synced) ++ local_alarm_raised(Synced),
     {noreply, condition_schedule(condition_actions(Synced, Actions))};
 handle_info({'DOWN', M, process, Pid, Reason}, S) ->
     case maps:find(Pid, maps:get(monitors, S)) of
@@ -1086,6 +1399,7 @@ handle_info({'DOWN', M, process, Pid, Reason}, S) ->
                     #{} = O when map_size(O) > 0 -> O;
                     _ -> lookup(T, {tcp, Pid})
                 end,
+            ok = forget_doic_owner(maps:get(owner, C, Pid), S),
             ok = sctp_down(Pid, Reason, C),
             S1 =
                 case {maps:get(owner, C, undefined), generation_retiring(C, S)} of
@@ -1238,8 +1552,49 @@ handle_info(_, S) ->
 -doc "Terminate without introducing a second cleanup path; the service coordinates socket teardown. Returns ok. This is the gen_server callback. Introduced in 0.1.0.".
 terminate(_, _) -> ok.
 -doc "Preserve registry state across a code change. This is the gen_server callback. Introduced in 0.1.0.".
-code_change(_, #{state_version := 3} = S, _) ->
-    {ok, S};
+code_change(_, #{state_version := 6, table := T} = S, _) ->
+    case validate_doic_records(T) of
+        ok -> {ok, S};
+        {error, _} = Error -> Error
+    end;
+code_change(_, #{state_version := 5, table := T} = S, _) ->
+    case validate_doic_records(T) of
+        ok ->
+            self() ! sync_local_pressure,
+            {ok, S#{state_version => 6, local_alarm_observation => undefined}};
+        {error, _} = Error ->
+            Error
+    end;
+code_change(_, #{state_version := 4, table := T} = S, _) ->
+    case validate_doic_records(T) of
+        ok ->
+            self() ! doic_conditions_changed,
+            self() ! sync_local_pressure,
+            {ok, S#{
+                state_version => 6,
+                doic_alarm_peers => #{},
+                doic_alarm_timer => undefined,
+                local_alarm_observation => undefined
+            }};
+        {error, _} = Error ->
+            Error
+    end;
+code_change(_, #{state_version := 3, table := T} = S, _) ->
+    case validate_doic_records(T) of
+        ok ->
+            self() ! doic_conditions_changed,
+            self() ! sync_local_pressure,
+            {ok, S#{
+                state_version => 6,
+                doic_publication => not_ready,
+                doic_waiters => [],
+                doic_alarm_peers => #{},
+                doic_alarm_timer => undefined,
+                local_alarm_observation => undefined
+            }};
+        {error, _} = Error ->
+            Error
+    end;
 code_change(_, #{state_version := 2, table := T} = S, _) ->
     upgrade_registry_records(T, S);
 code_change(_, #{state_version := Version}, _) ->
@@ -1248,10 +1603,25 @@ code_change(_, #{table := T} = S, _) ->
     upgrade_registry_records(T, S).
 
 upgrade_registry_records(T, S) ->
+    case validate_doic_records(T) of
+        ok -> upgrade_valid_registry_records(T, S);
+        {error, _} = Error -> Error
+    end.
+
+upgrade_valid_registry_records(T, S) ->
     case upgrade_registry_entries(ets:tab2list(T), []) of
         {ok, Records} ->
             true = ets:insert(T, Records),
-            {ok, S#{state_version => 3}};
+            self() ! doic_conditions_changed,
+            self() ! sync_local_pressure,
+            {ok, S#{
+                state_version => 6,
+                doic_publication => not_ready,
+                doic_waiters => [],
+                doic_alarm_peers => #{},
+                doic_alarm_timer => undefined,
+                local_alarm_observation => undefined
+            }};
         Error ->
             Error
     end.
@@ -1277,8 +1647,1051 @@ upgrade_registry_record({{route, _} = Key, Route}) when is_map(Route) ->
         1 -> {ok, {Key, Route}};
         _ -> {error, unsupported_route_record_version}
     end;
+upgrade_registry_record({{Kind, _} = Key, #{record_version := 1} = Record}) when
+    Kind =:= doic; Kind =:= doic_recovery
+->
+    {ok, {Key, Record}};
+upgrade_registry_record({{Kind, _}, _}) when Kind =:= doic; Kind =:= doic_recovery ->
+    {error, unsupported_doic_record_version};
 upgrade_registry_record(_) ->
     {error, unsupported_registry_record}.
+
+adopt_doic_publication_state(Version, Owner, S) when is_integer(Version), Version > 0 ->
+    case {maps:get(doic_publication, S), opendsc_config:published_snapshot()} of
+        {not_ready, {ok, #{version := Version}}} ->
+            case doic_records_empty(S) of
+                true -> {ok, S#{doic_publication => {ready, Owner, Version}}};
+                false -> {error, doic_invalidation_unavailable}
+            end;
+        {{ready, Owner, Version}, {ok, #{version := Version}}} ->
+            {ok, S};
+        {{transition, _, _, _}, _} ->
+            {error, transitioning};
+        _ ->
+            {error, invalid_publication}
+    end;
+adopt_doic_publication_state(_, _, _) ->
+    {error, invalid_publication}.
+
+begin_doic_publication_state(Token, Version, Owner, S) when
+    is_reference(Token), is_integer(Version), Version > 0
+->
+    case maps:get(doic_publication, S) of
+        {transition, _, _, _} ->
+            {error, transitioning};
+        {ready, PreviousOwner, _} when PreviousOwner =/= Owner ->
+            {error, authority_changed};
+        {ready, _, Current} when Version =< Current ->
+            {error, stale_generation};
+        not_ready ->
+            begin_doic_new_transition(Token, Version, Owner, S);
+        {ready, _, _} ->
+            begin_doic_new_transition(Token, Version, Owner, S);
+        _ ->
+            {error, invalid_publication_state}
+    end;
+begin_doic_publication_state(_, _, _, _) ->
+    {error, invalid_publication}.
+
+begin_doic_new_transition(Token, Version, Owner, S) ->
+    case opendsc_config:published_snapshot() of
+        {error, not_ready} ->
+            {ok, S#{doic_publication => {transition, Owner, Token, Version}}};
+        {ok, #{version := Current}} when is_integer(Current), Current < Version ->
+            {ok, S#{doic_publication => {transition, Owner, Token, Version}}};
+        {ok, #{version := Current}} when is_integer(Current) ->
+            {error, snapshot_already_published};
+        _ ->
+            {error, invalid_snapshot}
+    end.
+
+doic_records_empty(S) ->
+    T = maps:get(table, S),
+    ets:match_object(T, {{doic, '_'}, '_'}) =:= [] andalso
+        ets:match_object(T, {{doic_recovery, '_'}, '_'}) =:= [].
+
+validate_doic_records(T) ->
+    Records =
+        ets:match_object(T, {{doic, '_'}, '_'}) ++
+            ets:match_object(T, {{doic_recovery, '_'}, '_'}),
+    validate_doic_entries(Records).
+
+validate_doic_key_records(Key, T) ->
+    validate_doic_entries(
+        ets:lookup(T, {doic, Key}) ++ ets:lookup(T, {doic_recovery, Key})
+    ).
+
+validate_doic_entries(Records) ->
+    case
+        lists:all(
+            fun({_, Record}) ->
+                is_map(Record) andalso maps:get(record_version, Record, undefined) =:= 1
+            end,
+            Records
+        )
+    of
+        true ->
+            case lists:all(fun valid_doic_record/1, Records) of
+                true -> ok;
+                false -> {error, invalid_doic_record}
+            end;
+        false ->
+            {error, unsupported_doic_record_version}
+    end.
+
+valid_doic_record({{doic, _}, _} = Record) ->
+    valid_doic_alarm_record(Record);
+valid_doic_record(
+    {{doic_recovery, Key}, #{
+        record_version := 1,
+        source_owner := Owner,
+        expiry := Expiry,
+        deadline := Deadline
+    }}
+) ->
+    valid_doic_key(Key) andalso local_owner(Owner) andalso is_integer(Expiry) andalso
+        is_integer(Deadline) andalso Deadline =:= Expiry + 30000;
+valid_doic_record(_) ->
+    false.
+
+apply_doic_report(Owner, PeerId, Context, Report, Caller, Deadline, S) ->
+    case doic_ready(S) of
+        false ->
+            {error, not_ready};
+        true ->
+            case doic_source_authorized(Owner, PeerId, Context, S) of
+                false ->
+                    {error, unauthorized};
+                true ->
+                    case doic_report_key(Owner, Context, Report, S) of
+                        {ok, Key, Sequence, Reduction, Validity} ->
+                            store_doic_report(
+                                Key,
+                                Sequence,
+                                Reduction,
+                                Validity,
+                                Owner,
+                                PeerId,
+                                Context,
+                                Caller,
+                                Deadline,
+                                S
+                            );
+                        error ->
+                            {error, invalid_report}
+                    end
+            end
+    end.
+
+doic_ready(#{stopping := false, doic_publication := {ready, Authority, Version}}) ->
+    case {whereis(opendsc_config), opendsc_config:published_snapshot()} of
+        {Authority, {ok, #{version := Version}}} -> true;
+        _ -> false
+    end;
+doic_ready(_) ->
+    false.
+
+doic_source_authorized(Owner, PeerId, Context, S) ->
+    Connection = lookup(maps:get(table, S), {owner, Owner}),
+    maps:get(up_reported, Connection, false) andalso
+        doic_record_authorized(Owner, PeerId, Context, S) andalso
+        routing_authorization({routing_authorized, Owner, PeerId, Context}, S) andalso
+        doic_revisions_safe(PeerId, Context).
+
+doic_revisions_safe(PeerId, #{ingress := Ingress, revisions := Revisions, fields := Fields}) ->
+    IngressIds =
+        case Ingress of
+            undefined -> [];
+            _ -> [maps:get(peer_id, Fields)]
+        end,
+    lists:all(
+        fun(Id) ->
+            is_binary(Id) andalso
+                case maps:find(Id, Revisions) of
+                    {ok, Revision} -> is_reference(Revision) orelse is_integer(Revision);
+                    error -> false
+                end
+        end,
+        [PeerId | IngressIds]
+    ).
+
+doic_record_authorized(Owner, PeerId, #{selected := {Owner, PeerId}} = Context, S) when
+    is_binary(PeerId)
+->
+    Connection = lookup(maps:get(table, S), {owner, Owner}),
+    maps:get(admitted, Connection, false) andalso
+        routing_authorization(
+            {routing_authorized, Owner, PeerId, Context#{ingress => undefined}}, S
+        ) andalso retained_ingress_authorized(Context);
+doic_record_authorized(_, _, _, _) ->
+    false.
+
+retained_ingress_authorized(#{ingress := undefined}) ->
+    true;
+retained_ingress_authorized(#{
+    ingress := Ingress,
+    ingress_origin_realm := Realm,
+    revisions := Captured,
+    fields := #{peer_id := PeerId, application_id := Application, command_code := Command}
+}) when is_pid(Ingress), is_binary(Realm), byte_size(Realm) > 0, is_map(Captured) ->
+    case opendsc_config:published_snapshot() of
+        {ok, #{peer_revisions := Current, partner_policies := Policies}} when
+            is_map(Current), is_map(Policies)
+        ->
+            case {maps:find(PeerId, Captured), maps:find(PeerId, Current)} of
+                {{ok, Revision}, {ok, Revision}} ->
+                    opendsc_screening:check(
+                        inbound, Realm, Application, Command, maps:get(PeerId, Policies, undefined)
+                    ) =:= allow;
+                _ ->
+                    false
+            end;
+        _ ->
+            false
+    end;
+retained_ingress_authorized(_) ->
+    false.
+
+doic_report_key(
+    Owner,
+    #{
+        fields := #{application_id := Application} = Fields,
+        doic_capabilities := Capabilities
+    } = Context,
+    #{
+        application_id := Application,
+        scope := Scope,
+        target := Target,
+        sequence := Sequence,
+        reduction := Reduction,
+        algorithm := loss
+    } = Report,
+    S
+) when
+    is_integer(Application, 0, 16#FFFFFFFF),
+    is_map(Capabilities),
+    (Scope =:= host orelse Scope =:= realm orelse Scope =:= peer),
+    is_binary(Target),
+    is_integer(Sequence, 0, 16#FFFFFFFFFFFFFFFF),
+    is_integer(Reduction, 0, 100)
+->
+    Validity = maps:get(validity, Report, undefined),
+    Expected =
+        case Scope of
+            host ->
+                route_target_host(Owner, Context, S);
+            realm ->
+                maps:get(destination_realm, Fields, undefined);
+            peer ->
+                maps:get(peer_origin_host, lookup(maps:get(table, S), {owner, Owner}), undefined)
+        end,
+    case
+        doic_supported_scope(Scope, Capabilities) andalso
+            valid_doic_validity(Validity) andalso opendsc_config_schema:valid_identity(Target) andalso
+            is_binary(Expected) andalso
+            opendsc_routing:identity_key(Target) =:= opendsc_routing:identity_key(Expected)
+    of
+        true ->
+            {ok, {Application, Scope, opendsc_routing:identity_key(Target)}, Sequence, Reduction,
+                opendsc_doic:received_validity(Validity)};
+        false ->
+            error
+    end;
+doic_report_key(_, _, _, _) ->
+    error.
+
+doic_supported_scope(peer, Capabilities) ->
+    maps:get(peer_report, Capabilities, false) =:= true;
+doic_supported_scope(_, Capabilities) ->
+    maps:get(loss, Capabilities, false) =:= true.
+
+valid_doic_validity(undefined) -> true;
+valid_doic_validity(Value) -> is_integer(Value, 0, 16#FFFFFFFF).
+
+store_doic_report(Key, Sequence, Reduction, Validity, Owner, PeerId, Context, Caller, Deadline, S) ->
+    T = maps:get(table, S),
+    case validate_doic_key_records(Key, T) of
+        ok ->
+            store_valid_doic_report(
+                Key, Sequence, Reduction, Validity, Owner, PeerId, Context, Caller, Deadline, T
+            );
+        {error, _} = Error ->
+            Error
+    end.
+
+store_valid_doic_report(
+    Key, Sequence, Reduction, Validity, Owner, PeerId, Context, Caller, Deadline, T
+) ->
+    Existing = ets:lookup(T, {doic, Key}),
+    case Existing of
+        [{{doic, Key}, #{record_version := 1, sequence := Previous}} = Entry] ->
+            case valid_doic_record(Entry) of
+                false ->
+                    {error, invalid_doic_record};
+                true ->
+                    case opendsc_doic:sequence_newer(Sequence, Previous) of
+                        true ->
+                            put_doic_report(
+                                Key,
+                                Sequence,
+                                Reduction,
+                                Validity,
+                                Owner,
+                                PeerId,
+                                Context,
+                                Caller,
+                                Deadline,
+                                T
+                            );
+                        false ->
+                            {ok, ignored}
+                    end
+            end;
+        [{{doic, Key}, #{record_version := 1}}] ->
+            {error, invalid_doic_record};
+        [] ->
+            put_doic_report(
+                Key, Sequence, Reduction, Validity, Owner, PeerId, Context, Caller, Deadline, T
+            );
+        _ ->
+            {error, unsupported_doic_record_version}
+    end.
+
+put_doic_report(Key, Sequence, Reduction, Validity, Owner, PeerId, Context, Caller, Deadline, T) ->
+    Now = doic_now(),
+    Expiry = Now + Validity * 1000,
+    Record = #{
+        record_version => 1,
+        source_owner => Owner,
+        source_peer => PeerId,
+        authorization => doic_authorization_context(PeerId, Context),
+        sequence => Sequence,
+        reduction => Reduction,
+        algorithm => loss,
+        expiry => Expiry,
+        active => Validity > 0
+    },
+    case live_doic_caller(Caller, Deadline) of
+        true ->
+            case ets:lookup(T, {doic, Key}) of
+                [{{doic, Key}, Previous}] ->
+                    case
+                        {maps:get(active, Previous, false), maps:get(expiry, Previous, 0), Validity}
+                    of
+                        {true, PreviousExpiry, _} when PreviousExpiry =< Now ->
+                            emit_doic_ended(Key, Previous, expired, T);
+                        {true, _, 0} ->
+                            emit_doic_ended(Key, Previous, withdrawn, T);
+                        _ ->
+                            ok
+                    end;
+                [] ->
+                    ok
+            end,
+            true = ets:insert(T, {{doic, Key}, Record}),
+            ets:delete(T, {doic_recovery, Key}),
+            self() ! doic_conditions_changed,
+            {ok, applied};
+        false ->
+            {error, expired}
+    end.
+
+live_doic_caller(Caller, Deadline) ->
+    is_pid(Caller) andalso node(Caller) =:= node() andalso
+        is_process_alive(Caller) andalso erlang:monotonic_time(millisecond) < Deadline.
+
+doic_authorization_context(
+    PeerId, #{ingress := Ingress, revisions := Revisions, fields := Fields} = Context
+) ->
+    IngressIds =
+        case Ingress of
+            undefined -> [];
+            _ -> [maps:get(peer_id, Fields)]
+        end,
+    MinimalFields = maps:with(
+        [destination_realm, application_id, command_code] ++
+            case Ingress of
+                undefined -> [];
+                _ -> [peer_id]
+            end,
+        Fields
+    ),
+    Keys =
+        case Ingress of
+            undefined -> [selected, ingress];
+            _ -> [selected, ingress, ingress_origin_realm]
+        end,
+    (maps:with(Keys, Context))#{
+        revisions => maps:with([PeerId | IngressIds], Revisions),
+        fields => MinimalFields
+    }.
+
+lookup_doic(Application, Scope, Target, S) ->
+    lookup_doic(Application, Scope, Target, doic_now(), S).
+
+lookup_doic(Application, Scope, Target, Now, S) when
+    is_integer(Application, 0, 16#FFFFFFFF),
+    (Scope =:= host orelse Scope =:= realm orelse Scope =:= peer),
+    is_binary(Target)
+->
+    case {doic_ready(S), opendsc_config_schema:valid_identity(Target)} of
+        {false, _} ->
+            {error, not_ready};
+        {true, false} ->
+            {error, invalid_target};
+        {true, true} ->
+            Key = {Application, Scope, opendsc_routing:identity_key(Target)},
+            lookup_doic_record(Key, Now, S)
+    end;
+lookup_doic(_, _, _, _, _) ->
+    {error, invalid_target}.
+
+route_doic_conditions(Owner, PeerId, Context, S) ->
+    route_doic_conditions(Owner, PeerId, Context, doic_now(), S).
+
+route_doic_conditions(
+    Owner,
+    PeerId,
+    #{fields := #{application_id := Application, destination_realm := Realm}} = Context,
+    Now,
+    S
+) ->
+    case {doic_ready(S), routing_authorization({routing_authorized, Owner, PeerId, Context}, S)} of
+        {false, _} ->
+            {error, not_ready};
+        {true, false} ->
+            {error, unauthorized};
+        {true, true} ->
+            Connection = lookup(maps:get(table, S), {owner, Owner}),
+            Host = route_target_host(Owner, Context, S),
+            Peer = maps:get(peer_origin_host, Connection, undefined),
+            route_condition_results(
+                [
+                    {host, lookup_doic(Application, host, Host, Now, S)},
+                    {realm, lookup_doic(Application, realm, Realm, Now, S)},
+                    {peer, lookup_doic(Application, peer, Peer, Now, S)}
+                ],
+                #{}
+            )
+    end;
+route_doic_conditions(_, _, _, _, S) ->
+    case doic_ready(S) of
+        true -> {error, unauthorized};
+        false -> {error, not_ready}
+    end.
+
+candidate_doic_conditions(Candidates, Context, S) when is_list(Candidates), is_map(Context) ->
+    case doic_ready(S) of
+        true ->
+            Now = doic_now(),
+            case candidate_doic_conditions(Candidates, Context, Now, S, []) of
+                {ok, Result} -> {ok, #{sampled_at => Now, candidates => Result}};
+                {error, _} = Error -> Error
+            end;
+        false ->
+            {error, not_ready}
+    end;
+candidate_doic_conditions(_, _, _) ->
+    {error, invalid_target}.
+
+candidate_doic_conditions([], _, _, _, Acc) ->
+    {ok, lists:reverse(Acc)};
+candidate_doic_conditions([{Owner, PeerId} | Rest], Context, Now, S, Acc) when
+    is_pid(Owner), is_binary(PeerId)
+->
+    case route_doic_conditions(Owner, PeerId, Context, Now, S) of
+        {ok, _} = Conditions ->
+            candidate_doic_conditions(Rest, Context, Now, S, [{Owner, PeerId, Conditions} | Acc]);
+        {error, unauthorized} = Denied ->
+            candidate_doic_conditions(Rest, Context, Now, S, [{Owner, PeerId, Denied} | Acc]);
+        {error, _} = Error ->
+            Error
+    end;
+candidate_doic_conditions(_, _, _, _, _) ->
+    {error, invalid_target}.
+
+select_doic_candidate(Candidates, Pool, Context, Draws, S) when is_list(Pool) ->
+    case lists:all(fun valid_doic_pool_entry/1, Pool) of
+        false ->
+            {error, invalid_target};
+        true ->
+            case candidate_doic_conditions(Candidates, Context, S) of
+                {ok, Snapshot} -> select_doic_filtered(Pool, Snapshot, Draws, S);
+                {error, _} = Error -> Error
+            end
+    end;
+select_doic_candidate(_, _, _, _, _) ->
+    {error, invalid_target}.
+
+valid_doic_pool_entry(#{peer_id := Id, priority := Priority, weight := Weight}) ->
+    is_binary(Id) andalso is_integer(Priority) andalso is_integer(Weight) andalso Weight > 0;
+valid_doic_pool_entry(_) ->
+    false.
+
+select_doic_filtered(Pool, Snapshot, Draws, S) ->
+    case opendsc_doic:filter_candidates(Snapshot, Draws) of
+        {ok, #{eligible := Eligible} = Filtered} ->
+            Ids = lists:usort([Id || {_, Id} <- Eligible]),
+            Total = opendsc_routing:weight_total(Pool, Ids),
+            Selected =
+                case Total of
+                    0 ->
+                        none;
+                    _ ->
+                        {ok, #{peer_id := Id} = Route} =
+                            opendsc_routing:select([Pool], Ids, rand:uniform(Total)),
+                        {Owner, Id} = lists:keyfind(Id, 2, Eligible),
+                        {Owner, Route}
+                end,
+            SelectedContext =
+                case Selected of
+                    {SelectedOwner, _} ->
+                        Connection = lookup(maps:get(table, S), {owner, SelectedOwner}),
+                        maps:merge(
+                            diagnostic_context(Connection),
+                            maps:with([transport_protocol], Connection)
+                        );
+                    none ->
+                        undefined
+                end,
+            {ok, (maps:without([eligible], Filtered))#{
+                selected => Selected, selected_context => SelectedContext
+            }};
+        {error, _} = Error ->
+            Error
+    end.
+
+route_target_host(Owner, Context, S) ->
+    case maps:get(doic_target_host, Context, undefined) of
+        undefined ->
+            maps:get(peer_origin_host, lookup(maps:get(table, S), {owner, Owner}), undefined);
+        Host ->
+            Host
+    end.
+
+route_condition_results([], Conditions) ->
+    {ok, Conditions};
+route_condition_results([{Scope, {ok, Condition}} | Rest], Conditions) ->
+    route_condition_results(Rest, Conditions#{Scope => Condition});
+route_condition_results([{_, {error, _} = Error} | _], _) ->
+    Error.
+
+lookup_doic_record(Key, Now, S) ->
+    T = maps:get(table, S),
+    case validate_doic_key_records(Key, T) of
+        ok -> lookup_checked_doic_record(Key, Now, S, T);
+        {error, _} = Error -> Error
+    end.
+
+lookup_checked_doic_record(Key, Now, S, T) ->
+    case ets:lookup(T, {doic, Key}) of
+        [] ->
+            {ok, not_found};
+        [
+            {
+                {doic, Key},
+                #{
+                    record_version := 1,
+                    source_owner := Owner,
+                    source_peer := PeerId,
+                    authorization := Context
+                } = Record
+            } =
+                Entry
+        ] ->
+            case valid_doic_record(Entry) of
+                true -> lookup_valid_doic_record(Key, Record, Owner, PeerId, Context, Now, S);
+                false -> {error, invalid_doic_record}
+            end;
+        [{{doic, Key}, #{record_version := 1}}] ->
+            {error, invalid_doic_record};
+        _ ->
+            {error, unsupported_doic_record_version}
+    end.
+
+lookup_valid_doic_record(Key, Record, Owner, PeerId, Context, Now, S) ->
+    T = maps:get(table, S),
+    case doic_record_authorized(Owner, PeerId, Context, S) of
+        true ->
+            Current = expire_doic_record(Key, Record, Now, T),
+            lookup_doic_recovery(Key, Current, Now, T);
+        false ->
+            Connection = lookup(T, {owner, Owner}),
+            case is_process_alive(Owner) andalso maps:get(admitted, Connection, false) of
+                true ->
+                    maybe_end_doic_record(Key, Record, unauthorized, T),
+                    Inactive = Record#{active => false},
+                    true = ets:insert(T, {{doic, Key}, Inactive}),
+                    ets:delete(T, {doic_recovery, Key}),
+                    self() ! doic_conditions_changed,
+                    {ok, (maps:without([authorization], Inactive))#{recovery => undefined}};
+                false ->
+                    ok = forget_doic_owner(Owner, S),
+                    {ok, not_found}
+            end
+    end.
+
+lookup_doic_recovery(Key, Current, Now, T) ->
+    case ets:lookup(T, {doic_recovery, Key}) of
+        [{{doic_recovery, Key}, #{record_version := 1} = Recovery} = Entry] ->
+            case valid_doic_record(Entry) of
+                false ->
+                    {error, invalid_doic_record};
+                true ->
+                    case Now < maps:get(deadline, Recovery) of
+                        true ->
+                            {ok, (maps:without([authorization], Current))#{
+                                recovery => maps:without([source_owner], Recovery)
+                            }};
+                        false ->
+                            ets:delete(T, {doic_recovery, Key}),
+                            {ok, (maps:without([authorization], Current))#{recovery => undefined}}
+                    end
+            end;
+        [] ->
+            {ok, (maps:without([authorization], Current))#{recovery => undefined}};
+        _ ->
+            {error, unsupported_doic_record_version}
+    end.
+
+expire_doic_record(Key, #{active := true, expiry := Expiry} = Record, Now, T) when Now >= Expiry ->
+    emit_doic_ended(Key, Record, expired, T),
+    Inactive = Record#{active => false},
+    true = ets:insert(T, {{doic, Key}, Inactive}),
+    self() ! doic_conditions_changed,
+    case maps:get(reduction, Record) of
+        100 when Now < Expiry + 30000 ->
+            true = ets:insert(
+                T,
+                {{doic_recovery, Key}, #{
+                    record_version => 1,
+                    source_owner => maps:get(source_owner, Record),
+                    expiry => Expiry,
+                    deadline => Expiry + 30000
+                }}
+            );
+        _ ->
+            ok
+    end,
+    Inactive;
+expire_doic_record(_, Record, _, _) ->
+    Record.
+
+maybe_end_doic_record(Key, #{active := true, expiry := Expiry} = Record, Reason, T) ->
+    EndReason =
+        case doic_now() >= Expiry of
+            true -> expired;
+            false -> Reason
+        end,
+    emit_doic_ended(Key, Record, EndReason, T);
+maybe_end_doic_record(_, _, _, _) ->
+    ok.
+
+emit_doic_ended({Application, _, _}, #{source_owner := Owner}, Reason, T) ->
+    Connection = lookup(T, {owner, Owner}),
+    opendsc_log:emit(
+        <<"abatement_ended">>,
+        maps:merge(Connection, #{
+            application_id => Application, reason => Reason, outcome => ended
+        })
+    ).
+
+doic_alarm_refresh(#{table := T} = State) ->
+    case validate_doic_records(T) of
+        ok ->
+            Records = ets:match_object(T, {{doic, '_'}, '_'}),
+            doic_alarm_refresh_valid(Records, State);
+        {error, _} ->
+            doic_invalid_record_event(),
+            State
+    end.
+
+doic_invalid_record_event() ->
+    opendsc_log:emit(<<"diameter.integration.error">>, #{
+        reason => alarm_condition_invalid,
+        reason_detail => invalid_doic_record
+    }).
+
+valid_doic_alarm_record(
+    {{doic, Key}, #{
+        record_version := 1,
+        source_owner := Owner,
+        active := Active,
+        source_peer := Peer,
+        authorization := Authorization,
+        sequence := Sequence,
+        algorithm := loss,
+        expiry := Expiry,
+        reduction := Reduction
+    }}
+) ->
+    valid_doic_key(Key) andalso local_owner(Owner) andalso
+        is_boolean(Active) andalso is_binary(Peer) andalso byte_size(Peer) > 0 andalso
+        valid_doic_authorization(Key, Owner, Peer, Authorization) andalso
+        is_integer(Sequence, 0, 16#FFFFFFFFFFFFFFFF) andalso
+        is_integer(Expiry) andalso
+        is_integer(Reduction, 0, 100);
+valid_doic_alarm_record(_) ->
+    false.
+
+valid_doic_authorization(
+    {Application, _, _},
+    Owner,
+    Peer,
+    #{
+        selected := {Owner, Peer},
+        ingress := Ingress,
+        revisions := Revisions,
+        fields := #{
+            destination_realm := Realm,
+            application_id := Application,
+            command_code := Command
+        } = Fields
+    } = Authorization
+) when
+    is_map(Revisions),
+    is_binary(Realm),
+    byte_size(Realm) > 0,
+    is_integer(Command, 0, 16#FFFFFF)
+->
+    valid_doic_revision(Peer, Revisions) andalso
+        valid_doic_ingress_authorization(Ingress, Authorization, Fields, Revisions);
+valid_doic_authorization(_, _, _, _) ->
+    false.
+
+valid_doic_ingress_authorization(undefined, _, _, _) ->
+    true;
+valid_doic_ingress_authorization(
+    Ingress, #{ingress_origin_realm := Realm}, #{peer_id := Peer}, Revisions
+) when
+    is_pid(Ingress),
+    is_binary(Realm),
+    byte_size(Realm) > 0,
+    is_binary(Peer),
+    byte_size(Peer) > 0
+->
+    node(Ingress) =:= node() andalso valid_doic_revision(Peer, Revisions);
+valid_doic_ingress_authorization(_, _, _, _) ->
+    false.
+
+local_owner(Owner) ->
+    is_pid(Owner) andalso node(Owner) =:= node().
+
+valid_doic_revision(Peer, Revisions) ->
+    case maps:find(Peer, Revisions) of
+        {ok, Revision} -> is_reference(Revision) orelse is_integer(Revision);
+        error -> false
+    end.
+
+valid_doic_key({Application, Scope, Target}) ->
+    is_integer(Application, 0, 16#FFFFFFFF) andalso
+        (Scope =:= host orelse Scope =:= realm orelse Scope =:= peer) andalso
+        opendsc_config_schema:valid_identity(Target);
+valid_doic_key(_) ->
+    false.
+
+doic_alarm_refresh_valid(Records, #{table := T, doic_alarm_peers := Previous} = State) ->
+    Now = doic_now(),
+    lists:foreach(
+        fun({{doic, Key}, #{record_version := 1} = Record}) ->
+            _ = expire_doic_record(Key, Record, Now, T)
+        end,
+        Records
+    ),
+    Active = [
+        {Peer, Expiry}
+     || {{doic, _}, #{
+            record_version := 1,
+            active := true,
+            source_peer := Peer,
+            expiry := Expiry
+        }} <- ets:match_object(T, {{doic, '_'}, '_'})
+    ],
+    Current = maps:from_list([{Peer, true} || {Peer, _} <- Active]),
+    Raises = [
+        {raise, peer_overloaded, {peer, Peer}, major}
+     || Peer <- maps:keys(Current), not maps:is_key(Peer, Previous)
+    ],
+    Clears = [
+        {clear, peer_overloaded, {peer, Peer}}
+     || Peer <- maps:keys(Previous), not maps:is_key(Peer, Current)
+    ],
+    Updated = condition_actions(State#{doic_alarm_peers => Current}, Raises ++ Clears),
+    Scheduled = condition_schedule_if_enabled(Updated),
+    doic_alarm_schedule(Scheduled, Active, Now).
+
+doic_alarm_raised(#{doic_alarm_peers := Peers}) ->
+    [{raise, peer_overloaded, {peer, Peer}, major} || Peer <- maps:keys(Peers)].
+
+local_alarm_sync(State) ->
+    case whereis(opendsc_lifecycle) of
+        undefined ->
+            State;
+        Pid ->
+            gen_server:cast(Pid, {request_local_alarm_observation, self()}),
+            State
+    end.
+
+local_alarm_observe(Pid, Sequence, Active, #{local_alarm_observation := Previous} = State) ->
+    Current =
+        case Previous of
+            {Pid, PreviousSequence, _} when PreviousSequence >= Sequence -> false;
+            _ -> whereis(opendsc_lifecycle) =:= Pid
+        end,
+    case Current of
+        false ->
+            State;
+        true ->
+            Actions =
+                case {Previous, Active} of
+                    {{_, _, Active}, _} -> [];
+                    {_, true} -> [{raise, local_overload, {node, node()}, major}];
+                    {_, false} -> [{clear, local_overload, {node, node()}}]
+                end,
+            condition_schedule_if_enabled(
+                condition_actions(
+                    State#{local_alarm_observation => {Pid, Sequence, Active}}, Actions
+                )
+            )
+    end.
+
+local_alarm_raised(#{local_alarm_observation := {_, _, true}}) ->
+    [{raise, local_overload, {node, node()}, major}];
+local_alarm_raised(_) ->
+    [].
+
+doic_alarm_schedule(State, Active, Now) ->
+    case maps:get(doic_alarm_timer, State) of
+        undefined -> ok;
+        Timer -> _ = erlang:cancel_timer(Timer)
+    end,
+    Next =
+        case Active of
+            [] ->
+                undefined;
+            _ ->
+                Expiry = lists:min([Deadline || {_, Deadline} <- Active]),
+                erlang:start_timer(max(0, Expiry - Now), self(), doic_alarm_tick)
+        end,
+    State#{doic_alarm_timer => Next}.
+
+revalidate_doic_records(S) ->
+    T = maps:get(table, S),
+    Records = ets:match_object(T, {{doic, '_'}, '_'}),
+    case {Records, opendsc_config:published_snapshot(), validate_doic_records(T)} of
+        {_, _, {error, _} = Error} ->
+            Error;
+        {[], _, ok} ->
+            ok;
+        {_, {ok, #{peer_revisions := Revisions, partner_policies := Policies}}, ok} when
+            is_map(Revisions), is_map(Policies)
+        ->
+            revalidate_doic_entries(Records, S);
+        _ ->
+            {error, invalid_snapshot}
+    end.
+
+revalidate_doic_entries(Records, S) ->
+    T = maps:get(table, S),
+    Valid = lists:all(
+        fun
+            (
+                {{doic, _}, #{
+                    record_version := 1,
+                    source_owner := Owner,
+                    source_peer := PeerId,
+                    authorization := Context
+                }}
+            ) ->
+                is_pid(Owner) andalso is_binary(PeerId) andalso is_map(Context);
+            (_) ->
+                false
+        end,
+        Records
+    ),
+    case Valid of
+        false -> {error, invalid_doic_record};
+        true -> revalidate_valid_doic_entries(Records, S, T)
+    end.
+
+revalidate_valid_doic_entries(Records, S, T) ->
+    lists:foreach(
+        fun(
+            {
+                {doic, Key},
+                #{source_owner := Owner, source_peer := PeerId, authorization := Context} = R
+            }
+        ) ->
+            case doic_record_authorized(Owner, PeerId, Context, S) of
+                true ->
+                    ok;
+                false ->
+                    maybe_end_doic_record(Key, R, unauthorized, T),
+                    true = ets:insert(T, {{doic, Key}, R#{active => false}}),
+                    ets:delete(T, {doic_recovery, Key})
+            end
+        end,
+        Records
+    ),
+    self() ! doic_conditions_changed,
+    ok.
+
+forget_doic_owner(Owner, S) ->
+    T = maps:get(table, S),
+    case validate_doic_records(T) of
+        ok ->
+            forget_valid_doic_owner(Owner, T);
+        {error, _} ->
+            doic_invalid_record_event()
+    end,
+    self() ! doic_conditions_changed,
+    ok.
+
+forget_valid_doic_owner(Owner, T) ->
+    lists:foreach(
+        fun
+            ({{Kind, Key}, #{source_owner := RecordOwner} = Record} = Entry) when
+                (Kind =:= doic orelse Kind =:= doic_recovery), RecordOwner =:= Owner
+            ->
+                case valid_doic_record(Entry) of
+                    true ->
+                        case Kind of
+                            doic ->
+                                maybe_end_doic_record(Key, Record, peer_removed, T);
+                            doic_recovery ->
+                                ok
+                        end,
+                        ets:delete(T, {Kind, Key});
+                    false ->
+                        doic_invalid_record_event()
+                end;
+            (_) ->
+                ok
+        end,
+        ets:tab2list(T)
+    ).
+
+end_doic_publication_state(Token, Version, Owner, S) ->
+    case maps:get(doic_publication, S) of
+        {transition, Owner, Token, Version} ->
+            case opendsc_config:published_snapshot() of
+                {ok, #{version := Version}} ->
+                    Ready = S#{doic_publication => {ready, Owner, Version}},
+                    case revalidate_doic_records(Ready) of
+                        ok -> {ok, Ready};
+                        {error, _} = Error -> Error
+                    end;
+                _ ->
+                    {error, snapshot_not_published}
+            end;
+        _ ->
+            {error, invalid_transition}
+    end.
+
+release_doic_waiters(S) ->
+    lists:foreach(
+        fun({From, Request}) ->
+            Reply =
+                case Request of
+                    {routing_authorized, _, _, _} ->
+                        routing_authorization(Request, S);
+                    {doic_lookup, Application, Scope, Target} ->
+                        lookup_doic(Application, Scope, Target, S);
+                    {doic_route_conditions, Owner, PeerId, Context} ->
+                        route_doic_conditions(Owner, PeerId, Context, S);
+                    {doic_candidate_conditions, Candidates, Context} ->
+                        candidate_doic_conditions(Candidates, Context, S);
+                    {doic_select, Candidates, Pool, Context, Draws} ->
+                        select_doic_candidate(Candidates, Pool, Context, Draws, S);
+                    _ ->
+                        routing_peer_eligible(Request, S)
+                end,
+            gen_server:reply(From, Reply)
+        end,
+        lists:reverse(maps:get(doic_waiters, S))
+    ),
+    S#{doic_waiters => []}.
+
+routing_authorization(
+    {routing_authorized, Owner, PeerId,
+        #{
+            revisions := Captured,
+            fields := #{
+                destination_realm := Realm,
+                application_id := Application,
+                command_code := Command
+            }
+        } = Context},
+    #{stopping := false, doic_publication := {ready, Authority, Version}} = S
+) when
+    is_pid(Owner),
+    is_map(Captured),
+    is_binary(Realm),
+    byte_size(Realm) > 0,
+    is_integer(Application, 0, 16#FFFFFFFF),
+    is_integer(Command, 0, 16#FFFFFF)
+->
+    case {whereis(opendsc_config), opendsc_config:published_snapshot()} of
+        {Authority,
+            {ok, #{
+                version := Version, peer_revisions := Current, partner_policies := Policies
+            }}} when is_map(Current), is_map(Policies) ->
+            authorized_association(Owner, PeerId, Captured, Current, S) andalso
+                opendsc_screening:check(
+                    outbound, Realm, Application, Command, maps:get(PeerId, Policies, undefined)
+                ) =:= allow andalso
+                authorized_ingress(Context, Current, Policies, S);
+        _ ->
+            false
+    end;
+routing_authorization(_, _) ->
+    false.
+
+authorized_ingress(#{ingress := undefined}, _Current, _Policies, _S) ->
+    true;
+authorized_ingress(
+    #{
+        ingress := Owner,
+        ingress_origin_realm := Realm,
+        revisions := Captured,
+        fields := #{peer_id := PeerId, application_id := Application, command_code := Command}
+    },
+    Current,
+    Policies,
+    S
+) when is_pid(Owner), is_binary(Realm), byte_size(Realm) > 0 ->
+    authorized_association(Owner, PeerId, Captured, Current, S) andalso
+        opendsc_screening:check(
+            inbound, Realm, Application, Command, maps:get(PeerId, Policies, undefined)
+        ) =:= allow;
+authorized_ingress(_, _, _, _) ->
+    false.
+
+authorized_association(Owner, PeerId, Captured, Current, S) ->
+    case {maps:find(PeerId, Captured), maps:find(PeerId, Current)} of
+        {{ok, Revision}, {ok, Revision}} ->
+            local_owner(Owner) andalso is_process_alive(Owner) andalso
+                association_transport_alive(Owner, S) andalso
+                routing_peer_eligible({routing_peer, Owner, PeerId, Revision}, S);
+        _ ->
+            false
+    end.
+
+association_transport_alive(Owner, S) ->
+    case lookup(maps:get(table, S), {owner, Owner}) of
+        #{tcp := Transport} when is_pid(Transport) -> is_process_alive(Transport);
+        _ -> false
+    end.
+
+routing_peer_eligible({routing_peer, Owner, PeerId}, S) ->
+    C = lookup(maps:get(table, S), {owner, Owner}),
+    not maps:get(stopping, S) andalso
+        maps:get(admission_accepted, C, false) andalso
+        maps:get(peer_id, C, undefined) =:= PeerId andalso
+        not maps:is_key(change_id, C);
+routing_peer_eligible({routing_peer, Owner, PeerId, Revision}, S) ->
+    C = lookup(maps:get(table, S), {owner, Owner}),
+    not maps:get(stopping, S) andalso generation_eligible(C, PeerId, Revision, S).
 
 terminal_observed(#{owner := _, tcp := _} = C) ->
     _ = erlang:send_after(1000, self(), {evict, C}),
@@ -1772,6 +3185,7 @@ retire_ref(Ref, S) ->
     ),
     lists:foreach(
         fun({Owner, C}) ->
+            ok = forget_doic_owner(Owner, S),
             Retiring = C#{lifecycle => retiring},
             true = ets:insert(T, {{owner, Owner}, Retiring}),
             case Retiring of
@@ -2428,6 +3842,7 @@ condition_init(Config, Peers, State) ->
                 erlang:monotonic_time(millisecond)
             ),
             self() ! configuration_published,
+            self() ! sync_local_pressure,
             condition_schedule(State#{conditions => Conditions});
         _ ->
             State
@@ -2436,7 +3851,7 @@ condition_init(Config, Peers, State) ->
 condition_sync(#{conditions := undefined} = State) ->
     State;
 condition_sync(#{condition_version := Current} = State) ->
-    case opendsc_config:snapshot() of
+    case opendsc_config:published_snapshot() of
         {ok, #{version := Current}} ->
             State;
         {ok, #{

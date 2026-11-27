@@ -12,14 +12,14 @@
 start_link(Bootstrap, Store) ->
     supervisor:start_link({local, ?MODULE}, ?MODULE, {Bootstrap, Store}).
 
--doc "Supervisor init/1 callback: start guard, authority, registry, alarm subsystem, Diameter service, audit and capture in dependency order. Introduced in 0.1.0. Unreleased F10 addition.".
+-doc "Supervisor init/1 callback: start guard, authority, registry, alarm subsystem, coordinated audit and Diameter runtime, and capture in dependency order. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec init({opendsc_config:config(), map()}) -> {ok, {map(), [map()]}}.
 init({Bootstrap, Store}) ->
     Budget = opendsc_service:shutdown_budget(Bootstrap),
     CoreChildren = [
         #{
             id => lifecycle,
-            start => {opendsc_lifecycle, start_link, []}
+            start => {opendsc_lifecycle, start_link, [Bootstrap]}
         },
         #{id => config_guard, start => {opendsc_config_guard, start_link, [Budget]}},
         #{
@@ -54,10 +54,9 @@ init({Bootstrap, Store}) ->
                             type => supervisor
                         },
                         #{id => backend_health, start => {opendsc_backend_health, start_link, []}},
-                        ServiceChild,
                         #{
-                            id => audit,
-                            start => {opendsc_audit_sup, start_link, []},
+                            id => runtime,
+                            start => {opendsc_runtime_sup, start_link, []},
                             type => supervisor
                         }
                     ];

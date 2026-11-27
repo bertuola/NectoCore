@@ -99,6 +99,7 @@ the complete TLS/RBAC/durable-audit foundation is validated.
 | createBackup | POST `/backups` | `backup create` | administrator | `opendsc_backup:create_managed/0`, server-owned paths/key settings | no | yes |
 | getBackup | GET `/backups/{backup_id}` | `backup view` | viewer | authenticated `opendsc_backup:metadata/1` | no | no |
 | restoreBackup | POST `/backups/{backup_id}/restore` | `backup restore` | administrator | version-checked `opendsc_backup:restore_managed/2`; offline-only restore returns incompatible-state while running | yes | yes |
+| provisionDoicSequenceLedger | POST `/doic/sequence-ledger/provision` | unavailable | administrator | F26 authority and service gate not yet integrated: unsupported, no ledger mutation | no | yes |
 | startCapture | POST `/captures` | `capture start` | operator masked; administrator unmasked | `opendsc_capture:start_capture/4`; actor-derived owner, finite duration, audited before start | no | yes |
 | stopCapture | DELETE `/captures/{capture_id}` | `capture stop` | operator owner; administrator any | `opendsc_capture:stop_capture/3`; authoritative owner/masking context | no | yes |
 | createToken | POST `/tokens` | `tokens create` | administrator | `opendsc_config:update/3`, digest-only issuance | yes | yes |

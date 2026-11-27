@@ -122,6 +122,40 @@ defmodule OpenDSC.Management.PrivilegedActionsTest do
     assert JSON.decode!(request(:get, "/v1/keys", "a").resp_body)["code"] == "audit_unavailable"
   end
 
+  test "DOIC provisioning validates mode and fails closed at the audited boundary" do
+    path = "/v1/doic/sequence-ledger/provision"
+
+    for role <- ["v", "o"] do
+      assert request(:post, path, role, %{"mode" => "fresh"}).status == 403
+    end
+
+    for body <- [
+          %{},
+          %{"mode" => "other"},
+          %{"mode" => "fresh", "identity" => "caller-selected.example"},
+          %{"mode" => "recover", "evidence" => %{}}
+        ] do
+      assert request(:post, path, "a", body).status == 400
+    end
+
+    for mode <- ["fresh", "recover"] do
+      reply = request(:post, path, "a", %{"mode" => mode})
+      assert reply.status == 503
+      assert JSON.decode!(reply.resp_body)["code"] == "unsupported_capability"
+    end
+
+    assert request(:post, path <> "?identity=attacker", "a", %{"mode" => "recover"}).status ==
+             400
+
+    assert_receive {:journal, "audit.intent",
+                    %{operation: "provisionDoicSequenceLedger", actor_role: :administrator}}
+
+    GenServer.stop(:opendsc_audit)
+    reply = request(:post, path, "a", %{"mode" => "fresh"})
+    assert reply.status == 503
+    assert JSON.decode!(reply.resp_body)["code"] == "audit_unavailable"
+  end
+
   defp request(method, path, token, body \\ nil) do
     connection =
       if is_map(body),

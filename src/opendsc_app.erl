@@ -10,6 +10,9 @@
 >>.
 -behaviour(application).
 -export([start/2, prep_stop/1, stop/1]).
+-ifdef(TEST).
+-export([test_confirm_readiness/0]).
+-endif.
 
 -doc "OTP application start/2 callback: start OpenDSC from application environment and return the supervisor pid plus prior logger state; configuration failures are returned as startup errors. Introduced in 0.1.0.".
 start(_, _) ->
@@ -89,12 +92,20 @@ confirm_readiness() ->
         ok ->
             ok = opendsc_log:emit(<<"node.ready">>, #{phase => ready, outcome => ready}),
             ok = opendsc_systemd:ready();
+        {error, doic_not_ready} ->
+            ok;
         {error, _Reason} ->
             mark_startup_failed(),
             opendsc_log:emit(<<"diameter.integration.error">>, #{
                 reason => startup_confirmation_failed
             })
     end.
+
+-ifdef(TEST).
+-doc "Test-build-only: exercise application readiness confirmation. Introduced in 0.1.0.".
+test_confirm_readiness() ->
+    confirm_readiness().
+-endif.
 
 mark_startup_failed() ->
     case opendsc_lifecycle:mark_startup_failed() of

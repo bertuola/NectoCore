@@ -11,8 +11,10 @@ catalogue_covers_alarm_definitions_test() ->
             configuration_persistence_failed,
             disk_almost_full,
             duplicate_peer_connection,
+            local_overload,
             memory_high,
             peer_down,
+            peer_overloaded,
             pseudonym_resolution_failing,
             realm_unreachable,
             sctp_parameters_inconsistent,
@@ -35,6 +37,15 @@ catalogue_covers_alarm_definitions_test() ->
         end,
         Catalogue
     ).
+
+overload_alarms_are_major_and_scoped_test() ->
+    ?assertMatch({ok, #{severity := major}}, opendsc_alarm_defs:lookup(peer_overloaded)),
+    ?assertMatch({ok, #{severity := major}}, opendsc_alarm_defs:lookup(local_overload)),
+    ?assert(opendsc_alarm_defs:valid(peer_overloaded, {peer, <<"peer-1">>}, major)),
+    ?assertNot(opendsc_alarm_defs:valid(peer_overloaded, {node, node()}, major)),
+    ?assert(opendsc_alarm_defs:valid(local_overload, {node, node()}, major)),
+    ?assertNot(opendsc_alarm_defs:valid(local_overload, {node, not_this_node}, major)),
+    ?assertNot(opendsc_alarm_defs:valid(local_overload, {peer, <<"peer-1">>}, major)).
 
 configuration_alarms_are_major_node_conditions_test() ->
     lists:foreach(

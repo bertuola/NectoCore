@@ -277,18 +277,31 @@ transitions, and inspect emitted diagnostics for prohibited data.
 
 These are validated cold bootstrap settings; changing them requires a node
 restart. Invalid values fail validation, and the capacity reference is not
-an admission limit.
+an admission limit. The configuration authority owns and validates the
+bootstrap values; the reader column names the runtime module that consumes
+each value.
 
-| Setting | Default | Valid values and effect |
-|---|---:|---|
-| `local_capacity_reference` | `undefined` | `undefined` or integer 1 through 2,147,483,647; unset disables new active reports, permits retained withdrawals and never blocks admission. |
-| `local_high_watermark_percent` | 80 | Integer 1 through 100; activate local pressure at or above this occupancy. |
-| `local_clear_watermark_percent` | 60 | Integer 0 through 99 and less than the high watermark; clear local pressure at or below this occupancy. |
-| `local_reduction_percent` | 25 | Integer 1 through 100; requested local loss reduction. |
-| `local_report_validity_seconds` | 30 | Integer 1 through 86,400; local Peer OLR validity. |
+| Setting | Type | Default | Valid values and effect | Change class | Reader |
+|---|---|---:|---|---|---|
+| `local_capacity_reference` | Positive integer or `undefined` | `undefined` | `undefined` or 1 through 2,147,483,647; unset disables new active reports, permits retained withdrawals and never blocks admission. | Cold | `opendsc_lifecycle` |
+| `local_high_watermark_percent` | Integer percent | 80 | 1 through 100; activate local pressure at or above this occupancy. | Cold | `opendsc_lifecycle` |
+| `local_clear_watermark_percent` | Integer percent | 60 | 0 through 99 and less than the high watermark; clear local pressure at or below this occupancy. | Cold | `opendsc_lifecycle` |
+| `local_reduction_percent` | Integer percent | 25 | 1 through 100; requested local loss reduction. | Cold | `opendsc_diameter_cb` |
+| `local_report_validity_seconds` | Positive integer seconds | 30 | 1 through 86,400; local Peer OLR validity. | Cold | `opendsc_diameter_cb` |
+| `doic_authority_endpoint` | HTTPS URI | Required | Absolute HTTPS URI with a host and path; no userinfo or fragment. The endpoint is fixed by bootstrap configuration and cannot be supplied by a management request. | Cold | `opendsc_doic_sequence_store` |
+| `doic_authority_ca_file` | Absolute filesystem path | Required | Service-readable PEM trust-anchor file used to validate the authority certificate. | Cold | `opendsc_doic_sequence_store` |
+| `doic_authority_server_identity` | DNS identity | Required | Non-wildcard DNS identity matched against the authority certificate using TLS hostname verification. | Cold | `opendsc_doic_sequence_store` |
+| `doic_authority_client_cert_file` | Absolute filesystem path | Required | Service-readable PEM client certificate whose authenticated identity is bound to the configured Diameter `Origin-Host`. | Cold | `opendsc_doic_sequence_store` |
+| `doic_authority_client_key_file` | Absolute filesystem path | Required | Matching PEM private key in a service-owned regular file with mode 0600; protect it against copying. | Cold | `opendsc_doic_sequence_store` |
+| `doic_authority_connect_timeout_ms` | Positive integer milliseconds | 3000 | 100 through 30,000; bound connection and TLS-handshake time. | Cold | `opendsc_doic_sequence_store` |
+| `doic_authority_request_timeout_ms` | Positive integer milliseconds | 5000 | 100 through 30,000 and not less than `doic_authority_connect_timeout_ms`; bound the complete authority request. | Cold | `opendsc_doic_sequence_store` |
 
-Acceptance covers defaults, non-default values, invalid boundaries and an
-unset capacity reference.
+Use mutually authenticated TLS and fail closed for absent, invalid, expired or
+unavailable credentials, identity mismatch, timeout or oversized responses.
+The authority protocol's 65,536-byte response limit is fixed, not a
+configurable setting. Acceptance covers defaults, non-default values,
+invalid boundaries, TLS identity/trust failures, timeout handling, the
+response-size limit and an unset capacity reference.
 
 ### Events, alarms and privacy
 

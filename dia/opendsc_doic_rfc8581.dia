@@ -1,0 +1,7 @@
+;; RFC 8581 sections 7.1.2, 7.3 and 7.4.
+@name 'opendsc_doic_rfc8581'
+@vendor 0 IETF
+
+@avp_types
+  OC-Peer-Algo  648  Unsigned64       -
+  SourceID      649  DiameterIdentity -

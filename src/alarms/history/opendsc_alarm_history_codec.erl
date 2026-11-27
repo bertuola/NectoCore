@@ -224,7 +224,8 @@ valid_object(memory_high, {node, Name} = Object, _) ->
     is_binary(Name) andalso opendsc_alarm_query:valid_filters(#{object => Object});
 valid_object(Type, {node, Name} = Object, _) when
     Type =:= configuration_persistence_failed;
-    Type =:= configuration_last_known_good
+    Type =:= configuration_last_known_good;
+    Type =:= local_overload
 ->
     is_binary(Name) andalso opendsc_alarm_query:valid_filters(#{object => Object});
 valid_object(Type, {_, Id} = Object, Severity) when is_binary(Id) ->
@@ -257,6 +258,8 @@ transition(<<"acknowledged">>) -> acknowledged;
 transition(_) -> invalid.
 
 alarm_type(<<"peer_down">>) -> peer_down;
+alarm_type(<<"peer_overloaded">>) -> peer_overloaded;
+alarm_type(<<"local_overload">>) -> local_overload;
 alarm_type(<<"realm_unreachable">>) -> realm_unreachable;
 alarm_type(<<"capabilities_exchange_failed">>) -> capabilities_exchange_failed;
 alarm_type(<<"backend_failing">>) -> backend_failing;

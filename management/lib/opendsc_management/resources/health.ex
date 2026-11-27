@@ -39,7 +39,10 @@ defmodule OpenDSC.Management.Resources.Health do
        when readiness in [:ready, :not_ready] and
               phase in [:starting, :ready, :stopping, :stopped] and is_list(reasons) do
     if length(reasons) <= 3 and
-         Enum.all?(reasons, &(&1 in [:startup_in_progress, :shutting_down, :startup_failed])),
+         Enum.all?(
+           reasons,
+           &(&1 in [:startup_in_progress, :shutting_down, :startup_failed, :doic_not_ready])
+         ),
        do: {:ok, Map.take(state, [:liveness, :readiness, :phase, :reasons])},
        else: {:error, :invalid_response}
   end

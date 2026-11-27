@@ -6,8 +6,9 @@ Starting this supervisor performs no journal I/O and enables no listener.
 Trusted management startup explicitly activates the fixed native owner only
 after its other prerequisites are validated. Owner failure disables admission
 until synchronized recovery succeeds; the supervisor never substitutes a
-writer or replays effects. It is the last core child, so an audit-only restart
-does not restart Diameter or the configuration authority.
+writer or replays effects. On Linux, loss of this supervisor restarts the
+coordinated audit and Diameter runtime without restarting the configuration
+authority.
 
 ## Configuration
 
@@ -25,11 +26,13 @@ Introduced in 0.1.0. F15 addition.
 -doc "Start the registered dormant audit supervisor without accessing journal services. Introduced in 0.1.0.".
 -spec start_link() -> supervisor:startlink_ret().
 start_link() ->
-    supervisor:start_link({local, ?MODULE}, ?MODULE, []).
+    supervisor:start_link({local, ?MODULE}, ?MODULE, production).
 
 -doc "Create the initially empty native audit supervision boundary. Introduced in 0.1.0.".
--spec init([]) -> {ok, {supervisor:sup_flags(), []}}.
-init([]) ->
+-spec init(production | test) -> {ok, {supervisor:sup_flags(), []}}.
+init(production) ->
+    {ok, {#{strategy => one_for_one, intensity => 0, period => 10}, []}};
+init(test) ->
     {ok, {#{strategy => one_for_one, intensity => 3, period => 10}, []}}.
 
 -doc "Activate the fixed synchronized native owner during trusted startup; unavailable transport/recovery fails explicitly and never enables a listener. Introduced in 0.1.0.".
@@ -65,7 +68,7 @@ activate_owner(Start) ->
 -ifdef(TEST).
 -doc "Start an isolated dormant supervisor without production registration. Introduced in 0.1.0.".
 start_link_test() ->
-    supervisor:start_link(?MODULE, []).
+    supervisor:start_link(?MODULE, test).
 
 -doc "Activate an isolated unregistered owner with a test journal adapter. Introduced in 0.1.0.".
 activate_test(Sup, Write, Recover) ->

@@ -763,7 +763,13 @@ expected_events() ->
         <<"diameter.routing.rejected">>,
         <<"diameter.routing.selected">>
         | management_events()
-    ].
+    ] ++
+        [
+            <<"overload_report_received">>,
+            <<"overload_report_sent">>,
+            <<"abatement_applied">>,
+            <<"abatement_ended">>
+        ].
 
 source_event_names() ->
     Sources = filelib:fold_files(
@@ -785,7 +791,7 @@ source_event_names(Contents) ->
     case
         re:run(
             Contents,
-            <<"<<\"((?:alarm|backend|capture|config|diameter|node|management|authorization|audit|topology)\\.[a-zA-Z0-9_.]+)\">>">>,
+            <<"<<\"((?:(?:alarm|backend|capture|config|diameter|node|management|authorization|audit|topology)\\.[a-zA-Z0-9_.]+)|overload_report_received|overload_report_sent|abatement_applied|abatement_ended)\">>">>,
             [global, {capture, [1], binary}]
         )
     of

@@ -449,8 +449,9 @@ contains `version` (integer 1), `operation` (`inspect`, `claim_fresh`,
 `reserve`, or `recover`), `identity` (canonical DiameterIdentity), and
 `nonce`. Responses echo all four fields and contain `result` (`ok`,
 `denied`, `conflict`, or `unavailable`). An `ok` response also contains
-`generation` (unsigned 64-bit decimal string), `owner` (the authority-bound
-writer credential identifier), and `marks` (an array sorted by
+`generation` (unsigned 64-bit decimal string), `owner` (the lowercase,
+64-character hexadecimal SHA-256 digest of the DER-encoded leaf client
+certificate authenticated by the authority), and `marks` (an array sorted by
 `application_id` then `report_type`). Each mark contains `application_id`
 (unsigned 32-bit integer), `report_type` (`peer`), and `sequence` (unsigned
 64-bit decimal string). Reject duplicate keys, noncanonical numbers,
@@ -461,6 +462,15 @@ configured; never discard a high-water mark to fit the limit.
 Authority responses are evidence only on the authenticated live connection;
 cached responses, TLS session resumption alone and replayed responses are
 not fresh evidence.
+
+The client computes the expected owner from the same validated leaf
+certificate bytes supplied to TLS and rejects a different configured or
+returned owner. Certificate replacement changes the owner and therefore
+requires the audited recovery and verified-fencing path. This fingerprint
+identifies a certificate; it does not prove that the private key is
+non-copyable, that the server required and authenticated the certificate, or
+that the authority verified fencing. Those properties must still be validated
+independently before the service gate opens.
 
 `inspect` returns the complete current vector and generation without mutation.
 `claim_fresh` atomically claims an authority-issued never-used identity with
@@ -498,9 +508,11 @@ unavailability, withdraw readiness and stop new reporting; use the existing
 bounded shutdown path when stopping Diameter. Never reset to zero or enable
 on uncertainty.
 
-The repository currently implements neither this authority client nor a
-compliant authority or fencing integration. A deployment must supply and
-verify them; the design is not evidence that they exist.
+The repository has preliminary authority transport and ledger helpers, but
+not the complete audited integration, a compliant deployed authority, or a
+verified fencing integration. A deployment must supply and verify the
+independent prerequisites; the helpers and design are not evidence that
+they exist.
 
 The core CT suite tests core startup and ledger boundaries. A separate
 management Mix integration test starts the real management and core

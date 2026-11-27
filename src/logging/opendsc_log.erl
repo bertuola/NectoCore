@@ -234,16 +234,73 @@ configuration_event_fields(_, Fields) ->
 
 event_fields(Name, Fields) ->
     correlation_fields(
-        capture_event_fields(
+        doic_event_fields(
             Name,
-            management_event_fields(
+            capture_event_fields(
                 Name,
-                policy_event_fields(
-                    Name, configuration_event_fields(Name, lifecycle_event_fields(Name, Fields))
+                management_event_fields(
+                    Name,
+                    policy_event_fields(
+                        Name, configuration_event_fields(Name, lifecycle_event_fields(Name, Fields))
+                    )
                 )
             )
         )
     ).
+
+doic_event_fields(Name, Fields) when
+    Name =:= <<"overload_report_received">>;
+    Name =:= <<"overload_report_sent">>;
+    Name =:= <<"abatement_applied">>;
+    Name =:= <<"abatement_ended">>
+->
+    maps:filter(
+        fun(Field, Value) ->
+            valid_doic_common(Field, Value) orelse
+                valid_doic_field(Field, Value)
+        end,
+        Fields
+    );
+doic_event_fields(_, Fields) ->
+    Fields.
+
+valid_doic_common(identity_source, Value) ->
+    lists:member(Value, [cer, cea, configuration]);
+valid_doic_common(role, Value) ->
+    lists:member(Value, [accept, connect, initiator, responder]);
+valid_doic_common(direction, Value) ->
+    lists:member(Value, [inbound, outbound]);
+valid_doic_common(Field, _) ->
+    lists:member(Field, opendsc_log_events:common_fields()).
+
+valid_doic_field(application_id, Value) ->
+    is_integer(Value, 0, 16#FFFFFFFF);
+valid_doic_field(transport_protocol, Value) ->
+    lists:member(Value, [tcp, sctp]);
+valid_doic_field(reason, Value) ->
+    lists:member(Value, [
+        accepted,
+        rejected,
+        invalid_report,
+        unauthorized,
+        stale,
+        duplicate,
+        unsupported,
+        expired,
+        withdrawn,
+        peer_removed,
+        recovery,
+        diverted,
+        throttled
+    ]);
+valid_doic_field(outcome, Value) ->
+    lists:member(Value, [accepted, rejected, sent, diverted, throttled, ended]);
+valid_doic_field(trace_id, Value) ->
+    valid_hex_identifier(Value, 32);
+valid_doic_field(span_id, Value) ->
+    valid_hex_identifier(Value, 16);
+valid_doic_field(_, _) ->
+    false.
 
 capture_event_fields(Name, Fields) when
     Name =:= <<"capture.started">>;
@@ -447,6 +504,7 @@ management_operations() ->
         <<"listKeyMetadata">>,
         <<"rotateKey">>,
         <<"listAuditHistory">>,
+        <<"provisionDoicSequenceLedger">>,
         <<"getGlobalConfiguration">>,
         <<"replaceGlobalConfiguration">>,
         <<"patchGlobalConfiguration">>,

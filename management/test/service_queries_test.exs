@@ -25,6 +25,7 @@ defmodule OpenDSC.Management.ServiceQueriesTest do
   test "health preserves distinct native starting/ready/stopping states without peer queries" do
     for {phase, readiness, reasons} <- [
           {:starting, :not_ready, [:startup_in_progress]},
+          {:starting, :not_ready, [:doic_not_ready]},
           {:ready, :ready, []},
           {:stopping, :not_ready, [:shutting_down]},
           {:stopped, :not_ready, [:startup_failed]}

@@ -118,7 +118,10 @@ legacy_state_upgrade_preserves_admitted_peer_test() ->
         after
             ok = sys:resume(opendsc_registry)
         end,
-        ?assertMatch(#{state_version := 3}, sys:get_state(opendsc_registry)),
+        ?assertMatch(
+            #{state_version := 6, doic_publication := not_ready},
+            sys:get_state(opendsc_registry)
+        ),
         ?assertEqual(Before, opendsc_registry:routing_context(Owner))
     end).
 
@@ -132,7 +135,7 @@ legacy_route_records_upgrade_test() ->
         usable => false
     },
     true = ets:insert(Table, {{route, Realm}, Legacy}),
-    {ok, #{state_version := 3}} = opendsc_registry:code_change(
+    {ok, #{state_version := 6, doic_publication := not_ready}} = opendsc_registry:code_change(
         previous, #{state_version => 2, table => Table}, []
     ),
     ?assertEqual(
@@ -164,7 +167,9 @@ legacy_connection_records_upgrade_test() ->
     Owner = self(),
     Legacy = #{peer => peer(), admitted => true},
     true = ets:insert(Table, {{owner, Owner}, Legacy}),
-    {ok, #{state_version := 3}} = opendsc_registry:code_change(legacy, #{table => Table}, []),
+    {ok, #{state_version := 6, doic_publication := not_ready}} = opendsc_registry:code_change(
+        legacy, #{table => Table}, []
+    ),
     ?assertEqual(
         [{{owner, Owner}, Legacy#{record_version => 2}}],
         ets:lookup(Table, {owner, Owner})

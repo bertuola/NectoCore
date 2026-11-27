@@ -18,6 +18,7 @@
     start/0,
     stop/0,
     status/0,
+    in_flight/0,
     request/5,
     audit_history/1,
     peers/0,
@@ -123,6 +124,11 @@ status() ->
         Status ->
             {ok, maps:with([liveness, readiness, phase, reasons], Status)}
     end.
+
+-doc "Return the number of admitted application requests without changing admission behavior. Introduced in 0.1.0.".
+-spec in_flight() -> {ok, non_neg_integer()} | {error, not_started}.
+in_flight() ->
+    opendsc_lifecycle:in_flight().
 
 -doc """
 Start a finite capture for one configured peer. `OwnerId` and `Mode` must

@@ -33,6 +33,21 @@ defmodule OpenDSC.Management.OpenAPITest do
     refute Map.has_key?(peer["properties"], "listener_id")
   end
 
+  test "DOIC provisioning documents only bounded modes and unavailable provider", %{
+    document: document
+  } do
+    operation = document["paths"]["/doic/sequence-ledger/provision"]["post"]
+    schema = operation["requestBody"]["content"]["application/json"]["schema"]
+    assert operation["operationId"] == "provisionDoicSequenceLedger"
+    assert operation["x-required-role"] == "administrator"
+    assert operation["x-audit-required"]
+    assert operation["x-provider-state"] == "unavailable"
+    assert schema["required"] == ["mode"]
+    assert schema["additionalProperties"] == false
+    assert schema["properties"]["mode"]["enum"] == ["fresh", "recover"]
+    refute Map.has_key?(operation["responses"], "200")
+  end
+
   test "every inventoried operation has exactly one canonical contract entry", %{
     document: document
   } do
@@ -51,8 +66,8 @@ defmodule OpenDSC.Management.OpenAPITest do
 
     assert length(inventory_ids) == length(Enum.uniq(inventory_ids))
     assert length(contract_ids) == length(Enum.uniq(contract_ids))
-    assert length(inventory_ids) == 71
-    assert length(contract_ids) == 72
+    assert length(inventory_ids) == 72
+    assert length(contract_ids) == 73
     assert Enum.sort(Enum.reject(contract_ids, &(&1 == "getMetrics"))) == Enum.sort(inventory_ids)
     assert File.read!(@canonical) == File.read!(@contract)
     assert File.read!(@canonical) == File.read!(@published)

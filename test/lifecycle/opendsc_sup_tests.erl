@@ -18,8 +18,7 @@ alarm_supervisor_child_is_platform_gated_test() ->
                     registry,
                     alarm,
                     backend_health,
-                    service,
-                    audit,
+                    runtime,
                     capture
                 ],
                 ChildIds
@@ -31,6 +30,10 @@ alarm_supervisor_child_is_platform_gated_test() ->
                     }
                 ],
                 AlarmChildren
+            ),
+            ?assertMatch(
+                [#{start := {opendsc_runtime_sup, start_link, []}, type := supervisor}],
+                [Child || #{id := runtime} = Child <- Children]
             );
         _ ->
             ?assertEqual(
@@ -48,6 +51,23 @@ alarm_supervisor_child_is_platform_gated_test() ->
             ),
             ?assertEqual([], AlarmChildren)
     end.
+
+lifecycle_receives_bootstrap_test() ->
+    Config = (config())#{local_capacity_reference => 10},
+    {ok, {_Flags, Children}} = opendsc_sup:init({Config, #{}}),
+    [#{start := {opendsc_lifecycle, start_link, [Config]}}] =
+        [Child || #{id := lifecycle} = Child <- Children].
+
+runtime_supervisor_restarts_audit_and_service_together_test() ->
+    {ok, {Flags, Children}} = opendsc_runtime_sup:init([]),
+    ?assertMatch(#{strategy := rest_for_one, intensity := 0}, Flags),
+    ?assertMatch(
+        [
+            #{id := audit, start := {opendsc_audit_sup, start_link, []}, type := supervisor},
+            #{id := service, start := {opendsc_service, start_link, []}, shutdown := infinity}
+        ],
+        Children
+    ).
 
 config() ->
     {ok, Config} = opendsc_config:bootstrap(#{

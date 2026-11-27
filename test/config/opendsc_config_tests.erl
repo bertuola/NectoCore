@@ -1,5 +1,6 @@
 -module(opendsc_config_tests).
 -include_lib("eunit/include/eunit.hrl").
+-export([with_runtime_manager/2]).
 
 bootstrap_test() ->
     {ok, C} = opendsc_config:bootstrap(base()),
@@ -5504,7 +5505,11 @@ with_warm_history_stubs(Fun) ->
             Parent ! {stub_removed, Id, Refs},
             {ok, Refs}
     end,
-    Registry = fun({abort_change, _ChangeId}) -> ok end,
+    Registry = fun
+        ({abort_change, _ChangeId}) -> ok;
+        ({begin_doic_publication, _Token, _Version}) -> ok;
+        ({end_doic_publication, _Token, _Version}) -> ok
+    end,
     with_named_stub(opendsc_service, Service, fun() ->
         with_named_stub(opendsc_registry, Registry, Fun)
     end).
@@ -5566,9 +5571,21 @@ with_guard_stub(Fun) ->
         {guard_stub_ready, Pid} -> ok
     after 1000 -> error(guard_stub_not_ready)
     end,
+    Registry =
+        case whereis(opendsc_registry) of
+            undefined ->
+                {ok, Owned} = opendsc_registry:start_link([]),
+                {owned, Owned};
+            _ ->
+                existing
+        end,
     try
         Fun()
     after
+        case Registry of
+            {owned, OwnedPid} -> ok = gen_server:stop(OwnedPid);
+            existing -> ok
+        end,
         unlink(Pid),
         Pid ! stop,
         receive

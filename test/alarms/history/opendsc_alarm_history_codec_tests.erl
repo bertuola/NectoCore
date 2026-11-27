@@ -19,6 +19,27 @@ backend_failure_transitions_round_trip_test() ->
         [raised, acknowledged]
     ).
 
+overload_transitions_round_trip_test() ->
+    lists:foreach(
+        fun({Type, Object}) ->
+            {ok, Definition} = opendsc_alarm_defs:lookup(Type),
+            Alarm = Definition#{
+                key => {Type, Object},
+                details => #{},
+                first_raised => 100,
+                last_changed => 200,
+                cleared_at => undefined
+            },
+            Record = #{transition => raised, alarm => Alarm},
+            {ok, Json} = opendsc_alarm_history_codec:encode(1, Record),
+            ?assertEqual({ok, 1, Record}, opendsc_alarm_history_codec:decode(Json))
+        end,
+        [
+            {peer_overloaded, {peer, <<"peer-1">>}},
+            {local_overload, {node, <<"previous@node">>}}
+        ]
+    ).
+
 round_trip_historical_alarm_test() ->
     Record = #{
         transition => acknowledged,

@@ -1388,3 +1388,63 @@ A pending management audit operation was reconciled or explicitly remains unreso
 | `target` | `details.target` | Bounded configuration or credential target identifier; no contents. | `operational` |
 | `version` | `details.version` | Applicable positive F10 configuration version, or null when unavailable. | `operational` |
 
+### `overload_report_received`
+
+A supported overload report was accepted or rejected.
+
+**Trigger:** A supported overload report was accepted or rejected.
+
+**Level:** `info`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `application_id` | `msg.application_id` | Diameter application identifier. | `protocol_metadata` |
+| `outcome` | `details.outcome` | Bounded overload processing outcome. | `operational` |
+| `reason` | `reason` | Bounded overload transition or rejection category. | `operational` |
+| `transport_protocol` | `transport.protocol` | Transport protocol for the peer connection. | `operational` |
+
+### `overload_report_sent`
+
+A local overload report was added to an eligible answer.
+
+**Trigger:** A local overload report was added to an eligible answer.
+
+**Level:** `info`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `application_id` | `msg.application_id` | Diameter application identifier. | `protocol_metadata` |
+| `outcome` | `details.outcome` | Bounded overload processing outcome. | `operational` |
+| `reason` | `reason` | Bounded overload transition or rejection category. | `operational` |
+| `transport_protocol` | `transport.protocol` | Transport protocol for the peer connection. | `operational` |
+
+### `abatement_applied`
+
+A request was diverted or throttled by overload treatment.
+
+**Trigger:** A request was diverted or throttled by overload treatment.
+
+**Level:** `info`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `application_id` | `msg.application_id` | Diameter application identifier. | `protocol_metadata` |
+| `outcome` | `details.outcome` | Bounded overload processing outcome. | `operational` |
+| `reason` | `reason` | Bounded overload transition or rejection category. | `operational` |
+| `transport_protocol` | `transport.protocol` | Transport protocol for the peer connection. | `operational` |
+
+### `abatement_ended`
+
+A received overload condition ended.
+
+**Trigger:** A received overload condition ended.
+
+**Level:** `info`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `application_id` | `msg.application_id` | Diameter application identifier. | `protocol_metadata` |
+| `outcome` | `details.outcome` | Bounded overload processing outcome. | `operational` |
+| `reason` | `reason` | Bounded overload transition or rejection category. | `operational` |
+| `transport_protocol` | `transport.protocol` | Transport protocol for the peer connection. | `operational` |
+

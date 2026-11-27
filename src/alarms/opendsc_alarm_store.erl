@@ -131,6 +131,8 @@ condition_call({raise, Type, Object, Severity}, State) when
     Type =:= peer_down;
     Type =:= realm_unreachable;
     Type =:= duplicate_peer_connection;
+    Type =:= peer_overloaded;
+    Type =:= local_overload;
     Type =:= capabilities_exchange_failed
 ->
     Event = {set_alarm, {{opendsc_alarm, Type, Object}, #{severity => Severity, details => #{}}}},
@@ -139,6 +141,8 @@ condition_call({clear, Type, Object}, State) when
     Type =:= peer_down;
     Type =:= realm_unreachable;
     Type =:= duplicate_peer_connection;
+    Type =:= peer_overloaded;
+    Type =:= local_overload;
     Type =:= capabilities_exchange_failed
 ->
     Event = {clear_alarm, {opendsc_alarm, Type, Object}},

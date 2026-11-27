@@ -35,7 +35,13 @@ The caller serializes all writers; this module owns no live configuration.
     load_version_raw/2,
     provision_audit_sequence/2,
     open_audit_sequence/3,
-    reserve_audit_sequence/2
+    reserve_audit_sequence/2,
+    open_doic_sequence/2,
+    provision_doic_sequence/5,
+    reconcile_doic_provisioning/4,
+    reserve_doic_sequence/4,
+    recover_doic_sequence/2,
+    recover_transferred_doic_sequence/2
 ]).
 -ifdef(TEST).
 -export([with_io_test_hook/2]).
@@ -43,6 +49,382 @@ The caller serializes all writers; this module owns no live configuration.
 
 -define(HOOK_KEY, {?MODULE, io_test_hook}).
 -define(CHUNK, 65536).
+
+-doc """
+Open an existing DOIC sequence ledger from the private state directory.
+Missing or invalid state is never initialized. The caller must separately
+verify fresh authenticated authority evidence and fencing before enabling
+Diameter or using the ledger. Introduced in 0.1.0.
+""".
+-spec open_doic_sequence(file:filename_all(), file:filename_all()) ->
+    {ok, map(), map()} | {error, map()}.
+open_doic_sequence(Directory, Release) ->
+    case doic_sequence_context(Directory, Release) of
+        {ok, #{doic_sequence_identity := missing}} ->
+            {error, #{reason => doic_sequence_missing}};
+        {ok, #{doic_sequence_identity := #file_info{size = Size}}} when Size > 65536 ->
+            {error, #{reason => invalid_doic_sequence}};
+        {ok, #{doic_sequence := Path, doic_sequence_identity := Info} = Store} ->
+            case sync_directory(Store, doic_sequence, 0, Directory) of
+                ok ->
+                    case read_target(Store, doic_sequence, Path, Info) of
+                        {ok, Bytes} ->
+                            case opendsc_doic_sequence_store:decode_ledger(Bytes) of
+                                {ok, Ledger} ->
+                                    {ok, Ledger, Store#{doic_ledger => Ledger}};
+                                {error, invalid_ledger} ->
+                                    {error, #{reason => invalid_doic_sequence}}
+                            end;
+                        {error, _} = Error ->
+                            Error
+                    end;
+                {error, _} = Error ->
+                    Error
+            end;
+        {error, _} = Error ->
+            Error
+    end.
+
+-doc """
+Publish a new ledger from a complete authority vector without replacing an
+existing file. The caller must serialize writers, obtain fresh authenticated
+authority evidence for the requested mode, verify identity binding and
+fencing, and complete synchronized audit admission before calling. `fresh`
+requires an empty vector; `recover` requires independently verified complete
+history. This function establishes none of those prerequisites and does not
+enable Diameter. An uncertain outcome requires reopening and reconciliation.
+Introduced in 0.1.0.
+""".
+-spec provision_doic_sequence(
+    file:filename_all(), file:filename_all(), binary(), fresh | recover, map()
+) ->
+    {ok, map(), map()} | {error, map()}.
+provision_doic_sequence(
+    Directory,
+    Release,
+    Identity,
+    Mode,
+    #{generation := Generation, owner := Owner, marks := Marks} = Evidence
+) when
+    map_size(Evidence) =:= 3,
+    (Mode =:= recover orelse (Mode =:= fresh andalso Marks =:= []))
+->
+    Ledger = #{
+        format_version => 1,
+        identity => Identity,
+        generation => Generation,
+        owner => Owner,
+        marks => Marks
+    },
+    case opendsc_doic_sequence_store:encode_ledger(Ledger) of
+        {ok, Bytes} ->
+            provision_doic_sequence_file(Directory, Release, Ledger, Bytes);
+        {error, invalid_ledger} ->
+            {error, #{reason => invalid_doic_sequence}}
+    end;
+provision_doic_sequence(_, _, _, _, _) ->
+    {error, #{reason => invalid_doic_sequence}}.
+
+provision_doic_sequence_file(Directory, Release, Ledger, Bytes) ->
+    case doic_sequence_context(Directory, Release) of
+        {ok, #{doic_sequence_identity := missing, doic_sequence := Path} = Store} ->
+            case write_target(Store, doic_sequence, maps:get(generation, Ledger), Path, Bytes) of
+                {ok, _Updated} -> confirm_doic_publication(Directory, Release, Ledger);
+                {error, Reason, _} -> {error, Reason}
+            end;
+        {ok, _} ->
+            {error, #{reason => doic_sequence_exists}};
+        {error, _} = Error ->
+            Error
+    end.
+
+-doc """
+Reconcile an interrupted no-replace provisioning link only when the linked
+ledger exactly matches the complete live authority vector. The caller must
+serialize writers, authenticate the authority, verify identity binding and
+fencing, and complete synchronized audit admission before calling. This
+function does not establish those prerequisites or enable Diameter.
+Introduced in 0.1.0.
+""".
+-spec reconcile_doic_provisioning(file:filename_all(), file:filename_all(), binary(), map()) ->
+    {ok, map(), map()} | {error, map()}.
+reconcile_doic_provisioning(
+    Directory,
+    Release,
+    Identity,
+    #{generation := Generation, owner := Owner, marks := Marks} = Evidence
+) when map_size(Evidence) =:= 3, (is_list(Directory) orelse is_binary(Directory)) ->
+    Ledger = #{
+        format_version => 1,
+        identity => Identity,
+        generation => Generation,
+        owner => Owner,
+        marks => Marks
+    },
+    case opendsc_doic_sequence_store:encode_ledger(Ledger) of
+        {ok, Bytes} -> reconcile_doic_link(Directory, Release, Ledger, Bytes);
+        {error, invalid_ledger} -> {error, #{reason => invalid_doic_sequence}}
+    end;
+reconcile_doic_provisioning(_, _, _, _) ->
+    {error, #{reason => invalid_doic_sequence}}.
+
+reconcile_doic_link(Directory, Release, Ledger, Bytes) ->
+    Path = filename:join(Directory, "doic-sequence.etf"),
+    Probe = filename:join(Directory, ".opendsc-doic-probe-" ++ random_suffix()),
+    case {opendsc_alarm_history_path:validate(Probe, Release), directory_info(Directory)} of
+        {ok, {ok, #file_info{uid = Uid} = Parent}} ->
+            case file:read_link_info(Path) of
+                {ok,
+                    #file_info{type = regular, mode = Mode, links = 2, uid = Uid, size = Size} =
+                        Info} when
+                    Mode band 8#7777 =:= 8#600, Size =:= byte_size(Bytes)
+                ->
+                    Store = #{
+                        doic_sequence => Path,
+                        doic_sequence_identity => Info,
+                        state_identity => directory_identity_info(Parent),
+                        release_root => Release
+                    },
+                    reconcile_doic_link_file(Store, Ledger, Bytes, Info);
+                _ ->
+                    {error, #{reason => invalid_doic_provisioning_link}}
+            end;
+        {{error, Reason}, _} ->
+            {error, #{reason => Reason}};
+        {_, {error, Reason}} ->
+            {error, reason_map(Reason)}
+    end.
+
+reconcile_doic_link_file(#{doic_sequence := Path} = Store, Ledger, Bytes, Info) ->
+    case file:open(Path, [read, raw, binary]) of
+        {ok, File} ->
+            Result =
+                case {file:read_file_info(File), file:read_link_info(Path)} of
+                    {{ok, OpenInfo}, {ok, PathInfo}} ->
+                        case
+                            identity(OpenInfo) =:= identity(Info) andalso
+                                identity(PathInfo) =:= identity(Info)
+                        of
+                            true ->
+                                case file:read(File, byte_size(Bytes) + 1) of
+                                    {ok, Bytes} -> ok;
+                                    {ok, _} -> {error, #{reason => ledger_mismatch}};
+                                    eof -> {error, #{reason => ledger_mismatch}};
+                                    {error, Reason} -> {error, reason_map(Reason)}
+                                end;
+                            false ->
+                                {error, #{reason => target_changed}}
+                        end;
+                    _ ->
+                        {error, #{reason => target_changed}}
+                end,
+            Close = file:close(File),
+            case {Result, Close} of
+                {ok, ok} -> find_doic_link(Store, Ledger, Info);
+                {{error, _} = Error, ok} -> Error;
+                {_, {error, CloseReason}} -> {error, reason_map(CloseReason)}
+            end;
+        {error, Reason} ->
+            {error, reason_map(Reason)}
+    end.
+
+find_doic_link(#{doic_sequence := Path} = Store, Ledger, Info) ->
+    Parent = filename:dirname(Path),
+    Expected = temporary_identity(Info),
+    case {parent_identity(Store, doic_sequence, Parent), file:list_dir(Parent)} of
+        {ok, {ok, Names}} ->
+            case matching_doic_links(Names, Parent, Expected, []) of
+                {ok, [Temp]} ->
+                    case file:read_link_info(Path) of
+                        {ok, Current} ->
+                            case identity(Current) =:= identity(Info) of
+                                true ->
+                                    case
+                                        unlink_provisioned_temporary(
+                                            Store,
+                                            maps:get(generation, Ledger),
+                                            Path,
+                                            Parent,
+                                            Temp,
+                                            Expected
+                                        )
+                                    of
+                                        {ok, _Updated} ->
+                                            confirm_doic_publication(
+                                                Parent, maps:get(release_root, Store), Ledger
+                                            );
+                                        {error, Reason, _} ->
+                                            {error, Reason}
+                                    end;
+                                false ->
+                                    {error, #{reason => target_changed}}
+                            end;
+                        _ ->
+                            {error, #{reason => target_changed}}
+                    end;
+                {ok, _} ->
+                    {error, #{reason => invalid_doic_provisioning_link}};
+                {error, _} = Error ->
+                    Error
+            end;
+        {{error, _} = Error, _} ->
+            Error;
+        {_, {error, Reason}} ->
+            {error, reason_map(Reason)}
+    end.
+
+confirm_doic_publication(Directory, Release, Ledger) ->
+    case open_doic_sequence(Directory, Release) of
+        {ok, Ledger, Store} -> {ok, Ledger, Store};
+        {ok, _, _} -> {error, #{reason => ledger_mismatch, durability => unknown}};
+        {error, Reason} -> {error, Reason#{durability => unknown}}
+    end.
+
+matching_doic_links([], _, _, Acc) ->
+    {ok, Acc};
+matching_doic_links([Name | Rest], Parent, Expected, Acc) ->
+    case temporary_name(doic_sequence, Name) of
+        false ->
+            matching_doic_links(Rest, Parent, Expected, Acc);
+        true ->
+            Temp = filename:join(Parent, Name),
+            case file:read_link_info(Temp) of
+                {ok, Info} ->
+                    case temporary_identity(Info) =:= Expected of
+                        true -> matching_doic_links(Rest, Parent, Expected, [Temp | Acc]);
+                        false -> matching_doic_links(Rest, Parent, Expected, Acc)
+                    end;
+                {error, Reason} ->
+                    {error, reason_map(Reason)}
+            end
+    end.
+
+-doc """
+Publish a validated next reservation to an already opened DOIC ledger. The
+caller serializes access and must first authenticate the live authority
+response, verify writer ownership and fencing, and reserve the sequence at
+the authority. This function does not establish those prerequisites. Any
+failure prohibits emission until the store is reopened and reconciled with
+fresh authority evidence. Introduced in 0.1.0.
+""".
+-spec reserve_doic_sequence(map(), non_neg_integer(), non_neg_integer(), map()) ->
+    {ok, map()} | {error, map()}.
+reserve_doic_sequence(
+    #{doic_ledger := Ledger, doic_sequence := Path, release_root := Release} = Store,
+    App,
+    Sequence,
+    Evidence
+) ->
+    case opendsc_doic_sequence_store:validate_reservation(Ledger, App, Sequence, Evidence) of
+        {ok, Next} ->
+            {ok, Bytes} = opendsc_doic_sequence_store:encode_ledger(Next),
+            Version = maps:get(generation, Next),
+            case write_target(Store, doic_sequence, Version, Path, Bytes) of
+                {ok, _Updated} -> confirm_doic_update(Path, Release, Next);
+                {error, Reason, _} -> {error, Reason}
+            end;
+        {error, Reason} ->
+            {error, #{reason => Reason}}
+    end;
+reserve_doic_sequence(_, _, _, _) ->
+    {error, #{reason => invalid_doic_sequence}}.
+
+-doc """
+Publish a non-regressing same-owner authority vector over an opened ledger.
+The caller must serialize writers, obtain fresh authenticated authority
+evidence, verify fencing and complete synchronized audit admission before
+calling. This function does not establish those prerequisites or enable
+Diameter. Owner transfers are rejected. After any failure reopen the ledger
+and reconcile before use. Introduced in 0.1.0.
+""".
+-spec recover_doic_sequence(map(), map()) -> {ok, map()} | {error, map()}.
+recover_doic_sequence(
+    #{doic_ledger := Ledger, doic_sequence := _, release_root := _} = Store, Evidence
+) ->
+    case opendsc_doic_sequence_store:recovery_relation(Ledger, Evidence) of
+        {ok, authority_ahead} ->
+            publish_doic_recovery(Store, Evidence);
+        {ok, equal} ->
+            {error, #{reason => ledger_already_current}};
+        {error, Reason} ->
+            {error, #{reason => Reason}}
+    end;
+recover_doic_sequence(_, _) ->
+    {error, #{reason => invalid_doic_sequence}}.
+
+-doc """
+Publish a non-regressing authority vector with a changed writer identity.
+The caller must serialize writers, obtain fresh authenticated complete
+authority history, independently verify fencing of the former writer, and
+complete synchronized audit admission before calling. This function verifies
+none of those prerequisites and does not enable Diameter. After any failure
+reopen the ledger and reconcile before use. Introduced in 0.1.0.
+""".
+-spec recover_transferred_doic_sequence(map(), map()) -> {ok, map()} | {error, map()}.
+recover_transferred_doic_sequence(
+    #{doic_ledger := Ledger, doic_sequence := _, release_root := _} = Store, Evidence
+) ->
+    case opendsc_doic_sequence_store:recovery_relation(Ledger, Evidence) of
+        {error, owner_changed} ->
+            NewOwner = maps:get(owner, Evidence),
+            case
+                opendsc_doic_sequence_store:recovery_relation(Ledger#{owner => NewOwner}, Evidence)
+            of
+                {ok, _} -> publish_doic_recovery(Store, Evidence);
+                {error, Reason} -> {error, #{reason => Reason}}
+            end;
+        {ok, _} ->
+            {error, #{reason => owner_unchanged}};
+        {error, Reason} ->
+            {error, #{reason => Reason}}
+    end;
+recover_transferred_doic_sequence(_, _) ->
+    {error, #{reason => invalid_doic_sequence}}.
+
+publish_doic_recovery(
+    #{doic_ledger := Ledger, doic_sequence := Path, release_root := Release} = Store, Evidence
+) ->
+    Next = Ledger#{
+        generation => maps:get(generation, Evidence),
+        owner => maps:get(owner, Evidence),
+        marks => maps:get(marks, Evidence)
+    },
+    case opendsc_doic_sequence_store:encode_ledger(Next) of
+        {ok, Bytes} ->
+            case write_target(Store, doic_sequence, maps:get(generation, Next), Path, Bytes) of
+                {ok, _Updated} -> confirm_doic_update(Path, Release, Next);
+                {error, Reason, _} -> {error, Reason}
+            end;
+        {error, invalid_ledger} ->
+            {error, #{reason => ledger_too_large}}
+    end.
+
+confirm_doic_update(Path, Release, Ledger) ->
+    case confirm_doic_publication(filename:dirname(Path), Release, Ledger) of
+        {ok, Ledger, Updated} -> {ok, Updated};
+        {error, _} = Error -> Error
+    end.
+
+doic_sequence_context(Directory, Release) when is_list(Directory); is_binary(Directory) ->
+    Path = filename:join(Directory, "doic-sequence.etf"),
+    case opendsc_alarm_history_path:validate(Path, Release) of
+        ok ->
+            case {directory_info(Directory), target_initial_info(Path)} of
+                {{ok, Parent}, {ok, Target}} ->
+                    {ok, #{
+                        doic_sequence => Path,
+                        doic_sequence_identity => Target,
+                        state_identity => directory_identity_info(Parent),
+                        release_root => Release
+                    }};
+                _ ->
+                    {error, #{reason => inaccessible}}
+            end;
+        {error, Reason} ->
+            {error, #{reason => Reason}}
+    end;
+doic_sequence_context(_, _) ->
+    {error, #{reason => invalid_path}}.
 
 -doc """
 Provision the audit sequence for a verified fresh installation only, while the
@@ -1295,14 +1677,63 @@ finish_temporary(Store, Kind, Version, Path, Parent, Temp, Expected, Result, Clo
 finish_checked_temporary(Store, Kind, Version, Path, Parent, Temp, Expected) ->
     case check_target_identity(Store, Kind, Version, Path) of
         ok ->
-            case io_step({Kind, rename}, Version, fun() -> file:rename(Temp, Path) end) of
-                ok ->
-                    renamed_target(Store, Kind, Version, Path, Parent);
-                {error, Reason} ->
-                    cleanup_after_failure(Store, Kind, Version, Temp, Expected, Reason)
-            end;
+            install_temporary(Store, Kind, Version, Path, Parent, Temp, Expected);
         {error, Reason} ->
             cleanup_after_failure(Store, Kind, Version, Temp, Expected, Reason)
+    end.
+
+install_temporary(Store, doic_sequence, Version, Path, Parent, Temp, Expected) ->
+    case target_identity(Store, doic_sequence, Version) of
+        missing ->
+            case io_step({doic_sequence, link}, Version, fun() -> file:make_link(Temp, Path) end) of
+                ok ->
+                    unlink_provisioned_temporary(Store, Version, Path, Parent, Temp, Expected);
+                {error, Reason} ->
+                    cleanup_after_failure(Store, doic_sequence, Version, Temp, Expected, Reason)
+            end;
+        _ ->
+            rename_temporary(Store, doic_sequence, Version, Path, Parent, Temp, Expected)
+    end;
+install_temporary(Store, Kind, Version, Path, Parent, Temp, Expected) ->
+    rename_temporary(Store, Kind, Version, Path, Parent, Temp, Expected).
+
+rename_temporary(Store, Kind, Version, Path, Parent, Temp, Expected) ->
+    case io_step({Kind, rename}, Version, fun() -> file:rename(Temp, Path) end) of
+        ok ->
+            renamed_target(Store, Kind, Version, Path, Parent);
+        {error, Reason} ->
+            cleanup_after_failure(Store, Kind, Version, Temp, Expected, Reason)
+    end.
+
+unlink_provisioned_temporary(Store, Version, Path, Parent, Temp, Expected) ->
+    case
+        {
+            parent_identity(Store, doic_sequence, Parent),
+            file:read_link_info(Temp),
+            file:read_link_info(Path)
+        }
+    of
+        {ok, {ok, #file_info{type = regular, mode = Mode, links = 2} = TempInfo},
+            {ok, #file_info{type = regular, mode = Mode, links = 2} = TargetInfo}} when
+            Mode band 8#7777 =:= 8#600
+        ->
+            case {temporary_identity(TempInfo), temporary_identity(TargetInfo)} of
+                {Expected, Expected} ->
+                    case
+                        io_step({doic_sequence, temporary_unlink}, Version, fun() ->
+                            file:delete(Temp)
+                        end)
+                    of
+                        ok ->
+                            renamed_target(Store, doic_sequence, Version, Path, Parent);
+                        {error, Reason} ->
+                            {error, (reason_map(Reason))#{durability => unknown}, Store}
+                    end;
+                _ ->
+                    {error, #{reason => target_changed, durability => unknown}, Store}
+            end;
+        _ ->
+            {error, #{reason => target_changed, durability => unknown}, Store}
     end.
 
 renamed_target(Store, Kind, Version, Path, Parent) ->
@@ -1476,6 +1907,8 @@ target_identity(Store, lkg, _) ->
     maps:get(lkg_identity, Store);
 target_identity(Store, audit_sequence, _) ->
     maps:get(audit_sequence_identity, Store);
+target_identity(Store, doic_sequence, _) ->
+    maps:get(doic_sequence_identity, Store);
 target_identity(Store, version, Version) ->
     maps:get(Version, maps:get(version_identities, Store), missing).
 
@@ -1485,6 +1918,8 @@ set_target_identity(Store, lkg, _, Info) ->
     Store#{lkg_identity => Info};
 set_target_identity(Store, audit_sequence, _, Info) ->
     Store#{audit_sequence_identity => Info};
+set_target_identity(Store, doic_sequence, _, Info) ->
+    Store#{doic_sequence_identity => Info};
 set_target_identity(Store, version, Version, Info) ->
     Store#{version_identities => (maps:get(version_identities, Store))#{Version => Info}}.
 
@@ -1495,7 +1930,9 @@ mark_pending(Store, primary, _) ->
 mark_pending(Store, lkg, _) ->
     Store#{pending_lkg_uncertain => true};
 mark_pending(Store, audit_sequence, _) ->
-    Store#{pending_audit_sequence_uncertain => true}.
+    Store#{pending_audit_sequence_uncertain => true};
+mark_pending(Store, doic_sequence, _) ->
+    Store#{pending_doic_sequence_uncertain => true}.
 
 clear_pending(Store, Kind, _) ->
     clear_directory_uncertainty(Store, Kind).
@@ -1512,6 +1949,8 @@ clear_directory_uncertainty(Store, lkg) ->
     Store#{pending_lkg_uncertain => false};
 clear_directory_uncertainty(Store, audit_sequence) ->
     Store#{pending_audit_sequence_uncertain => false};
+clear_directory_uncertainty(Store, doic_sequence) ->
+    Store#{pending_doic_sequence_uncertain => false};
 clear_directory_uncertainty(Store, _) ->
     Store.
 
@@ -1520,6 +1959,8 @@ parent_identity(Store, primary, Parent) ->
 parent_identity(Store, lkg, Parent) ->
     match_directory(Parent, maps:get(state_identity, Store));
 parent_identity(Store, audit_sequence, Parent) ->
+    match_directory(Parent, maps:get(state_identity, Store));
+parent_identity(Store, doic_sequence, Parent) ->
     match_directory(Parent, maps:get(state_identity, Store));
 parent_identity(Store, version, Parent) ->
     match_directory(Parent, maps:get(versions_identity, Store));
@@ -1816,6 +2257,7 @@ directory_steps(startup) ->
 directory_identity(Store, primary) -> maps:get(primary_parent_identity, Store);
 directory_identity(Store, lkg) -> maps:get(state_identity, Store);
 directory_identity(Store, audit_sequence) -> maps:get(state_identity, Store);
+directory_identity(Store, doic_sequence) -> maps:get(state_identity, Store);
 directory_identity(Store, version) -> maps:get(versions_identity, Store);
 directory_identity(Store, cleanup) -> maps:get(versions_identity, Store).
 

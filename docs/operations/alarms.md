@@ -8,6 +8,8 @@ Generated from `opendsc_alarm_defs`; do not edit by hand. Alarm conditions are d
 | --- | --- | --- | --- | --- | --- |
 | `pseudonym_resolution_failing` | Configured roaming partner | `major` | Unresolvable pseudonyms exceed the configured rolling threshold | Unresolvable pseudonyms fall below the configured clear threshold | Inspect key and mapping availability, then restore or rotate safely |
 | `peer_down` | Configured peer | `major` | Down beyond startup grace and raise debounce | Up beyond stable-up debounce | Investigate connectivity and peer health |
+| `peer_overloaded` | Configured peer | `major` | At least one authorized overload condition is active for the peer | All overload conditions for the peer have ended | Investigate the reporting peer and affected routes |
+| `local_overload` | Local node | `major` | Local in-flight request pressure reaches the configured high watermark | Local pressure reaches the clear watermark or local reporting is disabled | Investigate local traffic and capacity |
 | `realm_unreachable` | Configured realm | `critical` | No usable route beyond startup grace and raise debounce | A route is usable beyond stable-up debounce | Restore the configured route peer |
 | `capabilities_exchange_failed` | Configured peer | `major` | Identifiable exchange rejection, timeout or no common application | A successful exchange with the configured peer | Inspect peer configuration and capabilities |
 | `backend_failing` | Configured backend | `major` | At least five backend failures or timeouts in a rolling 60-second window | Fewer than two backend failures or timeouts in a rolling 60-second window | Inspect backend availability and callback latency |

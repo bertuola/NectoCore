@@ -63,6 +63,24 @@ alarm_lifecycle_test() ->
         ?assertEqual(3, length(opendsc_alarm:history(3)))
     end).
 
+overload_alarms_are_independent_and_clearable_test() ->
+    with_manager(fun() ->
+        Peer = {peer, <<"peer-1">>},
+        Node = {node, node()},
+        ok = opendsc_alarm:raise(peer_overloaded, Peer, major, #{}),
+        ok = opendsc_alarm:raise(local_overload, Node, major, #{}),
+        Alarms = await_active(2),
+        ?assertEqual(
+            lists:sort([{peer_overloaded, Peer}, {local_overload, Node}]),
+            lists:sort([maps:get(key, Alarm) || Alarm <- Alarms])
+        ),
+        ok = opendsc_alarm:clear(peer_overloaded, Peer),
+        [Remaining] = await_active(1),
+        ?assertEqual({local_overload, Node}, maps:get(key, Remaining)),
+        ok = opendsc_alarm:clear(local_overload, Node),
+        ?assertEqual([], await_active(0))
+    end).
+
 manager_restart_preserves_state_test() ->
     with_manager(fun() ->
         Key = {peer_down, {peer, <<"peer-1">>}},
@@ -167,6 +185,15 @@ condition_transitions_are_fenced_by_committed_version_test() ->
                 {error, not_found},
                 opendsc_alarm:condition(2, {clear, peer_down, {peer, <<"peer-1">>}})
             ),
+            Node = {node, node()},
+            ok = opendsc_alarm:condition(2, {raise, local_overload, Node, major}),
+            ?assertMatch([#{key := {local_overload, Node}}], await_active(1)),
+            ?assertEqual(
+                {error, stale_configuration},
+                opendsc_alarm:condition(1, {clear, local_overload, Node})
+            ),
+            ok = opendsc_alarm:condition(2, {clear, local_overload, Node}),
+            ?assertEqual([], await_active(0)),
             ok = opendsc_alarm:condition(
                 2, {raise, realm_unreachable, {realm, <<"new.realm">>}, critical}
             ),

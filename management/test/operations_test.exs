@@ -221,6 +221,88 @@ defmodule OpenDSC.Management.OperationsTest do
     refute log =~ "credential-id"
   end
 
+  test "DOIC ledger provisioning is administrator-only and requires audit", %{owner: owner} do
+    caller = self()
+
+    effect = fn _, :null ->
+      send(caller, :ledger_effect)
+      :ok
+    end
+
+    for token <- [@viewer, @operator] do
+      assert {:audited, {:error, :forbidden}, id} =
+               Operations.execute("provisionDoicSequenceLedger", headers(token), effect,
+                 provider: Provider
+               )
+
+      assert_receive {:journal, "audit.intent", %{operation_id: ^id}}
+      assert_receive {:journal, "audit.outcome", %{operation_id: ^id, result: :denied}}
+      refute_received :ledger_effect
+    end
+
+    assert {:audited, :ok, id} =
+             Operations.execute("provisionDoicSequenceLedger", headers(@admin), effect,
+               provider: Provider
+             )
+
+    assert_receive first
+    assert {:journal, "audit.intent", %{operation_id: ^id}} = first
+    assert_receive second
+    assert second == :ledger_effect
+    assert_receive third
+    assert {:journal, "audit.outcome", %{operation_id: ^id, result: :success}} = third
+
+    GenServer.stop(owner)
+
+    assert {:error, %{reason: :audit_failure}} =
+             Operations.execute("provisionDoicSequenceLedger", headers(@admin), effect,
+               provider: Provider
+             )
+
+    assert {:error, %{reason: :audit_failure}} =
+             Operations.execute("provisionDoicSequenceLedger", headers(@admin), effect,
+               provider: Provider,
+               native_command: true
+             )
+
+    refute_received :ledger_effect
+  end
+
+  test "DOIC provisioning never reports success when audit outcome is uncertain", %{owner: owner} do
+    GenServer.stop(owner)
+    caller = self()
+
+    writer = fn
+      "audit.intent", _, _ -> :ok
+      "audit.outcome", _, _ -> {:error, :audit_failure}
+    end
+
+    {:ok, failing_owner} =
+      :opendsc_audit.start_link(%{
+        write: writer,
+        recover: fn _ -> {:ok, []} end,
+        sequence: OpenDSC.Management.TestServices.audit_sequence()
+      })
+
+    try do
+      assert {:error, %{reason: :uncertain, operation_id: id}} =
+               Operations.execute(
+                 "provisionDoicSequenceLedger",
+                 headers(@admin),
+                 fn _, _ ->
+                   send(caller, :ledger_effect)
+                   :ok
+                 end,
+                 provider: Provider
+               )
+
+      assert is_binary(id)
+      assert_receive :ledger_effect
+    after
+      GenServer.stop(failing_owner)
+    end
+  end
+
   test "all contract operations enforce roles, audit policy and version preconditions before effects" do
     ranks = %{"viewer" => 0, "operator" => 1, "administrator" => 2}
     caller = self()

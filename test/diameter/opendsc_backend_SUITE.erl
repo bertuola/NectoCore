@@ -6,6 +6,7 @@
 -export([all/0, init_per_suite/1, end_per_suite/1, init_per_testcase/2, end_per_testcase/2]).
 -export([
     known_ulr/1,
+    backend_doic_is_removed_for_unsupported_request/1,
     hosted_identity_selection/1,
     unknown_subscriber/1,
     known_air/1,
@@ -39,6 +40,7 @@
 all() ->
     [
         known_ulr,
+        backend_doic_is_removed_for_unsupported_request,
         hosted_identity_selection,
         unknown_subscriber,
         known_air,
@@ -109,12 +111,42 @@ end_per_testcase(_TestCase, Config) ->
 known_ulr(_Config) ->
     ok = opendsc_test_hss_counter:reset(),
     with_client(fun(Client) ->
-        #diameter_packet{msg = ['ULA' | Answer]} =
+        #diameter_packet{msg = ['ULA' | Answer], avps = Avps} =
             call(Client, 'ULR', 316, <<"001010000000001">>),
         ?assertEqual(2001, single(maps:get('Result-Code', Answer))),
+        assert_no_doic_avps(Avps),
         ?assertEqual(<<"hss.example.net">>, maps:get('Origin-Host', Answer)),
         ?assertEqual(1, opendsc_test_hss_counter:count())
     end).
+
+backend_doic_is_removed_for_unsupported_request(_Config) ->
+    ok = application:set_env(opendsc_test_hss, answer_doic, true),
+    try
+        with_client(fun(Client) ->
+            #diameter_packet{msg = ['ULA' | Answer], avps = Avps} =
+                call(Client, 'ULR', 316, <<"001010000000001">>),
+            ?assertEqual(2001, single(maps:get('Result-Code', Answer))),
+            ?assertEqual(<<"hss.example.net">>, maps:get('Origin-Host', Answer)),
+            assert_no_doic_avps(Avps),
+            #diameter_packet{avps = RequestAvps} = Request =
+                request_packet('ULR', 316, <<"001010000000001">>, 409, 410, false),
+            Supported = #diameter_avp{code = 621, data = <<>>},
+            #diameter_packet{msg = ['ULA' | SupportedAnswer], avps = SupportedAvps} =
+                send_request(Client, Request#diameter_packet{avps = RequestAvps ++ [Supported]}),
+            ?assertEqual(2001, single(maps:get('Result-Code', SupportedAnswer))),
+            ?assertMatch(
+                [_ | _],
+                [
+                    A
+                 || Entry <- SupportedAvps,
+                    #diameter_avp{code = 621, vendor_id = undefined} = A <-
+                        [opendsc_routing:header(Entry)]
+                ]
+            )
+        end)
+    after
+        ok = application:unset_env(opendsc_test_hss, answer_doic)
+    end.
 
 hosted_identity_selection(_Config) ->
     ?assertEqual({ok, opendsc}, opendsc_service:service_for_identity(<<"opendsc.example.net">>)),
@@ -258,13 +290,15 @@ raw_peer(OriginHost, Applications) ->
 await_connected_peer(PeerId, Attempts) when Attempts > 0 ->
     case opendsc:peers() of
         {ok, #{items := Items}} ->
-            case lists:any(
-                fun
-                    (#{configured := #{id := Id}, state := connected}) -> Id =:= PeerId;
-                    (_) -> false
-                end,
-                Items
-            ) of
+            case
+                lists:any(
+                    fun
+                        (#{configured := #{id := Id}, state := connected}) -> Id =:= PeerId;
+                        (_) -> false
+                    end,
+                    Items
+                )
+            of
                 true ->
                     ok;
                 false ->
@@ -540,9 +574,10 @@ backend_failure_returns_unable_to_comply(_Config) ->
     try
         with_log_capture(fun() ->
             with_client(fun(Client) ->
-                #diameter_packet{msg = [_AnswerName | Answer]} =
+                #diameter_packet{msg = [_AnswerName | Answer], avps = Avps} =
                     call(Client, 'ULR', 316, <<"001010000000001">>),
                 ?assertEqual(5012, single(maps:get('Result-Code', Answer))),
+                assert_no_doic_avps(Avps),
                 ?assertEqual(1, opendsc_test_hss_counter:count()),
                 Event = receive_backend_event(<<"backend.failed">>),
                 ?assertEqual(
@@ -554,6 +589,14 @@ backend_failure_returns_unable_to_comply(_Config) ->
     after
         _ = application:unset_env(opendsc_test_hss, crash)
     end.
+
+assert_no_doic_avps(Avps) ->
+    ?assertEqual([], [
+        Code
+     || Avp <- Avps,
+        #diameter_avp{code = Code, vendor_id = undefined} <- [opendsc_routing:header(Avp)],
+        lists:member(Code, [621, 622, 623, 624, 625, 626, 627, 648, 649])
+    ]).
 
 backend_deadline_returns_too_busy(_Config) ->
     ok = opendsc_test_hss_counter:reset(),
@@ -1270,7 +1313,8 @@ setup(TestCase) ->
         end,
     ok = file:write_file(PeersFile, json:encode(Document)),
     ok = file:change_mode(PeersFile, 8#600),
-    opendsc_config_test_support:install_environment([
+    opendsc_config_test_support:install_environment(
+        [
             {origin_host, <<"opendsc.example.net">>},
             {origin_realm, <<"example.net">>},
             {tcp_listeners, []},

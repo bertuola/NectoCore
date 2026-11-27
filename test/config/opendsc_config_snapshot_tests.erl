@@ -14,9 +14,239 @@ hot_change_publishes_one_snapshot_test() ->
             audited_apply(1, doc([<<"a.example.net">>]))
         ),
         {ok, Snapshot} = opendsc_config:snapshot(),
+        ?assertEqual({ok, Snapshot}, opendsc_config:published_snapshot()),
         ?assertEqual(Snapshot, persistent_term:get(?KEY)),
         ?assertEqual(2, maps:get(version, Snapshot))
     end).
+
+published_generation_follows_manager_and_registry_restart_test() ->
+    with_audited_manager(doc([]), fun() ->
+        {ok, Registry} = opendsc_registry:start_link([]),
+        try
+            ?assertEqual({error, not_ready}, opendsc_registry:doic_publication_status()),
+            ?assertEqual(ok, opendsc_config:synchronize_doic_registry()),
+            ?assertEqual({ok, 1}, opendsc_registry:doic_publication_status()),
+            ?assertMatch(
+                {ok, #{outcome := applied, version := 2}},
+                audited_apply(1, doc([<<"a.example.net">>]))
+            ),
+            ?assertEqual({ok, 2}, opendsc_registry:doic_publication_status())
+        after
+            ok = gen_server:stop(Registry)
+        end,
+        {ok, Restarted} = opendsc_registry:start_link([]),
+        try
+            ?assertEqual({error, not_ready}, opendsc_registry:doic_publication_status()),
+            ?assertEqual(ok, opendsc_config:synchronize_doic_registry()),
+            ?assertEqual({ok, 2}, opendsc_registry:doic_publication_status())
+        after
+            ok = gen_server:stop(Restarted)
+        end
+    end).
+
+manager_pauses_routing_before_publishing_new_generation_test() ->
+    with_audited_manager(doc([]), fun() ->
+        {ok, Registry} = opendsc_registry:start_link([]),
+        Parent = self(),
+        Token = get({?MODULE, audit_token}),
+        Users = get({?MODULE, audit_users}),
+        Candidate = (doc([<<"a.example.net">>]))#{<<"management_users">> => Users},
+        Hook = fun
+            ({before_doic_publication, 2}, _) ->
+                Parent ! {transition_entered, self()},
+                receive
+                    continue -> continue
+                end;
+            (_, _) ->
+                continue
+        end,
+        try
+            ok = opendsc_config:synchronize_doic_registry(),
+            ok = opendsc_config:test_hook(Hook),
+            {Worker, Monitor} = spawn_monitor(fun() ->
+                Parent !
+                    {apply_result, self(), opendsc_config:command(Token, {apply, 1, Candidate})}
+            end),
+            try
+                Manager =
+                    receive
+                        {transition_entered, Pid} -> Pid
+                    after 1000 -> error(transition_not_entered)
+                    end,
+                ?assertMatch({ok, #{version := 1}}, opendsc_config:published_snapshot()),
+                ?assertEqual({error, transitioning}, opendsc_registry:doic_publication_status()),
+                Manager ! continue,
+                receive
+                    {apply_result, Worker, Result} ->
+                        ?assertMatch({ok, #{outcome := applied, version := 2}}, Result)
+                after 2000 -> error(publication_not_completed)
+                end,
+                ?assertEqual({ok, 2}, opendsc_registry:doic_publication_status())
+            after
+                case whereis(opendsc_config) of
+                    undefined -> ok;
+                    ManagerPid -> ManagerPid ! continue
+                end,
+                exit(Worker, kill),
+                receive
+                    {'DOWN', Monitor, process, Worker, _} -> ok
+                end
+            end
+        after
+            ok = opendsc_config:test_hook(undefined),
+            ok = gen_server:stop(Registry)
+        end
+    end).
+
+manager_publication_fences_reports_and_rechecks_routing_test() ->
+    Partner = #{
+        <<"id">> => <<"partner">>,
+        <<"peer_ids">> => [<<"out">>],
+        <<"inbound_origin_realms">> => [<<"example.net">>],
+        <<"outbound_destination_realms">> => [<<"example.net">>],
+        <<"applications">> => [16777251],
+        <<"commands">> => [316],
+        <<"on_reject">> => #{<<"action">> => <<"discard">>}
+    },
+    Seed = (doc([]))#{<<"partners">> => [Partner]},
+    with_audited_manager(Seed, fun() ->
+        {ok, Snapshot} = opendsc_config:published_snapshot(),
+        [Peer] = maps:get(peers, maps:get(operational, Snapshot)),
+        Revision = maps:get(<<"out">>, maps:get(peer_revisions, Snapshot)),
+        {ok, Registry} = opendsc_registry:start_link([Peer]),
+        Owner = spawn(fun() ->
+            receive
+                stop -> ok
+            end
+        end),
+        Tcp = spawn(fun() ->
+            receive
+                stop -> ok
+            end
+        end),
+        Parent = self(),
+        Token = get({?MODULE, audit_token}),
+        Users = get({?MODULE, audit_users}),
+        Candidate = (doc([]))#{<<"management_users">> => Users},
+        Hook = fun
+            ({before_doic_publication, 2}, _) ->
+                Parent ! {transition_entered, self()},
+                receive
+                    continue -> continue
+                end;
+            (_, _) ->
+                continue
+        end,
+        try
+            ok = opendsc_config:synchronize_doic_registry(),
+            {ok, Metadata} = opendsc_registry:stage_peer(make_ref(), Peer, Revision),
+            ok = opendsc_registry:begin_owner(Owner, make_ref(), connect, Metadata),
+            ok = opendsc_registry:attach(Owner, Tcp),
+            ok = opendsc_registry:endpoints(
+                Tcp, socket, {127, 0, 0, 1}, 40000, {127, 0, 0, 2}, 3869
+            ),
+            ok = opendsc_registry:admit(Owner, <<"out.example.net">>, <<"example.net">>),
+            ok = opendsc_registry:peer_up(Owner),
+            Context = #{
+                selected => {Owner, <<"out">>},
+                ingress => undefined,
+                doic_capabilities => #{loss => true, peer_report => true},
+                revisions => #{<<"out">> => Revision},
+                fields => #{
+                    destination_realm => <<"example.net">>,
+                    application_id => 16777251,
+                    command_code => 316
+                }
+            },
+            Report = #{
+                application_id => 16777251,
+                scope => peer,
+                target => <<"out.example.net">>,
+                sequence => 1,
+                reduction => 25,
+                validity => 30,
+                algorithm => loss
+            },
+            ?assertEqual(
+                {ok, applied}, opendsc_registry:doic_apply(Owner, <<"out">>, Context, Report)
+            ),
+            ok = opendsc_config:test_hook(Hook),
+            {Worker, Monitor} = spawn_monitor(fun() ->
+                Parent !
+                    {apply_result, self(), opendsc_config:command(Token, {apply, 1, Candidate})}
+            end),
+            try
+                Manager =
+                    receive
+                        {transition_entered, Pid} -> Pid
+                    after 1000 -> error(transition_not_entered)
+                    end,
+                ?assertEqual(
+                    {error, transitioning},
+                    opendsc_registry:doic_apply(Owner, <<"out">>, Context, Report#{sequence => 2})
+                ),
+                {Reporter, ReporterMonitor} = spawn_monitor(fun() ->
+                    Parent !
+                        {route_result, self(),
+                            opendsc_registry:doic_route_conditions(Owner, <<"out">>, Context)}
+                end),
+                try
+                    await_doic_waiter(100),
+                    Manager ! continue,
+                    receive
+                        {apply_result, Worker, Result} ->
+                            ?assertMatch({ok, #{outcome := applied, version := 2}}, Result)
+                    after 2000 -> error(publication_not_completed)
+                    end,
+                    receive
+                        {route_result, Reporter, Result2} ->
+                            ?assertEqual({error, unauthorized}, Result2)
+                    after 2000 -> error(route_not_released)
+                    end,
+                    ?assertEqual(
+                        {error, unauthorized},
+                        opendsc_registry:doic_apply(Owner, <<"out">>, Context, Report#{
+                            sequence => 2
+                        })
+                    ),
+                    ?assertMatch(
+                        {ok, #{active := false, sequence := 1}},
+                        opendsc_registry:doic_lookup(16777251, peer, <<"out.example.net">>)
+                    )
+                after
+                    exit(Reporter, kill),
+                    receive
+                        {'DOWN', ReporterMonitor, process, Reporter, _} -> ok
+                    end
+                end
+            after
+                case whereis(opendsc_config) of
+                    undefined -> ok;
+                    ManagerPid -> ManagerPid ! continue
+                end,
+                exit(Worker, kill),
+                receive
+                    {'DOWN', Monitor, process, Worker, _} -> ok
+                end
+            end
+        after
+            ok = opendsc_config:test_hook(undefined),
+            exit(Owner, kill),
+            exit(Tcp, kill),
+            ok = gen_server:stop(Registry)
+        end
+    end).
+
+await_doic_waiter(0) ->
+    error(report_not_queued);
+await_doic_waiter(Attempts) ->
+    case sys:get_state(opendsc_registry) of
+        #{doic_waiters := [_ | _]} ->
+            ok;
+        _ ->
+            timer:sleep(10),
+            await_doic_waiter(Attempts - 1)
+    end.
 
 audited_route_change_keeps_captured_snapshot_test() ->
     Token = base64:encode(crypto:strong_rand_bytes(32), #{mode => urlsafe, padding => false}),

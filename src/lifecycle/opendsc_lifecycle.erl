@@ -12,13 +12,22 @@ references during bounded shutdown; request payloads are never retained.
 | Parameter | Source | Type | Default | Valid values | Change class | Effect |
 | --- | --- | --- | --- | --- | --- | --- |
 | drain_timeout_ms | bootstrap | Integer (ms) | 30000 | 1000 through 300000 | cold | startup failure |
+| local_capacity_reference | bootstrap | Integer or undefined | undefined | Undefined or 1 through 2147483647; unset suppresses new active reports | cold | startup failure |
+| local_high_watermark_percent | bootstrap | Integer | 80 | 1 through 100 | cold | startup failure |
+| local_clear_watermark_percent | bootstrap | Integer | 60 | 0 through 99 and less than the high watermark | cold | startup failure |
+| local_reduction_percent | bootstrap | Integer | 25 | 1 through 100 | cold | startup failure |
+| local_report_validity_seconds | bootstrap | Integer (seconds) | 30 | 1 through 86400 | cold | startup failure |
 """.
 -behaviour(gen_server).
 
 -export([
     start_link/0,
+    start_link/1,
     status/0,
     mark_ready/0,
+    attach_doic_gate/0,
+    mark_doic_ready/0,
+    block_doic/0,
     mark_stopping/0,
     mark_startup_failed/0,
     watchdog_healthy/0,
@@ -26,6 +35,8 @@ references during bounded shutdown; request payloads are never retained.
     begin_drain/1,
     begin_drain/2,
     admit_request/1,
+    in_flight/0,
+    local_pressure/0,
     request_deadline/1,
     complete_request/1,
     complete_request/2,
@@ -41,7 +52,7 @@ references during bounded shutdown; request payloads are never retained.
 -define(WATCHDOG_PROGRESS_GRACE_MS, 5000).
 
 -type phase() :: starting | ready | stopping | stopped.
--type reason() :: startup_in_progress | shutting_down | startup_failed.
+-type reason() :: startup_in_progress | shutting_down | startup_failed | doic_not_ready.
 -type watchdog_state() :: disabled | healthy | unhealthy.
 -type drain_phase() :: quiescing | draining | failing_pending | disconnecting | complete | failed.
 -type drain_outcome() ::
@@ -64,7 +75,12 @@ references during bounded shutdown; request payloads are never retained.
 -doc "Start the registered transient lifecycle-state owner. Returns its pid or a start error. Introduced in 0.1.0.".
 -spec start_link() -> {ok, pid()} | {error, term()}.
 start_link() ->
-    gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
+    start_link(#{}).
+
+-doc "Start the lifecycle owner using validated local overload-observation bootstrap settings. Introduced in 0.1.0.".
+-spec start_link(map()) -> {ok, pid()} | {error, term()}.
+start_link(Bootstrap) ->
+    gen_server:start_link({local, ?MODULE}, ?MODULE, Bootstrap, []).
 
 -doc """
 Return the current local lifecycle status or `{error, not_started}`.
@@ -87,10 +103,36 @@ status() ->
             Status#{watchdog_state => watchdog_state()}
     end.
 
--doc "Transition startup to ready and clear readiness reasons. Calls after shutdown or startup failure return `{error, invalid_transition}`. Introduced in 0.1.0.".
--spec mark_ready() -> ok | {error, not_started | invalid_transition}.
+-doc "Transition startup to ready and clear readiness reasons. A blocked DOIC gate returns `{error, doic_not_ready}`; calls after shutdown or startup failure return `{error, invalid_transition}`. Introduced in 0.1.0.".
+-spec mark_ready() -> ok | {error, not_started | invalid_transition | doic_not_ready}.
 mark_ready() ->
     call(mark_ready).
+
+-doc """
+Attach the registered DOIC service gate and withdraw readiness until it
+finishes validation. Only the registered gate may attach. Introduced in 0.1.0.
+""".
+-spec attach_doic_gate() -> ok | {error, not_started | unauthorized | invalid_transition}.
+attach_doic_gate() ->
+    call(attach_doic_gate).
+
+-doc """
+Mark Diameter ready after the attached gate has verified all startup and
+configuration prerequisites. The lifecycle owner does not perform that
+verification. Introduced in 0.1.0.
+""".
+-spec mark_doic_ready() -> ok | {error, not_started | unauthorized | invalid_transition}.
+mark_doic_ready() ->
+    call(mark_doic_ready).
+
+-doc """
+Withdraw readiness and stop new application admissions when the attached
+DOIC gate detects unavailable or uncertain prerequisites. Existing requests
+remain tracked for bounded shutdown. Introduced in 0.1.0.
+""".
+-spec block_doic() -> ok | {error, not_started | unauthorized | invalid_transition}.
+block_doic() ->
+    call(block_doic).
 
 -doc "Withdraw readiness and begin managed shutdown. Repeated calls are idempotent. Introduced in 0.1.0.".
 -spec mark_stopping() -> ok | {error, not_started}.
@@ -124,6 +166,23 @@ begin_drain(TimeoutMs, ShutdownDeadline) ->
 -spec admit_request(reference()) -> ok | {error, not_started | quiescing | invalid_request}.
 admit_request(RequestRef) ->
     call({admit_request, RequestRef}).
+
+-doc "Return the current number of admitted application requests, or an explicit error if lifecycle is unavailable. Introduced in 0.1.0.".
+-spec in_flight() -> {ok, non_neg_integer()} | {error, not_started}.
+in_flight() ->
+    call(in_flight).
+
+-doc "Return the local pressure observation without affecting request admission. Introduced in 0.1.0.".
+-spec local_pressure() ->
+    {ok, #{
+        active := boolean(),
+        in_flight := non_neg_integer(),
+        reduction := pos_integer(),
+        validity := pos_integer()
+    }}
+    | {error, not_started}.
+local_pressure() ->
+    call(local_pressure).
 
 -doc "Return the drain deadline for an admitted request, or not_draining before shutdown begins. Introduced in 0.1.0.".
 -spec request_deadline(reference()) ->
@@ -210,24 +269,37 @@ watchdog_healthy() ->
     end.
 
 -doc "gen_server init/1 callback: begin in a live, not-ready startup phase and record an in-process monotonic timestamp. Introduced in 0.1.0.".
--spec init([]) -> {ok, map()}.
-init([]) ->
+-spec init(map()) -> {ok, map()} | {stop, term()}.
+init(Bootstrap) ->
+    case opendsc_config_schema:local_doic_bootstrap(Bootstrap) of
+        {ok, Settings} ->
+            init_state(Settings);
+        {error, Reason} ->
+            {stop, Reason}
+    end.
+
+init_state(Settings) ->
     Now = erlang:monotonic_time(millisecond),
     ControlAlias = erlang:alias([priority]),
     {ok, #{
+        state_version => 3,
         phase => starting,
         reasons => [startup_in_progress],
         started_at => Now,
         progress_at => Now,
         control_alias => ControlAlias,
         requests => #{},
+        local_doic_settings => Settings,
+        local_pressure => false,
+        doic_gate => disabled,
         request_deadlines => #{},
         drain => undefined
     }}.
 
 -doc "gen_server handle_call/3 callback: serialize lifecycle transitions and status reads. Introduced in 0.1.0.".
 -spec handle_call(term(), gen_server:from(), map()) -> {reply, term(), map()}.
-handle_call(status, _From, State) ->
+handle_call(status, _From, State0) ->
+    State = refresh_doic_gate(State0),
     {reply, status_map(State), State};
 handle_call(control_alias, _From, #{control_alias := Alias} = State) ->
     {reply, Alias, State};
@@ -274,9 +346,26 @@ handle_call({begin_drain, _TimeoutMs}, _From, State) ->
 handle_call({begin_drain, _TimeoutMs, _ShutdownDeadline}, _From, State) ->
     {reply, {error, invalid_timeout}, State};
 handle_call({admit_request, RequestRef}, _From, State) when is_reference(RequestRef) ->
-    admit_request_call(RequestRef, State);
+    admit_request_call(RequestRef, refresh_doic_gate(State));
 handle_call({admit_request, _RequestRef}, _From, State) ->
     {reply, {error, invalid_request}, State};
+handle_call(in_flight, _From, #{requests := Requests} = State) ->
+    {reply, {ok, map_size(Requests)}, State};
+handle_call(
+    local_pressure,
+    _From,
+    #{
+        requests := Requests, local_pressure := Active, local_doic_settings := Settings
+    } = State
+) ->
+    {reply,
+        {ok, #{
+            active => Active,
+            in_flight => map_size(Requests),
+            reduction => maps:get(local_reduction_percent, Settings),
+            validity => maps:get(local_report_validity_seconds, Settings)
+        }},
+        State};
 handle_call(
     {request_deadline, RequestRef},
     _From,
@@ -299,12 +388,52 @@ handle_call({complete_request, _RequestRef, _Outcome}, _From, State) ->
     {reply, {error, invalid_outcome}, State};
 handle_call({await_drain, OperationId}, From, State) ->
     await_drain_call(OperationId, From, State);
-handle_call(watchdog_healthy, _From, State) ->
+handle_call(watchdog_healthy, _From, State0) ->
+    State = refresh_doic_gate(State0),
     {reply, watchdog_health(State), State};
-handle_call(mark_ready, _From, #{phase := starting} = State) ->
+handle_call(attach_doic_gate, {Pid, _}, #{phase := Phase} = State0) when
+    Phase =:= starting; Phase =:= ready
+->
+    State = refresh_doic_gate(State0),
+    Gate = maps:get(doic_gate, State),
+    case {whereis(opendsc_doic_gate), Gate} of
+        {Pid, {Pid, _}} ->
+            {reply, ok, State};
+        {Pid, disabled} ->
+            attach_doic_gate(Pid, State);
+        {Pid, unavailable} ->
+            attach_doic_gate(Pid, State);
+        _ ->
+            {reply, {error, unauthorized}, State}
+    end;
+handle_call(attach_doic_gate, _From, State) ->
+    {reply, {error, invalid_transition}, State};
+handle_call(mark_doic_ready, {Pid, _}, #{phase := starting, drain := undefined} = State) ->
+    case authorized_doic_gate(Pid, State) of
+        true -> {reply, ok, State#{phase => ready, reasons => [], progress_at => now_ms()}};
+        false -> {reply, {error, unauthorized}, State}
+    end;
+handle_call(mark_doic_ready, _From, State) ->
+    {reply, {error, invalid_transition}, State};
+handle_call(block_doic, {Pid, _}, #{phase := Phase} = State) when
+    Phase =:= starting; Phase =:= ready
+->
+    case authorized_doic_gate(Pid, State) of
+        true -> {reply, ok, doic_not_ready(State)};
+        false -> {reply, {error, unauthorized}, State}
+    end;
+handle_call(block_doic, _From, State) ->
+    {reply, {error, invalid_transition}, State};
+handle_call(mark_ready, _From, #{phase := starting, doic_gate := disabled} = State) ->
     {reply, ok, State#{phase => ready, reasons => [], progress_at => now_ms()}};
-handle_call(mark_ready, _From, #{phase := ready} = State) ->
-    {reply, ok, State};
+handle_call(mark_ready, _From, #{phase := starting, reasons := [doic_not_ready]} = State) ->
+    {reply, {error, doic_not_ready}, State};
+handle_call(mark_ready, _From, #{phase := ready} = State0) ->
+    State = refresh_doic_gate(State0),
+    case maps:get(phase, State) of
+        ready -> {reply, ok, State};
+        _ -> {reply, {error, doic_not_ready}, State}
+    end;
 handle_call(mark_ready, _From, State) ->
     {reply, {error, invalid_transition}, State};
 handle_call(mark_startup_failed, _From, #{phase := starting} = State) ->
@@ -320,8 +449,20 @@ handle_call(mark_stopping, _From, State) ->
 handle_call(_Request, _From, State) ->
     {reply, {error, unsupported_request}, State}.
 
--doc "gen_server handle_cast/2 callback: ignore unsupported asynchronous messages without changing lifecycle state. Introduced in 0.1.0.".
+-doc "gen_server handle_cast/2 callback: respond to local alarm synchronization and ignore unsupported messages. Introduced in 0.1.0.".
 -spec handle_cast(term(), map()) -> {noreply, map()}.
+handle_cast({request_local_alarm_observation, Registry}, #{local_pressure := Active} = State) when
+    is_pid(Registry)
+->
+    case whereis(opendsc_registry) of
+        Registry ->
+            gen_server:cast(Registry, {
+                local_pressure_changed, self(), erlang:unique_integer([monotonic, positive]), Active
+            });
+        _ ->
+            ok
+    end,
+    {noreply, State};
 handle_cast(_Message, State) ->
     {noreply, State}.
 
@@ -329,6 +470,8 @@ handle_cast(_Message, State) ->
 -spec handle_info(term(), map()) -> {noreply, map()}.
 handle_info({lifecycle_control, mark_stopping}, State) ->
     {noreply, stopping_state(State)};
+handle_info({'DOWN', Monitor, process, Pid, _}, #{doic_gate := {Pid, Monitor}} = State) ->
+    {noreply, doic_gate_lost(State)};
 handle_info(
     {drain_started, OperationId},
     #{drain := #{operation_id := OperationId, phase := quiescing} = Drain} = State
@@ -347,9 +490,56 @@ terminate(_Reason, State) ->
     ok.
 
 -doc "gen_server code_change/3 callback: preserve transient lifecycle state across code upgrades. Introduced in 0.1.0.".
--spec code_change(term(), map(), term()) -> {ok, map()}.
-code_change(_OldVersion, State, _Extra) ->
-    {ok, State}.
+-spec code_change(term(), map(), term()) -> {ok, map()} | {error, term()}.
+code_change(_OldVersion, #{state_version := 3} = State, _Extra) ->
+    {ok, State};
+code_change(_OldVersion, #{state_version := 2} = State, _Extra) ->
+    {ok, State#{state_version => 3, doic_gate => disabled}};
+code_change(_OldVersion, #{requests := Requests} = State, _Extra) when is_map(Requests) ->
+    case maps:is_key(state_version, State) of
+        false ->
+            {ok, Settings} = opendsc_config_schema:local_doic_bootstrap(#{}),
+            {ok, State#{
+                state_version => 3,
+                local_doic_settings => Settings,
+                local_pressure => false,
+                doic_gate => disabled
+            }};
+        true ->
+            {error, unsupported_state_version}
+    end;
+code_change(_OldVersion, _State, _Extra) ->
+    {error, invalid_state}.
+
+attach_doic_gate(Pid, State) ->
+    Monitor = monitor(process, Pid),
+    {reply, ok, doic_not_ready(State#{doic_gate => {Pid, Monitor}})}.
+
+authorized_doic_gate(Pid, #{doic_gate := {Pid, _}}) ->
+    whereis(opendsc_doic_gate) =:= Pid;
+authorized_doic_gate(_, _) ->
+    false.
+
+doic_not_ready(State) ->
+    State#{phase => starting, reasons => [doic_not_ready], progress_at => now_ms()}.
+
+refresh_doic_gate(#{doic_gate := {Pid, Monitor}} = State) ->
+    case is_process_alive(Pid) andalso whereis(opendsc_doic_gate) =:= Pid of
+        true ->
+            State;
+        false ->
+            demonitor(Monitor, [flush]),
+            doic_gate_lost(State)
+    end;
+refresh_doic_gate(State) ->
+    State.
+
+doic_gate_lost(State) ->
+    Next = State#{doic_gate => unavailable},
+    case maps:get(phase, State) of
+        Phase when Phase =:= starting; Phase =:= ready -> doic_not_ready(Next);
+        _ -> Next
+    end.
 
 call(Request) ->
     call(Request, 5000).
@@ -432,10 +622,15 @@ begin_drain_call(TimeoutMs, ShutdownDeadline0, State) ->
     {reply, {ok, OperationId, Deadline}, Next}.
 
 admit_request_call(
+    _RequestRef,
+    #{phase := starting, reasons := [doic_not_ready]} = State
+) ->
+    {reply, {error, quiescing}, State};
+admit_request_call(
     RequestRef,
     #{phase := Phase, drain := undefined, requests := Requests} = State
 ) when Phase =:= starting; Phase =:= ready ->
-    {reply, ok, State#{requests => Requests#{RequestRef => true}}};
+    {reply, ok, observe_local_pressure(State#{requests => Requests#{RequestRef => true}})};
 admit_request_call(_RequestRef, State) ->
     {reply, {error, quiescing}, State}.
 
@@ -456,10 +651,40 @@ complete_request_call(RequestRef, Outcome, #{requests := Requests} = State) ->
                         ),
                         progress_at => now_ms()
                     },
-                    {Reply, Finished} = maybe_finish_drained(Next),
+                    {Reply, Finished} = maybe_finish_drained(observe_local_pressure(Next)),
                     {reply, Reply, Finished}
             end
     end.
+
+observe_local_pressure(
+    #{
+        requests := Requests,
+        local_pressure := Active,
+        local_doic_settings := Settings
+    } = State
+) ->
+    Count = map_size(Requests),
+    NewActive =
+        case maps:get(local_capacity_reference, Settings) of
+            undefined ->
+                false;
+            Capacity when Active ->
+                Count * 100 > Capacity * maps:get(local_clear_watermark_percent, Settings);
+            Capacity ->
+                Count * 100 >= Capacity * maps:get(local_high_watermark_percent, Settings)
+        end,
+    case NewActive =/= Active of
+        true ->
+            gen_server:cast(opendsc_registry, {
+                local_pressure_changed,
+                self(),
+                erlang:unique_integer([monotonic, positive]),
+                NewActive
+            });
+        false ->
+            ok
+    end,
+    State#{local_pressure => NewActive}.
 
 answer_after_deadline(_RequestRef, answer, #{drain := #{deadline := Deadline}}) ->
     now_ms() >= Deadline;
@@ -643,6 +868,8 @@ watchdog_state() ->
 
 watchdog_health(#{phase := ready}) ->
     true;
+watchdog_health(#{phase := starting, reasons := [doic_not_ready], doic_gate := {Pid, _}}) ->
+    is_process_alive(Pid);
 watchdog_health(
     #{
         phase := stopping,

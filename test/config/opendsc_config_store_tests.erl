@@ -932,6 +932,562 @@ audit_sequence_directory_sync_failure_requires_reopen_test() ->
         ?assertMatch({ok, 1, _}, opendsc_config_store:open_audit_sequence(Directory, Release, 0))
     end).
 
+doic_sequence_provision_requires_valid_explicit_evidence_test() ->
+    fixture(fun(#{config_state_dir := Directory}, _) ->
+        Release = code:lib_dir(opendsc),
+        Identity = <<"dra.example.net">>,
+        Owner = binary:copy(<<"0">>, 64),
+        Evidence = #{generation => 1, owner => Owner, marks => []},
+        Path = filename:join(Directory, "doic-sequence.etf"),
+        ?assertEqual(
+            {error, #{reason => invalid_doic_sequence}},
+            opendsc_config_store:provision_doic_sequence(
+                Directory, Release, Identity, fresh, Evidence#{owner => <<"not-a-fingerprint">>}
+            )
+        ),
+        ?assertEqual({error, enoent}, file:read_file_info(Path)),
+        Marks = [#{application_id => 1, report_type => peer, sequence => 0}],
+        ?assertEqual(
+            {error, #{reason => invalid_doic_sequence}},
+            opendsc_config_store:provision_doic_sequence(
+                Directory, Release, Identity, fresh, Evidence#{marks => Marks}
+            )
+        ),
+        {ok, Ledger, _} = opendsc_config_store:provision_doic_sequence(
+            Directory, Release, Identity, fresh, Evidence
+        ),
+        ?assertMatch(#{identity := Identity, generation := 1, owner := Owner, marks := []}, Ledger),
+        ?assertMatch(
+            {ok, Ledger, _}, opendsc_config_store:open_doic_sequence(Directory, Release)
+        ),
+        Before = bytes(Path),
+        ?assertEqual(
+            {error, #{reason => doic_sequence_exists}},
+            opendsc_config_store:provision_doic_sequence(
+                Directory, Release, Identity, recover, Evidence#{generation => 2, marks => Marks}
+            )
+        ),
+        ?assertEqual(Before, bytes(Path))
+    end).
+
+doic_sequence_recovery_provisions_complete_vector_without_replacing_races_test() ->
+    fixture(fun(#{config_state_dir := Directory}, _) ->
+        Release = code:lib_dir(opendsc),
+        Identity = <<"dra.example.net">>,
+        Marks = [#{application_id => 1, report_type => peer, sequence => 7}],
+        Evidence = #{generation => 8, owner => binary:copy(<<"0">>, 64), marks => Marks},
+        Path = filename:join(Directory, "doic-sequence.etf"),
+        Hook = fun
+            ({doic_sequence, link}, 8) ->
+                ok = write_private(Path, <<"concurrent-state">>),
+                continue;
+            (_, _) ->
+                continue
+        end,
+        ?assertMatch(
+            {error, _},
+            opendsc_config_store:with_io_test_hook(Hook, fun() ->
+                opendsc_config_store:provision_doic_sequence(
+                    Directory, Release, Identity, recover, Evidence
+                )
+            end)
+        ),
+        ?assertEqual(<<"concurrent-state">>, bytes(Path)),
+        ok = file:delete(Path),
+        ?assertMatch(
+            {ok, #{generation := 8, marks := Marks}, _},
+            opendsc_config_store:provision_doic_sequence(
+                Directory, Release, Identity, recover, Evidence
+            )
+        ),
+        ?assertMatch(
+            {ok, #{generation := 8, marks := Marks}, _},
+            opendsc_config_store:open_doic_sequence(Directory, Release)
+        )
+    end).
+
+doic_sequence_provision_sync_failures_do_not_report_success_test() ->
+    fixture(fun(#{config_state_dir := Directory}, _) ->
+        Release = code:lib_dir(opendsc),
+        Identity = <<"dra.example.net">>,
+        Evidence = #{generation => 1, owner => binary:copy(<<"0">>, 64), marks => []},
+        Path = filename:join(Directory, "doic-sequence.etf"),
+        ?assertMatch(
+            {error, _},
+            fail({doic_sequence, sync}, 1, fun() ->
+                opendsc_config_store:provision_doic_sequence(
+                    Directory, Release, Identity, fresh, Evidence
+                )
+            end)
+        ),
+        ?assertEqual({error, enoent}, file:read_file_info(Path)),
+        ?assertMatch(
+            {error, #{durability := unknown}},
+            fail({doic_sequence, directory_sync}, 1, fun() ->
+                opendsc_config_store:provision_doic_sequence(
+                    Directory, Release, Identity, recover, Evidence
+                )
+            end)
+        ),
+        ?assertMatch(
+            {ok, #{generation := 1, marks := []}, _},
+            opendsc_config_store:open_doic_sequence(Directory, Release)
+        )
+    end).
+
+doic_sequence_provision_link_cleanup_failure_is_uncertain_test() ->
+    fixture(fun(#{config_state_dir := Directory}, _) ->
+        Release = code:lib_dir(opendsc),
+        Identity = <<"dra.example.net">>,
+        Evidence = #{generation => 1, owner => binary:copy(<<"0">>, 64), marks => []},
+        Path = filename:join(Directory, "doic-sequence.etf"),
+        ?assertMatch(
+            {error, #{durability := unknown}},
+            fail({doic_sequence, temporary_unlink}, 1, fun() ->
+                opendsc_config_store:provision_doic_sequence(
+                    Directory, Release, Identity, fresh, Evidence
+                )
+            end)
+        ),
+        ?assertMatch({error, _}, opendsc_config_store:open_doic_sequence(Directory, Release)),
+        ?assertMatch({ok, #file_info{links = 2}}, file:read_link_info(Path)),
+        ?assertMatch(
+            {error, _},
+            opendsc_config_store:provision_doic_sequence(
+                Directory, Release, Identity, recover, Evidence
+            )
+        ),
+        ?assertMatch(
+            {error, _},
+            opendsc_config_store:reconcile_doic_provisioning(
+                Directory, Release, Identity, Evidence#{generation => 2}
+            )
+        ),
+        ?assertMatch({ok, #file_info{links = 2}}, file:read_link_info(Path)),
+        ?assertMatch(
+            {ok, #{generation := 1, marks := []}, _},
+            opendsc_config_store:reconcile_doic_provisioning(
+                Directory, Release, Identity, Evidence
+            )
+        ),
+        ?assertMatch({ok, #file_info{links = 1}}, file:read_link_info(Path))
+    end).
+
+doic_sequence_provision_rejects_file_changed_during_install_test() ->
+    fixture(fun(#{config_state_dir := Directory}, _) ->
+        Release = code:lib_dir(opendsc),
+        Identity = <<"dra.example.net">>,
+        Evidence = #{generation => 1, owner => binary:copy(<<"0">>, 64), marks => []},
+        Path = filename:join(Directory, "doic-sequence.etf"),
+        Hook = fun
+            ({doic_sequence, temporary_unlink}, 1) ->
+                {ok, Bytes} = file:read_file(Path),
+                ok = file:write_file(Path, binary:copy(<<"x">>, byte_size(Bytes))),
+                continue;
+            (_, _) ->
+                continue
+        end,
+        ?assertMatch(
+            {error, _},
+            opendsc_config_store:with_io_test_hook(Hook, fun() ->
+                opendsc_config_store:provision_doic_sequence(
+                    Directory, Release, Identity, fresh, Evidence
+                )
+            end)
+        ),
+        ?assertEqual(
+            {error, #{reason => invalid_doic_sequence}},
+            opendsc_config_store:open_doic_sequence(Directory, Release)
+        )
+    end).
+
+doic_sequence_reconcile_rejects_unrelated_hardlink_test() ->
+    fixture(fun(#{config_state_dir := Directory}, _) ->
+        Release = code:lib_dir(opendsc),
+        Identity = <<"dra.example.net">>,
+        Evidence = #{generation => 1, owner => binary:copy(<<"0">>, 64), marks => []},
+        {ok, Bytes} = opendsc_doic_sequence_store:encode_ledger(#{
+            format_version => 1,
+            identity => Identity,
+            generation => 1,
+            owner => maps:get(owner, Evidence),
+            marks => []
+        }),
+        Other = filename:join(Directory, "unrelated.etf"),
+        Path = filename:join(Directory, "doic-sequence.etf"),
+        ok = write_private(Other, Bytes),
+        ok = file:make_link(Other, Path),
+        ?assertEqual(
+            {error, #{reason => invalid_doic_provisioning_link}},
+            opendsc_config_store:reconcile_doic_provisioning(
+                Directory, Release, Identity, Evidence
+            )
+        ),
+        ?assertMatch({ok, #file_info{links = 2}}, file:read_link_info(Path)),
+        ?assertEqual(Bytes, bytes(Other))
+    end).
+
+doic_sequence_reconcile_detects_change_during_unlink_test() ->
+    fixture(fun(#{config_state_dir := Directory}, _) ->
+        Release = code:lib_dir(opendsc),
+        Identity = <<"dra.example.net">>,
+        Evidence = #{generation => 1, owner => binary:copy(<<"0">>, 64), marks => []},
+        Path = filename:join(Directory, "doic-sequence.etf"),
+        ?assertMatch(
+            {error, #{durability := unknown}},
+            fail({doic_sequence, temporary_unlink}, 1, fun() ->
+                opendsc_config_store:provision_doic_sequence(
+                    Directory, Release, Identity, fresh, Evidence
+                )
+            end)
+        ),
+        Hook = fun
+            ({doic_sequence, temporary_unlink}, 1) ->
+                {ok, Bytes} = file:read_file(Path),
+                ok = file:write_file(Path, binary:copy(<<"x">>, byte_size(Bytes))),
+                continue;
+            (_, _) ->
+                continue
+        end,
+        ?assertMatch(
+            {error, #{durability := unknown}},
+            opendsc_config_store:with_io_test_hook(Hook, fun() ->
+                opendsc_config_store:reconcile_doic_provisioning(
+                    Directory, Release, Identity, Evidence
+                )
+            end)
+        )
+    end).
+
+doic_sequence_reservation_survives_reopen_test() ->
+    fixture(fun(#{config_state_dir := Directory}, _) ->
+        Release = code:lib_dir(opendsc),
+        Path = filename:join(Directory, "doic-sequence.etf"),
+        ?assertEqual(
+            {error, #{reason => doic_sequence_missing}},
+            opendsc_config_store:open_doic_sequence(Directory, Release)
+        ),
+        Ledger = doic_ledger(),
+        {ok, Bytes} = opendsc_doic_sequence_store:encode_ledger(Ledger),
+        ok = write_private(Path, Bytes),
+        {ok, Ledger, Store} = opendsc_config_store:open_doic_sequence(Directory, Release),
+        Marks = [#{application_id => 1, report_type => peer, sequence => 0}],
+        Evidence = #{generation => 2, owner => binary:copy(<<"0">>, 64), marks => Marks},
+        {ok, Updated} = opendsc_config_store:reserve_doic_sequence(Store, 1, 0, Evidence),
+        ?assertMatch(
+            {error, _}, opendsc_config_store:reserve_doic_sequence(Store, 1, 0, Evidence)
+        ),
+        ?assertMatch(
+            {ok, #{generation := 2, marks := Marks}, _},
+            opendsc_config_store:open_doic_sequence(Directory, Release)
+        ),
+        ?assertMatch(
+            {error, #{reason := reservation_mismatch}},
+            opendsc_config_store:reserve_doic_sequence(Updated, 1, 1, Evidence)
+        )
+    end).
+
+doic_sequence_write_failures_require_reopen_test() ->
+    fixture(fun(#{config_state_dir := Directory}, _) ->
+        Release = code:lib_dir(opendsc),
+        Path = filename:join(Directory, "doic-sequence.etf"),
+        Ledger = doic_ledger(),
+        {ok, Bytes} = opendsc_doic_sequence_store:encode_ledger(Ledger),
+        ok = write_private(Path, Bytes),
+        {ok, Ledger, Store} = opendsc_config_store:open_doic_sequence(Directory, Release),
+        Marks = [#{application_id => 1, report_type => peer, sequence => 0}],
+        Evidence = #{generation => 2, owner => binary:copy(<<"0">>, 64), marks => Marks},
+        ?assertMatch(
+            {error, _},
+            fail({doic_sequence, sync}, 2, fun() ->
+                opendsc_config_store:reserve_doic_sequence(Store, 1, 0, Evidence)
+            end)
+        ),
+        ?assertMatch({ok, Ledger, _}, opendsc_config_store:open_doic_sequence(Directory, Release)),
+        ?assertMatch(
+            {error, #{durability := unknown}},
+            fail({doic_sequence, directory_sync}, 2, fun() ->
+                opendsc_config_store:reserve_doic_sequence(Store, 1, 0, Evidence)
+            end)
+        ),
+        ?assertMatch(
+            {error, _}, opendsc_config_store:reserve_doic_sequence(Store, 1, 0, Evidence)
+        ),
+        ?assertMatch(
+            {ok, #{generation := 2, marks := Marks}, _},
+            opendsc_config_store:open_doic_sequence(Directory, Release)
+        )
+    end).
+
+doic_sequence_reservation_detects_changed_file_before_success_test() ->
+    fixture(fun(#{config_state_dir := Directory}, _) ->
+        Release = code:lib_dir(opendsc),
+        Path = filename:join(Directory, "doic-sequence.etf"),
+        Ledger = doic_ledger(),
+        {ok, Bytes} = opendsc_doic_sequence_store:encode_ledger(Ledger),
+        ok = write_private(Path, Bytes),
+        {ok, Ledger, Store} = opendsc_config_store:open_doic_sequence(Directory, Release),
+        Evidence = #{
+            generation => 2,
+            owner => binary:copy(<<"0">>, 64),
+            marks => [#{application_id => 1, report_type => peer, sequence => 0}]
+        },
+        Hook = fun
+            ({doic_sequence, directory_sync}, 2) ->
+                {ok, Published} = file:read_file(Path),
+                ok = file:write_file(Path, binary:copy(<<"x">>, byte_size(Published))),
+                continue;
+            (_, _) ->
+                continue
+        end,
+        ?assertMatch(
+            {error, #{durability := unknown}},
+            opendsc_config_store:with_io_test_hook(Hook, fun() ->
+                opendsc_config_store:reserve_doic_sequence(Store, 1, 0, Evidence)
+            end)
+        )
+    end).
+
+doic_sequence_recovery_publishes_only_nonregressing_same_owner_test() ->
+    fixture(fun(#{config_state_dir := Directory}, _) ->
+        Release = code:lib_dir(opendsc),
+        Path = filename:join(Directory, "doic-sequence.etf"),
+        Ledger = doic_ledger(),
+        {ok, Bytes} = opendsc_doic_sequence_store:encode_ledger(Ledger),
+        ok = write_private(Path, Bytes),
+        {ok, Ledger, Store} = opendsc_config_store:open_doic_sequence(Directory, Release),
+        Marks = [#{application_id => 1, report_type => peer, sequence => 1}],
+        Evidence = #{generation => 3, owner => binary:copy(<<"0">>, 64), marks => Marks},
+        ?assertEqual(
+            {error, #{reason => owner_changed}},
+            opendsc_config_store:recover_doic_sequence(
+                Store, Evidence#{owner => binary:copy(<<"1">>, 64)}
+            )
+        ),
+        ?assertEqual(
+            {error, #{reason => conflict}},
+            opendsc_config_store:recover_doic_sequence(Store, Evidence#{generation => 2})
+        ),
+        ?assertEqual(
+            {error, #{reason => ledger_already_current}},
+            opendsc_config_store:recover_doic_sequence(
+                Store, #{generation => 1, owner => binary:copy(<<"0">>, 64), marks => []}
+            )
+        ),
+        ManyMarks = [
+            #{application_id => App, report_type => peer, sequence => 0}
+         || App <- lists:seq(1, 2000)
+        ],
+        ?assertEqual(
+            {error, #{reason => ledger_too_large}},
+            opendsc_config_store:recover_doic_sequence(
+                Store, Evidence#{generation => 2001, marks => ManyMarks}
+            )
+        ),
+        ?assertEqual(Bytes, bytes(Path)),
+        {ok, _} = opendsc_config_store:recover_doic_sequence(Store, Evidence),
+        ?assertMatch(
+            {ok, #{generation := 3, marks := Marks}, _},
+            opendsc_config_store:open_doic_sequence(Directory, Release)
+        ),
+        ?assertMatch(
+            {error, #{reason := target_changed}},
+            opendsc_config_store:recover_doic_sequence(Store, Evidence)
+        )
+    end).
+
+doic_sequence_recovery_uncertain_durability_requires_reopen_test() ->
+    fixture(fun(#{config_state_dir := Directory}, _) ->
+        Release = code:lib_dir(opendsc),
+        Path = filename:join(Directory, "doic-sequence.etf"),
+        Ledger = doic_ledger(),
+        {ok, Bytes} = opendsc_doic_sequence_store:encode_ledger(Ledger),
+        ok = write_private(Path, Bytes),
+        {ok, Ledger, Store} = opendsc_config_store:open_doic_sequence(Directory, Release),
+        Marks = [#{application_id => 1, report_type => peer, sequence => 0}],
+        Evidence = #{generation => 2, owner => binary:copy(<<"0">>, 64), marks => Marks},
+        ?assertMatch(
+            {error, #{durability := unknown}},
+            fail({doic_sequence, directory_sync}, 2, fun() ->
+                opendsc_config_store:recover_doic_sequence(Store, Evidence)
+            end)
+        ),
+        ?assertMatch(
+            {ok, #{generation := 2, marks := Marks}, _},
+            opendsc_config_store:open_doic_sequence(Directory, Release)
+        )
+    end).
+
+doic_sequence_owner_transfer_requires_nonregressing_complete_vector_test() ->
+    fixture(fun(#{config_state_dir := Directory}, _) ->
+        Release = code:lib_dir(opendsc),
+        Path = filename:join(Directory, "doic-sequence.etf"),
+        Ledger = (doic_ledger())#{
+            marks => [#{application_id => 1, report_type => peer, sequence => 2}],
+            generation => 4
+        },
+        {ok, Bytes} = opendsc_doic_sequence_store:encode_ledger(Ledger),
+        ok = write_private(Path, Bytes),
+        {ok, Ledger, Store} = opendsc_config_store:open_doic_sequence(Directory, Release),
+        NewOwner = binary:copy(<<"1">>, 64),
+        Evidence = #{generation => 4, owner => NewOwner, marks => maps:get(marks, Ledger)},
+        ?assertEqual(
+            {error, #{reason => owner_unchanged}},
+            opendsc_config_store:recover_transferred_doic_sequence(
+                Store, Evidence#{owner => maps:get(owner, Ledger)}
+            )
+        ),
+        ?assertEqual(
+            {error, #{reason => conflict}},
+            opendsc_config_store:recover_transferred_doic_sequence(Store, Evidence#{marks => []})
+        ),
+        ?assertEqual(
+            {error, #{reason => conflict}},
+            opendsc_config_store:recover_transferred_doic_sequence(
+                Store, Evidence#{
+                    marks => [#{application_id => 1, report_type => peer, sequence => 3}]
+                }
+            )
+        ),
+        ?assertEqual(
+            {error, #{reason => invalid_evidence}},
+            opendsc_config_store:recover_transferred_doic_sequence(
+                Store, Evidence#{owner => <<"invalid">>}
+            )
+        ),
+        ?assertEqual(Bytes, bytes(Path)),
+        {ok, Updated} = opendsc_config_store:recover_transferred_doic_sequence(Store, Evidence),
+        ?assertMatch(
+            {ok, #{owner := NewOwner, generation := 4, marks := [_]}, _},
+            opendsc_config_store:open_doic_sequence(Directory, Release)
+        ),
+        ?assertMatch(
+            {error, #{reason := target_changed}},
+            opendsc_config_store:recover_transferred_doic_sequence(Store, Evidence)
+        ),
+        ?assertEqual(
+            {error, #{reason => owner_unchanged}},
+            opendsc_config_store:recover_transferred_doic_sequence(Updated, Evidence)
+        )
+    end).
+
+doic_sequence_owner_transfer_advanced_vector_and_uncertain_commit_test() ->
+    fixture(fun(#{config_state_dir := Directory}, _) ->
+        Release = code:lib_dir(opendsc),
+        Path = filename:join(Directory, "doic-sequence.etf"),
+        Ledger = doic_ledger(),
+        {ok, Bytes} = opendsc_doic_sequence_store:encode_ledger(Ledger),
+        ok = write_private(Path, Bytes),
+        {ok, Ledger, Store} = opendsc_config_store:open_doic_sequence(Directory, Release),
+        Owner = binary:copy(<<"1">>, 64),
+        Marks = [#{application_id => 1, report_type => peer, sequence => 1}],
+        Evidence = #{generation => 3, owner => Owner, marks => Marks},
+        ?assertMatch(
+            {error, #{durability := unknown}},
+            fail({doic_sequence, directory_sync}, 3, fun() ->
+                opendsc_config_store:recover_transferred_doic_sequence(Store, Evidence)
+            end)
+        ),
+        ?assertMatch(
+            {error, #{reason := target_changed}},
+            opendsc_config_store:recover_transferred_doic_sequence(Store, Evidence)
+        ),
+        ?assertMatch(
+            {ok, #{owner := Owner, generation := 3, marks := Marks}, _},
+            opendsc_config_store:open_doic_sequence(Directory, Release)
+        )
+    end).
+
+doic_sequence_recovery_detects_changed_file_before_success_test() ->
+    fixture(fun(#{config_state_dir := Directory}, _) ->
+        Release = code:lib_dir(opendsc),
+        Path = filename:join(Directory, "doic-sequence.etf"),
+        Ledger = doic_ledger(),
+        {ok, Bytes} = opendsc_doic_sequence_store:encode_ledger(Ledger),
+        ok = write_private(Path, Bytes),
+        {ok, Ledger, Store} = opendsc_config_store:open_doic_sequence(Directory, Release),
+        Evidence = #{
+            generation => 2,
+            owner => binary:copy(<<"0">>, 64),
+            marks => [#{application_id => 1, report_type => peer, sequence => 0}]
+        },
+        Hook = fun
+            ({doic_sequence, directory_sync}, 2) ->
+                {ok, Published} = file:read_file(Path),
+                ok = file:write_file(Path, binary:copy(<<"x">>, byte_size(Published))),
+                continue;
+            (_, _) ->
+                continue
+        end,
+        ?assertMatch(
+            {error, #{durability := unknown}},
+            opendsc_config_store:with_io_test_hook(Hook, fun() ->
+                opendsc_config_store:recover_doic_sequence(Store, Evidence)
+            end)
+        )
+    end).
+
+doic_sequence_invalid_file_is_not_reinitialized_test() ->
+    fixture(fun(#{config_state_dir := Directory}, _) ->
+        Path = filename:join(Directory, "doic-sequence.etf"),
+        ok = write_private(Path, <<"invalid">>),
+        ?assertEqual(
+            {error, #{reason => invalid_doic_sequence}},
+            opendsc_config_store:open_doic_sequence(Directory, code:lib_dir(opendsc))
+        ),
+        ?assertEqual(<<"invalid">>, bytes(Path)),
+        ok = file:write_file(Path, binary:copy(<<"0">>, 65537)),
+        ?assertEqual(
+            {error, #{reason => invalid_doic_sequence}},
+            opendsc_config_store:open_doic_sequence(Directory, code:lib_dir(opendsc))
+        )
+    end).
+
+doic_sequence_replaced_target_is_not_overwritten_test() ->
+    fixture(fun(#{config_state_dir := Directory}, _) ->
+        Path = filename:join(Directory, "doic-sequence.etf"),
+        {ok, Bytes} = opendsc_doic_sequence_store:encode_ledger(doic_ledger()),
+        ok = write_private(Path, Bytes),
+        {ok, _, Store} = opendsc_config_store:open_doic_sequence(
+            Directory, code:lib_dir(opendsc)
+        ),
+        ok = file:rename(Path, Path ++ ".old"),
+        ok = write_private(Path, <<"replacement">>),
+        Evidence = #{
+            generation => 2,
+            owner => binary:copy(<<"0">>, 64),
+            marks => [#{application_id => 1, report_type => peer, sequence => 0}]
+        },
+        ?assertMatch(
+            {error, #{reason := target_changed}},
+            opendsc_config_store:reserve_doic_sequence(Store, 1, 0, Evidence)
+        ),
+        ?assertEqual(<<"replacement">>, bytes(Path))
+    end).
+
+doic_sequence_symlink_is_rejected_test() ->
+    fixture(fun(#{config_state_dir := Directory}, _) ->
+        Path = filename:join(Directory, "doic-sequence.etf"),
+        Target = filename:join(Directory, "other.etf"),
+        {ok, Bytes} = opendsc_doic_sequence_store:encode_ledger(doic_ledger()),
+        ok = write_private(Target, Bytes),
+        ok = file:make_symlink(Target, Path),
+        ?assertMatch(
+            {error, #{reason := symlink_path}},
+            opendsc_config_store:open_doic_sequence(Directory, code:lib_dir(opendsc))
+        ),
+        ?assertEqual(Bytes, bytes(Target))
+    end).
+
+doic_ledger() ->
+    #{
+        format_version => 1,
+        identity => <<"dra.example.net">>,
+        generation => 1,
+        owner => binary:copy(<<"0">>, 64),
+        marks => []
+    }.
+
 fixture(Fun) ->
     opendsc_config_test_support:with_fixture("/tmp", fun(Fixture) ->
         ok = opendsc_config_test_support:write_document(

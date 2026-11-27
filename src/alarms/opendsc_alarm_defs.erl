@@ -25,6 +25,20 @@ catalogue() ->
             <<"Investigate connectivity and peer health">>
         ),
         catalogue_entry(
+            peer_overloaded,
+            <<"Configured peer">>,
+            <<"At least one authorized overload condition is active for the peer">>,
+            <<"All overload conditions for the peer have ended">>,
+            <<"Investigate the reporting peer and affected routes">>
+        ),
+        catalogue_entry(
+            local_overload,
+            <<"Local node">>,
+            <<"Local in-flight request pressure reaches the configured high watermark">>,
+            <<"Local pressure reaches the clear watermark or local reporting is disabled">>,
+            <<"Investigate local traffic and capacity">>
+        ),
+        catalogue_entry(
             realm_unreachable,
             <<"Configured realm">>,
             <<"No usable route beyond startup grace and raise debounce">>,
@@ -117,6 +131,10 @@ lookup(pseudonym_resolution_failing) ->
     );
 lookup(peer_down) ->
     definition(major, communicationsAlarm, peer_unavailable, <<"Peer down">>);
+lookup(peer_overloaded) ->
+    definition(major, communicationsAlarm, peer_overloaded, <<"Peer overloaded">>);
+lookup(local_overload) ->
+    definition(major, processingErrorAlarm, local_overload, <<"Local overload">>);
 lookup(realm_unreachable) ->
     definition(critical, communicationsAlarm, realm_unreachable, <<"Realm unreachable">>);
 lookup(capabilities_exchange_failed) ->
@@ -175,6 +193,7 @@ valid_object(pseudonym_resolution_failing, {partner, Id}) ->
     bounded_binary(Id, 255);
 valid_object(Type, {peer, Id}) when
     Type =:= peer_down;
+    Type =:= peer_overloaded;
     Type =:= capabilities_exchange_failed;
     Type =:= duplicate_peer_connection;
     Type =:= sctp_path_down;
@@ -186,6 +205,8 @@ valid_object(backend_failing, {backend, Id}) ->
 valid_object(realm_unreachable, {realm, Realm}) ->
     bounded_binary(Realm, 255);
 valid_object(memory_high, {node, Node}) ->
+    Node =:= node();
+valid_object(local_overload, {node, Node}) ->
     Node =:= node();
 valid_object(configuration_persistence_failed, {node, Node}) ->
     Node =:= node();

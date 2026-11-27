@@ -24,6 +24,18 @@ to `opendsc_config_schema:schema/0`.
 | config_history_limit | bootstrap | Positive integer | 10 | Greater than zero | cold | startup failure |
 | application_modules | bootstrap | Application-Id to OTP alias/dictionary map | S6a, S13, and Sh | Each entry has a unique atom alias and a loaded release dictionary module exporting msg_header/1 and msg_name/2; every backend Application-Id must be mapped | cold | startup failure |
 | config_persist_retry_ms | bootstrap | Integer (ms) | 5000 | 1 through 3600000 | cold | startup failure |
+| local_capacity_reference | bootstrap | Integer or undefined | undefined | Undefined or 1 through 2147483647; unset suppresses new active reports | cold | startup failure |
+| local_high_watermark_percent | bootstrap | Integer | 80 | 1 through 100 | cold | startup failure |
+| local_clear_watermark_percent | bootstrap | Integer | 60 | 0 through 99 and less than the high watermark | cold | startup failure |
+| local_reduction_percent | bootstrap | Integer | 25 | 1 through 100 | cold | startup failure |
+| local_report_validity_seconds | bootstrap | Integer (seconds) | 30 | 1 through 86400 | cold | startup failure |
+| doic_authority_endpoint | bootstrap | HTTPS URI | required | Absolute HTTPS URI with host and path; no userinfo or fragment | cold | startup failure |
+| doic_authority_ca_file | bootstrap | Absolute filesystem path | required | Service-readable PEM authority trust anchor | cold | startup failure |
+| doic_authority_server_identity | bootstrap | DNS identity | required | Non-wildcard DNS identity for TLS hostname verification | cold | startup failure |
+| doic_authority_client_cert_file | bootstrap | Absolute filesystem path | required | Service-readable PEM client certificate bound to Origin-Host | cold | startup failure |
+| doic_authority_client_key_file | bootstrap | Absolute filesystem path | required | Service-owned PEM private key with mode 0600 | cold | startup failure |
+| doic_authority_connect_timeout_ms | bootstrap | Integer (ms) | 3000 | 100 through 30000 | cold | startup failure |
+| doic_authority_request_timeout_ms | bootstrap | Integer (ms) | 5000 | 100 through 30000 and not less than connect timeout | cold | startup failure |
 | global.origin_host | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | warm | document rejection |
 | global.tc_ms | peer_file | Positive integer (ms) | required | Greater than zero | warm | document rejection |
 | global.tw_ms | peer_file | Integer (ms) | required | 6000 or greater | warm | document rejection |
@@ -88,7 +100,11 @@ to `opendsc_config_schema:schema/0`.
     prepare_snapshot/4,
     format_status/1,
     snapshot/0,
+    published_snapshot/0,
+    synchronize_doic_registry/0,
     observability_settings/0,
+    doic_settings/0,
+    doic_authority_settings/0,
     status/0,
     runtime_config/0,
     fallback_startup/0,
@@ -151,6 +167,13 @@ to `opendsc_config_schema:schema/0`.
     otlp_endpoint => binary(),
     otlp_authorization_secret_ref => binary()
 }.
+-type doic_settings() :: #{
+    local_capacity_reference := undefined | 1..2147483647,
+    local_high_watermark_percent := 1..100,
+    local_clear_watermark_percent := 0..99,
+    local_reduction_percent := 1..100,
+    local_report_validity_seconds := 1..86400
+}.
 -doc "Opaque validated Diameter host identity. Introduced in 0.1.0. Unreleased F10 addition.".
 -type host() :: opendsc_config_schema:host().
 -doc "Validated configured peer definition. Introduced in 0.1.0. Unreleased F10 addition.".
@@ -212,7 +235,7 @@ to `opendsc_config_schema:schema/0`.
     expires := integer()
 }.
 -type manager_state() :: #{
-    state_version := 5,
+    state_version := 6,
     offline_migration := none | map(),
     bootstrap := config(),
     store := map(),
@@ -305,11 +328,29 @@ start_link(Options) when is_map(Options) ->
 -doc "Return the immutable committed runtime snapshot, omitting manager-private credential authority, or `{error, not_ready}` before startup commit. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec snapshot() -> {ok, prepared_snapshot()} | {error, not_ready}.
 snapshot() ->
+    case published_snapshot() of
+        {ok, _} = Result ->
+            Result;
+        {error, not_ready} ->
+            case whereis(?MODULE) of
+                undefined -> {error, not_ready};
+                _ -> manager_call(snapshot)
+            end
+    end.
+
+-doc "Return the published snapshot without calling the configuration authority, or `{error, not_ready}` if none is available. Introduced in 0.1.0.".
+-spec published_snapshot() -> {ok, prepared_snapshot()} | {error, not_ready}.
+published_snapshot() ->
     case {whereis(?MODULE), persistent_term:get(?SNAPSHOT_KEY, undefined)} of
         {undefined, _} -> {error, not_ready};
-        {_, undefined} -> manager_call(snapshot);
+        {_, undefined} -> {error, not_ready};
         {_, Snapshot} -> {ok, Snapshot}
     end.
+
+-doc "Synchronize a restarted registry with the current committed generation before service startup. Introduced in 0.1.0.".
+-spec synchronize_doic_registry() -> ok | {error, term()}.
+synchronize_doic_registry() ->
+    manager_call(synchronize_doic_registry).
 
 -doc "Read one screening role by realm and numeric or registered application name, with its source version. Introduced in 0.1.0.".
 -spec management_role(binary(), binary()) -> {ok, map()} | {error, atom()}.
@@ -324,6 +365,16 @@ Introduced in 0.1.0.
 -spec observability_settings() -> {ok, observability_settings()} | {error, not_ready}.
 observability_settings() ->
     manager_call(observability_settings).
+
+-doc "Return the validated cold local overload settings once configuration is published. Introduced in 0.1.0.".
+-spec doic_settings() -> {ok, doic_settings()} | {error, not_ready}.
+doic_settings() ->
+    manager_call(doic_settings).
+
+-doc "Return syntactically validated authority bootstrap settings, or not-ready when absent or unpublished. Credential and authority verification remain separate prerequisites. Introduced in 0.1.0.".
+-spec doic_authority_settings() -> {ok, map()} | {error, not_ready}.
+doic_authority_settings() ->
+    manager_call(doic_authority_settings).
 
 -doc """
 Direct calls return `{error, audit_unavailable}`. Apply a complete replacement
@@ -728,7 +779,7 @@ init(#{offline_migration := #{source_version := Version, config := Config} = Pla
                 Version, Config, maps:get(store, Plan), Snapshot, primary, #{}
             ),
             {ok, State#{
-                state_version => 5,
+                state_version => 6,
                 offline_migration => Plan,
                 active_snapshot => Snapshot,
                 confirmed => true
@@ -741,7 +792,7 @@ init(Options) ->
     _ = persistent_term:erase(?SNAPSHOT_KEY),
     case manager_initial_state(Options) of
         {ok, State} ->
-            VersionedState = State#{state_version => 5, offline_migration => none},
+            VersionedState = State#{state_version => 6, offline_migration => none},
             case {whereis(opendsc_config_guard), maps:get(require_guard, Options, false)} of
                 {undefined, false} ->
                     {ok, VersionedState};
@@ -814,6 +865,42 @@ handle_manager_call(observability_settings, _From, #{bootstrap := Bootstrap} = S
         Bootstrap
     ),
     {reply, {ok, Settings}, State};
+handle_manager_call(doic_settings, _From, #{active_snapshot := undefined} = State) ->
+    {reply, {error, not_ready}, State};
+handle_manager_call(doic_settings, _From, #{bootstrap := Bootstrap} = State) ->
+    Settings = maps:with(
+        [
+            local_capacity_reference,
+            local_high_watermark_percent,
+            local_clear_watermark_percent,
+            local_reduction_percent,
+            local_report_validity_seconds
+        ],
+        Bootstrap
+    ),
+    case map_size(Settings) of
+        5 -> {reply, {ok, Settings}, State};
+        _ -> {reply, {error, not_ready}, State}
+    end;
+handle_manager_call(doic_authority_settings, _From, #{active_snapshot := undefined} = State) ->
+    {reply, {error, not_ready}, State};
+handle_manager_call(doic_authority_settings, _From, #{bootstrap := Bootstrap} = State) ->
+    Settings = maps:with(
+        [
+            doic_authority_endpoint,
+            doic_authority_ca_file,
+            doic_authority_server_identity,
+            doic_authority_client_cert_file,
+            doic_authority_client_key_file,
+            doic_authority_connect_timeout_ms,
+            doic_authority_request_timeout_ms
+        ],
+        Bootstrap
+    ),
+    case map_size(Settings) of
+        7 -> {reply, {ok, Settings}, State};
+        _ -> {reply, {error, not_ready}, State}
+    end;
 handle_manager_call(status, _From, #{active_snapshot := undefined} = State) ->
     {reply, {error, not_ready}, State};
 handle_manager_call(status, _From, State) ->
@@ -869,13 +956,23 @@ handle_manager_call(
 ) when
     is_map(Snapshot)
 ->
-    ok = publish_snapshot(Snapshot),
+    case publish_snapshot(Snapshot, State) of
+        ok -> ok;
+        {error, Reason} -> exit({doic_publication_failed, Reason})
+    end,
     State1 = State#{active_snapshot => Snapshot, committed => true},
     {reply, ok, reconcile_sctp_alarms(undefined, Snapshot, State1)};
 handle_manager_call(commit_boot, _From, #{committed := true} = State) ->
     {reply, ok, State};
 handle_manager_call(commit_boot, _From, State) ->
     {reply, {error, not_ready}, State};
+handle_manager_call(
+    synchronize_doic_registry, _From, #{committed := true, active_snapshot := Snapshot} = State
+) ->
+    Reply = opendsc_registry:adopt_doic_publication(maps:get(version, Snapshot)),
+    {reply, Reply, State};
+handle_manager_call(synchronize_doic_registry, _From, #{committed := false} = State) ->
+    {reply, ok, State};
 handle_manager_call(confirm_start, _From, #{committed := true, confirmed := false} = State) ->
     case confirm_boot(State) of
         {ok, State1, Result} -> {reply, {ok, Result}, State1};
@@ -1070,9 +1167,25 @@ code_change(OldVersion, #{state_version := 3} = State, Extra) ->
         ),
         Extra
     );
-code_change(_OldVersion, #{state_version := 4} = State, _Extra) ->
-    {ok, State#{state_version => 5, offline_migration => none}};
+code_change(OldVersion, #{state_version := 4} = State, Extra) ->
+    code_change(OldVersion, State#{state_version => 5, offline_migration => none}, Extra);
 code_change(_OldVersion, #{state_version := 5} = State, _Extra) ->
+    Defaults = #{
+        local_capacity_reference => undefined,
+        local_high_watermark_percent => 80,
+        local_clear_watermark_percent => 60,
+        local_reduction_percent => 25,
+        local_report_validity_seconds => 30
+    },
+    case maps:find(bootstrap, State) of
+        {ok, Bootstrap} when is_map(Bootstrap) ->
+            {ok, State#{state_version => 6, bootstrap => maps:merge(Defaults, Bootstrap)}};
+        error ->
+            {ok, State#{state_version => 6}};
+        {ok, _} ->
+            {error, invalid_bootstrap}
+    end;
+code_change(_OldVersion, #{state_version := 6} = State, _Extra) ->
     {ok, State};
 code_change(OldVersion, #{state_version := 2} = State, Extra) ->
     code_change(
@@ -2148,7 +2261,37 @@ safe_status_value(source, Value) ->
 safe_status_value(_, _) ->
     false.
 
-publish_snapshot(Snapshot) ->
+publish_snapshot(Snapshot, State) ->
+    case {whereis(opendsc_registry), maps:get(guard_pid, State)} of
+        {undefined, undefined} ->
+            case whereis(opendsc_service) of
+                undefined -> put_snapshot(Snapshot);
+                _ -> {error, registry_unavailable}
+            end;
+        {undefined, _} ->
+            {error, registry_unavailable};
+        {Registry, _} ->
+            Token = make_ref(),
+            Version = maps:get(version, Snapshot),
+            case opendsc_registry:begin_doic_publication(Token, Version) of
+                ok ->
+                    _ = hook({before_doic_publication, Version}, #{}),
+                    case whereis(opendsc_registry) of
+                        Registry ->
+                            ok = put_snapshot(Snapshot),
+                            case whereis(opendsc_registry) of
+                                Registry -> opendsc_registry:end_doic_publication(Token, Version);
+                                _ -> {error, registry_replaced}
+                            end;
+                        _ ->
+                            {error, registry_replaced}
+                    end;
+                {error, _} = Error ->
+                    Error
+            end
+    end.
+
+put_snapshot(Snapshot) ->
     ok = persistent_term:put(?SNAPSHOT_KEY, public_snapshot(Snapshot)),
     case whereis(opendsc_registry) of
         undefined ->
@@ -3866,7 +4009,13 @@ commit_candidate(Snapshot, State) ->
 commit_armed(ChangeId, Snapshot, State) ->
     Previous = maps:get(active_snapshot, State),
     Version = maps:get(version, Snapshot),
-    ok = publish_snapshot(Snapshot),
+    case publish_snapshot(Snapshot, State) of
+        ok ->
+            ok;
+        {error, Reason} ->
+            ok = guard_fail_closed(ChangeId, doic_publication_failed, State),
+            exit({doic_publication_failed, Reason})
+    end,
     State1 = State#{
         high_water_version => Version,
         active_snapshot => Snapshot,

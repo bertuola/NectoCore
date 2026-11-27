@@ -471,6 +471,7 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
   @tag :peer_disabled_gate
   test "peer collection creates disabled peers with an ephemeral outbound source port",
        %{token: token, version: version} do
+    start_supervised!(%{id: :opendsc_registry, start: {:opendsc_registry, :start_link, []}})
     start_supervised!({SuccessfulTransport, self()})
     peer = public_disabled_peer() |> Map.delete("local_port")
     created = request(:post, "/v1/peers", token, peer, version)
@@ -543,6 +544,7 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
     token: token,
     version: version
   } do
+    start_supervised!(%{id: :opendsc_registry, start: {:opendsc_registry, :start_link, []}})
     start_supervised!({SuccessfulTransport, self()})
     peer = public_disabled_peer()
     assert {:ok, before} = :opendsc_config.backup_snapshot()
@@ -567,6 +569,7 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
   @tag :peer_disabled_gate
   test "peer creation defaults omitted administrative state to disabled",
        %{token: token, version: version} do
+    start_supervised!(%{id: :opendsc_registry, start: {:opendsc_registry, :start_link, []}})
     start_supervised!({SuccessfulTransport, self()})
     peer = Map.delete(public_disabled_peer(), "administrative_state")
     created = request(:post, "/v1/peers", token, peer, version)
@@ -654,6 +657,7 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
   @tag :peer_mutation_refinement
   test "status PATCH retains native boolean storage and rejects mixed configuration changes",
        %{token: token, version: version} do
+    start_supervised!(%{id: :opendsc_registry, start: {:opendsc_registry, :start_link, []}})
     start_supervised!({SuccessfulTransport, self()})
     read = request(:get, "/v1/peers/out", token)
     peer = JSON.decode!(read.resp_body)
@@ -748,6 +752,7 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
   @tag :peer_mutation_refinement
   test "collection POST is create-only and item DELETE preserves credential authority",
        %{token: token, version: version} do
+    start_supervised!(%{id: :opendsc_registry, start: {:opendsc_registry, :start_link, []}})
     start_supervised!({SuccessfulTransport, self()})
     peer = disabled_peer() |> Map.delete("enabled") |> Map.put("administrative_state", "disabled")
     created = request(:post, "/v1/peers", token, peer, version)

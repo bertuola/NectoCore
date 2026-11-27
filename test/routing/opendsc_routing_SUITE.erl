@@ -13,6 +13,35 @@
     init_per_testcase/2,
     end_per_testcase/2,
     forwarding/1,
+    doic_abated_request_never_reaches_peer/1,
+    doic_diverts_to_authorized_alternate/1,
+    doic_never_diverts_to_denied_alternate/1,
+    doic_baseline_after_expiry/1,
+    doic_baseline_after_withdrawal/1,
+    doic_host_expiry_recovery/1,
+    doic_peer_expiry_recovery/1,
+    doic_overlapping_peer_alarm/1,
+    doic_new_report_supersedes_recovery/1,
+    doic_disconnect_clears_condition/1,
+    doic_restart_clears_condition/1,
+    doic_correlated_answer_controls_next_request/1,
+    doic_host_answer_controls_next_request/1,
+    doic_realm_answer_controls_next_request/1,
+    doic_rewrites_upstream_features/1,
+    doic_mismatched_upstream_identity/1,
+    doic_preserves_base_upstream_report/1,
+    doic_strips_peer_report_for_base_upstream/1,
+    doic_answer_after_policy_denial/1,
+    doic_answer_after_policy_publication/1,
+    doic_answer_after_peer_replacement/1,
+    doic_answer_after_disconnect_during_publication/1,
+    doic_other_application_answer/1,
+    doic_answer_during_publication/1,
+    doic_malformed_application_answer_rejected/1,
+    doic_invalid_success_answer_does_not_apply_report/1,
+    doic_malformed_report_preserves_answer/1,
+    doic_mismatched_source_preserves_answer/1,
+    doic_host_reduction_20000/1,
     relay_exported_spans_are_private/1,
     capture_preserves_live_relay/1,
     s6a_forwarding/1,
@@ -57,6 +86,35 @@ suite() -> [{timetrap, {seconds, 90}}].
 all() ->
     [
         forwarding,
+        doic_abated_request_never_reaches_peer,
+        doic_diverts_to_authorized_alternate,
+        doic_never_diverts_to_denied_alternate,
+        doic_baseline_after_expiry,
+        doic_baseline_after_withdrawal,
+        doic_host_expiry_recovery,
+        doic_peer_expiry_recovery,
+        doic_overlapping_peer_alarm,
+        doic_new_report_supersedes_recovery,
+        doic_disconnect_clears_condition,
+        doic_restart_clears_condition,
+        doic_correlated_answer_controls_next_request,
+        doic_host_answer_controls_next_request,
+        doic_realm_answer_controls_next_request,
+        doic_rewrites_upstream_features,
+        doic_mismatched_upstream_identity,
+        doic_preserves_base_upstream_report,
+        doic_strips_peer_report_for_base_upstream,
+        doic_answer_after_policy_denial,
+        doic_answer_after_policy_publication,
+        doic_answer_after_peer_replacement,
+        doic_answer_after_disconnect_during_publication,
+        doic_other_application_answer,
+        doic_answer_during_publication,
+        doic_malformed_application_answer_rejected,
+        doic_invalid_success_answer_does_not_apply_report,
+        doic_malformed_report_preserves_answer,
+        doic_mismatched_source_preserves_answer,
+        doic_host_reduction_20000,
         relay_exported_spans_are_private,
         capture_preserves_live_relay,
         s6a_forwarding,
@@ -242,6 +300,30 @@ init_per_testcase(TestCase, C) when
     TestCase =:= result_code_failover;
     TestCase =:= connection_failover;
     TestCase =:= forwarding;
+    TestCase =:= doic_abated_request_never_reaches_peer;
+    TestCase =:= doic_diverts_to_authorized_alternate;
+    TestCase =:= doic_never_diverts_to_denied_alternate;
+    TestCase =:= doic_baseline_after_expiry;
+    TestCase =:= doic_baseline_after_withdrawal;
+    TestCase =:= doic_host_expiry_recovery;
+    TestCase =:= doic_peer_expiry_recovery;
+    TestCase =:= doic_overlapping_peer_alarm;
+    TestCase =:= doic_new_report_supersedes_recovery;
+    TestCase =:= doic_disconnect_clears_condition;
+    TestCase =:= doic_restart_clears_condition;
+    TestCase =:= doic_correlated_answer_controls_next_request;
+    TestCase =:= doic_host_answer_controls_next_request;
+    TestCase =:= doic_other_application_answer;
+    TestCase =:= doic_realm_answer_controls_next_request;
+    TestCase =:= doic_rewrites_upstream_features;
+    TestCase =:= doic_preserves_base_upstream_report;
+    TestCase =:= doic_strips_peer_report_for_base_upstream;
+    TestCase =:= doic_answer_after_policy_denial;
+    TestCase =:= doic_malformed_application_answer_rejected;
+    TestCase =:= doic_invalid_success_answer_does_not_apply_report;
+    TestCase =:= doic_malformed_report_preserves_answer;
+    TestCase =:= doic_mismatched_source_preserves_answer;
+    TestCase =:= doic_host_reduction_20000;
     TestCase =:= relay_exported_spans_are_private;
     TestCase =:= capture_preserves_live_relay;
     TestCase =:= s6a_forwarding;
@@ -344,6 +426,9 @@ init_per_testcase(TestCase, C) ->
         case TestCase of
             hot_apply_routes -> routing_seeded_administrator();
             restart_routes -> routing_seeded_administrator();
+            doic_answer_during_publication -> routing_seeded_administrator();
+            doic_answer_after_disconnect_during_publication -> routing_seeded_administrator();
+            doic_answer_after_policy_publication -> routing_seeded_administrator();
             _ -> {undefined, undefined}
         end,
     SeedDocument =
@@ -377,7 +462,8 @@ init_per_testcase(TestCase, C) ->
             _ ->
                 []
         end,
-    opendsc_config_test_support:install_environment([
+    opendsc_config_test_support:install_environment(
+        [
             {origin_host, <<"relay.example.net">>},
             {origin_realm, <<"example.net">>},
             {listen_address, <<"127.0.0.1">>},
@@ -473,6 +559,30 @@ end_per_testcase(TestCase, _C) when
     TestCase =:= result_code_failover;
     TestCase =:= connection_failover;
     TestCase =:= forwarding;
+    TestCase =:= doic_abated_request_never_reaches_peer;
+    TestCase =:= doic_diverts_to_authorized_alternate;
+    TestCase =:= doic_never_diverts_to_denied_alternate;
+    TestCase =:= doic_baseline_after_expiry;
+    TestCase =:= doic_baseline_after_withdrawal;
+    TestCase =:= doic_host_expiry_recovery;
+    TestCase =:= doic_peer_expiry_recovery;
+    TestCase =:= doic_overlapping_peer_alarm;
+    TestCase =:= doic_new_report_supersedes_recovery;
+    TestCase =:= doic_disconnect_clears_condition;
+    TestCase =:= doic_restart_clears_condition;
+    TestCase =:= doic_correlated_answer_controls_next_request;
+    TestCase =:= doic_host_answer_controls_next_request;
+    TestCase =:= doic_other_application_answer;
+    TestCase =:= doic_realm_answer_controls_next_request;
+    TestCase =:= doic_rewrites_upstream_features;
+    TestCase =:= doic_preserves_base_upstream_report;
+    TestCase =:= doic_strips_peer_report_for_base_upstream;
+    TestCase =:= doic_answer_after_policy_denial;
+    TestCase =:= doic_malformed_application_answer_rejected;
+    TestCase =:= doic_invalid_success_answer_does_not_apply_report;
+    TestCase =:= doic_malformed_report_preserves_answer;
+    TestCase =:= doic_mismatched_source_preserves_answer;
+    TestCase =:= doic_host_reduction_20000;
     TestCase =:= relay_exported_spans_are_private;
     TestCase =:= capture_preserves_live_relay;
     TestCase =:= s6a_forwarding;
@@ -757,6 +867,1216 @@ discard_previous_trace_spans() ->
         {exported_span, _Span} -> discard_previous_trace_spans()
     after 0 ->
         ok
+    end.
+
+doic_host_reduction_20000(C) ->
+    ct:timetrap({minutes, 10}),
+    [MME, _, HSS] = ?config(sockets, C),
+    PreviousLevel = maps:get(level, logger:get_primary_config()),
+    ok = logger:set_primary_config(level, warning),
+    ok = opendsc_diameter_cb:test_attempt(fun(_, _) ->
+        {doic_test_context, #{
+            doic_transaction => #{
+                upstream => #{doic => false, peer_report => false},
+                local_identity => <<"relay.example.net">>
+            },
+            doic_draws => {
+                rand:uniform(10000) - 1, rand:uniform(10000) - 1, rand:uniform(10000) - 1
+            }
+        }}
+    end),
+    try
+        ok = peer_send(MME, encode(request(16777251, 316, 200, 200, false))),
+        {ok, Initial} = peer_recv(HSS, 2000),
+        Optional = fun(Code, Data) ->
+            #diameter_avp{code = Code, data = Data, is_mandatory = false}
+        end,
+        Features = encode_avps([Optional(622, <<1:64>>)]),
+        Report = encode_avps([
+            Optional(624, <<1:64>>),
+            Optional(626, <<0:32>>),
+            Optional(627, <<25:32>>),
+            Optional(625, <<600:32>>)
+        ]),
+        Base = opendsc_s6a_peer:answer(Initial),
+        Reply = Base#diameter_packet{
+            avps =
+                Base#diameter_packet.avps ++
+                    [
+                        Optional(621, Features), Optional(623, Report)
+                    ]
+        },
+        ok = peer_send(HSS, encode(Reply)),
+        {ok, InitialAnswer} = peer_recv(MME, 2000),
+        ?assertEqual([<<2001:32>>], data(268, InitialAnswer)),
+        ?assertMatch(
+            {ok, #{sequence := 1, active := true, reduction := 25}},
+            opendsc_registry:doic_lookup(16777251, host, <<"hss.example.net">>)
+        ),
+        Parent = self(),
+        {Worker, Monitor} = spawn_monitor(fun() ->
+            ParentMonitor = monitor(process, Parent),
+            receive
+                {start, Socket} -> doic_counting_responder(Parent, ParentMonitor, Socket, 0);
+                {'DOWN', ParentMonitor, process, Parent, _} -> ok
+            end
+        end),
+        ok = gen_tcp:controlling_process(HSS, Worker),
+        Worker ! {start, HSS},
+        try
+            Forwarded = doic_send_sample(MME, 1, 20000, 0),
+            Worker ! stop,
+            receive
+                {doic_count, Worker, Count} ->
+                    ?assertEqual(Forwarded, Count)
+            after 5000 ->
+                error(doic_responder_stop_timeout)
+            end,
+            receive
+                {'DOWN', Monitor, process, Worker, normal} -> ok
+            after 5000 -> error(doic_responder_not_stopped)
+            end,
+            ?assert(Forwarded >= 14600),
+            ?assert(Forwarded =< 15400),
+            ct:pal("Forwarded ~B of 20000 requests under a 25% Host OLR", [Forwarded])
+        after
+            case is_process_alive(Worker) of
+                true ->
+                    Worker ! stop,
+                    receive
+                        {'DOWN', Monitor, process, Worker, _} -> ok
+                    after 5000 -> exit(Worker, kill)
+                    end;
+                false ->
+                    ok
+            end
+        end
+    after
+        ok = opendsc_diameter_cb:test_attempt(undefined),
+        ok = logger:set_primary_config(level, PreviousLevel)
+    end.
+
+doic_send_sample(_, Index, Total, Forwarded) when Index > Total ->
+    Forwarded;
+doic_send_sample(MME, Index, Total, Forwarded) ->
+    ok = peer_send(MME, encode(request(16777251, 316, Index + 200, Index + 200, false))),
+    {ok, Answer} = peer_recv(MME, 5000),
+    Count =
+        case data(268, Answer) of
+            [<<2001:32>>] -> Forwarded + 1;
+            [<<5012:32>>] -> Forwarded;
+            Other -> error({unexpected_doic_result, Other})
+        end,
+    doic_send_sample(MME, Index + 1, Total, Count).
+
+doic_counting_responder(Parent, ParentMonitor, Socket, Count) ->
+    receive
+        stop ->
+            ok = gen_tcp:controlling_process(Socket, Parent),
+            Parent ! {doic_count, self(), Count};
+        {'DOWN', ParentMonitor, process, Parent, _} ->
+            ok
+    after 0 ->
+        case peer_recv(Socket, 100) of
+            {ok, Packet} ->
+                ok = peer_send(Socket, encode(opendsc_s6a_peer:answer(Packet))),
+                doic_counting_responder(Parent, ParentMonitor, Socket, Count + 1);
+            {error, timeout} ->
+                doic_counting_responder(Parent, ParentMonitor, Socket, Count);
+            {error, Reason} ->
+                error({doic_responder_failed, Reason})
+        end
+    end.
+
+doic_correlated_answer_controls_next_request(C) ->
+    doic_wire_answer_controls_next_request(C, peer, false).
+
+doic_host_answer_controls_next_request(C) ->
+    ok = doic_wire_answer_controls_next_request(C, host, false),
+    {Logs, _} = drain_observations(),
+    Events = [json:decode(Bin) || Bin <- Logs],
+    [Received] = [
+        Event
+     || Event <- Events,
+        opendsc_log_test_helpers:field(Event, <<"event">>) =:= <<"overload_report_received">>
+    ],
+    ?assertEqual(
+        <<"hss.example.net">>, opendsc_log_test_helpers:field(Received, <<"peer_origin_host">>)
+    ),
+    ?assertEqual(16777251, opendsc_log_test_helpers:field(Received, <<"application_id">>)),
+    ?assertEqual(<<"accepted">>, opendsc_log_test_helpers:field(Received, <<"outcome">>)),
+    ?assertEqual(<<"accepted">>, opendsc_log_test_helpers:field(Received, <<"reason">>)),
+    ?assertEqual(nomatch, binary:match(term_to_binary(Received), <<"synthetic-session">>)),
+    ok.
+
+doic_realm_answer_controls_next_request(C) ->
+    doic_wire_answer_controls_next_request(C, realm, false).
+
+doic_rewrites_upstream_features(C) ->
+    doic_wire_answer_controls_next_request(C, peer, true).
+
+doic_mismatched_upstream_identity(C) ->
+    doic_wire_answer_controls_next_request(C, peer, mismatched).
+
+doic_preserves_base_upstream_report(C) ->
+    doic_wire_answer_controls_next_request(C, host, base).
+
+doic_strips_peer_report_for_base_upstream(C) ->
+    doic_wire_answer_controls_next_request(C, peer, base).
+
+doic_answer_after_policy_denial(C) ->
+    ok = doic_wire_answer_controls_next_request(C, peer, false, denied),
+    [Event] = doic_report_events(),
+    ?assertEqual(<<"rejected">>, opendsc_log_test_helpers:field(Event, <<"outcome">>)),
+    ?assertEqual(<<"unauthorized">>, opendsc_log_test_helpers:field(Event, <<"reason">>)),
+    ok.
+
+doic_answer_after_policy_publication(C) ->
+    doic_wire_answer_controls_next_request(C, peer, false, policy_published).
+
+doic_answer_after_peer_replacement(C) ->
+    doic_wire_answer_controls_next_request(C, peer, false, replaced).
+
+doic_answer_after_disconnect_during_publication(C) ->
+    doic_wire_answer_controls_next_request(C, peer, false, disconnected_during_publication).
+
+doic_other_application_answer(C) ->
+    doic_wire_answer_controls_next_request(C, host, false, allowed, 424242, 6000).
+
+doic_answer_during_publication(C) ->
+    doic_wire_answer_controls_next_request(C, peer, false, transitioning).
+
+doic_malformed_application_answer_rejected(C) ->
+    doic_wire_answer_controls_next_request(C, peer, true, malformed).
+
+doic_invalid_success_answer_does_not_apply_report(C) ->
+    ok = doic_wire_answer_controls_next_request(C, peer, true, invalid_success),
+    ?assertEqual([], doic_report_events()),
+    ok.
+
+doic_malformed_report_preserves_answer(C) ->
+    ok = doic_wire_answer_controls_next_request(C, host, base, invalid_report),
+    {Logs, _} = drain_observations(),
+    Events = [json:decode(Bin) || Bin <- Logs],
+    [Event] = [
+        E
+     || E <- Events,
+        opendsc_log_test_helpers:field(E, <<"event">>) =:= <<"overload_report_received">>
+    ],
+    ?assertEqual(<<"rejected">>, opendsc_log_test_helpers:field(Event, <<"outcome">>)),
+    ?assertEqual(<<"invalid_report">>, opendsc_log_test_helpers:field(Event, <<"reason">>)),
+    [Integration] = [
+        E
+     || E <- Events,
+        opendsc_log_test_helpers:field(E, <<"event">>) =:= <<"diameter.integration.error">>,
+        opendsc_log_test_helpers:field(E, <<"reason">>) =:= <<"doic_report_invalid">>
+    ],
+    ?assertEqual(<<"relay.example.net">>, opendsc_log_test_helpers:field(Integration, <<"origin_host">>)),
+    ?assertEqual(<<"hss.example.net">>, opendsc_log_test_helpers:field(Integration, <<"peer_id">>)),
+    ?assertEqual(
+        <<"hss.example.net">>, opendsc_log_test_helpers:field(Integration, <<"peer_origin_host">>)
+    ),
+    ?assertEqual(<<"tcp">>, opendsc_log_test_helpers:field(Integration, <<"transport_protocol">>)),
+    ?assertEqual(<<"127.0.0.1">>, opendsc_log_test_helpers:field(Integration, <<"remote_address">>)),
+    ok.
+
+doic_report_events() ->
+    {Logs, _} = drain_observations(),
+    [
+        Event
+     || Bin <- Logs,
+        Event <- [json:decode(Bin)],
+        opendsc_log_test_helpers:field(Event, <<"event">>) =:= <<"overload_report_received">>
+    ].
+
+doic_mismatched_source_preserves_answer(C) ->
+    doic_wire_answer_controls_next_request(C, peer, true, source_mismatch).
+
+doic_wire_answer_controls_next_request(C, Scope, UpstreamDoic) ->
+    doic_wire_answer_controls_next_request(C, Scope, UpstreamDoic, allowed).
+
+doic_wire_answer_controls_next_request(C, Scope, UpstreamDoic, AnswerPolicy) ->
+    doic_wire_answer_controls_next_request(C, Scope, UpstreamDoic, AnswerPolicy, 16777251, 316).
+
+doic_wire_answer_controls_next_request(C, Scope, UpstreamDoic, AnswerPolicy, Application, Command) ->
+    [MME, _, HSS] = ?config(sockets, C),
+    Peer = <<"hss.example.net">>,
+    ok = opendsc_diameter_cb:test_attempt(fun(
+        _, #{doic_ingress_capabilities := {ok, Upstream}, doic_local_identity := LocalIdentity}
+    ) ->
+        {doic_test_context, #{
+            doic_transaction => #{
+                upstream => Upstream,
+                local_identity => LocalIdentity
+            },
+            doic_draws => {0, 0, 0}
+        }}
+    end),
+    case AnswerPolicy of
+        SetupMode when SetupMode =:= replaced; SetupMode =:= disconnected_during_publication ->
+            Parent = self(),
+            ok = opendsc_diameter_cb:test_doic_answer(fun(Owner, Id) ->
+                Parent ! {doic_answer_paused, self(), Owner, Id},
+                receive
+                    release_doic_answer -> continue
+                after 5000 -> error(doic_answer_release_timeout)
+                end
+            end);
+        _ ->
+            ok
+    end,
+    try
+        Optional = fun(Code, Data) ->
+            #diameter_avp{code = Code, data = Data, is_mandatory = false}
+        end,
+        Request = request(Application, Command, 125, 458, false),
+        Ingress =
+            case UpstreamDoic of
+                PeerMode when PeerMode =:= true; PeerMode =:= mismatched ->
+                    Source =
+                        case PeerMode of
+                            true -> <<"mme.example.net">>;
+                            mismatched -> <<"other.example.net">>
+                        end,
+                    InputFeatures = encode_avps([
+                        Optional(622, <<49:64>>),
+                        Optional(648, <<1:64>>),
+                        Optional(649, Source)
+                    ]),
+                    Request#diameter_packet{
+                        avps =
+                            Request#diameter_packet.avps ++
+                                [
+                                    Optional(621, InputFeatures)
+                                ]
+                    };
+                base ->
+                    Request#diameter_packet{
+                        avps =
+                            Request#diameter_packet.avps ++
+                                [Optional(621, encode_avps([Optional(622, <<1:64>>)]))]
+                    };
+                false ->
+                    Request
+            end,
+        ok = peer_send(MME, encode(Ingress)),
+        {ok, Forward} = peer_recv(HSS, 2000),
+        case AnswerPolicy of
+            denied ->
+                {_, Peers} = get(f6_config),
+                Snapshot = persistent_term:get({opendsc, config}),
+                persistent_term:put(
+                    {opendsc, config},
+                    Snapshot#{partner_policies => test_partner_policies(Peers, [Peer])}
+                );
+            transitioning ->
+                pause_routing_publication(C);
+            disconnected_during_publication ->
+                pause_routing_publication(C);
+            policy_published ->
+                publish_doic_policy_denial(C, Peer);
+            _ ->
+                ok
+        end,
+        [OutgoingFeatures] = data(621, Forward),
+        OutgoingChildren = diameter_codec:collect_avps(<<0:160, OutgoingFeatures/binary>>),
+        ExpectedVector =
+            case UpstreamDoic of
+                true -> <<49:64>>;
+                mismatched -> <<49:64>>;
+                base -> <<17:64>>;
+                false -> <<17:64>>
+            end,
+        ?assertEqual([ExpectedVector], [
+            A#diameter_avp.data
+         || A <- OutgoingChildren, A#diameter_avp.code =:= 622
+        ]),
+        ?assertEqual([<<1:64>>], [
+            A#diameter_avp.data
+         || A <- OutgoingChildren, A#diameter_avp.code =:= 648
+        ]),
+        ?assertEqual([<<"relay.example.net">>], [
+            A#diameter_avp.data
+         || A <- OutgoingChildren, A#diameter_avp.code =:= 649
+        ]),
+        Header = Forward#diameter_packet.header,
+        Features = encode_avps([
+            Optional(622, <<17:64>>), Optional(648, <<1:64>>), Optional(649, Peer)
+        ]),
+        {ReportType, ReportSource} =
+            case {Scope, AnswerPolicy} of
+                {peer, source_mismatch} -> {2, [Optional(649, <<"other.example.net">>)]};
+                {peer, _} -> {2, [Optional(649, Peer)]};
+                {host, _} -> {0, []};
+                {realm, _} -> {1, []}
+            end,
+        Sequence =
+            case AnswerPolicy of
+                invalid_report -> [];
+                _ -> [Optional(624, <<1:64>>)]
+            end,
+        Report = encode_avps(
+            Sequence ++
+                [Optional(626, <<ReportType:32>>), Optional(627, <<100:32>>)] ++ ReportSource
+        ),
+        AnswerRealm =
+            case Scope of
+                realm -> <<"home.example.net">>;
+                _ -> <<"example.net">>
+            end,
+        Answer = #diameter_packet{
+            header = Header#diameter_header{is_request = false, is_error = true},
+            avps =
+                [
+                    avp(263, <<"synthetic-session">>),
+                    avp(264, Peer),
+                    avp(296, AnswerRealm),
+                    avp(268, <<3004:32>>),
+                    Optional(281, <<"synthetic-unrelated">>),
+                    Optional(621, Features),
+                    Optional(623, Report),
+                    Optional(648, <<1:64>>),
+                    Optional(649, Peer)
+                ] ++ opendsc_s6a_peer:values(284, Forward)
+        },
+        Response =
+            case AnswerPolicy of
+                malformed ->
+                    remove(296, Answer);
+                invalid_success ->
+                    Answer#diameter_packet{
+                        header = (Answer#diameter_packet.header)#diameter_header{is_error = false},
+                        avps = [
+                            case Avp of
+                                #diameter_avp{code = 268} -> avp(268, <<2001:32>>);
+                                _ -> Avp
+                            end
+                         || Avp <- Answer#diameter_packet.avps
+                        ]
+                    };
+                _ ->
+                    Answer
+            end,
+        ok = peer_send(HSS, encode(Response)),
+        case AnswerPolicy of
+            DisconnectMode when
+                DisconnectMode =:= replaced; DisconnectMode =:= disconnected_during_publication
+            ->
+                receive
+                    {doic_answer_paused, AnswerWorker, _Owner, Peer} ->
+                        put(doic_answer_worker, AnswerWorker)
+                after 2000 -> error(doic_answer_not_paused)
+                end,
+                ok = peer_close(HSS),
+                await_peer_down(Peer),
+                Other = lists:nth(2, ?config(sockets, C)),
+                case DisconnectMode of
+                    replaced ->
+                        Replacement = connect(
+                            ?config(routing_port, C), Peer, [16777251, 424242, 999]
+                        ),
+                        put(routing_sockets, [MME, Other, Replacement]),
+                        await_peer_ups([Peer]);
+                    disconnected_during_publication ->
+                        put(routing_sockets, [MME, Other])
+                end,
+                erase(doic_answer_worker) ! release_doic_answer;
+            _ ->
+                ok
+        end,
+        {ok, Returned} = peer_recv(MME, 2000),
+        case AnswerPolicy of
+            malformed ->
+                ?assertEqual([<<5012:32>>], data(268, Returned));
+            invalid_success ->
+                ?assertEqual([<<5012:32>>], data(268, Returned));
+            _ ->
+                ?assertEqual([<<3004:32>>], data(268, Returned)),
+                ?assertEqual([<<"synthetic-unrelated">>], data(281, Returned)),
+                ExpectedScope =
+                    case AnswerPolicy of
+                        invalid_report -> invalid;
+                        _ -> Scope
+                    end,
+                assert_doic_wire_answer(Returned, UpstreamDoic, Report, ExpectedScope)
+        end,
+        case AnswerPolicy of
+            malformed ->
+                ok;
+            invalid_success ->
+                ?assertEqual(
+                    {ok, not_found}, opendsc_registry:doic_lookup(Application, Scope, Peer)
+                );
+            allowed ->
+                Target =
+                    case Scope of
+                        realm -> <<"home.example.net">>;
+                        _ -> Peer
+                    end,
+                ?assertMatch(
+                    {ok, #{sequence := 1, active := true, reduction := 100}},
+                    opendsc_registry:doic_lookup(Application, Scope, Target)
+                ),
+                NextRequest = request(Application, Command, 126, 459, false),
+                Next = NextRequest#diameter_packet{
+                    avps = NextRequest#diameter_packet.avps ++ opendsc_s6a_peer:values(621, Ingress)
+                },
+                ok = peer_send(MME, encode(Next)),
+                {ok, Throttled} = peer_recv(MME, 2000),
+                ExpectedResult =
+                    case {UpstreamDoic, Scope} of
+                        {false, _} -> 5012;
+                        {_, realm} -> 5012;
+                        _ -> 3004
+                    end,
+                ?assertEqual([<<ExpectedResult:32>>], data(268, Throttled)),
+                case UpstreamDoic of
+                    false ->
+                        assert_no_recognized_doic(Throttled);
+                    Mode when Mode =:= base; Mode =:= mismatched ->
+                        ?assertEqual([], data(623, Throttled));
+                    true ->
+                        ok
+                end,
+                assert_no_forwarded_request(HSS, 100);
+            denied ->
+                ?assertEqual({ok, not_found}, opendsc_registry:doic_lookup(16777251, Scope, Peer));
+            policy_published ->
+                ?assertEqual({ok, not_found}, opendsc_registry:doic_lookup(16777251, Scope, Peer));
+            replaced ->
+                ?assertEqual({ok, not_found}, opendsc_registry:doic_lookup(16777251, Scope, Peer));
+            disconnected_during_publication ->
+                ?assertEqual({error, transitioning}, opendsc_registry:doic_publication_status()),
+                release_routing_publication(),
+                ?assertEqual({ok, not_found}, opendsc_registry:doic_lookup(16777251, Scope, Peer));
+            invalid_report ->
+                ?assertEqual({ok, not_found}, opendsc_registry:doic_lookup(16777251, Scope, Peer));
+            source_mismatch ->
+                ?assertEqual({ok, not_found}, opendsc_registry:doic_lookup(16777251, Scope, Peer));
+            transitioning ->
+                ?assertEqual(
+                    {error, transitioning}, opendsc_registry:doic_publication_status()
+                ),
+                release_routing_publication(),
+                ?assertEqual(
+                    {ok, not_found}, opendsc_registry:doic_lookup(16777251, Scope, Peer)
+                )
+        end
+    after
+        case erase(doic_answer_worker) of
+            undefined -> ok;
+            PendingWorker -> PendingWorker ! release_doic_answer
+        end,
+        ok = opendsc_diameter_cb:test_doic_answer(undefined),
+        release_routing_publication(),
+        ok = opendsc_diameter_cb:test_attempt(undefined)
+    end.
+
+assert_no_recognized_doic(#diameter_packet{avps = Avps}) ->
+    ?assertEqual([], [
+        A
+     || Entry <- Avps,
+        #diameter_avp{code = Code, vendor_id = undefined} = A <-
+            [opendsc_routing:header(Entry)],
+        lists:member(Code, [621, 622, 623, 624, 625, 626, 627, 648, 649])
+    ]).
+
+publish_doic_policy_denial(C, Peer) ->
+    {ok, #{version := Version}} = opendsc_config:snapshot(),
+    {ok, Original} = opendsc_config:export(Version),
+    Document = json:decode(Original),
+    Partners = [
+        case Partner of
+            #{<<"id">> := Peer} -> Partner#{<<"outbound_destination_realms">> => []};
+            _ -> Partner
+        end
+     || Partner <- maps:get(<<"partners">>, Document)
+    ],
+    Updated = Document#{
+        <<"partners">> := Partners,
+        <<"management_users">> => ?config(routing_management_users, C)
+    },
+    ?assertMatch(
+        {ok, #{outcome := applied}},
+        opendsc_config:command(?config(routing_audit_token, C), {apply, Version, Updated})
+    ).
+
+pause_routing_publication(C) ->
+    {ok, #{version := Version}} = opendsc_config:snapshot(),
+    {ok, Original} = opendsc_config:export(Version),
+    Updated = (json:decode(Original))#{
+        <<"routes">> => [],
+        <<"management_users">> => ?config(routing_management_users, C)
+    },
+    Parent = self(),
+    ok = opendsc_config:test_hook(fun
+        ({before_doic_publication, _}, _) ->
+            Parent ! {doic_publication_paused, self()},
+            receive
+                release_doic_publication -> continue
+            after 5000 -> error(doic_publication_release_timeout)
+            end;
+        (_, _) ->
+            continue
+    end),
+    {Worker, Monitor} = spawn_monitor(fun() ->
+        Parent !
+            {doic_publication_result, self(),
+                opendsc_config:command(?config(routing_audit_token, C), {apply, Version, Updated})}
+    end),
+    put(doic_publication_worker, {Worker, Monitor}),
+    receive
+        {doic_publication_paused, Manager} -> put(doic_publication_manager, Manager)
+    after 4000 ->
+        error(doic_publication_not_paused)
+    end.
+
+release_routing_publication() ->
+    case erase(doic_publication_manager) of
+        undefined -> ok;
+        Manager -> Manager ! release_doic_publication
+    end,
+    ok = opendsc_config:test_hook(undefined),
+    case erase(doic_publication_worker) of
+        undefined ->
+            ok;
+        {Worker, Monitor} ->
+            receive
+                {doic_publication_result, Worker, Result} ->
+                    ?assertMatch({ok, #{outcome := applied}}, Result)
+            after 5000 -> error(doic_publication_not_finished)
+            end,
+            receive
+                {'DOWN', Monitor, process, Worker, normal} -> ok
+            after 1000 -> error(doic_publication_worker_not_stopped)
+            end
+    end.
+
+assert_doic_wire_answer(Returned, UpstreamDoic, Report, Scope) ->
+    ?assertEqual([], data(648, Returned)),
+    ?assertEqual([], data(649, Returned)),
+    case UpstreamDoic of
+        true ->
+            [ReturnedFeatures] = data(621, Returned),
+            ReturnedChildren = diameter_codec:collect_avps(<<0:160, ReturnedFeatures/binary>>),
+            ?assertEqual([<<"relay.example.net">>], [
+                A#diameter_avp.data
+             || A <- ReturnedChildren, A#diameter_avp.code =:= 649
+            ]);
+        BaseMode when BaseMode =:= base; BaseMode =:= mismatched ->
+            [ReturnedFeatures] = data(621, Returned),
+            ReturnedChildren = diameter_codec:collect_avps(<<0:160, ReturnedFeatures/binary>>),
+            ?assertEqual([<<1:64>>], [
+                A#diameter_avp.data
+             || A <- ReturnedChildren, A#diameter_avp.code =:= 622
+            ]),
+            ?assertEqual([], [
+                A
+             || A <- ReturnedChildren,
+                A#diameter_avp.code =:= 648 orelse A#diameter_avp.code =:= 649
+            ]);
+        false ->
+            assert_no_recognized_doic(Returned)
+    end,
+    case {UpstreamDoic, Scope} of
+        {base, host} -> ?assertEqual([Report], data(623, Returned));
+        _ -> ?assertEqual([], data(623, Returned))
+    end.
+
+doic_abated_request_never_reaches_peer(C) ->
+    [MME, _, HSS] = ?config(sockets, C),
+    Parent = self(),
+    PeerId = <<"hss.example.net">>,
+    ok = opendsc_diameter_cb:test_attempt(fun(_, Context) ->
+        [Owner] = opendsc_registry:routing_owners(PeerId),
+        Report = #{
+            application_id => 16777251,
+            scope => peer,
+            target => PeerId,
+            sequence => 1,
+            reduction => 100,
+            validity => 30,
+            algorithm => loss
+        },
+        ReportContext = Context#{
+            selected => {Owner, PeerId},
+            doic_capabilities => #{loss => true, peer_report => true}
+        },
+        Parent !
+            {doic_report_result, opendsc_registry:doic_apply(Owner, PeerId, ReportContext, Report)},
+        {doic_test_context, #{
+            doic_transaction => #{
+                upstream => #{doic => false, peer_report => false},
+                local_identity => <<"relay.example.net">>
+            },
+            doic_draws => {0, 0, 0}
+        }}
+    end),
+    try
+        ok = peer_send(MME, encode(request(16777251, 316, 123, 456, false))),
+        receive
+            {doic_report_result, Result} -> ?assertEqual({ok, applied}, Result)
+        after 2000 -> ct:fail(doic_report_not_applied)
+        end,
+        {ok, Answer} = peer_recv(MME, 2000),
+        ?assertEqual([<<5012:32>>], data(268, Answer)),
+        assert_no_forwarded_request(HSS, 100),
+        assert_abatement_event(<<"throttled">>),
+        Direct0 = request(16777251, 316, 124, 457, false),
+        Direct = Direct0#diameter_packet{avps = [avp(293, PeerId) | Direct0#diameter_packet.avps]},
+        ok = peer_send(MME, encode(Direct)),
+        receive
+            {doic_report_result, DirectResult} -> ?assertEqual({ok, ignored}, DirectResult)
+        after 2000 -> ct:fail(direct_doic_report_not_observed)
+        end,
+        {ok, DirectAnswer} = peer_recv(MME, 2000),
+        ?assertEqual([<<5012:32>>], data(268, DirectAnswer)),
+        assert_no_forwarded_request(HSS, 100)
+    after
+        ok = opendsc_diameter_cb:test_attempt(undefined)
+    end.
+
+doic_diverts_to_authorized_alternate(C) ->
+    ok = doic_diversion(C, allowed),
+    assert_abatement_event(<<"diverted">>).
+
+doic_never_diverts_to_denied_alternate(C) ->
+    doic_diversion(C, denied).
+
+assert_abatement_event(Outcome) ->
+    {Logs, _} = drain_observations(),
+    [Event] = [
+        Decoded
+     || Bin <- Logs,
+        Decoded <- [json:decode(Bin)],
+        opendsc_log_test_helpers:field(Decoded, <<"event">>) =:= <<"abatement_applied">>
+    ],
+    ?assertEqual(
+        <<"hss.example.net">>, opendsc_log_test_helpers:field(Event, <<"peer_origin_host">>)
+    ),
+    ?assertEqual(16777251, opendsc_log_test_helpers:field(Event, <<"application_id">>)),
+    ?assertEqual(Outcome, opendsc_log_test_helpers:field(Event, <<"outcome">>)),
+    ?assert(
+        lists:member(opendsc_log_test_helpers:field(Event, <<"role">>), [
+            <<"initiator">>, <<"responder">>
+        ])
+    ),
+    ?assertEqual(nomatch, binary:match(term_to_binary(Event), <<"synthetic-session">>)),
+    ok.
+
+doic_baseline_after_expiry(C) ->
+    doic_baseline_after_end(C, expiry).
+
+doic_baseline_after_withdrawal(C) ->
+    doic_baseline_after_end(C, withdrawal).
+
+doic_host_expiry_recovery(C) ->
+    doic_expiry_recovery(C, host, expire).
+
+doic_peer_expiry_recovery(C) ->
+    doic_expiry_recovery(C, peer, expire).
+
+doic_overlapping_peer_alarm(C) ->
+    [MME, _, HSS] = ?config(sockets, C),
+    Parent = self(),
+    Peer = <<"hss.example.net">>,
+    {ok, SaslApps} = application:ensure_all_started(sasl),
+    {ok, AlarmSup} = opendsc_alarm_sup:start_test_link(
+        #{
+            alarm_history_limit => 10,
+            environment_discovery => false,
+            environment_disk_discovery => false
+        },
+        [#{id => Peer}]
+    ),
+    ok = opendsc_diameter_cb:test_attempt(fun(_, Context) ->
+        [Owner] = opendsc_registry:routing_owners(Peer),
+        ReportContext = Context#{
+            selected => {Owner, Peer},
+            doic_capabilities => #{loss => true, peer_report => true}
+        },
+        Report = #{
+            application_id => 16777251,
+            scope => peer,
+            target => Peer,
+            sequence => 1,
+            reduction => 100,
+            validity => 30,
+            algorithm => loss
+        },
+        {ok, applied} = opendsc_registry:doic_apply(Owner, Peer, ReportContext, Report),
+        {ok, applied} = opendsc_registry:doic_apply(
+            Owner, Peer, ReportContext, Report#{scope => host}
+        ),
+        Parent ! {alarm_reports_ready, Owner, ReportContext, Report},
+        {doic_test_context, #{
+            doic_transaction => #{
+                upstream => #{doic => false, peer_report => false},
+                local_identity => <<"relay.example.net">>
+            },
+            doic_draws => {0, 0, 0}
+        }}
+    end),
+    try
+        ok = peer_send(
+            MME, opendsc_s6a_peer:encode(opendsc_s6a_peer:request(316, 140, 470, false))
+        ),
+        {Owner, Context, Report} =
+            receive
+                {alarm_reports_ready, O, ReportContext, R} -> {O, ReportContext, R}
+            after 2000 -> ct:fail(doic_reports_not_applied)
+            end,
+        assert_answer(MME, 5012),
+        assert_no_forwarded_request(HSS, 100),
+        await_peer_overload_alarm(Peer, true, 200),
+        _ = sys:replace_state(opendsc_registry, fun(State) ->
+            _ = erlang:cancel_timer(maps:get(doic_alarm_timer, State)),
+            maps:without(
+                [doic_alarm_peers, doic_alarm_timer, local_alarm_observation],
+                State#{state_version => 4}
+            )
+        end),
+        ok = sys:suspend(opendsc_registry),
+        try
+            ok = sys:change_code(opendsc_registry, opendsc_registry, previous, [])
+        after
+            ok = sys:resume(opendsc_registry)
+        end,
+        ?assertMatch(
+            #{state_version := 6, doic_alarm_peers := #{Peer := true}},
+            sys:get_state(opendsc_registry)
+        ),
+        OldManager = whereis(opendsc_alarm),
+        ManagerMonitor = monitor(process, OldManager),
+        exit(whereis(opendsc_alarm_store), kill),
+        receive
+            {'DOWN', ManagerMonitor, process, OldManager, _} -> ok
+        after 2000 -> ct:fail(alarm_manager_restart_timeout)
+        end,
+        _ = supervisor:which_children(AlarmSup),
+        ?assert(is_pid(whereis(opendsc_alarm))),
+        await_peer_overload_alarm(Peer, true, 300),
+        _ = drain_observations(),
+        {ok, applied} = opendsc_registry:doic_apply(
+            Owner, Peer, Context, Report#{sequence => 2, validity => 0}
+        ),
+        _ = sys:get_state(opendsc_registry),
+        await_peer_overload_alarm(Peer, true, 200),
+        assert_abatement_ended(<<"withdrawn">>),
+        {ok, ignored} = opendsc_registry:doic_apply(
+            Owner, Peer, Context, Report#{sequence => 2, validity => 0}
+        ),
+        assert_no_abatement_ended(),
+        {ok, applied} = opendsc_registry:doic_apply(
+            Owner, Peer, Context, Report#{scope => host, sequence => 2, validity => 0}
+        ),
+        await_peer_overload_alarm(Peer, false, 200),
+        assert_abatement_ended(<<"withdrawn">>),
+        {ok, applied} = opendsc_registry:doic_apply(
+            Owner, Peer, Context, Report#{sequence => 3, validity => 1}
+        ),
+        await_peer_overload_alarm(Peer, true, 200),
+        await_peer_overload_alarm(Peer, false, 300),
+        assert_abatement_ended(<<"expired">>),
+        ?assertMatch(
+            {ok, #{active := false, recovery := #{deadline := _}}},
+            opendsc_registry:doic_lookup(16777251, peer, Peer)
+        ),
+        {ok, applied} = opendsc_registry:doic_apply(
+            Owner, Peer, Context, Report#{sequence => 4, validity => 30}
+        ),
+        await_peer_overload_alarm(Peer, true, 200),
+        ok = opendsc_registry:service_event({peer_down, Owner}),
+        await_peer_overload_alarm(Peer, false, 200),
+        assert_abatement_ended(<<"peer_removed">>)
+    after
+        ok = opendsc_diameter_cb:test_attempt(undefined),
+        ok = gen_server:stop(AlarmSup),
+        [ok = application:stop(App) || App <- lists:reverse(SaslApps)]
+    end.
+
+assert_abatement_ended(Reason) ->
+    {Logs, _} = drain_observations(),
+    [Event] = [
+        Decoded
+     || Bin <- Logs,
+        Decoded <- [json:decode(Bin)],
+        opendsc_log_test_helpers:field(Decoded, <<"event">>) =:= <<"abatement_ended">>
+    ],
+    ?assertEqual(Reason, opendsc_log_test_helpers:field(Event, <<"reason">>)),
+    ?assertEqual(<<"ended">>, opendsc_log_test_helpers:field(Event, <<"outcome">>)),
+    ?assertEqual(16777251, opendsc_log_test_helpers:field(Event, <<"application_id">>)),
+    ?assertEqual(
+        <<"hss.example.net">>, opendsc_log_test_helpers:field(Event, <<"peer_origin_host">>)
+    ),
+    ?assertEqual(nomatch, binary:match(term_to_binary(Event), <<"synthetic-session">>)).
+
+assert_no_abatement_ended() ->
+    {Logs, _} = drain_observations(),
+    ?assertEqual([], [
+        Decoded
+     || Bin <- Logs,
+        Decoded <- [json:decode(Bin)],
+        opendsc_log_test_helpers:field(Decoded, <<"event">>) =:= <<"abatement_ended">>
+    ]).
+
+await_peer_overload_alarm(_, _, 0) ->
+    State = sys:get_state(opendsc_registry),
+    ct:fail(
+        {peer_overload_alarm_timeout,
+            maps:with(
+                [
+                    conditions,
+                    condition_pending,
+                    condition_store_monitor,
+                    condition_timer,
+                    doic_alarm_peers
+                ],
+                State
+            )}
+    );
+await_peer_overload_alarm(Peer, Expected, Attempts) ->
+    Alarms = opendsc_alarm:active(),
+    ?assert(is_list(Alarms)),
+    Active = lists:any(
+        fun(Alarm) -> maps:get(key, Alarm) =:= {peer_overloaded, {peer, Peer}} end,
+        Alarms
+    ),
+    case Active =:= Expected of
+        true ->
+            ok;
+        false ->
+            timer:sleep(10),
+            await_peer_overload_alarm(Peer, Expected, Attempts - 1)
+    end.
+
+doic_new_report_supersedes_recovery(C) ->
+    doic_expiry_recovery(C, peer, supersede).
+
+doic_disconnect_clears_condition(C) ->
+    doic_lifecycle_clears_condition(C, disconnect).
+
+doic_restart_clears_condition(C) ->
+    doic_lifecycle_clears_condition(C, restart).
+
+doic_lifecycle_clears_condition(C, Action) ->
+    [MME, SGSN, HSS] = ?config(sockets, C),
+    Parent = self(),
+    PeerId = <<"hss.example.net">>,
+    Gate = #{
+        doic_transaction => #{
+            upstream => #{doic => false, peer_report => false},
+            local_identity => <<"relay.example.net">>
+        },
+        doic_draws => {0, 0, 0}
+    },
+    ok = opendsc_diameter_cb:test_attempt(fun(_, Context) ->
+        [Owner] = opendsc_registry:routing_owners(PeerId),
+        ReportContext = Context#{
+            selected => {Owner, PeerId},
+            doic_capabilities => #{loss => true, peer_report => true}
+        },
+        Report = #{
+            application_id => 16777251,
+            scope => peer,
+            target => PeerId,
+            sequence => 1,
+            reduction => 100,
+            validity => 30,
+            algorithm => loss
+        },
+        Parent !
+            {doic_lifecycle_report,
+                opendsc_registry:doic_apply(Owner, PeerId, ReportContext, Report)},
+        {doic_test_context, Gate}
+    end),
+    try
+        ok = peer_send(
+            MME, opendsc_s6a_peer:encode(opendsc_s6a_peer:request(316, 135, 468, false))
+        ),
+        receive
+            {doic_lifecycle_report, Result} -> ?assertEqual({ok, applied}, Result)
+        after 2000 -> ct:fail(doic_report_not_applied)
+        end,
+        assert_answer(MME, 5012),
+        assert_no_forwarded_request(HSS, 100),
+        ok = opendsc_diameter_cb:test_attempt(undefined),
+        {Source, Target} =
+            case Action of
+                disconnect ->
+                    ok = peer_close(HSS),
+                    await_peer_down(PeerId),
+                    ?assertEqual(
+                        {ok, not_found}, opendsc_registry:doic_lookup(16777251, peer, PeerId)
+                    ),
+                    Reconnected = connect(?config(routing_port, C), PeerId, [16777251, 424242, 999]),
+                    put(routing_sockets, [MME, SGSN, Reconnected]),
+                    await_peer_ups([PeerId]),
+                    {MME, Reconnected};
+                restart ->
+                    [NewMME, _, NewHSS] = configure(C, [route([PeerId], #{})], undefined, #{}),
+                    {NewMME, NewHSS}
+            end,
+        ?assertEqual({ok, not_found}, opendsc_registry:doic_lookup(16777251, peer, PeerId)),
+        ok = opendsc_diameter_cb:test_attempt(fun(_, _) -> {doic_test_context, Gate} end),
+        ok = peer_send(
+            Source, opendsc_s6a_peer:encode(opendsc_s6a_peer:request(316, 136, 469, false))
+        ),
+        {ok, Forward} = peer_recv(Target, 2000),
+        answer_request(Target, Source, Forward, 136, 469)
+    after
+        ok = opendsc_diameter_cb:test_attempt(undefined)
+    end.
+
+doic_expiry_recovery(C, Scope, Mode) ->
+    [MME, _, HSS] = ?config(sockets, C),
+    Clock = atomics:new(2, []),
+    atomics:put(Clock, 1, 1000000),
+    atomics:put(Clock, 2, recovery_blocked_draw(Scope)),
+    ok = opendsc_registry:test_doic_clock(fun(_, _) -> atomics:get(Clock, 1) end),
+    Parent = self(),
+    PeerId = <<"hss.example.net">>,
+    ok = opendsc_diameter_cb:test_attempt(fun(_, Context) ->
+        [Owner] = opendsc_registry:routing_owners(PeerId),
+        Report = #{
+            application_id => 16777251,
+            scope => Scope,
+            target => PeerId,
+            sequence => 1,
+            reduction => 100,
+            validity => 1,
+            algorithm => loss
+        },
+        ReportContext = Context#{
+            selected => {Owner, PeerId},
+            doic_capabilities => #{loss => true, peer_report => true}
+        },
+        Parent !
+            {doic_recovery_report, Owner, ReportContext,
+                opendsc_registry:doic_apply(
+                    Owner, PeerId, ReportContext, Report
+                )},
+        Draw = atomics:get(Clock, 2),
+        {doic_test_context, #{
+            doic_transaction => #{
+                upstream => #{doic => false, peer_report => false},
+                local_identity => <<"relay.example.net">>
+            },
+            doic_draws => {Draw, 9999, Draw}
+        }}
+    end),
+    try
+        ok = peer_send(
+            MME, opendsc_s6a_peer:encode(opendsc_s6a_peer:request(316, 130, 463, false))
+        ),
+        {Owner, Context} =
+            receive
+                {doic_recovery_report, O, ReportContext, {ok, applied}} -> {O, ReportContext}
+            after 2000 -> ct:fail(doic_report_not_applied)
+            end,
+        assert_answer(MME, 5012),
+        assert_no_forwarded_request(HSS, 100),
+        assert_abatement_event(<<"throttled">>),
+        atomics:put(Clock, 1, 1001000),
+        ?assertMatch(
+            {ok, #{active := false, recovery := #{expiry := 1001000, deadline := 1031000}}},
+            opendsc_registry:doic_lookup(16777251, Scope, PeerId)
+        ),
+        case Mode of
+            expire ->
+                ok = peer_send(
+                    MME, opendsc_s6a_peer:encode(opendsc_s6a_peer:request(316, 131, 464, false))
+                ),
+                assert_answer(MME, 5012),
+                assert_no_forwarded_request(HSS, 100),
+                assert_abatement_event(<<"throttled">>),
+                atomics:put(Clock, 1, 1016000),
+                atomics:put(Clock, 2, recovery_midpoint_blocked_draw(Scope)),
+                ok = peer_send(
+                    MME, opendsc_s6a_peer:encode(opendsc_s6a_peer:request(316, 133, 466, false))
+                ),
+                assert_answer(MME, 5012),
+                assert_no_forwarded_request(HSS, 100),
+                atomics:put(Clock, 2, recovery_midpoint_allowed_draw(Scope)),
+                ok = peer_send(
+                    MME, opendsc_s6a_peer:encode(opendsc_s6a_peer:request(316, 134, 467, false))
+                ),
+                {ok, MidpointForward} = peer_recv(HSS, 2000),
+                answer_request(HSS, MME, MidpointForward, 134, 467),
+                atomics:put(Clock, 1, 1031000);
+            supersede ->
+                NewReport = #{
+                    application_id => 16777251,
+                    scope => Scope,
+                    target => PeerId,
+                    sequence => 2,
+                    reduction => 0,
+                    validity => 30,
+                    algorithm => loss
+                },
+                ?assertEqual(
+                    {ok, applied}, opendsc_registry:doic_apply(Owner, PeerId, Context, NewReport)
+                ),
+                ?assertMatch(
+                    {ok, #{active := true, sequence := 2, recovery := undefined}},
+                    opendsc_registry:doic_lookup(16777251, Scope, PeerId)
+                )
+        end,
+        ok = peer_send(
+            MME, opendsc_s6a_peer:encode(opendsc_s6a_peer:request(316, 132, 465, false))
+        ),
+        {ok, Forward} = peer_recv(HSS, 2000),
+        answer_request(HSS, MME, Forward, 132, 465)
+    after
+        ok = opendsc_diameter_cb:test_attempt(undefined),
+        ok = opendsc_registry:test_doic_clock(undefined)
+    end.
+
+recovery_blocked_draw(host) -> 9999;
+recovery_blocked_draw(peer) -> 0.
+
+recovery_midpoint_blocked_draw(host) -> 5050;
+recovery_midpoint_blocked_draw(peer) -> 4949.
+
+recovery_midpoint_allowed_draw(host) -> 5049;
+recovery_midpoint_allowed_draw(peer) -> 4950.
+
+doic_baseline_after_end(C, End) ->
+    [MME, _, HSS] = ?config(sockets, C),
+    Parent = self(),
+    PeerId = <<"hss.example.net">>,
+    Report = #{
+        application_id => 16777251,
+        scope => peer,
+        target => PeerId,
+        sequence => 1,
+        reduction => 25,
+        validity => 1,
+        algorithm => loss
+    },
+    ok = opendsc_diameter_cb:test_attempt(fun(_, Context) ->
+        [Owner] = opendsc_registry:routing_owners(PeerId),
+        ReportContext = Context#{
+            selected => {Owner, PeerId},
+            doic_capabilities => #{loss => true, peer_report => true}
+        },
+        Parent !
+            {doic_baseline_report, Owner, ReportContext,
+                opendsc_registry:doic_apply(Owner, PeerId, ReportContext, Report)},
+        {doic_test_context, #{
+            doic_transaction => #{
+                upstream => #{doic => false, peer_report => false},
+                local_identity => <<"relay.example.net">>
+            },
+            doic_draws => {0, 0, 0}
+        }}
+    end),
+    try
+        First = opendsc_s6a_peer:request(316, 128, 461, false),
+        ok = peer_send(MME, opendsc_s6a_peer:encode(First)),
+        {Owner, Context} =
+            receive
+                {doic_baseline_report, O, ReportContext, {ok, applied}} -> {O, ReportContext}
+            after 2000 -> ct:fail(doic_report_not_applied)
+            end,
+        assert_answer(MME, 5012),
+        assert_no_forwarded_request(HSS, 100),
+        case End of
+            expiry ->
+                await_doic_inactive(PeerId, 200);
+            withdrawal ->
+                ?assertEqual(
+                    {ok, applied},
+                    opendsc_registry:doic_apply(
+                        Owner, PeerId, Context, Report#{sequence => 2, validity => 0}
+                    )
+                )
+        end,
+        Second = opendsc_s6a_peer:request(316, 129, 462, false),
+        ok = peer_send(MME, opendsc_s6a_peer:encode(Second)),
+        {ok, Forward} = peer_recv(HSS, 2000),
+        answer_request(HSS, MME, Forward, 129, 462)
+    after
+        ok = opendsc_diameter_cb:test_attempt(undefined)
+    end.
+
+await_doic_inactive(_, 0) ->
+    ct:fail(doic_expiry_timeout);
+await_doic_inactive(PeerId, Attempts) ->
+    case opendsc_registry:doic_lookup(16777251, peer, PeerId) of
+        {ok, #{active := false}} ->
+            ok;
+        Other ->
+            ?assertMatch({ok, #{active := true}}, Other),
+            timer:sleep(10),
+            await_doic_inactive(PeerId, Attempts - 1)
+    end.
+
+doic_diversion(C, AlternatePolicy) ->
+    Route = route([<<"hss.example.net">>, <<"sgsn.example.net">>], #{}),
+    [MME, SGSN, HSS] = configure(C, [Route], undefined, #{}),
+    case AlternatePolicy of
+        denied ->
+            {_, Peers} = get(f6_config),
+            Snapshot = persistent_term:get({opendsc, config}),
+            persistent_term:put(
+                {opendsc, config},
+                Snapshot#{
+                    partner_policies => test_partner_policies(Peers, [<<"sgsn.example.net">>])
+                }
+            );
+        allowed ->
+            ok
+    end,
+    Parent = self(),
+    PeerId = <<"hss.example.net">>,
+    ok = opendsc_diameter_cb:test_attempt(fun(_, Context) ->
+        [Owner] = opendsc_registry:routing_owners(PeerId),
+        Report = #{
+            application_id => 16777251,
+            scope => peer,
+            target => PeerId,
+            sequence => 1,
+            reduction => 100,
+            validity => 30,
+            algorithm => loss
+        },
+        ReportContext = Context#{
+            selected => {Owner, PeerId},
+            doic_capabilities => #{loss => true, peer_report => true}
+        },
+        Parent !
+            {doic_diversion_report,
+                opendsc_registry:doic_apply(
+                    Owner, PeerId, ReportContext, Report
+                )},
+        {doic_test_context, #{
+            doic_transaction => #{
+                upstream => #{doic => false, peer_report => false},
+                local_identity => <<"relay.example.net">>
+            },
+            doic_draws => {0, 0, 0}
+        }}
+    end),
+    try
+        ok = peer_send(
+            MME, opendsc_s6a_peer:encode(opendsc_s6a_peer:request(316, 127, 460, false))
+        ),
+        receive
+            {doic_diversion_report, Result} -> ?assertEqual({ok, applied}, Result)
+        after 2000 -> ct:fail(doic_report_not_applied)
+        end,
+        case AlternatePolicy of
+            allowed ->
+                {ok, Forward} = peer_recv(SGSN, 2000),
+                answer_request(SGSN, MME, Forward, 127, 460);
+            denied ->
+                assert_answer(MME, 5012),
+                assert_no_forwarded_request(SGSN, 100)
+        end,
+        assert_no_forwarded_request(HSS, 100)
+    after
+        ok = opendsc_diameter_cb:test_attempt(undefined)
     end.
 
 forwarding(C) ->
@@ -1883,7 +3203,9 @@ validation_mode_non_strict_request(C) ->
         opendsc_s6a_peer:request(<<"mme.example.net">>, 316, 2202, 3202, false)
     ),
     <<Header:20/binary, Code:32, Flags:8, _Length:24, Rest/binary>> = RequestWire,
-    assert_live_protocol_error(MME, HSS, <<Header/binary, Code:32, Flags:8, 7:24, Rest/binary>>, 5014).
+    assert_live_protocol_error(
+        MME, HSS, <<Header/binary, Code:32, Flags:8, 7:24, Rest/binary>>, 5014
+    ).
 
 validation_mode_non_strict_answer(C) ->
     [MME, _SGSN, HSS] = ?config(sockets, C),

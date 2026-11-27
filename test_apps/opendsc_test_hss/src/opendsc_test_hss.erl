@@ -27,7 +27,7 @@ handle_request_1(
 ) ->
     case known_imsi(Imsi) of
         true ->
-            {answer, ['ULA' | base_answer(Context, SessionId, Imsi)]};
+            {answer, ['ULA' | maybe_doic(base_answer(Context, SessionId, Imsi))]};
         false ->
             {experimental_result, 10415, 5001}
     end;
@@ -73,6 +73,16 @@ maybe_crash() ->
     case application:get_env(opendsc_test_hss, crash) of
         {ok, true} -> error(test_backend_crash);
         _ -> ok
+    end.
+
+maybe_doic(Answer) ->
+    case application:get_env(opendsc_test_hss, answer_doic) of
+        {ok, true} ->
+            Answer#{
+                'OC-Supported-Features' => [#{}]
+            };
+        _ ->
+            Answer
     end.
 
 base_answer(Context, SessionId, Imsi) ->

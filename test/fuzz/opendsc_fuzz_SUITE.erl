@@ -11,7 +11,8 @@
     admission_ipv6/1,
     startup_policy/1,
     malformed_s6a_inputs/1,
-    malformed_sh_inputs/1
+    malformed_sh_inputs/1,
+    malformed_doic_inputs/1
 ]).
 -export([init_per_testcase/2, end_per_testcase/2]).
 -export([replay_peer_file/2, replay_sctp_peer_fields/2, replay_admission/3]).
@@ -30,8 +31,82 @@ all() ->
         admission_ipv4,
         admission_ipv6,
         malformed_s6a_inputs,
-        malformed_sh_inputs
+        malformed_sh_inputs,
+        malformed_doic_inputs
     ].
+
+malformed_doic_inputs(_) ->
+    Generator = proper_types:tuple([
+        proper_types:elements([
+            missing, duplicate, malformed_sequence, invalid_reduction, invalid_scope
+        ]),
+        proper_types:integer(0, 1000000)
+    ]),
+    Property = proper:forall(Generator, fun({Kind, Value}) ->
+        Type =
+            case Kind of
+                invalid_scope -> 3;
+                _ -> 0
+            end,
+        Sequence =
+            case Kind of
+                missing -> [];
+                duplicate -> [doic_avp(624, <<Value:64>>), doic_avp(624, <<Value:64>>)];
+                malformed_sequence -> [doic_avp(624, <<Value:32>>)];
+                _ -> [doic_avp(624, <<Value:64>>)]
+            end,
+        Reduction =
+            case Kind of
+                invalid_reduction -> 101 + Value;
+                _ -> 25
+            end,
+        Packet = #diameter_packet{
+            header = #diameter_header{application_id = 16777251, is_request = false},
+            avps = [
+                doic_avp(264, <<"target.example.net">>),
+                [
+                    doic_avp(623, <<>>),
+                    doic_avp(9000, ?SECRET),
+                    doic_avp(626, <<Type:32>>),
+                    doic_avp(627, <<Reduction:32>>)
+                    | Sequence
+                ]
+            ]
+        },
+        opendsc_doic:decode_reports(Packet) =:= {ok, [{error, invalid_report}]}
+    end),
+    run_property(Property, 5000, malformed_doic_inputs),
+    RawProperty = proper:forall(proper_types:binary(), fun(Data) ->
+        Packet = #diameter_packet{
+            header = #diameter_header{application_id = 16777251, is_request = false},
+            avps = [doic_avp(264, <<"target.example.net">>), doic_avp(623, Data)]
+        },
+        case opendsc_doic:decode_reports(Packet) of
+            {ok, [{error, invalid_report}]} -> true;
+            {ok, [{ok, #{scope := Scope}}]} -> lists:member(Scope, [host, realm, peer]);
+            _ -> false
+        end
+    end),
+    run_property(RawProperty, 5000, malformed_doic_inputs),
+    FeaturesProperty = proper:forall(proper_types:binary(), fun(Data) ->
+        Header = #diameter_header{application_id = 16777251, is_request = false},
+        Packet = #diameter_packet{header = Header, avps = [doic_avp(621, Data)]},
+        Request = Packet#diameter_packet{header = Header#diameter_header{is_request = true}},
+        AnswerResult = opendsc_doic:decode_capabilities(Packet, ?HOST),
+        RequestResult = opendsc_doic:request_capabilities(Request, ?HOST),
+        valid_capability_result(AnswerResult) andalso valid_capability_result(RequestResult)
+    end),
+    run_property(FeaturesProperty, 5000, malformed_doic_inputs).
+
+valid_capability_result({error, invalid_capabilities}) ->
+    true;
+valid_capability_result({ok, #{loss := Loss, peer_report := Peer}}) ->
+    is_boolean(Loss) andalso is_boolean(Peer);
+valid_capability_result(_) ->
+    false.
+
+doic_avp(Code, Data) ->
+    #diameter_avp{code = Code, vendor_id = undefined, data = Data}.
 
 init_per_testcase(TestCase, Config) ->
     ?assertEqual(undefined, whereis(opendsc_sup)),
@@ -306,7 +381,9 @@ sh_wire(Command, Direction) ->
                     local_realm => <<"example.net">>,
                     'Session-Id' => maps:get(session_id, Peer)
                 },
-                {answer, Reply} = opendsc_sh_backend_fixture:handle_request(Command, Request, Context),
+                {answer, Reply} = opendsc_sh_backend_fixture:handle_request(
+                    Command, Request, Context
+                ),
                 Reply
         end,
     #diameter_packet{bin = Wire} = diameter_codec:encode(opendsc_sh_r19, Message),
@@ -318,10 +395,12 @@ malformed_sh_wire(<<Version:8, Length:24, Rest/binary>>, length) ->
     <<Version:8, (Length - 4):24, Rest/binary>>;
 malformed_sh_wire(<<Header:20/binary, Code:32, Flags:8, _:24, Rest/binary>>, avp_length) ->
     <<Header/binary, Code:32, Flags:8, 7:24, Rest/binary>>;
-malformed_sh_wire(<<_:20/binary, _:32, _:8, FirstLength:24, _/binary>> = Wire, grouped_child_length) ->
+malformed_sh_wire(
+    <<_:20/binary, _:32, _:8, FirstLength:24, _/binary>> = Wire, grouped_child_length
+) ->
     GroupOffset = 20 + ((FirstLength + 3) div 4) * 4,
-    <<Prefix:GroupOffset/binary, 260:32, GroupFlags:8, GroupLength:24, ChildCode:32,
-        ChildFlags:8, _:24, Rest/binary>> = Wire,
+    <<Prefix:GroupOffset/binary, 260:32, GroupFlags:8, GroupLength:24, ChildCode:32, ChildFlags:8,
+        _:24, Rest/binary>> = Wire,
     <<Prefix/binary, 260:32, GroupFlags:8, GroupLength:24, ChildCode:32, ChildFlags:8, 7:24,
         Rest/binary>>.
 
@@ -936,20 +1015,19 @@ configure(#{file := File, config_state_dir := StateDir}, Family, Peers) ->
     ok = file:write_file(File, encode(ConfiguredPeers)),
     ok = file:change_mode(File, 8#600),
     opendsc_config_test_support:install_environment([
-            {origin_host, <<"opendsc.example.net">>},
-            {origin_realm, ?REALM},
-            {listen_address, text(IP)},
-            {listen_port, PrimaryPort},
-            {tcp_listeners, TcpListeners},
-            {diameter_file, File},
-            {config_state_dir, StateDir},
-            {vendor_id, 10415},
-            {tw_ms, 6000},
-            {tc_ms, 30000},
-            {capx_timeout_ms, 1000},
-            {dpa_timeout_ms, 100}
-        ]
-    ),
+        {origin_host, <<"opendsc.example.net">>},
+        {origin_realm, ?REALM},
+        {listen_address, text(IP)},
+        {listen_port, PrimaryPort},
+        {tcp_listeners, TcpListeners},
+        {diameter_file, File},
+        {config_state_dir, StateDir},
+        {vendor_id, 10415},
+        {tw_ms, 6000},
+        {tc_ms, 30000},
+        {capx_timeout_ms, 1000},
+        {dpa_timeout_ms, 100}
+    ]),
     case map_size(Ports) of
         _ -> Ports#{primary_listener => PrimaryId, primary_port => PrimaryPort}
     end.

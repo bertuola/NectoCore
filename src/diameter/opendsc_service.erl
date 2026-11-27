@@ -70,11 +70,25 @@
 -spec start_link() -> {ok, pid()} | ignore | {error, term()}.
 start_link() ->
     case opendsc_config:runtime_config() of
+        {ok, Config, Operational, _PeerRevisions} ->
+            Backends = maps:get(backends, Operational, []),
+            case validate_backends(Backends, maps:get(application_modules, Config)) of
+                ok ->
+                    start_synchronized();
+                {error, _} = Error ->
+                    Error
+            end;
+        {error, _} = Error ->
+            Error
+    end.
+
+start_synchronized() ->
+    case opendsc_config:runtime_config() of
         {ok, Config, Operational, PeerRevisions} ->
             Backends = maps:get(backends, Operational, []),
             case validate_backends(Backends, maps:get(application_modules, Config)) of
                 ok ->
-                    start_link(Config, maps:get(peers, Operational), PeerRevisions, Backends);
+                    start_link(Config, maps:get(peers, Operational), PeerRevisions, Backends, true);
                 {error, _} = Error ->
                     Error
             end;
@@ -223,13 +237,16 @@ start_link(C, Peers, PeerRevisions) ->
     start_link(C, Peers, PeerRevisions, []).
 
 start_link(C, Peers, PeerRevisions, Backends) ->
+    start_link(C, Peers, PeerRevisions, Backends, false).
+
+start_link(C, Peers, PeerRevisions, Backends, Synchronize) ->
     ChangeId = make_ref(),
     Result =
         try
             gen_server:start_link(
                 {local, ?MODULE},
                 ?MODULE,
-                {C, Peers, PeerRevisions, Backends, ChangeId},
+                {C, Peers, PeerRevisions, Backends, ChangeId, Synchronize},
                 []
             )
         of
@@ -261,7 +278,8 @@ start_link(C, Peers, PeerRevisions, Backends) ->
                                 FallbackConfig,
                                 maps:get(peers, Operational),
                                 FallbackRevisions,
-                                FallbackBackends
+                                FallbackBackends,
+                                Synchronize
                             );
                         {error, _} = Error ->
                             Error
@@ -420,6 +438,14 @@ prepare_shutdown() ->
         [opendsc_config_schema:backend_binding()],
         reference()
     }
+    | {
+        opendsc_config:config(),
+        [opendsc_config:peer()],
+        #{opendsc_config:peer_id() => opendsc_config:peer_revision()},
+        [opendsc_config_schema:backend_binding()],
+        reference(),
+        boolean()
+    }
 ) ->
     {ok, map()} | {stop, term()}.
 init({C, Peers}) ->
@@ -427,6 +453,8 @@ init({C, Peers}) ->
 init({C, Peers, PeerRevisions, ChangeId}) ->
     init({C, Peers, PeerRevisions, [], ChangeId});
 init({C, Peers, PeerRevisions, Backends, ChangeId}) ->
+    init({C, Peers, PeerRevisions, Backends, ChangeId, false});
+init({C, Peers, PeerRevisions, Backends, ChangeId, Synchronize}) ->
     process_flag(trap_exit, true),
     {module, opendsc_diameter_cb} = code:ensure_loaded(opendsc_diameter_cb),
     case stop_diameter() of
@@ -435,12 +463,24 @@ init({C, Peers, PeerRevisions, Backends, ChangeId}) ->
             Specs = hosted_service_specs(C, Backends),
             Services = service_map(Specs),
             persistent_term:put(service_names_key(), [maps:get(service, Spec) || Spec <- Specs]),
-            init_service(C, Peers, PeerRevisions, Backends, ChangeId, Specs, Services);
+            init_service(C, Peers, PeerRevisions, Backends, ChangeId, Specs, Services, Synchronize);
         {error, R} ->
             {stop, R}
     end.
 init_service(C, Peers, PeerRevisions, Backends, ChangeId, Specs, Services) ->
+    init_service(C, Peers, PeerRevisions, Backends, ChangeId, Specs, Services, false).
+
+init_service(C, Peers, PeerRevisions, Backends, ChangeId, Specs, Services, Synchronize) ->
     ok = opendsc_registry:prepare_listener(),
+    case synchronize_doic_registry(Synchronize) of
+        ok -> init_prepared_service(C, Peers, PeerRevisions, Backends, ChangeId, Specs, Services);
+        {error, Reason} -> {stop, Reason}
+    end.
+
+synchronize_doic_registry(true) -> opendsc_config:synchronize_doic_registry();
+synchronize_doic_registry(false) -> ok.
+
+init_prepared_service(C, Peers, PeerRevisions, Backends, ChangeId, Specs, Services) ->
     lists:foreach(fun(Spec) -> true = diameter:subscribe(maps:get(service, Spec)) end, Specs),
     Dictionaries = maps:get(application_dictionaries, C, #{
         0 => opendsc_routing:base_dictionary()
@@ -528,6 +568,7 @@ service_options(Config, Spec, Routes, Backends) ->
         {string_decode, false},
         {decode_format, map},
         {strict_arities, true},
+        {avp_dictionaries, [diameter_gen_doic_rfc7683, opendsc_doic_rfc8581]},
         {incoming_maxlen, maps:get(incoming_maxlen, Config, 4194304)},
         {monitor, self()}
     ],

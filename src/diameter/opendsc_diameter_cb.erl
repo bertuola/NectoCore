@@ -52,6 +52,7 @@
 -export([
     test_peer_up/1,
     test_attempt/1,
+    test_doic_answer/1,
     test_local_backend/3,
     test_cx_push_targets/5,
     test_sh_pnr_destination/1,
@@ -59,10 +60,19 @@
     test_relay_protocol_errors/3,
     test_topology_transform/5,
     test_topology_policy/4,
-    test_forward_failure_code/1
+    test_forward_failure_code/1,
+    test_empty_attempt/1,
+    test_select_attempt/3,
+    test_validate_doic_answer/3,
+    test_process_validated_doic_answer/2
 ]).
 -define(PEER_UP_KEY, {?MODULE, test_peer_up}).
 -define(ATTEMPT_KEY, {?MODULE, test_attempt}).
+-define(DOIC_ANSWER_KEY, {?MODULE, test_doic_answer}).
+
+-doc "Test-build-only: process a staged answer assumed to have passed application validation. Introduced in 0.1.0.".
+test_process_validated_doic_answer({doic_correlated_answer, Packet, Owner, Caps}, Context) ->
+    process_correlated_doic_answer(Packet, Owner, Caps, Context).
 
 -doc "Test-build-only: install a hook that may defer registry peer-up for an owner and its configured peer ID. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec test_peer_up(undefined | fun((pid(), binary() | undefined) -> continue | defer | term())) ->
@@ -79,11 +89,27 @@ test_attempt(undefined) ->
 test_attempt(Hook) when is_function(Hook, 2) ->
     opendsc_test_hook:install(?ATTEMPT_KEY, Hook).
 
+-doc "Test-build-only: pause a correlated DOIC answer before its association authorization. Introduced in 0.1.0.".
+-spec test_doic_answer(undefined | fun((pid(), binary()) -> term())) -> ok.
+test_doic_answer(undefined) ->
+    opendsc_test_hook:clear(?DOIC_ANSWER_KEY);
+test_doic_answer(Hook) when is_function(Hook, 2) ->
+    opendsc_test_hook:install(?DOIC_ANSWER_KEY, Hook).
+
+doic_answer_gate(Owner, PeerId) ->
+    _ = opendsc_test_hook:dispatch(?DOIC_ANSWER_KEY, [Owner, PeerId]),
+    ok.
+
 attempt_gate(Tried, Context) ->
     case opendsc_test_hook:dispatch(?ATTEMPT_KEY, [Tried, Context]) of
         undefined -> continue;
         Result -> Result
     end.
+
+test_doic_context(Context, {doic_test_context, #{doic_transaction := _, doic_draws := _} = Extra}) ->
+    maps:merge(Context, maps:with([doic_transaction, doic_draws], Extra));
+test_doic_context(Context, _) ->
+    Context.
 
 -doc "Test-build-only: select a backend by case-insensitive local identity and Application-Id. Introduced in 0.1.0.".
 test_local_backend(Backends, LocalIdentity, ApplicationId) ->
@@ -124,6 +150,18 @@ test_topology_policy(Packet, Partner, Direction, Operational) ->
 test_forward_failure_code(Reason) ->
     forward_failure_code(Reason).
 
+-doc "Test-build-only: evaluate a relay attempt with no remaining route pools. Introduced in 0.1.0.".
+test_empty_attempt(Context) ->
+    attempt(undefined, undefined, [], Context, [], none, none).
+
+-doc "Test-build-only: evaluate overload-aware selection of supplied candidates. Introduced in 0.1.0.".
+test_select_attempt(Eligible, Candidates, Context) ->
+    select_attempt(Eligible, Candidates, Context).
+
+-doc "Test-build-only: validate and process a correlated DOIC answer. Introduced in 0.1.0.".
+test_validate_doic_answer(Result, Context, Request) ->
+    validate_doic_aware_answer(Result, Context, Request).
+
 peer_up_gate(Owner) ->
     case
         opendsc_test_hook:dispatch(
@@ -141,6 +179,8 @@ peer_up_gate(Owner) ->
 -else.
 peer_up_gate(_Owner) -> continue.
 attempt_gate(_Tried, _Context) -> continue.
+doic_answer_gate(_Owner, _PeerId) -> ok.
+test_doic_context(Context, _) -> Context.
 -endif.
 
 -doc "Admit only the configured peer identity and synchronously observed socket source; return the registry's admission result. Introduced in 0.1.0.".
@@ -422,15 +462,7 @@ prepare_request(Packet, _, {Owner, _}, #{ingress := undefined} = Context) ->
     with_callback_trace(Context, fun() ->
         case topology_packet_egress(Packet, Owner) of
             {ok, Packet1} ->
-                capture_callback_packet(
-                    Owner,
-                    Packet1,
-                    egress,
-                    maps:get(application_dictionary, Context, undefined)
-                ),
-                {eval_packet, {send, Packet1}, fun(_) ->
-                    with_callback_trace(Context, fun() -> forwarded(Context, Owner) end)
-                end};
+                prepare_outgoing_packet(Packet1, Owner, Context);
             {error, Reason} ->
                 report_topology_failure(Packet, Owner, Reason),
                 discard
@@ -443,15 +475,7 @@ prepare_request(Packet, _, {Owner, _}, _, C) ->
     with_callback_trace(C, fun() ->
         case topology_packet_egress(Packet, Owner) of
             {ok, Packet1} ->
-                capture_callback_packet(
-                    Owner,
-                    Packet1,
-                    egress,
-                    maps:get(application_dictionary, C, undefined)
-                ),
-                {eval_packet, {send, Packet1}, fun(_) ->
-                    with_callback_trace(C, fun() -> forwarded(C, Owner) end)
-                end};
+                prepare_outgoing_packet(Packet1, Owner, C);
             {error, Reason} ->
                 report_topology_failure(Packet, Owner, Reason),
                 discard
@@ -459,39 +483,189 @@ prepare_request(Packet, _, {Owner, _}, _, C) ->
     end);
 prepare_request(_, _, _, _, _) ->
     discard.
+
+prepare_outgoing_packet(Packet, Owner, Context) ->
+    case doic_outgoing_packet(Packet, Context) of
+        {ok, Prepared} ->
+            capture_callback_packet(
+                Owner, Prepared, egress, maps:get(application_dictionary, Context, undefined)
+            ),
+            {eval_packet, {send, Prepared}, fun(_) ->
+                with_callback_trace(Context, fun() -> forwarded(Context, Owner) end)
+            end};
+        {error, _} ->
+            doic_boundary_error(doic_advertisement_invalid, Owner, Context),
+            discard
+    end.
+
+doic_outgoing_packet(
+    #diameter_packet{msg = [#diameter_header{} | _] = Request} = Packet,
+    #{doic_transaction := #{local_identity := Identity}}
+) ->
+    case opendsc_doic:advertise_request(Request, Identity) of
+        {ok, Rewritten} ->
+            {ok, Packet#diameter_packet{msg = Rewritten, bin = undefined}};
+        {error, _} = Error ->
+            Error
+    end;
+doic_outgoing_packet(_, #{doic_transaction := _}) ->
+    {error, invalid_packet};
+doic_outgoing_packet(Packet, _) ->
+    {ok, Packet}.
 -doc "Decline retransmission callbacks without per-request relay context. Introduced in 0.1.0. Unreleased F6 addition.".
 prepare_retransmit(_, _, _, _) -> discard.
 -doc "Return transport failover to the request-local public-call retry loop. Introduced in 0.1.0. Unreleased F6 addition.".
 prepare_retransmit(_, _, _, _, _) ->
     {discard, failover}.
--doc "Return the received answer packet unchanged. Introduced in 0.1.0. Unreleased F3 addition.".
-handle_answer(Packet, _, _, {Owner, _}, Context) ->
+-doc "Restore the answer topology and stage correlated DOIC processing until application validation succeeds. Introduced in 0.1.0. Unreleased F3 addition.".
+handle_answer(Packet, _, _, {Owner, Caps}, Context) ->
     with_callback_trace(Context, fun() ->
         case topology_packet_ingress(Packet, Owner) of
             {ok, Packet1} ->
                 capture_callback_packet(
                     Owner, Packet1, ingress, callback_dictionary(Context)
                 ),
-                Packet1;
+                correlated_doic_answer(Packet1, Owner, Caps, Context);
             {error, Reason} ->
                 report_topology_failure(Packet, Owner, Reason),
                 {error, unresolvable_pseudonym}
         end
     end).
--doc "Return the received answer packet unchanged; ingress adapter restores its hop using raw header/AVPs. Introduced in 0.1.0. Unreleased F3 addition.".
-handle_answer(Packet, _, _, {Owner, _}, _, Context) ->
+-doc "Restore the answer topology and stage correlated DOIC processing until application validation succeeds; the ingress adapter restores the hop. Introduced in 0.1.0. Unreleased F3 addition.".
+handle_answer(Packet, _, _, {Owner, Caps}, _, Context) ->
     with_callback_trace(Context, fun() ->
         case topology_packet_ingress(Packet, Owner) of
             {ok, Packet1} ->
                 capture_callback_packet(
                     Owner, Packet1, ingress, callback_dictionary(Context)
                 ),
-                Packet1;
+                correlated_doic_answer(Packet1, Owner, Caps, Context);
             {error, Reason} ->
                 report_topology_failure(Packet, Owner, Reason),
                 {error, unresolvable_pseudonym}
         end
     end).
+
+correlated_doic_answer(
+    Packet,
+    Owner,
+    Caps,
+    #{doic_transaction := _}
+) ->
+    {doic_correlated_answer, Packet, Owner, Caps};
+correlated_doic_answer(Packet, _, _, _) ->
+    Packet.
+
+process_correlated_doic_answer(
+    Packet,
+    Owner,
+    Caps,
+    #{doic_transaction := #{upstream := Upstream, local_identity := Identity}} = Context
+) ->
+    case maps:get(selected, Context, undefined) of
+        {Owner, PeerId} ->
+            apply_correlated_reports(Packet, Owner, PeerId, Caps, Context);
+        _ ->
+            doic_boundary_error(doic_source_mismatch, Owner, Context)
+    end,
+    case Upstream of
+        undefined ->
+            Packet;
+        _ ->
+            case opendsc_doic:relay_answer(Packet, Upstream, Identity) of
+                {ok, Answer} ->
+                    Answer;
+                {error, _} ->
+                    doic_boundary_error(doic_answer_rewrite_failed, Owner, Context),
+                    case opendsc_doic:relay_answer(Packet, #{doic => false}, Identity) of
+                        {ok, Safe} ->
+                            Safe;
+                        {error, _} ->
+                            doic_boundary_error(doic_answer_invalid, Owner, Context),
+                            {error, invalid_answer}
+                    end
+            end
+    end.
+
+apply_correlated_reports(
+    Packet, Owner, PeerId, #diameter_caps{origin_host = {_, PeerHost}}, Context
+) when is_binary(PeerHost) ->
+    case opendsc_doic:decode_reports(Packet) of
+        {ok, []} ->
+            ok;
+        {ok, Reports} ->
+            case opendsc_doic:decode_capabilities(Packet, PeerHost) of
+                {ok, Capabilities} ->
+                    lists:foreach(
+                        fun(Report) ->
+                            apply_correlated_report(Report, Owner, PeerId, Context, Capabilities)
+                        end,
+                        Reports
+                    );
+                {error, _} ->
+                    doic_report_event(Owner, Context, rejected, invalid_report),
+                    doic_boundary_error(doic_capabilities_rejected, Owner, Context)
+            end;
+        {error, _} ->
+            doic_report_event(Owner, Context, rejected, invalid_report),
+            doic_boundary_error(doic_answer_invalid, Owner, Context)
+    end;
+apply_correlated_reports(_, Owner, _, _, Context) ->
+    doic_boundary_error(doic_source_unavailable, Owner, Context).
+
+apply_correlated_report({ok, Report}, Owner, PeerId, Context, Capabilities) ->
+    ok = doic_answer_gate(Owner, PeerId),
+    case
+        opendsc_registry:doic_apply(
+            Owner, PeerId, Context#{doic_capabilities => Capabilities}, Report#{algorithm => loss}
+        )
+    of
+        {ok, applied} ->
+            doic_report_event(Owner, Context, accepted, accepted);
+        {ok, ignored} ->
+            doic_report_event(Owner, Context, rejected, rejected);
+        {error, Reason} ->
+            doic_report_event(Owner, Context, rejected, doic_report_rejection(Reason)),
+            doic_boundary_error(doic_report_rejected, Owner, Context)
+    end;
+apply_correlated_report({error, invalid_report}, Owner, _, Context, _) ->
+    doic_report_event(Owner, Context, rejected, invalid_report),
+    doic_boundary_error(doic_report_invalid, Owner, Context).
+
+doic_report_rejection(unauthorized) -> unauthorized;
+doic_report_rejection(invalid_report) -> invalid_report;
+doic_report_rejection(expired) -> expired;
+doic_report_rejection(_) -> rejected.
+
+doic_report_event(Owner, Context, Outcome, Reason) ->
+    Fields = maps:get(fields, Context),
+    case
+        opendsc_registry:doic_routing_event(Owner, <<"overload_report_received">>, #{
+            application_id => maps:get(application_id, Fields),
+            reason => Reason,
+            outcome => Outcome
+        })
+    of
+        ok -> ok;
+        {error, _} -> doic_boundary_error(doic_diagnostic_unavailable, Owner, Context)
+    end.
+
+doic_boundary_error(Reason) ->
+    opendsc_log:emit(<<"diameter.integration.error">>, #{reason => Reason}).
+
+doic_boundary_error(Reason, Owner, Context) ->
+    Fields =
+        case Context of
+            #{
+                selected := {Owner, PeerId},
+                doic_peer_context := {Owner, PeerId, PeerContext}
+            } when is_map(PeerContext) ->
+                maps:with([transport_protocol | opendsc_log_events:common_fields()], PeerContext);
+            _ ->
+                #{}
+        end,
+    opendsc_log:emit(<<"diameter.integration.error">>, Fields#{reason => Reason}).
+
 -doc "Return a call failure to the ingress adapter. Introduced in 0.1.0. Unreleased F3 addition.".
 handle_error(Reason, _, _, _, _) -> {error, Reason}.
 -doc "Return a call failure without logging; ingress adapter emits exactly one rejection. Introduced in 0.1.0. Unreleased F3 addition.".
@@ -1520,6 +1694,7 @@ route_screened_request(
                                             is_cx_push(H, Routes) orelse
                                             is_sh_pnr(H, Routes),
                                         maps:get(origin_realm, Envelope),
+                                        maps:get(host, Envelope),
                                         RequestRef
                                     );
                                 error ->
@@ -1759,13 +1934,23 @@ backend_reply(Packet, Caps, Owner, {answer_message, Code}) ->
     request_answer(Packet, Caps, Code, Owner);
 backend_reply(
     #diameter_packet{header = Header} = Packet,
-    Caps,
+    #diameter_caps{origin_host = {_, Peer}} = Caps,
     Owner,
     {reply, Message}
 ) when is_list(Message) ->
+    SafeMessage =
+        case opendsc_doic:request_capabilities(Packet, Peer) of
+            {ok, #{doic := true}} ->
+                Message;
+            {ok, #{doic := false}} ->
+                opendsc_doic:strip_answer_message(Message);
+            {error, _} ->
+                doic_boundary_error(doic_capabilities_rejected),
+                opendsc_doic:strip_answer_message(Message)
+        end,
     Answer = #diameter_packet{
         header = Header#diameter_header{is_request = false, is_retransmitted = false},
-        msg = Message
+        msg = SafeMessage
     },
     case topology_packet_egress(Answer, Owner) of
         {ok, #diameter_packet{msg = EgressMessage} = EgressAnswer} ->
@@ -2059,7 +2244,7 @@ reject(Packet, Caps, Owner, Code, Reason, Fields) ->
 forward(
     #diameter_packet{header = H, avps = Avps} = Packet,
     Service,
-    #diameter_caps{origin_host = {_, Sender}} = Caps,
+    #diameter_caps{origin_host = {LocalIdentity, Sender}} = Caps,
     Owner,
     Attempts,
     Role,
@@ -2070,6 +2255,7 @@ forward(
     PeerValidationModes,
     ReauthorizeAttempt,
     OriginRealm,
+    TargetHost,
     RequestRef
 ) ->
     Ingress = opendsc_registry:routing_context(Owner),
@@ -2079,6 +2265,9 @@ forward(
         peer_validation_modes => PeerValidationModes,
         reauthorize_attempt => ReauthorizeAttempt,
         ingress_origin_realm => OriginRealm,
+        doic_target_host => TargetHost,
+        doic_ingress_capabilities => opendsc_doic:request_capabilities(Packet, Sender),
+        doic_local_identity => LocalIdentity,
         hosted_service => true,
         ingress => Owner,
         role => Role,
@@ -2275,73 +2464,30 @@ forward_result(Result, #diameter_packet{header = H} = Packet, Caps, Owner, Field
 
 forward_failure_code(no_route) ->
     3003;
+forward_failure_code(overload_too_busy) ->
+    3004;
+forward_failure_code(overload_unable_to_comply) ->
+    5012;
 forward_failure_code(_) ->
     3002.
 
-attempt_currently_authorized(_, _, not_required) ->
-    true;
-attempt_currently_authorized(
-    PeerId,
-    #{
-        revisions := CapturedRevisions,
-        fields := #{
-            destination_realm := Realm,
-            application_id := Application,
-            command_code := Command
-        }
-    } = Context,
-    {ok, #{peer_revisions := CurrentRevisions, partner_policies := Policies}}
-) when is_map(CapturedRevisions), is_binary(Realm) ->
-    case {maps:find(PeerId, CapturedRevisions), maps:find(PeerId, CurrentRevisions)} of
-        {{ok, Revision}, {ok, Revision}} ->
-            opendsc_screening:check(
-                outbound, Realm, Application, Command, maps:get(PeerId, Policies, undefined)
-            ) =:= allow andalso
-                attempt_ingress_authorized(Context, CurrentRevisions, Policies);
-        _ ->
-            false
-    end;
-attempt_currently_authorized(_, _, _) ->
-    false.
-
-attempt_ingress_authorized(#{ingress := undefined}, _Revisions, _Policies) ->
-    true;
-attempt_ingress_authorized(
-    #{
-        ingress := Owner,
-        ingress_origin_realm := Realm,
-        revisions := CapturedRevisions,
-        fields := #{peer_id := PeerId, application_id := Application, command_code := Command}
-    },
-    CurrentRevisions,
-    Policies
-) when is_binary(Realm) ->
-    case {maps:find(PeerId, CapturedRevisions), maps:find(PeerId, CurrentRevisions)} of
-        {{ok, Revision}, {ok, Revision}} ->
-            route_peer(Owner, PeerId, CurrentRevisions) andalso
-                opendsc_screening:check(
-                    inbound, Realm, Application, Command, maps:get(PeerId, Policies, undefined)
-                ) =:= allow;
-        _ ->
-            false
-    end;
-attempt_ingress_authorized(_, _, _) ->
-    false.
-
 attempt(_Service, _Request, [], Context, Tried, First, _Trigger) ->
     Result =
-        case Tried of
-            [] -> {error, no_route};
-            _ -> exhausted(First)
+        case maps:get(doic_abated, Context, []) of
+            [] ->
+                case Tried of
+                    [] -> {error, no_route};
+                    _ -> exhausted(First)
+                end;
+            Scopes ->
+                emit_doic_abatement(Context, throttled),
+                {error, doic_exhausted(Context, Scopes)}
         end,
     {Result, maps:get(fields, Context)};
-attempt(Service, Request, [Pool | Rest], Context, Tried, First, Trigger) ->
-    _ = attempt_gate(Tried, Context),
-    AuthorizationSnapshot =
-        case maps:get(reauthorize_attempt, Context, false) of
-            true -> opendsc_config:snapshot();
-            false -> not_required
-        end,
+attempt(Service, Request, [Pool | Rest], Context0, Tried, First, Trigger) ->
+    GateResult = attempt_gate(Tried, Context0),
+    Context = doic_attempt_context(test_doic_context(Context0, GateResult)),
+    Reauthorize = maps:get(reauthorize_attempt, Context, false),
     Candidates = [
         P
      || P <- maps:get(peers, Pool),
@@ -2356,33 +2502,39 @@ attempt(Service, Request, [Pool | Rest], Context, Tried, First, Trigger) ->
         application_transport_allowed(O, maps:get(application_dictionary, Context, undefined)),
         #{peer_id := Id} <- Candidates,
         route_peer(O, Id, maps:get(revisions, Context, undefined)),
-        attempt_currently_authorized(Id, Context, AuthorizationSnapshot)
+        (not Reauthorize orelse opendsc_registry:routing_authorized(O, Id, Context))
     ],
-    Ids = lists:usort([Id || {_, Id} <- Eligible]),
-    Total = opendsc_routing:weight_total(Candidates, Ids),
-    case Total of
-        0 ->
-            case maps:get(tier, Pool) of
-                direct ->
-                    attempt(Service, Request, Rest, Context, Tried, First, Trigger);
+    case select_attempt(Eligible, Candidates, Context) of
+        {error, _} ->
+            doic_boundary_error(doic_selection_unavailable),
+            {{error, doic_unavailable}, maps:get(fields, Context)};
+        {none, Abated} ->
+            Updated = record_doic_abatement(Context, Abated),
+            case {maps:get(tier, Pool), Abated, maps:get(doic_abated, Updated, [])} of
+                {direct, _, _} ->
+                    attempt(Service, Request, Rest, Updated, Tried, First, Trigger);
+                {_, [_ | _], _} ->
+                    attempt(Service, Request, Rest, Updated, Tried, First, Trigger);
+                {_, _, [_ | _]} ->
+                    attempt(Service, Request, Rest, Updated, Tried, First, Trigger);
                 _ ->
                     Result =
                         case Tried of
                             [] -> {error, no_connection};
                             _ -> exhausted(First)
                         end,
-                    {Result, maps:get(fields, Context)}
+                    {Result, maps:get(fields, Updated)}
             end;
-        _ ->
-            {ok, #{peer_id := Id, priority := Priority}} =
-                opendsc_routing:select([Candidates], Ids, rand:uniform(Total)),
-            {{PeerOwner, _}, Id} = lists:keyfind(Id, 2, Eligible),
+        {selected, PeerOwner, #{peer_id := Id, priority := Priority}, Abated, PeerContext} ->
+            SelectedContext = record_doic_abatement(Context, Abated),
+            emit_doic_abatement(SelectedContext, diverted),
             Fields = (maps:get(fields, Context))#{
                 route_peer_id => Id, route_tier => maps:get(tier, Pool), priority => Priority
             },
             CxRetryT = maps:get(cx_retry_t, Context, false) orelse transport_retry(Trigger),
-            C = Context#{
+            C = (maps:remove(doic_abated_owners, SelectedContext))#{
                 selected => {PeerOwner, Id},
+                doic_peer_context => {PeerOwner, Id, PeerContext},
                 validation_mode =>
                     maps:get(Id, maps:get(peer_validation_modes, Context, #{}), strict),
                 fields => Fields,
@@ -2428,7 +2580,7 @@ attempt(Service, Request, [Pool | Rest], Context, Tried, First, Trigger) ->
             Result = opendsc_trace:with_span(
                 <<"opendsc.proxy">>,
                 #{<<"stage">> => proxy},
-                fun(_) -> validate_application_answer(Result0, C, Request) end
+                fun(_) -> validate_doic_aware_answer(Result0, C, Request) end
             ),
             case retry_trigger(Result, Pool) of
                 none ->
@@ -2470,6 +2622,75 @@ attempt(Service, Request, [Pool | Rest], Context, Tried, First, Trigger) ->
                         NextTrigger
                     )
             end
+    end.
+
+doic_attempt_context(#{doic_transaction := _, doic_draws := _} = Context) ->
+    Context;
+doic_attempt_context(#{doic_transaction := _} = Context) ->
+    Context#{
+        doic_draws => {
+            rand:uniform(10000) - 1, rand:uniform(10000) - 1, rand:uniform(10000) - 1
+        }
+    };
+doic_attempt_context(Context) ->
+    Context.
+
+select_attempt(Eligible, Candidates, #{doic_transaction := _, doic_draws := Draws} = Context) ->
+    Owners = [{Owner, Id} || {{Owner, _}, Id} <- Eligible],
+    case opendsc_registry:doic_select(Owners, Candidates, Context, Draws) of
+        {ok, #{selected := none, abated := Abated}} ->
+            {none, Abated};
+        {ok, #{selected := {Owner, Route}, selected_context := PeerContext, abated := Abated}} ->
+            {selected, Owner, Route, Abated, PeerContext};
+        {error, _} = Error ->
+            Error
+    end;
+select_attempt(Eligible, Candidates, _) ->
+    Ids = lists:usort([Id || {_, Id} <- Eligible]),
+    case opendsc_routing:weight_total(Candidates, Ids) of
+        0 ->
+            {none, []};
+        Total ->
+            {ok, #{peer_id := Id} = Route} =
+                opendsc_routing:select([Candidates], Ids, rand:uniform(Total)),
+            {{Owner, _}, Id} = lists:keyfind(Id, 2, Eligible),
+            {selected, Owner, Route, [], undefined}
+    end.
+
+record_doic_abatement(Context, []) ->
+    Context;
+record_doic_abatement(Context, Abated) ->
+    Scopes = lists:usort(lists:append([S || {_, _, S} <- Abated])),
+    Owners = [{Owner, Id} || {Owner, Id, _} <- Abated],
+    Context#{
+        doic_abated => lists:usort(Scopes ++ maps:get(doic_abated, Context, [])),
+        doic_abated_owners => lists:usort(Owners ++ maps:get(doic_abated_owners, Context, []))
+    }.
+
+emit_doic_abatement(Context, Outcome) ->
+    Application = maps:get(application_id, maps:get(fields, Context)),
+    lists:foreach(
+        fun({Owner, _}) ->
+            opendsc_registry:routing_event(Owner, <<"abatement_applied">>, #{
+                application_id => Application,
+                reason => Outcome,
+                outcome => Outcome
+            })
+        end,
+        maps:get(doic_abated_owners, Context, [])
+    ).
+
+doic_exhausted(Context, Scopes) ->
+    %% RFC 7683 section 8 discourages retries from non-supporting clients.
+    case
+        {
+            maps:get(doic_transaction, Context, undefined),
+            maps:get(doic_target_host, Context, undefined),
+            lists:member(realm, Scopes)
+        }
+    of
+        {#{upstream := #{doic := true}}, undefined, false} -> overload_too_busy;
+        _ -> overload_unable_to_comply
     end.
 
 %% Reuse the relay route planner and peer-selection loop for backend-originated calls.
@@ -2535,6 +2756,7 @@ backend_request(
                                 revisions => Revisions,
                                 request_ref => RequestRef,
                                 request_timeout_ms => Timeout,
+                                doic_target_host => maps:get(host, Envelope),
                                 fields => (opendsc_routing:context(Packet))#{
                                     local_identity => LocalIdentity
                                 }
@@ -2602,6 +2824,32 @@ emit_attempt_event(#{ingress := undefined}, _Event, _Fields) ->
     ok;
 emit_attempt_event(#{ingress := Owner}, Event, Fields) ->
     ok = opendsc_registry:routing_event(Owner, Event, Fields).
+
+validate_doic_aware_answer(
+    {doic_correlated_answer, #diameter_packet{} = Answer, Owner, Caps},
+    #{doic_transaction := _} = Context,
+    Request
+) ->
+    case validate_doic_aware_answer(Answer, Context, Request) of
+        #diameter_packet{} ->
+            process_correlated_doic_answer(Answer, Owner, Caps, Context);
+        {error, _} = Error ->
+            Error
+    end;
+validate_doic_aware_answer(
+    #diameter_packet{} = Answer, #{doic_transaction := _} = Context, Request
+) ->
+    case opendsc_doic:relay_answer(Answer, #{doic => false}, <<>>) of
+        {ok, ValidationAnswer} ->
+            case validate_application_answer(ValidationAnswer, Context, Request) of
+                #diameter_packet{} -> Answer;
+                {error, _} = Error -> Error
+            end;
+        {error, _} ->
+            {error, invalid_answer}
+    end;
+validate_doic_aware_answer(Result, Context, Request) ->
+    validate_application_answer(Result, Context, Request).
 
 validate_application_answer(
     #diameter_packet{} = Answer,

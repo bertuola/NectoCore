@@ -78,7 +78,11 @@
     startup_resource_fallback/1,
     startup_legacy_managed_primary/1,
     registry_restart_after_apply/1,
+    doic_registry_loss_fails_closed/1,
     capture_supervised_restart/1,
+    audit_supervisor_restarts_runtime/1,
+    audit_owner_restarts_runtime/1,
+    service_crash_restarts_runtime/1,
     capture_warm_peer_configuration/1,
     rollback_incompatible_resources/1,
     rollback_inverse_failure/1,
@@ -163,7 +167,11 @@ all() ->
         startup_resource_fallback,
         startup_legacy_managed_primary,
         registry_restart_after_apply,
+        doic_registry_loss_fails_closed,
         capture_supervised_restart,
+        audit_supervisor_restarts_runtime,
+        audit_owner_restarts_runtime,
+        service_crash_restarts_runtime,
         capture_warm_peer_configuration,
         rollback_incompatible_resources,
         rollback_inverse_failure,
@@ -371,7 +379,11 @@ startup_promotion(C) -> run(startup_promotion, #{}, normal, C).
 startup_resource_fallback(C) -> run(startup_resource_fallback, #{}, normal, C).
 startup_legacy_managed_primary(C) -> run(startup_legacy_managed_primary, #{}, normal, C).
 registry_restart_after_apply(C) -> run(registry_restart_after_apply, #{}, normal, C).
+doic_registry_loss_fails_closed(C) -> run(doic_registry_loss_fails_closed, #{}, fatal, C).
 capture_supervised_restart(C) -> run(capture_supervised_restart, #{}, normal, C).
+audit_supervisor_restarts_runtime(C) -> run(audit_supervisor_restarts_runtime, #{}, normal, C).
+audit_owner_restarts_runtime(C) -> run(audit_owner_restarts_runtime, #{}, normal, C).
+service_crash_restarts_runtime(C) -> run(service_crash_restarts_runtime, #{}, normal, C).
 capture_warm_peer_configuration(C) -> run(capture_warm_peer_configuration, #{}, normal, C).
 rollback_incompatible_resources(C) -> run(rollback_incompatible_resources, #{}, normal, C).
 rollback_inverse_failure(C) -> run(rollback_inverse_failure, #{}, fatal, C).
@@ -3878,6 +3890,114 @@ child_case(capture_supervised_restart, Fixture) ->
         relay(A, B),
         ok = file:rename(MovedDirectory, Directory)
     end);
+child_case(audit_supervisor_restarts_runtime, Fixture) ->
+    with_runtime(Fixture, fun(Ports, _Before, A, B) ->
+        Config = whereis(opendsc_config),
+        Audit = whereis(opendsc_audit_sup),
+        Service = whereis(opendsc_service),
+        Capture = whereis(opendsc_capture),
+        exit(Audit, kill),
+        dpr(A),
+        dpr(B),
+        await(fun() ->
+            is_pid(whereis(opendsc_audit_sup)) andalso whereis(opendsc_audit_sup) =/= Audit andalso
+                is_pid(whereis(opendsc_service)) andalso whereis(opendsc_service) =/= Service andalso
+                is_pid(whereis(opendsc_capture)) andalso whereis(opendsc_capture) =/= Capture
+        end),
+        ?assertEqual(Config, whereis(opendsc_config)),
+        with_peer(maps:get(a, Ports), a, fun(RestartedA) ->
+            with_peer(maps:get(b, Ports), b, fun(RestartedB) ->
+                relay(RestartedA, RestartedB)
+            end)
+        end)
+    end);
+child_case(audit_owner_restarts_runtime, Fixture) ->
+    with_runtime(Fixture, fun(Ports, _Before, A, B) ->
+        ok = supervisor:terminate_child(opendsc_audit_sup, audit),
+        ok = start_fixture_audit(permanent),
+        Config = whereis(opendsc_config),
+        Audit = whereis(opendsc_audit_sup),
+        Service = whereis(opendsc_service),
+        Capture = whereis(opendsc_capture),
+        Owner = whereis(opendsc_audit),
+        true = is_pid(Owner),
+        exit(Owner, kill),
+        dpr(A),
+        dpr(B),
+        await(fun() ->
+            is_pid(whereis(opendsc_audit_sup)) andalso whereis(opendsc_audit_sup) =/= Audit andalso
+                is_pid(whereis(opendsc_service)) andalso whereis(opendsc_service) =/= Service andalso
+                is_pid(whereis(opendsc_capture)) andalso whereis(opendsc_capture) =/= Capture
+        end),
+        ?assertEqual(Config, whereis(opendsc_config)),
+        with_peer(maps:get(a, Ports), a, fun(RestartedA) ->
+            with_peer(maps:get(b, Ports), b, fun(RestartedB) ->
+                relay(RestartedA, RestartedB)
+            end)
+        end)
+    end);
+child_case(service_crash_restarts_runtime, Fixture) ->
+    with_runtime(Fixture, fun(Ports, _Before, _A, _B) ->
+        Config = whereis(opendsc_config),
+        Audit = whereis(opendsc_audit_sup),
+        Service = whereis(opendsc_service),
+        Capture = whereis(opendsc_capture),
+        exit(Service, kill),
+        await(fun() ->
+            is_pid(whereis(opendsc_audit_sup)) andalso whereis(opendsc_audit_sup) =/= Audit andalso
+                is_pid(whereis(opendsc_service)) andalso whereis(opendsc_service) =/= Service andalso
+                is_pid(whereis(opendsc_capture)) andalso whereis(opendsc_capture) =/= Capture
+        end),
+        ?assertEqual(Config, whereis(opendsc_config)),
+        with_peer(maps:get(a, Ports), a, fun(RestartedA) ->
+            with_peer(maps:get(b, Ports), b, fun(RestartedB) ->
+                relay(RestartedA, RestartedB)
+            end)
+        end)
+    end);
+child_case(doic_registry_loss_fails_closed, Fixture) ->
+    with_runtime(Fixture, fun(_Ports, Before, _A, _B) ->
+        Parent = self(),
+        ok = opendsc_config:test_hook(fun
+            ({before_doic_publication, _}, _) ->
+                Parent ! {doic_transition, self()},
+                receive continue -> continue end;
+            (_, _) ->
+                continue
+        end),
+        Apply = apply_async(Before, document([a, b, c])),
+        Manager =
+            receive
+                {doic_transition, Pid} -> Pid
+            after 3000 -> error(doic_transition_not_entered)
+            end,
+        ?assertEqual({error, transitioning}, opendsc_registry:doic_publication_status()),
+        ?assertEqual(Before, snapshot()),
+        Registry = whereis(opendsc_registry),
+        Monitor = monitor(process, Registry),
+        erlang:display(f10_fatal),
+        exit(Registry, kill),
+        receive
+            {'DOWN', Monitor, process, Registry, _} -> ok
+        after 1000 -> error(registry_not_stopped)
+        end,
+        Manager ! continue,
+        await(fun() ->
+            try opendsc_config_guard:dispatch_allowed() of
+                false -> true;
+                _ -> false
+            catch
+                exit:_ -> true
+            end
+        end),
+        erlang:display(f10_dispatch_fenced),
+        receive
+            {Apply, {ok, _}} -> error(uncertain_publication_reported_success);
+            {Apply, _} -> ok
+        after 100 -> ok
+        end,
+        await_fatal()
+    end);
 child_case(registry_restart_after_apply, Fixture) ->
     with_runtime(Fixture, fun(Ports, Before, A, B) ->
         Candidate0 = document([a, b, c]),
@@ -3912,6 +4032,7 @@ child_case(registry_restart_after_apply, Fixture) ->
                 whereis(opendsc_service) =/= Service
         end),
         ?assertEqual(Applied, maps:get(version, snapshot())),
+        ?assertEqual({ok, Applied}, opendsc_registry:doic_publication_status()),
         with_peer(maps:get(a, Ports), a, fun(RestartedA) ->
             with_peer(maps:get(c, Ports), c, fun(RestartedC) ->
                 relay(RestartedA, RestartedC, <<"c.example.net">>)
@@ -4181,6 +4302,9 @@ fixture_token() ->
     <<"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA">>.
 
 start_fixture_audit() ->
+    start_fixture_audit(temporary).
+
+start_fixture_audit(Restart) ->
     AuditChild = #{
         id => audit,
         start =>
@@ -4191,7 +4315,7 @@ start_fixture_audit() ->
                     sequence => opendsc_audit:sequence_test()
                 }
             ]},
-        restart => temporary,
+        restart => Restart,
         type => worker,
         modules => [opendsc_audit]
     },

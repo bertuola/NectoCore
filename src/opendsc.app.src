@@ -20,6 +20,8 @@
         kernel,
         stdlib,
         crypto,
+        public_key,
+        ssl,
         diameter,
         sasl,
         os_mon,

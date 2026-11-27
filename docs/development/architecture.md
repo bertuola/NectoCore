@@ -31,9 +31,9 @@ opendsc_app
     ├── opendsc_registry (gen_server; owns private ETS)
     ├── opendsc_alarm_sup (Linux)
     ├── opendsc_backend_health (Linux)
-    ├── opendsc_service (gen_server; owns the Diameter service)
-    │   └── OTP diameter peer FSMs and TCP/SCTP transports
-    ├── opendsc_audit_sup (Linux)
+    ├── opendsc_runtime_sup (Linux; coordinated restart)
+    │   ├── opendsc_audit_sup
+    │   └── opendsc_service (owns Diameter peer FSMs and transports)
     └── opendsc_capture (final Linux child; failure cannot restart Diameter)
 ```
 
@@ -52,6 +52,9 @@ the following children under `rest_for_one`; they obtain the latest desired
 configuration rather than a captured startup peer list. An unexpected
 operational authority or guard loss follows the fatal fence path, not an
 ordinary stale-configuration recovery.
+On Linux, loss of the audit owner or service restarts the coordinated runtime
+and capture, while capture failure alone does not restart Diameter. The
+F26 authority and not-ready service gate remain unimplemented.
 
 ## Process and state ownership
 

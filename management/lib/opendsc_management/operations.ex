@@ -16,6 +16,9 @@ defmodule OpenDSC.Management.Operations do
   admitted effect so queueing cannot retain a revoked identity. Authenticated
   ordinary reads do not depend on the audit store.
 
+  DOIC ledger provisioning always uses this synchronized audit boundary, even
+  when a caller requests the native configuration-command shortcut.
+
   Definite privileged results use the core's `{:audited, original, id}` reply;
   ordinary results are unchanged. Deadline expiry never implies cancellation
   of a core operation already submitted. This module exposes no HTTP routes.
@@ -55,7 +58,7 @@ defmodule OpenDSC.Management.Operations do
     addBackendBinding updateBackendBinding removeBackendBinding
     replaceTopologyHidingPolicies replaceBackendBindings createBackup restoreBackup
     createToken revokeToken rotateToken listManagementUsers changeUserRole
-    listKeyMetadata rotateKey listAuditHistory
+    listKeyMetadata rotateKey listAuditHistory provisionDoicSequenceLedger
   )
   @versioned ~w(
     setPeerAdministrativeState replaceConfiguration applyConfiguration patchConfiguration
@@ -144,6 +147,9 @@ defmodule OpenDSC.Management.Operations do
   defp dispatch(actor, operation, headers, effect, config) do
     case policy(operation) do
       {:ok, policy} ->
+        native_command =
+          config[:native_command] and operation != "provisionDoicSequenceLedger"
+
         authorization = Authorization.authorize(actor, operation, config[:context])
         expected = if policy.versioned, do: Input.if_match(headers), else: {:ok, :null}
 
@@ -154,7 +160,7 @@ defmodule OpenDSC.Management.Operations do
           end
 
         invoke = fn ->
-          if config[:native_command] or actor == @anonymous do
+          if native_command or actor == @anonymous do
             with :ok <- authorization,
                  {:ok, version} <- expected do
               effect.(actor, version)
@@ -175,7 +181,7 @@ defmodule OpenDSC.Management.Operations do
 
         result =
           cond do
-            policy.audited and config[:native_command] and authorization == :ok and
+            policy.audited and native_command and authorization == :ok and
                 match?({:ok, _}, expected) ->
               bounded(invoke, config[:timeout_ms])
 

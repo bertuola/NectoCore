@@ -460,8 +460,15 @@ legacy_manager_state_upgrade_preserves_readiness_test() ->
             ok = sys:resume(Pid)
         end,
         AfterState = sys:get_state(Pid),
-        ?assertMatch(#{state_version := 5, offline_migration := none}, AfterState),
-        ?assertEqual(BeforeState, maps:remove(state_version, AfterState)),
+        ?assertMatch(#{state_version := 6, offline_migration := none}, AfterState),
+        ?assertEqual(
+            maps:remove(bootstrap, BeforeState),
+            maps:without([state_version, bootstrap], AfterState)
+        ),
+        ?assertMatch(
+            #{local_capacity_reference := undefined, local_high_watermark_percent := 80},
+            maps:get(bootstrap, AfterState)
+        ),
         ?assertEqual(Before, opendsc_config:snapshot())
     after
         ok = gen_server:stop(Pid)
@@ -474,7 +481,7 @@ manager_state_v2_upgrade_removes_recovery_migration_field_test() ->
         recovery_source_version => 1
     },
     ?assertEqual(
-        {ok, #{state_version => 5, offline_migration => none, audit_permits => #{}}},
+        {ok, #{state_version => 6, offline_migration => none, audit_permits => #{}}},
         opendsc_config:code_change(old, Legacy, [])
     ).
 
@@ -488,9 +495,17 @@ manager_state_v3_upgrade_renames_operational_file_contexts_test() ->
         active_version => 7
     },
     Expected = Legacy#{
-        state_version => 5,
+        state_version => 6,
         offline_migration => none,
-        bootstrap => #{diameter_file => Path, origin_host => <<"dra.example.net">>},
+        bootstrap => #{
+            diameter_file => Path,
+            origin_host => <<"dra.example.net">>,
+            local_capacity_reference => undefined,
+            local_high_watermark_percent => 80,
+            local_clear_watermark_percent => 60,
+            local_reduction_percent => 25,
+            local_report_validity_seconds => 30
+        },
         store => #{diameter_file => Path, primary => Path}
     },
     ?assertEqual({ok, Expected}, opendsc_config:code_change(old, Legacy, [])),

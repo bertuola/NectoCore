@@ -2538,6 +2538,44 @@
         "x-audit-required": true
       }
     },
+    "/doic/sequence-ledger/provision": {
+      "post": {
+        "operationId": "provisionDoicSequenceLedger",
+        "summary": "Provision or recover the DOIC sequence ledger",
+        "description": "Currently unavailable: authority, fencing and service-gate integration is not implemented. Evidence and identity are never accepted from the caller.",
+        "x-required-role": "administrator",
+        "x-audit-required": true,
+        "x-cli-available": false,
+        "x-provider-state": "unavailable",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["mode"],
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": ["fresh", "recover"]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "default": {"$ref": "#/components/responses/Problem"},
+          "400": {"$ref": "#/components/responses/Problem"},
+          "401": {"$ref": "#/components/responses/Problem"},
+          "403": {"$ref": "#/components/responses/Problem"},
+          "413": {"$ref": "#/components/responses/Problem"},
+          "503": {"$ref": "#/components/responses/Problem"},
+          "504": {"$ref": "#/components/responses/Problem"}
+        }
+      }
+    },
     "/backups/{backup_id}": {
       "parameters": [
         {
@@ -5452,7 +5490,8 @@
               "enum": [
                 "startup_in_progress",
                 "shutting_down",
-                "startup_failed"
+                "startup_failed",
+                "doic_not_ready"
               ]
             },
             "maxItems": 3

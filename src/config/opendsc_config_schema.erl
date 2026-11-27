@@ -3,6 +3,9 @@
     "Strict F10 bootstrap and schema-1 operational validation.\n",
     "Each peer specifies its local endpoint; no endpoint is guessed.\n",
     "Pure validation performs no filesystem writes or network operations.\n\n",
+    "Until the DOIC authority startup gate is implemented, a wholly absent\n",
+    "authority configuration is retained as unavailable; partial configuration\n",
+    "is rejected. Syntactic validation does not establish credential trust.\n\n",
     "## Configuration\n\n",
     "| Parameter | Source | Type | Default | Valid values | Change class | Effect |\n",
     "| --- | --- | --- | --- | --- | --- | --- |\n",
@@ -24,6 +27,18 @@
     "| application_modules | bootstrap | Application-Id to OTP alias/dictionary map | S6a, S13, Sh, and SLg | Each entry has a unique atom alias and a loaded release dictionary module exporting msg_header/1 and msg_name/2; every backend Application-Id must be mapped | cold | startup failure |\n",
     "| config_history_limit | bootstrap | Positive integer | 10 | Greater than zero | cold | startup failure |\n",
     "| config_persist_retry_ms | bootstrap | Integer (ms) | 5000 | 1 through 3600000 | cold | startup failure |\n",
+    "| local_capacity_reference | bootstrap | Integer or undefined | undefined | Undefined or 1 through 2147483647; unset suppresses new active reports | cold | startup failure |\n",
+    "| local_high_watermark_percent | bootstrap | Integer | 80 | 1 through 100 | cold | startup failure |\n",
+    "| local_clear_watermark_percent | bootstrap | Integer | 60 | 0 through 99 and less than the high watermark | cold | startup failure |\n",
+    "| local_reduction_percent | bootstrap | Integer | 25 | 1 through 100 | cold | startup failure |\n",
+    "| local_report_validity_seconds | bootstrap | Integer (seconds) | 30 | 1 through 86400 | cold | startup failure |\n",
+    "| doic_authority_endpoint | bootstrap | HTTPS URI | required | Absolute HTTPS URI with host and path; no userinfo or fragment | cold | startup failure |\n",
+    "| doic_authority_ca_file | bootstrap | Absolute filesystem path | required | Service-readable PEM authority trust anchor | cold | startup failure |\n",
+    "| doic_authority_server_identity | bootstrap | DNS identity | required | Non-wildcard DNS identity for TLS hostname verification | cold | startup failure |\n",
+    "| doic_authority_client_cert_file | bootstrap | Absolute filesystem path | required | Service-readable PEM client certificate bound to Origin-Host | cold | startup failure |\n",
+    "| doic_authority_client_key_file | bootstrap | Absolute filesystem path | required | Service-owned PEM private key with mode 0600 | cold | startup failure |\n",
+    "| doic_authority_connect_timeout_ms | bootstrap | Integer (ms) | 3000 | 100 through 30000 | cold | startup failure |\n",
+    "| doic_authority_request_timeout_ms | bootstrap | Integer (ms) | 5000 | 100 through 30000 and not less than connect timeout | cold | startup failure |\n",
     "| legacy_inbound_listener_map | bootstrap | Peer-ID to endpoint-ID map | #{} | Nonempty binary keys/values with valid catalogue references; not used for peer-local endpoints | cold | startup failure |\n",
     "| schema_version | peer_file | Integer | required | Only schema 1 is supported; unversioned documents are rejected | format metadata | document rejection |\n",
     "| peers[].local_port | peer_file | Integer | inbound required, outbound 0 | Inbound 1 through 65535; outbound 0 through 65535 with 0 selecting an ephemeral port | warm | document rejection |\n",
@@ -119,6 +134,18 @@
     capture_retention_ms := 1..604800000,
     config_history_limit := pos_integer(),
     config_persist_retry_ms := 1..3600000,
+    local_capacity_reference := undefined | 1..2147483647,
+    local_high_watermark_percent := 1..100,
+    local_clear_watermark_percent := 0..99,
+    local_reduction_percent := 1..100,
+    local_report_validity_seconds := 1..86400,
+    doic_authority_endpoint => binary(),
+    doic_authority_ca_file => file:filename_all(),
+    doic_authority_server_identity => binary(),
+    doic_authority_client_cert_file => file:filename_all(),
+    doic_authority_client_key_file => file:filename_all(),
+    doic_authority_connect_timeout_ms => 100..30000,
+    doic_authority_request_timeout_ms => 100..30000,
     listener_catalogue := map(),
     legacy_inbound_listener_map := #{binary() => binary()},
     tcp_listeners := [listener()],
@@ -249,6 +276,7 @@
     bootstrap/1,
     bootstrap_files/1,
     bootstrap_global/2,
+    local_doic_bootstrap/1,
     global_settings/0,
     global/1,
     legacy_sctp_listeners/1,
@@ -551,6 +579,120 @@ schema() ->
                 required,
                 <<"Nonempty path without NUL; unreadable or invalid sources fail explicitly">>,
                 [opendsc_backup, opendsc_config, opendsc_config_migration, opendsc_config_store]
+            )
+        ),
+        manager_reader(
+            bootstrap_schema(
+                local_capacity_reference,
+                <<"Integer or undefined">>,
+                none,
+                undefined,
+                <<"Undefined or 1 through 2147483647; unset suppresses new active reports">>,
+                [opendsc_lifecycle]
+            )
+        ),
+        manager_reader(
+            bootstrap_schema(
+                local_high_watermark_percent, <<"Integer">>, none, 80, <<"1 through 100">>, [
+                    opendsc_lifecycle
+                ]
+            )
+        ),
+        manager_reader(
+            bootstrap_schema(
+                local_clear_watermark_percent,
+                <<"Integer">>,
+                none,
+                60,
+                <<"0 through 99 and less than the high watermark">>,
+                [opendsc_lifecycle]
+            )
+        ),
+        manager_reader(
+            bootstrap_schema(
+                local_reduction_percent, <<"Integer">>, none, 25, <<"1 through 100">>, [
+                    opendsc_lifecycle
+                ]
+            )
+        ),
+        manager_reader(
+            bootstrap_schema(
+                local_report_validity_seconds,
+                <<"Integer">>,
+                <<"seconds">>,
+                30,
+                <<"1 through 86400">>,
+                [opendsc_lifecycle]
+            )
+        ),
+        manager_reader(
+            bootstrap_schema(
+                doic_authority_endpoint,
+                <<"HTTPS URI">>,
+                none,
+                required,
+                <<"Absolute HTTPS URI with host and path; no userinfo or fragment">>,
+                []
+            )
+        ),
+        manager_reader(
+            bootstrap_schema(
+                doic_authority_ca_file,
+                <<"Absolute filesystem path">>,
+                none,
+                required,
+                <<"Service-readable PEM authority trust anchor">>,
+                []
+            )
+        ),
+        manager_reader(
+            bootstrap_schema(
+                doic_authority_server_identity,
+                <<"DNS identity">>,
+                none,
+                required,
+                <<"Non-wildcard DNS identity for TLS hostname verification">>,
+                []
+            )
+        ),
+        manager_reader(
+            bootstrap_schema(
+                doic_authority_client_cert_file,
+                <<"Absolute filesystem path">>,
+                none,
+                required,
+                <<"Service-readable PEM client certificate bound to Origin-Host">>,
+                []
+            )
+        ),
+        manager_reader(
+            bootstrap_schema(
+                doic_authority_client_key_file,
+                <<"Absolute filesystem path">>,
+                none,
+                required,
+                <<"Service-owned PEM private key with mode 0600">>,
+                []
+            )
+        ),
+        manager_reader(
+            bootstrap_schema(
+                doic_authority_connect_timeout_ms,
+                <<"Integer">>,
+                <<"ms">>,
+                3000,
+                <<"100 through 30000">>,
+                []
+            )
+        ),
+        manager_reader(
+            bootstrap_schema(
+                doic_authority_request_timeout_ms,
+                <<"Integer">>,
+                <<"ms">>,
+                5000,
+                <<"100 through 30000 and not less than connect timeout">>,
+                []
             )
         ),
         manager_reader(
@@ -1494,7 +1636,7 @@ bootstrap(Input) when is_map(Input) ->
             [] -> ok;
             [Obsolete | _] -> invalid(Obsolete, obsolete_setting)
         end,
-        C = maps:merge(Defaults, Input),
+        C = maps:merge(maps:merge(Defaults, local_doic_defaults()), Input),
         Validated = maps:merge(global_values(C), #{
             diameter_file => path(required(diameter_file, C)),
             config_state_dir => state_directory(required(config_state_dir, C)),
@@ -1561,10 +1703,10 @@ bootstrap(Input) when is_map(Input) ->
             1000000
         ),
         Normalized = maps:merge(
-            Validated#{alarm_history_disk_limit => DiskLimit},
+            maps:merge(Validated#{alarm_history_disk_limit => DiskLimit}, local_doic_settings(C)),
             maps:merge(
-                maps:with([alarm_history_path], C),
-                otlp_settings(C)
+                maps:merge(maps:with([alarm_history_path], C), otlp_settings(C)),
+                doic_authority_settings(C)
             )
         ),
         Catalogue = listener_catalogue(Normalized),
@@ -1584,6 +1726,136 @@ bootstrap(_) ->
     {error, #{
         event => <<"config.bootstrap_invalid">>, setting => bootstrap, reason => invalid_type
     }}.
+
+-doc "Validate local overload-observation settings and apply their defaults. Introduced in 0.1.0.".
+-spec local_doic_bootstrap(map()) -> {ok, map()} | {error, map()}.
+local_doic_bootstrap(Input) when is_map(Input) ->
+    try
+        {ok, local_doic_settings(maps:merge(local_doic_defaults(), Input))}
+    catch
+        throw:{invalid, Key, Reason} ->
+            {error, #{event => <<"config.bootstrap_invalid">>, setting => Key, reason => Reason}}
+    end;
+local_doic_bootstrap(_) ->
+    {error, #{
+        event => <<"config.bootstrap_invalid">>, setting => bootstrap, reason => invalid_type
+    }}.
+
+local_doic_defaults() ->
+    #{
+        local_capacity_reference => undefined,
+        local_high_watermark_percent => 80,
+        local_clear_watermark_percent => 60,
+        local_reduction_percent => 25,
+        local_report_validity_seconds => 30
+    }.
+
+local_doic_settings(Config) ->
+    Capacity =
+        case maps:get(local_capacity_reference, Config) of
+            undefined -> undefined;
+            Value -> integer(Value, local_capacity_reference, 1, 2147483647)
+        end,
+    High = integer(
+        maps:get(local_high_watermark_percent, Config), local_high_watermark_percent, 1, 100
+    ),
+    #{
+        local_capacity_reference => Capacity,
+        local_high_watermark_percent => High,
+        local_clear_watermark_percent => integer(
+            maps:get(local_clear_watermark_percent, Config),
+            local_clear_watermark_percent,
+            0,
+            High - 1
+        ),
+        local_reduction_percent => integer(
+            maps:get(local_reduction_percent, Config), local_reduction_percent, 1, 100
+        ),
+        local_report_validity_seconds => integer(
+            maps:get(local_report_validity_seconds, Config), local_report_validity_seconds, 1, 86400
+        )
+    }.
+
+doic_authority_settings(Config) ->
+    Keys = [
+        doic_authority_endpoint,
+        doic_authority_ca_file,
+        doic_authority_server_identity,
+        doic_authority_client_cert_file,
+        doic_authority_client_key_file,
+        doic_authority_connect_timeout_ms,
+        doic_authority_request_timeout_ms
+    ],
+    case maps:with(Keys, Config) of
+        Empty when map_size(Empty) =:= 0 ->
+            #{};
+        _ ->
+            Connect = integer(
+                maps:get(doic_authority_connect_timeout_ms, Config, 3000),
+                doic_authority_connect_timeout_ms,
+                100,
+                30000
+            ),
+            Request = integer(
+                maps:get(doic_authority_request_timeout_ms, Config, 5000),
+                doic_authority_request_timeout_ms,
+                Connect,
+                30000
+            ),
+            #{
+                doic_authority_endpoint => doic_authority_endpoint(
+                    required(doic_authority_endpoint, Config)
+                ),
+                doic_authority_ca_file => protected_path(
+                    required(doic_authority_ca_file, Config), doic_authority_ca_file
+                ),
+                doic_authority_server_identity => doic_authority_server_identity(
+                    required(doic_authority_server_identity, Config)
+                ),
+                doic_authority_client_cert_file => protected_path(
+                    required(doic_authority_client_cert_file, Config),
+                    doic_authority_client_cert_file
+                ),
+                doic_authority_client_key_file => protected_path(
+                    required(doic_authority_client_key_file, Config), doic_authority_client_key_file
+                ),
+                doic_authority_connect_timeout_ms => Connect,
+                doic_authority_request_timeout_ms => Request
+            }
+    end.
+
+doic_authority_endpoint(Value) when is_binary(Value), byte_size(Value) =< 2048 ->
+    try uri_string:parse(Value) of
+        #{scheme := Scheme, host := Host, path := <<"/", _/binary>>} = Uri when
+            is_binary(Scheme), is_binary(Host), byte_size(Host) > 0
+        ->
+            PortValid =
+                case maps:get(port, Uri, undefined) of
+                    undefined -> true;
+                    Port -> is_integer(Port) andalso Port >= 1 andalso Port =< 65535
+                end,
+            Printable = lists:all(fun(C) -> C >= 33 andalso C =< 126 end, binary_to_list(Value)),
+            ensure(
+                string:lowercase(Scheme) =:= <<"https">> andalso PortValid andalso Printable andalso
+                    not maps:is_key(userinfo, Uri) andalso not maps:is_key(fragment, Uri),
+                doic_authority_endpoint,
+                invalid_endpoint
+            ),
+            Value;
+        _ ->
+            invalid(doic_authority_endpoint, invalid_endpoint)
+    catch
+        error:badarg -> invalid(doic_authority_endpoint, invalid_endpoint)
+    end;
+doic_authority_endpoint(_) ->
+    invalid(doic_authority_endpoint, invalid_endpoint).
+
+doic_authority_server_identity(Value) ->
+    Identity = host_identity(Value, doic_authority_server_identity),
+    case inet:parse_address(binary_to_list(Identity)) of
+        {ok, _} -> invalid(doic_authority_server_identity, invalid_identity);
+        {error, einval} -> Identity
+    end.
 
 optional_pseudonym_key_id(Config) ->
     case maps:get(pseudonym_active_key_id, Config, undefined) of

@@ -441,6 +441,10 @@ assigned_inbound_endpoints_have_isolated_listener_refs(_Config) ->
         try
             ?assertEqual(false, maps:get(string_decode, diameter:service_info(opendsc, options))),
             ?assertEqual(512, maps:get(incoming_maxlen, diameter:service_info(opendsc, options))),
+            ?assertEqual(
+                [diameter_gen_doic_rfc7683, opendsc_doic_rfc8581],
+                maps:get(avp_dictionaries, diameter:service_info(opendsc, options))
+            ),
             State = sys:get_state(Service),
             ListenerRefs = maps:get(listener_refs, State),
             ?assertEqual([<<"spare">>, <<"tcp-primary">>], lists:sort(maps:keys(ListenerRefs))),
