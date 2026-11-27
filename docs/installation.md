@@ -540,6 +540,22 @@ for that exact case). This changes host-wide directory permissions; do not
 apply it blindly on a shared host, recursively chmod log files, or weaken the
 native audit guard. Stop the application restart loop while correcting it.
 
+Persist the reviewed permission correction before relying on reboot startup.
+Ubuntu's `/usr/lib/tmpfiles.d/00rsyslog.conf` can contain
+`z /var/log 0775 root syslog -`, which restores group-write at boot and undoes
+a one-time chmod. Inspect the effective rules with
+`systemd-tmpfiles --cat-config`. For this exact vendor rule, copy the complete
+vendor file to `/etc/tmpfiles.d/00rsyslog.conf` and change only that rule to
+`z /var/log 0755 root syslog -`; preserve every other rule. The local file must
+be root-owned, mode 0644, and its directory protected. Do not overwrite an
+existing local policy without review. A same-named `/etc` file takes precedence
+over the vendor file; adding a differently named rule may not override it.
+Apply with `sudo systemd-tmpfiles --create /etc/tmpfiles.d/00rsyslog.conf`,
+then verify `/var/log` is 0755 and start OpenDSC. Confirm rsyslog can still
+create/rotate its required log files and check both services after the next
+reboot. The vendor deliberately grants syslog directory write access: this
+host-wide change requires administrator review, not a blanket chmod.
+
 As the deployment administrator, from the source checkout:
 
 <!-- example: manual; reason: installs reviewed systemd units and starts audit infrastructure. -->
@@ -873,7 +889,7 @@ stat -c '%F %a %U:%G %n' / /var /var/log /var/log/journal
 | `invalid_primary` and `invalid_last_known_good` | Stop a restart loop, check current release/config compatibility and integrity. Preserve all sources; do not recompute metadata to make validation pass. |
 | TLS/hostname failure | Verify SAN, client CA trust, validity dates, key match, file type and permissions. Never fix it with `-k`. |
 | `management_not_provisioned` / `provisioned => false` | The initial administrator seed was not loaded. This runbook cannot provision an existing managed node. Do not restart this fresh-install procedure over its state. |
-| `management_audit_unavailable` during startup despite a healthy broker | Check protected journal ancestors, especially a group-writable `/var/log` (`0775`). Namespace readability and successful journal verification do not satisfy the ancestor check. Follow the administrator-reviewed prerequisite in section 8; do not reset configuration or the audit counter. |
+| `management_audit_unavailable` during startup despite a healthy broker | Check protected journal ancestors, especially a group-writable `/var/log` (`0775`). If startup fails after reboot, inspect effective tmpfiles rules for rsyslog restoring 0775. Follow the administrator-reviewed persistent prerequisite in section 8; namespace verification alone is insufficient. Do not reset configuration or the audit counter. |
 | `audit_unavailable` / 503 | Check authority, audit-owner startup, namespace, broker, journal permissions/integrity and the existing sequence. Audit failures can mask a denied unauthenticated PUT because the denial must also be audited. |
 | Anonymous HTTP GET succeeds but PUT fails | HTTP anonymous viewing is not administrator access. Authenticated requests and writes require HTTPS and valid credentials. |
 | Works with `iex -S mix` but not the service | Mix executes its runtime config; Relx requires the explicit external Erlang config. The audit handler also requires the trusted `opendsc.service` identity. |
@@ -946,10 +962,15 @@ validator and fresh audit-sequence provisioner, plus the existing independent
 disk-sampler installer; it never implements a recovery bypass.
 
 `--enable-linger` explicitly authorizes boot persistence for the service
-account's user manager. If `/var/log` is mode `0775`, the script refuses it
-unless `--fix-var-log-permissions` was explicitly supplied. That option permits
-**only** the host-wide `0775` to `0755` change described in section 8; review
-other logging services first. The newly copied, root-owned release has
+account's user manager. If `/var/log` is mode `0775`, or its effective rsyslog
+boot rule restores `0775`, the script refuses without `--fix-var-log-permissions`.
+That option permits the host-wide `0775` to `0755` change and an exclusive
+same-named local copy correcting only the reviewed vendor rule in section 8.
+Other writable rules, ambiguous input and conflicting local policies are
+refused; safe existing boot rules need no override. Dry run reports the change
+without writes, even if current permissions are already 0755. Apply rechecks
+the plan and publishes the root-owned override before installation proceeds.
+Review rsyslog file creation/rotation first. The newly copied release has
 group/other write and set-ID bits removed. No existing release, log or data
 tree is recursively changed.
 

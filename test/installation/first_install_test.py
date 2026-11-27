@@ -112,6 +112,49 @@ class Guards(Fixture):
         host.root.assert_not_called()
         self.assertEqual((directory / "system.journal").read_bytes(), b"preserve")
 
+    def test_boot_log_permission_fix_requires_consent_even_when_current_mode_is_safe(self):
+        vendor = self.paths.at("/usr/lib/tmpfiles.d/00rsyslog.conf")
+        self.directory(vendor.parent)
+        contents = b"# vendor rules\nz /var/log 0775 root syslog -\nz /var/log/syslog 0640 syslog adm -\n"
+        vendor.write_bytes(contents)
+        host = mock.Mock()
+        host.run.return_value = b"# /usr/lib/tmpfiles.d/00rsyslog.conf\n" + contents
+        with mock.patch.object(installer, "tool", return_value="/usr/bin/systemd-tmpfiles"), \
+                mock.patch.object(installer, "protected_directory"), \
+                mock.patch.object(installer, "tmpfiles_contents", return_value=contents):
+            with self.assertRaisesRegex(installer.InstallError, "fix-var-log-permissions"):
+                installer.log_tmpfiles(host, self.paths, False)
+            overrides = installer.log_tmpfiles(host, self.paths, True)
+        self.assertEqual(overrides, {
+            "/etc/tmpfiles.d/00rsyslog.conf": contents.replace(b"0775", b"0755")
+        })
+        self.assertEqual(vendor.read_bytes(), contents)
+        self.assertFalse(self.paths.at("/etc/tmpfiles.d/00rsyslog.conf").exists())
+        host.root.assert_not_called()
+
+    def test_boot_log_permission_fix_refuses_unreviewed_rules_and_local_conflicts(self):
+        host = mock.Mock()
+        for rule in (b"z /var/log 0777 root syslog -", b"d /var/log 0775 root syslog -"):
+            host.run.return_value = b"# /usr/lib/tmpfiles.d/00rsyslog.conf\n" + rule
+            with mock.patch.object(installer, "tool", return_value="/usr/bin/systemd-tmpfiles"):
+                with self.assertRaises(installer.InstallError):
+                    installer.log_tmpfiles(host, self.paths, True)
+        local = self.paths.at("/etc/tmpfiles.d/00rsyslog.conf")
+        self.directory(local.parent)
+        local.write_bytes(b"preserve local policy")
+        host.run.return_value = b"# /etc/tmpfiles.d/00rsyslog.conf\nz /var/log 0775 root syslog -\n"
+        with mock.patch.object(installer, "tool", return_value="/usr/bin/systemd-tmpfiles"):
+            with self.assertRaises(installer.InstallError):
+                installer.log_tmpfiles(host, self.paths, True)
+        self.assertEqual(local.read_bytes(), b"preserve local policy")
+
+    def test_safe_local_boot_rule_needs_no_override_or_consent(self):
+        host = mock.Mock()
+        host.run.return_value = b"# /etc/tmpfiles.d/00rsyslog.conf\nz /var/log 0755 root syslog -\n"
+        with mock.patch.object(installer, "tool", return_value="/usr/bin/systemd-tmpfiles"):
+            self.assertEqual(installer.log_tmpfiles(host, self.paths, False), {})
+        host.root.assert_not_called()
+
     def test_dry_run_never_takes_lock_installs_or_invokes_sudo(self):
         plan = (Path("/source"), Path("/destination"), False, {}, b"bootstrap")
         with mock.patch.object(installer, "preflight", return_value=plan), \
@@ -271,11 +314,14 @@ class FakeHost:
     def __init__(self):
         self.commands = []
         self.real = installer.Host()
+        self.tmpfiles = b""
 
     def run(self, args, **kwargs):
         self.commands.append([str(a) for a in args])
         if Path(args[0]).name == "openssl":
             return self.real.run(args, **kwargs)
+        if Path(args[0]).name == "systemd-tmpfiles":
+            return self.tmpfiles
         return b""
 
     def root(self, args, **kwargs):
@@ -297,14 +343,35 @@ class FakeHost:
 
 
 class Installation(Fixture):
-    def perform(self, *, failure=False):
-        opts = options("--apply", "--confirm-fresh")
+    def test_changed_boot_rule_stops_apply_before_any_privileged_write(self):
+        host = mock.Mock()
+        plan = (self.root / "source", self.root / "destination", False, {}, b"bootstrap")
+        with mock.patch.object(installer, "tool", side_effect=lambda n: "/usr/bin/" + n), \
+                mock.patch.object(installer, "no_application_vm"), \
+                mock.patch.object(installer, "system_state",
+                                  return_value={"ActiveState": "inactive"}), \
+                mock.patch.object(installer, "log_tmpfiles",
+                                  return_value={"/etc/tmpfiles.d/00rsyslog.conf": b"changed"}):
+            with self.assertRaisesRegex(installer.InstallError, "changed during preflight"):
+                installer.install(options("--apply", "--confirm-fresh"),
+                                  host, self.paths, plan)
+        host.root.assert_not_called()
+        self.assertFalse(self.paths.config.exists())
+        self.assertFalse(self.paths.data.exists())
+
+    def perform(self, *, failure=False, boot_rule=False):
+        opts = options("--apply", "--confirm-fresh",
+                       *(["--fix-var-log-permissions"] if boot_rule else []))
         source = self.directory(self.root / "source")
         (source / "reviewed-file").write_bytes(b"release")
         destination = self.paths.at("/opt/opendsc/releases") / opts.release_name
         units = {"/etc/systemd/system/opendsc.service": b"[Service]\nUser=opendsc\n"}
         plan = (source, destination, False, units, b"reviewed bootstrap")
         host = FakeHost()
+        vendor = b"# vendor rules\nz /var/log 0775 root syslog -\nz /var/log/syslog 0640 syslog adm -\n"
+        if boot_rule:
+            host.tmpfiles = b"# /usr/lib/tmpfiles.d/00rsyslog.conf\n" + vendor
+            units["/etc/tmpfiles.d/00rsyslog.conf"] = vendor.replace(b"0775", b"0755")
         verifier = mock.Mock(side_effect=installer.InstallError("not ready") if failure else None)
 
         def provision(*_args, **_kwargs):
@@ -312,6 +379,8 @@ class Installation(Fixture):
                 self.paths.data / "config/audit-sequence.json", b"preserved counter")
 
         with mock.patch.object(installer, "log_permissions"), \
+                mock.patch.object(installer, "tmpfiles_contents", return_value=vendor), \
+                mock.patch.object(installer, "protected_directory"), \
                 mock.patch.object(installer, "no_audit_history"), \
                 mock.patch.object(installer, "no_application_vm"), \
                 mock.patch.object(installer, "system_state",
@@ -354,6 +423,19 @@ class Installation(Fixture):
         self.assertTrue((self.paths.data / "credentials/admin.token").is_file())
         with self.assertRaises(installer.InstallError):
             installer.fresh_directories(self.paths)
+
+    def test_install_publishes_boot_override_before_start_and_preserves_other_rules(self):
+        host, _ = self.perform(boot_rule=True)
+        override = self.paths.at("/etc/tmpfiles.d/00rsyslog.conf")
+        self.assertEqual(override.read_bytes(),
+                         b"# vendor rules\nz /var/log 0755 root syslog -\n"
+                         b"z /var/log/syslog 0640 syslog adm -\n")
+        self.assertEqual(stat.S_IMODE(override.stat().st_mode), 0o644)
+        publication = next(i for i, c in enumerate(host.commands)
+                           if c[-1] == str(override) and "-c" in c)
+        start = next(i for i, c in enumerate(host.commands)
+                     if c[-2:] == ["start", "opendsc.service"])
+        self.assertLess(publication, start)
 
 
 class HTTPS(Fixture):

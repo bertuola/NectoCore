@@ -199,6 +199,54 @@ def log_permissions(paths, consent):
     return change
 
 
+def tmpfiles_contents(path):
+    protected_directory(path.parent)
+    info = path.lstat()
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0
+            or info.st_nlink != 1 or info.st_mode & 0o022
+            or not 0 < info.st_size <= 65536):
+        raise InstallError(f"Unsafe tmpfiles configuration: {path}")
+    return path.read_bytes()
+
+
+def log_tmpfiles(host, paths, consent):
+    output = host.run([tool("systemd-tmpfiles"), "--cat-config"]).decode("utf-8")
+    source = None
+    overrides = {}
+    for line in output.splitlines():
+        if re.fullmatch(r"# /[^ \n]+\.conf", line):
+            source = line[2:]
+        fields = line.split()
+        if not fields or fields[0].startswith("#") or len(fields) < 3:
+            continue
+        if fields[1] != "/var/log" or fields[2] == "-":
+            continue
+        if not re.fullmatch(r"[0-7]{3,4}", fields[2]):
+            raise InstallError("Review unsupported /var/log tmpfiles mode before installation")
+        if not int(fields[2], 8) & 0o022:
+            continue
+        if (source not in ("/usr/lib/tmpfiles.d/00rsyslog.conf",
+                           "/lib/tmpfiles.d/00rsyslog.conf")
+                or fields != ["z", "/var/log", "0775", "root", "syslog", "-"]):
+            raise InstallError(f"Review writable /var/log tmpfiles rule in {source}")
+        if not consent:
+            raise InstallError(
+                "Boot-time /var/log mode 0775 requires --fix-var-log-permissions; "
+                "review rsyslog compatibility first")
+        target = "/etc/tmpfiles.d/00rsyslog.conf"
+        absent(paths.at(target))
+        if os.path.lexists(paths.at(target).parent):
+            protected_directory(paths.at(target).parent)
+        contents = tmpfiles_contents(paths.at(source))
+        corrected, count = re.subn(
+            rb"(?m)^([ \t]*z[ \t]+/var/log[ \t]+)0775([ \t]+root[ \t]+syslog[ \t]+-[ \t]*)$",
+            rb"\g<1>0755\2", contents)
+        if count != 1:
+            raise InstallError("Rsyslog tmpfiles input changed or contains ambiguous rules")
+        overrides[target] = corrected
+    return overrides
+
+
 def release_layout(path):
     path = path.resolve(strict=True)
     metadata = (path / "releases/start_erl.data").read_text().split()
@@ -357,6 +405,7 @@ def preflight(options, host, paths):
     if linger != b"yes" and not options.enable_linger:
         raise InstallError("User-manager boot persistence requires explicit --enable-linger")
     change_log = log_permissions(paths, options.fix_var_log_permissions)
+    tmpfiles = log_tmpfiles(host, paths, options.fix_var_log_permissions)
     no_audit_history(host, paths)
     addresses = json.loads(host.run([tool("ip"), "-j", "address", "show"]))
     assigned = {a["local"] for interface in addresses for a in interface.get("addr_info", [])}
@@ -383,6 +432,7 @@ def preflight(options, host, paths):
         "/etc/systemd/system/opendsc.service.d/first-install.conf":
             b"[Service]\nEnvironment=RELX_CONFIG_PATH=/etc/opendsc/sys.config\n",
     }
+    units.update(tmpfiles)
     for name, contents in units.items():
         path = paths.at(name)
         if os.path.lexists(path):
@@ -507,6 +557,16 @@ def install(options, host, paths, plan):
     no_application_vm(host)
     if system_state(host).get("ActiveState") not in ("inactive", "failed"):
         raise InstallError("OpenDSC started during preflight; refusing installation")
+    expected_tmpfiles = {name: data for name, data in units.items()
+                        if name.startswith("/etc/tmpfiles.d/")}
+    if log_tmpfiles(host, paths, options.fix_var_log_permissions) != expected_tmpfiles:
+        raise InstallError("Boot-time log permissions changed during preflight")
+    for name, contents in expected_tmpfiles.items():
+        path = paths.at(name)
+        host.root([tool("install"), "-d", "-o", "root", "-g", "root", "-m", "0755",
+                   path.parent])
+        protected_directory(path.parent)
+        host.root([tool("python3"), "-I", "-c", PUBLISH, path], data=contents)
     if change_log:
         if not log_permissions(paths, True):
             raise InstallError("Log-directory permissions changed during preflight")
@@ -612,7 +672,8 @@ def arguments(argv=None):
     parser.add_argument("--enable-linger", action="store_true",
                         help="authorize service-user manager boot persistence")
     parser.add_argument("--fix-var-log-permissions", action="store_true",
-                        help="authorize only /var/log mode 0775 -> 0755 (host-wide change)")
+                        help="authorize /var/log 0775 -> 0755 and the matching rsyslog "
+                             "tmpfiles override (host-wide change; review rsyslog first)")
     options = parser.parse_args(argv)
     if options.apply and not options.confirm_fresh:
         parser.error("--apply requires explicit --confirm-fresh; this is not recovery")
@@ -656,8 +717,10 @@ def main(argv=None):
             print(f"Fresh installation target: {plan[1]}")
             print(f"HTTPS: https://{options.https_name}:{options.https_port} "
                   f"(bind {options.management_address})")
-            if plan[2]:
-                print("AUTHORIZED HOST CHANGE: remove group-write from /var/log (0775 -> 0755).")
+            if plan[2] or any(name.startswith("/etc/tmpfiles.d/") for name in plan[3]):
+                print("AUTHORIZED HOST CHANGE: protect /var/log (0775 -> 0755), "
+                      "including the rsyslog boot rule when present; "
+                      "review rsyslog log-file creation/rotation.")
             if not options.apply:
                 print("Dry run passed. No installation writes or privileged changes made.")
                 print("Apply the same options with --apply --confirm-fresh after review.")
