@@ -231,6 +231,7 @@ documentation_inventory_contract() ->
         opendsc_s6a_r19,
         opendsc_s13_r19,
         opendsc_sh_r19,
+        opendsc_slh_r19,
         rfc4004_mip,
         rfc7683_oc,
         rfc8583,

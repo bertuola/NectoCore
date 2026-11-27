@@ -101,6 +101,18 @@ Acceptance covers:
 - Wireshark inspection of a local synthetic capture to independently confirm
   the on-wire AVP values and unchanged realms.
 
+## Management configuration contract
+
+The policy resource is `GET/PUT /v1/policies/topology-hiding`. Reads require
+viewer access and return the `topology_hiding` object from one retained F10
+version with its strong ETag. Replacement requires administrator access, that
+version in `If-Match`, and the complete `topology_hiding` object. The REST
+operation and HTTPS CLI command `topology replace` submit the same audited F10
+configuration update; validation, persistence, compensation, version
+conflicts, and errors remain native-owned. CLI replacement reads bounded JSON
+from stdin. Key paths and key bytes remain bootstrap-managed and are not part
+of this resource.
+
 ## Standards sources
 
 - RFC 6733 §§4.3.1–4.3.2, 6.3–6.7.3, 6.12, 7.4–7.5, 8.8 and 6.1.7.

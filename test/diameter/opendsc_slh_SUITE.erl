@@ -333,6 +333,9 @@ setup(TestCase, Gmlc, Hss, ExtraPeers) ->
     ok = file:change_mode(Root, 8#700),
     StateDir = private_dir(Root, "state"),
     CaptureDir = private_dir(Root, "captures"),
+    PseudonymKeyFile = filename:join(Root, "pseudonym.key"),
+    ok = file:write_file(PseudonymKeyFile, crypto:strong_rand_bytes(32)),
+    ok = file:change_mode(PseudonymKeyFile, 8#600),
     PeersFile = filename:join(Root, "diameter.json"),
     PeerMap = maps:merge(#{gmlc => Gmlc, hss => Hss}, ExtraPeers),
     PeerEntries = lists:sort(maps:to_list(PeerMap)),
@@ -422,7 +425,10 @@ setup(TestCase, Gmlc, Hss, ExtraPeers) ->
         tc_ms,
         capx_timeout_ms,
         tw_ms,
-        application_modules
+        application_modules,
+        pseudonym_active_key_id,
+        pseudonym_key_file,
+        pseudonym_key_files
     ],
     PreviousEnv = maps:from_list([{Key, application:get_env(opendsc, Key)} || Key <- EnvKeys]),
     opendsc_config_test_support:install_environment([
@@ -439,7 +445,10 @@ setup(TestCase, Gmlc, Hss, ExtraPeers) ->
         {tc_ms, 1000},
         {capx_timeout_ms, 1000},
         {tw_ms, 6000},
-        {application_modules, application_modules(ExtraPeers)}
+        {application_modules, application_modules(ExtraPeers)},
+        {pseudonym_active_key_id, <<"slh-test">>},
+        {pseudonym_key_file, list_to_binary(PseudonymKeyFile)},
+        {pseudonym_key_files, #{}}
     ]),
     #{
         root => Root,

@@ -161,7 +161,10 @@ raise/clear behavior using configured thresholds.
 
 - **FR-001**: Operators MUST be able to enable or disable topology hiding
   independently for each configured roaming partner and supported
-  application. Rules MUST distinguish traffic direction.
+  application. Rules MUST distinguish traffic direction. The policy MUST be
+  readable and replaceable through the approved management control plane;
+  replacement MUST be version-bound, administrator-authorized, and audited
+  before publication.
 - **FR-002**: For enabled S6a/S6d traffic sent toward a roaming partner, the
   node MUST hide internal host identities in Origin-Host, Route-Record,
   Proxy-Host within Proxy-Info, Error-Reporting-Host, the leading host
@@ -249,6 +252,10 @@ raise/clear behavior using configured thresholds.
   period.
 - **SC-007**: For every internal host used in the acceptance set, pseudonyms
   remain stable within each partner and differ between partners.
+- **SC-008**: Management reads return the same version-bound policy;
+  replacements publish with matching version, persistence, and audit
+  outcomes, while stale versions and invalid policies retain the control
+  plane's conflict and validation errors.
 
 ## Assumptions
 

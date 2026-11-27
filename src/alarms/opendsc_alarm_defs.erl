@@ -11,6 +11,13 @@
 catalogue() ->
     [
         catalogue_entry(
+            pseudonym_resolution_failing,
+            <<"Configured roaming partner">>,
+            <<"Unresolvable pseudonyms exceed the configured rolling threshold">>,
+            <<"Unresolvable pseudonyms fall below the configured clear threshold">>,
+            <<"Inspect key and mapping availability, then restore or rotate safely">>
+        ),
+        catalogue_entry(
             peer_down,
             <<"Configured peer">>,
             <<"Down beyond startup grace and raise debounce">>,
@@ -101,6 +108,13 @@ catalogue_entry(Type, Object, RaisedWhen, ClearedWhen, OperatorAction) ->
 
 -doc "Look up a supported alarm definition, returning error for an unknown type. Introduced in F5 (unreleased).".
 -spec lookup(atom()) -> {ok, map()} | error.
+lookup(pseudonym_resolution_failing) ->
+    definition(
+        major,
+        processingErrorAlarm,
+        pseudonym_resolution_failure,
+        <<"Pseudonym resolution failing">>
+    );
 lookup(peer_down) ->
     definition(major, communicationsAlarm, peer_unavailable, <<"Peer down">>);
 lookup(realm_unreachable) ->
@@ -157,6 +171,8 @@ valid(Type, Object, Severity) ->
     SeverityValid = lists:member(Severity, [critical, major, minor, warning]),
     SeverityValid andalso valid_object(Type, Object) andalso lookup(Type) =/= error.
 
+valid_object(pseudonym_resolution_failing, {partner, Id}) ->
+    bounded_binary(Id, 255);
 valid_object(Type, {peer, Id}) when
     Type =:= peer_down;
     Type =:= capabilities_exchange_failed;
@@ -200,7 +216,8 @@ valid_details(#{reason := Reason} = Details) when map_size(Details) =:= 1 ->
         sctp_parameters_inconsistent,
         persistence_failed,
         primary_unusable,
-        backend_failures
+        backend_failures,
+        pseudonym_resolution_failures
     ]);
 valid_details(_) ->
     false.

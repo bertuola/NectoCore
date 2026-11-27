@@ -56,7 +56,10 @@
     test_cx_push_targets/5,
     test_sh_pnr_destination/1,
     test_sh_pnr_targets/5,
-    test_relay_protocol_errors/3
+    test_relay_protocol_errors/3,
+    test_topology_transform/5,
+    test_topology_policy/4,
+    test_forward_failure_code/1
 ]).
 -define(PEER_UP_KEY, {?MODULE, test_peer_up}).
 -define(ATTEMPT_KEY, {?MODULE, test_attempt}).
@@ -102,6 +105,25 @@ test_sh_pnr_targets(Attempts, Envelope, Header, Routes, Peers) ->
 test_relay_protocol_errors(Errors, Dictionary, Role) ->
     relay_protocol_errors(Errors, Dictionary, Role).
 
+-doc "Test-build-only: run the F14 topology transformation at the callback boundary. Introduced in 0.1.0.".
+test_topology_transform(Value, Direction, Partner, Realm, Ring) ->
+    case Direction of
+        ingress ->
+            opendsc_topology_hiding:transform_ingress(Value, Partner, Realm, Ring);
+        egress ->
+            opendsc_topology_hiding:transform_egress(
+                Value, Partner, Realm, Ring, 30
+            )
+    end.
+
+-doc "Test-build-only: apply partner policy with the currently available key ring. Introduced in 0.1.0.".
+test_topology_policy(Packet, Partner, Direction, Operational) ->
+    topology_policy_packet(Packet, Partner, Direction, Operational).
+
+-doc "Test-build-only: map a failed correlated peer call to its local Diameter result code. Introduced in 0.1.0.".
+test_forward_failure_code(Reason) ->
+    forward_failure_code(Reason).
+
 peer_up_gate(Owner) ->
     case
         opendsc_test_hook:dispatch(
@@ -111,8 +133,10 @@ peer_up_gate(Owner) ->
     of
         undefined ->
             continue;
-        defer -> defer;
-        _ -> continue
+        defer ->
+            defer;
+        _ ->
+            continue
     end.
 -else.
 peer_up_gate(_Owner) -> continue.
@@ -246,7 +270,7 @@ trace_dimension(Attribute, Dimension, Dimensions, Attributes) ->
 
 %% OTP resets relay-only 3001 and copies Proxy-Info only from decoded grouped lists.
 request_answer(
-    #diameter_packet{header = H, avps = Avps, errors = Errors},
+    #diameter_packet{header = H, avps = Avps, errors = Errors} = Packet,
     #diameter_caps{origin_host = {Host, _}, origin_realm = {Realm, _}},
     Result,
     Owner
@@ -283,8 +307,14 @@ request_answer(
         ],
         errors = false
     },
-    capture_callback_packet(Owner, Answer, egress),
-    {reply, Answer}.
+    case topology_packet_egress(Answer, Owner) of
+        {ok, EgressAnswer} ->
+            capture_callback_packet(Owner, EgressAnswer, egress),
+            {reply, EgressAnswer};
+        {error, Reason} ->
+            report_topology_failure(Packet, Owner, Reason),
+            discard
+    end.
 
 error_answer_application_avps(#diameter_header{application_id = 16777251}, _) ->
     [{'Auth-Session-State', 1}];
@@ -390,24 +420,42 @@ live_peers(Service) ->
 -doc "Prepare a hosted backend request using its selected peer context. Introduced in 0.1.0.".
 prepare_request(Packet, _, {Owner, _}, #{ingress := undefined} = Context) ->
     with_callback_trace(Context, fun() ->
-        capture_callback_packet(
-            Owner, Packet, egress, maps:get(application_dictionary, Context, undefined)
-        ),
-        {eval_packet, {send, Packet}, fun(_) ->
-            with_callback_trace(Context, fun() -> forwarded(Context, Owner) end)
-        end}
+        case topology_packet_egress(Packet, Owner) of
+            {ok, Packet1} ->
+                capture_callback_packet(
+                    Owner,
+                    Packet1,
+                    egress,
+                    maps:get(application_dictionary, Context, undefined)
+                ),
+                {eval_packet, {send, Packet1}, fun(_) ->
+                    with_callback_trace(Context, fun() -> forwarded(Context, Owner) end)
+                end};
+            {error, Reason} ->
+                report_topology_failure(Packet, Owner, Reason),
+                discard
+        end
     end);
 prepare_request(_, _, _, _) ->
     discard.
 -doc "Send opaque requests unchanged and observe the encoded send-intent point with the selected peer. Introduced in 0.1.0. Unreleased F6 addition.".
 prepare_request(Packet, _, {Owner, _}, _, C) ->
     with_callback_trace(C, fun() ->
-        capture_callback_packet(
-            Owner, Packet, egress, maps:get(application_dictionary, C, undefined)
-        ),
-        {eval_packet, {send, Packet}, fun(_) ->
-            with_callback_trace(C, fun() -> forwarded(C, Owner) end)
-        end}
+        case topology_packet_egress(Packet, Owner) of
+            {ok, Packet1} ->
+                capture_callback_packet(
+                    Owner,
+                    Packet1,
+                    egress,
+                    maps:get(application_dictionary, C, undefined)
+                ),
+                {eval_packet, {send, Packet1}, fun(_) ->
+                    with_callback_trace(C, fun() -> forwarded(C, Owner) end)
+                end};
+            {error, Reason} ->
+                report_topology_failure(Packet, Owner, Reason),
+                discard
+        end
     end);
 prepare_request(_, _, _, _, _) ->
     discard.
@@ -419,19 +467,156 @@ prepare_retransmit(_, _, _, _, _) ->
 -doc "Return the received answer packet unchanged. Introduced in 0.1.0. Unreleased F3 addition.".
 handle_answer(Packet, _, _, {Owner, _}, Context) ->
     with_callback_trace(Context, fun() ->
-        capture_callback_packet(Owner, Packet, ingress, callback_dictionary(Context)),
-        Packet
+        case topology_packet_ingress(Packet, Owner) of
+            {ok, Packet1} ->
+                capture_callback_packet(
+                    Owner, Packet1, ingress, callback_dictionary(Context)
+                ),
+                Packet1;
+            {error, Reason} ->
+                report_topology_failure(Packet, Owner, Reason),
+                {error, unresolvable_pseudonym}
+        end
     end).
 -doc "Return the received answer packet unchanged; ingress adapter restores its hop using raw header/AVPs. Introduced in 0.1.0. Unreleased F3 addition.".
 handle_answer(Packet, _, _, {Owner, _}, _, Context) ->
     with_callback_trace(Context, fun() ->
-        capture_callback_packet(Owner, Packet, ingress, callback_dictionary(Context)),
-        Packet
+        case topology_packet_ingress(Packet, Owner) of
+            {ok, Packet1} ->
+                capture_callback_packet(
+                    Owner, Packet1, ingress, callback_dictionary(Context)
+                ),
+                Packet1;
+            {error, Reason} ->
+                report_topology_failure(Packet, Owner, Reason),
+                {error, unresolvable_pseudonym}
+        end
     end).
 -doc "Return a call failure to the ingress adapter. Introduced in 0.1.0. Unreleased F3 addition.".
 handle_error(Reason, _, _, _, _) -> {error, Reason}.
 -doc "Return a call failure without logging; ingress adapter emits exactly one rejection. Introduced in 0.1.0. Unreleased F3 addition.".
 handle_error(Reason, _, _, _, _, _) -> {error, Reason}.
+
+topology_packet_egress(Packet, Owner) ->
+    topology_packet(Packet, Owner, egress).
+
+topology_packet_ingress(Packet, Owner) ->
+    topology_packet(Packet, Owner, ingress).
+
+topology_packet(Packet, Owner, Direction) ->
+    case opendsc_registry:routing_context(Owner) of
+        #{peer_id := PartnerId} ->
+            case opendsc_config:snapshot() of
+                {ok, #{operational := Operational}} ->
+                    topology_policy_packet(Packet, PartnerId, Direction, Operational);
+                {error, _} ->
+                    {error, configuration_unavailable}
+            end;
+        _ ->
+            {error, routing_context_unavailable}
+    end.
+
+transform_topology_packet(Packet, PartnerId, PartnerRealm, egress, Ring, RetentionDays) ->
+    opendsc_topology_hiding:transform_packet_egress(
+        Packet, PartnerId, PartnerRealm, Ring, RetentionDays
+    );
+transform_topology_packet(Packet, PartnerId, PartnerRealm, ingress, Ring, _RetentionDays) ->
+    opendsc_topology_hiding:transform_packet_ingress(
+        Packet, PartnerId, PartnerRealm, Ring
+    ).
+
+topology_policy_packet(Packet, PartnerId, Direction, Operational) ->
+    case topology_policy(Operational, PartnerId, Direction) of
+        disabled ->
+            {ok, Packet};
+        {ok, PartnerRealm, RetentionDays} ->
+            case opendsc_pseudonym_keys:current_ring() of
+                {ok, Ring} ->
+                    transform_topology_packet(
+                        Packet,
+                        PartnerId,
+                        PartnerRealm,
+                        Direction,
+                        Ring,
+                        RetentionDays
+                    );
+                {error, _} ->
+                    {error, key_ring_unavailable}
+            end;
+        {error, _} = Error ->
+            Error
+    end.
+
+topology_policy(Operational, PartnerId, Direction) ->
+    PartnerKey = partner_policy_key(PartnerId),
+    case maps:get(topology_hiding, Operational, undefined) of
+        #{partners := Partners, retention_days := RetentionDays} ->
+            case maps:find(PartnerKey, Partners) of
+                {ok, #{
+                    partner_facing_realm := Realm,
+                    applications := Applications
+                }} ->
+                    case maps:get(16777251, Applications, #{}) of
+                        Policy when is_map(Policy) ->
+                            case maps:get(Direction, Policy, false) of
+                                true -> {ok, Realm, RetentionDays};
+                                false -> disabled
+                            end;
+                        _ ->
+                            disabled
+                    end;
+                error ->
+                    disabled
+            end;
+        undefined ->
+            disabled;
+        _ ->
+            {error, invalid_topology_policy}
+    end.
+
+partner_policy_key(PartnerId) when is_binary(PartnerId) -> PartnerId;
+partner_policy_key(PartnerId) -> iolist_to_binary(PartnerId).
+
+partner_id(Owner) ->
+    case opendsc_registry:routing_context(Owner) of
+        #{peer_id := PeerId} when is_binary(PeerId) -> PeerId;
+        _ -> <<"unknown-partner">>
+    end.
+
+bounded_topology_reason(unavailable_key) -> unavailable_key;
+bounded_topology_reason(expired_pseudonym) -> expired_pseudonym;
+bounded_topology_reason(unknown_pseudonym) -> unknown_pseudonym;
+bounded_topology_reason(wrong_realm) -> wrong_realm;
+bounded_topology_reason(malformed_pseudonym) -> malformed_pseudonym;
+bounded_topology_reason(hmac_mismatch) -> hmac_mismatch;
+bounded_topology_reason(_) -> resolution_failed.
+
+report_topology_failure(Packet, Owner, Reason) ->
+    SafeReason = bounded_topology_reason(Reason),
+    _ = opendsc_log:emit(<<"topology.pseudonym_unresolvable">>, #{
+        partner_id => partner_id(Owner),
+        application_id => packet_application_id(Packet),
+        avp_category => host_identity,
+        reason => SafeReason
+    }),
+    case SafeReason of
+        resolution_failed ->
+            ok;
+        _ ->
+            _ = opendsc_pseudonym_health:observe(
+                partner_id(Owner), atom_to_binary(SafeReason, utf8)
+            ),
+            ok
+    end.
+
+packet_application_id(#diameter_packet{
+    header = #diameter_header{application_id = ApplicationId}
+}) ->
+    ApplicationId;
+packet_application_id(#diameter_packet{msg = [#diameter_header{application_id = Id} | _]}) ->
+    Id;
+packet_application_id(#diameter_packet{}) ->
+    undefined.
 
 -doc "Validate and route an opaque request through public diameter:call/4; preserve error proxy AVPs even on late failure. Introduced in 0.1.0. Unreleased F3 addition.".
 handle_request(
@@ -591,6 +776,8 @@ metric_command(Dictionary, CommandCode) ->
         _:_ -> undefined
     end.
 
+emit_answer_metrics(discard, _Dimensions, _Started) ->
+    ok;
 emit_answer_metrics(Result, Dimensions, Started) ->
     ResultClass = opendsc_metrics:result_code_class(metric_result_code(Result)),
     Tags = Dimensions#{result_code_class => ResultClass},
@@ -649,17 +836,17 @@ handle_admitted_request(
     ),
     ValidationResult =
         case Validation of
-            {error, ToleratedCode, ToleratedFailedAvp} = ValidationError
-                when ValidationMode =:= non_strict,
-                     H#diameter_header.application_id =:= 16777251
+            {error, ToleratedCode, ToleratedFailedAvp} = ValidationError when
+                ValidationMode =:= non_strict,
+                H#diameter_header.application_id =:= 16777251
             ->
-            case tolerable_s6a_finding(Packet, ToleratedCode, ToleratedFailedAvp) of
-                true ->
-                    emit_validation_tolerated(Owner, request, ToleratedFailedAvp),
-                    ok;
-                false ->
-                    ValidationError
-            end;
+                case tolerable_s6a_finding(Packet, ToleratedCode, ToleratedFailedAvp) of
+                    true ->
+                        emit_validation_tolerated(Owner, request, ToleratedFailedAvp),
+                        ok;
+                    false ->
+                        ValidationError
+                end;
             _ ->
                 Validation
         end,
@@ -746,12 +933,14 @@ request_validation_mode(Packet, Owner, {_, Revisions, _, _, Peers, _Backends}) -
     PeerId = maps:get(peer_id, opendsc_registry:routing_context(Owner), undefined),
     case {ingress_allowed(Owner, Revisions), opendsc_routing:envelope(Packet)} of
         {true, {ok, #{origin := Origin}}} ->
-            case [
-                maps:get(validation_mode, Peer, strict)
-             || #{id := Id, origin_host := Host} = Peer <- Peers,
-                Id =:= PeerId,
-                opendsc_routing:identity_key(Host) =:= opendsc_routing:identity_key(Origin)
-            ] of
+            case
+                [
+                    maps:get(validation_mode, Peer, strict)
+                 || #{id := Id, origin_host := Host} = Peer <- Peers,
+                    Id =:= PeerId,
+                    opendsc_routing:identity_key(Host) =:= opendsc_routing:identity_key(Origin)
+                ]
+            of
                 [Mode] -> Mode;
                 [] -> strict
             end;
@@ -1076,6 +1265,41 @@ route_request(
     Backends,
     RequestRef
 ) ->
+    route_request(
+        Packet,
+        Service,
+        Caps,
+        Owner,
+        H,
+        Local,
+        LocalRealm,
+        Routes,
+        Roles,
+        Revisions,
+        PartnerPolicies,
+        Peers,
+        Backends,
+        RequestRef,
+        check_screening
+    ).
+
+route_request(
+    Packet,
+    Service,
+    Caps,
+    Owner,
+    H,
+    Local,
+    LocalRealm,
+    Routes,
+    Roles,
+    Revisions,
+    PartnerPolicies,
+    Peers,
+    Backends,
+    RequestRef,
+    ScreeningState
+) ->
     case opendsc_routing:envelope(Packet) of
         {error, Code, Avp} ->
             invalid(Packet#diameter_packet{errors = [{Code, Avp}]}, Caps, Owner, Code);
@@ -1087,158 +1311,228 @@ route_request(
             ),
             PeerId = maps:get(peer_id, opendsc_registry:routing_context(Owner), undefined),
             Policy = maps:get(PeerId, PartnerPolicies, undefined),
-            Screening = opendsc_trace:with_span(
-                <<"opendsc.screening">>,
-                #{<<"stage">> => screening},
-                fun(_) ->
-                    opendsc_screening:check(
-                        inbound,
-                        maps:get(origin_realm, Envelope),
-                        H#diameter_header.application_id,
-                        H#diameter_header.cmd_code,
-                        Policy
-                    )
-                end
-            ),
+            Screening =
+                case ScreeningState of
+                    screened ->
+                        allow;
+                    check_screening ->
+                        opendsc_trace:with_span(
+                            <<"opendsc.screening">>,
+                            #{<<"stage">> => screening},
+                            fun(_) ->
+                                opendsc_screening:check(
+                                    inbound,
+                                    maps:get(origin_realm, Envelope),
+                                    H#diameter_header.application_id,
+                                    H#diameter_header.cmd_code,
+                                    Policy
+                                )
+                            end
+                        )
+                end,
             case Screening of
                 allow ->
-                    case
-                        local_backend_for_request(
-                            Backends,
-                            Envelope,
-                            iolist_to_binary(Local),
-                            iolist_to_binary(LocalRealm),
-                            H#diameter_header.application_id
-                        )
-                    of
-                        {ok, Backend} ->
-                            opendsc_trace:with_span(
-                                <<"opendsc.backend">>,
-                                #{<<"stage">> => backend},
-                                fun(_) ->
-                                    invoke_local_backend(
-                                        Packet,
-                                        H,
+                    case ScreeningState of
+                        check_screening ->
+                            case topology_packet_ingress(Packet, Owner) of
+                                {ok, IngressPacket} ->
+                                    route_request(
+                                        IngressPacket,
+                                        Service,
                                         Caps,
                                         Owner,
-                                        Backend,
+                                        H,
+                                        Local,
                                         LocalRealm,
-                                        maps:get(origin, Envelope)
-                                    )
-                                end
-                            );
-                        none ->
-                            case
-                                routing_attempt_plan(
-                                    Envelope,
-                                    H,
-                                    Routes,
-                                    iolist_to_binary(Local)
-                                )
-                            of
-                                {error, Code, Reason} ->
-                                    Result = route_miss_result(
-                                        Code, Reason, H#diameter_header.application_id, Routes
-                                    ),
-                                    reject(Packet, Caps, Owner, Result, Reason, #{});
-                                {ok, UnfilteredAttempts} ->
-                                    Attempts = restrict_cx_push_targets(
-                                        UnfilteredAttempts, Envelope, H, Routes, Peers
-                                    ),
-                                    Attempts1 = restrict_sh_pnr_targets(
-                                        Attempts, Envelope, H, Routes, Peers
-                                    ),
-                                    {Eligible, Denied} = opendsc_trace:with_span(
-                                        <<"opendsc.screening">>,
-                                        #{<<"stage">> => screening},
-                                        fun(_) ->
-                                            screen_attempts(
-                                                Attempts1,
-                                                Envelope,
-                                                H#diameter_header.application_id,
-                                                H#diameter_header.cmd_code,
-                                                PartnerPolicies
-                                            )
-                                        end
-                                    ),
-                                    lists:foreach(
-                                        fun({Rule, PartnerId}) ->
-                                            emit_screening_event(
-                                                <<"diameter.screening.rejected">>,
-                                                Packet,
-                                                Owner,
-                                                PartnerId,
-                                                Rule,
-                                                discard
-                                            )
-                                        end,
-                                        Denied
-                                    ),
-                                    case
-                                        {
-                                            has_candidates(Attempts),
-                                            has_candidates(Eligible),
-                                            is_cx_push(H, Routes)
-                                        }
-                                    of
-                                        {false, _, true} ->
-                                            reject(
-                                                Packet,
-                                                Caps,
-                                                Owner,
-                                                3002,
-                                                no_application_route,
-                                                #{}
-                                            );
-                                        {true, false, _} ->
-                                            reject(
-                                                Packet,
-                                                Caps,
-                                                Owner,
-                                                3003,
-                                                partner_screening_denied,
-                                                #{}
-                                            );
-                                        _ ->
-                                            case
-                                                route_application(
-                                                    H#diameter_header.application_id, Routes
-                                                )
-                                            of
-                                                {ok, Application, Dictionary} ->
-                                                    forward(
-                                                        Packet,
-                                                        Service,
-                                                        Caps,
-                                                        Owner,
-                                                        Eligible,
-                                                        Role,
-                                                        Policy,
-                                                        Revisions,
-                                                        Application,
-                                                        Dictionary,
-                                                        peer_validation_modes(Peers),
-                                                        is_map(Revisions) orelse
-                                                            is_cx_push(H, Routes) orelse
-                                                            is_sh_pnr(H, Routes),
-                                                        maps:get(origin_realm, Envelope),
-                                                        RequestRef
-                                                    );
-                                                error ->
-                                                    reject(
-                                                        Packet,
-                                                        Caps,
-                                                        Owner,
-                                                        3002,
-                                                        no_application_route,
-                                                        #{}
-                                                    )
-                                            end
-                                    end
-                            end
+                                        Routes,
+                                        Roles,
+                                        Revisions,
+                                        PartnerPolicies,
+                                        Peers,
+                                        Backends,
+                                        RequestRef,
+                                        screened
+                                    );
+                                {error, Reason} ->
+                                    report_topology_failure(Packet, Owner, Reason),
+                                    request_answer(Packet, Caps, 3002, Owner)
+                            end;
+                        screened ->
+                            route_screened_request(
+                                Packet,
+                                Service,
+                                Caps,
+                                Owner,
+                                H,
+                                Local,
+                                LocalRealm,
+                                Routes,
+                                Revisions,
+                                PartnerPolicies,
+                                Peers,
+                                Backends,
+                                RequestRef,
+                                Envelope,
+                                Role,
+                                Policy
+                            )
                     end;
                 {deny, Rule, Action} ->
                     screening_reject(Packet, Caps, Owner, Policy, Rule, Action)
+            end
+    end.
+
+route_screened_request(
+    Packet,
+    Service,
+    Caps,
+    Owner,
+    H,
+    Local,
+    LocalRealm,
+    Routes,
+    Revisions,
+    PartnerPolicies,
+    Peers,
+    Backends,
+    RequestRef,
+    Envelope,
+    Role,
+    Policy
+) ->
+    case
+        local_backend_for_request(
+            Backends,
+            Envelope,
+            iolist_to_binary(Local),
+            iolist_to_binary(LocalRealm),
+            H#diameter_header.application_id
+        )
+    of
+        {ok, Backend} ->
+            opendsc_trace:with_span(
+                <<"opendsc.backend">>,
+                #{<<"stage">> => backend},
+                fun(_) ->
+                    invoke_local_backend(
+                        Packet,
+                        H,
+                        Caps,
+                        Owner,
+                        Backend,
+                        LocalRealm,
+                        maps:get(origin, Envelope)
+                    )
+                end
+            );
+        none ->
+            case
+                routing_attempt_plan(
+                    Envelope,
+                    H,
+                    Routes,
+                    iolist_to_binary(Local)
+                )
+            of
+                {error, Code, Reason} ->
+                    Result = route_miss_result(
+                        Code, Reason, H#diameter_header.application_id, Routes
+                    ),
+                    reject(Packet, Caps, Owner, Result, Reason, #{});
+                {ok, UnfilteredAttempts} ->
+                    Attempts = restrict_cx_push_targets(
+                        UnfilteredAttempts, Envelope, H, Routes, Peers
+                    ),
+                    Attempts1 = restrict_sh_pnr_targets(
+                        Attempts, Envelope, H, Routes, Peers
+                    ),
+                    {Eligible, Denied} = opendsc_trace:with_span(
+                        <<"opendsc.screening">>,
+                        #{<<"stage">> => screening},
+                        fun(_) ->
+                            screen_attempts(
+                                Attempts1,
+                                Envelope,
+                                H#diameter_header.application_id,
+                                H#diameter_header.cmd_code,
+                                PartnerPolicies
+                            )
+                        end
+                    ),
+                    lists:foreach(
+                        fun({Rule, PartnerId}) ->
+                            emit_screening_event(
+                                <<"diameter.screening.rejected">>,
+                                Packet,
+                                Owner,
+                                PartnerId,
+                                Rule,
+                                discard
+                            )
+                        end,
+                        Denied
+                    ),
+                    case
+                        {
+                            has_candidates(Attempts),
+                            has_candidates(Eligible),
+                            is_cx_push(H, Routes)
+                        }
+                    of
+                        {false, _, true} ->
+                            reject(
+                                Packet,
+                                Caps,
+                                Owner,
+                                3002,
+                                no_application_route,
+                                #{}
+                            );
+                        {true, false, _} ->
+                            reject(
+                                Packet,
+                                Caps,
+                                Owner,
+                                3003,
+                                partner_screening_denied,
+                                #{}
+                            );
+                        _ ->
+                            case
+                                route_application(
+                                    H#diameter_header.application_id, Routes
+                                )
+                            of
+                                {ok, Application, Dictionary} ->
+                                    forward(
+                                        Packet,
+                                        Service,
+                                        Caps,
+                                        Owner,
+                                        Eligible,
+                                        Role,
+                                        Policy,
+                                        Revisions,
+                                        Application,
+                                        Dictionary,
+                                        peer_validation_modes(Peers),
+                                        is_map(Revisions) orelse
+                                            is_cx_push(H, Routes) orelse
+                                            is_sh_pnr(H, Routes),
+                                        maps:get(origin_realm, Envelope),
+                                        RequestRef
+                                    );
+                                error ->
+                                    reject(
+                                        Packet,
+                                        Caps,
+                                        Owner,
+                                        3002,
+                                        no_application_route,
+                                        #{}
+                                    )
+                            end
+                    end
             end
     end.
 
@@ -1463,6 +1757,24 @@ backend_reply(
     request_answer(Packet, Caps, Code, Owner);
 backend_reply(Packet, Caps, Owner, {answer_message, Code}) ->
     request_answer(Packet, Caps, Code, Owner);
+backend_reply(
+    #diameter_packet{header = Header} = Packet,
+    Caps,
+    Owner,
+    {reply, Message}
+) when is_list(Message) ->
+    Answer = #diameter_packet{
+        header = Header#diameter_header{is_request = false, is_retransmitted = false},
+        msg = Message
+    },
+    case topology_packet_egress(Answer, Owner) of
+        {ok, #diameter_packet{msg = EgressMessage} = EgressAnswer} ->
+            capture_callback_packet(Owner, EgressAnswer, egress),
+            {reply, EgressMessage};
+        {error, Reason} ->
+            report_topology_failure(Packet, Owner, Reason),
+            request_answer(Packet, Caps, 3002, Owner)
+    end;
 backend_reply(_Packet, _Caps, _Owner, Reply) ->
     Reply.
 
@@ -1935,16 +2247,20 @@ forward_result(Result, #diameter_packet{header = H} = Packet, Caps, Owner, Field
                 (opendsc_routing:header(A))#diameter_avp{value = undefined}
              || A <- Avps
             ],
-            capture_callback_packet(
-                Owner,
-                #diameter_packet{
-                    header = ReplyHeader, avps = ReplyAvps, msg = [ReplyHeader | ReplyAvps]
-                },
-                egress
-            ),
-            {reply, [
-                ReplyHeader | ReplyAvps
-            ]};
+            Answer = #diameter_packet{
+                header = ReplyHeader, avps = ReplyAvps, msg = [ReplyHeader | ReplyAvps]
+            },
+            case topology_packet_egress(Answer, Owner) of
+                {ok, #diameter_packet{avps = TransformedAvps} = TransformedAnswer} ->
+                    EgressAnswer = TransformedAnswer#diameter_packet{
+                        msg = [ReplyHeader | TransformedAvps]
+                    },
+                    capture_callback_packet(Owner, EgressAnswer, egress),
+                    {reply, [ReplyHeader | TransformedAvps]};
+                {error, Reason} ->
+                    report_topology_failure(Packet, Owner, Reason),
+                    request_answer(Packet, Caps, 3002, Owner)
+            end;
         {error, Reason} ->
             Category =
                 case Reason of
@@ -1953,13 +2269,14 @@ forward_result(Result, #diameter_packet{header = H} = Packet, Caps, Owner, Field
                     no_connection -> peer_unavailable;
                     _ -> delivery_failed
                 end,
-            Code =
-                case Reason of
-                    no_route -> 3003;
-                    _ -> 3002
-                end,
+            Code = forward_failure_code(Reason),
             reject(Packet, Caps, Owner, Code, Category, Fields)
     end.
+
+forward_failure_code(no_route) ->
+    3003;
+forward_failure_code(_) ->
+    3002.
 
 attempt_currently_authorized(_, _, not_required) ->
     true;

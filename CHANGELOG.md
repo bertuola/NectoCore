@@ -11,6 +11,11 @@ increment is planned to increase the minor version.
 
 ### Added
 
+- F14 topology-hiding implementation in progress: partner-scoped
+  HMAC-SHA-256 pseudonyms, durable mapping scaffolding, protected key-ring
+  primitives, payload-safe events and resolution-failure alarm health.
+  Focused EUnit/Common Test suites pass; callback and backup acceptance remain
+  open.
 - F22 SLh location-routing implementation in progress: reviewed RIR/RIA
   dictionary generation, relay/proxy and in-node HSS backend validation,
   MME-only serving-node enforcement, separate F21 follow-up routing, and

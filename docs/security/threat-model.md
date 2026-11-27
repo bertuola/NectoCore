@@ -202,6 +202,20 @@ screening. The F1 security and privacy constraints are also summarized in the
   F1. Rate limiting and broader resource quotas are not claimed as implemented
   by any current F1 control.
 
+## F14 topology-hiding key and mapping boundary
+
+Pseudonym keys and durable mappings are sensitive topology material. Key
+files use service-account-only `0600` permissions and protected `0700`
+parents; mappings are stored outside operational JSON and never include
+subscriber payload. Logs may expose bounded partner/internal-host/pseudonym
+diagnostics, but never key bytes or application payload.
+
+An unavailable, malformed, expired, or wrong-partner pseudonym is fail-closed:
+it cannot select or deliver to an internal destination. Protected backup and
+restore must keep mappings and referenced keys consistent; key loss makes
+dependent pseudonyms unresolvable rather than producing a replacement or
+fallback identity.
+
 ## Evidence maintenance
 
 The [F1 peer tests](https://github.com/bertuola/OpenDSC/blob/main/test/peer/opendsc_peer_SUITE.erl) cover unknown and
@@ -279,14 +293,15 @@ events prove adapter ordering/privacy, not host journal durability. Deployment
 still requires the isolated proof's namespace/broker permissions and release
 acceptance; shared-host configuration is not changed by management tests.
 
-F14 topology hiding remains unimplemented. F17 now has a core capture provider
-and role/audit-checked F15 start/stop adapters. Captures use a required finite
-quota, protected local files, bounded expiry/retention, restart cleanup and
-payload-free lifecycle events. Masked capture is default; unmasked
-subscriber-ID capture is administrator-only, requires an explicit bounded
-duration and audit admission, and never disables authentication-material
-zeroing. Native TCP/SCTP decoding remains a required acceptance gate and is
-not claimed when `tshark` is unavailable.
+F14 topology-hiding implementation is present; its full acceptance remains
+open pending standards traceability and the complete acceptance sequence. F17
+now has a core capture provider and role/audit-checked F15 start/stop adapters.
+Captures use a required finite quota, protected local files, bounded
+expiry/retention, restart cleanup and payload-free lifecycle events. Masked
+capture is default; unmasked subscriber-ID capture is administrator-only,
+requires an explicit bounded duration and audit admission, and never disables
+authentication-material zeroing. Native TCP/SCTP decoding remains a required
+acceptance gate and is not claimed when `tshark` is unavailable.
 
 F17 metrics are served on the authenticated management TLS listener with
 viewer access; labels are constrained to configured values and fixed result

@@ -13,6 +13,7 @@ alarm_supervisor_child_is_platform_gated_test() ->
                     config_guard,
                     config,
                     state_store,
+                    pseudonym_keys,
                     backend_store,
                     registry,
                     alarm,
@@ -33,7 +34,16 @@ alarm_supervisor_child_is_platform_gated_test() ->
             );
         _ ->
             ?assertEqual(
-                [lifecycle, config_guard, config, state_store, backend_store, registry, service],
+                [
+                    lifecycle,
+                    config_guard,
+                    config,
+                    state_store,
+                    pseudonym_keys,
+                    backend_store,
+                    registry,
+                    service
+                ],
                 ChildIds
             ),
             ?assertEqual([], AlarmChildren)

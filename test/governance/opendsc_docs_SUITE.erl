@@ -1216,6 +1216,7 @@ source_application_modules() ->
         opendsc_s13_r19,
         opendsc_sh_r19,
         opendsc_slg_r19,
+        opendsc_slh_r19,
         rfc4004_mip,
         rfc7683_oc,
         rfc7944,
@@ -1520,6 +1521,9 @@ validate_schema(Schema, Modules) when is_list(Schema) ->
             otlp_authorization_secret_ref,
             otlp_endpoint,
             diameter_file,
+            pseudonym_active_key_id,
+            pseudonym_key_file,
+            pseudonym_key_files,
             tcp_listeners
         ]),
         lists:sort([Parameter || #{source := bootstrap, parameter := Parameter} <- Schema])

@@ -390,6 +390,7 @@ setup(TestCase, Peers, DiskContext) ->
             {dpa_timeout_ms, 200},
             {tw_ms, 6000},
             {application_modules, #{
+                16777251 => #{alias => s6a, dictionary => opendsc_s6a},
                 16777252 => #{alias => s13, dictionary => opendsc_s13_r19}
             }}
         ]

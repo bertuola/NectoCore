@@ -28,11 +28,20 @@ start(_, _) ->
         {ok, Pid} ->
             case opendsc_config:commit_boot() of
                 ok ->
-                    ok = opendsc_trace:configure(),
-                    report_capture_configuration(),
-                    _ = spawn(fun confirm_after_public_start/0),
-                    report_disabled_alarm_platform(),
-                    {ok, Pid, State};
+                    case opendsc_pseudonym_keys:validate_configuration() of
+                        ok ->
+                            ok = opendsc_trace:configure(),
+                            report_capture_configuration(),
+                            _ = spawn(fun confirm_after_public_start/0),
+                            report_disabled_alarm_platform(),
+                            {ok, Pid, State};
+                        {error, Reason} ->
+                            mark_startup_failed(),
+                            unlink(Pid),
+                            exit(Pid, shutdown),
+                            stop(State),
+                            {error, {pseudonym_key_configuration_failed, Reason}}
+                    end;
                 {error, Reason} ->
                     mark_startup_failed(),
                     unlink(Pid),

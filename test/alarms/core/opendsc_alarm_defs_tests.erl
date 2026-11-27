@@ -13,6 +13,7 @@ catalogue_covers_alarm_definitions_test() ->
             duplicate_peer_connection,
             memory_high,
             peer_down,
+            pseudonym_resolution_failing,
             realm_unreachable,
             sctp_parameters_inconsistent,
             sctp_path_down

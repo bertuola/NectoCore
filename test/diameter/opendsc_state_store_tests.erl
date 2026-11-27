@@ -56,10 +56,31 @@ table_identifier_is_not_exposed_test() ->
         ?assertNot(lists:keymember(table_id, 1, Exports))
     end).
 
+pseudonym_namespace_remains_separate_test() ->
+    with_store(fun() ->
+        ok = opendsc_state_store:put(duplicate, volatile),
+        opendsc_pseudonym_store:purge(),
+        ?assertEqual({ok, volatile}, opendsc_state_store:get(duplicate))
+    end).
+
 with_store(Fun) ->
+    Path = filename:join(
+        "/tmp",
+        "opendsc-state-store-test-" ++
+            integer_to_list(erlang:unique_integer([positive])) ++ ".dets"
+    ),
+    PreviousPath = application:get_env(opendsc, pseudonym_store_file),
+    ok = application:set_env(opendsc, pseudonym_store_file, Path),
     {ok, Pid} = opendsc_state_store_ets:start_link(),
     try
         Fun()
     after
-        ok = gen_server:stop(Pid)
+        ok = gen_server:stop(Pid),
+        case PreviousPath of
+            {ok, ConfiguredPath} ->
+                ok = application:set_env(opendsc, pseudonym_store_file, ConfiguredPath);
+            undefined ->
+                ok = application:unset_env(opendsc, pseudonym_store_file)
+        end,
+        _ = file:delete(Path)
     end.

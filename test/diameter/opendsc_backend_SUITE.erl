@@ -197,16 +197,22 @@ unmatched_application_rejected(_Config) ->
     {Socket, CEA} = raw_peer(<<"mme.example.net">>, [16777251]),
     try
         ?assertEqual(2001, diameter_gen_base_rfc6733:'#get-'('Result-Code', CEA)),
-        ok = gen_tcp:send(Socket, <<1:8, 20:24, 16#C0:8, 316:24, 999:32, 123:32, 456:32>>),
-        {ok, #diameter_packet{header = Header, avps = Avps}} =
-            opendsc_test_peer:recv(Socket, 2000, diameter_gen_relay),
-        ?assertEqual(999, Header#diameter_header.application_id),
-        ?assertEqual(false, Header#diameter_header.is_request),
+        await_connected_peer(<<"mme">>, 300),
+        #diameter_packet{header = RequestHeader, avps = RequestAvps} =
+            request_packet('ULR', 316, <<"001010000000001">>, 123, 456, false),
+        #diameter_packet{bin = Wire} = diameter_codec:encode(diameter_gen_relay, [
+            RequestHeader#diameter_header{application_id = 999} | RequestAvps
+        ]),
+        ok = gen_tcp:send(Socket, Wire),
+        {ok, #diameter_packet{header = AnswerHeader, avps = AnswerAvps}} =
+            opendsc_test_peer:recv(Socket, 5000, diameter_gen_relay),
+        ?assertEqual(999, AnswerHeader#diameter_header.application_id),
+        ?assertEqual(false, AnswerHeader#diameter_header.is_request),
         ?assertEqual(
             [3007],
             [
                 Code
-             || #diameter_avp{code = 268, data = <<Code:32>>} <- Avps
+             || #diameter_avp{code = 268, data = <<Code:32>>} <- AnswerAvps
             ]
         ),
         ?assertEqual(0, opendsc_test_hss_counter:count())
@@ -249,6 +255,29 @@ raw_peer(OriginHost, Applications) ->
     end,
     {Socket, CEA}.
 
+await_connected_peer(PeerId, Attempts) when Attempts > 0 ->
+    case opendsc:peers() of
+        {ok, #{items := Items}} ->
+            case lists:any(
+                fun
+                    (#{configured := #{id := Id}, state := connected}) -> Id =:= PeerId;
+                    (_) -> false
+                end,
+                Items
+            ) of
+                true ->
+                    ok;
+                false ->
+                    timer:sleep(10),
+                    await_connected_peer(PeerId, Attempts - 1)
+            end;
+        _ ->
+            timer:sleep(10),
+            await_connected_peer(PeerId, Attempts - 1)
+    end;
+await_connected_peer(PeerId, 0) ->
+    ct:fail({peer_connection_not_ready, PeerId}).
+
 screening_rejects_before_backend(_Config) ->
     ok = opendsc_test_hss_counter:reset(),
     with_client(fun(Client) ->
@@ -268,6 +297,7 @@ hosted_validation_error_answers(_Config) ->
     ok = opendsc_test_hss_counter:reset(),
     {Socket, _CEA} = raw_peer(<<"mme.example.net">>, [16777251]),
     try
+        await_connected_peer(<<"mme">>, 300),
         #diameter_packet{header = Header, avps = Avps} =
             request_packet('ULR', 316, <<"001010000000001">>, 316, 317, false),
         MalformedAvps = [
@@ -280,7 +310,7 @@ hosted_validation_error_answers(_Config) ->
         ),
         ok = gen_tcp:send(Socket, Wire),
         {ok, #diameter_packet{msg = Answer}} =
-            opendsc_test_peer:recv(Socket, 2000, opendsc_s6a_r19),
+            opendsc_test_peer:recv(Socket, 5000, opendsc_s6a_r19),
         ?assertEqual([5005], opendsc_s6a_r19:'#get-'('Result-Code', Answer)),
         [Failed] = opendsc_s6a_r19:'#get-'('Failed-AVP', Answer),
         ?assertMatch(

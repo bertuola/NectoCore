@@ -149,5 +149,9 @@ init({Config, Peers}) ->
                 id => adapter,
                 start => {opendsc_alarm_adapter, start_link, [alarm_handler, opendsc_alarm_store]}
             },
-            #{id => manager, start => {opendsc_alarm, start_link, []}}
+            #{id => manager, start => {opendsc_alarm, start_link, []}},
+            #{
+                id => pseudonym_health,
+                start => {opendsc_pseudonym_health, start_link, []}
+            }
         ]}}.

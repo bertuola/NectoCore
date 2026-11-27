@@ -15,7 +15,9 @@ AVPs, OTP Diameter ownership, and F10 atomic configuration semantics
 unchanged. Phase 0 selected HMAC-SHA-256 with durable mappings, verified OTP
 crypto support and the TS 29.272 AVP inventory, and recorded the decision in
 an ADR. Phase 1 defines the data model, transformation contract, and
-acceptance guide.
+acceptance guide. The policy is exposed by F15's REST and HTTPS CLI adapters,
+which delegate versioned, audited changes to F10; the Erlang core owns policy
+validation and publication.
 
 ## Technical Context
 
@@ -141,9 +143,11 @@ docs/
 **Structure Decision**: Extend existing F10 configuration, Diameter callback,
 logging, alarm, lifecycle, and state boundaries. Use a durable pseudonym
 mapping namespace behind the existing storage abstraction; do not make generic
-or F13 duplicate entries durable. The test directories shown already exist
-and are explicitly enumerated by the test profile; no overlapping test roots
-will be added.
+or F13 duplicate entries durable. F15 management adapters expose the
+versioned policy resource and delegate all reads and replacements to F10;
+they do not duplicate configuration state or contain topology-hiding logic.
+The test directories shown already exist and are explicitly enumerated by the
+test profile; no overlapping test roots will be added.
 
 ## Phase 0: Research
 

@@ -6,6 +6,8 @@
 
 -export([
     all/0,
+    init_per_suite/1,
+    end_per_suite/1,
     init_per_testcase/2,
     end_per_testcase/2,
     s13_capture_masks_both_modes/1,
@@ -20,6 +22,16 @@ all() ->
         s13_diagnostic_artifacts_exclude_markers
     ].
 
+init_per_suite(Config) ->
+    opendsc_s13_SUITE:init_per_suite(Config).
+
+end_per_suite(Config) ->
+    opendsc_s13_SUITE:end_per_suite(Config).
+
+init_per_testcase(s13_capture_masks_both_modes, Config) ->
+    RuntimeConfig = opendsc_s13_SUITE:init_per_testcase(mme_relay, Config),
+    {ok, Directory} = application:get_env(opendsc, capture_directory),
+    [{runtime_testcase, mme_relay}, {directory, Directory} | RuntimeConfig];
 init_per_testcase(_TestCase, Config) ->
     {ok, Started} = application:ensure_all_started(diameter),
     Directory = new_directory(),
@@ -33,21 +45,28 @@ init_per_testcase(_TestCase, Config) ->
     [{directory, Directory}, {started_apps, Started} | Config].
 
 end_per_testcase(_TestCase, Config) ->
-    case whereis(opendsc_capture) of
+    case proplists:get_value(runtime_testcase, Config) of
+        mme_relay ->
+            opendsc_s13_SUITE:end_per_testcase(mme_relay, Config);
         undefined ->
-            ok;
-        Pid ->
-            unlink(Pid),
-            exit(Pid, shutdown),
-            await(fun() -> whereis(opendsc_capture) =:= undefined end, 1000)
-    end,
-    remove_directory(?config(directory, Config)),
-    lists:foreach(fun application:stop/1, lists:reverse(?config(started_apps, Config))),
-    Config.
+            case whereis(opendsc_capture) of
+                undefined ->
+                    ok;
+                Pid ->
+                    unlink(Pid),
+                    exit(Pid, shutdown),
+                    await(fun() -> whereis(opendsc_capture) =:= undefined end, 1000)
+            end,
+            remove_directory(?config(directory, Config)),
+            lists:foreach(
+                fun application:stop/1, lists:reverse(?config(started_apps, Config))
+            ),
+            Config
+    end.
 
 s13_capture_masks_both_modes(Config) ->
-    PeerId = <<"peer-tcp">>,
-    proc_lib:set_label({opendsc_peer, PeerId}),
+    PeerId = <<"mme">>,
+    OwnerPid = callback_owner(PeerId),
     Markers = [
         <<"f18-capture-imei-marker">>,
         <<"f18-capture-svn-marker">>,
@@ -61,7 +80,7 @@ s13_capture_masks_both_modes(Config) ->
                 Packet,
                 opendsc,
                 Packet,
-                {self(), #diameter_caps{}},
+                {OwnerPid, #diameter_caps{}},
                 #{application_dictionary => opendsc_s13_r19}
             ),
             ?assertEqual(Packet, Result),
@@ -226,6 +245,12 @@ new_directory() ->
 
 capture_file(Directory, CaptureId) ->
     filename:join(Directory, binary_to_list(<<"capture-", CaptureId/binary, ".pcapng">>)).
+
+callback_owner(PeerId) ->
+    case opendsc_registry:routing_owners(PeerId) of
+        [Owner] -> Owner;
+        Owners -> ct:fail({unexpected_callback_owners, PeerId, length(Owners)})
+    end.
 
 remove_directory(Directory) ->
     {ok, Entries} = file:list_dir(Directory),

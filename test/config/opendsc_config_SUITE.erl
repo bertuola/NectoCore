@@ -4785,6 +4785,8 @@ ports() ->
         lists:foreach(fun(S) -> ok = gen_tcp:close(S) end, Sockets)
     end.
 
+sample_peers_with_local_ports(#{<<"peers">> := [Peer]}, Ports) ->
+    [Peer#{<<"local_address">> => <<"127.0.0.1">>, <<"local_port">> => maps:get(a, Ports)}];
 sample_peers_with_local_ports(#{<<"peers">> := [First, Second]}, Ports) ->
     [
         First#{<<"local_address">> => <<"127.0.0.1">>, <<"local_port">> => maps:get(a, Ports)},

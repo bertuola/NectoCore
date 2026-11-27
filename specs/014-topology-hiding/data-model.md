@@ -28,8 +28,9 @@ snapshot atomically. Bootstrap key-file reference changes and key activation
 follow the key manager's validated rotation operation; partial activation is
 forbidden.
 
-Logical configuration shape (field names are design guidance for the F10
-schema, not a public management API):
+Logical configuration shape (the same `topology_hiding` object is exposed by
+the versioned REST/CLI policy resource; key-file references remain bootstrap
+configuration):
 
 ```text
 topology_hiding:

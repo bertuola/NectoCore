@@ -30,6 +30,10 @@ init({Bootstrap, Store}) ->
                 ]}
         },
         #{id => state_store, start => {opendsc_state_store_ets, start_link, []}},
+        #{
+            id => pseudonym_keys,
+            start => {opendsc_pseudonym_keys, start_link, [Bootstrap]}
+        },
         #{id => backend_store, start => {opendsc_backend_store, start_link, []}},
         #{id => registry, start => {opendsc_registry, start_link, []}}
     ],

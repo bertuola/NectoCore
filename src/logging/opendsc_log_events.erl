@@ -29,6 +29,50 @@
 events() ->
     [
         definition(
+            <<"topology.identity_hidden">>,
+            <<"An internal Diameter identity was hidden for a partner.">>,
+            debug,
+            [
+                {partner_id, <<"Configured partner identifier.">>},
+                {application_id, <<"Diameter application identifier.">>},
+                {avp_category, <<"Bounded host-AVP category.">>},
+                {internal_host, <<"Internal Diameter identity for operator diagnosis.">>},
+                {pseudonym, <<"Partner-facing pseudonym.">>}
+            ]
+        ),
+        definition(
+            <<"topology.pseudonym_resolved">>,
+            <<"A partner pseudonym was resolved to an internal identity.">>,
+            debug,
+            [
+                {partner_id, <<"Configured partner identifier.">>},
+                {application_id, <<"Diameter application identifier.">>},
+                {avp_category, <<"Bounded host-AVP category.">>},
+                {internal_host, <<"Internal Diameter identity for operator diagnosis.">>},
+                {pseudonym, <<"Partner-facing pseudonym.">>}
+            ]
+        ),
+        definition(
+            <<"topology.pseudonym_unresolvable">>,
+            <<"A pseudonym could not be resolved safely.">>,
+            warning,
+            [
+                {partner_id, <<"Configured partner identifier.">>},
+                {application_id, <<"Diameter application identifier.">>},
+                {avp_category, <<"Bounded host-AVP category.">>},
+                {reason, <<"Bounded pseudonym-resolution failure category.">>}
+            ]
+        ),
+        definition(
+            <<"topology.key_rotated">>,
+            <<"A topology-hiding active key became valid.">>,
+            info,
+            [
+                {key_id, <<"DNS-safe active key identifier.">>},
+                {reason, <<"Bounded key-rotation outcome.">>}
+            ]
+        ),
+        definition(
             <<"alarm.acknowledged">>,
             <<"An active alarm was acknowledged.">>,
             info,
@@ -993,6 +1037,10 @@ allowed_fields() ->
                 to_version,
                 route_peer_id,
                 partner_id,
+                avp_category,
+                internal_host,
+                pseudonym,
+                key_id,
                 screening_rule,
                 screening_action,
                 validation_stage,
@@ -1044,6 +1092,10 @@ allowed_fields() ->
 
 -doc "Return the existing event-specific logger level; watchdog okay is info, other watchdog states warn, and unknown events default to info. Introduced in 0.1.0.".
 -spec level(binary(), map()) -> error | warning | info | debug.
+level(<<"topology.identity_hidden">>, _) -> debug;
+level(<<"topology.pseudonym_resolved">>, _) -> debug;
+level(<<"topology.pseudonym_unresolvable">>, _) -> warning;
+level(<<"topology.key_rotated">>, _) -> info;
 level(<<"diameter.routing.forwarded">>, _) -> debug;
 level(<<"diameter.routing.selected">>, _) -> debug;
 level(<<"diameter.policy.modified">>, _) -> debug;

@@ -683,6 +683,10 @@ receive_log_event(Name, Deadline) ->
 
 expected_events() ->
     [
+        <<"topology.identity_hidden">>,
+        <<"topology.pseudonym_resolved">>,
+        <<"topology.pseudonym_unresolvable">>,
+        <<"topology.key_rotated">>,
         <<"alarm.acknowledged">>,
         <<"alarm.changed">>,
         <<"alarm.cleared">>,
@@ -781,7 +785,7 @@ source_event_names(Contents) ->
     case
         re:run(
             Contents,
-            <<"<<\"((?:alarm|backend|capture|config|diameter|node|management|authorization|audit)\\.[a-zA-Z0-9_.]+)\">>">>,
+            <<"<<\"((?:alarm|backend|capture|config|diameter|node|management|authorization|audit|topology)\\.[a-zA-Z0-9_.]+)\">>">>,
             [global, {capture, [1], binary}]
         )
     of

@@ -181,25 +181,33 @@ unrouted_rejections_emit_one_bounded_metric_per_stage_test() ->
                     [] ->
                         ?assertEqual({answer_message, Code}, Response);
                     _ ->
-                        {reply, #diameter_packet{header = ReplyHeader, msg = Reply}} = Response,
-                        ?assertEqual(Code, proplists:get_value('Result-Code', tl(Reply))),
-                        ?assertEqual(
-                            Code >= 3000 andalso Code < 4000, ReplyHeader#diameter_header.is_error
-                        )
+                        ?assertEqual(discard, Response)
                 end,
-                Class = opendsc_metrics:result_code_class(Code),
-                Tags = Unknown#{result_code_class => Class},
                 ?assertMatch(
                     {metric, [opendsc, diameter, request], #{count := 1}, Unknown},
                     receive_metric(request)
                 ),
-                ?assertMatch(
-                    {metric, [opendsc, diameter, answer], #{count := 1}, Tags},
-                    receive_metric(answer)
-                ),
-                {metric, [opendsc, diameter, answer_latency], #{duration := Duration}, Tags} =
-                    receive_metric(answer_latency),
-                ?assert(is_number(Duration) andalso Duration >= 0),
+                case Response of
+                    discard ->
+                        receive
+                            {metric, [opendsc, diameter, answer], _, _} ->
+                                error(metric_for_discarded_answer);
+                            {metric, [opendsc, diameter, answer_latency], _, _} ->
+                                error(latency_for_discarded_answer)
+                        after 0 ->
+                            ok
+                        end;
+                    _ ->
+                        Class = opendsc_metrics:result_code_class(Code),
+                        Tags = Unknown#{result_code_class => Class},
+                        ?assertMatch(
+                            {metric, [opendsc, diameter, answer], #{count := 1}, Tags},
+                            receive_metric(answer)
+                        ),
+                        {metric, [opendsc, diameter, answer_latency], #{duration := Duration}, Tags} =
+                            receive_metric(answer_latency),
+                        ?assert(is_number(Duration) andalso Duration >= 0)
+                end,
                 receive
                     {metric, _, _, _} -> error(duplicate_metric)
                 after 0 -> ok

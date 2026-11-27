@@ -46,7 +46,7 @@ The roadmap builds the routing agent (DRA) first and adds the edge (DEA) functio
 | F11 | Operational lifecycle                            | In progress; acceptance gates open                             |
 | F12 | S6a proxy mode with screening and validation     | In progress; peer validation mode implemented; production dictionary and standards gates open |
 | F13 | Edge middleware with in-node backends            | In progress; implementation and acceptance gates open        |
-| F14 | Topology hiding                                  | Not started                                                    |
+| F14 | Topology hiding                                  | Implementation in progress; standards and full acceptance gates open |
 | F15 | Management API and CLI                           | In progress; release integration and acceptance gates open    |
 | F16 | REST backend interface                           | Not started                                                    |
 | F17 | Observability: metrics, pcap export, tracing     | In progress |

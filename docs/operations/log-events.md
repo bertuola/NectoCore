@@ -22,6 +22,7 @@ Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for
 | `assoc_max_retrans` | `details.assoc_max_retrans` | Resolved maximum retransmissions per association. | `operational` |
 | `attempt` | `connection.reconnect_attempt` | Observed retry attempt number, when known. | `operational` |
 | `authentication_material` | `details.authentication_material` | Never emitted; authentication material is prohibited. | `never_log` |
+| `avp_category` | `details.avp_category` | Bounded host-AVP category. | `operational` |
 | `avp_code` | `details.avp_code` | Offending AVP code, when available. | `protocol_metadata` |
 | `avp_vendor_id` | `details.avp_vendor_id` | Offending AVP vendor identifier, when available. | `protocol_metadata` |
 | `backend_id` | `details.backend_id` | Configured backend identifier. | `configured_identifier` |
@@ -52,6 +53,8 @@ Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for
 | `imsi` | `details.imsi` | Partially masked IMSI; MCC and MNC are retained. | `imsi` |
 | `imsi_mnc_digits` | `details.imsi_mnc_digits` | Private masking metadata; never emitted. | `never_log` |
 | `index` | `details.index` | One-based peer or route entry index; 0 identifies the default route. | `operational` |
+| `internal_host` | `details.internal_host` | Internal Diameter identity for operator diagnosis. | `operational` |
+| `key_id` | `details.key_id` | DNS-safe active key identifier. | `operational` |
 | `level` | `level` | Structured event severity. | `operational` |
 | `loaded` | `details.loaded` | Number of retained peer entries. | `operational` |
 | `local` | `local` | Local identity context object. | `operational` |
@@ -72,7 +75,7 @@ Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for
 | `origin_realm` | `local.origin_realm` | Configured local Diameter Origin-Realm. | `network_identity` |
 | `outcome` | `details.outcome` | Bounded send outcome category. | `operational` |
 | `packet` | `details.packet` | Never emitted; packet data is prohibited. | `never_log` |
-| `partner_id` | `details.partner_id` | Configured partner identifier, when available. | `configured_identifier` |
+| `partner_id` | `details.partner_id` | Configured partner identifier. | `configured_identifier` |
 | `path` | `details.path` | Configured peer-file path. | `operational` |
 | `path_count` | `details.path_count` | Configured number of remote paths, one or two. | `operational` |
 | `path_max_retrans` | `details.path_max_retrans` | Resolved maximum retransmissions per path. | `operational` |
@@ -88,6 +91,7 @@ Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for
 | `previous_version` | `details.previous_version` | Previously committed configuration version. | `operational` |
 | `priority` | `details.priority` | Selected candidate priority. | `operational` |
 | `product_name` | `peer.product_name` | Configured local Product-Name. | `operational` |
+| `pseudonym` | `details.pseudonym` | Partner-facing pseudonym. | `operational` |
 | `realms_without_route` | `impact.realms_without_route` | Configured realms with no usable route peer. | `network_identity` |
 | `reason` | `reason` | Bounded reason context object. | `operational` |
 | `reason_detail` | `reason.detail` | Safe bounded reason detail, when known. | `operational` |
@@ -141,6 +145,66 @@ Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for
 | `version` | `details.version` | New committed configuration version. | `operational` |
 
 ## Events
+
+### `topology.identity_hidden`
+
+An internal Diameter identity was hidden for a partner.
+
+**Trigger:** An internal Diameter identity was hidden for a partner.
+
+**Level:** `debug`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `application_id` | `msg.application_id` | Diameter application identifier. | `protocol_metadata` |
+| `avp_category` | `details.avp_category` | Bounded host-AVP category. | `operational` |
+| `internal_host` | `details.internal_host` | Internal Diameter identity for operator diagnosis. | `operational` |
+| `partner_id` | `details.partner_id` | Configured partner identifier. | `configured_identifier` |
+| `pseudonym` | `details.pseudonym` | Partner-facing pseudonym. | `operational` |
+
+### `topology.pseudonym_resolved`
+
+A partner pseudonym was resolved to an internal identity.
+
+**Trigger:** A partner pseudonym was resolved to an internal identity.
+
+**Level:** `debug`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `application_id` | `msg.application_id` | Diameter application identifier. | `protocol_metadata` |
+| `avp_category` | `details.avp_category` | Bounded host-AVP category. | `operational` |
+| `internal_host` | `details.internal_host` | Internal Diameter identity for operator diagnosis. | `operational` |
+| `partner_id` | `details.partner_id` | Configured partner identifier. | `configured_identifier` |
+| `pseudonym` | `details.pseudonym` | Partner-facing pseudonym. | `operational` |
+
+### `topology.pseudonym_unresolvable`
+
+A pseudonym could not be resolved safely.
+
+**Trigger:** A pseudonym could not be resolved safely.
+
+**Level:** `warning`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `application_id` | `msg.application_id` | Diameter application identifier. | `protocol_metadata` |
+| `avp_category` | `details.avp_category` | Bounded host-AVP category. | `operational` |
+| `partner_id` | `details.partner_id` | Configured partner identifier. | `configured_identifier` |
+| `reason` | `reason` | Bounded pseudonym-resolution failure category. | `operational` |
+
+### `topology.key_rotated`
+
+A topology-hiding active key became valid.
+
+**Trigger:** A topology-hiding active key became valid.
+
+**Level:** `info`
+
+| Field | JSON path | Meaning | Sensitivity |
+| --- | --- | --- | --- |
+| `key_id` | `details.key_id` | DNS-safe active key identifier. | `operational` |
+| `reason` | `reason` | Bounded key-rotation outcome. | `operational` |
 
 ### `alarm.acknowledged`
 

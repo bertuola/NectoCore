@@ -6,6 +6,7 @@ Generated from `opendsc_alarm_defs`; do not edit by hand. Alarm conditions are d
 
 | Alarm | Object | Severity | Raised when | Cleared when | Operator action |
 | --- | --- | --- | --- | --- | --- |
+| `pseudonym_resolution_failing` | Configured roaming partner | `major` | Unresolvable pseudonyms exceed the configured rolling threshold | Unresolvable pseudonyms fall below the configured clear threshold | Inspect key and mapping availability, then restore or rotate safely |
 | `peer_down` | Configured peer | `major` | Down beyond startup grace and raise debounce | Up beyond stable-up debounce | Investigate connectivity and peer health |
 | `realm_unreachable` | Configured realm | `critical` | No usable route beyond startup grace and raise debounce | A route is usable beyond stable-up debounce | Restore the configured route peer |
 | `capabilities_exchange_failed` | Configured peer | `major` | Identifiable exchange rejection, timeout or no common application | A successful exchange with the configured peer | Inspect peer configuration and capabilities |

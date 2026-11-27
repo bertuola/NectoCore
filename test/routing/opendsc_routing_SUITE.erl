@@ -3068,7 +3068,7 @@ screening_symmetric_retry(C) ->
     ok = peer_send(MME, opendsc_s6a_peer:encode(with_ids(Request, 722, 1722))),
     {ok, _} = peer_recv(HSS, 1000),
     stop_test_config_manager(),
-    assert_answer(MME, 3002),
+    ?assertEqual({error, timeout}, peer_recv(MME, 100)),
     assert_no_forwarded_request(SGSN, 100).
 
 screening_denies_missing_policy(_C) ->

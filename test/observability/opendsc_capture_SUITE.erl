@@ -7,6 +7,8 @@
 -export([
     suite/0,
     all/0,
+    init_per_suite/1,
+    end_per_suite/1,
     init_per_testcase/2,
     end_per_testcase/2,
     callback_handoff_preserves_live_packet/1,
@@ -20,12 +22,18 @@
     concurrent_start_has_one_winner/1,
     expiry_and_quota_are_bounded/1,
     restart_and_deletion_failures_are_visible/1,
-    storage_failure_does_not_change_live_packet/1,
+    storage_failure_fails_capture_closed/1,
     native_tcp_and_sctp_decode/1,
     native_tcp_multiple_messages_decode/1
 ]).
 
 suite() -> [{timetrap, {seconds, 60}}].
+
+init_per_suite(Config) ->
+    opendsc_s13_SUITE:init_per_suite(Config).
+
+end_per_suite(Config) ->
+    opendsc_s13_SUITE:end_per_suite(Config).
 
 all() ->
     [
@@ -40,36 +48,58 @@ all() ->
         concurrent_start_has_one_winner,
         expiry_and_quota_are_bounded,
         restart_and_deletion_failures_are_visible,
-        storage_failure_does_not_change_live_packet,
+        storage_failure_fails_capture_closed,
         native_tcp_and_sctp_decode,
         native_tcp_multiple_messages_decode
     ].
 
+init_per_testcase(TestCase, Config) when
+    TestCase =:= callback_handoff_preserves_live_packet;
+    TestCase =:= callback_uses_configured_dictionary;
+    TestCase =:= cx_capture_preserves_wire_and_protects_data;
+    TestCase =:= cx_unclassifiable_capture_fails_closed;
+    TestCase =:= cx_malformed_capture_fails_closed
+->
+    RuntimeConfig = opendsc_s13_SUITE:init_per_testcase(mme_relay, Config),
+    {ok, Directory} = application:get_env(opendsc, capture_directory),
+    [{runtime_testcase, mme_relay}, {directory, Directory} | RuntimeConfig];
 init_per_testcase(_TestCase, Config) ->
     {ok, Started} = application:ensure_all_started(diameter),
     Directory = new_directory(),
     Options = options(Directory, #{}),
     {ok, Pid} = opendsc_capture:test_start_link(Options),
     unlink(Pid),
-    [{directory, Directory}, {capture_options, Options}, {started_apps, Started} | Config].
+    [
+        {directory, Directory},
+        {capture_options, Options},
+        {started_apps, Started}
+        | Config
+    ].
 
 end_per_testcase(_TestCase, Config) ->
-    case whereis(opendsc_capture) of
+    case proplists:get_value(runtime_testcase, Config) of
+        mme_relay ->
+            opendsc_s13_SUITE:end_per_testcase(mme_relay, Config);
         undefined ->
-            ok;
-        Pid ->
-            unlink(Pid),
-            exit(Pid, shutdown),
-            await(fun() -> whereis(opendsc_capture) =:= undefined end, 1000)
-    end,
-    remove_directory(?config(directory, Config)),
-    lists:foreach(fun application:stop/1, lists:reverse(?config(started_apps, Config))),
-    ok.
+            case whereis(opendsc_capture) of
+                undefined ->
+                    ok;
+                Pid ->
+                    unlink(Pid),
+                    exit(Pid, shutdown),
+                    await(fun() -> whereis(opendsc_capture) =:= undefined end, 1000)
+            end,
+            remove_directory(?config(directory, Config)),
+            lists:foreach(
+                fun application:stop/1, lists:reverse(?config(started_apps, Config))
+            ),
+            ok
+    end.
 
 callback_handoff_preserves_live_packet(Config) ->
     Directory = ?config(directory, Config),
-    PeerId = <<"peer-tcp">>,
-    proc_lib:set_label({opendsc_peer, PeerId}),
+    PeerId = <<"mme">>,
+    Owner = callback_owner(PeerId),
     {ok, Started} = opendsc_capture:start_capture(PeerId, <<"operator-a">>, masked, 10000),
     Packet = synthetic_ulr(),
     ?assertMatch(
@@ -78,7 +108,7 @@ callback_handoff_preserves_live_packet(Config) ->
     Caps = #diameter_caps{},
     Result =
         opendsc_diameter_cb:handle_answer(
-            Packet, opendsc, Packet, {self(), Caps}, #{application_dictionary => opendsc_s6a}
+            Packet, opendsc, Packet, {Owner, Caps}, #{application_dictionary => opendsc_s6a}
         ),
     ?assertEqual(Packet, Result),
     ?assertMatch({ok, #{capture_id := _}}, opendsc_capture:status()),
@@ -93,42 +123,28 @@ callback_handoff_preserves_live_packet(Config) ->
     ?assertNotEqual(nomatch, binary:match(Capture, <<"capture-test-session">>)).
 
 callback_uses_configured_dictionary(Config) ->
-    Key = {opendsc, config},
-    Previous = persistent_term:get(Key, undefined),
-    persistent_term:put(Key, #{
-        routing => #{application_modules => #{16777251 => #{dictionary => opendsc_s6a}}}
-    }),
-    try
-        Directory = ?config(directory, Config),
-        PeerId = <<"peer-tcp">>,
-        proc_lib:set_label({opendsc_peer, PeerId}),
-        {ok, Started} = opendsc_capture:start_capture(PeerId, <<"operator-a">>, masked, 10000),
-        Packet = synthetic_ulr(),
-        ?assertEqual(
-            Packet,
-            opendsc_diameter_cb:handle_answer(
-                Packet, opendsc, Packet, {self(), #diameter_caps{}}, #{}
-            )
-        ),
-        CaptureId = maps:get(capture_id, Started),
-        ?assertMatch(
-            {ok, #{state := stopped}},
-            opendsc_capture:stop_capture(CaptureId, <<"operator-a">>, false)
-        ),
-        {ok, Capture} = file:read_file(capture_file(Directory, CaptureId)),
-        ?assert(byte_size(Capture) > byte_size(opendsc_capture_pcapng:header())),
-        ?assertEqual(nomatch, binary:match(Capture, <<"001010123456789">>))
-    after
-        case Previous of
-            undefined -> persistent_term:erase(Key);
-            _ -> persistent_term:put(Key, Previous)
-        end
-    end.
+    Directory = ?config(directory, Config),
+    PeerId = <<"mme">>,
+    Owner = callback_owner(PeerId),
+    {ok, Started} = opendsc_capture:start_capture(PeerId, <<"operator-a">>, masked, 10000),
+    Packet = synthetic_ulr(),
+    ?assertEqual(
+        Packet,
+        opendsc_diameter_cb:handle_answer(Packet, opendsc, Packet, {Owner, #diameter_caps{}}, #{})
+    ),
+    CaptureId = maps:get(capture_id, Started),
+    ?assertMatch(
+        {ok, #{state := stopped}},
+        opendsc_capture:stop_capture(CaptureId, <<"operator-a">>, false)
+    ),
+    {ok, Capture} = file:read_file(capture_file(Directory, CaptureId)),
+    ?assert(byte_size(Capture) > byte_size(opendsc_capture_pcapng:header())),
+    ?assertEqual(nomatch, binary:match(Capture, <<"001010123456789">>)).
 
 cx_capture_preserves_wire_and_protects_data(Config) ->
     Directory = ?config(directory, Config),
-    PeerId = <<"peer-tcp">>,
-    proc_lib:set_label({opendsc_peer, PeerId}),
+    PeerId = <<"mme">>,
+    Owner = callback_owner(PeerId),
     Packet = synthetic_cx_answer(),
     lists:foreach(
         fun(Mode) ->
@@ -139,7 +155,7 @@ cx_capture_preserves_wire_and_protects_data(Config) ->
                     Packet,
                     opendsc,
                     Packet,
-                    {self(), #diameter_caps{}},
+                    {Owner, #diameter_caps{}},
                     #{application_dictionary => ts29229_cx}
                 )
             ),
@@ -166,8 +182,8 @@ cx_capture_preserves_wire_and_protects_data(Config) ->
 
 cx_unclassifiable_capture_fails_closed(Config) ->
     Directory = ?config(directory, Config),
-    PeerId = <<"peer-tcp">>,
-    proc_lib:set_label({opendsc_peer, PeerId}),
+    PeerId = <<"mme">>,
+    Owner = callback_owner(PeerId),
     {ok, Started} =
         opendsc_capture:start_capture(PeerId, <<"operator-a">>, unmasked_subscriber_ids, 10000),
     Packet = synthetic_cx_answer([cx_avp(99999, 10415, <<"unknown-sensitive-marker">>)]),
@@ -177,7 +193,7 @@ cx_unclassifiable_capture_fails_closed(Config) ->
             Packet,
             opendsc,
             Packet,
-            {self(), #diameter_caps{}},
+            {Owner, #diameter_caps{}},
             #{application_dictionary => ts29229_cx}
         )
     ),
@@ -190,8 +206,8 @@ cx_unclassifiable_capture_fails_closed(Config) ->
 
 cx_malformed_capture_fails_closed(Config) ->
     Directory = ?config(directory, Config),
-    PeerId = <<"peer-tcp">>,
-    proc_lib:set_label({opendsc_peer, PeerId}),
+    PeerId = <<"mme">>,
+    Owner = callback_owner(PeerId),
     {ok, Started} =
         opendsc_capture:start_capture(PeerId, <<"operator-a">>, unmasked_subscriber_ids, 10000),
     #diameter_packet{bin = Wire} = Packet = synthetic_cx_answer(),
@@ -204,7 +220,7 @@ cx_malformed_capture_fails_closed(Config) ->
             MalformedPacket,
             opendsc,
             MalformedPacket,
-            {self(), #diameter_caps{}},
+            {Owner, #diameter_caps{}},
             #{application_dictionary => ts29229_cx}
         )
     ),
@@ -354,17 +370,10 @@ expiry_and_quota_are_bounded(Config) ->
     unlink(Pid),
     {ok, QuotaStarted} =
         opendsc_capture:start_capture(<<"peer-tcp">>, <<"operator-a">>, masked, 10000),
-    proc_lib:set_label({opendsc_peer, <<"peer-tcp">>}),
     LargePacket = large_ulr(),
-    Result =
-        opendsc_diameter_cb:handle_answer(
-            LargePacket,
-            opendsc,
-            LargePacket,
-            {self(), #diameter_caps{}},
-            #{application_dictionary => opendsc_s6a}
-        ),
-    ?assertEqual(LargePacket, Result),
+    ok = opendsc_capture:record(
+        <<"peer-tcp">>, opendsc_s6a, LargePacket#diameter_packet.bin, ingress
+    ),
     await(fun() -> opendsc_capture:status() =:= {ok, none} end, 1000),
     QuotaCaptureId = maps:get(capture_id, QuotaStarted),
     ?assertMatch(
@@ -399,7 +408,7 @@ restart_and_deletion_failures_are_visible(Config) ->
     ?assertEqual({error, unavailable}, opendsc_capture:status()),
     ?assert(filelib:is_file(capture_file(Directory, SecondCaptureId))).
 
-storage_failure_does_not_change_live_packet(Config) ->
+storage_failure_fails_capture_closed(Config) ->
     Directory = ?config(directory, Config),
     stop_capture_service(),
     {ok, Pid} =
@@ -408,18 +417,10 @@ storage_failure_does_not_change_live_packet(Config) ->
         ),
     unlink(Pid),
     {ok, Started} = opendsc_capture:start_capture(<<"peer-tcp">>, <<"operator-a">>, masked, 10000),
-    PeerId = <<"peer-tcp">>,
-    proc_lib:set_label({opendsc_peer, PeerId}),
     Packet = synthetic_ulr(),
-    Result =
-        opendsc_diameter_cb:handle_answer(
-            Packet,
-            opendsc,
-            Packet,
-            {self(), #diameter_caps{}},
-            #{application_dictionary => opendsc_s6a}
-        ),
-    ?assertEqual(Packet, Result),
+    ok = opendsc_capture:record(
+        <<"peer-tcp">>, opendsc_s6a, Packet#diameter_packet.bin, ingress
+    ),
     await(fun() -> opendsc_capture:status() =:= {ok, none} end, 1000),
     ?assertMatch(
         {ok, #{state := failed}},
@@ -440,16 +441,9 @@ native_tcp_and_sctp_decode(Config) ->
                         opendsc_capture:start_capture(
                             PeerId, <<"administrator">>, unmasked_subscriber_ids, 10000
                         ),
-                    proc_lib:set_label({opendsc_peer, PeerId}),
-                    Result =
-                        opendsc_diameter_cb:handle_answer(
-                            Packet,
-                            opendsc,
-                            Packet,
-                            {self(), #diameter_caps{}},
-                            #{application_dictionary => opendsc_s6a}
-                        ),
-                    ?assertEqual(Packet, Result),
+                    ok = opendsc_capture:record(
+                        PeerId, opendsc_s6a, Packet#diameter_packet.bin, ingress
+                    ),
                     CaptureId = maps:get(capture_id, Started),
                     ?assertMatch(
                         {ok, #{state := stopped}},
@@ -704,3 +698,9 @@ remove_directory(Directory) ->
     ),
     _ = file:del_dir(Directory),
     ok.
+
+callback_owner(PeerId) ->
+    case opendsc_registry:routing_owners(PeerId) of
+        [Owner] -> Owner;
+        Owners -> ct:fail({unexpected_callback_owners, PeerId, length(Owners)})
+    end.

@@ -20,11 +20,22 @@ key files. The test HSS and peer identities are synthetic.
 
 From the repository root:
 
-```powershell
+<!-- example: manual; reason: focused validation runs synthetic Diameter peers in the contributor's checkout -->
+```sh
 rebar3 fmt --check
 rebar3 eunit --module=opendsc_pseudonym_tests,opendsc_topology_hiding_tests
 rebar3 ct --suite=test/diameter/opendsc_topology_hiding_SUITE
 ```
+
+## Configure the policy
+
+Use the authenticated management REST resource
+`GET/PUT /v1/policies/topology-hiding` or the HTTPS CLI commands
+`topology show` and `topology replace`. A replacement supplies the complete
+`topology_hiding` policy object as bounded JSON on stdin, sends the current
+configuration version, and is administrator-only. Both interfaces return the
+same F10 validation, persistence, and version-conflict outcomes. Key paths
+and key bytes are not accepted by this operational policy resource.
 
 The EUnit tests cover identity bounds, deterministic partner-scoped
 pseudonyms, exact restoration, collisions, expiration, and retained key
